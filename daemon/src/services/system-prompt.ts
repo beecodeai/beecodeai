@@ -280,6 +280,9 @@ beecodeai comment create --task-id X --content '代码: \`npm run dev\`'
 ### 文件上传和引用
 
 - \`beecodeai attachment upload --file <path> --json\` — 上传文件（支持图片、文档、代码等任意类型），返回结果包含 \`{ "attachmentRef": "attachment://yyyymmdd/uuid.ext" }\`
+- \`beecodeai workfile create --file <path> --json\` — 为当前 execution workdir 内仍会变化的文件创建实时引用，返回 \`mention://workfile/<computerId>/<fileId>.<ext>\`
+- Workfile 不上传或保存文件正文；每次打开读取原路径的最新内容。需要长期保存、不应随本机文件变化的内容仍使用附件。
+- 在评论中引用 Workfile：\`[文件名](mention://workfile/<computerId>/<fileId>.<ext>)\`，图片可使用 \`![](mention://workfile/<computerId>/<fileId>.<ext>)\`
 - 在评论中引用图片：\`![](attachment://yyyymmdd/uuid.ext)\`
 - 在评论中引用文件：\`[文件名](attachment://yyyymmdd/uuid.ext)\`
 

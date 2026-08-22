@@ -1,0 +1,102 @@
+import { createWriteStream } from 'node:fs'
+import { link, open, unlink } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import type { Command } from 'commander'
+import { workfileDownloadPath } from '../../utils/workfile-ref'
+import { addPublicCommand } from '../public-command-metadata'
+import type { AttachmentFetchResponse, CliCommandServices } from '../runtime-services'
+
+async function responseError(response: AttachmentFetchResponse): Promise<Error> {
+  const value = await response.json().catch(() => null)
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const message = (value as Record<string, unknown>).message
+    if (typeof message === 'string') return new Error(message)
+  }
+  return new Error(`HTTP ${response.status}`)
+}
+
+async function downloadWorkfile(
+  workfileRef: string,
+  outputPath: string,
+  services: CliCommandServices,
+): Promise<void> {
+  const target = resolve(services.runtime.cwd, outputPath)
+  const tempPath = join(
+    dirname(target),
+    `.${basename(target)}.beecodeai-${crypto.randomUUID()}.tmp`,
+  )
+  try {
+    const result = await services.withServerBinaryFetch(
+      workfileDownloadPath(workfileRef),
+      undefined,
+      async (response) => {
+        if (!response.ok) throw await responseError(response)
+        if (!response.body) throw new Error('Workfile 响应缺少正文')
+        const rawLength = response.headers.get('content-length')
+        const expected = rawLength === null ? undefined : Number(rawLength)
+        if (expected !== undefined && (!Number.isSafeInteger(expected) || expected < 0)) {
+          await response.body.cancel()
+          throw new Error('Workfile 响应长度无效')
+        }
+        let sizeBytes = 0
+        const source = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
+        source.on('data', (chunk: Buffer) => {
+          sizeBytes += chunk.length
+        })
+        await pipeline(source, createWriteStream(tempPath, { flags: 'wx', mode: 0o600 }))
+        if (expected !== undefined && sizeBytes !== expected) throw new Error('Workfile 下载不完整')
+        return {
+          mediaType: response.headers.get('content-type') || 'application/octet-stream',
+          sizeBytes,
+        }
+      },
+    )
+    const handle = await open(tempPath, 'r+')
+    try {
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    try {
+      await link(tempPath, target)
+    } finally {
+      await unlink(tempPath).catch(() => undefined)
+    }
+    services.output({ path: target, ...result }, () => services.write(`下载成功: ${target}`))
+  } catch (error) {
+    await unlink(tempPath).catch(() => undefined)
+    throw error
+  }
+}
+
+export function registerWorkfileCommands(program: Command, services: CliCommandServices): void {
+  const workfile = addPublicCommand(program, 'workfile')
+  workfile
+    .command('create')
+    .description('创建工作区文件实时引用')
+    .requiredOption('--file <path>', '当前工作目录内的文件路径')
+    .action(
+      services.withErrorHandling(async (options: { file: string }) => {
+        const result = await services.serverApiCall('workfile/create', {
+          sessionId: services.requireSessionId(),
+          candidatePath: resolve(services.runtime.cwd, options.file),
+        })
+        services.output(result, (value) => {
+          const reference = (value as Record<string, unknown>).workfileRef
+          services.write(`创建成功: ${String(reference)}`)
+        })
+      }),
+    )
+  workfile
+    .command('download')
+    .description('下载工作区文件的当前内容')
+    .requiredOption('--ref <ref>', 'mention://workfile 引用')
+    .requiredOption('--output <path>', '输出文件路径（不得已存在）')
+    .action(
+      services.withErrorHandling(async (options: { ref: string; output: string }) => {
+        await downloadWorkfile(options.ref, options.output, services)
+      }),
+    )
+}

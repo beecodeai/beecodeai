@@ -34,6 +34,32 @@ test('Task converges from the central HTTP cursor snapshot after a lost notifica
   ).toContainEqual({ taskId: 31, afterEventId: 0 })
 })
 
+test('Workfile preview reads live text, images, and unavailable state through Server', async ({
+  page,
+}) => {
+  const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
+  await page.goto('/')
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  const eventList = page.getByTestId('virtuoso-item-list')
+  const preview = page.getByRole('region', { name: '附件预览' })
+
+  await eventList.getByRole('link', { name: '实时报告' }).click()
+  await expect(preview).toContainText('第一版内容')
+  await page.getByRole('button', { name: '关闭预览' }).click()
+
+  await page.request.post(`${serverUrl}/__test/advance-task`)
+  await eventList.getByRole('link', { name: '实时报告' }).click()
+  await expect(preview).toContainText('第二版内容')
+  await page.getByRole('button', { name: '关闭预览' }).click()
+
+  await eventList.getByRole('button', { name: '实时截图' }).click()
+  await expect(preview.getByAltText('实时截图')).toBeVisible()
+  await page.getByRole('button', { name: '关闭预览' }).click()
+
+  await expect(page.getByText('工作区文件当前不可用')).toBeVisible()
+})
+
 test('Task agent sheet mentions non-members without exposing membership mutation', async ({
   page,
 }) => {

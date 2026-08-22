@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getClient } from '@/services/agent-client'
+import { fileResourceKind } from '@/utils/file-resource-url'
 
 export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 5_000
@@ -31,7 +32,9 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
       try {
         const client = getClient()
         if (!client) throw new Error('Server client is not ready')
-        const response = await client.attachment.read(contentRef, controller.signal)
+        const kind = fileResourceKind(contentRef)
+        if (!kind) throw new Error('不支持的文件引用')
+        const response = await client[kind].read(contentRef, controller.signal)
         window.clearTimeout(timeoutId)
         if (cancelled) return
 
@@ -80,7 +83,12 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
             status: 'error',
             content: null,
             fileSize: 0,
-            error: error instanceof Error ? error.message : String(error),
+            error:
+              fileResourceKind(contentRef) === 'workfile'
+                ? '工作区文件当前不可用'
+                : error instanceof Error
+                  ? error.message
+                  : String(error),
           })
         }
       }

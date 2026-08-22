@@ -1,16 +1,36 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
-import { buildApp } from '../../src/app-builder.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { buildApp, contentDisposition } from '../../src/app-builder.js'
 import { openDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
+import { logHttp } from '../../src/request-logger.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDatabase } from '../fixtures/postgres.js'
 
 const cleanup: Array<() => Promise<void>> = []
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn()
+})
+
+it('encodes download filenames without allowing header or path injection', () => {
+  expect(contentDisposition('../提案\r\nX-Evil: yes.md')).toBe(
+    "inline; filename*=UTF-8''..%E6%8F%90%E6%A1%88X-Evil%3A%20yes.md",
+  )
+})
+
+it('redacts Workfile candidate and canonical paths from structured logs', () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  logHttp('rid', 'in', '/api/workfile/create', {
+    candidatePath: '/private/work/report.md',
+    nested: { canonicalPath: '/private/work/current.md' },
+  })
+
+  const emitted = log.mock.calls.flat().join('\n')
+  expect(emitted).not.toContain('/private/work')
+  expect(emitted).toContain('[REDACTED]')
+  log.mockRestore()
 })
 async function startHttp(
   buildId: string | undefined = '20260816051456-6a335a4155d9',

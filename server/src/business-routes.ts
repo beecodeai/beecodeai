@@ -15,6 +15,7 @@ import { registerSessionRoutes } from './session-routes.js'
 import { registerTaskChangeRepoRoutes } from './task-change-repo-routes.js'
 import { registerTaskRoutes } from './task-routes.js'
 import { registerTransientRoutes } from './transient-routes.js'
+import { registerWorkfileRoutes } from './workfile-routes.js'
 import { registerWorkflowRoutes } from './workflow-routes.js'
 export function registerBusinessRoutes(register: (method: string, handler: RpcHandler) => void) {
   for (const add of [
@@ -35,6 +36,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerAttachmentRoutes,
     registerTransientRoutes,
     registerPullRequestRoutes,
+    registerWorkfileRoutes,
   ])
     add(register)
 }

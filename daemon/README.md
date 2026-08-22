@@ -44,6 +44,7 @@ Daemon 主 listener 只接受固定 `POST /api/daemon/...` execution routes。�
 - `/api/daemon/runtime/*`：models、resource、runtimeInfo、usage
 - `/api/daemon/heavy/*`：start、list、stop
 - `/api/daemon/pullRequest/{view,merge}`：仅供 Server 调用的瞬时本机 workdir 执行，不保存 PR 产品事实
+- `/api/daemon/workfile/{validate,read}`：确认当前 Session execution workdir 内的普通文件，并按 Server 保存的 canonical path 实时流式读取；路径和正文不进入日志
 - `/api/daemon/runtimeWorker/*`：Runtime Worker 回调；gate/Worker 始终携带 Daemon 分配的 `workerInstanceId`，gate 的 `attach` 上报 direct-child PID，Worker 的 `bootstrap` 上报 Session ID、instance ID 与 control port
 - Runtime Worker 独立 loopback listener 使用 `/api/worker/{action}` 私有控制面
 
@@ -57,6 +58,8 @@ POST /api/daemon/session/messagesStream
 ```
 
 显式附件 upload/get/download/delete 由 CLI 或 Server 直连 Server。Daemon 仅在 Session catch-up/materialize 时下载当前 prompt 所需附件到对应 Task 的 `uploads/` 隔离路径，不提供附件 HTTP proxy。
+
+Workfile 是 Agent execution workdir 内文件的实时路径引用。CLI 使用 `beecodeai workfile create --file <path>` 创建 `mention://workfile/<computerId>/<fileId>.<ext>`，使用 `beecodeai workfile download --ref <ref> --output <path>` 下载当前内容。正文不上传到 Server；读取由 APP/CLI 经 Server 实时中转到 owner Daemon，文件被修改后同一引用读到新内容，删除、移动或 Computer 离线时明确不可用。
 
 ## 持久化
 

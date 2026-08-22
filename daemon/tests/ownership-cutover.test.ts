@@ -35,6 +35,8 @@ daemon/session/messagesStream
 daemon/session/status
 daemon/session/stop
 daemon/task/cleanup
+daemon/workfile/read
+daemon/workfile/validate
 `
   .trim()
   .split('\n')

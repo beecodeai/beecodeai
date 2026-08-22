@@ -24,6 +24,11 @@ export function toNodeHandler(
   return async (req, res) => {
     const rawId = req.headers['x-request-id']
     const requestId = (Array.isArray(rawId) ? rawId[0] : rawId)?.trim() || randomUUID()
+    const requestController = new AbortController()
+    const abortRequest = () => {
+      if (!res.writableEnded) requestController.abort()
+    }
+    res.once('close', abortRequest)
     try {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
       if (req.method === 'POST' && url.pathname === '/api/attachment/upload') {
@@ -83,6 +88,7 @@ export function toNodeHandler(
           method: req.method ?? 'GET',
           headers,
           body: chunks.length ? Buffer.concat(chunks) : null,
+          signal: requestController.signal,
         }),
       )
       emitRequestFact({
@@ -119,6 +125,8 @@ export function toNodeHandler(
         errorName: error instanceof Error ? error.name : 'UnknownError',
       })
       writeError(res, 500, 'InternalError', 'Internal error', requestId)
+    } finally {
+      res.off('close', abortRequest)
     }
   }
 }

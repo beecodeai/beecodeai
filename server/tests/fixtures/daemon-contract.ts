@@ -135,4 +135,18 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     validResponse: { status: 'stopped' },
     invalidResponse: {},
   },
+  {
+    method: 'workfile/read',
+    validRequest: { canonicalPath: '/work/task/report.md' },
+    invalidRequest: {},
+    validResponse: { stream: 'application/octet-stream' },
+    invalidResponse: { stream: 'application/json' },
+  },
+  {
+    method: 'workfile/validate',
+    validRequest: { sessionId: 'session_a', candidatePath: './report.md' },
+    invalidRequest: { sessionId: 'session_a' },
+    validResponse: { canonicalPath: '/work/task/report.md', filename: 'report.md' },
+    invalidResponse: { filename: 'report.md' },
+  },
 ]

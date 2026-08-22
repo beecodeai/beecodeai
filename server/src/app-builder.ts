@@ -9,12 +9,33 @@ import { mapPostgresError } from './postgres-errors.js'
 import { logHttp } from './request-logger.js'
 import type { Router } from './router.js'
 import { makeHandlerCtx } from './rpc.js'
+import { readWorkfileBinary } from './workfile-binary.js'
 export interface AppDeps {
   deps: ServerDependencies
   router: Router
   buildId?: string
   webRoot?: string
 }
+
+export function contentDisposition(raw: string): string {
+  const withoutControls = [...raw]
+    .filter((character) => {
+      const code = character.codePointAt(0) ?? 0
+      return code > 0x1f && code !== 0x7f
+    })
+    .join('')
+  const filename = withoutControls
+    .replace(/[/\\]/g, '')
+    .replace(/\p{Cf}/gu, '')
+    .trim()
+  const safe = filename || 'download'
+  const encoded = encodeURIComponent([...safe].slice(0, 128).join('')).replace(
+    /['()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
+  return `inline; filename*=UTF-8''${encoded}`
+}
+
 export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
   const app = new Hono()
   app.use(
@@ -26,15 +47,22 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
       exposeHeaders: ['Content-Length'],
     }),
   )
-  const binaryResponse = (result: BinaryResult, requestId: string): Response =>
-    new Response(result.stream, {
+  const binaryResponse = (
+    result: BinaryResult,
+    requestId: string,
+    downloadFilename?: string,
+  ): Response => {
+    const headers: Record<string, string> = {
+      'content-type': result.mediaType,
+      'x-request-id': requestId,
+      'content-length': String(result.sizeBytes),
+    }
+    if (downloadFilename) headers['content-disposition'] = contentDisposition(downloadFilename)
+    return new Response(result.stream, {
       status: 200,
-      headers: {
-        'content-type': result.mediaType,
-        'x-request-id': requestId,
-        'content-length': String(result.sizeBytes),
-      },
+      headers,
     })
+  }
   app.get('/api/attachment/:date/:file', async (ctx) => {
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const value = `${ctx.req.param('date')}/${ctx.req.param('file')}`
@@ -49,6 +77,37 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         200,
       )
       return binaryResponse(result, requestId)
+    } catch (error) {
+      const mapped = mapPostgresError(error)
+      const rpcError =
+        mapped instanceof RpcError ? mapped : new RpcError('InternalError', 'Internal error')
+      const body =
+        rpcError.data === undefined
+          ? { code: rpcError.code, message: rpcError.message }
+          : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
+      const status = errorCodeToHttpStatus(rpcError.code)
+      logHttp(requestId, 'out', ctx.req.path, body, status)
+      return ctx.json(body as never, status as 400, { 'x-request-id': requestId })
+    }
+  })
+  app.get('/api/workfile/:computerId/:file', async (ctx) => {
+    const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
+    const value = `${ctx.req.param('computerId')}/${ctx.req.param('file')}`
+    logHttp(requestId, 'in', ctx.req.path, {})
+    try {
+      const result = await readWorkfileBinary(
+        makeHandlerCtx(deps, requestId),
+        value,
+        ctx.req.raw.signal,
+      )
+      logHttp(
+        requestId,
+        'out',
+        ctx.req.path,
+        { bytes: '[REDACTED]', sizeBytes: result.sizeBytes },
+        200,
+      )
+      return binaryResponse(result, requestId, result.filename)
     } catch (error) {
       const mapped = mapPostgresError(error)
       const rpcError =

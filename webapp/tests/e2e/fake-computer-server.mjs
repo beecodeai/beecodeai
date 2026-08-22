@@ -175,6 +175,16 @@ function sendAttachment(res) {
   res.end(body)
 }
 
+function sendBinary(res, contentType, body) {
+  res.writeHead(200, {
+    'content-type': contentType,
+    'content-length': body.length,
+    'access-control-allow-origin': '*',
+    'access-control-expose-headers': 'Content-Length',
+  })
+  res.end(body)
+}
+
 function send(res, status, value) {
   res.writeHead(status, {
     'content-type': 'application/json',
@@ -385,6 +395,26 @@ const server = http
       requestUrl.pathname === '/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
     ) {
       return sendAttachment(res)
+    }
+    if (taskSession && req.method === 'GET' && requestUrl.pathname === '/api/workfile/2/901.md') {
+      return sendBinary(
+        res,
+        'text/markdown; charset=utf-8',
+        Buffer.from(taskEventVersion > 1 ? '# 实时报告\n\n第二版内容' : '# 实时报告\n\n第一版内容'),
+      )
+    }
+    if (taskSession && req.method === 'GET' && requestUrl.pathname === '/api/workfile/2/902.png') {
+      return sendBinary(
+        res,
+        'image/png',
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      )
+    }
+    if (taskSession && req.method === 'GET' && requestUrl.pathname === '/api/workfile/2/903.png') {
+      return send(res, 404, { code: 'WorkfileUnavailable', message: 'Workfile is unavailable' })
     }
     if (req.method !== 'POST') {
       return send(res, 405, { code: 'MethodNotAllowed', message: 'POST only' })
@@ -604,7 +634,8 @@ const server = http
           authorId: 'boss',
           authorType: 'human',
           createdAt: 1,
-          content: 'central event one',
+          content:
+            'central event one\n\n[实时报告](mention://workfile/2/901.md)\n\n![实时截图](mention://workfile/2/902.png)\n\n![已删除截图](mention://workfile/2/903.png)',
         },
         ...(taskEventVersion > 1
           ? [

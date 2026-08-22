@@ -120,6 +120,52 @@ export class DaemonClient {
   ) {
     return this.call(endpoint, action, body, schema, requestId, signal, timeoutMs)
   }
+  async stream(
+    endpoint: string,
+    action: string,
+    body: unknown,
+    requestId: string,
+    externalSignal?: AbortSignal,
+  ): Promise<Response> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+    let response: Response
+    try {
+      response = await this.fetcher(`${endpoint.replace(/\/+$/, '')}/api/daemon/${action}`, {
+        method: 'POST',
+        redirect: 'error',
+        signal: externalSignal
+          ? AbortSignal.any([controller.signal, externalSignal])
+          : controller.signal,
+        headers: { 'content-type': 'application/json', 'x-request-id': requestId },
+        body: JSON.stringify(body),
+      })
+    } catch (error) {
+      if (controller.signal.aborted)
+        throw new DaemonClientError('DaemonTimeout', 'Daemon response headers timed out')
+      if (externalSignal?.aborted) throw error
+      throw new DaemonClientError('ComputerOffline', 'Daemon is unreachable')
+    } finally {
+      clearTimeout(timer)
+    }
+    if (!response.ok) {
+      let json: unknown
+      try {
+        json = await response.json()
+      } catch {
+        throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
+      }
+      const parsed = errorResponse.safeParse(json)
+      if (!parsed.success)
+        throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
+      throw new DaemonClientError('DaemonRpcError', parsed.data.message, {
+        status: response.status,
+        ...parsed.data,
+      })
+    }
+    this.onSuccess?.(endpoint.replace(/\/+$/, ''))
+    return response
+  }
   private async call<T>(
     endpoint: string,
     action: string,

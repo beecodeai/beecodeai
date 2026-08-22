@@ -53,6 +53,7 @@ export const ErrorCode = {
   CallbackNotFound: 'CallbackNotFound',
   StreamNotFound: 'StreamNotFound',
   InvalidFileType: 'InvalidFileType',
+  WorkfileUnavailable: 'WorkfileUnavailable',
 
   // Provider
   ProviderNotFound: 'ProviderNotFound',
@@ -157,6 +158,7 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   PullRequestViewFailed: 500,
   PullRequestMergeFailed: 500,
   InvalidFileType: 400,
+  WorkfileUnavailable: 404,
   SessionDead: 410,
   PayloadTooLarge: 413,
   CallbackTimeout: 504,

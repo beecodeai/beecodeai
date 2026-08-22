@@ -259,6 +259,25 @@ export const attachments = pgTable('attachments', {
   createdAt: timestamp('createdAt').notNull(),
 })
 
+export const workfiles = pgTable(
+  'workfiles',
+  {
+    id: id(),
+    computerId: integer('computerId').notNull(),
+    sourceTaskId: integer('sourceTaskId').notNull(),
+    sourceAgentId: integer('sourceAgentId').notNull(),
+    canonicalPath: text('canonicalPath').notNull(),
+    filename: text('filename').notNull(),
+    extension: text('extension').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+  },
+  (table) => [
+    index('idx_workfiles_computerId').on(table.computerId),
+    index('idx_workfiles_sourceTaskId').on(table.sourceTaskId),
+    index('idx_workfiles_sourceAgentId').on(table.sourceAgentId),
+  ],
+)
+
 export const collections = pgTable(
   'collections',
   {

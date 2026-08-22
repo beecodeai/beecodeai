@@ -14,6 +14,7 @@ import {
   handleRuntimeWorkerStartupResult,
 } from './handlers/runtime-worker'
 import { handleUsageGenerate } from './handlers/usage'
+import { createWorkfileHandlers, type WorkfileOperations } from './handlers/workfile'
 import { Methods } from './protocol'
 import { getResourceGuard } from './resources/resource-guard-singleton'
 import { Router } from './router'
@@ -29,6 +30,7 @@ export interface RouterSetupOptions {
   sessionManager?: SessionManager
   heavyOperations?: HeavyOperations
   pullRequestOperations?: PullRequestExecutionOperations
+  workfileOperations?: WorkfileOperations
 }
 
 const unavailable =
@@ -104,5 +106,13 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.runtimeWorker.bootstrap, handleRuntimeWorkerBootstrap)
   router.register(Methods.runtimeWorker.startupResult, handleRuntimeWorkerStartupResult)
   router.register(Methods.runtimeWorker.messageCommitted, handleRuntimeWorkerMessageCommitted)
+  const workfile = options.workfileOperations
+    ? createWorkfileHandlers(options.workfileOperations)
+    : {
+        validate: unavailable('workfile validation'),
+        read: unavailable('workfile read'),
+      }
+  router.register(Methods.workfile.validate, workfile.validate)
+  router.register(Methods.workfile.read, workfile.read)
   return router
 }

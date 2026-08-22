@@ -69,7 +69,7 @@ async function doUpload(filePath: string, services: CliCommandServices): Promise
   const form = new FormData()
   form.set('taskId', String(services.requireTaskId()))
   form.set('file', await openAsBlob(filePath, { type: mimeType }), fileName)
-  const result = await services.withServerAttachmentFetch(
+  const result = await services.withServerBinaryFetch(
     '/api/attachment/upload',
     { method: 'POST', body: form as unknown as BodyInit },
     async (response) => {
@@ -123,7 +123,7 @@ async function downloadAttachment(
   const targetDir = dirname(outputPath)
   const tempPath = join(targetDir, `.${basename(outputPath)}.beecodeai-${crypto.randomUUID()}.tmp`)
   try {
-    const result = await services.withServerAttachmentFetch(
+    const result = await services.withServerBinaryFetch(
       attachmentDownloadPath(attachmentRef),
       undefined,
       async (response) => {

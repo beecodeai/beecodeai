@@ -173,7 +173,7 @@ export class CliRuntime {
     return this.fetch(`${this.resolveServerBaseUrl()}${path}`, { ...init, headers })
   }
 
-  async withServerAttachmentFetch<T>(
+  async withServerBinaryFetch<T>(
     path: string,
     init: RequestInit | undefined,
     consume: (response: AttachmentFetchResponse) => Promise<T>,

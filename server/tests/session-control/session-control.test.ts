@@ -116,6 +116,50 @@ describe('typed daemon client', () => {
       new DaemonClient({ timeoutMs: 100 }).health(malformed, 1, 'instance-current', 'rid'),
     ).rejects.toBeInstanceOf(DaemonClientError)
   })
+
+  it('limits only Workfile response headers and returns the body stream without reading it', async () => {
+    let fetchSignal: AbortSignal | undefined
+    const client = new DaemonClient({
+      timeoutMs: 10,
+      fetch: (async (_input, init) => {
+        fetchSignal = init?.signal ?? undefined
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              controller.enqueue(new TextEncoder().encode('current'))
+              controller.close()
+            },
+          }),
+          { headers: { 'content-length': '7', 'content-type': 'text/plain' } },
+        )
+      }) as typeof fetch,
+    })
+
+    const response = await client.stream('http://daemon.test', 'workfile/read', {}, 'rid')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(fetchSignal?.aborted).toBe(false)
+    expect(response.bodyUsed).toBe(false)
+    expect(await response.text()).toBe('current')
+    expect(response.bodyUsed).toBe(true)
+  })
+
+  it('propagates caller cancellation to an active Workfile relay', async () => {
+    let fetchSignal: AbortSignal | undefined
+    const caller = new AbortController()
+    const client = new DaemonClient({
+      timeoutMs: 100,
+      fetch: (async (_input, init) => {
+        fetchSignal = init?.signal ?? undefined
+        return new Response(new ReadableStream<Uint8Array>())
+      }) as typeof fetch,
+    })
+
+    await client.stream('http://daemon.test', 'workfile/read', {}, 'rid', caller.signal)
+    caller.abort('client disconnected')
+
+    expect(fetchSignal?.aborted).toBe(true)
+  })
 })
 
 type CoordinatorFixture = {

@@ -1,6 +1,8 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Download, MoreHorizontal } from 'lucide-react'
+import { useState } from 'react'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
+import { fileResourceKind } from '@/utils/file-resource-url'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { canDownloadPreviewUrl, downloadPreviewFile } from './download-preview-file'
 
@@ -58,6 +60,7 @@ export function ImagePreviewContent({
   onClose,
 }: ImagePreviewContentProps) {
   const title = alt?.trim() || '图片预览'
+  const [unavailable, setUnavailable] = useState(false)
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-black/95">
@@ -68,45 +71,54 @@ export function ImagePreviewContent({
         actions={<ImagePreviewActions attachmentSrc={attachmentSrc} filename={title} />}
       />
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
-        <TransformWrapper
-          key={url}
-          initialScale={1}
-          minScale={0.5}
-          maxScale={4}
-          doubleClick={{ mode: 'toggle' }}
-          pinch={{ step: 5 }}
-          wheel={{ step: 0.1 }}
-        >
-          {({ resetTransform }) => (
-            <div
-              className="flex h-full w-full items-center justify-center"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) {
-                  resetTransform()
-                  onClose()
-                }
-              }}
-            >
-              <TransformComponent
-                wrapperStyle={{ width: '100%', height: '100%' }}
-                contentStyle={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
+        {unavailable ? (
+          <p className="text-sm text-white/70">工作区文件当前不可用</p>
+        ) : (
+          <TransformWrapper
+            key={url}
+            initialScale={1}
+            minScale={0.5}
+            maxScale={4}
+            doubleClick={{ mode: 'toggle' }}
+            pinch={{ step: 5 }}
+            wheel={{ step: 0.1 }}
+          >
+            {({ resetTransform }) => (
+              <div
+                className="flex h-full w-full items-center justify-center"
+                onClick={(event) => {
+                  if (event.target === event.currentTarget) {
+                    resetTransform()
+                    onClose()
+                  }
                 }}
               >
-                <img
-                  src={url}
-                  alt={alt ?? '预览'}
-                  className="max-h-full max-w-full select-none object-contain"
-                  draggable={false}
-                />
-              </TransformComponent>
-            </div>
-          )}
-        </TransformWrapper>
+                <TransformComponent
+                  wrapperStyle={{ width: '100%', height: '100%' }}
+                  contentStyle={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <img
+                    src={url}
+                    alt={alt ?? '预览'}
+                    className="max-h-full max-w-full select-none object-contain"
+                    draggable={false}
+                    onError={
+                      fileResourceKind(attachmentSrc) === 'workfile'
+                        ? () => setUnavailable(true)
+                        : undefined
+                    }
+                  />
+                </TransformComponent>
+              </div>
+            )}
+          </TransformWrapper>
+        )}
       </div>
     </div>
   )
