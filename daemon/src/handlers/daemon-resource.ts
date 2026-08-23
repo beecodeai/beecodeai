@@ -82,7 +82,12 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   // Ready states mean working ownership rather than fallback.
   const rawReason = resourceGuard.fallbackReason
   const fallbackReason: string | null =
-    rawReason && rawReason !== 'cgroup-ready' && rawReason !== 'pgid-ready' ? rawReason : null
+    rawReason &&
+    rawReason !== 'cgroup-ready' &&
+    rawReason !== 'pgid-ready' &&
+    rawReason !== 'windows-ready'
+      ? rawReason
+      : null
 
   // per-session memory max (same formula as ResourceGuard.writeDefaultLimits)
   const sessionMemMaxPercent = (daemonMemMax * getSessionMemoryMaxOfDaemonPercent()) / 100

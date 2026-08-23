@@ -27,13 +27,13 @@ export interface RuntimeResourceScope {
   /** 等待 ownership boundary 内所有进程退出。true 表示 timeout 内已清空。 */
   waitUntilEmpty(timeoutMs: number): Promise<boolean>
 
-  /** 轮询 cgroup.events populated=0 后删除 cgroup 目录。signal 用于 daemon shutdown 时提前退出，不设硬超时确保杀干净 */
+  /** 确认 ownership boundary 已清空并释放平台资源。signal 用于 daemon shutdown 时提前退出。 */
   close(signal?: AbortSignal): Promise<void>
 
   /** 检查 scope 是否仍可用或仍持有活进程，用于幂等复用前的防 stale 检查。 */
   isAlive(): Promise<boolean>
 
-  /** 读取 session cgroup 的 cpu.max，返回 { quota, period, isMax } */
+  /** 读取 session CPU 配额；不支持统计的平台返回 isMax=true。 */
   readCpuMax(): Promise<{ quota: number; period: number; isMax: boolean }>
 }
 

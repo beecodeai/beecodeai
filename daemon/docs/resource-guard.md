@@ -2,7 +2,7 @@
 
 ## 概述
 
-daemon 在 Linux 通过 cgroup v2 对每个 Agent Session 进行资源隔离（CPU/内存/IO/进程数），在 macOS 通过独立 PGID scope 管理 Worker/Runtime 进程树，并具备统一 kill/close ownership。P4 在 Linux 资源统计基础上增加了 API 可观测性（`daemon/resource`）和前端资源管理界面。
+daemon 在 Linux 通过 cgroup v2 对每个 Agent Session 进行资源隔离（CPU/内存/IO/进程数），在 macOS 通过独立 PGID scope、在 Windows 通过 native worker host 已有的 Job Object 管理 Worker/Runtime 进程树，并具备统一 kill/close ownership。P4 在 Linux 资源统计基础上增加了 API 可观测性（`daemon/resource`）和前端资源管理界面。
 
 ### 核心机制
 
@@ -10,6 +10,7 @@ daemon 在 Linux 通过 cgroup v2 对每个 Agent Session 进行资源隔离（C
 |------|------|
 | **cgroup 隔离** | 每个 session 创建独立 cgroup，限制 CPU/内存/pids |
 | **macOS PGID ownership** | detached Worker 作为进程组长，scope 通过负 PGID 统一 kill 和清理 |
+| **Windows Job ownership** | native worker host 持有 `KILL_ON_JOB_CLOSE` Job，scope 终止 host 即回收 Worker/Runtime 子树 |
 | **自动熔断** | 3s 采样 → 检测异常 → interrupt → grace → kill |
 | **熔断维度** | CPU（持续满载+限流）、内存（sessions PSI 超阈值）、IO（sessions PSI 超阈值）、pids（接近上限） |
 | **API 可观测** | `daemon/resource` 查看全局 + per-session 资源状态 |
@@ -65,7 +66,9 @@ beecodeai heavy stop <name>           # 停止
 
 macOS 不使用 cgroup：ResourceGuard 创建 PGID scope，支持 `attachPid`、整组 hard kill 和空组确认，但不提供 CPU/内存/IO 统计。只有 `kill(-pgid, 0)` 返回 `ESRCH` 才表示已清空；`EPERM` 和未知错误会直接暴露。
 
-Linux cgroup v2 不可用（cgroup v1 / 未 delegate）、Windows 或未知平台时，系统降级为 Noop 模式：
+Windows 不使用 cgroup：ResourceGuard 记录 worker gate 上报的 native host PID。终止该 host 会关闭其 Job handle，由 Windows 的 `KILL_ON_JOB_CLOSE` 原子回收 Job 内 Worker 和 Runtime 后代；scope 以 host PID 消失确认 ownership 已释放，但不提供 CPU/内存/IO 统计。
+
+Linux cgroup v2 不可用（cgroup v1 / 未 delegate）、显式禁用资源保护或未知平台时，系统降级为 Noop 模式：
 - 不创建 session cgroup，无资源隔离
 - API 返回 `isolation: 'noop'` + 降级原因
 - 前端标注「未隔离」

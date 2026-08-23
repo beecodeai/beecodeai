@@ -2,7 +2,8 @@
  * ResourceGuard — 环境探测 + session scope 工厂
  *
  * 启动时探测 cgroup 环境，创建 session 级资源管控 scope。
- * Linux 使用 cgroup v2，macOS 使用 PGID ownership scope；不可用时降级为 NoopResourceScope。
+ * Linux 使用 cgroup v2，macOS 使用 PGID ownership scope，Windows 使用 native host Job
+ * ownership scope；不可用时降级为 NoopResourceScope。
  *
  * 资源限额采用百分比配置，运行时按本机 /proc/meminfo + nproc 换算为绝对值。
  * - daemon 级：CPUQuota=80%, MemoryHigh=70%, MemoryMax=80%
@@ -28,6 +29,7 @@ import { createNoopScope } from './noop-scope'
 import { ProcessGroupResourceScope } from './process-group-scope'
 import { computeCpuMax, computeMemoryBytes, getSystemInfo } from './system-info'
 import { enableSubtreeControl, safeSessionId } from './utils'
+import { WindowsNativeHostResourceScope } from './windows-native-host-scope'
 
 /** 系统 cgroup v2 挂载点 */
 const CGROUP_ROOT = '/sys/fs/cgroup'
@@ -46,7 +48,8 @@ export class ResourceGuard {
   private readonly _scopes = new Map<number, RuntimeResourceScope>()
   private _isReady = false
   private _sessionsReady = false
-  private _fallbackReason: FallbackReason | 'cgroup-ready' | 'pgid-ready' | null = null
+  private _fallbackReason: FallbackReason | 'cgroup-ready' | 'pgid-ready' | 'windows-ready' | null =
+    null
 
   constructor(delegatedRoot?: string, options: { readonly platform?: NodeJS.Platform } = {}) {
     this.delegatedRoot = delegatedRoot || ''
@@ -91,7 +94,7 @@ export class ResourceGuard {
 
   /** 获取当前环境的资源管控能力声明 */
   getCapabilities(): RuntimeCapabilities {
-    if (this._fallbackReason === 'pgid-ready') {
+    if (this._fallbackReason === 'pgid-ready' || this._fallbackReason === 'windows-ready') {
       return {
         processIsolation: 'attach-pid',
         hardKill: true,
@@ -122,7 +125,9 @@ export class ResourceGuard {
    *
    * @returns ready 状态表示平台 ownership 可用；否则返回降级原因
    */
-  async detectEnvironment(): Promise<FallbackReason | 'cgroup-ready' | 'pgid-ready'> {
+  async detectEnvironment(): Promise<
+    FallbackReason | 'cgroup-ready' | 'pgid-ready' | 'windows-ready'
+  > {
     // 显式禁用
     if (EXPLICIT_DISABLE) {
       this._fallbackReason = 'dev-explicit-disable'
@@ -134,7 +139,12 @@ export class ResourceGuard {
       return this._fallbackReason
     }
 
-    // 非 Linux/macOS
+    if (this.platform === 'win32') {
+      this._fallbackReason = 'windows-ready'
+      return this._fallbackReason
+    }
+
+    // 非 Linux/macOS/Windows
     if (this.platform !== 'linux') {
       this._fallbackReason = 'non-linux'
       return this._fallbackReason
@@ -193,6 +203,12 @@ export class ResourceGuard {
 
     if (this._fallbackReason === 'pgid-ready') {
       const scope = new ProcessGroupResourceScope(sessionId)
+      this._scopes.set(sessionId, scope)
+      return scope
+    }
+
+    if (this._fallbackReason === 'windows-ready') {
+      const scope = new WindowsNativeHostResourceScope(sessionId)
       this._scopes.set(sessionId, scope)
       return scope
     }

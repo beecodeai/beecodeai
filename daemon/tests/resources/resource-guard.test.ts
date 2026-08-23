@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ProcessGroupResourceScope } from '../../src/resources/process-group-scope'
 import { ResourceGuard } from '../../src/resources/resource-guard'
+import { WindowsNativeHostResourceScope } from '../../src/resources/windows-native-host-scope'
 
 describe('ResourceGuard', () => {
   let tmpRoot: string
@@ -167,6 +168,14 @@ describe('ResourceGuard', () => {
       await expect(guard.createScope(1009)).resolves.toBeInstanceOf(ProcessGroupResourceScope)
       expect(guard.fallbackReason).toBe('pgid-ready')
     })
+
+    it('returns windows-ready when native host ownership is available', async () => {
+      const guard = new ResourceGuard(tmpRoot, { platform: 'win32' })
+
+      await expect(guard.detectEnvironment()).resolves.toBe('windows-ready')
+      await expect(guard.createScope(1010)).resolves.toBeInstanceOf(WindowsNativeHostResourceScope)
+      expect(guard.fallbackReason).toBe('windows-ready')
+    })
   })
 
   describe('getCapabilities', () => {
@@ -203,8 +212,19 @@ describe('ResourceGuard', () => {
       })
     })
 
-    it('keeps unknown non-Linux platforms on the explicit Noop degradation path', async () => {
+    it('declares attach and hard-kill support without resource stats on Windows', async () => {
       const guard = new ResourceGuard(tmpRoot, { platform: 'win32' })
+      await guard.createScope(1010)
+
+      expect(guard.getCapabilities()).toEqual({
+        processIsolation: 'attach-pid',
+        hardKill: true,
+        resourceStats: false,
+      })
+    })
+
+    it('keeps unknown non-Linux platforms on the explicit Noop degradation path', async () => {
+      const guard = new ResourceGuard(tmpRoot, { platform: 'freebsd' })
       const scope = await guard.createScope(1009)
 
       expect(scope).not.toBeInstanceOf(ProcessGroupResourceScope)
