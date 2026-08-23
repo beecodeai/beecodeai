@@ -1,10 +1,9 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { runAgentSelfTest } from './agent-self-test.js'
 import { BuildIdSchema } from './build-id-format.js'
 import {
   assertComputer,
-  getRow,
   IdSchema,
   objectNotFound,
   parse,
@@ -12,7 +11,7 @@ import {
   sql,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
-import { computers, sessions } from './db/schema.js'
+import { agents, computers, sessions } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
@@ -202,7 +201,12 @@ const providerSelfTest: RpcHandler = async (_ctx, raw) => {
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ agentId: IdSchema }).strict(), raw)
-  if (!getRow(sql(ctx), 'agents', p.agentId)) objectNotFound('agent', p.agentId)
+  const [agent] = await sql(ctx)
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.id, p.agentId), isNull(agents.acceptanceRunId)))
+    .limit(1)
+  if (!agent) objectNotFound('agent', p.agentId)
   return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))
 }
 export function registerTransientRoutes(register: Register) {

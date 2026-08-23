@@ -1,4 +1,4 @@
-import { arrayContains, asc, eq, isNull, or } from 'drizzle-orm'
+import { and, arrayContains, asc, eq, isNull, or } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   assertComputer,
@@ -17,6 +17,20 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
 
 const NullableIdSchema = IdSchema.nullable()
+
+function publicAgentRow<T extends { acceptanceRunId: number | null }>(row: T) {
+  const { acceptanceRunId: _acceptanceRunId, ...publicRow } = row
+  return publicRow
+}
+
+async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
+  const [row] = await orm
+    .select()
+    .from(agents)
+    .where(and(eq(agents.id, id), isNull(agents.acceptanceRunId)))
+    .limit(1)
+  return row
+}
 
 const agentCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
@@ -52,7 +66,7 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
       })
       .returning()
     if (!created) throw new Error('Agent insert returned no row')
-    return created
+    return publicAgentRow(created)
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -60,17 +74,20 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
 
 const agentList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
+  const rows = await db(ctx)
+    .select()
+    .from(agents)
+    .where(isNull(agents.acceptanceRunId))
+    .orderBy(isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id))
   return {
-    items: await db(ctx)
-      .select()
-      .from(agents)
-      .orderBy(isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id)),
+    items: rows.map(publicAgentRow),
   }
 }
 
 const agentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  return (await getRow(db(ctx), 'agents', p.id)) ?? objectNotFound('agent', p.id)
+  const row = await ordinaryAgent(db(ctx), p.id)
+  return row ? publicAgentRow(row) : objectNotFound('agent', p.id)
 }
 
 const agentUpdate: RpcHandler = async (ctx, raw) => {
@@ -92,7 +109,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
       fields: ['computerId', 'runtimeType'],
     })
   const orm = db(ctx)
-  if (!(await getRow(orm, 'agents', p.id))) objectNotFound('agent', p.id)
+  if (!(await ordinaryAgent(orm, p.id))) objectNotFound('agent', p.id)
   if (p.providerId && !(await getRow(orm, 'modelProviders', p.providerId)))
     objectNotFound('modelProvider', p.providerId)
   if (
@@ -114,9 +131,9 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
         ...(p.order !== undefined ? { order: p.order } : {}),
         updatedAt: now(),
       })
-      .where(eq(agents.id, p.id))
+      .where(and(eq(agents.id, p.id), isNull(agents.acceptanceRunId)))
       .returning()
-    return updated ?? objectNotFound('agent', p.id)
+    return updated ? publicAgentRow(updated) : objectNotFound('agent', p.id)
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -125,7 +142,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
 const agentDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const orm = db(ctx)
-  if (!(await getRow(orm, 'agents', p.id))) objectNotFound('agent', p.id)
+  if (!(await ordinaryAgent(orm, p.id))) objectNotFound('agent', p.id)
   const [taskUse, sessionUse, memoryUse] = await Promise.all([
     orm
       .select({ id: tasks.id })
@@ -152,13 +169,13 @@ const agentDelete: RpcHandler = async (ctx, raw) => {
       objectType: 'agent',
       objectId: p.id,
     })
-  await orm.delete(agents).where(eq(agents.id, p.id))
+  await orm.delete(agents).where(and(eq(agents.id, p.id), isNull(agents.acceptanceRunId)))
   return { deleted: true }
 }
 
 const agentCopy: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, name: NameSchema, computerId: IdSchema }), raw)
-  const source = await getRow(db(ctx), 'agents', p.id)
+  const source = await ordinaryAgent(db(ctx), p.id)
   if (!source) objectNotFound('agent', p.id)
   return agentCreate(ctx, {
     name: p.name,

@@ -57,7 +57,13 @@ describe('registerComputer', () => {
       computerId: 356799,
       daemonUrl: `http://${host}:9690`,
     })
-    expect(seen).toEqual({ computerId: 356799, instanceId, daemonUrl: `http://${host}:9690` })
+    expect(seen).toEqual({
+      computerId: 356799,
+      instanceId,
+      daemonUrl: `http://${host}:9690`,
+      platform: process.platform,
+      arch: process.arch,
+    })
   })
   it('sends only the approved body and accepts strict success', async () => {
     let seen: unknown
@@ -85,7 +91,13 @@ describe('registerComputer', () => {
     expect(seen).toEqual({
       url: '/api/daemon/computer/register',
       method: 'POST',
-      body: { computerId: 356799, instanceId, daemonUrl: 'http://127.0.0.1:9690' },
+      body: {
+        computerId: 356799,
+        instanceId,
+        daemonUrl: 'http://127.0.0.1:9690',
+        platform: process.platform,
+        arch: process.arch,
+      },
     })
   })
   it('classifies only structured errors and does not follow redirects', async () => {

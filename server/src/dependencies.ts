@@ -1,5 +1,9 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { createAcceptanceControlPlane } from './acceptance-composition.js'
+import type { AcceptanceEngine } from './acceptance-engine.js'
+import type { AcceptanceProductClient } from './acceptance-product-client.js'
+import type { AcceptanceService } from './acceptance-service.js'
 import { Cleaner } from './cleaner.js'
 import { CommittedChangePublisher } from './committed-changes.js'
 import { ComputerReachabilityService } from './computer-reachability.js'
@@ -28,6 +32,7 @@ export interface ServerDependencyOptions {
   searchSyncIntervalMs?: number
   searchRequestTimeoutMs?: number
   searchTaskTimeoutMs?: number
+  buildId?: string
 }
 export interface ServerDependencies {
   readonly db: ServerDatabase
@@ -44,6 +49,9 @@ export interface ServerDependencies {
   readonly committedChanges: CommittedChangePublisher
   readonly cleaner: Cleaner
   readonly search: SearchSystem
+  readonly acceptanceEngine: AcceptanceEngine
+  readonly acceptanceProductClient: AcceptanceProductClient
+  readonly acceptance: AcceptanceService
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -120,6 +128,11 @@ export function createServerDependencies(
       requestTimeoutMs: options.searchRequestTimeoutMs ?? 5_000,
       taskTimeoutMs: options.searchTaskTimeoutMs ?? 300_000,
     })
+  const acceptance = createAcceptanceControlPlane({
+    db: db.orm,
+    daemonClient,
+    ...(options.buildId ? { serverBuildId: options.buildId } : {}),
+  })
   return {
     db,
     publicUrl,
@@ -135,5 +148,8 @@ export function createServerDependencies(
     committedChanges,
     cleaner,
     search,
+    acceptanceEngine: acceptance.engine,
+    acceptanceProductClient: acceptance.productClient,
+    acceptance: acceptance.service,
   }
 }

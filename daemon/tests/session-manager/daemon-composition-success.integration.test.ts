@@ -578,6 +578,8 @@ describe('successful production Daemon Session composition', () => {
             computerId: 859458,
             instanceId: expect.any(String),
             daemonUrl: `http://127.0.0.1:${daemonPort}`,
+            platform: process.platform,
+            arch: process.arch,
           },
         },
       ])

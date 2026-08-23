@@ -130,6 +130,11 @@ it('resolves request authors and creates the singleton system-test repo with Dri
   const sessionContext = Buffer.from(
     JSON.stringify({ sessionId: session!.id, agentId: agent.id, taskId: task!.id }),
   ).toString('base64url')
+  await expect(resolveRequestAuthor({ ...ctx, sessionContext: undefined })).resolves.toEqual({
+    type: 'human',
+    id: null,
+    taskId: null,
+  })
   await expect(resolveRequestAuthor({ ...ctx, sessionContext })).resolves.toEqual({
     type: 'agent',
     id: agent.id,

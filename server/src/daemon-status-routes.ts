@@ -1,6 +1,9 @@
 import { z } from 'zod'
 import { IdSchema, parse, type Register } from './business-shared.js'
-import { DaemonRegistrationSchema, ensureHeartbeatRegistration } from './computer-registration.js'
+import {
+  DaemonHeartbeatRegistrationSchema,
+  ensureHeartbeatRegistration,
+} from './computer-registration.js'
 import type { RpcHandler } from './rpc.js'
 
 const observedStatus = z.enum([
@@ -15,7 +18,7 @@ const observedStatus = z.enum([
 
 const heartbeat: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    DaemonRegistrationSchema.extend({
+    DaemonHeartbeatRegistrationSchema.extend({
       reportSeq: z.number().int().positive().safe(),
       sessions: z.array(
         z.object({
