@@ -347,7 +347,7 @@ export async function createPerSessionServer(
   const invocation = buildRuntimeSpawnInvocation(options.executable, args, { env })
   const proc: ChildProcess = spawn(invocation.executable, invocation.args, {
     ...(options.cwd ? { cwd: options.cwd } : {}),
-    detached: true,
+    detached: process.platform !== 'win32',
     env,
     stdio: 'pipe',
   })
@@ -588,9 +588,9 @@ async function waitForHealth(url: string, timeoutMs: number): Promise<boolean> {
   return false
 }
 
-/** MiMo's launcher execs a child binary; signal the detached group so no server child is orphaned. */
+/** POSIX owns a detached group; Windows keeps the shim in the native host Job. */
 function killCustomServerProcessGroup(proc: ChildProcess, signal: NodeJS.Signals): void {
-  if (proc.pid === undefined) {
+  if (process.platform === 'win32' || proc.pid === undefined) {
     proc.kill(signal)
     return
   }

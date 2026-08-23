@@ -12,6 +12,7 @@
     "build:production": "node scripts/build-production.mjs",
     "benchmark:cli-startup": "node scripts/benchmark-cli-startup.mjs",
     "start": "tsx src/index.ts",
+    "postinstall": "node scripts/patch-qwen-sdk.mjs",
     "dev": "tsx watch src/index.ts",
     "dev:configure": "tsx scripts/dev-configure.ts",
     "test": "npm run test:full",

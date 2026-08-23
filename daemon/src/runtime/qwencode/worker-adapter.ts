@@ -14,13 +14,14 @@ const STARTUP_CLOSE_TIMEOUT_MS = 500
 
 function resolveQwenSdkExecutable(executable: string): string {
   if (!['.bat', '.cmd'].includes(win32.extname(executable).toLowerCase())) return executable
-  return win32.join(
+  const entrypoint = win32.join(
     win32.dirname(executable),
     'node_modules',
     '@qwen-code',
     'qwen-code',
     'cli-entry.js',
   )
+  return `node:${entrypoint}`
 }
 
 function assertCompleteProtocolConfig(env: Record<string, string>): void {

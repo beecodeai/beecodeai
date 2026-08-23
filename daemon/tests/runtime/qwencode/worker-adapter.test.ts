@@ -64,7 +64,7 @@ describe('createQwenWorkerSession', () => {
       prompt: expect.anything(),
       options: expect.objectContaining({
         pathToQwenExecutable:
-          'C:\\Users\\tester\\AppData\\Roaming\\npm\\node_modules\\@qwen-code\\qwen-code\\cli-entry.js',
+          'node:C:\\Users\\tester\\AppData\\Roaming\\npm\\node_modules\\@qwen-code\\qwen-code\\cli-entry.js',
       }),
     })
   })
