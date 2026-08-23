@@ -17,7 +17,20 @@ export type RuntimeMessage =
   | { type: 'text'; content: string }
   | { type: 'user_text'; content: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
-  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
+  | {
+      type: 'tool_result'
+      tool_use_id: string
+      content:
+        | string
+        | Array<
+            | { type: 'text'; text: string }
+            | {
+                type: 'image'
+                source: { type: 'base64'; data: string; mediaType: string }
+              }
+          >
+      is_error?: boolean
+    }
   | { type: 'result'; status: 'success' | 'error'; text: string; usage?: unknown }
   | { type: 'interrupted' }
   | { type: 'init'; sessionId: string; model: string }

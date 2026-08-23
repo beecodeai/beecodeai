@@ -141,27 +141,163 @@ describe('PiRuntimeSession', () => {
       await s.close()
     })
 
-    it('agent_start → system init', async () => {
+    it('agent_start stays raw without a fabricated init message', async () => {
       const { session, emit } = makeMockAgentSession()
       const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       emit({ type: 'agent_start' })
       setTimeout(() => s.close(), 30)
-      expect((await p).length).toBeGreaterThanOrEqual(1)
+      const outputs = await p
+      expect(outputs).toHaveLength(1)
+      expect(outputs[0]).toMatchObject({ raw: { type: 'agent_start' }, normalized: [] })
     })
 
-    it('agent_settled → terminated', async () => {
+    it('idle agent_settled stays raw without a fabricated status message', async () => {
       const { session, emit } = makeMockAgentSession()
       const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       emit({ type: 'agent_settled' })
       setTimeout(() => s.close(), 30)
-      const msgs = (await p).flatMap(
-        (o) => (o as { normalized: Array<{ type: string }> }).normalized,
-      )
-      expect(msgs.some((m) => m.type === 'system')).toBe(true)
+      const outputs = await p
+      expect(outputs).toHaveLength(1)
+      expect(outputs[0]).toMatchObject({ raw: { type: 'agent_settled' }, normalized: [] })
+    })
+
+    it('emits one business result only when an active run becomes settled', async () => {
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+      const iterator = s.messages()
+      await s.prompt({ text: 'run tools' })
+
+      emit({ type: 'turn_end', message: { stopReason: 'toolUse', usage: { total: 10 } } })
+      await expect(iterator.next()).resolves.toMatchObject({
+        value: { raw: { type: 'turn_end' }, normalized: [] },
+      })
+
+      emit({ type: 'turn_end', message: { stopReason: 'stop', usage: { total: 20 } } })
+      await expect(iterator.next()).resolves.toMatchObject({
+        value: { raw: { type: 'turn_end' }, normalized: [] },
+      })
+
+      emit({ type: 'agent_settled' })
+      const settled = await iterator.next()
+      expect(settled.value).toMatchObject({
+        raw: { type: 'agent_settled' },
+        normalized: [
+          {
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            result: 'stop',
+            usage: { total: 20 },
+          },
+        ],
+      })
+
+      await s.close()
+      await iterator.return()
+    })
+
+    it('uses the final turn error when the active run settles', async () => {
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+      const iterator = s.messages()
+      await s.prompt({ text: 'fail' })
+      emit({
+        type: 'turn_end',
+        message: { stopReason: 'error', errorMessage: 'rate limit', usage: { total: 9 } },
+      })
+      await iterator.next()
+
+      emit({ type: 'agent_settled' })
+      const settled = await iterator.next()
+      expect(settled.value).toMatchObject({
+        normalized: [
+          {
+            type: 'result',
+            subtype: 'error_during_execution',
+            is_error: true,
+            result: 'rate limit',
+            errors: ['rate limit'],
+            usage: { total: 9 },
+          },
+        ],
+      })
+
+      await s.close()
+      await iterator.return()
+    })
+
+    it('does not carry error or usage into the next run', async () => {
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+      const iterator = s.messages()
+
+      await s.prompt({ text: 'first run' })
+      emit({
+        type: 'turn_end',
+        message: { stopReason: 'error', errorMessage: 'first run failed', usage: { total: 17 } },
+      })
+      await iterator.next()
+      emit({ type: 'agent_settled' })
+      await expect(iterator.next()).resolves.toMatchObject({
+        value: {
+          normalized: [
+            {
+              type: 'result',
+              subtype: 'error_during_execution',
+              result: 'first run failed',
+              usage: { total: 17 },
+            },
+          ],
+        },
+      })
+
+      await s.prompt({ text: 'second run' })
+      emit({ type: 'agent_settled' })
+      const secondSettled = await iterator.next()
+      const secondResult = secondSettled.value?.normalized[0] as Record<string, unknown>
+      expect(secondResult).toMatchObject({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'completed',
+      })
+      expect(secondResult.usage).toBeUndefined()
+      expect(secondResult).not.toHaveProperty('errors')
+
+      await s.close()
+      await iterator.return()
+    })
+
+    it('does not carry interrupt state into the next run', async () => {
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+      const iterator = s.messages()
+
+      await s.prompt({ text: 'interrupt this run' })
+      await s.interrupt()
+      emit({ type: 'agent_settled' })
+      await expect(iterator.next()).resolves.toMatchObject({
+        value: { normalized: [{ type: 'result', terminal_reason: 'aborted_streaming' }] },
+      })
+
+      await s.prompt({ text: 'next run' })
+      emit({ type: 'agent_settled' })
+      const nextSettled = await iterator.next()
+      const nextResult = nextSettled.value?.normalized[0] as Record<string, unknown>
+      expect(nextResult).toMatchObject({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'completed',
+      })
+      expect(nextResult).not.toHaveProperty('terminal_reason')
+
+      await s.close()
+      await iterator.return()
     })
 
     it('agent_end 无 normalized 但有 raw', async () => {
@@ -248,6 +384,7 @@ describe('PiRuntimeSession', () => {
       emit({
         type: 'message_end',
         message: {
+          role: 'assistant',
           content: [
             { type: 'thinking', thinking: '思考' },
             { type: 'text', text: '回复' },
@@ -269,7 +406,7 @@ describe('PiRuntimeSession', () => {
       const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
-      const fullMessage = { content: [{ type: 'text', text: '完整' }] }
+      const fullMessage = { role: 'assistant', content: [{ type: 'text', text: '完整' }] }
       emit({ type: 'message_end', message: fullMessage })
       setTimeout(() => s.close(), 20)
       const msgs = await p
@@ -292,7 +429,7 @@ describe('PiRuntimeSession', () => {
         type: 'tool_execution_end',
         toolCallId: 'c1',
         toolName: 'bash',
-        result: 'ok',
+        result: { content: [{ type: 'text', text: 'ok' }] },
         isError: false,
       })
       setTimeout(() => s.close(), 20)
@@ -310,6 +447,38 @@ describe('PiRuntimeSession', () => {
       const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       await s.interrupt()
       expect(mocks.abort).toHaveBeenCalled()
+    })
+
+    it('emits the canonical interrupted result at agent_settled', async () => {
+      const { session, mocks, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+      const iterator = s.messages()
+      await s.prompt({ text: 'long turn' })
+
+      await s.interrupt()
+      expect(mocks.abort).toHaveBeenCalledOnce()
+      emit({
+        type: 'turn_end',
+        message: { stopReason: 'aborted', errorMessage: 'User aborted' },
+      })
+      await iterator.next()
+      emit({ type: 'agent_settled' })
+
+      await expect(iterator.next()).resolves.toMatchObject({
+        value: {
+          normalized: [
+            {
+              type: 'result',
+              subtype: 'success',
+              is_error: false,
+              terminal_reason: 'aborted_streaming',
+            },
+          ],
+        },
+      })
+
+      await s.close()
+      await iterator.return()
     })
   })
 
