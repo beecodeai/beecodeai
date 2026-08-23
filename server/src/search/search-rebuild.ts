@@ -1,0 +1,134 @@
+import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm'
+import type { ServerOrm } from '../db/database.js'
+import { repos, searchRebuilds, taskEvents, tasks } from '../db/schema.js'
+import { eventSearchDocument, type SearchDocument, taskSearchDocument } from './search-documents.js'
+import type { SearchIndexClient } from './search-service.js'
+
+export async function runSearchRebuild(
+  db: ServerOrm,
+  client: SearchIndexClient,
+  operation: typeof searchRebuilds.$inferSelect,
+  now: () => number,
+): Promise<void> {
+  const buildIndex = `tasks_build_${operation.id}`
+  try {
+    await db
+      .update(searchRebuilds)
+      .set({ status: 'running', phase: 'bulk', startedAt: now(), updatedAt: now() })
+      .where(eq(searchRebuilds.id, operation.id))
+    const [boundary] = await db
+      .select({ maxTaskId: sql<number>`coalesce(max(${tasks.id}), 0)::integer` })
+      .from(tasks)
+      .innerJoin(repos, eq(repos.id, tasks.repoId))
+      .where(ne(repos.repoType, 'systemTest'))
+    const maxTaskId = boundary?.maxTaskId ?? 0
+    const [total] = await db
+      .select({ count: sql<number>`count(*)::integer` })
+      .from(tasks)
+      .innerJoin(repos, eq(repos.id, tasks.repoId))
+      .where(and(ne(repos.repoType, 'systemTest'), lte(tasks.id, maxTaskId)))
+    await db
+      .update(searchRebuilds)
+      .set({ totalTasks: total?.count ?? 0, updatedAt: now() })
+      .where(eq(searchRebuilds.id, operation.id))
+
+    if (await client.indexExists(buildIndex)) await client.deleteIndex(buildIndex)
+    await client.createIndex(buildIndex)
+    await client.updateSettings(buildIndex)
+
+    let cursor = 0
+    let processedTasks = 0
+    let indexedDocuments = 0
+    while (cursor < maxTaskId) {
+      const taskRows = await db
+        .select({
+          id: tasks.id,
+          repoId: tasks.repoId,
+          title: tasks.title,
+          description: tasks.description,
+        })
+        .from(tasks)
+        .innerJoin(repos, eq(repos.id, tasks.repoId))
+        .where(
+          and(gt(tasks.id, cursor), lte(tasks.id, maxTaskId), ne(repos.repoType, 'systemTest')),
+        )
+        .orderBy(asc(tasks.id))
+        .limit(100)
+      if (taskRows.length === 0) break
+      const taskIds = taskRows.map((task) => task.id)
+      const eventRows = await db.execute<{
+        id: number
+        taskId: number
+        content: string
+      }>(sql`
+        SELECT ranked.id, ranked."taskId", ranked.content
+        FROM (
+          SELECT
+            ${taskEvents.id} AS id,
+            ${taskEvents.taskId} AS "taskId",
+            ${taskEvents.content} AS content,
+            row_number() OVER (
+              PARTITION BY ${taskEvents.taskId}
+              ORDER BY ${taskEvents.id}
+            ) AS ordinal
+          FROM ${taskEvents}
+          WHERE ${inArray(taskEvents.taskId, taskIds)}
+        ) AS ranked
+        WHERE ranked.ordinal <= 1000
+          AND length(trim(ranked.content)) > 0
+        ORDER BY ranked."taskId", ranked.id
+      `)
+      const repoByTask = new Map(taskRows.map((task) => [task.id, task.repoId]))
+      const documents: SearchDocument[] = [
+        ...taskRows.map(taskSearchDocument),
+        ...eventRows.rows.flatMap((event) => {
+          const repoId = repoByTask.get(event.taskId)
+          if (repoId === undefined) return []
+          const document = eventSearchDocument({ ...event, repoId })
+          return document ? [document] : []
+        }),
+      ]
+      for (let offset = 0; offset < documents.length; offset += 1_000)
+        await client.addDocuments(buildIndex, documents.slice(offset, offset + 1_000))
+      cursor = taskRows.at(-1)?.id ?? maxTaskId
+      processedTasks += taskRows.length
+      indexedDocuments += documents.length
+      await db
+        .update(searchRebuilds)
+        .set({ processedTasks, indexedDocuments, updatedAt: now() })
+        .where(eq(searchRebuilds.id, operation.id))
+    }
+
+    await db
+      .update(searchRebuilds)
+      .set({ phase: 'switch', updatedAt: now() })
+      .where(eq(searchRebuilds.id, operation.id))
+    if (!(await client.indexExists('tasks'))) {
+      await client.createIndex('tasks')
+      await client.updateSettings('tasks')
+    }
+    await client.swapIndexes('tasks', buildIndex)
+    await db
+      .update(searchRebuilds)
+      .set({ status: 'succeeded', finishedAt: now(), updatedAt: now() })
+      .where(eq(searchRebuilds.id, operation.id))
+    try {
+      await client.deleteIndex(buildIndex)
+    } catch {
+      console.error('[search] old index cleanup failed', {
+        operationId: operation.id,
+        code: 'index_cleanup_failed',
+      })
+    }
+  } catch {
+    await db
+      .update(searchRebuilds)
+      .set({
+        status: 'failed',
+        finishedAt: now(),
+        updatedAt: now(),
+        lastError: 'rebuild_failed',
+      })
+      .where(eq(searchRebuilds.id, operation.id))
+  }
+}

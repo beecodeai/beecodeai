@@ -60,6 +60,8 @@ describe('PostgreSQL database kernel', () => {
 
       const schema = await inspectCanonicalSchema(database.orm)
       expect(schema.tables).toContain('taskEvents')
+      expect(schema.tables).toContain('searchOutbox')
+      expect(schema.tables).toContain('searchRebuilds')
       expect(schema.columns.taskEvents).toContain('taskId')
       expect(schema.columns.repos).toContain('localPath')
       expect(schema.foreignKeys).toEqual([])
@@ -151,7 +153,7 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await reopened.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 3 }])
+      expect(migrations.rows).toEqual([{ count: 4 }])
     } finally {
       await reopened.close()
     }

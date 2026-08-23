@@ -28,6 +28,7 @@ export const ErrorCode = {
   ObjectAlreadyExists: 'ObjectAlreadyExists',
   PermissionDenied: 'PermissionDenied',
   InvalidWorkflowTransition: 'InvalidWorkflowTransition',
+  SearchUnavailable: 'SearchUnavailable',
 } as const
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export class RpcError extends Error {
@@ -70,5 +71,6 @@ export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
     RepoComputerMismatch: 409,
     ObjectAlreadyExists: 409,
     InvalidWorkflowTransition: 409,
+    SearchUnavailable: 503,
   }[code]
 }

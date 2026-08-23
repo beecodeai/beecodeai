@@ -3,8 +3,9 @@ import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import type { CommittedChangeSet } from './committed-changes.js'
 import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
-import { taskEvents, tasks } from './db/schema.js'
+import { repos, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
+import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 
@@ -110,6 +111,19 @@ export async function recordTaskEvent(
     })
     .returning()
   if (!event) throw new Error('Task event insert returned no row')
+
+  if (event.content?.trim()) {
+    const [repo] = await tx
+      .select({ repoType: repos.repoType })
+      .from(repos)
+      .where(eq(repos.id, task.repoId))
+      .limit(1)
+    if (
+      repo?.repoType !== 'systemTest' &&
+      (await isEventWithinSearchLimit(tx, input.taskId, event.id))
+    )
+      await enqueueSearchRefresh(tx, 'event', event.id, at)
+  }
 
   const updates: PgUpdateSetSource<typeof tasks> = {
     lastEventId: event.id,

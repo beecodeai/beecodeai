@@ -32,6 +32,20 @@ it('redacts Workfile candidate and canonical paths from structured logs', () => 
   expect(emitted).toContain('[REDACTED]')
   log.mockRestore()
 })
+
+it('redacts search queries and match text from structured logs', () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  logHttp('rid', 'in', '/api/task/search', { query: 'private query' })
+  logHttp('rid', 'out', '/api/task/search', {
+    items: [{ match: { parts: [{ text: 'private result', highlighted: true }] } }],
+  })
+
+  const emitted = log.mock.calls.flat().join('\n')
+  expect(emitted).not.toContain('private query')
+  expect(emitted).not.toContain('private result')
+  expect(emitted).toContain('[REDACTED]')
+  log.mockRestore()
+})
 async function startHttp(
   buildId: string | undefined = '20260816051456-6a335a4155d9',
 ): Promise<string> {
@@ -65,6 +79,7 @@ describe('minimal HTTP kernel', () => {
       service: 'beecodeai-server',
       ready: true,
       buildId: '20260816051456-6a335a4155d9',
+      search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
     })
     for (const method of ['daemon/ping', 'daemon/info', 'runtimeWorker/attach']) {
       const response = await fetch(`${base}/api/${method}`, { method: 'POST', body: '{}' })
@@ -88,7 +103,11 @@ describe('minimal HTTP kernel', () => {
       method: 'POST',
       body: '{}',
     })
-    expect(await response.json()).toEqual({ service: 'beecodeai-server', ready: true })
+    expect(await response.json()).toEqual({
+      service: 'beecodeai-server',
+      ready: true,
+      search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
+    })
   })
 
   it('allows Webapp cross-origin POST requests and their preflight', async () => {

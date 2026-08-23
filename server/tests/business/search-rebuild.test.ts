@@ -1,0 +1,178 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { repos, searchOutbox, searchRebuilds, taskEvents, tasks } from '../../src/db/schema.js'
+import type { MeilisearchSearchResult } from '../../src/search/meilisearch-client.js'
+import type { SearchDocument } from '../../src/search/search-documents.js'
+import { type SearchIndexClient, SearchService } from '../../src/search/search-service.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+
+const databases: OpenTestDatabase[] = []
+
+afterEach(async () => {
+  for (const database of databases.splice(0).reverse()) await database.cleanup()
+})
+
+async function database() {
+  const target = await openTestDatabase('search_rebuild')
+  databases.push(target)
+  await target.database.orm.insert(repos).values({
+    id: 1,
+    name: 'Repo',
+    repoType: 'git',
+    gitUrl: 'https://example.test/repo.git',
+    createdAt: 1,
+    updatedAt: 1,
+  })
+  await target.database.orm.insert(tasks).values([
+    {
+      id: 1,
+      repoId: 1,
+      title: 'First',
+      description: 'First body',
+      status: 'open',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 2,
+      repoId: 1,
+      title: 'Second',
+      status: 'closed',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ])
+  await target.database.orm.insert(taskEvents).values([
+    {
+      id: 1,
+      taskId: 1,
+      type: 'comment',
+      authorType: 'human',
+      createdAt: 1,
+      content: 'Event one',
+    },
+    {
+      id: 2,
+      taskId: 1,
+      type: 'comment',
+      authorType: 'human',
+      createdAt: 2,
+      content: '   ',
+    },
+  ])
+  await target.syncIdentities()
+  return target
+}
+
+class FakeSearchClient implements SearchIndexClient {
+  calls: Array<{ name: string; value?: unknown }> = []
+  activeExists = true
+  failAdd = false
+
+  async search(): Promise<MeilisearchSearchResult> {
+    return { hits: [], estimatedTotalHits: 0 }
+  }
+  async indexExists(indexUid: string): Promise<boolean> {
+    this.calls.push({ name: 'exists', value: indexUid })
+    return indexUid === 'tasks' ? this.activeExists : false
+  }
+  async createIndex(indexUid: string): Promise<number> {
+    this.calls.push({ name: 'create', value: indexUid })
+    return 1
+  }
+  async updateSettings(indexUid: string): Promise<number> {
+    this.calls.push({ name: 'settings', value: indexUid })
+    return 2
+  }
+  async addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number> {
+    this.calls.push({ name: 'add', value: { indexUid, documents } })
+    if (this.failAdd) throw new Error('bulk failed')
+    return 3
+  }
+  async swapIndexes(first: string, second: string): Promise<number> {
+    this.calls.push({ name: 'swap', value: [first, second] })
+    return 4
+  }
+  async deleteIndex(indexUid: string): Promise<number> {
+    this.calls.push({ name: 'delete', value: indexUid })
+    return 5
+  }
+  async status() {
+    return { version: '1.53.1', documentCount: 0, activeIndex: this.activeExists }
+  }
+}
+
+function service(target: OpenTestDatabase, client: FakeSearchClient) {
+  return new SearchService(target.database.orm, {
+    url: 'http://example.test',
+    apiKey: 'key',
+    syncIntervalMs: 60_000,
+    requestTimeoutMs: 1_000,
+    client,
+    now: () => 100,
+  })
+}
+
+describe('search index rebuild', () => {
+  it('bulk builds PostgreSQL documents, swaps atomically, and leaves outbox for replay', async () => {
+    const target = await database()
+    await target.database.orm.insert(searchOutbox).values({
+      kind: 'task',
+      sourceId: 1,
+      availableAt: 1,
+      createdAt: 1,
+    })
+    const client = new FakeSearchClient()
+    const search = service(target, client)
+
+    const operation = await search.requestRebuild()
+    expect((await search.requestRebuild()).id).toBe(operation.id)
+    await search.processOnce()
+
+    expect(client.calls.map((call) => call.name)).toEqual([
+      'exists',
+      'create',
+      'settings',
+      'add',
+      'exists',
+      'swap',
+      'delete',
+    ])
+    const added = client.calls.find((call) => call.name === 'add')?.value as {
+      indexUid: string
+      documents: SearchDocument[]
+    }
+    expect(added.indexUid).toBe(`tasks_build_${operation.id}`)
+    expect(added.documents).toMatchObject([
+      { id: 'task_1', kind: 'task', title: 'First' },
+      { id: 'task_2', kind: 'task', title: 'Second' },
+      { id: 'event_1', kind: 'event', content: 'Event one' },
+    ])
+    expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(1)
+    expect(await target.database.orm.select().from(searchRebuilds)).toMatchObject([
+      {
+        id: operation.id,
+        status: 'succeeded',
+        phase: 'switch',
+        totalTasks: 2,
+        processedTasks: 2,
+        indexedDocuments: 3,
+        finishedAt: 100,
+      },
+    ])
+  })
+
+  it('keeps the active index and marks the operation failed when bulk indexing fails', async () => {
+    const target = await database()
+    const client = new FakeSearchClient()
+    client.failAdd = true
+    const search = service(target, client)
+
+    await search.requestRebuild()
+    await search.processOnce()
+
+    expect(client.calls.some((call) => call.name === 'swap')).toBe(false)
+    expect(await target.database.orm.select().from(searchRebuilds)).toMatchObject([
+      { status: 'failed', lastError: 'rebuild_failed', finishedAt: 100 },
+    ])
+  })
+})

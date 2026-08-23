@@ -226,6 +226,59 @@ export const taskEvents = pgTable(
   (table) => [index('idx_taskEvents_taskId_id').on(table.taskId, table.id)],
 )
 
+export const searchOutbox = pgTable(
+  'searchOutbox',
+  {
+    id: id(),
+    kind: text('kind').notNull(),
+    sourceId: integer('sourceId').notNull(),
+    availableAt: timestamp('availableAt').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('lastError'),
+    createdAt: timestamp('createdAt').notNull(),
+  },
+  (table) => [
+    check('searchOutbox_kind', sql`${table.kind} IN ('task', 'event')`),
+    check('searchOutbox_attempts', sql`${table.attempts} >= 0`),
+    index('idx_searchOutbox_ready').on(table.availableAt, table.id),
+    index('idx_searchOutbox_source').on(table.kind, table.sourceId, table.id),
+  ],
+)
+
+export const searchRebuilds = pgTable(
+  'searchRebuilds',
+  {
+    id: id(),
+    status: text('status').notNull(),
+    phase: text('phase'),
+    totalTasks: integer('totalTasks').notNull().default(0),
+    processedTasks: integer('processedTasks').notNull().default(0),
+    indexedDocuments: bigint('indexedDocuments', { mode: 'number' }).notNull().default(0),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+    startedAt: timestamp('startedAt'),
+    finishedAt: timestamp('finishedAt'),
+    lastError: text('lastError'),
+  },
+  (table) => [
+    check(
+      'searchRebuilds_status',
+      sql`${table.status} IN ('queued', 'running', 'succeeded', 'failed')`,
+    ),
+    check(
+      'searchRebuilds_phase',
+      sql`${table.phase} IS NULL OR ${table.phase} IN ('bulk', 'switch')`,
+    ),
+    check(
+      'searchRebuilds_progress',
+      sql`${table.totalTasks} >= 0 AND ${table.processedTasks} >= 0 AND ${table.indexedDocuments} >= 0`,
+    ),
+    uniqueIndex('idx_searchRebuilds_active')
+      .on(sql`(1)`)
+      .where(sql`${table.status} IN ('queued', 'running')`),
+  ],
+)
+
 export const sessions = pgTable(
   'sessions',
   {

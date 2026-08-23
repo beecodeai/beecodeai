@@ -1,0 +1,181 @@
+import type { SearchDocument } from './search-documents.js'
+
+type ClientOptions = { url: string; apiKey: string; timeoutMs: number }
+
+type TaskResponse = {
+  taskUid?: number
+  uid?: number
+  status?: string
+  error?: { code?: string; message?: string }
+}
+
+export type MeilisearchHit = {
+  taskId: number
+  repoId: number
+  kind: 'task' | 'event'
+  _formatted: { title?: string; content?: string }
+}
+
+export type MeilisearchSearchResult = {
+  hits: MeilisearchHit[]
+  estimatedTotalHits: number
+}
+
+export class MeilisearchError extends Error {
+  readonly explicitTaskFailure: boolean
+  constructor(
+    readonly code: string,
+    message: string,
+    explicitTaskFailure = false,
+  ) {
+    super(message)
+    this.name = 'MeilisearchError'
+    this.explicitTaskFailure = explicitTaskFailure
+  }
+}
+
+export class MeilisearchClient {
+  private readonly baseUrl: string
+  constructor(private readonly options: ClientOptions) {
+    this.baseUrl = options.url.replace(/\/+$/, '')
+  }
+
+  async search(input: {
+    query: string
+    repoIds?: number[]
+    offset: number
+    highlightStart: string
+    highlightEnd: string
+  }): Promise<MeilisearchSearchResult> {
+    const body = {
+      q: input.query,
+      ...(input.repoIds ? { filter: `repoId IN [${input.repoIds.join(', ')}]` } : {}),
+      offset: input.offset,
+      limit: 10,
+      matchingStrategy: 'all',
+      attributesToRetrieve: ['taskId', 'repoId', 'kind'],
+      attributesToCrop: ['title:30', 'content:5'],
+      attributesToHighlight: ['title', 'content'],
+      cropMarker: '…',
+      highlightPreTag: input.highlightStart,
+      highlightPostTag: input.highlightEnd,
+    }
+    return this.request<MeilisearchSearchResult>('/indexes/tasks/search', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+  }
+
+  async addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number> {
+    if (documents.length === 0) return 0
+    return this.runTask(`/indexes/${encodeURIComponent(indexUid)}/documents`, {
+      method: 'POST',
+      body: JSON.stringify(documents),
+    })
+  }
+
+  async createIndex(indexUid: string): Promise<number> {
+    return this.runTask('/indexes', {
+      method: 'POST',
+      body: JSON.stringify({ uid: indexUid, primaryKey: 'id' }),
+    })
+  }
+
+  async updateSettings(indexUid: string): Promise<number> {
+    return this.runTask(`/indexes/${encodeURIComponent(indexUid)}/settings`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        searchableAttributes: ['title', 'content'],
+        filterableAttributes: ['repoId'],
+        distinctAttribute: 'taskId',
+        pagination: { maxTotalHits: 5_000 },
+        typoTolerance: { disableOnNumbers: true },
+      }),
+    })
+  }
+
+  async swapIndexes(first: string, second: string): Promise<number> {
+    return this.runTask('/swap-indexes', {
+      method: 'POST',
+      body: JSON.stringify([{ indexes: [first, second] }]),
+    })
+  }
+
+  async deleteIndex(indexUid: string): Promise<number> {
+    return this.runTask(`/indexes/${encodeURIComponent(indexUid)}`, { method: 'DELETE' })
+  }
+
+  async indexExists(indexUid: string): Promise<boolean> {
+    try {
+      await this.request(`/indexes/${encodeURIComponent(indexUid)}`, { method: 'GET' })
+      return true
+    } catch (error) {
+      if (error instanceof MeilisearchError && error.code === 'index_not_found') return false
+      throw error
+    }
+  }
+
+  async status(): Promise<{ version: string; documentCount: number; activeIndex: boolean }> {
+    const version = await this.request<{ pkgVersion: string }>('/version', { method: 'GET' })
+    const activeIndex = await this.indexExists('tasks')
+    const stats = activeIndex
+      ? await this.request<{ numberOfDocuments: number }>('/indexes/tasks/stats', { method: 'GET' })
+      : { numberOfDocuments: 0 }
+    return {
+      version: version.pkgVersion,
+      documentCount: stats.numberOfDocuments,
+      activeIndex,
+    }
+  }
+
+  private async runTask(path: string, init: RequestInit): Promise<number> {
+    const queued = await this.request<TaskResponse>(path, init)
+    if (!Number.isInteger(queued.taskUid))
+      throw new MeilisearchError('invalid_task', 'Missing task UID')
+    const taskUid = queued.taskUid as number
+    const deadline = Date.now() + this.options.timeoutMs
+    while (true) {
+      const task = await this.request<TaskResponse>(`/tasks/${taskUid}`, { method: 'GET' })
+      if (task.status === 'succeeded') return taskUid
+      if (task.status === 'failed')
+        throw new MeilisearchError(
+          task.error?.code ?? 'task_failed',
+          task.error?.message ?? 'Meilisearch task failed',
+          true,
+        )
+      if (Date.now() >= deadline)
+        throw new MeilisearchError('task_timeout', 'Meilisearch task timed out')
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+  }
+
+  private async request<T = unknown>(path: string, init: RequestInit): Promise<T> {
+    let response: Response
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers: {
+          authorization: `Bearer ${this.options.apiKey}`,
+          'content-type': 'application/json',
+          ...init.headers,
+        },
+        signal: AbortSignal.timeout(this.options.timeoutMs),
+      })
+    } catch (error) {
+      throw new MeilisearchError(
+        error instanceof Error && error.name === 'TimeoutError' ? 'request_timeout' : 'unavailable',
+        'Meilisearch request failed',
+      )
+    }
+    const body = (await response.json().catch(() => ({}))) as {
+      code?: string
+      message?: string
+    }
+    if (!response.ok)
+      throw new MeilisearchError(
+        body.code ?? `http_${response.status}`,
+        body.message ?? `Meilisearch request failed (${response.status})`,
+      )
+    return body as T
+  }
+}

@@ -8,9 +8,10 @@ import {
   recordTaskChange,
 } from './committed-changes.js'
 import { DaemonClientError } from './daemon-client.js'
-import { agents, computers, repos, sessions, tasks } from './db/schema.js'
+import { agents, computers, repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { enqueueSearchRefreshes } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
 import { type Author, lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
 
@@ -270,6 +271,22 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
         .where(eq(tasks.id, input.id))
         .returning()
       if (!changed) objectNotFound('task', input.id)
+      const eligibleEvents = await tx
+        .select({ id: taskEvents.id, content: taskEvents.content })
+        .from(taskEvents)
+        .where(eq(taskEvents.taskId, input.id))
+        .orderBy(taskEvents.id)
+        .limit(1_000)
+      await enqueueSearchRefreshes(
+        tx,
+        [
+          { kind: 'task', sourceId: input.id },
+          ...eligibleEvents
+            .filter((event) => event.content?.trim())
+            .map((event) => ({ kind: 'event' as const, sourceId: event.id })),
+        ],
+        changed.updatedAt,
+      )
       recordTaskChange(changes, 'updated', changed)
       return changed
     },

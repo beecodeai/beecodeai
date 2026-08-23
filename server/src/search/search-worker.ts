@@ -1,0 +1,148 @@
+import { and, asc, eq, inArray, lt, lte, ne } from 'drizzle-orm'
+import type { ServerOrm } from '../db/database.js'
+import { repos, searchOutbox, taskEvents, tasks } from '../db/schema.js'
+import { MeilisearchError } from './meilisearch-client.js'
+import { eventSearchDocument, type SearchDocument, taskSearchDocument } from './search-documents.js'
+
+export interface SearchWriter {
+  addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number>
+}
+
+type Work = typeof searchOutbox.$inferSelect
+type PreparedWork = { work: Work; document: SearchDocument | null }
+
+export class SearchOutboxWorker {
+  private readonly now: () => number
+  private readonly retryBaseMs: number
+  private readonly retryMaxMs: number
+
+  constructor(
+    private readonly db: ServerOrm,
+    private readonly writer: SearchWriter,
+    options: { now?: () => number; retryBaseMs?: number; retryMaxMs?: number } = {},
+  ) {
+    this.now = options.now ?? Date.now
+    this.retryBaseMs = options.retryBaseMs ?? 1_000
+    this.retryMaxMs = options.retryMaxMs ?? 60_000
+  }
+
+  async processOnce(): Promise<number> {
+    const selected = await this.db
+      .select()
+      .from(searchOutbox)
+      .where(lte(searchOutbox.availableAt, this.now()))
+      .orderBy(asc(searchOutbox.availableAt), asc(searchOutbox.id))
+      .limit(100)
+    if (selected.length === 0) return 0
+
+    const latest = new Map<string, Work>()
+    for (const row of selected) latest.set(`${row.kind}:${row.sourceId}`, row)
+    const prepared = await this.prepare([...latest.values()])
+    const documents = prepared.flatMap((item) => (item.document ? [item.document] : []))
+    if (documents.length === 0) {
+      await Promise.all(prepared.map((item) => this.complete(item.work)))
+      return selected.length
+    }
+
+    try {
+      await this.writer.addDocuments('tasks', documents)
+      await Promise.all(prepared.map((item) => this.complete(item.work)))
+    } catch (error) {
+      if (error instanceof MeilisearchError && error.explicitTaskFailure) {
+        for (const item of prepared) {
+          if (!item.document) {
+            await this.complete(item.work)
+            continue
+          }
+          try {
+            await this.writer.addDocuments('tasks', [item.document])
+            await this.complete(item.work)
+          } catch (itemError) {
+            await this.fail(item.work, errorCode(itemError))
+          }
+        }
+      } else {
+        const code = errorCode(error)
+        await Promise.all(prepared.map((item) => this.fail(item.work, code)))
+      }
+    }
+    return selected.length
+  }
+
+  private async prepare(work: Work[]): Promise<PreparedWork[]> {
+    const taskIds = work.filter((item) => item.kind === 'task').map((item) => item.sourceId)
+    const eventIds = work.filter((item) => item.kind === 'event').map((item) => item.sourceId)
+    const taskRows =
+      taskIds.length === 0
+        ? []
+        : await this.db
+            .select({
+              id: tasks.id,
+              repoId: tasks.repoId,
+              title: tasks.title,
+              description: tasks.description,
+            })
+            .from(tasks)
+            .innerJoin(repos, eq(repos.id, tasks.repoId))
+            .where(and(inArray(tasks.id, taskIds), ne(repos.repoType, 'systemTest')))
+    const eventRows =
+      eventIds.length === 0
+        ? []
+        : await this.db
+            .select({
+              id: taskEvents.id,
+              taskId: taskEvents.taskId,
+              repoId: tasks.repoId,
+              content: taskEvents.content,
+            })
+            .from(taskEvents)
+            .innerJoin(tasks, eq(tasks.id, taskEvents.taskId))
+            .innerJoin(repos, eq(repos.id, tasks.repoId))
+            .where(and(inArray(taskEvents.id, eventIds), ne(repos.repoType, 'systemTest')))
+    const taskById = new Map(taskRows.map((row) => [row.id, taskSearchDocument(row)]))
+    const eventById = new Map(eventRows.map((row) => [row.id, eventSearchDocument(row)]))
+    return work.map((item) => ({
+      work: item,
+      document:
+        item.kind === 'task'
+          ? (taskById.get(item.sourceId) ?? null)
+          : (eventById.get(item.sourceId) ?? null),
+    }))
+  }
+
+  private async complete(work: Work): Promise<void> {
+    await this.db
+      .delete(searchOutbox)
+      .where(
+        and(
+          eq(searchOutbox.kind, work.kind),
+          eq(searchOutbox.sourceId, work.sourceId),
+          lte(searchOutbox.id, work.id),
+        ),
+      )
+  }
+
+  private async fail(work: Work, code: string): Promise<void> {
+    const attempts = work.attempts + 1
+    const delay = Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** (attempts - 1))
+    await this.db.transaction(async (tx) => {
+      await tx
+        .delete(searchOutbox)
+        .where(
+          and(
+            eq(searchOutbox.kind, work.kind),
+            eq(searchOutbox.sourceId, work.sourceId),
+            lt(searchOutbox.id, work.id),
+          ),
+        )
+      await tx
+        .update(searchOutbox)
+        .set({ attempts, availableAt: this.now() + delay, lastError: code })
+        .where(eq(searchOutbox.id, work.id))
+    })
+  }
+}
+
+function errorCode(error: unknown): string {
+  return error instanceof MeilisearchError ? error.code : 'unknown_error'
+}

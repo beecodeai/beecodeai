@@ -21,6 +21,10 @@ export interface ServerConfig {
   autoFollowUpMs?: number
   cleanerIntervalMs?: number
   taskTtlMs?: number
+  meilisearchUrl?: string
+  meilisearchApiKey?: string
+  searchSyncIntervalMs?: number
+  searchRequestTimeoutMs?: number
   webRoot?: string
 }
 export class BeeCodeAIServer {
@@ -60,6 +64,22 @@ export class BeeCodeAIServer {
       cleanerIntervalMs:
         this.config.cleanerIntervalMs ?? integerEnv('BEECODEAI_SERVER_CLEANER_INTERVAL_MS', 60000),
       taskTtlMs: this.config.taskTtlMs ?? integerEnv('BEECODEAI_SERVER_TASK_TTL_MS', 0, false),
+      ...(() => {
+        const meilisearchUrl =
+          this.config.meilisearchUrl ?? process.env.BEECODEAI_SERVER_MEILISEARCH_URL
+        return meilisearchUrl ? { meilisearchUrl } : {}
+      })(),
+      ...(() => {
+        const meilisearchApiKey =
+          this.config.meilisearchApiKey ?? process.env.BEECODEAI_SERVER_MEILISEARCH_API_KEY
+        return meilisearchApiKey ? { meilisearchApiKey } : {}
+      })(),
+      searchSyncIntervalMs:
+        this.config.searchSyncIntervalMs ??
+        integerEnv('BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS', 500),
+      searchRequestTimeoutMs:
+        this.config.searchRequestTimeoutMs ??
+        integerEnv('BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS', 5000),
     })
     this.dependencies = dependencies
     await dependencies.computerReachability.start()
@@ -88,6 +108,7 @@ export class BeeCodeAIServer {
       this.httpServer = null
       this.dependencies = null
       await dependencies.computerReachability.stop()
+      await dependencies.search.stop()
       await this.database?.close()
       this.database = null
       throw error
@@ -95,6 +116,7 @@ export class BeeCodeAIServer {
     const address = httpServer.address()
     if (!address || typeof address === 'string') throw new Error('ServerAddressUnavailable')
     await dependencies.coordinator.startup()
+    await dependencies.search.start()
     dependencies.scheduler.start()
     dependencies.cleaner.start()
     console.log(`BeeCodeAI Server listening on http://${host}:${address.port}`)
@@ -115,6 +137,7 @@ export class BeeCodeAIServer {
     await this.dependencies?.scheduler.stop()
     await this.dependencies?.cleaner.stop()
     await this.dependencies?.computerReachability.stop()
+    await this.dependencies?.search.stop()
     await this.closeWebSocket?.()
     this.closeWebSocket = null
     if (server)
