@@ -1,7 +1,9 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
+import type { SessionUpdateHandler } from '../../../src/runtime/goose/client-connection'
 import { GooseRuntimeSession } from '../../../src/runtime/goose/GooseRuntimeSession'
 import { GOOSE_ACP_REQUEST_TIMEOUT_MS } from '../../../src/runtime/goose/process-cleanup'
+import type { RuntimeOutput } from '../../../src/runtime/interface'
 
 function makeSession(
   overrides: {
@@ -11,6 +13,7 @@ function makeSession(
     prompt?: ReturnType<typeof vi.fn>
   } = {},
 ) {
+  let updateHandler: SessionUpdateHandler = () => undefined
   const proc = new EventEmitter() as EventEmitter & {
     kill: ReturnType<typeof vi.fn>
     off: ReturnType<typeof vi.fn>
@@ -33,13 +36,12 @@ function makeSession(
     prompt: overrides.prompt ?? vi.fn().mockResolvedValue({ stopReason: 'end_turn' }),
     signal: new AbortController().signal,
   }
-  let updateHandler: ((update: Record<string, unknown>) => void) | undefined
   const session = new GooseRuntimeSession({
     sessionId: 585616,
     extSessionId: 'goose-session',
     conn: conn as never,
     proc: proc as never,
-    onUpdate: (handler) => {
+    onUpdate: (handler: SessionUpdateHandler) => {
       updateHandler = handler
     },
   })
@@ -48,7 +50,7 @@ function makeSession(
     conn,
     proc,
     emitUpdate(update: Record<string, unknown>) {
-      updateHandler?.(update)
+      updateHandler(update)
     },
   }
 }
@@ -123,6 +125,119 @@ describe('GooseRuntimeSession close', () => {
       },
     })
     await fixture.session.close()
+  })
+
+  it('L1 fixture: maps one ACP turn to canonical text, paired tools, and one terminal', async () => {
+    let emitUpdate: (update: Record<string, unknown>) => void = () => undefined
+    const prompt = vi.fn().mockImplementation(async () => {
+      emitUpdate({
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { goose: { messageId: 'msg-1' } },
+        content: { type: 'text', text: 'hello ' },
+      })
+      emitUpdate({
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { goose: { messageId: 'msg-1' } },
+        content: { type: 'text', text: 'world' },
+      })
+      emitUpdate({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tool-1',
+        title: 'Read file',
+        rawInput: { path: 'README.md' },
+      })
+      emitUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'tool-1',
+        status: 'completed',
+        rawOutput: 'contents',
+      })
+      return { stopReason: 'end_turn' }
+    })
+    const fixture = makeSession({ prompt })
+    emitUpdate = fixture.emitUpdate
+    const outputs: RuntimeOutput[] = []
+    const consumer = (async () => {
+      for await (const output of fixture.session.messages()) outputs.push(output)
+    })()
+
+    await fixture.session.prompt({ text: 'inspect the file' })
+    await vi.waitFor(() => {
+      const terminals = outputs
+        .flatMap((output) => output.normalized)
+        .filter((message) => message.type === 'result')
+      expect(terminals).toHaveLength(1)
+    })
+    await fixture.session.close()
+    await consumer
+
+    expect(outputs.filter((output) => output.rawContentType === 'delta_chunk')).toHaveLength(2)
+    expect(outputs.map((output) => output.raw)).toEqual([
+      {
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { goose: { messageId: 'msg-1' } },
+        content: { type: 'text', text: 'hello ' },
+      },
+      {
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { goose: { messageId: 'msg-1' } },
+        content: { type: 'text', text: 'world' },
+      },
+      {
+        type: 'aggregated_text',
+        kind: 'text',
+        messageId: 'msg-1',
+        chunkCount: 2,
+        reason: 'non_delta_flush',
+      },
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tool-1',
+        title: 'Read file',
+        rawInput: { path: 'README.md' },
+      },
+      {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'tool-1',
+        status: 'completed',
+        rawOutput: 'contents',
+      },
+      expect.objectContaining({ type: 'result', subtype: 'success' }),
+    ])
+    const normalized = outputs.flatMap((output) => output.normalized)
+    expect(normalized).toEqual([
+      {
+        type: 'assistant',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'hello world' }] },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'tool_use', id: 'tool-1', name: 'Read file', input: { path: 'README.md' } },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'tool-1',
+              content: 'contents',
+              is_error: false,
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+      expect.objectContaining({ type: 'result', subtype: 'success', is_error: false }),
+    ])
   })
 
   it('waits for ACP close before killing Goose', async () => {

@@ -111,6 +111,90 @@ function makeMockRuntimeSession(outputs: RuntimeOutput[]): IRuntimeSession {
 // ─── 回归测试 ────────────────────────────────────────────────────
 
 describe('OpenCodeRuntimeSession SSE pump → LongLivedSession 完整链路', () => {
+  it('L1 fixture: maps one V2 native turn to canonical text, paired tools, and one terminal', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 698589,
+      opencodeSessionId: 'ses_l1_fixture',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+    const messages = session.messages()
+
+    await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalledOnce())
+    await session.prompt({ text: 'inspect the fixture' })
+    const nativeEvents = [
+      {
+        type: 'session.next.text.ended',
+        data: { text: 'fixture answer' },
+      },
+      {
+        type: 'session.next.tool.called',
+        data: { callID: 'call-v2-1', tool: 'Read file', input: { path: 'README.md' } },
+      },
+      {
+        type: 'session.next.tool.success',
+        data: { callID: 'call-v2-1', content: [{ type: 'text', text: 'contents' }] },
+      },
+      {
+        type: 'session.next.step.ended',
+        data: { finish: 'stop' },
+      },
+    ]
+    for (const event of nativeEvents) stream.push(event)
+
+    const outputs: RuntimeOutput[] = []
+    for (let index = 0; index < nativeEvents.length; index++) {
+      const next = await messages.next()
+      expect(next.done).toBe(false)
+      outputs.push(next.value)
+    }
+
+    expect(outputs.map((output) => output.raw)).toEqual(nativeEvents)
+    expect(outputs.every((output) => output.rawContentType === 'durable_event')).toBe(true)
+    expect(outputs.flatMap((output) => output.normalized)).toEqual([
+      {
+        type: 'assistant',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'fixture answer' }] },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'call-v2-1',
+              name: 'Read file',
+              input: { path: 'README.md' },
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'call-v2-1',
+              content: 'contents',
+              is_error: undefined,
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+      expect.objectContaining({ type: 'result', subtype: 'success', is_error: false }),
+    ])
+
+    await session.close()
+  })
+
   it('step.ended(finish:stop) → onTurnEnd(completed)', async () => {
     const stream = new MockSSEStream()
     const mockClient = makeMockClient(stream)

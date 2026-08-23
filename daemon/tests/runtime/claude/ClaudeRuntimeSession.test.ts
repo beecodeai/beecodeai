@@ -589,6 +589,23 @@ describe('ClaudeRuntimeSession', () => {
     expect(value!.rawContentType).toBe('sdk_message')
   })
 
+  it.each(['thinking_tokens', 'task_started', 'task_notification'] as const)(
+    'L1 fixture: preserves Claude system/%s as raw-only',
+    async (subtype) => {
+      const nativeMessage = { type: 'system', subtype } as SDKMessage
+      mockMessages = [nativeMessage]
+      const session = makeSession()
+
+      const { value } = await session.messages().next()
+
+      expect(value).toEqual({
+        raw: nativeMessage,
+        normalized: [],
+        rawContentType: 'sdk_message',
+      })
+    },
+  )
+
   it('raw 引用不被修改——过滤返回的 normalized 是新对象', async () => {
     const emptyThinking = { type: 'thinking', thinking: '', signature: 'sig-test' }
     const textBlock = { type: 'text', text: '实际回复' }
