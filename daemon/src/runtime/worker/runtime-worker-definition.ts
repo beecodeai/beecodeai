@@ -40,7 +40,7 @@ function baseConfig(
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
   context: WorkerDefinitionContext,
-  extra: Record<string, unknown> = {},
+  extra: Partial<WorkerStartConfig> = {},
 ): WorkerStartConfig {
   return {
     runtimeType,
@@ -58,7 +58,7 @@ function baseConfig(
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
     ...extra,
-  } as WorkerStartConfig
+  }
 }
 
 function define(
@@ -85,7 +85,9 @@ const loadGoose: WorkerAdapterLoader = async (config) => {
 }
 const loadKimi: WorkerAdapterLoader = async (config) => {
   const { createKimiWorkerSession } = await import('../kimicode/worker-adapter')
-  return createKimiWorkerSession({ ...config, providerEnv: config.providerEnv ?? {} })
+  const providerEnv = config.providerEnv
+  if (!providerEnv) throw new Error('Kimi Worker start config is missing providerEnv')
+  return createKimiWorkerSession({ ...config, providerEnv })
 }
 const loadMimo: WorkerAdapterLoader = async (config) => {
   const { createMimoWorkerSession } = await import('../mimo/worker-adapter')
@@ -183,14 +185,23 @@ function buildCodex(
   })
 }
 function buildOpenCode(
-  runtimeType: 'opencode' | 'mimocode',
   options: CreateRuntimeWorkerSessionOptions,
   path: string,
   context: WorkerDefinitionContext,
 ) {
-  return baseConfig(runtimeType, options, path, context, {
+  return baseConfig('opencode', options, path, context, {
     ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
     ...(context.opencodeConfigDir ? { opencodeConfigDir: context.opencodeConfigDir } : {}),
+  })
+}
+
+function buildMimo(
+  options: CreateRuntimeWorkerSessionOptions,
+  path: string,
+  context: WorkerDefinitionContext,
+) {
+  return baseConfig('mimocode', options, path, context, {
+    ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
   })
 }
 
@@ -211,15 +222,10 @@ export const managedRuntimeWorkerDefinitions = {
     providerEnvLabel: 'Codex',
     cleanPrivateFiles: noPrivateFileCleanup,
   }),
-  opencode: define(
-    'opencode',
-    (options, path, context) => buildOpenCode('opencode', options, path, context),
-    loadOpenCode,
-    {
-      providerEnvLabel: 'OpenCode',
-      cleanPrivateFiles: (config) => cleanDirectory(config, 'opencodeConfigDir'),
-    },
-  ),
+  opencode: define('opencode', buildOpenCode, loadOpenCode, {
+    providerEnvLabel: 'OpenCode',
+    cleanPrivateFiles: (config) => cleanDirectory(config, 'opencodeConfigDir'),
+  }),
   codebuddy: define('codebuddy', buildCodeBuddy, loadCodeBuddy, {
     providerEnvLabel: 'CodeBuddy',
     cleanPrivateFiles: (config) => cleanDirectory(config, 'sessionDir'),
@@ -228,12 +234,10 @@ export const managedRuntimeWorkerDefinitions = {
     providerEnvLabel: 'Goose',
     cleanPrivateFiles: noPrivateFileCleanup,
   }),
-  mimocode: define(
-    'mimocode',
-    (options, path, context) => buildOpenCode('mimocode', options, path, context),
-    loadMimo,
-    { providerEnvLabel: 'MiMo', cleanPrivateFiles: noPrivateFileCleanup },
-  ),
+  mimocode: define('mimocode', buildMimo, loadMimo, {
+    providerEnvLabel: 'MiMo',
+    cleanPrivateFiles: noPrivateFileCleanup,
+  }),
   qwencode: define('qwencode', buildQwen, loadQwen, {
     providerEnvLabel: 'Qwen',
     cleanPrivateFiles: noPrivateFileCleanup,
