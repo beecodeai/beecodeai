@@ -62,7 +62,7 @@ describe('daemon verify-runtime CLI', () => {
       JSON.stringify({
         label: 'test-provider',
         model: 'test-model',
-        env: { API_TOKEN: 'secret-value' },
+        env: { API_TOKEN: 'secret-value', MODEL_ALIAS: 'test-model' },
       }),
     )
     const write = vi.fn()
@@ -108,7 +108,12 @@ describe('daemon verify-runtime CLI', () => {
         daemon: { kind: 'build', buildId: 'build-1', gitSha: 'git-sha' },
         runtimeType: 'pi',
         runtimeVersion: 'runtime-1',
-        provider: expect.objectContaining({ providerKeyEnvNames: ['API_TOKEN'] }),
+        provider: {
+          label: 'test-provider',
+          model: 'test-model',
+          modelProviderId: null,
+          providerKeyEnvNames: ['API_TOKEN', 'MODEL_ALIAS'],
+        },
       }),
     )
     expect(readFileSync(reportPath, 'utf8')).not.toContain('secret-value')
