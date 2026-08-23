@@ -4,15 +4,16 @@
  * 将 Pi AgentSessionEvent 转换为 daemon 内部的 RuntimeMessage 类型，
  * 再通过 toSDKMessage() 转为前端可消费的 SDKMessage。
  *
- * 事件结构基于 @earendil-works/pi-coding-agent 0.80.6 实测验证。
+ * 事件结构基于 @earendil-works/pi-coding-agent 0.84.2 类型与实测验证。
  *
  * 关键事件映射：
- * - agent_start        → init system（带 model 信息）
+ * - agent_start        → raw only
  * - agent_end          → 无消息（单次 agent 循环结束，可能 auto-retry / follow-up）
- * - agent_settled      → terminated（真正无事可做，session 结束）
+ * - agent_settled      → raw only（业务 turn 的 result 由 PiRuntimeSession 在 active→settled 时生成）
  * - turn_start         → 无消息
- * - turn_end           → result
- * - message_update     → thinking / text（增量 delta）
+ * - turn_end           → raw only（PiRuntimeSession 只保存最后一次摘要）
+ * - message_update     → raw only（增量 delta 不投影 normalized）
+ * - message_end        → assistant thinking / text
  * - tool_execution_start  → tool_use
  * - tool_execution_end    → tool_result
  */
@@ -20,7 +21,7 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { type RuntimeMessage, toSDKMessage } from '../types'
 
-// ─── Pi 内部事件类型（最小化，基于 0.80.6 RPC 实测 + SDK 类型） ───
+// ─── Pi 内部事件类型（最小化，基于 0.84.2 RPC 实测 + SDK 类型） ───
 
 interface PiAgentStartEvent {
   type: 'agent_start'
@@ -30,7 +31,7 @@ interface PiAgentSettledEvent {
   type: 'agent_settled'
 }
 
-interface PiTurnEndEvent {
+export interface PiTurnEndEvent {
   type: 'turn_end'
   message?: { stopReason?: string; errorMessage?: string; usage?: unknown }
   toolResults?: Array<{ content?: unknown }>
@@ -51,7 +52,7 @@ interface PiContentBlock {
 
 interface PiMessageEndEvent {
   type: 'message_end'
-  message?: { content?: PiContentBlock[] }
+  message?: { role?: string; content?: PiContentBlock[] }
 }
 
 interface PiMessageUpdateEvent {
@@ -78,6 +79,11 @@ interface PiToolExecEndEvent {
   toolName: string
   result: unknown
   isError: boolean
+}
+
+interface PiToolResult {
+  content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>
+  details?: unknown
 }
 
 /** Pi AgentSessionEvent 精简类型 */
@@ -120,51 +126,13 @@ export type PiEvent =
 
 // ─── 转换逻辑 ──────────────────────────────────────────────────────
 
-/** 模型信息（由 PiRuntimeSession 传入，避免全局可变状态导致并发串扰） */
-export interface PiModelInfo {
-  provider: string
-  modelId: string
-}
-
 /**
  * 将单个 Pi 事件转换为 0..N 条 RuntimeMessage。
  *
  * @param event Pi AgentSessionEvent
- * @param modelInfo 可选，用于 init 消息的 model 字段
  */
-export function piEventToRuntimeMessages(
-  event: PiEvent,
-  modelInfo?: PiModelInfo,
-): RuntimeMessage[] {
+export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
   switch (event.type) {
-    case 'agent_start': {
-      // agent_start 携带 session 启动信息
-      const model = modelInfo?.modelId ? `${modelInfo.provider}/${modelInfo.modelId}` : ''
-      return [{ type: 'init', sessionId: '', model }]
-    }
-
-    case 'agent_settled': {
-      // agent_settled = 整个 session 无事可做（非单次循环结束），真正终止
-      return [{ type: 'terminated', reason: 'agent_settled' }]
-    }
-
-    case 'turn_end': {
-      const turnEvent = event as PiTurnEndEvent
-      const msg = turnEvent.message
-      const stopReason = msg?.stopReason
-      const isError = stopReason === 'error' || stopReason === 'aborted'
-      const text = isError ? (msg?.errorMessage ?? 'Unknown error') : (stopReason ?? 'completed')
-
-      return [
-        {
-          type: 'result',
-          status: isError ? 'error' : 'success',
-          text,
-          usage: msg?.usage,
-        },
-      ]
-    }
-
     case 'message_update': {
       // delta 不投影 normalized：前端只需完整消息（由 message_end 投影）。
       // message_update 的 raw 仍忠实记录（累计快照在 PiRuntimeSession 压缩为观测值）。
@@ -203,7 +171,10 @@ export function piEventToRuntimeMessages(
     // 以下事件不产生对外消息
     // agent_end = 单次 agent 循环结束，之后可能 auto-retry / follow-up / 新的 agent_start
     case 'agent_end':
+    case 'agent_start':
+    case 'agent_settled':
     case 'turn_start':
+    case 'turn_end':
     case 'message_start':
     case 'tool_execution_update':
     case 'compaction_start':
@@ -230,6 +201,7 @@ export function piEventToRuntimeMessages(
  * tool_execution_start 投影，这里再投影会重复。
  */
 function convertMessageEnd(event: PiMessageEndEvent): RuntimeMessage[] {
+  if (event.message?.role !== 'assistant') return []
   const blocks = event.message?.content
   if (!Array.isArray(blocks)) return []
   const result: RuntimeMessage[] = []
@@ -248,17 +220,38 @@ function convertMessageEnd(event: PiMessageEndEvent): RuntimeMessage[] {
   return result
 }
 
-function formatToolResult(result: unknown): string {
-  if (result === null || result === undefined) return ''
-  if (typeof result === 'string') return result
-  if (typeof result === 'object') {
-    try {
-      return JSON.stringify(result, null, 2)
-    } catch {
-      return String(result)
-    }
+function formatToolResult(
+  result: unknown,
+): Extract<RuntimeMessage, { type: 'tool_result' }>['content'] {
+  if (result === null || typeof result !== 'object') {
+    throw new Error('invalid Pi tool result content')
   }
-  return String(result)
+  const content = (result as Partial<PiToolResult>).content
+  if (!Array.isArray(content)) throw new Error('invalid Pi tool result content')
+  const blocks = content.map((block) => {
+    if (block?.type === 'text' && typeof block.text === 'string') {
+      return { type: 'text' as const, text: block.text }
+    }
+    if (
+      block?.type === 'image' &&
+      typeof block.data === 'string' &&
+      typeof block.mimeType === 'string'
+    ) {
+      return {
+        type: 'image' as const,
+        source: {
+          type: 'base64' as const,
+          data: block.data,
+          mediaType: block.mimeType,
+        },
+      }
+    }
+    throw new Error('invalid Pi tool result content')
+  })
+  if (blocks.every((block) => block.type === 'text')) {
+    return blocks.map((block) => block.text).join('')
+  }
+  return blocks
 }
 
 // ─── 批量转换 ──────────────────────────────────────────────────────
