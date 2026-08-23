@@ -41,7 +41,9 @@ describe('extractAttachmentRelpaths', () => {
   })
 
   it('裸文本（非链接语法）里的 attachment 不被提取', () => {
-    expect(extractAttachmentRelpaths('这个 mention://attachment/20260630/bare.png 不是链接')).toEqual([])
+    expect(
+      extractAttachmentRelpaths('这个 mention://attachment/20260630/bare.png 不是链接'),
+    ).toEqual([])
   })
 
   it('list 里的 attachment 链接被提取', () => {
@@ -64,7 +66,9 @@ describe('extractAttachmentRelpaths', () => {
   })
 
   it('GFM 表格单元格里的 attachment 文件链接被提取', () => {
-    const content = ['| 文件 |', '| --- |', '| [f](mention://attachment/20260630/b.txt) |'].join('\n')
+    const content = ['| 文件 |', '| --- |', '| [f](mention://attachment/20260630/b.txt) |'].join(
+      '\n',
+    )
     expect(extractAttachmentRelpaths(content)).toEqual(['20260630/b.txt'])
   })
 

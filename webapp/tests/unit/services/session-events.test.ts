@@ -106,6 +106,21 @@ describe('handleSessionEvent', () => {
     })
   })
 
+  it('已知 session-terminal raw fact 进入专用路由，不伪装成未知消息', async () => {
+    const { handleSessionEvent } = await import('@/services/session-events.js')
+    handleSessionEvent({
+      type: 'session-terminal',
+      sessionId: 'sess-1',
+      seq: 7,
+      data: { type: 'session-terminal', reason: 'closed' },
+    })
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith('sess-1', 7, {
+      _seq: 7,
+      type: 'session-terminal',
+      data: { type: 'session-terminal', reason: 'closed' },
+    })
+  })
+
   it('event 不是对象 → 安全返回', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     expect(() => handleSessionEvent(null)).not.toThrow()

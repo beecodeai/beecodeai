@@ -8,9 +8,13 @@ const taskId = z.number().int().positive()
 const ensureSchema = z.object({ sessionId: id, taskId, agentId: id }).strict()
 const messagesSchema = z.object({
   sessionId: id,
-  afterSeq: z.number().int().nonnegative().default(0),
+  afterSeq: z.number().int().nonnegative().optional(),
   beforeSeq: z.number().int().positive().optional(),
   limit: z.number().int().positive().max(1_000).default(50),
+})
+const messagesStreamSchema = z.object({
+  sessionId: id,
+  afterSeq: z.number().int().nonnegative().default(0),
 })
 const localOperationSchema = z.object({ sessionId: id }).strict()
 const taskCleanupSchema = z.object({ taskId }).strict()
@@ -46,11 +50,7 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
       manager.messages(parseInbound('daemon/session/messages', messagesSchema, raw)),
     messagesStream: async (_ctx, raw) =>
       manager.openMessageStream(
-        parseInbound(
-          'daemon/session/messagesStream',
-          messagesSchema.pick({ sessionId: true, afterSeq: true }),
-          raw,
-        ),
+        parseInbound('daemon/session/messagesStream', messagesStreamSchema, raw),
       ),
     taskCleanup: async (_ctx, raw) =>
       manager.cleanupTask(parseInbound('daemon/task/cleanup', taskCleanupSchema, raw).taskId),

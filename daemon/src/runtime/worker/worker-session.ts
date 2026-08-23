@@ -14,6 +14,7 @@ export interface WorkerSessionOptions {
   runtimeType: ManagedRuntimeType
   writer: Pick<SessionMessageWriter, 'append' | 'close'>
   notifyCommitted(committedThrough: number): Promise<void>
+  workerInstanceId?: string
 }
 
 /** Worker-owned input boundary: durable user input always precedes Runtime acceptance. */
@@ -22,6 +23,7 @@ export class WorkerSession {
   private readonly runtimeType: ManagedRuntimeType
   private readonly writer: Pick<SessionMessageWriter, 'append' | 'close'>
   private readonly notifyCommitted: (committedThrough: number) => Promise<void>
+  private readonly workerInstanceId: string | undefined
   private consumerDone: Promise<void> | undefined
   private committedThrough = 0
   private closing = false
@@ -39,6 +41,7 @@ export class WorkerSession {
     this.runtimeType = runtimeType
     this.writer = options.writer
     this.notifyCommitted = options.notifyCommitted
+    this.workerInstanceId = options.workerInstanceId
   }
 
   input(input: RuntimeInput): Promise<PromptResult> {
@@ -147,7 +150,12 @@ export class WorkerSession {
               kind: 'normalized',
               contentType: 'session_terminated',
               refSeq: null,
-              content: JSON.stringify({ reason: 'closed' }),
+              content: JSON.stringify({
+                reason: 'closed',
+                ...(options.closeInfo?.closeCause
+                  ? { closeCause: options.closeInfo.closeCause }
+                  : {}),
+              }),
               createdAt: timestamp,
             },
           ],
@@ -230,6 +238,7 @@ export class WorkerSession {
           reason: 'dead',
           code,
           message,
+          ...(this.workerInstanceId ? { workerInstanceId: this.workerInstanceId } : {}),
           cause: JSON.parse(serializeRawForStore(error)),
         }),
         createdAt: timestamp,

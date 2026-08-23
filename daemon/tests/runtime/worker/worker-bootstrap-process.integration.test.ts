@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer, type ServerResponse } from 'node:http'
@@ -15,6 +15,18 @@ afterEach(async () => {
 })
 
 describe('managed Runtime Worker bootstrap process', () => {
+  it('loads Runtime verification help without evaluating Bun-only Worker modules', () => {
+    const cliEntry = fileURLToPath(new URL('../../../dist/cli/index.js', import.meta.url))
+
+    const output = execFileSync(
+      process.execPath,
+      [cliEntry, 'daemon', 'verify-runtime', '--help'],
+      { encoding: 'utf8' },
+    )
+
+    expect(output).toContain('Usage: beecodeai daemon verify-runtime')
+  })
+
   it('attaches the gate PID before execing the supervised Worker and releases bootstrap config', async () => {
     const callbacks: Array<{
       path: string

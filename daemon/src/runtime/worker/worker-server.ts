@@ -22,8 +22,6 @@ export interface WorkerServerOptions {
     context: { daemonBaseUrl: string },
   ): Promise<WorkerLoadResult>
   fetchImpl?: typeof fetch
-  /** Final process-boundary hook after every control-server shutdown path has completed. */
-  onClosed?(runtimeType: WorkerStartConfig['runtimeType'] | undefined): void
 }
 
 export interface WorkerServerHandle {
@@ -55,7 +53,6 @@ class DaemonCallbackError extends Error {
 export function createWorkerServer(options: WorkerServerOptions): WorkerServerHandle {
   const fetchImpl = options.fetchImpl ?? fetch
   let active: ActiveWorkerSession | undefined
-  let startedRuntimeType: WorkerStartConfig['runtimeType'] | undefined
   let fatalError: unknown
   let closeStarted = false
 
@@ -64,14 +61,9 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
     })
   })
-  const closed = new Promise<void>((resolve, reject) =>
+  const closed = new Promise<void>((resolve, _reject) =>
     server.once('close', () => {
-      try {
-        options.onClosed?.(startedRuntimeType)
-        resolve()
-      } catch (error) {
-        reject(error)
-      }
+      resolve()
     }),
   )
 
@@ -189,7 +181,6 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
         ) {
           throw new Error(`worker session mismatch: ${config.sessionId}`)
         }
-        startedRuntimeType = config.runtimeType
         const { SessionMessageWriter } = await import('../../session/message-store/sqlite-store')
         const { WorkerSession } = await import('./worker-session')
         const writer = new SessionMessageWriter(config.sessionId, config.messageStorePath)
@@ -237,6 +228,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           session: runtime,
           runtimeType: config.runtimeType,
           writer,
+          workerInstanceId: options.workerInstanceId,
           notifyCommitted: (committedThrough) => notifier.notify(committedThrough),
         })
         active = { runtime, session }

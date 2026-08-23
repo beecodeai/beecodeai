@@ -39,74 +39,8 @@ async function start(
   return (await transport.start()).port
 }
 
-function validContext(repoPath: string) {
-  return {
-    session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
-    agent: {
-      id: 603396,
-      computerId: 859458,
-      name: 'Agent',
-      description: '',
-      providerId: 462068,
-      runtimeType: 'claude',
-      builtinModel: '',
-      order: null,
-      createdAt: 1,
-      updatedAt: 2,
-    },
-    task: {
-      id: 1013,
-      repoId: 323794,
-      title: 'Task',
-      description: '',
-      status: 'open',
-      agentIds: [603396],
-      pausedAgentIds: [],
-      executorAgentId: 603396,
-      reviewerAgentId: null,
-      lastEventId: 0,
-      relatedIds: [],
-      createdAt: 1,
-      updatedAt: 2,
-      closedAt: null,
-      isRecurring: false,
-      recurrenceRule: null,
-      dtstart: null,
-      lastTriggeredAt: null,
-      recurringAgentIds: [],
-      nextRunAt: null,
-      workflowStage: 'developing',
-      privilegedMode: false,
-      credentialIds: [],
-      referencedRepoIds: [],
-      autoFollowUpEnabled: false,
-      autoFollowUpLastActivityAt: null,
-    },
-    repo: {
-      id: 323794,
-      name: 'Repo',
-      repoType: 'local_path',
-      computerId: 859458,
-      gitUrl: null,
-      branch: null,
-      localPath: repoPath,
-      description: null,
-      subdirectory: null,
-      allowInitScript: false,
-      initSh: null,
-      workdirCacheJson: null,
-      credentialIds: [],
-      createdAt: 1,
-      updatedAt: 2,
-    },
-    referencedRepos: [],
-    agentMemory: '',
-    memories: [],
-  }
-}
-
 async function startProductionComposition(serverResponse: () => Response) {
-  const requests: unknown[] = []
+  const requests: Array<{ path: string; body: unknown }> = []
   const nativeFetch = globalThis.fetch
   vi.stubGlobal(
     'fetch',
@@ -114,9 +48,9 @@ async function startProductionComposition(serverResponse: () => Response) {
       const url = new URL(String(input))
       if (url.hostname !== 'server.example') return nativeFetch(input, init)
       const path = url.pathname
-      if (path !== '/api/daemon/executionContext/get')
+      if (path !== '/api/daemon/session/binding/get')
         throw new Error(`unexpected Server request: ${path}`)
-      requests.push(JSON.parse(String(init?.body)))
+      requests.push({ path, body: JSON.parse(String(init?.body)) })
       return serverResponse()
     }),
   )
@@ -158,56 +92,75 @@ describe('daemon session messages HTTP', () => {
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')
     const writer = new SessionMessageWriter(335153, storePath)
-    writer.append(
-      {
-        runtimeType: 'claude',
-        kind: 'raw',
-        contentType: 'user_prompt',
-        refSeq: null,
-        content: '{}',
-      },
-      [
+    for (const text of ['one', 'two', 'three', 'four', 'five']) {
+      writer.append(
         {
           runtimeType: 'claude',
-          kind: 'normalized',
+          kind: 'raw',
           contentType: 'user_prompt',
           refSeq: null,
-          content: '{"text":"one"}',
+          content: '{}',
         },
-      ],
-    )
-    writer.append(
-      {
-        runtimeType: 'claude',
-        kind: 'raw',
-        contentType: 'user_prompt',
-        refSeq: null,
-        content: '{}',
-      },
-      [
-        {
-          runtimeType: 'claude',
-          kind: 'normalized',
-          contentType: 'user_prompt',
-          refSeq: null,
-          content: '{"text":"two"}',
-        },
-      ],
-    )
+        [
+          {
+            runtimeType: 'claude',
+            kind: 'normalized',
+            contentType: 'user_prompt',
+            refSeq: null,
+            content: JSON.stringify({ text }),
+          },
+        ],
+      )
+    }
     writer.close()
     const port = await start(async () => storePath)
 
-    const first = await post(port, { sessionId: 335153, afterSeq: 0, limit: 1 })
-    expect(first.status).toBe(200)
-    expect(first.body).toEqual({
-      events: [{ sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'one' } }],
-      nextCursor: 2,
+    const newest = await post(port, { sessionId: 335153, limit: 2 })
+    expect(newest.status).toBe(200)
+    expect(newest.body).toEqual({
+      events: [
+        { sessionId: 335153, seq: 8, type: 'UserPrompt', data: { text: 'four' } },
+        { sessionId: 335153, seq: 10, type: 'UserPrompt', data: { text: 'five' } },
+      ],
+      nextCursor: 8,
       hasMore: true,
     })
-    const second = await post(port, { sessionId: 335153, afterSeq: 2, beforeSeq: 5, limit: 10 })
-    expect(second.body).toEqual({
-      events: [{ sessionId: 335153, seq: 4, type: 'UserPrompt', data: { text: 'two' } }],
+    const older = await post(port, { sessionId: 335153, beforeSeq: 8, limit: 2 })
+    expect(older.body).toEqual({
+      events: [
+        { sessionId: 335153, seq: 4, type: 'UserPrompt', data: { text: 'two' } },
+        { sessionId: 335153, seq: 6, type: 'UserPrompt', data: { text: 'three' } },
+      ],
       nextCursor: 4,
+      hasMore: true,
+    })
+    const oldest = await post(port, { sessionId: 335153, beforeSeq: 4, limit: 2 })
+    expect(oldest.body).toEqual({
+      events: [{ sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'one' } }],
+      nextCursor: 2,
+      hasMore: false,
+    })
+    const forward = await post(port, { sessionId: 335153, afterSeq: 0, limit: 2 })
+    expect(forward.body).toEqual({
+      events: [
+        { sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'one' } },
+        { sessionId: 335153, seq: 4, type: 'UserPrompt', data: { text: 'two' } },
+      ],
+      nextCursor: 4,
+      hasMore: true,
+    })
+    const boundedForward = await post(port, {
+      sessionId: 335153,
+      afterSeq: 4,
+      beforeSeq: 10,
+      limit: 2,
+    })
+    expect(boundedForward.body).toEqual({
+      events: [
+        { sessionId: 335153, seq: 6, type: 'UserPrompt', data: { text: 'three' } },
+        { sessionId: 335153, seq: 8, type: 'UserPrompt', data: { text: 'four' } },
+      ],
+      nextCursor: 8,
       hasMore: false,
     })
   })
@@ -258,13 +211,20 @@ describe('daemon session messages HTTP', () => {
       ],
     )
     writer.close()
-    const context = validContext(dir)
     const { port, requests } = await startProductionComposition(
       () =>
-        new Response(JSON.stringify(context), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }),
+        new Response(
+          JSON.stringify({
+            sessionId: 335153,
+            taskId: 1013,
+            agentId: 603396,
+            computerId: 859458,
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        ),
     )
 
     const result = await post(port, { sessionId: 335153 })
@@ -273,10 +233,23 @@ describe('daemon session messages HTTP', () => {
     expect(result.body).toMatchObject({
       events: [{ sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'history' } }],
     })
-    expect(requests).toEqual([{ sessionId: 335153 }])
+    const stream = await fetch(`http://127.0.0.1:${port}/api/daemon/session/messagesStream`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify({ sessionId: 335153, afterSeq: 0 }),
+    })
+    expect(stream.status).toBe(200)
+    const reader = stream.body!.getReader()
+    const frame = await reader.read()
+    expect(new TextDecoder().decode(frame.value)).toContain('history')
+    await reader.cancel()
+    expect(requests).toEqual([
+      { path: '/api/daemon/session/binding/get', body: { sessionId: 335153 } },
+      { path: '/api/daemon/session/binding/get', body: { sessionId: 335153 } },
+    ])
   })
 
-  it('returns a structured error when production composition cannot obtain context', async () => {
+  it('returns a structured error when production composition cannot obtain the Session binding', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-http-context-error-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_DIR', dir)
@@ -295,27 +268,38 @@ describe('daemon session messages HTTP', () => {
       code: 'SessionNotFound',
       message: 'Server request rejected: SessionNotFound',
     })
-    expect(requests).toEqual([{ sessionId: 335153 }])
+    expect(requests).toEqual([
+      { path: '/api/daemon/session/binding/get', body: { sessionId: 335153 } },
+    ])
   })
 
-  it('returns MessageStoreNotFound through production composition when context exists but Store does not', async () => {
+  it('returns MessageStoreNotFound when the Session binding exists but the Store does not', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-http-composition-missing-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_DIR', dir)
-    const context = validContext(dir)
     const { port, requests } = await startProductionComposition(
       () =>
-        new Response(JSON.stringify(context), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }),
+        new Response(
+          JSON.stringify({
+            sessionId: 335153,
+            taskId: 1013,
+            agentId: 603396,
+            computerId: 859458,
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        ),
     )
 
     const result = await post(port, { sessionId: 335153 })
 
     expect(result.status).toBe(404)
     expect(result.body).toMatchObject({ code: 'MessageStoreNotFound' })
-    expect(requests).toEqual([{ sessionId: 335153 }])
+    expect(requests).toEqual([
+      { path: '/api/daemon/session/binding/get', body: { sessionId: 335153 } },
+    ])
   })
 })
 

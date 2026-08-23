@@ -1,0 +1,291 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { NoopResourceScope } from '../../../src/resources/noop-scope'
+import { RuntimeVerificationHost } from '../../../src/runtime/verification/host'
+import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
+
+const roots: string[] = []
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+})
+
+describe('Runtime verification host', () => {
+  it('allocates independent cases while keeping valid resume on the same task and workdir', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    let nextId = 100
+    const opened: number[] = []
+    const closed: number[] = []
+    const workerFactory = vi.fn(async (options: { sessionId: number }) => ({
+      handle: {
+        runtimeSessionId: `runtime-${options.sessionId}`,
+        prompt: vi.fn(),
+        interrupt: vi.fn(),
+        close: vi.fn(),
+        getContextUsage: vi.fn(),
+        getCleanupOutcome: vi.fn(),
+      } as never,
+      messageStorePath: join(root, `${options.sessionId}.sqlite`),
+      activate: vi.fn(async () => undefined),
+      abort: vi.fn(async () => undefined),
+      warnings: [],
+    }))
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'pi',
+      providerConfig: { label: 'test', model: 'model', env: { API_KEY: 'secret' } },
+      allocateId: () => nextId++,
+      registry: {
+        registerOpening: (sessionId) => opened.push(sessionId),
+        publishWorker: vi.fn(),
+        close: async (sessionId) => {
+          closed.push(sessionId)
+        },
+        discardOpening: vi.fn(),
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(async (sessionId) => ({ sessionId }) as never),
+      workerFactory: workerFactory as never,
+      unregisterScope: vi.fn(),
+    })
+
+    const firstCase = host.createCaseWorkspace('resume-contract', 'nonce-a')
+    const secondCase = host.createCaseWorkspace('close-contract', 'nonce-b')
+    const firstSession = await host.openSession(firstCase)
+    const resumedSession = await host.openSession(firstCase, firstSession.runtimeSessionId)
+
+    expect(firstCase.taskId).not.toBe(secondCase.taskId)
+    expect(existsSync(join(firstCase.workdir, '.git'))).toBe(true)
+    expect(
+      execFileSync('git', ['rev-list', '--count', 'HEAD'], {
+        cwd: firstCase.workdir,
+        encoding: 'utf8',
+      }).trim(),
+    ).toBe('1')
+    expect(
+      execFileSync('git', ['ls-tree', '-r', '--name-only', 'HEAD'], {
+        cwd: firstCase.workdir,
+        encoding: 'utf8',
+      }).trim(),
+    ).toBe('.gitkeep')
+    expect(firstCase.workdir).not.toBe(secondCase.workdir)
+    expect(resumedSession.taskId).toBe(firstSession.taskId)
+    expect(resumedSession.workdir).toBe(firstSession.workdir)
+    expect(resumedSession.sessionId).not.toBe(firstSession.sessionId)
+    expect(resumedSession.messageStorePath).not.toBe(firstSession.messageStorePath)
+    expect(workerFactory.mock.calls[1][0]).toEqual(
+      expect.objectContaining({
+        runtimeSessionId: firstSession.runtimeSessionId,
+        taskId: firstSession.taskId,
+        workdir: firstSession.workdir,
+      }),
+    )
+    expect(opened).toEqual([firstSession.sessionId, resumedSession.sessionId])
+
+    await firstSession.close()
+    await resumedSession.close()
+    expect(closed).toEqual([firstSession.sessionId, resumedSession.sessionId])
+  })
+
+  it('kills the owned process scope for resume fault injection', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    const kill = vi.fn(async () => undefined)
+    const waitUntilEmpty = vi.fn(async () => true)
+    const closeRegistry = vi.fn(async () => undefined)
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'pi',
+      providerConfig: { label: 'test', model: 'model', env: {} },
+      allocateId: (() => {
+        let nextId = 200
+        return () => nextId++
+      })(),
+      registry: {
+        registerOpening: vi.fn(),
+        publishWorker: vi.fn(),
+        close: closeRegistry,
+        discardOpening: vi.fn(),
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(async (sessionId) => ({ sessionId, kill, waitUntilEmpty }) as never),
+      workerFactory: vi.fn(async (options: { sessionId: number }) => ({
+        handle: { runtimeSessionId: `runtime-${options.sessionId}` } as never,
+        messageStorePath: join(root, `${options.sessionId}.sqlite`),
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      })) as never,
+      unregisterScope: vi.fn(),
+    })
+
+    const session = await host.openSession(host.createCaseWorkspace('resume-contract', 'nonce'))
+    await session.forceKill()
+    await host.dispose()
+
+    expect(kill).toHaveBeenCalledOnce()
+    expect(waitUntilEmpty).toHaveBeenCalledWith(10_000)
+    expect(closeRegistry).toHaveBeenCalledWith(session.sessionId)
+  })
+
+  it('rejects fault injection immediately when the resource scope is degraded', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'pi',
+      providerConfig: { label: 'test', model: 'model', env: {} },
+      allocateId: (() => {
+        let nextId = 225
+        return () => nextId++
+      })(),
+      registry: {
+        registerOpening: vi.fn(),
+        publishWorker: vi.fn(),
+        close: vi.fn(async () => undefined),
+        discardOpening: vi.fn(),
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(async (sessionId) => new NoopResourceScope(sessionId, 'not-delegated')),
+      workerFactory: vi.fn(async (options: { sessionId: number }) => ({
+        handle: { runtimeSessionId: `runtime-${options.sessionId}` } as never,
+        messageStorePath: join(root, `${options.sessionId}.sqlite`),
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      })) as never,
+      unregisterScope: vi.fn(),
+    })
+
+    const session = await host.openSession(host.createCaseWorkspace('resume-contract', 'nonce'))
+
+    await expect(session.forceKill()).rejects.toThrow(
+      'Runtime fault injection unavailable: resource scope degraded (not-delegated)',
+    )
+    await host.dispose()
+  })
+
+  it('reports close failures during disposal and still disposes host resources', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    const disposeResources = vi.fn(async () => undefined)
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'pi',
+      providerConfig: { label: 'test', model: 'model', env: {} },
+      allocateId: (() => {
+        let nextId = 250
+        return () => nextId++
+      })(),
+      registry: {
+        registerOpening: vi.fn(),
+        publishWorker: vi.fn(),
+        close: vi.fn(async () => {
+          throw new Error('registry close failed')
+        }),
+        discardOpening: vi.fn(),
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(async (sessionId) => ({ sessionId }) as never),
+      workerFactory: vi.fn(async (options: { sessionId: number }) => ({
+        handle: { runtimeSessionId: `runtime-${options.sessionId}` } as never,
+        messageStorePath: join(root, `${options.sessionId}.sqlite`),
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      })) as never,
+      unregisterScope: vi.fn(),
+      dispose: disposeResources,
+    })
+    await host.openSession(host.createCaseWorkspace('close-contract', 'nonce'))
+
+    await expect(host.dispose()).rejects.toThrow('registry close failed')
+    expect(disposeResources).toHaveBeenCalledOnce()
+  })
+
+  it('removes the opening placeholder when scope creation fails', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    const discardOpening = vi.fn()
+    const unregisterScope = vi.fn()
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'pi',
+      providerConfig: { label: 'test', model: 'model', env: {} },
+      allocateId: (() => {
+        let nextId = 300
+        return () => nextId++
+      })(),
+      registry: {
+        registerOpening: vi.fn(),
+        publishWorker: vi.fn(),
+        close: vi.fn(async () => undefined),
+        discardOpening,
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(async () => {
+        throw new Error('scope failed')
+      }),
+      workerFactory: vi.fn() as never,
+      unregisterScope,
+    })
+
+    await expect(
+      host.openSession(host.createCaseWorkspace('open-first-turn', 'nonce')),
+    ).rejects.toThrow('scope failed')
+    expect(discardOpening).toHaveBeenCalledWith(301)
+    expect(unregisterScope).toHaveBeenCalledWith(301)
+  })
+
+  it('returns exact cleanup evidence for an invalid resume open attempt', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    const failure = new RuntimeWorkerResumeInvalidError('not_found', 'missing')
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'pi',
+      providerConfig: { label: 'test', model: 'model', env: {} },
+      allocateId: (() => {
+        let nextId = 400
+        return () => nextId++
+      })(),
+      registry: {
+        registerOpening: vi.fn(),
+        publishWorker: vi.fn(),
+        close: vi.fn(async () => undefined),
+        discardOpening: vi.fn(),
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(async (sessionId) => ({ sessionId, isAlive: async () => false }) as never),
+      workerFactory: vi.fn(async () => {
+        throw failure
+      }),
+      unregisterScope: vi.fn(),
+      hasRegistrySession: () => false,
+      hasWorkerOwnership: () => false,
+      hasScope: () => false,
+    })
+
+    const attempt = await host.openSessionAttempt(
+      host.createCaseWorkspace('resume-contract', 'nonce'),
+      'missing-runtime-session',
+    )
+
+    expect(attempt).toEqual({
+      status: 'failed',
+      sessionId: 401,
+      error: failure,
+      residue: {
+        registryEntry: false,
+        workerOwnership: false,
+        registeredScope: false,
+        scopeAlive: false,
+        writerLease: false,
+      },
+    })
+  })
+})

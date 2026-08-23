@@ -19,6 +19,7 @@ interface TerminalEvent {
   kind: 'terminal'
   reason: 'dead' | 'closed'
   sessionId: number
+  closeCause?: string
   error?: { code: string; message: string }
 }
 

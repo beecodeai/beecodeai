@@ -66,7 +66,6 @@ describe('managed Runtime Worker HTTP server', () => {
   it('signals the process boundary after fatal output cleanup closes the control server', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'worker-server-fatal-close-'))
     dirs.push(dir)
-    const onClosed = vi.fn()
     const session = makeSession()
     session.messages = async function* () {
       yield* [] as RuntimeOutput[]
@@ -94,14 +93,11 @@ describe('managed Runtime Worker HTTP server', () => {
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime: session, warnings: [] }),
-      onClosed,
     })
     await worker.start()
 
     await worker.closed
     expect(session.close).toHaveBeenCalledOnce()
-    expect(onClosed).toHaveBeenCalledOnce()
-    expect(onClosed).toHaveBeenCalledWith('mimocode')
   })
 
   it('loads Pi from bootstrap and serves the full control lifecycle on a random loopback port', async () => {
@@ -462,14 +458,12 @@ describe('managed Runtime Worker HTTP server', () => {
         yield* [] as RuntimeOutput[]
       },
     }
-    const onClosed = vi.fn()
     const worker = createWorkerServer({
       sessionId: 335153,
       workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),
-      onClosed,
     })
     const port = await worker.start()
     const client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
@@ -486,6 +480,7 @@ describe('managed Runtime Worker HTTP server', () => {
       runtimeType: 'mimocode',
       runtimeSession: handle,
       messageStorePath: storePath,
+      workerInstanceId: 'test-worker-instance',
     })
     const projected: unknown[] = []
     registry.get(335153)!.buffer.addListener((event) => projected.push(event.event))
@@ -512,6 +507,16 @@ describe('managed Runtime Worker HTTP server', () => {
         }),
       }),
     )
+    expect(
+      messages.filter(
+        (message) =>
+          message.kind === 'raw' &&
+          message.contentType === 'control_fact' &&
+          typeof message.content === 'object' &&
+          message.content !== null &&
+          (message.content as { code?: unknown }).code === 'RUNTIME_WORKER_CLOSE_FAILED',
+      ),
+    ).toHaveLength(1)
     expect(projected).toContainEqual(
       expect.objectContaining({
         kind: 'terminal',
@@ -532,7 +537,6 @@ describe('managed Runtime Worker HTTP server', () => {
     )
     expect(registry.get(335153)).toBeUndefined()
     expect(existsSync(`${storePath}.writer-lease`)).toBe(false)
-    expect(onClosed).toHaveBeenCalledWith('mimocode')
     await expectPortClosed(port)
   })
 })

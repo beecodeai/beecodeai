@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   RuntimeWorkerResumeInvalidError,
@@ -8,12 +8,6 @@ import {
 const { mockQuery } = vi.hoisted(() => ({ mockQuery: vi.fn() }))
 
 vi.mock('@tencent-ai/agent-sdk', () => ({ query: mockQuery }))
-vi.mock('../../../src/runtime/external-product', () => ({
-  resolveExternalProduct: vi.fn().mockResolvedValue({
-    executable: '/home/user/.local/bin/codebuddy',
-    version: '2.137.1',
-  }),
-}))
 
 import { createCodeBuddyWorkerSession } from '../../../src/runtime/codebuddy/worker-adapter'
 
@@ -26,8 +20,10 @@ const config: WorkerStartConfig = {
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
   sessionDir: `${sessionRoot}/138811`,
+  runtimeExecutable: '/home/user/.local/bin/codebuddy',
   runtimeEnv: {
     PATH: '/managed/bin',
+    CODEBUDDY_CONFIG_DIR: `${sessionRoot}/config`,
   },
   providerEnv: {
     CODEBUDDY_API_KEY: 'key-a',
@@ -49,9 +45,21 @@ function queryStub() {
   }
 }
 
+function persistTranscript(runtimeSessionId: string): void {
+  const projectDir = `${sessionRoot}/config/projects/workspace-a`
+  mkdirSync(projectDir, { recursive: true })
+  writeFileSync(`${projectDir}/${runtimeSessionId}.jsonl`, '{}\n')
+}
+
 describe('createCodeBuddyWorkerSession', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(() => rmSync(sessionRoot, { recursive: true, force: true }))
+
+  it('requires the Daemon-resolved executable instead of discovering it in the Worker', async () => {
+    await expect(
+      createCodeBuddyWorkerSession({ ...config, runtimeExecutable: undefined }),
+    ).rejects.toThrow('CodeBuddy Worker start config is missing runtimeExecutable')
+  })
 
   it('keeps self-configured provider credentials inside the Worker Query options', async () => {
     mockQuery.mockReturnValue(queryStub())
@@ -187,6 +195,7 @@ describe('createCodeBuddyWorkerSession', () => {
 
   it('uses the persisted runtime session ID for the first resumed turn', async () => {
     mockQuery.mockReturnValue(queryStub())
+    persistTranscript('codebuddy-native-id')
 
     const session = await createCodeBuddyWorkerSession({
       ...config,
@@ -203,108 +212,16 @@ describe('createCodeBuddyWorkerSession', () => {
     await session.close()
   })
 
-  it.each([
-    ['Session codebuddy-native-id not found', 'not_found'],
-    ['Session corrupt', 'corrupt'],
-    ['Session codebuddy-native-id is incompatible', 'incompatible'],
-  ] as const)('classifies %s as a resumable history failure', async (message, reason) => {
-    const preflight = {
-      ...queryStub(),
-      connect: vi.fn().mockRejectedValue(new Error(message)),
-    }
-    mockQuery.mockReturnValue(preflight)
+  it('returns resume-invalid when the persisted transcript does not exist', async () => {
+    mockQuery.mockReturnValue(queryStub())
 
     const error = await createCodeBuddyWorkerSession({
       ...config,
-      runtimeSessionId: 'codebuddy-native-id',
+      runtimeSessionId: 'missing-native-id',
     }).catch((caught: unknown) => caught)
 
     expect(error).toBeInstanceOf(RuntimeWorkerResumeInvalidError)
-    expect((error as RuntimeWorkerResumeInvalidError).reason).toBe(reason)
-    expect(preflight.connect).toHaveBeenCalledOnce()
-    expect(mockQuery.mock.calls[0][0].prompt).toBe('CodeBuddy resume preflight')
-    expect(preflight[Symbol.asyncIterator]).not.toHaveBeenCalled()
-    expect(preflight.streamInput).not.toHaveBeenCalled()
-    expect(preflight.return).toHaveBeenCalledOnce()
-    expect(preflight.cleanup).toHaveBeenCalledOnce()
-    expect(preflight.return.mock.invocationCallOrder[0]).toBeLessThan(
-      preflight.cleanup.mock.invocationCallOrder[0],
-    )
-    expect(mockQuery).toHaveBeenCalledOnce()
-  })
-
-  it('cleans a successful preflight before constructing the first resumed turn', async () => {
-    const events: string[] = []
-    const preflight = {
-      ...queryStub(),
-      connect: vi.fn(async () => events.push('preflight connect')),
-      return: vi.fn(async () => events.push('preflight return')),
-      cleanup: vi.fn(async () => events.push('preflight cleanup')),
-    }
-    const resumedTurn = {
-      ...queryStub(),
-      connect: vi.fn(async () => events.push('turn connect')),
-    }
-    mockQuery.mockReturnValueOnce(preflight).mockReturnValueOnce(resumedTurn)
-
-    const session = await createCodeBuddyWorkerSession({
-      ...config,
-      runtimeSessionId: 'codebuddy-native-id',
-    })
-
-    expect(events).toEqual(['preflight connect', 'preflight return', 'preflight cleanup'])
-    expect(mockQuery).toHaveBeenCalledOnce()
-    expect(mockQuery.mock.calls[0][0].prompt).toBe('CodeBuddy resume preflight')
-    await session.prompt({ text: 'resume hello' })
-    expect(mockQuery).toHaveBeenCalledTimes(2)
-    expect(events).toEqual([
-      'preflight connect',
-      'preflight return',
-      'preflight cleanup',
-      'turn connect',
-    ])
-    expect(resumedTurn.streamInput).toHaveBeenCalledOnce()
-    expect(mockQuery.mock.calls[1][0]).toEqual({
-      prompt: 'resume hello',
-      options: expect.objectContaining({ resume: 'codebuddy-native-id' }),
-    })
-    await session.close()
-  })
-
-  it.each([
-    'authentication failed',
-    'network request failed',
-    'HTTP 503',
-    'Session another-native-id not found',
-  ])('keeps %s fatal instead of replacing the session', async (message) => {
-    const failure = new Error(message)
-    const preflight = {
-      ...queryStub(),
-      connect: vi.fn().mockRejectedValue(failure),
-    }
-    mockQuery.mockReturnValue(preflight)
-
-    await expect(
-      createCodeBuddyWorkerSession({ ...config, runtimeSessionId: 'codebuddy-native-id' }),
-    ).rejects.toBe(failure)
-    expect(preflight.return).toHaveBeenCalledOnce()
-    expect(preflight.cleanup).toHaveBeenCalledOnce()
-    expect(mockQuery).toHaveBeenCalledOnce()
-  })
-
-  it('keeps an otherwise invalid resume fatal when preflight cleanup fails', async () => {
-    const query = {
-      ...queryStub(),
-      connect: vi.fn().mockRejectedValue(new Error('Session codebuddy-native-id not found')),
-      cleanup: vi.fn().mockRejectedValue(new Error('session lock cleanup failed')),
-    }
-    mockQuery.mockReturnValue(query)
-
-    await expect(
-      createCodeBuddyWorkerSession({ ...config, runtimeSessionId: 'codebuddy-native-id' }),
-    ).rejects.toThrow('CodeBuddy resume preflight cleanup failed')
-    expect(query.return).toHaveBeenCalledOnce()
-    expect(query.cleanup).toHaveBeenCalledOnce()
-    expect(mockQuery).toHaveBeenCalledOnce()
+    expect((error as RuntimeWorkerResumeInvalidError).reason).toBe('not_found')
+    expect(mockQuery).not.toHaveBeenCalled()
   })
 })

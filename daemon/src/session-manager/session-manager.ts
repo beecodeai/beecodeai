@@ -278,7 +278,7 @@ export class SessionManager {
 
   async messages(params: {
     sessionId: number
-    afterSeq: number
+    afterSeq?: number
     beforeSeq?: number
     limit: number
   }): Promise<{ events: unknown[]; nextCursor: number; hasMore: boolean }> {
@@ -309,11 +309,18 @@ export class SessionManager {
         throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
       }
       try {
-        const page = reader.listNormalizedRange({
-          afterSeq: params.afterSeq,
-          beforeSeq: params.beforeSeq,
-          limit: params.limit,
-        })
+        const afterSeq = params.afterSeq
+        const forward = afterSeq !== undefined
+        const page = forward
+          ? reader.listNormalizedRange({
+              afterSeq,
+              beforeSeq: params.beforeSeq,
+              limit: params.limit,
+            })
+          : reader.listNormalizedPage({
+              beforeSeq: params.beforeSeq ?? reader.maxSeq() + 1,
+              limit: params.limit,
+            })
         const events = page.messages.map((message) => {
           const event = sequencedEventToSessionMessageEvent(
             normalizedSessionMessageToSequencedEvent(message as NormalizedSessionMessage),
@@ -324,7 +331,9 @@ export class SessionManager {
         })
         return {
           events,
-          nextCursor: page.messages.at(-1)?.seq ?? params.afterSeq,
+          nextCursor: forward
+            ? (page.messages.at(-1)?.seq ?? afterSeq ?? 0)
+            : (page.messages.at(0)?.seq ?? params.beforeSeq ?? reader.maxSeq() + 1),
           hasMore: page.hasMore,
         }
       } catch (error) {

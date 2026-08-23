@@ -13,6 +13,7 @@ import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
+import { ControlFactSchema } from './message-projector'
 import { serializeRawForStore } from './message-store/schema'
 import { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
 import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
@@ -299,6 +300,7 @@ export class SessionRegistry {
     entry.taskId = args.taskId
     entry.runtimeType = args.runtimeType
     entry.managedWorker = true
+    entry.workerInstanceId = args.workerInstanceId
     entry.session = args.runtimeSession
     entry.messageStorePath = args.messageStorePath
     try {
@@ -352,11 +354,19 @@ export class SessionRegistry {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     let message = error instanceof Error ? error.message : String(error)
+    let terminalCommitted = false
     if (this.isManagedWorker(entry) && !entry.messageWriter) {
-      message = this.reconcileWorkerTail(entry, message, workerInstanceId)
+      const reconciled = this.reconcileWorkerTail(entry, message, code, workerInstanceId)
+      message = reconciled.message
+      terminalCommitted = reconciled.terminalCommitted
     }
-    if (this.entries.has(sessionId) && this.isManagedWorker(entry) && !entry.messageWriter) {
-      message = this.persistWorkerDeadTerminal(entry, code, message)
+    if (
+      !terminalCommitted &&
+      this.entries.has(sessionId) &&
+      this.isManagedWorker(entry) &&
+      !entry.messageWriter
+    ) {
+      message = this.persistWorkerDeadTerminal(entry, code, message, workerInstanceId)
     }
     const releasedMessage = this.releaseFailedWorkerSession(
       sessionId,
@@ -373,9 +383,21 @@ export class SessionRegistry {
   private reconcileWorkerTail(
     entry: SessionEntry,
     message: string,
+    code: string,
     workerInstanceId?: string,
-  ): string {
-    if (!entry.projector) return message
+  ): { message: string; terminalCommitted: boolean } {
+    if (!entry.projector) return { message, terminalCommitted: false }
+    const terminalCommitted =
+      entry.messageReader?.listAfterUnbounded(entry.projector.observedThrough).some((row) => {
+        if (row.kind !== 'raw' || row.contentType !== 'control_fact') return false
+        const fact = ControlFactSchema.safeParse(row.content)
+        if (!fact.success || fact.data.type !== 'session-terminal') return false
+        return (
+          fact.data.reason === 'dead' &&
+          fact.data.code === code &&
+          (workerInstanceId === undefined || fact.data.workerInstanceId === workerInstanceId)
+        )
+      }) ?? false
     try {
       entry.projector.projectRemaining()
     } catch (projectionError) {
@@ -390,14 +412,22 @@ export class SessionRegistry {
           error: errorDetails(projectionError),
         })
       }
-      return `${message}; final message reconciliation failed: ${
-        projectionError instanceof Error ? projectionError.message : String(projectionError)
-      }`
+      return {
+        message: `${message}; final message reconciliation failed: ${
+          projectionError instanceof Error ? projectionError.message : String(projectionError)
+        }`,
+        terminalCommitted,
+      }
     }
-    return message
+    return { message, terminalCommitted }
   }
 
-  private persistWorkerDeadTerminal(entry: SessionEntry, code: string, message: string): string {
+  private persistWorkerDeadTerminal(
+    entry: SessionEntry,
+    code: string,
+    message: string,
+    workerInstanceId?: string,
+  ): string {
     const storePath = entry.messageStorePath
     if (!storePath || !entry.projector) return message
     const timestamp = Date.now()
@@ -410,7 +440,13 @@ export class SessionRegistry {
           kind: 'raw',
           contentType: 'control_fact',
           refSeq: null,
-          content: JSON.stringify({ type: 'session-terminal', reason: 'dead', code, message }),
+          content: JSON.stringify({
+            type: 'session-terminal',
+            reason: 'dead',
+            code,
+            message,
+            ...(workerInstanceId ? { workerInstanceId } : {}),
+          }),
           createdAt: timestamp,
         },
         [
@@ -453,7 +489,13 @@ export class SessionRegistry {
     }
 
     let message = error instanceof Error ? error.message : String(error)
-    if (!tailReconciled) message = this.reconcileWorkerTail(entry, message, workerInstanceId)
+    if (!tailReconciled)
+      message = this.reconcileWorkerTail(
+        entry,
+        message,
+        'RUNTIME_WORKER_EXITED',
+        workerInstanceId,
+      ).message
     if (!this.entries.has(sessionId)) return message
 
     entry.buffer.markCompleted()
@@ -608,7 +650,12 @@ export class SessionRegistry {
         // Worker shutdown owns kill/reap/scope cleanup even when its close RPC
         // fails. The process is no longer retryable, so release the Registry
         // entry and expose a failed terminal instead of retaining a dead handle.
-        this.failWorkerSessionWithCode(sessionId, runtimeCloseError, 'RUNTIME_WORKER_CLOSE_FAILED')
+        this.failWorkerSessionWithCode(
+          sessionId,
+          runtimeCloseError,
+          'RUNTIME_WORKER_CLOSE_FAILED',
+          entry.workerInstanceId,
+        )
         throw runtimeCloseError
       }
       if (this.entries.has(sessionId)) {
@@ -643,7 +690,10 @@ export class SessionRegistry {
           closeInfo,
           details: terminalDetails,
         }
-        const terminalContent = JSON.stringify({ reason: 'closed' })
+        const terminalContent = JSON.stringify({
+          reason: 'closed',
+          closeCause: closeInfo.closeCause,
+        })
         result = entry.messageWriter.append(
           {
             runtimeType: entry.runtimeType,

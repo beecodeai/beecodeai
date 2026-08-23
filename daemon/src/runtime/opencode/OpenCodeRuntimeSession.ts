@@ -25,6 +25,8 @@ export interface OpenCodeSessionInit {
   client: OpencodeClient
   /** V2 config 目录路径（close 时清理） */
   v2ConfigDir?: string
+  /** Exclusive durable event sequence captured before a resumed subscription starts. */
+  eventsAfter?: string
   /** server 实例（close 时清理） */
   serverInstance?: {
     close(): void
@@ -43,6 +45,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   }
   private readonly client: OpencodeClient
   private readonly v2ConfigDir?: string
+  private readonly eventsAfter?: string
   private readonly serverInstance?: OpenCodeSessionInit['serverInstance']
 
   private sseStream: AsyncGenerator<unknown> | null = null
@@ -59,6 +62,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
     this.opencodeSessionId = init.opencodeSessionId
     this.client = init.client
     this.v2ConfigDir = init.v2ConfigDir
+    this.eventsAfter = init.eventsAfter
     this.serverInstance = init.serverInstance
 
     this.removeServerExitListener =
@@ -205,6 +209,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       const sseRes = await this.client.v2.session.events(
         {
           sessionID: this.opencodeSessionId,
+          ...(this.eventsAfter ? { after: this.eventsAfter } : {}),
         },
         { signal: signal },
       )

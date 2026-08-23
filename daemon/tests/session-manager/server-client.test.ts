@@ -90,6 +90,49 @@ function json(body: unknown, status = 200) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('SessionServerClient', () => {
+  it('accepts only the canonical Session binding for this Daemon', async () => {
+    const request = vi.fn(async () =>
+      json({ sessionId: 335153, taskId: 1013, agentId: 603396, computerId: 859458 }),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      fetch: request,
+    })
+
+    await expect(client.getSessionBinding(335153)).resolves.toEqual({
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      computerId: 859458,
+    })
+    expect(request.mock.calls[0]?.[0]).toBe('https://server.example/api/daemon/session/binding/get')
+    expect(JSON.parse(request.mock.calls[0]?.[1]?.body as string)).toEqual({ sessionId: 335153 })
+  })
+
+  it.each([
+    ['session mismatch', { sessionId: 335154, taskId: 1013, agentId: 603396, computerId: 859458 }],
+    ['computer mismatch', { sessionId: 335153, taskId: 1013, agentId: 603396, computerId: 1 }],
+    [
+      'unexpected field',
+      {
+        sessionId: 335153,
+        taskId: 1013,
+        agentId: 603396,
+        computerId: 859458,
+        memory: 'must-not-cross-the-boundary',
+      },
+    ],
+  ])('rejects an invalid Session binding: %s', async (_name, response) => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      fetch: async () => json(response),
+    })
+
+    await expect(client.getSessionBinding(335153)).rejects.toThrow('Invalid Session binding')
+  })
+
   it('preserves canonical Server error codes for resource classification', async () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',

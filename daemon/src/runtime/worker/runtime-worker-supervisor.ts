@@ -15,7 +15,7 @@ export interface RuntimeWorkerSupervisorOptions {
   spawn(): WorkerChild
   onUnexpectedExit?(error: Error): void | Promise<void>
   onMessageCommitted?(committedThrough: number): void
-  onScopeCleanup?(sessionId: number): void
+  onScopeCleanup?(sessionId: number): void | Promise<void>
   bootstrapTimeoutMs?: number
   startupTimeoutMs?: number
   reapTimeoutMs?: number
@@ -362,7 +362,7 @@ export class RuntimeWorkerSupervisor {
           errors.push(error)
         }
         try {
-          this.options.onScopeCleanup?.(this.options.scope.sessionId)
+          await this.options.onScopeCleanup?.(this.options.scope.sessionId)
         } catch (error) {
           errors.push(error)
         }

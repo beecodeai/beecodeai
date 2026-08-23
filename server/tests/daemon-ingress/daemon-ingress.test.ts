@@ -59,6 +59,23 @@ async function fixture() {
   `)
 }
 describe('daemon ingress', () => {
+  it('returns a minimal Session binding after the historical Agent leaves current membership', async () => {
+    await fixture()
+    await target.client.query(
+      `UPDATE "tasks" SET "agentIds" = '[]'::jsonb, "pausedAgentIds" = '[1]'::jsonb WHERE "id" = 1`,
+    )
+
+    const binding = await rpc('daemon/session/binding/get', {
+      sessionId: 1,
+      futureExtension: true,
+    })
+
+    expect(binding.response.status).toBe(200)
+    expect(binding.body).toEqual({ sessionId: 1, taskId: 1, agentId: 1, computerId: 1 })
+    expect(JSON.stringify(binding.body)).not.toContain('provider-canary')
+    expect(JSON.stringify(binding.body)).not.toContain('/canonical/path')
+  })
+
   it('filters catch-up by task and paginates to a watermark', async () => {
     await fixture()
     const first = await rpc('daemon/session/taskEventsCatchUp', {

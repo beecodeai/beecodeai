@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { RuntimeOutput } from '../../src/runtime/interface'
 import { OpenCodeRuntimeSession } from '../../src/runtime/opencode/OpenCodeRuntimeSession.bridge'
 import { WorkerSession } from '../../src/runtime/worker/worker-session'
 import type { AgentContext } from '../../src/services/system-prompt'
@@ -166,6 +167,115 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
 })
 
 // ─── SSE 错误事件处理 ──────────────────────────────────────────────
+
+describe('MiMo V1 native event L1 fixture', () => {
+  it('maps completed text and tool parts plus idle to one canonical turn', async () => {
+    const { client } = mockClient({
+      streamEvents: [
+        {
+          type: 'message.part.updated',
+          properties: {
+            sessionID: 'ses_mimo_fixture',
+            part: {
+              id: 'part-text',
+              type: 'text',
+              text: 'fixture answer',
+              time: { start: 1, end: 2 },
+            },
+          },
+        },
+        {
+          type: 'message.part.updated',
+          properties: {
+            sessionID: 'ses_mimo_fixture',
+            part: {
+              id: 'part-tool',
+              type: 'tool',
+              callID: 'call-mimo-1',
+              tool: 'Read file',
+              state: {
+                status: 'completed',
+                input: { path: 'README.md' },
+                output: 'contents',
+              },
+            },
+          },
+        },
+        { type: 'session.idle', properties: { sessionID: 'ses_mimo_fixture' } },
+      ],
+    })
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 236022,
+      opencodeSessionId: 'ses_mimo_fixture',
+      client: client as never,
+    })
+    const outputs: RuntimeOutput[] = []
+    const consumer = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    await session.prompt({ text: 'inspect the fixture' })
+    await vi.waitFor(() => {
+      const terminals = outputs
+        .flatMap((output) => output.normalized)
+        .filter((message) => message.type === 'result')
+      expect(terminals).toHaveLength(1)
+    })
+    await session.close()
+    await consumer
+
+    expect(outputs.map((output) => output.rawContentType)).toEqual([
+      'durable_event',
+      'durable_event',
+      'durable_event',
+      'durable_event',
+    ])
+    expect(outputs.map((output) => (output.raw as { type: string }).type)).toEqual([
+      'message.part.updated',
+      'message.part.updated',
+      'message.part.updated',
+      'session.idle',
+    ])
+    expect(outputs.flatMap((output) => output.normalized)).toEqual([
+      {
+        type: 'assistant',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'fixture answer' }] },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'call-mimo-1',
+              name: 'Read file',
+              input: { path: 'README.md' },
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'call-mimo-1',
+              content: 'contents',
+              is_error: undefined,
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+      expect.objectContaining({ type: 'result', subtype: 'success', is_error: false }),
+    ])
+  })
+})
 
 describe('OpenCodeRuntimeSession — SSE error handling', () => {
   it('message.updated with error, no parts → session.idle 产 error result', async () => {

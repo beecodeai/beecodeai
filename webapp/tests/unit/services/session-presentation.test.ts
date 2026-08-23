@@ -13,8 +13,8 @@ describe('canonical Session presentation', () => {
     ['turn_running', 'running', '运行中'],
     ['turn_error', 'failed', '异常'],
     ['failed', 'failed', '异常'],
-    ['not_running', 'closed', '已关闭'],
-    ['ended', 'closed', '已关闭'],
+    ['not_running', 'starting', '启动中'],
+    ['ended', 'starting', '启动中'],
   ] as const)('maps active + online + %s to %s', (lastStatus, state, label) => {
     const presentation = deriveSessionPresentation({
       desiredState: 'active',
@@ -26,6 +26,21 @@ describe('canonical Session presentation', () => {
     expect(presentation.state).toBe(state)
     expect(presentation.label).toBe(label)
   })
+
+  it.each(['not_running', 'ended'] as const)(
+    'explains that active + online + %s will resume instead of calling it closed',
+    (lastStatus) => {
+      const presentation = deriveSessionPresentation({
+        desiredState: 'active',
+        desiredReason: null,
+        lastStatus,
+        lastStatusAt: 100,
+        reachability: 'online',
+      })
+      expect(presentation.detail).toContain('下一条消息会重新启动')
+      expect(presentation.detail).not.toContain('已关闭')
+    },
+  )
 
   it.each(['offline', 'unknown'] as const)(
     'maps every active Session to unknown when its Computer is %s',

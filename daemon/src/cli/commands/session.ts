@@ -114,17 +114,17 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
         const result = await daemonApiCall('daemon/session/messages', params)
         output(result, (data) => {
           const envelope = data as {
-            messages: unknown[]
-            snapshotSeq: number
+            events: unknown[]
+            nextCursor: number
             hasMore?: boolean
           }
-          if (envelope.messages.length === 0) {
+          if (envelope.events.length === 0) {
             write('(无消息)')
             return
           }
-          write(`snapshotSeq: ${envelope.snapshotSeq}  hasMore: ${envelope.hasMore ?? false}`)
+          write(`nextCursor: ${envelope.nextCursor}  hasMore: ${envelope.hasMore ?? false}`)
           write('---')
-          for (const msg of envelope.messages) {
+          for (const msg of envelope.events) {
             write(JSON.stringify(msg, null, 2))
             write('---')
           }

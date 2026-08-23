@@ -1,16 +1,19 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
+import type { SessionUpdateHandler } from '../../../src/runtime/goose/client-connection'
 import { GooseRuntimeSession } from '../../../src/runtime/goose/GooseRuntimeSession'
 import { GOOSE_ACP_REQUEST_TIMEOUT_MS } from '../../../src/runtime/goose/process-cleanup'
+import type { RuntimeOutput } from '../../../src/runtime/interface'
 
 function makeSession(
   overrides: {
     closeSession?: ReturnType<typeof vi.fn>
     cancel?: ReturnType<typeof vi.fn>
-    shutdown?: ReturnType<typeof vi.fn>
     kill?: ReturnType<typeof vi.fn>
+    prompt?: ReturnType<typeof vi.fn>
   } = {},
 ) {
+  let updateHandler: SessionUpdateHandler = () => undefined
   const proc = new EventEmitter() as EventEmitter & {
     kill: ReturnType<typeof vi.fn>
     off: ReturnType<typeof vi.fn>
@@ -27,10 +30,10 @@ function makeSession(
     return result
   })
   proc.off = vi.fn()
-  const terminalManager = { shutdown: overrides.shutdown ?? vi.fn().mockResolvedValue(undefined) }
   const conn = {
     closeSession: overrides.closeSession ?? vi.fn().mockResolvedValue(undefined),
     cancel: overrides.cancel ?? vi.fn().mockResolvedValue(undefined),
+    prompt: overrides.prompt ?? vi.fn().mockResolvedValue({ stopReason: 'end_turn' }),
     signal: new AbortController().signal,
   }
   const session = new GooseRuntimeSession({
@@ -38,21 +41,210 @@ function makeSession(
     extSessionId: 'goose-session',
     conn: conn as never,
     proc: proc as never,
-    terminalManager: terminalManager as never,
-    onUpdate: vi.fn(),
+    onUpdate: (handler: SessionUpdateHandler) => {
+      updateHandler = handler
+    },
   })
-  return { session, conn, proc, terminalManager }
+  return {
+    session,
+    conn,
+    proc,
+    emitUpdate(update: Record<string, unknown>) {
+      updateHandler(update)
+    },
+  }
 }
 
 describe('GooseRuntimeSession close', () => {
-  it('waits for ACP close and terminal shutdown before killing Goose', async () => {
+  it('persists non-final tool updates as durable raw facts', async () => {
+    const fixture = makeSession()
+    fixture.conn.prompt.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          queueMicrotask(() => {
+            fixture.emitUpdate({
+              sessionUpdate: 'tool_call_update',
+              toolCallId: 'tool-running',
+              status: 'in_progress',
+              content: [{ type: 'content', content: { type: 'text', text: 'partial output' } }],
+            })
+            resolve({ stopReason: 'end_turn' })
+          })
+        }),
+    )
+    const messages = fixture.session.messages()[Symbol.asyncIterator]()
+    const first = messages.next()
+
+    await fixture.session.prompt({ text: 'run tool' })
+
+    await expect(first).resolves.toMatchObject({
+      value: {
+        rawContentType: 'durable_event',
+        normalized: [],
+        raw: expect.objectContaining({
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'tool-running',
+          status: 'in_progress',
+        }),
+      },
+    })
+    await fixture.session.close()
+  })
+
+  it('keeps final tool updates as durable events when prompt completion flushes them', async () => {
+    const fixture = makeSession()
+    fixture.conn.prompt.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          queueMicrotask(() => {
+            fixture.emitUpdate({
+              sessionUpdate: 'tool_call_update',
+              toolCallId: 'tool-final',
+              status: 'completed',
+              content: [{ type: 'content', content: { type: 'text', text: 'final output' } }],
+            })
+            resolve({ stopReason: 'end_turn' })
+          })
+        }),
+    )
+    const messages = fixture.session.messages()[Symbol.asyncIterator]()
+    const first = messages.next()
+
+    await fixture.session.prompt({ text: 'run tool' })
+
+    await expect(first).resolves.toMatchObject({
+      value: {
+        rawContentType: 'durable_event',
+        normalized: [
+          expect.objectContaining({
+            message: expect.objectContaining({
+              content: [expect.objectContaining({ type: 'tool_result', content: 'final output' })],
+            }),
+          }),
+        ],
+      },
+    })
+    await fixture.session.close()
+  })
+
+  it('L1 fixture: maps one ACP turn to canonical text, paired tools, and one terminal', async () => {
+    let emitUpdate: (update: Record<string, unknown>) => void = () => undefined
+    const prompt = vi.fn().mockImplementation(async () => {
+      emitUpdate({
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { goose: { messageId: 'msg-1' } },
+        content: { type: 'text', text: 'hello ' },
+      })
+      emitUpdate({
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { goose: { messageId: 'msg-1' } },
+        content: { type: 'text', text: 'world' },
+      })
+      emitUpdate({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tool-1',
+        title: 'Read file',
+        rawInput: { path: 'README.md' },
+      })
+      emitUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'tool-1',
+        status: 'completed',
+        rawOutput: 'contents',
+      })
+      return { stopReason: 'end_turn' }
+    })
+    const fixture = makeSession({ prompt })
+    emitUpdate = fixture.emitUpdate
+    const outputs: RuntimeOutput[] = []
+    const consumer = (async () => {
+      for await (const output of fixture.session.messages()) outputs.push(output)
+    })()
+
+    await fixture.session.prompt({ text: 'inspect the file' })
+    await vi.waitFor(() => {
+      const terminals = outputs
+        .flatMap((output) => output.normalized)
+        .filter((message) => message.type === 'result')
+      expect(terminals).toHaveLength(1)
+    })
+    await fixture.session.close()
+    await consumer
+
+    expect(outputs.filter((output) => output.rawContentType === 'delta_chunk')).toHaveLength(2)
+    expect(outputs.map((output) => output.raw)).toEqual([
+      {
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { goose: { messageId: 'msg-1' } },
+        content: { type: 'text', text: 'hello ' },
+      },
+      {
+        sessionUpdate: 'agent_message_chunk',
+        _meta: { goose: { messageId: 'msg-1' } },
+        content: { type: 'text', text: 'world' },
+      },
+      {
+        type: 'aggregated_text',
+        kind: 'text',
+        messageId: 'msg-1',
+        chunkCount: 2,
+        reason: 'non_delta_flush',
+      },
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tool-1',
+        title: 'Read file',
+        rawInput: { path: 'README.md' },
+      },
+      {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'tool-1',
+        status: 'completed',
+        rawOutput: 'contents',
+      },
+      expect.objectContaining({ type: 'result', subtype: 'success' }),
+    ])
+    const normalized = outputs.flatMap((output) => output.normalized)
+    expect(normalized).toEqual([
+      {
+        type: 'assistant',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'hello world' }] },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'tool_use', id: 'tool-1', name: 'Read file', input: { path: 'README.md' } },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'tool-1',
+              content: 'contents',
+              is_error: false,
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+      expect.objectContaining({ type: 'result', subtype: 'success', is_error: false }),
+    ])
+  })
+
+  it('waits for ACP close before killing Goose', async () => {
     const order: string[] = []
-    const { session, conn, proc, terminalManager } = makeSession({
+    const { session, conn, proc } = makeSession({
       closeSession: vi.fn(async () => {
         order.push('acp-close')
-      }),
-      shutdown: vi.fn(async () => {
-        order.push('terminals')
       }),
       kill: vi.fn(() => {
         order.push('kill')
@@ -63,10 +255,9 @@ describe('GooseRuntimeSession close', () => {
     await session.close()
 
     expect(conn.closeSession).toHaveBeenCalledWith({ sessionId: 'goose-session' })
-    expect(terminalManager.shutdown).toHaveBeenCalledOnce()
     expect(proc.stdin.destroy).toHaveBeenCalledOnce()
     expect(proc.kill).toHaveBeenCalledOnce()
-    expect(order).toEqual(['acp-close', 'terminals', 'kill'])
+    expect(order).toEqual(['acp-close', 'kill'])
   })
 
   it('does not let the output consumer terminate Goose before an active ACP close settles', async () => {
@@ -74,7 +265,7 @@ describe('GooseRuntimeSession close', () => {
     const acpClose = new Promise<void>((resolve) => {
       settleAcpClose = resolve
     })
-    const { session, proc, terminalManager } = makeSession({
+    const { session, proc } = makeSession({
       closeSession: vi.fn(() => acpClose),
     })
     const consumer = session.messages()[Symbol.asyncIterator]()
@@ -83,13 +274,11 @@ describe('GooseRuntimeSession close', () => {
 
     const closing = session.close()
     await new Promise<void>((resolve) => setImmediate(resolve))
-    expect(terminalManager.shutdown).not.toHaveBeenCalled()
     expect(proc.kill).not.toHaveBeenCalled()
 
     settleAcpClose()
     await closing
     await expect(consumerNext).resolves.toMatchObject({ done: true })
-    expect(terminalManager.shutdown).toHaveBeenCalledOnce()
     expect(proc.kill).toHaveBeenCalledOnce()
   })
 
@@ -98,7 +287,7 @@ describe('GooseRuntimeSession close', () => {
     const acpClose = new Promise<void>((resolve) => {
       settleAcpClose = resolve
     })
-    const { session, conn, proc, terminalManager } = makeSession({
+    const { session, conn, proc } = makeSession({
       closeSession: vi.fn(() => acpClose),
     })
 
@@ -109,38 +298,24 @@ describe('GooseRuntimeSession close', () => {
 
     settleAcpClose()
     await Promise.all([first, second])
-    expect(terminalManager.shutdown).toHaveBeenCalledOnce()
     expect(proc.kill).toHaveBeenCalledOnce()
   })
 
-  it('still releases terminals and Goose when ACP close fails, then exposes the failure', async () => {
+  it('still releases Goose when ACP close fails, then exposes the failure', async () => {
     const acpError = new Error('ACP close failed')
-    const { session, proc, terminalManager } = makeSession({
+    const { session, proc } = makeSession({
       closeSession: vi.fn().mockRejectedValue(acpError),
     })
 
     await expect(session.close()).rejects.toBe(acpError)
 
-    expect(terminalManager.shutdown).toHaveBeenCalledOnce()
     expect(proc.kill).toHaveBeenCalledOnce()
   })
 
-  it('aggregates an ACP close failure with terminal cleanup failure', async () => {
-    const acpError = new Error('ACP close failed')
-    const terminalError = new Error('terminal shutdown failed')
-    const { session, proc } = makeSession({
-      closeSession: vi.fn().mockRejectedValue(acpError),
-      shutdown: vi.fn().mockRejectedValue(terminalError),
-    })
-
-    await expect(session.close()).rejects.toMatchObject({ name: 'AggregateError' })
-    expect(proc.kill).toHaveBeenCalledOnce()
-  })
-
-  it('times out an unresponsive ACP close but still releases terminals and Goose', async () => {
+  it('times out an unresponsive ACP close but still releases Goose', async () => {
     vi.useFakeTimers()
     try {
-      const { session, proc, terminalManager } = makeSession({
+      const { session, proc } = makeSession({
         closeSession: vi.fn(() => new Promise<void>(() => undefined)),
       })
 
@@ -149,40 +324,25 @@ describe('GooseRuntimeSession close', () => {
       await vi.advanceTimersByTimeAsync(GOOSE_ACP_REQUEST_TIMEOUT_MS)
 
       await closeFailure
-      expect(terminalManager.shutdown).toHaveBeenCalledOnce()
       expect(proc.kill).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('releases active terminals before acknowledging a successful interrupt', async () => {
-    let releaseTerminals!: () => void
-    const terminalShutdown = new Promise<void>((resolve) => {
-      releaseTerminals = resolve
-    })
-    const { session, conn, terminalManager } = makeSession({
-      shutdown: vi.fn(() => terminalShutdown),
-    })
+  it('acknowledges interrupt after Goose confirms cancellation', async () => {
+    const { session, conn } = makeSession()
     ;(session as unknown as { _status: string })._status = 'turn-running'
 
-    let acknowledged = false
-    const interrupt = session.interrupt().then(() => {
-      acknowledged = true
-    })
-    await vi.waitFor(() => expect(terminalManager.shutdown).toHaveBeenCalledOnce())
+    await session.interrupt()
 
     expect(conn.cancel).toHaveBeenCalledWith({ sessionId: 'goose-session' })
-    expect(acknowledged).toBe(false)
-    releaseTerminals()
-    await interrupt
-    expect(acknowledged).toBe(true)
   })
 
   it('bounds an unresponsive ACP cancel rather than hanging interrupt', async () => {
     vi.useFakeTimers()
     try {
-      const { session, proc, terminalManager } = makeSession({
+      const { session, proc } = makeSession({
         cancel: vi.fn(() => new Promise<void>(() => undefined)),
       })
       ;(session as unknown as { _status: string })._status = 'turn-running'
@@ -190,7 +350,6 @@ describe('GooseRuntimeSession close', () => {
       const interruptFailure = expect(interrupting).rejects.toThrow('session/cancel timed out')
       await vi.advanceTimersByTimeAsync(GOOSE_ACP_REQUEST_TIMEOUT_MS)
       await interruptFailure
-      expect(terminalManager.shutdown).toHaveBeenCalledOnce()
       expect(proc.kill).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()

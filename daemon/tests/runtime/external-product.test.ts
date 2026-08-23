@@ -8,7 +8,14 @@ describe('external Runtime product discovery', () => {
       .mockResolvedValueOnce(Buffer.from('/home/user/.local/bin/codex\n'))
       .mockResolvedValueOnce(Buffer.from('codex-cli 1.2.3\n'))
 
-    await expect(resolveExternalProduct('codex', run)).resolves.toEqual({
+    const resolvedEnv = { PATH: '/managed/bin' }
+    await expect(
+      resolveExternalProduct('codex', {
+        cwd: '/workspace/project',
+        resolvedEnv,
+        run,
+      }),
+    ).resolves.toEqual({
       executable: '/home/user/.local/bin/codex',
       version: 'codex-cli 1.2.3',
     })
@@ -16,11 +23,17 @@ describe('external Runtime product discovery', () => {
       ['which', ['codex']],
       ['/home/user/.local/bin/codex', ['--version']],
     ])
+    expect(run.mock.calls.map(([options]) => [options.cwd, options.resolvedEnv])).toEqual([
+      ['/workspace/project', resolvedEnv],
+      ['/workspace/project', resolvedEnv],
+    ])
   })
 
   it('returns unavailable when discovery or version startup fails', async () => {
     await expect(
-      resolveExternalProduct('goose', vi.fn().mockRejectedValue(new Error('not found'))),
+      resolveExternalProduct('goose', {
+        run: vi.fn().mockRejectedValue(new Error('not found')),
+      }),
     ).resolves.toBeUndefined()
   })
 })

@@ -55,3 +55,14 @@ export function registerManagedRuntimeMetadata(
     }
   }
 }
+
+export async function resolveManagedRuntimeVersion(
+  runtimeType: ManagedRuntimeType,
+  load: VersionLoader = MANAGED_RUNTIME_VERSION_LOADERS[runtimeType],
+): Promise<string | null> {
+  try {
+    return (await load()) ?? null
+  } catch {
+    return null
+  }
+}

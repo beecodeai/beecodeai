@@ -11,10 +11,12 @@ import {
 } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import {
+  computers,
   credentialFiles,
   credentials,
   modelProviders,
   repos,
+  sessions,
   taskEvents,
   tasks,
 } from './db/schema.js'
@@ -130,6 +132,36 @@ const context: RpcHandler = async (ctx, raw) => {
   }
 }
 
+const sessionBinding: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ sessionId: IdSchema }), raw)
+  const db = sql(ctx)
+  const [row] = await db
+    .select({
+      sessionId: sessions.id,
+      taskId: sessions.taskId,
+      agentId: sessions.agentId,
+      computerId: sessions.computerId,
+      canonicalTaskId: tasks.id,
+      canonicalComputerId: computers.id,
+      computerDeletedAt: computers.deletedAt,
+    })
+    .from(sessions)
+    .leftJoin(tasks, eq(tasks.id, sessions.taskId))
+    .leftJoin(computers, eq(computers.id, sessions.computerId))
+    .where(eq(sessions.id, p.sessionId))
+  if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })
+  if (row.canonicalTaskId === null || row.canonicalComputerId === null)
+    throw new RpcError('InternalError', 'Canonical session relationship is broken')
+  if (row.computerDeletedAt !== null)
+    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: row.computerId })
+  return {
+    sessionId: row.sessionId,
+    taskId: row.taskId,
+    agentId: row.agentId,
+    computerId: row.computerId,
+  }
+}
+
 const credential: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema, credentialId: IdSchema }), raw)
   const db = sql(ctx)
@@ -173,6 +205,7 @@ const provider: RpcHandler = async (ctx, raw) => {
 
 export function registerDaemonContextRoutes(register: Register) {
   register('daemon/session/taskEventsCatchUp', catchUp)
+  register('daemon/session/binding/get', sessionBinding)
   register('daemon/executionContext/get', context)
   register('daemon/credential/materialize', credential)
   register('daemon/provider/materialize', provider)

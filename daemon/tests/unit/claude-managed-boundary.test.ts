@@ -18,8 +18,8 @@ describe('Claude managed Worker production boundary', () => {
   })
 
   it('keeps SDK loading behind the dynamically imported Worker adapter', () => {
-    const entryAdapter = readFileSync(
-      new URL('../../src/runtime/worker/worker-entry-adapter.ts', import.meta.url),
+    const definitions = readFileSync(
+      new URL('../../src/runtime/worker/runtime-worker-definition.ts', import.meta.url),
       'utf8',
     )
     const daemonSources = [
@@ -30,7 +30,7 @@ describe('Claude managed Worker production boundary', () => {
       ),
     ].join('\n')
 
-    expect(entryAdapter).toContain("await import('../claude/worker-adapter')")
+    expect(definitions).toContain("await import('../claude/worker-adapter')")
     expect(daemonSources).not.toContain("from '@anthropic-ai/claude-agent-sdk'")
     expect(daemonSources).not.toContain("from './runtime/claude/ClaudeRuntime'")
   })

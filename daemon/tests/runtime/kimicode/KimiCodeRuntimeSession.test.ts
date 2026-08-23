@@ -214,6 +214,83 @@ describe('KimiCodeRuntimeSession', () => {
 
   // ── messages() + event pump ────────────────────────────────────────
 
+  it('L1 fixture: aggregates native thinking and text deltas once before the terminal', async () => {
+    const emitter = createEmitter()
+    const ks = createMockSession(emitter, {
+      prompt: vi.fn().mockImplementation(async () => {
+        emitter.emit({ type: 'thinking.delta', delta: 'plan ', turnId: 41 })
+        emitter.emit({ type: 'thinking.delta', delta: 'carefully', turnId: 41 })
+        emitter.emit({ type: 'assistant.delta', delta: 'done ', turnId: 41 })
+        emitter.emit({ type: 'assistant.delta', delta: 'now', turnId: 41 })
+        emitter.emit({ type: 'turn.ended' })
+      }),
+    })
+    const session = new KimiCodeRuntimeSession({
+      sessionId: 335153,
+      harness: { close: vi.fn() },
+      session: ks,
+    })
+    const outputs: Array<Record<string, unknown>> = []
+    const consumer = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    await session.prompt({ text: 'finish the task' })
+    await vi.waitFor(() => expect(outputs).toHaveLength(5))
+    await session.close()
+    await consumer
+
+    expect(outputs.slice(0, 4)).toEqual([
+      {
+        raw: { type: 'thinking.delta', delta: 'plan ', turnId: 41 },
+        normalized: [],
+        rawContentType: 'delta_chunk',
+      },
+      {
+        raw: { type: 'thinking.delta', delta: 'carefully', turnId: 41 },
+        normalized: [],
+        rawContentType: 'delta_chunk',
+      },
+      {
+        raw: { type: 'assistant.delta', delta: 'done ', turnId: 41 },
+        normalized: [],
+        rawContentType: 'delta_chunk',
+      },
+      {
+        raw: { type: 'assistant.delta', delta: 'now', turnId: 41 },
+        normalized: [],
+        rawContentType: 'delta_chunk',
+      },
+    ])
+    expect(outputs[4]).toEqual({
+      raw: {
+        type: 'aggregated_text',
+        text: 'done now',
+        thinking: 'plan carefully',
+        turnReason: 'completed',
+        turnId: 41,
+        chunkCount: { text: 2, thinking: 2 },
+      },
+      normalized: [
+        {
+          type: 'assistant',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'thinking', thinking: 'plan carefully', signature: '' }],
+          },
+          parent_tool_use_id: null,
+        },
+        {
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'done now' }] },
+          parent_tool_use_id: null,
+        },
+        expect.objectContaining({ type: 'result', subtype: 'success', is_error: false }),
+      ],
+      rawContentType: 'aggregated_text',
+    })
+  })
+
   it('messages() yields tool events for a full turn', async () => {
     const emitter = createEmitter()
     const ks = createMockSession(emitter, {

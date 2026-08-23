@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   unregister: vi.fn(),
   spawn: vi.fn(() => ({ pid: 12345, kill: vi.fn(() => true) })),
+  resolveExternalProduct: vi.fn(),
   supervisorOptions: undefined as unknown,
 }))
 
@@ -14,6 +15,9 @@ vi.mock('node:child_process', async (importOriginal) => ({
   spawn: mocks.spawn,
 }))
 vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
+vi.mock('../../../src/runtime/external-product', () => ({
+  resolveExternalProduct: mocks.resolveExternalProduct,
+}))
 vi.mock('../../../src/services/login-shell', () => ({
   getAgentWorkdirLoginEnvironment: vi.fn(async () => ({
     PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
@@ -69,6 +73,10 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
     mocks.supervisorOptions = undefined
     setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
     mocks.request.mockResolvedValue(null)
+    mocks.resolveExternalProduct.mockResolvedValue({
+      executable: '/managed/bin/codebuddy',
+      version: '2.137.1',
+    })
   })
 
   it('fails closed for an unknown runtime before creating a supervisor', async () => {

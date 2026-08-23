@@ -128,6 +128,7 @@ try {
     taskId: `multi-turn-${process.pid}`,
     runtimeType: 'goose',
     runtimeSession: worker.handle,
+    workerInstanceId: worker.workerInstanceId,
     messageStorePath,
   })
   await worker.activate()

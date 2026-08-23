@@ -43,6 +43,7 @@ function installedVersion(packageName) {
 const buildEnvironment = {
   ...process.env,
   BEECODEAI_BUILD_ID: buildId,
+  BEECODEAI_BUILD_GIT_SHA: gitSha,
   BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION: installedVersion('@anthropic-ai/claude-agent-sdk'),
   BEECODEAI_BUILD_PI_CODING_AGENT_VERSION: installedVersion('@earendil-works/pi-coding-agent'),
 }
@@ -197,6 +198,7 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
       '--no-compile-autoload-bunfig',
       '--no-compile-autoload-package-json',
       `--define=process.env.BEECODEAI_BUILD_ID=${JSON.stringify(buildId)}`,
+      `--define=process.env.BEECODEAI_BUILD_GIT_SHA=${JSON.stringify(gitSha)}`,
       `--define=process.env.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION=${JSON.stringify(
         buildEnvironment.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION,
       )}`,
@@ -272,6 +274,7 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
   if (platform === 'linux' && architecture === 'x64') {
     const runtimeEnv = { ...process.env }
     delete runtimeEnv.BEECODEAI_BUILD_ID
+    delete runtimeEnv.BEECODEAI_BUILD_GIT_SHA
     delete runtimeEnv.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION
     delete runtimeEnv.BEECODEAI_BUILD_PI_CODING_AGENT_VERSION
     const version = execFileSync(binary, ['--version'], {
