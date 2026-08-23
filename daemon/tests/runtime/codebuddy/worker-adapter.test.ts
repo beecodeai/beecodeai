@@ -211,7 +211,10 @@ describe('createCodeBuddyWorkerSession', () => {
   ] as const)('classifies %s as a resumable history failure', async (message, reason) => {
     const preflight = {
       ...queryStub(),
-      connect: vi.fn().mockRejectedValue(new Error(message)),
+      [Symbol.asyncIterator]: vi.fn(async function* () {
+        yield { type: 'system' } as never
+        throw new Error(message)
+      }),
     }
     mockQuery.mockReturnValue(preflight)
 
@@ -222,9 +225,9 @@ describe('createCodeBuddyWorkerSession', () => {
 
     expect(error).toBeInstanceOf(RuntimeWorkerResumeInvalidError)
     expect((error as RuntimeWorkerResumeInvalidError).reason).toBe(reason)
-    expect(preflight.connect).toHaveBeenCalledOnce()
-    expect(mockQuery.mock.calls[0][0].prompt).toBe('CodeBuddy resume preflight')
-    expect(preflight[Symbol.asyncIterator]).not.toHaveBeenCalled()
+    expect(preflight.connect).not.toHaveBeenCalled()
+    expect(mockQuery.mock.calls[0][0].prompt).toBeUndefined()
+    expect(preflight[Symbol.asyncIterator]).toHaveBeenCalledOnce()
     expect(preflight.streamInput).not.toHaveBeenCalled()
     expect(preflight.return).toHaveBeenCalledOnce()
     expect(preflight.cleanup).toHaveBeenCalledOnce()
@@ -238,7 +241,10 @@ describe('createCodeBuddyWorkerSession', () => {
     const events: string[] = []
     const preflight = {
       ...queryStub(),
-      connect: vi.fn(async () => events.push('preflight connect')),
+      [Symbol.asyncIterator]: vi.fn(async function* () {
+        events.push('preflight history')
+        yield { type: 'result' } as never
+      }),
       return: vi.fn(async () => events.push('preflight return')),
       cleanup: vi.fn(async () => events.push('preflight cleanup')),
     }
@@ -253,13 +259,13 @@ describe('createCodeBuddyWorkerSession', () => {
       runtimeSessionId: 'codebuddy-native-id',
     })
 
-    expect(events).toEqual(['preflight connect', 'preflight return', 'preflight cleanup'])
+    expect(events).toEqual(['preflight history', 'preflight return', 'preflight cleanup'])
     expect(mockQuery).toHaveBeenCalledOnce()
-    expect(mockQuery.mock.calls[0][0].prompt).toBe('CodeBuddy resume preflight')
+    expect(mockQuery.mock.calls[0][0].prompt).toBeUndefined()
     await session.prompt({ text: 'resume hello' })
     expect(mockQuery).toHaveBeenCalledTimes(2)
     expect(events).toEqual([
-      'preflight connect',
+      'preflight history',
       'preflight return',
       'preflight cleanup',
       'turn connect',
@@ -281,7 +287,10 @@ describe('createCodeBuddyWorkerSession', () => {
     const failure = new Error(message)
     const preflight = {
       ...queryStub(),
-      connect: vi.fn().mockRejectedValue(failure),
+      [Symbol.asyncIterator]: vi.fn(async function* () {
+        yield { type: 'system' } as never
+        throw failure
+      }),
     }
     mockQuery.mockReturnValue(preflight)
 
@@ -296,7 +305,10 @@ describe('createCodeBuddyWorkerSession', () => {
   it('keeps an otherwise invalid resume fatal when preflight cleanup fails', async () => {
     const query = {
       ...queryStub(),
-      connect: vi.fn().mockRejectedValue(new Error('Session codebuddy-native-id not found')),
+      [Symbol.asyncIterator]: vi.fn(async function* () {
+        yield { type: 'system' } as never
+        throw new Error('Session codebuddy-native-id not found')
+      }),
       cleanup: vi.fn().mockRejectedValue(new Error('session lock cleanup failed')),
     }
     mockQuery.mockReturnValue(query)

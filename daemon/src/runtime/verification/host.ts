@@ -124,6 +124,23 @@ export class RuntimeVerificationHost {
     const workdir = join(this.options.root, 'workdirs', `${taskId}-${name}-${nonce}`)
     mkdirSync(workdir, { recursive: true })
     execFileSync('git', ['init', '--quiet'], { cwd: workdir })
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=BeeCodeAI Runtime Verification',
+        '-c',
+        'user.email=runtime-verification@beecodeai.local',
+        '-c',
+        'commit.gpgSign=false',
+        'commit',
+        '--allow-empty',
+        '--quiet',
+        '-m',
+        'Initialize runtime verification workspace',
+      ],
+      { cwd: workdir },
+    )
     return { taskId, workdir, name, nonce }
   }
 

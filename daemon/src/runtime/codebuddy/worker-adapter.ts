@@ -118,28 +118,39 @@ async function verifyResumableSession(
 ): Promise<void> {
   const options = { ...baseOptions, resume: runtimeSessionId }
   delete (options as Record<string, unknown>).sessionId
-  // A non-empty placeholder makes initialize() set hasPrompt=true, but we never iterate or
-  // send it, so this validates resume without replaying history or producing user-visible data.
-  const query = sdkQuery({ prompt: 'CodeBuddy resume preflight', options })
+  const query = sdkQuery({ options })
+  let validationFailed = false
+  let validationError: unknown
   try {
-    await query.connect()
-  } catch (error) {
-    const reason = classifyResumeInvalid(error, runtimeSessionId)
-    try {
-      await closeQuery(query)
-    } catch (cleanupError) {
-      throw new AggregateError([error, cleanupError], 'CodeBuddy resume preflight cleanup failed')
+    // A history-only read makes the SDK validate and load the persisted resume state.
+    // Preflight history is intentionally consumed here and never reaches Runtime output.
+    for await (const _message of query) {
+      // Consume the full history through its terminal result.
     }
-    if (reason) {
-      throw new RuntimeWorkerResumeInvalidError(
-        reason,
-        `CodeBuddy session ${runtimeSessionId} is ${reason}`,
-        error,
+  } catch (error) {
+    validationFailed = true
+    validationError = error
+  }
+  try {
+    await closeQuery(query)
+  } catch (cleanupError) {
+    if (validationFailed) {
+      throw new AggregateError(
+        [validationError, cleanupError],
+        'CodeBuddy resume preflight cleanup failed',
       )
     }
-    throw error
+    throw cleanupError
   }
-  await closeQuery(query)
+  if (validationFailed) {
+    const reason = classifyResumeInvalid(validationError, runtimeSessionId)
+    if (!reason) throw validationError
+    throw new RuntimeWorkerResumeInvalidError(
+      reason,
+      `CodeBuddy session ${runtimeSessionId} is ${reason}`,
+      validationError,
+    )
+  }
 }
 
 function classifyResumeInvalid(

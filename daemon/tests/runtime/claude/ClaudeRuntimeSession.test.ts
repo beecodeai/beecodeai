@@ -33,6 +33,17 @@ function makeAssistantMsg(text: string): SDKMessage {
   } as SDKMessage
 }
 
+function makeAssistantSnapshot(id: string, text: string): SDKMessage {
+  return {
+    type: 'assistant',
+    message: {
+      id,
+      role: 'assistant',
+      content: [{ type: 'text', text }],
+    },
+  } as SDKMessage
+}
+
 function makeThinkingMsg(thinking: string): SDKMessage {
   return {
     type: 'assistant',
@@ -406,6 +417,66 @@ describe('ClaudeRuntimeSession', () => {
 
     expect(outputs).toHaveLength(2)
     expect(mockQueryReturn).toHaveBeenCalledOnce()
+  })
+
+  it('commits only the final normalized snapshot for a repeated assistant message id', async () => {
+    mockMessages = [
+      makeAssistantSnapshot('assistant-1', ''),
+      makeAssistantSnapshot('assistant-1', 'final answer'),
+      makeResultMsg('success'),
+    ]
+    const session = makeSession()
+
+    const outputs = []
+    for await (const output of session.messages()) outputs.push(output)
+
+    expect(outputs).toEqual([
+      {
+        raw: makeAssistantSnapshot('assistant-1', ''),
+        normalized: [],
+        rawContentType: 'delta_chunk',
+      },
+      {
+        raw: makeAssistantSnapshot('assistant-1', 'final answer'),
+        normalized: [makeAssistantSnapshot('assistant-1', 'final answer')],
+        rawContentType: 'sdk_message',
+      },
+      {
+        raw: makeResultMsg('success'),
+        normalized: [makeResultMsg('success')],
+        rawContentType: 'sdk_message',
+      },
+    ])
+  })
+
+  it('flushes the final assistant snapshot before surfacing a stream failure', async () => {
+    const streamError = new Error('stream failed after assistant snapshot')
+    mockMessages = [
+      makeAssistantSnapshot('assistant-1', ''),
+      makeAssistantSnapshot('assistant-1', 'final before failure'),
+    ]
+    mockStreamError = streamError
+    const session = makeSession()
+    const outputs = []
+
+    await expect(
+      (async () => {
+        for await (const output of session.messages()) outputs.push(output)
+      })(),
+    ).rejects.toBe(streamError)
+
+    expect(outputs).toEqual([
+      {
+        raw: makeAssistantSnapshot('assistant-1', ''),
+        normalized: [],
+        rawContentType: 'delta_chunk',
+      },
+      {
+        raw: makeAssistantSnapshot('assistant-1', 'final before failure'),
+        normalized: [makeAssistantSnapshot('assistant-1', 'final before failure')],
+        rawContentType: 'sdk_message',
+      },
+    ])
   })
 
   it('close() releases an idle Query instead of waiting for the CLI to exit on stdin EOF', async () => {

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,6 +60,12 @@ describe('Runtime verification host', () => {
 
     expect(firstCase.taskId).not.toBe(secondCase.taskId)
     expect(existsSync(join(firstCase.workdir, '.git'))).toBe(true)
+    expect(
+      execFileSync('git', ['rev-list', '--count', 'HEAD'], {
+        cwd: firstCase.workdir,
+        encoding: 'utf8',
+      }).trim(),
+    ).toBe('1')
     expect(firstCase.workdir).not.toBe(secondCase.workdir)
     expect(resumedSession.taskId).toBe(firstSession.taskId)
     expect(resumedSession.workdir).toBe(firstSession.workdir)
