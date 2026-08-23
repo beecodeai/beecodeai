@@ -1,0 +1,252 @@
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { getBeecodeaiDir } from '../../env-config'
+import { buildSystemPrompt } from '../../services/system-prompt'
+import { taskSessionsDir } from '../../services/task-paths'
+import { resolveExternalProduct } from '../external-product'
+import type { IRuntimeSession } from '../interface'
+import type { ManagedRuntimeType } from '../managed-runtime-manifest'
+import { piSessionDir, resolvePiModel } from '../pi/config'
+import type { CreateRuntimeWorkerSessionOptions } from './runtime-worker-factory'
+import type { ResolvedWorkerConfig, WorkerStartConfig } from './worker-protocol'
+
+export interface ManagedRuntimeWorkerDefinition {
+  readonly runtimeType: ManagedRuntimeType
+  buildStartConfig(
+    options: CreateRuntimeWorkerSessionOptions,
+    messageStorePath: string,
+    context: WorkerDefinitionContext,
+  ): WorkerStartConfig | Promise<WorkerStartConfig>
+  cleanPrivateFiles?(config: WorkerStartConfig): Promise<void>
+  load(config: ResolvedWorkerConfig): Promise<IRuntimeSession>
+  readonly providerEnvLabel?: string
+}
+
+export interface WorkerDefinitionContext {
+  readonly serverUrl: string
+  readonly daemonUrl: string
+  readonly cliBinDir: string
+  readonly wrappersDir: string
+  readonly workerInstanceId: string
+  readonly resolvedEnv: Readonly<Record<string, string>>
+  readonly opencodeConfigDir?: string
+  readonly codexCatalogDir?: string
+}
+
+type WorkerAdapterLoader = (config: ResolvedWorkerConfig) => Promise<IRuntimeSession>
+
+function baseConfig(
+  runtimeType: ManagedRuntimeType,
+  options: CreateRuntimeWorkerSessionOptions,
+  messageStorePath: string,
+  context: WorkerDefinitionContext,
+  extra: Record<string, unknown> = {},
+): WorkerStartConfig {
+  return {
+    runtimeType,
+    sessionId: options.sessionId,
+    workerInstanceId: context.workerInstanceId,
+    taskId: options.taskId,
+    agentId: options.agentId,
+    serverUrl: context.serverUrl,
+    daemonUrl: context.daemonUrl,
+    cliBinDir: context.cliBinDir,
+    wrappersDir: context.wrappersDir,
+    workdir: options.workdir,
+    messageStorePath,
+    providerEnv: options.providerEnv,
+    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
+    ...extra,
+  } as WorkerStartConfig
+}
+
+function define(
+  runtimeType: ManagedRuntimeType,
+  build: ManagedRuntimeWorkerDefinition['buildStartConfig'],
+  load: WorkerAdapterLoader,
+  options: {
+    providerEnvLabel?: string
+    cleanPrivateFiles?: (config: WorkerStartConfig) => Promise<void>
+  } = {},
+): ManagedRuntimeWorkerDefinition {
+  return { runtimeType, buildStartConfig: build, load, ...options }
+}
+
+const noPrivateFileCleanup = async (_config: WorkerStartConfig): Promise<void> => undefined
+
+const loadPi: WorkerAdapterLoader = async (config) => {
+  const { createPiWorkerSession } = await import('../pi/worker-adapter')
+  return createPiWorkerSession(config)
+}
+const loadGoose: WorkerAdapterLoader = async (config) => {
+  const { createGooseWorkerSession } = await import('../goose/worker-adapter')
+  return createGooseWorkerSession(config)
+}
+const loadKimi: WorkerAdapterLoader = async (config) => {
+  const { createKimiWorkerSession } = await import('../kimicode/worker-adapter')
+  return createKimiWorkerSession({ ...config, providerEnv: config.providerEnv ?? {} })
+}
+const loadMimo: WorkerAdapterLoader = async (config) => {
+  const { createMimoWorkerSession } = await import('../mimo/worker-adapter')
+  return createMimoWorkerSession(config)
+}
+const loadQwen: WorkerAdapterLoader = async (config) => {
+  const { createQwenWorkerSession } = await import('../qwencode/worker-adapter')
+  return createQwenWorkerSession(config)
+}
+const loadCodeBuddy: WorkerAdapterLoader = async (config) => {
+  const { createCodeBuddyWorkerSession } = await import('../codebuddy/worker-adapter')
+  return createCodeBuddyWorkerSession(config)
+}
+const loadClaude: WorkerAdapterLoader = async (config) => {
+  const { createClaudeWorkerSession } = await import('../claude/worker-adapter')
+  return createClaudeWorkerSession(config)
+}
+const loadCodex: WorkerAdapterLoader = async (config) => {
+  const { createCodexWorkerSession } = await import('../codex/worker-adapter')
+  return createCodexWorkerSession(config)
+}
+const loadOpenCode: WorkerAdapterLoader = async (config) => {
+  const { createOpenCodeWorkerSession } = await import('../opencode/worker-adapter')
+  return createOpenCodeWorkerSession(config)
+}
+
+function buildPi(
+  options: CreateRuntimeWorkerSessionOptions,
+  messageStorePath: string,
+  context: WorkerDefinitionContext,
+): WorkerStartConfig {
+  const model = resolvePiModel(options.providerEnv)
+  return baseConfig('pi', options, messageStorePath, context, {
+    sessionDir: piSessionDir(options.taskId),
+    provider: model.provider,
+    modelId: model.modelId,
+    providerEnv: model.extraEnv,
+  })
+}
+
+function buildKimi(
+  options: CreateRuntimeWorkerSessionOptions,
+  path: string,
+  context: WorkerDefinitionContext,
+) {
+  return baseConfig('kimicode', options, path, context)
+}
+function buildGoose(
+  options: CreateRuntimeWorkerSessionOptions,
+  path: string,
+  context: WorkerDefinitionContext,
+) {
+  return baseConfig('goose', options, path, context, {
+    sessionDir: join(taskSessionsDir(options.taskId), 'goose'),
+  })
+}
+function buildQwen(
+  options: CreateRuntimeWorkerSessionOptions,
+  path: string,
+  context: WorkerDefinitionContext,
+) {
+  return baseConfig('qwencode', options, path, context)
+}
+async function buildCodeBuddy(
+  options: CreateRuntimeWorkerSessionOptions,
+  path: string,
+  context: WorkerDefinitionContext,
+): Promise<WorkerStartConfig> {
+  const runtimeProduct = await resolveExternalProduct('codebuddy', {
+    cwd: options.workdir,
+    resolvedEnv: context.resolvedEnv,
+  })
+  if (!runtimeProduct)
+    throw new Error('CodeBuddy is unavailable: codebuddy is not installed or could not be started')
+  return baseConfig('codebuddy', options, path, context, {
+    sessionDir: join(getBeecodeaiDir(), 'codebuddy-executables', String(options.sessionId)),
+    runtimeExecutable: runtimeProduct.executable,
+  })
+}
+function buildClaude(
+  options: CreateRuntimeWorkerSessionOptions,
+  path: string,
+  context: WorkerDefinitionContext,
+) {
+  return baseConfig('claude', options, path, context)
+}
+function buildCodex(
+  options: CreateRuntimeWorkerSessionOptions,
+  path: string,
+  context: WorkerDefinitionContext,
+) {
+  return baseConfig('codex', options, path, context, {
+    ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
+    ...(context.codexCatalogDir ? { codexCatalogDir: context.codexCatalogDir } : {}),
+  })
+}
+function buildOpenCode(
+  runtimeType: 'opencode' | 'mimocode',
+  options: CreateRuntimeWorkerSessionOptions,
+  path: string,
+  context: WorkerDefinitionContext,
+) {
+  return baseConfig(runtimeType, options, path, context, {
+    ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
+    ...(context.opencodeConfigDir ? { opencodeConfigDir: context.opencodeConfigDir } : {}),
+  })
+}
+
+async function cleanDirectory(
+  config: WorkerStartConfig,
+  path: keyof WorkerStartConfig,
+): Promise<void> {
+  const target = config[path]
+  if (typeof target === 'string') await rm(target, { recursive: true, force: true })
+}
+
+export const managedRuntimeWorkerDefinitions = {
+  claude: define('claude', buildClaude, loadClaude, {
+    providerEnvLabel: 'Claude',
+    cleanPrivateFiles: noPrivateFileCleanup,
+  }),
+  codex: define('codex', buildCodex, loadCodex, {
+    providerEnvLabel: 'Codex',
+    cleanPrivateFiles: noPrivateFileCleanup,
+  }),
+  opencode: define(
+    'opencode',
+    (options, path, context) => buildOpenCode('opencode', options, path, context),
+    loadOpenCode,
+    {
+      providerEnvLabel: 'OpenCode',
+      cleanPrivateFiles: (config) => cleanDirectory(config, 'opencodeConfigDir'),
+    },
+  ),
+  codebuddy: define('codebuddy', buildCodeBuddy, loadCodeBuddy, {
+    providerEnvLabel: 'CodeBuddy',
+    cleanPrivateFiles: (config) => cleanDirectory(config, 'sessionDir'),
+  }),
+  goose: define('goose', buildGoose, loadGoose, {
+    providerEnvLabel: 'Goose',
+    cleanPrivateFiles: noPrivateFileCleanup,
+  }),
+  mimocode: define(
+    'mimocode',
+    (options, path, context) => buildOpenCode('mimocode', options, path, context),
+    loadMimo,
+    { providerEnvLabel: 'MiMo', cleanPrivateFiles: noPrivateFileCleanup },
+  ),
+  qwencode: define('qwencode', buildQwen, loadQwen, {
+    providerEnvLabel: 'Qwen',
+    cleanPrivateFiles: noPrivateFileCleanup,
+  }),
+  kimicode: define('kimicode', buildKimi, loadKimi, {
+    providerEnvLabel: 'Kimi',
+    cleanPrivateFiles: noPrivateFileCleanup,
+  }),
+  pi: define('pi', buildPi, loadPi, { cleanPrivateFiles: noPrivateFileCleanup }),
+} satisfies Record<ManagedRuntimeType, ManagedRuntimeWorkerDefinition>
+
+export function getManagedRuntimeWorkerDefinition(
+  runtimeType: ManagedRuntimeType,
+): ManagedRuntimeWorkerDefinition {
+  return managedRuntimeWorkerDefinitions[runtimeType]
+}

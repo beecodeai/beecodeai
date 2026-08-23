@@ -19,9 +19,6 @@ export async function runWorkerEntry(argv: string[]): Promise<void> {
     workerInstanceId,
     daemonBaseUrl,
     loadSession: loadWorkerSession,
-    onClosed: (runtimeType) => {
-      if (runtimeType === 'mimocode') process.exit(0)
-    },
   })
 
   await worker.start()

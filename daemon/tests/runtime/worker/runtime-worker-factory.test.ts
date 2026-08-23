@@ -225,7 +225,7 @@ describe('OpenCode daemon-owned artifact path', () => {
 
       mkdirSync(expectedConfigDir, { recursive: true })
       writeFileSync(join(expectedConfigDir, 'opencode.json'), '{}')
-      options.onScopeCleanup(586789)
+      await options.onScopeCleanup(586789)
 
       expect(existsSync(expectedConfigDir)).toBe(false)
     } finally {
