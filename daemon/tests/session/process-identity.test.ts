@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   parseDarwinBootIdentity,
   parseDarwinProcessIdentity,
+  parseWindowsBootIdentity,
+  parseWindowsProcessIdentity,
 } from '../../src/session/message-store/process-identity'
 
 describe('macOS process identity', () => {
@@ -20,5 +22,20 @@ describe('macOS process identity', () => {
   it('rejects malformed kernel and process output', () => {
     expect(() => parseDarwinBootIdentity('not a boot time')).toThrow(/kern.boottime/)
     expect(() => parseDarwinProcessIdentity('not a process identity')).toThrow(/process identity/)
+  })
+})
+
+describe('Windows process identity', () => {
+  it('parses boot and process start timestamps emitted by Windows PowerShell', () => {
+    expect(parseWindowsBootIdentity('1787500000123\r\n')).toBe('windows:1787500000123')
+    expect(parseWindowsProcessIdentity('1787510000456\r\n')).toEqual({
+      state: 'R',
+      starttime: 1787510000456,
+    })
+  })
+
+  it('rejects malformed timestamps', () => {
+    expect(() => parseWindowsBootIdentity('not-a-time')).toThrow(/Windows boot identity/)
+    expect(() => parseWindowsProcessIdentity('0')).toThrow(/Windows process identity/)
   })
 })
