@@ -323,6 +323,8 @@ describe('buildSystemPrompt', () => {
     it('包含任务管理命令', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('beecodeai task get')
+      expect(result).toContain('beecodeai task search <query> [--repo-id <ids>] [--offset <n>]')
+      expect(result).toContain('搜索 Task 和 Event 正文')
       expect(result).not.toContain('beecodeai task update-stage')
       expect(result).toContain('beecodeai task update-agents --help')
       expect(result).toContain('beecodeai task auto-follow-up --id <task-id> --disable')
@@ -331,6 +333,8 @@ describe('buildSystemPrompt', () => {
       )
       expect(result).not.toContain('beecodeai task copy')
       expect(result).not.toContain('beecodeai task update-agents --id <task-id> --add')
+      expect(result).not.toContain('beecodeai search status')
+      expect(result).not.toContain('beecodeai search rebuild')
       expect(result).toContain('Agent 之间的 @ 不会恢复已停用成员')
     })
 
