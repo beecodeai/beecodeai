@@ -39,11 +39,14 @@ async function fakeMeilisearch(
 
 describe('Meilisearch HTTP client', () => {
   it('sends the fixed search contract and returns formatted hits', async () => {
-    let captured: { authorization: string | null; body: unknown } | undefined
+    let captured:
+      | { authorization: string | null; connection: string | null; body: unknown }
+      | undefined
     const url = await fakeMeilisearch(async (request) => {
       expect(new URL(request.url).pathname).toBe('/indexes/tasks/search')
       captured = {
         authorization: request.headers.get('authorization'),
+        connection: request.headers.get('connection'),
         body: await request.json(),
       }
       return Response.json({
@@ -72,6 +75,7 @@ describe('Meilisearch HTTP client', () => {
 
     expect(captured).toEqual({
       authorization: 'Bearer test-key',
+      connection: 'close',
       body: {
         q: '中文',
         filter: 'repoId IN [4, 8]',
@@ -113,6 +117,33 @@ describe('Meilisearch HTTP client', () => {
     ])
 
     expect(polls).toBe(2)
+  })
+
+  it('uses a separate deadline while waiting for an asynchronous task', async () => {
+    const startedAt = Date.now()
+    const url = await fakeMeilisearch((request) => {
+      const pathname = new URL(request.url).pathname
+      if (pathname === '/indexes/tasks/documents')
+        return Response.json({ taskUid: 19 }, { status: 202 })
+      if (pathname === '/tasks/19')
+        return Response.json({
+          uid: 19,
+          status: Date.now() - startedAt < 300 ? 'processing' : 'succeeded',
+        })
+      return Response.json({ message: 'missing' }, { status: 404 })
+    })
+    const client = new MeilisearchClient({
+      url,
+      apiKey: 'test-key',
+      timeoutMs: 200,
+      taskTimeoutMs: 1_000,
+    })
+
+    await expect(
+      client.addDocuments('tasks', [
+        { id: 'task_1', taskId: 1, repoId: 2, kind: 'task', title: 'Task' },
+      ]),
+    ).resolves.toBe(19)
   })
 
   it('reports an explicit failed Meilisearch task', async () => {

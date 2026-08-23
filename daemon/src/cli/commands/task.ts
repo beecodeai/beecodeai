@@ -256,7 +256,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
   // task search
   task
     .command('search <query>')
-    .description('搜索 Task 标题和 Event 正文')
+    .description('搜索 Task 标题、描述和 Event 正文')
     .option('--repo-id <ids>', '代码库 ID（可重复或逗号分隔）', collect, [])
     .option('--offset <n>', '结果偏移量', parseOffset)
     .action(

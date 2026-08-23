@@ -1,6 +1,6 @@
 import type { SearchDocument } from './search-documents.js'
 
-type ClientOptions = { url: string; apiKey: string; timeoutMs: number }
+type ClientOptions = { url: string; apiKey: string; timeoutMs: number; taskTimeoutMs?: number }
 
 type TaskResponse = {
   taskUid?: number
@@ -62,6 +62,8 @@ export class MeilisearchClient {
     }
     return this.request<MeilisearchSearchResult>('/indexes/tasks/search', {
       method: 'POST',
+      // Fresh connections avoid the keep-alive latency spikes observed with this HTTP/1.1 service.
+      headers: { connection: 'close' },
       body: JSON.stringify(body),
     })
   }
@@ -133,7 +135,7 @@ export class MeilisearchClient {
     if (!Number.isInteger(queued.taskUid))
       throw new MeilisearchError('invalid_task', 'Missing task UID')
     const taskUid = queued.taskUid as number
-    const deadline = Date.now() + this.options.timeoutMs
+    const deadline = Date.now() + (this.options.taskTimeoutMs ?? this.options.timeoutMs)
     while (true) {
       const task = await this.request<TaskResponse>(`/tasks/${taskUid}`, { method: 'GET' })
       if (task.status === 'succeeded') return taskUid

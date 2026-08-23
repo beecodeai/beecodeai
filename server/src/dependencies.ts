@@ -27,6 +27,7 @@ export interface ServerDependencyOptions {
   meilisearchApiKey?: string
   searchSyncIntervalMs?: number
   searchRequestTimeoutMs?: number
+  searchTaskTimeoutMs?: number
 }
 export interface ServerDependencies {
   readonly db: ServerDatabase
@@ -117,6 +118,7 @@ export function createServerDependencies(
       })(),
       syncIntervalMs: options.searchSyncIntervalMs ?? 500,
       requestTimeoutMs: options.searchRequestTimeoutMs ?? 5_000,
+      taskTimeoutMs: options.searchTaskTimeoutMs ?? 300_000,
     })
   return {
     db,

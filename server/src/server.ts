@@ -25,6 +25,7 @@ export interface ServerConfig {
   meilisearchApiKey?: string
   searchSyncIntervalMs?: number
   searchRequestTimeoutMs?: number
+  searchTaskTimeoutMs?: number
   webRoot?: string
 }
 export class BeeCodeAIServer {
@@ -80,6 +81,9 @@ export class BeeCodeAIServer {
       searchRequestTimeoutMs:
         this.config.searchRequestTimeoutMs ??
         integerEnv('BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS', 5000),
+      searchTaskTimeoutMs:
+        this.config.searchTaskTimeoutMs ??
+        integerEnv('BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS', 300000),
     })
     this.dependencies = dependencies
     await dependencies.computerReachability.start()

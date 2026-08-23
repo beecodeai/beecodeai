@@ -72,6 +72,7 @@ export class SearchService implements SearchSystem {
       apiKey?: string
       syncIntervalMs: number
       requestTimeoutMs: number
+      taskTimeoutMs: number
       client?: SearchIndexClient
       now?: () => number
     },
@@ -84,6 +85,7 @@ export class SearchService implements SearchSystem {
             url: options.url as string,
             apiKey: options.apiKey as string,
             timeoutMs: options.requestTimeoutMs,
+            taskTimeoutMs: options.taskTimeoutMs,
           })
         : null)
     this.worker = this.client ? new SearchOutboxWorker(db, this.client) : null

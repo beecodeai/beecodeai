@@ -110,6 +110,7 @@ function service(target: OpenTestDatabase, client: FakeSearchClient) {
     apiKey: 'key',
     syncIntervalMs: 60_000,
     requestTimeoutMs: 1_000,
+    taskTimeoutMs: 1_000,
     client,
     now: () => 100,
   })

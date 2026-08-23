@@ -26,6 +26,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   await expect(sameOriginHealth.json()).resolves.toEqual({
     service: 'beecodeai-server',
     ready: true,
+    search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
   await sameOriginWebSocketPromise
   await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
@@ -47,6 +48,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   await expect(healthResponse.json()).resolves.toEqual({
     service: 'beecodeai-server',
     ready: true,
+    search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
   await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
   expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL)).toBe(

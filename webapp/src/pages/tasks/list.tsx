@@ -47,6 +47,7 @@ import { refreshAppData } from '@/services/app-data'
 import { useCollectionStore } from '@/services/collection-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
+import { useSearchStore } from '@/services/search-store'
 import { useTaskStore } from '@/services/task-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 import { aggregateComputerHealth } from './system-health'
@@ -162,6 +163,7 @@ function RecurringSection({
 
 export function TaskList() {
   const navigate = useNavigate()
+  const resetSearch = useSearchStore((state) => state.reset)
   const { getGroupedTasks, isUnread, triggerTask, error, errorDetail } = useTaskStore()
   const repos = useRepoStore((s) => s.repos)
   const agents = useAgentStore((s) => s.agents)
@@ -381,7 +383,10 @@ ${errorDetail || '无详细信息'}`
                 size="icon"
                 aria-label="搜索任务"
                 className="rounded-full"
-                onClick={() => navigate('/home/search')}
+                onClick={() => {
+                  resetSearch()
+                  navigate('/home/search')
+                }}
               >
                 <Search size={20} />
               </Button>

@@ -586,7 +586,11 @@ const server = http
       return send(res, 405, { code: 'MethodNotAllowed', message: 'POST only' })
     }
     if (req.url === '/api/server/health') {
-      return send(res, 200, { service: 'beecodeai-server', ready: true })
+      return send(res, 200, {
+        service: 'beecodeai-server',
+        ready: true,
+        search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
+      })
     }
     if (acceptance && req.url === '/api/collection/list')
       return send(res, 200, {

@@ -273,15 +273,23 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
       service: 'beecodeai-server',
       buildId: '20260816051456-6a335a4155d9',
       ready: true,
+      search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     }),
     {
       service: 'beecodeai-server',
       buildId: '20260816051456-6a335a4155d9',
       ready: true,
+      search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     },
   )
   assert.throws(
-    () => assertServerHealth({ service: 'beecodeai-server', ready: true, extra: 1 }),
+    () =>
+      assertServerHealth({
+        service: 'beecodeai-server',
+        ready: true,
+        search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
+        extra: 1,
+      }),
     /Server health response is not canonical/,
   )
 })

@@ -71,4 +71,9 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
   await expect(
     page.getByRole('button', { name: '打开任务 搜索结果任务 11', exact: true }),
   ).toBeVisible()
+
+  await page.getByRole('button', { name: '返回任务列表' }).click()
+  await page.getByRole('button', { name: '搜索任务' }).click()
+  await expect(page.getByRole('button', { name: /全部任务/ })).toBeVisible()
+  await expect(page.getByPlaceholder('搜索任务和事件')).toHaveValue('')
 })

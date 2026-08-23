@@ -34,6 +34,7 @@ All duration values are integer milliseconds. Invalid, negative, or (where requi
 | `BEECODEAI_SERVER_MEILISEARCH_API_KEY` | none | Meilisearch key used only by Server |
 | `BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS` | `500` | outbox worker polling interval |
 | `BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS` | `5000` | one Meilisearch HTTP request deadline |
+| `BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS` | `300000` | asynchronous Meilisearch indexing task deadline |
 | `BEECODEAI_SERVER_ATTACHMENT_DIR` | `data/attachments` | center attachment bytes |
 | `BEECODEAI_SERVER_DAEMON_TIMEOUT_MS` | `5000` | single direct Daemon request deadline |
 | `BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS` | `30000` | recurring/follow-up scan |

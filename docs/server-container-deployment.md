@@ -49,9 +49,10 @@ BEECODEAI_SERVER_MEILISEARCH_API_KEY=...
 BEECODEAI_SERVER_DATABASE_POOL_MAX=5
 BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS=500
 BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS=5000
+BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS=300000
 ```
 
-数据库和 Meilisearch 实例由仓库外部运维；Meilisearch 使用固定版本、production mode、独立 volume 和 API key，不对公网暴露。PostgreSQL 是唯一事实源，Meilisearch volume 无需备份，丢失后由 Webapp“我的 → 搜索服务”触发重建。附件目录由部署脚本固定到独立持久卷。命令显式传入面向浏览器/APP 的 `BEECODEAI_SERVER_PUBLIC_URL`，以及写入 Daemon 安装命令的 `BEECODEAI_SERVER_INTERNAL_URL`：
+数据库和 Meilisearch 实例由仓库外部运维；Meilisearch 使用固定版本、production mode、独立 volume 和 API key，不对公网暴露。PostgreSQL 是唯一事实源，Meilisearch volume 无需备份，丢失后由 Webapp“我的 → 搜索服务”触发重建。当前 0.5 CPU / 1GB Meilisearch 配置的搜索 P95 门禁为 80,000 篇可搜索文档，接近门禁时应先扩容并用 `npm run search:benchmark` 重新测量。附件目录由部署脚本固定到独立持久卷。命令显式传入面向浏览器/APP 的 `BEECODEAI_SERVER_PUBLIC_URL`，以及写入 Daemon 安装命令的 `BEECODEAI_SERVER_INTERNAL_URL`：
 
 ```bash
 BUILD_ID=20260816123045-6d71ed2d1234 \

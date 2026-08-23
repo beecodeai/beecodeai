@@ -115,7 +115,7 @@ describe('Event search outbox boundary', () => {
     expect(thousandthId).toBeLessThan(overLimitId)
   })
 
-  it('keeps the outbox row when the surrounding transaction rolls back', async () => {
+  it('does not keep the outbox row when the surrounding transaction rolls back', async () => {
     const target = await database()
     const orm = target.database.orm
 

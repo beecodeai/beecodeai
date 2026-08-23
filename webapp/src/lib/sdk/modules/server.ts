@@ -7,6 +7,14 @@ const ServerHealthSchema = z
     service: z.literal('beecodeai-server'),
     ready: z.literal(true),
     buildId: BuildIdSchema.optional(),
+    search: z
+      .object({
+        state: z.enum(['normal', 'degraded', 'rebuilding', 'unavailable']),
+        pendingDocuments: z.number().int().nonnegative(),
+        oldestPendingAt: z.number().int().nonnegative().nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
 export type ServerHealth = z.infer<typeof ServerHealthSchema>
