@@ -1,7 +1,23 @@
 import { describe, expect, it, vi } from 'vitest'
-import { resolveExternalProduct } from '../../src/runtime/external-product'
+import {
+  buildExternalProductInvocation,
+  resolveExternalProduct,
+} from '../../src/runtime/external-product'
 
 describe('external Runtime product discovery', () => {
+  it('runs a Windows command shim through ComSpec', () => {
+    expect(
+      buildExternalProductInvocation(
+        'C:\\Users\\tester\\AppData\\Roaming\\npm\\codex.cmd',
+        ['app-server'],
+        { ComSpec: 'C:\\Windows\\System32\\cmd.exe' },
+      ),
+    ).toEqual({
+      executable: 'C:\\Windows\\System32\\cmd.exe',
+      args: ['/d', '/s', '/c', 'C:\\Users\\tester\\AppData\\Roaming\\npm\\codex.cmd', 'app-server'],
+    })
+  })
+
   it('resolves an absolute executable and version through the user login shell', async () => {
     const run = vi
       .fn()

@@ -2,10 +2,18 @@
  * buildAgentSdkOptions 基础选项 + SDK 标志 + stderr 测试
  */
 
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../../../src/runtime/claude/path.js', () => ({
+const mocks = vi.hoisted(() => ({
   findClaudeCodePath: vi.fn().mockResolvedValue('/usr/bin/claude'),
+  spawn: vi.fn(() => ({})),
+}))
+vi.mock('../../../src/runtime/claude/path.js', () => ({
+  findClaudeCodePath: mocks.findClaudeCodePath,
+}))
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  spawn: mocks.spawn,
 }))
 
 vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
@@ -19,6 +27,52 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
 import { buildAgentSdkOptions, DEFAULT_DISABLED_TOOLS } from '../../../src/runtime/claude/options'
 
 describe('buildAgentSdkOptions basic options', () => {
+  beforeEach(() => {
+    mocks.findClaudeCodePath.mockResolvedValue('/usr/bin/claude')
+    mocks.spawn.mockClear()
+  })
+
+  it('runs a Windows npm command shim through ComSpec', async () => {
+    mocks.findClaudeCodePath.mockResolvedValue(
+      'C:\\Users\\tester\\AppData\\Roaming\\npm\\claude.cmd',
+    )
+    const opts = await buildAgentSdkOptions(
+      'C:\\workspace',
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        PATH: 'C:\\Users\\tester\\AppData\\Roaming\\npm',
+        ComSpec: 'C:\\Windows\\System32\\cmd.exe',
+      },
+    )
+
+    expect(opts.spawnClaudeCodeProcess).toBeTypeOf('function')
+    opts.spawnClaudeCodeProcess?.({
+      command: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\claude.cmd',
+      args: ['--output-format', 'stream-json'],
+      cwd: 'C:\\workspace',
+      env: { ComSpec: 'C:\\Windows\\System32\\cmd.exe' },
+      signal: new AbortController().signal,
+    })
+    expect(mocks.spawn).toHaveBeenCalledWith(
+      'C:\\Windows\\System32\\cmd.exe',
+      [
+        '/d',
+        '/s',
+        '/c',
+        'C:\\Users\\tester\\AppData\\Roaming\\npm\\claude.cmd',
+        '--output-format',
+        'stream-json',
+      ],
+      expect.objectContaining({ cwd: 'C:\\workspace' }),
+    )
+  })
+
   it('injects Agent Memory through the shared system prompt', async () => {
     const opts = await buildAgentSdkOptions('/tmp/workdir', false, {
       agent: { id: 'a1', displayName: 'A1', description: null },

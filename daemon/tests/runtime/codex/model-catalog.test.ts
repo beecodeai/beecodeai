@@ -3,6 +3,7 @@ import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import {
   CodexBundledCatalogCache,
+  getCodexBundledModel,
   loadCodexBundledCatalog,
   parseCodexBundledCatalog,
 } from '../../../src/runtime/codex/model-catalog'
@@ -89,5 +90,16 @@ describe('loadCodexBundledCatalog', () => {
           await execute(process.execPath, ['-e', 'setTimeout(() => {}, 1000)'], { timeout: 10 }),
       ),
     ).rejects.toThrow('signal SIGTERM, killed, configured timeout 15000ms')
+  })
+})
+
+describe('getCodexBundledModel', () => {
+  it('includes command-prefix arguments when loading a catalog', async () => {
+    const executable = process.execPath
+    const script = 'process.stdout.write(JSON.stringify({models:[{slug:"prefixed"}]}))'
+
+    await expect(
+      getCodexBundledModel('prefixed', executable, ['-e', script]),
+    ).resolves.toMatchObject({ slug: 'prefixed' })
   })
 })

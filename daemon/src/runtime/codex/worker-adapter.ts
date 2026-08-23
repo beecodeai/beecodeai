@@ -1,7 +1,7 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
-import { resolveExternalProduct } from '../external-product'
+import { buildExternalProductInvocation, resolveExternalProduct } from '../external-product'
 import type { IRuntimeSession } from '../interface'
 import { interruptDescendantProcessGroups } from '../worker/process-tree'
 import {
@@ -40,6 +40,7 @@ export async function createCodexWorkerSession(
   const product = await resolveExternalProduct('codex')
   if (!product)
     throw new Error('Codex is unavailable: codex is not installed or could not be started')
+  const launch = buildExternalProductInvocation(product.executable, [], env)
 
   let catalogPath: string | undefined
   let modelContextWindow: number | undefined
@@ -47,7 +48,7 @@ export async function createCodexWorkerSession(
   let bundledCatalogLoaded = false
   if (config.model) {
     try {
-      bundledModel = await getCodexBundledModel(config.model, product.executable)
+      bundledModel = await getCodexBundledModel(config.model, launch.executable, launch.args)
       bundledCatalogLoaded = true
     } catch (error) {
       if (config.catalogWindow) {
@@ -131,11 +132,11 @@ export async function createCodexWorkerSession(
 
   const { createClient } = await import('codex-app-server-client')
   const client = await createClient({
-    command: product.executable,
+    command: launch.executable,
     clientInfo: { name: 'beecodeai-worker', version: '0.1.0' },
     cwd: workerConfig.workdir,
     env,
-    args,
+    args: [...launch.args, ...args],
     capabilities: { experimentalApi: true },
     stderr,
   })

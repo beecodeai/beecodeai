@@ -11,7 +11,8 @@
 
 import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join, win32 } from 'node:path'
+import { join } from 'node:path'
+import { buildExternalProductInvocation } from '../runtime/external-product'
 import {
   type ProviderFormat,
   type ResolvedModelInfo,
@@ -83,14 +84,8 @@ export function buildRuntimeSpawnInvocation(
   options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv } = {},
 ): { executable: string; args: string[] } {
   const platform = options.platform ?? process.platform
-  const extension = win32.extname(executable).toLowerCase()
-  if (platform === 'win32' && (extension === '.bat' || extension === '.cmd')) {
-    return {
-      executable: options.env?.ComSpec ?? process.env.ComSpec ?? 'cmd.exe',
-      args: ['/d', '/s', '/c', executable, ...args],
-    }
-  }
-  return { executable, args }
+  if (platform !== 'win32') return { executable, args }
+  return buildExternalProductInvocation(executable, args, options.env)
 }
 
 function getCommandConfig(serveCommand: string): CommandConfig {

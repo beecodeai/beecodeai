@@ -24,7 +24,8 @@ vi.mock('codex-app-server-client', () => ({
   createClient: (...args: unknown[]) => mocks.createClient(...args),
 }))
 
-vi.mock('../../../src/runtime/external-product.js', () => ({
+vi.mock('../../../src/runtime/external-product.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/runtime/external-product.js')>()),
   resolveExternalProduct: (...args: unknown[]) => mocks.resolveExternalProduct(...args),
 }))
 
@@ -157,6 +158,7 @@ describe('createCodexWorkerSession', () => {
     expect(mocks.getBundledModel).toHaveBeenCalledWith(
       'external-model',
       '/home/user/.local/bin/codex',
+      [],
     )
     const clientEnv = mocks.createClient.mock.calls[0][0].env as Record<string, string>
     expect(clientEnv).not.toHaveProperty('OPENAI_API_KEY')
@@ -168,6 +170,40 @@ describe('createCodexWorkerSession', () => {
         cwd: '/workspace/a',
         model: 'external-model',
         developerInstructions: 'session system prompt',
+      }),
+    )
+  })
+
+  it('runs the official Windows npm command shim through ComSpec', async () => {
+    mocks.resolveExternalProduct.mockResolvedValue({
+      executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\codex.cmd',
+      version: 'codex-cli 0.149.0',
+    })
+
+    await createCodexWorkerSession(
+      config({
+        runtimeEnv: {
+          ...config().runtimeEnv,
+          ComSpec: 'C:\\Windows\\System32\\cmd.exe',
+        },
+      }),
+    )
+
+    expect(mocks.getBundledModel).toHaveBeenCalledWith(
+      'external-model',
+      'C:\\Windows\\System32\\cmd.exe',
+      ['/d', '/s', '/c', 'C:\\Users\\tester\\AppData\\Roaming\\npm\\codex.cmd'],
+    )
+    expect(mocks.createClient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: 'C:\\Windows\\System32\\cmd.exe',
+        args: expect.arrayContaining([
+          '/d',
+          '/s',
+          '/c',
+          'C:\\Users\\tester\\AppData\\Roaming\\npm\\codex.cmd',
+          'app-server',
+        ]),
       }),
     )
   })

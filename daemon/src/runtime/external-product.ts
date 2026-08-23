@@ -14,6 +14,21 @@ interface ProductCommandOptions {
 
 type ProductCommandRunner = (options: ProductCommandOptions) => Promise<Buffer>
 
+export function buildExternalProductInvocation(
+  executable: string,
+  args: string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): { executable: string; args: string[] } {
+  const extension = win32.extname(executable).toLowerCase()
+  if (extension === '.bat' || extension === '.cmd') {
+    return {
+      executable: env.ComSpec ?? env.COMSPEC ?? 'cmd.exe',
+      args: ['/d', '/s', '/c', executable, ...args],
+    }
+  }
+  return { executable, args }
+}
+
 export interface ExternalProduct {
   executable: string
   version: string
@@ -56,17 +71,15 @@ export async function resolveExternalProduct(
       return ['.com', '.exe', '.bat', '.cmd'].includes(win32.extname(candidate).toLowerCase())
     })
     if (!executable) return undefined
-    const windowsCommand =
-      platform === 'win32' && ['.bat', '.cmd'].includes(win32.extname(executable).toLowerCase())
-    const versionExecutable = windowsCommand
-      ? (options.resolvedEnv?.ComSpec ?? process.env.ComSpec ?? 'cmd.exe')
-      : executable
-    const versionArgs = windowsCommand ? ['/d', '/s', '/c', executable, '--version'] : ['--version']
+    const versionInvocation =
+      platform === 'win32'
+        ? buildExternalProductInvocation(executable, ['--version'], options.resolvedEnv)
+        : { executable, args: ['--version'] }
     const version = (
       await run({
         cwd,
-        executable: versionExecutable,
-        args: versionArgs,
+        executable: versionInvocation.executable,
+        args: versionInvocation.args,
         ...(options.resolvedEnv ? { resolvedEnv: options.resolvedEnv } : {}),
         timeoutMs: 10_000,
         maxOutputBytes: 16_384,
