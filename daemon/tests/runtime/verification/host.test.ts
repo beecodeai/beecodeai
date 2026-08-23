@@ -66,6 +66,12 @@ describe('Runtime verification host', () => {
         encoding: 'utf8',
       }).trim(),
     ).toBe('1')
+    expect(
+      execFileSync('git', ['ls-tree', '-r', '--name-only', 'HEAD'], {
+        cwd: firstCase.workdir,
+        encoding: 'utf8',
+      }).trim(),
+    ).toBe('.gitkeep')
     expect(firstCase.workdir).not.toBe(secondCase.workdir)
     expect(resumedSession.taskId).toBe(firstSession.taskId)
     expect(resumedSession.workdir).toBe(firstSession.workdir)

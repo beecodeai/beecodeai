@@ -111,6 +111,26 @@ function makeMockRuntimeSession(outputs: RuntimeOutput[]): IRuntimeSession {
 // ─── 回归测试 ────────────────────────────────────────────────────
 
 describe('OpenCodeRuntimeSession SSE pump → LongLivedSession 完整链路', () => {
+  it('subscribes after the supplied durable history cursor when resuming', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 698588,
+      opencodeSessionId: 'ses_resumed',
+      eventsAfter: '102',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+
+    await vi.waitFor(() =>
+      expect(mockClient.v2.session.events).toHaveBeenCalledWith(
+        { sessionID: 'ses_resumed', after: '102' },
+        expect.any(Object),
+      ),
+    )
+    await session.close()
+  })
+
   it('L1 fixture: maps one V2 native turn to canonical text, paired tools, and one terminal', async () => {
     const stream = new MockSSEStream()
     const mockClient = makeMockClient(stream)

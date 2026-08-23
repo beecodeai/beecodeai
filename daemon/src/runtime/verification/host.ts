@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RuntimeResourceScope } from '../../resources/interface'
@@ -124,6 +124,8 @@ export class RuntimeVerificationHost {
     const workdir = join(this.options.root, 'workdirs', `${taskId}-${name}-${nonce}`)
     mkdirSync(workdir, { recursive: true })
     execFileSync('git', ['init', '--quiet'], { cwd: workdir })
+    writeFileSync(join(workdir, '.gitkeep'), '')
+    execFileSync('git', ['add', '.gitkeep'], { cwd: workdir })
     execFileSync(
       'git',
       [
@@ -134,7 +136,6 @@ export class RuntimeVerificationHost {
         '-c',
         'commit.gpgSign=false',
         'commit',
-        '--allow-empty',
         '--quiet',
         '-m',
         'Initialize runtime verification workspace',

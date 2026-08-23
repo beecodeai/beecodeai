@@ -1,3 +1,4 @@
+import type { OpencodeClient } from '@opencode-ai/sdk/v2/client'
 import { resolveProviderModelInfo } from '../../services/model-utils'
 import {
   buildOpencodeProviderFromEnv,
@@ -49,6 +50,7 @@ export async function createOpenCodeWorkerSession(
     await verifyOpenCodeProjectCurrent(currentProject.data, config.workdir)
 
     let opencodeSessionId: string | undefined
+    let eventsAfter: string | undefined
     if (config.runtimeSessionId) {
       try {
         const resumed = await client.v2.session.get(
@@ -59,6 +61,7 @@ export async function createOpenCodeWorkerSession(
         if (!opencodeSessionId) {
           throw new Error('OpenCode V2 session.get returned no session ID')
         }
+        eventsAfter = await latestSessionEventSequence(client, opencodeSessionId)
       } catch (error) {
         if (isOpenCodeSessionNotFound(error)) {
           throw new RuntimeWorkerResumeInvalidError(
@@ -91,6 +94,7 @@ export async function createOpenCodeWorkerSession(
       opencodeSessionId,
       client,
       v2ConfigDir,
+      eventsAfter,
       serverInstance: server,
     })
   } catch (error) {
@@ -107,6 +111,33 @@ export async function createOpenCodeWorkerSession(
     }
     if (errors.length === 1) throw error
     throw new AggregateError(errors, 'OpenCode V2 Worker startup cleanup failed')
+  }
+}
+
+async function latestSessionEventSequence(
+  client: OpencodeClient,
+  sessionID: string,
+): Promise<string | undefined> {
+  let after: number | undefined
+  while (true) {
+    const response = await client.v2.session.history(
+      { sessionID, limit: 100, ...(after === undefined ? {} : { after }) },
+      { throwOnError: true },
+    )
+    const page = response.data
+    const events = page?.data ?? []
+    const latest = events.at(-1)?.durable?.seq
+    if (events.length > 0 && latest === undefined) {
+      throw new Error('OpenCode V2 session history returned an event without a durable sequence')
+    }
+    if (!page?.hasMore) {
+      const sequence = latest ?? after
+      return sequence === undefined ? undefined : String(sequence)
+    }
+    if (latest === undefined) {
+      throw new Error('OpenCode V2 session history pagination did not advance')
+    }
+    after = latest
   }
 }
 
