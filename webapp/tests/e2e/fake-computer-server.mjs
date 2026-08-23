@@ -543,7 +543,7 @@ const server = http
             repoId: 701,
             title: 'BPR 5 APK 验收',
             description:
-              '[acceptance.txt](attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
+              '[acceptance.txt](mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
             status: 'open',
             agentIds: [801],
             pausedAgentIds: [],
@@ -589,7 +589,7 @@ const server = http
         repoId: 701,
         title: 'BPR 5 APK 验收',
         description:
-          '[acceptance.txt](attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
+          '[acceptance.txt](mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
         status: 'open',
         agentIds: [801],
         pausedAgentIds: [],

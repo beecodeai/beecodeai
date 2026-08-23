@@ -82,7 +82,7 @@ describe('production acceptance fake Server', () => {
     expect(await post('task/get', { id: 601 })).toEqual(
       expect.objectContaining({
         description: expect.stringContaining(
-          'attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt',
+          'mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt',
         ),
       }),
     )

@@ -8,7 +8,7 @@
  * 4) 行内代码渲染
  * 5) Mermaid 图表渲染
  * 6) 图片预览
- * 7) attachment:// 协议解析
+ * 7) mention://attachment/ 协议解析
  * 8) 流式传输模式
  * 9) 链接点击处理（openLink）
  */
@@ -19,7 +19,7 @@ import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
 const downloadUrl = vi.fn(
-  (ref: string) => `https://server.test/api/attachment/${ref.slice('attachment://'.length)}`,
+  (ref: string) => `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
 )
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ attachment: { downloadUrl, read: vi.fn() } }),
@@ -270,7 +270,7 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[笔记](attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md)"
+          content="[笔记](mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
@@ -279,7 +279,7 @@ describe('MarkdownRenderer', () => {
 
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
-        attachmentSrc: 'attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
+        attachmentSrc: 'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
         filename: '笔记',
         typeFilename: '20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
       })
@@ -290,7 +290,7 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[笔记.md](attachment://20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf)"
+          content="[笔记.md](mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
@@ -309,7 +309,7 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[二进制附件](attachment://20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin)"
+          content="[二进制附件](mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
@@ -325,9 +325,9 @@ describe('MarkdownRenderer', () => {
     })
   })
 
-  describe('attachment:// 协议', () => {
-    it('解析图片 attachment:// 链接', () => {
-      const content = '![图片](attachment://20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png)'
+  describe('mention://attachment/ 协议', () => {
+    it('解析图片 mention://attachment/ 链接', () => {
+      const content = '![图片](mention://attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png)'
       render(<MarkdownRenderer content={content} />)
       const img = screen.getByRole('img', { name: '图片' })
       expect(img).toHaveAttribute(
@@ -336,8 +336,8 @@ describe('MarkdownRenderer', () => {
       )
     })
 
-    it('解析文件 attachment:// 链接', () => {
-      const content = '[查看结果](attachment://20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.json)'
+    it('解析文件 mention://attachment/ 链接', () => {
+      const content = '[查看结果](mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.json)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('查看结果')
       expect(link).toHaveAttribute(
@@ -348,7 +348,7 @@ describe('MarkdownRenderer', () => {
 
     it('同时处理图片和文件链接', () => {
       const content =
-        '![截图](attachment://20260815/c2b53482-7519-47f6-a59c-0c1d3f839b01.png)  [报告](attachment://20260815/a8e13856-abe0-43f2-a190-a2a3aeb5a430.md)'
+        '![截图](mention://attachment/20260815/c2b53482-7519-47f6-a59c-0c1d3f839b01.png)  [报告](mention://attachment/20260815/a8e13856-abe0-43f2-a190-a2a3aeb5a430.md)'
       render(<MarkdownRenderer content={content} />)
       const img = screen.getByAltText('截图')
       expect(img).toHaveAttribute(
@@ -364,7 +364,7 @@ describe('MarkdownRenderer', () => {
 
     it('存储 .md 则按文本预览，不调用 openLink（忽略链接文字扩展名）', () => {
       // 链接文字 ".txt"，但存储文件是 .md → 应走 APP 内预览
-      const content = '[笔记.txt](attachment://20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md)'
+      const content = '[笔记.txt](mention://attachment/20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('笔记.txt')
       fireEvent.click(link)
@@ -372,7 +372,7 @@ describe('MarkdownRenderer', () => {
     })
 
     it('存储 .pdf 不可预览，点击调用 openAttachment', () => {
-      const content = '[报告.pdf](attachment://20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf)'
+      const content = '[报告.pdf](mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('报告.pdf')
       fireEvent.click(link)

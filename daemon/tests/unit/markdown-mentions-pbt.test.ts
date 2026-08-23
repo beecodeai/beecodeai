@@ -161,7 +161,7 @@ describe('markdown attachments — PBT', () => {
       fc.property(
         fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /^[a-z0-9/_.-]+$/i.test(s)),
         (relpath) => {
-          const content = `[file](attachment://${relpath})`
+          const content = `[file](mention://attachment/${relpath})`
           const result = extractAttachmentRelpaths(content)
           return result.length === 1 && result[0] === relpath
         },
@@ -171,12 +171,12 @@ describe('markdown attachments — PBT', () => {
   })
 
   // 属性 8: 图片 attachment 也被识别
-  it('图片语法 ![](attachment://...) 被正确识别', () => {
+  it('图片语法 ![](mention://attachment/...) 被正确识别', () => {
     fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /^[a-z0-9/_.-]+$/i.test(s)),
         (relpath) => {
-          const content = `![](attachment://${relpath})`
+          const content = `![](mention://attachment/${relpath})`
           const result = extractAttachmentRelpaths(content)
           return result.length === 1 && result[0] === relpath
         },
@@ -185,13 +185,13 @@ describe('markdown attachments — PBT', () => {
     )
   })
 
-  // 属性 9: 代码块中的 attachment:// 不被提取
-  it('代码块中的 attachment:// 不被提取', () => {
+  // 属性 9: 代码块中的 mention://attachment/ 不被提取
+  it('代码块中的 mention://attachment/ 不被提取', () => {
     fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /^[a-z0-9/_.-]+$/i.test(s)),
         (relpath) => {
-          const content = `\`\`\`\n![img](attachment://${relpath})\n\`\`\``
+          const content = `\`\`\`\n![img](mention://attachment/${relpath})\n\`\`\``
           const result = extractAttachmentRelpaths(content)
           return result.length === 0
         },

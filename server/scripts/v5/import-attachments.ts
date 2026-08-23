@@ -3,8 +3,8 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync } from 'no
 import { dirname, join, relative } from 'node:path'
 import { ATTACHMENT_MAX_BYTES } from '../../src/attachment-limits.js'
 import { attachmentRelativePath, parseAttachmentRef } from '../../src/attachment-ref.js'
-import { extractAttachmentRefs } from '../../src/markdown-attachments.js'
 import { isDroppedEventType } from './import-mapping.js'
+import { extractV5AttachmentRefs } from './import-text.js'
 import type { ImportContext, ImportRows, SourceRow } from './import-types.js'
 import { stringValue } from './import-types.js'
 
@@ -66,13 +66,13 @@ export function collectAttachmentRefs(ctx: ImportContext): Map<string, string> {
   for (const task of ctx.source
     .prepare('SELECT id,description FROM tasks ORDER BY created_at,id')
     .iterate() as Iterable<SourceRow>)
-    for (const ref of extractAttachmentRefs(stringValue(task.description ?? '')))
+    for (const ref of extractV5AttachmentRefs(stringValue(task.description ?? '')))
       if (!refs.has(ref)) refs.set(ref, stringValue(task.id))
   for (const event of ctx.source
     .prepare('SELECT task_id,type,content FROM task_events WHERE content IS NOT NULL ORDER BY id')
     .iterate() as Iterable<SourceRow>) {
     if (isDroppedEventType(stringValue(event.type))) continue
-    for (const ref of extractAttachmentRefs(stringValue(event.content)))
+    for (const ref of extractV5AttachmentRefs(stringValue(event.content)))
       if (!refs.has(ref)) refs.set(ref, stringValue(event.task_id))
   }
   return refs
@@ -111,7 +111,7 @@ export function buildAttachmentRows(
     }
     let location: ReturnType<typeof parseAttachmentRef>
     try {
-      location = parseAttachmentRef(ref)
+      location = parseAttachmentRef(`mention://attachment/${ref}`)
     } catch {
       ctx.report.attachments.missing += 1
       ctx.report.attachments.missingRefs.push(ref)

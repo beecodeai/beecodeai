@@ -228,7 +228,7 @@ describe('daemon ingress', () => {
     expect(u.status).toBe(200)
     const uploaded = (await u.json()) as Record<string, unknown>
     const d = await fetch(
-      `${base}/api/attachment/${String(uploaded.attachmentRef).slice('attachment://'.length)}`,
+      `${base}/api/attachment/${String(uploaded.attachmentRef).slice('mention://attachment/'.length)}`,
     )
     expect(d.status).toBe(200)
     expect(d.headers.get('content-type')).toBe('application/x-test')
@@ -251,7 +251,7 @@ describe('daemon ingress', () => {
       })
     ).json()) as Record<string, unknown>
     const response = await fetch(
-      `${base}/api/attachment/${String(uploaded.attachmentRef).slice('attachment://'.length)}`,
+      `${base}/api/attachment/${String(uploaded.attachmentRef).slice('mention://attachment/'.length)}`,
     )
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('application/octet-stream')

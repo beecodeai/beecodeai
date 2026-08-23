@@ -213,7 +213,7 @@ export function registerAttachmentCommands(program: Command, services: CliComman
   attachment
     .command('download')
     .description('下载附件')
-    .requiredOption('--ref <ref>', 'attachment:// 引用')
+    .requiredOption('--ref <ref>', 'mention://attachment/ 引用')
     .requiredOption('--output <path>', '输出文件路径（不得已存在）')
     .action(
       withErrorHandling(async (opts: { ref: string; output: string }) => {

@@ -3,11 +3,14 @@
  *
  * mention 重写（提案 #518 §3.4）：`mention://task|agent|repo|credential/{旧ID}` 在映射表内
  * 才重写为新数字 ID；死引用、保留别名（boss）、未知 host、占位符原样保留（v6 解析器
- * 对非数字 ID 静默忽略，读取安全）。链接显示文本与 attachment:// 引用不动。
+ * 对非数字 ID 静默忽略，读取安全）。V5 attachment:// 链接由离线导入流程改写为 V6 mention://attachment/。
  *
  * JSON ID 数组重写：值域应全覆盖的数组（agent/repo/task 引用等）遇未知值抛错暴露数据
  * 异常；死项已拍板剔除的数组（credentialIds）按 onUnmapped='drop' 剔除并报告。
  */
+
+import type { Nodes } from 'mdast'
+import { fromMarkdown } from 'mdast-util-from-markdown'
 
 export interface V5MentionMaps {
   agents: Map<string, number>
@@ -46,6 +49,48 @@ export function rewriteMentions(text: string, maps: V5MentionMaps): MentionRewri
     return `mention://${host}/${numeric}`
   })
   return { text: result, rewritten, matched }
+}
+
+function visit(node: Nodes, callback: (node: Nodes) => void): void {
+  callback(node)
+  if ('children' in node) for (const child of node.children) visit(child, callback)
+}
+
+/** Rewrite only V5 Markdown attachment targets; code examples remain unchanged. */
+export function rewriteV5AttachmentRefs(markdown: string): string {
+  const replacements: Array<{ start: number; end: number }> = []
+  visit(fromMarkdown(markdown), (node) => {
+    if (
+      (node.type !== 'link' && node.type !== 'image') ||
+      !node.position ||
+      !node.url.startsWith('attachment://')
+    )
+      return
+    const start = node.position.start.offset
+    const end = node.position.end.offset
+    if (start === undefined || end === undefined) throw new Error('MarkdownPositionUnavailable')
+    const oldUrl = `attachment://${node.url.slice('attachment://'.length)}`
+    const relative = markdown.slice(start, end).indexOf(oldUrl)
+    if (relative < 0) throw new Error('MarkdownAttachmentUrlUnavailable')
+    replacements.push({ start: start + relative, end: start + relative + oldUrl.length })
+  })
+  let result = markdown
+  for (const replacement of replacements.sort((a, b) => b.start - a.start))
+    result =
+      result.slice(0, replacement.start) +
+      `mention://attachment/${markdown.slice(replacement.start, replacement.end).slice('attachment://'.length)}` +
+      result.slice(replacement.end)
+  return result
+}
+
+/** Extract V5 attachment relative paths from real Markdown links/images for offline import. */
+export function extractV5AttachmentRefs(markdown: string): Set<string> {
+  const refs = new Set<string>()
+  visit(fromMarkdown(markdown), (node) => {
+    if ((node.type === 'link' || node.type === 'image') && node.url.startsWith('attachment://'))
+      refs.add(node.url.slice('attachment://'.length))
+  })
+  return refs
 }
 
 export interface IdArrayRewriteResult {

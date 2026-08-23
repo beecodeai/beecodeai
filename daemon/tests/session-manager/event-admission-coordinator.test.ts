@@ -67,7 +67,7 @@ describe('EventAdmissionCoordinator', () => {
     const order: string[] = []
     const materialize = vi.fn(async (_taskId: number, refs: string[], _signal: AbortSignal) => {
       order.push('materialize')
-      expect(refs).toEqual(['attachment://20260813/a.txt'])
+      expect(refs).toEqual(['mention://attachment/20260813/a.txt'])
       return [{ ref: refs[0], path: join(root, String(1013), 'uploads', '20260813', 'a.txt') }]
     })
     const coordinator = new EventAdmissionCoordinator({
@@ -75,7 +75,7 @@ describe('EventAdmissionCoordinator', () => {
       fetchPage: async (request) =>
         request.afterEventId === 0
           ? {
-              items: [comment(1, '[a](attachment://20260813/a.txt) `attachment://ignored`')],
+              items: [comment(1, '[a](mention://attachment/20260813/a.txt) `mention://attachment/ignored`')],
               readThroughEventId: 1,
               hasMore: false,
             }
@@ -91,7 +91,7 @@ describe('EventAdmissionCoordinator', () => {
     expect(order).toEqual(['materialize', 'admitted'])
     expect(materialize).toHaveBeenCalledWith(
       1013,
-      ['attachment://20260813/a.txt'],
+      ['mention://attachment/20260813/a.txt'],
       expect.any(AbortSignal),
     )
     queue.close()
@@ -142,14 +142,14 @@ describe('EventAdmissionCoordinator', () => {
         cursors.push(request.afterEventId)
         return request.afterEventId === 0
           ? {
-              items: [comment(1, '[a](attachment://date/a)')],
+              items: [comment(1, '[a](mention://attachment/date/a)')],
               readThroughEventId: 1,
               hasMore: false,
             }
           : { items: [], readThroughEventId: request.afterEventId, hasMore: false }
       },
       materialize: vi.fn(async () => [
-        { ref: 'attachment://date/a', error: '不存在，可能已被移除' },
+        { ref: 'mention://attachment/date/a', error: '不存在，可能已被移除' },
       ]),
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       queueForSession: () => queue,
@@ -163,7 +163,7 @@ describe('EventAdmissionCoordinator', () => {
       {
         event: { id: 1 },
         attachmentPaths: {
-          'attachment://date/a': { error: '不存在，可能已被移除' },
+          'mention://attachment/date/a': { error: '不存在，可能已被移除' },
         },
       },
     ])
@@ -181,7 +181,7 @@ describe('EventAdmissionCoordinator', () => {
       fetchPage: async (request) =>
         request.afterEventId === 0
           ? {
-              items: [comment(1, '[a](attachment://date/a)')],
+              items: [comment(1, '[a](mention://attachment/date/a)')],
               readThroughEventId: 1,
               hasMore: false,
             }
@@ -189,7 +189,7 @@ describe('EventAdmissionCoordinator', () => {
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       materialize: async () => {
         await materializing
-        return [{ ref: 'attachment://date/a', path: '/cache/s1/uploads/date/a' }]
+        return [{ ref: 'mention://attachment/date/a', path: '/cache/s1/uploads/date/a' }]
       },
       queueForSession: () => queue,
       onAdmitted,
@@ -216,7 +216,7 @@ describe('EventAdmissionCoordinator', () => {
       fetchPage: async (request) =>
         request.afterEventId === 0
           ? {
-              items: [comment(1, '[a](attachment://date/a)')],
+              items: [comment(1, '[a](mention://attachment/date/a)')],
               readThroughEventId: 1,
               hasMore: false,
             }
@@ -247,21 +247,21 @@ describe('EventAdmissionCoordinator', () => {
     const invalidResults = [
       [],
       [
-        { ref: 'attachment://date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
+        { ref: 'mention://attachment/date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
         {
-          ref: 'attachment://date/extra',
+          ref: 'mention://attachment/date/extra',
           path: join(root, String(335153), 'uploads', 'date', 'extra'),
         },
       ],
       [
-        { ref: 'attachment://date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
-        { ref: 'attachment://date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
+        { ref: 'mention://attachment/date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
+        { ref: 'mention://attachment/date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
       ],
-      [{ ref: 'attachment://date/a', path: join(root, 'outside', 'a') }],
-      [{ ref: 'attachment://date/a', path: join(root, String(1014), 'uploads', 'date', 'a') }],
+      [{ ref: 'mention://attachment/date/a', path: join(root, 'outside', 'a') }],
+      [{ ref: 'mention://attachment/date/a', path: join(root, String(1014), 'uploads', 'date', 'a') }],
       [
         {
-          ref: 'attachment://date/a',
+          ref: 'mention://attachment/date/a',
           path: join(root, String(1013), 'uploads', 'date', '..', 'a'),
         },
       ],
@@ -272,7 +272,7 @@ describe('EventAdmissionCoordinator', () => {
       const coordinator = new EventAdmissionCoordinator({
         persistedCursor: () => 0,
         fetchPage: async () => ({
-          items: [comment(1, '[a](attachment://date/a)')],
+          items: [comment(1, '[a](mention://attachment/date/a)')],
           readThroughEventId: 1,
           hasMore: false,
         }),
@@ -310,7 +310,7 @@ describe('EventAdmissionCoordinator', () => {
         initialFetches += 1
         const id = initialFetches === 1 ? 1 : 2
         return {
-          items: [comment(id, '[a](attachment://date/a)')],
+          items: [comment(id, '[a](mention://attachment/date/a)')],
           readThroughEventId: id,
           hasMore: false,
         }
@@ -361,7 +361,7 @@ describe('EventAdmissionCoordinator', () => {
         requested.set(request.sessionId, seen)
         const id = request.sessionId === 335153 ? 1 : 11
         const event = {
-          ...comment(id, '[shared](attachment://date/shared.txt)'),
+          ...comment(id, '[shared](mention://attachment/date/shared.txt)'),
           taskId: request.taskId,
         }
         return request.afterEventId < id
@@ -398,7 +398,7 @@ describe('EventAdmissionCoordinator', () => {
       expect(items[0]).toMatchObject({
         kind: 'task-event',
         attachmentPaths: {
-          'attachment://date/shared.txt': {
+          'mention://attachment/date/shared.txt': {
             path: resolve(root, String(taskId), 'uploads', 'date', 'shared.txt'),
           },
         },

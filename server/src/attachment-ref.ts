@@ -25,12 +25,12 @@ export function attachmentRelativePath(location: AttachmentLocation): string {
 }
 
 export function attachmentRef(location: AttachmentLocation): string {
-  return `attachment://${attachmentRelativePath(location)}`
+  return `mention://attachment/${attachmentRelativePath(location)}`
 }
 
 export function parseAttachmentRef(value: string): AttachmentLocation {
   const match = REF.exec(
-    value.startsWith('attachment://') ? value.slice('attachment://'.length) : value,
+    value.startsWith('mention://attachment/') ? value.slice('mention://attachment/'.length) : value,
   )
   if (!match) throw new RpcError('InvalidParams', 'Invalid attachment reference')
   const [, date, id, extension] = match

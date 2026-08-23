@@ -19,8 +19,8 @@ let deps: ServerDependencies
 
 function rawAttachmentRef(value: unknown): string {
   const ref = String(value)
-  expect(ref).toMatch(/^attachment:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/)
-  return ref.slice('attachment://'.length)
+  expect(ref).toMatch(/^mention:\/\/attachment\/[A-Za-z0-9][A-Za-z0-9._/-]*$/)
+  return ref.slice('mention://attachment/'.length)
 }
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'central-api-'))
@@ -738,14 +738,14 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(attachments).toEqual([
       {
         id: expect.stringMatching(/^[0-9a-f-]{36}$/),
-        attachmentRef: expect.stringMatching(/^attachment:\/\/\d{8}\/[0-9a-f-]{36}\.png$/),
+        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d{8}\/[0-9a-f-]{36}\.png$/),
         filename: '设计稿.png',
         mediaType: 'image/png',
         sizeBytes: sources[0]?.bytes.length,
       },
       {
         id: expect.stringMatching(/^[0-9a-f-]{36}$/),
-        attachmentRef: expect.stringMatching(/^attachment:\/\/\d{8}\/[0-9a-f-]{36}\.txt$/),
+        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d{8}\/[0-9a-f-]{36}\.txt$/),
         filename: '说明.txt',
         mediaType: 'text/plain',
         sizeBytes: sources[1]?.bytes.length,
@@ -768,7 +768,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       expect(
         await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [attachment?.id]),
       ).toEqual({ taskId: task.id })
-      const path = String(attachment?.attachmentRef).slice('attachment://'.length)
+      const path = String(attachment?.attachmentRef).slice('mention://attachment/'.length)
       const downloaded = await fetch(`${base}/api/attachment/${path}`)
       expect(downloaded.headers.get('content-disposition')).toBeNull()
       expect(downloaded.headers.get('access-control-expose-headers')).toBe('Content-Length')
@@ -786,7 +786,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       repoType: 'git',
       gitUrl: 'git@example/repo.git',
     })
-    const missing = 'attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
+    const missing = 'mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
     const created = await rpc('task/create', {
       repoId: 1,
       title: 'Task',
@@ -847,7 +847,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         body: form,
       })
     ).json()) as Record<string, unknown>
-    const path = String(attachment.attachmentRef).slice('attachment://'.length)
+    const path = String(attachment.attachmentRef).slice('mention://attachment/'.length)
     const response = await fetch(`${base}/api/attachment/${path}`)
     expect(response.status).toBe(200)
     expect(response.headers.get('content-length')).toBe('0')

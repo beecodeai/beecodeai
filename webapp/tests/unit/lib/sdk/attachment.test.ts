@@ -4,7 +4,7 @@ import { AttachmentModule, parseAttachmentRef } from '@/lib/sdk/modules/attachme
 const ID = '0198a123-4567-7890-abcd-ef0123456789'
 const READY = {
   id: ID,
-  attachmentRef: `attachment://20260814/${ID}.txt`,
+  attachmentRef: `mention://attachment/20260814/${ID}.txt`,
   filename: 'x.txt',
   mediaType: 'text/plain',
   sizeBytes: 1,
@@ -81,9 +81,9 @@ describe('central Attachment module', () => {
   })
 
   it.each([
-    'attachment://',
-    `attachment://20260814/${ID}.txt?download=1`,
-    'attachment://20260814/not-a-uuid.txt',
+    'mention://attachment/',
+    `mention://attachment/20260814/${ID}.txt?download=1`,
+    'mention://attachment/20260814/not-a-uuid.txt',
     `https://files.example.test/20260814/${ID}.txt`,
   ])('rejects non-canonical ref %s', (value) => {
     expect(() => parseAttachmentRef(value)).toThrow('Invalid canonical Attachment contentRef')

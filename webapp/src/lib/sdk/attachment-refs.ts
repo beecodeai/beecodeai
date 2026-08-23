@@ -8,7 +8,10 @@ type MarkdownNode = {
 }
 
 function visit(node: MarkdownNode, refs: Set<string>): void {
-  if ((node.type === 'link' || node.type === 'image') && node.url?.startsWith('attachment://')) {
+  if (
+    (node.type === 'link' || node.type === 'image') &&
+    node.url?.startsWith('mention://attachment/')
+  ) {
     refs.add(parseAttachmentRef(node.url))
   }
   for (const child of node.children ?? []) visit(child, refs)

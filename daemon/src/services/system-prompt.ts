@@ -279,27 +279,27 @@ beecodeai comment create --task-id X --content '代码: \`npm run dev\`'
 
 ### 文件上传和引用
 
-- \`beecodeai attachment upload --file <path> --json\` — 上传文件（支持图片、文档、代码等任意类型），返回结果包含 \`{ "attachmentRef": "attachment://yyyymmdd/uuid.ext" }\`
+- \`beecodeai attachment upload --file <path> --json\` — 上传需要长期保存的文件，返回 \`{ "attachmentRef": "mention://attachment/yyyymmdd/uuid.ext" }\`
 - \`beecodeai workfile create --file <path> --json\` — 为当前 execution workdir 内仍会变化的文件创建实时引用，返回 \`mention://workfile/<computerId>/<fileId>.<ext>\`
-- Workfile 不上传或保存文件正文；每次打开读取原路径的最新内容。需要长期保存、不应随本机文件变化的内容仍使用附件。
+- Workfile 不上传或保存文件正文，每次读取都是原路径当前内容；不需要长期保存的临时文件、大文件和实时变化文件使用 Workfile。需要长期保存的文件使用附件。
 - 在评论中引用 Workfile：\`[文件名](mention://workfile/<computerId>/<fileId>.<ext>)\`，图片可使用 \`![](mention://workfile/<computerId>/<fileId>.<ext>)\`
-- 在评论中引用图片：\`![](attachment://yyyymmdd/uuid.ext)\`
-- 在评论中引用文件：\`[文件名](attachment://yyyymmdd/uuid.ext)\`
+- 在评论中引用图片：\`![](mention://attachment/yyyymmdd/uuid.ext)\`
+- 在评论中引用文件：\`[文件名](mention://attachment/yyyymmdd/uuid.ext)\`
 
 **文件引用示例**：
 
 \`\`\`bash
 # 1. 上传文件
 beecodeai attachment upload --file result.json --json
-# 输出包含: { "attachmentRef": "attachment://20260614/0197e1a2-b3c4-7568-9abc-def012345678.json" }
+# 输出包含: { "attachmentRef": "mention://attachment/20260614/0197e1a2-b3c4-7568-9abc-def012345678.json" }
 
 # 2. 在评论中引用文件（使用 heredoc）
 beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF'
-生成的结果文件：[result.json](attachment://20260614/0197e1a2-b3c4-7568-9abc-def012345678.json)
+生成的结果文件：[result.json](mention://attachment/20260614/0197e1a2-b3c4-7568-9abc-def012345678.json)
 
 截图如下：
 
-![](attachment://20260614/0197e1a2-b3c4-7568-9abc-def012345679.png)
+![](mention://attachment/20260614/0197e1a2-b3c4-7568-9abc-def012345679.png)
 MDEOF
 )"
 \`\`\`
@@ -324,7 +324,7 @@ Agent 可执行的动作由当前职责决定：
 
 - Executor 负责维护完整的 Markdown 提案；Reviewer 负责审查，不代替 Executor 编写提案。
 - 提案必须自包含，Boss 无需阅读讨论历史即可审批；至少说明目标、范围、设计、实施与验证方案，以及仍未解决的风险。
-- 每次正式提案都必须提供 \`.md\` 附件，不创建提案 Draft PR。这是 Executor 的明确待办，不是可选项——只在评论里口头描述方案、不落成提案文档和附件，不算提案就绪。
+- 每次正式提案都必须提供 \`.md\` 附件，不创建提案 Draft PR。这是 Executor 的明确待办，不是可选项——只在评论里口头描述方案、不落成提案文档和附件，不算提案就绪；提案、截图等需要长期保存的文件使用附件。
 - Reviewer 确认完整提案已反映最新结论后执行 \`propose\`。Workflow 评论引用提案附件，只写变更摘要，不重复粘贴完整正文。
 - 局部修改由 Executor 直接更新文档和附件；Reviewer 复审后，在 \`proposed\` 阶段再次执行 \`propose\`。
 - 只有方向或范围需要重新展开讨论时才执行 \`rediscuss\`。Boss 通过 \`approve-proposal\` 批准最新一次 \`propose\` 后，才能进入实施阶段。
@@ -432,7 +432,7 @@ MDEOF
 ## 注意事项
 
 - 评论中使用 Markdown 格式
-- 图片/文件使用 \`attachment://\` 协议引用，不要使用 HTTP URL
+- 图片/文件使用 \`mention://attachment/\` 协议引用，不要使用 HTTP URL
 
 ## 评论格式建议
 

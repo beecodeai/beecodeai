@@ -22,7 +22,7 @@ function attachmentPaths(...refs: string[]): Record<string, string> {
   return Object.fromEntries(
     refs.map((ref) => [
       ref,
-      `/session-event-cache/s1/uploads/${ref.slice('attachment://'.length)}`,
+      `/session-event-cache/s1/uploads/${ref.slice('mention://attachment/'.length)}`,
     ]),
   )
 }
@@ -399,33 +399,37 @@ describe('formatTaskEvent — XML 格式化', () => {
     )
   })
 
-  describe('attachment:// 路径映射（原文不污染，路径放独立节点）', () => {
-    it('原文保持 attachment:// 不动，绝对路径放独立 <attachment-paths> 节点', () => {
+  describe('mention://attachment/ 路径映射（原文不污染，路径放独立节点）', () => {
+    it('原文保持 mention://attachment/ 不动，绝对路径放独立 <attachment-paths> 节点', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
         authorType: 'human',
         content:
-          '看这个截图：\n\n![](attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
+          '看这个截图：\n\n![](mention://attachment/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
       })
       const out = formatTaskEvent(
         event,
         529838,
         false,
-        attachmentPaths('attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png'),
+        attachmentPaths('mention://attachment/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png'),
       )
-      // 原文 markdown 完整：](attachment://…png) 右括号紧贴路径，未被破坏
-      expect(out).toContain('![](attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)')
+      // 原文 markdown 完整：](mention://attachment/…png) 右括号紧贴路径，未被破坏
+      expect(out).toContain(
+        '![](mention://attachment/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
+      )
       // 绝不把 (file:) 内联进原文
       expect(out).not.toContain('(file: ')
       // 独立节点给出"attachment 引用 → 本地绝对路径"映射
       expect(out).toContain('<attachment-paths>')
-      expect(out).toContain('attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png → ')
+      expect(out).toContain(
+        'mention://attachment/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png → ',
+      )
       expect(out).toContain('/uploads/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png')
     })
 
     it('附件失败时保留评论正文并在路径位置说明不可用', () => {
-      const ref = 'attachment://20260617/private.txt'
+      const ref = 'mention://attachment/20260617/private.txt'
       const event = makeEvent({
         type: 'comment',
         authorId: null,
@@ -440,26 +444,29 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).not.toContain('private.txt → /')
     })
 
-    it('多个 attachment:// 链接 → 原文各自完整，映射各自给出', () => {
+    it('多个 mention://attachment/ 链接 → 原文各自完整，映射各自给出', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
         authorType: 'human',
         content:
-          '图片1：![](attachment://20260617/uuid1.png)\n图片2：![](attachment://20260617/uuid2.jpg)',
+          '图片1：![](mention://attachment/20260617/uuid1.png)\n图片2：![](mention://attachment/20260617/uuid2.jpg)',
       })
       const out = formatTaskEvent(
         event,
         529838,
         false,
-        attachmentPaths('attachment://20260617/uuid1.png', 'attachment://20260617/uuid2.jpg'),
+        attachmentPaths(
+          'mention://attachment/20260617/uuid1.png',
+          'mention://attachment/20260617/uuid2.jpg',
+        ),
       )
       // 两个原文链接都保持完整
-      expect(out).toContain('![](attachment://20260617/uuid1.png)')
-      expect(out).toContain('![](attachment://20260617/uuid2.jpg)')
+      expect(out).toContain('![](mention://attachment/20260617/uuid1.png)')
+      expect(out).toContain('![](mention://attachment/20260617/uuid2.jpg)')
       // 两个绝对路径映射都在
-      expect(out).toContain('attachment://20260617/uuid1.png → ')
-      expect(out).toContain('attachment://20260617/uuid2.jpg → ')
+      expect(out).toContain('mention://attachment/20260617/uuid1.png → ')
+      expect(out).toContain('mention://attachment/20260617/uuid2.jpg → ')
     })
 
     it('同一附件重复引用 → 映射去重，只出现一次', () => {
@@ -467,20 +474,21 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'comment',
         authorId: null,
         authorType: 'human',
-        content: '见 ![](attachment://20260617/uuid.png) 再见 ![](attachment://20260617/uuid.png)',
+        content:
+          '见 ![](mention://attachment/20260617/uuid.png) 再见 ![](mention://attachment/20260617/uuid.png)',
       })
       const out = formatTaskEvent(
         event,
         529838,
         false,
-        attachmentPaths('attachment://20260617/uuid.png'),
+        attachmentPaths('mention://attachment/20260617/uuid.png'),
       )
-      const matches = out.match(/attachment:\/\/20260617\/uuid\.png → /g)
+      const matches = out.match(/mention:\/\/attachment\/20260617\/uuid\.png → /g)
       expect(matches).toHaveLength(1)
     })
 
     it('同一 Task 的两个 Session 复用相同附件路径', () => {
-      const ref = 'attachment://20260617/shared.png'
+      const ref = 'mention://attachment/20260617/shared.png'
       const event = makeEvent({
         type: 'comment',
         authorId: null,
@@ -499,14 +507,14 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'comment',
         authorId: null,
         authorType: 'human',
-        content: '![missing](attachment://20260617/missing.png)',
+        content: '![missing](mention://attachment/20260617/missing.png)',
       })
       expect(() => formatTaskEvent(event, '529838', false, {})).toThrow(
         'Missing materialized attachment path',
       )
     })
 
-    it('不含 attachment:// 链接 → 不输出 <attachment-paths> 节点', () => {
+    it('不含 mention://attachment/ 链接 → 不输出 <attachment-paths> 节点', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
@@ -518,54 +526,54 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).not.toContain('(file: ')
     })
 
-    it('attachment:// 后无路径 → 不识别', () => {
+    it('mention://attachment/ 后无路径 → 不识别', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
         authorType: 'human',
-        content: '这是 attachment:// 链接但没有路径',
+        content: '这是 mention://attachment/ 链接但没有路径',
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).not.toContain('<attachment-paths>')
     })
 
-    it('代码块里的 attachment:// 不被识别（只处理真正的 markdown 链接/图片）', () => {
+    it('代码块里的 mention://attachment/ 不被识别（只处理真正的 markdown 链接/图片）', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
         authorType: 'human',
         content:
-          '示例：\n```ts\nconst u = "attachment://20260630/fake.png"\n```\n真实图：![](attachment://20260630/real.png)',
+          '示例：\n```ts\nconst u = "mention://attachment/20260630/fake.png"\n```\n真实图：![](mention://attachment/20260630/real.png)',
       })
       const out = formatTaskEvent(
         event,
         529838,
         false,
-        attachmentPaths('attachment://20260630/real.png'),
+        attachmentPaths('mention://attachment/20260630/real.png'),
       )
       const node = out.slice(out.indexOf('<attachment-paths>'))
       // 真实图片生成映射
-      expect(node).toContain('attachment://20260630/real.png → ')
+      expect(node).toContain('mention://attachment/20260630/real.png → ')
       // 代码块里的假附件不应进入映射节点
       expect(node).not.toContain('fake.png')
     })
 
-    it('行内代码里的 attachment:// 不被识别', () => {
+    it('行内代码里的 mention://attachment/ 不被识别', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
         authorType: 'human',
         content:
-          '行内 `attachment://20260630/inline.png`，真实：![](attachment://20260630/real.png)',
+          '行内 `mention://attachment/20260630/inline.png`，真实：![](mention://attachment/20260630/real.png)',
       })
       const out = formatTaskEvent(
         event,
         529838,
         false,
-        attachmentPaths('attachment://20260630/real.png'),
+        attachmentPaths('mention://attachment/20260630/real.png'),
       )
       const node = out.slice(out.indexOf('<attachment-paths>'))
-      expect(node).toContain('attachment://20260630/real.png → ')
+      expect(node).toContain('mention://attachment/20260630/real.png → ')
       expect(node).not.toContain('inline.png')
     })
   })
@@ -691,13 +699,14 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'comment',
         authorId: null,
         authorType: 'human',
-        content: '[@529838](mention://agent/529838) 看图：![](attachment://20260617/uuid.png)',
+        content:
+          '[@529838](mention://agent/529838) 看图：![](mention://attachment/20260617/uuid.png)',
       })
       const out = formatTaskEvent(
         event,
         529838,
         false,
-        attachmentPaths('attachment://20260617/uuid.png'),
+        attachmentPaths('mention://attachment/20260617/uuid.png'),
       )
       expect(out).toContain('<attachment-paths>')
       expect(out).toContain('<mention-targets>529838(你)</mention-targets>')

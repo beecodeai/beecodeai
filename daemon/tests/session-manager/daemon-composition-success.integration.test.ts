@@ -248,7 +248,7 @@ describe('successful production Daemon Session composition', () => {
                         authorTaskId: null,
                         createdAt: 1,
                         type: 'comment',
-                        content: '[walking](attachment://20260813/walking.txt)',
+                        content: '[walking](mention://attachment/20260813/walking.txt)',
                       },
                     ],
                     readThroughEventId: 1,

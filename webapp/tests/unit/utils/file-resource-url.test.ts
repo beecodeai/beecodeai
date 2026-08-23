@@ -10,7 +10,7 @@ vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     attachment: {
       downloadUrl: (ref: string) =>
-        `https://server.test/api/attachment/${ref.slice('attachment://'.length)}`,
+        `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
     },
     workfile: {
       downloadUrl: (ref: string) =>
@@ -28,7 +28,7 @@ describe('file resource URLs', () => {
   })
 
   it('keeps Attachment routing and rejects arbitrary URLs', () => {
-    const attachment = 'attachment://20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin'
+    const attachment = 'mention://attachment/20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin'
     expect(buildFileResourceUrl(attachment)).toContain('/api/attachment/')
     expect(isFileResourceUrl('https://files.example.test/a')).toBe(false)
     expect(buildFileResourceUrl('https://files.example.test/a')).toBe(
@@ -38,7 +38,7 @@ describe('file resource URLs', () => {
 
   it('keeps the existing Attachment fallback while naming an empty Workfile link as a file', () => {
     expect(
-      withExtensionFallback('', 'attachment://20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin'),
+      withExtensionFallback('', 'mention://attachment/20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin'),
     ).toBe('附件')
     expect(withExtensionFallback('', 'mention://workfile/12/345.md')).toBe('文件')
   })

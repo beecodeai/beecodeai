@@ -25,7 +25,7 @@ npm run v5:import -- \
   --markdown /path/to/work/migration-report.md
 ```
 
-导入使用单个 PostgreSQL 事务。数据库写入或引用审计失败时事务回滚，并删除本轮隔离附件 staging。超过 25 MiB 的附件保留原 `attachment://` 引用，不复制正文、不写附件行，并在报告的 `oversizedRefs` 中单独列出；其他数据继续导入。成功后可独立重跑源侧校验：
+导入使用单个 PostgreSQL 事务。数据库写入或引用审计失败时事务回滚，并删除本轮隔离附件 staging。超过 25 MiB 的附件保留其引用（写入 V6 时统一为 `mention://attachment/`），不复制正文、不写附件行，并在报告的 `oversizedRefs` 中单独列出；其他数据继续导入。成功后可独立重跑源侧校验：
 
 ```bash
 npm run v5:verify -- \

@@ -27,6 +27,17 @@ describe('WorkfileService', () => {
     })
   })
 
+  it('reports MIME type from the filename extension instead of the canonical path', async () => {
+    const workdir = join(root, 'workdir')
+    const path = join(workdir, 'report.md')
+    mkdirSync(workdir, { recursive: true })
+    writeFileSync(path, '# report')
+
+    const opened = await service(workdir).open(path)
+    expect(opened.mediaType).toMatch(/^text\/markdown(?:; charset=utf-8)?$/)
+    expect(opened.sizeBytes).toBe(8)
+  })
+
   it('rejects missing files, directories, and real paths outside the workdir', async () => {
     const workdir = join(root, 'workdir')
     const outside = join(root, 'outside.txt')

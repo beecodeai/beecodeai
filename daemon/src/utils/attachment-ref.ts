@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 
-const PREFIX = 'attachment://'
+const PREFIX = 'mention://attachment/'
 
 export function attachmentRelativePath(ref: string): string {
   if (!ref.startsWith(PREFIX)) throw new Error('Invalid attachment ref')
