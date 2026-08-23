@@ -2,8 +2,8 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
-import { toSDKMessage } from '../types'
-import { type PiEvent, type PiModelInfo, piEventToRuntimeMessages } from './converter'
+import { type RuntimeMessage, toSDKMessage } from '../types'
+import { type PiEvent, type PiTurnEndEvent, piEventToRuntimeMessages } from './converter'
 
 interface PiAgentSession {
   subscribe(listener: (event: unknown) => void): () => void
@@ -103,7 +103,6 @@ export class PiRuntimeSession implements IRuntimeSession {
   readonly sessionId: number
   readonly runtimeSessionId: string
   private readonly agentSession: PiAgentSession
-  private readonly modelInfo: PiModelInfo | undefined
   private outQueue: QueueEntry[] = []
   private pullWaiter: ((r: IteratorResult<RuntimeOutput>) => void) | null = null
   private queueClosed = false
@@ -112,17 +111,13 @@ export class PiRuntimeSession implements IRuntimeSession {
   private unsubscribe: (() => void) | null = null
   private deathError: unknown | null = null
   private disposed = false
+  private latestTurnEnd: PiTurnEndEvent['message'] | undefined
+  private interruptRequested = false
 
-  constructor(
-    sessionId: number,
-    agentSession: PiAgentSession,
-    runtimeSessionId: string,
-    modelInfo?: PiModelInfo,
-  ) {
+  constructor(sessionId: number, agentSession: PiAgentSession, runtimeSessionId: string) {
     this.sessionId = sessionId
     this.runtimeSessionId = runtimeSessionId
     this.agentSession = agentSession
-    this.modelInfo = modelInfo
     this.unsubscribe = this.agentSession.subscribe((event: unknown) => {
       this.handlePiEvent(event as PiEvent)
     })
@@ -141,6 +136,8 @@ export class PiRuntimeSession implements IRuntimeSession {
 
     try {
       if (wasIdle) {
+        this.latestTurnEnd = undefined
+        this.interruptRequested = false
         this._status = 'turn-running'
         void this.agentSession.prompt(input.text).catch((error: unknown) => this.markDead(error))
         return { disposition: 'started-turn' }
@@ -186,6 +183,7 @@ export class PiRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession: interrupt() ───────────────────────────────
 
   async interrupt(): Promise<void> {
+    if (this._status === 'turn-running') this.interruptRequested = true
     try {
       await Promise.race([this.agentSession.abort(), new Promise((r) => setTimeout(r, 3000))])
     } catch {
@@ -211,11 +209,19 @@ export class PiRuntimeSession implements IRuntimeSession {
 
   private handlePiEvent(event: PiEvent): void {
     try {
-      const messages = piEventToRuntimeMessages(event, this.modelInfo)
+      let messages = piEventToRuntimeMessages(event)
 
       switch (event.type) {
+        case 'turn_end':
+          this.latestTurnEnd = (event as PiTurnEndEvent).message
+          break
         case 'agent_settled':
-          if (this._status === 'turn-running') this._status = 'idle'
+          if (this._status === 'turn-running') {
+            messages = [this.buildSettledMessage()]
+            this._status = 'idle'
+            this.latestTurnEnd = undefined
+            this.interruptRequested = false
+          }
           break
       }
 
@@ -244,6 +250,18 @@ export class PiRuntimeSession implements IRuntimeSession {
         normalized: [],
         rawContentType: 'error',
       })
+    }
+  }
+
+  private buildSettledMessage(): RuntimeMessage {
+    if (this.interruptRequested) return { type: 'interrupted' }
+    const turn = this.latestTurnEnd
+    const isError = turn?.stopReason === 'error' || turn?.stopReason === 'aborted'
+    return {
+      type: 'result',
+      status: isError ? 'error' : 'success',
+      text: isError ? (turn?.errorMessage ?? 'Unknown error') : (turn?.stopReason ?? 'completed'),
+      usage: turn?.usage,
     }
   }
 

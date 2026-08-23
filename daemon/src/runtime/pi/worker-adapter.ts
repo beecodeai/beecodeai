@@ -86,10 +86,7 @@ export async function createPiWorkerSession(
       settingsManager,
       resourceLoader,
     })
-    return new PiRuntimeSession(config.sessionId, session, runtimeSessionId, {
-      provider: config.provider,
-      modelId: config.modelId,
-    })
+    return new PiRuntimeSession(config.sessionId, session, runtimeSessionId)
   } catch (error) {
     if (config.runtimeSessionId) {
       const reason = classifyPiResumeFailure(error)
