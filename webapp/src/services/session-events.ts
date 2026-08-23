@@ -41,6 +41,15 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
     return
   }
 
+  if (event.type === 'session-terminal') {
+    store.applySessionEvent(sid, event.seq, {
+      _seq: event.seq,
+      type: 'session-terminal',
+      data: event.data,
+    })
+    return
+  }
+
   store.applySessionEvent(sid, event.seq, {
     _seq: event.seq,
     type: 'system',

@@ -79,14 +79,15 @@ function convertUserMessageChunk(u: Record<string, unknown>): RuntimeMessage[] {
 
 function convertToolCall(u: Record<string, unknown>): RuntimeMessage[] {
   const id = u.toolCallId as string
-  const name = (u.title as string) || (u.kind as string) || 'unknown'
   if (!id) return []
+  const identity = extractToolIdentity(u)
+  const { name, input } = canonicalizeTool(identity, u.rawInput)
   return [
     {
       type: 'tool_use',
       id,
       name,
-      input: u.rawInput ?? {},
+      input,
     },
   ]
 }
@@ -98,14 +99,17 @@ function convertToolCallUpdate(u: Record<string, unknown>): RuntimeMessage[] {
   const toolUseId = u.toolCallId as string
   if (!toolUseId) return []
 
+  const toolContent = u.content
   const rawOutput = u.rawOutput
   let content: string
-  if (typeof rawOutput === 'string') {
+  if (hasToolContent(toolContent)) {
+    content = extractTextFromToolContent(toolContent)
+  } else if (typeof rawOutput === 'string') {
     content = rawOutput
   } else if (rawOutput !== undefined && rawOutput !== null) {
     content = JSON.stringify(rawOutput)
   } else {
-    content = extractTextFromToolContent(u.content as unknown)
+    content = extractTextFromToolContent(toolContent)
   }
 
   return [
@@ -116,6 +120,11 @@ function convertToolCallUpdate(u: Record<string, unknown>): RuntimeMessage[] {
       is_error: status === 'failed',
     },
   ]
+}
+
+function hasToolContent(content: unknown): boolean {
+  if (Array.isArray(content)) return content.length > 0
+  return content !== undefined && content !== null && content !== ''
 }
 
 function convertPlan(u: Record<string, unknown>): RuntimeMessage[] {
@@ -135,15 +144,96 @@ function convertPlan(u: Record<string, unknown>): RuntimeMessage[] {
 function extractTextFromToolContent(content: unknown): string {
   if (!content) return ''
   if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return JSON.stringify(content)
+  if (!Array.isArray(content)) return unsupportedToolContent(content)
+  if (content.length === 0) return ''
 
+  const blocks: string[] = []
   for (const item of content) {
     if (item && typeof item === 'object') {
       const c = item as Record<string, unknown>
       if (c.type === 'text' && typeof c.text === 'string') {
-        return c.text
+        blocks.push(c.text)
+        continue
+      }
+      if (c.type === 'content' && c.content && typeof c.content === 'object') {
+        const nested = c.content as Record<string, unknown>
+        if (nested.type === 'text' && typeof nested.text === 'string') {
+          blocks.push(nested.text)
+          continue
+        }
       }
     }
+    blocks.push(unsupportedToolContent(item))
   }
-  return ''
+  return blocks.join('\n')
+}
+
+function unsupportedToolContent(content: unknown): string {
+  return `Unsupported ACP tool content variant: ${JSON.stringify(content)}`
+}
+
+interface ToolIdentity {
+  extensionName?: string
+  toolName: string
+}
+
+function extractToolIdentity(u: Record<string, unknown>): ToolIdentity {
+  const meta = u._meta as Record<string, unknown> | undefined
+  const goose = meta?.goose as Record<string, unknown> | undefined
+  const toolCall = goose?.toolCall as Record<string, unknown> | undefined
+  const toolName = typeof toolCall?.toolName === 'string' ? toolCall.toolName : undefined
+  const extensionName =
+    typeof toolCall?.extensionName === 'string' ? toolCall.extensionName : undefined
+
+  if (toolName) return { extensionName, toolName }
+  if (typeof u.name === 'string' && u.name) return { toolName: u.name }
+  if (typeof u.kind === 'string' && u.kind) return { toolName: u.kind }
+  if (typeof u.title === 'string' && u.title) return { toolName: u.title }
+  return { toolName: 'unknown' }
+}
+
+function canonicalizeTool(
+  identity: ToolIdentity,
+  rawInput: unknown,
+): { name: string; input: unknown } {
+  const stableName = identity.extensionName
+    ? `${identity.extensionName}/${identity.toolName}`
+    : identity.toolName
+  if (identity.extensionName !== 'developer') {
+    return { name: stableName, input: rawInput ?? {} }
+  }
+
+  const input = isRecord(rawInput) ? { ...rawInput } : {}
+  switch (identity.toolName) {
+    case 'shell':
+      return { name: 'Bash', input }
+    case 'read':
+      renameInputField(input, 'path', 'file_path')
+      return { name: 'Read', input }
+    case 'write':
+      renameInputField(input, 'path', 'file_path')
+      return { name: 'Write', input }
+    case 'edit':
+      renameInputField(input, 'path', 'file_path')
+      renameInputField(input, 'before', 'old_string')
+      renameInputField(input, 'after', 'new_string')
+      return { name: 'Edit', input }
+    default:
+      return { name: stableName, input: rawInput ?? {} }
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function renameInputField(
+  input: Record<string, unknown>,
+  source: string,
+  destination: string,
+): void {
+  if (source in input) {
+    input[destination] = input[source]
+    delete input[source]
+  }
 }

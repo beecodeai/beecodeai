@@ -113,6 +113,7 @@ export async function createRuntimeWorkerSession(
   options: CreateRuntimeWorkerSessionOptions,
 ): Promise<{
   handle: WorkerRuntimeSessionHandle
+  workerInstanceId: string
   messageStorePath: string
   activate(): Promise<void>
   abort(projectFinalWatermark?: boolean): Promise<void>
@@ -255,6 +256,7 @@ export async function createRuntimeWorkerSession(
       handle: new WorkerRuntimeSessionHandle(startResult.runtimeSessionId, request, () =>
         supervisor.getCleanupOutcome(),
       ),
+      workerInstanceId,
       messageStorePath,
       activate: () => supervisor.activate(),
       abort: async (projectFinalWatermark = false) => {

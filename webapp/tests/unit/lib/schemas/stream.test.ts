@@ -75,6 +75,16 @@ describe('StreamEvent — v4.2 discriminated union', () => {
     expect(ev.data.error).toBeUndefined()
   })
 
+  it('SessionTerminated 变体保留 Runtime closeCause', () => {
+    const ev: StreamEventSessionTerminated = {
+      type: 'SessionTerminated',
+      data: { reason: 'closed', closeCause: 'idle_timeout' },
+      sessionId: 11,
+      seq: 101,
+    }
+    expect(ev.data.closeCause).toBe('idle_timeout')
+  })
+
   it('discriminant 分发覆盖全部 4 个变体（穷尽 switch）', () => {
     function variantName(ev: StreamEvent): string {
       switch (ev.type) {

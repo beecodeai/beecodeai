@@ -25,7 +25,7 @@ describe('session CLI', () => {
       ['session', 'messages', '--id', '754848', '--before-seq', '42', '--limit', '10'],
       'https://daemon.example.test/control/api/daemon/session/messages',
       { sessionId: 754848, beforeSeq: 42, limit: 10 },
-      { messages: [], snapshotSeq: 0 },
+      { events: [], nextCursor: 0, hasMore: false },
     ],
     [
       ['session', 'interrupt', '--id', '754848'],
@@ -64,6 +64,26 @@ describe('session CLI', () => {
     expect(requests).toHaveLength(1)
     expect(requests[0].request.url).toBe(url)
     expect(requests[0].body).toEqual(body)
+  })
+
+  it('prints the canonical messages envelope and page cursor', async () => {
+    const { result } = await runWithJsonResponse(['session', 'messages', '--id', '754848'], {
+      events: [
+        {
+          sessionId: 754848,
+          seq: 40,
+          type: 'UserPrompt',
+          data: { text: 'hello' },
+        },
+      ],
+      nextCursor: 40,
+      hasMore: true,
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('nextCursor: 40  hasMore: true')
+    expect(result.stdout).toContain('"seq": 40')
+    expect(result.stdout).not.toContain('snapshotSeq')
   })
 
   it('fails list before HTTP when neither argument nor context supplies taskId', async () => {

@@ -74,7 +74,7 @@ function activeOnlineState(lastStatus: SessionLastStatus): SessionPresentationSt
       return 'failed'
     case 'not_running':
     case 'ended':
-      return 'closed'
+      return 'starting'
   }
 }
 
@@ -103,6 +103,8 @@ function stateDetail(
     return `上一轮失败，Runtime 仍可继续 · ${lastKnownText}`
   if (state === 'failed' && lastStatus === 'failed')
     return `Runtime 故障，下一条消息会重新启动 · ${lastKnownText}`
+  if (state === 'starting' && (lastStatus === 'not_running' || lastStatus === 'ended'))
+    return `Runtime 当前未运行，下一条消息会重新启动 · ${lastKnownText}`
   return lastKnownText
 }
 

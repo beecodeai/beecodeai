@@ -21,14 +21,12 @@ import {
   terminateGooseProcess,
   withGooseTimeout,
 } from './process-cleanup'
-import type { TerminalManager } from './terminal-manager'
 
 export interface GooseSessionInit {
   sessionId: number
   extSessionId: string
   conn: ClientSideConnection
   proc: ChildProcess
-  terminalManager: TerminalManager
   onUpdate(handler: SessionUpdateHandler): void
 }
 
@@ -38,7 +36,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
   readonly extSessionId: string
   private readonly conn: ClientSideConnection
   private readonly proc: ChildProcess
-  private readonly terminalManager: TerminalManager
   private readonly onUpdateConnection: (handler: SessionUpdateHandler) => void
   readonly #inputQueue = new InputInbox<SDKUserMessage>()
 
@@ -54,7 +51,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
     this.extSessionId = init.extSessionId
     this.conn = init.conn
     this.proc = init.proc
-    this.terminalManager = init.terminalManager
 
     this.onUpdateConnection = init.onUpdate
   }
@@ -134,7 +130,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
               pendingMessages.push({
                 msg: out.msg,
                 raw: out.raw,
-                rawContentType: 'aggregated_text',
+                rawContentType: out.rawContentType,
               })
             }
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
@@ -172,7 +168,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
               pendingMessages.push({
                 msg: out.msg,
                 raw: out.raw,
-                rawContentType: 'aggregated_text',
+                rawContentType: out.rawContentType,
               })
             }
             const msg = err instanceof Error ? err.message : String(err)
@@ -213,7 +209,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
             chunk !== null;
             chunk = aggregator.takeRawChunk()
           ) {
-            yield { raw: chunk, normalized: [], rawContentType: 'delta_chunk' }
+            yield {
+              raw: chunk,
+              normalized: [],
+              rawContentType: rawOnlyContentType(chunk),
+            }
           }
           while (pendingMessages.length > 0) {
             const item = pendingMessages.shift()!
@@ -230,7 +230,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
         for (const out of aggregator.flushAndDrain().outputs) {
-          yield { raw: out.raw, normalized: [out.msg], rawContentType: 'aggregated_text' }
+          yield { raw: out.raw, normalized: [out.msg], rawContentType: out.rawContentType }
         }
         while (pendingMessages.length > 0) {
           const item = pendingMessages.shift()!
@@ -263,7 +263,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
     this._interrupted = true
     try {
       await withGooseTimeout(this.conn.cancel({ sessionId: this.extSessionId }), 'session/cancel')
-      await this.terminalManager.shutdown()
     } catch (error) {
       if (!(error instanceof GooseRequestTimeoutError)) throw error
       // Cancel timeout is fail-closed: terminate the session so pending requests
@@ -317,24 +316,19 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private async performCleanup(): Promise<void> {
     this._status = 'dead'
     this.#inputQueue.close()
-    const errors: unknown[] = []
-    try {
-      await this.terminalManager.shutdown()
-    } catch (error) {
-      errors.push(error)
-    }
-    try {
-      await terminateGooseProcess(this.proc, GOOSE_PROCESS_SIGNAL_GRACE_MS)
-    } catch (error) {
-      errors.push(error)
-    }
-    if (errors.length === 1) throw errors[0]
-    if (errors.length > 1) throw new AggregateError(errors, 'Goose session cleanup failed')
+    await terminateGooseProcess(this.proc, GOOSE_PROCESS_SIGNAL_GRACE_MS)
   }
 
   private currentDropReason(): 'session-closing' | 'session-dead' {
     return this._status === 'dead' ? 'session-dead' : 'session-closing'
   }
+}
+
+function rawOnlyContentType(update: Record<string, unknown>): 'delta_chunk' | 'durable_event' {
+  const sessionUpdate = update.sessionUpdate
+  return typeof sessionUpdate === 'string' && sessionUpdate.endsWith('_chunk')
+    ? 'delta_chunk'
+    : 'durable_event'
 }
 
 function extractTextContent(msg: SDKUserMessage): string {
