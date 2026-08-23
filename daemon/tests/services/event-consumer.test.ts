@@ -7,6 +7,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
+
 vi.mock('../../src/db/session-checkpoints.js', () => ({
   advanceConsumedEventId: vi.fn(),
   getOrCreateSessionCheckpoint: vi.fn(() => ({ lastConsumedEventId: 0 })),
