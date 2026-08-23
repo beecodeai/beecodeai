@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, symlinkSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import type { HookCallbackMatcher, Options } from '@tencent-ai/agent-sdk'
 import { v7 } from 'uuid'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
@@ -42,7 +42,7 @@ export async function createCodeBuddyWorkerSession(
   if (!config.runtimeExecutable)
     throw new Error('CodeBuddy Worker start config is missing runtimeExecutable')
   if (!config.sessionDir) throw new Error('CodeBuddy Worker start config is missing sessionDir')
-  const executable = createCodeBuddyExecutableAlias(config.runtimeExecutable, config.sessionDir)
+  const launch = resolveCodeBuddyLaunch(config.runtimeExecutable, config.sessionDir)
   const extraArgs: Options['extraArgs'] = isBuiltin
     ? undefined
     : {
@@ -56,7 +56,8 @@ export async function createCodeBuddyWorkerSession(
       }
   const baseOptions: Options = {
     model: cleanModel || undefined,
-    pathToCodebuddyCode: executable,
+    pathToCodebuddyCode: launch.path,
+    ...(launch.executable ? { executable: launch.executable } : {}),
     cwd: config.workdir,
     permissionMode: 'bypassPermissions',
     disallowedTools: CODEBUDDY_DISABLED_TOOLS,
@@ -88,13 +89,24 @@ export async function createCodeBuddyWorkerSession(
   })
 }
 
-/**
- * CodeBuddy SDK 0.3.x treats a Linux ELF path as a JavaScript entrypoint unless
- * its path ends in `.exe`. The alias keeps the user's discovered executable as
- * the target while forcing the SDK's direct-execute branch; the parent daemon
- * removes the session directory during every Worker cleanup path.
- */
-function createCodeBuddyExecutableAlias(executable: string, sessionDir: string): string {
+/** Resolves the official native/npm install into the SDK's expected launch shape. */
+function resolveCodeBuddyLaunch(
+  executable: string,
+  sessionDir: string,
+): { path: string; executable?: string } {
+  if (win32.isAbsolute(executable) && win32.extname(executable).toLowerCase() === '.cmd') {
+    return {
+      path: win32.join(
+        win32.dirname(executable),
+        'node_modules',
+        '@tencent-ai',
+        'codebuddy-code',
+        'bin',
+        'codebuddy',
+      ),
+      executable: 'node',
+    }
+  }
   if (!executable.startsWith('/')) throw new Error('CodeBuddy executable must be absolute')
   mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
   const alias = join(sessionDir, 'codebuddy.exe')
@@ -104,14 +116,14 @@ function createCodeBuddyExecutableAlias(executable: string, sessionDir: string):
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
   symlinkSync(executable, alias)
-  return alias
+  return { path: alias }
 }
 
 /** Rejects a missing CodeBuddy transcript before the SDK's resume path can hang. */
 function requirePersistedSession(config: ResolvedWorkerConfig, runtimeSessionId: string): void {
   const configuredHome = config.runtimeEnv.CODEBUDDY_CONFIG_DIR?.trim()
   const codebuddyHome = configuredHome || join(homedir(), '.codebuddy')
-  const projectDir = config.workdir
+  const projectDir = realpathSync(config.workdir)
     .replace(/[/\\:]/g, '-')
     .replace(/^-+/, '')
     .replace(/-+$/, '')

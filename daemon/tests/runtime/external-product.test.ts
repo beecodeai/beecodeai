@@ -36,4 +36,33 @@ describe('external Runtime product discovery', () => {
       }),
     ).resolves.toBeUndefined()
   })
+
+  it('resolves an executable Windows shim through where.exe', async () => {
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Buffer.from(
+          'C:\\Users\\tester\\AppData\\Roaming\\npm\\claude\r\nC:\\Users\\tester\\AppData\\Roaming\\npm\\claude.cmd\r\n',
+        ),
+      )
+      .mockResolvedValueOnce(Buffer.from('1.47.0\r\n'))
+
+    await expect(
+      resolveExternalProduct('claude', {
+        platform: 'win32',
+        resolvedEnv: { ComSpec: 'C:\\Windows\\System32\\cmd.exe' },
+        run,
+      }),
+    ).resolves.toEqual({
+      executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\claude.cmd',
+      version: '1.47.0',
+    })
+    expect(run.mock.calls.map(([options]) => [options.executable, options.args])).toEqual([
+      ['where.exe', ['claude']],
+      [
+        'C:\\Windows\\System32\\cmd.exe',
+        ['/d', '/s', '/c', 'C:\\Users\\tester\\AppData\\Roaming\\npm\\claude.cmd', '--version'],
+      ],
+    ])
+  })
 })

@@ -6,7 +6,10 @@ import { EventEmitter } from 'node:events'
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildOpencodeProviderFromEnv } from '../../src/services/opencode-server'
+import {
+  buildOpencodeProviderFromEnv,
+  buildRuntimeSpawnInvocation,
+} from '../../src/services/opencode-server'
 
 // ─── spawn mock helpers（factory 层 onSpawn 测试用）─────────────────────
 
@@ -145,6 +148,31 @@ describe('buildOpencodeProviderFromEnv', () => {
     })
     expect(result?.apiKey).toBe('sk-openai')
     expect(result?.baseURL).toBe('https://api.openai.com/v1')
+  })
+})
+
+describe('buildRuntimeSpawnInvocation', () => {
+  it('runs Windows command shims through ComSpec', () => {
+    expect(
+      buildRuntimeSpawnInvocation(
+        'C:\\Users\\tester\\AppData\\Roaming\\npm\\mimo.cmd',
+        ['serve', '--port=0'],
+        {
+          platform: 'win32',
+          env: { ComSpec: 'C:\\Windows\\System32\\cmd.exe' },
+        },
+      ),
+    ).toEqual({
+      executable: 'C:\\Windows\\System32\\cmd.exe',
+      args: [
+        '/d',
+        '/s',
+        '/c',
+        'C:\\Users\\tester\\AppData\\Roaming\\npm\\mimo.cmd',
+        'serve',
+        '--port=0',
+      ],
+    })
   })
 })
 

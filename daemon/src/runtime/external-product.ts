@@ -1,3 +1,4 @@
+import { posix, win32 } from 'node:path'
 import { runLoginShellProcess } from '../services/login-shell'
 
 interface ProductCommandOptions {
@@ -20,6 +21,7 @@ export interface ExternalProduct {
 
 interface ResolveExternalProductOptions {
   cwd?: string
+  platform?: NodeJS.Platform
   resolvedEnv?: Readonly<Record<string, string>>
   run?: ProductCommandRunner
 }
@@ -30,11 +32,12 @@ export async function resolveExternalProduct(
 ): Promise<ExternalProduct | undefined> {
   const run = options.run ?? runLoginShellProcess
   const cwd = options.cwd ?? process.cwd()
+  const platform = options.platform ?? process.platform
   try {
-    const executable = (
+    const candidates = (
       await run({
         cwd,
-        executable: 'which',
+        executable: platform === 'win32' ? 'where.exe' : 'which',
         args: [command],
         ...(options.resolvedEnv ? { resolvedEnv: options.resolvedEnv } : {}),
         timeoutMs: 5_000,
@@ -44,13 +47,26 @@ export async function resolveExternalProduct(
       })
     )
       .toString('utf8')
-      .trim()
-    if (!executable.startsWith('/')) return undefined
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    const executable = candidates.find((candidate) => {
+      if (platform !== 'win32') return posix.isAbsolute(candidate)
+      if (!win32.isAbsolute(candidate)) return false
+      return ['.com', '.exe', '.bat', '.cmd'].includes(win32.extname(candidate).toLowerCase())
+    })
+    if (!executable) return undefined
+    const windowsCommand =
+      platform === 'win32' && ['.bat', '.cmd'].includes(win32.extname(executable).toLowerCase())
+    const versionExecutable = windowsCommand
+      ? (options.resolvedEnv?.ComSpec ?? process.env.ComSpec ?? 'cmd.exe')
+      : executable
+    const versionArgs = windowsCommand ? ['/d', '/s', '/c', executable, '--version'] : ['--version']
     const version = (
       await run({
         cwd,
-        executable,
-        args: ['--version'],
+        executable: versionExecutable,
+        args: versionArgs,
         ...(options.resolvedEnv ? { resolvedEnv: options.resolvedEnv } : {}),
         timeoutMs: 10_000,
         maxOutputBytes: 16_384,

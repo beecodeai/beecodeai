@@ -11,7 +11,7 @@
 
 import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import {
   type ProviderFormat,
   type ResolvedModelInfo,
@@ -75,6 +75,22 @@ interface CommandConfig {
 const COMMAND_CONFIGS: Record<string, CommandConfig> = {
   opencode: { configEnvVar: 'OPENCODE_CONFIG_CONTENT' },
   mimo: { configEnvVar: 'MIMOCODE_CONFIG_CONTENT' },
+}
+
+export function buildRuntimeSpawnInvocation(
+  executable: string,
+  args: string[],
+  options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv } = {},
+): { executable: string; args: string[] } {
+  const platform = options.platform ?? process.platform
+  const extension = win32.extname(executable).toLowerCase()
+  if (platform === 'win32' && (extension === '.bat' || extension === '.cmd')) {
+    return {
+      executable: options.env?.ComSpec ?? process.env.ComSpec ?? 'cmd.exe',
+      args: ['/d', '/s', '/c', executable, ...args],
+    }
+  }
+  return { executable, args }
 }
 
 function getCommandConfig(serveCommand: string): CommandConfig {
@@ -162,15 +178,16 @@ export async function createPerSessionServer(
       envVars.OPENCODE_CONFIG_DIR = options.v2ConfigDir
     }
 
-    const proc: ChildProcess = spawn(
+    const invocation = buildRuntimeSpawnInvocation(
       options.executable,
       ['serve', '--hostname=127.0.0.1', '--port=0'],
-      {
-        cwd: options.cwd,
-        env: envVars,
-        stdio: 'pipe',
-      },
+      { env: envVars },
     )
+    const proc: ChildProcess = spawn(invocation.executable, invocation.args, {
+      cwd: options.cwd,
+      env: envVars,
+      stdio: 'pipe',
+    })
 
     // 提前 attach：spawn 后立即将 PID 挂入 cgroup（消除逃逸窗口）
     const spawnPid = proc.pid
@@ -332,7 +349,8 @@ export async function createPerSessionServer(
 
   console.log(`[opencode-server] Starting "${serveCommand}" per-session via custom spawn...`)
 
-  const proc: ChildProcess = spawn(options.executable, args, {
+  const invocation = buildRuntimeSpawnInvocation(options.executable, args, { env })
+  const proc: ChildProcess = spawn(invocation.executable, invocation.args, {
     ...(options.cwd ? { cwd: options.cwd } : {}),
     detached: true,
     env,
