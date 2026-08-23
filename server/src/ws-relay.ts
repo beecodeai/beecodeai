@@ -17,6 +17,7 @@ const knownStreamData = {
   SessionTerminated: z
     .object({
       reason: z.enum(['dead', 'closed']),
+      closeCause: z.string().optional(),
       error: z.object({ code: z.string(), message: z.string() }).passthrough().optional(),
     })
     .passthrough(),
@@ -30,13 +31,8 @@ function parseStreamEvent(value: unknown) {
     throw new RelayProtocolError('InvalidSseEvent', {})
   return identity.data
 }
-function isFinalSessionTerminal(event: ReturnType<typeof parseStreamEvent>): boolean {
-  if (event.type !== 'session-terminal' && event.type !== 'SessionTerminated') return false
-  return (
-    typeof event.data === 'object' &&
-    event.data !== null &&
-    (event.data as Record<string, unknown>).reason === 'closed'
-  )
+function isSessionTerminal(event: ReturnType<typeof parseStreamEvent>): boolean {
+  return event.type === 'session-terminal' || event.type === 'SessionTerminated'
 }
 const errorFrame = (type: string, requestId: string, code: string, message: string) => ({
   type,
@@ -224,7 +220,7 @@ export async function openRelay(
   const parser = new SseParser(),
     reader = response.body.getReader()
   let last = lastSeq
-  let terminal = false
+  let terminalCandidate = false
   try {
     while (true) {
       const { done, value } = await reader.read()
@@ -251,7 +247,7 @@ export async function openRelay(
           })
         await sendFrame({ type: 'session-event', event })
         last = event.seq
-        if (isFinalSessionTerminal(event)) terminal = true
+        if (isSessionTerminal(event)) terminalCandidate = true
       }
       if (done) break
     }
@@ -262,5 +258,14 @@ export async function openRelay(
   } finally {
     reader.releaseLock()
   }
-  return { lastSeq: last, subscribed: true, terminal }
+  if (!terminalCandidate) return { lastSeq: last, subscribed: true, terminal: false }
+  const [current] = await deps.db.orm
+    .select({ desiredState: sessions.desiredState })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+  return {
+    lastSeq: last,
+    subscribed: true,
+    terminal: current?.desiredState !== 'active',
+  }
 }

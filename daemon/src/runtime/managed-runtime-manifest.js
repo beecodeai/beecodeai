@@ -87,7 +87,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
         kind: 'executable',
         command: 'goose',
         remediation:
-          'curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash',
+          'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash',
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/goose/worker-adapter.js',

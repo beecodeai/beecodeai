@@ -27,12 +27,16 @@ function handleSessionTerminated(
   _ctx: StateMachineContext,
 ): void {
   const data = msg.data as
-    | { reason?: string; error?: { code: string; message: string } }
+    | { reason?: string; closeCause?: string; error?: { code: string; message: string } }
     | undefined
   const reason = data?.reason ?? 'closed'
   const err = data?.error
   const headline =
-    reason === 'dead' ? `会话终止 · ${err?.code ?? 'UNKNOWN'}: ${err?.message ?? ''}` : '会话已关闭'
+    reason === 'dead'
+      ? `运行实例异常终止 · ${err?.code ?? 'UNKNOWN'}: ${err?.message ?? ''}`
+      : data?.closeCause === 'idle_timeout'
+        ? '运行实例因空闲已释放，后续消息会自动恢复'
+        : '运行实例已结束'
   const seq = msg._seq as number | undefined
   session.blocks.push({
     type: 'system',
@@ -59,6 +63,10 @@ function handleUnknown(
   })
 }
 
+function handleRuntimeTerminalFact(): void {
+  // The adjacent SessionTerminated normalized event is the user-visible Runtime history fact.
+}
+
 const eventHandlers: Record<string, EventHandler> = {
   user_prompt: handleUserPrompt as EventHandler,
   user: handleUserMessage,
@@ -68,6 +76,7 @@ const eventHandlers: Record<string, EventHandler> = {
   system: handleSystemMessage,
   tool_progress: handleToolProgress,
   SessionTerminated: handleSessionTerminated,
+  'session-terminal': handleRuntimeTerminalFact,
 }
 
 export function applyEvent(

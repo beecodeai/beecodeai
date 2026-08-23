@@ -9,8 +9,6 @@ export const nodeCompatTestFiles = [
   'tests/services/login-shell-lifecycle.test.ts',
   'tests/services/login-shell.test.ts',
   'tests/services/workdir-cache.test.ts',
-  'tests/runtime/goose/terminal-manager-cleanup.test.ts',
-  'tests/runtime/goose/terminal-manager-exec.test.ts',
   'tests/runtime/worker/worker-bootstrap-process.integration.test.ts',
 ]
 
@@ -38,7 +36,6 @@ export const bunIntegrationTestFiles = [
   'tests/session-manager/session-git-status-production.test.ts',
   'tests/session/registry.test.ts',
   'tests/unit/git-status-real.test.ts',
-  'tests/unit/goose-fs-handlers.test.ts',
   'tests/unit/push-targets.test.ts',
   'tests/unit/wrapper-integration.test.ts',
 ]

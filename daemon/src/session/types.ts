@@ -73,6 +73,8 @@ export interface SessionEntry {
   runtimeType: string
   /** True when execution and the sole message writer live in a managed Worker process. */
   managedWorker?: boolean
+  /** Identifies the sole Worker allowed to commit facts for this active run. */
+  workerInstanceId?: string
   /** Daemon 控制面；local 输出消费保留在 Handle 内部。 */
   session: RuntimeSessionHandle
   /** per-session 事件队列（存 QueuedTaskEvent = TaskEvent + source 标记） */
@@ -146,6 +148,7 @@ export interface OpenWorkerSessionArgs {
   runtimeSession: RuntimeSessionHandle
   runtimeType: string
   messageStorePath: string
+  workerInstanceId?: string
   agentId: number
   taskId: number
 }

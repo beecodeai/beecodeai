@@ -23,6 +23,7 @@ export type StreamEventSessionTerminated = {
   type: 'SessionTerminated'
   data: {
     reason: 'dead' | 'closed'
+    closeCause?: string
     error?: { code: string; message: string }
   }
   sessionId: number
