@@ -77,6 +77,7 @@ function cleanupMarkedProcessGroup(marker: ProcessGroupMarker): void {
 describe('buildLoginSeed', () => {
   it('constructs an exact allowlisted environment instead of inheriting daemon state', () => {
     const seed = buildLoginSeed({
+      platform: 'linux',
       sourceEnv: {
         HOME: '/home/test user',
         USER: 'tester',
@@ -113,6 +114,73 @@ describe('buildLoginSeed', () => {
       BUN_FEATURE_FLAG_NO_ORPHANS: '1',
     })
   })
+
+  it('constructs an exact case-insensitive Windows seed with the native host requirements', () => {
+    const seed = buildLoginSeed({
+      platform: 'win32',
+      sourceEnv: {
+        home: 'C:\\Users\\tester',
+        User: 'tester',
+        LOGNAME: 'tester',
+        UserProfile: 'C:\\Users\\tester',
+        HOMEDRIVE: 'C:',
+        HomePath: '\\Users\\tester',
+        localappdata: 'C:\\Users\\tester\\AppData\\Local',
+        AppData: 'C:\\Users\\tester\\AppData\\Roaming',
+        SYSTEMROOT: 'C:\\Windows',
+        comspec: 'C:\\Windows\\System32\\cmd.exe',
+        ProgramData: 'C:\\ProgramData',
+        PathExt: '.COM;.EXE;.BAT;.CMD',
+        temp: 'C:\\Users\\tester\\AppData\\Local\\Temp',
+        TMP: 'C:\\Temp',
+        Path: 'C:\\Users\\tester\\AppData\\Roaming\\npm;C:\\Windows\\System32',
+        lang: 'en_US.UTF-8',
+        LC_ALL: 'C.UTF-8',
+        BUN_FEATURE_FLAG_NO_ORPHANS: '1',
+        BEECODEAI_DIR: 'C:\\daemon-state',
+        NODE_OPTIONS: '--require malicious.js',
+        HTTPS_PROXY: 'http://daemon-proxy',
+      },
+    })
+
+    expect(seed).toEqual({
+      HOME: 'C:\\Users\\tester',
+      USER: 'tester',
+      LOGNAME: 'tester',
+      USERPROFILE: 'C:\\Users\\tester',
+      HOMEDRIVE: 'C:',
+      HOMEPATH: '\\Users\\tester',
+      LOCALAPPDATA: 'C:\\Users\\tester\\AppData\\Local',
+      APPDATA: 'C:\\Users\\tester\\AppData\\Roaming',
+      SystemRoot: 'C:\\Windows',
+      ComSpec: 'C:\\Windows\\System32\\cmd.exe',
+      PROGRAMDATA: 'C:\\ProgramData',
+      PATHEXT: '.COM;.EXE;.BAT;.CMD',
+      TEMP: 'C:\\Users\\tester\\AppData\\Local\\Temp',
+      TMP: 'C:\\Temp',
+      PATH: 'C:\\Users\\tester\\AppData\\Roaming\\npm;C:\\Windows\\System32',
+      LANG: 'en_US.UTF-8',
+      LC_ALL: 'C.UTF-8',
+      BUN_FEATURE_FLAG_NO_ORPHANS: '1',
+    })
+  })
+
+  it.each(['LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'PATH'])(
+    'rejects a Windows seed without required %s',
+    (missing) => {
+      const sourceEnv: NodeJS.ProcessEnv = {
+        LOCALAPPDATA: 'C:\\Users\\tester\\AppData\\Local',
+        SystemRoot: 'C:\\Windows',
+        ComSpec: 'C:\\Windows\\System32\\cmd.exe',
+        PATH: 'C:\\Windows\\System32',
+      }
+      delete sourceEnv[missing]
+
+      expect(() => buildLoginSeed({ platform: 'win32', sourceEnv })).toThrow(
+        `login environment requires ${missing}`,
+      )
+    },
+  )
 
   it('uses zsh as the macOS login shell when SHELL is absent', () => {
     expect(

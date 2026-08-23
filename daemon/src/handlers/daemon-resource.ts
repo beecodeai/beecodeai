@@ -79,9 +79,10 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
     cpuMaxStr === 'max' ? sysInfo.cpuCores : Number(cpuQuotaMatch[0]) / Number(cpuQuotaMatch[1])
 
   const isolation: 'cgroup' | 'noop' = capabilities.resourceStats ? 'cgroup' : 'noop'
-  // 'cgroup-ready' means working normally → null；others are the actual reason
+  // Ready states mean working ownership rather than fallback.
   const rawReason = resourceGuard.fallbackReason
-  const fallbackReason: string | null = rawReason && rawReason !== 'cgroup-ready' ? rawReason : null
+  const fallbackReason: string | null =
+    rawReason && rawReason !== 'cgroup-ready' && rawReason !== 'pgid-ready' ? rawReason : null
 
   // per-session memory max (same formula as ResourceGuard.writeDefaultLimits)
   const sessionMemMaxPercent = (daemonMemMax * getSessionMemoryMaxOfDaemonPercent()) / 100

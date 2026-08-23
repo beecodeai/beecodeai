@@ -18,22 +18,27 @@ describe('Runtime verification host', () => {
     const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
     roots.push(root)
     let nextId = 100
+    let nextWorker = 1
     const opened: number[] = []
     const closed: number[] = []
-    const workerFactory = vi.fn(async (options: { sessionId: number }) => ({
-      handle: {
-        runtimeSessionId: `runtime-${options.sessionId}`,
-        prompt: vi.fn(),
-        interrupt: vi.fn(),
-        close: vi.fn(),
-        getContextUsage: vi.fn(),
-        getCleanupOutcome: vi.fn(),
-      } as never,
-      messageStorePath: join(root, `${options.sessionId}.sqlite`),
-      activate: vi.fn(async () => undefined),
-      abort: vi.fn(async () => undefined),
-      warnings: [],
-    }))
+    const scopeKills: Array<ReturnType<typeof vi.fn>> = []
+    const workerFactory = vi.fn(
+      async (options: { sessionId: number; agentId: number; runtimeSessionId?: string }) => ({
+        handle: {
+          runtimeSessionId: options.runtimeSessionId ?? `runtime-${options.sessionId}`,
+          prompt: vi.fn(),
+          interrupt: vi.fn(),
+          close: vi.fn(),
+          getContextUsage: vi.fn(),
+          getCleanupOutcome: vi.fn(),
+        } as never,
+        workerInstanceId: `worker-${nextWorker++}`,
+        messageStorePath: join(root, `${options.sessionId}.sqlite`),
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }),
+    )
     const host = new RuntimeVerificationHost({
       root,
       runtimeType: 'pi',
@@ -48,7 +53,11 @@ describe('Runtime verification host', () => {
         discardOpening: vi.fn(),
         discardWorker: vi.fn(),
       },
-      createScope: vi.fn(async (sessionId) => ({ sessionId }) as never),
+      createScope: vi.fn(async (sessionId) => {
+        const kill = vi.fn(async () => undefined)
+        scopeKills.push(kill)
+        return { sessionId, kill, waitUntilEmpty: vi.fn(async () => true) } as never
+      }),
       workerFactory: workerFactory as never,
       unregisterScope: vi.fn(),
     })
@@ -56,7 +65,7 @@ describe('Runtime verification host', () => {
     const firstCase = host.createCaseWorkspace('resume-contract', 'nonce-a')
     const secondCase = host.createCaseWorkspace('close-contract', 'nonce-b')
     const firstSession = await host.openSession(firstCase)
-    const resumedSession = await host.openSession(firstCase, firstSession.runtimeSessionId)
+    const resumedSession = await host.restartSession(firstSession)
 
     expect(firstCase.taskId).not.toBe(secondCase.taskId)
     expect(existsSync(join(firstCase.workdir, '.git'))).toBe(true)
@@ -73,22 +82,33 @@ describe('Runtime verification host', () => {
       }).trim(),
     ).toBe('.gitkeep')
     expect(firstCase.workdir).not.toBe(secondCase.workdir)
+    expect(firstSession.agentId).toBe(103)
+    expect(firstSession.workerInstanceId).toBe('worker-1')
     expect(resumedSession.taskId).toBe(firstSession.taskId)
+    expect(resumedSession.agentId).toBe(firstSession.agentId)
     expect(resumedSession.workdir).toBe(firstSession.workdir)
-    expect(resumedSession.sessionId).not.toBe(firstSession.sessionId)
-    expect(resumedSession.messageStorePath).not.toBe(firstSession.messageStorePath)
+    expect(resumedSession.sessionId).toBe(firstSession.sessionId)
+    expect(resumedSession.messageStorePath).toBe(firstSession.messageStorePath)
+    expect(resumedSession.workerInstanceId).toBe('worker-2')
     expect(workerFactory.mock.calls[1][0]).toEqual(
       expect.objectContaining({
         runtimeSessionId: firstSession.runtimeSessionId,
+        sessionId: firstSession.sessionId,
         taskId: firstSession.taskId,
+        agentId: firstSession.agentId,
         workdir: firstSession.workdir,
       }),
     )
-    expect(opened).toEqual([firstSession.sessionId, resumedSession.sessionId])
+    expect(opened).toEqual([firstSession.sessionId, firstSession.sessionId])
 
-    await firstSession.close()
+    const firstWorker = await workerFactory.mock.results[0]!.value
+    await firstSession.forceKill()
+    await firstSession.abort()
+    expect(scopeKills[0]).not.toHaveBeenCalled()
+    expect(firstWorker.abort).not.toHaveBeenCalled()
+
     await resumedSession.close()
-    expect(closed).toEqual([firstSession.sessionId, resumedSession.sessionId])
+    expect(closed).toEqual([firstSession.sessionId])
   })
 
   it('kills the owned process scope for resume fault injection', async () => {

@@ -28,6 +28,7 @@ interface RegistryPort {
     runtimeType: ManagedRuntimeType
     handle: WorkerRuntimeSessionHandle
     messageStorePath: string
+    workerInstanceId: string
   }): void
   close(sessionId: number): Promise<void>
   discardOpening(sessionId: number): void
@@ -36,6 +37,7 @@ interface RegistryPort {
 
 interface CreatedWorker {
   readonly handle: WorkerRuntimeSessionHandle
+  readonly workerInstanceId: string
   readonly messageStorePath: string
   readonly warnings: readonly string[]
   activate(): Promise<void>
@@ -64,9 +66,11 @@ export interface RuntimeVerificationCaseWorkspace {
 export interface RuntimeVerificationSession {
   readonly sessionId: number
   readonly taskId: number
+  readonly agentId: number
   readonly workdir: string
   readonly messageStorePath: string
   readonly runtimeSessionId: string
+  readonly workerInstanceId: string
   readonly handle: WorkerRuntimeSessionHandle
   readonly scope: RuntimeResourceScope
   readonly workerPid: number | null
@@ -96,7 +100,7 @@ export type RuntimeVerificationOpenAttempt =
     }
 
 export class RuntimeVerificationHost {
-  private readonly activeSessions = new Set<number>()
+  private readonly activeSessions = new Map<number, string>()
 
   constructor(
     private readonly options: {
@@ -160,6 +164,35 @@ export class RuntimeVerificationHost {
   ): Promise<RuntimeVerificationOpenAttempt> {
     const sessionId = this.options.allocateId()
     const agentId = this.options.allocateId()
+    return this.openSessionWithIdentity(workspace, sessionId, agentId, runtimeSessionId)
+  }
+
+  async restartSession(previous: RuntimeVerificationSession): Promise<RuntimeVerificationSession> {
+    if (this.activeSessions.get(previous.sessionId) !== previous.workerInstanceId) {
+      throw new Error(`cannot restart stale Worker instance ${previous.workerInstanceId}`)
+    }
+    this.activeSessions.delete(previous.sessionId)
+    const attempt = await this.openSessionWithIdentity(
+      {
+        taskId: previous.taskId,
+        workdir: previous.workdir,
+        name: 'resume-contract',
+        nonce: '',
+      },
+      previous.sessionId,
+      previous.agentId,
+      previous.runtimeSessionId,
+    )
+    if (attempt.status === 'failed') throw attempt.error
+    return attempt.session
+  }
+
+  private async openSessionWithIdentity(
+    workspace: RuntimeVerificationCaseWorkspace,
+    sessionId: number,
+    agentId: number,
+    runtimeSessionId?: string,
+  ): Promise<RuntimeVerificationOpenAttempt> {
     this.options.registry.registerOpening(sessionId)
     let scope: RuntimeResourceScope | undefined
     let worker: CreatedWorker | undefined
@@ -184,11 +217,15 @@ export class RuntimeVerificationHost {
         runtimeType: this.options.runtimeType,
         handle: worker.handle,
         messageStorePath: worker.messageStorePath,
+        workerInstanceId: worker.workerInstanceId,
       })
       published = true
       await worker.activate()
-      this.activeSessions.add(sessionId)
-      return { status: 'opened', session: this.sessionHandle(sessionId, workspace, scope, worker) }
+      this.activeSessions.set(sessionId, worker.workerInstanceId)
+      return {
+        status: 'opened',
+        session: this.sessionHandle(sessionId, agentId, workspace, scope, worker),
+      }
     } catch (error) {
       if (worker) await worker.abort().catch(() => undefined)
       if (published) this.options.registry.discardWorker(sessionId)
@@ -220,7 +257,7 @@ export class RuntimeVerificationHost {
 
   async dispose(): Promise<void> {
     const errors: unknown[] = []
-    for (const sessionId of [...this.activeSessions]) {
+    for (const sessionId of [...this.activeSessions.keys()]) {
       try {
         await this.options.registry.close(sessionId)
       } catch (error) {
@@ -239,6 +276,7 @@ export class RuntimeVerificationHost {
 
   private sessionHandle(
     sessionId: number,
+    agentId: number,
     workspace: RuntimeVerificationCaseWorkspace,
     scope: RuntimeResourceScope,
     worker: CreatedWorker,
@@ -254,9 +292,11 @@ export class RuntimeVerificationHost {
     return {
       sessionId,
       taskId: workspace.taskId,
+      agentId,
       workdir: workspace.workdir,
       messageStorePath: worker.messageStorePath,
       runtimeSessionId: worker.handle.runtimeSessionId,
+      workerInstanceId: worker.workerInstanceId,
       handle: worker.handle,
       scope,
       workerPid: this.options.workerPidFor?.(sessionId) ?? null,
@@ -264,17 +304,19 @@ export class RuntimeVerificationHost {
       readMessages: () => read((reader) => reader.listAfter(0, reader.maxSeq())),
       readNormalized: () => read((reader) => reader.listNormalizedAfter(0)),
       close: async () => {
-        if (!this.activeSessions.delete(sessionId)) return
+        if (this.activeSessions.get(sessionId) !== worker.workerInstanceId) return
+        this.activeSessions.delete(sessionId)
         await this.options.registry.close(sessionId)
       },
       abort: async () => {
-        if (!this.activeSessions.delete(sessionId)) return
+        if (this.activeSessions.get(sessionId) !== worker.workerInstanceId) return
+        this.activeSessions.delete(sessionId)
         await worker.abort(true)
         this.options.registry.discardWorker(sessionId)
         this.options.unregisterScope(sessionId)
       },
       forceKill: async () => {
-        if (!this.activeSessions.has(sessionId)) return
+        if (this.activeSessions.get(sessionId) !== worker.workerInstanceId) return
         if (scope instanceof NoopResourceScope) {
           throw new Error(
             `Runtime fault injection unavailable: resource scope degraded (${scope.fallbackReason})`,

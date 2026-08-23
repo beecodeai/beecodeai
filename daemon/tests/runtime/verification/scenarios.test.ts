@@ -207,11 +207,15 @@ describe('runtime verification scenarios', () => {
     const firstMessages: SessionMessage[] = []
     const resumedMessages: SessionMessage[] = []
     const workspace = { taskId: 10, workdir: '/case', name: 'resume-contract', nonce: 'n5' }
+    let readsAfterCrash = 0
     const firstSession = {
       sessionId: 11,
       taskId: 10,
+      agentId: 20,
       workdir: '/case',
+      messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
+      workerInstanceId: 'worker-1',
       handle: {
         runtimeSessionId: 'runtime-history-9',
         prompt: async () => {
@@ -219,17 +223,41 @@ describe('runtime verification scenarios', () => {
           return { disposition: 'started-turn' as const }
         },
       },
-      readMessages: () => firstMessages,
+      readMessages: () => {
+        if (readsAfterCrash > 0) {
+          readsAfterCrash++
+          if (readsAfterCrash === 3) {
+            firstMessages.push(
+              row(4, 'control_fact', {
+                type: 'session-terminal',
+                reason: 'dead',
+                workerInstanceId: 'worker-1',
+              }),
+            )
+          }
+        }
+        return firstMessages
+      },
       forceKill: async () => {
-        firstMessages.push(row(3, 'control_fact', { type: 'session-terminal', reason: 'dead' }))
+        readsAfterCrash = 1
+        firstMessages.push(
+          row(3, 'control_fact', {
+            type: 'session-terminal',
+            reason: 'dead',
+            workerInstanceId: 'another-worker',
+          }),
+        )
       },
       close: vi.fn(async () => undefined),
     }
     const resumedSession = {
-      sessionId: 12,
+      sessionId: 11,
       taskId: 10,
+      agentId: 20,
       workdir: '/case',
+      messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
+      workerInstanceId: 'worker-2',
       handle: {
         runtimeSessionId: 'runtime-history-9',
         prompt: async () => {
@@ -240,10 +268,19 @@ describe('runtime verification scenarios', () => {
       readMessages: () => resumedMessages,
       close: vi.fn(async () => undefined),
     }
-    const openSession = vi
-      .fn()
-      .mockResolvedValueOnce(firstSession)
-      .mockResolvedValueOnce(resumedSession)
+    const openSession = vi.fn().mockResolvedValueOnce(firstSession)
+    const restartSession = vi.fn(async (previous) => {
+      expect(previous).toBe(firstSession)
+      expect(firstMessages).toContainEqual(
+        expect.objectContaining({
+          content: expect.objectContaining({
+            reason: 'dead',
+            workerInstanceId: 'worker-1',
+          }),
+        }),
+      )
+      return resumedSession
+    })
     const invalid = new RuntimeWorkerResumeInvalidError('not_found', 'missing')
     const openSessionAttempt = vi.fn(async () => ({
       status: 'failed' as const,
@@ -259,18 +296,19 @@ describe('runtime verification scenarios', () => {
     }))
 
     const evidence = await runResumeScenario({
-      host: { openSession, openSessionAttempt } as never,
+      host: { openSession, restartSession, openSessionAttempt } as never,
       workspace: workspace as never,
       nonce: 'n5',
       timeoutMs: 100,
     })
 
-    expect(openSession.mock.calls[1]).toEqual([workspace, 'runtime-history-9'])
+    expect(restartSession).toHaveBeenCalledWith(firstSession)
     expect(openSessionAttempt.mock.calls[0][1]).toBe('runtime-history-0')
     expect(evidence.valid).toEqual({
-      originalSessionId: 11,
-      resumedSessionId: 12,
+      sessionId: 11,
       runtimeSessionId: 'runtime-history-9',
+      originalWorkerInstanceId: 'worker-1',
+      resumedWorkerInstanceId: 'worker-2',
       remembered: true,
     })
     expect(evidence.invalid).toEqual({ reason: 'not_found', residueClean: true })
@@ -285,22 +323,34 @@ describe('runtime verification scenarios', () => {
     const firstSession = {
       sessionId: 11,
       taskId: 10,
+      agentId: 20,
       workdir: '/case',
+      messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
+      workerInstanceId: 'worker-1',
       handle: {
         prompt: async () => ({ disposition: 'started-turn' as const }),
       },
       readMessages: () => firstMessages,
       forceKill: async () => {
-        firstMessages.push(row(3, 'control_fact', { type: 'session-terminal', reason: 'dead' }))
+        firstMessages.push(
+          row(3, 'control_fact', {
+            type: 'session-terminal',
+            reason: 'dead',
+            workerInstanceId: 'worker-1',
+          }),
+        )
       },
       close: vi.fn(async () => undefined),
     }
     const resumedSession = {
-      sessionId: 12,
+      sessionId: 11,
       taskId: 10,
+      agentId: 20,
       workdir: '/case',
+      messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
+      workerInstanceId: 'worker-2',
       handle: {
         prompt: async () => ({ disposition: 'started-turn' as const }),
       },
@@ -313,10 +363,8 @@ describe('runtime verification scenarios', () => {
     await expect(
       runResumeScenario({
         host: {
-          openSession: vi
-            .fn()
-            .mockResolvedValueOnce(firstSession)
-            .mockResolvedValueOnce(resumedSession),
+          openSession: vi.fn().mockResolvedValueOnce(firstSession),
+          restartSession: vi.fn().mockResolvedValueOnce(resumedSession),
           openSessionAttempt: vi.fn(async () => ({
             status: 'failed' as const,
             sessionId: 13,

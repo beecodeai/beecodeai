@@ -14,6 +14,7 @@ interface BuildLoginSeedOptions {
 export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<string, string> {
   const source = options.sourceEnv ?? process.env
   const platform = options.platform ?? process.platform
+  if (platform === 'win32') return buildWindowsLoginSeed(source)
   const seed: Record<string, string> = {
     HOME: required(source, 'HOME'),
     USER: required(source, 'USER'),
@@ -29,6 +30,40 @@ export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<stri
     .filter((key) => key.startsWith('LC_'))
     .sort()) {
     copyIfPresent(source, seed, key)
+  }
+  return seed
+}
+
+function buildWindowsLoginSeed(source: NodeJS.ProcessEnv): Record<string, string> {
+  const seed: Record<string, string> = {
+    LOCALAPPDATA: requiredCaseInsensitive(source, 'LOCALAPPDATA'),
+    SystemRoot: requiredCaseInsensitive(source, 'SystemRoot'),
+    ComSpec: requiredCaseInsensitive(source, 'ComSpec'),
+    PATH: requiredCaseInsensitive(source, 'PATH'),
+  }
+  for (const key of [
+    'HOME',
+    'USER',
+    'LOGNAME',
+    'USERPROFILE',
+    'HOMEDRIVE',
+    'HOMEPATH',
+    'APPDATA',
+    'PROGRAMDATA',
+    'PATHEXT',
+    'TEMP',
+    'TMP',
+    'LANG',
+    'LANGUAGE',
+    'BUN_FEATURE_FLAG_NO_ORPHANS',
+  ]) {
+    copyCaseInsensitiveIfPresent(source, seed, key)
+  }
+  for (const key of Object.keys(source)
+    .map((key) => key.toUpperCase())
+    .filter((key) => key.startsWith('LC_'))
+    .sort()) {
+    copyCaseInsensitiveIfPresent(source, seed, key)
   }
   return seed
 }
@@ -544,6 +579,28 @@ function required(source: NodeJS.ProcessEnv, key: string): string {
   const value = source[key]
   if (!value) throw new Error(`login environment requires ${key}`)
   return value
+}
+
+function requiredCaseInsensitive(source: NodeJS.ProcessEnv, key: string): string {
+  const value = readCaseInsensitive(source, key)
+  if (!value) throw new Error(`login environment requires ${key}`)
+  return value
+}
+
+function readCaseInsensitive(source: NodeJS.ProcessEnv, key: string): string | undefined {
+  const sourceKey = Object.keys(source).find(
+    (candidate) => candidate.toLowerCase() === key.toLowerCase(),
+  )
+  return sourceKey === undefined ? undefined : source[sourceKey]
+}
+
+function copyCaseInsensitiveIfPresent(
+  source: NodeJS.ProcessEnv,
+  target: Record<string, string>,
+  key: string,
+): void {
+  const value = readCaseInsensitive(source, key)
+  if (value !== undefined) target[key] = value
 }
 
 function copyIfPresent(

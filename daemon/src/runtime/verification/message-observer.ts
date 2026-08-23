@@ -22,6 +22,7 @@ export interface RuntimeVerificationMessageSnapshot {
   readonly terminals: ReadonlyArray<{
     readonly seq: number
     readonly reason: 'closed' | 'dead'
+    readonly workerInstanceId?: string
   }>
   readonly invariantViolations: readonly string[]
 }
@@ -56,7 +57,11 @@ export function inspectRuntimeVerificationMessages(
   const toolResults: Array<{ toolUseId: string; seq: number; isError: boolean }> = []
   const interruptedResultSeqs: number[] = []
   const turnEnded: Array<{ seq: number; outcome: 'completed' | 'turn-error' }> = []
-  const terminals: Array<{ seq: number; reason: 'closed' | 'dead' }> = []
+  const terminals: Array<{
+    seq: number
+    reason: 'closed' | 'dead'
+    workerInstanceId?: string
+  }> = []
   const assistantIdCounts = new Map<string, number>()
 
   for (const row of messages) {
@@ -77,7 +82,13 @@ export function inspectRuntimeVerificationMessages(
         value.type === 'session-terminal' &&
         (value.reason === 'closed' || value.reason === 'dead')
       ) {
-        terminals.push({ seq: row.seq, reason: value.reason })
+        terminals.push({
+          seq: row.seq,
+          reason: value.reason,
+          ...(typeof value.workerInstanceId === 'string'
+            ? { workerInstanceId: value.workerInstanceId }
+            : {}),
+        })
       }
     }
     if (row.kind !== 'normalized' || row.contentType !== 'sdk_message') continue

@@ -1,8 +1,8 @@
 /**
  * ResourceGuard — cgroup 资源管控框架层类型定义
  *
- * daemon 通过 RuntimeResourceScope 将 Worker gate 挂入 session cgroup，
- * Worker 不感知 cgroup 路径、文件系统操作细节。
+ * daemon 通过 RuntimeResourceScope 将 Worker gate 挂入平台 ownership boundary，
+ * Worker 不感知 cgroup/PGID 等平台细节。
  */
 
 /**
@@ -15,22 +15,22 @@ export interface RuntimeResourceScope {
   /** 所属 session ID */
   readonly sessionId: number
 
-  /** 将指定 PID 及其后代移入 session cgroup */
+  /** 将指定 PID 及其后代纳入 session ownership boundary */
   attachPid(pid: number): Promise<void>
 
   /** 读取资源累计指标（原始累计值，调用方按 delta 计算速率） */
   stats(): Promise<ResourceStats>
 
-  /** 原子杀整个 session cgroup 内的所有进程 */
+  /** 原子杀整个 session ownership boundary 内的所有进程 */
   kill(): Promise<void>
 
-  /** 等待 cgroup 内所有进程退出。true 表示 timeout 内已清空。 */
+  /** 等待 ownership boundary 内所有进程退出。true 表示 timeout 内已清空。 */
   waitUntilEmpty(timeoutMs: number): Promise<boolean>
 
   /** 轮询 cgroup.events populated=0 后删除 cgroup 目录。signal 用于 daemon shutdown 时提前退出，不设硬超时确保杀干净 */
   close(signal?: AbortSignal): Promise<void>
 
-  /** 检查 scope 是否仍可用（cgroup 目录存在 / Noop 永远 alive）。用于幂等复用前的防 stale 检查。 */
+  /** 检查 scope 是否仍可用或仍持有活进程，用于幂等复用前的防 stale 检查。 */
   isAlive(): Promise<boolean>
 
   /** 读取 session cgroup 的 cpu.max，返回 { quota, period, isMax } */
@@ -133,7 +133,7 @@ export interface IoStatEntry {
 export interface RuntimeCapabilities {
   /** 进程隔离级别：attach-pid = 可通过 scope.attachPid() 管控；unsupported = 无法管控 */
   processIsolation: 'attach-pid' | 'unsupported'
-  /** 是否支持 cgroup.kill 硬杀 */
+  /** 是否支持 ownership boundary 整体硬杀 */
   hardKill: boolean
   /** 是否可读取 cpu.stat / io.stat / memory.current */
   resourceStats: boolean

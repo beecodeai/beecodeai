@@ -13,12 +13,15 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-function fixture(extraEntry = false, platform = 'linux') {
+function fixture(extraEntry = false, platform = 'linux', runtimeVerificationCli = true) {
   rmSync(root, { recursive: true, force: true })
   const packageDir = `${root}/package`
   mkdirSync(packageDir, { recursive: true })
   const binary = `${packageDir}/beecodeai`
-  writeFileSync(binary, `#!/bin/sh\necho '${buildId}'\n`)
+  writeFileSync(
+    binary,
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo '${buildId}'; exit 0; fi\n${runtimeVerificationCli ? "echo 'Usage: beecodeai daemon verify-runtime'" : 'exit 64'}\n`,
+  )
   chmodSync(binary, 0o755)
   writeFileSync(`${packageDir}/install.sh`, '#!/bin/sh\n')
   if (extraEntry) writeFileSync(`${packageDir}/README`, 'unexpected\n')
@@ -61,7 +64,10 @@ describe('release artifact verification', () => {
     const binary = `${root}/beecodeai.exe`
     const desktop = `${root}/installed-desktop.exe`
     const setup = `${root}/BeeCodeAI-Setup.exe`
-    writeFileSync(binary, `#!/bin/sh\necho '${buildId}'\n`)
+    writeFileSync(
+      binary,
+      `#!/bin/sh\nif [ "$1" = "--version" ]; then echo '${buildId}'; else echo 'Usage: beecodeai daemon verify-runtime'; fi\n`,
+    )
     writeFileSync(desktop, 'desktop\n')
     writeFileSync(setup, 'setup\n')
     chmodSync(binary, 0o755)
@@ -145,5 +151,17 @@ describe('release artifact verification', () => {
         installedExecutable: paths.binary,
       }),
     ).toThrow('exactly: beecodeai, install.sh')
+  })
+
+  it('rejects an installed executable without the packaged Runtime verification CLI', () => {
+    const paths = fixture(false, 'linux', false)
+
+    expect(() =>
+      verifyReleaseArtifact({
+        manifestPath: paths.manifest,
+        target: 'linux-x64',
+        installedExecutable: paths.binary,
+      }),
+    ).toThrow('Runtime verification CLI is unavailable')
   })
 })

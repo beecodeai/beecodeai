@@ -9,9 +9,10 @@ import { acceptedPrompt, waitForCompletedToken } from './scenario-support'
 
 interface ResumeScenarioResult {
   readonly valid: {
-    readonly originalSessionId: number
-    readonly resumedSessionId: number
+    readonly sessionId: number
     readonly runtimeSessionId: string
+    readonly originalWorkerInstanceId: string
+    readonly resumedWorkerInstanceId: string
     readonly remembered: true
   }
   readonly invalid: { readonly reason: 'not_found'; readonly residueClean: true }
@@ -29,7 +30,10 @@ export class RuntimeVerificationResumeScenarioFailure extends Error {
 }
 
 export async function runResumeScenario(options: {
-  readonly host: Pick<RuntimeVerificationHost, 'openSession' | 'openSessionAttempt'>
+  readonly host: Pick<
+    RuntimeVerificationHost,
+    'openSession' | 'restartSession' | 'openSessionAttempt'
+  >
   readonly workspace: RuntimeVerificationCaseWorkspace
   readonly nonce: string
   readonly timeoutMs: number
@@ -57,19 +61,26 @@ export async function runResumeScenario(options: {
     await first.forceKill()
     await waitForRuntimeVerificationMessages({
       read: first.readMessages,
-      accept: (snapshot) => snapshot.terminals.some((terminal) => terminal.reason === 'dead'),
+      accept: (snapshot) =>
+        snapshot.terminals.some(
+          (terminal) =>
+            terminal.reason === 'dead' && terminal.workerInstanceId === first?.workerInstanceId,
+        ),
       timeoutMs: options.timeoutMs,
-      description: 'dead terminal after Worker crash',
+      description: `dead terminal for Worker ${first.workerInstanceId} after crash`,
     })
 
-    resumed = await options.host.openSession(options.workspace, runtimeSessionId)
+    resumed = await options.host.restartSession(first)
     if (
-      resumed.sessionId === first.sessionId ||
+      resumed.sessionId !== first.sessionId ||
       resumed.taskId !== first.taskId ||
+      resumed.agentId !== first.agentId ||
       resumed.workdir !== first.workdir ||
-      resumed.runtimeSessionId !== runtimeSessionId
+      resumed.messageStorePath !== first.messageStorePath ||
+      resumed.runtimeSessionId !== runtimeSessionId ||
+      resumed.workerInstanceId === first.workerInstanceId
     ) {
-      throw new Error('valid resume did not reuse the same Runtime history and workdir')
+      throw new Error('valid resume changed stable identity or did not replace the Worker instance')
     }
     const rememberedToken = `RESUME_${options.nonce}`
     await acceptedPrompt(
@@ -100,9 +111,10 @@ export async function runResumeScenario(options: {
     }
     result = {
       valid: {
-        originalSessionId: first.sessionId,
-        resumedSessionId: resumed.sessionId,
+        sessionId: first.sessionId,
         runtimeSessionId,
+        originalWorkerInstanceId: first.workerInstanceId,
+        resumedWorkerInstanceId: resumed.workerInstanceId,
         remembered: true,
       },
       invalid: { reason: 'not_found', residueClean: true },

@@ -2,7 +2,7 @@
  * ResourceGuard — 环境探测 + session scope 工厂
  *
  * 启动时探测 cgroup 环境，创建 session 级资源管控 scope。
- * 不可用时降级为 NoopResourceScope，开发环境不崩。
+ * Linux 使用 cgroup v2，macOS 使用 PGID ownership scope；不可用时降级为 NoopResourceScope。
  *
  * 资源限额采用百分比配置，运行时按本机 /proc/meminfo + nproc 换算为绝对值。
  * - daemon 级：CPUQuota=80%, MemoryHigh=70%, MemoryMax=80%
@@ -25,6 +25,7 @@ import {
 import { CgroupResourceScope } from './cgroup-scope'
 import type { FallbackReason, RuntimeCapabilities, RuntimeResourceScope } from './interface'
 import { createNoopScope } from './noop-scope'
+import { ProcessGroupResourceScope } from './process-group-scope'
 import { computeCpuMax, computeMemoryBytes, getSystemInfo } from './system-info'
 import { enableSubtreeControl, safeSessionId } from './utils'
 
@@ -41,13 +42,15 @@ const EXPLICIT_DISABLE = process.env.BEECODEAI_DISABLE_RESOURCE_GUARD === '1'
 
 export class ResourceGuard {
   private readonly delegatedRoot: string
+  private readonly platform: NodeJS.Platform
   private readonly _scopes = new Map<number, RuntimeResourceScope>()
   private _isReady = false
   private _sessionsReady = false
-  private _fallbackReason: FallbackReason | 'cgroup-ready' | null = null
+  private _fallbackReason: FallbackReason | 'cgroup-ready' | 'pgid-ready' | null = null
 
-  constructor(delegatedRoot?: string) {
+  constructor(delegatedRoot?: string, options: { readonly platform?: NodeJS.Platform } = {}) {
     this.delegatedRoot = delegatedRoot || ''
+    this.platform = options.platform ?? process.platform
   }
 
   /** delegated root cgroup 路径 */
@@ -88,6 +91,13 @@ export class ResourceGuard {
 
   /** 获取当前环境的资源管控能力声明 */
   getCapabilities(): RuntimeCapabilities {
+    if (this._fallbackReason === 'pgid-ready') {
+      return {
+        processIsolation: 'attach-pid',
+        hardKill: true,
+        resourceStats: false,
+      }
+    }
     if (this._isReady) {
       return {
         processIsolation: 'attach-pid',
@@ -110,17 +120,22 @@ export class ResourceGuard {
   /**
    * 探测 cgroup 环境。
    *
-   * @returns 'cgroup-ready' 表示可用；否则返回降级原因
+   * @returns ready 状态表示平台 ownership 可用；否则返回降级原因
    */
-  async detectEnvironment(): Promise<FallbackReason | 'cgroup-ready'> {
+  async detectEnvironment(): Promise<FallbackReason | 'cgroup-ready' | 'pgid-ready'> {
     // 显式禁用
     if (EXPLICIT_DISABLE) {
       this._fallbackReason = 'dev-explicit-disable'
       return this._fallbackReason
     }
 
-    // 非 Linux
-    if (process.platform !== 'linux') {
+    if (this.platform === 'darwin') {
+      this._fallbackReason = 'pgid-ready'
+      return this._fallbackReason
+    }
+
+    // 非 Linux/macOS
+    if (this.platform !== 'linux') {
       this._fallbackReason = 'non-linux'
       return this._fallbackReason
     }
@@ -174,6 +189,12 @@ export class ResourceGuard {
     // 探测环境（仅首次）
     if (this._fallbackReason === null) {
       await this.detectEnvironment()
+    }
+
+    if (this._fallbackReason === 'pgid-ready') {
+      const scope = new ProcessGroupResourceScope(sessionId)
+      this._scopes.set(sessionId, scope)
+      return scope
     }
 
     if (this._fallbackReason !== 'cgroup-ready') {
@@ -250,6 +271,7 @@ export class ResourceGuard {
    * 仅在 daemon 启动、尚未重建任何 session scope 时调用（此时不会与活跃 session 竞态）。
    */
   async cleanupStaleSessionCgroups(): Promise<{ removed: number; skipped: number }> {
+    if (this.platform !== 'linux') return { removed: 0, skipped: 0 }
     let removed = 0
     let skipped = 0
     const roots: Array<{ path: string; legacy: boolean }> = [

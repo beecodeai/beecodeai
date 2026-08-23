@@ -134,6 +134,16 @@ export function verifyReleaseArtifact({
   }
   const version = execFileSync(installedExecutable, ['--version'], { encoding: 'utf8' }).trim()
   if (version !== manifest.buildId) throw new Error('Installed executable Build ID mismatch')
+  try {
+    const verificationHelp = execFileSync(
+      installedExecutable,
+      ['daemon', 'verify-runtime', '--help'],
+      { encoding: 'utf8' },
+    )
+    if (!verificationHelp.includes('verify-runtime')) throw new Error('missing command help')
+  } catch {
+    throw new Error('Runtime verification CLI is unavailable in the installed executable')
+  }
   return {
     ok: true,
     buildId: manifest.buildId,
