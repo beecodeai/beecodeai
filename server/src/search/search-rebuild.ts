@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { repos, searchRebuilds, taskEvents, tasks } from '../db/schema.js'
+import { MeilisearchError } from './meilisearch-client.js'
 import { eventSearchDocument, type SearchDocument, taskSearchDocument } from './search-documents.js'
 import type { SearchIndexClient } from './search-service.js'
 
@@ -11,6 +12,7 @@ export async function runSearchRebuild(
   now: () => number,
 ): Promise<void> {
   const buildIndex = `tasks_build_${operation.id}`
+  let phase: 'bulk' | 'switch' = 'bulk'
   try {
     const historicalOperations = await db
       .select({ id: searchRebuilds.id })
@@ -114,6 +116,7 @@ export async function runSearchRebuild(
         .where(eq(searchRebuilds.id, operation.id))
     }
 
+    phase = 'switch'
     await db
       .update(searchRebuilds)
       .set({ phase: 'switch', updatedAt: now() })
@@ -135,7 +138,9 @@ export async function runSearchRebuild(
         code: 'index_cleanup_failed',
       })
     }
-  } catch {
+  } catch (error) {
+    const code = rebuildErrorCode(error)
+    console.error('[search] rebuild failed', { operationId: operation.id, phase, code })
     try {
       if (await client.indexExists(buildIndex)) await client.deleteIndex(buildIndex)
     } catch {
@@ -150,8 +155,12 @@ export async function runSearchRebuild(
         status: 'failed',
         finishedAt: now(),
         updatedAt: now(),
-        lastError: 'rebuild_failed',
+        lastError: code,
       })
       .where(eq(searchRebuilds.id, operation.id))
   }
+}
+
+function rebuildErrorCode(error: unknown): string {
+  return error instanceof MeilisearchError ? error.code : 'unknown_error'
 }

@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { repos, searchOutbox, searchRebuilds, taskEvents, tasks } from '../../src/db/schema.js'
-import type { MeilisearchSearchResult } from '../../src/search/meilisearch-client.js'
+import {
+  MeilisearchError,
+  type MeilisearchSearchResult,
+} from '../../src/search/meilisearch-client.js'
 import type { SearchDocument } from '../../src/search/search-documents.js'
 import { type SearchIndexClient, SearchService } from '../../src/search/search-service.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -8,6 +11,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 const databases: OpenTestDatabase[] = []
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   for (const database of databases.splice(0).reverse()) await database.cleanup()
 })
 
@@ -67,6 +71,7 @@ class FakeSearchClient implements SearchIndexClient {
   calls: Array<{ name: string; value?: unknown }> = []
   activeExists = true
   failAdd = false
+  addError: Error = new Error('bulk failed')
   existingIndexes = new Set<string>()
 
   async search(): Promise<MeilisearchSearchResult> {
@@ -87,7 +92,7 @@ class FakeSearchClient implements SearchIndexClient {
   }
   async addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number> {
     this.calls.push({ name: 'add', value: { indexUid, documents } })
-    if (this.failAdd) throw new Error('bulk failed')
+    if (this.failAdd) throw this.addError
     return 3
   }
   async swapIndexes(first: string, second: string): Promise<number> {
@@ -169,7 +174,9 @@ describe('search index rebuild', () => {
     const target = await database()
     const client = new FakeSearchClient()
     client.failAdd = true
+    client.addError = new MeilisearchError('request_timeout', 'sensitive upstream detail')
     const search = service(target, client)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
     await search.requestRebuild()
     await search.processOnce()
@@ -177,8 +184,14 @@ describe('search index rebuild', () => {
     expect(client.calls.some((call) => call.name === 'swap')).toBe(false)
     expect(client.calls).toContainEqual({ name: 'delete', value: 'tasks_build_1' })
     expect(await target.database.orm.select().from(searchRebuilds)).toMatchObject([
-      { status: 'failed', lastError: 'rebuild_failed', finishedAt: 100 },
+      { status: 'failed', lastError: 'request_timeout', finishedAt: 100 },
     ])
+    expect(log).toHaveBeenCalledWith('[search] rebuild failed', {
+      operationId: 1,
+      phase: 'bulk',
+      code: 'request_timeout',
+    })
+    expect(log.mock.calls.flat().join(' ')).not.toContain('sensitive upstream detail')
   })
 
   it('cleans build indexes left by earlier rebuild operations before starting', async () => {

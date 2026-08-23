@@ -1,9 +1,9 @@
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import { buildApp } from '../src/app-builder.js'
 import { openDatabase } from '../src/db/database.js'
-import { searchOutbox, taskEvents, tasks } from '../src/db/schema.js'
+import { repos, searchOutbox, taskEvents, tasks } from '../src/db/schema.js'
 import { createServerDependencies } from '../src/dependencies.js'
 import { toNodeHandler } from '../src/http-bridge.js'
 import { createRouter } from '../src/router-setup.js'
@@ -155,7 +155,12 @@ async function main(): Promise<void> {
     if ((await request('task543boundaryoutside')).items.length !== 0)
       throw new Error('1,001st Event was indexed')
 
-    const [source] = await database.orm.select({ id: tasks.id }).from(tasks).limit(1)
+    const [source] = await database.orm
+      .select({ id: tasks.id, repoId: tasks.repoId })
+      .from(tasks)
+      .innerJoin(repos, eq(repos.id, tasks.repoId))
+      .where(ne(repos.repoType, 'systemTest'))
+      .limit(1)
     if (!source) throw new Error('Production backup has no Task')
     const now = Date.now()
     await database.orm.insert(searchOutbox).values({
@@ -196,6 +201,39 @@ async function main(): Promise<void> {
       .where(and(eq(searchOutbox.kind, 'task'), eq(searchOutbox.sourceId, source.id)))
     if (remaining.length !== 0) throw new Error('Recovered worker did not clear outbox work')
 
+    const replacementToken = `task543descriptionreplacement${source.id}`
+    await database.orm
+      .update(tasks)
+      .set({ description: replacementToken })
+      .where(eq(tasks.id, source.id))
+    await database.orm.insert(searchOutbox).values({
+      kind: 'task',
+      sourceId: source.id,
+      availableAt: now,
+      createdAt: now,
+    })
+    await new SearchOutboxWorker(database.orm, healthyClient, { now: () => now }).processOnce()
+    if (
+      !(await request(replacementToken, [source.repoId])).items.some(
+        (item) => item.task.id === source.id,
+      )
+    )
+      throw new Error('Updated Task description was not indexed')
+    await database.orm.update(tasks).set({ description: '' }).where(eq(tasks.id, source.id))
+    await database.orm.insert(searchOutbox).values({
+      kind: 'task',
+      sourceId: source.id,
+      availableAt: now,
+      createdAt: now,
+    })
+    await new SearchOutboxWorker(database.orm, healthyClient, { now: () => now }).processOnce()
+    if (
+      (await request(replacementToken, [source.repoId])).items.some(
+        (item) => item.task.id === source.id,
+      )
+    )
+      throw new Error('Cleared Task description remained searchable')
+
     process.stdout.write(
       `${JSON.stringify({
         taskCount: status.rebuild.totalTasks,
@@ -204,6 +242,7 @@ async function main(): Promise<void> {
         queries: queryMetrics,
         eventBoundary: 'passed',
         outageRecovery: 'passed',
+        descriptionReplacement: 'passed',
         rebuild: 'passed',
       })}\n`,
     )
