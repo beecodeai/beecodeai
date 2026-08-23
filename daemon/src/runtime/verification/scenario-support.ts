@@ -50,3 +50,25 @@ export async function waitForCompletedToken(
   }
   return snapshot
 }
+
+export async function waitForDeliveredInputCompletion(
+  options: ScenarioOptions,
+  promptOrdinal: number,
+): Promise<RuntimeVerificationMessageSnapshot> {
+  const snapshot = await waitForRuntimeVerificationMessages({
+    read: options.session.readMessages,
+    accept: (current) => {
+      const inputSeq = current.userPromptSeqs[promptOrdinal - 1]
+      return (
+        inputSeq !== undefined &&
+        current.turnEnded.some((fact) => fact.outcome === 'completed' && fact.seq > inputSeq)
+      )
+    },
+    timeoutMs: options.timeoutMs,
+    description: `completed turn after user prompt ${promptOrdinal}`,
+  })
+  if (snapshot.invariantViolations.length > 0) {
+    throw new Error(snapshot.invariantViolations.join('; '))
+  }
+  return snapshot
+}

@@ -2,6 +2,7 @@ import type { SessionMessage } from '../../session/message-store/types'
 
 export interface RuntimeVerificationMessageSnapshot {
   readonly userPromptCount: number
+  readonly userPromptSeqs: readonly number[]
   readonly assistantMessages: ReadonlyArray<{
     readonly id: string | null
     readonly seq: number
@@ -49,6 +50,7 @@ export function inspectRuntimeVerificationMessages(
   messages: readonly SessionMessage[],
 ): RuntimeVerificationMessageSnapshot {
   let userPromptCount = 0
+  const userPromptSeqs: number[] = []
   const assistantMessages: Array<{ id: string | null; seq: number; text: string }> = []
   const toolUses: Array<{ id: string; seq: number }> = []
   const toolResults: Array<{ toolUseId: string; seq: number; isError: boolean }> = []
@@ -60,7 +62,10 @@ export function inspectRuntimeVerificationMessages(
   for (const row of messages) {
     const value = record(row.content)
     if (!value) continue
-    if (row.kind === 'normalized' && row.contentType === 'user_prompt') userPromptCount++
+    if (row.kind === 'normalized' && row.contentType === 'user_prompt') {
+      userPromptCount++
+      userPromptSeqs.push(row.seq)
+    }
     if (row.kind === 'raw' && row.contentType === 'control_fact') {
       if (
         value.type === 'turn-ended' &&
@@ -114,6 +119,7 @@ export function inspectRuntimeVerificationMessages(
 
   return {
     userPromptCount,
+    userPromptSeqs,
     assistantMessages,
     toolUses,
     toolResults,

@@ -122,6 +122,38 @@ describe('runtime verification scenarios', () => {
 
     expect(waitStarted).toHaveBeenCalledOnce()
     expect(evidence.activeInputDisposition).toBe('steered-turn')
+    expect(evidence.activeInputTokenObserved).toBe(true)
+    expect(evidence.userPromptCount).toBe(3)
+    expect(evidence.sessionContinued).toBe(true)
+  })
+
+  it('does not require the model to obey the active-turn input after delivery', async () => {
+    const messages: SessionMessage[] = []
+    let promptIndex = 0
+    const prompt = vi.fn(async ({ text }: { text: string }) => {
+      promptIndex++
+      messages.push(row(messages.length + 1, 'user_prompt', { text }))
+      if (promptIndex === 1) return { disposition: 'started-turn' as const }
+      if (promptIndex === 2) {
+        messages.push(assistant(messages.length + 1, 'active command finished'))
+        messages.push(completed(messages.length + 1))
+        return { disposition: 'steered-turn' as const }
+      }
+      messages.push(assistant(messages.length + 1, 'AFTER_STEER_n3-delivery'))
+      messages.push(completed(messages.length + 1))
+      return { disposition: 'started-turn' as const }
+    })
+
+    const evidence = await runSteerActiveTurnScenario({
+      session: { handle: { prompt }, readMessages: () => messages } as never,
+      nonce: 'n3-delivery',
+      timeoutMs: 100,
+      activeCommand: './probe-n3-delivery',
+      waitStarted: async () => undefined,
+    })
+
+    expect(evidence.activeInputDisposition).toBe('steered-turn')
+    expect(evidence.activeInputTokenObserved).toBe(false)
     expect(evidence.userPromptCount).toBe(3)
     expect(evidence.sessionContinued).toBe(true)
   })

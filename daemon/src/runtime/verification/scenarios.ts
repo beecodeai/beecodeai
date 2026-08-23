@@ -1,4 +1,9 @@
-import { acceptedPrompt, type ScenarioOptions, waitForCompletedToken } from './scenario-support'
+import {
+  acceptedPrompt,
+  type ScenarioOptions,
+  waitForCompletedToken,
+  waitForDeliveredInputCompletion,
+} from './scenario-support'
 
 export { runInterruptScenario } from './scenarios-control'
 export {
@@ -54,6 +59,7 @@ export async function runSteerActiveTurnScenario(
   },
 ): Promise<{
   readonly activeInputDisposition: 'started-turn' | 'steered-turn'
+  readonly activeInputTokenObserved: boolean
   readonly userPromptCount: number
   readonly sessionContinued: boolean
 }> {
@@ -74,7 +80,7 @@ export async function runSteerActiveTurnScenario(
     },
     'active-turn input',
   )
-  await waitForCompletedToken(options, steerToken, 1)
+  const deliveredSnapshot = await waitForDeliveredInputCompletion(options, 2)
 
   const continuationToken = `AFTER_STEER_${options.nonce}`
   await acceptedPrompt(
@@ -85,6 +91,9 @@ export async function runSteerActiveTurnScenario(
   const snapshot = await waitForCompletedToken(options, continuationToken, 2)
   return {
     activeInputDisposition: activeInputResult.disposition,
+    activeInputTokenObserved: deliveredSnapshot.assistantMessages.some((message) =>
+      message.text.includes(steerToken),
+    ),
     userPromptCount: snapshot.userPromptCount,
     sessionContinued: true,
   }
