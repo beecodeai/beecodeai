@@ -5,6 +5,10 @@ const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   unregister: vi.fn(),
   spawn: vi.fn(() => ({ pid: 12345, kill: vi.fn(() => true) })),
+  resolveExternalProduct: vi.fn(),
+  loginEnvironment: {
+    PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+  },
   supervisorOptions: undefined as unknown,
 }))
 
@@ -13,10 +17,11 @@ vi.mock('node:child_process', async (importOriginal) => ({
   spawn: mocks.spawn,
 }))
 vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
+vi.mock('../../../src/runtime/external-product', () => ({
+  resolveExternalProduct: mocks.resolveExternalProduct,
+}))
 vi.mock('../../../src/services/login-shell', () => ({
-  getAgentWorkdirLoginEnvironment: vi.fn(async () => ({
-    PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-  })),
+  getAgentWorkdirLoginEnvironment: vi.fn(async () => mocks.loginEnvironment),
 }))
 vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
@@ -83,6 +88,10 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
     process.env.BEECODEAI_SELF_EXECUTABLE = process.execPath
     setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
     mocks.request.mockResolvedValue(null)
+    mocks.resolveExternalProduct.mockResolvedValue({
+      executable: '/managed/bin/codebuddy',
+      version: '2.137.1',
+    })
   })
 
   it('starts every Worker directly under worker-gate without daemon runtimeEnv', async () => {
@@ -128,6 +137,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
 
       const startConfig = (mocks.supervisorOptions as { startConfig: unknown }).startConfig as {
         runtimeEnv?: Record<string, string>
+        runtimeExecutable?: string
         providerEnv: Record<string, string>
       }
       expect(startConfig.providerEnv).toEqual({
@@ -136,6 +146,13 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
         CODEBUDDY_MODEL: 'session-model',
       })
       expect(startConfig.runtimeEnv).toBeUndefined()
+      expect(startConfig.runtimeExecutable).toBe('/managed/bin/codebuddy')
+      expect(mocks.resolveExternalProduct).toHaveBeenCalledWith('codebuddy', {
+        cwd: '/workspace/a',
+        resolvedEnv: expect.objectContaining({
+          PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+        }),
+      })
 
       const supervisorOptions = mocks.supervisorOptions as { spawn(): unknown }
       supervisorOptions.spawn()
@@ -162,6 +179,9 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       expect(spawnOptions.env.PATH).toBe(
         '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
       )
+      expect(mocks.resolveExternalProduct.mock.calls[0]?.[1]?.resolvedEnv).toBe(
+        mocks.loginEnvironment,
+      )
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_AGENT_ID')
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_TASK_ID')
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_ENV')
@@ -179,5 +199,38 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
         else process.env[key] = value
       }
     }
+  })
+
+  it('fails before spawning a Worker when CodeBuddy is absent from the AgentWorkdir', async () => {
+    mocks.resolveExternalProduct.mockResolvedValue(undefined)
+
+    await expect(
+      createRuntimeWorkerSession({
+        serverUrl: 'https://server.example.test',
+        registry: {
+          failWorkerSession: vi.fn(),
+          projectWorkerMessages: vi.fn(),
+        } as never,
+        scope: {
+          sessionId: 585616,
+          attachPid: vi.fn(),
+          waitUntilEmpty: vi.fn(),
+          kill: vi.fn(),
+          close: vi.fn(),
+        },
+        sessionId: 585616,
+        taskId: 1019,
+        agentId: 529838,
+        workdir: '/workspace/a',
+        context: undefined,
+        providerEnv: {},
+        runtimeSessionId: undefined,
+        runtimeType: 'codebuddy',
+      }),
+    ).rejects.toThrow(
+      'CodeBuddy is unavailable: codebuddy is not installed or could not be started',
+    )
+    expect(mocks.spawn).not.toHaveBeenCalled()
+    expect(mocks.register).not.toHaveBeenCalled()
   })
 })

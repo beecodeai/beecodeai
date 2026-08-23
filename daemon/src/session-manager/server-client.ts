@@ -21,6 +21,9 @@ const uniqueTaskIds = z.array(taskId).superRefine((values, ctx) => {
 })
 
 const sessionSchema = z.object({ id, taskId, agentId: id, computerId: id })
+const sessionBindingSchema = z
+  .object({ sessionId: id, taskId, agentId: id, computerId: id })
+  .strict()
 const agentSchema = z.object({
   id,
   computerId: id,
@@ -298,6 +301,7 @@ function throwServerRejection(error: z.infer<typeof errorSchema>, status: number
 }
 
 export type ExecutionContext = z.infer<typeof executionContextSchema>
+export type SessionBinding = z.infer<typeof sessionBindingSchema>
 export type CredentialMaterialization = z.infer<typeof credentialSchema>
 export type ProviderMaterialization = z.infer<typeof providerSchema>
 
@@ -332,6 +336,19 @@ export class SessionServerClient {
       !this.validContextRelationship(parsed.success ? parsed.data : null, request)
     )
       throw new Error('Invalid execution context')
+    return parsed.data
+  }
+
+  async getSessionBinding(sessionId: number): Promise<SessionBinding> {
+    const parsed = sessionBindingSchema.safeParse(
+      await this.post('/api/daemon/session/binding/get', { sessionId }),
+    )
+    if (
+      !parsed.success ||
+      parsed.data.sessionId !== sessionId ||
+      parsed.data.computerId !== this.computerId
+    )
+      throw new Error('Invalid Session binding')
     return parsed.data
   }
 

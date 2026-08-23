@@ -79,6 +79,23 @@ describe('WorkerStartConfigSchema runtimeType', () => {
       dbCommand: 'npm install',
     })
   })
+
+  it('accepts only an absolute runtime executable path', () => {
+    expect(
+      WorkerStartConfigSchema.parse({
+        ...baseConfig,
+        runtimeType: 'codebuddy',
+        runtimeExecutable: '/managed/bin/codebuddy',
+      }).runtimeExecutable,
+    ).toBe('/managed/bin/codebuddy')
+    expect(
+      WorkerStartConfigSchema.safeParse({
+        ...baseConfig,
+        runtimeType: 'codebuddy',
+        runtimeExecutable: 'bin/codebuddy',
+      }).success,
+    ).toBe(false)
+  })
 })
 
 describe('WorkerStartupResultSchema', () => {

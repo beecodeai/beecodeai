@@ -8,12 +8,6 @@ import {
 const { mockQuery } = vi.hoisted(() => ({ mockQuery: vi.fn() }))
 
 vi.mock('@tencent-ai/agent-sdk', () => ({ query: mockQuery }))
-vi.mock('../../../src/runtime/external-product', () => ({
-  resolveExternalProduct: vi.fn().mockResolvedValue({
-    executable: '/home/user/.local/bin/codebuddy',
-    version: '2.137.1',
-  }),
-}))
 
 import { createCodeBuddyWorkerSession } from '../../../src/runtime/codebuddy/worker-adapter'
 
@@ -26,6 +20,7 @@ const config: WorkerStartConfig = {
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
   sessionDir: `${sessionRoot}/138811`,
+  runtimeExecutable: '/home/user/.local/bin/codebuddy',
   runtimeEnv: {
     PATH: '/managed/bin',
   },
@@ -52,6 +47,12 @@ function queryStub() {
 describe('createCodeBuddyWorkerSession', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(() => rmSync(sessionRoot, { recursive: true, force: true }))
+
+  it('requires the Daemon-resolved executable instead of discovering it in the Worker', async () => {
+    await expect(
+      createCodeBuddyWorkerSession({ ...config, runtimeExecutable: undefined }),
+    ).rejects.toThrow('CodeBuddy Worker start config is missing runtimeExecutable')
+  })
 
   it('keeps self-configured provider credentials inside the Worker Query options', async () => {
     mockQuery.mockReturnValue(queryStub())

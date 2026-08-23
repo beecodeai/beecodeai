@@ -35,6 +35,7 @@ export const SERVER_METHODS = [
   'daemon/credential/materialize',
   'daemon/executionContext/get',
   'daemon/provider/materialize',
+  'daemon/session/binding/get',
   'daemon/session/taskEventsCatchUp',
   'memory/add',
   'memory/edit',

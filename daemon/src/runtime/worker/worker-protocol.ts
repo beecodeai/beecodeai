@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { MANAGED_RUNTIME_TYPES } from '../managed-runtime-manifest'
 
@@ -28,6 +29,7 @@ export const WorkerStartConfigSchema = z
     modelId: z.string().min(1).optional(),
     providerEnv: z.record(z.string(), z.string()).optional(),
     modelProviderId: z.number().int().positive().safe().optional(),
+    runtimeExecutable: z.string().min(1).refine(isAbsolute, 'must be an absolute path').optional(),
     systemPrompt: z.string().optional(),
     runtimeSessionId: z.string().min(1).optional(),
     initialization: z

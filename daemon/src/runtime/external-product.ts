@@ -4,6 +4,7 @@ interface ProductCommandOptions {
   cwd: string
   executable: string
   args: string[]
+  resolvedEnv?: Readonly<Record<string, string>>
   timeoutMs: number
   maxOutputBytes: number
   captureStdout: true
@@ -17,16 +18,25 @@ export interface ExternalProduct {
   version: string
 }
 
+interface ResolveExternalProductOptions {
+  cwd?: string
+  resolvedEnv?: Readonly<Record<string, string>>
+  run?: ProductCommandRunner
+}
+
 export async function resolveExternalProduct(
   command: string,
-  run: ProductCommandRunner = runLoginShellProcess,
+  options: ResolveExternalProductOptions = {},
 ): Promise<ExternalProduct | undefined> {
+  const run = options.run ?? runLoginShellProcess
+  const cwd = options.cwd ?? process.cwd()
   try {
     const executable = (
       await run({
-        cwd: process.cwd(),
+        cwd,
         executable: 'which',
         args: [command],
+        ...(options.resolvedEnv ? { resolvedEnv: options.resolvedEnv } : {}),
         timeoutMs: 5_000,
         maxOutputBytes: 4_096,
         captureStdout: true,
@@ -38,9 +48,10 @@ export async function resolveExternalProduct(
     if (!executable.startsWith('/')) return undefined
     const version = (
       await run({
-        cwd: process.cwd(),
+        cwd,
         executable,
         args: ['--version'],
+        ...(options.resolvedEnv ? { resolvedEnv: options.resolvedEnv } : {}),
         timeoutMs: 10_000,
         maxOutputBytes: 16_384,
         captureStdout: true,

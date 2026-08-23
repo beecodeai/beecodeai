@@ -37,7 +37,10 @@ describe('SessionAttachmentMaterializer', () => {
     })
 
     await expect(
-      materializer.materialize(335153, ['mention://attachment/20260813/good', 'mention://attachment/20260813/bad']),
+      materializer.materialize(335153, [
+        'mention://attachment/20260813/good',
+        'mention://attachment/20260813/bad',
+      ]),
     ).resolves.toEqual([
       {
         ref: 'mention://attachment/20260813/good',
@@ -62,9 +65,9 @@ describe('SessionAttachmentMaterializer', () => {
     const download = vi.fn(async () => downloaded('replacement'))
     const materializer = new SessionAttachmentMaterializer({ root: base, download })
 
-    await expect(materializer.materialize(335153, ['mention://attachment/date/file'])).resolves.toEqual([
-      { ref: 'mention://attachment/date/file', path: join(target, 'file') },
-    ])
+    await expect(
+      materializer.materialize(335153, ['mention://attachment/date/file']),
+    ).resolves.toEqual([{ ref: 'mention://attachment/date/file', path: join(target, 'file') }])
     expect(download).not.toHaveBeenCalled()
     expect(await readFile(join(target, 'file'), 'utf8')).toBe('existing')
   })
@@ -109,7 +112,11 @@ describe('SessionAttachmentMaterializer', () => {
     const materializer = new SessionAttachmentMaterializer({ root: base, download })
     const cancelled = new AbortController()
 
-    const first = materializer.materialize(335153, ['mention://attachment/date/file'], cancelled.signal)
+    const first = materializer.materialize(
+      335153,
+      ['mention://attachment/date/file'],
+      cancelled.signal,
+    )
     const second = materializer.materialize(335153, ['mention://attachment/date/file'])
     await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
     cancelled.abort()
@@ -136,7 +143,11 @@ describe('SessionAttachmentMaterializer', () => {
     const materializer = new SessionAttachmentMaterializer({ root: base, download })
     const abort = new AbortController()
 
-    const result = materializer.materialize(335153, ['mention://attachment/date/file'], abort.signal)
+    const result = materializer.materialize(
+      335153,
+      ['mention://attachment/date/file'],
+      abort.signal,
+    )
     await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
     abort.abort()
     await expect(result).rejects.toMatchObject({ name: 'AbortError' })
@@ -161,7 +172,10 @@ describe('SessionAttachmentMaterializer', () => {
     })
 
     await expect(
-      materializer.materialize(335153, ['mention://attachment/date/exact', 'mention://attachment/date/over']),
+      materializer.materialize(335153, [
+        'mention://attachment/date/exact',
+        'mention://attachment/date/over',
+      ]),
     ).resolves.toEqual([
       {
         ref: 'mention://attachment/date/exact',
@@ -194,9 +208,9 @@ describe('SessionAttachmentMaterializer', () => {
     })
 
     const destination = join(base, 'tasks', '335153', 'uploads', 'date', 'file')
-    await expect(materializer.materialize(335153, ['mention://attachment/date/file'])).resolves.toEqual([
-      { ref: 'mention://attachment/date/file', path: destination },
-    ])
+    await expect(
+      materializer.materialize(335153, ['mention://attachment/date/file']),
+    ).resolves.toEqual([{ ref: 'mention://attachment/date/file', path: destination }])
     await expect(readFile(destination, 'utf8')).resolves.toBe('firstsecond')
   })
 
@@ -214,9 +228,9 @@ describe('SessionAttachmentMaterializer', () => {
       }),
     })
 
-    await expect(materializer.materialize(335153, ['mention://attachment/date/file'])).resolves.toEqual([
-      { ref: 'mention://attachment/date/file', error: '超过 25 MiB 上限' },
-    ])
+    await expect(
+      materializer.materialize(335153, ['mention://attachment/date/file']),
+    ).resolves.toEqual([{ ref: 'mention://attachment/date/file', error: '超过 25 MiB 上限' }])
     expect(pull).not.toHaveBeenCalled()
     expect(cancel).toHaveBeenCalledOnce()
   })
@@ -237,7 +251,9 @@ describe('SessionAttachmentMaterializer', () => {
       while (download.mock.calls.length === 0) await new Promise(setImmediate)
       await vi.advanceTimersByTimeAsync(90_000)
 
-      await expect(result).resolves.toEqual([{ ref: 'mention://attachment/date/file', error: '下载超时' }])
+      await expect(result).resolves.toEqual([
+        { ref: 'mention://attachment/date/file', error: '下载超时' },
+      ])
       expect(download).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()
@@ -263,7 +279,9 @@ describe('SessionAttachmentMaterializer', () => {
       .mockResolvedValueOnce(downloaded('complete'))
     const materializer = new SessionAttachmentMaterializer({ root: base, download })
 
-    await expect(materializer.materialize(335153, ['mention://attachment/date/file'])).resolves.toEqual([
+    await expect(
+      materializer.materialize(335153, ['mention://attachment/date/file']),
+    ).resolves.toEqual([
       {
         ref: 'mention://attachment/date/file',
         path: join(base, 'tasks', '335153', 'uploads', 'date', 'file'),
@@ -285,9 +303,9 @@ describe('SessionAttachmentMaterializer', () => {
       download: async () => downloaded('secret'),
     })
 
-    await expect(materializer.materialize(335153, ['mention://attachment/date/file'])).rejects.toThrow(
-      'Attachment destination is not a directory',
-    )
+    await expect(
+      materializer.materialize(335153, ['mention://attachment/date/file']),
+    ).rejects.toThrow('Attachment destination is not a directory')
     await expect(lstat(join(outside, 'file'))).rejects.toThrow()
   })
 
@@ -297,9 +315,9 @@ describe('SessionAttachmentMaterializer', () => {
       const base = await root()
       const download = vi.fn()
       const materializer = new SessionAttachmentMaterializer({ root: base, download })
-      await expect(materializer.materialize(taskId, ['mention://attachment/date/file'])).rejects.toThrow(
-        'Invalid Task ID',
-      )
+      await expect(
+        materializer.materialize(taskId, ['mention://attachment/date/file']),
+      ).rejects.toThrow('Invalid Task ID')
       expect(download).not.toHaveBeenCalled()
       expect(await readdir(base)).toEqual([])
     },

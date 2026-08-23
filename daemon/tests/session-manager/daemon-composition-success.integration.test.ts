@@ -199,6 +199,15 @@ describe('successful production Daemon Session composition', () => {
           return response.end('{"ok":true,"computerId":859458}')
         if (request.url === '/api/daemon/executionContext/get')
           return response.end(JSON.stringify(context))
+        if (request.url === '/api/daemon/session/binding/get')
+          return response.end(
+            JSON.stringify({
+              sessionId: 335153,
+              taskId: 1013,
+              agentId: 603396,
+              computerId: 859458,
+            }),
+          )
         if (request.url === '/api/daemon/credential/materialize')
           return response.end(
             JSON.stringify(
@@ -485,6 +494,7 @@ describe('successful production Daemon Session composition', () => {
       expect(requests.map((request) => request.path)).toEqual(
         expect.arrayContaining([
           '/api/daemon/executionContext/get',
+          '/api/daemon/session/binding/get',
           '/api/daemon/credential/materialize',
           '/api/daemon/provider/materialize',
         ]),
@@ -575,6 +585,7 @@ describe('successful production Daemon Session composition', () => {
       const allowedServerPaths = new Set([
         '/api/daemon/computer/register',
         '/api/daemon/executionContext/get',
+        '/api/daemon/session/binding/get',
         '/api/daemon/credential/materialize',
         '/api/daemon/provider/materialize',
         '/api/daemon/session/taskEventsCatchUp',
