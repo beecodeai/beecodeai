@@ -424,8 +424,9 @@ export class SessionServerClient {
     }
   }
 
-  async reportStatus(
+  async heartbeat(
     instanceId: string,
+    daemonUrl: string,
     reportSeq: number,
     sessions: Array<{
       sessionId: number
@@ -440,9 +441,10 @@ export class SessionServerClient {
     }>,
   ): Promise<z.infer<typeof reportAcknowledgementSchema>> {
     const parsed = reportAcknowledgementSchema.safeParse(
-      await this.post('/api/daemon/computer/reportStatus', {
+      await this.post('/api/daemon/computer/heartbeat', {
         computerId: this.computerId,
         instanceId,
+        daemonUrl,
         reportSeq,
         sessions,
       }),

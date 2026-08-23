@@ -27,7 +27,11 @@ describe('ComputerControlPlane', () => {
       computerId: 859458,
       serverUrl: 'http://127.0.0.1:1',
     })
-    const client = vi.fn(async () => ({ kind: 'success' as const, computerId: 859458 }))
+    const client = vi.fn(async () => ({
+      kind: 'success' as const,
+      computerId: 859458,
+      daemonUrl: 'http://127.0.0.1:19628',
+    }))
     const onRegistered = vi.fn()
     const plane = new ComputerControlPlane({
       configPath: path,
@@ -40,10 +44,15 @@ describe('ComputerControlPlane', () => {
     expect(client).not.toHaveBeenCalled()
     plane.listenerReady(19628)
     await waitFor(() => plane.snapshot().register.state === 'registered')
-    expect(onRegistered).toHaveBeenCalledOnce()
+    expect(onRegistered).toHaveBeenCalledWith('http://127.0.0.1:19628')
     expect(plane.snapshot()).toMatchObject({
       configuration: { valid: true, computerId: 859458 },
       register: { state: 'registered' },
+    })
+    plane.markSuperseded()
+    expect(plane.snapshot().register).toMatchObject({
+      state: 'superseded',
+      last_error: { code: 'DaemonInstanceSuperseded' },
     })
     await plane.stop()
   })
@@ -56,7 +65,11 @@ describe('ComputerControlPlane', () => {
       computerId: 859458,
       serverUrl: 'https://first.example.com',
     })
-    const firstClient = vi.fn(async () => ({ kind: 'success' as const, computerId: 859458 }))
+    const firstClient = vi.fn(async () => ({
+      kind: 'success' as const,
+      computerId: 859458,
+      daemonUrl: 'http://127.0.0.1:9690',
+    }))
     const plane = new ComputerControlPlane({
       configPath: path,
       instanceId: 'instance-first',
@@ -78,7 +91,11 @@ describe('ComputerControlPlane', () => {
     })
     await plane.stop()
 
-    const secondClient = vi.fn(async () => ({ kind: 'success' as const, computerId: 872965 }))
+    const secondClient = vi.fn(async () => ({
+      kind: 'success' as const,
+      computerId: 872965,
+      daemonUrl: 'http://127.0.0.1:9690',
+    }))
     const restarted = new ComputerControlPlane({
       configPath: path,
       instanceId: 'instance-second',

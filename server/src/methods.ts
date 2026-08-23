@@ -31,7 +31,7 @@ export const SERVER_METHODS = [
   'credential/list',
   'credential/update',
   'daemon/computer/register',
-  'daemon/computer/reportStatus',
+  'daemon/computer/heartbeat',
   'daemon/credential/materialize',
   'daemon/executionContext/get',
   'daemon/provider/materialize',

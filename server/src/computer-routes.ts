@@ -3,7 +3,6 @@ import { z } from 'zod'
 import {
   assertComputer,
   sql as db,
-  getRow,
   IdSchema,
   NameSchema,
   stamp as now,
@@ -11,6 +10,7 @@ import {
   type Register,
 } from './business-shared.js'
 import { deriveComputerReachability } from './computer-reachability.js'
+import { DaemonRegistrationSchema, registerDaemon } from './computer-registration.js'
 import { computers, sessions } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -94,78 +94,8 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
 }
 
 const computerRegister: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z.object({
-      computerId: IdSchema,
-      instanceId: z.string().min(1).max(200),
-      daemonUrl: z.string(),
-    }),
-    raw,
-  )
-  const computer = await getRow(db(ctx), 'computers', p.computerId)
-  if (!computer)
-    throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.computerId })
-  if (computer.deletedAt !== null)
-    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: p.computerId })
-  const priorInstanceId = computer.instanceId === null ? null : String(computer.instanceId)
-  let endpoint: string
-  try {
-    const url = new URL(p.daemonUrl)
-    if (
-      !['http:', 'https:'].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.pathname !== '/' ||
-      url.search ||
-      url.hash ||
-      !url.hostname
-    )
-      throw new Error('invalid origin')
-    endpoint = url.origin
-  } catch {
-    throw new RpcError('InvalidDaemonUrl', 'Daemon URL must be an HTTP(S) origin')
-  }
-  try {
-    const health = await ctx.deps.daemonClient.health(
-      endpoint,
-      p.computerId,
-      p.instanceId,
-      ctx.requestId,
-    )
-    if (health.computerId !== p.computerId || health.instanceId !== p.instanceId)
-      throw new RpcError('EndpointUnreachable', 'Daemon endpoint identity does not match')
-  } catch (error) {
-    if (error instanceof RpcError) throw error
-    throw new RpcError('EndpointUnreachable', 'Daemon endpoint is unreachable')
-  }
-  const at = now()
-  const sameInstance = priorInstanceId === p.instanceId
-  const [updated] = await db(ctx)
-    .update(computers)
-    .set({
-      daemonEndpoint: endpoint,
-      instanceId: p.instanceId,
-      lastSeenAt: at,
-      updatedAt: at,
-      ...(sameInstance ? {} : { lastReportSeq: 0 }),
-    })
-    .where(
-      and(
-        eq(computers.id, p.computerId),
-        isNull(computers.deletedAt),
-        priorInstanceId === null
-          ? isNull(computers.instanceId)
-          : eq(computers.instanceId, priorInstanceId),
-      ),
-    )
-    .returning({ id: computers.id })
-  if (!updated)
-    throw new RpcError(
-      'DaemonInstanceSuperseded',
-      'Computer registration changed while endpoint identity was checked',
-    )
-  ctx.deps.computerReachability.notePersistedEvidence(p.computerId, at)
-  queueMicrotask(() => ctx.deps.coordinator.enqueueComputer(p.computerId))
+  const p = parse(DaemonRegistrationSchema, raw)
+  await registerDaemon(ctx, p)
   return { ok: true, computerId: p.computerId }
 }
 

@@ -49,7 +49,11 @@ function harness(initial: ComputerConfigRead = config) {
 describe('RegisterController', () => {
   it('makes zero network calls for invalid startup configuration', async () => {
     const h = harness(invalid)
-    h.client.mockResolvedValue({ kind: 'success', computerId: 356799 })
+    h.client.mockResolvedValue({
+      kind: 'success',
+      computerId: 356799,
+      daemonUrl: 'http://127.0.0.1:9690',
+    })
     h.controller.listenerReady(9690)
     await tick()
     expect(h.client).not.toHaveBeenCalled()
@@ -60,7 +64,11 @@ describe('RegisterController', () => {
     const h = harness()
     h.client
       .mockResolvedValueOnce({ kind: 'transient', message: 'timeout' })
-      .mockResolvedValueOnce({ kind: 'success', computerId: 356799 })
+      .mockResolvedValueOnce({
+        kind: 'success',
+        computerId: 356799,
+        daemonUrl: 'http://127.0.0.1:9690',
+      })
     h.controller.listenerReady(9690)
     await tick()
     expect(h.sleeps[0]?.ms).toBe(500)
@@ -93,6 +101,20 @@ describe('RegisterController', () => {
     await tick()
     expect(h.controller.snapshot().state).toBe('deleted')
     expect(h.stop).toHaveBeenCalledTimes(2)
+  })
+
+  it('enters terminal superseded and drains runtimes once', async () => {
+    const h = harness()
+    h.client.mockResolvedValue({
+      kind: 'superseded',
+      code: 'DaemonInstanceSuperseded',
+      message: 'another instance is current',
+    })
+    h.controller.listenerReady(9690)
+    await tick()
+    expect(h.controller.snapshot().state).toBe('superseded')
+    expect(h.stop).toHaveBeenCalledOnce()
+    expect(h.sleeps).toHaveLength(0)
   })
 })
 

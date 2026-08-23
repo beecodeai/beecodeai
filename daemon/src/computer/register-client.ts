@@ -26,6 +26,7 @@ interface RegisterResponse {
   status: number
   contentType: string
   text: string
+  daemonUrl: string
 }
 
 function sourceAddressForServer(url: URL, signal: AbortSignal): Promise<string> {
@@ -54,6 +55,7 @@ async function sendRegisterRequest(
   const hostname = url.hostname.replace(/^\[|\]$/g, '')
   const family = isIP(hostname) || 4
   const localAddress = await sourceAddressForServer(url, signal)
+  const daemonUrl = daemonUrlForSource(localAddress, listenPort)
   const request = url.protocol === 'https:' ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
     const req = request(
@@ -78,6 +80,7 @@ async function sendRegisterRequest(
               ? (response.headers['content-type'][0] ?? '')
               : (response.headers['content-type'] ?? ''),
             text: Buffer.concat(chunks).toString(),
+            daemonUrl,
           }),
         )
         response.on('error', reject)
@@ -88,7 +91,7 @@ async function sendRegisterRequest(
       JSON.stringify({
         computerId: config.computerId,
         instanceId,
-        daemonUrl: daemonUrlForSource(localAddress, listenPort),
+        daemonUrl,
       }),
     )
   })
@@ -124,7 +127,11 @@ export async function registerComputer(
       }
     const parsed = successSchema.safeParse(json)
     if (parsed.success && parsed.data.computerId === config.computerId)
-      return { kind: 'success', computerId: parsed.data.computerId }
+      return {
+        kind: 'success',
+        computerId: parsed.data.computerId,
+        daemonUrl: response.daemonUrl,
+      }
     return {
       kind: 'transient',
       status: response.status,
@@ -136,9 +143,16 @@ export async function registerComputer(
     : { success: false as const }
   if (parsed.success && parsed.data.code === 'ComputerDeleted')
     return { kind: 'deleted', code: 'ComputerDeleted', message: parsed.data.message }
+  if (parsed.success && parsed.data.code === 'DaemonInstanceSuperseded')
+    return {
+      kind: 'superseded',
+      code: 'DaemonInstanceSuperseded',
+      message: parsed.data.message,
+    }
   if (
     parsed.success &&
-    (parsed.data.code === 'EndpointUnreachable' || parsed.data.code === 'DaemonInstanceSuperseded')
+    (parsed.data.code === 'EndpointUnreachable' ||
+      parsed.data.code === 'DaemonRegistrationConflict')
   )
     return {
       kind: 'transient',

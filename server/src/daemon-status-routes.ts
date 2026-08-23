@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { IdSchema, parse, type Register } from './business-shared.js'
+import { DaemonRegistrationSchema, ensureHeartbeatRegistration } from './computer-registration.js'
 import type { RpcHandler } from './rpc.js'
 
 const observedStatus = z.enum([
@@ -12,11 +13,9 @@ const observedStatus = z.enum([
   'failed',
 ])
 
-const report: RpcHandler = async (ctx, raw) => {
+const heartbeat: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z.object({
-      computerId: IdSchema,
-      instanceId: z.string().min(1).max(200),
+    DaemonRegistrationSchema.extend({
       reportSeq: z.number().int().positive().safe(),
       sessions: z.array(
         z.object({
@@ -27,9 +26,10 @@ const report: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
+  await ensureHeartbeatRegistration(ctx, p)
   await ctx.deps.statusProjector.applyReport(p)
   return { status: 'acknowledged', reportSeq: p.reportSeq }
 }
 export function registerDaemonStatusRoutes(r: Register) {
-  r('daemon/computer/reportStatus', report)
+  r('daemon/computer/heartbeat', heartbeat)
 }
