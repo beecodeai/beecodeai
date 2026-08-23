@@ -49,7 +49,9 @@ export class SearchOutboxWorker {
       await Promise.all(prepared.map((item) => this.complete(item.work)))
     } catch (error) {
       if (error instanceof MeilisearchError && error.explicitTaskFailure) {
-        for (const item of prepared) {
+        for (let index = 0; index < prepared.length; index += 1) {
+          const item = prepared[index]
+          if (!item) continue
           if (!item.document) {
             await this.complete(item.work)
             continue
@@ -58,7 +60,14 @@ export class SearchOutboxWorker {
             await this.writer.addDocuments('tasks', [item.document])
             await this.complete(item.work)
           } catch (itemError) {
-            await this.fail(item.work, errorCode(itemError))
+            const code = errorCode(itemError)
+            await this.fail(item.work, code)
+            if (!(itemError instanceof MeilisearchError && itemError.explicitTaskFailure)) {
+              await Promise.all(
+                prepared.slice(index + 1).map((remaining) => this.fail(remaining.work, code)),
+              )
+              break
+            }
           }
         }
       } else {

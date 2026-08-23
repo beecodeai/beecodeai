@@ -67,16 +67,18 @@ class FakeSearchClient implements SearchIndexClient {
   calls: Array<{ name: string; value?: unknown }> = []
   activeExists = true
   failAdd = false
+  existingIndexes = new Set<string>()
 
   async search(): Promise<MeilisearchSearchResult> {
     return { hits: [], estimatedTotalHits: 0 }
   }
   async indexExists(indexUid: string): Promise<boolean> {
     this.calls.push({ name: 'exists', value: indexUid })
-    return indexUid === 'tasks' ? this.activeExists : false
+    return indexUid === 'tasks' ? this.activeExists : this.existingIndexes.has(indexUid)
   }
   async createIndex(indexUid: string): Promise<number> {
     this.calls.push({ name: 'create', value: indexUid })
+    this.existingIndexes.add(indexUid)
     return 1
   }
   async updateSettings(indexUid: string): Promise<number> {
@@ -94,6 +96,7 @@ class FakeSearchClient implements SearchIndexClient {
   }
   async deleteIndex(indexUid: string): Promise<number> {
     this.calls.push({ name: 'delete', value: indexUid })
+    this.existingIndexes.delete(indexUid)
     return 5
   }
   async status() {
@@ -171,8 +174,32 @@ describe('search index rebuild', () => {
     await search.processOnce()
 
     expect(client.calls.some((call) => call.name === 'swap')).toBe(false)
+    expect(client.calls).toContainEqual({ name: 'delete', value: 'tasks_build_1' })
     expect(await target.database.orm.select().from(searchRebuilds)).toMatchObject([
       { status: 'failed', lastError: 'rebuild_failed', finishedAt: 100 },
     ])
+  })
+
+  it('cleans build indexes left by earlier rebuild operations before starting', async () => {
+    const target = await database()
+    await target.database.orm.insert(searchRebuilds).values({
+      status: 'failed',
+      totalTasks: 2,
+      processedTasks: 1,
+      indexedDocuments: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      finishedAt: 1,
+      lastError: 'rebuild_failed',
+    })
+    const client = new FakeSearchClient()
+    client.existingIndexes.add('tasks_build_1')
+    const search = service(target, client)
+
+    const operation = await search.requestRebuild()
+    await search.processOnce()
+
+    expect(operation.id).toBe(2)
+    expect(client.calls).toContainEqual({ name: 'delete', value: 'tasks_build_1' })
   })
 })

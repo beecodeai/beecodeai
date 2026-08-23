@@ -144,4 +144,35 @@ describe('search outbox worker', () => {
       { kind: 'event', sourceId: 1, attempts: 1, availableAt: 1_100, lastError: 'unavailable' },
     ])
   })
+
+  it('stops per-document isolation after a transport failure and backs off the remainder', async () => {
+    const target = await database()
+    await target.database.orm.insert(tasks).values({
+      id: 2,
+      repoId: 1,
+      title: 'Second task',
+      status: 'open',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    await target.database.orm.insert(searchOutbox).values([
+      { kind: 'task', sourceId: 1, availableAt: 1, createdAt: 1 },
+      { kind: 'task', sourceId: 2, availableAt: 1, createdAt: 2 },
+      { kind: 'event', sourceId: 1, availableAt: 1, createdAt: 3 },
+    ])
+    const client = writer(async (_indexUid, documents) => {
+      if (documents.length > 1) throw new MeilisearchError('invalid_document', 'batch failed', true)
+      throw new MeilisearchError('unavailable', 'offline')
+    })
+    const worker = new SearchOutboxWorker(target.database.orm, client, { now: () => 100 })
+
+    expect(await worker.processOnce()).toBe(3)
+
+    expect(client.calls).toHaveLength(2)
+    expect(await target.database.orm.select().from(searchOutbox)).toMatchObject([
+      { attempts: 1, availableAt: 1_100, lastError: 'unavailable' },
+      { attempts: 1, availableAt: 1_100, lastError: 'unavailable' },
+      { attempts: 1, availableAt: 1_100, lastError: 'unavailable' },
+    ])
+  })
 })

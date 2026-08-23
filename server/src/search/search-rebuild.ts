@@ -12,6 +12,21 @@ export async function runSearchRebuild(
 ): Promise<void> {
   const buildIndex = `tasks_build_${operation.id}`
   try {
+    const historicalOperations = await db
+      .select({ id: searchRebuilds.id })
+      .from(searchRebuilds)
+      .where(ne(searchRebuilds.id, operation.id))
+    for (const historical of historicalOperations) {
+      const staleIndex = `tasks_build_${historical.id}`
+      try {
+        if (await client.indexExists(staleIndex)) await client.deleteIndex(staleIndex)
+      } catch {
+        console.error('[search] stale index cleanup failed', {
+          operationId: historical.id,
+          code: 'index_cleanup_failed',
+        })
+      }
+    }
     await db
       .update(searchRebuilds)
       .set({ status: 'running', phase: 'bulk', startedAt: now(), updatedAt: now() })
@@ -121,6 +136,14 @@ export async function runSearchRebuild(
       })
     }
   } catch {
+    try {
+      if (await client.indexExists(buildIndex)) await client.deleteIndex(buildIndex)
+    } catch {
+      console.error('[search] failed build cleanup failed', {
+        operationId: operation.id,
+        code: 'index_cleanup_failed',
+      })
+    }
     await db
       .update(searchRebuilds)
       .set({
