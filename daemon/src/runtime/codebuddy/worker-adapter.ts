@@ -8,7 +8,6 @@ import {
 } from '@tencent-ai/agent-sdk'
 import { v7 } from 'uuid'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
-import { resolveExternalProduct } from '../external-product'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -44,12 +43,10 @@ export async function createCodeBuddyWorkerSession(
   const runtimeEnv = {
     ...stripCodeBuddyProviderEnv(config.runtimeEnv),
   }
-  const product = await resolveExternalProduct('codebuddy')
-  if (!product) {
-    throw new Error('CodeBuddy is unavailable: codebuddy is not installed or could not be started')
-  }
+  if (!config.runtimeExecutable)
+    throw new Error('CodeBuddy Worker start config is missing runtimeExecutable')
   if (!config.sessionDir) throw new Error('CodeBuddy Worker start config is missing sessionDir')
-  const executable = createCodeBuddyExecutableAlias(product.executable, config.sessionDir)
+  const executable = createCodeBuddyExecutableAlias(config.runtimeExecutable, config.sessionDir)
   const extraArgs: Options['extraArgs'] = isBuiltin
     ? undefined
     : {

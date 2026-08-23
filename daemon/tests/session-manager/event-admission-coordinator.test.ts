@@ -75,7 +75,12 @@ describe('EventAdmissionCoordinator', () => {
       fetchPage: async (request) =>
         request.afterEventId === 0
           ? {
-              items: [comment(1, '[a](mention://attachment/20260813/a.txt) `mention://attachment/ignored`')],
+              items: [
+                comment(
+                  1,
+                  '[a](mention://attachment/20260813/a.txt) `mention://attachment/ignored`',
+                ),
+              ],
               readThroughEventId: 1,
               hasMore: false,
             }
@@ -247,18 +252,32 @@ describe('EventAdmissionCoordinator', () => {
     const invalidResults = [
       [],
       [
-        { ref: 'mention://attachment/date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
+        {
+          ref: 'mention://attachment/date/a',
+          path: join(root, String(1013), 'uploads', 'date', 'a'),
+        },
         {
           ref: 'mention://attachment/date/extra',
           path: join(root, String(335153), 'uploads', 'date', 'extra'),
         },
       ],
       [
-        { ref: 'mention://attachment/date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
-        { ref: 'mention://attachment/date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
+        {
+          ref: 'mention://attachment/date/a',
+          path: join(root, String(1013), 'uploads', 'date', 'a'),
+        },
+        {
+          ref: 'mention://attachment/date/a',
+          path: join(root, String(1013), 'uploads', 'date', 'a'),
+        },
       ],
       [{ ref: 'mention://attachment/date/a', path: join(root, 'outside', 'a') }],
-      [{ ref: 'mention://attachment/date/a', path: join(root, String(1014), 'uploads', 'date', 'a') }],
+      [
+        {
+          ref: 'mention://attachment/date/a',
+          path: join(root, String(1014), 'uploads', 'date', 'a'),
+        },
+      ],
       [
         {
           ref: 'mention://attachment/date/a',

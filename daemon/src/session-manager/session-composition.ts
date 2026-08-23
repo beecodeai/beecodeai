@@ -582,17 +582,15 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       return result
     },
     resolveMessageStorePath: async (sessionId, activeRelationship) => {
-      const context = await configuredClient(options).getExecutionContext(
-        activeRelationship ?? { sessionId: sessionId },
-      )
+      const binding = await configuredClient(options).getSessionBinding(sessionId)
       if (activeRelationship) {
         if (
-          context.session.taskId !== activeRelationship.taskId ||
-          context.session.agentId !== activeRelationship.agentId
+          binding.taskId !== activeRelationship.taskId ||
+          binding.agentId !== activeRelationship.agentId
         )
-          throw new Error(`execution context relationship mismatch for session ${sessionId}`)
+          throw new Error(`Session binding relationship mismatch for session ${sessionId}`)
       }
-      return join(taskSessionsDir(context.session.taskId), `${sessionId}.sqlite`)
+      return join(taskSessionsDir(binding.taskId), `${sessionId}.sqlite`)
     },
   })
   return { manager }

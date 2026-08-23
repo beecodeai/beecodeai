@@ -10,6 +10,7 @@ import { type AgentContext, buildSystemPrompt } from '../../services/system-prom
 import { taskSessionsDir, taskSessionWrappersDir } from '../../services/task-paths'
 import { WORKER_INITIALIZATION_TIMEOUT_MS } from '../../services/worker-initialization'
 import type { SessionRegistry } from '../../session/registry'
+import { resolveExternalProduct } from '../external-product'
 import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
 import { piSessionDir, resolvePiModel } from '../pi/config'
 import { spawnWorkerProcessTree } from './process-tree'
@@ -129,6 +130,20 @@ export async function createRuntimeWorkerSession(
   const definition = RUNTIME_WORKER_DEFINITIONS[runtimeType]
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
   const baseStartConfig = definition.buildStartConfig(options, messageStorePath)
+  const loginEnvironment = await getAgentWorkdirLoginEnvironment(
+    options.taskId,
+    options.agentId,
+    options.workdir,
+  )
+  const runtimeProduct =
+    runtimeType === 'codebuddy'
+      ? await resolveExternalProduct('codebuddy', {
+          cwd: options.workdir,
+          resolvedEnv: loginEnvironment,
+        })
+      : undefined
+  if (runtimeType === 'codebuddy' && !runtimeProduct)
+    throw new Error('CodeBuddy is unavailable: codebuddy is not installed or could not be started')
   const daemonDataDir = getBeecodeaiDir()
   const self = resolveSelfInvocation()
   const controlContext = {
@@ -136,6 +151,7 @@ export async function createRuntimeWorkerSession(
     daemonUrl: daemonCallbackBaseUrl,
     cliBinDir: dirname(self.executable),
     wrappersDir: taskSessionWrappersDir(options.taskId, options.sessionId),
+    ...(runtimeProduct ? { runtimeExecutable: runtimeProduct.executable } : {}),
     ...(runtimeType === 'opencode'
       ? { opencodeConfigDir: join(daemonDataDir, 'opencode-v2-configs', String(options.sessionId)) }
       : {}),
@@ -156,11 +172,6 @@ export async function createRuntimeWorkerSession(
       argsPrefix: self.argsPrefix,
     },
   })
-  const loginEnvironment = await getAgentWorkdirLoginEnvironment(
-    options.taskId,
-    options.agentId,
-    options.workdir,
-  )
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     startConfig,
