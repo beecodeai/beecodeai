@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RuntimeResourceScope } from '../../resources/interface'
+import { NoopResourceScope } from '../../resources/noop-scope'
 import { getResourceGuard } from '../../resources/resource-guard-singleton'
 import { SessionMessageReader } from '../../session/message-store/sqlite-store'
 import { SessionRegistry } from '../../session/registry'
@@ -256,6 +257,11 @@ export class RuntimeVerificationHost {
       },
       forceKill: async () => {
         if (!this.activeSessions.has(sessionId)) return
+        if (scope instanceof NoopResourceScope) {
+          throw new Error(
+            `Runtime fault injection unavailable: resource scope degraded (${scope.fallbackReason})`,
+          )
+        }
         await scope.kill()
         if (!(await scope.waitUntilEmpty(10_000))) {
           throw new Error(`Runtime process scope did not empty for session ${sessionId}`)

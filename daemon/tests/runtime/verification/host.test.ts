@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { NoopResourceScope } from '../../../src/resources/noop-scope'
 import { RuntimeVerificationHost } from '../../../src/runtime/verification/host'
 import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
 
@@ -116,6 +117,43 @@ describe('Runtime verification host', () => {
     expect(kill).toHaveBeenCalledOnce()
     expect(waitUntilEmpty).toHaveBeenCalledWith(10_000)
     expect(closeRegistry).toHaveBeenCalledWith(session.sessionId)
+  })
+
+  it('rejects fault injection immediately when the resource scope is degraded', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'pi',
+      providerConfig: { label: 'test', model: 'model', env: {} },
+      allocateId: (() => {
+        let nextId = 225
+        return () => nextId++
+      })(),
+      registry: {
+        registerOpening: vi.fn(),
+        publishWorker: vi.fn(),
+        close: vi.fn(async () => undefined),
+        discardOpening: vi.fn(),
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(async (sessionId) => new NoopResourceScope(sessionId, 'not-delegated')),
+      workerFactory: vi.fn(async (options: { sessionId: number }) => ({
+        handle: { runtimeSessionId: `runtime-${options.sessionId}` } as never,
+        messageStorePath: join(root, `${options.sessionId}.sqlite`),
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      })) as never,
+      unregisterScope: vi.fn(),
+    })
+
+    const session = await host.openSession(host.createCaseWorkspace('resume-contract', 'nonce'))
+
+    await expect(session.forceKill()).rejects.toThrow(
+      'Runtime fault injection unavailable: resource scope degraded (not-delegated)',
+    )
+    await host.dispose()
   })
 
   it('reports close failures during disposal and still disposes host resources', async () => {
