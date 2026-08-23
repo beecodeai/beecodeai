@@ -58,6 +58,9 @@ let repos = acceptance
   : []
 let taskSession = acceptance
 let taskSearch = false
+let searchManagement = false
+let searchManagementState = 'normal'
+let searchRebuildFailed = false
 let sessionVisuals = false
 let gooseMessages = false
 let taskEventVersion = 1
@@ -328,6 +331,9 @@ const server = http
       repos = []
       taskSession = false
       taskSearch = false
+      searchManagement = false
+      searchManagementState = 'normal'
+      searchRebuildFailed = false
       sessionVisuals = false
       gooseMessages = false
       taskEventVersion = 1
@@ -471,6 +477,12 @@ const server = http
           updatedAt: 1,
         },
       ]
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/search-management') {
+      searchManagement = true
+      searchManagementState = String(params.state ?? 'normal')
+      searchRebuildFailed = Boolean(params.rebuildFailed)
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/goose-messages') {
@@ -687,6 +699,64 @@ const server = http
     if (req.url === '/api/computer/delete') {
       computer = { ...computer, deletedAt: Date.now() }
       return send(res, 200, { deleted: true })
+    }
+
+    if (searchManagement && req.url === '/api/search/status') {
+      const rebuilding = searchManagementState === 'rebuilding'
+      const failed = searchRebuildFailed
+      return send(res, 200, {
+        state: searchManagementState,
+        meilisearch: {
+          available: searchManagementState !== 'unavailable',
+          version: searchManagementState === 'unavailable' ? null : '1.53.1',
+          activeIndex: searchManagementState !== 'unavailable',
+          documentCount: searchManagementState === 'unavailable' ? 0 : 64_382,
+        },
+        outbox: {
+          pendingDocuments: searchManagementState === 'degraded' ? 27 : rebuilding ? 12 : 0,
+          oldestPendingAt:
+            searchManagementState === 'degraded'
+              ? Date.now() - 120_000
+              : rebuilding
+                ? Date.now() - 15_000
+                : null,
+          failedDocuments: searchManagementState === 'degraded' ? 2 : 0,
+          lastError: searchManagementState === 'degraded' ? 'document_too_large' : null,
+        },
+        rebuild:
+          rebuilding || failed
+            ? {
+                id: 7,
+                status: failed ? 'failed' : 'running',
+                phase: failed ? 'bulk' : 'bulk',
+                totalTasks: 1_838,
+                processedTasks: failed ? 614 : 920,
+                indexedDocuments: failed ? 8_104 : 31_422,
+                createdAt: Date.now() - 60_000,
+                updatedAt: Date.now() - 1_000,
+                startedAt: Date.now() - 55_000,
+                finishedAt: failed ? Date.now() - 5_000 : null,
+                lastError: failed ? 'batch_rejected' : null,
+              }
+            : null,
+      })
+    }
+    if (searchManagement && req.url === '/api/search/rebuild') {
+      searchManagementState = 'rebuilding'
+      searchRebuildFailed = false
+      return send(res, 200, {
+        id: 8,
+        status: 'queued',
+        phase: null,
+        totalTasks: 0,
+        processedTasks: 0,
+        indexedDocuments: 0,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        startedAt: null,
+        finishedAt: null,
+        lastError: null,
+      })
     }
 
     if (acceptance && req.url === '/api/task/list') {

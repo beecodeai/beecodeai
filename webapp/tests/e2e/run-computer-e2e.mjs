@@ -73,6 +73,7 @@ try {
       'tests/e2e/ownership.spec.ts',
       'tests/e2e/task-session.spec.ts',
       'tests/e2e/task-search.spec.ts',
+      'tests/e2e/search-management.spec.ts',
       'tests/e2e/session-state-visuals.spec.ts',
       'tests/e2e/goose-message-consistency.spec.ts',
       'tests/e2e/markdown-typography.spec.ts',

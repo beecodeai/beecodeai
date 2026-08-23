@@ -265,6 +265,11 @@ export type {
   RuntimeModelInfo,
 } from './runtime-api'
 export type {
+  SearchRebuildOperation,
+  SearchRebuildPhase,
+  SearchRebuildStatus,
+  SearchState,
+  SearchStatusResponse,
   SearchText,
   SearchTextPart,
   TaskSearchItem,

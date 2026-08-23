@@ -22,6 +22,7 @@ import { ProviderEdit } from './pages/providers/edit'
 import { RepoCreate } from './pages/repos/create'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
+import { SearchManagementPage } from './pages/search-management'
 import { TabsLayout } from './pages/tabs-layout'
 import { TaskCreate } from './pages/tasks/create'
 import { TaskDetail } from './pages/tasks/detail'
@@ -66,6 +67,7 @@ export function ProductRoutes() {
       <Route path="/computers/:computerId" element={<ComputerDetail />} />
       <Route path="/resources" element={<ResourcesHome />} />
       <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
+      <Route path="/search-service" element={<SearchManagementPage />} />
       <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   )
