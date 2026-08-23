@@ -19,8 +19,8 @@ describe('Codex managed Worker production boundary', () => {
   })
 
   it('loads the Codex client only behind the dynamically imported Worker adapter', () => {
-    const entryAdapter = readFileSync(
-      new URL('../../src/runtime/worker/worker-entry-adapter.ts', import.meta.url),
+    const definitions = readFileSync(
+      new URL('../../src/runtime/worker/runtime-worker-definition.ts', import.meta.url),
       'utf8',
     )
     const daemonSources = [
@@ -31,7 +31,7 @@ describe('Codex managed Worker production boundary', () => {
       ),
     ].join('\n')
 
-    expect(entryAdapter).toContain("await import('../codex/worker-adapter')")
+    expect(definitions).toContain("await import('../codex/worker-adapter')")
     expect(daemonSources).not.toContain("from 'codex-app-server-client'")
     expect(daemonSources).not.toContain("from './runtime/codex/CodexRuntime'")
   })

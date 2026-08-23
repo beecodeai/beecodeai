@@ -1,0 +1,179 @@
+import { RuntimeWorkerResumeInvalidError } from '../worker/worker-protocol'
+import type {
+  RuntimeVerificationCaseWorkspace,
+  RuntimeVerificationHost,
+  RuntimeVerificationSession,
+} from './host'
+import { waitForRuntimeVerificationMessages } from './message-observer'
+import { acceptedPrompt, waitForCompletedToken } from './scenario-support'
+
+interface ResumeScenarioResult {
+  readonly valid: {
+    readonly originalSessionId: number
+    readonly resumedSessionId: number
+    readonly runtimeSessionId: string
+    readonly remembered: true
+  }
+  readonly invalid: { readonly reason: 'not_found'; readonly residueClean: true }
+  readonly cleanupSessions: readonly RuntimeVerificationSession[]
+}
+
+export class RuntimeVerificationResumeScenarioFailure extends Error {
+  constructor(
+    readonly cause: unknown,
+    readonly cleanupSessions: readonly RuntimeVerificationSession[],
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    this.name = 'RuntimeVerificationResumeScenarioFailure'
+  }
+}
+
+export async function runResumeScenario(options: {
+  readonly host: Pick<RuntimeVerificationHost, 'openSession' | 'openSessionAttempt'>
+  readonly workspace: RuntimeVerificationCaseWorkspace
+  readonly nonce: string
+  readonly timeoutMs: number
+}): Promise<ResumeScenarioResult> {
+  let first: RuntimeVerificationSession | undefined
+  let resumed: RuntimeVerificationSession | undefined
+  let result: ResumeScenarioResult | undefined
+  let scenarioError: unknown
+  try {
+    first = await options.host.openSession(options.workspace)
+    const storedToken = `STORED_${options.nonce}`
+    await acceptedPrompt(
+      { session: first, nonce: options.nonce, timeoutMs: options.timeoutMs },
+      {
+        text: `Remember token RESUME_${options.nonce} for later and reply with exactly ${storedToken}.`,
+      },
+      'resume setup prompt',
+    )
+    await waitForCompletedToken(
+      { session: first, nonce: options.nonce, timeoutMs: options.timeoutMs },
+      storedToken,
+      1,
+    )
+    const runtimeSessionId = first.runtimeSessionId
+    await first.forceKill()
+    await waitForRuntimeVerificationMessages({
+      read: first.readMessages,
+      accept: (snapshot) => snapshot.terminals.some((terminal) => terminal.reason === 'dead'),
+      timeoutMs: options.timeoutMs,
+      description: 'dead terminal after Worker crash',
+    })
+
+    resumed = await options.host.openSession(options.workspace, runtimeSessionId)
+    if (
+      resumed.sessionId === first.sessionId ||
+      resumed.taskId !== first.taskId ||
+      resumed.workdir !== first.workdir ||
+      resumed.runtimeSessionId !== runtimeSessionId
+    ) {
+      throw new Error('valid resume did not reuse the same Runtime history and workdir')
+    }
+    const rememberedToken = `RESUME_${options.nonce}`
+    await acceptedPrompt(
+      { session: resumed, nonce: options.nonce, timeoutMs: options.timeoutMs },
+      { text: 'What exact token did I ask you to remember? Reply only with it.' },
+      'resumed history prompt',
+    )
+    await waitForCompletedToken(
+      { session: resumed, nonce: options.nonce, timeoutMs: options.timeoutMs },
+      rememberedToken,
+      1,
+    )
+
+    const invalidAttempt = await options.host.openSessionAttempt(
+      options.workspace,
+      mutateRuntimeSessionId(runtimeSessionId),
+    )
+    if (
+      invalidAttempt.status !== 'failed' ||
+      !(invalidAttempt.error instanceof RuntimeWorkerResumeInvalidError) ||
+      invalidAttempt.error.reason !== 'not_found'
+    ) {
+      throw new Error('invalid resume did not return structured not_found')
+    }
+    const residueClean = Object.values(invalidAttempt.residue).every((value) => value === false)
+    if (!residueClean) {
+      throw new Error(`invalid resume left residue: ${JSON.stringify(invalidAttempt.residue)}`)
+    }
+    result = {
+      valid: {
+        originalSessionId: first.sessionId,
+        resumedSessionId: resumed.sessionId,
+        runtimeSessionId,
+        remembered: true,
+      },
+      invalid: { reason: 'not_found', residueClean: true },
+      cleanupSessions: [first, resumed],
+    }
+  } catch (error) {
+    scenarioError = error
+  }
+
+  const closeErrors: unknown[] = []
+  for (const session of [resumed, first]) {
+    if (!session) continue
+    try {
+      await session.close()
+    } catch (error) {
+      closeErrors.push(error)
+    }
+  }
+  const cleanupSessions = [first, resumed].filter(
+    (session): session is RuntimeVerificationSession => session !== undefined,
+  )
+  if (scenarioError && closeErrors.length > 0) {
+    throw new RuntimeVerificationResumeScenarioFailure(
+      new AggregateError([scenarioError, ...closeErrors], 'resume scenario and cleanup failed'),
+      cleanupSessions,
+    )
+  }
+  if (scenarioError) {
+    throw new RuntimeVerificationResumeScenarioFailure(scenarioError, cleanupSessions)
+  }
+  if (closeErrors.length === 1) {
+    throw new RuntimeVerificationResumeScenarioFailure(closeErrors[0], cleanupSessions)
+  }
+  if (closeErrors.length > 1) {
+    throw new RuntimeVerificationResumeScenarioFailure(
+      new AggregateError(closeErrors, 'resume session cleanup failed'),
+      cleanupSessions,
+    )
+  }
+  if (!result) throw new Error('resume scenario produced no result')
+  return result
+}
+
+export async function runCloseScenario(options: {
+  readonly session: Pick<RuntimeVerificationSession, 'handle' | 'readMessages' | 'close'>
+  readonly nonce: string
+  readonly timeoutMs: number
+}): Promise<{
+  readonly terminalReason: 'closed'
+  readonly storeReadableAfterClose: true
+  readonly cleanupOutcome: ReturnType<RuntimeVerificationSession['handle']['getCleanupOutcome']>
+}> {
+  const token = `CLOSE_${options.nonce}`
+  await acceptedPrompt(options, { text: `Reply with exactly ${token}.` }, 'close setup prompt')
+  await waitForCompletedToken(options, token, 1)
+  await options.session.close()
+  const snapshot = await waitForRuntimeVerificationMessages({
+    read: options.session.readMessages,
+    accept: (current) => current.terminals.some((terminal) => terminal.reason === 'closed'),
+    timeoutMs: options.timeoutMs,
+    description: 'closed terminal in retained store',
+  })
+  return {
+    terminalReason: snapshot.terminals.at(-1)!.reason as 'closed',
+    storeReadableAfterClose: true,
+    cleanupOutcome: options.session.handle.getCleanupOutcome(),
+  }
+}
+
+function mutateRuntimeSessionId(runtimeSessionId: string): string {
+  const last = runtimeSessionId.at(-1)
+  if (!last) throw new Error('Runtime session id is empty')
+  return `${runtimeSessionId.slice(0, -1)}${last === '0' ? '1' : '0'}`
+}

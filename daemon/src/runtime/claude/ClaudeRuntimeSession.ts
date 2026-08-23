@@ -6,7 +6,7 @@
  * prompt() 往 inbox push 即可，mid-turn 注入由 SDK 原生 stdin 常开保证。
  */
 
-import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type {
   IRuntimeSession,
@@ -102,9 +102,33 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
       let receivedCloseResult = false
       let interrupted = false
       let interruptionRaw: unknown = { type: 'interrupted' }
+      let pendingAssistant: SDKMessage | undefined
       try {
         for await (const msg of activeQuery) {
-          const m = msg as { type: string; subtype?: string }
+          const m = msg as { type: string; subtype?: string; message?: { id?: string } }
+          const assistantId = m.type === 'assistant' ? m.message?.id : undefined
+          if (assistantId) {
+            const pendingId = (
+              pendingAssistant as unknown as { message?: { id?: string } } | undefined
+            )?.message?.id
+            if (pendingAssistant) {
+              if (pendingId === assistantId) {
+                yield {
+                  raw: pendingAssistant,
+                  normalized: [],
+                  rawContentType: 'delta_chunk',
+                }
+              } else {
+                yield normalizeClaudeMessage(pendingAssistant)
+              }
+            }
+            pendingAssistant = msg
+            continue
+          }
+          if (pendingAssistant) {
+            yield normalizeClaudeMessage(pendingAssistant)
+            pendingAssistant = undefined
+          }
           if (this._interrupting && m.type === 'result') {
             interrupted = true
             interruptionRaw = msg
@@ -124,8 +148,16 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
             return
           }
         }
+        if (pendingAssistant) {
+          yield normalizeClaudeMessage(pendingAssistant)
+          pendingAssistant = undefined
+        }
         interrupted = this._interrupting
       } catch (error) {
+        if (pendingAssistant) {
+          yield normalizeClaudeMessage(pendingAssistant)
+          pendingAssistant = undefined
+        }
         if (receivedCloseResult && isDuplicateResultExitError(error)) return
         if (this._interrupting && isDuplicateResultExitError(error)) {
           interrupted = true

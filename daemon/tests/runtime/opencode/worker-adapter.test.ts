@@ -9,6 +9,7 @@ const {
   mockCurrentProject,
   mockCreateSession,
   mockGetSession,
+  mockSessionHistory,
   mockGetAgentName,
   mockCreateClient,
   mockSession,
@@ -21,6 +22,7 @@ const {
   mockCurrentProject: vi.fn(),
   mockCreateSession: vi.fn(),
   mockGetSession: vi.fn(),
+  mockSessionHistory: vi.fn(),
   mockGetAgentName: vi.fn(() => 'beecodeai-provider-a'),
   mockCreateClient: vi.fn(),
   mockSession: vi.fn(),
@@ -87,13 +89,16 @@ describe('createOpenCodeWorkerSession', () => {
     mockCreateServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: closeServer })
     mockCreateClient.mockReturnValue({
       project: { current: mockCurrentProject },
-      v2: { session: { create: mockCreateSession, get: mockGetSession } },
+      v2: {
+        session: { create: mockCreateSession, get: mockGetSession, history: mockSessionHistory },
+      },
     })
     mockCurrentProject.mockResolvedValue({
       data: { id: 'remote-project', worktree: workdir, vcs: 'git' },
     })
     mockCreateSession.mockResolvedValue({ data: { data: { id: 'ses-new' } } })
     mockGetSession.mockResolvedValue({ data: { data: { id: 'ses-old' } } })
+    mockSessionHistory.mockResolvedValue({ data: { data: [], hasMore: false } })
     mockSession.mockImplementation(
       class {
         readonly runtimeSessionId: string
@@ -148,6 +153,35 @@ describe('createOpenCodeWorkerSession', () => {
     expect(mockGetSession).toHaveBeenCalledWith({ sessionID: 'ses-old' }, { throwOnError: true })
     expect(mockCreateSession).not.toHaveBeenCalled()
     expect(session.runtimeSessionId).toBe('ses-old')
+  })
+
+  it('starts resumed event streaming after the existing durable history', async () => {
+    mockSessionHistory
+      .mockResolvedValueOnce({
+        data: {
+          data: [{ durable: { seq: 100 } }, { durable: { seq: 101 } }],
+          hasMore: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        data: { data: [{ durable: { seq: 102 } }], hasMore: false },
+      })
+
+    await createOpenCodeWorkerSession({ ...config, runtimeSessionId: 'ses-old' })
+
+    expect(mockSessionHistory).toHaveBeenNthCalledWith(
+      1,
+      { sessionID: 'ses-old', limit: 100 },
+      { throwOnError: true },
+    )
+    expect(mockSessionHistory).toHaveBeenNthCalledWith(
+      2,
+      { sessionID: 'ses-old', limit: 100, after: 101 },
+      { throwOnError: true },
+    )
+    expect(mockSession).toHaveBeenCalledWith(
+      expect.objectContaining({ opencodeSessionId: 'ses-old', eventsAfter: '102' }),
+    )
   })
 
   it.each([
