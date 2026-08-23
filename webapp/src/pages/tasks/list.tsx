@@ -21,6 +21,7 @@ import {
   ListTodo,
   Plus,
   RefreshCw,
+  Search,
   Wifi,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -373,16 +374,30 @@ ${errorDetail || '无详细信息'}`
               </button>
             )}
           </div>
-          {canCreateTask && (
-            <Button
-              variant="primary"
-              size="icon"
-              className="rounded-full"
-              onClick={() => navigate('/home/tasks/create')}
-            >
-              <Plus size={20} />
-            </Button>
-          )}
+          <div className="flex items-center gap-1">
+            {repos.length > 0 && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="搜索任务"
+                className="rounded-full"
+                onClick={() => navigate('/home/search')}
+              >
+                <Search size={20} />
+              </Button>
+            )}
+            {canCreateTask && (
+              <Button
+                variant="primary"
+                size="icon"
+                aria-label="创建任务"
+                className="rounded-full"
+                onClick={() => navigate('/home/tasks/create')}
+              >
+                <Plus size={20} />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 

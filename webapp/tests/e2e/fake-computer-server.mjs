@@ -57,6 +57,7 @@ let repos = acceptance
     ]
   : []
 let taskSession = acceptance
+let taskSearch = false
 let sessionVisuals = false
 let gooseMessages = false
 let taskEventVersion = 1
@@ -326,6 +327,7 @@ const server = http
       agents = []
       repos = []
       taskSession = false
+      taskSearch = false
       sessionVisuals = false
       gooseMessages = false
       taskEventVersion = 1
@@ -426,6 +428,44 @@ const server = http
           repoType: 'local_path',
           computerId: 1,
           localPath: '/srv/repo',
+          credentialIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/task-search') {
+      taskSearch = true
+      agents = [
+        {
+          id: 61,
+          computerId: 1,
+          name: 'Search Agent',
+          runtimeType: 'claude',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]
+      repos = [
+        {
+          id: 71,
+          name: 'BeeCodeAI',
+          repoType: 'git',
+          computerId: null,
+          gitUrl: 'git@example/search.git',
+          branch: 'main',
+          credentialIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 72,
+          name: 'Docs',
+          repoType: 'git',
+          computerId: null,
+          gitUrl: 'git@example/docs.git',
+          branch: 'main',
           credentialIds: [],
           createdAt: 1,
           updatedAt: 1,
@@ -673,6 +713,26 @@ const server = http
         ],
       })
     }
+    if (taskSearch && req.url === '/api/task/list') {
+      return send(res, 200, {
+        items: Array.from({ length: 11 }, (_, index) => ({
+          id: 7101 + index,
+          repoId: index === 10 ? 72 : 71,
+          title: `搜索结果任务 ${index + 1}`,
+          status: 'open',
+          agentIds: [61],
+          pausedAgentIds: [],
+          executorAgentId: 61,
+          reviewerAgentId: null,
+          workflowStage: 'developing',
+          privilegedMode: false,
+          lastEventId: null,
+          createdAt: 1,
+          updatedAt: 1_700_000_000_000 + index,
+          closedAt: null,
+        })),
+      })
+    }
     if (sessionVisuals && req.url === '/api/task/list') {
       return send(res, 200, { items: [visualTask()] })
     }
@@ -697,6 +757,56 @@ const server = http
       })
     }
     if (req.url === '/api/task/list') return send(res, 200, { items: [] })
+    if (taskSearch && req.url === '/api/task/search') {
+      const allowedRepoIds = Array.isArray(params.repoIds) ? params.repoIds : [71, 72]
+      const page =
+        params.offset === 10 || (allowedRepoIds.length === 1 && allowedRepoIds[0] === 72)
+          ? [10]
+          : Array.from({ length: 10 }, (_, index) => index)
+      const items = page
+        .filter((index) => allowedRepoIds.includes(index === 10 ? 72 : 71))
+        .map((index) => ({
+          task: {
+            id: 7101 + index,
+            title: `搜索结果任务 ${index + 1}`,
+            repoId: index === 10 ? 72 : 71,
+            repoName: index === 10 ? 'Docs' : 'BeeCodeAI',
+            status: 'open',
+            updatedAt: 1_700_000_000_000 + index,
+          },
+          match: {
+            parts: [
+              { text: '包含 ', highlighted: false },
+              { text: String(params.query), highlighted: true },
+              { text: ' 的事件正文', highlighted: false },
+            ],
+          },
+        }))
+      return send(res, 200, {
+        items,
+        nextOffset: params.offset === 10 || allowedRepoIds.length === 1 ? null : 10,
+      })
+    }
+    if (taskSearch && req.url === '/api/task/get') {
+      const index = Number(params.id) - 7101
+      return send(res, 200, {
+        id: Number(params.id),
+        repoId: index === 10 ? 72 : 71,
+        title: `搜索结果任务 ${index + 1}`,
+        status: 'open',
+        agentIds: [61],
+        pausedAgentIds: [],
+        executorAgentId: 61,
+        reviewerAgentId: null,
+        workflowStage: 'developing',
+        privilegedMode: false,
+        lastEventId: null,
+        createdAt: 1,
+        updatedAt: 1_700_000_000_000 + index,
+        closedAt: null,
+      })
+    }
+    if (taskSearch && req.url === '/api/task/getEvents') return send(res, 200, { items: [] })
     if (acceptance && req.url === '/api/task/get' && params.id === 601) {
       return send(res, 200, {
         id: 601,

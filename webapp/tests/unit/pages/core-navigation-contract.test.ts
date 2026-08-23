@@ -16,7 +16,7 @@ describe('APK core route parent contracts', () => {
       ['src/pages/agents/list.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/agents/detail.tsx', 'backButton="/agents"'],
       ['src/pages/memories/management.tsx', 'backButton={'],
-      ['src/components/tasks/task-detail-header.tsx', "navigate('/home')"],
+      ['src/components/tasks/task-detail-header.tsx', "backTarget = '/home'"],
     ])
     for (const [path, contract] of contracts) expect(source(path), path).toContain(contract)
   })

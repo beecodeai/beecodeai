@@ -265,6 +265,13 @@ export type {
   RuntimeModelInfo,
 } from './runtime-api'
 export type {
+  SearchText,
+  SearchTextPart,
+  TaskSearchItem,
+  TaskSearchRequest,
+  TaskSearchResponse,
+} from './search-api'
+export type {
   CreateTaskParams,
   TaskResponse,
   UpdateTaskParams,

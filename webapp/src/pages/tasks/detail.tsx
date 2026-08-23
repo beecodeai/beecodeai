@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import type { VirtuosoHandle } from 'react-virtuoso'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
@@ -27,6 +27,11 @@ export function TaskDetail() {
   const { id: idParam } = useParams<{ id: string }>()
   const id = parseTaskIdParam(idParam)
   const navigate = useNavigate()
+  const location = useLocation()
+  const backTarget =
+    (location.state as { returnTo?: unknown } | null)?.returnTo === '/home/search'
+      ? '/home/search'
+      : '/home'
 
   const {
     tasks,
@@ -222,6 +227,7 @@ export function TaskDetail() {
             <TaskDetailHeader
               task={task}
               repoName={repoName}
+              backTarget={backTarget}
               onClick={() => setDetailSheetOpen(true)}
             />
             <AgentButtonRow taskId={id ?? 0} onAgentClick={handleAgentClick} />
