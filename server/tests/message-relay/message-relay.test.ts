@@ -246,6 +246,42 @@ describe('message relay', () => {
     ])
     expect(got.filter((frame) => frame.type === 'subscribe-response')).toHaveLength(1)
   })
+  it('reconnects after a closed Runtime while active and stops on dead when desired ended', async () => {
+    const requests: unknown[] = []
+    const endpoint = await fake(async (req, res) => {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      requests.push(JSON.parse(Buffer.concat(chunks).toString()))
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      if (requests.length === 1) {
+        res.end(terminalSse(2))
+        return
+      }
+      await target.client.query(
+        `UPDATE "sessions" SET "desiredState"='ended', "desiredReason"='close', "desiredEndedAt"=2 WHERE "id"=1`,
+      )
+      res.end(`${sse(3, 'after recovery')}${deadTerminalSse(4)}`)
+    })
+    await fixture(endpoint)
+    const ws = await connect(),
+      got = frames(ws)
+    ws.send(
+      JSON.stringify({
+        type: 'subscribe',
+        requestId: 'runtime-recovery',
+        sessionId: 1,
+        lastSeq: 0,
+      }),
+    )
+    await waitFor(() => got.some((frame) => (frame.event as { seq?: number })?.seq === 4))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+
+    expect(requests).toEqual([
+      { sessionId: 1, afterSeq: 0 },
+      { sessionId: 1, afterSeq: 2 },
+    ])
+    expect(got.filter((frame) => frame.type === 'subscribe-response')).toHaveLength(1)
+  })
   it('preserves known and unknown event extensions while enforcing relay identity', async () => {
     const endpoint = await fake(async (req, res) => {
       for await (const _ of req) {

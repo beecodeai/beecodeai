@@ -25,7 +25,11 @@ function makeHandle(): RuntimeSessionHandle {
   }
 }
 
-function setup(handle = makeHandle(), registry = new SessionRegistry({ idleTimeoutMs: 0 })) {
+function setup(
+  handle = makeHandle(),
+  registry = new SessionRegistry({ idleTimeoutMs: 0 }),
+  workerInstanceId?: string,
+) {
   const dir = mkdtempSync(join(tmpdir(), 'worker-projection-'))
   dirs.push(dir)
   const storePath = join(dir, 'session.sqlite')
@@ -39,6 +43,7 @@ function setup(handle = makeHandle(), registry = new SessionRegistry({ idleTimeo
     runtimeType: 'pi',
     runtimeSession: handle,
     messageStorePath: storePath,
+    workerInstanceId,
   })
   return { registry, entry, writer }
 }
@@ -369,6 +374,108 @@ describe('Pi Worker committed message projection', () => {
         code: 'RUNTIME_WORKER_EXITED',
       }),
     ])
+  })
+
+  it('does not append a second failure terminal when the same Worker already committed one', () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const { entry, writer } = setup(makeHandle(), registry, 'worker-instance-1')
+    const storePath = entry.messageStorePath!
+    writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'session-terminal',
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_EXITED',
+          message: 'worker exited',
+          workerInstanceId: 'worker-instance-1',
+        }),
+      },
+      [
+        {
+          runtimeType: 'pi',
+          kind: 'normalized',
+          contentType: 'session_terminated',
+          refSeq: null,
+          content: JSON.stringify({
+            reason: 'dead',
+            code: 'RUNTIME_WORKER_EXITED',
+            message: 'worker exited',
+          }),
+        },
+      ],
+    )
+    writer.close()
+    entry.projector!.projectRemaining = vi.fn()
+
+    registry.failWorkerSession(335153, new Error('worker exited'), 'worker-instance-1')
+
+    const reader = new SessionMessageReader(335153, storePath)
+    const terminals = reader
+      .listAfter(0, reader.maxSeq())
+      .filter((message) => message.kind === 'raw' && message.contentType === 'control_fact')
+      .filter(
+        (message) =>
+          typeof message.content === 'object' &&
+          message.content !== null &&
+          (message.content as { type?: unknown }).type === 'session-terminal',
+      )
+    reader.close()
+    expect(terminals).toHaveLength(1)
+  })
+
+  it('does not append a second failure terminal after the Worker terminal was already projected', () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const { entry, writer } = setup(makeHandle(), registry, 'worker-instance-1')
+    const storePath = entry.messageStorePath!
+    writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'session-terminal',
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_EXITED',
+          message: 'worker exited',
+          workerInstanceId: 'worker-instance-1',
+        }),
+      },
+      [
+        {
+          runtimeType: 'pi',
+          kind: 'normalized',
+          contentType: 'session_terminated',
+          refSeq: null,
+          content: JSON.stringify({
+            reason: 'dead',
+            code: 'RUNTIME_WORKER_EXITED',
+            message: 'worker exited',
+          }),
+        },
+      ],
+    )
+    entry.projector!.projectRemaining()
+    writer.close()
+
+    registry.failWorkerSession(335153, new Error('worker exited'), 'worker-instance-1')
+
+    const reader = new SessionMessageReader(335153, storePath)
+    const terminals = reader
+      .listAfter(0, reader.maxSeq())
+      .filter((message) => message.kind === 'raw' && message.contentType === 'control_fact')
+      .filter(
+        (message) =>
+          typeof message.content === 'object' &&
+          message.content !== null &&
+          (message.content as { type?: unknown }).type === 'session-terminal',
+      )
+    reader.close()
+    expect(terminals).toHaveLength(1)
   })
 
   it('logs structured SQLite details when unexpected-exit tail projection fails', () => {

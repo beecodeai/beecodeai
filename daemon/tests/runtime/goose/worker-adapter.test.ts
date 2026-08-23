@@ -59,7 +59,6 @@ function connection() {
       extMethod: vi.fn().mockResolvedValue(undefined),
     },
     proc,
-    terminalManager: { shutdown: vi.fn() },
     onUpdate: vi.fn(),
   }
 }
@@ -70,8 +69,18 @@ describe('createGooseWorkerSession', () => {
     mockCreateGooseConnection.mockResolvedValue(connection())
     mockResolveExternalProduct.mockResolvedValue({
       executable: '/home/user/.local/bin/goose',
-      version: 'goose 1.41.0',
+      version: 'goose 1.47.0',
     })
+  })
+
+  it('rejects Goose versions older than the supported 1.47 baseline', async () => {
+    mockResolveExternalProduct.mockResolvedValue({
+      executable: '/home/user/.local/bin/goose',
+      version: 'goose 1.46.0',
+    })
+
+    await expect(createGooseWorkerSession(config)).rejects.toThrow('Goose >= 1.47.0 is required')
+    expect(mockCreateGooseConnection).not.toHaveBeenCalled()
   })
 
   it("creates the ACP session inside the Worker and returns Goose's real session id", async () => {
@@ -93,12 +102,19 @@ describe('createGooseWorkerSession', () => {
       '/home/user/.local/bin/goose',
     )
     expect(conn.conn.newSession).toHaveBeenCalledWith({ cwd: '/workspace/a', mcpServers: [] })
-    expect(conn.conn.extMethod).toHaveBeenCalledWith('_goose/unstable/session/system-prompt/set', {
-      sessionId: 'goose-native-id',
-      mode: 'append',
-      key: 'beecodeai',
-      text: 'system-a',
-    })
+    expect(conn.conn.extMethod).toHaveBeenCalledWith(
+      '_goose/unstable/session/system-prompt/set',
+      expect.objectContaining({
+        sessionId: 'goose-native-id',
+        mode: 'append',
+        key: 'beecodeai',
+        text: expect.stringContaining('system-a'),
+      }),
+    )
+    const prompt = conn.conn.extMethod.mock.calls[0]?.[1]?.text as string
+    expect(prompt).toContain('Use `rg` to search')
+    expect(prompt).toContain('Use shell commands such as `cat` or `sed` to read text files')
+    expect(prompt).toContain('There is no dedicated Read tool')
     expect(session.runtimeSessionId).toBe('goose-native-id')
   })
 
@@ -114,17 +130,17 @@ describe('createGooseWorkerSession', () => {
       mcpServers: [],
     })
     expect(conn.conn.newSession).not.toHaveBeenCalled()
+    expect(conn.onUpdate).not.toHaveBeenCalled()
     expect(session.runtimeSessionId).toBe('old-goose-id')
   })
 
-  it('closes the ACP process and terminals when system prompt setup fails', async () => {
+  it('closes the ACP process when system prompt setup fails', async () => {
     const conn = connection()
     conn.conn.extMethod.mockRejectedValue(new Error('extension unavailable'))
     mockCreateGooseConnection.mockResolvedValue(conn)
 
     await expect(createGooseWorkerSession(config)).rejects.toThrow('failed to set system prompt')
 
-    expect(conn.terminalManager.shutdown).toHaveBeenCalledOnce()
     expect(conn.proc.kill).toHaveBeenCalledOnce()
   })
 
@@ -141,7 +157,6 @@ describe('createGooseWorkerSession', () => {
       await vi.advanceTimersByTimeAsync(GOOSE_ACP_REQUEST_TIMEOUT_MS)
 
       await startFailure
-      expect(conn.terminalManager.shutdown).toHaveBeenCalledOnce()
       expect(conn.proc.kill).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()

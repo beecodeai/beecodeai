@@ -9,6 +9,13 @@ import { mapGooseProviderEnv } from './config'
 import { GooseRuntimeSession } from './GooseRuntimeSession'
 import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
 
+const MINIMUM_GOOSE_VERSION = [1, 47, 0] as const
+const GOOSE_TOOL_GUIDANCE = `## Goose file tools
+
+- Use \`rg\` to search files and text.
+- Use shell commands such as \`cat\` or \`sed\` to read text files.
+- There is no dedicated Read tool; use the shell for file reading and other commands.`
+
 /** Loaded only after the managed Worker receives its bootstrap config. */
 export async function createGooseWorkerSession(
   config: ResolvedWorkerConfig,
@@ -19,6 +26,7 @@ export async function createGooseWorkerSession(
   const product = await resolveExternalProduct('goose')
   if (!product)
     throw new Error('Goose is unavailable: goose is not installed or could not be started')
+  requireSupportedGooseVersion(product.version)
   const connection = await createGooseConnection(
     {
       ...provider,
@@ -36,14 +44,14 @@ export async function createGooseWorkerSession(
             sessionId: extSessionId,
             mode: 'append',
             key: 'beecodeai',
-            text: config.systemPrompt,
+            text: `${config.systemPrompt}\n\n${GOOSE_TOOL_GUIDANCE}`,
           }),
           'system-prompt/set',
         )
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         throw new Error(
-          `GooseRuntime: failed to set system prompt. Ensure goose >= 1.41.0 is installed. ${message}`,
+          `GooseRuntime: failed to set system prompt. Ensure goose >= 1.47.0 is installed. ${message}`,
           { cause: error },
         )
       }
@@ -53,7 +61,6 @@ export async function createGooseWorkerSession(
       extSessionId,
       conn: connection.conn,
       proc: connection.proc,
-      terminalManager: connection.terminalManager,
       onUpdate: connection.onUpdate,
     })
   } catch (error) {
@@ -66,6 +73,20 @@ export async function createGooseWorkerSession(
       )
     }
     throw error
+  }
+}
+
+function requireSupportedGooseVersion(rawVersion: string): void {
+  const match = rawVersion.match(/(\d+)\.(\d+)\.(\d+)/)
+  const version = match?.slice(1, 4).map(Number)
+  const supported = version?.some(
+    (part, index) =>
+      part > MINIMUM_GOOSE_VERSION[index] &&
+      version.slice(0, index).every((value, prefix) => value === MINIMUM_GOOSE_VERSION[prefix]),
+  )
+  const equal = version?.every((part, index) => part === MINIMUM_GOOSE_VERSION[index])
+  if (!supported && !equal) {
+    throw new Error(`Goose >= 1.47.0 is required; found ${rawVersion}`)
   }
 }
 
@@ -121,17 +142,5 @@ export function classifyGooseResumeFailure(
 }
 
 async function closeGooseConnection(connection: GooseConnection): Promise<void> {
-  const errors: unknown[] = []
-  try {
-    await connection.terminalManager.shutdown()
-  } catch (error) {
-    errors.push(error)
-  }
-  try {
-    await terminateGooseProcess(connection.proc)
-  } catch (error) {
-    errors.push(error)
-  }
-  if (errors.length === 1) throw errors[0]
-  if (errors.length > 1) throw new AggregateError(errors, 'Goose Worker startup cleanup failed')
+  await terminateGooseProcess(connection.proc)
 }

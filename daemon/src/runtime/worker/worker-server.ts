@@ -237,6 +237,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           session: runtime,
           runtimeType: config.runtimeType,
           writer,
+          workerInstanceId: options.workerInstanceId,
           notifyCommitted: (committedThrough) => notifier.notify(committedThrough),
         })
         active = { runtime, session }

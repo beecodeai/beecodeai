@@ -245,4 +245,39 @@ describe('chat-state-machine V4: flat block model', () => {
     expect(data.blocks).toHaveLength(1)
     expect(data.blocks[0].type).toBe('system')
   })
+
+  it.each([
+    [
+      { reason: 'closed', closeCause: 'idle_timeout' },
+      '运行实例因空闲已释放，后续消息会自动恢复',
+      'info',
+    ],
+    [{ reason: 'closed' }, '运行实例已结束', 'info'],
+    [
+      { reason: 'dead', error: { code: 'RUNTIME_EXITED', message: 'process exited' } },
+      '运行实例异常终止 · RUNTIME_EXITED: process exited',
+      'error',
+    ],
+  ] as const)(
+    'renders Runtime terminal history without claiming the Session ended',
+    (data, headline, variant) => {
+      const state = buildStateFromEvents([
+        { type: 'SessionTerminated', data, _seq: 99 },
+      ] as unknown as SDKMessage[])
+
+      expect(state.blocks[0]).toMatchObject({ type: 'system', headline, variant })
+    },
+  )
+
+  it('does not render the raw terminal fact beside its normalized Runtime terminal block', () => {
+    const state = buildStateFromEvents([
+      {
+        _seq: 98,
+        type: 'session-terminal',
+        data: { type: 'session-terminal', reason: 'closed' },
+      },
+    ] as unknown as SDKMessage[])
+
+    expect(state.blocks).toEqual([])
+  })
 })

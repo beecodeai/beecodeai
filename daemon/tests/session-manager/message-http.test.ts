@@ -158,56 +158,75 @@ describe('daemon session messages HTTP', () => {
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')
     const writer = new SessionMessageWriter(335153, storePath)
-    writer.append(
-      {
-        runtimeType: 'claude',
-        kind: 'raw',
-        contentType: 'user_prompt',
-        refSeq: null,
-        content: '{}',
-      },
-      [
+    for (const text of ['one', 'two', 'three', 'four', 'five']) {
+      writer.append(
         {
           runtimeType: 'claude',
-          kind: 'normalized',
+          kind: 'raw',
           contentType: 'user_prompt',
           refSeq: null,
-          content: '{"text":"one"}',
+          content: '{}',
         },
-      ],
-    )
-    writer.append(
-      {
-        runtimeType: 'claude',
-        kind: 'raw',
-        contentType: 'user_prompt',
-        refSeq: null,
-        content: '{}',
-      },
-      [
-        {
-          runtimeType: 'claude',
-          kind: 'normalized',
-          contentType: 'user_prompt',
-          refSeq: null,
-          content: '{"text":"two"}',
-        },
-      ],
-    )
+        [
+          {
+            runtimeType: 'claude',
+            kind: 'normalized',
+            contentType: 'user_prompt',
+            refSeq: null,
+            content: JSON.stringify({ text }),
+          },
+        ],
+      )
+    }
     writer.close()
     const port = await start(async () => storePath)
 
-    const first = await post(port, { sessionId: 335153, afterSeq: 0, limit: 1 })
-    expect(first.status).toBe(200)
-    expect(first.body).toEqual({
-      events: [{ sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'one' } }],
-      nextCursor: 2,
+    const newest = await post(port, { sessionId: 335153, limit: 2 })
+    expect(newest.status).toBe(200)
+    expect(newest.body).toEqual({
+      events: [
+        { sessionId: 335153, seq: 8, type: 'UserPrompt', data: { text: 'four' } },
+        { sessionId: 335153, seq: 10, type: 'UserPrompt', data: { text: 'five' } },
+      ],
+      nextCursor: 8,
       hasMore: true,
     })
-    const second = await post(port, { sessionId: 335153, afterSeq: 2, beforeSeq: 5, limit: 10 })
-    expect(second.body).toEqual({
-      events: [{ sessionId: 335153, seq: 4, type: 'UserPrompt', data: { text: 'two' } }],
+    const older = await post(port, { sessionId: 335153, beforeSeq: 8, limit: 2 })
+    expect(older.body).toEqual({
+      events: [
+        { sessionId: 335153, seq: 4, type: 'UserPrompt', data: { text: 'two' } },
+        { sessionId: 335153, seq: 6, type: 'UserPrompt', data: { text: 'three' } },
+      ],
       nextCursor: 4,
+      hasMore: true,
+    })
+    const oldest = await post(port, { sessionId: 335153, beforeSeq: 4, limit: 2 })
+    expect(oldest.body).toEqual({
+      events: [{ sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'one' } }],
+      nextCursor: 2,
+      hasMore: false,
+    })
+    const forward = await post(port, { sessionId: 335153, afterSeq: 0, limit: 2 })
+    expect(forward.body).toEqual({
+      events: [
+        { sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'one' } },
+        { sessionId: 335153, seq: 4, type: 'UserPrompt', data: { text: 'two' } },
+      ],
+      nextCursor: 4,
+      hasMore: true,
+    })
+    const boundedForward = await post(port, {
+      sessionId: 335153,
+      afterSeq: 4,
+      beforeSeq: 10,
+      limit: 2,
+    })
+    expect(boundedForward.body).toEqual({
+      events: [
+        { sessionId: 335153, seq: 6, type: 'UserPrompt', data: { text: 'three' } },
+        { sessionId: 335153, seq: 8, type: 'UserPrompt', data: { text: 'four' } },
+      ],
+      nextCursor: 8,
       hasMore: false,
     })
   })

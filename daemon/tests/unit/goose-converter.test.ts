@@ -53,7 +53,7 @@ describe('convertSessionUpdate', () => {
 
   // ─── tool_call ───────────────────────────────────────────────────────
 
-  it('converts tool_call to tool_use', () => {
+  it('converts tool_call to tool_use using kind before dynamic title', () => {
     const msgs = convertSessionUpdate({
       sessionUpdate: 'tool_call',
       toolCallId: 'call_001',
@@ -66,10 +66,62 @@ describe('convertSessionUpdate', () => {
       {
         type: 'tool_use',
         id: 'call_001',
-        name: 'Reading file...',
+        name: 'read',
         input: { path: 'file.txt' },
       },
     ])
+  })
+
+  it.each([
+    ['shell', 'Bash', { command: 'pwd' }, { command: 'pwd' }],
+    [
+      'read',
+      'Read',
+      { path: 'src/a.ts', line: 3, limit: 4 },
+      { file_path: 'src/a.ts', line: 3, limit: 4 },
+    ],
+    [
+      'write',
+      'Write',
+      { path: 'src/a.ts', content: 'next' },
+      { file_path: 'src/a.ts', content: 'next' },
+    ],
+    [
+      'edit',
+      'Edit',
+      { path: 'src/a.ts', before: 'old', after: 'new' },
+      { file_path: 'src/a.ts', old_string: 'old', new_string: 'new' },
+    ],
+  ])('maps developer/%s to canonical %s tool input', (toolName, canonicalName, rawInput, input) => {
+    const msgs = convertSessionUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: `call_${toolName}`,
+      title: `dynamic title for ${toolName}`,
+      kind: 'other',
+      rawInput,
+      _meta: { goose: { toolCall: { extensionName: 'developer', toolName } } },
+    })
+
+    expect(msgs).toEqual<RuntimeMessage[]>([
+      {
+        type: 'tool_use',
+        id: `call_${toolName}`,
+        name: canonicalName,
+        input,
+      },
+    ])
+  })
+
+  it('uses stable Goose identity for non-developer tools', () => {
+    const msgs = convertSessionUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'call_todo',
+      title: 'changing display title',
+      rawInput: { todos: [] },
+      _meta: { goose: { toolCall: { extensionName: 'todo', toolName: 'todo__todo_write' } } },
+    })
+
+    expect(msgs[0]).toMatchObject({ name: 'todo/todo__todo_write', input: { todos: [] } })
   })
 
   it('uses kind as fallback name when title missing', () => {
@@ -149,6 +201,18 @@ describe('convertSessionUpdate', () => {
     expect(msgs[0]!.content).toBe('{"result":42}')
   })
 
+  it('uses visible content before structured rawOutput when both are present', () => {
+    const msgs = convertSessionUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'call_timeout',
+      status: 'failed',
+      rawOutput: { timed_out: true },
+      content: [{ type: 'content', content: { type: 'text', text: 'command timed out after 1s' } }],
+    })
+
+    expect(msgs[0]!.content).toBe('command timed out after 1s')
+  })
+
   it('extracts text from ToolCallContent array', () => {
     const msgs = convertSessionUpdate({
       sessionUpdate: 'tool_call_update',
@@ -157,6 +221,66 @@ describe('convertSessionUpdate', () => {
       content: [{ type: 'text', text: 'File content from content array' }],
     })
     expect(msgs[0]!.content).toBe('File content from content array')
+  })
+
+  it('extracts every nested ACP Content(Text) block in order', () => {
+    const msgs = convertSessionUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'call_nested',
+      status: 'failed',
+      content: [
+        { type: 'content', content: { type: 'text', text: 'exit code: 1' } },
+        { type: 'content', content: { type: 'text', text: 'command not found' } },
+      ],
+    })
+
+    expect(msgs[0]).toMatchObject({
+      content: 'exit code: 1\ncommand not found',
+      is_error: true,
+    })
+  })
+
+  it('preserves unknown ACP content instead of returning an empty result', () => {
+    const content = [{ type: 'content', content: { type: 'image', data: 'abc' } }]
+    const msgs = convertSessionUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'call_image',
+      status: 'completed',
+      content,
+    })
+
+    expect(msgs[0]!.content).toBe(
+      `Unsupported ACP tool content variant: ${JSON.stringify(content[0])}`,
+    )
+  })
+
+  it('preserves mixed known and unknown ACP content in source order with a diagnostic', () => {
+    const unknown = { type: 'content', content: { type: 'image', data: 'abc' } }
+    const msgs = convertSessionUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'call_mixed',
+      status: 'completed',
+      content: [
+        { type: 'content', content: { type: 'text', text: 'before' } },
+        unknown,
+        { type: 'text', text: 'after' },
+      ],
+    })
+
+    expect(msgs[0]!.content).toBe(
+      `before\nUnsupported ACP tool content variant: ${JSON.stringify(unknown)}\nafter`,
+    )
+  })
+
+  it('keeps an explicitly empty content list as a genuinely empty result', () => {
+    const msgs = convertSessionUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'call_empty',
+      status: 'completed',
+      content: [],
+    })
+
+    expect(msgs[0]!.content).toBe('')
   })
 
   // ─── plan ────────────────────────────────────────────────────────────

@@ -164,6 +164,22 @@ describe('ChunkAggregator (v4.3)', () => {
     expect(a.takeRawChunk()).toBeNull()
   })
 
+  it('preserves non-final tool_call_update as raw-only', () => {
+    const a = new ChunkAggregator()
+    const update: GooseSessionUpdate = {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 't-running',
+      status: 'in_progress',
+      content: [{ type: 'content', content: { type: 'text', text: 'partial fact' } }],
+    }
+
+    a.put(update)
+
+    expect(a.takeReady()).toEqual([])
+    expect(a.takeRawChunk()).toBe(update)
+    expect(a.takeRawChunk()).toBeNull()
+  })
+
   it('unknown sessionUpdate flushes prior buffer then goes raw-only', () => {
     const a = new ChunkAggregator()
     a.put(deltaChunk('hello '))

@@ -486,6 +486,7 @@ describe('managed Runtime Worker HTTP server', () => {
       runtimeType: 'mimocode',
       runtimeSession: handle,
       messageStorePath: storePath,
+      workerInstanceId: 'test-worker-instance',
     })
     const projected: unknown[] = []
     registry.get(335153)!.buffer.addListener((event) => projected.push(event.event))
@@ -512,6 +513,16 @@ describe('managed Runtime Worker HTTP server', () => {
         }),
       }),
     )
+    expect(
+      messages.filter(
+        (message) =>
+          message.kind === 'raw' &&
+          message.contentType === 'control_fact' &&
+          typeof message.content === 'object' &&
+          message.content !== null &&
+          (message.content as { code?: unknown }).code === 'RUNTIME_WORKER_CLOSE_FAILED',
+      ),
+    ).toHaveLength(1)
     expect(projected).toContainEqual(
       expect.objectContaining({
         kind: 'terminal',

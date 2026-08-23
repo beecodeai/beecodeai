@@ -9,6 +9,7 @@ import type { SessionMaterialization } from './session-prepare'
 
 interface ManagedWorker {
   handle: { runtimeSessionId: string }
+  workerInstanceId?: string
   messageStorePath: string
   activate(): Promise<void>
   abort(projectFinalWatermark?: boolean): Promise<void>
@@ -25,6 +26,7 @@ interface ManagedRuntimeRegistry {
     runtimeType: ManagedRuntimeType
     runtimeSession: ManagedWorker['handle']
     messageStorePath: string
+    workerInstanceId?: string
   }): unknown
   discardOpeningSession(sessionId: number): void
   discardWorkerSetupSession(sessionId: number): void
@@ -142,6 +144,7 @@ export async function openManagedRuntime(
       runtimeType: options.materialization.context.agent.runtimeType,
       runtimeSession: worker.handle,
       messageStorePath: worker.messageStorePath,
+      workerInstanceId: worker.workerInstanceId,
     })
     published = true
     const entry = registry.get(sessionId)

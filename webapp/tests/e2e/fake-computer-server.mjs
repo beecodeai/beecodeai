@@ -58,6 +58,7 @@ let repos = acceptance
   : []
 let taskSession = acceptance
 let sessionVisuals = false
+let gooseMessages = false
 let taskEventVersion = 1
 const requests = []
 let wsConnections = 0
@@ -127,6 +128,114 @@ const visualSessions = [
   updatedAt: 1000 + index,
   desiredEndedAt: desiredState === 'ended' ? 2000 + index : null,
 }))
+
+const gooseMessageEvents = [
+  {
+    type: 'UserPrompt',
+    sessionId: 41,
+    seq: 1,
+    data: { text: '请检查 Goose 工具结果与 Runtime 恢复状态。' },
+  },
+  sdkEvent(2, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'goose-shell-success',
+          name: 'Bash',
+          input: { command: "printf 'GOOSE_SHELL_OK\\n'" },
+        },
+      ],
+    },
+    parent_tool_use_id: null,
+  }),
+  sdkEvent(3, toolResult('goose-shell-success', 'GOOSE_SHELL_OK\nexit code: 0', false)),
+  sdkEvent(4, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'goose-shell-failure',
+          name: 'Bash',
+          input: { command: "sh -c 'echo GOOSE_FAILURE >&2; exit 7'" },
+        },
+      ],
+    },
+    parent_tool_use_id: null,
+  }),
+  sdkEvent(5, toolResult('goose-shell-failure', 'GOOSE_FAILURE\nexited with code 7', true)),
+  sdkEvent(6, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'goose-shell-read',
+          name: 'Bash',
+          input: { command: "rg 'READ_MARKER' fixture.txt && sed -n '2p' fixture.txt" },
+        },
+      ],
+    },
+    parent_tool_use_id: null,
+  }),
+  sdkEvent(7, toolResult('goose-shell-read', '2:READ_MARKER_614\nREAD_MARKER_614', false)),
+  sdkEvent(8, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'historical-read',
+          name: 'Read',
+          input: { file_path: '/workspace/legacy.txt', line: 1, limit: 20 },
+        },
+      ],
+    },
+    parent_tool_use_id: null,
+  }),
+  sdkEvent(9, toolResult('historical-read', 'HISTORICAL_READ_REPAIRED', false)),
+  {
+    type: 'SessionTerminated',
+    sessionId: 41,
+    seq: 10,
+    data: { reason: 'closed', closeCause: 'idle_timeout' },
+  },
+  {
+    type: 'UserPrompt',
+    sessionId: 41,
+    seq: 11,
+    data: { text: '继续处理，验证同一 Session 自动恢复。' },
+  },
+  sdkEvent(12, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [{ type: 'text', text: '运行实例已恢复，Session 继续工作。' }],
+    },
+    parent_tool_use_id: null,
+  }),
+]
+
+function sdkEvent(seq, data) {
+  return { type: 'SDKMessage', sessionId: 41, seq, data }
+}
+
+function toolResult(toolUseId, content, isError) {
+  return {
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: toolUseId, content, is_error: isError }],
+    },
+    parent_tool_use_id: null,
+  }
+}
 
 function visualTask() {
   return {
@@ -218,6 +327,7 @@ const server = http
       repos = []
       taskSession = false
       sessionVisuals = false
+      gooseMessages = false
       taskEventVersion = 1
       requests.length = 0
       wsConnections = 0
@@ -321,6 +431,10 @@ const server = http
           updatedAt: 1,
         },
       ]
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/goose-messages') {
+      gooseMessages = true
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/session-visuals') {
@@ -861,6 +975,40 @@ const server = http
   .listen(port, host, () => console.log(`fake computer server ${host}:${port}`))
 
 const wsServer = new WebSocketServer({ server, path: '/api/ws/stream' })
-wsServer.on('connection', () => {
+wsServer.on('connection', (socket) => {
   wsConnections += 1
+  socket.on('message', (raw) => {
+    const frame = JSON.parse(String(raw))
+    if (frame.type === 'ping') {
+      socket.send(JSON.stringify({ type: 'pong' }))
+      return
+    }
+    if (frame.type === 'subscribe') {
+      socket.send(
+        JSON.stringify({
+          type: 'subscribe-response',
+          requestId: frame.requestId,
+          ok: true,
+          result: { status: 'idle' },
+        }),
+      )
+      if (gooseMessages && frame.sessionId === 41) {
+        for (const event of gooseMessageEvents) {
+          if (event.seq > (frame.lastSeq ?? 0)) {
+            socket.send(JSON.stringify({ type: 'session-event', event }))
+          }
+        }
+      }
+      return
+    }
+    if (frame.type === 'unsubscribe') {
+      socket.send(
+        JSON.stringify({
+          type: 'unsubscribe-response',
+          requestId: frame.requestId,
+          ok: true,
+        }),
+      )
+    }
+  })
 })

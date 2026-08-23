@@ -67,4 +67,24 @@ describe('normalizedSessionMessageToSequencedEvent', () => {
       },
     })
   })
+
+  it('preserves the Runtime close cause in the terminal wire payload', () => {
+    expect(
+      normalizedSessionMessageToSequencedEvent({
+        sessionId: 434159,
+        runtimeType: 'goose',
+        seq: 21,
+        kind: 'normalized',
+        contentType: 'session_terminated',
+        refSeq: 20,
+        content: { reason: 'closed', closeCause: 'idle_timeout' },
+        createdAt: 1_784_251_200_200,
+      }).event,
+    ).toEqual({
+      kind: 'terminal',
+      reason: 'closed',
+      sessionId: 434159,
+      closeCause: 'idle_timeout',
+    })
+  })
 })

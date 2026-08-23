@@ -27,6 +27,7 @@ const SessionTerminalFactSchema = z
     reason: z.enum(['dead', 'closed']),
     code: z.string().optional(),
     message: z.string().optional(),
+    workerInstanceId: z.string().optional(),
     cause: z.unknown().optional(),
     closeInfo: z
       .object({

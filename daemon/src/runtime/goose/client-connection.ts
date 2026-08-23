@@ -7,94 +7,9 @@
 
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
-import { appendFileSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, resolve } from 'node:path'
 import { Readable, Writable } from 'node:stream'
-import type { ReadTextFileRequest, WriteTextFileRequest } from '@agentclientprotocol/sdk'
 import * as acp from '@agentclientprotocol/sdk'
 import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
-import { TerminalManager } from './terminal-manager'
-
-// ─── FS helpers ─────────────────────────────────────────────────────────
-
-/**
- * 解析文件路径。绝对路径原样返回，相对路径基于 workdir。
- */
-export function resolveFsPath(rawPath: string, workdir: string): string {
-  if (isAbsolute(rawPath)) return rawPath
-  return resolve(workdir, rawPath)
-}
-
-/**
- * 读取文本文件内容。
- *
- * 支持 line（1-based，0 等同 1）和 limit 分页参数。
- * 文件不存在或其他 I/O 错误直接抛出。
- */
-export async function handleReadTextFile(
-  params: ReadTextFileRequest,
-  workdir: string,
-): Promise<acp.ReadTextFileResponse> {
-  const absPath = resolveFsPath(params.path, workdir)
-  const raw = await readFile(absPath, 'utf-8')
-
-  const line = params.line && params.line > 0 ? params.line : 1
-  const limit = params.limit ?? undefined
-
-  if (line === 1 && limit === undefined) {
-    return { content: raw }
-  }
-
-  // limit=0 表示不读取任何行
-  if (limit === 0) return { content: '' }
-
-  // 字节偏移量定位 start line（跳过前 line-1 个换行符）
-  let startOffset = 0
-  if (line > 1) {
-    let newlinesFound = 0
-    for (let i = 0; i < raw.length; i++) {
-      if (raw[i] === '\n') {
-        newlinesFound++
-        if (newlinesFound === line - 1) {
-          startOffset = i + 1
-          break
-        }
-      }
-    }
-    if (newlinesFound < line - 1) return { content: '' }
-  }
-
-  // 字节偏移量定位 end（从 start 开始数 limit 个换行符）
-  let endOffset = raw.length
-  if (limit !== undefined) {
-    let newlinesFound = 0
-    for (let i = startOffset; i < raw.length; i++) {
-      if (raw[i] === '\n') {
-        newlinesFound++
-        if (newlinesFound === limit) {
-          endOffset = i + 1
-          break
-        }
-      }
-    }
-  }
-
-  return { content: raw.slice(startOffset, endOffset) }
-}
-
-/**
- * 写入文本文件内容，自动创建父目录。
- */
-export async function handleWriteTextFile(
-  params: WriteTextFileRequest,
-  workdir: string,
-): Promise<acp.WriteTextFileResponse> {
-  const absPath = resolveFsPath(params.path, workdir)
-  await mkdir(dirname(absPath), { recursive: true })
-  await writeFile(absPath, params.content, 'utf-8')
-  return {}
-}
 
 /** Goose provider 配置 */
 export interface GooseConfig {
@@ -115,8 +30,6 @@ export interface GooseConnection {
   conn: acp.ClientSideConnection
   /** 子进程 */
   proc: ChildProcess
-  /** Terminal 管理器 */
-  terminalManager: TerminalManager
   /** 注册 session/update 回调 */
   onUpdate(handler: SessionUpdateHandler): void
 }
@@ -125,27 +38,8 @@ export interface GooseConnection {
  * 创建 Goose ACP 连接。
  *
  * spawn goose acp 子进程 → ndJsonStream → ClientSideConnection →
- * 注册 client handlers（permission/fs/sessionUpdate）→ initialize
+ * 注册 ACP 基础 handlers（permission/sessionUpdate）→ initialize
  */
-
-// Test-only: log ACP handler invocations to a file.
-// Guarded by BEECODEAI_INTERNAL_TEST_MODE to prevent accidental production activation.
-// Does not change production behavior — only writes to the log file in test environments.
-const _acpHandlerLogPath =
-  process.env.BEECODEAI_INTERNAL_TEST_MODE === '1'
-    ? process.env.BEECODEAI_ACP_HANDLER_LOG
-    : undefined
-function _logAcpHandler(name: string, params: unknown): void {
-  if (!_acpHandlerLogPath) return
-  try {
-    appendFileSync(
-      _acpHandlerLogPath,
-      `${JSON.stringify({ handler: name, params, ts: Date.now() })}\n`,
-    )
-  } catch {
-    /* best-effort, never affects production */
-  }
-}
 export async function createGooseConnection(
   config: GooseConfig,
   workdir: string,
@@ -198,10 +92,7 @@ export async function createGooseConnection(
     // 3. session/update 回调管理
     let updateHandler: SessionUpdateHandler | null = null
 
-    // Worker root is already in the session cgroup, so all terminal descendants inherit it.
-    const terminalManager = new TerminalManager()
-
-    // 5. 创建 ClientSideConnection
+    // 4. 创建 ClientSideConnection
     const conn = new acp.ClientSideConnection(
       () => ({
         sessionUpdate(params) {
@@ -216,9 +107,9 @@ export async function createGooseConnection(
           // 默认自动允许，找 allow_once / allow_always
           const p = params as Record<string, unknown>
           const options = (p.options as Array<Record<string, unknown>>) ?? []
-          const allowOption = options.find(
-            (o) => (o.kind as string) === 'allow_once' || (o.kind as string) === 'allow_always',
-          )
+          const allowOption =
+            options.find((o) => (o.kind as string) === 'allow_always') ??
+            options.find((o) => (o.kind as string) === 'allow_once')
           return allowOption
             ? {
                 outcome: {
@@ -232,43 +123,17 @@ export async function createGooseConnection(
                 },
               }
         },
-        writeTextFile(params) {
-          _logAcpHandler('writeTextFile', params)
-          return handleWriteTextFile(params, workdir)
-        },
-        readTextFile(params) {
-          _logAcpHandler('readTextFile', params)
-          return handleReadTextFile(params, workdir)
-        },
-        createTerminal(params) {
-          return terminalManager.createTerminal(params)
-        },
-        terminalOutput(params) {
-          return terminalManager.terminalOutput(params)
-        },
-        waitForTerminalExit(params) {
-          return terminalManager.waitForTerminalExit(params)
-        },
-        killTerminal(params) {
-          return terminalManager.killTerminal(params)
-        },
-        releaseTerminal(params) {
-          return terminalManager.releaseTerminal(params)
-        },
       }),
       stream,
     )
 
-    // 6. initialize（race 进程错误 + 有界超时）
+    // 5. initialize（race 进程错误 + 有界超时）
     // 如果 spawn 失败，initialize 可能在 `goose: command not found` 等场景挂起
     await withGooseTimeout(
       Promise.race([
         conn.initialize({
           protocolVersion: acp.PROTOCOL_VERSION,
-          clientCapabilities: {
-            fs: { readTextFile: true, writeTextFile: true },
-            terminal: true,
-          },
+          clientCapabilities: {},
         }),
         spawnFailure,
       ]),
@@ -289,7 +154,6 @@ export async function createGooseConnection(
     return {
       conn,
       proc,
-      terminalManager,
       onUpdate(handler: SessionUpdateHandler) {
         updateHandler = handler
       },

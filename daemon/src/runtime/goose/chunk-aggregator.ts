@@ -26,6 +26,7 @@ export interface BatchItem {
 export interface FlushOutput {
   msg: SDKMessage
   raw: unknown
+  rawContentType: 'aggregated_text' | 'durable_event'
 }
 
 /** No more aggregated+extras dual channel — single ordered array */
@@ -88,6 +89,9 @@ export class ChunkAggregator {
       sessionUpdate === 'user_message_chunk'
     ) {
       const rms = convertSessionUpdate(update)
+      if (rms.length === 0) {
+        this._rawChunks.push(update)
+      }
       for (const rm of rms) {
         this._output.push({
           message: rm,
@@ -129,6 +133,7 @@ export class ChunkAggregator {
       if (b.isDelta) {
         return {
           msg,
+          rawContentType: 'aggregated_text' as const,
           raw: {
             type: 'aggregated_text' as const,
             messageId: b.meta.messageId,
@@ -138,7 +143,7 @@ export class ChunkAggregator {
           },
         }
       }
-      return { msg, raw: b.raw ?? b.message }
+      return { msg, raw: b.raw ?? b.message, rawContentType: 'durable_event' as const }
     })
 
     return { outputs }

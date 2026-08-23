@@ -65,13 +65,19 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 // ─── mock ACP SDK ──────────────────────────────────────────────────────────
 
-const acpHoisted = vi.hoisted(() => ({ initialize: vi.fn().mockResolvedValue({}) }))
+const acpHoisted = vi.hoisted(() => ({
+  initialize: vi.fn().mockResolvedValue({}),
+  handlers: undefined as Record<string, (...args: never[]) => unknown> | undefined,
+}))
 const mockInitialize = acpHoisted.initialize
 
 vi.mock('@agentclientprotocol/sdk', () => ({
   PROTOCOL_VERSION: 1,
   ndJsonStream: vi.fn(() => ({})),
   ClientSideConnection: class {
+    constructor(createHandlers: () => Record<string, (...args: never[]) => unknown>) {
+      acpHoisted.handlers = createHandlers()
+    }
     initialize = acpHoisted.initialize
   },
 }))
@@ -83,6 +89,7 @@ const config = { provider: 'openai', model: 'gpt-4', env: {} }
 beforeEach(() => {
   allChildren.length = 0
   spawnFailNext = null
+  acpHoisted.handlers = undefined
   mockInitialize.mockResolvedValue({})
 })
 afterEach(() => vi.clearAllMocks())
@@ -93,7 +100,7 @@ describe('createGooseConnection', () => {
   it('正常创建连接（无 resourceScope）', async () => {
     const conn = await createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose')
     expect(conn.proc).toBeDefined()
-    expect(conn.terminalManager).toBeDefined()
+    expect(conn).not.toHaveProperty('terminalManager')
     expect(conn.conn).toBeDefined()
     expect(conn.onUpdate).toBeDefined()
   })
@@ -102,11 +109,42 @@ describe('createGooseConnection', () => {
     await createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose')
     expect(mockInitialize).toHaveBeenCalledWith({
       protocolVersion: 1,
-      clientCapabilities: {
-        fs: { readTextFile: true, writeTextFile: true },
-        terminal: true,
-      },
+      clientCapabilities: {},
     })
+  })
+
+  it('只注册 ACP 基础回调，不注册 filesystem/terminal handlers', async () => {
+    await createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose')
+
+    expect(Object.keys(acpHoisted.handlers ?? {}).sort()).toEqual([
+      'requestPermission',
+      'sessionUpdate',
+    ])
+  })
+
+  it('sessionUpdate 将 Goose update 转交给当前订阅者', async () => {
+    const connection = await createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose')
+    const received: unknown[] = []
+    connection.onUpdate((update) => received.push(update))
+    const update = { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } }
+
+    await acpHoisted.handlers?.sessionUpdate({ update } as never)
+
+    expect(received).toEqual([update])
+  })
+
+  it('requestPermission 按 Auto 语义优先 allow_always', async () => {
+    await createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose')
+
+    const response = await acpHoisted.handlers?.requestPermission({
+      options: [
+        { kind: 'reject_once', optionId: 'reject' },
+        { kind: 'allow_once', optionId: 'once' },
+        { kind: 'allow_always', optionId: 'always' },
+      ],
+    } as never)
+
+    expect(response).toEqual({ outcome: { outcome: 'selected', optionId: 'always' } })
   })
 
   it('initialize 失败时终止进程并抛错', async () => {
