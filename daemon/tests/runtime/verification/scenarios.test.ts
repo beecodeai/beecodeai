@@ -1,0 +1,364 @@
+import { describe, expect, it, vi } from 'vitest'
+import { waitForCompletedToken } from '../../../src/runtime/verification/scenario-support'
+import {
+  runCloseScenario,
+  runInterruptScenario,
+  runOpenFirstTurnScenario,
+  runResumeScenario,
+  runSteerActiveTurnScenario,
+  runToolCallScenario,
+} from '../../../src/runtime/verification/scenarios'
+import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
+import type { SessionMessage } from '../../../src/session/message-store/types'
+
+function row(
+  seq: number,
+  contentType: SessionMessage['contentType'],
+  content: unknown,
+): SessionMessage {
+  return {
+    sessionId: 1,
+    runtimeType: 'pi',
+    seq,
+    kind: contentType === 'control_fact' ? 'raw' : 'normalized',
+    contentType,
+    refSeq: null,
+    content,
+    createdAt: seq,
+  }
+}
+
+function assistant(seq: number, token: string): SessionMessage {
+  return row(seq, 'sdk_message', {
+    type: 'assistant',
+    message: { id: `assistant-${seq}`, content: [{ type: 'text', text: token }] },
+  })
+}
+
+function completed(seq: number): SessionMessage {
+  return row(seq, 'control_fact', { type: 'turn-ended', outcome: 'completed' })
+}
+
+describe('runtime verification scenarios', () => {
+  it('verifies two complete turns for open-first-turn', async () => {
+    const messages: SessionMessage[] = []
+    const prompt = vi.fn(async ({ text }: { text: string }) => {
+      messages.push(row(messages.length + 1, 'user_prompt', { text }))
+      messages.push(
+        assistant(messages.length + 1, text.includes('FIRST') ? 'FIRST_n1' : 'SECOND_n1'),
+      )
+      messages.push(completed(messages.length + 1))
+      return { disposition: 'started-turn' as const }
+    })
+
+    const evidence = await runOpenFirstTurnScenario({
+      session: { handle: { prompt }, readMessages: () => messages } as never,
+      nonce: 'n1',
+      timeoutMs: 100,
+    })
+
+    expect(prompt).toHaveBeenCalledTimes(2)
+    expect(evidence.turnEnded).toBe(2)
+    expect(evidence.assistantTokens).toEqual(['FIRST_n1', 'SECOND_n1'])
+  })
+
+  it('requires a successful canonical tool_use and tool_result pair', async () => {
+    const messages: SessionMessage[] = []
+    const prompt = vi.fn(async ({ text }: { text: string }) => {
+      messages.push(row(1, 'user_prompt', { text }))
+      messages.push(
+        row(2, 'sdk_message', {
+          type: 'assistant',
+          message: {
+            id: 'assistant-tool',
+            content: [{ type: 'tool_use', id: 'tool-1', name: 'native-choice', input: {} }],
+          },
+        }),
+        row(3, 'sdk_message', {
+          type: 'user',
+          message: {
+            content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }],
+          },
+        }),
+        assistant(4, 'TOOL_n2'),
+        completed(5),
+      )
+      return { disposition: 'started-turn' as const }
+    })
+
+    const evidence = await runToolCallScenario({
+      session: { handle: { prompt }, readMessages: () => messages } as never,
+      nonce: 'n2',
+      timeoutMs: 100,
+    })
+
+    expect(prompt.mock.calls[0][0].text).not.toMatch(/bash|shell|tool name/i)
+    expect(evidence.pairs).toEqual([{ toolUseId: 'tool-1', resultSeq: 3 }])
+  })
+
+  it('accepts and consumes active-turn input, then keeps the session usable', async () => {
+    const messages: SessionMessage[] = []
+    let promptIndex = 0
+    const prompt = vi.fn(async ({ text }: { text: string }) => {
+      promptIndex++
+      messages.push(row(messages.length + 1, 'user_prompt', { text }))
+      if (promptIndex === 1) return { disposition: 'started-turn' as const }
+      const token = promptIndex === 2 ? 'STEER_n3' : 'AFTER_STEER_n3'
+      messages.push(assistant(messages.length + 1, token))
+      messages.push(completed(messages.length + 1))
+      return promptIndex === 2
+        ? { disposition: 'steered-turn' as const }
+        : { disposition: 'started-turn' as const }
+    })
+    const waitStarted = vi.fn(async () => undefined)
+
+    const evidence = await runSteerActiveTurnScenario({
+      session: { handle: { prompt }, readMessages: () => messages } as never,
+      nonce: 'n3',
+      timeoutMs: 100,
+      activeCommand: './probe-n3',
+      waitStarted,
+    })
+
+    expect(waitStarted).toHaveBeenCalledOnce()
+    expect(evidence.activeInputDisposition).toBe('steered-turn')
+    expect(evidence.userPromptCount).toBe(3)
+    expect(evidence.sessionContinued).toBe(true)
+  })
+
+  it('interrupts the nonce probe subtree and proves the Worker still handles a turn', async () => {
+    const messages: SessionMessage[] = []
+    const prompt = vi.fn(async ({ text }: { text: string }) => {
+      messages.push(row(messages.length + 1, 'user_prompt', { text }))
+      if (text.includes('RECOVER_')) {
+        messages.push(assistant(messages.length + 1, 'RECOVER_n4'))
+        messages.push(completed(messages.length + 1))
+      }
+      return { disposition: 'started-turn' as const }
+    })
+    const interrupt = vi.fn(async () => {
+      messages.push(
+        row(messages.length + 1, 'sdk_message', {
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          terminal_reason: 'aborted_streaming',
+        }),
+        completed(messages.length + 1),
+      )
+    })
+    const waitStopped = vi.fn(async () => true)
+
+    const evidence = await runInterruptScenario({
+      session: { handle: { prompt, interrupt }, readMessages: () => messages } as never,
+      nonce: 'n4',
+      timeoutMs: 100,
+      probe: {
+        command: './probe-n4',
+        waitStarted: async () => 20,
+        captureTree: () => [20, 21],
+        waitStopped,
+      },
+    })
+
+    expect(interrupt).toHaveBeenCalledOnce()
+    expect(waitStopped).toHaveBeenCalledWith([20, 21], 100)
+    expect(evidence).toEqual({
+      probeRootPid: 20,
+      probePids: [20, 21],
+      interruptedResult: true,
+      workerContinued: true,
+    })
+  })
+
+  it('resumes the same runtime history and rejects a same-shape missing history cleanly', async () => {
+    const firstMessages: SessionMessage[] = []
+    const resumedMessages: SessionMessage[] = []
+    const workspace = { taskId: 10, workdir: '/case', name: 'resume-contract', nonce: 'n5' }
+    const firstSession = {
+      sessionId: 11,
+      taskId: 10,
+      workdir: '/case',
+      runtimeSessionId: 'runtime-history-9',
+      handle: {
+        runtimeSessionId: 'runtime-history-9',
+        prompt: async () => {
+          firstMessages.push(assistant(1, 'STORED_n5'), completed(2))
+          return { disposition: 'started-turn' as const }
+        },
+      },
+      readMessages: () => firstMessages,
+      forceKill: async () => {
+        firstMessages.push(row(3, 'control_fact', { type: 'session-terminal', reason: 'dead' }))
+      },
+      close: vi.fn(async () => undefined),
+    }
+    const resumedSession = {
+      sessionId: 12,
+      taskId: 10,
+      workdir: '/case',
+      runtimeSessionId: 'runtime-history-9',
+      handle: {
+        runtimeSessionId: 'runtime-history-9',
+        prompt: async () => {
+          resumedMessages.push(assistant(1, 'runtime-history-9 RESUME_n5'), completed(2))
+          return { disposition: 'started-turn' as const }
+        },
+      },
+      readMessages: () => resumedMessages,
+      close: vi.fn(async () => undefined),
+    }
+    const openSession = vi
+      .fn()
+      .mockResolvedValueOnce(firstSession)
+      .mockResolvedValueOnce(resumedSession)
+    const invalid = new RuntimeWorkerResumeInvalidError('not_found', 'missing')
+    const openSessionAttempt = vi.fn(async () => ({
+      status: 'failed' as const,
+      sessionId: 13,
+      error: invalid,
+      residue: {
+        registryEntry: false,
+        workerOwnership: false,
+        registeredScope: false,
+        scopeAlive: false,
+        writerLease: false,
+      },
+    }))
+
+    const evidence = await runResumeScenario({
+      host: { openSession, openSessionAttempt } as never,
+      workspace: workspace as never,
+      nonce: 'n5',
+      timeoutMs: 100,
+    })
+
+    expect(openSession.mock.calls[1]).toEqual([workspace, 'runtime-history-9'])
+    expect(openSessionAttempt.mock.calls[0][1]).toBe('runtime-history-0')
+    expect(evidence.valid).toEqual({
+      originalSessionId: 11,
+      resumedSessionId: 12,
+      runtimeSessionId: 'runtime-history-9',
+      remembered: true,
+    })
+    expect(evidence.invalid).toEqual({ reason: 'not_found', residueClean: true })
+    expect(evidence.cleanupSessions).toEqual([firstSession, resumedSession])
+    expect(firstSession.close).toHaveBeenCalledOnce()
+    expect(resumedSession.close).toHaveBeenCalledOnce()
+  })
+
+  it('fails resume when closing the resumed Worker fails', async () => {
+    const firstMessages = [assistant(1, 'STORED_n5'), completed(2)]
+    const resumedMessages = [assistant(1, 'RESUME_n5'), completed(2)]
+    const firstSession = {
+      sessionId: 11,
+      taskId: 10,
+      workdir: '/case',
+      runtimeSessionId: 'runtime-history-9',
+      handle: {
+        prompt: async () => ({ disposition: 'started-turn' as const }),
+      },
+      readMessages: () => firstMessages,
+      forceKill: async () => {
+        firstMessages.push(row(3, 'control_fact', { type: 'session-terminal', reason: 'dead' }))
+      },
+      close: vi.fn(async () => undefined),
+    }
+    const resumedSession = {
+      sessionId: 12,
+      taskId: 10,
+      workdir: '/case',
+      runtimeSessionId: 'runtime-history-9',
+      handle: {
+        prompt: async () => ({ disposition: 'started-turn' as const }),
+      },
+      readMessages: () => resumedMessages,
+      close: vi.fn(async () => {
+        throw new Error('resumed close failed')
+      }),
+    }
+
+    await expect(
+      runResumeScenario({
+        host: {
+          openSession: vi
+            .fn()
+            .mockResolvedValueOnce(firstSession)
+            .mockResolvedValueOnce(resumedSession),
+          openSessionAttempt: vi.fn(async () => ({
+            status: 'failed' as const,
+            sessionId: 13,
+            error: new RuntimeWorkerResumeInvalidError('not_found', 'missing'),
+            residue: {
+              registryEntry: false,
+              workerOwnership: false,
+              registeredScope: false,
+              scopeAlive: false,
+              writerLease: false,
+            },
+          })),
+        } as never,
+        workspace: {
+          taskId: 10,
+          workdir: '/case',
+          name: 'resume-contract',
+          nonce: 'n5',
+        },
+        nonce: 'n5',
+        timeoutMs: 100,
+      }),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes('resumed close failed') &&
+        'cleanupSessions' in error &&
+        Array.isArray(error.cleanupSessions) &&
+        error.cleanupSessions.length === 2,
+    )
+  })
+
+  it('requires the assistant token to precede the completed turn fact', async () => {
+    const messages: SessionMessage[] = [completed(1), assistant(2, 'FIRST_order')]
+
+    await expect(
+      waitForCompletedToken(
+        {
+          session: { readMessages: () => messages } as never,
+          nonce: 'order',
+          timeoutMs: 10,
+        },
+        'FIRST_order',
+        1,
+      ),
+    ).rejects.toThrow('Timed out waiting for completed turn containing FIRST_order')
+  })
+
+  it('closes after a real turn and reads the closed terminal from the retained store', async () => {
+    const messages: SessionMessage[] = []
+    const session = {
+      handle: {
+        prompt: async () => {
+          messages.push(assistant(1, 'CLOSE_n6'), completed(2))
+          return { disposition: 'started-turn' as const }
+        },
+        getCleanupOutcome: () => 'drained',
+      },
+      readMessages: () => messages,
+      close: async () => {
+        messages.push(row(3, 'control_fact', { type: 'session-terminal', reason: 'closed' }))
+      },
+    }
+
+    const evidence = await runCloseScenario({
+      session: session as never,
+      nonce: 'n6',
+      timeoutMs: 100,
+    })
+
+    expect(evidence).toEqual({
+      terminalReason: 'closed',
+      storeReadableAfterClose: true,
+      cleanupOutcome: 'drained',
+    })
+  })
+})

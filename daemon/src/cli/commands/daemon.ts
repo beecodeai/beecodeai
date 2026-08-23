@@ -29,6 +29,7 @@ import { addPublicCommand } from '../public-command-metadata'
 import type { CliCommandServices } from '../runtime-services'
 import { resolveServicePort } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
+import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
@@ -478,4 +479,5 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     })
 
   registerDaemonResourceCommand(daemon, services)
+  registerDaemonVerifyRuntimeCommand(daemon, services)
 }
