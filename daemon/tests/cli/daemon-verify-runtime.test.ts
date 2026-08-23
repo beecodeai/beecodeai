@@ -32,6 +32,26 @@ describe('daemon verify-runtime CLI', () => {
     expect(result.requests).toEqual([])
   })
 
+  it('accepts the documented spaced JSON report path', async () => {
+    const result = await runCli({
+      argv: [
+        'daemon',
+        'verify-runtime',
+        '--runtime',
+        'pi',
+        '--provider-config',
+        'missing-provider.json',
+        '--json',
+        'runtime-report.json',
+      ],
+      env: {},
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('missing-provider.json')
+    expect(result.stderr).not.toContain('too many arguments')
+  })
+
   it('writes a redacted bound report and fails the command when a scenario fails', async () => {
     const root = mkdtempSync(join(tmpdir(), 'runtime-verification-cli-'))
     roots.push(root)
