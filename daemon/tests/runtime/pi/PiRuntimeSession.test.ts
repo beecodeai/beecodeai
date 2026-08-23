@@ -230,6 +230,76 @@ describe('PiRuntimeSession', () => {
       await iterator.return()
     })
 
+    it('does not carry error or usage into the next run', async () => {
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+      const iterator = s.messages()
+
+      await s.prompt({ text: 'first run' })
+      emit({
+        type: 'turn_end',
+        message: { stopReason: 'error', errorMessage: 'first run failed', usage: { total: 17 } },
+      })
+      await iterator.next()
+      emit({ type: 'agent_settled' })
+      await expect(iterator.next()).resolves.toMatchObject({
+        value: {
+          normalized: [
+            {
+              type: 'result',
+              subtype: 'error_during_execution',
+              result: 'first run failed',
+              usage: { total: 17 },
+            },
+          ],
+        },
+      })
+
+      await s.prompt({ text: 'second run' })
+      emit({ type: 'agent_settled' })
+      const secondSettled = await iterator.next()
+      const secondResult = secondSettled.value?.normalized[0] as Record<string, unknown>
+      expect(secondResult).toMatchObject({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'completed',
+      })
+      expect(secondResult.usage).toBeUndefined()
+      expect(secondResult).not.toHaveProperty('errors')
+
+      await s.close()
+      await iterator.return()
+    })
+
+    it('does not carry interrupt state into the next run', async () => {
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+      const iterator = s.messages()
+
+      await s.prompt({ text: 'interrupt this run' })
+      await s.interrupt()
+      emit({ type: 'agent_settled' })
+      await expect(iterator.next()).resolves.toMatchObject({
+        value: { normalized: [{ type: 'result', terminal_reason: 'aborted_streaming' }] },
+      })
+
+      await s.prompt({ text: 'next run' })
+      emit({ type: 'agent_settled' })
+      const nextSettled = await iterator.next()
+      const nextResult = nextSettled.value?.normalized[0] as Record<string, unknown>
+      expect(nextResult).toMatchObject({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'completed',
+      })
+      expect(nextResult).not.toHaveProperty('terminal_reason')
+
+      await s.close()
+      await iterator.return()
+    })
+
     it('agent_end 无 normalized 但有 raw', async () => {
       const { session, emit } = makeMockAgentSession()
       const s = new PiRuntimeSession(1, session as never, 'runtime-id')

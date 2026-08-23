@@ -18,8 +18,7 @@
  * - tool_execution_end    → tool_result
  */
 
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import { type RuntimeMessage, toSDKMessage } from '../types'
+import type { RuntimeMessage } from '../types'
 
 // ─── Pi 内部事件类型（最小化，基于 0.84.2 RPC 实测 + SDK 类型） ───
 
@@ -252,18 +251,4 @@ function formatToolResult(
     return blocks.map((block) => block.text).join('')
   }
   return blocks
-}
-
-// ─── 批量转换 ──────────────────────────────────────────────────────
-
-export function convertPiEvent(event: PiEvent): Array<{ raw: unknown; normalized: SDKMessage[] }> {
-  const messages = piEventToRuntimeMessages(event)
-  if (messages.length === 0) return []
-
-  return [
-    {
-      raw: event,
-      normalized: messages.map((m) => toSDKMessage(m)),
-    },
-  ]
 }
