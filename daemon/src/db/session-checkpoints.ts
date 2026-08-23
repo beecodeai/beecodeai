@@ -1,20 +1,30 @@
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
+import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import type { DrizzleDb } from './database'
 import { sessionCheckpoints } from './schema'
 
 export interface SessionCheckpoint {
   sessionId: number
+  taskId: number | null
+  agentId: number | null
+  runtimeType: ManagedRuntimeType | null
   runtimeSessionId: string | null
   lastConsumedEventId: number
 }
 
 function toCheckpoint(row: {
   sessionId: number
+  taskId: number | null
+  agentId: number | null
+  runtimeType: ManagedRuntimeType | null
   runtimeSessionId: string | null
   lastConsumedEventId: number
 }): SessionCheckpoint {
   return {
     sessionId: row.sessionId,
+    taskId: row.taskId,
+    agentId: row.agentId,
+    runtimeType: row.runtimeType,
     runtimeSessionId: row.runtimeSessionId,
     lastConsumedEventId: row.lastConsumedEventId,
   }
@@ -37,16 +47,117 @@ export function getOrCreateSessionCheckpoint(db: DrizzleDb, sessionId: number): 
   return getSessionCheckpoint(db, sessionId)!
 }
 
-export function setRuntimeSessionId(
+export interface SessionCheckpointBinding {
+  sessionId: number
+  taskId: number
+  agentId: number
+  runtimeType: ManagedRuntimeType
+  runtimeSessionId: string
+}
+
+export type SessionCheckpointOwnership = Omit<SessionCheckpointBinding, 'runtimeSessionId'>
+
+function sameBinding(checkpoint: SessionCheckpoint, binding: SessionCheckpointBinding): boolean {
+  return (
+    checkpoint.sessionId === binding.sessionId &&
+    checkpoint.taskId === binding.taskId &&
+    checkpoint.agentId === binding.agentId &&
+    checkpoint.runtimeType === binding.runtimeType &&
+    checkpoint.runtimeSessionId === binding.runtimeSessionId
+  )
+}
+
+export function bindSessionCheckpoint(
   db: DrizzleDb,
-  sessionId: number,
-  runtimeSessionId: string,
-): void {
-  getOrCreateSessionCheckpoint(db, sessionId)
-  db.update(sessionCheckpoints)
-    .set({ runtimeSessionId })
-    .where(eq(sessionCheckpoints.sessionId, sessionId))
-    .run()
+  binding: SessionCheckpointBinding,
+): SessionCheckpoint {
+  return db.transaction((tx) => {
+    tx.insert(sessionCheckpoints)
+      .values({ sessionId: binding.sessionId })
+      .onConflictDoNothing()
+      .run()
+
+    const owner = tx
+      .select({ sessionId: sessionCheckpoints.sessionId })
+      .from(sessionCheckpoints)
+      .where(
+        and(
+          eq(sessionCheckpoints.runtimeType, binding.runtimeType),
+          eq(sessionCheckpoints.runtimeSessionId, binding.runtimeSessionId),
+        ),
+      )
+      .get()
+    if (owner && owner.sessionId !== binding.sessionId)
+      throw new Error(
+        `Runtime identity is already bound to session ${owner.sessionId}: ${binding.runtimeType}/${binding.runtimeSessionId}`,
+      )
+
+    const current = tx
+      .select()
+      .from(sessionCheckpoints)
+      .where(eq(sessionCheckpoints.sessionId, binding.sessionId))
+      .get()!
+    const checkpoint = toCheckpoint(current)
+    if (sameBinding(checkpoint, binding)) return checkpoint
+    if (
+      checkpoint.taskId !== null ||
+      checkpoint.agentId !== null ||
+      checkpoint.runtimeType !== null ||
+      checkpoint.runtimeSessionId !== null
+    )
+      throw new Error(`Checkpoint binding conflict for session ${binding.sessionId}`)
+
+    const updated = tx
+      .update(sessionCheckpoints)
+      .set({
+        taskId: binding.taskId,
+        agentId: binding.agentId,
+        runtimeType: binding.runtimeType,
+        runtimeSessionId: binding.runtimeSessionId,
+      })
+      .where(
+        and(
+          eq(sessionCheckpoints.sessionId, binding.sessionId),
+          isNull(sessionCheckpoints.taskId),
+          isNull(sessionCheckpoints.agentId),
+          isNull(sessionCheckpoints.runtimeType),
+          isNull(sessionCheckpoints.runtimeSessionId),
+        ),
+      )
+      .returning({ sessionId: sessionCheckpoints.sessionId })
+      .get()
+    if (!updated) throw new Error(`Checkpoint binding conflict for session ${binding.sessionId}`)
+    return toCheckpoint(
+      tx
+        .select()
+        .from(sessionCheckpoints)
+        .where(eq(sessionCheckpoints.sessionId, binding.sessionId))
+        .get()!,
+    )
+  })
+}
+
+export function assertSessionCheckpointOwnership(
+  db: DrizzleDb,
+  ownership: SessionCheckpointOwnership,
+): string | null {
+  const checkpoint = getSessionCheckpoint(db, ownership.sessionId)
+  if (!checkpoint) return null
+  const bindingValues = [
+    checkpoint.taskId,
+    checkpoint.agentId,
+    checkpoint.runtimeType,
+    checkpoint.runtimeSessionId,
+  ]
+  if (bindingValues.every((value) => value === null)) return null
+  if (
+    checkpoint.taskId !== ownership.taskId ||
+    checkpoint.agentId !== ownership.agentId ||
+    checkpoint.runtimeType !== ownership.runtimeType ||
+    checkpoint.runtimeSessionId === null
+  )
+    throw new Error(`Checkpoint ownership conflict for session ${ownership.sessionId}`)
+  return checkpoint.runtimeSessionId
 }
 
 export function advanceConsumedEventId(db: DrizzleDb, sessionId: number, eventId: number): void {
@@ -57,23 +168,4 @@ export function advanceConsumedEventId(db: DrizzleDb, sessionId: number, eventId
     .set({ lastConsumedEventId: sql`MAX(${sessionCheckpoints.lastConsumedEventId}, ${eventId})` })
     .where(eq(sessionCheckpoints.sessionId, sessionId))
     .run()
-}
-
-export function resetSessionCheckpointForFreshExecution(
-  db: DrizzleDb,
-  sessionId: number,
-): SessionCheckpoint {
-  return db.transaction((tx) => {
-    tx.insert(sessionCheckpoints).values({ sessionId }).onConflictDoNothing().run()
-    tx.update(sessionCheckpoints)
-      .set({ runtimeSessionId: null, lastConsumedEventId: 0 })
-      .where(eq(sessionCheckpoints.sessionId, sessionId))
-      .run()
-    const row = tx
-      .select()
-      .from(sessionCheckpoints)
-      .where(eq(sessionCheckpoints.sessionId, sessionId))
-      .get()
-    return toCheckpoint(row!)
-  })
 }

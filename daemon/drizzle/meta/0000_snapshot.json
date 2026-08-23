@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7d59b4fe-8633-4f6c-9a83-634f1c2afb74",
+  "id": "4ded5bb8-ecd7-4a12-a4eb-c2d0ff231dc0",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "sessionCheckpoints": {
@@ -12,6 +12,27 @@
           "type": "integer",
           "primaryKey": true,
           "notNull": true,
+          "autoincrement": false
+        },
+        "taskId": {
+          "name": "taskId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "agentId": {
+          "name": "agentId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "runtimeType": {
+          "name": "runtimeType",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "runtimeSessionId": {
@@ -30,7 +51,17 @@
           "default": 0
         }
       },
-      "indexes": {},
+      "indexes": {
+        "sessionCheckpointsRuntimeIdentityUnique": {
+          "name": "sessionCheckpointsRuntimeIdentityUnique",
+          "columns": [
+            "runtimeType",
+            "runtimeSessionId"
+          ],
+          "isUnique": true,
+          "where": "\"sessionCheckpoints\".\"runtimeType\" IS NOT NULL AND \"sessionCheckpoints\".\"runtimeSessionId\" IS NOT NULL"
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

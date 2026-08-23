@@ -458,6 +458,9 @@ describe('successful production Daemon Session composition', () => {
       )
       expect(checkpoint).toEqual({
         sessionId: 335153,
+        taskId: 1013,
+        agentId: 603396,
+        runtimeType: 'claude',
         runtimeSessionId: 'runtime-1',
         lastConsumedEventId: 2,
       })
@@ -558,6 +561,9 @@ describe('successful production Daemon Session composition', () => {
         ),
       ).toEqual({
         sessionId: 335153,
+        taskId: 1013,
+        agentId: 603396,
+        runtimeType: 'claude',
         runtimeSessionId: 'runtime-1',
         lastConsumedEventId: 2,
       })

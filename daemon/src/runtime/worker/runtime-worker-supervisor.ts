@@ -185,6 +185,22 @@ export class RuntimeWorkerSupervisor {
     }
   }
 
+  async terminateForAcceptance(): Promise<void> {
+    if (!this.active || this.shutdownStarted || this.exited || !this.child || !this.exitPromise) {
+      throw new Error(`runtime Worker is not active for session ${this.options.scope.sessionId}`)
+    }
+    if (!this.child.kill('SIGKILL')) {
+      throw new Error(
+        `acceptance SIGKILL was not delivered for session ${this.options.scope.sessionId}`,
+      )
+    }
+    await this.withTimeout(
+      this.exitPromise,
+      this.reapTimeoutMs,
+      `acceptance Worker reap timed out for session ${this.options.scope.sessionId}`,
+    )
+  }
+
   private async spawnGate(): Promise<WorkerChild> {
     let child: WorkerChild
     try {

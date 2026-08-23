@@ -47,12 +47,14 @@ describe('daemon session handlers', () => {
           runtimePresent: true,
           lastStatus: 'idle',
           workdir: '/runtime/338682 exact',
+          checkpoint: null,
         },
         {
           sessionId: 155908,
           runtimePresent: true,
           lastStatus: 'idle',
           workdir: '/runtime/155908 exact',
+          checkpoint: null,
         },
       ],
     })
@@ -65,15 +67,22 @@ describe('daemon session handlers', () => {
     await sessionManager.ensure({ sessionId: 155908, taskId: 1014, agentId: 28826 })
     await expect(handlers.status({} as never, {})).resolves.toEqual({
       sessions: [
-        { sessionId: 155908, runtimePresent: false, lastStatus: 'preparing' },
-        { sessionId: 338682, runtimePresent: false, lastStatus: 'preparing' },
+        { sessionId: 155908, runtimePresent: false, lastStatus: 'preparing', checkpoint: null },
+        { sessionId: 338682, runtimePresent: false, lastStatus: 'preparing', checkpoint: null },
       ],
     })
     await expect(handlers.status({} as never, { sessionIds: [] })).resolves.toEqual({
       sessions: [],
     })
     await expect(handlers.status({} as never, { sessionIds: [549306] })).resolves.toEqual({
-      sessions: [{ sessionId: 549306, runtimePresent: false, lastStatus: 'not_running' }],
+      sessions: [
+        {
+          sessionId: 549306,
+          runtimePresent: false,
+          lastStatus: 'not_running',
+          checkpoint: null,
+        },
+      ],
     })
   })
 })

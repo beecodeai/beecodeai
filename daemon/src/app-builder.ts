@@ -23,6 +23,7 @@ import type { ErrorCodeValue } from './errors'
 import { parseHonoJsonBody } from './http-body'
 import { logHttpIn, logHttpOut } from './request-logger'
 import type { PsiHealth } from './resources/resource-monitor'
+import { ResponseLifecycle } from './response-lifecycle'
 import type { Router } from './router'
 import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
@@ -248,7 +249,8 @@ async function dispatchRpc(
   logHttpIn(requestId, c.req.method, path, body, clientIp, redactBody)
 
   const params = (body ?? {}) as Record<string, unknown>
-  const ctx = makeHandlerCtx(registry, requestId)
+  const responseLifecycle = new ResponseLifecycle()
+  const ctx = makeHandlerCtx(registry, requestId, responseLifecycle.defer)
 
   try {
     const result = await router.dispatch(ctx, method, params)
@@ -272,7 +274,9 @@ async function dispatchRpc(
     }
     const respBody = result ?? null
     logHttpOut(requestId, 200, Date.now() - start, respBody, undefined, redactBody)
-    return Response.json(respBody, { status: 200, headers: { 'X-Request-Id': requestId } })
+    return responseLifecycle.wrap(
+      Response.json(respBody, { status: 200, headers: { 'X-Request-Id': requestId } }),
+    )
   } catch (err) {
     if (err instanceof RpcError) {
       const status = errorCodeToHttpStatus(err.code)

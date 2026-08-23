@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+import { sessionStatusResponse } from '../src/transient-schemas'
+
+describe('session status transient schema', () => {
+  it('accepts the immutable checkpoint fact for active and inactive Sessions', () => {
+    const checkpoint = {
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+      lastConsumedEventId: 12,
+      taskId: 1013,
+      agentId: 603396,
+    }
+    expect(
+      sessionStatusResponse.parse({
+        sessions: [
+          {
+            sessionId: 335153,
+            runtimePresent: true,
+            lastStatus: 'idle',
+            workdir: '/runtime/workdir',
+            checkpoint,
+          },
+          {
+            sessionId: 549306,
+            runtimePresent: false,
+            lastStatus: 'not_running',
+            checkpoint: null,
+          },
+        ],
+      }),
+    ).toEqual({
+      sessions: [
+        {
+          sessionId: 335153,
+          runtimePresent: true,
+          lastStatus: 'idle',
+          workdir: '/runtime/workdir',
+          checkpoint,
+        },
+        {
+          sessionId: 549306,
+          runtimePresent: false,
+          lastStatus: 'not_running',
+          checkpoint: null,
+        },
+      ],
+    })
+  })
+
+  it('rejects status items that omit the checkpoint fact', () => {
+    expect(() =>
+      sessionStatusResponse.parse({
+        sessions: [
+          {
+            sessionId: 335153,
+            runtimePresent: false,
+            lastStatus: 'not_running',
+          },
+        ],
+      }),
+    ).toThrow()
+  })
+})

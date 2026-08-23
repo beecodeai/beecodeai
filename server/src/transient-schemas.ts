@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MANAGED_RUNTIME_TYPES } from './schemas/runtime-types.js'
 
 const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict()
 const nonnegative = z.number().nonnegative()
@@ -12,12 +13,21 @@ export const runtimeListModelsResponse = strict({
 })
 export const interruptResponse = strict({ interrupted: z.literal(true) })
 
+const sessionCheckpointResponse = strict({
+  runtimeType: z.enum(MANAGED_RUNTIME_TYPES).nullable(),
+  runtimeSessionId: z.string().nullable(),
+  lastConsumedEventId: z.number().int().nonnegative(),
+  taskId: z.number().int().positive().nullable(),
+  agentId: z.number().int().positive().nullable(),
+}).nullable()
+
 export const sessionStatusItemResponse = z.discriminatedUnion('runtimePresent', [
   strict({
     sessionId: z.number().int().positive(),
     runtimePresent: z.literal(true),
     lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
     workdir: z.string().min(1),
+    checkpoint: sessionCheckpointResponse,
   }),
   strict({
     sessionId: z.number().int().positive(),
@@ -25,6 +35,7 @@ export const sessionStatusItemResponse = z.discriminatedUnion('runtimePresent', 
     lastStatus: z.enum(['not_running', 'preparing', 'ended', 'failed']),
     endedAt: z.number().optional(),
     endedReason: z.string().optional(),
+    checkpoint: sessionCheckpointResponse,
   }),
 ])
 export const sessionStatusResponse = strict({ sessions: z.array(sessionStatusItemResponse) })

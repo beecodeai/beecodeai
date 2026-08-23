@@ -23,7 +23,7 @@ function registry() {
 }
 
 describe('openManagedRuntime', () => {
-  it('opens a worker from Server materialization and persists its runtime hint', async () => {
+  it('binds the full immutable checkpoint before event delivery starts', async () => {
     const reg = registry()
     const worker = {
       handle: { runtimeSessionId: 'runtime-2' },
@@ -32,15 +32,16 @@ describe('openManagedRuntime', () => {
       abort: vi.fn(async () => undefined),
       warnings: [],
     }
-    const setHint = vi.fn()
+    const bindCheckpoint = vi.fn()
+    const startEventDriver = vi.fn()
     const createWorker = vi.fn(async () => worker as never)
     const runtime = await openManagedRuntime({
       registry: reg as never,
       createWorker,
       createScope: vi.fn(async () => ({}) as never),
       unregisterScope: vi.fn(),
-      setRuntimeSessionId: setHint,
-      startEventDriver: vi.fn(),
+      bindSessionCheckpoint: bindCheckpoint,
+      startEventDriver,
       request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
       materialization: {
         context: {
@@ -86,7 +87,16 @@ describe('openManagedRuntime', () => {
     })
     expect(reg.registerPlaceholder).toHaveBeenCalledWith(335153)
     expect(reg.attachTurnQueue).toHaveBeenCalledWith(335153)
-    expect(setHint).toHaveBeenCalledWith(335153, 'runtime-2')
+    expect(bindCheckpoint).toHaveBeenCalledWith({
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-2',
+    })
+    expect(bindCheckpoint.mock.invocationCallOrder[0]).toBeLessThan(
+      startEventDriver.mock.invocationCallOrder[0]!,
+    )
     expect(createWorker).toHaveBeenCalledWith(
       expect.objectContaining({
         context: expect.objectContaining({
@@ -116,7 +126,7 @@ describe('openManagedRuntime', () => {
 
   it('does not persist a runtime hint when activation fails', async () => {
     const reg = registry()
-    const setHint = vi.fn()
+    const bindCheckpoint = vi.fn()
     const worker = {
       handle: { runtimeSessionId: 'runtime-2' },
       messageStorePath: '/tmp/store',
@@ -132,7 +142,7 @@ describe('openManagedRuntime', () => {
         createWorker: vi.fn(async () => worker as never),
         createScope: vi.fn(async () => ({}) as never),
         unregisterScope: vi.fn(),
-        setRuntimeSessionId: setHint,
+        bindSessionCheckpoint: bindCheckpoint,
         startEventDriver: vi.fn(),
         request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
         materialization: {
@@ -165,7 +175,7 @@ describe('openManagedRuntime', () => {
         signal: new AbortController().signal,
       }),
     ).rejects.toThrow('activate failed')
-    expect(setHint).not.toHaveBeenCalled()
+    expect(bindCheckpoint).not.toHaveBeenCalled()
     expect(reg.openWorkerSession).not.toHaveBeenCalled()
     expect(worker.abort).toHaveBeenCalledOnce()
     expect(reg.discardOpeningSession).toHaveBeenCalledWith(335153)
@@ -188,7 +198,7 @@ describe('openManagedRuntime', () => {
         createWorker: vi.fn(async () => worker as never),
         createScope: vi.fn(async () => ({}) as never),
         unregisterScope: vi.fn(),
-        setRuntimeSessionId: vi.fn(),
+        bindSessionCheckpoint: vi.fn(),
         startEventDriver: vi.fn(),
         request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
         materialization: {
@@ -240,16 +250,17 @@ describe('openManagedRuntime', () => {
       warnings: [],
     }
     const checkpointError = new Error('checkpoint write failed')
+    const startEventDriver = vi.fn()
     await expect(
       openManagedRuntime({
         registry: reg,
         createWorker: vi.fn(async () => worker as never),
         createScope: vi.fn(async () => ({}) as never),
         unregisterScope,
-        setRuntimeSessionId: vi.fn(() => {
+        bindSessionCheckpoint: vi.fn(() => {
           throw checkpointError
         }),
-        startEventDriver: vi.fn(),
+        startEventDriver,
         request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
         materialization: {
           context: {
@@ -284,6 +295,7 @@ describe('openManagedRuntime', () => {
     expect(reg.get(335153)).toBeUndefined()
     expect(worker.abort).toHaveBeenCalledOnce()
     expect(unregisterScope).toHaveBeenCalledWith(335153)
+    expect(startEventDriver).not.toHaveBeenCalled()
   })
 
   it('aborts and discards the placeholder when worker setup fails', async () => {
@@ -297,7 +309,7 @@ describe('openManagedRuntime', () => {
         }),
         createScope: vi.fn(async () => ({}) as never),
         unregisterScope,
-        setRuntimeSessionId: vi.fn(),
+        bindSessionCheckpoint: vi.fn(),
         startEventDriver: vi.fn(),
         request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
         materialization: {
@@ -365,7 +377,7 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
         createWorker: vi.fn(async () => worker as never),
         createScope: vi.fn(async () => ({}) as never),
         unregisterScope,
-        setRuntimeSessionId: vi.fn(),
+        bindSessionCheckpoint: vi.fn(),
         startEventDriver: vi.fn(),
         request,
         materialization: {
@@ -444,7 +456,7 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
     createWorker: vi.fn(async () => worker as never),
     createScope: vi.fn(async () => ({}) as never),
     unregisterScope: vi.fn(),
-    setRuntimeSessionId: vi.fn(),
+    bindSessionCheckpoint: vi.fn(),
     startEventDriver: vi.fn(),
     request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
     materialization: {
@@ -571,7 +583,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
         })),
         createScope: vi.fn(async () => graph.scope as never),
         unregisterScope: graph.unregisterScope,
-        setRuntimeSessionId: vi.fn(),
+        bindSessionCheckpoint: vi.fn(),
         startEventDriver: vi.fn(),
         request,
         materialization: {

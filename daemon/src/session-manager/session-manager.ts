@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 
+import type { SessionCheckpoint } from '../db/session-checkpoints'
 import { RpcError } from '../errors'
 import type { RuntimeContextUsageResult } from '../runtime/interface'
 import { cleanupTaskStorage } from '../services/task-cleanup'
@@ -20,6 +21,8 @@ export type PublicSessionStatus =
   | 'turn_error'
   | 'ended'
   | 'failed'
+
+type SessionStatusCheckpoint = Omit<SessionCheckpoint, 'sessionId'> | null
 
 export interface PreparedRuntime {
   workdir: string
@@ -64,6 +67,7 @@ export interface SessionManagerOptions {
   resolveLiveBuffer?(sessionId: number): SessionStreamBuffer | undefined
   resolveGitStatus?(sessionId: number, relationship?: EnsureSessionRequest): Promise<unknown>
   resolveWorkdir?(sessionId: number, relationship?: EnsureSessionRequest): Promise<string>
+  resolveCheckpoint?(sessionId: number): SessionCheckpoint | undefined
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
 }
@@ -88,6 +92,7 @@ export class SessionManager {
   private readonly resolveLiveBuffer?: SessionManagerOptions['resolveLiveBuffer']
   private readonly resolveGitStatus?: SessionManagerOptions['resolveGitStatus']
   private readonly resolveWorkdir?: SessionManagerOptions['resolveWorkdir']
+  private readonly resolveCheckpoint: NonNullable<SessionManagerOptions['resolveCheckpoint']>
   private readonly operationDeadlineMs: number
   private readonly messageStoreBusyTimeoutMs: number
 
@@ -101,6 +106,7 @@ export class SessionManager {
     this.resolveLiveBuffer = options.resolveLiveBuffer
     this.resolveGitStatus = options.resolveGitStatus
     this.resolveWorkdir = options.resolveWorkdir
+    this.resolveCheckpoint = options.resolveCheckpoint ?? (() => undefined)
     this.operationDeadlineMs = options.operationDeadlineMs ?? 5_000
     this.messageStoreBusyTimeoutMs = options.messageStoreBusyTimeoutMs ?? 250
   }
@@ -604,6 +610,7 @@ export class SessionManager {
           runtimePresent: true
           lastStatus: 'idle' | 'turn_running' | 'turn_error'
           workdir: string
+          checkpoint: SessionStatusCheckpoint
         }
       | {
           sessionId: number
@@ -611,17 +618,29 @@ export class SessionManager {
           lastStatus: 'not_running' | 'preparing' | 'ended' | 'failed'
           endedAt?: number
           endedReason?: string
+          checkpoint: SessionStatusCheckpoint
         }
     >
   } {
     return {
       sessions: sessionIds.map((sessionId) => {
+        const storedCheckpoint = this.resolveCheckpoint(sessionId)
+        const checkpoint = storedCheckpoint
+          ? {
+              taskId: storedCheckpoint.taskId,
+              agentId: storedCheckpoint.agentId,
+              runtimeType: storedCheckpoint.runtimeType,
+              runtimeSessionId: storedCheckpoint.runtimeSessionId,
+              lastConsumedEventId: storedCheckpoint.lastConsumedEventId,
+            }
+          : null
         const entry = this.entries.get(sessionId)
         if (!entry)
           return {
             sessionId: sessionId,
             runtimePresent: false,
             lastStatus: 'not_running',
+            checkpoint,
           }
         if (entry.terminal)
           return {
@@ -630,6 +649,7 @@ export class SessionManager {
             lastStatus: entry.terminal.lastStatus,
             endedAt: entry.terminal.endedAt,
             endedReason: entry.terminal.endedReason,
+            checkpoint,
           }
         if (entry.runtime)
           return {
@@ -637,11 +657,13 @@ export class SessionManager {
             runtimePresent: true,
             lastStatus: entry.runtime.status(),
             workdir: entry.runtime.workdir,
+            checkpoint,
           }
         return {
           sessionId: sessionId,
           runtimePresent: false,
           lastStatus: 'preparing',
+          checkpoint,
         }
       }),
     }

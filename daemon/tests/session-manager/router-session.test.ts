@@ -21,5 +21,14 @@ describe('daemon session router', () => {
         agentId: 603396,
       }),
     ).resolves.toEqual({ status: 'accepted', lastStatus: 'preparing' })
+    await expect(
+      router.dispatch(ctx, Methods.session.status, { sessionIds: [335153] }),
+    ).resolves.toMatchObject({
+      sessions: [
+        {
+          checkpoint: null,
+        },
+      ],
+    })
   })
 })

@@ -89,7 +89,7 @@ function applyFrozenBpr6Migrations(sqlite: Database): void {
 }
 
 describe('daemon ownership database allowlist', () => {
-  it('creates only migration metadata and the three-column checkpoint table', () => {
+  it('creates only migration metadata, the checkpoint table, and its identity index', () => {
     const sqlite = database.getDatabase().$client
     const objects = sqlite
       .prepare(
@@ -97,11 +97,15 @@ describe('daemon ownership database allowlist', () => {
       )
       .all()
     expect(objects).toEqual([
+      { type: 'index', name: 'sessionCheckpointsRuntimeIdentityUnique' },
       { type: 'table', name: '__drizzle_migrations' },
       { type: 'table', name: 'sessionCheckpoints' },
     ])
     expect(sqlite.prepare('PRAGMA table_info(sessionCheckpoints)').all()).toEqual([
       expect.objectContaining({ name: 'sessionId', type: 'INTEGER', notnull: 1, pk: 1 }),
+      expect.objectContaining({ name: 'taskId', type: 'INTEGER', notnull: 0, pk: 0 }),
+      expect.objectContaining({ name: 'agentId', type: 'INTEGER', notnull: 0, pk: 0 }),
+      expect.objectContaining({ name: 'runtimeType', type: 'TEXT', notnull: 0, pk: 0 }),
       expect.objectContaining({ name: 'runtimeSessionId', type: 'TEXT', notnull: 0, pk: 0 }),
       expect.objectContaining({
         name: 'lastConsumedEventId',
@@ -146,23 +150,27 @@ describe('daemon ownership database allowlist', () => {
   it.each([
     [
       'missing primary key',
-      'CREATE TABLE sessionCheckpoints (sessionId TEXT NOT NULL, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0))',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT NOT NULL, taskId INTEGER, agentId INTEGER, runtimeType TEXT, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0)); CREATE UNIQUE INDEX sessionCheckpointsRuntimeIdentityUnique ON sessionCheckpoints(runtimeType, runtimeSessionId) WHERE runtimeType IS NOT NULL AND runtimeSessionId IS NOT NULL',
     ],
     [
       'non-null runtime id',
-      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, runtimeSessionId TEXT NOT NULL, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0))',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, taskId INTEGER, agentId INTEGER, runtimeType TEXT, runtimeSessionId TEXT NOT NULL, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0)); CREATE UNIQUE INDEX sessionCheckpointsRuntimeIdentityUnique ON sessionCheckpoints(runtimeType, runtimeSessionId) WHERE runtimeType IS NOT NULL AND runtimeSessionId IS NOT NULL',
     ],
     [
       'missing cursor default',
-      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, runtimeSessionId TEXT, lastConsumedEventId INTEGER NOT NULL CHECK(lastConsumedEventId >= 0))',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, taskId INTEGER, agentId INTEGER, runtimeType TEXT, runtimeSessionId TEXT, lastConsumedEventId INTEGER NOT NULL CHECK(lastConsumedEventId >= 0)); CREATE UNIQUE INDEX sessionCheckpointsRuntimeIdentityUnique ON sessionCheckpoints(runtimeType, runtimeSessionId) WHERE runtimeType IS NOT NULL AND runtimeSessionId IS NOT NULL',
     ],
     [
       'missing non-negative check',
-      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL)',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, taskId INTEGER, agentId INTEGER, runtimeType TEXT, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL); CREATE UNIQUE INDEX sessionCheckpointsRuntimeIdentityUnique ON sessionCheckpoints(runtimeType, runtimeSessionId) WHERE runtimeType IS NOT NULL AND runtimeSessionId IS NOT NULL',
     ],
     [
       'extra index',
-      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0)); CREATE INDEX checkpoint_runtime_projection ON sessionCheckpoints(runtimeSessionId)',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, taskId INTEGER, agentId INTEGER, runtimeType TEXT, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0)); CREATE UNIQUE INDEX sessionCheckpointsRuntimeIdentityUnique ON sessionCheckpoints(runtimeType, runtimeSessionId) WHERE runtimeType IS NOT NULL AND runtimeSessionId IS NOT NULL; CREATE INDEX checkpoint_runtime_projection ON sessionCheckpoints(runtimeSessionId)',
+    ],
+    [
+      'missing Runtime identity index',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, taskId INTEGER, agentId INTEGER, runtimeType TEXT, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0))',
     ],
   ])('atomically rejects checkpoint DDL with %s', (_case, ddl) => {
     createFixture((sqlite) => {
@@ -195,6 +203,10 @@ describe('daemon ownership database allowlist', () => {
 
     expect(inspectFixture()).toMatchObject({
       objects: [
+        expect.objectContaining({
+          type: 'index',
+          name: 'sessionCheckpointsRuntimeIdentityUnique',
+        }),
         expect.objectContaining({ type: 'table', name: '__drizzle_migrations' }),
         expect.objectContaining({ type: 'table', name: 'sessionCheckpoints' }),
       ],

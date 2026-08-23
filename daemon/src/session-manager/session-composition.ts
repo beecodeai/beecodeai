@@ -1,13 +1,13 @@
-import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
 import type { DrizzleDb } from '../db/database'
 import {
+  assertSessionCheckpointOwnership,
+  bindSessionCheckpoint,
   getOrCreateSessionCheckpoint,
   getSessionCheckpoint,
-  resetSessionCheckpointForFreshExecution,
-  setRuntimeSessionId,
 } from '../db/session-checkpoints'
 import { RpcError } from '../errors'
 import { getGitStatus } from '../handlers/git-status'
@@ -152,14 +152,8 @@ export async function prepareExecutionWorkdir(
   return { path: resolved.cwd, warning: resolved.warning ?? undefined }
 }
 
-function resumableRuntimeId(options: SessionCompositionOptions, sessionId: number, taskId: number) {
-  const checkpoint = getSessionCheckpoint(options.db, sessionId)
-  if (!checkpoint?.runtimeSessionId) return null
-  const messageStorePath = join(taskSessionsDir(taskId), `${sessionId}.sqlite`)
-  if (existsSync(messageStorePath) && statSync(messageStorePath).isFile())
-    return checkpoint.runtimeSessionId
-  resetSessionCheckpointForFreshExecution(options.db, sessionId)
-  return null
+function resumableRuntimeId(options: SessionCompositionOptions, sessionId: number) {
+  return getSessionCheckpoint(options.db, sessionId)?.runtimeSessionId ?? null
 }
 
 type ExecutionContext = Awaited<ReturnType<SessionServerClient['getExecutionContext']>>
@@ -431,11 +425,15 @@ export function createSessionComposition(options: SessionCompositionOptions): {
   manager = new SessionManager({
     prepare: createSessionPrepare({
       server,
-      preflight: (request) => resumableRuntimeId(options, request.sessionId, request.taskId),
+      preflight: (request) => resumableRuntimeId(options, request.sessionId),
       materialize: options.materialize,
       rollback: options.rollback,
       cleanupCredential: options.cleanupCredential,
       openRuntime: async (request, materialization, signal, runtimeSessionId) => {
+        assertSessionCheckpointOwnership(options.db, {
+          ...request,
+          runtimeType: materialization.context.agent.runtimeType,
+        })
         const guard = getResourceGuard()
         const preparedWorkdir = await (options.prepareWorkdir ?? prepareExecutionWorkdir)(
           materialization.context,
@@ -455,8 +453,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           createWorker: options.createWorker ?? createRuntimeWorkerSession,
           createScope: (sessionId) => guard.createScope(sessionId),
           unregisterScope: (sessionId) => guard.unregisterScope(sessionId),
-          setRuntimeSessionId: (sessionId, nextRuntimeSessionId) =>
-            setRuntimeSessionId(options.db, sessionId, nextRuntimeSessionId),
+          bindSessionCheckpoint: (binding) => bindSessionCheckpoint(options.db, binding),
           startEventDriver: (sessionId, turnQueue, session) => {
             const context = materialization.context
             const deliveryContext = {
@@ -544,6 +541,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       void coordinator.close(sessionId)
     },
     resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
+    resolveCheckpoint: (sessionId) => getSessionCheckpoint(options.db, sessionId),
     operationDeadlineMs: options.operationDeadlineMs,
     messageStoreBusyTimeoutMs: options.messageStoreBusyTimeoutMs,
     resolveWorkdir: async (sessionId, activeRelationship) => {

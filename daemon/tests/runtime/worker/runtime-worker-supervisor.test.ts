@@ -316,6 +316,22 @@ describe('RuntimeWorkerSupervisor', () => {
     )
   })
 
+  it('injects an abnormal Worker exit without entering graceful shutdown', async () => {
+    const onUnexpectedExit = vi.fn().mockResolvedValue(undefined)
+    const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      onUnexpectedExit,
+    })
+    await completeStartup(supervisor)
+    await supervisor.activate()
+
+    await supervisor.terminateForAcceptance()
+
+    expect(child.kill).toHaveBeenCalledOnce()
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL')
+    await vi.waitFor(() => expect(onUnexpectedExit).toHaveBeenCalledOnce())
+    expect(scope.close).toHaveBeenCalledOnce()
+  })
+
   it('treats a child process error as an exit and cleans the scope', async () => {
     const { child, scope, supervisor } = makeSupervisor()
     const opening = supervisor.start()

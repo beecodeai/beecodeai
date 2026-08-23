@@ -9,6 +9,8 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const SRC = join(HERE, '../src')
 
 const FINAL_ROUTE_MANIFEST = `
+daemon/acceptance/terminateSelf
+daemon/acceptance/terminateWorker
 daemon/computer/health
 daemon/heavy/list
 daemon/heavy/start
