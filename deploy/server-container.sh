@@ -13,6 +13,8 @@ esac
 : "${SERVER_ENV_FILE:?SERVER_ENV_FILE is required}"
 [ -f "$SERVER_ENV_FILE" ] || { echo "SERVER_ENV_FILE does not exist: $SERVER_ENV_FILE" >&2; exit 2; }
 grep -q '^BEECODEAI_SERVER_DATABASE_URL=.' "$SERVER_ENV_FILE" || { echo "SERVER_ENV_FILE must define BEECODEAI_SERVER_DATABASE_URL" >&2; exit 2; }
+grep -q '^BEECODEAI_SERVER_MEILISEARCH_URL=.' "$SERVER_ENV_FILE" || { echo "SERVER_ENV_FILE must define BEECODEAI_SERVER_MEILISEARCH_URL" >&2; exit 2; }
+grep -q '^BEECODEAI_SERVER_MEILISEARCH_API_KEY=.' "$SERVER_ENV_FILE" || { echo "SERVER_ENV_FILE must define BEECODEAI_SERVER_MEILISEARCH_API_KEY" >&2; exit 2; }
 
 CONTAINER_NAME=${CONTAINER_NAME:-beecodeai-server}
 ATTACHMENT_VOLUME=${ATTACHMENT_VOLUME:-beecodeai-server-attachments}
@@ -21,6 +23,7 @@ CPU_LIMIT=${CPU_LIMIT:-1}
 MEMORY_LIMIT=${MEMORY_LIMIT:-1g}
 LOG_MAX_SIZE=${LOG_MAX_SIZE:-10m}
 LOG_MAX_FILE=${LOG_MAX_FILE:-3}
+DOCKER_NETWORK=${DOCKER_NETWORK:-shared}
 HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-60}
 STOP_TIMEOUT_SECONDS=${STOP_TIMEOUT_SECONDS:-20}
 IMAGE="beecodeai-server:$BUILD_ID"
@@ -39,6 +42,7 @@ docker run -d \
   --log-driver json-file \
   --log-opt "max-size=$LOG_MAX_SIZE" \
   --log-opt "max-file=$LOG_MAX_FILE" \
+  --network "$DOCKER_NETWORK" \
   --publish "$TAILSCALE_IP:$HOST_PORT:9630" \
   --volume "$ATTACHMENT_VOLUME:/var/lib/beecodeai-server/attachments" \
   --env-file "$SERVER_ENV_FILE" \
