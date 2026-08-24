@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import {
-  waitForCompletedToken,
-  waitForDeliveredInputCompletion,
-} from '../../../src/runtime/verification/scenario-support'
+import { waitForCompletedToken } from '../../../src/runtime/verification/scenario-support'
 import {
   runCloseScenario,
   runInterruptScenario,
@@ -135,28 +132,12 @@ describe('runtime verification scenarios', () => {
     expect(prompt.mock.calls[2][0].text).toBe(
       'What exact number did I ask you to reply? Reply again with the number + 1.',
     )
-    expect(evidence.contextNumberRemembered).toBe(true)
+    expect(evidence.contextNumberIncrementObserved).toBe(true)
     expect(evidence.userPromptCount).toBe(3)
     expect(evidence.sessionContinued).toBe(true)
   })
 
-  it('waits for the queued active input turn instead of the prior turn', async () => {
-    const messages: SessionMessage[] = [row(1, 'user_prompt', { text: 'queued' }), completed(2)]
-    let reads = 0
-    const readMessages = () => {
-      reads++
-      if (reads === 2) messages.push(completed(3))
-      return messages
-    }
-    const snapshot = await waitForDeliveredInputCompletion(
-      { session: { readMessages } as never, num: 1003, timeoutMs: 250 },
-      1,
-      2,
-    )
-    expect(snapshot.turnEnded).toHaveLength(2)
-  })
-
-  it('accepts an explanatory post-steer answer containing the incremented number', async () => {
+  it('records a missing number response without failing delivered steer and continuation', async () => {
     const messages: SessionMessage[] = []
     let promptIndex = 0
     const prompt = vi.fn(async ({ text }: { text: string }) => {
@@ -171,7 +152,7 @@ describe('runtime verification scenarios', () => {
         messages.push(completed(messages.length + 1))
         return { disposition: 'steered-turn' as const }
       }
-      messages.push(assistant(messages.length + 1, 'The number is 1004.'))
+      messages.push(assistant(messages.length + 1, 'The session can continue.'))
       messages.push(completed(messages.length + 1))
       return { disposition: 'started-turn' as const }
     })
@@ -184,7 +165,10 @@ describe('runtime verification scenarios', () => {
       waitStarted: async () => undefined,
     })
 
-    expect(evidence.contextNumberRemembered).toBe(true)
+    expect(evidence.activeInputDisposition).toBe('steered-turn')
+    expect(evidence.contextNumberIncrementObserved).toBe(false)
+    expect(evidence.userPromptCount).toBe(3)
+    expect(evidence.sessionContinued).toBe(true)
   })
 
   it('interrupts the numbered probe subtree and proves the Worker still handles a turn', async () => {

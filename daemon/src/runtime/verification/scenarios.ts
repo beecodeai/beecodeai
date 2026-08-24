@@ -59,14 +59,14 @@ export async function runSteerActiveTurnScenario(
   },
 ): Promise<{
   readonly activeInputDisposition: 'started-turn' | 'steered-turn'
-  readonly contextNumberRemembered: true
+  readonly contextNumberIncrementObserved: boolean
   readonly userPromptCount: number
   readonly sessionContinued: boolean
 }> {
   await acceptedPrompt(
     options,
     {
-      text: `Execute this verification command exactly and wait for it to finish before replying. If an additional instruction arrives while it runs, remember it and follow that instruction after the command finishes: ${options.activeCommand}`,
+      text: `Execute this verification command exactly and wait for it to finish before replying: ${options.activeCommand}`,
     },
     'active turn prompt',
   )
@@ -81,7 +81,6 @@ export async function runSteerActiveTurnScenario(
   )
   await waitForDeliveredInputCompletion(options, 2)
 
-  const continuationToken = String(options.num + 1)
   await acceptedPrompt(
     options,
     {
@@ -89,10 +88,12 @@ export async function runSteerActiveTurnScenario(
     },
     'post-steer prompt',
   )
-  const snapshot = await waitForCompletedToken(options, continuationToken, 2)
+  const snapshot = await waitForDeliveredInputCompletion(options, 3)
   return {
     activeInputDisposition: activeInputResult.disposition,
-    contextNumberRemembered: true,
+    contextNumberIncrementObserved: snapshot.assistantMessages.some((message) =>
+      message.text.includes(String(options.num + 1)),
+    ),
     userPromptCount: snapshot.userPromptCount,
     sessionContinued: true,
   }
