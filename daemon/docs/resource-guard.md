@@ -64,7 +64,7 @@ beecodeai heavy stop <name>           # 停止
 
 ### 降级行为
 
-macOS 不使用 cgroup：ResourceGuard 创建 PGID scope，支持 `attachPid`、整组 hard kill 和空组确认，但不提供 CPU/内存/IO 统计。只有 `kill(-pgid, 0)` 返回 `ESRCH` 才表示已清空；`EPERM` 和未知错误会直接暴露。
+macOS 不使用 cgroup：ResourceGuard 创建 PGID scope，支持 `attachPid`、整组 hard kill 和空组确认，但不提供 CPU/内存/IO 统计。只有 `kill(-pgid, 0)` 返回 `ESRCH` 才表示已清空。Darwin 在进程组只剩待回收僵尸的短暂窗口会返回 `EPERM`，`waitUntilEmpty` 会在既有 timeout 内继续轮询；持续到 timeout 的 `EPERM` 和其他未知错误会原样暴露。
 
 Windows 不使用 cgroup：ResourceGuard 记录 worker gate 上报的 native host PID。终止该 host 会关闭其 Job handle，由 Windows 的 `KILL_ON_JOB_CLOSE` 原子回收 Job 内 Worker 和 Runtime 后代；scope 以 host PID 消失确认 ownership 已释放，但不提供 CPU/内存/IO 统计。
 

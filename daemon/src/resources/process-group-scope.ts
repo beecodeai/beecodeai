@@ -47,11 +47,19 @@ export class ProcessGroupResourceScope implements RuntimeResourceScope {
 
   async waitUntilEmpty(timeoutMs: number): Promise<boolean> {
     const deadline = Date.now() + Math.max(0, timeoutMs)
-    while (await this.isAlive()) {
+    while (true) {
+      try {
+        if (!(await this.isAlive())) return true
+      } catch (error) {
+        // Darwin reports EPERM for a negative PGID while only zombies await reaping.
+        // Retry inside the existing deadline, but never reinterpret EPERM as an empty group.
+        if ((error as NodeJS.ErrnoException).code !== 'EPERM' || Date.now() >= deadline) {
+          throw error
+        }
+      }
       if (Date.now() >= deadline) return false
       await new Promise((resolve) => setTimeout(resolve, this.pollIntervalMs))
     }
-    return true
   }
 
   async close(_signal?: AbortSignal): Promise<void> {

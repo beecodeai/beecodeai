@@ -44,6 +44,41 @@ describe('ProcessGroupResourceScope', () => {
     expect(killImpl).toHaveBeenCalledWith(-700, 0)
   })
 
+  it('waits through a transient EPERM while a macOS process group is being reaped', async () => {
+    let probes = 0
+    const scope = new ProcessGroupResourceScope(41, {
+      killImpl: vi.fn((_pid: number, signal?: NodeJS.Signals | 0) => {
+        if (signal !== 0) return true
+        probes += 1
+        if (probes === 2) throw errno('EPERM')
+        if (probes >= 3) throw errno('ESRCH')
+        return true
+      }),
+      pollIntervalMs: 1,
+    })
+    await scope.attachPid(700)
+
+    await expect(scope.waitUntilEmpty(10)).resolves.toBe(true)
+    expect(probes).toBe(3)
+  })
+
+  it('surfaces EPERM when it persists until the process-group wait deadline', async () => {
+    let probes = 0
+    const scope = new ProcessGroupResourceScope(41, {
+      killImpl: vi.fn((_pid: number, signal?: NodeJS.Signals | 0) => {
+        if (signal !== 0) return true
+        probes += 1
+        if (probes === 1) return true
+        throw errno('EPERM')
+      }),
+      pollIntervalMs: 1,
+    })
+    await scope.attachPid(700)
+
+    await expect(scope.waitUntilEmpty(20)).rejects.toMatchObject({ code: 'EPERM' })
+    expect(probes).toBeGreaterThan(2)
+  })
+
   it.each(['EPERM', 'EIO'])('surfaces %s instead of reporting the group empty', async (code) => {
     let attached = false
     const scope = new ProcessGroupResourceScope(41, {
