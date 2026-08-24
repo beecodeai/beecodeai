@@ -77,6 +77,7 @@ export async function waitForCompletedExactText(
 export async function waitForDeliveredInputCompletion(
   options: ScenarioOptions,
   promptOrdinal: number,
+  minimumTurnCount = 1,
 ): Promise<RuntimeVerificationMessageSnapshot> {
   const snapshot = await waitForRuntimeVerificationMessages({
     read: options.session.readMessages,
@@ -84,6 +85,7 @@ export async function waitForDeliveredInputCompletion(
       const inputSeq = current.userPromptSeqs[promptOrdinal - 1]
       return (
         inputSeq !== undefined &&
+        current.turnEnded.filter((fact) => fact.outcome === 'completed').length >= minimumTurnCount &&
         current.turnEnded.some((fact) => fact.outcome === 'completed' && fact.seq > inputSeq)
       )
     },

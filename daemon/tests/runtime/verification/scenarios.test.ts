@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { waitForCompletedToken } from '../../../src/runtime/verification/scenario-support'
+import {
+  waitForCompletedToken,
+  waitForDeliveredInputCompletion,
+} from '../../../src/runtime/verification/scenario-support'
 import {
   runCloseScenario,
   runInterruptScenario,
@@ -102,7 +105,13 @@ describe('runtime verification scenarios', () => {
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       promptIndex++
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
-      if (promptIndex === 1) return { disposition: 'started-turn' as const }
+      if (promptIndex === 1) {
+        messages.push(completed(messages.length + 1))
+        return { disposition: 'started-turn' as const }
+      }
+      if (promptIndex === 2) {
+        setTimeout(() => messages.push(completed(messages.length + 1)), 1)
+      }
       const token = promptIndex === 2 ? '1003' : '1004'
       messages.push(assistant(messages.length + 1, token))
       messages.push(completed(messages.length + 1))
@@ -131,13 +140,32 @@ describe('runtime verification scenarios', () => {
     expect(evidence.sessionContinued).toBe(true)
   })
 
+  it('waits for the queued active input turn instead of the prior turn', async () => {
+    const messages: SessionMessage[] = [row(1, 'user_prompt', { text: 'queued' }), completed(2)]
+    let reads = 0
+    const readMessages = () => {
+      reads++
+      if (reads === 2) messages.push(completed(3))
+      return messages
+    }
+    const snapshot = await waitForDeliveredInputCompletion(
+      { session: { readMessages } as never, num: 1003, timeoutMs: 250 },
+      1,
+      2,
+    )
+    expect(snapshot.turnEnded).toHaveLength(2)
+  })
+
   it('accepts an explanatory post-steer answer containing the incremented number', async () => {
     const messages: SessionMessage[] = []
     let promptIndex = 0
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       promptIndex++
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
-      if (promptIndex === 1) return { disposition: 'started-turn' as const }
+      if (promptIndex === 1) {
+        messages.push(completed(messages.length + 1))
+        return { disposition: 'started-turn' as const }
+      }
       if (promptIndex === 2) {
         messages.push(assistant(messages.length + 1, 'active command finished'))
         messages.push(completed(messages.length + 1))
