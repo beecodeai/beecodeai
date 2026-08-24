@@ -1,4 +1,4 @@
-export function createDaemonSupervisor({ maxRestarts, startProcess, stopProcess }) {
+export function createDaemonSupervisor({ maxRestarts, startProcess, stopProcess, onStart = () => {} }) {
   if (!Number.isSafeInteger(maxRestarts) || maxRestarts < 0) {
     throw new Error('maxRestarts must be a non-negative integer')
   }
@@ -7,6 +7,7 @@ export function createDaemonSupervisor({ maxRestarts, startProcess, stopProcess 
   let stopping = false
   let restartCount = 0
   let idle = Promise.resolve()
+  let startBookkeeping = Promise.resolve()
   let rejectFailure
   const failure = new Promise((_, reject) => {
     rejectFailure = reject
@@ -15,10 +16,16 @@ export function createDaemonSupervisor({ maxRestarts, startProcess, stopProcess 
 
   const launch = () => {
     current = startProcess()
-    current.once('exit', (code, signal) => {
-      idle = handleExit(current, code, signal)
+    const launched = current
+    startBookkeeping = Promise.resolve().then(() => onStart(launched, restartCount))
+    startBookkeeping.catch(rejectFailure)
+    launched.once('exit', (code, signal) => {
+      idle = startBookkeeping.then(
+        () => handleExit(launched, code, signal),
+        () => {},
+      )
     })
-    return current
+    return launched
   }
 
   const handleExit = async (exited, code, signal) => {
@@ -38,6 +45,7 @@ export function createDaemonSupervisor({ maxRestarts, startProcess, stopProcess 
     }
     restartCount += 1
     launch()
+    await startBookkeeping
   }
 
   return {
@@ -53,9 +61,14 @@ export function createDaemonSupervisor({ maxRestarts, startProcess, stopProcess 
       current = null
       if (child) await stopProcess(child)
       await idle
+      await startBookkeeping.catch(() => {})
+    },
+    async whenReady() {
+      await startBookkeeping
     },
     async whenIdle() {
       await idle
+      await startBookkeeping
     },
   }
 }
