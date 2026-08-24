@@ -56,6 +56,7 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
 
   await page.getByRole('button', { name: /全部任务/ }).click()
   await expect(page.getByRole('heading', { name: '搜索范围' })).toBeVisible()
+  await expect(page.locator('button button')).toHaveCount(0)
   await page.getByRole('button', { name: 'BeeCodeAI' }).click()
   await page.getByRole('button', { name: '应用范围' }).click()
   await expect(

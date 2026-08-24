@@ -1,6 +1,6 @@
 import { Check, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Checkbox, Input } from '@/components/ui'
+import { Button, Input } from '@/components/ui'
 import {
   Drawer,
   DrawerContent,
@@ -124,12 +124,14 @@ export function SearchScopeDrawer({
                 onClick={() => toggleRepo(repo.id)}
                 className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-muted/50"
               >
-                <Checkbox
-                  checked={selectedRepoIds.includes(repo.id)}
+                <span
                   aria-hidden
-                  tabIndex={-1}
-                  className="pointer-events-none"
-                />
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border border-primary ${
+                    selectedRepoIds.includes(repo.id) ? 'bg-primary text-primary-foreground' : ''
+                  }`}
+                >
+                  {selectedRepoIds.includes(repo.id) && <Check size={14} className="stroke-[3]" />}
+                </span>
                 <span className="min-w-0 flex-1 truncate text-[15px]">{repo.name}</span>
               </button>
             ))}
