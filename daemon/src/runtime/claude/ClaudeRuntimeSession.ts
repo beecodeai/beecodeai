@@ -126,6 +126,10 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
             pendingAssistant = msg
             continue
           }
+          if (pendingAssistant && m.type === 'system' && m.subtype === 'status') {
+            yield normalizeClaudeMessage(msg)
+            continue
+          }
           if (pendingAssistant) {
             yield normalizeClaudeMessage(pendingAssistant)
             pendingAssistant = undefined

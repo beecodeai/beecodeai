@@ -80,11 +80,7 @@ export function createRuntimeVerificationProbe(options: {
       while (Date.now() < deadline) {
         if (existsSync(markerPath) && existsSync(pidPath)) {
           const pid = readRootPid()
-          if (
-            Number.isSafeInteger(pid) &&
-            pid > 0 &&
-            (windows || collectDescendantPids(pid, readProcesses()).length > 1)
-          ) {
+          if (Number.isSafeInteger(pid) && pid > 0 && (windows || isPidAlive(pid))) {
             return pid
           }
         }

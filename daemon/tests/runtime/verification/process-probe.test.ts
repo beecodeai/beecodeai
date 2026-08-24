@@ -46,16 +46,12 @@ describe('runtime verification process probe', () => {
     ).toEqual([20, 21, 22])
   })
 
-  it('waits for the POSIX probe descendant before declaring it started', async () => {
+  it('accepts a live POSIX probe root when the shell execs its final sleep command', async () => {
     const root = mkdtempSync(join(tmpdir(), 'runtime-verification-probe-'))
     roots.push(root)
     const readProcesses = vi
       .fn<() => Array<{ pid: number; parentPid: number }>>()
-      .mockReturnValueOnce([{ pid: 20, parentPid: 10 }])
-      .mockReturnValue([
-        { pid: 20, parentPid: 10 },
-        { pid: 21, parentPid: 20 },
-      ])
+      .mockReturnValue([{ pid: process.pid, parentPid: process.ppid }])
     const probe = createRuntimeVerificationProbe({
       workdir: root,
       num: 5678,
@@ -63,10 +59,9 @@ describe('runtime verification process probe', () => {
       platform: 'linux',
       readProcesses,
     })
-    writeFileSync(join(root, '.beecodeai-runtime-probe-5678.pid'), '20')
+    writeFileSync(join(root, '.beecodeai-runtime-probe-5678.pid'), String(process.pid))
     writeFileSync(join(root, '.beecodeai-runtime-probe-5678.started'), '5678')
 
-    await expect(probe.waitStarted(500)).resolves.toBe(20)
-    expect(readProcesses).toHaveBeenCalledTimes(2)
+    await expect(probe.waitStarted(200)).resolves.toBe(process.pid)
   })
 })

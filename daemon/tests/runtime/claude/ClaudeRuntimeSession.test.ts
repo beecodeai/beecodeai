@@ -487,6 +487,24 @@ describe('ClaudeRuntimeSession', () => {
     ])
   })
 
+  it('keeps repeated assistant snapshots pending across SDK status metadata', async () => {
+    mockMessages = [
+      makeAssistantSnapshot('assistant-1', 'partial'),
+      { type: 'system', subtype: 'status', status: 'requesting' } as SDKMessage,
+      makeAssistantSnapshot('assistant-1', 'final answer'),
+      makeResultMsg('success'),
+    ]
+    const session = makeSession()
+
+    const outputs = []
+    for await (const output of session.messages()) outputs.push(output)
+    const normalizedAssistant = outputs
+      .flatMap((output) => output.normalized)
+      .filter((message) => message.type === 'assistant')
+
+    expect(normalizedAssistant).toEqual([makeAssistantSnapshot('assistant-1', 'final answer')])
+  })
+
   it('flushes the final assistant snapshot before surfacing a stream failure', async () => {
     const streamError = new Error('stream failed after assistant snapshot')
     mockMessages = [
