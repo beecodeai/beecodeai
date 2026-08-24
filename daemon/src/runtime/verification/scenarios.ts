@@ -59,7 +59,7 @@ export async function runSteerActiveTurnScenario(
   },
 ): Promise<{
   readonly activeInputDisposition: 'started-turn' | 'steered-turn'
-  readonly contextNumberIncrementObserved: boolean
+  readonly contextNumberRemembered: true
   readonly userPromptCount: number
   readonly sessionContinued: boolean
 }> {
@@ -88,12 +88,11 @@ export async function runSteerActiveTurnScenario(
     },
     'post-steer prompt',
   )
-  const snapshot = await waitForDeliveredInputCompletion(options, 3)
+  const continuationToken = String(options.num + 1)
+  const snapshot = await waitForCompletedToken(options, continuationToken, 2)
   return {
     activeInputDisposition: activeInputResult.disposition,
-    contextNumberIncrementObserved: snapshot.assistantMessages.some((message) =>
-      message.text.includes(String(options.num + 1)),
-    ),
+    contextNumberRemembered: true,
     userPromptCount: snapshot.userPromptCount,
     sessionContinued: true,
   }

@@ -132,12 +132,12 @@ describe('runtime verification scenarios', () => {
     expect(prompt.mock.calls[2][0].text).toBe(
       'What exact number did I ask you to reply? Reply again with the number + 1.',
     )
-    expect(evidence.contextNumberIncrementObserved).toBe(true)
+    expect(evidence.contextNumberRemembered).toBe(true)
     expect(evidence.userPromptCount).toBe(3)
     expect(evidence.sessionContinued).toBe(true)
   })
 
-  it('records a missing number response without failing delivered steer and continuation', async () => {
+  it('fails steer when the model does not answer with the incremented number', async () => {
     const messages: SessionMessage[] = []
     let promptIndex = 0
     const prompt = vi.fn(async ({ text }: { text: string }) => {
@@ -157,18 +157,15 @@ describe('runtime verification scenarios', () => {
       return { disposition: 'started-turn' as const }
     })
 
-    const evidence = await runSteerActiveTurnScenario({
-      session: { handle: { prompt }, readMessages: () => messages } as never,
-      num: 1003,
-      timeoutMs: 10,
-      activeCommand: './probe-1003',
-      waitStarted: async () => undefined,
-    })
-
-    expect(evidence.activeInputDisposition).toBe('steered-turn')
-    expect(evidence.contextNumberIncrementObserved).toBe(false)
-    expect(evidence.userPromptCount).toBe(3)
-    expect(evidence.sessionContinued).toBe(true)
+    await expect(
+      runSteerActiveTurnScenario({
+        session: { handle: { prompt }, readMessages: () => messages } as never,
+        num: 1003,
+        timeoutMs: 10,
+        activeCommand: './probe-1003',
+        waitStarted: async () => undefined,
+      }),
+    ).rejects.toThrow('completed turn containing 1004')
   })
 
   it('interrupts the numbered probe subtree and proves the Worker still handles a turn', async () => {
