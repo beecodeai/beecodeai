@@ -223,7 +223,6 @@ describe('ClaudeRuntimeSession', () => {
       value: {
         message: { content: 'steer prompt' },
         priority: 'next',
-        shouldQuery: false,
       },
     })
   })
