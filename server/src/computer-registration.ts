@@ -4,13 +4,21 @@ import { IdSchema, stamp } from './business-shared.js'
 import { computers } from './db/schema.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
-export const DaemonRegistrationSchema = z.object({
+const DaemonConnectionSchema = z.object({
   computerId: IdSchema,
   instanceId: z.string().min(1).max(200),
   daemonUrl: z.string(),
 })
 
+export const DaemonRegistrationSchema = DaemonConnectionSchema.extend({
+  platform: z.string().min(1).max(50),
+  arch: z.string().min(1).max(50),
+})
+export const DaemonHeartbeatRegistrationSchema = DaemonRegistrationSchema
+
 export type DaemonRegistration = z.infer<typeof DaemonRegistrationSchema>
+type DaemonConnection = z.infer<typeof DaemonConnectionSchema> &
+  Partial<Pick<DaemonRegistration, 'platform' | 'arch'>>
 
 function normalizeEndpoint(daemonUrl: string): string {
   try {
@@ -33,7 +41,7 @@ function normalizeEndpoint(daemonUrl: string): string {
 
 async function verifyCandidate(
   ctx: HandlerCtx,
-  request: DaemonRegistration,
+  request: DaemonConnection,
   endpoint: string,
 ): Promise<void> {
   try {
@@ -71,7 +79,7 @@ async function currentDaemonIsHealthy(
 
 async function persistRegistration(
   ctx: HandlerCtx,
-  request: DaemonRegistration,
+  request: DaemonConnection,
   endpoint: string,
   current: { instanceId: string | null; daemonEndpoint: string | null },
 ): Promise<void> {
@@ -82,6 +90,8 @@ async function persistRegistration(
     .set({
       daemonEndpoint: endpoint,
       instanceId: request.instanceId,
+      ...(request.platform === undefined ? {} : { platform: request.platform }),
+      ...(request.arch === undefined ? {} : { arch: request.arch }),
       lastSeenAt: at,
       updatedAt: at,
       ...(current.instanceId === request.instanceId ? {} : { lastReportSeq: 0 }),
@@ -110,7 +120,7 @@ async function persistRegistration(
 
 async function applyRegistration(
   ctx: HandlerCtx,
-  request: DaemonRegistration,
+  request: DaemonConnection,
   skipHealthWhenCurrent: boolean,
 ): Promise<void> {
   const endpoint = normalizeEndpoint(request.daemonUrl)
@@ -119,6 +129,8 @@ async function applyRegistration(
       id: computers.id,
       instanceId: computers.instanceId,
       daemonEndpoint: computers.daemonEndpoint,
+      platform: computers.platform,
+      arch: computers.arch,
       deletedAt: computers.deletedAt,
     })
     .from(computers)
@@ -133,7 +145,11 @@ async function applyRegistration(
       computerId: request.computerId,
     })
   const isCurrent = current.instanceId === request.instanceId && current.daemonEndpoint === endpoint
-  if (isCurrent && skipHealthWhenCurrent) return
+  if (isCurrent && skipHealthWhenCurrent) {
+    if (current.platform === request.platform && current.arch === request.arch) return
+    await persistRegistration(ctx, request, endpoint, current)
+    return
+  }
   const anotherInstanceIsRegistered =
     current.instanceId !== null && current.instanceId !== request.instanceId
   if (anotherInstanceIsRegistered && (await currentDaemonIsHealthy(ctx, current)))

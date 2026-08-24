@@ -22,6 +22,8 @@ export interface HandlerCtx {
   readonly registry: SessionRegistry
   /** 当前请求 id（与响应头 X-Request-Id 一致；后台任务继承） */
   readonly requestId: string
+  /** Runs a side effect only after the HTTP response body has left the application layer. */
+  readonly deferAfterResponse: (callback: () => void) => void
 }
 
 /** 标准 RPC handler 签名 */
@@ -31,6 +33,10 @@ export type RpcHandler<P = Record<string, unknown>, R = unknown> = (
 ) => Promise<R>
 
 /** 创建一个轻量 HandlerCtx 实例 */
-export function makeHandlerCtx(registry: SessionRegistry, requestId: string): HandlerCtx {
-  return { registry, requestId }
+export function makeHandlerCtx(
+  registry: SessionRegistry,
+  requestId: string,
+  deferAfterResponse: (callback: () => void) => void = (callback) => callback(),
+): HandlerCtx {
+  return { registry, requestId, deferAfterResponse }
 }

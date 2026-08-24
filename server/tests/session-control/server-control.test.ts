@@ -18,6 +18,7 @@ let base: string
 let deps: ServerDependencies
 const daemons: Server[] = []
 const INSTANCE_ID = 'instance-current'
+const MACHINE = { platform: 'linux', arch: 'x64' } as const
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'control-'))
   target = await openTestDatabase('server_control')
@@ -91,13 +92,16 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${port}`,
+      ...MACHINE,
       futureExtension: true,
     })
     expect(registered.response.status).toBe(200)
     expect(registered.body).toEqual({ ok: true, computerId: c })
-    expect(await target.one('SELECT "daemonEndpoint" FROM "computers" WHERE id=$1', [c])).toEqual({
-      daemonEndpoint: `http://127.0.0.1:${port}`,
-    })
+    expect(
+      await target.one('SELECT "daemonEndpoint","platform","arch" FROM "computers" WHERE id=$1', [
+        c,
+      ]),
+    ).toEqual({ daemonEndpoint: `http://127.0.0.1:${port}`, platform: 'linux', arch: 'x64' })
     const before = seen.length
     await rpc('session/list', {})
     expect(seen).toHaveLength(before)
@@ -110,6 +114,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${port}`,
+      ...MACHINE,
     })
     await target.client.query('UPDATE "computers" SET "lastSeenAt"=NULL WHERE id=$1', [c])
 
@@ -135,6 +140,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${port}`,
+      ...MACHINE,
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
@@ -159,6 +165,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${goodPort}`,
+      ...MACHINE,
     })
     const wrongSeen: string[] = []
     const wrongPort = await daemon('other', wrongSeen)
@@ -166,6 +173,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${wrongPort}`,
+      ...MACHINE,
     })
     expect(failed.response.status).toBe(503)
     expect(failed.body.code).toBe('EndpointUnreachable')
@@ -181,6 +189,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: 'instance-current',
       daemonUrl: `http://127.0.0.1:${currentPort}`,
+      ...MACHINE,
     })
     const challengerPort = await daemon(c, [], 'instance-challenger')
 
@@ -188,6 +197,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: 'instance-challenger',
       daemonUrl: `http://127.0.0.1:${challengerPort}`,
+      ...MACHINE,
     })
 
     expect(challenged.response.status).toBe(409)
@@ -207,6 +217,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: 'instance-current',
       daemonUrl: `http://127.0.0.1:${currentPort}`,
+      ...MACHINE,
     })
     const newPort = await daemon(c, [], 'instance-current')
 
@@ -214,16 +225,22 @@ describe('server session control', () => {
       computerId: c,
       instanceId: 'instance-current',
       daemonUrl: `http://127.0.0.1:${newPort}`,
+      ...MACHINE,
       reportSeq: 1,
       sessions: [],
     })
 
     expect(heartbeat.response.status).toBe(200)
     expect(
-      await target.one('SELECT "daemonEndpoint","instanceId" FROM "computers" WHERE id=$1', [c]),
+      await target.one(
+        'SELECT "daemonEndpoint","instanceId","platform","arch" FROM "computers" WHERE id=$1',
+        [c],
+      ),
     ).toEqual({
       daemonEndpoint: `http://127.0.0.1:${newPort}`,
       instanceId: 'instance-current',
+      platform: 'linux',
+      arch: 'x64',
     })
   })
 
@@ -235,6 +252,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: 'instance-current',
       daemonUrl: `http://127.0.0.1:${port}`,
+      ...MACHINE,
       reportSeq: 7,
       sessions: [],
     })
@@ -243,12 +261,14 @@ describe('server session control', () => {
     expect(heartbeat.body).toEqual({ status: 'acknowledged', reportSeq: 7 })
     expect(
       await target.one(
-        'SELECT "daemonEndpoint","instanceId","lastSeenAt" IS NOT NULL AS seen,"lastReportSeq" FROM "computers" WHERE id=$1',
+        'SELECT "daemonEndpoint","instanceId","platform","arch","lastSeenAt" IS NOT NULL AS seen,"lastReportSeq" FROM "computers" WHERE id=$1',
         [c],
       ),
     ).toEqual({
       daemonEndpoint: `http://127.0.0.1:${port}`,
       instanceId: 'instance-current',
+      platform: 'linux',
+      arch: 'x64',
       seen: true,
       lastReportSeq: '7',
     })
@@ -274,6 +294,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${address.port}`,
+      ...MACHINE,
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
@@ -302,6 +323,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${port}`,
+      ...MACHINE,
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
@@ -336,6 +358,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${port}`,
+      ...MACHINE,
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
@@ -361,6 +384,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${port}`,
+      ...MACHINE,
       futureExtension: { value: true },
     })
     expect(registered.response.status).toBe(200)
@@ -368,6 +392,18 @@ describe('server session control', () => {
     expect(await target.one('SELECT "daemonEndpoint" FROM "computers" WHERE id=$1', [c])).toEqual({
       daemonEndpoint: `http://127.0.0.1:${port}`,
     })
+  })
+
+  it('requires platform and architecture on explicit Daemon registration', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const result = await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: INSTANCE_ID,
+      daemonUrl: 'http://127.0.0.1:9690',
+    })
+
+    expect(result.response.status).toBe(400)
+    expect(result.body.code).toBe('InvalidParams')
   })
 
   it('rejects daemon URLs that are not plain HTTP origins', async () => {
@@ -383,6 +419,7 @@ describe('server session control', () => {
         computerId: c,
         instanceId: INSTANCE_ID,
         daemonUrl,
+        ...MACHINE,
       })
       expect(result.response.status, daemonUrl).toBe(400)
       expect(result.body.code, daemonUrl).toBe('InvalidDaemonUrl')
@@ -408,6 +445,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${port}`,
+      ...MACHINE,
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
@@ -471,6 +509,7 @@ describe('server session control', () => {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${address.port}`,
+      ...MACHINE,
     }).finally(() => {
       registerSettled = true
     })

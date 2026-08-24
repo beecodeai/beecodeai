@@ -29,6 +29,28 @@ describe('runtime verification cleanup evidence', () => {
     })
   })
 
+  it('surfaces an unknown macOS process-group probe error instead of reporting clean', async () => {
+    const probeError = Object.assign(new Error('probe failed'), { code: 'EIO' })
+    const kill = vi.spyOn(process, 'kill').mockImplementation((pid) => {
+      if (pid < 0) throw probeError
+      return true
+    })
+    try {
+      await expect(
+        collectRuntimeVerificationCleanupEvidence(
+          {
+            sessionId: 42,
+            workerPid: 55,
+            messageStorePath: '/missing/message-store.sqlite',
+          } as never,
+          { platform: 'darwin' },
+        ),
+      ).rejects.toBe(probeError)
+    } finally {
+      kill.mockRestore()
+    }
+  })
+
   it('attaches cleanup evidence when a case fails', async () => {
     const session = {
       sessionId: 42,
@@ -48,13 +70,13 @@ describe('runtime verification cleanup evidence', () => {
       executeRuntimeVerificationScenario({
         host: { openSession: async () => session } as never,
         name: 'open-first-turn',
-        nonce: 'failure',
+        num: 1234,
         timeoutMs: 10,
         workspace: {
           taskId: 1,
           workdir: '/case',
           name: 'open-first-turn',
-          nonce: 'failure',
+          num: 1234,
         },
       }),
     ).rejects.toSatisfy(

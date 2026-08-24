@@ -444,6 +444,8 @@ describe('SessionServerClient', () => {
       computerId: 859458,
       instanceId: 'instance-current',
       daemonUrl: 'http://10.0.0.5:9690',
+      platform: process.platform,
+      arch: process.arch,
       reportSeq: 7,
       sessions: [
         { sessionId: 335153, lastStatus: 'turn_error' },

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { win32 } from 'node:path'
 
 export interface ProcessIdentity {
   state: string
@@ -21,6 +22,14 @@ export function parseDarwinProcessIdentity(output: string): ProcessIdentity {
   return { state: match[1]!, starttime }
 }
 
+export function parseWindowsBootIdentity(output: string): string {
+  return `windows:${parseWindowsTimestamp(output, 'boot')}`
+}
+
+export function parseWindowsProcessIdentity(output: string): ProcessIdentity {
+  return { state: 'R', starttime: parseWindowsTimestamp(output, 'process') }
+}
+
 export function readSystemBootIdentity(): string {
   if (process.platform === 'linux') {
     return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
@@ -28,6 +37,14 @@ export function readSystemBootIdentity(): string {
   if (process.platform === 'darwin') {
     return parseDarwinBootIdentity(
       execFileSync('/usr/sbin/sysctl', ['-n', 'kern.boottime'], { encoding: 'utf8' }),
+    )
+  }
+  if (process.platform === 'win32') {
+    return parseWindowsBootIdentity(
+      execWindowsPowerShell(
+        '$value=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime; ' +
+          '[Console]::Out.Write(([DateTimeOffset]$value).ToUnixTimeMilliseconds())',
+      ),
     )
   }
   throw new Error(`message writer leases are unsupported on ${process.platform}`)
@@ -51,7 +68,41 @@ export function readProcessIdentity(pid: number): ProcessIdentity {
       throw error
     }
   }
+  if (process.platform === 'win32') {
+    try {
+      return parseWindowsProcessIdentity(
+        execWindowsPowerShell(
+          `try { $value=[System.Diagnostics.Process]::GetProcessById(${pid}).StartTime; ` +
+            '[Console]::Out.Write(([DateTimeOffset]$value).ToUnixTimeMilliseconds()) } ' +
+            'catch [System.ArgumentException] { exit 3 }',
+        ),
+      )
+    } catch (error) {
+      if ((error as { status?: number }).status === 3) {
+        throw Object.assign(new Error(`process does not exist: ${pid}`), { code: 'ENOENT' })
+      }
+      throw error
+    }
+  }
   throw new Error(`message writer leases are unsupported on ${process.platform}`)
+}
+
+function execWindowsPowerShell(command: string): string {
+  const systemRoot = process.env.SystemRoot
+  if (!systemRoot) throw new Error('SystemRoot is required for Windows process identity')
+  return execFileSync(
+    win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+  )
+}
+
+function parseWindowsTimestamp(output: string, kind: 'boot' | 'process'): number {
+  const timestamp = Number(output.trim())
+  if (!Number.isSafeInteger(timestamp) || timestamp <= 0) {
+    throw new Error(`invalid Windows ${kind} identity`)
+  }
+  return timestamp
 }
 
 function readLinuxProcessIdentity(pid: number): ProcessIdentity {

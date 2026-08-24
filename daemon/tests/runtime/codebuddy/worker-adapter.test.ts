@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   RuntimeWorkerResumeInvalidError,
@@ -12,12 +12,13 @@ vi.mock('@tencent-ai/agent-sdk', () => ({ query: mockQuery }))
 import { createCodeBuddyWorkerSession } from '../../../src/runtime/codebuddy/worker-adapter'
 
 const sessionRoot = `${process.cwd()}/tmp/codebuddy-test`
+const defaultWorkdir = `${sessionRoot}/workspace/a`
 const config: WorkerStartConfig = {
   runtimeType: 'codebuddy',
   sessionId: 138811,
   taskId: 1019,
   agentId: 529838,
-  workdir: '/workspace/a',
+  workdir: defaultWorkdir,
   messageStorePath: '/messages/a.sqlite',
   sessionDir: `${sessionRoot}/138811`,
   runtimeExecutable: '/home/user/.local/bin/codebuddy',
@@ -46,19 +47,43 @@ function queryStub() {
 }
 
 function persistTranscript(runtimeSessionId: string): void {
-  const projectDir = `${sessionRoot}/config/projects/workspace-a`
+  const compressedWorkdir = defaultWorkdir.replace(/[/\\:]/g, '-').replace(/^-+|-+$/g, '')
+  const projectDir = `${sessionRoot}/config/projects/${compressedWorkdir}`
   mkdirSync(projectDir, { recursive: true })
   writeFileSync(`${projectDir}/${runtimeSessionId}.jsonl`, '{}\n')
 }
 
 describe('createCodeBuddyWorkerSession', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mkdirSync(defaultWorkdir, { recursive: true })
+  })
   afterEach(() => rmSync(sessionRoot, { recursive: true, force: true }))
 
   it('requires the Daemon-resolved executable instead of discovering it in the Worker', async () => {
     await expect(
       createCodeBuddyWorkerSession({ ...config, runtimeExecutable: undefined }),
     ).rejects.toThrow('CodeBuddy Worker start config is missing runtimeExecutable')
+  })
+
+  it('runs the official Windows npm package through Node', async () => {
+    mockQuery.mockReturnValue(queryStub())
+
+    const session = await createCodeBuddyWorkerSession({
+      ...config,
+      runtimeExecutable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\codebuddy.cmd',
+    })
+    await session.prompt({ text: 'windows hello' })
+
+    expect(mockQuery).toHaveBeenCalledWith({
+      prompt: 'windows hello',
+      options: expect.objectContaining({
+        executable: 'node',
+        pathToCodebuddyCode:
+          'C:\\Users\\tester\\AppData\\Roaming\\npm\\node_modules\\@tencent-ai\\codebuddy-code\\bin\\codebuddy',
+      }),
+    })
+    await session.close()
   })
 
   it('keeps self-configured provider credentials inside the Worker Query options', async () => {
@@ -70,7 +95,7 @@ describe('createCodeBuddyWorkerSession', () => {
     expect(mockQuery).toHaveBeenCalledWith({
       prompt: 'hello',
       options: expect.objectContaining({
-        cwd: '/workspace/a',
+        cwd: defaultWorkdir,
         pathToCodebuddyCode: `${process.cwd()}/tmp/codebuddy-test/138811/codebuddy.exe`,
         model: 'model-a',
         sessionId: expect.any(String),
@@ -209,6 +234,29 @@ describe('createCodeBuddyWorkerSession', () => {
       }),
     )
     expect(session.runtimeSessionId).toBe('codebuddy-native-id')
+    await session.close()
+  })
+
+  it('finds a persisted session under the canonical workdir used by CodeBuddy', async () => {
+    mockQuery.mockReturnValue(queryStub())
+    const canonicalWorkdir = `${sessionRoot}/private/var/workspace-a`
+    const linkedRoot = `${sessionRoot}/var`
+    const linkedWorkdir = `${linkedRoot}/workspace-a`
+    mkdirSync(canonicalWorkdir, { recursive: true })
+    symlinkSync(`${sessionRoot}/private/var`, linkedRoot)
+    const projectDir = canonicalWorkdir.replace(/[/\\:]/g, '-').replace(/^-+|-+$/g, '')
+    const transcriptDir = `${sessionRoot}/config/projects/${projectDir}`
+    mkdirSync(transcriptDir, { recursive: true })
+    writeFileSync(`${transcriptDir}/canonical-native-id.jsonl`, '{}\n')
+
+    const session = await createCodeBuddyWorkerSession({
+      ...config,
+      workdir: linkedWorkdir,
+      runtimeSessionId: 'canonical-native-id',
+    })
+    await session.prompt({ text: 'resume canonical hello' })
+
+    expect(session.runtimeSessionId).toBe('canonical-native-id')
     await session.close()
   })
 

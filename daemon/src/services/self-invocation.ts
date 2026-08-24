@@ -5,8 +5,13 @@ export interface SelfInvocation {
   argsPrefix: string[]
 }
 
+export function isCompiledBunMain(main: string): boolean {
+  const normalized = main.replaceAll('\\', '/')
+  return normalized.startsWith('/$bunfs/') || /^[A-Za-z]:\/~BUN\//i.test(normalized)
+}
+
 function isCompiledBunExecutable(): boolean {
-  return typeof Bun !== 'undefined' && Bun.main.startsWith('/$bunfs/')
+  return typeof Bun !== 'undefined' && isCompiledBunMain(Bun.main)
 }
 
 export function resolveSelfInvocation(): SelfInvocation {

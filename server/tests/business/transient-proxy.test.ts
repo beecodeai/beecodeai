@@ -53,6 +53,13 @@ beforeEach(async () => {
               runtimePresent: true,
               lastStatus: 'idle',
               workdir: '/srv/exact runtime cwd',
+              checkpoint: {
+                runtimeType: 'claude',
+                runtimeSessionId: 'runtime-1',
+                lastConsumedEventId: 12,
+                taskId: 1,
+                agentId: 1,
+              },
             },
           ],
         },
@@ -245,6 +252,13 @@ it('returns exact active Session status and rejects caller-selected Computer rou
     runtimePresent: true,
     lastStatus: 'idle',
     workdir: '/srv/exact runtime cwd',
+    checkpoint: {
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+      lastConsumedEventId: 12,
+      taskId: 1,
+      agentId: 1,
+    },
   })
   expect(calls.at(-1)).toMatchObject({
     path: '/api/daemon/session/status',
@@ -260,12 +274,15 @@ it('returns exact active Session status and rejects caller-selected Computer rou
 
 it('returns inactive status without workdir and exposes central routing failures', async () => {
   daemonHandler = () => ({
-    body: { sessions: [{ sessionId: 1, runtimePresent: false, lastStatus: 'ended' }] },
+    body: {
+      sessions: [{ sessionId: 1, runtimePresent: false, lastStatus: 'ended', checkpoint: null }],
+    },
   })
   expect((await rpc('session/status', { sessionId: 1 })).body).toEqual({
     sessionId: 1,
     runtimePresent: false,
     lastStatus: 'ended',
+    checkpoint: null,
   })
 
   calls.length = 0

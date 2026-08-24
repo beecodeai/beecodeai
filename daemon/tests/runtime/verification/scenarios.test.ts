@@ -45,7 +45,7 @@ describe('runtime verification scenarios', () => {
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
       messages.push(
-        assistant(messages.length + 1, text.includes('FIRST') ? 'FIRST_n1' : 'SECOND_n1'),
+        assistant(messages.length + 1, text.includes('FIRST') ? 'FIRST_1001' : 'SECOND_1001'),
       )
       messages.push(completed(messages.length + 1))
       return { disposition: 'started-turn' as const }
@@ -53,13 +53,13 @@ describe('runtime verification scenarios', () => {
 
     const evidence = await runOpenFirstTurnScenario({
       session: { handle: { prompt }, readMessages: () => messages } as never,
-      nonce: 'n1',
+      num: 1001,
       timeoutMs: 100,
     })
 
     expect(prompt).toHaveBeenCalledTimes(2)
     expect(evidence.turnEnded).toBe(2)
-    expect(evidence.assistantTokens).toEqual(['FIRST_n1', 'SECOND_n1'])
+    expect(evidence.assistantTokens).toEqual(['FIRST_1001', 'SECOND_1001'])
   })
 
   it('requires a successful canonical tool_use and tool_result pair', async () => {
@@ -80,7 +80,7 @@ describe('runtime verification scenarios', () => {
             content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }],
           },
         }),
-        assistant(4, 'TOOL_n2'),
+        assistant(4, 'TOOL_1002'),
         completed(5),
       )
       return { disposition: 'started-turn' as const }
@@ -88,7 +88,7 @@ describe('runtime verification scenarios', () => {
 
     const evidence = await runToolCallScenario({
       session: { handle: { prompt }, readMessages: () => messages } as never,
-      nonce: 'n2',
+      num: 1002,
       timeoutMs: 100,
     })
 
@@ -102,8 +102,14 @@ describe('runtime verification scenarios', () => {
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       promptIndex++
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
-      if (promptIndex === 1) return { disposition: 'started-turn' as const }
-      const token = promptIndex === 2 ? 'STEER_n3' : 'AFTER_STEER_n3'
+      if (promptIndex === 1) {
+        messages.push(completed(messages.length + 1))
+        return { disposition: 'started-turn' as const }
+      }
+      if (promptIndex === 2) {
+        setTimeout(() => messages.push(completed(messages.length + 1)), 1)
+      }
+      const token = promptIndex === 2 ? '1003' : '1004'
       messages.push(assistant(messages.length + 1, token))
       messages.push(completed(messages.length + 1))
       return promptIndex === 2
@@ -114,56 +120,60 @@ describe('runtime verification scenarios', () => {
 
     const evidence = await runSteerActiveTurnScenario({
       session: { handle: { prompt }, readMessages: () => messages } as never,
-      nonce: 'n3',
+      num: 1003,
       timeoutMs: 100,
-      activeCommand: './probe-n3',
+      activeCommand: './probe-1003',
       waitStarted,
     })
 
     expect(waitStarted).toHaveBeenCalledOnce()
     expect(evidence.activeInputDisposition).toBe('steered-turn')
-    expect(evidence.activeInputTokenObserved).toBe(true)
+    expect(prompt.mock.calls[1][0].text).toBe('Reply with exactly 1003.')
+    expect(prompt.mock.calls[2][0].text).toBe(
+      'What exact number did I ask you to reply? Reply again with the number + 1.',
+    )
+    expect(evidence.contextNumberRemembered).toBe(true)
     expect(evidence.userPromptCount).toBe(3)
     expect(evidence.sessionContinued).toBe(true)
   })
 
-  it('does not require the model to obey the active-turn input after delivery', async () => {
+  it('fails steer when the model does not answer with the incremented number', async () => {
     const messages: SessionMessage[] = []
     let promptIndex = 0
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       promptIndex++
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
-      if (promptIndex === 1) return { disposition: 'started-turn' as const }
+      if (promptIndex === 1) {
+        messages.push(completed(messages.length + 1))
+        return { disposition: 'started-turn' as const }
+      }
       if (promptIndex === 2) {
         messages.push(assistant(messages.length + 1, 'active command finished'))
         messages.push(completed(messages.length + 1))
         return { disposition: 'steered-turn' as const }
       }
-      messages.push(assistant(messages.length + 1, 'AFTER_STEER_n3-delivery'))
+      messages.push(assistant(messages.length + 1, 'The session can continue.'))
       messages.push(completed(messages.length + 1))
       return { disposition: 'started-turn' as const }
     })
 
-    const evidence = await runSteerActiveTurnScenario({
-      session: { handle: { prompt }, readMessages: () => messages } as never,
-      nonce: 'n3-delivery',
-      timeoutMs: 100,
-      activeCommand: './probe-n3-delivery',
-      waitStarted: async () => undefined,
-    })
-
-    expect(evidence.activeInputDisposition).toBe('steered-turn')
-    expect(evidence.activeInputTokenObserved).toBe(false)
-    expect(evidence.userPromptCount).toBe(3)
-    expect(evidence.sessionContinued).toBe(true)
+    await expect(
+      runSteerActiveTurnScenario({
+        session: { handle: { prompt }, readMessages: () => messages } as never,
+        num: 1003,
+        timeoutMs: 10,
+        activeCommand: './probe-1003',
+        waitStarted: async () => undefined,
+      }),
+    ).rejects.toThrow('completed turn containing 1004')
   })
 
-  it('interrupts the nonce probe subtree and proves the Worker still handles a turn', async () => {
+  it('interrupts the numbered probe subtree and proves the Worker still handles a turn', async () => {
     const messages: SessionMessage[] = []
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
-      if (text.includes('RECOVER_')) {
-        messages.push(assistant(messages.length + 1, 'RECOVER_n4'))
+      if (text === 'Reply briefly to confirm this session can continue.') {
+        messages.push(assistant(messages.length + 1, 'The session can continue.'))
         messages.push(completed(messages.length + 1))
       }
       return { disposition: 'started-turn' as const }
@@ -183,10 +193,10 @@ describe('runtime verification scenarios', () => {
 
     const evidence = await runInterruptScenario({
       session: { handle: { prompt, interrupt }, readMessages: () => messages } as never,
-      nonce: 'n4',
+      num: 1004,
       timeoutMs: 100,
       probe: {
-        command: './probe-n4',
+        command: './probe-1004',
         waitStarted: async () => 20,
         captureTree: () => [20, 21],
         waitStopped,
@@ -194,6 +204,7 @@ describe('runtime verification scenarios', () => {
     })
 
     expect(interrupt).toHaveBeenCalledOnce()
+    expect(prompt.mock.calls[1][0].text).toBe('Reply briefly to confirm this session can continue.')
     expect(waitStopped).toHaveBeenCalledWith([20, 21], 100)
     expect(evidence).toEqual({
       probeRootPid: 20,
@@ -206,44 +217,86 @@ describe('runtime verification scenarios', () => {
   it('resumes the same runtime history and rejects a same-shape missing history cleanly', async () => {
     const firstMessages: SessionMessage[] = []
     const resumedMessages: SessionMessage[] = []
-    const workspace = { taskId: 10, workdir: '/case', name: 'resume-contract', nonce: 'n5' }
+    const workspace = { taskId: 10, workdir: '/case', name: 'resume-contract', num: 1005 }
+    let readsAfterCrash = 0
+    const firstPrompt = vi.fn(async () => {
+      firstMessages.push(assistant(1, '1005'), completed(2))
+      return { disposition: 'started-turn' as const }
+    })
+    const resumedPrompt = vi.fn(async () => {
+      resumedMessages.push(
+        assistant(1, 'You asked me to remember 1005, so the answer is 1006.'),
+        completed(2),
+      )
+      return { disposition: 'started-turn' as const }
+    })
     const firstSession = {
       sessionId: 11,
       taskId: 10,
+      agentId: 20,
       workdir: '/case',
+      messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
+      workerInstanceId: 'worker-1',
       handle: {
         runtimeSessionId: 'runtime-history-9',
-        prompt: async () => {
-          firstMessages.push(assistant(1, 'STORED_n5'), completed(2))
-          return { disposition: 'started-turn' as const }
-        },
+        prompt: firstPrompt,
       },
-      readMessages: () => firstMessages,
+      readMessages: () => {
+        if (readsAfterCrash > 0) {
+          readsAfterCrash++
+          if (readsAfterCrash === 3) {
+            firstMessages.push(
+              row(4, 'control_fact', {
+                type: 'session-terminal',
+                reason: 'dead',
+                workerInstanceId: 'worker-1',
+              }),
+            )
+          }
+        }
+        return firstMessages
+      },
       forceKill: async () => {
-        firstMessages.push(row(3, 'control_fact', { type: 'session-terminal', reason: 'dead' }))
+        readsAfterCrash = 1
+        firstMessages.push(
+          row(3, 'control_fact', {
+            type: 'session-terminal',
+            reason: 'dead',
+            workerInstanceId: 'another-worker',
+          }),
+        )
       },
       close: vi.fn(async () => undefined),
     }
     const resumedSession = {
-      sessionId: 12,
+      sessionId: 11,
       taskId: 10,
+      agentId: 20,
       workdir: '/case',
+      messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
+      workerInstanceId: 'worker-2',
       handle: {
         runtimeSessionId: 'runtime-history-9',
-        prompt: async () => {
-          resumedMessages.push(assistant(1, 'runtime-history-9 RESUME_n5'), completed(2))
-          return { disposition: 'started-turn' as const }
-        },
+        prompt: resumedPrompt,
       },
       readMessages: () => resumedMessages,
       close: vi.fn(async () => undefined),
     }
-    const openSession = vi
-      .fn()
-      .mockResolvedValueOnce(firstSession)
-      .mockResolvedValueOnce(resumedSession)
+    const openSession = vi.fn().mockResolvedValueOnce(firstSession)
+    const restartSession = vi.fn(async (previous) => {
+      expect(previous).toBe(firstSession)
+      expect(firstMessages).toContainEqual(
+        expect.objectContaining({
+          content: expect.objectContaining({
+            reason: 'dead',
+            workerInstanceId: 'worker-1',
+          }),
+        }),
+      )
+      return resumedSession
+    })
     const invalid = new RuntimeWorkerResumeInvalidError('not_found', 'missing')
     const openSessionAttempt = vi.fn(async () => ({
       status: 'failed' as const,
@@ -259,18 +312,25 @@ describe('runtime verification scenarios', () => {
     }))
 
     const evidence = await runResumeScenario({
-      host: { openSession, openSessionAttempt } as never,
+      host: { openSession, restartSession, openSessionAttempt } as never,
       workspace: workspace as never,
-      nonce: 'n5',
+      num: 1005,
       timeoutMs: 100,
     })
 
-    expect(openSession.mock.calls[1]).toEqual([workspace, 'runtime-history-9'])
+    expect(restartSession).toHaveBeenCalledWith(firstSession)
+    expect(firstPrompt.mock.calls[0][0].text).toBe(
+      'Remember 1005 for later and reply with exactly 1005.',
+    )
+    expect(resumedPrompt.mock.calls[0][0].text).toBe(
+      'What exact number did I ask you to remember? Reply again with the number + 1.',
+    )
     expect(openSessionAttempt.mock.calls[0][1]).toBe('runtime-history-0')
     expect(evidence.valid).toEqual({
-      originalSessionId: 11,
-      resumedSessionId: 12,
+      sessionId: 11,
       runtimeSessionId: 'runtime-history-9',
+      originalWorkerInstanceId: 'worker-1',
+      resumedWorkerInstanceId: 'worker-2',
       remembered: true,
     })
     expect(evidence.invalid).toEqual({ reason: 'not_found', residueClean: true })
@@ -280,27 +340,39 @@ describe('runtime verification scenarios', () => {
   })
 
   it('fails resume when closing the resumed Worker fails', async () => {
-    const firstMessages = [assistant(1, 'STORED_n5'), completed(2)]
-    const resumedMessages = [assistant(1, 'RESUME_n5'), completed(2)]
+    const firstMessages = [assistant(1, '1005'), completed(2)]
+    const resumedMessages = [assistant(1, '1006'), completed(2)]
     const firstSession = {
       sessionId: 11,
       taskId: 10,
+      agentId: 20,
       workdir: '/case',
+      messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
+      workerInstanceId: 'worker-1',
       handle: {
         prompt: async () => ({ disposition: 'started-turn' as const }),
       },
       readMessages: () => firstMessages,
       forceKill: async () => {
-        firstMessages.push(row(3, 'control_fact', { type: 'session-terminal', reason: 'dead' }))
+        firstMessages.push(
+          row(3, 'control_fact', {
+            type: 'session-terminal',
+            reason: 'dead',
+            workerInstanceId: 'worker-1',
+          }),
+        )
       },
       close: vi.fn(async () => undefined),
     }
     const resumedSession = {
-      sessionId: 12,
+      sessionId: 11,
       taskId: 10,
+      agentId: 20,
       workdir: '/case',
+      messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
+      workerInstanceId: 'worker-2',
       handle: {
         prompt: async () => ({ disposition: 'started-turn' as const }),
       },
@@ -313,10 +385,8 @@ describe('runtime verification scenarios', () => {
     await expect(
       runResumeScenario({
         host: {
-          openSession: vi
-            .fn()
-            .mockResolvedValueOnce(firstSession)
-            .mockResolvedValueOnce(resumedSession),
+          openSession: vi.fn().mockResolvedValueOnce(firstSession),
+          restartSession: vi.fn().mockResolvedValueOnce(resumedSession),
           openSessionAttempt: vi.fn(async () => ({
             status: 'failed' as const,
             sessionId: 13,
@@ -334,9 +404,9 @@ describe('runtime verification scenarios', () => {
           taskId: 10,
           workdir: '/case',
           name: 'resume-contract',
-          nonce: 'n5',
+          num: 1005,
         },
-        nonce: 'n5',
+        num: 1005,
         timeoutMs: 100,
       }),
     ).rejects.toSatisfy(
@@ -356,7 +426,7 @@ describe('runtime verification scenarios', () => {
       waitForCompletedToken(
         {
           session: { readMessages: () => messages } as never,
-          nonce: 'order',
+          num: 1000,
           timeoutMs: 10,
         },
         'FIRST_order',
@@ -370,7 +440,7 @@ describe('runtime verification scenarios', () => {
     const session = {
       handle: {
         prompt: async () => {
-          messages.push(assistant(1, 'CLOSE_n6'), completed(2))
+          messages.push(assistant(1, 'CLOSE_1006'), completed(2))
           return { disposition: 'started-turn' as const }
         },
         getCleanupOutcome: () => 'drained',
@@ -383,7 +453,7 @@ describe('runtime verification scenarios', () => {
 
     const evidence = await runCloseScenario({
       session: session as never,
-      nonce: 'n6',
+      num: 1006,
       timeoutMs: 100,
     })
 

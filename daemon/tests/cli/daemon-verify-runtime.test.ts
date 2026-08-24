@@ -76,7 +76,7 @@ describe('daemon verify-runtime CLI', () => {
             name: 'open-first-turn',
             status: 'failed',
             durationMs: 1,
-            nonce: 'nonce',
+            num: 1234,
             evidence: { error: 'provider returned secret-value' },
           },
         ],

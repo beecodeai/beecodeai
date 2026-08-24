@@ -1,4 +1,5 @@
 import type { ComputerConfigRead } from './computer/config'
+import { type AcceptanceOperations, createAcceptanceHandlers } from './handlers/acceptance'
 import { createComputerHealthHandler } from './handlers/computer'
 import { handleDaemonResource } from './handlers/daemon-resource'
 import { createHeavyHandlers, type HeavyOperations } from './handlers/heavy'
@@ -27,6 +28,7 @@ export interface RouterSetupOptions {
   buildId?: string
   instanceId?: string
   getComputerConfig?: () => ComputerConfigRead
+  acceptanceOperations?: AcceptanceOperations
   sessionManager?: SessionManager
   heavyOperations?: HeavyOperations
   pullRequestOperations?: PullRequestExecutionOperations
@@ -50,6 +52,15 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
       options.buildId,
     ),
   )
+
+  const acceptance = options.acceptanceOperations
+    ? createAcceptanceHandlers(options.acceptanceOperations)
+    : {
+        terminateWorker: unavailable('acceptance Worker termination'),
+        terminateSelf: unavailable('acceptance Daemon termination'),
+      }
+  router.register(Methods.acceptance.terminateWorker, acceptance.terminateWorker)
+  router.register(Methods.acceptance.terminateSelf, acceptance.terminateSelf)
 
   const session = options.sessionManager
     ? createDaemonSessionHandlers(options.sessionManager)

@@ -45,7 +45,7 @@ export const executeRuntimeVerificationScenario: RuntimeVerificationScenarioExec
     } else if (options.name === 'steer-active-turn') {
       const probe = createRuntimeVerificationProbe({
         workdir: options.workspace.workdir,
-        nonce: options.nonce,
+        num: options.num,
         durationSeconds: 8,
       })
       evidence = await runSteerActiveTurnScenario({
@@ -59,7 +59,7 @@ export const executeRuntimeVerificationScenario: RuntimeVerificationScenarioExec
     } else if (options.name === 'interrupt-contract') {
       const probe = createRuntimeVerificationProbe({
         workdir: options.workspace.workdir,
-        nonce: options.nonce,
+        num: options.num,
         durationSeconds: 30,
       })
       evidence = await runInterruptScenario({ ...options, session, probe })
@@ -124,8 +124,8 @@ export async function collectRuntimeVerificationCleanupEvidence(
 ): Promise<RuntimeVerificationCleanupEvidence> {
   const platform = options.platform ?? process.platform
   const leaseClean = !existsSync(`${session.messageStorePath}.writer-lease`)
-  const workerClean = session.workerPid !== null && !isProcessAlive(session.workerPid)
   if (platform === 'linux') {
+    const workerClean = session.workerPid !== null && !isProcessAlive(session.workerPid)
     if ('fallbackReason' in session.scope) {
       return {
         kind: 'none',
@@ -161,6 +161,7 @@ export async function collectRuntimeVerificationCleanupEvidence(
       verdict: processGroupClean && leaseClean ? 'clean' : 'residual',
     }
   }
+  const workerClean = session.workerPid !== null && !isProcessAlive(session.workerPid)
   return {
     kind: 'windows-process',
     queries: [
@@ -176,7 +177,8 @@ function isProcessGroupAlive(leaderPid: number): boolean {
     process.kill(-leaderPid, 0)
     return true
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false
+    throw error
   }
 }
 

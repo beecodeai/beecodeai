@@ -35,6 +35,7 @@ export const bunIntegrationTestFiles = [
   'tests/session-manager/daemon-composition.integration.test.ts',
   'tests/session-manager/session-git-status-production.test.ts',
   'tests/session/registry.test.ts',
+  'tests/transport/acceptance-exit.integration.test.ts',
   'tests/unit/git-status-real.test.ts',
   'tests/unit/push-targets.test.ts',
   'tests/unit/wrapper-integration.test.ts',

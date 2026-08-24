@@ -84,9 +84,20 @@ export class BeeCodeAIServer {
       searchTaskTimeoutMs:
         this.config.searchTaskTimeoutMs ??
         integerEnv('BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS', 300000),
+      ...(buildId ? { buildId } : {}),
     })
     this.dependencies = dependencies
-    await dependencies.computerReachability.start()
+    try {
+      await dependencies.computerReachability.start()
+      await dependencies.acceptanceEngine.recoverForStartup()
+    } catch (error) {
+      this.dependencies = null
+      await dependencies.computerReachability.stop()
+      await dependencies.acceptanceEngine.stop()
+      await this.database.close()
+      this.database = null
+      throw error
+    }
     const app = buildApp({
       deps: dependencies,
       router: createRouter(),
@@ -113,12 +124,15 @@ export class BeeCodeAIServer {
       this.dependencies = null
       await dependencies.computerReachability.stop()
       await dependencies.search.stop()
+      await dependencies.acceptanceEngine.stop()
+      await dependencies.search.stop()
       await this.database?.close()
       this.database = null
       throw error
     }
     const address = httpServer.address()
     if (!address || typeof address === 'string') throw new Error('ServerAddressUnavailable')
+    dependencies.acceptanceProductClient.bindBaseUrl(listenerBaseUrl(address.address, address.port))
     await dependencies.coordinator.startup()
     await dependencies.search.start()
     dependencies.scheduler.start()
@@ -142,6 +156,8 @@ export class BeeCodeAIServer {
     await this.dependencies?.cleaner.stop()
     await this.dependencies?.computerReachability.stop()
     await this.dependencies?.search.stop()
+    await this.dependencies?.acceptanceEngine.stop()
+    await this.dependencies?.search.stop()
     await this.closeWebSocket?.()
     this.closeWebSocket = null
     if (server)
@@ -153,6 +169,13 @@ export class BeeCodeAIServer {
     await this.database?.close()
     this.database = null
   }
+}
+
+function listenerBaseUrl(address: string, port: number): string {
+  if (address === '0.0.0.0') return `http://127.0.0.1:${port}`
+  if (address === '::') return `http://[::1]:${port}`
+  const host = address.includes(':') ? `[${address}]` : address
+  return `http://${host}:${port}`
 }
 
 function integerEnv(name: string, fallback: number, positive = true): number {

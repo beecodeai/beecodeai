@@ -70,6 +70,7 @@ describe('typed daemon client', () => {
               runtimePresent: true,
               lastStatus: 'turn_error',
               workdir: '/runtime/s',
+              checkpoint: null,
             },
           ],
         }),

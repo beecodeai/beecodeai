@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { runDaemonProcess } from '../src/daemon-process'
+import { runDaemonProcess, scheduleAbnormalExit } from '../src/daemon-process'
 
 function harness() {
   const listeners = new Map<string, (...args: never[]) => void>()
@@ -31,5 +31,20 @@ describe('runDaemonProcess', () => {
     await vi.waitFor(() => expect(processLike.exit).toHaveBeenCalledWith(1))
     expect(consoleSpy).toHaveBeenCalledWith('Failed to start daemon:', expect.any(Error))
     consoleSpy.mockRestore()
+  })
+})
+
+describe('scheduleAbnormalExit', () => {
+  it('defers a non-zero process exit until the current response turn has returned', () => {
+    const exit = vi.fn()
+    let deferred!: () => void
+
+    scheduleAbnormalExit({ exit } as never, (callback) => {
+      deferred = callback
+    })
+
+    expect(exit).not.toHaveBeenCalled()
+    deferred()
+    expect(exit).toHaveBeenCalledWith(1)
   })
 })

@@ -81,8 +81,12 @@ function Stop-Desktop {
       }
   )
   foreach ($root in $roots) {
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     & "$env:SystemRoot\System32\taskkill.exe" /PID ([int]$root.ProcessId) /T /F 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    $taskkillExitCode = $LASTEXITCODE
+    $ErrorActionPreference = $previousErrorActionPreference
+    if ($taskkillExitCode -ne 0) {
       Stop-Process -Id ([int]$root.ProcessId) -Force -ErrorAction SilentlyContinue
     }
   }

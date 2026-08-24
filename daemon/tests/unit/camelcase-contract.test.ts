@@ -12,8 +12,13 @@ it('publishes only camelCase retained Daemon method segments', () => {
 })
 
 it('uses camelCase fresh checkpoint and Message Store identifiers', () => {
+  const journal = JSON.parse(
+    readFileSync(new URL('../../drizzle/meta/_journal.json', import.meta.url), 'utf8'),
+  ) as { entries: Array<{ tag: string }> }
+  const migrationTag = journal.entries.at(-1)?.tag
+  expect(migrationTag).toBeTruthy()
   const checkpoint = readFileSync(
-    new URL('../../drizzle/0000_light_terrax.sql', import.meta.url),
+    new URL(`../../drizzle/${migrationTag}.sql`, import.meta.url),
     'utf8',
   )
   const messageStore = readFileSync(

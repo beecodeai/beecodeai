@@ -1,5 +1,11 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { parseOpenCodeProjectCurrent } from '../../src/runtime/opencode/project-contract'
+import {
+  parseOpenCodeProjectCurrent,
+  verifyOpenCodeProjectCurrent,
+} from '../../src/runtime/opencode/project-contract'
 
 describe('OpenCode project contract', () => {
   test('accepts a non-global Git project whose worktree contains the session workdir', () => {
@@ -24,5 +30,25 @@ describe('OpenCode project contract', () => {
         '/worktree',
       ),
     ).toThrow('OpenCode project isolation is unavailable')
+  })
+
+  test('accepts equivalent worktree paths through a filesystem alias', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'opencode-project-contract-'))
+    const realRoot = join(root, 'real')
+    const aliasRoot = join(root, 'alias')
+    const realWorkdir = join(realRoot, 'workdir')
+    mkdirSync(realWorkdir, { recursive: true })
+    symlinkSync(realRoot, aliasRoot, 'dir')
+
+    try {
+      await expect(
+        verifyOpenCodeProjectCurrent(
+          { id: 'local-project', worktree: realWorkdir, vcs: 'git' },
+          join(aliasRoot, 'workdir'),
+        ),
+      ).resolves.toEqual({ id: 'local-project', worktree: realWorkdir, vcs: 'git' })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

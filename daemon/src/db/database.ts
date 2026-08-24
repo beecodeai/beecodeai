@@ -11,10 +11,16 @@ export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
 
 const CHECKPOINT_DDL = `CREATE TABLE sessionCheckpoints (
   sessionId INTEGER PRIMARY KEY NOT NULL,
+  taskId INTEGER,
+  agentId INTEGER,
+  runtimeType TEXT,
   runtimeSessionId TEXT,
   lastConsumedEventId INTEGER DEFAULT 0 NOT NULL,
   CONSTRAINT sessionCheckpointsCursorNonNegative CHECK (lastConsumedEventId >= 0)
 )`
+const CHECKPOINT_INDEX_DDL = `CREATE UNIQUE INDEX sessionCheckpointsRuntimeIdentityUnique
+  ON sessionCheckpoints (runtimeType, runtimeSessionId)
+  WHERE runtimeType IS NOT NULL AND runtimeSessionId IS NOT NULL`
 const LEGACY_TABLES = [
   'agent_memories',
   'agents',
@@ -31,7 +37,10 @@ const LEGACY_TABLES = [
 ] as const
 const LEGACY_SCHEMA_TABLES = [...LEGACY_TABLES, 'session_checkpoints'] as const
 const ALLOWED_TABLES = new Set(['__drizzle_migrations', 'sessionCheckpoints'])
-const BASELINE_HASH = createHash('sha256').update(CHECKPOINT_DDL).digest('hex')
+const ALLOWED_INDEXES = new Set(['sessionCheckpointsRuntimeIdentityUnique'])
+const BASELINE_HASH = createHash('sha256')
+  .update(`${CHECKPOINT_DDL};${CHECKPOINT_INDEX_DDL}`)
+  .digest('hex')
 
 let db: DrizzleDb | null = null
 let lastHealthCheck = 0
@@ -162,6 +171,9 @@ function assertCheckpointDefinition(
   const columns = tableColumns(sqlite, 'sessionCheckpoints')
   const expected = [
     { name: 'sessionId', type: 'INTEGER', notnull: 1, dflt_value: null, pk: 1 },
+    { name: 'taskId', type: 'INTEGER', notnull: 0, dflt_value: null, pk: 0 },
+    { name: 'agentId', type: 'INTEGER', notnull: 0, dflt_value: null, pk: 0 },
+    { name: 'runtimeType', type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 },
     { name: 'runtimeSessionId', type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 },
     { name: 'lastConsumedEventId', type: 'INTEGER', notnull: 1, dflt_value: '0', pk: 0 },
   ]
@@ -174,6 +186,13 @@ function assertCheckpointDefinition(
   )
   const hasCursorCheck =
     /check\s*\(\s*(?:sessioncheckpoints\.)?lastconsumedeventid\s*>=\s*0\s*\)/.test(sql)
+  const identityIndex = objects.find(
+    (object) =>
+      object.type === 'index' && object.name === 'sessionCheckpointsRuntimeIdentityUnique',
+  )
+  const hasIdentityIndex =
+    identityIndex !== undefined &&
+    normalizedSql(identityIndex.sql) === normalizedSql(CHECKPOINT_INDEX_DDL)
   if (
     columns.length !== expected.length ||
     columns.some((column, index) => {
@@ -187,7 +206,8 @@ function assertCheckpointDefinition(
         column.pk !== wanted.pk
       )
     }) ||
-    !hasCursorCheck
+    !hasCursorCheck ||
+    !hasIdentityIndex
   )
     throw new Error(
       `Invalid sessionCheckpoints definition: ${JSON.stringify({ objects, columns, sql })}`,
@@ -201,6 +221,7 @@ function initializeDatabase(sqlite: Database): DrizzleDb {
     const unknown = objects.filter((object) => {
       if (object.type === 'index' && LEGACY_SCHEMA_TABLES.includes(object.tbl_name as never))
         return false
+      if (object.type === 'index' && ALLOWED_INDEXES.has(object.name)) return false
       return (
         object.type !== 'table' ||
         (!ALLOWED_TABLES.has(object.name) && !LEGACY_SCHEMA_TABLES.includes(object.name as never))
@@ -238,6 +259,7 @@ function initializeDatabase(sqlite: Database): DrizzleDb {
         createdAt INTEGER NOT NULL
       );
       ${CHECKPOINT_DDL.replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS ')};
+      ${CHECKPOINT_INDEX_DDL.replace('CREATE UNIQUE INDEX ', 'CREATE UNIQUE INDEX IF NOT EXISTS ')};
       DELETE FROM __drizzle_migrations;
     `)
     sqlite

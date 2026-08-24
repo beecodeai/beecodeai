@@ -290,6 +290,8 @@ it('applies ordered Computer heartbeats without letting duplicates overwrite new
     computerId: 1,
     instanceId: 'instance-current',
     daemonUrl: 'http://127.0.0.1:1',
+    platform: 'linux',
+    arch: 'x64',
     reportSeq: 1,
     sessions: [{ sessionId: 1, lastStatus: 'turn_error' }],
   })
@@ -297,9 +299,15 @@ it('applies ordered Computer heartbeats without letting duplicates overwrite new
   expect(first.body).toEqual({ status: 'acknowledged', reportSeq: 1 })
   expect(
     await target.one(
-      'SELECT "lastReportSeq","lastSeenAt" IS NOT NULL AS "seen","lastStatus" FROM "computers" JOIN "sessions" ON "sessions"."computerId"="computers"."id" WHERE "computers"."id"=1',
+      'SELECT "lastReportSeq","lastSeenAt" IS NOT NULL AS "seen","lastStatus","platform","arch" FROM "computers" JOIN "sessions" ON "sessions"."computerId"="computers"."id" WHERE "computers"."id"=1',
     ),
-  ).toEqual({ lastReportSeq: '1', seen: true, lastStatus: 'turn_error' })
+  ).toEqual({
+    lastReportSeq: '1',
+    seen: true,
+    lastStatus: 'turn_error',
+    platform: 'linux',
+    arch: 'x64',
+  })
   expect(published).toEqual([
     { type: 'computer.updated', computerId: 1 },
     { type: 'session.updated', sessionId: 1, taskId: 1 },
@@ -309,6 +317,8 @@ it('applies ordered Computer heartbeats without letting duplicates overwrite new
     computerId: 1,
     instanceId: 'instance-current',
     daemonUrl: 'http://127.0.0.1:1',
+    platform: 'linux',
+    arch: 'x64',
     reportSeq: 1,
     sessions: [{ sessionId: 1, lastStatus: 'idle' }],
   })

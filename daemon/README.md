@@ -1,6 +1,6 @@
 # BeeCodeAI Daemon
 
-BeeCodeAI Daemon 是单台 Computer 上的执行 owner。它持有本机 workdir、Runtime Worker、资源隔离、Message Store 和三列 continuation checkpoint；Computer、Agent、Repo、Task、Event、Session 产品状态及权限关系由 Server 持有。
+BeeCodeAI Daemon 是单台 Computer 上的执行 owner。它持有本机 workdir、Runtime Worker、资源隔离、Message Store，以及 Session 与 Runtime 原生会话的不可变 continuation checkpoint；Computer、Agent、Repo、Task、Event、Session 产品状态及权限关系由 Server 持有。
 
 Daemon 不提供 APP/中心 CRUD、APP 事件长连接、附件代理或 legacy fallback。Agent CLI 的 Task/Comment/Memory/Collection/中心附件等业务命令直连 Server；本机 Runtime、Session 进程、Git 状态、资源与 heavy 命令直连 Daemon。
 
@@ -66,10 +66,10 @@ Workfile 是 Agent execution workdir 内文件的实时路径引用。CLI 使用
 Daemon SQLite 业务 schema 只包含：
 
 ```text
-session_checkpoints(session_id, runtime_session_id, last_consumed_event_id)
+sessionCheckpoints(sessionId, taskId, agentId, runtimeType, runtimeSessionId, lastConsumedEventId)
 ```
 
-Message Store 使用每 Session 既有独立 schema。Daemon 不保存 Task membership、desired/last-status 投影、中心 Session 行或附件正文副本。
+`taskId`/`agentId` 只是不随 Session 生命周期变化的归因维度；Daemon 不复制 Task membership、desired/last-status 投影或中心 Session 行。`runtimeType`/`runtimeSessionId` 首次 Runtime 启动成功后原子绑定，此后不可更改；事件游标只单调推进。Message Store 使用每 Session 既有独立 schema，仅用于内部观测，不决定 Runtime 原生会话能否恢复。Daemon 不保存附件正文副本。
 
 fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Daemon schema 完全一致、且所有旧中心表为空的数据库可在单事务内 reset；同名异构、未知对象、非空旧表或错误 checkpoint DDL 均 fail closed。
 
@@ -107,7 +107,7 @@ Git、外部命令、Worker 和进程生命周期测试；`test:full` 构建一�
 
 `db:check` 在隔离临时目录重新生成 migration 并与当前 `drizzle/` 逐文件比较，不依赖 Git merge-base。
 
-Runtime/Worker、cgroup、resume 和 Message Store 的专项 verifier 见 `package.json` 的 `verify:*` scripts。资源隔离说明见 [docs/resource-guard.md](docs/resource-guard.md)，Message Store 说明见 [docs/message-store.md](docs/message-store.md)。
+Runtime/Worker、cgroup、resume 和 Message Store 的专项 verifier 见 `package.json` 的 `verify:*` scripts。新增 Runtime 的统一 definition、L1 fixture 与 L2 制品验证流程见 [docs/runtime-adapter-onboarding.md](docs/runtime-adapter-onboarding.md)。资源隔离说明见 [docs/resource-guard.md](docs/resource-guard.md)，Message Store 说明见 [docs/message-store.md](docs/message-store.md)。
 
 ## Task 存储与 Workdir Cache
 

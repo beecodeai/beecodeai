@@ -53,6 +53,14 @@ describe('Windows release lifecycle contracts', () => {
     expect(source).not.toMatch(/\$pid\s*=\s*\$queue\.Dequeue\(\)/u)
   })
 
+  it('tolerates a desktop process exiting between enumeration and taskkill', async () => {
+    const source = await readFile(transactionPath, 'utf8')
+    expect(source).toContain("$ErrorActionPreference = 'Continue'")
+    expect(source).toContain('$taskkillExitCode = $LASTEXITCODE')
+    expect(source).toContain('$ErrorActionPreference = $previousErrorActionPreference')
+    expect(source).toContain('if ($taskkillExitCode -ne 0)')
+  })
+
   it('suppresses console windows for daemon and worker host children', async () => {
     const source = await readFile(nativeHostPath, 'utf8')
     expect(source).toContain('CREATE_NO_WINDOW')

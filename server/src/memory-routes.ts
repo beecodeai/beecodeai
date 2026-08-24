@@ -1,5 +1,8 @@
+import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, sql } from './business-shared.js'
+import { agents } from './db/schema.js'
+import { RpcError } from './errors.js'
 import type { RpcHandler } from './rpc.js'
 import {
   type AgentMemoryActor,
@@ -73,6 +76,25 @@ function state(value: AgentMemoryState) {
 function receipt(value: AgentMemoryMutationResult) {
   return { affectedMemoryIds: value.affected_memory_ids }
 }
+async function assertPublicAgentOwner(
+  ctx: Parameters<RpcHandler>[0],
+  input: {
+    authorType: 'human' | 'agent'
+    agentId?: number | undefined
+  },
+) {
+  if (input.authorType !== 'human' || input.agentId === undefined) return
+  const [agent] = await sql(ctx)
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.id, input.agentId), isNull(agents.acceptanceRunId)))
+    .limit(1)
+  if (!agent)
+    throw new RpcError('ObjectNotFound', 'Agent not found', {
+      objectType: 'agent',
+      objectId: input.agentId,
+    })
+}
 const memoryList: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z
@@ -85,6 +107,7 @@ const memoryList: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
+  await assertPublicAgentOwner(ctx, p)
   return state(
     await listAgentMemoryState(sql(ctx), {
       actor: actor(p),
@@ -107,6 +130,7 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
+  await assertPublicAgentOwner(ctx, p)
   return receipt(
     await addAgentMemories(sql(ctx), {
       actor: actor(p),

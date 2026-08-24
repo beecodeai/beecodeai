@@ -4,6 +4,7 @@ import {
   interruptDescendantProcessGroups,
   spawnWorkerProcessTree,
 } from '../../../src/runtime/worker/process-tree'
+import { buildLoginSeed } from '../../../src/services/login-shell'
 
 class FakeChild extends EventEmitter {
   pid = 5312
@@ -76,5 +77,42 @@ describe('Runtime Worker process tree', () => {
     )
     expect(managed.kill('SIGKILL')).toBe(true)
     expect(directKill).toHaveBeenCalledWith('SIGKILL')
+  })
+
+  it('passes the exact Windows login seed through to the native worker host', () => {
+    const child = new FakeChild()
+    const spawnImpl = vi.fn(() => child)
+    const seed = buildLoginSeed({
+      platform: 'win32',
+      sourceEnv: {
+        localappdata: 'C:\\Users\\test\\AppData\\Local',
+        systemroot: 'C:\\Windows',
+        COMSPEC: 'C:\\Windows\\System32\\cmd.exe',
+        Path: 'C:\\Users\\test\\AppData\\Roaming\\npm;C:\\Windows\\System32',
+        BEECODEAI_DIR: 'C:\\daemon-state',
+        NODE_OPTIONS: '--require malicious.js',
+      },
+    })
+
+    spawnWorkerProcessTree('C:\\BeeCodeAI\\beecodeai.exe', ['__internal', 'worker-gate'], {
+      platform: 'win32',
+      cwd: 'C:\\Users\\test',
+      env: seed,
+      spawnImpl,
+      killImpl: vi.fn(),
+    })
+
+    expect(spawnImpl).toHaveBeenCalledWith(
+      'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      ['--worker-host', '--', 'C:\\BeeCodeAI\\beecodeai.exe', '__internal', 'worker-gate'],
+      expect.objectContaining({
+        env: {
+          LOCALAPPDATA: 'C:\\Users\\test\\AppData\\Local',
+          SystemRoot: 'C:\\Windows',
+          ComSpec: 'C:\\Windows\\System32\\cmd.exe',
+          PATH: 'C:\\Users\\test\\AppData\\Roaming\\npm;C:\\Windows\\System32',
+        },
+      }),
+    )
   })
 })

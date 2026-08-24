@@ -6,7 +6,10 @@ import { EventEmitter } from 'node:events'
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildOpencodeProviderFromEnv } from '../../src/services/opencode-server'
+import {
+  buildOpencodeProviderFromEnv,
+  buildRuntimeSpawnInvocation,
+} from '../../src/services/opencode-server'
 
 // ─── spawn mock helpers（factory 层 onSpawn 测试用）─────────────────────
 
@@ -145,6 +148,31 @@ describe('buildOpencodeProviderFromEnv', () => {
     })
     expect(result?.apiKey).toBe('sk-openai')
     expect(result?.baseURL).toBe('https://api.openai.com/v1')
+  })
+})
+
+describe('buildRuntimeSpawnInvocation', () => {
+  it('runs Windows command shims through ComSpec', () => {
+    expect(
+      buildRuntimeSpawnInvocation(
+        'C:\\Users\\tester\\AppData\\Roaming\\npm\\mimo.cmd',
+        ['serve', '--port=0'],
+        {
+          platform: 'win32',
+          env: { ComSpec: 'C:\\Windows\\System32\\cmd.exe' },
+        },
+      ),
+    ).toEqual({
+      executable: 'C:\\Windows\\System32\\cmd.exe',
+      args: [
+        '/d',
+        '/s',
+        '/c',
+        'C:\\Users\\tester\\AppData\\Roaming\\npm\\mimo.cmd',
+        'serve',
+        '--port=0',
+      ],
+    })
   })
 })
 
@@ -317,6 +345,25 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       )
     })
 
+    it('keeps the Windows command shim inside the native host Job', async () => {
+      const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+
+      void createPerSessionServer('mimo', makeProviders(), {
+        executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\mimo.cmd',
+        cwd: 'C:\\workspace\\session-a',
+      })
+
+      expect(mockSpawn).toHaveBeenCalledWith(
+        'cmd.exe',
+        expect.any(Array),
+        expect.objectContaining({ cwd: 'C:\\workspace\\session-a', detached: false }),
+      )
+      platform.mockRestore()
+    })
+
     it('terminates the whole MiMo process group on close', async () => {
       vi.useFakeTimers()
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
@@ -336,6 +383,30 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
 
       expect(killGroup).toHaveBeenCalledWith(-12345, 'SIGTERM')
       killGroup.mockRestore()
+    })
+
+    it('terminates the Windows command shim directly on close', async () => {
+      const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+      vi.useFakeTimers()
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
+      const killGroup = vi.spyOn(process, 'kill')
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+
+      const promise = createPerSessionServer('mimo', makeProviders(), {
+        executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\mimo.cmd',
+      })
+      stdout.emit('data', Buffer.from('mimocode server listening on http://127.0.0.1:1234\n'))
+      await vi.advanceTimersByTimeAsync(500)
+      const server = await promise
+
+      server.close()
+
+      expect(procKillMock).toHaveBeenCalledWith('SIGTERM')
+      expect(killGroup).not.toHaveBeenCalled()
+      killGroup.mockRestore()
+      platform.mockRestore()
     })
 
     it('onSpawn 在 spawn 后立即被调用', async () => {

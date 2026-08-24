@@ -3,6 +3,10 @@ export const Methods = {
   daemon: {
     computerHealth: 'daemon/computer/health',
   },
+  acceptance: {
+    terminateWorker: 'daemon/acceptance/terminateWorker',
+    terminateSelf: 'daemon/acceptance/terminateSelf',
+  },
   pullRequest: {
     view: 'daemon/pullRequest/view',
     merge: 'daemon/pullRequest/merge',
@@ -46,6 +50,7 @@ export const Methods = {
 
 export type MethodPath =
   | (typeof Methods.daemon)[keyof typeof Methods.daemon]
+  | (typeof Methods.acceptance)[keyof typeof Methods.acceptance]
   | (typeof Methods.pullRequest)[keyof typeof Methods.pullRequest]
   | (typeof Methods.task)[keyof typeof Methods.task]
   | (typeof Methods.session)[keyof typeof Methods.session]

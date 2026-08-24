@@ -218,6 +218,7 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
             .select({
               id: agents.id,
               computerId: agents.computerId,
+              acceptanceRunId: agents.acceptanceRunId,
               deletedAt: computers.deletedAt,
             })
             .from(agents)
@@ -227,6 +228,7 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
     for (const agentId of affectedAgentIds) {
       const agent = byId.get(agentId)
       if (!agent) objectNotFound('agent', agentId)
+      if (agent.acceptanceRunId !== null) objectNotFound('agent', agentId)
       if (agent.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
     }
     const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)

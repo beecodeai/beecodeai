@@ -12,6 +12,7 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { buildExternalProductInvocation } from '../runtime/external-product'
 import {
   type ProviderFormat,
   type ResolvedModelInfo,
@@ -75,6 +76,16 @@ interface CommandConfig {
 const COMMAND_CONFIGS: Record<string, CommandConfig> = {
   opencode: { configEnvVar: 'OPENCODE_CONFIG_CONTENT' },
   mimo: { configEnvVar: 'MIMOCODE_CONFIG_CONTENT' },
+}
+
+export function buildRuntimeSpawnInvocation(
+  executable: string,
+  args: string[],
+  options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv } = {},
+): { executable: string; args: string[] } {
+  const platform = options.platform ?? process.platform
+  if (platform !== 'win32') return { executable, args }
+  return buildExternalProductInvocation(executable, args, options.env)
 }
 
 function getCommandConfig(serveCommand: string): CommandConfig {
@@ -162,15 +173,16 @@ export async function createPerSessionServer(
       envVars.OPENCODE_CONFIG_DIR = options.v2ConfigDir
     }
 
-    const proc: ChildProcess = spawn(
+    const invocation = buildRuntimeSpawnInvocation(
       options.executable,
       ['serve', '--hostname=127.0.0.1', '--port=0'],
-      {
-        cwd: options.cwd,
-        env: envVars,
-        stdio: 'pipe',
-      },
+      { env: envVars },
     )
+    const proc: ChildProcess = spawn(invocation.executable, invocation.args, {
+      cwd: options.cwd,
+      env: envVars,
+      stdio: 'pipe',
+    })
 
     // 提前 attach：spawn 后立即将 PID 挂入 cgroup（消除逃逸窗口）
     const spawnPid = proc.pid
@@ -332,9 +344,10 @@ export async function createPerSessionServer(
 
   console.log(`[opencode-server] Starting "${serveCommand}" per-session via custom spawn...`)
 
-  const proc: ChildProcess = spawn(options.executable, args, {
+  const invocation = buildRuntimeSpawnInvocation(options.executable, args, { env })
+  const proc: ChildProcess = spawn(invocation.executable, invocation.args, {
     ...(options.cwd ? { cwd: options.cwd } : {}),
-    detached: true,
+    detached: process.platform !== 'win32',
     env,
     stdio: 'pipe',
   })
@@ -575,9 +588,9 @@ async function waitForHealth(url: string, timeoutMs: number): Promise<boolean> {
   return false
 }
 
-/** MiMo's launcher execs a child binary; signal the detached group so no server child is orphaned. */
+/** POSIX owns a detached group; Windows keeps the shim in the native host Job. */
 function killCustomServerProcessGroup(proc: ChildProcess, signal: NodeJS.Signals): void {
-  if (proc.pid === undefined) {
+  if (process.platform === 'win32' || proc.pid === undefined) {
     proc.kill(signal)
     return
   }

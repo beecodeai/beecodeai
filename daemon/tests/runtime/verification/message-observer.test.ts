@@ -50,7 +50,11 @@ describe('runtime verification message observer', () => {
         terminal_reason: 'aborted_streaming',
       }),
       message(5, 'raw', 'control_fact', { type: 'turn-ended', outcome: 'completed' }),
-      message(6, 'raw', 'control_fact', { type: 'session-terminal', reason: 'closed' }),
+      message(6, 'raw', 'control_fact', {
+        type: 'session-terminal',
+        reason: 'dead',
+        workerInstanceId: 'worker-1',
+      }),
     ])
 
     expect(snapshot.userPromptCount).toBe(1)
@@ -59,7 +63,7 @@ describe('runtime verification message observer', () => {
     expect(snapshot.toolResults).toEqual([{ toolUseId: 'tool-1', seq: 3, isError: false }])
     expect(snapshot.interruptedResultSeqs).toEqual([4])
     expect(snapshot.turnEnded).toEqual([{ seq: 5, outcome: 'completed' }])
-    expect(snapshot.terminals).toEqual([{ seq: 6, reason: 'closed' }])
+    expect(snapshot.terminals).toEqual([{ seq: 6, reason: 'dead', workerInstanceId: 'worker-1' }])
     expect(snapshot.invariantViolations).toEqual([])
   })
 

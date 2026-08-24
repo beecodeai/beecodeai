@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomInt } from 'node:crypto'
 import { executeRuntimeVerificationScenario } from './curriculum-executor'
 import type { RuntimeVerificationHost } from './host'
 import {
@@ -27,7 +27,7 @@ export class RuntimeVerificationScenarioFailure extends Error {
 export type RuntimeVerificationScenarioExecutor = (options: {
   readonly host: RuntimeVerificationHost
   readonly name: RuntimeVerificationScenarioName
-  readonly nonce: string
+  readonly num: number
   readonly timeoutMs: number
   readonly workspace: ReturnType<RuntimeVerificationHost['createCaseWorkspace']>
 }) => Promise<RuntimeVerificationScenarioExecution>
@@ -35,7 +35,7 @@ export type RuntimeVerificationScenarioExecutor = (options: {
 export async function runRuntimeVerificationCurriculum(options: {
   readonly host: RuntimeVerificationHost
   readonly timeoutMs?: number
-  readonly createNonce?: (name: RuntimeVerificationScenarioName) => string
+  readonly createNum?: (name: RuntimeVerificationScenarioName) => number
   readonly executeScenario?: RuntimeVerificationScenarioExecutor
   readonly now?: () => number
 }): Promise<{
@@ -44,22 +44,22 @@ export async function runRuntimeVerificationCurriculum(options: {
   readonly cleanupEvidence: RuntimeVerificationCleanupEvidence
 }> {
   const now = options.now ?? Date.now
-  const createNonce = options.createNonce ?? (() => randomUUID())
+  const createNum = options.createNum ?? (() => randomInt(1000, 10_000))
   const executeScenario = options.executeScenario ?? executeRuntimeVerificationScenario
   const scenarios: RuntimeVerificationScenarioResult[] = []
   const invariantViolations: string[] = []
   const cleanup: RuntimeVerificationCleanupEvidence[] = []
 
   for (const name of RUNTIME_VERIFICATION_SCENARIOS) {
-    const nonce = createNonce(name)
-    const workspace = options.host.createCaseWorkspace(name, nonce)
+    const num = createNum(name)
+    const workspace = options.host.createCaseWorkspace(name, num)
     const started = now()
     try {
       const execution = await executeScenario({
         host: options.host,
         name,
-        nonce,
-        timeoutMs: options.timeoutMs ?? 180_000,
+        num,
+        timeoutMs: options.timeoutMs ?? 60_000,
         workspace,
       })
       invariantViolations.push(...execution.invariantViolations)
@@ -68,7 +68,7 @@ export async function runRuntimeVerificationCurriculum(options: {
         name,
         status: 'passed',
         durationMs: Math.max(0, now() - started),
-        nonce,
+        num,
         evidence: execution.evidence,
       })
     } catch (error) {
@@ -80,7 +80,7 @@ export async function runRuntimeVerificationCurriculum(options: {
         name,
         status: 'failed',
         durationMs: Math.max(0, now() - started),
-        nonce,
+        num,
         evidence: { error: error instanceof Error ? error.message : String(error) },
       })
     }

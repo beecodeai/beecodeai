@@ -8,6 +8,13 @@ export interface ProcessLike {
   exit(code: number): never | undefined
 }
 
+export function scheduleAbnormalExit(
+  processLike: Pick<ProcessLike, 'exit'> = process,
+  defer: (callback: () => void) => unknown = setImmediate,
+): void {
+  defer(() => processLike.exit(1))
+}
+
 export function runDaemonProcess(daemon: DaemonProcess, processLike: ProcessLike = process): void {
   let shutdownPromise: Promise<void> | null = null
   const exitAfterShutdown = () => {

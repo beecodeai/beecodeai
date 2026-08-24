@@ -7,6 +7,14 @@ import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
 import type { SessionMaterialization } from './session-prepare'
 
+export interface ManagedRuntimeCheckpointBinding {
+  sessionId: number
+  taskId: number
+  agentId: number
+  runtimeType: ManagedRuntimeType
+  runtimeSessionId: string
+}
+
 interface ManagedWorker {
   handle: { runtimeSessionId: string }
   workerInstanceId?: string
@@ -64,7 +72,7 @@ export interface OpenManagedRuntimeOptions {
   }): Promise<ManagedWorker>
   createScope(sessionId: number): Promise<RuntimeResourceScope>
   unregisterScope(sessionId: number): void
-  setRuntimeSessionId(sessionId: number, runtimeSessionId: string): void
+  bindSessionCheckpoint(binding: ManagedRuntimeCheckpointBinding): void
   startEventDriver(
     sessionId: number,
     turnQueue: TurnQueue<QueuedTaskEvent>,
@@ -149,8 +157,14 @@ export async function openManagedRuntime(
     published = true
     const entry = registry.get(sessionId)
     if (!entry) throw new Error(`managed Runtime ${sessionId} was not published`)
+    options.bindSessionCheckpoint({
+      sessionId,
+      taskId: options.request.taskId,
+      agentId: options.request.agentId,
+      runtimeType: options.materialization.context.agent.runtimeType,
+      runtimeSessionId: worker.handle.runtimeSessionId,
+    })
     options.startEventDriver(sessionId, entry.turnQueue, entry.session)
-    options.setRuntimeSessionId(sessionId, worker.handle.runtimeSessionId)
   } catch (error) {
     const cleanupErrors: unknown[] = []
     if (worker) {

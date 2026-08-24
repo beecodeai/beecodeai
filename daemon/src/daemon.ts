@@ -113,10 +113,12 @@ import type { ComputerConfigRead } from './computer/config'
 import { ComputerControlPlane as ComputerControl } from './computer/control-plane'
 import { RuntimeStopCoordinator } from './computer/runtime-stop-coordinator'
 import { ComputerStatusReporter } from './computer/status-reporter'
+import { scheduleAbnormalExit } from './daemon-process'
 import { closeDatabase, getDatabase } from './db/database'
 import { getBeecodeaiDir } from './env-config'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
+import { runtimeWorkerRegistry } from './runtime/worker/runtime-worker-registry'
 import { createPullRequestExecutionOperations } from './services/pull-request-execution'
 import { WorkfileService } from './services/workfile-service'
 import { SessionCredentialWriter } from './session-manager/credential-writer'
@@ -239,6 +241,10 @@ export class Daemon {
         buildId,
         instanceId,
         getComputerConfig: () => structuredClone(startupComputerConfig),
+        acceptanceOperations: {
+          terminateWorker: (sessionId) => runtimeWorkerRegistry.terminateForAcceptance(sessionId),
+          scheduleAbnormalExit,
+        },
         sessionManager,
         pullRequestOperations: createPullRequestExecutionOperations({
           resolveWorkdir: (sessionId) => sessionManager.workdir(sessionId),

@@ -12,6 +12,43 @@ function deferred<T>() {
 }
 
 describe('SessionManager', () => {
+  it('returns checkpoint identity independently of Runtime presence', () => {
+    const storedCheckpoint = {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+      lastConsumedEventId: 12,
+    }
+    const manager = new SessionManager({
+      prepare: vi.fn(() => new Promise(() => undefined)),
+      resolveCheckpoint: (sessionId) => (sessionId === 335153 ? storedCheckpoint : undefined),
+    })
+
+    expect(manager.status([335153, 549306])).toEqual({
+      sessions: [
+        {
+          sessionId: 335153,
+          runtimePresent: false,
+          lastStatus: 'not_running',
+          checkpoint: {
+            taskId: 1013,
+            agentId: 603396,
+            runtimeType: 'claude',
+            runtimeSessionId: 'runtime-1',
+            lastConsumedEventId: 12,
+          },
+        },
+        {
+          sessionId: 549306,
+          runtimePresent: false,
+          lastStatus: 'not_running',
+          checkpoint: null,
+        },
+      ],
+    })
+  })
   it('returns accepted immediately and shares one prepare across concurrent ensure retries', async () => {
     const gate = deferred<{
       workdir: string
@@ -31,7 +68,9 @@ describe('SessionManager', () => {
     )
     expect(prepare).toHaveBeenCalledOnce()
     expect(manager.status([335153])).toEqual({
-      sessions: [{ sessionId: 335153, runtimePresent: false, lastStatus: 'preparing' }],
+      sessions: [
+        { sessionId: 335153, runtimePresent: false, lastStatus: 'preparing', checkpoint: null },
+      ],
     })
 
     gate.resolve({ workdir: '/tmp/exact runtime cwd', close: vi.fn(), status: () => 'idle' })
@@ -43,6 +82,7 @@ describe('SessionManager', () => {
           runtimePresent: true,
           lastStatus: 'idle',
           workdir: '/tmp/exact runtime cwd',
+          checkpoint: null,
         },
       ],
     })
@@ -162,6 +202,7 @@ describe('SessionManager', () => {
           lastStatus: 'ended',
           endedAt: 123,
           endedReason: 'stopped',
+          checkpoint: null,
         },
       ],
     })
@@ -193,7 +234,7 @@ describe('SessionManager', () => {
       .mockRejectedValueOnce(new Error('close failed'))
       .mockResolvedValueOnce(undefined)
     const manager = new SessionManager({
-      prepare: async () => ({ status: () => 'idle' as const, close }),
+      prepare: async () => ({ workdir: '/tmp/workdir', status: () => 'idle' as const, close }),
       now: () => 123,
     })
     await manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
@@ -207,7 +248,15 @@ describe('SessionManager', () => {
       manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
     ).rejects.toMatchObject({ code: 'SessionUnavailable' })
     expect(manager.status([335153])).toEqual({
-      sessions: [{ sessionId: 335153, runtimePresent: true, lastStatus: 'idle' }],
+      sessions: [
+        {
+          sessionId: 335153,
+          runtimePresent: true,
+          lastStatus: 'idle',
+          workdir: '/tmp/workdir',
+          checkpoint: null,
+        },
+      ],
     })
 
     await expect(manager.stop({ sessionId: 335153, reason: 'close_retry' })).resolves.toEqual({
@@ -222,6 +271,7 @@ describe('SessionManager', () => {
           lastStatus: 'ended',
           endedAt: 123,
           endedReason: 'stopped',
+          checkpoint: null,
         },
       ],
     })
@@ -246,7 +296,9 @@ describe('SessionManager', () => {
     const manager = new SessionManager({ prepare: vi.fn() })
     expect(manager.status([])).toEqual({ sessions: [] })
     expect(manager.status([549306])).toEqual({
-      sessions: [{ sessionId: 549306, runtimePresent: false, lastStatus: 'not_running' }],
+      sessions: [
+        { sessionId: 549306, runtimePresent: false, lastStatus: 'not_running', checkpoint: null },
+      ],
     })
   })
 })
@@ -295,6 +347,7 @@ describe('SessionManager runtime observations', () => {
       lastStatus: 'failed',
       endedAt: 456,
       endedReason: 'runtime_failed',
+      checkpoint: null,
     })
     expect(changes.at(-1)).toEqual([788087, 'failed'])
     expect(onSessionClosing).toHaveBeenCalledOnce()
@@ -304,6 +357,7 @@ describe('SessionManager runtime observations', () => {
       sessionId: 788087,
       runtimePresent: false,
       lastStatus: 'not_running',
+      checkpoint: null,
     })
   })
 
@@ -334,7 +388,7 @@ describe('SessionManager runtime observations', () => {
       .mockRejectedValueOnce(new Error('close transport failed'))
       .mockResolvedValueOnce(undefined)
     const manager = new SessionManager({
-      prepare: async () => ({ status: () => 'idle' as const, close }),
+      prepare: async () => ({ workdir: '/tmp/workdir', status: () => 'idle' as const, close }),
       now: () => 456,
     })
     await manager.ensure({ sessionId: 451480, taskId: 1013, agentId: 603396 })
@@ -345,6 +399,8 @@ describe('SessionManager runtime observations', () => {
       sessionId: 451480,
       runtimePresent: true,
       lastStatus: 'idle',
+      workdir: '/tmp/workdir',
+      checkpoint: null,
     })
     await expect(
       manager.ensure({ sessionId: 451480, taskId: 1013, agentId: 603396 }),

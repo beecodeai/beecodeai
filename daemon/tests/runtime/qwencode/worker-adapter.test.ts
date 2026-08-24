@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
-const { mockQuery } = vi.hoisted(() => ({ mockQuery: vi.fn() }))
+const { mockQuery, mockResolveExternalProduct } = vi.hoisted(() => ({
+  mockQuery: vi.fn(),
+  mockResolveExternalProduct: vi.fn(),
+}))
 
 vi.mock('@qwen-code/sdk', () => ({ query: mockQuery }))
 vi.mock('../../../src/runtime/external-product', () => ({
-  resolveExternalProduct: vi.fn().mockResolvedValue({
-    executable: '/home/user/.local/bin/qwen',
-    version: '0.21.13',
-  }),
+  resolveExternalProduct: mockResolveExternalProduct,
 }))
 
 import { createQwenWorkerSession } from '../../../src/runtime/qwencode/worker-adapter'
@@ -45,6 +45,28 @@ function queryStub(runtimeSessionId = config.sessionId) {
 describe('createQwenWorkerSession', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockResolveExternalProduct.mockResolvedValue({
+      executable: '/home/user/.local/bin/qwen',
+      version: '0.22.0',
+    })
+  })
+
+  it('passes the official Windows npm JavaScript entrypoint to the SDK', async () => {
+    mockResolveExternalProduct.mockResolvedValue({
+      executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\qwen.cmd',
+      version: '0.22.0',
+    })
+    mockQuery.mockReturnValue(queryStub('qwen-native-id'))
+
+    await createQwenWorkerSession(config)
+
+    expect(mockQuery).toHaveBeenCalledWith({
+      prompt: expect.anything(),
+      options: expect.objectContaining({
+        pathToQwenExecutable:
+          'node:C:\\Users\\tester\\AppData\\Roaming\\npm\\node_modules\\@qwen-code\\qwen-code\\cli-entry.js',
+      }),
+    })
   })
 
   it('creates a new initialized Query with the existing Qwen behavior and returns its real ID', async () => {

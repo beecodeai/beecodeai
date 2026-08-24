@@ -97,4 +97,4 @@ controller 会真实执行 clean install、同版重装、可选旧版升级、`
 无限运行设置、Run/ARP 与用户数据 marker。`oldSetupPath` 和 `failurePhase` 必须由控制机包装器
 在 request 中显式提供；缺少 Win11 返回或返回非零时 acceptance fail closed。
 
-该入口不重新构建 Daemon。它先校验 bundle/binary SHA、安装文件 SHA、Build ID 与 Runtime manifest，再用已安装二进制执行现有完整 production acceptance。Windows 验收由正式 `BeeCodeAI-Setup.exe` 驱动 clean install、升级/回滚和卸载；每个声明支持的平台必须分别保留成功报告；没有真机或 required Runtime 真 API 结果的平台保持未验证。
+该入口不重新构建 Daemon。它先校验 bundle/binary SHA、安装文件 SHA、Build ID 与 Runtime manifest，并执行已安装二进制的 `beecodeai daemon verify-runtime --help`，确认 Runtime 合同验证 CLI 确实随制品发布；随后再用该二进制执行现有完整 production acceptance。Windows 验收由正式 `BeeCodeAI-Setup.exe` 驱动 clean install、升级/回滚和卸载；每个声明支持的平台必须分别保留成功报告；没有真机或 required Runtime 真 API 结果的平台保持未验证。

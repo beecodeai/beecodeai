@@ -3,7 +3,7 @@ import type { WorkerStartConfig, WorkerStartupResult } from './worker-protocol'
 
 type CallbackTarget = Pick<
   RuntimeWorkerSupervisor,
-  'attach' | 'bootstrap' | 'reportStartupResult' | 'reportCommitted'
+  'attach' | 'bootstrap' | 'reportStartupResult' | 'reportCommitted' | 'terminateForAcceptance'
 >
 
 export interface RuntimeWorkerOwnership {
@@ -42,6 +42,13 @@ export class RuntimeWorkerRegistry {
   ownership(sessionId: number): RuntimeWorkerOwnership | undefined {
     const entry = this.workers.get(sessionId)
     return entry && { sessionId, instanceId: entry.instanceId }
+  }
+
+  async terminateForAcceptance(sessionId: number): Promise<RuntimeWorkerOwnership> {
+    const entry = this.workers.get(sessionId)
+    if (!entry) throw new Error(`runtime worker not found for session ${sessionId}`)
+    await entry.supervisor.terminateForAcceptance()
+    return { sessionId, instanceId: entry.instanceId }
   }
 
   private get(sessionId: number, instanceId: string): CallbackTarget {

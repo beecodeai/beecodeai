@@ -1,3 +1,4 @@
+import { win32 } from 'node:path'
 import type { Query, SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
 import { v4 } from 'uuid'
 import { resolveProviderModelInfo } from '../../services/model-utils'
@@ -10,6 +11,18 @@ import {
 import { QwenCodeRuntimeSession } from './QwenCodeRuntimeSession'
 
 const STARTUP_CLOSE_TIMEOUT_MS = 500
+
+function resolveQwenSdkExecutable(executable: string): string {
+  if (!['.bat', '.cmd'].includes(win32.extname(executable).toLowerCase())) return executable
+  const entrypoint = win32.join(
+    win32.dirname(executable),
+    'node_modules',
+    '@qwen-code',
+    'qwen-code',
+    'cli-entry.js',
+  )
+  return `node:${entrypoint}`
+}
 
 function assertCompleteProtocolConfig(env: Record<string, string>): void {
   const protocols = [
@@ -71,7 +84,7 @@ export async function createQwenWorkerSession(
       prompt: inbox,
       options: {
         cwd: config.workdir,
-        pathToQwenExecutable: product.executable,
+        pathToQwenExecutable: resolveQwenSdkExecutable(product.executable),
         model: info?.modelID,
         authType,
         env,

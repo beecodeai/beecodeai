@@ -119,8 +119,13 @@ describe('Session composition restart boundary', () => {
     let checkpoints = await import('../../src/db/session-checkpoints')
     let composition = await import('../../src/session-manager/session-composition')
     const db = database.getDatabase()
-    checkpoints.getOrCreateSessionCheckpoint(db, 335153)
-    checkpoints.setRuntimeSessionId(db, 335153, 'runtime-1')
+    checkpoints.bindSessionCheckpoint(db, {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+    })
     checkpoints.advanceConsumedEventId(db, 335153, 12)
     database.closeDatabase()
 
@@ -151,15 +156,25 @@ describe('Session composition restart boundary', () => {
       sessionId: 335153,
       runtimePresent: false,
       lastStatus: 'not_running',
+      checkpoint: {
+        taskId: 1013,
+        agentId: 603396,
+        runtimeType: 'claude',
+        runtimeSessionId: 'runtime-1',
+        lastConsumedEventId: 12,
+      },
     })
     expect(checkpoints.getSessionCheckpoint(restartedDb, 335153)).toEqual({
       sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
     })
     database.closeDatabase()
   })
-  it('atomically resets a missing continuation asset before opening fresh', async () => {
+  it('resumes the immutable Runtime identity when the observation store is missing', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-fresh-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
@@ -170,106 +185,22 @@ describe('Session composition restart boundary', () => {
       '../../src/session-manager/session-composition'
     )
     const db = database.getDatabase()
-    checkpoints.getOrCreateSessionCheckpoint(db, 335153)
-    checkpoints.setRuntimeSessionId(db, 335153, 'stale-runtime')
+    checkpoints.bindSessionCheckpoint(db, {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+    })
     checkpoints.advanceConsumedEventId(db, 335153, 12)
-    const requests: string[] = []
-    const context = {
-      session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
-      agent: {
-        id: 603396,
-        computerId: 859458,
-        name: 'Agent',
-        description: '',
-        providerId: 462068,
-        runtimeType: 'claude',
-        builtinModel: '',
-        order: null,
-        createdAt: 1,
-        updatedAt: 2,
-      },
-      task: {
-        id: 1013,
-        repoId: 323794,
-        title: 'Task',
-        description: '',
-        status: 'open',
-        agentIds: [603396],
-        pausedAgentIds: [],
-        executorAgentId: 603396,
-        reviewerAgentId: null,
-        lastEventId: 0,
-        relatedIds: [],
-        createdAt: 1,
-        updatedAt: 2,
-        closedAt: null,
-        isRecurring: false,
-        recurrenceRule: null,
-        dtstart: null,
-        lastTriggeredAt: null,
-        recurringAgentIds: [],
-        nextRunAt: null,
-        workflowStage: 'developing',
-        privilegedMode: false,
-        credentialIds: [138918],
-        referencedRepoIds: [],
-        autoFollowUpEnabled: false,
-        autoFollowUpLastActivityAt: null,
-      },
-      repo: {
-        id: 323794,
-        name: 'Repo',
-        repoType: 'local_path',
-        computerId: 859458,
-        gitUrl: null,
-        branch: null,
-        localPath: dir,
-        description: null,
-        subdirectory: null,
-        allowInitScript: false,
-        initSh: null,
-        workdirCacheJson: null,
-        credentialIds: [],
-        createdAt: 1,
-        updatedAt: 2,
-      },
-      referencedRepos: [],
-      agentMemory: '',
-      memories: [],
-    }
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: string | URL | Request) => {
-        const path = new URL(String(input)).pathname
-        requests.push(path)
-        const body = path.endsWith('executionContext/get')
-          ? context
-          : path.endsWith('credential/materialize')
-            ? {
-                credentialId: 138918,
-                name: 'Fixture credential',
-                instructions: '',
-                envKeys: ['TOKEN'],
-                envText: 'TOKEN=CANARY',
-                files: [],
-              }
-            : path.endsWith('provider/materialize')
-              ? { providerId: 462068, env: { MODEL_TOKEN: 'CANARY' } }
-              : { status: 'acknowledged', sessionId: 335153, observedStatus: 'idle' }
-        return new Response(JSON.stringify(body), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        })
-      }),
-    )
-    const runtimeClose = vi.fn(async () => undefined)
+    vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
     const createWorker = vi.fn(async (options: { runtimeSessionId?: string }) => {
-      expect(options.runtimeSessionId).toBeUndefined()
-      const storePath = join(dir, 'fresh.sqlite')
+      expect(options.runtimeSessionId).toBe('runtime-1')
+      const storePath = join(dir, 'resumed-with-new-observation-store.sqlite')
       const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
       new SessionMessageWriter(335153, storePath).close()
       return {
-        handle: { runtimeSessionId: 'fresh-runtime', close: runtimeClose },
+        handle: { runtimeSessionId: 'runtime-1', close: vi.fn(async () => undefined) },
         messageStorePath: storePath,
         activate: vi.fn(async () => undefined),
         abort: vi.fn(async () => undefined),
@@ -293,17 +224,13 @@ describe('Session composition restart boundary', () => {
     await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await built.manager.waitForBackground(335153)
     expect(createWorker).toHaveBeenCalledOnce()
-    expect(requests).toEqual(
-      expect.arrayContaining([
-        '/api/daemon/executionContext/get',
-        '/api/daemon/credential/materialize',
-        '/api/daemon/provider/materialize',
-      ]),
-    )
     expect(checkpoints.getSessionCheckpoint(db, 335153)).toEqual({
       sessionId: 335153,
-      runtimeSessionId: 'fresh-runtime',
-      lastConsumedEventId: 0,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+      lastConsumedEventId: 12,
     })
     expect(built.manager.status([335153]).sessions[0]).toMatchObject({
       runtimePresent: true,
@@ -311,7 +238,7 @@ describe('Session composition restart boundary', () => {
     })
     database.closeDatabase()
   })
-  it('passes a durable hint to the Worker only when its message-store asset exists', async () => {
+  it('passes a durable Runtime identity to the Worker when its observation store exists', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-resume-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
@@ -324,8 +251,13 @@ describe('Session composition restart boundary', () => {
       '../../src/session-manager/session-composition'
     )
     const db = database.getDatabase()
-    checkpoints.getOrCreateSessionCheckpoint(db, 335153)
-    checkpoints.setRuntimeSessionId(db, 335153, 'runtime-1')
+    checkpoints.bindSessionCheckpoint(db, {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+    })
     checkpoints.advanceConsumedEventId(db, 335153, 12)
     const sessionsDir = taskSessionsDir(1013)
     await mkdir(sessionsDir, { recursive: true })
@@ -359,64 +291,119 @@ describe('Session composition restart boundary', () => {
     expect(createWorker).toHaveBeenCalledOnce()
     expect(checkpoints.getSessionCheckpoint(db, 335153)).toEqual({
       sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
     })
     database.closeDatabase()
   })
 
-  it('fails preparation without opening a Worker when the fresh reset transaction fails', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'session-composition-reset-failure-'))
+  it('fails before Worker creation when the immutable checkpoint ownership differs', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-binding-conflict-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
     vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
     vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
     const database = await import('../../src/db/database')
     const checkpoints = await import('../../src/db/session-checkpoints')
+    const { taskSessionsDir } = await import('../../src/services/task-paths')
     const { createSessionComposition } = await import(
       '../../src/session-manager/session-composition'
     )
     const db = database.getDatabase()
-    checkpoints.getOrCreateSessionCheckpoint(db, 335153)
-    checkpoints.setRuntimeSessionId(db, 335153, 'stale-runtime')
-    checkpoints.advanceConsumedEventId(db, 335153, 12)
-    db.run(
-      `CREATE TRIGGER reject_fresh_reset BEFORE UPDATE OF runtimeSessionId ON sessionCheckpoints WHEN NEW.runtimeSessionId IS NULL BEGIN SELECT RAISE(ABORT, 'RESET_CANARY'); END`,
-    )
-    const fetch = strictCompositionFetch(validContext(dir))
-    vi.stubGlobal('fetch', fetch)
+    checkpoints.bindSessionCheckpoint(db, {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 999999,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+    })
+    const sessionsDir = taskSessionsDir(1013)
+    await mkdir(sessionsDir, { recursive: true })
+    await writeFile(join(sessionsDir, '335153.sqlite'), '')
+    vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
     const createWorker = vi.fn()
-    const materialize = vi.fn()
-    const rollback = vi.fn(async () => undefined)
     const built = createSessionComposition({
       db,
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: configuredComputer,
-      materialize,
-      rollback,
+      materialize: vi.fn(),
+      rollback: vi.fn(),
       credentialRoot: join(dir, 'credentials'),
       createWorker,
       prepareWorkdir: vi.fn(async () => dir),
     })
+
     await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await built.manager.waitForBackground(335153)
-    expect(
-      fetch.mock.calls.filter(([input]) =>
-        /execution-context|get|credential\/materialize|provider\/materialize/.test(String(input)),
-      ),
-    ).toEqual([])
-    expect(materialize).not.toHaveBeenCalled()
+
     expect(createWorker).not.toHaveBeenCalled()
-    expect(rollback).not.toHaveBeenCalled()
-    expect(checkpoints.getSessionCheckpoint(db, 335153)).toEqual({
-      sessionId: 335153,
-      runtimeSessionId: 'stale-runtime',
-      lastConsumedEventId: 12,
-    })
     expect(built.manager.status([335153]).sessions[0]).toMatchObject({
       runtimePresent: false,
       lastStatus: 'failed',
-      endedReason: 'prepare_failed',
+    })
+    expect(checkpoints.getSessionCheckpoint(db, 335153)).toMatchObject({
+      agentId: 999999,
+      runtimeSessionId: 'runtime-1',
+    })
+    database.closeDatabase()
+  })
+
+  it('preserves the immutable binding when the Runtime reports resume-invalid', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-resume-invalid-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { RuntimeWorkerResumeInvalidError } = await import(
+      '../../src/runtime/worker/worker-protocol'
+    )
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    checkpoints.bindSessionCheckpoint(db, {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+    })
+    vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
+    const createWorker = vi.fn(async (options: { runtimeSessionId?: string }) => {
+      expect(options.runtimeSessionId).toBe('runtime-1')
+      throw new RuntimeWorkerResumeInvalidError('not_found', 'native session expired')
+    })
+    const built = createSessionComposition({
+      db,
+      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      getComputerConfig: configuredComputer,
+      materialize: vi.fn(),
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
+
+    expect(built.manager.status([335153]).sessions[0]).toMatchObject({
+      runtimePresent: false,
+      lastStatus: 'failed',
+      checkpoint: {
+        runtimeType: 'claude',
+        runtimeSessionId: 'runtime-1',
+      },
+    })
+    expect(checkpoints.getSessionCheckpoint(db, 335153)).toMatchObject({
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
     })
     database.closeDatabase()
   })
@@ -661,7 +648,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     vi.stubGlobal('fetch', catchUpFetch(validContext(dir), requestedAfter))
     const prompts: string[] = []
     let workerCount = 0
-    const createWorker = vi.fn(async () => {
+    const createWorker = vi.fn(async (options: { runtimeSessionId?: string }) => {
       workerCount += 1
       const droppedWorker = workerCount === 1
       const storePath = join(dir, `dropped-store-${workerCount}.sqlite`)
@@ -669,7 +656,7 @@ describe('Session composition accepted checkpoint boundary', () => {
       new SessionMessageWriter(335153, storePath).close()
       return {
         handle: {
-          runtimeSessionId: `runtime-dropped-${workerCount}`,
+          runtimeSessionId: options.runtimeSessionId ?? 'runtime-dropped-1',
           prompt: vi.fn(async ({ text }: { text: string }) => {
             prompts.push(text)
             return droppedWorker
@@ -724,6 +711,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     await waitFor(() => checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId === 2)
 
     expect(requestedAfter.slice(fetchCountAfterDrop)).toEqual(expect.arrayContaining([0, 1, 2]))
+    expect(createWorker.mock.calls[1]?.[0].runtimeSessionId).toBe('runtime-dropped-1')
     expect(prompts.filter((prompt) => prompt.includes('event-1'))).toHaveLength(2)
     expect(prompts.filter((prompt) => prompt.includes('event-2'))).toHaveLength(1)
     database.closeDatabase()

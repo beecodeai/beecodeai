@@ -92,6 +92,8 @@ async function sendRegisterRequest(
         computerId: config.computerId,
         instanceId,
         daemonUrl,
+        platform: process.platform,
+        arch: process.arch,
       }),
     )
   })

@@ -107,6 +107,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           .select({
             id: agents.id,
             computerId: agents.computerId,
+            acceptanceRunId: agents.acceptanceRunId,
             deletedAt: computers.deletedAt,
           })
           .from(agents)
@@ -116,7 +117,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         const requested: RequestedTaskAgentChange[] = []
         for (const agentId of mentions.agentIds) {
           const agent = agentById.get(agentId)
-          if (!agent || current.agentIds.includes(agentId)) continue
+          if (!agent) continue
+          if (agent.acceptanceRunId !== null) objectNotFound('agent', agentId)
+          if (current.agentIds.includes(agentId)) continue
           if (agent.deletedAt !== null)
             throw new RpcError('ComputerDeleted', 'Computer is deleted', {
               computerId: agent.computerId,

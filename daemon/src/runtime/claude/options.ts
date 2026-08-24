@@ -5,12 +5,14 @@
  * 供 session-lifecycle 使用。
  */
 
+import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../../env-utils'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
+import { buildExternalProductInvocation } from '../external-product'
 import { findClaudeCodePath } from './path'
 
 /**
@@ -209,6 +211,31 @@ export async function buildAgentSdkOptions(
 
     // 包含 hook 事件：让前端能看到 hook 生命周期事件
     includeHookEvents: true,
+  }
+
+  if (['.bat', '.cmd'].includes(win32.extname(claudePath).toLowerCase())) {
+    result.spawnClaudeCodeProcess = (spawnOptions: {
+      command: string
+      args: string[]
+      cwd: string
+      env: Record<string, string>
+      signal: AbortSignal
+    }) => {
+      const invocation = buildExternalProductInvocation(
+        spawnOptions.command,
+        spawnOptions.args,
+        spawnOptions.env,
+      )
+      const child = spawn(invocation.executable, invocation.args, {
+        cwd: spawnOptions.cwd,
+        env: spawnOptions.env,
+        signal: spawnOptions.signal,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+      child.stderr?.on('data', (data) => stderr(String(data)))
+      return child
+    }
   }
 
   // daemon 注入的 hooks（如 image-read-guard PreToolUse hook）

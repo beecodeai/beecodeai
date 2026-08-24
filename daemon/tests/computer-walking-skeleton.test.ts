@@ -2,14 +2,17 @@ import { mkdtemp } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { writeComputerConfigAtomic } from '../src/computer/config'
 import { Daemon } from '../src/daemon'
+import { closeDatabase } from '../src/db/database'
 
 const servers: ReturnType<typeof createServer>[] = []
-afterEach(async () =>
-  Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r())))),
-)
+afterEach(async () => {
+  closeDatabase()
+  vi.unstubAllEnvs()
+  await Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))))
+})
 const waitFor = async (fn: () => boolean | Promise<boolean>) => {
   for (let i = 0; i < 200; i++) {
     if (await fn()) return
@@ -69,6 +72,7 @@ describe('Computer register walking skeleton', () => {
     const address = fake.address()
     if (!address || typeof address === 'string') throw new Error()
     const dir = await mkdtemp(join(tmpdir(), 'computer-walking-'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
     const configPath = join(dir, 'computer.json')
     const daemon = new Daemon({
       port: 0,

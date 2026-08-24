@@ -35,14 +35,14 @@ export function collectDescendantPids(
 
 export function createRuntimeVerificationProbe(options: {
   readonly workdir: string
-  readonly nonce: string
+  readonly num: number
   readonly durationSeconds: number
   readonly platform?: NodeJS.Platform
   readonly readProcesses?: () => ProcessParent[]
 }): RuntimeVerificationProbe {
   const platform = options.platform ?? process.platform
   const readProcesses = options.readProcesses ?? (() => readProcessParents(platform))
-  const stem = `.beecodeai-runtime-probe-${options.nonce}`
+  const stem = `.beecodeai-runtime-probe-${options.num}`
   const markerPath = join(options.workdir, `${stem}.started`)
   const pidPath = join(options.workdir, `${stem}.pid`)
   const windows = platform === 'win32'
@@ -52,7 +52,7 @@ export function createRuntimeVerificationProbe(options: {
       scriptPath,
       [
         `$PID | Set-Content -NoNewline -LiteralPath '${escapePowerShell(pidPath)}'`,
-        `'${escapePowerShell(options.nonce)}' | Set-Content -NoNewline -LiteralPath '${escapePowerShell(markerPath)}'`,
+        `'${options.num}' | Set-Content -NoNewline -LiteralPath '${escapePowerShell(markerPath)}'`,
         `Start-Sleep -Seconds ${options.durationSeconds}`,
       ].join('\r\n'),
     )
@@ -62,7 +62,7 @@ export function createRuntimeVerificationProbe(options: {
       [
         '#!/bin/sh',
         `printf '%s' "$$" > '${escapePosix(pidPath)}'`,
-        `printf '%s' '${escapePosix(options.nonce)}' > '${escapePosix(markerPath)}'`,
+        `printf '%s' '${options.num}' > '${escapePosix(markerPath)}'`,
         `sleep ${options.durationSeconds}`,
       ].join('\n'),
     )
@@ -80,17 +80,13 @@ export function createRuntimeVerificationProbe(options: {
       while (Date.now() < deadline) {
         if (existsSync(markerPath) && existsSync(pidPath)) {
           const pid = readRootPid()
-          if (
-            Number.isSafeInteger(pid) &&
-            pid > 0 &&
-            (windows || collectDescendantPids(pid, readProcesses()).length > 1)
-          ) {
+          if (Number.isSafeInteger(pid) && pid > 0 && (windows || isPidAlive(pid))) {
             return pid
           }
         }
         await sleep(100)
       }
-      throw new Error(`Timed out waiting for verification probe ${options.nonce} to start`)
+      throw new Error(`Timed out waiting for verification probe ${options.num} to start`)
     },
     captureTree: () => collectDescendantPids(readRootPid(), readProcesses()),
     waitStopped: async (pids, timeoutMs) => {

@@ -35,13 +35,15 @@ function Assert-Installed([string]$buildId) {
   $desktop = Join-Path $root 'beecodeai-desktop.exe'
   foreach ($path in @($daemon, $desktop)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Installed file is missing: $path" } }
   if ((& $daemon --version 2>$null | Out-String).Trim() -ne $buildId) { throw 'Installed daemon Build ID mismatch' }
+  $runtimeVerificationHelp = (& $daemon daemon verify-runtime --help 2>$null | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or -not $runtimeVerificationHelp.Contains('verify-runtime')) { throw 'Installed daemon Runtime verification CLI is unavailable' }
   $desktopBytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($desktop))
   if (-not $desktopBytes.Contains($buildId)) { throw 'Installed Desktop Build ID mismatch' }
   $task = Get-TaskOrNull
   if ($null -eq $task) { throw 'Scheduled Task is missing after Setup' }
   if ([string]$task.Actions[0].Execute -notlike '*beecodeai-desktop.exe') { throw 'Scheduled Task host mismatch' }
   if ($task.Settings.ExecutionTimeLimit -ne [TimeSpan]::Zero) { throw 'Scheduled Task has a finite execution limit' }
-  return @{ daemon = (Get-FileHash -LiteralPath $daemon -Algorithm SHA256).Hash; desktop = (Get-FileHash -LiteralPath $desktop -Algorithm SHA256).Hash; taskState = [string]$task.State; taskEnabled = [bool]$task.Settings.Enabled }
+  return @{ daemon = (Get-FileHash -LiteralPath $daemon -Algorithm SHA256).Hash; desktop = (Get-FileHash -LiteralPath $desktop -Algorithm SHA256).Hash; runtimeVerificationCli = $true; taskState = [string]$task.State; taskEnabled = [bool]$task.Settings.Enabled }
 }
 
 function Assert-Uninstalled([string]$markerName, [string]$markerValue) {
