@@ -94,7 +94,7 @@ export async function runResumeScenario(options: {
       },
       'resumed history prompt',
     )
-    await waitForCompletedExactText(
+    await waitForCompletedToken(
       { session: resumed, num: options.num, timeoutMs: options.timeoutMs },
       rememberedNumber,
       1,

@@ -189,6 +189,44 @@ describe('ClaudeRuntimeSession', () => {
     expect(session.status).toBe('idle')
   })
 
+  it('marks only an active-turn prompt as immediate SDK input', async () => {
+    const inbox = new InputInbox<SDKUserMessage>()
+    const query = Object.assign(
+      (async function* () {
+        await new Promise(() => {})
+      })(),
+      {
+        interrupt: mockInterrupt,
+        getContextUsage: mockGetContextUsage,
+        return: mockQueryReturn,
+      },
+    ) as unknown as Query
+    const session = new ClaudeRuntimeSession({
+      sessionId: 129746,
+      runtimeSessionId: 'test-session',
+      query,
+      inbox,
+    })
+    const inputs = inbox[Symbol.asyncIterator]()
+
+    await expect(session.prompt({ text: 'first prompt' })).resolves.toEqual({
+      disposition: 'started-turn',
+    })
+    const firstInput = await inputs.next()
+    expect(firstInput.value).toMatchObject({ message: { content: 'first prompt' } })
+    expect(firstInput.value).not.toHaveProperty('priority')
+
+    await expect(session.prompt({ text: 'steer prompt' })).resolves.toEqual({
+      disposition: 'steered-turn',
+    })
+    await expect(inputs.next()).resolves.toMatchObject({
+      value: {
+        message: { content: 'steer prompt' },
+        priority: 'now',
+      },
+    })
+  })
+
   // ── interrupt ──────────────────────────────────────────────────────
 
   it('interrupt() 在 idle 状态不应调 query.interrupt()', async () => {

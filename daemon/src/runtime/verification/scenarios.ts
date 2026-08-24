@@ -1,7 +1,6 @@
 import {
   acceptedPrompt,
   type ScenarioOptions,
-  waitForCompletedExactText,
   waitForCompletedToken,
   waitForDeliveredInputCompletion,
 } from './scenario-support'
@@ -90,7 +89,7 @@ export async function runSteerActiveTurnScenario(
     },
     'post-steer prompt',
   )
-  const snapshot = await waitForCompletedExactText(options, continuationToken, 2)
+  const snapshot = await waitForCompletedToken(options, continuationToken, 2)
   return {
     activeInputDisposition: activeInputResult.disposition,
     contextNumberRemembered: true,

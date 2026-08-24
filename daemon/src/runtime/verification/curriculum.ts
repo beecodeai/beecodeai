@@ -59,7 +59,7 @@ export async function runRuntimeVerificationCurriculum(options: {
         host: options.host,
         name,
         num,
-        timeoutMs: options.timeoutMs ?? 180_000,
+        timeoutMs: options.timeoutMs ?? 60_000,
         workspace,
       })
       invariantViolations.push(...execution.invariantViolations)

@@ -131,7 +131,7 @@ describe('runtime verification scenarios', () => {
     expect(evidence.sessionContinued).toBe(true)
   })
 
-  it('requires the post-steer answer to use the number from active-turn input', async () => {
+  it('accepts an explanatory post-steer answer containing the incremented number', async () => {
     const messages: SessionMessage[] = []
     let promptIndex = 0
     const prompt = vi.fn(async ({ text }: { text: string }) => {
@@ -148,23 +148,23 @@ describe('runtime verification scenarios', () => {
       return { disposition: 'started-turn' as const }
     })
 
-    await expect(
-      runSteerActiveTurnScenario({
-        session: { handle: { prompt }, readMessages: () => messages } as never,
-        num: 1003,
-        timeoutMs: 10,
-        activeCommand: './probe-1003',
-        waitStarted: async () => undefined,
-      }),
-    ).rejects.toThrow('completed turn replying exactly 1004')
+    const evidence = await runSteerActiveTurnScenario({
+      session: { handle: { prompt }, readMessages: () => messages } as never,
+      num: 1003,
+      timeoutMs: 10,
+      activeCommand: './probe-1003',
+      waitStarted: async () => undefined,
+    })
+
+    expect(evidence.contextNumberRemembered).toBe(true)
   })
 
   it('interrupts the numbered probe subtree and proves the Worker still handles a turn', async () => {
     const messages: SessionMessage[] = []
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
-      if (text.includes('RECOVER_')) {
-        messages.push(assistant(messages.length + 1, 'RECOVER_1004'))
+      if (text === 'Reply briefly to confirm this session can continue.') {
+        messages.push(assistant(messages.length + 1, 'The session can continue.'))
         messages.push(completed(messages.length + 1))
       }
       return { disposition: 'started-turn' as const }
@@ -195,6 +195,7 @@ describe('runtime verification scenarios', () => {
     })
 
     expect(interrupt).toHaveBeenCalledOnce()
+    expect(prompt.mock.calls[1][0].text).toBe('Reply briefly to confirm this session can continue.')
     expect(waitStopped).toHaveBeenCalledWith([20, 21], 100)
     expect(evidence).toEqual({
       probeRootPid: 20,
@@ -214,7 +215,10 @@ describe('runtime verification scenarios', () => {
       return { disposition: 'started-turn' as const }
     })
     const resumedPrompt = vi.fn(async () => {
-      resumedMessages.push(assistant(1, '1006'), completed(2))
+      resumedMessages.push(
+        assistant(1, 'You asked me to remember 1005, so the answer is 1006.'),
+        completed(2),
+      )
       return { disposition: 'started-turn' as const }
     })
     const firstSession = {

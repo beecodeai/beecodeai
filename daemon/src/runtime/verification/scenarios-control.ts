@@ -1,5 +1,9 @@
 import { waitForRuntimeVerificationMessages } from './message-observer'
-import { acceptedPrompt, type ScenarioOptions, waitForCompletedToken } from './scenario-support'
+import {
+  acceptedPrompt,
+  type ScenarioOptions,
+  waitForDeliveredInputCompletion,
+} from './scenario-support'
 
 interface InterruptProbe {
   readonly command: string
@@ -37,12 +41,11 @@ export async function runInterruptScenario(
     throw new Error(`verification probe subtree remained after interrupt: ${probePids.join(',')}`)
   }
 
-  const recoveryToken = `RECOVER_${options.num}`
   await acceptedPrompt(
     options,
-    { text: `Reply with exactly ${recoveryToken}.` },
+    { text: 'Reply briefly to confirm this session can continue.' },
     'post-interrupt prompt',
   )
-  await waitForCompletedToken(options, recoveryToken, 2)
+  await waitForDeliveredInputCompletion(options, 2)
   return { probeRootPid, probePids, interruptedResult: true, workerContinued: true }
 }

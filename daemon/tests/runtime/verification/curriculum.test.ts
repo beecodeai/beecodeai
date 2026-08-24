@@ -99,4 +99,28 @@ describe('runtime verification curriculum', () => {
     expect(nums).toHaveLength(6)
     expect(nums.every((num) => Number.isInteger(num) && num >= 1000 && num <= 9999)).toBe(true)
   })
+
+  it('uses a 60 second default timeout for each wait step', async () => {
+    const executeScenario = vi.fn(async () => ({
+      evidence: {},
+      invariantViolations: [],
+      cleanup: [],
+    }))
+
+    await runRuntimeVerificationCurriculum({
+      host: {
+        createCaseWorkspace: (name: string, num: number) => ({
+          taskId: 1,
+          workdir: `/case/${name}`,
+          name,
+          num,
+        }),
+      } as never,
+      createNum: () => 1234,
+      executeScenario,
+    })
+
+    expect(executeScenario).toHaveBeenCalledTimes(6)
+    expect(executeScenario.mock.calls.every(([options]) => options.timeoutMs === 60_000)).toBe(true)
+  })
 })
