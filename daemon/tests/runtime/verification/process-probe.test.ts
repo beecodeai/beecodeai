@@ -14,20 +14,20 @@ afterEach(() => {
 })
 
 describe('runtime verification process probe', () => {
-  it('creates an executable POSIX nonce probe without naming a Runtime tool', () => {
+  it('creates an executable POSIX numbered probe without naming a Runtime tool', () => {
     const root = mkdtempSync(join(tmpdir(), 'runtime-verification-probe-'))
     roots.push(root)
     mkdirSync(root, { recursive: true })
 
     const probe = createRuntimeVerificationProbe({
       workdir: root,
-      nonce: 'nonce-123',
+      num: 1234,
       durationSeconds: 30,
       platform: 'linux',
     })
 
     const script = readFileSync(probe.scriptPath, 'utf8')
-    expect(script).toContain('nonce-123')
+    expect(script).toContain('1234')
     expect(script).toContain('sleep 30')
     expect(statSync(probe.scriptPath).mode & 0o111).not.toBe(0)
     expect(probe.command).toContain(probe.scriptPath)
@@ -58,13 +58,13 @@ describe('runtime verification process probe', () => {
       ])
     const probe = createRuntimeVerificationProbe({
       workdir: root,
-      nonce: 'stable-tree',
+      num: 5678,
       durationSeconds: 30,
       platform: 'linux',
       readProcesses,
     })
-    writeFileSync(join(root, '.beecodeai-runtime-probe-stable-tree.pid'), '20')
-    writeFileSync(join(root, '.beecodeai-runtime-probe-stable-tree.started'), 'stable-tree')
+    writeFileSync(join(root, '.beecodeai-runtime-probe-5678.pid'), '20')
+    writeFileSync(join(root, '.beecodeai-runtime-probe-5678.started'), '5678')
 
     await expect(probe.waitStarted(500)).resolves.toBe(20)
     expect(readProcesses).toHaveBeenCalledTimes(2)

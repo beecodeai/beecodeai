@@ -37,7 +37,7 @@ export async function runInterruptScenario(
     throw new Error(`verification probe subtree remained after interrupt: ${probePids.join(',')}`)
   }
 
-  const recoveryToken = `RECOVER_${options.nonce}`
+  const recoveryToken = `RECOVER_${options.num}`
   await acceptedPrompt(
     options,
     { text: `Reply with exactly ${recoveryToken}.` },

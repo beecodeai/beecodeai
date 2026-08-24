@@ -70,13 +70,13 @@ describe('runtime verification cleanup evidence', () => {
       executeRuntimeVerificationScenario({
         host: { openSession: async () => session } as never,
         name: 'open-first-turn',
-        nonce: 'failure',
+        num: 1234,
         timeoutMs: 10,
         workspace: {
           taskId: 1,
           workdir: '/case',
           name: 'open-first-turn',
-          nonce: 'failure',
+          num: 1234,
         },
       }),
     ).rejects.toSatisfy(

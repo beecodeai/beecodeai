@@ -62,8 +62,8 @@ describe('Runtime verification host', () => {
       unregisterScope: vi.fn(),
     })
 
-    const firstCase = host.createCaseWorkspace('resume-contract', 'nonce-a')
-    const secondCase = host.createCaseWorkspace('close-contract', 'nonce-b')
+    const firstCase = host.createCaseWorkspace('resume-contract', 1001)
+    const secondCase = host.createCaseWorkspace('close-contract', 1002)
     const firstSession = await host.openSession(firstCase)
     const resumedSession = await host.restartSession(firstSession)
 
@@ -83,10 +83,12 @@ describe('Runtime verification host', () => {
     ).toBe('.gitkeep')
     expect(firstCase.workdir).not.toBe(secondCase.workdir)
     expect(firstSession.agentId).toBe(103)
+    expect(firstSession.num).toBe(1001)
     expect(firstSession.workerInstanceId).toBe('worker-1')
     expect(resumedSession.taskId).toBe(firstSession.taskId)
     expect(resumedSession.agentId).toBe(firstSession.agentId)
     expect(resumedSession.workdir).toBe(firstSession.workdir)
+    expect(resumedSession.num).toBe(firstSession.num)
     expect(resumedSession.sessionId).toBe(firstSession.sessionId)
     expect(resumedSession.messageStorePath).toBe(firstSession.messageStorePath)
     expect(resumedSession.workerInstanceId).toBe('worker-2')
@@ -143,7 +145,7 @@ describe('Runtime verification host', () => {
       unregisterScope: vi.fn(),
     })
 
-    const session = await host.openSession(host.createCaseWorkspace('resume-contract', 'nonce'))
+    const session = await host.openSession(host.createCaseWorkspace('resume-contract', 1001))
     await session.forceKill()
     await host.dispose()
 
@@ -181,7 +183,7 @@ describe('Runtime verification host', () => {
       unregisterScope: vi.fn(),
     })
 
-    const session = await host.openSession(host.createCaseWorkspace('resume-contract', 'nonce'))
+    const session = await host.openSession(host.createCaseWorkspace('resume-contract', 1001))
 
     await expect(session.forceKill()).rejects.toThrow(
       'Runtime fault injection unavailable: resource scope degraded (not-delegated)',
@@ -221,7 +223,7 @@ describe('Runtime verification host', () => {
       unregisterScope: vi.fn(),
       dispose: disposeResources,
     })
-    await host.openSession(host.createCaseWorkspace('close-contract', 'nonce'))
+    await host.openSession(host.createCaseWorkspace('close-contract', 1001))
 
     await expect(host.dispose()).rejects.toThrow('registry close failed')
     expect(disposeResources).toHaveBeenCalledOnce()
@@ -255,7 +257,7 @@ describe('Runtime verification host', () => {
     })
 
     await expect(
-      host.openSession(host.createCaseWorkspace('open-first-turn', 'nonce')),
+      host.openSession(host.createCaseWorkspace('open-first-turn', 1001)),
     ).rejects.toThrow('scope failed')
     expect(discardOpening).toHaveBeenCalledWith(301)
     expect(unregisterScope).toHaveBeenCalledWith(301)
@@ -291,7 +293,7 @@ describe('Runtime verification host', () => {
     })
 
     const attempt = await host.openSessionAttempt(
-      host.createCaseWorkspace('resume-contract', 'nonce'),
+      host.createCaseWorkspace('resume-contract', 1001),
       'missing-runtime-session',
     )
 

@@ -45,7 +45,7 @@ describe('runtime verification scenarios', () => {
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
       messages.push(
-        assistant(messages.length + 1, text.includes('FIRST') ? 'FIRST_n1' : 'SECOND_n1'),
+        assistant(messages.length + 1, text.includes('FIRST') ? 'FIRST_1001' : 'SECOND_1001'),
       )
       messages.push(completed(messages.length + 1))
       return { disposition: 'started-turn' as const }
@@ -53,13 +53,13 @@ describe('runtime verification scenarios', () => {
 
     const evidence = await runOpenFirstTurnScenario({
       session: { handle: { prompt }, readMessages: () => messages } as never,
-      nonce: 'n1',
+      num: 1001,
       timeoutMs: 100,
     })
 
     expect(prompt).toHaveBeenCalledTimes(2)
     expect(evidence.turnEnded).toBe(2)
-    expect(evidence.assistantTokens).toEqual(['FIRST_n1', 'SECOND_n1'])
+    expect(evidence.assistantTokens).toEqual(['FIRST_1001', 'SECOND_1001'])
   })
 
   it('requires a successful canonical tool_use and tool_result pair', async () => {
@@ -80,7 +80,7 @@ describe('runtime verification scenarios', () => {
             content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }],
           },
         }),
-        assistant(4, 'TOOL_n2'),
+        assistant(4, 'TOOL_1002'),
         completed(5),
       )
       return { disposition: 'started-turn' as const }
@@ -88,7 +88,7 @@ describe('runtime verification scenarios', () => {
 
     const evidence = await runToolCallScenario({
       session: { handle: { prompt }, readMessages: () => messages } as never,
-      nonce: 'n2',
+      num: 1002,
       timeoutMs: 100,
     })
 
@@ -103,7 +103,7 @@ describe('runtime verification scenarios', () => {
       promptIndex++
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
       if (promptIndex === 1) return { disposition: 'started-turn' as const }
-      const token = promptIndex === 2 ? 'STEER_n3' : 'AFTER_STEER_n3'
+      const token = promptIndex === 2 ? '1003' : '1004'
       messages.push(assistant(messages.length + 1, token))
       messages.push(completed(messages.length + 1))
       return promptIndex === 2
@@ -114,20 +114,24 @@ describe('runtime verification scenarios', () => {
 
     const evidence = await runSteerActiveTurnScenario({
       session: { handle: { prompt }, readMessages: () => messages } as never,
-      nonce: 'n3',
+      num: 1003,
       timeoutMs: 100,
-      activeCommand: './probe-n3',
+      activeCommand: './probe-1003',
       waitStarted,
     })
 
     expect(waitStarted).toHaveBeenCalledOnce()
     expect(evidence.activeInputDisposition).toBe('steered-turn')
-    expect(evidence.activeInputTokenObserved).toBe(true)
+    expect(prompt.mock.calls[1][0].text).toBe('Reply with exactly 1003.')
+    expect(prompt.mock.calls[2][0].text).toBe(
+      'What exact number did I ask you to reply? Reply again with the number + 1.',
+    )
+    expect(evidence.contextNumberRemembered).toBe(true)
     expect(evidence.userPromptCount).toBe(3)
     expect(evidence.sessionContinued).toBe(true)
   })
 
-  it('does not require the model to obey the active-turn input after delivery', async () => {
+  it('requires the post-steer answer to use the number from active-turn input', async () => {
     const messages: SessionMessage[] = []
     let promptIndex = 0
     const prompt = vi.fn(async ({ text }: { text: string }) => {
@@ -139,31 +143,28 @@ describe('runtime verification scenarios', () => {
         messages.push(completed(messages.length + 1))
         return { disposition: 'steered-turn' as const }
       }
-      messages.push(assistant(messages.length + 1, 'AFTER_STEER_n3-delivery'))
+      messages.push(assistant(messages.length + 1, 'The number is 1004.'))
       messages.push(completed(messages.length + 1))
       return { disposition: 'started-turn' as const }
     })
 
-    const evidence = await runSteerActiveTurnScenario({
-      session: { handle: { prompt }, readMessages: () => messages } as never,
-      nonce: 'n3-delivery',
-      timeoutMs: 100,
-      activeCommand: './probe-n3-delivery',
-      waitStarted: async () => undefined,
-    })
-
-    expect(evidence.activeInputDisposition).toBe('steered-turn')
-    expect(evidence.activeInputTokenObserved).toBe(false)
-    expect(evidence.userPromptCount).toBe(3)
-    expect(evidence.sessionContinued).toBe(true)
+    await expect(
+      runSteerActiveTurnScenario({
+        session: { handle: { prompt }, readMessages: () => messages } as never,
+        num: 1003,
+        timeoutMs: 10,
+        activeCommand: './probe-1003',
+        waitStarted: async () => undefined,
+      }),
+    ).rejects.toThrow('completed turn replying exactly 1004')
   })
 
-  it('interrupts the nonce probe subtree and proves the Worker still handles a turn', async () => {
+  it('interrupts the numbered probe subtree and proves the Worker still handles a turn', async () => {
     const messages: SessionMessage[] = []
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
       if (text.includes('RECOVER_')) {
-        messages.push(assistant(messages.length + 1, 'RECOVER_n4'))
+        messages.push(assistant(messages.length + 1, 'RECOVER_1004'))
         messages.push(completed(messages.length + 1))
       }
       return { disposition: 'started-turn' as const }
@@ -183,10 +184,10 @@ describe('runtime verification scenarios', () => {
 
     const evidence = await runInterruptScenario({
       session: { handle: { prompt, interrupt }, readMessages: () => messages } as never,
-      nonce: 'n4',
+      num: 1004,
       timeoutMs: 100,
       probe: {
-        command: './probe-n4',
+        command: './probe-1004',
         waitStarted: async () => 20,
         captureTree: () => [20, 21],
         waitStopped,
@@ -206,8 +207,16 @@ describe('runtime verification scenarios', () => {
   it('resumes the same runtime history and rejects a same-shape missing history cleanly', async () => {
     const firstMessages: SessionMessage[] = []
     const resumedMessages: SessionMessage[] = []
-    const workspace = { taskId: 10, workdir: '/case', name: 'resume-contract', nonce: 'n5' }
+    const workspace = { taskId: 10, workdir: '/case', name: 'resume-contract', num: 1005 }
     let readsAfterCrash = 0
+    const firstPrompt = vi.fn(async () => {
+      firstMessages.push(assistant(1, '1005'), completed(2))
+      return { disposition: 'started-turn' as const }
+    })
+    const resumedPrompt = vi.fn(async () => {
+      resumedMessages.push(assistant(1, '1006'), completed(2))
+      return { disposition: 'started-turn' as const }
+    })
     const firstSession = {
       sessionId: 11,
       taskId: 10,
@@ -218,10 +227,7 @@ describe('runtime verification scenarios', () => {
       workerInstanceId: 'worker-1',
       handle: {
         runtimeSessionId: 'runtime-history-9',
-        prompt: async () => {
-          firstMessages.push(assistant(1, 'STORED_n5'), completed(2))
-          return { disposition: 'started-turn' as const }
-        },
+        prompt: firstPrompt,
       },
       readMessages: () => {
         if (readsAfterCrash > 0) {
@@ -260,10 +266,7 @@ describe('runtime verification scenarios', () => {
       workerInstanceId: 'worker-2',
       handle: {
         runtimeSessionId: 'runtime-history-9',
-        prompt: async () => {
-          resumedMessages.push(assistant(1, 'runtime-history-9 RESUME_n5'), completed(2))
-          return { disposition: 'started-turn' as const }
-        },
+        prompt: resumedPrompt,
       },
       readMessages: () => resumedMessages,
       close: vi.fn(async () => undefined),
@@ -298,11 +301,17 @@ describe('runtime verification scenarios', () => {
     const evidence = await runResumeScenario({
       host: { openSession, restartSession, openSessionAttempt } as never,
       workspace: workspace as never,
-      nonce: 'n5',
+      num: 1005,
       timeoutMs: 100,
     })
 
     expect(restartSession).toHaveBeenCalledWith(firstSession)
+    expect(firstPrompt.mock.calls[0][0].text).toBe(
+      'Remember 1005 for later and reply with exactly 1005.',
+    )
+    expect(resumedPrompt.mock.calls[0][0].text).toBe(
+      'What exact number did I ask you to remember? Reply again with the number + 1.',
+    )
     expect(openSessionAttempt.mock.calls[0][1]).toBe('runtime-history-0')
     expect(evidence.valid).toEqual({
       sessionId: 11,
@@ -318,8 +327,8 @@ describe('runtime verification scenarios', () => {
   })
 
   it('fails resume when closing the resumed Worker fails', async () => {
-    const firstMessages = [assistant(1, 'STORED_n5'), completed(2)]
-    const resumedMessages = [assistant(1, 'RESUME_n5'), completed(2)]
+    const firstMessages = [assistant(1, '1005'), completed(2)]
+    const resumedMessages = [assistant(1, '1006'), completed(2)]
     const firstSession = {
       sessionId: 11,
       taskId: 10,
@@ -382,9 +391,9 @@ describe('runtime verification scenarios', () => {
           taskId: 10,
           workdir: '/case',
           name: 'resume-contract',
-          nonce: 'n5',
+          num: 1005,
         },
-        nonce: 'n5',
+        num: 1005,
         timeoutMs: 100,
       }),
     ).rejects.toSatisfy(
@@ -404,7 +413,7 @@ describe('runtime verification scenarios', () => {
       waitForCompletedToken(
         {
           session: { readMessages: () => messages } as never,
-          nonce: 'order',
+          num: 1000,
           timeoutMs: 10,
         },
         'FIRST_order',
@@ -418,7 +427,7 @@ describe('runtime verification scenarios', () => {
     const session = {
       handle: {
         prompt: async () => {
-          messages.push(assistant(1, 'CLOSE_n6'), completed(2))
+          messages.push(assistant(1, 'CLOSE_1006'), completed(2))
           return { disposition: 'started-turn' as const }
         },
         getCleanupOutcome: () => 'drained',
@@ -431,7 +440,7 @@ describe('runtime verification scenarios', () => {
 
     const evidence = await runCloseScenario({
       session: session as never,
-      nonce: 'n6',
+      num: 1006,
       timeoutMs: 100,
     })
 

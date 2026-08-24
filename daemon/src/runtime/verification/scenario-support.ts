@@ -7,7 +7,7 @@ import {
 
 export interface ScenarioOptions {
   readonly session: Pick<RuntimeVerificationSession, 'handle' | 'readMessages'>
-  readonly nonce: string
+  readonly num: number
   readonly timeoutMs: number
 }
 
@@ -44,6 +44,29 @@ export async function waitForCompletedToken(
       ),
     timeoutMs: options.timeoutMs,
     description: `completed turn containing ${token}`,
+  })
+  if (snapshot.invariantViolations.length > 0) {
+    throw new Error(snapshot.invariantViolations.join('; '))
+  }
+  return snapshot
+}
+
+export async function waitForCompletedExactText(
+  options: ScenarioOptions,
+  text: string,
+  minimumTurnCount: number,
+): Promise<RuntimeVerificationMessageSnapshot> {
+  const snapshot = await waitForRuntimeVerificationMessages({
+    read: options.session.readMessages,
+    accept: (current) =>
+      current.turnEnded.filter((fact) => fact.outcome === 'completed').length >= minimumTurnCount &&
+      current.assistantMessages.some(
+        (message) =>
+          message.text.trim() === text &&
+          current.turnEnded.some((fact) => fact.outcome === 'completed' && fact.seq > message.seq),
+      ),
+    timeoutMs: options.timeoutMs,
+    description: `completed turn replying exactly ${text}`,
   })
   if (snapshot.invariantViolations.length > 0) {
     throw new Error(snapshot.invariantViolations.join('; '))

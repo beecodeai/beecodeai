@@ -1,7 +1,7 @@
 import type { ManagedRuntimeType } from '../managed-runtime-manifest'
 import type { RuntimeVerificationProviderIdentity } from './provider-config'
 
-export const RUNTIME_VERIFICATION_CURRICULUM_VERSION = 'runtime-adapter-v2'
+export const RUNTIME_VERIFICATION_CURRICULUM_VERSION = 'runtime-adapter-v3'
 
 export const RUNTIME_VERIFICATION_SCENARIOS = [
   'open-first-turn',
@@ -31,7 +31,7 @@ export interface RuntimeVerificationScenarioResult {
   readonly name: RuntimeVerificationScenarioName
   readonly status: 'passed' | 'failed'
   readonly durationMs: number
-  readonly nonce: string
+  readonly num: number
   readonly evidence: unknown
 }
 

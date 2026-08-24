@@ -8,11 +8,11 @@ import { RUNTIME_VERIFICATION_SCENARIOS } from '../../../src/runtime/verificatio
 describe('runtime verification curriculum', () => {
   it('runs all six independent cases after a scenario failure', async () => {
     let nextTaskId = 1
-    const createCaseWorkspace = vi.fn((name: string, nonce: string) => ({
+    const createCaseWorkspace = vi.fn((name: string, num: number) => ({
       taskId: nextTaskId++,
       workdir: `/case/${name}`,
       name,
-      nonce,
+      num,
     }))
     const executeScenario = vi.fn(async ({ name }: { name: string }) => {
       if (name === 'open-first-turn') throw new Error('first failed')
@@ -21,7 +21,7 @@ describe('runtime verification curriculum', () => {
 
     const result = await runRuntimeVerificationCurriculum({
       host: { createCaseWorkspace } as never,
-      createNonce: (name) => `nonce-${name}`,
+      createNum: () => 1234,
       executeScenario,
       now: (() => {
         let value = 100
@@ -65,14 +65,14 @@ describe('runtime verification curriculum', () => {
 
     const result = await runRuntimeVerificationCurriculum({
       host: {
-        createCaseWorkspace: (name: string, nonce: string) => ({
+        createCaseWorkspace: (name: string, num: number) => ({
           taskId: 1,
           workdir: `/case/${name}`,
           name,
-          nonce,
+          num,
         }),
       } as never,
-      createNonce: (name) => `nonce-${name}`,
+      createNum: () => 1234,
       executeScenario,
     })
 
@@ -82,5 +82,21 @@ describe('runtime verification curriculum', () => {
       what: 'failed case scope removed',
       result: false,
     })
+  })
+
+  it('uses a four-digit number for every independent case', async () => {
+    const nums: number[] = []
+    await runRuntimeVerificationCurriculum({
+      host: {
+        createCaseWorkspace: (name: string, num: number) => {
+          nums.push(num)
+          return { taskId: nums.length, workdir: `/case/${name}`, name, num }
+        },
+      } as never,
+      executeScenario: async () => ({ evidence: {}, invariantViolations: [], cleanup: [] }),
+    })
+
+    expect(nums).toHaveLength(6)
+    expect(nums.every((num) => Number.isInteger(num) && num >= 1000 && num <= 9999)).toBe(true)
   })
 })

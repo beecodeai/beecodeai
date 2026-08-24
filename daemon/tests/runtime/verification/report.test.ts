@@ -8,7 +8,7 @@ import {
 
 describe('Runtime verification report contract', () => {
   it('freezes the six independent L2 curriculum cases', () => {
-    expect(RUNTIME_VERIFICATION_CURRICULUM_VERSION).toBe('runtime-adapter-v2')
+    expect(RUNTIME_VERIFICATION_CURRICULUM_VERSION).toBe('runtime-adapter-v3')
     expect(RUNTIME_VERIFICATION_SCENARIOS).toEqual([
       'open-first-turn',
       'tool-call-contract',

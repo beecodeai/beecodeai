@@ -1,6 +1,7 @@
 import {
   acceptedPrompt,
   type ScenarioOptions,
+  waitForCompletedExactText,
   waitForCompletedToken,
   waitForDeliveredInputCompletion,
 } from './scenario-support'
@@ -16,8 +17,8 @@ export async function runOpenFirstTurnScenario(options: ScenarioOptions): Promis
   readonly turnEnded: number
   readonly assistantTokens: readonly string[]
 }> {
-  const firstToken = `FIRST_${options.nonce}`
-  const secondToken = `SECOND_${options.nonce}`
+  const firstToken = `FIRST_${options.num}`
+  const secondToken = `SECOND_${options.num}`
   await acceptedPrompt(options, { text: `Reply with exactly ${firstToken}.` }, 'first prompt')
   await waitForCompletedToken(options, firstToken, 1)
   await acceptedPrompt(options, { text: `Reply with exactly ${secondToken}.` }, 'second prompt')
@@ -31,12 +32,12 @@ export async function runOpenFirstTurnScenario(options: ScenarioOptions): Promis
 export async function runToolCallScenario(options: ScenarioOptions): Promise<{
   readonly pairs: ReadonlyArray<{ readonly toolUseId: string; readonly resultSeq: number }>
 }> {
-  const token = `TOOL_${options.nonce}`
-  const filename = `verification-${options.nonce}.txt`
+  const token = `TOOL_${options.num}`
+  const filename = `verification-${options.num}.txt`
   await acceptedPrompt(
     options,
     {
-      text: `In the current working directory, create ${filename} containing exactly ${options.nonce}, read it back, then reply with exactly ${token}.`,
+      text: `In the current working directory, create ${filename} containing exactly ${options.num}, read it back, then reply with exactly ${token}.`,
     },
     'tool contract prompt',
   )
@@ -59,7 +60,7 @@ export async function runSteerActiveTurnScenario(
   },
 ): Promise<{
   readonly activeInputDisposition: 'started-turn' | 'steered-turn'
-  readonly activeInputTokenObserved: boolean
+  readonly contextNumberRemembered: true
   readonly userPromptCount: number
   readonly sessionContinued: boolean
 }> {
@@ -72,28 +73,27 @@ export async function runSteerActiveTurnScenario(
   )
   await options.waitStarted()
 
-  const steerToken = `STEER_${options.nonce}`
   const activeInputResult = await acceptedPrompt(
     options,
     {
-      text: `After the current action, create steer-${options.nonce}.txt containing exactly ${options.nonce}, then reply with exactly ${steerToken}.`,
+      text: `Reply with exactly ${options.num}.`,
     },
     'active-turn input',
   )
-  const deliveredSnapshot = await waitForDeliveredInputCompletion(options, 2)
+  await waitForDeliveredInputCompletion(options, 2)
 
-  const continuationToken = `AFTER_STEER_${options.nonce}`
+  const continuationToken = String(options.num + 1)
   await acceptedPrompt(
     options,
-    { text: `Reply with exactly ${continuationToken}.` },
+    {
+      text: 'What exact number did I ask you to reply? Reply again with the number + 1.',
+    },
     'post-steer prompt',
   )
-  const snapshot = await waitForCompletedToken(options, continuationToken, 2)
+  const snapshot = await waitForCompletedExactText(options, continuationToken, 2)
   return {
     activeInputDisposition: activeInputResult.disposition,
-    activeInputTokenObserved: deliveredSnapshot.assistantMessages.some((message) =>
-      message.text.includes(steerToken),
-    ),
+    contextNumberRemembered: true,
     userPromptCount: snapshot.userPromptCount,
     sessionContinued: true,
   }

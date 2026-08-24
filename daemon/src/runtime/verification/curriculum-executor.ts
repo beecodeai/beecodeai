@@ -45,7 +45,7 @@ export const executeRuntimeVerificationScenario: RuntimeVerificationScenarioExec
     } else if (options.name === 'steer-active-turn') {
       const probe = createRuntimeVerificationProbe({
         workdir: options.workspace.workdir,
-        nonce: options.nonce,
+        num: options.num,
         durationSeconds: 8,
       })
       evidence = await runSteerActiveTurnScenario({
@@ -59,7 +59,7 @@ export const executeRuntimeVerificationScenario: RuntimeVerificationScenarioExec
     } else if (options.name === 'interrupt-contract') {
       const probe = createRuntimeVerificationProbe({
         workdir: options.workspace.workdir,
-        nonce: options.nonce,
+        num: options.num,
         durationSeconds: 30,
       })
       evidence = await runInterruptScenario({ ...options, session, probe })

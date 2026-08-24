@@ -60,7 +60,7 @@ export interface RuntimeVerificationCaseWorkspace {
   readonly taskId: number
   readonly workdir: string
   readonly name: RuntimeVerificationScenarioName
-  readonly nonce: string
+  readonly num: number
 }
 
 export interface RuntimeVerificationSession {
@@ -68,6 +68,7 @@ export interface RuntimeVerificationSession {
   readonly taskId: number
   readonly agentId: number
   readonly workdir: string
+  readonly num: number
   readonly messageStorePath: string
   readonly runtimeSessionId: string
   readonly workerInstanceId: string
@@ -122,10 +123,10 @@ export class RuntimeVerificationHost {
 
   createCaseWorkspace(
     name: RuntimeVerificationScenarioName,
-    nonce: string,
+    num: number,
   ): RuntimeVerificationCaseWorkspace {
     const taskId = this.options.allocateId()
-    const workdir = join(this.options.root, 'workdirs', `${taskId}-${name}-${nonce}`)
+    const workdir = join(this.options.root, 'workdirs', `${taskId}-${name}-${num}`)
     mkdirSync(workdir, { recursive: true })
     execFileSync('git', ['init', '--quiet'], { cwd: workdir })
     writeFileSync(join(workdir, '.gitkeep'), '')
@@ -146,7 +147,7 @@ export class RuntimeVerificationHost {
       ],
       { cwd: workdir },
     )
-    return { taskId, workdir, name, nonce }
+    return { taskId, workdir, name, num }
   }
 
   async openSession(
@@ -177,7 +178,7 @@ export class RuntimeVerificationHost {
         taskId: previous.taskId,
         workdir: previous.workdir,
         name: 'resume-contract',
-        nonce: '',
+        num: previous.num,
       },
       previous.sessionId,
       previous.agentId,
@@ -294,6 +295,7 @@ export class RuntimeVerificationHost {
       taskId: workspace.taskId,
       agentId,
       workdir: workspace.workdir,
+      num: workspace.num,
       messageStorePath: worker.messageStorePath,
       runtimeSessionId: worker.handle.runtimeSessionId,
       workerInstanceId: worker.workerInstanceId,

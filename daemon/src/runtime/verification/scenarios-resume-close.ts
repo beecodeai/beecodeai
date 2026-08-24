@@ -5,7 +5,11 @@ import type {
   RuntimeVerificationSession,
 } from './host'
 import { waitForRuntimeVerificationMessages } from './message-observer'
-import { acceptedPrompt, waitForCompletedToken } from './scenario-support'
+import {
+  acceptedPrompt,
+  waitForCompletedExactText,
+  waitForCompletedToken,
+} from './scenario-support'
 
 interface ResumeScenarioResult {
   readonly valid: {
@@ -35,7 +39,7 @@ export async function runResumeScenario(options: {
     'openSession' | 'restartSession' | 'openSessionAttempt'
   >
   readonly workspace: RuntimeVerificationCaseWorkspace
-  readonly nonce: string
+  readonly num: number
   readonly timeoutMs: number
 }): Promise<ResumeScenarioResult> {
   let first: RuntimeVerificationSession | undefined
@@ -44,17 +48,17 @@ export async function runResumeScenario(options: {
   let scenarioError: unknown
   try {
     first = await options.host.openSession(options.workspace)
-    const storedToken = `STORED_${options.nonce}`
+    const storedNumber = String(options.num)
     await acceptedPrompt(
-      { session: first, nonce: options.nonce, timeoutMs: options.timeoutMs },
+      { session: first, num: options.num, timeoutMs: options.timeoutMs },
       {
-        text: `Remember token RESUME_${options.nonce} for later and reply with exactly ${storedToken}.`,
+        text: `Remember ${options.num} for later and reply with exactly ${options.num}.`,
       },
       'resume setup prompt',
     )
-    await waitForCompletedToken(
-      { session: first, nonce: options.nonce, timeoutMs: options.timeoutMs },
-      storedToken,
+    await waitForCompletedExactText(
+      { session: first, num: options.num, timeoutMs: options.timeoutMs },
+      storedNumber,
       1,
     )
     const runtimeSessionId = first.runtimeSessionId
@@ -82,15 +86,17 @@ export async function runResumeScenario(options: {
     ) {
       throw new Error('valid resume changed stable identity or did not replace the Worker instance')
     }
-    const rememberedToken = `RESUME_${options.nonce}`
+    const rememberedNumber = String(options.num + 1)
     await acceptedPrompt(
-      { session: resumed, nonce: options.nonce, timeoutMs: options.timeoutMs },
-      { text: 'What exact token did I ask you to remember? Reply only with it.' },
+      { session: resumed, num: options.num, timeoutMs: options.timeoutMs },
+      {
+        text: 'What exact number did I ask you to remember? Reply again with the number + 1.',
+      },
       'resumed history prompt',
     )
-    await waitForCompletedToken(
-      { session: resumed, nonce: options.nonce, timeoutMs: options.timeoutMs },
-      rememberedToken,
+    await waitForCompletedExactText(
+      { session: resumed, num: options.num, timeoutMs: options.timeoutMs },
+      rememberedNumber,
       1,
     )
 
@@ -160,14 +166,14 @@ export async function runResumeScenario(options: {
 
 export async function runCloseScenario(options: {
   readonly session: Pick<RuntimeVerificationSession, 'handle' | 'readMessages' | 'close'>
-  readonly nonce: string
+  readonly num: number
   readonly timeoutMs: number
 }): Promise<{
   readonly terminalReason: 'closed'
   readonly storeReadableAfterClose: true
   readonly cleanupOutcome: ReturnType<RuntimeVerificationSession['handle']['getCleanupOutcome']>
 }> {
-  const token = `CLOSE_${options.nonce}`
+  const token = `CLOSE_${options.num}`
   await acceptedPrompt(options, { text: `Reply with exactly ${token}.` }, 'close setup prompt')
   await waitForCompletedToken(options, token, 1)
   await options.session.close()
