@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import test, { afterEach } from 'node:test'
+import { readEnvironmentManifest, writeEnvironmentManifest } from '../environment/manifest.mjs'
+
+const root = resolve('tmp/runtime-test-manifest')
+const manifestPath = resolve(root, 'environment.json')
+
+afterEach(() => rm(root, { recursive: true, force: true }))
+
+function validManifest() {
+  return {
+    schemaVersion: 1,
+    environmentId: 'runtime-test-1234',
+    environmentRoot: resolve('tmp/runtime-test/environments/runtime-test-1234'),
+    reportRoot: resolve('tmp/runtime-test/reports/runtime-test-1234'),
+    serverUrl: 'http://127.0.0.1:41001',
+    daemonUrl: 'http://127.0.0.1:41002',
+    webappUrl: 'http://127.0.0.1:41003',
+    computerId: 7,
+    databaseName: 'beecodeai_test_r1234',
+    processIds: { server: 101, daemon: 102, webapp: 103 },
+  }
+}
+
+test('atomically writes and reads a versioned environment manifest', async () => {
+  const manifest = validManifest()
+  await writeEnvironmentManifest(manifestPath, manifest)
+
+  assert.deepEqual(await readEnvironmentManifest(manifestPath), manifest)
+  assert.equal((await readFile(manifestPath, 'utf8')).endsWith('\n'), true)
+  assert.rejects(readFile(`${manifestPath}.tmp`, 'utf8'), /ENOENT/)
+})
+
+test('rejects unknown schema versions and non-loopback local URLs', async () => {
+  await mkdir(root, { recursive: true })
+  await writeFile(manifestPath, `${JSON.stringify({ ...validManifest(), schemaVersion: 2 })}\n`)
+  await assert.rejects(readEnvironmentManifest(manifestPath), /schemaVersion/)
+
+  await writeFile(
+    manifestPath,
+    `${JSON.stringify({ ...validManifest(), serverUrl: 'http://192.0.2.10:41001' })}\n`,
+  )
+  await assert.rejects(readEnvironmentManifest(manifestPath), /loopback/)
+})
