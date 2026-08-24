@@ -3,16 +3,57 @@ import test from 'node:test'
 import { parseCliArguments } from '../cli/arguments.mjs'
 
 test('parses the four canonical command forms', () => {
-  assert.deepEqual(parseCliArguments(['environment', 'start']), {
+  assert.deepEqual(parseCliArguments(['environment', 'start', '--keep-data']), {
     command: 'environment-start',
-    options: {},
+    options: { environmentArgs: ['--keep-data'] },
   })
-  assert.deepEqual(parseCliArguments(['verify']), { command: 'verify', options: {} })
-  assert.deepEqual(parseCliArguments(['run', '--local']), {
-    command: 'run-local',
-    options: {},
-  })
-  assert.deepEqual(parseCliArguments(['doctor']), { command: 'doctor', options: {} })
+  assert.deepEqual(
+    parseCliArguments([
+      'verify',
+      '--manifest=/workspace/environment.json',
+      '--runtime=claude',
+      '--profile=quick',
+      '--env-file=/workspace/provider.env',
+    ]),
+    {
+      command: 'verify',
+      options: {
+        manifestPath: '/workspace/environment.json',
+        runtimeType: 'claude',
+        profile: 'quick',
+        envFile: '/workspace/provider.env',
+      },
+    },
+  )
+  assert.deepEqual(
+    parseCliArguments([
+      'run',
+      '--local',
+      '--runtime=codex',
+      '--profile=full',
+      '--env-file=/workspace/provider.env',
+    ]),
+    {
+      command: 'run-local',
+      options: {
+        runtimeType: 'codex',
+        profile: 'full',
+        envFile: '/workspace/provider.env',
+        environmentArgs: [],
+      },
+    },
+  )
+  assert.deepEqual(
+    parseCliArguments(['doctor', '--runtime=goose', '--env-file=/workspace/provider.env']),
+    {
+      command: 'doctor',
+      options: {
+        runtimeType: 'goose',
+        envFile: '/workspace/provider.env',
+        manifestPath: undefined,
+      },
+    },
+  )
 })
 
 test('rejects obsolete and incomplete command forms', () => {
@@ -20,4 +61,26 @@ test('rejects obsolete and incomplete command forms', () => {
   assert.throws(() => parseCliArguments(['environment']), /Usage:/)
   assert.throws(() => parseCliArguments(['run']), /requires --local/)
   assert.throws(() => parseCliArguments(['verify', '--local']), /Unknown option/)
+  assert.throws(
+    () =>
+      parseCliArguments([
+        'verify',
+        '--manifest=relative.json',
+        '--runtime=claude',
+        '--profile=quick',
+        '--env-file=/workspace/provider.env',
+      ]),
+    /absolute path/,
+  )
+  assert.throws(
+    () =>
+      parseCliArguments([
+        'run',
+        '--local',
+        '--runtime=unknown',
+        '--profile=quick',
+        '--env-file=/workspace/provider.env',
+      ]),
+    /Unsupported runtime/,
+  )
 })

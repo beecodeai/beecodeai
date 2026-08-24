@@ -11,10 +11,14 @@ function redact(value, key = '') {
 }
 
 export async function writeJsonAtomic(path, value) {
+  return await writeTextAtomic(path, `${JSON.stringify(redact(value), null, 2)}\n`)
+}
+
+export async function writeTextAtomic(path, contents) {
   await mkdir(resolve(path, '..'), { recursive: true })
   const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`
   try {
-    await writeFile(temporaryPath, `${JSON.stringify(redact(value), null, 2)}\n`, {
+    await writeFile(temporaryPath, contents, {
       mode: 0o600,
       flag: 'wx',
     })
