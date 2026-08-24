@@ -80,7 +80,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
       type: 'user',
       message: { role: 'user', content: input.text },
       parent_tool_use_id: null,
-      ...(!wasIdle && { priority: 'now' as const }),
+      ...(!wasIdle && { priority: 'next' as const }),
     } as unknown as SDKUserMessage)
 
     // 立即置状态为非 idle，确保连续 prompt() 在首输出前到达时也能正确报 disposition
