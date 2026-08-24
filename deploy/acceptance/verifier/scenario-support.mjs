@@ -104,14 +104,14 @@ export function sessionEvents(observer, sessionId, fromIndex = 0) {
     .map((frame) => frame.event)
 }
 
-export async function waitForSessionEvent(observer, sessionId, predicate, label) {
+export async function waitForSessionEvent(observer, sessionId, predicate, label, options = {}) {
   const frame = await observer.waitFor(
     (item) =>
       item.type === 'session-event' &&
       isRecord(item.event) &&
       item.event.sessionId === sessionId &&
       predicate(item.event),
-    { timeoutMs: 120_000 },
+    { timeoutMs: 120_000, ...options },
   )
   if (!isRecord(frame.event)) throw new Error(`${label} returned an invalid frame`)
   return frame.event

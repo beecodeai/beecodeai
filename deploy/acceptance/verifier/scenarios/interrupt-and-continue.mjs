@@ -39,12 +39,20 @@ export async function run(context, prompts) {
     await waitForSessionEvent(observer, state.sessionId, abortedResult, 'aborted Runtime result')
     await waitForSessionEvent(observer, state.sessionId, completedTurn, 'interrupted turn-ended')
 
+    const continueFromIndex = observer.frames.length
     await postPrompt(context, state, prompts.interruptContinue)
     await waitForAgentComment(
       context,
       state,
       (content) => content === `CONTINUED ${context.second}`,
       'continued comment',
+    )
+    await waitForSessionEvent(
+      observer,
+      state.sessionId,
+      completedTurn,
+      'continued turn-ended',
+      { fromIndex: continueFromIndex },
     )
     await assertIdentityUnchanged(context, state, baseline)
     const events = await context.client.taskEvents(state.taskId, 0)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { waitForSession } from '../verifier/scenario-support.mjs'
+import { waitForSession, waitForSessionEvent } from '../verifier/scenario-support.mjs'
 
 test('waits through Message Store creation and preparing status until Runtime is ready', async () => {
   const statusReads = []
@@ -60,5 +60,22 @@ test('does not hide a non-readiness session/status failure', async () => {
   await assert.rejects(
     waitForSession(context, { taskId: 3 }, { intervalMs: 1 }),
     /ComputerOffline/,
+  )
+})
+
+test('waits for a Session event only after the supplied observer frame cursor', async () => {
+  const event = { sessionId: 9, seq: 12, type: 'turn-ended', data: { outcome: 'completed' } }
+  const observer = {
+    waitFor: async (predicate, options) => {
+      assert.equal(options.fromIndex, 7)
+      const frame = { type: 'session-event', event }
+      assert.equal(predicate(frame), true)
+      return frame
+    },
+  }
+
+  assert.equal(
+    await waitForSessionEvent(observer, 9, () => true, 'turn', { fromIndex: 7 }),
+    event,
   )
 })

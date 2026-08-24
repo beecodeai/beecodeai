@@ -38,7 +38,13 @@ export async function run(context, prompts) {
     const daemon = await context.client.computerStatus(context.computerId)
     if (typeof daemon.instanceId !== 'string') throw new Error('Daemon generation is unavailable')
 
-    const observed = sessionEvents(observer, state.sessionId)
+    const observed = await waitForProductFact(
+      async () => {
+        const events = sessionEvents(observer, state.sessionId)
+        return events.length > 0 ? events : undefined
+      },
+      { label: 'Session events before Worker crash' },
+    )
     const replayFromSeq = Math.max(0, (observed[0]?.seq ?? 1) - 1)
     const fault = await context.client.terminateWorker({
       computerId: context.computerId,
