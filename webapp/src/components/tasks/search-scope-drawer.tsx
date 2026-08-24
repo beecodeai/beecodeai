@@ -121,6 +121,7 @@ export function SearchScopeDrawer({
               <button
                 type="button"
                 key={repo.id}
+                aria-pressed={selectedRepoIds.includes(repo.id)}
                 onClick={() => toggleRepo(repo.id)}
                 className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-muted/50"
               >
