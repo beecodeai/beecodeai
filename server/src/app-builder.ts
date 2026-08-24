@@ -147,7 +147,12 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         params,
       )
       if (method === 'server/health')
-        result = { service: 'beecodeai-server', ready: true, ...(buildId ? { buildId } : {}) }
+        result = {
+          service: 'beecodeai-server',
+          ready: true,
+          ...(buildId ? { buildId } : {}),
+          search: deps.search.health(),
+        }
       if (isBinaryResult(result)) {
         logHttp(
           requestId,

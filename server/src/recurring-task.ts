@@ -3,6 +3,7 @@ import rrule from 'rrule'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { sessions, tasks } from './db/schema.js'
 import { RpcError } from './rpc.js'
+import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
 import { type Author, lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
 
@@ -54,6 +55,7 @@ export async function closeTaskAndChainRecurring(
     })
     .returning()
   if (!next) throw new Error('Recurring task insert returned no row')
+  await enqueueSearchRefresh(tx, 'task', next.id, at)
   recordTaskChange(changes, 'created', next)
   await recordTaskEvent(
     tx,

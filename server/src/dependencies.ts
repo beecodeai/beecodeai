@@ -7,6 +7,7 @@ import { DaemonClient } from './daemon-client.js'
 import type { ServerDatabase } from './db/database.js'
 import { GlobalEventPublisher } from './global-events.js'
 import { Scheduler } from './scheduler.js'
+import { SearchService, type SearchSystem } from './search/search-service.js'
 import { SessionCoordinator } from './session-coordinator.js'
 import { StatusProjector } from './status-projector.js'
 import { TaskEventPublisher } from './task-event-publisher.js'
@@ -21,6 +22,12 @@ export interface ServerDependencyOptions {
   autoFollowUpMs?: number
   cleanerIntervalMs?: number
   taskTtlMs?: number
+  search?: SearchSystem
+  meilisearchUrl?: string
+  meilisearchApiKey?: string
+  searchSyncIntervalMs?: number
+  searchRequestTimeoutMs?: number
+  searchTaskTimeoutMs?: number
 }
 export interface ServerDependencies {
   readonly db: ServerDatabase
@@ -36,6 +43,7 @@ export interface ServerDependencies {
   readonly scheduler: Scheduler
   readonly committedChanges: CommittedChangePublisher
   readonly cleaner: Cleaner
+  readonly search: SearchSystem
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -97,6 +105,21 @@ export function createServerDependencies(
     ttlMs: options.taskTtlMs ?? 0,
     ...(options.cleanerIntervalMs === undefined ? {} : { intervalMs: options.cleanerIntervalMs }),
   })
+  const search =
+    options.search ??
+    new SearchService(db.orm, {
+      ...(() => {
+        const url = options.meilisearchUrl ?? process.env.BEECODEAI_SERVER_MEILISEARCH_URL
+        return url ? { url } : {}
+      })(),
+      ...(() => {
+        const apiKey = options.meilisearchApiKey ?? process.env.BEECODEAI_SERVER_MEILISEARCH_API_KEY
+        return apiKey ? { apiKey } : {}
+      })(),
+      syncIntervalMs: options.searchSyncIntervalMs ?? 500,
+      requestTimeoutMs: options.searchRequestTimeoutMs ?? 5_000,
+      taskTimeoutMs: options.searchTaskTimeoutMs ?? 300_000,
+    })
   return {
     db,
     publicUrl,
@@ -111,5 +134,6 @@ export function createServerDependencies(
     scheduler,
     committedChanges,
     cleaner,
+    search,
   }
 }

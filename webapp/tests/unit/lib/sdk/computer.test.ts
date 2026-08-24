@@ -28,6 +28,7 @@ describe('Computer SDK HTTP contract', () => {
         service: 'beecodeai-server',
         ready: true,
         buildId: '20260816051456-6a335a4155d9',
+        search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
       }),
     )
     const client = createClient({ url: 'http://server.test:9630' })
@@ -36,6 +37,7 @@ describe('Computer SDK HTTP contract', () => {
       service: 'beecodeai-server',
       ready: true,
       buildId: '20260816051456-6a335a4155d9',
+      search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     })
     expect(fetchMock).toHaveBeenCalledWith(
       'http://server.test:9630/api/server/health',

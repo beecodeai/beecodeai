@@ -57,6 +57,10 @@ let repos = acceptance
     ]
   : []
 let taskSession = acceptance
+let taskSearch = false
+let searchManagement = false
+let searchManagementState = 'normal'
+let searchRebuildFailed = false
 let sessionVisuals = false
 let gooseMessages = false
 let taskEventVersion = 1
@@ -326,6 +330,10 @@ const server = http
       agents = []
       repos = []
       taskSession = false
+      taskSearch = false
+      searchManagement = false
+      searchManagementState = 'normal'
+      searchRebuildFailed = false
       sessionVisuals = false
       gooseMessages = false
       taskEventVersion = 1
@@ -433,6 +441,50 @@ const server = http
       ]
       return send(res, 200, { ok: true })
     }
+    if (req.url === '/__test/task-search') {
+      taskSearch = true
+      agents = [
+        {
+          id: 61,
+          computerId: 1,
+          name: 'Search Agent',
+          runtimeType: 'claude',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]
+      repos = [
+        {
+          id: 71,
+          name: 'BeeCodeAI',
+          repoType: 'git',
+          computerId: null,
+          gitUrl: 'git@example/search.git',
+          branch: 'main',
+          credentialIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 72,
+          name: 'Docs',
+          repoType: 'git',
+          computerId: null,
+          gitUrl: 'git@example/docs.git',
+          branch: 'main',
+          credentialIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/search-management') {
+      searchManagement = true
+      searchManagementState = String(params.state ?? 'normal')
+      searchRebuildFailed = Boolean(params.rebuildFailed)
+      return send(res, 200, { ok: true })
+    }
     if (req.url === '/__test/goose-messages') {
       gooseMessages = true
       return send(res, 200, { ok: true })
@@ -534,7 +586,11 @@ const server = http
       return send(res, 405, { code: 'MethodNotAllowed', message: 'POST only' })
     }
     if (req.url === '/api/server/health') {
-      return send(res, 200, { service: 'beecodeai-server', ready: true })
+      return send(res, 200, {
+        service: 'beecodeai-server',
+        ready: true,
+        search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
+      })
     }
     if (acceptance && req.url === '/api/collection/list')
       return send(res, 200, {
@@ -649,6 +705,64 @@ const server = http
       return send(res, 200, { deleted: true })
     }
 
+    if (searchManagement && req.url === '/api/search/status') {
+      const rebuilding = searchManagementState === 'rebuilding'
+      const failed = searchRebuildFailed
+      return send(res, 200, {
+        state: searchManagementState,
+        meilisearch: {
+          available: searchManagementState !== 'unavailable',
+          version: searchManagementState === 'unavailable' ? null : '1.53.1',
+          activeIndex: searchManagementState !== 'unavailable',
+          documentCount: searchManagementState === 'unavailable' ? 0 : 64_382,
+        },
+        outbox: {
+          pendingDocuments: searchManagementState === 'degraded' ? 27 : rebuilding ? 12 : 0,
+          oldestPendingAt:
+            searchManagementState === 'degraded'
+              ? Date.now() - 120_000
+              : rebuilding
+                ? Date.now() - 15_000
+                : null,
+          failedDocuments: searchManagementState === 'degraded' ? 2 : 0,
+          lastError: searchManagementState === 'degraded' ? 'document_too_large' : null,
+        },
+        rebuild:
+          rebuilding || failed
+            ? {
+                id: 7,
+                status: failed ? 'failed' : 'running',
+                phase: failed ? 'bulk' : 'bulk',
+                totalTasks: 1_838,
+                processedTasks: failed ? 614 : 920,
+                indexedDocuments: failed ? 8_104 : 31_422,
+                createdAt: Date.now() - 60_000,
+                updatedAt: Date.now() - 1_000,
+                startedAt: Date.now() - 55_000,
+                finishedAt: failed ? Date.now() - 5_000 : null,
+                lastError: failed ? 'batch_rejected' : null,
+              }
+            : null,
+      })
+    }
+    if (searchManagement && req.url === '/api/search/rebuild') {
+      searchManagementState = 'rebuilding'
+      searchRebuildFailed = false
+      return send(res, 200, {
+        id: 8,
+        status: 'queued',
+        phase: null,
+        totalTasks: 0,
+        processedTasks: 0,
+        indexedDocuments: 0,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        startedAt: null,
+        finishedAt: null,
+        lastError: null,
+      })
+    }
+
     if (acceptance && req.url === '/api/task/list') {
       return send(res, 200, {
         items: [
@@ -671,6 +785,26 @@ const server = http
             closedAt: null,
           },
         ],
+      })
+    }
+    if (taskSearch && req.url === '/api/task/list') {
+      return send(res, 200, {
+        items: Array.from({ length: 11 }, (_, index) => ({
+          id: 7101 + index,
+          repoId: index === 10 ? 72 : 71,
+          title: `搜索结果任务 ${index + 1}`,
+          status: 'open',
+          agentIds: [61],
+          pausedAgentIds: [],
+          executorAgentId: 61,
+          reviewerAgentId: null,
+          workflowStage: 'developing',
+          privilegedMode: false,
+          lastEventId: null,
+          createdAt: 1,
+          updatedAt: 1_700_000_000_000 + index,
+          closedAt: null,
+        })),
       })
     }
     if (sessionVisuals && req.url === '/api/task/list') {
@@ -697,6 +831,56 @@ const server = http
       })
     }
     if (req.url === '/api/task/list') return send(res, 200, { items: [] })
+    if (taskSearch && req.url === '/api/task/search') {
+      const allowedRepoIds = Array.isArray(params.repoIds) ? params.repoIds : [71, 72]
+      const page =
+        params.offset === 10 || (allowedRepoIds.length === 1 && allowedRepoIds[0] === 72)
+          ? [10]
+          : Array.from({ length: 10 }, (_, index) => index)
+      const items = page
+        .filter((index) => allowedRepoIds.includes(index === 10 ? 72 : 71))
+        .map((index) => ({
+          task: {
+            id: 7101 + index,
+            title: `搜索结果任务 ${index + 1}`,
+            repoId: index === 10 ? 72 : 71,
+            repoName: index === 10 ? 'Docs' : 'BeeCodeAI',
+            status: 'open',
+            updatedAt: 1_700_000_000_000 + index,
+          },
+          match: {
+            parts: [
+              { text: '包含 ', highlighted: false },
+              { text: String(params.query), highlighted: true },
+              { text: ' 的事件正文', highlighted: false },
+            ],
+          },
+        }))
+      return send(res, 200, {
+        items,
+        nextOffset: params.offset === 10 || allowedRepoIds.length === 1 ? null : 10,
+      })
+    }
+    if (taskSearch && req.url === '/api/task/get') {
+      const index = Number(params.id) - 7101
+      return send(res, 200, {
+        id: Number(params.id),
+        repoId: index === 10 ? 72 : 71,
+        title: `搜索结果任务 ${index + 1}`,
+        status: 'open',
+        agentIds: [61],
+        pausedAgentIds: [],
+        executorAgentId: 61,
+        reviewerAgentId: null,
+        workflowStage: 'developing',
+        privilegedMode: false,
+        lastEventId: null,
+        createdAt: 1,
+        updatedAt: 1_700_000_000_000 + index,
+        closedAt: null,
+      })
+    }
+    if (taskSearch && req.url === '/api/task/getEvents') return send(res, 200, { items: [] })
     if (acceptance && req.url === '/api/task/get' && params.id === 601) {
       return send(res, 200, {
         id: 601,

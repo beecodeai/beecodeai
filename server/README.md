@@ -30,6 +30,11 @@ All duration values are integer milliseconds. Invalid, negative, or (where requi
 | `BEECODEAI_SERVER_HOST` / `BEECODEAI_SERVER_PORT` | `0.0.0.0` / `9630` | HTTP listener |
 | `BEECODEAI_SERVER_DATABASE_URL` | required | canonical PostgreSQL 17 connection URL |
 | `BEECODEAI_SERVER_DATABASE_POOL_MAX` | `5` | maximum PostgreSQL connections per Server process |
+| `BEECODEAI_SERVER_MEILISEARCH_URL` | none | internal Meilisearch URL; search is unavailable when omitted |
+| `BEECODEAI_SERVER_MEILISEARCH_API_KEY` | none | Meilisearch key used only by Server |
+| `BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS` | `500` | outbox worker polling interval |
+| `BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS` | `5000` | one Meilisearch HTTP request deadline |
+| `BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS` | `300000` | asynchronous Meilisearch indexing task deadline |
 | `BEECODEAI_SERVER_ATTACHMENT_DIR` | `data/attachments` | center attachment bytes |
 | `BEECODEAI_SERVER_DAEMON_TIMEOUT_MS` | `5000` | single direct Daemon request deadline |
 | `BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS` | `30000` | recurring/follow-up scan |
@@ -37,7 +42,7 @@ All duration values are integer milliseconds. Invalid, negative, or (where requi
 | `BEECODEAI_SERVER_CLEANER_INTERVAL_MS` | `60000` | expired Task scan |
 | `BEECODEAI_SERVER_TASK_TTL_MS` | `0` | closed Task Daemon-materialization cleanup delay; zero disables cleaner |
 
-V1 permits one active Server process. PostgreSQL is an external dependency; the repository does not manage its container or lifecycle. The attachment path requires persistent storage and must never be shared with a Daemon database or Message/workdir tree. Shutdown on SIGTERM/SIGINT stops new scheduler/cleaner ticks, drains in-flight work, closes WebSocket/HTTP, then closes the PostgreSQL pool.
+V1 permits one active Server process. PostgreSQL and Meilisearch are external dependencies; the repository does not manage their containers or lifecycle. PostgreSQL remains the sole source of truth, while the Meilisearch index may be deleted and rebuilt from the Webapp Human management page. Search failure is reported in Server health without making unrelated Server business unavailable. The attachment path requires persistent storage and must never be shared with a Daemon database or Message/workdir tree. Shutdown on SIGTERM/SIGINT stops new scheduler/cleaner/search ticks, drains in-flight work, closes WebSocket/HTTP, then closes the PostgreSQL pool.
 
 ## Workfile 实时中转
 

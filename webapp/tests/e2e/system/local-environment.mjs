@@ -211,10 +211,23 @@ export function assertServerHealth(value) {
     !value ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    !['ready,service', 'buildId,ready,service'].includes(Object.keys(value).sort().join(',')) ||
+    !['ready,search,service', 'buildId,ready,search,service'].includes(
+      Object.keys(value).sort().join(','),
+    ) ||
     value.service !== 'beecodeai-server' ||
     value.ready !== true ||
-    (value.buildId !== undefined && !isCanonicalBuildId(value.buildId))
+    (value.buildId !== undefined && !isCanonicalBuildId(value.buildId)) ||
+    !value.search ||
+    typeof value.search !== 'object' ||
+    Array.isArray(value.search) ||
+    !['oldestPendingAt,pendingDocuments,state'].includes(
+      Object.keys(value.search).sort().join(','),
+    ) ||
+    !['normal', 'degraded', 'rebuilding', 'unavailable'].includes(value.search.state) ||
+    !Number.isSafeInteger(value.search.pendingDocuments) ||
+    value.search.pendingDocuments < 0 ||
+    (value.search.oldestPendingAt !== null &&
+      (!Number.isSafeInteger(value.search.oldestPendingAt) || value.search.oldestPendingAt < 0))
   ) {
     throw new Error('Server health response is not canonical')
   }

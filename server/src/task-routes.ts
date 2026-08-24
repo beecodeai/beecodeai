@@ -16,6 +16,7 @@ import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
 import { lockTaskRows, recordTaskEvent, taskEventRow } from './task-events.js'
 
@@ -82,6 +83,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       })
       .returning()
     if (!created) throw new Error('Task insert returned no row')
+    await enqueueSearchRefresh(tx, 'task', created.id, at)
     if (attachmentIds.length > 0)
       await tx
         .update(attachments)

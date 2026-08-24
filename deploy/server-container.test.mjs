@@ -13,7 +13,15 @@ test('recreates one constrained bridge container from a local Build ID image', (
   const log = join(root, 'docker.log')
   const docker = join(root, 'docker')
   const envFile = join(root, 'server.env')
-  writeFileSync(envFile, 'BEECODEAI_SERVER_DATABASE_URL=postgresql://app:TEST_ONLY_FAKE_pw@pg17:5432/beecodeai\n')
+  writeFileSync(
+    envFile,
+    [
+      'BEECODEAI_SERVER_DATABASE_URL=postgresql://app:TEST_ONLY_FAKE_pw@pg17:5432/beecodeai',
+      'BEECODEAI_SERVER_MEILISEARCH_URL=http://meilisearch:7700',
+      'BEECODEAI_SERVER_MEILISEARCH_API_KEY=search-key',
+      '',
+    ].join('\n'),
+  )
   writeFileSync(
     docker,
     `#!/bin/sh\nprintf '%s\\n' "$*" >> "$DOCKER_TEST_LOG"\ncase "$1 $2" in\n  "image inspect"|"container inspect") exit 0 ;;\n  "inspect --format") printf 'healthy\\n'; exit 0 ;;\n  "run -d") printf 'container-id\\n'; exit 0 ;;\n  *) exit 0 ;;\nesac\n`,
@@ -35,6 +43,7 @@ test('recreates one constrained bridge container from a local Build ID image', (
       MEMORY_LIMIT: '2g',
       LOG_MAX_SIZE: '20m',
       LOG_MAX_FILE: '4',
+      DOCKER_NETWORK: 'search-shared',
     },
   })
   assert.equal(result.status, 0, result.stderr)
@@ -49,6 +58,7 @@ test('recreates one constrained bridge container from a local Build ID image', (
   assert.match(calls, /--log-driver json-file/)
   assert.match(calls, /--log-opt max-size=20m/)
   assert.match(calls, /--log-opt max-file=4/)
+  assert.match(calls, /--network search-shared/)
   assert.match(calls, /--publish 100.64.1.2:9630:9630/)
   assert.match(calls, /--volume beecodeai-server-attachments:\/var\/lib\/beecodeai-server\/attachments/)
   assert.match(calls, /--env BEECODEAI_SERVER_PUBLIC_URL=http:\/\/100\.64\.1\.2:9630/)
@@ -59,6 +69,28 @@ test('recreates one constrained bridge container from a local Build ID image', (
   assert.match(calls, new RegExp(`beecodeai-server:${buildId}`))
   assert.doesNotMatch(calls, /BEECODEAI_SERVER_DB_PATH/)
   assert.doesNotMatch(calls, /--network host/)
+})
+
+test('requires Meilisearch connection settings before invoking Docker', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-deploy-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const envFile = join(root, 'server.env')
+  writeFileSync(envFile, 'BEECODEAI_SERVER_DATABASE_URL=postgresql://app:TEST_ONLY_FAKE_pw@pg17:5432/beecodeai\n')
+
+  const result = spawnSync(script, [], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      BUILD_ID: '20260816190500-0123456789ab',
+      TAILSCALE_IP: '100.64.1.2',
+      SERVER_PUBLIC_URL: 'http://100.64.1.2:9630',
+      SERVER_INTERNAL_URL: 'http://beecodeai-server.internal:9630',
+      SERVER_ENV_FILE: envFile,
+    },
+  })
+
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /BEECODEAI_SERVER_MEILISEARCH_URL/)
 })
 
 test('rejects a non-canonical Build ID before invoking Docker', () => {

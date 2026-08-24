@@ -4,7 +4,13 @@
  * POST /api/task/{action}
  */
 
-import type { CreateTaskParams, TaskResponse, UpdateTaskParams } from '../../schemas/index.js'
+import type {
+  CreateTaskParams,
+  TaskResponse,
+  TaskSearchRequest,
+  TaskSearchResponse,
+  UpdateTaskParams,
+} from '../../schemas/index.js'
 import type { TaskEvent } from '../../schemas/task-events.js'
 import type { HttpClient } from '../http-transport.js'
 
@@ -52,6 +58,10 @@ export class TaskModule {
 
   get(params: { id: number }): Promise<TaskResponse> {
     return this.#http.post('task/get', { ...params })
+  }
+
+  search(params: TaskSearchRequest): Promise<TaskSearchResponse> {
+    return this.#http.post('task/search', { ...params })
   }
 
   create(params: CreateTaskParams): Promise<TaskResponse> {

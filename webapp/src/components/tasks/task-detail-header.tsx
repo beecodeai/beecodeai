@@ -8,6 +8,7 @@
 import { ArrowLeft, RotateCw } from 'lucide-react'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
+import { TaskStatusIcon } from '@/components/tasks/task-status-icon.js'
 import { WorkflowStageIcon } from '@/components/tasks/workflow-stage-icon.js'
 import { formatTaskReference } from '@/lib/display-labels'
 import type { TaskConfig } from '@/lib/schemas/task-events'
@@ -18,9 +19,15 @@ interface TaskDetailHeaderProps {
   task: TaskConfig
   repoName?: string | null
   onClick?: () => void
+  backTarget?: string
 }
 
-export function TaskDetailHeader({ task, repoName, onClick }: TaskDetailHeaderProps) {
+export function TaskDetailHeader({
+  task,
+  repoName,
+  onClick,
+  backTarget = '/home',
+}: TaskDetailHeaderProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
   const workflowLabel = useMemo(
@@ -37,7 +44,7 @@ export function TaskDetailHeader({ task, repoName, onClick }: TaskDetailHeaderPr
             type="button"
             aria-label="返回任务列表"
             className="w-12 h-8 flex items-center pl-1 hover:bg-slate-100 active:scale-95 transition-all shrink-0"
-            onClick={() => navigate('/home')}
+            onClick={() => navigate(backTarget)}
           >
             <ArrowLeft size={20} className="text-foreground" />
           </button>
@@ -49,37 +56,7 @@ export function TaskDetailHeader({ task, repoName, onClick }: TaskDetailHeaderPr
           >
             {/* 第一行：状态图标 + 标题 */}
             <div className="flex items-center justify-center gap-1.5">
-              {isClosed ? (
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="text-purple-600 shrink-0"
-                  role="img"
-                  aria-label="已关闭"
-                >
-                  <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />
-                  <path d="m9 12 2 2 4-4" />
-                </svg>
-              ) : (
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="currentColor"
-                  className="text-green-600 shrink-0"
-                  role="img"
-                  aria-label="开放中"
-                >
-                  <path d="M8 9.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3z" />
-                  <path d="M8 0a8 8 0 110 16A8 8 0 018 0zM1.5 8a6.5 6.5 0 1013 0 6.5 6.5 0 00-13 0z" />
-                </svg>
-              )}
+              <TaskStatusIcon status={task.status} />
               <h1
                 className={cn(
                   'text-[17px] font-semibold leading-tight truncate',

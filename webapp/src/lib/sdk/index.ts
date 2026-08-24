@@ -18,6 +18,7 @@ export type { ModelProviderModule } from './modules/provider.js'
 export type { PullRequestModule } from './modules/pull-request.js'
 export type { RepoModule } from './modules/repo.js'
 export type { RuntimeModule } from './modules/runtime.js'
+export type { SearchModule } from './modules/search.js'
 export type { SessionModule } from './modules/session.js'
 export type {
   TaskAgentChange,
@@ -116,9 +117,17 @@ export type {
   SDKUserMessage,
   SDKUserMessageReplay,
   SdkPluginConfig,
+  SearchRebuildOperation,
+  SearchRebuildPhase,
+  SearchRebuildStatus,
+  SearchState,
+  SearchStatusResponse,
   SessionMessage,
   SlashCommand,
   TaskResponse,
+  TaskSearchItem,
+  TaskSearchRequest,
+  TaskSearchResponse,
   ThinkingConfig,
   UpdateAgentParams,
   UpdateRepoParams,

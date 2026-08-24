@@ -200,6 +200,7 @@ ${subdirLine}`
 
 - \`beecodeai task get --id <task-id> [--json]\` — 获取任务详情（含成员状态和职责）
 - \`beecodeai task list [--status open|closed] [--repo-id <repo>] --json\` — 列出任务
+- \`beecodeai task search <query> [--repo-id <ids>] [--offset <n>]\` — 搜索 Task 和 Event 正文；\`--repo-id\` 可重复或使用逗号分隔
 - \`beecodeai task create --repo-id <id> --title "标题" [--description "描述"]\` — 创建子任务（长描述使用 \`--description-file\`）
 - \`beecodeai task update --id <task-id> --title "新标题"\` — 更新任务标题
 - \`beecodeai task auto-follow-up --id <task-id> --disable\` — reviewer 关闭自动跟进

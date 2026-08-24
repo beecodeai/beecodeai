@@ -25,7 +25,9 @@
     "v5:import": "tsx scripts/import-v5.ts",
     "v5:verify": "tsx scripts/verify-v5-import.ts",
     "v5:package": "tsx scripts/package-v5-import.ts",
-    "v5:accept": "tsx scripts/accept-v5-import.ts"
+    "v5:accept": "tsx scripts/accept-v5-import.ts",
+    "search:accept": "tsx scripts/accept-search.ts",
+    "search:benchmark": "tsx scripts/benchmark-search.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.112.5",

@@ -20,6 +20,7 @@ import { ModelProviderModule } from './modules/provider.js'
 import { PullRequestModule } from './modules/pull-request.js'
 import { RepoModule } from './modules/repo.js'
 import { RuntimeModule } from './modules/runtime.js'
+import { SearchModule } from './modules/search.js'
 import { ServerModule } from './modules/server.js'
 import { SessionModule } from './modules/session.js'
 import { TaskModule } from './modules/task.js'
@@ -77,6 +78,7 @@ export class SdkClient {
   readonly usage: UsageModule
   readonly memory: MemoryModule
   readonly workfile: WorkfileModule
+  readonly search: SearchModule
 
   constructor(config: SdkClientConfig) {
     this.#logger = config.logger ?? new ConsoleLogger()
@@ -113,6 +115,7 @@ export class SdkClient {
     this.usage = new UsageModule(http)
     this.memory = new MemoryModule(http)
     this.workfile = new WorkfileModule(http)
+    this.search = new SearchModule(http)
   }
 
   // ─── 连接管理 ──────────────────────────────────────────────────────

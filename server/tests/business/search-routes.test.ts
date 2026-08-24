@@ -1,0 +1,220 @@
+import { mkdirSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { buildApp } from '../../src/app-builder.js'
+import { repos, sessions, tasks } from '../../src/db/schema.js'
+import { createServerDependencies } from '../../src/dependencies.js'
+import { toNodeHandler } from '../../src/http-bridge.js'
+import { createRouter } from '../../src/router-setup.js'
+import type { SearchSystem } from '../../src/search/search-service.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+
+let server: Server
+let base: string
+let target: OpenTestDatabase
+const attachmentDir = join(process.cwd(), '..', 'tmp', 'search-routes-attachments')
+
+let searched: Parameters<SearchSystem['search']>[0] | undefined
+let rebuildRequested = false
+const search: SearchSystem = {
+  configured: true,
+  start: async () => undefined,
+  stop: async () => undefined,
+  async search(input) {
+    searched = input
+    return {
+      estimatedTotalHits: 21,
+      hits: [
+        {
+          taskId: 1,
+          repoId: 1,
+          kind: 'event',
+          _formatted: {
+            content: `旧文本 ${input.highlightStart}命中${input.highlightEnd} 后文`,
+          },
+        },
+        {
+          taskId: 999,
+          repoId: 1,
+          kind: 'task',
+          _formatted: { title: `${input.highlightStart}stale${input.highlightEnd}` },
+        },
+      ],
+    }
+  },
+  async status() {
+    return {
+      state: 'normal',
+      meilisearch: { available: true, version: '1.53.1', activeIndex: true, documentCount: 2 },
+      outbox: { pendingDocuments: 0, oldestPendingAt: null, failedDocuments: 0, lastError: null },
+      rebuild: null,
+    }
+  },
+  async requestRebuild() {
+    rebuildRequested = true
+    return {
+      id: 7,
+      status: 'queued',
+      phase: null,
+      totalTasks: 0,
+      processedTasks: 0,
+      indexedDocuments: 0,
+      createdAt: 30,
+      updatedAt: 30,
+      startedAt: null,
+      finishedAt: null,
+      lastError: null,
+    }
+  },
+  health() {
+    return { state: 'normal', pendingDocuments: 0, oldestPendingAt: null }
+  },
+}
+
+beforeEach(async () => {
+  searched = undefined
+  rebuildRequested = false
+  mkdirSync(attachmentDir, { recursive: true })
+  target = await openTestDatabase('search_routes')
+  await target.database.orm.insert(repos).values([
+    {
+      id: 1,
+      name: 'Visible repo',
+      repoType: 'git',
+      gitUrl: 'https://example.test/visible.git',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 2,
+      name: 'Hidden repo',
+      repoType: 'systemTest',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ])
+  await target.database.orm.insert(tasks).values({
+    id: 1,
+    repoId: 1,
+    title: 'Current Task title',
+    status: 'open',
+    createdAt: 1,
+    updatedAt: 20,
+  })
+  const app = buildApp({
+    deps: createServerDependencies(target.database, {
+      publicUrl: 'https://center.example.test',
+      attachmentDir,
+      search,
+    }),
+    router: createRouter(),
+  })
+  server = createServer(toNodeHandler(app))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('missing address')
+  base = `http://127.0.0.1:${address.port}`
+})
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  await target.cleanup()
+  rmSync(attachmentDir, { recursive: true, force: true })
+})
+
+async function rpc(method: string, params: unknown = {}, sessionContext?: string) {
+  const response = await fetch(`${base}/api/${method}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(sessionContext ? { 'x-beecodeai-session-context': sessionContext } : {}),
+    },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+describe('task/search', () => {
+  it('hydrates current Task facts, keeps formatted stale text, and returns the next offset', async () => {
+    const result = await rpc('task/search', { query: '  中文  ', repoIds: [1, 1], offset: 10 })
+
+    expect(result.response.status).toBe(200)
+    expect(searched).toMatchObject({ query: '中文', repoIds: [1], offset: 10 })
+    expect(result.body).toEqual({
+      items: [
+        {
+          task: {
+            id: 1,
+            title: 'Current Task title',
+            repoId: 1,
+            repoName: 'Visible repo',
+            status: 'open',
+            updatedAt: 20,
+          },
+          match: {
+            parts: [
+              { text: '旧文本 ', highlighted: false },
+              { text: '命中', highlighted: true },
+              { text: ' 后文', highlighted: false },
+            ],
+          },
+        },
+      ],
+      nextOffset: 20,
+    })
+  })
+
+  it('rejects a hidden Repo rather than passing a raw filter to Meilisearch', async () => {
+    const result = await rpc('task/search', { query: '中文', repoIds: [2] })
+
+    expect(result.response.status).toBe(400)
+    expect(result.body.code).toBe('InvalidParams')
+    expect(searched).toBeUndefined()
+  })
+
+  it('rejects empty and overlong queries', async () => {
+    expect((await rpc('task/search', { query: '   ' })).response.status).toBe(400)
+    expect((await rpc('task/search', { query: 'x'.repeat(101) })).response.status).toBe(400)
+  })
+})
+
+describe('search management API', () => {
+  it('allows Human status and rebuild operations', async () => {
+    const status = await rpc('search/status')
+    expect(status.response.status).toBe(200)
+    expect(status.body.state).toBe('normal')
+
+    const rebuild = await rpc('search/rebuild')
+    expect(rebuild.response.status).toBe(200)
+    expect(rebuild.body).toMatchObject({ id: 7, status: 'queued' })
+    expect(rebuildRequested).toBe(true)
+  })
+
+  it('denies Agent search management operations', async () => {
+    await target.database.orm.insert(tasks).values({
+      id: 3,
+      repoId: 1,
+      title: 'Agent task',
+      status: 'open',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    await target.database.orm.insert(sessions).values({
+      id: 1,
+      taskId: 3,
+      agentId: 9,
+      computerId: 1,
+      desiredState: 'active',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    const context = Buffer.from(JSON.stringify({ sessionId: 1, agentId: 9, taskId: 3 })).toString(
+      'base64url',
+    )
+
+    expect((await rpc('search/status', {}, context)).response.status).toBe(403)
+    expect((await rpc('search/rebuild', {}, context)).response.status).toBe(403)
+    expect(rebuildRequested).toBe(false)
+  })
+})

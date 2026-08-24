@@ -1,0 +1,170 @@
+import { createServer, type Server } from 'node:http'
+import { afterEach, describe, expect, it } from 'vitest'
+import { MeilisearchClient } from '../../src/search/meilisearch-client.js'
+
+const servers: Server[] = []
+
+afterEach(async () => {
+  await Promise.all(
+    servers
+      .splice(0)
+      .map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+  )
+})
+
+async function fakeMeilisearch(
+  handler: (request: Request) => Promise<Response> | Response,
+): Promise<string> {
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    const body = Buffer.concat(chunks)
+    const result = await handler(
+      new Request(`http://127.0.0.1${request.url}`, {
+        method: request.method,
+        headers: request.headers as HeadersInit,
+        ...(body.length > 0 ? { body } : {}),
+      }),
+    )
+    response.statusCode = result.status
+    for (const [name, value] of result.headers) response.setHeader(name, value)
+    response.end(Buffer.from(await result.arrayBuffer()))
+  })
+  servers.push(server)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('missing address')
+  return `http://127.0.0.1:${address.port}`
+}
+
+describe('Meilisearch HTTP client', () => {
+  it('sends the fixed search contract and returns formatted hits', async () => {
+    let captured:
+      | { authorization: string | null; connection: string | null; body: unknown }
+      | undefined
+    const url = await fakeMeilisearch(async (request) => {
+      expect(new URL(request.url).pathname).toBe('/indexes/tasks/search')
+      captured = {
+        authorization: request.headers.get('authorization'),
+        connection: request.headers.get('connection'),
+        body: await request.json(),
+      }
+      return Response.json({
+        hits: [
+          {
+            taskId: 3,
+            repoId: 4,
+            kind: 'event',
+            _formatted: { content: '前文__START__命中__END__后文' },
+          },
+        ],
+        offset: 10,
+        limit: 10,
+        estimatedTotalHits: 21,
+      })
+    })
+    const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
+
+    const result = await client.search({
+      query: '中文',
+      repoIds: [4, 8],
+      offset: 10,
+      highlightStart: '__START__',
+      highlightEnd: '__END__',
+    })
+
+    expect(captured).toEqual({
+      authorization: 'Bearer test-key',
+      connection: 'close',
+      body: {
+        q: '中文',
+        filter: 'repoId IN [4, 8]',
+        offset: 10,
+        limit: 10,
+        matchingStrategy: 'all',
+        attributesToRetrieve: ['taskId', 'repoId', 'kind'],
+        attributesToCrop: ['title:30', 'content:5'],
+        attributesToHighlight: ['title', 'content'],
+        cropMarker: '…',
+        highlightPreTag: '__START__',
+        highlightPostTag: '__END__',
+      },
+    })
+    expect(result).toMatchObject({ estimatedTotalHits: 21, hits: [{ taskId: 3, kind: 'event' }] })
+  })
+
+  it('waits for asynchronous document tasks to succeed', async () => {
+    let polls = 0
+    const url = await fakeMeilisearch(async (request) => {
+      const pathname = new URL(request.url).pathname
+      if (pathname === '/indexes/tasks/documents') {
+        expect(request.method).toBe('POST')
+        expect(await request.json()).toEqual([
+          { id: 'task_1', taskId: 1, repoId: 2, kind: 'task', title: 'Task' },
+        ])
+        return Response.json({ taskUid: 17 }, { status: 202 })
+      }
+      if (pathname === '/tasks/17') {
+        polls += 1
+        return Response.json({ uid: 17, status: polls === 1 ? 'processing' : 'succeeded' })
+      }
+      return Response.json({ message: 'missing' }, { status: 404 })
+    })
+    const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
+
+    await client.addDocuments('tasks', [
+      { id: 'task_1', taskId: 1, repoId: 2, kind: 'task', title: 'Task' },
+    ])
+
+    expect(polls).toBe(2)
+  })
+
+  it('uses a separate deadline while waiting for an asynchronous task', async () => {
+    const startedAt = Date.now()
+    const url = await fakeMeilisearch((request) => {
+      const pathname = new URL(request.url).pathname
+      if (pathname === '/indexes/tasks/documents')
+        return Response.json({ taskUid: 19 }, { status: 202 })
+      if (pathname === '/tasks/19')
+        return Response.json({
+          uid: 19,
+          status: Date.now() - startedAt < 300 ? 'processing' : 'succeeded',
+        })
+      return Response.json({ message: 'missing' }, { status: 404 })
+    })
+    const client = new MeilisearchClient({
+      url,
+      apiKey: 'test-key',
+      timeoutMs: 200,
+      taskTimeoutMs: 1_000,
+    })
+
+    await expect(
+      client.addDocuments('tasks', [
+        { id: 'task_1', taskId: 1, repoId: 2, kind: 'task', title: 'Task' },
+      ]),
+    ).resolves.toBe(19)
+  })
+
+  it('reports an explicit failed Meilisearch task', async () => {
+    const url = await fakeMeilisearch((request) => {
+      const pathname = new URL(request.url).pathname
+      if (pathname === '/indexes/tasks/documents')
+        return Response.json({ taskUid: 18 }, { status: 202 })
+      if (pathname === '/tasks/18')
+        return Response.json({
+          uid: 18,
+          status: 'failed',
+          error: { code: 'invalid_document_id', message: 'bad document' },
+        })
+      return Response.json({ message: 'missing' }, { status: 404 })
+    })
+    const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
+
+    await expect(
+      client.addDocuments('tasks', [
+        { id: 'task_1', taskId: 1, repoId: 2, kind: 'task', title: 'Task' },
+      ]),
+    ).rejects.toMatchObject({ code: 'invalid_document_id', explicitTaskFailure: true })
+  })
+})

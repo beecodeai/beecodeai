@@ -22,10 +22,12 @@ import { ProviderEdit } from './pages/providers/edit'
 import { RepoCreate } from './pages/repos/create'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
+import { SearchManagementPage } from './pages/search-management'
 import { TabsLayout } from './pages/tabs-layout'
 import { TaskCreate } from './pages/tasks/create'
 import { TaskDetail } from './pages/tasks/detail'
 import { TaskEdit } from './pages/tasks/edit'
+import { TaskSearch } from './pages/tasks/search'
 import { SessionDetail } from './pages/tasks/session-detail'
 import { UsagePage } from './pages/usage'
 import { VersionPage } from './pages/version'
@@ -37,6 +39,7 @@ export function ProductRoutes() {
       <Route path="/home" element={<TabsLayout />}>
         <Route index element={null} />
         <Route path="tasks/create" element={<TaskCreate />} />
+        <Route path="search" element={<TaskSearch />} />
         <Route path="tasks/:id" element={<TaskDetail />} />
         <Route path="tasks/:id/edit" element={<TaskEdit />} />
         <Route path="tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
@@ -64,6 +67,7 @@ export function ProductRoutes() {
       <Route path="/computers/:computerId" element={<ComputerDetail />} />
       <Route path="/resources" element={<ResourcesHome />} />
       <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
+      <Route path="/search-service" element={<SearchManagementPage />} />
       <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   )

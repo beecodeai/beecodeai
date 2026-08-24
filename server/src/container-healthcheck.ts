@@ -5,12 +5,21 @@ export function validateContainerHealth(value: unknown, expectedBuildId: string)
   if (!isCanonicalBuildId(expectedBuildId) || typeof value !== 'object' || value === null)
     return false
   const body = value as Record<string, unknown>
-  if (Object.keys(body).sort().join(',') !== 'buildId,ready,service') return false
+  if (Object.keys(body).sort().join(',') !== 'buildId,ready,search,service') return false
+  const search = body.search
+  if (!search || typeof search !== 'object') return false
+  const searchBody = search as Record<string, unknown>
+  if (Object.keys(searchBody).sort().join(',') !== 'oldestPendingAt,pendingDocuments,state')
+    return false
   return (
     body.service === 'beecodeai-server' &&
     body.ready === true &&
     body.buildId === expectedBuildId &&
-    isCanonicalBuildId(body.buildId)
+    isCanonicalBuildId(body.buildId) &&
+    ['normal', 'degraded', 'rebuilding', 'unavailable'].includes(String(searchBody.state)) &&
+    Number.isInteger(searchBody.pendingDocuments) &&
+    Number(searchBody.pendingDocuments) >= 0 &&
+    (searchBody.oldestPendingAt === null || Number.isInteger(searchBody.oldestPendingAt))
   )
 }
 

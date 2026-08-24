@@ -4,6 +4,7 @@
  * beecodeai task create --repo-id <repo> --title <title>
  * beecodeai task list [--status open|closed] [--repo-id <repo>]
  * beecodeai task get --id <id>
+ * beecodeai task search <query> [--repo-id <ids>] [--offset <n>]
  * beecodeai task update --id <id> [--title <title>]
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
@@ -135,6 +136,34 @@ function parseAgentList(value: string | undefined): number[] {
   return agentIds
 }
 
+function collect(value: string, previous: string[] = []): string[] {
+  return previous.concat(value)
+}
+
+function parseRepoIds(values: string[]): number[] {
+  const repoIds = values.flatMap((value) => value.split(',').map((item) => Number(item.trim())))
+  if (repoIds.some((repoId) => !Number.isSafeInteger(repoId) || repoId <= 0)) {
+    throw new Error('Repo ID 必须是正整数')
+  }
+  return [...new Set(repoIds)]
+}
+
+function parseOffset(value: string): number {
+  const offset = Number(value)
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new Error('offset 必须是非负整数')
+  }
+  return offset
+}
+
+interface TaskSearchResponse {
+  items: Array<{
+    task: { id: number; title: string }
+    match: { parts: Array<{ text: string; highlighted: boolean }> }
+  }>
+  nextOffset: number | null
+}
+
 const EVENT_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
   ['type', '类型'],
@@ -220,6 +249,32 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         const result = await serverApiCall('task/get', { id: opts.id })
         output(result, (data) => {
           formatTaskDetail(data as Record<string, unknown>, write)
+        })
+      }),
+    )
+
+  // task search
+  task
+    .command('search <query>')
+    .description('搜索 Task 标题、描述和 Event 正文')
+    .option('--repo-id <ids>', '代码库 ID（可重复或逗号分隔）', collect, [])
+    .option('--offset <n>', '结果偏移量', parseOffset)
+    .action(
+      withErrorHandling(async (query: string, opts: { repoId: string[]; offset?: number }) => {
+        const params: Record<string, unknown> = { query }
+        if (opts.repoId.length > 0) params.repoIds = parseRepoIds(opts.repoId)
+        if (opts.offset !== undefined) params.offset = opts.offset
+        const result = await serverApiCall('task/search', params)
+        output(result, (data) => {
+          const response = data as TaskSearchResponse
+          if (response.items.length === 0) {
+            write('(无结果)')
+            return
+          }
+          for (const item of response.items) {
+            write(`[#${item.task.id}](mention://task/${item.task.id}) ${item.task.title}`)
+            write(item.match.parts.map((part) => part.text).join(''))
+          }
         })
       }),
     )

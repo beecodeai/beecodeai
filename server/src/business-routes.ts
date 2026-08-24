@@ -11,6 +11,7 @@ import { registerProviderRoutes } from './provider-routes.js'
 import { registerPullRequestRoutes } from './pull-request-routes.js'
 import { registerRepoRoutes } from './repo-routes.js'
 import type { RpcHandler } from './rpc.js'
+import { registerSearchRoutes } from './search/search-routes.js'
 import { registerSessionRoutes } from './session-routes.js'
 import { registerTaskChangeRepoRoutes } from './task-change-repo-routes.js'
 import { registerTaskRoutes } from './task-routes.js'
@@ -24,6 +25,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerDaemonStatusRoutes,
     registerAgentRoutes,
     registerRepoRoutes,
+    registerSearchRoutes,
     registerTaskRoutes,
     registerTaskChangeRepoRoutes,
     registerSessionRoutes,

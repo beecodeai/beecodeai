@@ -7,6 +7,7 @@ import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringTask } from './recurring-task.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { enqueueSearchRefresh } from './search/search-outbox.js'
 import {
   type Author,
   type LockedTask,
@@ -195,6 +196,11 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         .where(eq(tasks.id, input.id))
         .returning()
       if (!task) objectNotFound('task', input.id)
+      if (
+        (input.title !== undefined && input.title !== current.title) ||
+        (input.description !== undefined && input.description !== current.description)
+      )
+        await enqueueSearchRefresh(tx, 'task', task.id, task.updatedAt)
       recordTaskChange(changes, 'updated', task)
       return task
     },

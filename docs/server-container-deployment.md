@@ -39,7 +39,20 @@ docker build \
 
 ## 部署
 
-准备只含 Server 运行配置的 env 文件，其中必须提供外部 PostgreSQL 17 的 `BEECODEAI_SERVER_DATABASE_URL`，可选设置 `BEECODEAI_SERVER_DATABASE_POOL_MAX=5`。数据库实例由仓库外部运维；附件目录由部署脚本固定到独立持久卷。命令显式传入面向浏览器/APP 的 `BEECODEAI_SERVER_PUBLIC_URL`，以及写入 Daemon 安装命令的 `BEECODEAI_SERVER_INTERNAL_URL`：
+准备只含 Server 运行配置的 env 文件，其中必须提供外部 PostgreSQL 17 和 Meilisearch 连接信息：
+
+```dotenv
+BEECODEAI_SERVER_DATABASE_URL=postgresql://...
+BEECODEAI_SERVER_MEILISEARCH_URL=http://meilisearch:7700
+BEECODEAI_SERVER_MEILISEARCH_API_KEY=...
+# 可选：
+BEECODEAI_SERVER_DATABASE_POOL_MAX=5
+BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS=500
+BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS=5000
+BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS=300000
+```
+
+数据库和 Meilisearch 实例由仓库外部运维；Meilisearch 使用固定版本、production mode、独立 volume 和 API key，不对公网暴露。PostgreSQL 是唯一事实源，Meilisearch volume 无需备份，丢失后由 Webapp“我的 → 搜索服务”触发重建。当前 0.5 CPU / 1GB Meilisearch 配置的搜索 P95 门禁为 80,000 篇可搜索文档，接近门禁时应先扩容并用 `npm run search:benchmark` 重新测量。附件目录由部署脚本固定到独立持久卷。命令显式传入面向浏览器/APP 的 `BEECODEAI_SERVER_PUBLIC_URL`，以及写入 Daemon 安装命令的 `BEECODEAI_SERVER_INTERNAL_URL`：
 
 ```bash
 BUILD_ID=20260816123045-6d71ed2d1234 \
@@ -47,6 +60,7 @@ TAILSCALE_IP=100.x.y.z \
 SERVER_PUBLIC_URL=http://100.x.y.z:9630 \
 SERVER_INTERNAL_URL=http://100.x.y.z:9630 \
 SERVER_ENV_FILE=/secure/beecodeai-server.env \
+DOCKER_NETWORK=shared \
 CPU_LIMIT=1 \
 MEMORY_LIMIT=1g \
 LOG_MAX_SIZE=10m \
@@ -54,9 +68,9 @@ LOG_MAX_FILE=3 \
 ./deploy/server-container.sh
 ```
 
-脚本使用默认 bridge 网络，将 `TAILSCALE_IP:9630` 发布到容器 9630；固定 `unless-stopped`、CPU/memory 限制、named volume 和 `json-file` 日志轮转。它不会使用 host network、Compose、push/pull，也不管理 Daemon、APK 或数据库服务。
+脚本默认把 Server 加入 external `shared` 网络，使它能通过 env 中的内部 hostname 访问 PostgreSQL 和 Meilisearch；可用 `DOCKER_NETWORK` 显式覆盖。它将 `TAILSCALE_IP:9630` 发布到容器 9630，并固定 `unless-stopped`、CPU/memory 限制、named volume 和 `json-file` 日志轮转。它不会使用 host network、Compose、push/pull，也不管理 Daemon、APK、数据库或 Meilisearch 服务。
 
-可选参数：`CONTAINER_NAME`、`ATTACHMENT_VOLUME`、`HOST_PORT`、`HEALTH_TIMEOUT_SECONDS`、`STOP_TIMEOUT_SECONDS`。默认容器名和附件 volume 分别是 `beecodeai-server`、`beecodeai-server-attachments`。部署脚本不创建、启动或升级 PostgreSQL。
+可选参数：`CONTAINER_NAME`、`ATTACHMENT_VOLUME`、`HOST_PORT`、`DOCKER_NETWORK`、`HEALTH_TIMEOUT_SECONDS`、`STOP_TIMEOUT_SECONDS`。默认容器名、附件 volume 和 Docker network 分别是 `beecodeai-server`、`beecodeai-server-attachments`、`shared`。部署脚本不创建、启动或升级 PostgreSQL/Meilisearch。
 
 ## 升级与回滚
 
@@ -85,7 +99,7 @@ docker exec beecodeai-server node -e \
   "fetch('http://100.x.y.z:<daemon-port>/api/daemon/status').then(r=>{if(!r.ok)process.exit(1)})"
 ```
 
-镜像 healthcheck 使用 Node 真实 POST `/api/server/health`，校验 `ready=true`、Server identity、A1 Build ID 格式以及 Build ID 与镜像一致。浏览器同源验收：
+镜像 healthcheck 使用 Node 真实 POST `/api/server/health`，校验 `ready=true`、Server identity、A1 Build ID 格式以及 Build ID 与镜像一致。响应中的 `search` 同时报告正常/延迟/重建中/不可用；Meilisearch 不可用不会把整个 Server 的 `ready` 改为 false。浏览器同源验收：
 
 ```bash
 BEECODEAI_SERVER_CONTAINER_URL=http://100.x.y.z:9630 \

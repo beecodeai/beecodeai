@@ -21,6 +21,7 @@ import {
   ListTodo,
   Plus,
   RefreshCw,
+  Search,
   Wifi,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -46,6 +47,7 @@ import { refreshAppData } from '@/services/app-data'
 import { useCollectionStore } from '@/services/collection-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
+import { useSearchStore } from '@/services/search-store'
 import { useTaskStore } from '@/services/task-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 import { aggregateComputerHealth } from './system-health'
@@ -161,6 +163,7 @@ function RecurringSection({
 
 export function TaskList() {
   const navigate = useNavigate()
+  const resetSearch = useSearchStore((state) => state.reset)
   const { getGroupedTasks, isUnread, triggerTask, error, errorDetail } = useTaskStore()
   const repos = useRepoStore((s) => s.repos)
   const agents = useAgentStore((s) => s.agents)
@@ -373,16 +376,33 @@ ${errorDetail || '无详细信息'}`
               </button>
             )}
           </div>
-          {canCreateTask && (
-            <Button
-              variant="primary"
-              size="icon"
-              className="rounded-full"
-              onClick={() => navigate('/home/tasks/create')}
-            >
-              <Plus size={20} />
-            </Button>
-          )}
+          <div className="flex items-center gap-1">
+            {repos.length > 0 && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="搜索任务"
+                className="rounded-full"
+                onClick={() => {
+                  resetSearch()
+                  navigate('/home/search')
+                }}
+              >
+                <Search size={20} />
+              </Button>
+            )}
+            {canCreateTask && (
+              <Button
+                variant="primary"
+                size="icon"
+                aria-label="创建任务"
+                className="rounded-full"
+                onClick={() => navigate('/home/tasks/create')}
+              >
+                <Plus size={20} />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
