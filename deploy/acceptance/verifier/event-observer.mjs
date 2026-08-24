@@ -70,7 +70,7 @@ export class EventObserver {
     return this.sendAndWait({ type: 'subscribe', sessionId, lastSeq }, 'subscribe-response')
   }
 
-  waitFor(predicate, { timeoutMs = 30_000, fromIndex = 0 } = {}) {
+  waitFor(predicate, { timeoutMs = 30_000, fromIndex = 0, label = 'Product fact' } = {}) {
     if (this.terminalError) return Promise.reject(this.terminalError)
     const existing = this.frames.slice(fromIndex).find(predicate)
     if (existing) return Promise.resolve(existing)
@@ -89,7 +89,7 @@ export class EventObserver {
         },
       }
       timer = setTimeout(() => {
-        finish(() => reject(new Error('Product fact deadline exceeded')))
+        finish(() => reject(new Error(`${label} deadline exceeded`)))
       }, timeoutMs)
       this.waiters.add(waiter)
     })

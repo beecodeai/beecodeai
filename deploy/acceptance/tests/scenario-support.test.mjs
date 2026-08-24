@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { waitForSession, waitForSessionEvent } from '../verifier/scenario-support.mjs'
+import * as scenarioSupport from '../verifier/scenario-support.mjs'
+
+const { waitForSession, waitForSessionEvent } = scenarioSupport
+
+test('matches a validation marker as a complete comment line', () => {
+  assert.equal(typeof scenarioSupport.hasMarkerLine, 'function')
+  assert.equal(scenarioSupport.hasMarkerLine('STARTED 1234', 'STARTED 1234'), true)
+  assert.equal(
+    scenarioSupport.hasMarkerLine('Starting now\nSTARTED 1234\nWork continues', 'STARTED 1234'),
+    true,
+  )
+  assert.equal(scenarioSupport.hasMarkerLine('prefix STARTED 1234 suffix', 'STARTED 1234'), false)
+})
 
 test('waits through Message Store creation and preparing status until Runtime is ready', async () => {
   const statusReads = []

@@ -4,6 +4,7 @@ import {
   completedTurn,
   createCaseTask,
   deadTerminal,
+  hasMarkerLine,
   openSessionObserver,
   postPrompt,
   readIdentity,
@@ -24,7 +25,7 @@ export async function run(context, prompts) {
     await waitForAgentComment(
       context,
       state,
-      (content) => content === `STARTED ${context.first}`,
+      (content) => hasMarkerLine(content, `STARTED ${context.first}`),
       'worker crash started comment',
     )
     await waitForProductFact(

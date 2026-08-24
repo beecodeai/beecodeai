@@ -67,8 +67,14 @@ test('times out when no matching product fact arrives', async () => {
   const serverUrl = await fixture(() => {})
   const observer = new EventObserver({ serverUrl })
   await observer.connect()
-  await assert.rejects(observer.waitFor(() => false, { timeoutMs: 5 }), /deadline exceeded/)
-  observer.close()
+  try {
+    await assert.rejects(
+      observer.waitFor(() => false, { timeoutMs: 5, label: 'resumed turn' }),
+      /resumed turn deadline exceeded/,
+    )
+  } finally {
+    observer.close()
+  }
 })
 
 test('rejects pending fact waits when Server sends malformed JSON', async () => {

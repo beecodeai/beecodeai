@@ -41,14 +41,9 @@ export async function run(context, prompts) {
       (content) => content.includes('mention://workfile/'),
       'Workfile comment',
     )
-    await observer.waitFor(
-      (frame) =>
-        observer.frames.indexOf(frame) >= frameIndex &&
-        frame.type === 'session-event' &&
-        frame.event?.sessionId === state.sessionId &&
-        completedTurn(frame.event),
-      { timeoutMs: 120_000 },
-    )
+    await waitForSessionEvent(observer, state.sessionId, completedTurn, 'second follow-up turn', {
+      fromIndex: frameIndex,
+    })
     const reference = workfileReference(comment.content)
     const contents = await context.client.readWorkfile(reference)
     if (contents !== `FILE ${context.second}`) throw new Error('Workfile contents do not match')

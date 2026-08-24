@@ -92,6 +92,11 @@ export async function waitForAgentComment(context, state, predicate, label) {
   )
 }
 
+export function hasMarkerLine(content, marker) {
+  if (typeof content !== 'string' || typeof marker !== 'string') return false
+  return content.split(/\r?\n/u).some((line) => line.trim() === marker)
+}
+
 export function sessionEvents(observer, sessionId, fromIndex = 0) {
   return observer.frames
     .slice(fromIndex)
@@ -111,7 +116,7 @@ export async function waitForSessionEvent(observer, sessionId, predicate, label,
       isRecord(item.event) &&
       item.event.sessionId === sessionId &&
       predicate(item.event),
-    { timeoutMs: 120_000, ...options },
+    { timeoutMs: 120_000, label, ...options },
   )
   if (!isRecord(frame.event)) throw new Error(`${label} returned an invalid frame`)
   return frame.event

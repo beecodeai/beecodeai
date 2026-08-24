@@ -21,10 +21,25 @@ const scenarios = Object.freeze([
   daemonCrash,
 ])
 
+const promptKeysByScenario = Object.freeze({
+  kickoff: ['kickoff'],
+  'follow-up-and-tool': ['followUpFirst', 'followUpSecond'],
+  'interrupt-and-continue': ['interrupt', 'interruptContinue'],
+  'close-and-resume': ['closeBefore', 'closeAfter'],
+  'worker-crash-recovery': ['workerBefore', 'workerAfter'],
+  'daemon-crash-and-resume': ['daemonBefore', 'daemonAfter'],
+})
+
 export function selectScenarioNames(profile) {
   if (profile === 'quick') return scenarios.slice(0, 4).map(({ name }) => name)
   if (profile === 'full') return scenarios.map(({ name }) => name)
   throw new Error('Runtime suite profile must be quick or full')
+}
+
+export function selectCasePrompts(name, prompts) {
+  const keys = promptKeysByScenario[name]
+  if (!keys) throw new Error(`Unknown Runtime standard test case: ${name}`)
+  return Object.fromEntries(keys.map((key) => [key, prompts[key]]))
 }
 
 async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType, providerConfig }) {
@@ -66,6 +81,50 @@ function safeError(error) {
   return error instanceof Error ? error.message : String(error)
 }
 
+export async function runScenarioCase({
+  scenario,
+  context,
+  prompts,
+  caseStarted = Date.now(),
+  now = Date.now,
+  closeSessions = closeActiveSuiteSessions,
+}) {
+  let facts
+  const errors = []
+  try {
+    facts = await scenario.run(context, prompts)
+  } catch (error) {
+    errors.push(safeError(error))
+  }
+  try {
+    await closeSessions(context)
+  } catch (error) {
+    errors.push(`Session cleanup failed: ${safeError(error)}`)
+  }
+
+  const endedAt = now()
+  const status = errors.length === 0 ? 'passed' : 'failed'
+  const evidence = {
+    schemaVersion: 1,
+    name: scenario.name,
+    status,
+    startedAt: new Date(caseStarted).toISOString(),
+    endedAt: new Date(endedAt).toISOString(),
+    validationNumbers: [context.first, context.second].filter(Number.isSafeInteger),
+    prompts: selectCasePrompts(scenario.name, prompts),
+    ...(status === 'passed' ? { facts } : { error: errors.join('; ') }),
+  }
+  return {
+    evidence,
+    result: {
+      name: scenario.name,
+      status,
+      durationMs: endedAt - caseStarted,
+      ...(status === 'failed' ? { error: evidence.error } : {}),
+    },
+  }
+}
+
 export async function runRuntimeSuite(options) {
   const startedAt = new Date().toISOString()
   const target = await prepareTarget(options)
@@ -80,44 +139,13 @@ export async function runRuntimeSuite(options) {
     const second = generateValidationNumber()
     const prompts = buildPrompts({ agentId: target.agentId, first, second })
     const caseContext = { ...context, first, second }
-    let evidence
-    try {
-      evidence = {
-        schemaVersion: 1,
-        name: scenario.name,
-        status: 'passed',
-        startedAt: new Date(caseStarted).toISOString(),
-        endedAt: new Date().toISOString(),
-        validationNumbers: [first, second],
-        prompts,
-        facts: await scenario.run(caseContext, prompts),
-      }
-      results.push({ name: scenario.name, status: 'passed', durationMs: Date.now() - caseStarted })
-    } catch (error) {
-      const message = safeError(error)
-      evidence = {
-        schemaVersion: 1,
-        name: scenario.name,
-        status: 'failed',
-        startedAt: new Date(caseStarted).toISOString(),
-        endedAt: new Date().toISOString(),
-        validationNumbers: [first, second],
-        prompts,
-        error: message,
-      }
-      results.push({
-        name: scenario.name,
-        status: 'failed',
-        durationMs: Date.now() - caseStarted,
-        error: message,
-      })
-      await writeJsonAtomic(
-        resolve(options.reportRoot, 'cases', `${String(index + 1).padStart(2, '0')}-${scenario.name}.json`),
-        evidence,
-      )
-      await closeActiveSuiteSessions(caseContext)
-      continue
-    }
+    const { evidence, result } = await runScenarioCase({
+      scenario,
+      context: caseContext,
+      prompts,
+      caseStarted,
+    })
+    results.push(result)
     await writeJsonAtomic(
       resolve(options.reportRoot, 'cases', `${String(index + 1).padStart(2, '0')}-${scenario.name}.json`),
       evidence,

@@ -16,9 +16,12 @@ test('builds Runtime-neutral prompts with only four-digit variable facts', () =>
   assert.equal(prompts.workerAfter.includes('AFTER_WORKER_CRASH 5678'), true)
   assert.equal(prompts.daemonBefore.includes('BEFORE_DAEMON_CRASH 1234'), true)
   assert.equal(prompts.daemonAfter.includes('AFTER_DAEMON_CRASH 5678'), true)
+  assert.match(prompts.followUpSecond, /no trailing newline/i)
+  assert.match(prompts.interruptContinue, /Do not publish COMPLETED 1234/)
 
   for (const prompt of Object.values(prompts)) {
     assert.match(prompt, /^\[@12\]\(mention:\/\/agent\/12\) /)
     assert.doesNotMatch(prompt, /claude|codex|qwen|bash|shell|tool name|sdk/iu)
+    assert.doesNotMatch(prompt, /\bremember\b/iu)
   }
 })

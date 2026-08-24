@@ -10,11 +10,11 @@ export function buildPrompts({ agentId, first, second }) {
     ),
     followUpFirst: mention(
       agentId,
-      `Remember ${first}. Reply in this Task with exactly CONTEXT ${first} and no other text.`,
+      `Keep ${first} available only in this conversation; do not save it to files or persistent memory. Reply in this Task with exactly CONTEXT ${first} and no other text.`,
     ),
     followUpSecond: mention(
       agentId,
-      `Create a file named runtime-test-${second}.txt in the current work area with the exact contents FILE ${second}. Then reply in this Task with one canonical Workfile reference to that file and no other text.`,
+      `Create a file named runtime-test-${second}.txt in the current work area containing only the visible characters FILE ${second}, with no trailing newline. Then reply in this Task with one canonical Workfile reference to that file and no other text.`,
     ),
     interrupt: mention(
       agentId,
@@ -22,11 +22,11 @@ export function buildPrompts({ agentId, first, second }) {
     ),
     interruptContinue: mention(
       agentId,
-      `Continue in the same conversation and reply in this Task with exactly CONTINUED ${second}.`,
+      `The previous action was interrupted. Do not publish COMPLETED ${first}. Reply in this Task with exactly CONTINUED ${second} and no other text.`,
     ),
     closeBefore: mention(
       agentId,
-      `Remember ${first}. Reply in this Task with exactly BEFORE_CLOSE ${first}.`,
+      `Keep ${first} available only in this conversation; do not save it to files or persistent memory. Reply in this Task with exactly BEFORE_CLOSE ${first} and no other text.`,
     ),
     closeAfter: mention(
       agentId,
@@ -34,7 +34,7 @@ export function buildPrompts({ agentId, first, second }) {
     ),
     workerBefore: mention(
       agentId,
-      `Remember BEFORE_WORKER_CRASH ${first}. First reply in this Task with exactly STARTED ${first}. Then perform a useful bounded review of the repository for about 30 seconds.`,
+      `Keep BEFORE_WORKER_CRASH ${first} available only in this conversation; do not save it to files or persistent memory. First reply in this Task with exactly STARTED ${first}. Then perform a useful bounded review of the repository for about 30 seconds.`,
     ),
     workerAfter: mention(
       agentId,
@@ -42,7 +42,7 @@ export function buildPrompts({ agentId, first, second }) {
     ),
     daemonBefore: mention(
       agentId,
-      `Remember BEFORE_DAEMON_CRASH ${first}. First reply in this Task with exactly STARTED ${first}. Then perform a useful bounded review of the repository for about 30 seconds.`,
+      `Keep BEFORE_DAEMON_CRASH ${first} available only in this conversation; do not save it to files or persistent memory. First reply in this Task with exactly STARTED ${first}. Then perform a useful bounded review of the repository for about 30 seconds.`,
     ),
     daemonAfter: mention(
       agentId,
