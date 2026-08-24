@@ -11,11 +11,18 @@ export async function verifyOpenCodeProjectCurrent(
   value: unknown,
   workdir: string,
 ): Promise<OpenCodeProjectCurrent> {
-  const project = parseOpenCodeProjectCurrent(value, workdir)
-  const [realWorkdir, realWorktree] = await Promise.all([
-    realpath(workdir),
-    realpath(project.worktree),
-  ])
+  const project = parseOpenCodeProject(value)
+  const lexicallyWithin = isPathWithin(project.worktree, workdir)
+  let resolvedPaths: [string, string]
+  try {
+    resolvedPaths = await Promise.all([realpath(workdir), realpath(project.worktree)])
+  } catch (error) {
+    if (lexicallyWithin) throw error
+    throw new Error(
+      'OpenCode project isolation is unavailable: configure a Git remote or create an initial commit',
+    )
+  }
+  const [realWorkdir, realWorktree] = resolvedPaths
   return parseOpenCodeProjectCurrent({ ...project, worktree: realWorktree }, realWorkdir)
 }
 
@@ -23,6 +30,16 @@ export function parseOpenCodeProjectCurrent(
   value: unknown,
   workdir: string,
 ): OpenCodeProjectCurrent {
+  const project = parseOpenCodeProject(value)
+  if (!isPathWithin(project.worktree, workdir)) {
+    throw new Error(
+      'OpenCode project isolation is unavailable: configure a Git remote or create an initial commit',
+    )
+  }
+  return project
+}
+
+function parseOpenCodeProject(value: unknown): OpenCodeProjectCurrent {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('OpenCode project isolation is unavailable: invalid project/current response')
   const project = value as Record<string, unknown>
@@ -31,8 +48,7 @@ export function parseOpenCodeProjectCurrent(
     project.id.length === 0 ||
     project.id === 'global' ||
     project.vcs !== 'git' ||
-    typeof project.worktree !== 'string' ||
-    !isPathWithin(project.worktree, workdir)
+    typeof project.worktree !== 'string'
   ) {
     throw new Error(
       'OpenCode project isolation is unavailable: configure a Git remote or create an initial commit',
