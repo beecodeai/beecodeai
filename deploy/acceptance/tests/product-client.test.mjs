@@ -85,7 +85,9 @@ test('exposes the canonical product operations used by the Runtime suite', async
   await client.sessionStatus(8)
   await client.interruptSession(8)
   await client.closeSession(8)
+  await client.serverHealth()
   await client.computerStatus(2)
+  await client.computer(2)
   await client.runtimeInfo(2)
 
   assert.deepEqual(
@@ -108,7 +110,9 @@ test('exposes the canonical product operations used by the Runtime suite', async
       ['session/status', { sessionId: 8 }],
       ['session/interrupt', { sessionId: 8 }],
       ['session/close', { sessionId: 8 }],
+      ['server/health', {}],
       ['computer/status', { computerId: 2 }],
+      ['computer/get', { id: 2 }],
       ['computer/runtimeInfo', { computerId: 2 }],
     ],
   )

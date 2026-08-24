@@ -19,7 +19,7 @@ function assertLoopbackUrl(value, field) {
   }
 }
 
-function assertManifest(value) {
+export function assertEnvironmentManifest(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Environment manifest must be an object')
   }
@@ -49,11 +49,11 @@ function assertManifest(value) {
 
 export async function readEnvironmentManifest(path) {
   const contents = await readFile(path, 'utf8')
-  return assertManifest(JSON.parse(contents))
+  return assertEnvironmentManifest(JSON.parse(contents))
 }
 
 export async function writeEnvironmentManifest(path, manifest) {
-  assertManifest(manifest)
+  assertEnvironmentManifest(manifest)
   await mkdir(dirname(path), { recursive: true })
   const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`
   try {

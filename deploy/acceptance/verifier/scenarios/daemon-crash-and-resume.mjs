@@ -87,6 +87,7 @@ export async function run(context, prompts) {
       'Daemon recovery comment',
     )
     await waitForSessionEvent(observer, state.sessionId, completedTurn, 'Daemon recovery turn')
+    assertReplayPrefix(sessionEvents(observer, state.sessionId), observed)
     await assertIdentityUnchanged(context, state, baseline)
     return {
       taskId: state.taskId,

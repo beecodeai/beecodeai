@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	mkdirSync,
@@ -12,7 +12,10 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { after } from "node:test";
-import { packageDaemonArtifacts } from "./build-products.mjs";
+import {
+	packageDaemonArtifacts,
+	packageRuntimeTestBundle,
+} from "./build-products.mjs";
 
 const testRoot = resolve("tmp/build-products-test");
 after(() => rmSync(testRoot, { recursive: true, force: true }));
@@ -161,4 +164,47 @@ test("builds the Windows Desktop from the Daemon subproject", () => {
 		/"daemon", "desktop", "src-tauri", "target", "x86_64-pc-windows-msvc"/,
 	);
 	assert.doesNotMatch(source, /"desktop\/scripts\/build-windows\.mjs"/);
+});
+
+test("packages one self-contained controller-side Runtime test bundle", () => {
+	rmSync(testRoot, { recursive: true, force: true });
+	const distDir = join(testRoot, "dist");
+	mkdirSync(distDir, { recursive: true });
+
+	const result = packageRuntimeTestBundle({
+		buildId: "20260818000000-123456789abc",
+		gitSha: "123456789abcdef0123456789abcdef012345678",
+		distDir,
+	});
+
+	assert.deepEqual(readdirSync(join(distDir, "acceptance")).sort(), [
+		"beecodeai-runtime-test.audit.json",
+		"beecodeai-runtime-test.tar.gz",
+	]);
+	const entries = execFileSync("tar", ["-tzf", result.bundlePath], {
+		encoding: "utf8",
+	})
+		.trim()
+		.split("\n");
+	assert.ok(entries.includes("./bin/beecodeai-runtime-test.mjs"));
+	assert.ok(entries.includes("./node_modules/ws/package.json"));
+	assert.ok(entries.includes("./build-info.json"));
+	const audit = JSON.parse(readFileSync(result.auditPath, "utf8"));
+	assert.deepEqual(audit, {
+		schemaVersion: 1,
+		buildId: "20260818000000-123456789abc",
+		gitSha: "123456789abcdef0123456789abcdef012345678",
+		entry: "bin/beecodeai-runtime-test.mjs",
+		file: "beecodeai-runtime-test.tar.gz",
+		sha256: sha256(result.bundlePath),
+		size: statSync(result.bundlePath).size,
+	});
+	const extracted = join(testRoot, "extracted");
+	mkdirSync(extracted, { recursive: true });
+	execFileSync("tar", ["-xzf", result.bundlePath, "-C", extracted]);
+	const entry = join(extracted, "bin", "beecodeai-runtime-test.mjs");
+	assert.equal(statSync(entry).mode & 0o111, 0o111);
+	const smoke = spawnSync(entry, [], { cwd: extracted, encoding: "utf8" });
+	assert.equal(smoke.status, 2);
+	assert.match(smoke.stderr, /Usage: beecodeai-runtime-test/);
 });

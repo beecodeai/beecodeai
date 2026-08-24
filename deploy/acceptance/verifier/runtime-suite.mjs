@@ -127,6 +127,7 @@ export async function runScenarioCase({
 
 export async function runRuntimeSuite(options) {
   const startedAt = new Date().toISOString()
+  const sensitiveValues = Object.values(options.providerConfig.env)
   const target = await prepareTarget(options)
   const context = { ...options, ...target }
   const selectedNames = new Set(selectScenarioNames(options.profile))
@@ -149,6 +150,7 @@ export async function runRuntimeSuite(options) {
     await writeJsonAtomic(
       resolve(options.reportRoot, 'cases', `${String(index + 1).padStart(2, '0')}-${scenario.name}.json`),
       evidence,
+      { sensitiveValues },
     )
   }
 
@@ -156,6 +158,7 @@ export async function runRuntimeSuite(options) {
     schemaVersion: 1,
     suiteVersion: '1',
     verifierRevision: options.verifierRevision,
+    target: options.target,
     status: results.every((result) => result.status === 'passed') ? 'passed' : 'failed',
     runtimeType: options.runtimeType,
     profile: options.profile,
@@ -163,6 +166,6 @@ export async function runRuntimeSuite(options) {
     endedAt: new Date().toISOString(),
     cases: results,
   }
-  const paths = await writeFinalReport(options.reportRoot, report)
+  const paths = await writeFinalReport(options.reportRoot, report, { sensitiveValues })
   return { report, paths }
 }

@@ -37,19 +37,15 @@ export async function run(context, prompts) {
     if (close.accepted !== true) throw new Error('session/close was not accepted')
     await waitForEnded(context, state.sessionId)
     observer.close()
-    observer = await openSessionObserver(context, state.sessionId, firstEnded.seq)
-
-    const resumedFromIndex = observer.frames.length
     await postPrompt(context, state, prompts.closeAfter)
+    observer = await openSessionObserver(context, state.sessionId, firstEnded.seq)
     await waitForAgentComment(
       context,
       state,
       (content) => content === `BEFORE_CLOSE ${context.first} AFTER_CLOSE ${context.second}`,
       'after-close comment',
     )
-    await waitForSessionEvent(observer, state.sessionId, completedTurn, 'resumed turn', {
-      fromIndex: resumedFromIndex,
-    })
+    await waitForSessionEvent(observer, state.sessionId, completedTurn, 'resumed turn')
     await assertIdentityUnchanged(context, state, baseline)
     const sessions = await context.client.sessions({
       taskId: state.taskId,

@@ -34,6 +34,9 @@ dist/
     BeeCodeAI-Setup.exe
     macos-x64.zip
     macos-arm64.zip
+  acceptance/
+    beecodeai-runtime-test.tar.gz
+    beecodeai-runtime-test.audit.json
   app/
     prod.apk
     dev.apk
@@ -61,40 +64,34 @@ Windows：双击 `BeeCodeAI-Setup.exe`，安装完成后直接进入 BeeCodeAI �
 
 Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI`，由当前用户 Scheduled Task 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中的 BeeCodeAI 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-v6`。
 
-## 安装后验收
+## Runtime 标准测试
 
-安装完成后，在控制机运行验收入口；Windows 目标机只接收 Setup 与
-`daemon/desktop/src-tauri/windows/release-acceptance-controller.ps1`，不安装 Node.js、Bun、源码或
-`node_modules`。控制机通过 `BEECODEAI_WINDOWS_ACCEPTANCE_COMMAND` 指向一个 SSH/WinRM
-包装器；包装器把 Setup、可选旧版 Setup 和 controller 脚本传到 Win11，再把 JSON 请求转发给
-PowerShell，并只返回单个 JSON 结果：
+`build-all` 同时输出唯一的 controller-side `beecodeai-runtime-test` bundle；audit 文件把它与
+本次 Build ID、完整 Git SHA、SHA-256 和体积绑定。Linux 控制机解压该 bundle 并运行 Node.js
+24；目标 Windows/macOS/Linux Computer 不安装 Node.js、Bun、源码、依赖或考卷。
 
-```bash
-npm --prefix daemon run acceptance:release -- \
-  --manifest="$PWD/dist/daemon/manifest.json" \
-  --target=linux-x64 \
-  --installed-executable=/usr/local/bin/beecodeai \
-  --acceptance-env-file=/secure/acceptance.env
-```
-
-Linux 可用一个 canonical `--runtime=<type>` 按优先级对单个 Runtime 执行两轮完整生命周期；
-省略时仍要求 canonical manifest 全部 Runtime。单 Runtime 正式结果只证明该 Runtime，且必须
-绑定同一个最终制品，不能外推为完整 Runtime 支持矩阵。Windows 不接受该过滤参数。
-
-Windows 控制机命令示例（包装器负责 staging 请求中的制品并在 Win11 执行
-`release-acceptance-controller.ps1`）：
+正式环境由发布控制器在受控 tailnet 中部署同一次 `build-all` 的 Server artifact 和目标平台
+Daemon artifact，创建本轮 Computer 与 fixture Repo，并生成 `formal-target` manifest。SSH/WinRM
+只用于 staging、启动目标 supervisor、创建 fixture Repo 和最终清理，不参与逐题执行或故障注入。
 
 ```bash
-export BEECODEAI_WINDOWS_ACCEPTANCE_COMMAND='["./scripts/run-win11-acceptance"]'
-npm --prefix daemon run acceptance:release -- \
-  --manifest="$PWD/dist/daemon/manifest.json" \
-  --target=windows-x64 \
-  --acceptance-env-file=/secure/acceptance.env
+tar -xzf dist/acceptance/beecodeai-runtime-test.tar.gz -C /controller/runtime-test
+
+/controller/runtime-test/bin/beecodeai-runtime-test.mjs doctor \
+  --manifest=/controller/run/target.json \
+  --runtime=claude \
+  --env-file=/secure/provider.env
+
+/controller/runtime-test/bin/beecodeai-runtime-test.mjs verify \
+  --manifest=/controller/run/target.json \
+  --runtime=claude \
+  --profile=full \
+  --env-file=/secure/provider.env
 ```
 
-controller 会真实执行 clean install、同版重装、可选旧版升级、`BEECODEAI_INSTALL_FAIL_PHASE`
-失败注入回滚和卸载，并核对安装后的 Daemon/Desktop Build ID、Scheduled Task 定义、Task
-无限运行设置、Run/ARP 与用户数据 marker。`oldSetupPath` 和 `failurePhase` 必须由控制机包装器
-在 request 中显式提供；缺少 Win11 返回或返回非零时 acceptance fail closed。
-
-该入口不重新构建 Daemon。它先校验 bundle/binary SHA、安装文件 SHA、Build ID 与 Runtime manifest，并执行已安装二进制的 `beecodeai daemon verify-runtime --help`，确认 Runtime 合同验证 CLI 确实随制品发布；随后再用该二进制执行现有完整 production acceptance。Windows 验收由正式 `BeeCodeAI-Setup.exe` 驱动 clean install、升级/回滚和卸载；每个声明支持的平台必须分别保留成功报告；没有真机或 required Runtime 真 API 结果的平台保持未验证。
+`formal-target` manifest 记录 target、Computer、平台/架构、Server URL、控制机报告目录、目标
+fixture Repo 路径，以及 Server、Daemon、Verifier 三个制品 SHA。Runtime 可用性只认目标 Computer
+的正式 `computer/runtimeInfo`；Provider credential 留在控制机，通过正式 `modelProvider/create`
+配置。每次运行只证明一个 target、一个 Runtime 和一个 profile，不能跨制品、Git SHA、考卷或
+独立 run 拼接发布声明。完整 CLI、manifest 和六道考卷见
+[`deploy/acceptance/README.md`](../deploy/acceptance/README.md)。

@@ -95,6 +95,14 @@ export class ProductClient {
     return this.rpc('computer/status', { computerId })
   }
 
+  serverHealth() {
+    return this.rpc('server/health', {})
+  }
+
+  computer(computerId) {
+    return this.rpc('computer/get', { id: computerId })
+  }
+
   runtimeInfo(computerId) {
     return this.rpc('computer/runtimeInfo', { computerId })
   }

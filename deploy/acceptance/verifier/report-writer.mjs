@@ -10,6 +10,11 @@ function assertReport(report) {
     !report.suiteVersion ||
     typeof report.verifierRevision !== 'string' ||
     !report.verifierRevision ||
+    !report.target ||
+    typeof report.target !== 'object' ||
+    typeof report.target.mode !== 'string' ||
+    typeof report.target.targetId !== 'string' ||
+    !report.target.targetId ||
     !['passed', 'failed'].includes(report.status) ||
     typeof report.runtimeType !== 'string' ||
     !['quick', 'full'].includes(report.profile) ||
@@ -44,6 +49,7 @@ function renderMarkdown(report) {
     `- Result: **${report.status.toUpperCase()}**`,
     `- Runtime: \`${report.runtimeType}\``,
     `- Profile: \`${report.profile}\``,
+    `- Target: \`${report.target.targetId}\` (${report.target.mode})`,
     `- Verifier revision: \`${report.verifierRevision}\``,
     '',
     '| Case | Result | Duration |',
@@ -58,13 +64,13 @@ function renderMarkdown(report) {
   return `${lines.join('\n')}\n`
 }
 
-export async function writeFinalReport(reportRoot, report) {
+export async function writeFinalReport(reportRoot, report, { sensitiveValues = [] } = {}) {
   assertReport(report)
   const json = resolve(reportRoot, 'report.json')
   const markdown = resolve(reportRoot, 'report.md')
   await Promise.all([
-    writeJsonAtomic(json, report),
-    writeTextAtomic(markdown, renderMarkdown(report)),
+    writeJsonAtomic(json, report, { sensitiveValues }),
+    writeTextAtomic(markdown, renderMarkdown(report), { sensitiveValues }),
   ])
   return { json, markdown }
 }

@@ -12,6 +12,7 @@ test('atomically writes matching structured and readable final reports', async (
     schemaVersion: 1,
     suiteVersion: '1',
     verifierRevision: 'abc123',
+    target: { mode: 'local-source', targetId: 'run-1000' },
     status: 'failed',
     runtimeType: 'claude',
     profile: 'quick',
@@ -31,6 +32,7 @@ test('atomically writes matching structured and readable final reports', async (
       `- Result: **FAILED**\n` +
       `- Runtime: \`claude\`\n` +
       `- Profile: \`quick\`\n` +
+      `- Target: \`run-1000\` (local-source)\n` +
       `- Verifier revision: \`abc123\`\n\n` +
       `| Case | Result | Duration |\n` +
       `|---|---:|---:|\n` +
@@ -44,4 +46,32 @@ test('rejects an incomplete report instead of writing ambiguous output', async (
     writeFinalReport(reportRoot, { schemaVersion: 1, status: 'passed', cases: [] }),
     /report/i,
   )
+})
+
+test('redacts provider values embedded in report error text', async () => {
+  const report = {
+    schemaVersion: 1,
+    suiteVersion: '1',
+    verifierRevision: 'abc123',
+    target: { mode: 'local-source', targetId: 'run-1000' },
+    status: 'failed',
+    runtimeType: 'claude',
+    profile: 'quick',
+    startedAt: '2026-08-25T00:00:00.000Z',
+    endedAt: '2026-08-25T00:01:00.000Z',
+    cases: [
+      {
+        name: 'kickoff',
+        status: 'failed',
+        durationMs: 1000,
+        error: 'https://provider.invalid returned private-model',
+      },
+    ],
+  }
+
+  const paths = await writeFinalReport(reportRoot, report, {
+    sensitiveValues: ['https://provider.invalid', 'private-model'],
+  })
+  assert.doesNotMatch(await readFile(paths.json, 'utf8'), /provider\.invalid|private-model/)
+  assert.doesNotMatch(await readFile(paths.markdown, 'utf8'), /provider\.invalid|private-model/)
 })

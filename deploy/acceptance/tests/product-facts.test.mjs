@@ -34,4 +34,8 @@ test('requires replay to preserve every previously observed event exactly once a
   assert.doesNotThrow(() => assertReplayPrefix([...before, { sessionId: 1, seq: 6 }], before))
   assert.throws(() => assertReplayPrefix([before[1]], before), /replay/)
   assert.throws(() => assertReplayPrefix([before[0], before[0], before[1]], before), /replay/)
+  assert.throws(
+    () => assertReplayPrefix([...before, before[0]], before),
+    /duplicate Session event/,
+  )
 })

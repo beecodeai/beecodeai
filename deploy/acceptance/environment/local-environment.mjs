@@ -163,6 +163,7 @@ export async function startLocalAcceptanceEnvironment(
       daemonSupervisor.failure,
     ])
     return {
+      environmentId,
       network,
       computerId,
       root: layout.environmentRoot,

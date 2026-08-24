@@ -54,4 +54,8 @@ export function assertReplayPrefix(replayed, observed) {
   ) {
     throw new Error('Session event replay did not preserve the observed prefix')
   }
+  const eventKeys = replayed.map((event) => `${event.sessionId}:${event.seq}`)
+  if (new Set(eventKeys).size !== eventKeys.length) {
+    throw new Error('Session event replay contains a duplicate Session event')
+  }
 }

@@ -1,12 +1,17 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+	chmodSync,
 	closeSync,
+	cpSync,
 	createWriteStream,
 	mkdirSync,
 	openSync,
+	readFileSync,
 	readdirSync,
 	readSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -36,6 +41,10 @@ function run(command, args, options = {}) {
 	if (result.error) throw result.error;
 	if (result.status !== 0)
 		throw new Error(`${command} failed with exit code ${result.status}`);
+}
+
+function sha256(path) {
+	return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
 function validBuildId(value) {
@@ -211,4 +220,67 @@ export function buildApp(context) {
 	if (JSON.stringify(actual) !== JSON.stringify(["dev.apk", "prod.apk"])) {
 		throw new Error(`Unexpected Android output: ${actual.join(", ")}`);
 	}
+}
+
+export function packageRuntimeTestBundle(context) {
+	const sourceRoot = join(repoRoot, "deploy", "acceptance");
+	const outputDir = join(context.distDir, "acceptance");
+	const stagingRoot = join(context.distDir, ".acceptance-controller");
+	rmSync(outputDir, { recursive: true, force: true });
+	rmSync(stagingRoot, { recursive: true, force: true });
+	mkdirSync(outputDir, { recursive: true });
+	mkdirSync(stagingRoot, { recursive: true });
+	try {
+		for (const name of ["bin", "cli", "environment", "verifier"]) {
+			cpSync(join(sourceRoot, name), join(stagingRoot, name), { recursive: true });
+		}
+		for (const name of ["package.json", "package-lock.json"]) {
+			cpSync(join(sourceRoot, name), join(stagingRoot, name));
+		}
+		cpSync(
+			join(sourceRoot, "node_modules", "ws"),
+			join(stagingRoot, "node_modules", "ws"),
+			{ recursive: true },
+		);
+		chmodSync(join(stagingRoot, "bin", "beecodeai-runtime-test.mjs"), 0o755);
+		writeFileSync(
+			join(stagingRoot, "build-info.json"),
+			`${JSON.stringify(
+				{
+					schemaVersion: 1,
+					buildId: context.buildId,
+					gitSha: context.gitSha,
+				},
+				null,
+				2,
+			)}\n`,
+		);
+		const bundlePath = join(outputDir, "beecodeai-runtime-test.tar.gz");
+		run("tar", ["-czf", bundlePath, "-C", stagingRoot, "."]);
+		const auditPath = join(outputDir, "beecodeai-runtime-test.audit.json");
+		const stats = statSync(bundlePath);
+		writeFileSync(
+			auditPath,
+			`${JSON.stringify(
+				{
+					schemaVersion: 1,
+					buildId: context.buildId,
+					gitSha: context.gitSha,
+					entry: "bin/beecodeai-runtime-test.mjs",
+					file: "beecodeai-runtime-test.tar.gz",
+					sha256: sha256(bundlePath),
+					size: stats.size,
+				},
+				null,
+				2,
+			)}\n`,
+		);
+		return { bundlePath, auditPath };
+	} finally {
+		rmSync(stagingRoot, { recursive: true, force: true });
+	}
+}
+
+export function buildRuntimeTestBundle(context) {
+	return packageRuntimeTestBundle(context);
 }
