@@ -79,7 +79,7 @@ export async function runSteerActiveTurnScenario(
     },
     'active-turn input',
   )
-  await waitForDeliveredInputCompletion(options, 2, 2)
+  await waitForDeliveredInputCompletion(options, 2)
 
   const continuationToken = String(options.num + 1)
   await acceptedPrompt(
