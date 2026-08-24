@@ -11,14 +11,6 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
-import type {
-  AcceptanceCleanup,
-  AcceptanceEnvironment,
-  AcceptanceError,
-  AcceptanceOwnedResources,
-  AcceptanceSummary,
-  AcceptanceTarget,
-} from '../acceptance-contract.js'
 import { AGENT_RUNTIME_TYPES } from '../schemas/runtime-types.js'
 
 const id = (name = 'id') => integer(name).primaryKey().generatedByDefaultAsIdentity()
@@ -111,7 +103,6 @@ export const agents = pgTable(
     runtimeType: text('runtimeType').notNull(),
     builtinModel: text('builtinModel').notNull().default(''),
     order: integer('order'),
-    acceptanceRunId: integer('acceptanceRunId'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
@@ -120,9 +111,6 @@ export const agents = pgTable(
     check('agents_runtimeType', sql`${table.runtimeType} IN (${runtimeTypesSql})`),
     caseInsensitiveName('idx_agents_name', table.name),
     index('idx_agents_computerId').on(table.computerId),
-    index('idx_agents_acceptanceRunId')
-      .on(table.acceptanceRunId)
-      .where(sql`${table.acceptanceRunId} IS NOT NULL`),
   ],
 )
 
@@ -313,68 +301,6 @@ export const sessions = pgTable(
       .on(table.taskId, table.agentId)
       .where(sql`${table.desiredState} = 'active'`),
     index('idx_sessions_computerId').on(table.computerId),
-  ],
-)
-
-export const acceptanceRuns = pgTable(
-  'acceptanceRuns',
-  {
-    id: id(),
-    profile: text('profile').notNull(),
-    rounds: integer('rounds').notNull(),
-    targets: jsonb('targets').$type<AcceptanceTarget[]>().notNull(),
-    status: text('status').notNull(),
-    environment: jsonb('environment').$type<AcceptanceEnvironment>().notNull(),
-    ownedResources: jsonb('ownedResources').$type<AcceptanceOwnedResources>().notNull(),
-    summary: jsonb('summary').$type<AcceptanceSummary>().notNull(),
-    cleanup: jsonb('cleanup').$type<AcceptanceCleanup>().notNull(),
-    error: jsonb('error').$type<AcceptanceError>(),
-    createdAt: timestamp('createdAt').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-    startedAt: timestamp('startedAt'),
-    cancelRequestedAt: timestamp('cancelRequestedAt'),
-    cleanupStartedAt: timestamp('cleanupStartedAt'),
-    completedAt: timestamp('completedAt'),
-    detailPrunedAt: timestamp('detailPrunedAt'),
-  },
-  (table) => [
-    uniqueIndex('idx_acceptanceRuns_single_active')
-      .on(sql`(1)`)
-      .where(sql`${table.status} IN ('queued','running','cancelling','cleanup_pending')`),
-    index('idx_acceptanceRuns_history').on(table.createdAt.desc(), table.id.desc()),
-  ],
-)
-
-export const acceptanceCases = pgTable(
-  'acceptanceCases',
-  {
-    id: id(),
-    runId: integer('runId').notNull(),
-    scope: text('scope').notNull(),
-    scenario: text('scenario').notNull(),
-    status: text('status').notNull(),
-    targetIndex: integer('targetIndex'),
-    round: integer('round'),
-    computerId: integer('computerId'),
-    representativeTargetIndex: integer('representativeTargetIndex'),
-    prompt: text('prompt').notNull(),
-    evidence: jsonb('evidence').$type<unknown>(),
-    error: jsonb('error').$type<AcceptanceError>(),
-    taskId: integer('taskId'),
-    sessionId: integer('sessionId'),
-    createdAt: timestamp('createdAt').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-    startedAt: timestamp('startedAt'),
-    completedAt: timestamp('completedAt'),
-  },
-  (table) => [
-    uniqueIndex('idx_acceptanceCases_target_key')
-      .on(table.runId, table.targetIndex, table.round, table.scenario)
-      .where(sql`${table.scope} = 'target'`),
-    uniqueIndex('idx_acceptanceCases_computer_key')
-      .on(table.runId, table.computerId, table.scenario)
-      .where(sql`${table.scope} = 'computer'`),
-    index('idx_acceptanceCases_runId_id').on(table.runId, table.id),
   ],
 )
 

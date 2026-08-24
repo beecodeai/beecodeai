@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Methods } from '../src/protocol'
 import { createRouter } from '../src/router-setup'
 
@@ -56,14 +56,29 @@ const FORBIDDEN_PRODUCTION_IMPORTS = [
 ]
 
 describe('daemon ownership cutover', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
   it('exposes exactly the final daemon execution route allowlist', () => {
     const methods = Object.values(Methods)
       .flatMap((module) => Object.values(module))
       .sort()
     expect(methods).toEqual(FINAL_ROUTE_MANIFEST)
 
-    const router = createRouter()
-    expect(router.list()).toEqual(FINAL_ROUTE_MANIFEST)
+    const ordinaryRoutes = FINAL_ROUTE_MANIFEST.filter(
+      (method) => !method.startsWith('daemon/acceptance/'),
+    )
+    expect(createRouter().list()).toEqual(ordinaryRoutes)
+
+    vi.stubEnv('BEECODEAI_ENV', 'acceptance')
+    expect(
+      createRouter({
+        acceptanceOperations: {
+          getIdentity: () => ({ computerId: 1, daemonInstanceId: 'instance-1' }),
+          terminateWorker: async (sessionId) => ({ sessionId, instanceId: 'worker-1' }),
+          scheduleAbnormalExit: () => {},
+        },
+      }).list(),
+    ).toEqual(FINAL_ROUTE_MANIFEST)
   })
 
   it('does not import center business handlers from the production router', () => {

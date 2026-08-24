@@ -1,4 +1,4 @@
-import { registerAcceptanceRoutes } from './acceptance-routes.js'
+import { registerAcceptanceFaultRoutes } from './acceptance-fault-routes.js'
 import { registerAgentRoutes } from './agent-routes.js'
 import { registerAttachmentRoutes } from './attachment-routes.js'
 import { registerCollectionRoutes } from './collection-routes.js'
@@ -22,7 +22,6 @@ import { registerWorkflowRoutes } from './workflow-routes.js'
 export function registerBusinessRoutes(register: (method: string, handler: RpcHandler) => void) {
   for (const add of [
     registerComputerRoutes,
-    registerAcceptanceRoutes,
     registerDaemonContextRoutes,
     registerDaemonStatusRoutes,
     registerAgentRoutes,
@@ -43,4 +42,5 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerWorkfileRoutes,
   ])
     add(register)
+  if (process.env.BEECODEAI_SERVER_ENV === 'acceptance') registerAcceptanceFaultRoutes(register)
 }

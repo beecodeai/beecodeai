@@ -1,4 +1,5 @@
 import type { ComputerConfigRead } from './computer/config'
+import { getEnv } from './env-config'
 import { type AcceptanceOperations, createAcceptanceHandlers } from './handlers/acceptance'
 import { createComputerHealthHandler } from './handlers/computer'
 import { handleDaemonResource } from './handlers/daemon-resource'
@@ -53,14 +54,11 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
     ),
   )
 
-  const acceptance = options.acceptanceOperations
-    ? createAcceptanceHandlers(options.acceptanceOperations)
-    : {
-        terminateWorker: unavailable('acceptance Worker termination'),
-        terminateSelf: unavailable('acceptance Daemon termination'),
-      }
-  router.register(Methods.acceptance.terminateWorker, acceptance.terminateWorker)
-  router.register(Methods.acceptance.terminateSelf, acceptance.terminateSelf)
+  if (getEnv() === 'acceptance' && options.acceptanceOperations) {
+    const acceptance = createAcceptanceHandlers(options.acceptanceOperations)
+    router.register(Methods.acceptance.terminateWorker, acceptance.terminateWorker)
+    router.register(Methods.acceptance.terminateSelf, acceptance.terminateSelf)
+  }
 
   const session = options.sessionManager
     ? createDaemonSessionHandlers(options.sessionManager)

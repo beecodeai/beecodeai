@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { BeeCodeAIServer } from '../../src/server.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
@@ -12,6 +12,8 @@ const assetBytes = Buffer.from('console.log("static-exact-bytes")\n')
 let server: BeeCodeAIServer
 let base = ''
 let target: TestDatabase
+
+afterEach(() => vi.unstubAllEnvs())
 
 beforeAll(async () => {
   target = await createTestDatabase('static_web')
@@ -133,4 +135,39 @@ it('rejects a configured Web root without index.html before listening', async ()
   if (outcome === 'started') await invalid.stop()
   expect(outcome).toBeInstanceOf(Error)
   expect((outcome as Error).message).toContain('index.html')
+})
+
+it('serves an explicit environment Web root in acceptance', async () => {
+  vi.stubEnv('BEECODEAI_SERVER_ENV', 'acceptance')
+  vi.stubEnv('BEECODEAI_SERVER_WEB_ROOT', webRoot)
+  const acceptanceServer = new BeeCodeAIServer({
+    databaseUrl: target.appUrl,
+    attachmentDir: join(root, 'acceptance-attachments'),
+    host: '127.0.0.1',
+    port: 0,
+  })
+
+  const address = await acceptanceServer.start()
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('BeeCodeAI Web')
+  } finally {
+    await acceptanceServer.stop()
+  }
+})
+
+it('keeps constructor Web root ahead of the environment root', async () => {
+  vi.stubEnv('BEECODEAI_SERVER_ENV', 'acceptance')
+  vi.stubEnv('BEECODEAI_SERVER_WEB_ROOT', join(root, 'missing-environment-web'))
+  const configuredServer = new BeeCodeAIServer({
+    databaseUrl: target.appUrl,
+    attachmentDir: join(root, 'configured-attachments'),
+    host: '127.0.0.1',
+    port: 0,
+    webRoot,
+  })
+
+  await expect(configuredServer.start()).resolves.toMatchObject({ port: expect.any(Number) })
+  await configuredServer.stop()
 })

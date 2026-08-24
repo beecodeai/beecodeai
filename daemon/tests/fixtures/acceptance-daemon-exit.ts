@@ -5,10 +5,12 @@ import { SessionRegistry } from '../../src/session/registry'
 import { DaemonTransport } from '../../src/transport/daemon-transport'
 
 const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+process.env.BEECODEAI_ENV = 'acceptance'
 const app = buildApp({
   registry,
   router: createRouter({
     acceptanceOperations: {
+      getIdentity: () => ({ computerId: 41, daemonInstanceId: 'daemon-instance-1' }),
       terminateWorker: async () => {
         throw new Error('not used by this fixture')
       },

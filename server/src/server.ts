@@ -38,7 +38,9 @@ export class BeeCodeAIServer {
   async start(): Promise<{ host: string; port: number }> {
     if (this.httpServer) throw new Error('ServerAlreadyStarted')
     const webRoot =
-      this.config.webRoot ?? (process.env.BEECODEAI_SERVER_ENV === 'prod' ? '/app/web' : undefined)
+      this.config.webRoot ??
+      process.env.BEECODEAI_SERVER_WEB_ROOT ??
+      (process.env.BEECODEAI_SERVER_ENV === 'prod' ? '/app/web' : undefined)
     if (webRoot) validateWebRoot(webRoot)
     this.database = await openDatabase(this.config.databaseUrl)
     await ensureSystemTestRepo(this.database.orm)
@@ -89,11 +91,9 @@ export class BeeCodeAIServer {
     this.dependencies = dependencies
     try {
       await dependencies.computerReachability.start()
-      await dependencies.acceptanceEngine.recoverForStartup()
     } catch (error) {
       this.dependencies = null
       await dependencies.computerReachability.stop()
-      await dependencies.acceptanceEngine.stop()
       await this.database.close()
       this.database = null
       throw error
@@ -124,15 +124,12 @@ export class BeeCodeAIServer {
       this.dependencies = null
       await dependencies.computerReachability.stop()
       await dependencies.search.stop()
-      await dependencies.acceptanceEngine.stop()
-      await dependencies.search.stop()
       await this.database?.close()
       this.database = null
       throw error
     }
     const address = httpServer.address()
     if (!address || typeof address === 'string') throw new Error('ServerAddressUnavailable')
-    dependencies.acceptanceProductClient.bindBaseUrl(listenerBaseUrl(address.address, address.port))
     await dependencies.coordinator.startup()
     await dependencies.search.start()
     dependencies.scheduler.start()
@@ -156,8 +153,6 @@ export class BeeCodeAIServer {
     await this.dependencies?.cleaner.stop()
     await this.dependencies?.computerReachability.stop()
     await this.dependencies?.search.stop()
-    await this.dependencies?.acceptanceEngine.stop()
-    await this.dependencies?.search.stop()
     await this.closeWebSocket?.()
     this.closeWebSocket = null
     if (server)
@@ -169,13 +164,6 @@ export class BeeCodeAIServer {
     await this.database?.close()
     this.database = null
   }
-}
-
-function listenerBaseUrl(address: string, port: number): string {
-  if (address === '0.0.0.0') return `http://127.0.0.1:${port}`
-  if (address === '::') return `http://[::1]:${port}`
-  const host = address.includes(':') ? `[${address}]` : address
-  return `http://${host}:${port}`
 }
 
 function integerEnv(name: string, fallback: number, positive = true): number {

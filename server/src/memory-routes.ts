@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, sql } from './business-shared.js'
 import { agents } from './db/schema.js'
@@ -87,7 +87,7 @@ async function assertPublicAgentOwner(
   const [agent] = await sql(ctx)
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.id, input.agentId), isNull(agents.acceptanceRunId)))
+    .where(eq(agents.id, input.agentId))
     .limit(1)
   if (!agent)
     throw new RpcError('ObjectNotFound', 'Agent not found', {
