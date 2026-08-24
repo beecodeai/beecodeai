@@ -5,6 +5,7 @@ const requiredStringFields = [
   'environmentId',
   'environmentRoot',
   'reportRoot',
+  'fixtureRepoRoot',
   'serverUrl',
   'daemonUrl',
   'webappUrl',

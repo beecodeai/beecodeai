@@ -89,6 +89,7 @@ describe('Computer SDK HTTP contract', () => {
       {
         ok: true,
         computerId: 31,
+        instanceId: '11111111-1111-4111-8111-111111111111',
         buildId: '20260816051456-6a335a4155d9',
       },
     ],
@@ -199,9 +200,11 @@ describe('Computer SDK HTTP contract', () => {
     { online: true },
     { ok: true },
     { ok: true, computerId: 32 },
+    { ok: true, computerId: 31 },
     {
       ok: true,
       computerId: 31,
+      instanceId: '11111111-1111-4111-8111-111111111111',
       buildId: '20260230051456-6a335a4155d9',
     },
   ])('rejects a non-canonical computer/status success body: %j', async (response) => {

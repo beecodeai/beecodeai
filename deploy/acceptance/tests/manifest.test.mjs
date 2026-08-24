@@ -15,6 +15,7 @@ function validManifest() {
     environmentId: 'runtime-test-1234',
     environmentRoot: resolve('tmp/runtime-test/environments/runtime-test-1234'),
     reportRoot: resolve('tmp/runtime-test/reports/runtime-test-1234'),
+    fixtureRepoRoot: resolve('tmp/runtime-test/environments/runtime-test-1234/fixture-repo'),
     serverUrl: 'http://127.0.0.1:41001',
     daemonUrl: 'http://127.0.0.1:41002',
     webappUrl: 'http://127.0.0.1:41003',
@@ -43,4 +44,8 @@ test('rejects unknown schema versions and non-loopback local URLs', async () => 
     `${JSON.stringify({ ...validManifest(), serverUrl: 'http://192.0.2.10:41001' })}\n`,
   )
   await assert.rejects(readEnvironmentManifest(manifestPath), /loopback/)
+
+  const { fixtureRepoRoot: _fixtureRepoRoot, ...missingFixture } = validManifest()
+  await writeFile(manifestPath, `${JSON.stringify(missingFixture)}\n`)
+  await assert.rejects(readEnvironmentManifest(manifestPath), /fixtureRepoRoot/)
 })

@@ -211,6 +211,7 @@ it('forwards the target Daemon buildId and rejects a malformed one', async () =>
   expect(status.body).toEqual({
     ok: true,
     computerId: 1,
+    instanceId: INSTANCE_ID,
     buildId: '20260816051456-6a335a4155d9',
   })
 

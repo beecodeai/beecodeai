@@ -47,3 +47,53 @@ test('downloads a canonical Workfile reference through Server', async () => {
   assert.equal(await client.readWorkfile('mention://workfile/4/9.txt'), 'FILE 4321')
   await assert.rejects(client.readWorkfile('file:///tmp/result.txt'), /Workfile reference/)
 })
+
+test('exposes the canonical product operations used by the Runtime suite', async () => {
+  const calls = []
+  const client = new ProductClient({
+    serverUrl: 'http://127.0.0.1:41001',
+    fetchImpl: async (url, init) => {
+      calls.push([url, JSON.parse(init.body)])
+      return Response.json({ ok: true })
+    },
+  })
+
+  await client.createProvider({ name: 'p', env: { TOKEN: 'secret' } })
+  await client.createAgent({ name: 'a', computerId: 2, runtimeType: 'claude', providerId: 3 })
+  await client.createRepo({ name: 'r', computerId: 2, localPath: '/repo' })
+  await client.createTask({ repoId: 4, title: 't' })
+  await client.createComment({ taskId: 5, content: 'prompt' })
+  await client.taskEvents(5, 7)
+  await client.sessions({ taskId: 5, agentId: 6 })
+  await client.session(8)
+  await client.sessionStatus(8)
+  await client.interruptSession(8)
+  await client.closeSession(8)
+  await client.computerStatus(2)
+  await client.runtimeInfo(2)
+
+  assert.deepEqual(
+    calls.map(([url, body]) => [url.split('/api/')[1], body]),
+    [
+      ['modelProvider/create', { name: 'p', env: { TOKEN: 'secret' } }],
+      [
+        'agent/create',
+        { name: 'a', computerId: 2, runtimeType: 'claude', providerId: 3 },
+      ],
+      [
+        'repo/create',
+        { name: 'r', repoType: 'local_path', computerId: 2, localPath: '/repo' },
+      ],
+      ['task/create', { repoId: 4, title: 't' }],
+      ['comment/create', { taskId: 5, content: 'prompt' }],
+      ['task/getEvents', { taskId: 5, afterEventId: 7 }],
+      ['session/list', { taskId: 5, agentId: 6 }],
+      ['session/get', { sessionId: 8 }],
+      ['session/status', { sessionId: 8 }],
+      ['session/interrupt', { sessionId: 8 }],
+      ['session/close', { sessionId: 8 }],
+      ['computer/status', { computerId: 2 }],
+      ['computer/runtimeInfo', { computerId: 2 }],
+    ],
+  )
+})

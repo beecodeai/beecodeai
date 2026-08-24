@@ -120,6 +120,7 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
   return {
     ok: result.ok,
     computerId: result.computerId,
+    instanceId: result.instanceId,
     ...(result.buildId ? { buildId: result.buildId } : {}),
   }
 }

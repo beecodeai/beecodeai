@@ -127,6 +127,7 @@ export async function startLocalAcceptanceEnvironment(
         environmentId,
         environmentRoot: layout.environmentRoot,
         reportRoot: layout.reportRoot,
+        fixtureRepoRoot: layout.fixtureRepoRoot,
         serverUrl: network.serverUrl,
         daemonUrl: network.daemonUrl,
         webappUrl: network.webappUrl,

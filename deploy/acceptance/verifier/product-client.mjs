@@ -40,6 +40,63 @@ export class ProductClient {
     return this.rpc('acceptance/terminateDaemon', params, { dangerous: true })
   }
 
+  createProvider(params) {
+    return this.rpc('modelProvider/create', params)
+  }
+
+  createAgent(params) {
+    return this.rpc('agent/create', params)
+  }
+
+  createRepo({ name, computerId, localPath }) {
+    return this.rpc('repo/create', {
+      name,
+      repoType: 'local_path',
+      computerId,
+      localPath,
+    })
+  }
+
+  createTask(params) {
+    return this.rpc('task/create', params)
+  }
+
+  createComment(params) {
+    return this.rpc('comment/create', params)
+  }
+
+  taskEvents(taskId, afterEventId = 0) {
+    return this.rpc('task/getEvents', { taskId, afterEventId })
+  }
+
+  sessions(params) {
+    return this.rpc('session/list', params)
+  }
+
+  session(sessionId) {
+    return this.rpc('session/get', { sessionId })
+  }
+
+  sessionStatus(sessionId) {
+    return this.rpc('session/status', { sessionId })
+  }
+
+  interruptSession(sessionId) {
+    return this.rpc('session/interrupt', { sessionId })
+  }
+
+  closeSession(sessionId) {
+    return this.rpc('session/close', { sessionId })
+  }
+
+  computerStatus(computerId) {
+    return this.rpc('computer/status', { computerId })
+  }
+
+  runtimeInfo(computerId) {
+    return this.rpc('computer/runtimeInfo', { computerId })
+  }
+
   async readWorkfile(reference) {
     const match = /^mention:\/\/workfile\/(\d+)\/(\d+\.[a-z0-9]+)$/.exec(reference)
     if (!match) throw new Error('Workfile reference is not canonical')

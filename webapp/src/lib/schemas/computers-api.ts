@@ -32,6 +32,7 @@ export const ComputerStatusSchema = z
   .object({
     ok: z.literal(true),
     computerId: z.number().int().positive().safe(),
+    instanceId: z.string().min(1),
     buildId: BuildIdSchema.optional(),
   })
   .strict()
