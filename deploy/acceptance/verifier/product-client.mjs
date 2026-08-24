@@ -27,7 +27,9 @@ export class ProductClient {
     if (!response.ok) {
       const code = typeof body?.code === 'string' ? body.code : 'HttpError'
       const message = typeof body?.message === 'string' ? body.message : `HTTP ${response.status}`
-      throw new Error(`${code}: ${message}`)
+      const error = new Error(`${code}: ${message}`)
+      error.code = code
+      throw error
     }
     return body
   }

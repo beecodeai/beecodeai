@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { waitForSession } from '../verifier/scenario-support.mjs'
+
+test('waits through Message Store creation and preparing status until Runtime is ready', async () => {
+  const statusReads = []
+  const statusResults = [
+    Object.assign(new Error('MessageStoreNotFound: Message Store not found: 9'), {
+      code: 'MessageStoreNotFound',
+    }),
+    { sessionId: 9, runtimePresent: false, lastStatus: 'preparing', checkpoint: null },
+    {
+      sessionId: 9,
+      runtimePresent: true,
+      lastStatus: 'idle',
+      checkpoint: {
+        taskId: 3,
+        agentId: 4,
+        runtimeType: 'claude',
+        runtimeSessionId: 'runtime-9',
+      },
+    },
+  ]
+  const context = {
+    agentId: 4,
+    runtimeType: 'claude',
+    client: {
+      sessions: async () => ({ items: [{ id: 9 }] }),
+      sessionStatus: async (sessionId) => {
+        statusReads.push(sessionId)
+        const result = statusResults.shift()
+        if (result instanceof Error) throw result
+        return result
+      },
+    },
+  }
+  const state = { taskId: 3 }
+
+  const session = await waitForSession(context, state, { intervalMs: 1 })
+
+  assert.deepEqual(session, { id: 9 })
+  assert.equal(state.sessionId, 9)
+  assert.deepEqual(statusReads, [9, 9, 9])
+})
+
+test('does not hide a non-readiness session/status failure', async () => {
+  const context = {
+    agentId: 4,
+    runtimeType: 'claude',
+    client: {
+      sessions: async () => ({ items: [{ id: 9 }] }),
+      sessionStatus: async () => {
+        throw Object.assign(new Error('ComputerOffline: target disappeared'), {
+          code: 'ComputerOffline',
+        })
+      },
+    },
+  }
+
+  await assert.rejects(
+    waitForSession(context, { taskId: 3 }, { intervalMs: 1 }),
+    /ComputerOffline/,
+  )
+})

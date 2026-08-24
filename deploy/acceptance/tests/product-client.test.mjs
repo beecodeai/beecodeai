@@ -35,6 +35,22 @@ test('never retries a dangerous acceptance control call', async () => {
   assert.equal(calls, 1)
 })
 
+test('preserves the canonical RPC error code for readiness decisions', async () => {
+  const client = new ProductClient({
+    serverUrl: 'http://127.0.0.1:41001',
+    fetchImpl: async () =>
+      Response.json(
+        { code: 'MessageStoreNotFound', message: 'Message Store not found: 9' },
+        { status: 404 },
+      ),
+  })
+
+  const error = await client.sessionStatus(9).catch((caught) => caught)
+
+  assert.equal(error.code, 'MessageStoreNotFound')
+  assert.match(error.message, /Message Store not found/)
+})
+
 test('downloads a canonical Workfile reference through Server', async () => {
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',

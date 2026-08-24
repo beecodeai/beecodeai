@@ -22,7 +22,7 @@ export async function postPrompt(context, state, prompt) {
   return event
 }
 
-export async function waitForSession(context, state) {
+export async function waitForSession(context, state, waitOptions = {}) {
   const row = await waitForProductFact(
     async () => {
       const response = await context.client.sessions({
@@ -37,6 +37,28 @@ export async function waitForSession(context, state) {
   )
   if (!Number.isSafeInteger(row.id)) throw new Error('Session has no canonical id')
   state.sessionId = row.id
+  await waitForProductFact(
+    async () => {
+      let status
+      try {
+        status = await context.client.sessionStatus(row.id)
+      } catch (error) {
+        if (error?.code === 'MessageStoreNotFound') return undefined
+        throw error
+      }
+      if (
+        status?.runtimePresent === false &&
+        (status.lastStatus === 'preparing' || status.lastStatus === 'not_running')
+      ) {
+        return undefined
+      }
+      if (status?.runtimePresent !== true || !isRecord(status.checkpoint)) {
+        throw new Error(`Runtime Session became unavailable before readiness: ${status?.lastStatus}`)
+      }
+      return status
+    },
+    { label: 'Runtime Session readiness', ...waitOptions },
+  )
   return row
 }
 
