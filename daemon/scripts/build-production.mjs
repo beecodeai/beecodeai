@@ -81,6 +81,7 @@ const forbiddenBinaryStrings = [
 
 const requiredInputs = [
   'src/cli/index.ts',
+  'src/services/system-prompt.md',
   'src/runtime/worker/worker-entry.ts',
   'src/runtime/worker/worker-gate-entry.ts',
   'src/runtime/claude/worker-adapter.ts',
