@@ -41,4 +41,23 @@ describe('pr CLI', () => {
     expect(result.exitCode).toBe(1)
     expect(result.stdout).toContain('未合并')
   })
+
+  it('renders the canonical change summary in human-readable PR views', async () => {
+    const { result } = await runWithJsonResponse(
+      ['pr', 'view', '--url', 'https://github.com/acme/app/pull/12'],
+      {
+        title: 'PR',
+        changeSummary: {
+          commitCount: 2,
+          changedFileCount: 5,
+          deletedFileCount: 1,
+          addedLineCount: 72,
+          deletedLineCount: 9,
+        },
+      },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('变更: 2 提交 · 5 文件（删除 1） · +72 / -9 行')
+  })
 })

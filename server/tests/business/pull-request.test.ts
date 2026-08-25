@@ -28,6 +28,13 @@ const snapshot = () => ({
   mergeable: !merged,
   mergeState: merged ? 'terminal' : 'mergeable',
   mergeConditions: [],
+  changeSummary: {
+    commitCount: 2,
+    changedFileCount: 5,
+    deletedFileCount: 1,
+    addedLineCount: 72,
+    deletedLineCount: 9,
+  },
 })
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'pull-request-'))

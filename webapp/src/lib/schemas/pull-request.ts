@@ -13,6 +13,14 @@ export interface PullRequestMergeCondition {
   action?: 'update' | 'fix_ci' | 'resolve_conflict' | 'handle'
 }
 
+export interface PullRequestChangeSummary {
+  commitCount: number
+  changedFileCount: number
+  deletedFileCount: number
+  addedLineCount: number
+  deletedLineCount: number
+}
+
 export interface PullRequestSnapshot {
   title: string
   state: 'open' | 'closed' | 'merged'
@@ -24,6 +32,7 @@ export interface PullRequestSnapshot {
   mergeable: boolean
   mergeState: PullRequestMergeState
   mergeConditions: PullRequestMergeCondition[]
+  changeSummary: PullRequestChangeSummary
   lastRefreshedAt: number
 }
 

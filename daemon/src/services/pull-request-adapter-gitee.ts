@@ -16,6 +16,7 @@ import {
   objectValue,
   parseCommandJson,
   requiredBoolean,
+  requiredNonNegativeInteger,
   requiredState,
   requiredString,
   requiredTimestamp,
@@ -76,6 +77,7 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
         behind,
         comparisonAvailable: comparison.available,
       }),
+      changeSummary: await this.changeSummary(binary, identity, baseSha, headSha),
     }
   }
 
@@ -143,6 +145,48 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
 
   private requireBinary(): PullRequestCliTool {
     return 'mcporter'
+  }
+
+  private async changeSummary(
+    binary: PullRequestCliTool,
+    identity: { owner: string; repo: string },
+    baseSha: string,
+    headSha: string,
+  ): Promise<PullRequestSnapshot['changeSummary']> {
+    const comparison = parseGiteeCommandJson(
+      await this.dependencies.command(
+        binary,
+        mcporterArgs('gitee.compare_branches_tags', {
+          ...identity,
+          base: baseSha,
+          head: headSha,
+        }),
+      ),
+    )
+    if (comparison.truncated !== false)
+      invalidRequiredField('Gitee complete comparison', comparison)
+    if (!Array.isArray(comparison.commits))
+      invalidRequiredField('Gitee comparison commits', comparison.commits)
+    if (!Array.isArray(comparison.files))
+      invalidRequiredField('Gitee comparison files', comparison.files)
+    let deletedFileCount = 0
+    let addedLineCount = 0
+    let deletedLineCount = 0
+    for (const file of comparison.files) {
+      const entry = objectValue(file)
+      const status = entry?.status
+      if (typeof status !== 'string') invalidRequiredField('Gitee diff file status', status)
+      if (status === 'removed') deletedFileCount += 1
+      addedLineCount += requiredNonNegativeInteger(entry?.additions, 'Gitee diff file additions')
+      deletedLineCount += requiredNonNegativeInteger(entry?.deletions, 'Gitee diff file deletions')
+    }
+    return {
+      commitCount: comparison.commits.length,
+      changedFileCount: comparison.files.length,
+      deletedFileCount,
+      addedLineCount,
+      deletedLineCount,
+    }
   }
 }
 

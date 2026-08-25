@@ -88,6 +88,13 @@ function snapshotDto(snapshot: z.infer<typeof pullRequestSnapshot>, lastRefreshe
       ...(condition.url === undefined ? {} : { url: condition.url }),
       ...(condition.action === undefined ? {} : { action: condition.action }),
     })),
+    changeSummary: {
+      commitCount: snapshot.changeSummary.commitCount,
+      changedFileCount: snapshot.changeSummary.changedFileCount,
+      deletedFileCount: snapshot.changeSummary.deletedFileCount,
+      addedLineCount: snapshot.changeSummary.addedLineCount,
+      deletedLineCount: snapshot.changeSummary.deletedLineCount,
+    },
     lastRefreshedAt,
   }
 }

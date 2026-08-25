@@ -14,7 +14,9 @@ import {
   normalizeText,
   objectString,
   parseCommandJson,
+  parseCommandJsonArray,
   requiredBoolean,
+  requiredNonNegativeInteger,
   requiredState,
   requiredString,
   requiredTimestamp,
@@ -94,6 +96,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
         mergeable: decision.mergeable,
         mergeState: decision.mergeState,
       }),
+      changeSummary: await this.changeSummary(binary, ref),
     }
   }
 
@@ -108,6 +111,47 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
 
   private requireBinary(): PullRequestCliTool {
     return 'gh'
+  }
+
+  private async changeSummary(
+    binary: PullRequestCliTool,
+    ref: ResolvedPullRequestUrl,
+  ): Promise<PullRequestSnapshot['changeSummary']> {
+    const detail = parseCommandJson(
+      await this.dependencies.command(binary, [
+        'api',
+        `repos/${ref.repositoryPath}/pulls/${ref.number}`,
+      ]),
+    )
+    return {
+      commitCount: requiredNonNegativeInteger(detail.commits, 'GitHub commits'),
+      changedFileCount: requiredNonNegativeInteger(detail.changed_files, 'GitHub changed_files'),
+      deletedFileCount: await this.deletedFileCount(binary, ref),
+      addedLineCount: requiredNonNegativeInteger(detail.additions, 'GitHub additions'),
+      deletedLineCount: requiredNonNegativeInteger(detail.deletions, 'GitHub deletions'),
+    }
+  }
+
+  private async deletedFileCount(
+    binary: PullRequestCliTool,
+    ref: ResolvedPullRequestUrl,
+  ): Promise<number> {
+    let count = 0
+    for (let page = 1; ; page += 1) {
+      const files = parseCommandJsonArray(
+        await this.dependencies.command(binary, [
+          'api',
+          `repos/${ref.repositoryPath}/pulls/${ref.number}/files?per_page=100&page=${page}`,
+        ]),
+      )
+      for (const file of files) {
+        const status =
+          file && typeof file === 'object' ? (file as Record<string, unknown>).status : undefined
+        if (typeof status !== 'string') invalidRequiredField('GitHub file status', status)
+        if (status === 'removed') count += 1
+      }
+      if (files.length < 100) return count
+    }
   }
 }
 

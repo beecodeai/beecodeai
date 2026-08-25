@@ -9,6 +9,13 @@ const mergeCondition = strict({
   url: z.url().optional(),
   action: z.enum(['update', 'fix_ci', 'resolve_conflict', 'handle']).optional(),
 })
+const changeSummary = strict({
+  commitCount: z.number().int().nonnegative(),
+  changedFileCount: z.number().int().nonnegative(),
+  deletedFileCount: z.number().int().nonnegative(),
+  addedLineCount: z.number().int().nonnegative(),
+  deletedLineCount: z.number().int().nonnegative(),
+})
 const snapshotBase = strict({
   title: z.string().min(1),
   state: z.enum(['open', 'closed', 'merged']),
@@ -20,6 +27,7 @@ const snapshotBase = strict({
   mergeable: z.boolean(),
   mergeState: z.enum(['mergeable', 'checking', 'blocked', 'conflict', 'unknown', 'terminal']),
   mergeConditions: z.array(mergeCondition),
+  changeSummary,
 })
 export const pullRequestSnapshot = snapshotBase.superRefine((s, ctx) => {
   if (s.mergeable !== (s.state === 'open' && s.mergeState === 'mergeable'))
