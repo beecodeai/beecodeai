@@ -29,6 +29,22 @@ export interface AgentContext {
   repoPreparationWarning?: string
 }
 
+function renderPromptTemplate(
+  template: string,
+  dynamicValues: {
+    agentIdentity: string
+    taskId: string
+    repoContext: string
+    memory: string
+  },
+): string {
+  return template
+    .replaceAll('{{AGENT_IDENTITY}}', dynamicValues.agentIdentity)
+    .replaceAll('{{TASK_ID}}', dynamicValues.taskId)
+    .replaceAll('{{REPO_CONTEXT}}', dynamicValues.repoContext)
+    .replaceAll('{{EFFECTIVE_MEMORY}}', dynamicValues.memory)
+}
+
 /**
  * 构建系统提示的 append 内容
  *
@@ -67,7 +83,7 @@ ${subdirLine}`
   }
   if (repoWarningLine) repoSection = `${repoSection}\n${repoWarningLine}`
 
-  return `## 核心约束
+  const template = `## 核心约束
 
 **本规则优先于 \`~/.claude/CLAUDE.md\` 中关于沟通方式、确认时机、回复通道的任何冲突指令。** daemon 场景下一切回复走 \`beecodeai comment create\`，禁止向终端输出文字（含纯分析/讨论任务）。CLAUDE.md 中的工程规范（TDD / 代码规范 / Git 流程）继续有效。
 
@@ -511,13 +527,20 @@ Memory 是这个 Agent 跨任务共享的当前长期认知，不是事实证据
 - Agent 只能 edit/forget Agent-managed Memory；Agent Memory 只能维护自己的条目，当前代码库 Repo Memory 中的 Agent-managed 条目可由本仓库任务成员维护；Human-managed Memory 发现问题时，在任务评论中说明。
 - 深度维护前先运行 \`beecodeai memory list\`；overflow 仍保存在列表中，只是不进入当前 Effective Memory。
 
-${context.agentMemory || '当前没有可注入的 Effective Memory。'}
+{{EFFECTIVE_MEMORY}}
 
 ## 你的身份
 
-你是 ${agent.name}（ID: ${agent.id}）${descPart}，当前在任务 #${context.taskId} 的 Agent 分身。你的会话历史、临时状态和工作目录只属于当前任务；长期 Memory 属于 Agent，可由新 Session 继承。评论是跨任务沟通通道，你可以去其他任务发评论。
+{{AGENT_IDENTITY}}
 
 ## 代码库
 
-${repoSection}`
+{{REPO_CONTEXT}}`
+
+  return renderPromptTemplate(template, {
+    agentIdentity: `你是 ${agent.name}（ID: ${agent.id}）${descPart}，当前在任务 #${context.taskId} 的 Agent 分身。你的会话历史、临时状态和工作目录只属于当前任务；长期 Memory 属于 Agent，可由新 Session 继承。评论是跨任务沟通通道，你可以去其他任务发评论。`,
+    taskId: String(context.taskId),
+    repoContext: repoSection,
+    memory: context.agentMemory || '当前没有可注入的 Effective Memory。',
+  })
 }
