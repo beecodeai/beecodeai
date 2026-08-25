@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { type AgentContext, buildSystemPrompt } from '../../src/services/system-prompt'
+import {
+  type AgentContext,
+  buildSystemPrompt,
+  renderSystemPromptTemplate,
+} from '../../src/services/system-prompt'
 
 const baseContext: AgentContext = {
   agent: { id: 529838, name: 'Test Agent', description: 'for testing' },
@@ -16,6 +20,34 @@ const baseContext: AgentContext = {
 }
 
 describe('buildSystemPrompt', () => {
+  it('renders every dynamic field once without escaping or reinterpreting values', () => {
+    const template = [
+      'identity={{{AGENT_IDENTITY}}}',
+      'task={{{TASK_ID}}}',
+      'repo={{{REPO_CONTEXT}}}',
+      'warning={{{REPO_PREPARATION_WARNING}}}',
+      'memory={{{EFFECTIVE_MEMORY}}}',
+    ].join('\n')
+
+    expect(
+      renderSystemPromptTemplate(template, {
+        AGENT_IDENTITY: 'Agent <admin>',
+        TASK_ID: '101',
+        REPO_CONTEXT: '**Repo**',
+        REPO_PREPARATION_WARNING: '<warning>',
+        EFFECTIVE_MEMORY: '<memory>{{EXAMPLE}}</memory>',
+      }),
+    ).toBe(
+      [
+        'identity=Agent <admin>',
+        'task=101',
+        'repo=**Repo**',
+        'warning=<warning>',
+        'memory=<memory>{{EXAMPLE}}</memory>',
+      ].join('\n'),
+    )
+  })
+
   it('renders runtime identity, task, repo, warning, and memory values', () => {
     const result = buildSystemPrompt({
       ...baseContext,
