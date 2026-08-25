@@ -1,6 +1,6 @@
 # 接入新 Runtime Adapter
 
-新 Runtime 只有依次通过 definition 接缝、L1 方言 fixture 和 L2 制品考卷，才具备进入 L3 正式支持声明的条件。共享 Worker 层不得增加 Runtime 类型分支。
+新 Runtime 只有依次通过 definition 接缝、L1 方言 fixture 和 L2 制品考卷，才具备进入正式支持声明的条件。共享 Worker 层不得增加 Runtime 类型分支。
 
 ## 1. 实现唯一 definition
 
@@ -44,6 +44,6 @@ Session、Runtime Session、task、agent、workdir 和 Message Store 不变，�
 
 通过报告绑定 daemon Build ID/git SHA、平台架构、Runtime 版本、非敏感 provider identity 和 `runtime-adapter-v2`。Linux、macOS、Windows 分别要求 `cgroup/clean`、`pgid/clean`、`windows-process/clean`；未执行的平台不得外推。
 
-## 4. 进入 L3 声明
+## 4. 进入正式支持声明
 
-definition 接缝、该 Runtime 的 L1 fixture 和目标平台 L2 v2 报告全部通过后，才可在 L3 正式矩阵中声明支持。L1、L2、L3 证据不能互相替代，也不能拼接不同 daemon 制品或考卷版本的结果。
+definition 接缝、该 Runtime 的 L1 fixture 和目标平台 L2 v2 报告全部通过后，才可在正式 Runtime 标准测试（`deploy/acceptance` 的 `beecodeai-runtime-test` 六题考卷，quick/full profile）中声明支持。L1 fixture、L2 考卷与 Runtime 标准测试证据不能互相替代，也不能拼接不同 daemon 制品或考卷版本的结果。
