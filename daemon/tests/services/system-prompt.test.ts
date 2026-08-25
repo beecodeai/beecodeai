@@ -19,16 +19,18 @@ describe('buildSystemPrompt', () => {
   it('renders runtime identity, task, repo, warning, and memory values', () => {
     const result = buildSystemPrompt({
       ...baseContext,
+      agent: { ...baseContext.agent, description: 'for <template> testing' },
       repoPreparationWarning: '代码库准备失败，当前目录可能不是最新内容。',
-      agentMemory: '<agent_memory><memory id="7">stable</memory></agent_memory>',
+      agentMemory: '<agent_memory><memory id="7">stable {{EXAMPLE}}</memory></agent_memory>',
     })
 
-    expect(result).toContain('Test Agent（ID: 529838），for testing')
+    expect(result).toContain('Test Agent（ID: 529838），for <template> testing')
     expect(result).toContain('任务 #101')
     expect(result).toContain('323794')
     expect(result).toContain('代码库准备失败，当前目录可能不是最新内容。')
-    expect(result).toContain('<agent_memory><memory id="7">stable</memory></agent_memory>')
-    expect(result).not.toMatch(/\{\{[A-Z_]+\}\}/)
+    expect(result).toContain(
+      '<agent_memory><memory id="7">stable {{EXAMPLE}}</memory></agent_memory>',
+    )
   })
 
   it('keeps repo-specific context for local and test repositories', () => {

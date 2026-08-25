@@ -198,7 +198,6 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
       '--no-compile-autoload-dotenv',
       '--no-compile-autoload-bunfig',
       '--no-compile-autoload-package-json',
-      `--asset=${join(daemonRoot, 'src/services/system-prompt.md')}`,
       `--define=process.env.BEECODEAI_BUILD_ID=${JSON.stringify(buildId)}`,
       `--define=process.env.BEECODEAI_BUILD_GIT_SHA=${JSON.stringify(gitSha)}`,
       `--define=process.env.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION=${JSON.stringify(

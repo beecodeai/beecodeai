@@ -442,14 +442,14 @@ Memory 是这个 Agent 跨任务共享的当前长期认知，不是事实证据
 - Agent 只能 edit/forget Agent-managed Memory；Agent Memory 只能维护自己的条目，当前代码库 Repo Memory 中的 Agent-managed 条目可由本仓库任务成员维护；Human-managed Memory 发现问题时，在任务评论中说明。
 - 深度维护前先运行 `beecodeai memory list`；overflow 仍保存在列表中，只是不进入当前 Effective Memory。
 
-{{EFFECTIVE_MEMORY}}
+{{{EFFECTIVE_MEMORY}}}
 
 ## 你的身份
 
-{{AGENT_IDENTITY}}
+{{{AGENT_IDENTITY}}}
 
 ## 代码库
 
-{{REPO_CONTEXT}}
+{{{REPO_CONTEXT}}}
 
-{{REPO_PREPARATION_WARNING}}
+{{{REPO_PREPARATION_WARNING}}}
