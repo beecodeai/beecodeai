@@ -81,6 +81,7 @@ const forbiddenBinaryStrings = [
 
 const requiredInputs = [
   'src/cli/index.ts',
+  'src/services/system-prompt.md',
   'src/runtime/worker/worker-entry.ts',
   'src/runtime/worker/worker-gate-entry.ts',
   'src/runtime/claude/worker-adapter.ts',
@@ -197,6 +198,7 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
       '--no-compile-autoload-dotenv',
       '--no-compile-autoload-bunfig',
       '--no-compile-autoload-package-json',
+      `--asset=${join(daemonRoot, 'src/services/system-prompt.md')}`,
       `--define=process.env.BEECODEAI_BUILD_ID=${JSON.stringify(buildId)}`,
       `--define=process.env.BEECODEAI_BUILD_GIT_SHA=${JSON.stringify(gitSha)}`,
       `--define=process.env.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION=${JSON.stringify(
