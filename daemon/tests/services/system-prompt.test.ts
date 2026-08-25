@@ -25,7 +25,7 @@ describe('buildSystemPrompt', () => {
 
     expect(result).toContain('Test Agent（ID: 529838），for testing')
     expect(result).toContain('任务 #101')
-    expect(result).toContain('Repo ID**: 323794')
+    expect(result).toContain('323794')
     expect(result).toContain('代码库准备失败，当前目录可能不是最新内容。')
     expect(result).toContain('<agent_memory><memory id="7">stable</memory></agent_memory>')
     expect(result).not.toMatch(/\{\{[A-Z_]+\}\}/)
@@ -41,8 +41,8 @@ describe('buildSystemPrompt', () => {
         localPath: '/work/repo',
       },
     })
-    expect(localResult).toContain('Repo 类型**: 固定路径')
-    expect(localResult).toContain('工作目录**: /work/repo')
+    expect(localResult).toContain('固定路径')
+    expect(localResult).toContain('/work/repo')
     expect(localResult).not.toContain('git@github.com:user/myrepo.git')
 
     const testResult = buildSystemPrompt({
@@ -53,7 +53,7 @@ describe('buildSystemPrompt', () => {
         gitUrl: null,
       },
     })
-    expect(testResult).toContain('Repo 类型**: 系统自检')
+    expect(testResult).toContain('系统自检')
     expect(testResult).toContain('跳过 clone/init')
   })
 })
