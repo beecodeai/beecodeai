@@ -552,7 +552,9 @@ describe('TaskInputBar — 回归测试', () => {
     fireEvent.click(screen.getByTitle(SEND_TITLE))
 
     await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith('保留草稿\n\n[report.pdf](mention://attachment/att-report)'),
+      expect(onSend).toHaveBeenCalledWith(
+        '保留草稿\n\n[report.pdf](mention://attachment/att-report)',
+      ),
     )
     expect(useTaskDraftStore.getState().drafts[1]).toEqual({
       text: '保留草稿',

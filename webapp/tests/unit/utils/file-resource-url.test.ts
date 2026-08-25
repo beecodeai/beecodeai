@@ -38,7 +38,10 @@ describe('file resource URLs', () => {
 
   it('keeps the existing Attachment fallback while naming an empty Workfile link as a file', () => {
     expect(
-      withExtensionFallback('', 'mention://attachment/20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin'),
+      withExtensionFallback(
+        '',
+        'mention://attachment/20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin',
+      ),
     ).toBe('附件')
     expect(withExtensionFallback('', 'mention://workfile/12/345.md')).toBe('文件')
   })

@@ -29,7 +29,8 @@ vi.mock('@/hooks/use-clipboard', () => ({
 
 const read = vi.fn()
 const downloadUrl = vi.fn(
-  (ref: string) => `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
+  (ref: string) =>
+    `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
 )
 const readWorkfile = vi.fn()
 const downloadWorkfileUrl = vi.fn(
