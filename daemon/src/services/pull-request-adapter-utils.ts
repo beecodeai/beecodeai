@@ -45,6 +45,24 @@ export function parseCommandJson(result: PullRequestCommandResult): Record<strin
   return parsed as Record<string, unknown>
 }
 
+export function parseCommandJsonArray(result: PullRequestCommandResult): unknown[] {
+  if (!result.succeeded) {
+    throw new PullRequestCommandError(
+      result.diagnostic ?? '平台 CLI 执行失败',
+      result.failure_reason ?? 'unknown',
+    )
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(result.raw_stdout ?? result.stdout)
+  } catch {
+    throw new PullRequestCommandError('平台 CLI 返回了非法 JSON', 'invalid_output')
+  }
+  if (!Array.isArray(parsed))
+    throw new PullRequestCommandError('平台 CLI 返回了非数组 JSON', 'invalid_output')
+  return parsed
+}
+
 export function classifyFailure(
   diagnostic: string,
   killed: boolean | undefined,
@@ -69,6 +87,18 @@ export function stringValue(value: unknown): string | null {
 
 export function nonNegativeInteger(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+
+export function requiredNonNegativeInteger(value: unknown, field: string): number {
+  return nonNegativeInteger(value) ?? invalidRequiredField(field, value)
+}
+
+export function requiredNonNegativeIntegerString(value: unknown, field: string): number {
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const parsed = Number(value)
+    if (Number.isSafeInteger(parsed)) return parsed
+  }
+  return invalidRequiredField(field, value)
 }
 
 export function objectString(value: unknown, key: string): string | null {

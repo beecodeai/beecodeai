@@ -25,6 +25,14 @@ export interface PullRequestMergeCondition {
   action?: PullRequestAgentAction
 }
 
+export interface PullRequestChangeSummary {
+  commitCount: number
+  changedFileCount: number
+  deletedFileCount: number
+  addedLineCount: number
+  deletedLineCount: number
+}
+
 export type PullRequestFailureReason =
   | 'not_installed'
   | 'unauthenticated'
@@ -46,6 +54,7 @@ export interface PullRequestSnapshot {
   mergeable: boolean
   mergeState: PullRequestMergeState
   mergeConditions: PullRequestMergeCondition[]
+  changeSummary: PullRequestChangeSummary
 }
 
 export type PullRequestCliTool = 'gh' | 'glab' | 'mcporter'

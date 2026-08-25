@@ -39,6 +39,21 @@ describe('pull request adapter registry', () => {
             }),
           }
         }
+        if (args[0] === 'api' && args[1] === 'repos/acme/mobile/pulls/42') {
+          return {
+            ...success,
+            stdout: JSON.stringify({ commits: 2, changed_files: 5, additions: 72, deletions: 9 }),
+          }
+        }
+        if (args[0] === 'api' && args[1]?.endsWith('/files?per_page=100&page=1')) {
+          return {
+            ...success,
+            stdout: JSON.stringify([
+              { filename: 'removed.ts', status: 'removed' },
+              { filename: 'changed.ts', status: 'modified' },
+            ]),
+          }
+        }
         return { ...success, stdout: JSON.stringify({ behind_by: 2 }) }
       },
     })
@@ -50,6 +65,13 @@ describe('pull request adapter registry', () => {
       author: 'octocat',
       mergeable: true,
       mergeState: 'mergeable',
+      changeSummary: {
+        commitCount: 2,
+        changedFileCount: 5,
+        deletedFileCount: 1,
+        addedLineCount: 72,
+        deletedLineCount: 9,
+      },
       mergeConditions: [
         {
           level: 'warning',
@@ -119,25 +141,32 @@ describe('pull request adapter registry', () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'gh',
       command: async (_binary, args) => {
-        if (args[1] !== 'view') {
+        if (args[1] === 'view') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              title: 'Behind base',
+              state: 'OPEN',
+              author: { login: 'code1' },
+              isDraft: false,
+              headRefName: 'feature',
+              headRefOid: 'abc1234',
+              baseRefName: 'main',
+              updatedAt: '2026-07-31T00:00:00Z',
+              reviewDecision: 'REVIEW_REQUIRED',
+              mergeable: 'MERGEABLE',
+              mergeStateStatus: 'BEHIND',
+              statusCheckRollup: [],
+            }),
+          }
+        }
+        if (args[1]?.includes('/compare/')) {
           return { ...success, succeeded: false, diagnostic: 'compare unavailable' }
         }
+        if (args[1]?.includes('/files?')) return { ...success, stdout: '[]' }
         return {
           ...success,
-          stdout: JSON.stringify({
-            title: 'Behind base',
-            state: 'OPEN',
-            author: { login: 'code1' },
-            isDraft: false,
-            headRefName: 'feature',
-            headRefOid: 'abc1234',
-            baseRefName: 'main',
-            updatedAt: '2026-07-31T00:00:00Z',
-            reviewDecision: 'REVIEW_REQUIRED',
-            mergeable: 'MERGEABLE',
-            mergeStateStatus: 'BEHIND',
-            statusCheckRollup: [],
-          }),
+          stdout: JSON.stringify({ commits: 2, changed_files: 5, additions: 72, deletions: 9 }),
         }
       },
     })
@@ -155,26 +184,32 @@ describe('pull request adapter registry', () => {
   it('prioritizes an explicit GitHub conflict over a transient unknown flag', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'gh',
-      command: async (_binary, args) =>
-        args[1] === 'view'
-          ? {
-              ...success,
-              stdout: JSON.stringify({
-                title: 'Conflict',
-                state: 'OPEN',
-                author: { login: 'code1' },
-                isDraft: false,
-                headRefName: 'feature',
-                headRefOid: 'abc1234',
-                baseRefName: 'main',
-                updatedAt: '2026-07-31T00:00:00Z',
-                reviewDecision: '',
-                mergeable: 'UNKNOWN',
-                mergeStateStatus: 'DIRTY',
-                statusCheckRollup: [],
-              }),
-            }
-          : { ...success, stdout: JSON.stringify({ behind_by: 0 }) },
+      command: async (_binary, args) => {
+        if (args[1] === 'view') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              title: 'Conflict',
+              state: 'OPEN',
+              author: { login: 'code1' },
+              isDraft: false,
+              headRefName: 'feature',
+              headRefOid: 'abc1234',
+              baseRefName: 'main',
+              updatedAt: '2026-07-31T00:00:00Z',
+              reviewDecision: '',
+              mergeable: 'UNKNOWN',
+              mergeStateStatus: 'DIRTY',
+              statusCheckRollup: [],
+            }),
+          }
+        }
+        if (args[1]?.includes('/files?')) return { ...success, stdout: '[]' }
+        return {
+          ...success,
+          stdout: JSON.stringify({ commits: 2, changed_files: 5, additions: 72, deletions: 9 }),
+        }
+      },
     })
 
     const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
@@ -238,23 +273,27 @@ describe('pull request adapter registry', () => {
   it('normalizes a long-lived GitLab approval block into one actionable condition', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'glab',
-      command: async () => ({
-        ...success,
-        stdout: JSON.stringify({
-          title: 'Needs approval',
-          state: 'opened',
-          author: { username: 'code1' },
-          draft: false,
-          source_branch: 'feature',
-          sha: 'abc1234',
-          target_branch: 'main',
-          updatedAt: '2026-07-31T00:00:00Z',
-          detailed_merge_status: 'not_approved',
-          has_conflicts: false,
-          diverged_commits_count: 0,
-          pipeline: null,
-        }),
-      }),
+      command: async (_binary, args) => {
+        if (args[0] !== 'mr') return { ...success, stdout: '[]' }
+        return {
+          ...success,
+          stdout: JSON.stringify({
+            title: 'Needs approval',
+            state: 'opened',
+            author: { username: 'code1' },
+            draft: false,
+            source_branch: 'feature',
+            sha: 'abc1234',
+            target_branch: 'main',
+            updatedAt: '2026-07-31T00:00:00Z',
+            detailed_merge_status: 'not_approved',
+            has_conflicts: false,
+            diverged_commits_count: 0,
+            pipeline: null,
+            changes_count: '0',
+          }),
+        }
+      },
     })
 
     const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
@@ -268,23 +307,27 @@ describe('pull request adapter registry', () => {
   it('preserves an unrecognized GitLab merge state in the warning condition', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'glab',
-      command: async () => ({
-        ...success,
-        stdout: JSON.stringify({
-          title: 'Future GitLab state',
-          state: 'opened',
-          author: { username: 'code1' },
-          draft: false,
-          source_branch: 'feature',
-          sha: 'abc1234',
-          target_branch: 'main',
-          updatedAt: '2026-07-31T00:00:00Z',
-          detailed_merge_status: 'future_platform_state',
-          has_conflicts: false,
-          diverged_commits_count: 0,
-          pipeline: null,
-        }),
-      }),
+      command: async (_binary, args) => {
+        if (args[0] !== 'mr') return { ...success, stdout: '[]' }
+        return {
+          ...success,
+          stdout: JSON.stringify({
+            title: 'Future GitLab state',
+            state: 'opened',
+            author: { username: 'code1' },
+            draft: false,
+            source_branch: 'feature',
+            sha: 'abc1234',
+            target_branch: 'main',
+            updatedAt: '2026-07-31T00:00:00Z',
+            detailed_merge_status: 'future_platform_state',
+            has_conflicts: false,
+            diverged_commits_count: 0,
+            pipeline: null,
+            changes_count: '0',
+          }),
+        }
+      },
     })
 
     const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
@@ -300,29 +343,91 @@ describe('pull request adapter registry', () => {
     })
   })
 
+  it('maps GitLab commits and diffs into the canonical change summary', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'glab',
+      command: async (_binary, args) => {
+        if (args[0] === 'mr') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              title: 'GitLab summary',
+              state: 'opened',
+              author: { username: 'code1' },
+              draft: false,
+              source_branch: 'feature',
+              sha: 'abc1234',
+              target_branch: 'main',
+              updatedAt: '2026-07-31T00:00:00Z',
+              detailed_merge_status: 'mergeable',
+              has_conflicts: false,
+              diverged_commits_count: 0,
+              changes_count: '5',
+              pipeline: null,
+            }),
+          }
+        }
+        if (args[1]?.includes('/commits?per_page=100&page=1'))
+          return { ...success, stdout: JSON.stringify([{ id: '1' }, { id: '2' }]) }
+        if (args[1]?.includes('/diffs?per_page=100&page=1')) {
+          return {
+            ...success,
+            stdout: JSON.stringify([
+              { deleted_file: true, collapsed: false, too_large: false, diff: '--- a/a\n-removed' },
+              {
+                deleted_file: false,
+                collapsed: false,
+                too_large: false,
+                diff: '+++ b/b\n+added\n-removed',
+              },
+            ]),
+          }
+        }
+        throw new Error(`unexpected argv: ${JSON.stringify(args)}`)
+      },
+    })
+
+    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      changeSummary: {
+        commitCount: 2,
+        changedFileCount: 5,
+        deletedFileCount: 1,
+        addedLineCount: 1,
+        deletedLineCount: 2,
+      },
+    })
+  })
+
   it('returns a condition-free terminal snapshot regardless of stale merge fields', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'gh',
-      command: async (_binary, args) =>
-        args[1] === 'view'
-          ? {
-              ...success,
-              stdout: JSON.stringify({
-                title: 'Already merged',
-                state: 'MERGED',
-                author: { login: 'code1' },
-                isDraft: false,
-                headRefName: 'feature',
-                headRefOid: 'abc1234',
-                baseRefName: 'main',
-                updatedAt: '2026-07-31T00:00:00Z',
-                reviewDecision: 'CHANGES_REQUESTED',
-                mergeable: 'UNKNOWN',
-                mergeStateStatus: 'BLOCKED',
-                statusCheckRollup: [{ name: 'unit', status: 'COMPLETED', conclusion: 'FAILURE' }],
-              }),
-            }
-          : { ...success, stdout: JSON.stringify({ behind_by: 9 }) },
+      command: async (_binary, args) => {
+        if (args[1] === 'view') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              title: 'Already merged',
+              state: 'MERGED',
+              author: { login: 'code1' },
+              isDraft: false,
+              headRefName: 'feature',
+              headRefOid: 'abc1234',
+              baseRefName: 'main',
+              updatedAt: '2026-07-31T00:00:00Z',
+              reviewDecision: 'CHANGES_REQUESTED',
+              mergeable: 'UNKNOWN',
+              mergeStateStatus: 'BLOCKED',
+              statusCheckRollup: [{ name: 'unit', status: 'COMPLETED', conclusion: 'FAILURE' }],
+            }),
+          }
+        }
+        if (args[1]?.includes('/files?')) return { ...success, stdout: '[]' }
+        return {
+          ...success,
+          stdout: JSON.stringify({ commits: 2, changed_files: 5, additions: 72, deletions: 9 }),
+        }
+      },
     })
 
     const resolved = registry.resolve('https://github.com/acme/app/pull/42')
@@ -334,7 +439,7 @@ describe('pull request adapter registry', () => {
     })
   })
 
-  it('maps Gitee detail and reverse comparison into a platform-neutral snapshot', async () => {
+  it('maps Gitee comparison statistics into a platform-neutral snapshot', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: (tool) => (tool === 'mcporter' ? 'mcporter' : null),
@@ -353,6 +458,15 @@ describe('pull request adapter registry', () => {
             can_merge_check: false,
           })
         }
+        if (args[1] === 'gitee.compare_branches_tags' && args[3]?.includes('"base":"base-sha"'))
+          return jsonSuccess({
+            commits: [{ sha: '1' }, { sha: '2' }],
+            files: [
+              { filename: 'removed.ts', status: 'removed', additions: 0, deletions: 4 },
+              { filename: 'changed.ts', status: 'modified', additions: 72, deletions: 5 },
+            ],
+            truncated: false,
+          })
         return jsonSuccess({ commits: [{ sha: '1' }, { sha: '2' }], truncated: false })
       },
     })
@@ -368,6 +482,13 @@ describe('pull request adapter registry', () => {
       updatedAt: Date.parse('2026-07-31T08:00:00+08:00'),
       mergeable: true,
       mergeState: 'mergeable',
+      changeSummary: {
+        commitCount: 2,
+        changedFileCount: 2,
+        deletedFileCount: 1,
+        addedLineCount: 72,
+        deletedLineCount: 9,
+      },
       mergeConditions: [
         {
           level: 'warning',
@@ -400,25 +521,44 @@ describe('pull request adapter registry', () => {
           'json',
         ],
       },
+      {
+        binary: 'mcporter',
+        args: [
+          'call',
+          'gitee.compare_branches_tags',
+          '--args',
+          '{"owner":"acme","repo":"mobile","base":"base-sha","head":"head-sha"}',
+          '--output',
+          'json',
+        ],
+      },
     ])
   })
 
   it('maps Gitee conflicts and treats truncated comparison as unknown behind', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'mcporter',
-      command: async (_binary, args) =>
-        args[1] === 'gitee.get_pull_detail'
-          ? jsonSuccess({
-              title: 'Conflicting Gitee PR',
-              state: 'open',
-              user: { login: 'gitee-user' },
-              draft: false,
-              head: { label: 'feature', sha: 'head' },
-              base: { label: 'main', sha: 'base' },
-              updatedAt: '2026-07-31T08:00:00+08:00',
-              is_conflict: true,
-            })
-          : jsonSuccess({ commits: [{ sha: '1' }], truncated: true }),
+      command: async (_binary, args) => {
+        if (args[1] === 'gitee.get_pull_detail') {
+          return jsonSuccess({
+            title: 'Conflicting Gitee PR',
+            state: 'open',
+            user: { login: 'gitee-user' },
+            draft: false,
+            head: { label: 'feature', sha: 'head' },
+            base: { label: 'main', sha: 'base' },
+            updatedAt: '2026-07-31T08:00:00+08:00',
+            is_conflict: true,
+          })
+        }
+        if (args[3]?.includes('"base":"base","head":"head"'))
+          return jsonSuccess({
+            commits: [{ sha: '1' }],
+            files: [{ filename: 'changed.ts', status: 'modified', additions: 1, deletions: 1 }],
+            truncated: false,
+          })
+        return jsonSuccess({ commits: [{ sha: '1' }], truncated: true })
+      },
     })
 
     const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
@@ -434,6 +574,35 @@ describe('pull request adapter registry', () => {
         { level: 'warning', text: '无法确认源分支是否落后目标分支' },
         { level: 'warning', text: '平台未提供审批和 CI 信息' },
       ],
+    })
+  })
+
+  it('rejects Gitee statistics from a truncated source comparison', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'mcporter',
+      command: async (_binary, args) => {
+        if (args[1] === 'gitee.get_pull_detail') {
+          return jsonSuccess({
+            title: 'Incomplete Gitee comparison',
+            state: 'open',
+            user: { login: 'gitee-user' },
+            draft: false,
+            head: { label: 'feature', sha: 'head' },
+            base: { label: 'main', sha: 'base' },
+            updatedAt: '2026-07-31T08:00:00+08:00',
+            is_conflict: false,
+          })
+        }
+        if (args[3]?.includes('"base":"base","head":"head"'))
+          return jsonSuccess({ commits: [{ sha: '1' }], files: [], truncated: true })
+        return jsonSuccess({ commits: [], truncated: false })
+      },
+    })
+
+    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    await expect(resolved?.adapter.view(resolved.ref)).rejects.toMatchObject({
+      reason: 'invalid_output',
+      message: expect.stringContaining('Gitee complete comparison'),
     })
   })
 

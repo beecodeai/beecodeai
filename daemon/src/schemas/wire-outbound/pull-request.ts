@@ -7,6 +7,14 @@ const MergeConditionSchema = z.object({
   action: z.enum(['update', 'fix_ci', 'resolve_conflict', 'handle']).optional(),
 })
 
+const ChangeSummarySchema = z.object({
+  commitCount: z.number().int().nonnegative(),
+  changedFileCount: z.number().int().nonnegative(),
+  deletedFileCount: z.number().int().nonnegative(),
+  addedLineCount: z.number().int().nonnegative(),
+  deletedLineCount: z.number().int().nonnegative(),
+})
+
 const PullRequestSnapshotBaseSchema = z.object({
   title: z.string().min(1),
   state: z.enum(['open', 'closed', 'merged']),
@@ -18,6 +26,7 @@ const PullRequestSnapshotBaseSchema = z.object({
   mergeable: z.boolean(),
   mergeState: z.enum(['mergeable', 'checking', 'blocked', 'conflict', 'unknown', 'terminal']),
   mergeConditions: z.array(MergeConditionSchema),
+  changeSummary: ChangeSummarySchema,
 })
 
 const validatePullRequestSnapshot: Parameters<typeof PullRequestSnapshotBaseSchema.superRefine>[0] =

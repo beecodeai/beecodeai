@@ -15,6 +15,13 @@ const baseSnapshot = {
     level: 'success' | 'pending' | 'warning' | 'blocking'
     text: string
   }>,
+  changeSummary: {
+    commitCount: 2,
+    changedFileCount: 5,
+    deletedFileCount: 1,
+    addedLineCount: 72,
+    deletedLineCount: 9,
+  },
 }
 
 describe('PullRequestSnapshotSchema invariants', () => {
@@ -51,6 +58,15 @@ describe('PullRequestSnapshotSchema invariants', () => {
         mergeable: false,
         mergeState: 'terminal',
         mergeConditions: [{ level: 'success', text: 'old result' }],
+      }).success,
+    ).toBe(false)
+  })
+
+  it('requires complete non-negative change summary counts', () => {
+    expect(
+      PullRequestSnapshotSchema.safeParse({
+        ...baseSnapshot,
+        changeSummary: { ...baseSnapshot.changeSummary, deletedLineCount: -1 },
       }).success,
     ).toBe(false)
   })

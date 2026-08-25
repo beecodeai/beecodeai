@@ -9,10 +9,23 @@ function printSnapshot(data: unknown, write: (value: string) => void): void {
     head?: { label?: string }
     base?: { label?: string }
     mergeState?: string
+    changeSummary?: {
+      commitCount?: number
+      changedFileCount?: number
+      deletedFileCount?: number
+      addedLineCount?: number
+      deletedLineCount?: number
+    }
   }
   write(`标题: ${snapshot.title ?? '-'}`)
   write(`状态: ${snapshot.state ?? '-'}`)
   write(`分支: ${snapshot.head?.label ?? '-'} → ${snapshot.base?.label ?? '-'}`)
+  const summary = snapshot.changeSummary
+  if (summary) {
+    write(
+      `变更: ${summary.commitCount ?? '-'} 提交 · ${summary.changedFileCount ?? '-'} 文件（删除 ${summary.deletedFileCount ?? '-'}） · +${summary.addedLineCount ?? '-'} / -${summary.deletedLineCount ?? '-'} 行`,
+    )
+  }
   write(`合并状态: ${snapshot.mergeState ?? '-'}`)
 }
 

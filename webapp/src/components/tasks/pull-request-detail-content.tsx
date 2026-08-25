@@ -17,6 +17,12 @@ export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
           </div>
         </div>
         <BranchSummary snapshot={snapshot} />
+        <p className="text-sm text-muted-foreground">
+          变更: {snapshot.changeSummary.commitCount} 提交 ·{' '}
+          {snapshot.changeSummary.changedFileCount} 文件（删除{' '}
+          {snapshot.changeSummary.deletedFileCount}） · +{snapshot.changeSummary.addedLineCount} / -
+          {snapshot.changeSummary.deletedLineCount} 行
+        </p>
         <p className="text-xs text-muted-foreground">
           {snapshot.author ? `@${snapshot.author} · ` : ''}
           {new Date(snapshot.updatedAt).toLocaleString()}

@@ -13,6 +13,13 @@ const snapshot = {
   mergeable: true,
   mergeState: 'mergeable' as const,
   mergeConditions: [],
+  changeSummary: {
+    commitCount: 2,
+    changedFileCount: 5,
+    deletedFileCount: 1,
+    addedLineCount: 72,
+    deletedLineCount: 9,
+  },
 }
 
 describe('pull request execution operations', () => {
