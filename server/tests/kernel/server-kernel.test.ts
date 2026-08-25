@@ -5,7 +5,7 @@ import { buildApp, contentDisposition } from '../../src/app-builder.js'
 import { openDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
-import { logHttp } from '../../src/request-logger.js'
+import { logHttpIn, logHttpOut } from '../../src/request-logger.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDatabase } from '../fixtures/postgres.js'
 
@@ -20,30 +20,45 @@ it('encodes download filenames without allowing header or path injection', () =>
   )
 })
 
-it('redacts Workfile candidate and canonical paths from structured logs', () => {
+it('does not write Workfile paths from request bodies to structured logs', () => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
-  logHttp('rid', 'in', '/api/workfile/create', {
-    candidatePath: '/private/work/report.md',
-    nested: { canonicalPath: '/private/work/current.md' },
-  })
+  logHttpIn('rid', 'POST', '/api/workfile/create', 123)
 
   const emitted = log.mock.calls.flat().join('\n')
   expect(emitted).not.toContain('/private/work')
-  expect(emitted).toContain('[REDACTED]')
+  expect(emitted).not.toContain('body')
   log.mockRestore()
 })
 
-it('redacts search queries and match text from structured logs', () => {
+it('does not write search request or successful response bodies to structured logs', () => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
-  logHttp('rid', 'in', '/api/task/search', { query: 'private query' })
-  logHttp('rid', 'out', '/api/task/search', {
-    items: [{ match: { parts: [{ text: 'private result', highlighted: true }] } }],
-  })
+  logHttpIn('rid', 'POST', '/api/task/search', 23)
+  logHttpOut('rid', 'POST', '/api/task/search', 200, 5, 4_096)
 
   const emitted = log.mock.calls.flat().join('\n')
   expect(emitted).not.toContain('private query')
   expect(emitted).not.toContain('private result')
-  expect(emitted).toContain('[REDACTED]')
+  expect(emitted).not.toContain('"body"')
+  log.mockRestore()
+})
+
+it('does not write successful response bodies to structured logs', () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  logHttpOut('rid', 'POST', '/api/task/list', 200, 5, 3_800_000)
+
+  const emitted = log.mock.calls.flat().join('\n')
+  expect(emitted).not.toContain('successful-response-canary')
+  expect(emitted).not.toContain('"body"')
+  log.mockRestore()
+})
+
+it('does not write request bodies to structured logs', () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  logHttpIn('rid', 'POST', '/api/comment/create', 123)
+
+  const emitted = log.mock.calls.flat().join('\n')
+  expect(emitted).not.toContain('request-body-canary')
+  expect(emitted).not.toContain('"body"')
   log.mockRestore()
 })
 async function startHttp(

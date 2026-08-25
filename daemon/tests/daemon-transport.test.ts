@@ -1,6 +1,6 @@
 import { request } from 'node:http'
 import { Hono } from 'hono'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_BODY_BYTES } from '../src/http-body'
 import {
   DAEMON_HTTP_IDLE_TIMEOUT_SECONDS,
@@ -11,6 +11,7 @@ const transports: DaemonTransport[] = []
 
 afterEach(async () => {
   await Promise.all(transports.splice(0).map((transport) => transport.stop()))
+  vi.restoreAllMocks()
 })
 
 async function start(app: Hono): Promise<string> {
@@ -31,6 +32,8 @@ describe('DaemonTransport wire protocol', () => {
   })
 
   it('returns the canonical 413 JSON body and echoes a client request id', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const app = new Hono()
     app.post('/upload', (c) => c.json({ ok: true }))
     const baseUrl = await start(app)
@@ -43,10 +46,15 @@ describe('DaemonTransport wire protocol', () => {
 
     expect(response.status).toBe(413)
     expect(response.headers.get('X-Request-Id')).toBe('rid-abc')
-    expect(await response.json()).toEqual({
+    const body = await response.text()
+    expect(JSON.parse(body)).toEqual({
       code: 'PayloadTooLarge',
       message: `请求体超过 ${MAX_BODY_BYTES} 字节限制`,
     })
+    expect(log.mock.calls.flat().join('\n')).toContain(`reqBytes=${MAX_BODY_BYTES + 1}`)
+    expect(warn.mock.calls.flat().join('\n')).toContain(
+      `respBytes=${Buffer.byteLength(body, 'utf8')}`,
+    )
   })
 
   it('enforces the same payload limit for a chunked request without content-length', async () => {

@@ -868,7 +868,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(response.status).toBe(500)
     expect(await response.json()).toEqual({
       code: 'InternalError',
-      message: 'Attachment storage read failed',
+      message: 'Internal error',
     })
   })
 
@@ -904,7 +904,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(response.headers.get('content-type')).toContain('application/json')
     expect(await response.json()).toEqual({
       code: 'InternalError',
-      message: 'Attachment storage read failed',
+      message: 'Internal error',
     })
   })
 

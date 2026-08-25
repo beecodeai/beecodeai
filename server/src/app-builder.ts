@@ -4,9 +4,15 @@ import { cors } from 'hono/cors'
 import { readAttachmentBinary } from './attachment-binary.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
 import type { ServerDependencies } from './dependencies.js'
-import { errorCodeToHttpStatus, RpcError } from './errors.js'
-import { mapPostgresError } from './postgres-errors.js'
-import { logHttp } from './request-logger.js'
+import { errorCodeToHttpStatus } from './errors.js'
+import {
+  JsonRequestParseError,
+  jsonResult,
+  publicRpcError,
+  readJsonRequest,
+  requestBytes,
+} from './http-observability.js'
+import { logHttpIn, logHttpOut } from './request-logger.js'
 import type { Router } from './router.js'
 import { makeHandlerCtx } from './rpc.js'
 import { readWorkfileBinary } from './workfile-binary.js'
@@ -64,82 +70,118 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
     })
   }
   app.get('/api/attachment/:date/:file', async (ctx) => {
+    const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const value = `${ctx.req.param('date')}/${ctx.req.param('file')}`
-    logHttp(requestId, 'in', ctx.req.path, {})
+    logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
     try {
       const result = await readAttachmentBinary(makeHandlerCtx(deps, requestId), value)
-      logHttp(
-        requestId,
-        'out',
-        ctx.req.path,
-        { bytes: '[REDACTED]', sizeBytes: result.sizeBytes },
-        200,
-      )
+      logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.sizeBytes)
       return binaryResponse(result, requestId)
     } catch (error) {
-      const mapped = mapPostgresError(error)
-      const rpcError =
-        mapped instanceof RpcError ? mapped : new RpcError('InternalError', 'Internal error')
+      const rpcError = publicRpcError(error, requestId, ctx.req.path)
       const body =
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
       const status = errorCodeToHttpStatus(rpcError.code)
-      logHttp(requestId, 'out', ctx.req.path, body, status)
-      return ctx.json(body as never, status as 400, { 'x-request-id': requestId })
+      const result = jsonResult(body, status, requestId)
+      logHttpOut(
+        requestId,
+        ctx.req.method,
+        ctx.req.path,
+        status,
+        Date.now() - start,
+        result.bytes,
+        result.text,
+      )
+      return result.response
     }
   })
   app.get('/api/workfile/:computerId/:file', async (ctx) => {
+    const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const value = `${ctx.req.param('computerId')}/${ctx.req.param('file')}`
-    logHttp(requestId, 'in', ctx.req.path, {})
+    logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
     try {
       const result = await readWorkfileBinary(
         makeHandlerCtx(deps, requestId),
         value,
         ctx.req.raw.signal,
       )
-      logHttp(
-        requestId,
-        'out',
-        ctx.req.path,
-        { bytes: '[REDACTED]', sizeBytes: result.sizeBytes },
-        200,
-      )
+      logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.sizeBytes)
       return binaryResponse(result, requestId, result.filename)
     } catch (error) {
-      const mapped = mapPostgresError(error)
-      const rpcError =
-        mapped instanceof RpcError ? mapped : new RpcError('InternalError', 'Internal error')
+      const rpcError = publicRpcError(error, requestId, ctx.req.path)
       const body =
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
       const status = errorCodeToHttpStatus(rpcError.code)
-      logHttp(requestId, 'out', ctx.req.path, body, status)
-      return ctx.json(body as never, status as 400, { 'x-request-id': requestId })
+      const result = jsonResult(body, status, requestId)
+      logHttpOut(
+        requestId,
+        ctx.req.method,
+        ctx.req.path,
+        status,
+        Date.now() - start,
+        result.bytes,
+        result.text,
+      )
+      return result.response
     }
   })
   app.all('/api/server/health', async (ctx, next) => {
     if (ctx.req.method === 'POST') return next()
+    const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
-    return ctx.json({ code: 'MethodNotAllowed', message: 'Method not allowed' }, 405, {
-      'x-request-id': requestId,
-    })
+    const result = jsonResult(
+      { code: 'MethodNotAllowed', message: 'Method not allowed' },
+      405,
+      requestId,
+    )
+    logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
+    logHttpOut(
+      requestId,
+      ctx.req.method,
+      ctx.req.path,
+      405,
+      Date.now() - start,
+      result.bytes,
+      result.text,
+    )
+    return result.response
   })
   app.post('/api/*', async (ctx) => {
+    const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const method = ctx.req.path.slice('/api/'.length)
     let params: Record<string, unknown>
+    let reqBytes = 0
     try {
-      params = await ctx.req.json<Record<string, unknown>>()
-    } catch {
-      return ctx.json({ code: 'ParseError', message: 'JSON parse failed' }, 400, {
-        'x-request-id': requestId,
-      })
+      const request = await readJsonRequest(ctx.req.raw)
+      params = request.params
+      reqBytes = request.reqBytes
+    } catch (error) {
+      if (error instanceof JsonRequestParseError) reqBytes = error.reqBytes
+      const result = jsonResult(
+        { code: 'ParseError', message: 'JSON parse failed' },
+        400,
+        requestId,
+      )
+      logHttpIn(requestId, ctx.req.method, ctx.req.path, reqBytes)
+      logHttpOut(
+        requestId,
+        ctx.req.method,
+        ctx.req.path,
+        400,
+        Date.now() - start,
+        result.bytes,
+        result.text,
+      )
+      return result.response
     }
-    logHttp(requestId, 'in', ctx.req.path, params)
+    logHttpIn(requestId, ctx.req.method, ctx.req.path, reqBytes)
     try {
       let result = await router.dispatch(
         makeHandlerCtx(deps, requestId, ctx.req.header('x-beecodeai-session-context')),
@@ -154,35 +196,50 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
           search: deps.search.health(),
         }
       if (isBinaryResult(result)) {
-        logHttp(
+        logHttpOut(
           requestId,
-          'out',
+          ctx.req.method,
           ctx.req.path,
-          { bytes: '[REDACTED]', sizeBytes: result.sizeBytes },
           200,
+          Date.now() - start,
+          result.sizeBytes,
         )
         return binaryResponse(result, requestId)
       }
-      logHttp(requestId, 'out', ctx.req.path, result, 200)
-      return ctx.json(result as never, 200, { 'x-request-id': requestId })
+      const response = jsonResult(result, 200, requestId)
+      logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, response.bytes)
+      return response.response
     } catch (error) {
-      const mapped = mapPostgresError(error)
-      const rpcError =
-        mapped instanceof RpcError ? mapped : new RpcError('InternalError', 'Internal error')
+      const rpcError = publicRpcError(error, requestId, ctx.req.path)
       const body =
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
       const status = errorCodeToHttpStatus(rpcError.code)
-      logHttp(requestId, 'out', ctx.req.path, body, status)
-      return ctx.json(body as never, status as 400, { 'x-request-id': requestId })
+      const response = jsonResult(body, status, requestId)
+      logHttpOut(
+        requestId,
+        ctx.req.method,
+        ctx.req.path,
+        status,
+        Date.now() - start,
+        response.bytes,
+        response.text,
+      )
+      return response.response
     }
   })
   const methodNotFound = (path: string) => ({
     code: 'MethodNotFound',
     message: `Method not found: ${path}`,
   })
-  app.all('/api/*', (ctx) => ctx.json(methodNotFound(ctx.req.path), 404))
+  app.all('/api/*', (ctx) => {
+    const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
+    const response = jsonResult(methodNotFound(ctx.req.path), 404, requestId)
+    logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
+    logHttpOut(requestId, ctx.req.method, ctx.req.path, 404, 0, response.bytes, response.text)
+    return response.response
+  })
   if (webRoot) {
     const withStaticCache = (response: Response, path: string) => {
       const headers = new Headers(response.headers)
@@ -213,6 +270,12 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
       return response.status < 400 ? withStaticCache(response, 'index.html') : response
     })
   }
-  app.notFound((ctx) => ctx.json(methodNotFound(ctx.req.path), 404))
+  app.notFound((ctx) => {
+    const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
+    const response = jsonResult(methodNotFound(ctx.req.path), 404, requestId)
+    logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
+    logHttpOut(requestId, ctx.req.method, ctx.req.path, 404, 0, response.bytes, response.text)
+    return response.response
+  })
   return app
 }

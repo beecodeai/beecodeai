@@ -5,7 +5,9 @@ import { pipeline } from 'node:stream/promises'
 import type { Hono } from 'hono'
 import { handleAttachmentStreamUpload } from './attachment-stream-upload.js'
 import type { ServerDependencies } from './dependencies.js'
+import { serializeJson } from './json-response.js'
 import { emitRequestFact } from './request-fact.js'
+import { logHttpIn, logHttpOut } from './request-logger.js'
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
 function writeError(
   res: ServerResponse,
@@ -13,15 +15,22 @@ function writeError(
   code: string,
   message: string,
   requestId: string,
-): void {
-  res.writeHead(status, { 'content-type': 'application/json', 'x-request-id': requestId })
-  res.end(JSON.stringify({ code, message }))
+): { bytes: number; text: string } {
+  const serialized = serializeJson({ code, message })
+  res.writeHead(status, {
+    'content-type': 'application/json',
+    'content-length': String(serialized.bytes),
+    'x-request-id': requestId,
+  })
+  res.end(serialized.text)
+  return serialized
 }
 export function toNodeHandler(
   app: Hono,
   deps: ServerDependencies,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   return async (req, res) => {
+    const start = Date.now()
     const rawId = req.headers['x-request-id']
     const requestId = (Array.isArray(rawId) ? rawId[0] : rawId)?.trim() || randomUUID()
     const requestController = new AbortController()
@@ -35,12 +44,24 @@ export function toNodeHandler(
         if (!req.headers['content-type']?.startsWith('multipart/form-data')) {
           req.resume()
           const status = 400
-          writeError(
+          const reqBytes = Number(req.headers['content-length'])
+          const actualReqBytes = Number.isSafeInteger(reqBytes) && reqBytes >= 0 ? reqBytes : 0
+          logHttpIn(requestId, req.method, url.pathname, actualReqBytes)
+          const serialized = writeError(
             res,
             status,
             'InvalidParams',
             'Attachment upload requires multipart/form-data',
             requestId,
+          )
+          logHttpOut(
+            requestId,
+            req.method,
+            url.pathname,
+            status,
+            Date.now() - start,
+            serialized.bytes,
+            serialized.text,
           )
           emitRequestFact({
             endpointRole: 'server',
@@ -77,12 +98,29 @@ export function toNodeHandler(
           const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as ArrayBufferLike)
           size += buffer.length
           if (size > MAX_BODY_BYTES) {
-            writeError(res, 413, 'PayloadTooLarge', 'Request body too large', requestId)
+            logHttpIn(requestId, req.method ?? 'POST', url.pathname, size)
+            const serialized = writeError(
+              res,
+              413,
+              'PayloadTooLarge',
+              'Request body too large',
+              requestId,
+            )
+            logHttpOut(
+              requestId,
+              req.method ?? 'POST',
+              url.pathname,
+              413,
+              Date.now() - start,
+              serialized.bytes,
+              serialized.text,
+            )
             return
           }
           chunks.push(buffer)
         }
       }
+      headers.set('x-beecodeai-request-bytes', String(size))
       const response = await app.fetch(
         new Request(url, {
           method: req.method ?? 'GET',
@@ -124,7 +162,18 @@ export function toNodeHandler(
       console.error('HTTP bridge failed', {
         errorName: error instanceof Error ? error.name : 'UnknownError',
       })
-      writeError(res, 500, 'InternalError', 'Internal error', requestId)
+      const method = req.method ?? 'GET'
+      const path = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`).pathname
+      const serialized = writeError(res, 500, 'InternalError', 'Internal error', requestId)
+      logHttpOut(
+        requestId,
+        method,
+        path,
+        500,
+        Date.now() - start,
+        serialized.bytes,
+        serialized.text,
+      )
     } finally {
       res.off('close', abortRequest)
     }

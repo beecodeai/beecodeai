@@ -1,94 +1,74 @@
-/**
- * 请求日志 — v4 协议详细 in/out 日志
- *
- * - 大 body（>1KB）console 输出截断
- * - 4xx → WARN，5xx → ERROR，2xx → INFO
- */
+const MAX_ERROR_PREVIEW_BYTES = 1024
 
-const MAX_LOG_BODY_BYTES = 1024
-const SENSITIVE_FIELD =
-  /(?:api[_-]?key|auth[_-]?token|access[_-]?token|password|secret|^providerEnv$)/i
+function truncateUtf8(text: string): { preview: string; truncated: boolean } {
+  const encoded = Buffer.from(text, 'utf8')
+  if (encoded.byteLength <= MAX_ERROR_PREVIEW_BYTES) return { preview: text, truncated: false }
 
-function truncate(s: string, max = MAX_LOG_BODY_BYTES): string {
-  if (s.length <= max) return s
-  return `${s.slice(0, max)}... (${s.length} bytes)`
-}
-
-function redactBody(body: unknown): unknown {
-  if (Array.isArray(body)) return body.map(redactBody)
-  if (!body || typeof body !== 'object') return body
-
-  return Object.fromEntries(
-    Object.entries(body as Record<string, unknown>).map(([key, value]) => [
-      key,
-      SENSITIVE_FIELD.test(key) ? '[REDACTED]' : redactBody(value),
-    ]),
-  )
-}
-
-function safeBodyPreview(body: unknown, redact: boolean): { bytes: number; preview: string } {
-  if (body == null) return { bytes: 0, preview: '' }
-  if (redact) {
-    // 只统计字节数，完全不输出内容（credential get/create/update 的请求与响应含 secret）
-    let bytes = 0
-    if (typeof body === 'string') bytes = Buffer.byteLength(body, 'utf8')
-    else {
-      try {
-        bytes = Buffer.byteLength(JSON.stringify(body), 'utf8')
-      } catch {
-        bytes = 0
-      }
-    }
-    return { bytes, preview: '' }
-  }
-  let str: string
-  if (typeof body === 'string') str = body
-  else {
+  const suffix = `... (${encoded.byteLength} bytes, truncated)`
+  let end = MAX_ERROR_PREVIEW_BYTES - Buffer.byteLength(suffix, 'utf8')
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  while (end > 0) {
     try {
-      str = JSON.stringify(redactBody(body))
+      return { preview: `${decoder.decode(encoded.subarray(0, end))}${suffix}`, truncated: true }
     } catch {
-      str = String(body)
+      end -= 1
     }
   }
-  return { bytes: Buffer.byteLength(str, 'utf8'), preview: truncate(str) }
+  return { preview: suffix, truncated: true }
 }
 
 export function logHttpIn(
   requestId: string,
   method: string,
   path: string,
-  body: unknown,
+  reqBytes: number,
   clientIp: string | undefined,
-  redact = false,
 ): void {
-  const { bytes, preview } = safeBodyPreview(body, redact)
-  const ip = clientIp ?? '-'
   console.log(
-    `[INFO] rid=${requestId} http=in method=${method} path=${path} bodyBytes=${bytes} client=${ip}${
-      preview ? ` body=${preview}` : ''
-    }`,
+    `[INFO] rid=${requestId} http=in method=${method} path=${path} reqBytes=${reqBytes} client=${clientIp ?? '-'}`,
   )
 }
 
 export function logHttpOut(
   requestId: string,
+  method: string,
+  path: string,
   status: number,
   durationMs: number,
-  body: unknown,
+  respBytes: number,
+  errorBody?: string,
   err?: Error,
-  redact = false,
 ): void {
-  const { bytes, preview } = safeBodyPreview(body, redact)
   const level = status >= 500 ? 'ERROR' : status >= 400 ? 'WARN' : 'INFO'
   const stream: 'log' | 'warn' | 'error' =
     level === 'ERROR' ? 'error' : level === 'WARN' ? 'warn' : 'log'
+  const preview = status >= 400 && errorBody ? truncateUtf8(errorBody) : undefined
+  const line =
+    `[${level}] rid=${requestId} http=out method=${method} path=${path} status=${status}` +
+    ` durationMs=${durationMs} respBytes=${respBytes}` +
+    (preview ? ` body=${preview.preview} bodyTruncated=${preview.truncated}` : '')
 
-  const baseLine =
-    `[${level}] rid=${requestId} http=out status=${status} durationMs=${durationMs} respBytes=${bytes}` +
-    (preview ? ` body=${preview}` : '')
+  console[stream](line)
+  if (status >= 500 && err?.stack) console.error(err.stack)
+}
 
-  console[stream](baseLine)
-  if (status >= 500 && err?.stack) {
-    console.error(err.stack)
+export function logHttpStreamOut(
+  requestId: string,
+  method: string,
+  path: string,
+  status: number,
+  durationMs: number,
+  sentBytes: number,
+  termination: 'completed' | 'cancelled' | 'failed',
+): void {
+  if (termination === 'completed') {
+    logHttpOut(requestId, method, path, status, durationMs, sentBytes)
+    return
   }
+  const level = termination === 'failed' ? 'ERROR' : 'WARN'
+  const stream: 'warn' | 'error' = termination === 'failed' ? 'error' : 'warn'
+  console[stream](
+    `[${level}] rid=${requestId} http=out method=${method} path=${path} status=${status}` +
+      ` durationMs=${durationMs} sentBytes=${sentBytes} termination=${termination}`,
+  )
 }
