@@ -230,6 +230,27 @@ describe('buildAgentSdkOptions stderr hook', () => {
     }
   })
 
+  it('redacts every configured provider value from SDK stderr', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+        env: {
+          ANTHROPIC_BASE_URL: 'https://provider.example.test',
+          ANTHROPIC_MODEL: 'private-model-name',
+          ANTHROPIC_AUTH_TOKEN: 'provider-secret',
+        },
+      })
+      opts.stderr!(
+        'request to https://provider.example.test rejected private-model-name with provider-secret',
+      )
+      expect(errSpy).toHaveBeenCalledWith(
+        '[sdk:stderr session=unknown] request to [REDACTED] rejected [REDACTED] with [REDACTED]',
+      )
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
   it('handles stderr chunk without trailing newline', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {

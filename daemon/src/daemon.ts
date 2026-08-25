@@ -242,6 +242,14 @@ export class Daemon {
         instanceId,
         getComputerConfig: () => structuredClone(startupComputerConfig),
         acceptanceOperations: {
+          getIdentity: () => {
+            if (!startupComputerConfig.valid)
+              throw new Error('Computer configuration is unavailable')
+            return {
+              computerId: startupComputerConfig.config.computerId,
+              daemonInstanceId: instanceId,
+            }
+          },
           terminateWorker: (sessionId) => runtimeWorkerRegistry.terminateForAcceptance(sessionId),
           scheduleAbnormalExit,
         },

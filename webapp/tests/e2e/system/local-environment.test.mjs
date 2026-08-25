@@ -1,10 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, stat } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { PassThrough, Readable } from 'node:stream'
 import { afterEach, test } from 'node:test'
 import { WebSocketServer } from 'ws'
 import {
@@ -15,134 +10,14 @@ import {
   buildNetworkMarker,
   buildReadyMarker,
   buildServerRuntimeConfiguration,
-  cleanupEnvironment,
-  parseArguments,
-  prepareComputerIdentity,
-  readDeferredComputerId,
   resolveAcceptanceNetwork,
   waitForWebSocketReady,
 } from './local-environment.mjs'
 
 const servers = []
-const children = []
-
 afterEach(async () => {
-  for (const child of children.splice(0)) {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-  }
   await Promise.all(
     servers.splice(0).map((server) => new Promise((resolve) => server.close(() => resolve()))),
-  )
-})
-
-test('parseArguments defaults every service port to random loopback', () => {
-  assert.deepEqual(parseArguments([]), {
-    keepData: false,
-    host: '127.0.0.1',
-    serverPort: undefined,
-    daemonPort: undefined,
-    webappPort: undefined,
-    deferComputer: false,
-  })
-})
-
-test('parseArguments accepts explicit host and independent service ports', () => {
-  assert.deepEqual(
-    parseArguments([
-      '--keep-data',
-      '--host',
-      '192.0.2.10',
-      '--server-port',
-      '16301',
-      '--daemon-port',
-      '16901',
-      '--webapp-port',
-      '13801',
-    ]),
-    {
-      keepData: true,
-      host: '192.0.2.10',
-      serverPort: 16301,
-      daemonPort: 16901,
-      webappPort: 13801,
-      deferComputer: false,
-    },
-  )
-})
-
-test('parseArguments accepts deferred Computer handoff without changing other defaults', () => {
-  assert.deepEqual(parseArguments(['--defer-computer']), {
-    keepData: false,
-    host: '127.0.0.1',
-    serverPort: undefined,
-    daemonPort: undefined,
-    webappPort: undefined,
-    deferComputer: true,
-  })
-})
-
-test('readDeferredComputerId accepts one ID and rejects deadline, EOF, duplicate and oversized input', async () => {
-  assert.equal(await readDeferredComputerId(Readable.from(['17\n'])), 17)
-  const pending = new PassThrough()
-  await assert.rejects(readDeferredComputerId(pending, { timeoutMs: 5 }), /deadline exceeded/)
-  pending.destroy()
-  await assert.rejects(readDeferredComputerId(Readable.from([])), /ended before a Computer ID/)
-  await assert.rejects(readDeferredComputerId(Readable.from(['17\n18\n'])), /exactly one/)
-  await assert.rejects(readDeferredComputerId(Readable.from(['invalid\n'])), /invalid/)
-})
-
-test('prepareComputerIdentity preserves default create and validates deferred Server identity', async () => {
-  assert.equal(
-    await prepareComputerIdentity({
-      deferComputer: false,
-      input: Readable.from([]),
-      createComputer: async () => ({ computerId: 11 }),
-      getComputer: async () => assert.fail('default path must not read deferred identity'),
-    }),
-    11,
-  )
-  assert.equal(
-    await prepareComputerIdentity({
-      deferComputer: true,
-      input: Readable.from(['12\n']),
-      createComputer: async () => assert.fail('deferred path must not create a Computer'),
-      getComputer: async (id) => ({ id }),
-    }),
-    12,
-  )
-  await assert.rejects(
-    prepareComputerIdentity({
-      deferComputer: true,
-      input: Readable.from(['13\n']),
-      createComputer: async () => assert.fail('deferred path must not create a Computer'),
-      getComputer: async () => ({ id: 14 }),
-    }),
-    /does not match Server state/,
-  )
-})
-
-test('parseArguments rejects unknown, repeated, missing, invalid and duplicate ports', () => {
-  assert.throws(() => parseArguments(['--port', '1234']), /Unknown argument: --port/)
-  assert.throws(() => parseArguments(['--host']), /--host requires a value/)
-  assert.throws(
-    () => parseArguments(['--host', 'a', '--host', 'b']),
-    /Host may be specified only once/,
-  )
-  assert.throws(
-    () => parseArguments(['--server-port', '0']),
-    /server port must be an integer from 1 to 65535/,
-  )
-  assert.throws(
-    () => parseArguments(['--daemon-port', '1.5']),
-    /daemon port must be an integer from 1 to 65535/,
-  )
-  assert.throws(
-    () => parseArguments(['--webapp-port', '65536']),
-    /webapp port must be an integer from 1 to 65535/,
-  )
-  assert.throws(
-    () => parseArguments(['--server-port', '12000', '--daemon-port', '12000']),
-    /Service ports must be distinct/,
   )
 })
 
@@ -335,23 +210,6 @@ test('waitForWebSocketReady sends the Webapp Origin and requires an application 
     timeoutMs: 1_000,
   })
   assert.equal(observedOrigin, 'http://127.0.0.1:9380')
-})
-
-test('cleanupEnvironment terminates owned children and removes only default data', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'local-acceptance-test-'))
-  await mkdir(join(root, 'data'))
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-    stdio: 'ignore',
-  })
-  children.push(child)
-
-  await cleanupEnvironment({ children: [child], root, keepData: false, stopTimeoutMs: 1_000 })
-  assert.notEqual(child.exitCode ?? child.signalCode, null)
-  await assert.rejects(stat(root), { code: 'ENOENT' })
-
-  const keptRoot = await mkdtemp(join(tmpdir(), 'local-acceptance-kept-test-'))
-  await cleanupEnvironment({ children: [], root: keptRoot, keepData: true, stopTimeoutMs: 1_000 })
-  assert.equal((await stat(keptRoot)).isDirectory(), true)
 })
 
 test('buildProducts does not inject a Web-only asset base', async () => {

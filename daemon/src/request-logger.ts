@@ -6,7 +6,8 @@
  */
 
 const MAX_LOG_BODY_BYTES = 1024
-const SENSITIVE_FIELD = /(?:api[_-]?key|auth[_-]?token|access[_-]?token|password|secret)/i
+const SENSITIVE_FIELD =
+  /(?:api[_-]?key|auth[_-]?token|access[_-]?token|password|secret|^providerEnv$)/i
 
 function truncate(s: string, max = MAX_LOG_BODY_BYTES): string {
   if (s.length <= max) return s

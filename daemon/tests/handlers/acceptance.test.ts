@@ -8,18 +8,24 @@ describe('daemon acceptance handlers', () => {
       instanceId: 'worker-instance-1',
     }))
     const handlers = createAcceptanceHandlers({
+      getIdentity: () => ({ computerId: 41, daemonInstanceId: 'daemon-instance-1' }),
       terminateWorker,
       scheduleAbnormalExit: vi.fn(),
     })
 
-    await expect(handlers.terminateWorker({} as never, { sessionId: 335153 })).resolves.toEqual({
-      status: 'terminated',
+    const request = {
+      computerId: 41,
+      daemonInstanceId: 'daemon-instance-1',
       sessionId: 335153,
+    }
+    await expect(handlers.terminateWorker({} as never, request)).resolves.toEqual({
+      status: 'terminated',
+      ...request,
       workerInstanceId: 'worker-instance-1',
     })
     expect(terminateWorker).toHaveBeenCalledWith(335153)
     await expect(
-      handlers.terminateWorker({} as never, { sessionId: 335153, extra: true } as never),
+      handlers.terminateWorker({} as never, { ...request, extra: true } as never),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
 
@@ -27,6 +33,7 @@ describe('daemon acceptance handlers', () => {
     const scheduleAbnormalExit = vi.fn()
     let afterResponse: (() => void) | undefined
     const handlers = createAcceptanceHandlers({
+      getIdentity: () => ({ computerId: 41, daemonInstanceId: 'daemon-instance-1' }),
       terminateWorker: vi.fn(),
       scheduleAbnormalExit,
     })
@@ -38,17 +45,26 @@ describe('daemon acceptance handlers', () => {
             afterResponse = callback
           },
         } as never,
-        {},
+        { computerId: 41, daemonInstanceId: 'daemon-instance-1' },
       ),
     ).resolves.toEqual({
       status: 'scheduled',
+      computerId: 41,
+      daemonInstanceId: 'daemon-instance-1',
       exitCode: 1,
     })
     expect(scheduleAbnormalExit).not.toHaveBeenCalled()
     afterResponse?.()
     expect(scheduleAbnormalExit).toHaveBeenCalledOnce()
     await expect(
-      handlers.terminateSelf({} as never, { graceful: true } as never),
+      handlers.terminateSelf(
+        {} as never,
+        {
+          computerId: 41,
+          daemonInstanceId: 'daemon-instance-1',
+          graceful: true,
+        } as never,
+      ),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
 })

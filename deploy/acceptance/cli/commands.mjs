@@ -1,0 +1,160 @@
+import { execFile } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { promisify } from 'node:util'
+import { parseEnvironmentArguments } from '../environment/network.mjs'
+import {
+  runLocalAcceptance,
+  startLocalAcceptanceEnvironment,
+} from '../environment/local-environment.mjs'
+import { readVerificationManifest } from '../environment/target-manifest.mjs'
+import { ProductClient } from '../verifier/product-client.mjs'
+import { loadProviderConfig } from '../verifier/provider-config.mjs'
+import { runRuntimeSuite } from '../verifier/runtime-suite.mjs'
+
+const execFileAsync = promisify(execFile)
+
+function assertRevision(value) {
+  if (!/^[0-9a-f]{40}$/u.test(value)) throw new Error('Verifier revision is invalid')
+  return value
+}
+
+export async function resolveVerifierRevision({
+  environment = process.env,
+  readBundleInfo = async () =>
+    JSON.parse(await readFile(new URL('../build-info.json', import.meta.url), 'utf8')),
+  readGitRevision = async () => {
+    const { stdout } = await execFileAsync('git', ['rev-parse', 'HEAD'], {
+      cwd: new URL('../../../', import.meta.url),
+    })
+    return stdout.trim()
+  },
+} = {}) {
+  if (environment.BEECODEAI_VERIFIER_REVISION) {
+    return assertRevision(environment.BEECODEAI_VERIFIER_REVISION)
+  }
+  try {
+    const info = await readBundleInfo()
+    if (info?.schemaVersion !== 1 || typeof info.gitSha !== 'string') {
+      throw new Error('Controller bundle build-info is invalid')
+    }
+    return assertRevision(info.gitSha)
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error
+  }
+  return assertRevision(await readGitRevision())
+}
+
+async function verifierRevision() {
+  return await resolveVerifierRevision()
+}
+
+export function assertTargetRevision(target, revision) {
+  if (target?.mode === 'formal-artifact' && target.artifact?.gitSha !== revision) {
+    throw new Error('Verifier and formal target use different Git revisions')
+  }
+}
+
+export function assertFormalTargetComputer(manifest, { computer, health, status }) {
+  if (
+    computer.id !== manifest.computerId ||
+    status.computerId !== manifest.computerId
+  ) {
+    throw new Error('Formal target Computer identity does not match Server facts')
+  }
+  if (computer.platform !== manifest.platform || computer.arch !== manifest.architecture) {
+    throw new Error('Formal target platform or architecture does not match Computer facts')
+  }
+  if (status.buildId !== manifest.artifact.buildId) {
+    throw new Error('Formal target Daemon Build ID does not match Computer status')
+  }
+  if (health.buildId !== manifest.artifact.buildId) {
+    throw new Error('Formal target Server Build ID does not match Server health')
+  }
+}
+
+async function runVerifier(options, manifest) {
+  const providerConfig = await loadProviderConfig(options.envFile, options.runtimeType)
+  const client = new ProductClient({ serverUrl: manifest.serverUrl })
+  const revision = await verifierRevision()
+  assertTargetRevision(manifest.target, revision)
+  return await runRuntimeSuite({
+    client,
+    serverUrl: manifest.serverUrl,
+    reportRoot: manifest.reportRoot,
+    fixtureRepoRoot: manifest.fixtureRepoRoot,
+    computerId: manifest.computerId,
+    runtimeType: options.runtimeType,
+    profile: options.profile,
+    providerConfig,
+    verifierRevision: revision,
+    target: manifest.target,
+  })
+}
+
+export async function environmentStartCommand(options) {
+  await runLocalAcceptance(options.environmentArgs)
+  return { status: 'stopped' }
+}
+
+export async function verifyCommand(options) {
+  return await runVerifier(options, await readVerificationManifest(options.manifestPath))
+}
+
+export async function runLocalCommand(options) {
+  const environment = await startLocalAcceptanceEnvironment(
+    parseEnvironmentArguments(options.environmentArgs),
+  )
+  try {
+    return await Promise.race([
+      runVerifier(options, {
+        serverUrl: environment.network.serverUrl,
+        reportRoot: environment.reportRoot,
+        fixtureRepoRoot: environment.fixtureRepoRoot,
+        computerId: environment.computerId,
+        target: { mode: 'local-source', targetId: environment.environmentId },
+      }),
+      environment.unexpectedExit,
+    ])
+  } finally {
+    await environment.cleanup()
+  }
+}
+
+export async function doctorCommand(options) {
+  await loadProviderConfig(options.envFile, options.runtimeType)
+  if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Node.js 24 is required')
+  if (!options.manifestPath) {
+    if (!process.env.PG17_DATABASE_URL || !process.env.PG17_APP_DATABASE_URL) {
+      throw new Error('PG17_DATABASE_URL and PG17_APP_DATABASE_URL are required for local mode')
+    }
+    return { status: 'ready', mode: 'local', runtimeType: options.runtimeType }
+  }
+  const manifest = await readVerificationManifest(options.manifestPath)
+  const client = new ProductClient({ serverUrl: manifest.serverUrl })
+  const [health, status, computer, runtimes] = await Promise.all([
+    client.serverHealth(),
+    client.computerStatus(manifest.computerId),
+    client.computer(manifest.computerId),
+    client.runtimeInfo(manifest.computerId),
+  ])
+  if (manifest.manifestType === 'formal-target') {
+    assertFormalTargetComputer(manifest, { computer, health, status })
+  }
+  const runtime = runtimes.items?.find((item) => item.type === options.runtimeType)
+  if (!runtime || runtime.availability !== 'available') {
+    throw new Error(runtime?.unavailableReason ?? 'Target Runtime is unavailable')
+  }
+  return {
+    status: 'ready',
+    mode: 'manifest',
+    runtimeType: options.runtimeType,
+    computerId: status.computerId,
+  }
+}
+
+export const commandHandlers = Object.freeze({
+  'environment-start': environmentStartCommand,
+  verify: verifyCommand,
+  'run-local': runLocalCommand,
+  doctor: doctorCommand,
+})

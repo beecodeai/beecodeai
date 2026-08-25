@@ -1,0 +1,29 @@
+import { buildMarker } from './product-config.mjs'
+
+export { buildProducts } from './commands.mjs'
+export { prepareComputerIdentity, readDeferredComputerId } from './computer-identity.mjs'
+export { startLocalAcceptanceEnvironment } from './local-environment.mjs'
+export {
+  assertPortAvailable,
+  parseEnvironmentArguments as parseArguments,
+  resolveAcceptanceNetwork,
+} from './network.mjs'
+export {
+  buildAcceptanceLoginProfile,
+  buildDaemonRuntimeConfiguration,
+  buildProductEnvironment,
+  buildServerRuntimeConfiguration,
+} from './product-config.mjs'
+export {
+  assertDaemonStatus,
+  assertServerHealth,
+  waitForWebSocketReady,
+} from './readiness.mjs'
+
+export function buildNetworkMarker(network, dataRoot) {
+  return buildMarker('LOCAL_ACCEPTANCE_NETWORK', network, dataRoot)
+}
+
+export function buildReadyMarker(network, dataRoot) {
+  return buildMarker('LOCAL_ACCEPTANCE_READY', network, dataRoot)
+}

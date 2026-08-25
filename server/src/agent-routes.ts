@@ -1,4 +1,4 @@
-import { and, arrayContains, asc, eq, isNull, or } from 'drizzle-orm'
+import { arrayContains, asc, eq, isNull, or } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   assertComputer,
@@ -18,17 +18,8 @@ import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
 
 const NullableIdSchema = IdSchema.nullable()
 
-function publicAgentRow<T extends { acceptanceRunId: number | null }>(row: T) {
-  const { acceptanceRunId: _acceptanceRunId, ...publicRow } = row
-  return publicRow
-}
-
 async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
-  const [row] = await orm
-    .select()
-    .from(agents)
-    .where(and(eq(agents.id, id), isNull(agents.acceptanceRunId)))
-    .limit(1)
+  const [row] = await orm.select().from(agents).where(eq(agents.id, id)).limit(1)
   return row
 }
 
@@ -66,7 +57,7 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
       })
       .returning()
     if (!created) throw new Error('Agent insert returned no row')
-    return publicAgentRow(created)
+    return created
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -77,17 +68,16 @@ const agentList: RpcHandler = async (ctx, raw) => {
   const rows = await db(ctx)
     .select()
     .from(agents)
-    .where(isNull(agents.acceptanceRunId))
     .orderBy(isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id))
   return {
-    items: rows.map(publicAgentRow),
+    items: rows,
   }
 }
 
 const agentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const row = await ordinaryAgent(db(ctx), p.id)
-  return row ? publicAgentRow(row) : objectNotFound('agent', p.id)
+  return row ?? objectNotFound('agent', p.id)
 }
 
 const agentUpdate: RpcHandler = async (ctx, raw) => {
@@ -131,9 +121,9 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
         ...(p.order !== undefined ? { order: p.order } : {}),
         updatedAt: now(),
       })
-      .where(and(eq(agents.id, p.id), isNull(agents.acceptanceRunId)))
+      .where(eq(agents.id, p.id))
       .returning()
-    return updated ? publicAgentRow(updated) : objectNotFound('agent', p.id)
+    return updated ?? objectNotFound('agent', p.id)
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -169,7 +159,7 @@ const agentDelete: RpcHandler = async (ctx, raw) => {
       objectType: 'agent',
       objectId: p.id,
     })
-  await orm.delete(agents).where(and(eq(agents.id, p.id), isNull(agents.acceptanceRunId)))
+  await orm.delete(agents).where(eq(agents.id, p.id))
   return { deleted: true }
 }
 

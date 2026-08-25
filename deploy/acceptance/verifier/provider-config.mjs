@@ -1,0 +1,85 @@
+import { readFile, stat } from 'node:fs/promises'
+import { assertRuntimeType, runtimeProviderProfiles } from './runtime-catalog.mjs'
+
+const profileFields = Object.freeze({
+  anthropic: {
+    source: [
+      'ACCEPTANCE_ANTHROPIC_API_KEY',
+      'ACCEPTANCE_ANTHROPIC_BASE_URL',
+      'ACCEPTANCE_ANTHROPIC_MODEL',
+    ],
+    build(values) {
+      const model = values.ACCEPTANCE_ANTHROPIC_MODEL
+      return {
+        ANTHROPIC_AUTH_TOKEN: values.ACCEPTANCE_ANTHROPIC_API_KEY,
+        ANTHROPIC_BASE_URL: values.ACCEPTANCE_ANTHROPIC_BASE_URL,
+        ANTHROPIC_MODEL: model,
+        ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: model.replace('pro', 'flash'),
+        ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+      }
+    },
+  },
+  openai: {
+    source: [
+      'ACCEPTANCE_OPENAI_API_KEY',
+      'ACCEPTANCE_OPENAI_BASE_URL',
+      'ACCEPTANCE_OPENAI_MODEL',
+    ],
+    build: (values) => ({
+      OPENAI_API_KEY: values.ACCEPTANCE_OPENAI_API_KEY,
+      OPENAI_BASE_URL: values.ACCEPTANCE_OPENAI_BASE_URL,
+      OPENAI_MODEL: values.ACCEPTANCE_OPENAI_MODEL,
+    }),
+  },
+  openaiResponses: {
+    source: [
+      'ACCEPTANCE_OPENAI_RESPONSE_API_KEY',
+      'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL',
+      'ACCEPTANCE_OPENAI_RESPONSE_MODEL',
+    ],
+    build: (values) => ({
+      OPENAI_API_KEY: values.ACCEPTANCE_OPENAI_RESPONSE_API_KEY,
+      OPENAI_BASE_URL: values.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL,
+      OPENAI_MODEL: values.ACCEPTANCE_OPENAI_RESPONSE_MODEL,
+    }),
+  },
+})
+
+const knownFields = new Set(Object.values(profileFields).flatMap(({ source }) => source))
+
+function parseEnv(contents) {
+  const values = Object.create(null)
+  for (const line of contents.split(/\r?\n/u)) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const separator = trimmed.indexOf('=')
+    if (separator < 1) throw new Error('Invalid acceptance env line')
+    const name = trimmed.slice(0, separator).trim()
+    const value = trimmed.slice(separator + 1).trim()
+    if (!knownFields.has(name)) throw new Error(`Unknown acceptance env key: ${name}`)
+    if (Object.hasOwn(values, name)) throw new Error(`Duplicate acceptance env key: ${name}`)
+    if (!value) throw new Error(`Acceptance env key is empty: ${name}`)
+    values[name] = value
+  }
+  return values
+}
+
+export async function loadProviderConfig(path, runtimeType) {
+  assertRuntimeType(runtimeType)
+  const file = await stat(path)
+  if ((file.mode & 0o077) !== 0) {
+    throw new Error('Acceptance env file permissions must be 0600 or stricter')
+  }
+  const values = parseEnv(await readFile(path, 'utf8'))
+  const profile = runtimeProviderProfiles[runtimeType]
+  const definition = profileFields[profile]
+  for (const name of definition.source) {
+    if (!Object.hasOwn(values, name)) throw new Error(`Missing acceptance env key: ${name}`)
+  }
+  return {
+    profile,
+    name: `Runtime test ${runtimeType} provider`,
+    env: definition.build(values),
+  }
+}

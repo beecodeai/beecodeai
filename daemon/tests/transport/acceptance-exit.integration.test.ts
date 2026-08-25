@@ -47,10 +47,15 @@ describe('acceptance Daemon abnormal exit transport', () => {
     const response = await fetch(`http://127.0.0.1:${port}/api/daemon/acceptance/terminateSelf`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({ computerId: 41, daemonInstanceId: 'daemon-instance-1' }),
     })
     expect(response.status).toBe(200)
-    await expect(response.json()).resolves.toEqual({ status: 'scheduled', exitCode: 1 })
+    await expect(response.json()).resolves.toEqual({
+      status: 'scheduled',
+      computerId: 41,
+      daemonInstanceId: 'daemon-instance-1',
+      exitCode: 1,
+    })
 
     const [code, signal] = (await once(child, 'exit')) as [number | null, NodeJS.Signals | null]
     expect({ code, signal }).toEqual({ code: 1, signal: null })

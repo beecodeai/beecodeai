@@ -139,6 +139,9 @@ export async function buildAgentSdkOptions(
   // Provider env 通过最高优先级 flag settings 传递，覆盖用户 settings.json。
   // Provider 未定义的旧 ANTHROPIC_*/CLAUDE_* 值显式清空，避免切换 Provider 后泄漏。
   const rawUserEnv = (user.env as Record<string, string> | undefined) ?? {}
+  const providerValues = [...new Set(Object.values(rawUserEnv).filter(Boolean))].sort(
+    (left, right) => right.length - left.length,
+  )
   const hasProviderEnv = Object.keys(rawUserEnv).length > 0
   const userEnv = hasProviderEnv ? resolveStaleEnvOverrides(rawUserEnv) : rawUserEnv
   let settings = user.settings as Record<string, unknown> | undefined
@@ -169,7 +172,12 @@ export async function buildAgentSdkOptions(
   const stderr = (data: string): void => {
     const text = data.endsWith('\n') ? data.slice(0, -1) : data
     for (const line of text.split('\n')) {
-      if (line) console.error(`[sdk:stderr session=${sessionLabel}] ${line}`)
+      if (!line) continue
+      const redacted = providerValues.reduce(
+        (current, value) => current.replaceAll(value, '[REDACTED]'),
+        line,
+      )
+      console.error(`[sdk:stderr session=${sessionLabel}] ${redacted}`)
     }
   }
 

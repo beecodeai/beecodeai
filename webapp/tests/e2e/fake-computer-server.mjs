@@ -1121,6 +1121,7 @@ const server = http
         : send(res, 200, {
             ok: true,
             computerId: params.computerId,
+            instanceId: '11111111-1111-4111-8111-111111111111',
             buildId: '20260816051456-6a335a4155d9',
           })
     }

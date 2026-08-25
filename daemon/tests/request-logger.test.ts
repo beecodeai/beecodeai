@@ -40,6 +40,33 @@ describe('logHttpIn', () => {
     expect(line).toContain('[REDACTED]')
   })
 
+  it('redacts the complete providerEnv including provider endpoint and model', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+
+    logHttpIn(
+      'request-id',
+      'POST',
+      '/api/session/start',
+      {
+        sessionId: 7,
+        providerEnv: {
+          ANTHROPIC_BASE_URL: 'https://provider.example.test',
+          ANTHROPIC_MODEL: 'private-model-name',
+          ANTHROPIC_AUTH_TOKEN: 'provider-secret',
+        },
+      },
+      '127.0.0.1',
+    )
+
+    const line = log.mock.calls[0]?.[0] as string
+    expect(line).toContain('sessionId')
+    expect(line).not.toContain('provider.example.test')
+    expect(line).not.toContain('private-model-name')
+    expect(line).not.toContain('provider-secret')
+    expect(line).toContain('providerEnv')
+    expect(line).toContain('[REDACTED]')
+  })
+
   it('redactBody=true 时请求日志不输出 envText 内容', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
 

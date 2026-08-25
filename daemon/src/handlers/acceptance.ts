@@ -1,14 +1,29 @@
 import { z } from 'zod'
 import { parseInbound } from '../api-helpers'
-import type { RpcHandler } from '../rpc'
+import { RpcError, type RpcHandler } from '../rpc'
 
 const id = z.number().int().positive().safe()
-const terminateWorkerSchema = z.object({ sessionId: id }).strict()
-const terminateSelfSchema = z.object({}).strict()
+const daemonInstanceId = z.string().min(1)
+const identitySchema = z.object({ computerId: id, daemonInstanceId }).strict()
+const terminateWorkerSchema = identitySchema.extend({ sessionId: id }).strict()
+const terminateSelfSchema = identitySchema
 
 export interface AcceptanceOperations {
+  getIdentity(): { computerId: number; daemonInstanceId: string }
   terminateWorker(sessionId: number): Promise<{ sessionId: number; instanceId: string }>
   scheduleAbnormalExit(): void
+}
+
+function assertCurrentIdentity(
+  operations: AcceptanceOperations,
+  requested: { computerId: number; daemonInstanceId: string },
+): void {
+  const current = operations.getIdentity()
+  if (
+    current.computerId !== requested.computerId ||
+    current.daemonInstanceId !== requested.daemonInstanceId
+  )
+    throw new RpcError('DaemonInstanceSuperseded', 'Daemon instance is no longer current')
 }
 
 export function createAcceptanceHandlers(operations: AcceptanceOperations): {
@@ -17,22 +32,35 @@ export function createAcceptanceHandlers(operations: AcceptanceOperations): {
 } {
   return {
     terminateWorker: async (_ctx, raw) => {
-      const { sessionId } = parseInbound(
+      const { computerId, daemonInstanceId, sessionId } = parseInbound(
         'daemon/acceptance/terminateWorker',
         terminateWorkerSchema,
         raw,
       )
+      assertCurrentIdentity(operations, { computerId, daemonInstanceId })
       const terminated = await operations.terminateWorker(sessionId)
       return {
         status: 'terminated' as const,
+        computerId,
+        daemonInstanceId,
         sessionId: terminated.sessionId,
         workerInstanceId: terminated.instanceId,
       }
     },
     terminateSelf: async (ctx, raw) => {
-      parseInbound('daemon/acceptance/terminateSelf', terminateSelfSchema, raw)
+      const { computerId, daemonInstanceId } = parseInbound(
+        'daemon/acceptance/terminateSelf',
+        terminateSelfSchema,
+        raw,
+      )
+      assertCurrentIdentity(operations, { computerId, daemonInstanceId })
       ctx.deferAfterResponse(operations.scheduleAbnormalExit)
-      return { status: 'scheduled' as const, exitCode: 1 as const }
+      return {
+        status: 'scheduled' as const,
+        computerId,
+        daemonInstanceId,
+        exitCode: 1 as const,
+      }
     },
   }
 }

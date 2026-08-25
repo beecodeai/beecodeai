@@ -64,13 +64,14 @@ async function crossModuleImports() {
   return violations.sort()
 }
 
-test('system acceptance lives in Webapp and crosses module boundaries only through commands or APIs', async () => {
+test('Webapp delegates the runtime test environment to deploy acceptance', async () => {
   assert.equal(await exists(join(repositoryRoot, 'package.json')), false)
   assert.equal(await exists(join(repositoryRoot, 'scripts')), false)
   assert.equal(await exists(join(repositoryRoot, 'docs/api-runtime-ledger.md')), false)
 
   const harnessPath = join(webappRoot, 'tests/e2e/system/local-environment.mjs')
   const source = await readFile(harnessPath, 'utf8')
+  assert.match(source, /deploy\/acceptance\/environment/)
   for (const forbidden of [
     /from ['"][^'"]*(?:daemon|server)\/src\//,
     /createRequire/,

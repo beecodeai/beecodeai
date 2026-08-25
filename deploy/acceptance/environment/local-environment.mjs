@@ -1,0 +1,237 @@
+import { randomInt } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import process from 'node:process'
+import { pathToFileURL } from 'node:url'
+import { buildProducts, daemonRoot, repositoryRoot, serverRoot, startProduct, webappRoot } from './commands.mjs'
+import { prepareComputerIdentity } from './computer-identity.mjs'
+import { acceptanceDatabaseUrl, buildDatabaseName, provisionAcceptanceDatabase } from './database.mjs'
+import { cleanupEnvironment } from './environment-cleanup.mjs'
+import { createEnvironmentLayout } from './layout.mjs'
+import { writeEnvironmentManifest } from './manifest.mjs'
+import { assertPortAvailable, parseEnvironmentArguments, resolveAcceptanceNetwork } from './network.mjs'
+import { createDaemonSupervisor } from './process-supervisor.mjs'
+import {
+  buildAcceptanceLoginProfile,
+  buildDaemonRuntimeConfiguration,
+  buildMarker,
+  buildServerRuntimeConfiguration,
+  daemonConfigPath,
+} from './product-config.mjs'
+import { postRpc, waitForComputer, waitForDaemon, waitForServer, waitForWebapp, waitForWebSocketReady } from './readiness.mjs'
+
+function createEnvironmentId() {
+  return `run-${Date.now()}-${process.pid}-${randomInt(1000, 10_000)}`
+}
+
+function childFailure(name, child, isStopping) {
+  return new Promise((_, reject) => {
+    child.once('exit', (code, signal) => {
+      if (!isStopping()) {
+        reject(new Error(`${name} exited unexpectedly (${code === null ? signal : code})`))
+      }
+    })
+  })
+}
+
+export async function startLocalAcceptanceEnvironment(
+  options,
+  { build = true, onWebSetupReady, maxDaemonRestarts = 2 } = {},
+) {
+  let stopping = false
+  let cleanupPromise
+  let network
+  let layout
+  let databaseName
+  let server
+  let webapp
+  let daemonSupervisor
+  let manifestPath
+
+  const cleanup = () => {
+    if (!cleanupPromise) {
+      stopping = true
+      cleanupPromise = cleanupEnvironment({
+        server,
+        webapp,
+        daemonSupervisor,
+        repositoryTmpRoot: layout?.runtimeTestRoot,
+        environmentRoot: layout?.environmentRoot,
+        reportRoot: layout?.reportRoot,
+        keepData: options.keepData,
+        ports: network ? [network.serverPort, network.daemonPort, network.webappPort] : [],
+        cleanupDatabase:
+          databaseName && !options.keepData
+            ? () => provisionAcceptanceDatabase('drop', databaseName)
+            : undefined,
+      })
+    }
+    return cleanupPromise
+  }
+
+  try {
+    if (build) await buildProducts()
+    network = await resolveAcceptanceNetwork(options)
+    if (network.publicHost !== '127.0.0.1') {
+      throw new Error('Local runtime test environment must bind to 127.0.0.1')
+    }
+    await Promise.all(
+      [network.serverPort, network.daemonPort, network.webappPort].map(assertPortAvailable),
+    )
+    const environmentId = createEnvironmentId()
+    layout = await createEnvironmentLayout({ repositoryRoot, environmentId })
+    manifestPath = join(layout.reportRoot, 'environment.json')
+    if (!process.env.PATH) throw new Error('Runtime test host PATH is missing')
+    await writeFile(join(layout.homeRoot, '.profile'), buildAcceptanceLoginProfile(process.env.PATH), {
+      mode: 0o600,
+      flag: 'wx',
+    })
+    databaseName = buildDatabaseName(environmentId)
+    await provisionAcceptanceDatabase('create', databaseName)
+
+    const serverRuntime = buildServerRuntimeConfiguration(
+      network,
+      layout,
+      acceptanceDatabaseUrl(databaseName),
+    )
+    server = startProduct(['run', 'start:production'], { cwd: serverRoot, env: serverRuntime.env })
+    const serverFailure = childFailure('Server', server, () => stopping)
+    await waitForServer(network)
+
+    webapp = startProduct(['run', 'preview', '--', ...serverRuntime.viteArgs.slice(1)], {
+      cwd: webappRoot,
+      env: serverRuntime.viteEnv,
+    })
+    const webappFailure = childFailure('Webapp', webapp, () => stopping)
+    await waitForWebapp(network)
+    await waitForWebSocketReady(network.webSocketUrl, network.webappUrl)
+    await onWebSetupReady?.({ network, root: layout.environmentRoot })
+
+    const computerId = await prepareComputerIdentity({
+      deferComputer: options.deferComputer,
+      input: process.stdin,
+      createComputer: () =>
+        postRpc(network.daemonServerUrl, 'computer/create', { name: 'Local runtime test computer' }),
+      getComputer: (id) => postRpc(network.daemonServerUrl, 'computer/get', { id }),
+    })
+    const daemonRuntime = buildDaemonRuntimeConfiguration(network, layout, computerId)
+    await writeFile(daemonConfigPath(layout), `${JSON.stringify(daemonRuntime.config)}\n`, {
+      mode: 0o600,
+      flag: 'wx',
+    })
+
+    const processIds = { server: server.pid, daemon: 0, webapp: webapp.pid }
+    const persistManifest = () =>
+      writeEnvironmentManifest(manifestPath, {
+        schemaVersion: 1,
+        environmentId,
+        environmentRoot: layout.environmentRoot,
+        reportRoot: layout.reportRoot,
+        fixtureRepoRoot: layout.fixtureRepoRoot,
+        serverUrl: network.serverUrl,
+        daemonUrl: network.daemonUrl,
+        webappUrl: network.webappUrl,
+        computerId,
+        databaseName,
+        processIds: { ...processIds },
+      })
+    daemonSupervisor = createDaemonSupervisor({
+      maxRestarts: maxDaemonRestarts,
+      startProcess: () =>
+        startProduct(daemonRuntime.entryArgs, {
+          command: daemonRuntime.command,
+          cwd: daemonRoot,
+          env: daemonRuntime.env,
+        }),
+      stopProcess: async (child) => {
+        const { stopOwnedProcess } = await import('./process-tree.mjs')
+        await stopOwnedProcess(child)
+      },
+      onStart: (child) => {
+        processIds.daemon = child.pid
+        return persistManifest()
+      },
+    })
+    daemonSupervisor.start()
+    await daemonSupervisor.whenReady()
+    await waitForDaemon(network)
+    await waitForComputer(network, computerId)
+
+    const unexpectedExit = Promise.race([
+      serverFailure,
+      webappFailure,
+      daemonSupervisor.failure,
+    ])
+    return {
+      environmentId,
+      network,
+      computerId,
+      root: layout.environmentRoot,
+      reportRoot: layout.reportRoot,
+      fixtureRepoRoot: layout.fixtureRepoRoot,
+      manifestPath,
+      cleanup,
+      unexpectedExit,
+    }
+  } catch (error) {
+    await cleanup()
+    throw error
+  }
+}
+
+export async function runLocalAcceptance(argv = process.argv.slice(2)) {
+  const options = parseEnvironmentArguments(argv)
+  let environment
+  let environmentPromise
+  let cleanupPromise
+  const cleanup = () => {
+    if (!cleanupPromise) {
+      cleanupPromise = environment
+        ? environment.cleanup()
+        : (environmentPromise?.then(
+            (started) => started.cleanup(),
+            () => undefined,
+          ) ?? Promise.resolve())
+    }
+    return cleanupPromise
+  }
+  const stop = (code) => {
+    if (!environment && environmentPromise && options.deferComputer) {
+      process.stdin.destroy(new Error('Deferred Computer handoff interrupted by shutdown'))
+    }
+    void cleanup().then(
+      () => process.exit(code),
+      (error) => {
+        console.error(error)
+        process.exit(1)
+      },
+    )
+  }
+  process.once('SIGINT', () => void stop(130))
+  process.once('SIGTERM', () => void stop(143))
+  try {
+    environmentPromise = startLocalAcceptanceEnvironment(options, {
+      onWebSetupReady: options.deferComputer
+        ? ({ network, root }) => console.log(buildMarker('LOCAL_ACCEPTANCE_NETWORK', network, root))
+        : undefined,
+    })
+    environment = await environmentPromise
+    console.log(`Webapp:  ${environment.network.webappUrl}`)
+    console.log(`Server:  ${environment.network.serverUrl}`)
+    console.log(`Daemon:  ${environment.network.daemonUrl}`)
+    console.log(`Manifest: ${environment.manifestPath}`)
+    console.log(buildMarker('LOCAL_ACCEPTANCE_READY', environment.network, environment.root))
+    await environment.unexpectedExit
+  } catch (error) {
+    await cleanup()
+    throw error
+  }
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
+if (isMain) {
+  runLocalAcceptance().catch((error) => {
+    console.error(error instanceof Error ? error.message : error)
+    process.exitCode = 1
+  })
+}

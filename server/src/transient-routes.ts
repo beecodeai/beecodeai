@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { runAgentSelfTest } from './agent-self-test.js'
 import { BuildIdSchema } from './build-id-format.js'
@@ -120,6 +120,7 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
   return {
     ok: result.ok,
     computerId: result.computerId,
+    instanceId: result.instanceId,
     ...(result.buildId ? { buildId: result.buildId } : {}),
   }
 }
@@ -204,7 +205,7 @@ const agentSelfTest: RpcHandler = async (ctx, raw) => {
   const [agent] = await sql(ctx)
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.id, p.agentId), isNull(agents.acceptanceRunId)))
+    .where(eq(agents.id, p.agentId))
     .limit(1)
   if (!agent) objectNotFound('agent', p.agentId)
   return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))

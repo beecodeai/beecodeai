@@ -13,7 +13,6 @@ export const nodeCompatTestFiles = [
 ]
 
 export const bunIntegrationTestFiles = [
-  'tests/acceptance/release/artifact.test.ts',
   'tests/cli/bin-script.test.ts',
   'tests/cli/generate-service-file.test.ts',
   'tests/db/ownership-schema.test.ts',

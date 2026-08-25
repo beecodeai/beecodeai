@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { test } from 'node:test'
 import {
   assertDaemonStatus,
@@ -37,7 +37,12 @@ test('two complete local acceptance environments run concurrently without sharin
       second.network.webappPort,
     ]
     assert.equal(new Set(ports).size, 6)
-    assert.notEqual(first.computerId, second.computerId)
+    assert.equal(first.computerId > 0, true)
+    assert.equal(second.computerId > 0, true)
+    const firstManifest = JSON.parse(await readFile(first.manifestPath, 'utf8'))
+    const secondManifest = JSON.parse(await readFile(second.manifestPath, 'utf8'))
+    assert.notEqual(firstManifest.databaseName, secondManifest.databaseName)
+    assert.notEqual(firstManifest.environmentRoot, secondManifest.environmentRoot)
 
     for (const environment of [first, second]) {
       const daemonStatusUrl = `${environment.network.daemonUrl}/api/daemon/status`
