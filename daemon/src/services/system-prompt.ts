@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs'
 import Mustache from 'mustache'
-import promptTemplate from './system-prompt.md' with { type: 'text' }
+
+const promptTemplate =
+  typeof Bun === 'undefined'
+    ? readFileSync(new URL('./system-prompt.md', import.meta.url), 'utf8')
+    : (await import('./system-prompt.md', { with: { type: 'text' } })).default
 
 /** Execution context materialized by Server for one local Runtime. */
 export interface AgentContext {

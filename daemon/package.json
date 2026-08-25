@@ -8,7 +8,7 @@
   },
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc && tsc-alias -f -fe .js",
+    "build": "tsc && tsc-alias -f -fe .js && node scripts/copy-source-assets.mjs",
     "build:production": "node scripts/build-production.mjs",
     "benchmark:cli-startup": "node scripts/benchmark-cli-startup.mjs",
     "start": "tsx src/index.ts",

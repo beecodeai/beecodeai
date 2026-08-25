@@ -8,14 +8,15 @@ import { AttachmentUploadMetadataSchema, commitAttachment } from './attachment-r
 import { parse } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
-import { logHttp } from './request-logger.js'
+import { type SerializedJson, serializeJson } from './json-response.js'
+import { logHttpIn, logHttpOut } from './request-logger.js'
 
 const MAX_MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
 function writeJson(
   res: ServerResponse,
   status: number,
-  body: Record<string, unknown>,
+  serialized: SerializedJson,
   requestId: string,
 ): void {
   if (res.destroyed || res.headersSent || res.writableEnded) return
@@ -23,9 +24,10 @@ function writeJson(
     'access-control-allow-origin': '*',
     'access-control-expose-headers': 'X-Request-Id',
     'content-type': 'application/json',
+    'content-length': String(serialized.bytes),
     'x-request-id': requestId,
   })
-  res.end(JSON.stringify(body))
+  res.end(serialized.text)
 }
 
 export async function handleAttachmentStreamUpload(
@@ -34,8 +36,13 @@ export async function handleAttachmentStreamUpload(
   deps: ServerDependencies,
   requestId: string,
 ): Promise<number> {
+  const start = Date.now()
+  const method = req.method ?? 'POST'
+  const path = '/api/attachment/upload'
   const maxBytes = ATTACHMENT_MAX_BYTES
   const declaredLength = Number(req.headers['content-length'])
+  const reqBytes = Number.isSafeInteger(declaredLength) && declaredLength >= 0 ? declaredLength : 0
+  logHttpIn(requestId, method, path, reqBytes)
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes + MAX_MULTIPART_OVERHEAD_BYTES) {
     req.resume()
     const body = {
@@ -43,8 +50,9 @@ export async function handleAttachmentStreamUpload(
       message: attachmentTooLargeMessage(),
       maxBytes,
     }
-    logHttp(requestId, 'out', '/api/attachment/upload', body, 413)
-    writeJson(res, 413, body, requestId)
+    const serialized = serializeJson(body)
+    logHttpOut(requestId, method, path, 413, Date.now() - start, serialized.bytes, serialized.text)
+    writeJson(res, 413, serialized, requestId)
     return 413
   }
 
@@ -67,8 +75,17 @@ export async function handleAttachmentStreamUpload(
       if (settled) return
       settled = true
       cleanup()
-      logHttp(requestId, 'out', '/api/attachment/upload', body, status)
-      writeJson(res, status, body, requestId)
+      const serialized = serializeJson(body)
+      logHttpOut(
+        requestId,
+        method,
+        path,
+        status,
+        Date.now() - start,
+        serialized.bytes,
+        status >= 400 ? serialized.text : undefined,
+      )
+      writeJson(res, status, serialized, requestId)
       resolve(status)
     }
     const fail = (error: unknown) => {
@@ -174,8 +191,9 @@ export async function handleAttachmentStreamUpload(
           sizeBytes,
         })
         settled = true
-        logHttp(requestId, 'out', '/api/attachment/upload', attachment, 200)
-        writeJson(res, 200, attachment, requestId)
+        const serialized = serializeJson(attachment)
+        logHttpOut(requestId, method, path, 200, Date.now() - start, serialized.bytes)
+        writeJson(res, 200, serialized, requestId)
         resolve(200)
       } catch (error) {
         fail(error)
@@ -190,8 +208,17 @@ export async function handleAttachmentStreamUpload(
       output?.destroy()
       cleanup()
       const body = { code: 'InvalidRequest', message: 'Client closed request' }
-      logHttp(requestId, 'out', '/api/attachment/upload', body, 499)
-      writeJson(res, 499, body, requestId)
+      const serialized = serializeJson(body)
+      logHttpOut(
+        requestId,
+        method,
+        path,
+        499,
+        Date.now() - start,
+        serialized.bytes,
+        serialized.text,
+      )
+      writeJson(res, 499, serialized, requestId)
       resolve(499)
     })
     req.pipe(parser)

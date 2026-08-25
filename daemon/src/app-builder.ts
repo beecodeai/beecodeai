@@ -13,19 +13,19 @@ import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
-import { isBinaryResult } from './binary-result'
 import { CLAUDE_AGENT_SDK_VERSION } from './build-metadata'
 import type { PublicComputerConfiguration } from './computer/control-plane'
 import type { RegisterSnapshot } from './computer/register-controller'
 import { getEnv } from './env-config'
 import { errorMessage } from './error-utils'
-import type { ErrorCodeValue } from './errors'
-import { parseHonoJsonBody } from './http-body'
-import { logHttpIn, logHttpOut } from './request-logger'
+import { BadRequestError, parseHonoJsonBody } from './http-body'
+import { jsonResponse, serializeJson } from './json-response'
+import { logHttpIn, logHttpOut, logHttpStreamOut } from './request-logger'
 import type { PsiHealth } from './resources/resource-monitor'
-import { ResponseLifecycle } from './response-lifecycle'
+import { countResponseBody } from './response-byte-counter'
 import type { Router } from './router'
 import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
+import { buildErrorBody, dispatchRpc, getClientIp, requestBodyBytes } from './rpc-http-handler'
 import type { SessionRegistry } from './session/registry'
 import type { SessionManager } from './session-manager/session-manager'
 
@@ -89,16 +89,6 @@ export interface AppDeps {
   }
 }
 
-function buildErrorBody(code: ErrorCodeValue, message: string, data?: unknown): unknown {
-  return data === undefined ? { code, message } : { code, message, data }
-}
-
-function getClientIp(req: Request): string | undefined {
-  const xff = req.headers.get('x-forwarded-for')
-  if (xff) return xff.split(',')[0]?.trim()
-  return req.headers.get('x-real-ip') ?? undefined
-}
-
 export function buildApp(deps: AppDeps): Hono {
   const { registry, router } = deps
   const app = new Hono()
@@ -133,26 +123,58 @@ export function buildApp(deps: AppDeps): Hono {
   })
 
   app.post('/api/daemon/session/messagesStream', async (c) => {
+    const start = Date.now()
+    const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
+    const path = new URL(c.req.url).pathname
+    const method = c.req.method
+    let reqBytes = requestBodyBytes(c.req.raw)
+    let inboundLogged = false
     let opened: Awaited<ReturnType<SessionManager['openMessageStream']>>
     try {
-      const raw = await parseHonoJsonBody(c.req.raw)
+      const parsed = await parseHonoJsonBody(c.req.raw)
+      const raw = parsed.body
+      reqBytes = parsed.bodyBytes
+      logHttpIn(requestId, method, path, reqBytes, getClientIp(c.req.raw))
+      inboundLogged = true
       opened = (await router.dispatch(
-        makeHandlerCtx(registry, c.req.raw.headers.get('X-Request-Id') ?? randomUUID()),
+        makeHandlerCtx(registry, requestId),
         'daemon/session/messagesStream',
         (raw ?? {}) as Record<string, unknown>,
       )) as Awaited<ReturnType<SessionManager['openMessageStream']>>
     } catch (error) {
-      if (error instanceof RpcError)
-        return c.json(
-          buildErrorBody(error.code, error.message, error.data),
-          errorCodeToHttpStatus(error.code) as 400 | 403 | 404 | 405 | 409 | 410 | 413 | 500 | 504,
-        )
-      return c.json(buildErrorBody('InternalError', errorMessage(error)), 500)
+      if (error instanceof BadRequestError) reqBytes = error.bodyBytes
+      if (!inboundLogged) logHttpIn(requestId, method, path, reqBytes, getClientIp(c.req.raw))
+      const rpcError =
+        error instanceof RpcError ? error : new RpcError('InternalError', 'Internal error')
+      const internal = rpcError.code === 'InternalError'
+      const status = errorCodeToHttpStatus(rpcError.code)
+      const body = buildErrorBody(
+        rpcError.code,
+        internal ? 'Internal error' : rpcError.message,
+        rpcError.data,
+      )
+      const serialized = serializeJson(body)
+      logHttpOut(
+        requestId,
+        method,
+        path,
+        status,
+        Date.now() - start,
+        serialized.bytes,
+        serialized.text,
+        internal && error instanceof Error ? error : undefined,
+      )
+      return jsonResponse(serialized, {
+        status,
+        headers: { 'X-Request-Id': requestId },
+      })
     }
 
     const abort = () => opened.close()
     c.req.raw.signal.addEventListener('abort', abort, { once: true })
-    return streamSSE(c, async (stream) => {
+    c.header('X-Request-Id', requestId)
+    let producerFailed = false
+    const response = streamSSE(c, async (stream) => {
       try {
         for await (const event of opened.events) {
           await stream.writeSSE({
@@ -162,11 +184,25 @@ export function buildApp(deps: AppDeps): Hono {
           })
         }
       } catch (error) {
+        producerFailed = true
         console.error(`[session-message-sse] stream failed: ${errorMessage(error)}`)
       } finally {
         c.req.raw.signal.removeEventListener('abort', abort)
         opened.close()
       }
+    })
+    return countResponseBody(response, (bytes, termination) => {
+      const observedTermination =
+        termination === 'completed' && producerFailed ? 'failed' : termination
+      logHttpStreamOut(
+        requestId,
+        method,
+        path,
+        response.status,
+        Date.now() - start,
+        bytes,
+        observedTermination,
+      )
     })
   })
 
@@ -176,10 +212,15 @@ export function buildApp(deps: AppDeps): Hono {
     const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
     const start = Date.now()
     const path = new URL(c.req.url).pathname
-    logHttpIn(requestId, c.req.method, path, null, getClientIp(c.req.raw))
+    const method = c.req.method
+    logHttpIn(requestId, method, path, requestBodyBytes(c.req.raw), getClientIp(c.req.raw))
     const body = buildErrorBody('MethodNotAllowed', 'Method not allowed')
-    logHttpOut(requestId, 405, Date.now() - start, body)
-    return c.json(body, 405, { 'X-Request-Id': requestId, Allow: 'POST' })
+    const serialized = serializeJson(body)
+    logHttpOut(requestId, method, path, 405, Date.now() - start, serialized.bytes, serialized.text)
+    return jsonResponse(serialized, {
+      status: 405,
+      headers: { 'X-Request-Id': requestId, Allow: 'POST' },
+    })
   }
   app.post('/api/:module/:action', handleRpcRoute)
   app.post('/api/:scope/:module/:action', handleRpcRoute)
@@ -191,9 +232,15 @@ export function buildApp(deps: AppDeps): Hono {
   app.notFound((c) => {
     const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
     const path = new URL(c.req.url).pathname
+    const method = c.req.method
     const body = buildErrorBody('MethodNotFound', `Not found: ${path}`)
-    logHttpOut(requestId, 404, 0, body)
-    return c.json(body, 404, { 'X-Request-Id': requestId })
+    const serialized = serializeJson(body)
+    logHttpIn(requestId, method, path, requestBodyBytes(c.req.raw), getClientIp(c.req.raw))
+    logHttpOut(requestId, method, path, 404, 0, serialized.bytes, serialized.text)
+    return jsonResponse(serialized, {
+      status: 404,
+      headers: { 'X-Request-Id': requestId },
+    })
   })
 
   app.onError((err, c) => {
@@ -201,100 +248,16 @@ export function buildApp(deps: AppDeps): Hono {
     const message = errorMessage(err)
     console.error(`[hono error] rid=${requestId}: ${message}`)
     if (err instanceof Error && err.stack) console.error(err.stack)
-    const body = buildErrorBody('InternalError', message)
-    return c.json(body, 500, { 'X-Request-Id': requestId })
+    const path = new URL(c.req.url).pathname
+    const method = c.req.method
+    const body = buildErrorBody('InternalError', 'Internal error')
+    const serialized = serializeJson(body)
+    logHttpOut(requestId, method, path, 500, 0, serialized.bytes, serialized.text, err)
+    return jsonResponse(serialized, {
+      status: 500,
+      headers: { 'X-Request-Id': requestId },
+    })
   })
 
   return app
-}
-
-/**
- * 请求/响应 body 含 secret 的 credential 方法：日志只统计字节数，不输出 body 内容。
- * list/delete 响应为公开元数据，可正常记录。
- */
-const NO_BODY_LOG_METHODS: ReadonlySet<string> = new Set([
-  'credential/get',
-  'credential/create',
-  'credential/update',
-  'daemon/workfile/validate',
-  'daemon/workfile/read',
-])
-
-async function dispatchRpc(
-  c: HonoContext,
-  registry: SessionRegistry,
-  router: Router,
-): Promise<Response> {
-  const start = Date.now()
-  const scope = c.req.param('scope')
-  const moduleName = c.req.param('module') ?? ''
-  const action = c.req.param('action') ?? ''
-  const method = scope ? `${scope}/${moduleName}/${action}` : `${moduleName}/${action}`
-  const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
-  const path = new URL(c.req.url).pathname
-  const clientIp = getClientIp(c.req.raw)
-  const redactBody = NO_BODY_LOG_METHODS.has(method)
-
-  let body: unknown
-  try {
-    body = await parseHonoJsonBody(c.req.raw)
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Parse error'
-    const errBody = buildErrorBody('ParseError', message)
-    logHttpIn(requestId, c.req.method, path, null, clientIp, redactBody)
-    logHttpOut(requestId, 400, Date.now() - start, errBody, undefined, redactBody)
-    return Response.json(errBody, { status: 400, headers: { 'X-Request-Id': requestId } })
-  }
-
-  logHttpIn(requestId, c.req.method, path, body, clientIp, redactBody)
-
-  const params = (body ?? {}) as Record<string, unknown>
-  const responseLifecycle = new ResponseLifecycle()
-  const ctx = makeHandlerCtx(registry, requestId, responseLifecycle.defer)
-
-  try {
-    const result = await router.dispatch(ctx, method, params)
-    if (isBinaryResult(result)) {
-      logHttpOut(
-        requestId,
-        200,
-        Date.now() - start,
-        { bytes: '[REDACTED]', sizeBytes: result.sizeBytes },
-        undefined,
-        true,
-      )
-      return new Response(result.body ?? result.stream, {
-        status: 200,
-        headers: {
-          'Content-Type': result.mediaType,
-          'Content-Length': String(result.sizeBytes),
-          'X-Request-Id': requestId,
-        },
-      })
-    }
-    const respBody = result ?? null
-    logHttpOut(requestId, 200, Date.now() - start, respBody, undefined, redactBody)
-    return responseLifecycle.wrap(
-      Response.json(respBody, { status: 200, headers: { 'X-Request-Id': requestId } }),
-    )
-  } catch (err) {
-    if (err instanceof RpcError) {
-      const status = errorCodeToHttpStatus(err.code)
-      const errBody = buildErrorBody(err.code, err.message, err.data)
-      logHttpOut(requestId, status, Date.now() - start, errBody, undefined, redactBody)
-      return Response.json(errBody, { status, headers: { 'X-Request-Id': requestId } })
-    }
-    const message = errorMessage(err)
-    console.error(`[rpc] handler error: method=${method} rid=${requestId}`)
-    const errBody = buildErrorBody('InternalError', message)
-    logHttpOut(
-      requestId,
-      500,
-      Date.now() - start,
-      errBody,
-      err instanceof Error ? err : undefined,
-      redactBody,
-    )
-    return Response.json(errBody, { status: 500, headers: { 'X-Request-Id': requestId } })
-  }
 }
