@@ -51,6 +51,7 @@ export function buildSystemPrompt(context: AgentContext): string {
   const memory = context.agentMemory || '当前没有可注入的 Effective Memory。'
   return Mustache.render(promptTemplate, {
     AGENT_IDENTITY: `你是 ${context.agent.name}（ID: ${context.agent.id}）${descPart}，当前在任务 #${context.taskId} 的 Agent 分身。你的会话历史、临时状态和工作目录只属于当前任务；长期 Memory 属于 Agent，可由新 Session 继承。评论是跨任务沟通通道，你可以去其他任务发评论。`,
+    TASK_ID: String(context.taskId),
     REPO_CONTEXT: buildRepoContext(context.repo),
     REPO_PREPARATION_WARNING: repoWarning,
     EFFECTIVE_MEMORY: memory,
