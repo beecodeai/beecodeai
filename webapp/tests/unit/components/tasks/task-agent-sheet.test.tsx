@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet'
+import { useComputerStore } from '@/services/computer-store'
+import { useProviderStore } from '@/services/provider-store'
 
 const task = {
   status: 'open' as const,
@@ -49,6 +51,108 @@ const agents = [
 ]
 
 describe('TaskAgentSheet', () => {
+  beforeEach(() => {
+    useComputerStore.setState({ computers: [] })
+    useProviderStore.setState({ providers: [] })
+  })
+
+  it('shows the computer, Model Provider name, and configured model below each Agent name', () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 11,
+          name: '工作电脑',
+          reachability: 'online',
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 21,
+          name: 'team-models',
+          env: { ANTHROPIC_MODEL: 'claude-sonnet-4 [1m]' },
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+
+    render(
+      <TaskAgentSheet
+        open
+        task={task as any}
+        agents={agents}
+        onClose={vi.fn()}
+        onMention={vi.fn()}
+        onAssignRole={vi.fn()}
+        onPause={vi.fn()}
+        onResume={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('工作电脑 · team-models · claude-sonnet-4')).toBeInTheDocument()
+  })
+
+  it('keeps built-in and missing model configuration states explicit', () => {
+    const builtinAgent = {
+      ...agents[0],
+      id: 4,
+      name: 'Builtin',
+      providerId: null,
+      builtinModel: 'sonnet',
+    }
+    const missingProviderAgent = { ...agents[1], id: 5, name: 'Missing Provider', providerId: 999 }
+    const missingModelAgent = { ...agents[2], id: 6, name: 'Missing Model', providerId: 23 }
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 11,
+          name: '工作电脑',
+          reachability: 'online',
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 23,
+          name: 'empty-models',
+          env: {},
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+
+    render(
+      <TaskAgentSheet
+        open
+        task={task as any}
+        agents={[builtinAgent, missingProviderAgent, missingModelAgent]}
+        onClose={vi.fn()}
+        onMention={vi.fn()}
+        onAssignRole={vi.fn()}
+        onPause={vi.fn()}
+        onResume={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('工作电脑 · 内置模型 · sonnet')).toBeInTheDocument()
+    expect(screen.getByText('工作电脑 · 模型配置不存在')).toBeInTheDocument()
+    expect(screen.getByText('工作电脑 · empty-models · 模型未配置')).toBeInTheDocument()
+  })
+
   it('limits the sheet to a 30–70vh viewport and scrolls only the agent list', () => {
     render(
       <TaskAgentSheet
@@ -87,12 +191,12 @@ describe('TaskAgentSheet', () => {
 
     const name = screen.getByText('Alpha')
     expect(name).toHaveClass('text-[17px]', 'leading-5')
-    expect(screen.getAllByText('未知 Computer')[0]).toHaveClass(
+    expect(screen.getAllByText(/未知 Computer · 模型配置不存在/)[0]).toHaveClass(
       'text-[13px]',
       'leading-4',
       'text-slate-400',
     )
-    expect(screen.getAllByText('未知 Computer')[0]).not.toHaveClass('mt-0.5')
+    expect(screen.getAllByText(/未知 Computer · 模型配置不存在/)[0]).not.toHaveClass('mt-0.5')
   })
 
   it('父组件无关更新时不重新渲染 Sheet 列表', () => {

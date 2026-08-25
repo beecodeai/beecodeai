@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils.js'
 import type { AgentConfig } from '@/services/agent-store.js'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
+import { getProviderModel } from '@/services/provider-manager.js'
+import { type ProviderConfig, useProviderStore } from '@/services/provider-store.js'
 
 type ActionKind = 'executor' | 'reviewer' | 'status'
 
@@ -46,6 +48,13 @@ function taskAgentSheetPropsEqual(previous: TaskAgentSheetProps, next: TaskAgent
   )
 }
 
+function getAgentModelLabel(agent: AgentConfig, providers: ProviderConfig[]): string {
+  if (agent.providerId === null) return `内置模型 · ${agent.builtinModel || '默认'}`
+  const provider = providers.find((item) => item.id === agent.providerId)
+  if (!provider) return '模型配置不存在'
+  return `${provider.name} · ${getProviderModel(agent.providerId, providers) ?? '模型未配置'}`
+}
+
 export const TaskAgentSheet = memo(function TaskAgentSheet({
   open,
   task,
@@ -58,6 +67,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   onResume,
 }: TaskAgentSheetProps) {
   const computers = useComputerStore((state) => state.computers)
+  const providers = useProviderStore((state) => state.providers)
   const [pendingActions, setPendingActions] = useState<Record<ActionKind, string | null>>({
     executor: null,
     reviewer: null,
@@ -132,7 +142,8 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     {agent.name}
                   </p>
                   <p className="truncate text-[13px] leading-4 text-slate-400">
-                    {getComputerLabel(agent.computerId, computers)}
+                    {getComputerLabel(agent.computerId, computers)} ·{' '}
+                    {getAgentModelLabel(agent, providers)}
                   </p>
                 </button>
                 {isMember && (

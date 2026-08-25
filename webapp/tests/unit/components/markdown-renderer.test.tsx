@@ -19,7 +19,8 @@ import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
 const downloadUrl = vi.fn(
-  (ref: string) => `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
+  (ref: string) =>
+    `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
 )
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ attachment: { downloadUrl, read: vi.fn() } }),
@@ -327,7 +328,8 @@ describe('MarkdownRenderer', () => {
 
   describe('mention://attachment/ 协议', () => {
     it('解析图片 mention://attachment/ 链接', () => {
-      const content = '![图片](mention://attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png)'
+      const content =
+        '![图片](mention://attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png)'
       render(<MarkdownRenderer content={content} />)
       const img = screen.getByRole('img', { name: '图片' })
       expect(img).toHaveAttribute(
@@ -337,7 +339,8 @@ describe('MarkdownRenderer', () => {
     })
 
     it('解析文件 mention://attachment/ 链接', () => {
-      const content = '[查看结果](mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.json)'
+      const content =
+        '[查看结果](mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.json)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('查看结果')
       expect(link).toHaveAttribute(
@@ -364,7 +367,8 @@ describe('MarkdownRenderer', () => {
 
     it('存储 .md 则按文本预览，不调用 openLink（忽略链接文字扩展名）', () => {
       // 链接文字 ".txt"，但存储文件是 .md → 应走 APP 内预览
-      const content = '[笔记.txt](mention://attachment/20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md)'
+      const content =
+        '[笔记.txt](mention://attachment/20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('笔记.txt')
       fireEvent.click(link)
@@ -372,7 +376,8 @@ describe('MarkdownRenderer', () => {
     })
 
     it('存储 .pdf 不可预览，点击调用 openAttachment', () => {
-      const content = '[报告.pdf](mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf)'
+      const content =
+        '[报告.pdf](mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('报告.pdf')
       fireEvent.click(link)
