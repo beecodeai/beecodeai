@@ -148,6 +148,10 @@ describe('createCodexWorkerSession', () => {
         clientInfo: { name: 'beecodeai-worker', version: '0.1.0' },
         command: '/home/user/.local/bin/codex',
         cwd: '/workspace/a',
+        args: expect.arrayContaining([
+          'sandbox_mode="danger-full-access"',
+          'approval_policy="never"',
+        ]),
         env: expect.objectContaining({
           HOME: '/home/session-a',
           PATH: '/session/bin:/usr/bin',
