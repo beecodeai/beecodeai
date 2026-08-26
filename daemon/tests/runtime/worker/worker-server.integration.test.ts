@@ -1,4 +1,6 @@
+import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import type { ServerResponse } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,7 +9,7 @@ import type { IRuntimeSession, RuntimeOutput } from '../../../src/runtime/interf
 import { WorkerHttpClient } from '../../../src/runtime/worker/worker-http-client'
 import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
 import { WorkerRuntimeSessionHandle } from '../../../src/runtime/worker/worker-runtime-session-handle'
-import { createWorkerServer } from '../../../src/runtime/worker/worker-server'
+import { createWorkerServer, sendJsonAndWait } from '../../../src/runtime/worker/worker-server'
 import { SessionMessageReader } from '../../../src/session/message-store/sqlite-store'
 import { SessionRegistry } from '../../../src/session/registry'
 
@@ -63,6 +65,32 @@ function makeSession(): IRuntimeSession {
 }
 
 describe('managed Runtime Worker HTTP server', () => {
+  it('waits for the close response to finish before releasing the Worker server', async () => {
+    const response = Object.assign(new EventEmitter(), {
+      headersSent: false,
+      destroyed: false,
+      writeHead: vi.fn(),
+      end: vi.fn(),
+    }) as unknown as ServerResponse
+    let released = false
+
+    const sending = sendJsonAndWait(response, 200, { committedThrough: 17 }).then(() => {
+      released = true
+    })
+    await Promise.resolve()
+
+    expect(released).toBe(false)
+    expect(response.writeHead).toHaveBeenCalledWith(200, {
+      'content-type': 'application/json',
+      connection: 'close',
+    })
+    expect(response.end).toHaveBeenCalledWith('{"committedThrough":17}')
+
+    response.emit('finish')
+    await sending
+    expect(released).toBe(true)
+  })
+
   it('signals the process boundary after fatal output cleanup closes the control server', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'worker-server-fatal-close-'))
     dirs.push(dir)

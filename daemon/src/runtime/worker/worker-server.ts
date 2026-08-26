@@ -109,11 +109,13 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       closeStarted = true
       try {
         const result = await active.session.close(closeOptions)
-        sendJson(response, 200, result)
+        await sendJsonAndWait(response, 200, result)
       } catch (error) {
-        sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+        await sendJsonAndWait(response, 500, {
+          error: error instanceof Error ? error.message : String(error),
+        })
       } finally {
-        setImmediate(() => server.close())
+        server.close()
       }
       return
     }
@@ -329,4 +331,30 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   if (response.headersSent || response.destroyed) return
   response.writeHead(status, { 'content-type': 'application/json' })
   response.end(JSON.stringify(body))
+}
+
+/** Keep the Worker alive until Bun has flushed the one-shot close response. */
+export function sendJsonAndWait(
+  response: ServerResponse,
+  status: number,
+  body: unknown,
+): Promise<void> {
+  if (response.headersSent || response.destroyed) return Promise.resolve()
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      response.off('finish', finish)
+      response.off('close', finish)
+      resolve()
+    }
+    response.once('finish', finish)
+    response.once('close', finish)
+    response.writeHead(status, {
+      'content-type': 'application/json',
+      connection: 'close',
+    })
+    response.end(JSON.stringify(body))
+  })
 }
