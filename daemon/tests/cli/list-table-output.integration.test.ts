@@ -100,12 +100,11 @@ async function startEndpoint(responseBody: unknown): Promise<Endpoint> {
   const endpoint: Endpoint = {
     url: `http://127.0.0.1:${address.port}`,
     requests,
-    close: () => {
-      server.closeAllConnections()
-      return new Promise<void>((resolveClose, reject) =>
-        server.close((error) => (error ? reject(error) : resolveClose())),
-      )
-    },
+    close: () =>
+      new Promise<void>((resolveClose, reject) => {
+        server.close((error) => (error ? reject(error) : resolveClose()))
+        server.closeAllConnections()
+      }),
   }
   endpoints.push(endpoint)
   return endpoint

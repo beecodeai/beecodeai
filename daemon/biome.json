@@ -1,7 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.8/schema.json",
   "files": {
-    "includes": ["**", "!desktop", "!dist", "!node_modules", "!drizzle", "!package-lock.json"]
+    "includes": ["**", "!desktop", "!dist", "!node_modules", "!drizzle", "!bun.lock"]
   },
   "formatter": {
     "indentStyle": "space",

@@ -28,7 +28,8 @@ APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标
 
 ## 环境要求
 
-- **Node.js 24**（Server、daemon、webapp 开发构建均需要）
+- **Node.js 24**（Server、webapp 与仓库级构建工具）
+- **Bun 1.4.0**（daemon 开发、测试与构建）
 
 ## 使用
 
@@ -67,9 +68,9 @@ node deploy/build-all.mjs
 cd server && npm ci && npm run dev
 
 # 终端 2：daemon
-cd daemon && npm ci && BEECODEAI_ENV=dev npm run dev:configure -- \\
+cd daemon && bun install --frozen-lockfile && BEECODEAI_ENV=dev bun run dev:configure -- \\
   --computer-id '<Server 分配的 computer_id>' \\
-  --server-url 'http://server.tailnet-name.ts.net:9630' && npm run dev
+  --server-url 'http://server.tailnet-name.ts.net:9630' && bun run dev
 
 # 终端 3：webapp
 cd webapp && npm install --include=dev && npm run dev
