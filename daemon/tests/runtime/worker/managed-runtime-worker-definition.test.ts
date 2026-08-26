@@ -27,7 +27,6 @@ const definitionContext = {
   cliBinDir: '/cli-bin',
   wrappersDir: '/wrappers',
   workerInstanceId: 'worker-1',
-  opencodeConfigDir: '/runtime-private/opencode',
   codexCatalogDir: '/runtime-private/codex',
 }
 
@@ -46,9 +45,9 @@ describe('ManagedRuntimeWorkerDefinition registry', () => {
     }
   })
 
-  it('keeps the OpenCode private config path out of MiMo start config', () => {
-    const config = managedRuntimeWorkerDefinitions.mimocode.buildStartConfig(
-      buildOptions,
+  it('builds OpenCode without a private V2 config path', () => {
+    const config = managedRuntimeWorkerDefinitions.opencode.buildStartConfig(
+      { ...buildOptions, runtimeType: 'opencode' },
       '/stores/session.sqlite',
       definitionContext,
     )

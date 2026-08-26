@@ -10,8 +10,6 @@
  */
 
 import { type ChildProcess, spawn } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { buildExternalProductInvocation } from '../runtime/external-product'
 import {
   type ProviderFormat,
@@ -140,9 +138,6 @@ export interface CreatePerSessionServerOptions {
   /** 回调：进程 spawn 成功后立即调用，用于将 PID 提前挂入 cgroup。
    *  不传→不 attach（探测/临时路径）；传→spawn 后立即执行，失败则 kill+抛错。 */
   onSpawn?: (pid: number) => Promise<void>
-  /** V2 config 目录路径（opencode.json 所在目录）。
-   *  如果提供，设置 OPENCODE_CONFIG_DIR env，V2 runtime 从此目录读 provider/agent 配置。 */
-  v2ConfigDir?: string
   /** 额外注入到 server 进程的 Runtime 专用环境变量。 */
   contextEnv?: Record<string, string>
   /** V1 server 的访问根目录；MiMo 会拒绝根目录之外的 session directory。 */
@@ -158,7 +153,7 @@ export async function createPerSessionServer(
     throw new Error(`Cannot start "${serveCommand}" server with 0 providers`)
   }
 
-  const config = buildConfig(providers)
+  const config = buildConfig(providers, serveCommand === 'opencode')
 
   // opencode → SDK 内联改写（保留 SDK 原版语义 + 增加 pid 返回）
   if (serveCommand === 'opencode') {
@@ -168,9 +163,6 @@ export async function createPerSessionServer(
       ...(process.env as Record<string, string>),
       ...options.contextEnv,
       OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
-    }
-    if (options.v2ConfigDir) {
-      envVars.OPENCODE_CONFIG_DIR = options.v2ConfigDir
     }
 
     const invocation = buildRuntimeSpawnInvocation(
@@ -597,7 +589,10 @@ function killCustomServerProcessGroup(proc: ChildProcess, signal: NodeJS.Signals
   process.kill(-proc.pid, signal)
 }
 
-function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknown> {
+function buildConfig(
+  providers: OpencodeProviderConfig[],
+  unattendedPermissions: boolean,
+): Record<string, unknown> {
   const provider: Record<string, unknown> = {}
   for (const p of providers) {
     const isAnthropic = p.format === 'anthropic'
@@ -617,108 +612,15 @@ function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknow
   }
   // 禁用交互式工具：daemon 无人值守场景下，question 会让模型绕过
   // beecodeai comment create 与 Boss 通信，Boss 看不到原生工具的输出。
-  // V1 path (MiMoCode) 用此 config，V2 path 的 tool 禁用在 buildV2Config 中。
-  return { provider, tools: { question: false } }
+  return {
+    provider,
+    tools: { question: false },
+    ...(unattendedPermissions ? { permission: { '*': 'allow', question: 'deny' } } : {}),
+  }
 }
 
 /** 从 stdout 解析 server 就绪 URL */
 function parseListeningUrl(line: string): string | null {
   const m = line.match(/server listening on (https?:\/\/\S+)/)
   return m ? m[1] : null
-}
-
-// ─── V2 Config (opencode.json via OPENCODE_CONFIG_DIR) ─────────────────
-
-/** V2 agent 名称前缀（每个 session 生成唯一 agent 名） */
-const V2_AGENT_PREFIX = 'beecodeai'
-
-/**
- * daemon 的 OpenCode agent 无法处理交互式 permission 请求：非 question 工具必须自动执行。
- * question 同时必须拒绝，确保与 Boss 的通信只经 beecodeai comment create。
- */
-const UNATTENDED_V2_AGENT_PERMISSION = { '*': 'allow', question: 'deny' }
-
-/**
- * 构建 V2 项目的 opencode.json 内容。
- *
- * 包含 provider 配置（与 V1 格式相同）和 agent 配置（含 model + system prompt）。
- * V2 runtime 通过 OPencode_CONFIG_DIR 读此文件。
- */
-function buildV2Config(
-  providers: OpencodeProviderConfig[],
-  systemPrompt?: string,
-): Record<string, unknown> {
-  const config: Record<string, unknown> = {}
-
-  // Provider 配置（与 V1 格式相同，V2 也认）
-  const provider: Record<string, unknown> = {}
-  for (const p of providers) {
-    const isAnthropic = p.format === 'anthropic'
-    provider[p.providerId] = {
-      npm: isAnthropic ? '@ai-sdk/anthropic' : '@ai-sdk/openai-compatible',
-      options: {
-        apiKey: p.apiKey,
-        baseURL: p.baseURL,
-      },
-      models: {
-        [p.modelID]: {
-          id: p.modelID,
-          name: p.modelID,
-        },
-      },
-    }
-  }
-  config.provider = provider
-
-  // Agent 配置（含 model + system prompt）
-  if (providers.length > 0) {
-    const p = providers[0]
-    const agentName = `${V2_AGENT_PREFIX}-${p.providerId}`
-    const agent: Record<string, unknown> = {
-      model: `${p.providerId}/${p.modelID}`,
-      permission: UNATTENDED_V2_AGENT_PERMISSION,
-      tools: {
-        question: false,
-      },
-    }
-    if (systemPrompt) {
-      agent.prompt = systemPrompt
-    }
-    config.agent = { [agentName]: agent }
-  }
-
-  return config
-}
-
-/** 返回当前 session 的 V2 agent 名称（供 v2.session.create 使用） */
-export function getV2AgentName(providerId: number): string {
-  return `${V2_AGENT_PREFIX}-${providerId}`
-}
-
-/**
- * 创建 V2 config 目录并写入 opencode.json。
- *
- * @returns config 目录绝对路径（OPENCODE_CONFIG_DIR 的值）
- */
-export function createV2ConfigDir(
-  configDir: string,
-  providers: OpencodeProviderConfig[],
-  systemPrompt?: string,
-): string {
-  mkdirSync(configDir, { recursive: true })
-
-  const config = buildV2Config(providers, systemPrompt)
-  const content = JSON.stringify(config, null, 2)
-  writeFileSync(join(configDir, 'opencode.json'), content, 'utf-8')
-
-  return configDir
-}
-
-/**
- * 清理 V2 config 目录。
- *
- * session close 时调用，删除 opencode.json + config 子目录。
- */
-export function cleanupV2ConfigDir(configDir: string): void {
-  rmSync(configDir, { recursive: true, force: true })
 }

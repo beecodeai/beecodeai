@@ -1,6 +1,14 @@
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -29,6 +37,7 @@ const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
+const opencodeGitRemote = process.env.RUNTIME_WORKER_VERIFY_OPENCODE_GIT_REMOTE?.trim()
 assertManagedRuntimeType(runtimeType)
 if (runtimeType === 'codex') {
   if (process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY && !process.env.OPENAI_API_KEY) {
@@ -109,8 +118,24 @@ const sessionId = 800_000 + (process.pid % 100_000)
 const taskId = 900_000 + (process.pid % 100_000)
 const workdir = join(tempRoot, 'workdir')
 mkdirSync(workdir, { recursive: true })
-if (runtimeType === 'opencode') {
+if (runtimeType === 'opencode' && opencodeGitRemote) {
   execFileSync('git', ['init', '--quiet'], { cwd: workdir })
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=BeeCodeAI Verifier',
+      '-c',
+      'user.email=verifier@localhost',
+      'commit',
+      '--allow-empty',
+      '--quiet',
+      '-m',
+      'initial',
+    ],
+    { cwd: workdir },
+  )
+  execFileSync('git', ['remote', 'add', 'origin', opencodeGitRemote], { cwd: workdir })
 }
 if (runtimeType === 'claude') {
   writeFileSync(
@@ -159,16 +184,21 @@ const callbackServer = createServer(async (request, response) => {
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
       sessionId: number
+      workerInstanceId: string
       pid?: number
       port?: number
       committedThrough?: number
     }
     if (request.url === '/api/daemon/runtimeWorker/attach') {
-      await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
+      await runtimeWorkerRegistry.attach(body.sessionId, body.pid!, body.workerInstanceId)
     } else if (request.url === '/api/daemon/runtimeWorker/bootstrap') {
       workerPort = body.port
       if (pauseBootstrapConfig) await bootstrapGate
-      const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.port!)
+      const config = await runtimeWorkerRegistry.bootstrap(
+        body.sessionId,
+        body.port!,
+        body.workerInstanceId,
+      )
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify(config))
       return
@@ -176,9 +206,14 @@ const callbackServer = createServer(async (request, response) => {
       runtimeWorkerRegistry.reportStartupResult(
         body.sessionId,
         body as Parameters<typeof runtimeWorkerRegistry.reportStartupResult>[1],
+        body.workerInstanceId,
       )
     } else if (request.url === '/api/daemon/runtimeWorker/messageCommitted') {
-      runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
+      runtimeWorkerRegistry.reportCommitted(
+        body.sessionId,
+        body.committedThrough!,
+        body.workerInstanceId,
+      )
     } else {
       response.writeHead(404)
       response.end('not found')
@@ -374,6 +409,15 @@ try {
       processTree.every((process) => process.cgroup === expectedCgroup),
       `process escaped session cgroup: ${JSON.stringify(processTree)}`,
     )
+    if (runtimeType === 'opencode') {
+      const toolProcess = processTree.find(({ command }) => command.includes('sleep 10'))
+      assert(toolProcess, `OpenCode tool process missing: ${JSON.stringify(processTree)}`)
+      assert.equal(
+        realpathSync(`/proc/${toolProcess.pid}/cwd`),
+        realpathSync(workdir),
+        'OpenCode tool process escaped its Session workdir',
+      )
+    }
     const stats = await scope.stats()
     if (runtimeType === 'claude') {
       assert(
@@ -381,7 +425,76 @@ try {
         `Claude MCP server missing from cgroup process tree: ${JSON.stringify(processTree)}`,
       )
     }
-    if (runtimeType === 'mimocode') {
+    if (runtimeType === 'opencode') {
+      const busyStartedAt = Date.now()
+      const busyResult = await worker.handle.prompt({
+        text: 'After the active sleep finishes, reply with the single token OPENCODE_BUSY_OK.',
+      })
+      assert.equal(
+        busyResult.disposition,
+        'steered-turn',
+        `OpenCode did not accept busy input immediately: ${JSON.stringify(busyResult)}`,
+      )
+      assert(
+        Date.now() - busyStartedAt < 2_000,
+        'OpenCode busy input was not admitted before the active turn completed',
+      )
+      await waitFor(
+        () => storedOpenCodeAssistantContains(sessionId, messageStorePath, 'OPENCODE_BUSY_OK'),
+        90_000,
+        'OpenCode busy input completion',
+      )
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath) >= 1,
+        30_000,
+        'OpenCode busy turn terminal',
+      )
+      await waitFor(
+        () => registry.get(sessionId)?.status === 'idle',
+        10_000,
+        'OpenCode projector idle after busy input',
+      )
+
+      const interruptResult = await worker.handle.prompt({
+        text: 'Use the bash tool now to run exactly: sleep 30. Do not answer before running it.',
+      })
+      assert.equal(
+        interruptResult.disposition,
+        'started-turn',
+        `OpenCode did not start the interrupt turn: ${JSON.stringify(interruptResult)}`,
+      )
+      await waitForToolProcess(cgroupPath, 3, 'sleep 30', 30_000)
+      await worker.handle.interrupt()
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath) >= 2,
+        30_000,
+        'OpenCode interrupted turn fact',
+      )
+      await waitFor(
+        () => registry.get(sessionId)?.status === 'idle',
+        10_000,
+        'OpenCode projector idle after interrupt',
+      )
+
+      const recoveryResult = await worker.handle.prompt({
+        text: 'Reply with the single token OPENCODE_RECOVERY_OK.',
+      })
+      assert.equal(
+        recoveryResult.disposition,
+        'started-turn',
+        `OpenCode did not start after interrupt: ${JSON.stringify(recoveryResult)}`,
+      )
+      await waitFor(
+        () => storedOpenCodeAssistantContains(sessionId, messageStorePath, 'OPENCODE_RECOVERY_OK'),
+        90_000,
+        'OpenCode post-interrupt completion',
+      )
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath) >= 3,
+        10_000,
+        'OpenCode post-interrupt turn fact',
+      )
+    } else if (runtimeType === 'mimocode') {
       const midTurnResult = await worker.handle.prompt({
         text: 'MiMo mid-turn input: after the active tool is interrupted, reply with MIDTURN_OK.',
       })
@@ -578,12 +691,6 @@ try {
       !existsSync(`${messageStorePath}.writer-lease`),
       'Worker writer lease remains after close',
     )
-    if (runtimeType === 'opencode') {
-      assert(
-        !existsSync(join(tempRoot, 'opencode-v2-configs', String(sessionId))),
-        'OpenCode V2 config dir remains after close',
-      )
-    }
     const reader = new SessionMessageReader(sessionId, messageStorePath)
     const maxSeq = reader.maxSeq()
     const messages = reader.listAfter(0, maxSeq)
@@ -592,6 +699,21 @@ try {
     assert(maxSeq > 0, 'Worker wrote no durable messages')
     assert(normalizedTypes.includes('user_prompt'), 'Worker did not persist the user prompt')
     assert(normalizedTypes.includes('session_terminated'), 'Worker did not persist final terminal')
+    if (runtimeType === 'opencode') {
+      assert.equal(
+        normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
+        4,
+        'OpenCode did not persist the initial, busy, interrupted, and recovery inputs',
+      )
+      if (opencodeGitRemote) {
+        assert(existsSync(join(workdir, '.git')), 'OpenCode verifier Git checkout disappeared')
+      } else {
+        assert(
+          !existsSync(join(workdir, '.git')),
+          'OpenCode modified the ordinary directory with Git metadata',
+        )
+      }
+    }
     if (runtimeType === 'mimocode' || runtimeType === 'claude') {
       assert.equal(
         normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
@@ -637,6 +759,7 @@ try {
         runtimeType,
         sessionId,
         runtimeSessionId: worker.handle.runtimeSessionId,
+        opencodeGitCheckout: runtimeType === 'opencode' ? Boolean(opencodeGitRemote) : undefined,
         idlePids,
         processTree,
         stats: {
@@ -903,6 +1026,26 @@ function storedClaudeAssistantContains(
       if (message.kind !== 'raw' || message.contentType !== 'sdk_message') return false
       const content = message.content as { type?: unknown }
       return content?.type === 'assistant' && JSON.stringify(content).includes(text)
+    })
+  } finally {
+    reader.close()
+  }
+}
+
+function storedOpenCodeAssistantContains(
+  sessionId: string,
+  storePath: string,
+  text: string,
+): boolean {
+  if (!existsSync(storePath)) return false
+  const reader = new SessionMessageReader(sessionId, storePath)
+  try {
+    return reader.listAfter(0, reader.maxSeq()).some((message) => {
+      return (
+        message.kind === 'raw' &&
+        message.contentType === 'durable_event' &&
+        JSON.stringify(message.content).includes(text)
+      )
     })
   } finally {
     reader.close()

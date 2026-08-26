@@ -299,7 +299,7 @@ describe('managed Runtime Worker HTTP server', () => {
     reader.close()
   })
 
-  it('accepts an OpenCode V2 worker start and preserves its runtime type in Worker-owned input', async () => {
+  it('accepts an OpenCode worker start and preserves its runtime type in Worker-owned input', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'opencode-worker-server-'))
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')

@@ -3,8 +3,6 @@
  */
 
 import { EventEmitter } from 'node:events'
-import { readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   buildOpencodeProviderFromEnv,
@@ -482,113 +480,23 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
       const configContent = JSON.parse(spawnEnv.MIMOCODE_CONFIG_CONTENT)
       expect(configContent.tools).toEqual({ question: false })
+      expect(configContent.permission).toBeUndefined()
     })
   })
-})
 
-// ─── createV2ConfigDir: V2 config 中 question 工具禁用验证 ──────────────
+  describe('OpenCode V1 unattended permission config', () => {
+    it('allows non-interactive tools and denies question in the server config', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
 
-const { v2ConfigBeecodeaiDir } = vi.hoisted(() => ({
-  v2ConfigBeecodeaiDir: `${process.cwd()}/tmp/beecodeai-test-v2-config`,
-}))
+      createPerSessionServer('opencode', makeProviders(), { executable: OPENCODE_EXECUTABLE })
 
-vi.mock('../../src/env-config', () => ({
-  getBeecodeaiDir: () => v2ConfigBeecodeaiDir,
-}))
-
-describe('createV2ConfigDir', () => {
-  const sessionId = 545974
-
-  beforeEach(async () => {
-    const { mkdirSync } = await import('node:fs')
-    mkdirSync(join(v2ConfigBeecodeaiDir, 'opencode-v2-configs'), { recursive: true })
-  })
-
-  afterEach(() => {
-    try {
-      rmSync(v2ConfigBeecodeaiDir, { recursive: true, force: true })
-    } catch {
-      // best-effort
-    }
-  })
-
-  it('生成的 opencode.json 同时允许无人值守工具执行并禁用 question', async () => {
-    const { createV2ConfigDir } = await import('../../src/services/opencode-server')
-
-    const providers = [
-      {
-        providerId: 753370,
-        apiKey: 'sk-test',
-        baseURL: 'https://api.test.com',
-        modelID: 'test-model',
-        format: 'anthropic' as const,
-      },
-    ]
-
-    const configDir = createV2ConfigDir(
-      join(v2ConfigBeecodeaiDir, 'opencode-v2-configs', String(sessionId)),
-      providers,
-      'test system prompt',
-    )
-    const configPath = join(configDir, 'opencode.json')
-    const config = JSON.parse(readFileSync(configPath, 'utf-8'))
-
-    const agentKey = Object.keys(config.agent)[0]
-    const agentConfig = config.agent[agentKey]
-
-    // daemon 无 UI：工具必须自动执行；同时 question 必须完全不可用。
-    expect(agentConfig.permission).toEqual({ '*': 'allow', question: 'deny' })
-    expect(agentConfig.tools).toEqual({ question: false })
-  })
-
-  it('生成的 opencode.json 中 agent 配置包含 system prompt', async () => {
-    const { createV2ConfigDir } = await import('../../src/services/opencode-server')
-
-    const providers = [
-      {
-        providerId: 753370,
-        apiKey: 'sk-test',
-        baseURL: 'https://api.test.com',
-        modelID: 'test-model',
-        format: 'anthropic' as const,
-      },
-    ]
-
-    const prompt = 'test system prompt content'
-    const configDir = createV2ConfigDir(
-      join(v2ConfigBeecodeaiDir, 'opencode-v2-configs', `${sessionId}-2`),
-      providers,
-      prompt,
-    )
-    const configPath = join(configDir, 'opencode.json')
-    const config = JSON.parse(readFileSync(configPath, 'utf-8'))
-
-    const agentKey = Object.keys(config.agent)[0]
-    expect(config.agent[agentKey].prompt).toBe(prompt)
-  })
-
-  it('无 systemPrompt 时 agent 不包含 prompt 字段', async () => {
-    const { createV2ConfigDir } = await import('../../src/services/opencode-server')
-
-    const providers = [
-      {
-        providerId: 753370,
-        apiKey: 'sk-test',
-        baseURL: 'https://api.test.com',
-        modelID: 'test-model',
-        format: 'anthropic' as const,
-      },
-    ]
-
-    const configDir = createV2ConfigDir(
-      join(v2ConfigBeecodeaiDir, 'opencode-v2-configs', `${sessionId}-3`),
-      providers,
-      undefined,
-    )
-    const configPath = join(configDir, 'opencode.json')
-    const config = JSON.parse(readFileSync(configPath, 'utf-8'))
-
-    const agentKey = Object.keys(config.agent)[0]
-    expect(config.agent[agentKey].prompt).toBeUndefined()
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.OPENCODE_CONFIG_CONTENT)
+      expect(configContent.permission).toEqual({ '*': 'allow', question: 'deny' })
+      expect(configContent.tools).toEqual({ question: false })
+    })
   })
 })

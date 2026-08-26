@@ -198,15 +198,20 @@ const callbackServer = createServer(async (request, response) => {
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
       sessionId: string
+      workerInstanceId: string
       pid?: number
       port?: number
       committedThrough?: number
     }
     if (request.url === '/api/daemon/runtimeWorker/attach') {
-      await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
+      await runtimeWorkerRegistry.attach(body.sessionId, body.pid!, body.workerInstanceId)
     } else if (request.url === '/api/daemon/runtimeWorker/bootstrap') {
       workerPorts.set(body.sessionId, body.port!)
-      const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.port!)
+      const config = await runtimeWorkerRegistry.bootstrap(
+        body.sessionId,
+        body.port!,
+        body.workerInstanceId,
+      )
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify(config))
       return
@@ -214,9 +219,14 @@ const callbackServer = createServer(async (request, response) => {
       runtimeWorkerRegistry.reportStartupResult(
         body.sessionId,
         body as Parameters<typeof runtimeWorkerRegistry.reportStartupResult>[1],
+        body.workerInstanceId,
       )
     } else if (request.url === '/api/daemon/runtimeWorker/messageCommitted') {
-      runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
+      runtimeWorkerRegistry.reportCommitted(
+        body.sessionId,
+        body.committedThrough!,
+        body.workerInstanceId,
+      )
       committedThrough.set(body.sessionId, body.committedThrough!)
     } else {
       response.writeHead(404)
@@ -409,9 +419,8 @@ async function setupScope(sessionId: string): Promise<{
   return { scope, cgroupPath }
 }
 
-/** 断言 Worker 残留全清理：cgroup(如可用) + port + lease + OpenCode config。 */
+/** 断言 Worker 残留全清理：cgroup(如可用) + port + lease。 */
 async function assertWorkerCleanedUp(
-  sessionId: string,
   cgroupPath: string,
   workerPort: number | undefined,
   storePath: string,
@@ -430,10 +439,6 @@ async function assertWorkerCleanedUp(
   const leasePath = `${storePath}.writer-lease`
   await waitFor(() => !existsSync(leasePath), 10_000, `writer lease cleanup: ${leasePath}`)
   assert(!existsSync(leasePath), `writer lease remains: ${leasePath}`)
-  if (runtimeType === 'opencode') {
-    const configDir = join(tempRoot, 'opencode-v2-configs', sessionId)
-    assert(!existsSync(configDir), `OpenCode V2 config dir remains: ${configDir}`)
-  }
 }
 
 // ─── 场景 1: start 阶段 SIGKILL ──────────────────────────────────────────
@@ -505,7 +510,7 @@ async function scenarioStartSigkill(): Promise<void> {
     console.log('  ✓ factory rejected as expected')
 
     // 清理断言
-    await assertWorkerCleanedUp(sessionId, cgroupPath, port, messageStorePath)
+    await assertWorkerCleanedUp(cgroupPath, port, messageStorePath)
     console.log('  ✓ cgroup/port/lease all cleaned up')
 
     console.log(`[scenario 1] PASSED`)
@@ -616,7 +621,7 @@ async function scenarioRunningSigkill(): Promise<void> {
     console.log(`  ✓ commit durability verified (maxSeq=${maxSeq})`)
 
     // 清理断言
-    await assertWorkerCleanedUp(sessionId, cgroupPath, port, messageStorePath)
+    await assertWorkerCleanedUp(cgroupPath, port, messageStorePath)
     console.log('  ✓ cgroup/port/lease all cleaned up')
 
     console.log(`[scenario 2] PASSED`)
@@ -736,7 +741,7 @@ async function scenarioClosingSigkill(): Promise<void> {
     )
 
     // 清理断言
-    await assertWorkerCleanedUp(sessionId, cgroupPath, port, messageStorePath)
+    await assertWorkerCleanedUp(cgroupPath, port, messageStorePath)
     console.log('  ✓ cgroup/port/lease all cleaned up')
 
     console.log(`[scenario 3] PASSED`)
