@@ -97,9 +97,9 @@ export async function buildDaemon(
 	for (const target of targets) targetDefinition(target);
 	const rawDir = join(context.distDir, ".daemon-raw");
 	const args = [
+		"run",
 		"--cwd",
 		"daemon",
-		"run",
 		"build:production",
 		"--",
 		"--output",
