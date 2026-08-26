@@ -89,4 +89,19 @@ describe('buildSystemPrompt', () => {
     expect(testResult).toContain('系统自检')
     expect(testResult).toContain('跳过 clone/init')
   })
+
+  it('describes proposal collaboration inside the five-stage workflow', () => {
+    const result = buildSystemPrompt(baseContext)
+
+    expect(result).toContain('discussing → developing → reviewing → acceptance → done')
+    expect(result).not.toContain('discussing → proposed')
+    expect(result).not.toContain('`propose`')
+    expect(result).toContain('方向明确后，Executor 整理推荐方案')
+    expect(result).toContain('TL;DR')
+    expect(result).toContain('Markdown 文档')
+    expect(result).toContain('Boss 执行 `approve-proposal` 后进入 developing')
+    expect(result).toContain('此前不得进行实现性改动')
+    expect(result).toContain('进入 developing 后')
+    expect(result).not.toContain('当 Boss 明确说"开始实施"')
+  })
 })

@@ -24,12 +24,7 @@ const workflow: Record<
     actor: 'human' | 'executor' | 'reviewer' | 'human-or-reviewer'
   }
 > = {
-  propose: {
-    from: ['discussing', 'proposed'],
-    to: 'proposed',
-    actor: 'reviewer',
-  },
-  'approve-proposal': { from: ['proposed'], to: 'developing', actor: 'human' },
+  'approve-proposal': { from: ['discussing'], to: 'developing', actor: 'human' },
   'request-review': {
     from: ['developing'],
     to: 'reviewing',
@@ -52,12 +47,12 @@ const workflow: Record<
   },
   accept: { from: ['acceptance'], to: 'done', actor: 'human' },
   rediscuss: {
-    from: ['proposed', 'developing', 'reviewing', 'acceptance', 'done'],
+    from: ['developing', 'reviewing', 'acceptance', 'done'],
     to: 'discussing',
     actor: 'human-or-reviewer',
   },
   end: {
-    from: ['discussing', 'proposed', 'developing', 'reviewing', 'acceptance'],
+    from: ['discussing', 'developing', 'reviewing', 'acceptance'],
     to: 'done',
     actor: 'human',
   },

@@ -673,7 +673,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'workflow_action',
         authorId: null,
         workflowAction: 'approve-proposal',
-        oldStage: 'proposed',
+        oldStage: 'discussing',
         newStage: 'developing',
         content: '[@529838](mention://agent/529838) 开始实施',
       })
@@ -686,7 +686,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'workflow_action',
         authorId: null,
         workflowAction: 'approve-proposal',
-        oldStage: 'proposed',
+        oldStage: 'discussing',
         newStage: 'developing',
         content: '',
       })
@@ -720,12 +720,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         workflowAction: 'approve-proposal',
         authorId: null,
         authorType: 'human',
-        oldStage: 'proposed',
+        oldStage: 'discussing',
         newStage: 'developing',
         content: '',
       })
       expect(formatTaskEvent(event, 346360)).toBe(
-        `<workflow-action id="1" author="boss" action="approve-proposal" old="proposed" new="developing" time="${BASE_TIME_STR}" />`,
+        `<workflow-action id="1" author="boss" action="approve-proposal" old="discussing" new="developing" time="${BASE_TIME_STR}" />`,
       )
     })
 
@@ -1012,5 +1012,18 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).not.toContain('**阶段规则**')
     // 不写自定义行为细则
     expect(out).not.toContain('不要改文件')
+  })
+
+  it('拒绝已删除的 proposed 阶段', () => {
+    expect(() =>
+      buildFirstPrompt([], 529838, {
+        task: {
+          id: 'repo1_6',
+          title: '旧提案阶段',
+          workflowStage: 'proposed',
+          isRecurring: false,
+        },
+      }),
+    ).toThrow('未知 Workflow 阶段')
   })
 })

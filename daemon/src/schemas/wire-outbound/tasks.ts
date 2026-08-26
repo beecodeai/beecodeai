@@ -25,7 +25,7 @@ export const TaskRowSchema = z.object({
   lastTriggeredAt: z.number().nullable(),
   recurringAgentIds: z.array(z.number().int().positive().safe()),
   nextRunAt: z.number().nullable(),
-  /** 固定六阶段 Workflow 的有效阶段。 */
+  /** 固定五阶段 Workflow 的有效阶段。 */
   workflowStage: z.enum(WORKFLOW_STAGES),
   /** Boss 显式开启的 break-glass 特权。 */
   privilegedMode: z.boolean().optional().default(false),

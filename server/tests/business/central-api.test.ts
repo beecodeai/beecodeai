@@ -1033,8 +1033,18 @@ describe('center secrets, workflow, context, and attachments', () => {
         workflowAction: 'propose',
       }),
     })
-    expect(response.status).toBe(200)
-    expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('proposed')
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ code: 'InvalidWorkflowTransition' })
+    expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('discussing')
+
+    const approved = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      attachmentRefs: [],
+      workflowAction: 'approve-proposal',
+    })
+    expect(approved.response.status).toBe(200)
+    expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('developing')
     await target.client.query(`UPDATE "tasks" SET "workflowStage"='acceptance' WHERE "id"=$1`, [
       task.id,
     ])
@@ -1073,7 +1083,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
     expect(reviewerReject.status).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('developing')
-    await target.client.query(`UPDATE "tasks" SET "workflowStage"='proposed' WHERE "id"=$1`, [
+    await target.client.query(`UPDATE "tasks" SET "workflowStage"='discussing' WHERE "id"=$1`, [
       task.id,
     ])
     expect(
@@ -1087,7 +1097,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       ).response.status,
     ).toBe(200)
     expect(await rpc('task/get', { id: task.id })).toMatchObject({
-      body: { workflowStage: 'proposed', privilegedMode: true },
+      body: { workflowStage: 'discussing', privilegedMode: true },
     })
     expect(
       (

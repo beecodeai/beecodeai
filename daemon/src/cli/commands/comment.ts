@@ -65,7 +65,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     .option('--content-file <path>', '从文件读取评论内容（长内容或含代码块时使用）')
     .option(
       '--workflow-action <action>',
-      '提交 Workflow 动作（含六阶段动作；特权开关仅 Boss UI 可用）',
+      '提交 Workflow 动作（含五阶段动作；特权开关仅 Boss UI 可用）',
     )
     .action(
       withErrorHandling(

@@ -49,11 +49,11 @@ describe('SystemEventCard', () => {
         ...baseEvent,
         type: 'workflow_action' as const,
         workflowAction: 'approve-proposal' as const,
-        oldStage: 'proposed' as const,
+        oldStage: 'discussing' as const,
         newStage: 'developing' as const,
         content: '同意实施',
       },
-      '批准实施：提案 → 实施',
+      '批准实施：讨论 → 实施',
     ],
     [{ ...baseEvent, type: 'task_closed' as const }, '关闭了任务'],
     [{ ...baseEvent, type: 'task_reopened' as const }, '重新打开了任务'],
@@ -109,7 +109,7 @@ describe('SystemEventCard', () => {
         ...baseEvent,
         type: 'workflow_action',
         workflowAction: 'approve-proposal',
-        oldStage: 'proposed',
+        oldStage: 'discussing',
         newStage: 'developing',
         content: '[@example](mention://agent/example) 请审查，[@code1](mention://agent/code1) 请修改',
       },
@@ -151,12 +151,12 @@ describe('SystemEventCard', () => {
       ...baseEvent,
       type: 'workflow_action',
       workflowAction: 'approve-proposal',
-      oldStage: 'proposed',
+      oldStage: 'discussing',
       newStage: 'developing',
       content: '',
     })
 
-    expect(screen.getByText('批准实施：提案 → 实施')).toBeInTheDocument()
+    expect(screen.getByText('批准实施：讨论 → 实施')).toBeInTheDocument()
     expect(container.querySelector('.markdown-body')).not.toBeInTheDocument()
   })
 

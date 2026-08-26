@@ -4,14 +4,22 @@ import {
   encodeWorkflowStage,
   getEffectiveWorkflowStage,
   isHumanWorkflowContentOptional,
+  isWorkflowStage,
   planWorkflowAction,
   WORKFLOW_ACTIONS,
+  WORKFLOW_STAGES,
   type WorkflowAction,
 } from '../../src/services/task-workflow'
 
 describe('task workflow', () => {
   it('removes the superseded request-revision action', () => {
     expect(WORKFLOW_ACTIONS).not.toContain('request-revision')
+  })
+
+  it('uses the five-stage workflow without the proposal stage or action', () => {
+    expect(WORKFLOW_STAGES).toEqual(['discussing', 'developing', 'reviewing', 'acceptance', 'done'])
+    expect(WORKFLOW_ACTIONS).not.toContain('propose')
+    expect(isWorkflowStage('proposed')).toBe(false)
   })
 
   it('defaults ordinary tasks to discussing and recurring tasks to developing', () => {
@@ -33,7 +41,6 @@ describe('task workflow', () => {
     ['enter-privileged', true],
     ['exit-privileged', true],
     ['end', true],
-    ['propose', false],
     ['request-review', false],
     ['request-changes', false],
     ['approve-for-acceptance', false],
@@ -43,7 +50,7 @@ describe('task workflow', () => {
     expect(isHumanWorkflowContentOptional(action)).toBe(expected)
   })
 
-  it.each(['discussing', 'proposed', 'developing', 'reviewing', 'acceptance'] as const)(
+  it.each(['discussing', 'developing', 'reviewing', 'acceptance'] as const)(
     'allows Boss to end a task from %s',
     (currentStage) => {
       expect(
@@ -104,9 +111,7 @@ describe('task workflow', () => {
   })
 
   it.each([
-    ['propose', 'discussing', 'proposed', 'reviewer'],
-    ['propose', 'proposed', 'proposed', 'reviewer'],
-    ['approve-proposal', 'proposed', 'developing', 'human'],
+    ['approve-proposal', 'discussing', 'developing', 'human'],
     ['request-review', 'developing', 'reviewing', 'executor'],
     ['request-changes', 'reviewing', 'developing', 'reviewer'],
     ['approve-for-acceptance', 'reviewing', 'acceptance', 'reviewer'],
@@ -137,7 +142,6 @@ describe('task workflow', () => {
   )
 
   it.each([
-    ['rediscuss', 'proposed', 'discussing'],
     ['reject', 'acceptance', 'developing'],
     ['rediscuss', 'developing', 'discussing'],
     ['rediscuss', 'reviewing', 'discussing'],
@@ -158,7 +162,6 @@ describe('task workflow', () => {
   )
 
   it.each([
-    ['rediscuss', 'proposed'],
     ['reject', 'acceptance'],
     ['rediscuss', 'reviewing'],
   ] as const)(
@@ -180,7 +183,6 @@ describe('task workflow', () => {
   )
 
   it.each([
-    ['rediscuss', 'proposed'],
     ['reject', 'acceptance'],
     ['rediscuss', 'reviewing'],
   ] as const)('rejects rollback action %s from the ordinary executor', (action, currentStage) => {
@@ -222,7 +224,7 @@ describe('task workflow', () => {
     ).toThrow('无权执行 Workflow 动作')
   })
 
-  it.each(['proposed', 'developing', 'reviewing', 'acceptance', 'done'] as const)(
+  it.each(['developing', 'reviewing', 'acceptance', 'done'] as const)(
     'allows Boss to rediscuss from %s',
     (currentStage) => {
       expect(
@@ -273,27 +275,13 @@ describe('task workflow', () => {
     ).toThrow('无权执行 Workflow 动作')
   })
 
-  it('allows one Agent holding both roles to submit the proposal', () => {
-    expect(
-      planWorkflowAction({
-        action: 'propose',
-        current_stage: 'discussing',
-        author: { authorType: 'agent', authorId: 559282 },
-        executorAgentId: 559282,
-        reviewerAgentId: 559282,
-      }),
-    ).toEqual({ oldStage: 'discussing', newStage: 'proposed' })
-  })
-
   it.each([
-    ['propose', 'exec'],
     ['request-review', 'review'],
     ['accept', 'exec'],
   ] as Array<[WorkflowAction, string]>)(
     'rejects %s when the actor lacks the required role',
     (action, authorId) => {
       const stageByAction = {
-        propose: 'discussing',
         'request-review': 'developing',
         accept: 'acceptance',
       } as const
@@ -368,7 +356,7 @@ describe('task workflow', () => {
     expect(
       planWorkflowAction({
         action: 'approve-proposal',
-        current_stage: 'proposed',
+        current_stage: 'discussing',
         author: { authorType: 'agent', authorId: 34054 },
         executorAgentId: 34054,
         reviewerAgentId: 467271,
@@ -376,13 +364,10 @@ describe('task workflow', () => {
         task_status: 'open',
         active_agentIds: [34054, 467271],
       }),
-    ).toEqual({ oldStage: 'proposed', newStage: 'developing' })
+    ).toEqual({ oldStage: 'discussing', newStage: 'developing' })
   })
 
-  it.each([
-    ['propose', 'discussing', null, 'exec'],
-    ['request-review', 'developing', 'review', null],
-  ] as const)(
+  it.each([['request-review', 'developing', 'review', null]] as const)(
     'reports a missing required role for %s',
     (action, currentStage, reviewerAgentId, executorAgentId) => {
       let thrown: unknown

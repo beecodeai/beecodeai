@@ -1,6 +1,5 @@
 export const WORKFLOW_STAGES = [
   'discussing',
-  'proposed',
   'developing',
   'reviewing',
   'acceptance',
@@ -10,7 +9,6 @@ export const WORKFLOW_STAGES = [
 export type WorkflowStage = (typeof WORKFLOW_STAGES)[number]
 
 export const WORKFLOW_ACTIONS = [
-  'propose',
   'approve-proposal',
   'request-review',
   'request-changes',
@@ -39,7 +37,6 @@ export function isHumanWorkflowContentOptional(action: WorkflowAction): boolean 
 
 export const WORKFLOW_STAGE_LABELS: Record<WorkflowStage, string> = {
   discussing: '讨论',
-  proposed: '提案',
   developing: '实施',
   reviewing: '审查',
   acceptance: '验收',
@@ -47,7 +44,6 @@ export const WORKFLOW_STAGE_LABELS: Record<WorkflowStage, string> = {
 }
 
 export const WORKFLOW_ACTION_LABELS: Record<WorkflowAction, string> = {
-  propose: '提交方案',
   'approve-proposal': '批准实施',
   'request-review': '提交成果',
   'request-changes': '要求修改',
@@ -61,8 +57,7 @@ export const WORKFLOW_ACTION_LABELS: Record<WorkflowAction, string> = {
 }
 
 const BOSS_ACTIONS: Partial<Record<WorkflowStage, readonly WorkflowAction[]>> = {
-  discussing: ['end'],
-  proposed: ['rediscuss', 'approve-proposal', 'end'],
+  discussing: ['approve-proposal', 'end'],
   developing: ['rediscuss', 'end'],
   reviewing: ['rediscuss', 'end'],
   acceptance: ['reject', 'accept', 'rediscuss', 'end'],
@@ -70,7 +65,6 @@ const BOSS_ACTIONS: Partial<Record<WorkflowStage, readonly WorkflowAction[]>> = 
 }
 
 const ACTION_TARGETS: Record<WorkflowAction, WorkflowStage> = {
-  propose: 'proposed',
   'approve-proposal': 'developing',
   'request-review': 'reviewing',
   'request-changes': 'developing',
