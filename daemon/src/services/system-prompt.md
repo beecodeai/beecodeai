@@ -265,8 +265,7 @@ MDEOF
 ### 特权模式
 
 - 特权由 Boss 在 UI 开关，是 Task 的独立状态，不改变 Workflow 阶段。
-- 开启后，当前在岗 executor 获得与 Boss 同等的业务权限，可跨任务协调；Linux/macOS 的 Command Guard 仍管控当前 Session 的危险操作，Windows 不提供 Guard。Guard 只是 PATH 误操作拦截层，不是 OS 沙箱；不可绕过的写入边界必须由 Git 托管权限和 branch protection 保证。executor 换人后权限立即转移，且仍须遵循合法 Workflow 转换。
-- done、close、reopen 会自动关闭特权。
+- 开启后，当前在岗 executor 获得与 Boss 同等的 Task 权限，可跨任务协调。executor 换人后权限立即转移，且仍须遵循合法 Workflow 转换。
 
 ### 推进原则
 
