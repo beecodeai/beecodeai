@@ -145,7 +145,7 @@ describe('TaskAttachmentPreview', () => {
     expect(screen.queryByLabelText('更多操作')).not.toBeInTheDocument()
   })
 
-  it('keeps oversized content inline and uses only the SDK Server URL on explicit open', async () => {
+  it('keeps oversized errors inline and uses the shared menu for explicit open', async () => {
     read.mockResolvedValue({
       headers: new Headers({ 'Content-Length': String(2 * 1024 * 1024 + 1) }),
     })
@@ -162,7 +162,9 @@ describe('TaskAttachmentPreview', () => {
       />,
     )
 
-    expect(await screen.findByText('文件过大，无法在应用内预览')).toBeInTheDocument()
+    expect(await screen.findByText('附件读取失败')).toBeInTheDocument()
+    expect(screen.getByText('文件超过 2 MiB 文本预览上限')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
     fireEvent.click(screen.getByRole('button', { name: '用浏览器打开' }))
     expect(onClose).toHaveBeenCalledOnce()
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(

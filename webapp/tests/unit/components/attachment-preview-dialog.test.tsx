@@ -112,7 +112,7 @@ describe('AttachmentPreviewDialog history', () => {
     expect(windowOpen).not.toHaveBeenCalled()
   })
 
-  it('keeps an oversized text attachment in the full-screen host without fallback', async () => {
+  it('renders an oversized text attachment as an error with the shared action menu', async () => {
     readAttachment.mockResolvedValue({
       headers: new Headers({ 'Content-Length': String(2 * 1024 * 1024 + 1) }),
     })
@@ -126,7 +126,12 @@ describe('AttachmentPreviewDialog history', () => {
 
     render(<AttachmentPreviewDialog target={target} onClose={onClosed} />)
 
-    expect(await screen.findByText('文件过大，无法在应用内预览')).toBeInTheDocument()
+    expect(await screen.findByText('附件读取失败')).toBeInTheDocument()
+    expect(screen.getByText('文件超过 2 MiB 文本预览上限')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
+    expect(screen.getByText('用浏览器打开')).toBeInTheDocument()
+    expect(screen.getByText('下载文件')).toBeInTheDocument()
+    expect(screen.queryByText('复制全文')).not.toBeInTheDocument()
     expect(onClosed).not.toHaveBeenCalled()
     expect(openAttachment).not.toHaveBeenCalled()
   })

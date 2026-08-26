@@ -38,7 +38,6 @@ describe('useTextAttachment', () => {
   it('reads canonical content through Attachment SDK, never direct fetch', async () => {
     const directFetch = vi.spyOn(globalThis, 'fetch')
     read.mockResolvedValue(new Response('# Real proposal'))
-    const fallback = vi.fn()
 
     const { result } = renderHook(() => useTextAttachment(attachmentRef))
 
@@ -46,7 +45,6 @@ describe('useTextAttachment', () => {
     expect(read).toHaveBeenCalledWith(attachmentRef, expect.any(AbortSignal))
     expect(directFetch).not.toHaveBeenCalled()
     expect(result.current.content).toBe('# Real proposal')
-    expect(fallback).not.toHaveBeenCalled()
     directFetch.mockRestore()
   })
 
@@ -70,17 +68,19 @@ describe('useTextAttachment', () => {
     expect(result.current.fileSize).toBe(MAX_TEXT_PREVIEW_SIZE)
   })
 
-  it('reports a known oversized Content-Length without fallback', async () => {
+  it('reports a known oversized Content-Length as an error', async () => {
     read.mockResolvedValue({
       headers: new Headers({ 'Content-Length': String(MAX_TEXT_PREVIEW_SIZE + 1) }),
     })
-    const fallback = vi.fn()
     const { result } = renderHook(() => useTextAttachment(attachmentRef))
-    await waitFor(() => expect(result.current.status).toBe('too-large'))
-    expect(fallback).not.toHaveBeenCalled()
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current).toMatchObject({
+      status: 'error',
+      error: '文件超过 2 MiB 文本预览上限',
+    })
   })
 
-  it('reports an oversized streamed body and cancels the reader', async () => {
+  it('reports an oversized streamed body as an error and cancels the reader', async () => {
     const cancel = vi.fn().mockResolvedValue(undefined)
     read.mockResolvedValue({
       headers: new Headers(),
@@ -94,11 +94,13 @@ describe('useTextAttachment', () => {
         }),
       },
     })
-    const fallback = vi.fn()
     const { result } = renderHook(() => useTextAttachment(attachmentRef))
-    await waitFor(() => expect(result.current.status).toBe('too-large'))
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current).toMatchObject({
+      status: 'error',
+      error: '文件超过 2 MiB 文本预览上限',
+    })
     expect(cancel).toHaveBeenCalledOnce()
-    expect(fallback).not.toHaveBeenCalled()
   })
 
   it('exposes SDK read failures without attempting direct fetch', async () => {
@@ -112,13 +114,11 @@ describe('useTextAttachment', () => {
         }),
       },
     })
-    const fallback = vi.fn()
     const { result } = renderHook(() => useTextAttachment(attachmentRef))
 
     await waitFor(() => expect(result.current.status).toBe('error'))
     expect(result.current).toMatchObject({ status: 'error', error: 'Server unavailable' })
     expect(directFetch).not.toHaveBeenCalled()
-    expect(fallback).not.toHaveBeenCalled()
     directFetch.mockRestore()
   })
 
@@ -137,7 +137,7 @@ describe('useTextAttachment', () => {
     const { result, rerender } = renderHook(({ ref }) => useTextAttachment(ref), {
       initialProps: { ref: attachmentRef },
     })
-    await waitFor(() => expect(result.current.status).toBe('too-large'))
+    await waitFor(() => expect(result.current.status).toBe('error'))
     rerender({ ref: nextAttachmentRef })
     expect(result.current.status).toBe('loading')
     await act(async () => {
