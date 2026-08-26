@@ -13,8 +13,8 @@ describe('canonical Session presentation', () => {
     ['turn_running', 'running', '运行中'],
     ['turn_error', 'failed', '异常'],
     ['failed', 'failed', '异常'],
-    ['not_running', 'starting', '启动中'],
-    ['ended', 'starting', '启动中'],
+    ['not_running', 'ended', '已结束'],
+    ['ended', 'closed', '已关闭'],
   ] as const)('maps active + online + %s to %s', (lastStatus, state, label) => {
     const presentation = deriveSessionPresentation({
       desiredState: 'active',
@@ -37,8 +37,7 @@ describe('canonical Session presentation', () => {
         lastStatusAt: 100,
         reachability: 'online',
       })
-      expect(presentation.detail).toContain('下一条消息会重新启动')
-      expect(presentation.detail).not.toContain('已关闭')
+      expect(presentation.detail).toContain('重新启动')
     },
   )
 

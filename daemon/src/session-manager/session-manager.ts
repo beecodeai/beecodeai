@@ -576,16 +576,17 @@ export class SessionManager {
     this.onStatusChanged(sessionId, status)
   }
 
-  observeRuntimeTerminal(sessionId: number, _reason: string, failed = false): void {
+  observeRuntimeTerminal(sessionId: number, reason: string, failed = false): void {
     const entry = this.entries.get(sessionId)
     if (!entry || entry.state === 'terminal' || entry.state === 'stopping') return
     this.onSessionClosing(entry.sessionId)
     entry.runtime = null
     entry.state = 'terminal'
+    const protectedTermination = reason === 'resource_killed' || reason === 'stalled'
     entry.terminal = {
-      lastStatus: failed ? 'failed' : 'ended',
+      lastStatus: failed || protectedTermination ? 'failed' : 'ended',
       endedAt: this.now(),
-      endedReason: failed ? 'runtime_failed' : 'runtime_ended',
+      endedReason: failed || protectedTermination ? 'runtime_failed' : 'runtime_ended',
     }
     this.onStatusChanged(sessionId, entry.terminal.lastStatus)
   }

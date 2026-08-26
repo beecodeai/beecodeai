@@ -51,6 +51,17 @@ beforeEach(async () => {
       createdAt: 1,
       updatedAt: 1,
     },
+    {
+      id: 4,
+      taskId: 4,
+      agentId: 4,
+      computerId: 1,
+      desiredState: 'active',
+      lastStatus: 'ended',
+      lastStatusAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    },
   ])
 })
 
@@ -79,6 +90,7 @@ describe('Computer status projection', () => {
       { id: 1, lastStatus: 'not_running' },
       { id: 2, lastStatus: 'failed' },
       { id: 3, lastStatus: 'ended' },
+      { id: 4, lastStatus: 'ended' },
     ])
     expect(published).toHaveLength(2)
   })
