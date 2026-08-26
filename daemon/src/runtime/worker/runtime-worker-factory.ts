@@ -84,7 +84,6 @@ export async function createRuntimeWorkerSession(
     daemonUrl: daemonCallbackBaseUrl,
     cliBinDir: dirname(self.executable),
     wrappersDir: taskSessionWrappersDir(options.taskId, options.sessionId),
-    opencodeConfigDir: join(daemonDataDir, 'opencode-v2-configs', String(options.sessionId)),
     codexCatalogDir: join(daemonDataDir, 'codex-catalogs'),
     workerInstanceId,
     resolvedEnv: loginEnvironment,
@@ -107,8 +106,6 @@ export async function createRuntimeWorkerSession(
       // 统一在 scope cleanup 清理 Worker writer-lease（覆盖正常 /api/worker/close、SIGKILL、abort）。
       // 非 ENOENT 失败 throw → cleanupScope 聚合 → shutdown/registry.close 向上暴露。
       cleanStaleLease(messageStorePath, sessionId)
-      // Worker 被 SIGKILL 时无法自行删除 session 私有临时文件。Daemon 不创建/读取
-      // OpenCode config，但作为受管进程 supervisor 必须回收这个确定性的 scratch path。
       await definition.cleanPrivateFiles?.(startConfig)
     },
     onUnexpectedExit: (error) => {

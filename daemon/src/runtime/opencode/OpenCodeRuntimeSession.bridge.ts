@@ -1,8 +1,8 @@
 /**
  * OpenCodeRuntimeSession legacy bridge — MiMo/Kilo 用
  *
- * 保留原 V1 实现：InputInbox + for-await + v1 promptAsync + v1 SSE events。
- * 仅 MiMo/Kilo 使用；opencode 已迁移到纯 V2（OpenCodeRuntimeSession extends TurnOrientedSession）。
+ * 保留 MiMo 的旧 V1 实现：InputInbox + for-await + v1 promptAsync + v1 SSE events。
+ * OpenCode 使用独立的标准 V1 TurnOrientedSession 实现，不经过此 bridge。
  */
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'

@@ -29,7 +29,6 @@ export interface WorkerDefinitionContext {
   readonly wrappersDir: string
   readonly workerInstanceId: string
   readonly resolvedEnv: Readonly<Record<string, string>>
-  readonly opencodeConfigDir?: string
   readonly codexCatalogDir?: string
 }
 
@@ -191,7 +190,6 @@ function buildOpenCode(
 ) {
   return baseConfig('opencode', options, path, context, {
     ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
-    ...(context.opencodeConfigDir ? { opencodeConfigDir: context.opencodeConfigDir } : {}),
   })
 }
 
@@ -224,7 +222,7 @@ export const managedRuntimeWorkerDefinitions = {
   }),
   opencode: define('opencode', buildOpenCode, loadOpenCode, {
     providerEnvLabel: 'OpenCode',
-    cleanPrivateFiles: (config) => cleanDirectory(config, 'opencodeConfigDir'),
+    cleanPrivateFiles: noPrivateFileCleanup,
   }),
   codebuddy: define('codebuddy', buildCodeBuddy, loadCodeBuddy, {
     providerEnvLabel: 'CodeBuddy',

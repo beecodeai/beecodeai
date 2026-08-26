@@ -8,7 +8,7 @@
 | 脚本 | 用途 |
 |---|---|
 | `verify-codex.ts` | Codex runtime 三场景（normal/badkey/badmodel）错误格式验证 |
-| `verify-opencode.ts` | OpenCode V2 受管 Worker/cgroup/SQLite/projector 真实验证 |
+| `verify-opencode.ts` | OpenCode 标准 V1 受管 Worker/cgroup/SQLite/projector 真实验证（普通非 Git 目录） |
 | `verify-runtime-worker.ts` | 尚未迁移产品化 L2 的受管 Runtime Worker/cgroup/SQLite/close 旧验证主体；Codex 正常路径不再从此入口执行 |
 | `verify-runtime-worker-sigkill.ts` | 九类受管 Runtime Worker 的 start/running/closing SIGKILL 清理验证 |
 | `verify-runtime-worker-bootstrap.ts` | 通用 Worker bootstrap 与 cgroup attach 边界验证 |
@@ -24,8 +24,15 @@ npx tsx scripts/verify-codex.ts normal
 npx tsx scripts/verify-codex.ts badkey
 npx tsx scripts/verify-codex.ts badmodel
 
-# OpenCode managed Worker（需 RUNTIME_WORKER_VERIFY_CGROUP_ROOT 与真实 provider）
+# OpenCode managed Worker（需 RUNTIME_WORKER_VERIFY_CGROUP_ROOT 与真实 provider；使用 Bun 执行）
 pnpm verify:opencode-worker-runtime
+
+# 同一 remote 的两个独立 checkout：用相同的测试 remote 并行执行两次 verifier
+RUNTIME_WORKER_VERIFY_OPENCODE_GIT_REMOTE=https://example.invalid/beecodeai-verifier.git \
+  pnpm verify:opencode-worker-runtime &
+RUNTIME_WORKER_VERIFY_OPENCODE_GIT_REMOTE=https://example.invalid/beecodeai-verifier.git \
+  pnpm verify:opencode-worker-runtime &
+wait
 pnpm verify:opencode-worker-sigkill
 
 # Codex 正常 Worker 生命周期使用产品化 L2；resume/SIGKILL 保留专项入口

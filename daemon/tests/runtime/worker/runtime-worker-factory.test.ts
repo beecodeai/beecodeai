@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -166,8 +166,8 @@ describe('Goose daemon-owned session path', () => {
   })
 })
 
-describe('OpenCode daemon-owned artifact path', () => {
-  it('passes one daemon-computed absolute config path to the Worker and cleans that same path', async () => {
+describe('OpenCode V1 Worker config', () => {
+  it('passes the provider identity without creating a private V2 config artifact', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'opencode-worker-data-'))
     dirs.push(dataDir)
     const previousDir = process.env.BEECODEAI_DIR
@@ -201,7 +201,6 @@ describe('OpenCode daemon-owned artifact path', () => {
 
       const options = workerMocks.supervisorOptions as {
         startConfig: {
-          opencodeConfigDir?: string
           modelProviderId?: number
           serverUrl: string
           daemonUrl: string
@@ -209,8 +208,7 @@ describe('OpenCode daemon-owned artifact path', () => {
         }
         onScopeCleanup(sessionId: number): void
       }
-      const expectedConfigDir = join(dataDir, 'opencode-v2-configs', '586789')
-      expect(options.startConfig.opencodeConfigDir).toBe(expectedConfigDir)
+      expect(options.startConfig).not.toHaveProperty('opencodeConfigDir')
       expect(options.startConfig.modelProviderId).toBe(462068)
       expect(options.startConfig.serverUrl).toBe('https://server.example.test')
       expect(options.startConfig.daemonUrl).toBe('http://127.0.0.1:3000')
@@ -222,12 +220,7 @@ describe('OpenCode daemon-owned artifact path', () => {
           argsPrefix: expect.arrayContaining([expect.stringMatching(/cli\/index\.ts$/)]),
         },
       })
-
-      mkdirSync(expectedConfigDir, { recursive: true })
-      writeFileSync(join(expectedConfigDir, 'opencode.json'), '{}')
       await options.onScopeCleanup(586789)
-
-      expect(existsSync(expectedConfigDir)).toBe(false)
     } finally {
       if (previousDir === undefined) delete process.env.BEECODEAI_DIR
       else process.env.BEECODEAI_DIR = previousDir
