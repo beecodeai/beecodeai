@@ -9,7 +9,7 @@ const targets = [];
 for (let index = 0; index < args.length; index += 2) {
 	if (args[index] !== "--target" || !args[index + 1]) {
 		throw new Error(
-			"Usage: node deploy/build-daemon.mjs [--target <target>]...",
+			"Usage: bun deploy/build-daemon.mjs [--target <target>]...",
 		);
 	}
 	const target = args[index + 1];

@@ -4,6 +4,7 @@ import { readFile, rm, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import test, { afterEach } from 'node:test'
+import { productBuildCommand } from '../environment/commands.mjs'
 import {
   createEnvironmentLayout,
   repositoryRuntimeTestRoot,
@@ -15,6 +16,12 @@ const runtimeTestRoot = repositoryRuntimeTestRoot(repositoryRoot)
 const execFileAsync = promisify(execFile)
 
 afterEach(() => rm(runtimeTestRoot, { recursive: true, force: true }))
+
+test('builds only the Daemon with Bun', () => {
+  assert.equal(productBuildCommand('server'), 'npm')
+  assert.equal(productBuildCommand('daemon'), 'bun')
+  assert.equal(productBuildCommand('webapp'), 'npm')
+})
 
 test('creates isolated runtime and report roots under repository tmp', async () => {
   const layout = await createEnvironmentLayout({ repositoryRoot, environmentId })

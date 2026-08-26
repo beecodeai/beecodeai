@@ -21,13 +21,13 @@ const current = join(project, 'drizzle')
 const temp = await mkdtemp(join(tmpdir(), 'beecodeai-drizzle-check-'))
 try {
   await cp(current, join(temp, 'drizzle'), { recursive: true })
-  for (const name of ['package.json', 'package-lock.json', 'drizzle.config.ts', 'tsconfig.json'])
+  for (const name of ['package.json', 'bun.lock', 'drizzle.config.ts', 'tsconfig.json'])
     await cp(join(project, name), join(temp, name))
   await cp(join(project, 'src'), join(temp, 'src'), { recursive: true })
   await cp(join(project, 'node_modules'), join(temp, 'node_modules'), {
     recursive: true,
   })
-  const result = spawnSync(join(temp, 'node_modules/.bin/drizzle-kit'), ['generate'], {
+  const result = spawnSync('bun', ['--bun', 'drizzle-kit', 'generate'], {
     cwd: temp,
     encoding: 'utf8',
   })

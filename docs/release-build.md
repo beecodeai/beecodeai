@@ -12,8 +12,8 @@ node deploy/build-all.mjs
 
 ```bash
 node deploy/build-server.mjs
-node deploy/build-daemon.mjs
-node deploy/build-daemon.mjs --target windows-x64
+bun deploy/build-daemon.mjs
+bun deploy/build-daemon.mjs --target windows-x64
 node deploy/build-app.mjs
 ```
 

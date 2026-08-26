@@ -1,4 +1,4 @@
-export const nodeCompatTestFiles = [
+export const integrationTestFiles = [
   'tests/computer-register-client-timeout.test.ts',
   'tests/cli/pr-registration.test.ts',
   'tests/cli/list-table-output.integration.test.ts',
@@ -10,9 +10,6 @@ export const nodeCompatTestFiles = [
   'tests/services/login-shell.test.ts',
   'tests/services/workdir-cache.test.ts',
   'tests/runtime/worker/worker-bootstrap-process.integration.test.ts',
-]
-
-export const bunIntegrationTestFiles = [
   'tests/cli/bin-script.test.ts',
   'tests/cli/generate-service-file.test.ts',
   'tests/db/ownership-schema.test.ts',

@@ -391,14 +391,10 @@ describe('runLoginShellCommand', () => {
       `void (async () => { await runLoginShellCommand({ cwd: ${JSON.stringify(home)}, command: 'printf BUILD-NOISE', timeoutMs: 1000, env: JSON.parse(process.env.TEST_LOGIN_ENV), label: 'discard-test' }) })()`,
     ].join(';')
     try {
-      const stdout = execFileSync(
-        process.execPath,
-        [join(process.cwd(), 'node_modules/tsx/dist/cli.mjs'), '-e', script],
-        {
-          encoding: 'utf8',
-          env: { ...process.env, TEST_LOGIN_ENV: JSON.stringify(isolatedLoginEnv(home)) },
-        },
-      )
+      const stdout = execFileSync(process.execPath, ['-e', script], {
+        encoding: 'utf8',
+        env: { ...process.env, TEST_LOGIN_ENV: JSON.stringify(isolatedLoginEnv(home)) },
+      })
 
       expect(stdout).toBe('')
     } finally {

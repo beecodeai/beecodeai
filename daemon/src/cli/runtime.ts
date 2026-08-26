@@ -1,4 +1,3 @@
-import { Agent, fetch as undiciFetch } from 'undici'
 import {
   encodeSessionContext,
   parseSessionContext,
@@ -196,17 +195,7 @@ export class CliRuntime {
       this.requests.push({ url, method: init?.method ?? 'GET' })
       return consume(await this.attachmentFetchImpl(url, requestInit))
     }
-    const dispatcher = new Agent({
-      headersTimeout: 60 * 60 * 1000,
-      bodyTimeout: 60 * 60 * 1000,
-    })
-    try {
-      const response = await undiciFetch(url, { ...requestInit, dispatcher } as never)
-      this.requests.push({ url, method: init?.method ?? 'GET' })
-      return await consume(response)
-    } finally {
-      await dispatcher.close()
-    }
+    return consume(await this.fetch(url, requestInit))
   }
 
   async fetch(url: string | URL | Request, init?: RequestInit): Promise<Response> {

@@ -6,18 +6,18 @@ Daemon 不提供 APP/中心 CRUD、APP 事件长连接、附件代理或 legacy 
 
 ## 环境与启动
 
-需要 Node.js 24。
+需要 Bun 1.4.0。
 
 ```bash
-npm ci
-npm run build
-npm start
+bun install --frozen-lockfile
+bun run build
+bun start
 ```
 
 开发入口：
 
 ```bash
-npm run dev
+bun run dev
 ```
 
 开发模式固定监听 `0.0.0.0:9628`；production 安装固定监听 `0.0.0.0:9690`。端口不从配置、环境变量或命令行参数读取。`HOST` 可覆盖绑定地址；`BEECODEAI_ENV` 选择隔离的数据目录，`BEECODEAI_DIR` 仅用于开发与测试中的明确数据目录覆盖。
@@ -26,7 +26,7 @@ Computer 身份和 Server 地址只在 Daemon 启动时从数据目录的 `daemo
 
 ```bash
 # 本地开发（仅 BEECODEAI_ENV=dev）
-BEECODEAI_ENV=dev npm run dev:configure -- \
+BEECODEAI_ENV=dev bun run dev:configure -- \
   --computer-id '<Server 分配的 computer_id>' \
   --server-url 'http://server.tailnet-name.ts.net:9630'
 ```
@@ -85,25 +85,25 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 
 Linux/macOS 安装包安装并重启各自的用户服务；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成直接打开主界面。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
 
-Windows Desktop 控制面、native host 和 NSIS 安装器是此 Daemon 的独立子工程，源码位于 [`desktop/`](./desktop/)。它不构成仓库的第四个产品，也不与 Daemon 的 Node/Rust 工具链合并。
+Windows Desktop 控制面、native host 和 NSIS 安装器是此 Daemon 的独立子工程，源码位于 [`desktop/`](./desktop/)。它不构成仓库的第四个产品，也不与 Daemon 主工程的 Bun 工具链合并。
 
 Linux 安装固定 systemd 服务，macOS 安装当前用户 LaunchAgent；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，登录后由当前用户 Scheduled Task 常驻运行。升级和卸载保留 `~/.beecodeai-v6`。完整构建、路径、Windows 命令和安装后验收见 [`../docs/release-build.md`](../docs/release-build.md)。
 
 ## 开发与验证
 
 ```bash
-npm run test:unit
-npm run test:integration
-npm run test:full
-npm run lint
-npm run typecheck
-npm run build
-npm run db:check
+bun run test:unit
+bun run test:integration
+bun run test:full
+bun run lint
+bun run typecheck
+bun run build
+bun run db:check
 ```
 
 `test:unit` 不构建产物，运行纯逻辑与隔离测试；`test:integration` 构建一次后运行真实
 Git、外部命令、Worker 和进程生命周期测试；`test:full` 构建一次并顺序运行两层，
-`npm test` 与它等价。三层命令都有总超时，超时会终止本次命令创建的进程组并返回非零。
+`bun run test` 与它等价。三层命令都有总超时，超时会终止本次命令创建的进程组并返回非零。
 
 `db:check` 在隔离临时目录重新生成 migration 并与当前 `drizzle/` 逐文件比较，不依赖 Git merge-base。
 
@@ -120,6 +120,6 @@ Workdir Cache 始终保存为目录，Linux 统一使用 `cp --reflink=auto -a` 
 真实文件系统验证需要传入隔离数据目录：
 
 ```bash
-BEECODEAI_DIR=/path/on/btrfs npm run verify:task-cleanup-btrfs
-BEECODEAI_DIR=/path/on/ext4 npm run verify:task-storage-ext4
+BEECODEAI_DIR=/path/on/btrfs bun run verify:task-cleanup-btrfs
+BEECODEAI_DIR=/path/on/ext4 bun run verify:task-storage-ext4
 ```

@@ -1,7 +1,7 @@
 /**
  * Permanent cross-process verification for the Messages Writer/Reader seam.
  *
- * Run: `npx tsx scripts/verify-message-store-multiprocess.ts`
+ * Run: `bun scripts/verify-message-store-multiprocess.ts`
  */
 
 import { Database } from 'bun:sqlite'
@@ -92,7 +92,7 @@ if (role === 'writer') {
   const path = join(dir, 'messages.sqlite')
   const script = process.argv[1]!
   const start = (childRole: string, childCount = count) =>
-    spawn(process.execPath, ['--import', 'tsx', script, childRole, path, String(childCount)], {
+    spawn(process.execPath, [script, childRole, path, String(childCount)], {
       stdio: ['pipe', 'pipe', 'pipe'],
     })
   const readJson = async (child: ReturnType<typeof start>) => {
@@ -164,7 +164,7 @@ if (role === 'writer') {
 
     // A checkpoint must not hide WAL rows from a reader that remains open.
     const checkpoint = new Database(path)
-    checkpoint.pragma('wal_checkpoint(PASSIVE)')
+    checkpoint.exec('PRAGMA wal_checkpoint(PASSIVE)')
     checkpoint.close()
     fastReader.stdin!.write('observe\n')
     await readJson(fastReader)
@@ -174,7 +174,7 @@ if (role === 'writer') {
     // A live writer cannot be displaced; SIGKILL leaves a verifiable stale lease.
     const held = start('hold-writer', 1)
     await new Promise((resolve) => setTimeout(resolve, 100))
-    const blocked = spawnSync(process.execPath, ['--import', 'tsx', script, 'writer', path, '1'], {
+    const blocked = spawnSync(process.execPath, [script, 'writer', path, '1'], {
       encoding: 'utf8',
     })
     if (blocked.status === 0) throw new Error('second writer acquired a live lease')

@@ -7,26 +7,21 @@ const daemonRoot = fileURLToPath(new URL('..', import.meta.url))
 const testEnvironment = { ...process.env, BEECODEAI_ENV: 'dev' }
 
 const commands = {
-  build: ['build', 'npm', ['run', 'build']],
+  build: ['build', 'bun', ['run', 'build']],
   runnerContracts: [
     'runner contracts',
-    process.execPath,
-    ['--test', 'scripts/run-test-suite.test.mjs', 'scripts/build-production.test.mjs'],
+    'bun',
+    ['test', 'scripts/run-test-suite.test.mjs', 'scripts/build-production.test.mjs'],
   ],
   unit: [
     'unit',
     'bunx',
     ['--bun', 'vitest', 'run', '--config', 'vitest.config.ts', '--maxWorkers=1'],
   ],
-  bunIntegration: [
-    'bun integration',
+  integration: [
+    'integration',
     'bunx',
     ['--bun', 'vitest', 'run', '--config', 'vitest.integration.config.ts', '--maxWorkers=1'],
-  ],
-  nodeIntegration: [
-    'node integration',
-    'npx',
-    ['vitest', 'run', '--config', 'vitest.node.config.ts', '--maxWorkers=1'],
   ],
 }
 
@@ -39,19 +34,9 @@ export function createSuiteCommands(mode) {
     case 'unit':
       return [commands.runnerContracts, commands.unit]
     case 'integration':
-      return [commands.build, commands.bunIntegration, commands.nodeIntegration]
+      return [commands.build, commands.integration]
     case 'full':
-      return [
-        commands.build,
-        commands.runnerContracts,
-        commands.unit,
-        commands.bunIntegration,
-        commands.nodeIntegration,
-      ]
-    case 'bun':
-      return [commands.build, commands.runnerContracts, commands.unit, commands.bunIntegration]
-    case 'node-integration':
-      return [commands.build, commands.nodeIntegration]
+      return [commands.build, commands.runnerContracts, commands.unit, commands.integration]
     default:
       throw new Error(`unknown test suite: ${mode}`)
   }

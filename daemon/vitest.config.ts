@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig } from 'vitest/config'
-import { bunIntegrationTestFiles, nodeCompatTestFiles } from './vitest.test-files.ts'
+import { integrationTestFiles } from './vitest.test-files.ts'
 
 const zodCompat = fileURLToPath(new URL('./tests/support/zod-bun-vitest.ts', import.meta.url))
 
@@ -31,7 +31,7 @@ export default defineConfig({
   test: {
     name: 'unit',
     include: ['tests/**/*.test.ts'],
-    exclude: [...configDefaults.exclude, ...bunIntegrationTestFiles, ...nodeCompatTestFiles],
+    exclude: [...configDefaults.exclude, ...integrationTestFiles],
     setupFiles: ['tests/setup.ts'],
   },
 })

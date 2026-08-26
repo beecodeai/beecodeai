@@ -36,14 +36,16 @@ const callbackServer = createServer(async (request, response) => {
 await new Promise<void>((resolve) => callbackServer.listen(0, '127.0.0.1', resolve))
 
 const callbackPort = (callbackServer.address() as AddressInfo).port
-const entry = fileURLToPath(new URL('../src/runtime/worker/worker-entry.ts', import.meta.url))
+const cliEntry = fileURLToPath(new URL('../src/cli/index.ts', import.meta.url))
 const worker = spawn(
   process.execPath,
   [
-    '--import',
-    'tsx',
-    entry,
+    cliEntry,
+    '__internal',
+    'worker',
     '--session-id',
+    String(process.pid),
+    '--worker-instance-id',
     `bootstrap-verify-${process.pid}`,
     '--daemon-url',
     `http://127.0.0.1:${callbackPort}`,

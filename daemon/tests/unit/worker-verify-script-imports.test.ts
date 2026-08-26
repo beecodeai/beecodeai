@@ -185,7 +185,7 @@ describe('Runtime Worker verification scripts', () => {
       'RUNTIME_WORKER_VERIFY_RUNTIME=claude',
     )
     expect(pkg.scripts['verify:claude-worker-resume']).toBe(
-      'tsx scripts/verify-claude-worker-resume.ts',
+      'bun scripts/verify-claude-worker-resume.ts',
     )
   })
 
@@ -211,7 +211,7 @@ describe('Runtime Worker verification scripts', () => {
       'RUNTIME_WORKER_VERIFY_RUNTIME=codex',
     )
     expect(pkg.scripts['verify:codex-worker-resume']).toBe(
-      'tsx scripts/verify-codex-worker-resume.ts',
+      'bun scripts/verify-codex-worker-resume.ts',
     )
     expect(sigkill).toContain('ACCEPTANCE_OPENAI_RESPONSE_API_KEY')
     expect(resume).toContain('ACCEPTANCE_OPENAI_RESPONSE_API_KEY')
@@ -233,7 +233,7 @@ describe('Runtime Worker verification scripts', () => {
     const fixture = readFileSync(`${daemonRoot}/scripts/fixtures/claude-mcp-server.mjs`, 'utf8')
 
     expect(pkg.scripts['verify:claude-worker-isolation']).toBe(
-      'tsx scripts/verify-claude-worker-isolation.ts',
+      'bun scripts/verify-claude-worker-isolation.ts',
     )
     expect(source).toContain('Promise.all')
     expect(source).toContain('CLAUDE_SESSION_MARKER')

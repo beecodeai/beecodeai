@@ -11,6 +11,10 @@ export const serverRoot = join(repositoryRoot, 'server')
 export const daemonRoot = join(repositoryRoot, 'daemon')
 export const webappRoot = join(repositoryRoot, 'webapp')
 
+export function productBuildCommand(directory) {
+  return directory === 'daemon' ? 'bun' : 'npm'
+}
+
 export function runCommand(command, args, options) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { ...options, stdio: 'inherit', shell: false })
@@ -28,7 +32,7 @@ export async function buildProducts() {
     ['daemon', daemonRoot],
     ['webapp', webappRoot],
   ]) {
-    await runCommand('npm', ['run', 'build'], {
+    await runCommand(productBuildCommand(directory), ['run', 'build'], {
       cwd: root,
       env: buildProductEnvironment(directory),
     })

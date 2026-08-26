@@ -29,6 +29,7 @@ export { DAEMON_TARGETS, packageDaemonArtifacts };
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+const node = process.platform === "win32" ? "node.exe" : "node";
 const buildIdPattern =
 	/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})-[0-9a-f]{12}$/;
 
@@ -96,7 +97,7 @@ export async function buildDaemon(
 	for (const target of targets) targetDefinition(target);
 	const rawDir = join(context.distDir, ".daemon-raw");
 	const args = [
-		"--prefix",
+		"--cwd",
 		"daemon",
 		"run",
 		"build:production",
@@ -106,7 +107,7 @@ export async function buildDaemon(
 	];
 	for (const target of targets) args.push("--target", target);
 	try {
-		run(npm, args, {
+		run("bun", args, {
 			env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId },
 		});
 		const { MANAGED_RUNTIME_MANIFEST } = await import(
@@ -117,7 +118,7 @@ export async function buildDaemon(
 		if (targets.includes("windows-x64")) {
 			const windowsOutput = join(context.distDir, "windows");
 			const windowsDaemon = join(rawDir, "beecodeai-windows-x64.exe");
-			run(process.execPath, [
+			run(node, [
 				"daemon/desktop/scripts/build-windows.mjs",
 				windowsDaemon,
 				windowsOutput,
