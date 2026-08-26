@@ -34,7 +34,6 @@
     "verify:codebuddy-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=codebuddy tsx scripts/verify-runtime-worker.ts",
     "verify:codebuddy-worker-failure": "RUNTIME_WORKER_VERIFY_RUNTIME=codebuddy RUNTIME_WORKER_VERIFY_POST_START_FAILURE=1 tsx scripts/verify-runtime-worker.ts",
     "verify:claude-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=claude tsx scripts/verify-runtime-worker.ts",
-    "verify:codex-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=codex tsx scripts/verify-runtime-worker.ts",
     "verify:claude-worker-isolation": "tsx scripts/verify-claude-worker-isolation.ts",
     "verify:claude-worker-resume": "tsx scripts/verify-claude-worker-resume.ts",
     "verify:codex-worker-resume": "tsx scripts/verify-codex-worker-resume.ts",

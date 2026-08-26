@@ -16,7 +16,7 @@ const runtimeParameterizedScripts = [
 ]
 
 describe('Runtime Worker verification scripts', () => {
-  it('keeps generic runtime verifier commands aligned with the managed manifest', () => {
+  it('keeps legacy generic runtime verifier commands aligned for runtimes not migrated to L2', () => {
     const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
       scripts: Record<string, string>
     }
@@ -32,7 +32,9 @@ describe('Runtime Worker verification scripts', () => {
       )
       .filter((runtimeType): runtimeType is string => runtimeType !== undefined)
 
-    expect(new Set(coveredRuntimes)).toEqual(new Set(MANAGED_RUNTIME_TYPES))
+    expect(new Set(coveredRuntimes)).toEqual(
+      new Set(MANAGED_RUNTIME_TYPES.filter((runtimeType) => runtimeType !== 'codex')),
+    )
   })
 
   it('use the managed runtime factory rather than a runtime-specific compatibility export', () => {
@@ -197,30 +199,20 @@ describe('Runtime Worker verification scripts', () => {
     expect(source).toContain('general-purpose subagent')
   })
 
-  it('keeps Codex multi-turn, checkpoint, active-close, and resume compatibility in real verifiers', () => {
+  it('keeps Codex SIGKILL and resume compatibility in dedicated verifiers', () => {
     const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
       scripts: Record<string, string>
     }
-    const runtime = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker.ts`, 'utf8')
     const sigkill = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker-sigkill.ts`, 'utf8')
     const resume = readFileSync(`${daemonRoot}/scripts/verify-codex-worker-resume.ts`, 'utf8')
 
-    expect(pkg.scripts['verify:codex-worker-runtime']).toContain(
-      'RUNTIME_WORKER_VERIFY_RUNTIME=codex',
-    )
+    expect(pkg.scripts['verify:codex-worker-runtime']).toBeUndefined()
     expect(pkg.scripts['verify:codex-worker-sigkill']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=codex',
     )
     expect(pkg.scripts['verify:codex-worker-resume']).toBe(
       'tsx scripts/verify-codex-worker-resume.ts',
     )
-    expect(runtime).toContain('Codex mid-turn input')
-    expect(runtime).toContain('CODEX_CHECKPOINT_THREE')
-    expect(runtime).toContain('countCodexCheckpointCompletions')
-    expect(runtime).not.toContain('interrupted sleep plus three completed checkpoint commands')
-    expect(runtime).toContain('Codex context usage must be available')
-    expect(runtime).toContain('Codex active close did not persist the final closed terminal')
-    expect(runtime).toContain('ACCEPTANCE_OPENAI_RESPONSE_API_KEY')
     expect(sigkill).toContain('ACCEPTANCE_OPENAI_RESPONSE_API_KEY')
     expect(resume).toContain('ACCEPTANCE_OPENAI_RESPONSE_API_KEY')
     expect(resume).toContain('readWorkerMessages')

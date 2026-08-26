@@ -73,6 +73,10 @@ export function buildCodexArgs({
     '--config',
     `model_provider=${tomlString(appServerProviderId)}`,
     '--config',
+    `sandbox_mode=${tomlString('danger-full-access')}`,
+    '--config',
+    `approval_policy=${tomlString('never')}`,
+    '--config',
     `web_search=${tomlString('disabled')}`,
   ]
   if (baseUrl) {

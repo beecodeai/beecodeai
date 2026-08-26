@@ -46,6 +46,8 @@ describe('Codex runtime configuration', () => {
         'model_providers.beecodeai.base_url="https://example.test/a\\"\\\\b"',
         'model_providers.beecodeai.wire_api="responses"',
         'model_provider="beecodeai"',
+        'sandbox_mode="danger-full-access"',
+        'approval_policy="never"',
         'model="model\\"name"',
       ]),
     )
