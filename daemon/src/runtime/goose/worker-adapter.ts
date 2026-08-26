@@ -8,6 +8,7 @@ import { createGooseConnection, type GooseConnection } from './client-connection
 import { mapGooseProviderEnv } from './config'
 import { GooseRuntimeSession } from './GooseRuntimeSession'
 import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
+import { decodeGooseSessionIdentity, encodeGooseSessionIdentity } from './session-identity'
 
 const MINIMUM_GOOSE_VERSION = [1, 47, 0] as const
 const GOOSE_TOOL_GUIDANCE = `## Goose file tools
@@ -36,12 +37,12 @@ export async function createGooseWorkerSession(
     product.executable,
   )
   try {
-    const extSessionId = await createOrLoadSession(connection, config)
+    const { nativeSessionId, runtimeSessionId } = await createOrLoadSession(connection, config)
     if (config.systemPrompt) {
       try {
         await withGooseTimeout(
           connection.conn.extMethod('_goose/unstable/session/system-prompt/set', {
-            sessionId: extSessionId,
+            sessionId: nativeSessionId,
             mode: 'append',
             key: 'beecodeai',
             text: `${config.systemPrompt}\n\n${GOOSE_TOOL_GUIDANCE}`,
@@ -58,7 +59,8 @@ export async function createGooseWorkerSession(
     }
     return new GooseRuntimeSession({
       sessionId: config.sessionId,
-      extSessionId,
+      runtimeSessionId,
+      extSessionId: nativeSessionId,
       conn: connection.conn,
       proc: connection.proc,
       onUpdate: connection.onUpdate,
@@ -93,12 +95,13 @@ function requireSupportedGooseVersion(rawVersion: string): void {
 async function createOrLoadSession(
   connection: GooseConnection,
   config: ResolvedWorkerConfig,
-): Promise<string> {
+): Promise<{ nativeSessionId: string; runtimeSessionId: string }> {
   if (config.runtimeSessionId) {
+    const nativeSessionId = decodeGooseSessionIdentity(config.taskId, config.runtimeSessionId)
     try {
       await withGooseTimeout(
         connection.conn.loadSession({
-          sessionId: config.runtimeSessionId,
+          sessionId: nativeSessionId,
           cwd: config.workdir,
           mcpServers: [],
         }),
@@ -115,14 +118,17 @@ async function createOrLoadSession(
       }
       throw error
     }
-    return config.runtimeSessionId
+    return { nativeSessionId, runtimeSessionId: config.runtimeSessionId }
   }
   const session = await withGooseTimeout(
     connection.conn.newSession({ cwd: config.workdir, mcpServers: [] }),
     'session/new',
   )
   if (!session.sessionId) throw new Error('GooseRuntime: session/new returned no sessionId')
-  return session.sessionId
+  return {
+    nativeSessionId: session.sessionId,
+    runtimeSessionId: encodeGooseSessionIdentity(config.taskId, session.sessionId),
+  }
 }
 
 /**
