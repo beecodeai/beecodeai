@@ -3,6 +3,7 @@ import {
   isDroppedEventType,
   isImportableEventType,
   mapEndedReason,
+  mapWorkflowEventStage,
   normalizeEventAuthor,
   resolveWorkflowStage,
 } from './import-mapping.js'
@@ -191,10 +192,13 @@ function buildEvents(ctx: ImportContext, rows: ImportRows): void {
           `task_events.${row.id} references unmapped related task ${row.related_task_id}`,
         )
     }
+    const workflowAction = type === 'workflow_action' ? nullableString(row.workflow_action) : null
+    const importedType =
+      type === 'workflow_action' && workflowAction === 'propose' ? 'comment' : type
     rows.taskEvents.push({
       id: numberValue(row.id),
       taskId,
-      type,
+      type: importedType,
       authorId,
       authorType: stringValue(row.author_type),
       authorTaskId,
@@ -202,9 +206,15 @@ function buildEvents(ctx: ImportContext, rows: ImportRows): void {
       content: rewriteText(ctx, nullableString(row.content)),
       agentChanges,
       relatedTaskId,
-      workflowAction: type === 'workflow_action' ? nullableString(row.workflow_action) : null,
-      oldStage: type === 'workflow_action' ? nullableString(row.old_stage) : null,
-      newStage: type === 'workflow_action' ? nullableString(row.new_stage) : null,
+      workflowAction: importedType === 'workflow_action' ? workflowAction : null,
+      oldStage:
+        importedType === 'workflow_action'
+          ? mapWorkflowEventStage(nullableString(row.old_stage))
+          : null,
+      newStage:
+        importedType === 'workflow_action'
+          ? mapWorkflowEventStage(nullableString(row.new_stage))
+          : null,
     })
   }
   for (const [slug, events] of deadAuthorEvents)

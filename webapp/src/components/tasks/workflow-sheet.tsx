@@ -48,12 +48,12 @@ export function WorkflowSheet({
         <DrawerHeader className="pb-3">
           <DrawerTitle className="text-center">任务流程</DrawerTitle>
           <DrawerDescription className="sr-only">
-            查看六阶段进度并选择当前可执行的流程操作
+            查看五阶段进度并选择当前可执行的流程操作
           </DrawerDescription>
         </DrawerHeader>
 
         <div className="px-4 pb-6 overflow-y-auto">
-          <div className="grid grid-cols-6 gap-1" aria-label="六阶段任务流程" role="list">
+          <div className="grid grid-cols-5 gap-1" aria-label="五阶段任务流程" role="list">
             {WORKFLOW_STAGES.map((stage, index) => {
               const isCurrent = stage === currentStage
               const isPast = index < currentIndex

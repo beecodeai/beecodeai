@@ -1,6 +1,5 @@
 export const WORKFLOW_STAGES = [
   'discussing',
-  'proposed',
   'developing',
   'reviewing',
   'acceptance',
@@ -10,7 +9,6 @@ export const WORKFLOW_STAGES = [
 export type WorkflowStage = (typeof WORKFLOW_STAGES)[number]
 
 export const WORKFLOW_ACTIONS = [
-  'propose',
   'approve-proposal',
   'request-review',
   'request-changes',
@@ -69,8 +67,7 @@ const WORKFLOW_RULES: Record<
   Exclude<WorkflowAction, 'enter-privileged' | 'exit-privileged'>,
   WorkflowRule
 > = {
-  propose: { from: ['discussing', 'proposed'], to: 'proposed', actors: ['reviewer'] },
-  'approve-proposal': { from: ['proposed'], to: 'developing', actors: ['human'] },
+  'approve-proposal': { from: ['discussing'], to: 'developing', actors: ['human'] },
   'request-review': { from: ['developing'], to: 'reviewing', actors: ['executor'] },
   'request-changes': { from: ['reviewing'], to: 'developing', actors: ['reviewer'] },
   'approve-for-acceptance': {
@@ -81,13 +78,13 @@ const WORKFLOW_RULES: Record<
   reject: { from: ['acceptance'], to: 'developing', actors: ['human', 'reviewer'] },
   accept: { from: ['acceptance'], to: 'done', actors: ['human'] },
   rediscuss: {
-    from: ['proposed', 'developing', 'reviewing', 'acceptance', 'done'],
+    from: ['developing', 'reviewing', 'acceptance', 'done'],
     to: 'discussing',
     actors: ['human', 'reviewer'],
-    reviewerFrom: ['proposed', 'developing', 'reviewing', 'acceptance'],
+    reviewerFrom: ['developing', 'reviewing', 'acceptance'],
   },
   end: {
-    from: ['discussing', 'proposed', 'developing', 'reviewing', 'acceptance'],
+    from: ['discussing', 'developing', 'reviewing', 'acceptance'],
     to: 'done',
     actors: ['human'],
   },

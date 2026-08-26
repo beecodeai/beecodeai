@@ -102,7 +102,7 @@ beforeEach(async () => {
     INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
     INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","createdAt","updatedAt") VALUES
       (1,1,'Source','open','[1]'::jsonb,1,1,'developing',false,1,1),
-      (2,1,'Target','open','[2,3]'::jsonb,2,2,'proposed',false,1,1);
+      (2,1,'Target','open','[2,3]'::jsonb,2,2,'discussing',false,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES
       (1,1,1,1,'active',1,1),
       (2,2,2,1,'active',1,1);

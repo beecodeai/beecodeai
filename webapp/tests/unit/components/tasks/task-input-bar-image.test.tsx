@@ -564,7 +564,7 @@ describe('TaskInputBar — 回归测试', () => {
 
   it('Boss 确认动作无需评论即可提交', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
-    render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="proposed" />)
+    render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="discussing" />)
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
     fireEvent.click(screen.getByRole('button', { name: '批准实施' }))
@@ -574,7 +574,7 @@ describe('TaskInputBar — 回归测试', () => {
   })
 
   it('Boss 回退动作仍要求填写评论', () => {
-    render(<TaskInputBar {...PROPS} currentWorkflowStage="proposed" />)
+    render(<TaskInputBar {...PROPS} currentWorkflowStage="developing" />)
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
     fireEvent.click(screen.getByRole('button', { name: '回到讨论' }))
@@ -585,7 +585,7 @@ describe('TaskInputBar — 回归测试', () => {
   it('Workflow 操作复用评论框提交', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
     useTaskDraftStore.setState({ drafts: { 1: { text: '同意按方案实施', attachments: [] } } })
-    render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="proposed" />)
+    render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="discussing" />)
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
     fireEvent.click(screen.getByRole('button', { name: '批准实施' }))

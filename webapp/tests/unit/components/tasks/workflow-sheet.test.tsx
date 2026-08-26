@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 
 describe('WorkflowSheet', () => {
-  it('展示六阶段，且只显示当前 Boss 合法操作', () => {
+  it('展示五阶段，且讨论阶段显示 Boss 实施授权操作', () => {
     render(
       <WorkflowSheet
         open
-        currentStage="proposed"
+        currentStage="discussing"
         privilegedMode={false}
         selectedAction={null}
         onClose={vi.fn()}
@@ -15,10 +15,11 @@ describe('WorkflowSheet', () => {
       />,
     )
 
-    for (const label of ['讨论', '提案', '实施', '审查', '验收', '完成']) {
+    for (const label of ['讨论', '实施', '审查', '验收', '完成']) {
       expect(screen.getByText(label)).toBeInTheDocument()
     }
-    expect(screen.getByRole('button', { name: '回到讨论' })).toBeInTheDocument()
+    expect(screen.queryByText('提案')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '回到讨论' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '批准实施' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '结束任务' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '开启特权' })).toBeInTheDocument()
@@ -59,7 +60,7 @@ describe('WorkflowSheet', () => {
     )
 
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
-      '查看六阶段进度并选择当前可执行的流程操作',
+      '查看五阶段进度并选择当前可执行的流程操作',
     )
   })
 

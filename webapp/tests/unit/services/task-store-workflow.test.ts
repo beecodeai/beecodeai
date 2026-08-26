@@ -26,7 +26,7 @@ describe('task-store workflow comments', () => {
           ...createInitialTaskConfig(),
           id: 'task1',
           repoId: 'repo',
-          workflowStage: 'proposed',
+          workflowStage: 'discussing',
           lastEventId: 10,
         },
       },
@@ -41,7 +41,7 @@ describe('task-store workflow comments', () => {
       content: '方案清晰，同意实施',
       createdAt: 1000,
       workflowAction: 'approve-proposal',
-      oldStage: 'proposed',
+      oldStage: 'discussing',
       newStage: 'developing',
     })
 

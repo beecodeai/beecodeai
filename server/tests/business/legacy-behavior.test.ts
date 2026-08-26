@@ -269,7 +269,7 @@ describe('legacy center API behavior', () => {
       `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","authorTaskId","createdAt","content","workflowAction","oldStage","newStage") VALUES
         ($1,'comment',NULL,'human',NULL,10,'plain',NULL,NULL,NULL),
         ($1,'auto_follow_up',NULL,'system',NULL,11,'',NULL,NULL,NULL),
-        ($1,'workflow_action',NULL,'human',$1,14,'approved','propose','discussing','proposed')`,
+        ($1,'workflow_action',NULL,'human',$1,14,'approved','approve-proposal','discussing','developing')`,
       [taskId],
     )
 
@@ -317,7 +317,7 @@ describe('legacy center API behavior', () => {
       pullRequestLinks: [],
     })
 
-    await target.client.query(`UPDATE "tasks" SET "workflowStage"='proposed' WHERE "id"=$1`, [
+    await target.client.query(`UPDATE "tasks" SET "workflowStage"='discussing' WHERE "id"=$1`, [
       taskId,
     ])
     const workflow = await rpc('comment/create', {
@@ -492,7 +492,7 @@ describe('legacy center API behavior', () => {
         ($1,'comment','human',10,'plain',NULL,NULL,NULL),
         ($1,'auto_follow_up','system',11,'follow up',NULL,NULL,NULL),
         ($1,'pull_request_merged','system',12,'[PR](https://github.com/acme/repo/pull/42)',NULL,NULL,NULL),
-        ($1,'workflow_action','human',13,'visible','propose','discussing','proposed')`,
+        ($1,'workflow_action','human',13,'visible','approve-proposal','discussing','developing')`,
       [taskId],
     )
 

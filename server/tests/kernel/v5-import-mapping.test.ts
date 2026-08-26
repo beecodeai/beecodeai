@@ -5,6 +5,7 @@ import {
   isUnknownEventType,
   mapEndedReason,
   mapRepoType,
+  mapWorkflowEventStage,
   normalizeEventAuthor,
   resolveWorkflowStage,
 } from '../../scripts/v5/import-mapping.js'
@@ -142,8 +143,9 @@ describe('buildAgentChanges', () => {
 })
 
 describe('resolveWorkflowStage', () => {
-  it('uses workflow_stage when present', () => {
-    expect(resolveWorkflowStage('proposed', 'done', 'open')).toBe('proposed')
+  it('maps the removed proposed stage to discussing', () => {
+    expect(resolveWorkflowStage('proposed', 'done', 'open')).toBe('discussing')
+    expect(resolveWorkflowStage(null, 'proposed', 'open')).toBe('discussing')
   })
 
   it('falls back to legacy stage', () => {
@@ -160,6 +162,15 @@ describe('resolveWorkflowStage', () => {
     expect(() => resolveWorkflowStage('dev-done', null, 'open')).toThrow()
     expect(() => resolveWorkflowStage(null, 'dsreview', 'open')).toThrow()
     expect(() => resolveWorkflowStage(null, null, 'draft')).toThrow()
+  })
+})
+
+describe('mapWorkflowEventStage', () => {
+  it('maps proposed but rejects unknown event stages', () => {
+    expect(mapWorkflowEventStage('proposed')).toBe('discussing')
+    expect(mapWorkflowEventStage('reviewing')).toBe('reviewing')
+    expect(mapWorkflowEventStage(null)).toBeNull()
+    expect(() => mapWorkflowEventStage('unknown')).toThrow('Unmappable workflow event stage')
   })
 })
 

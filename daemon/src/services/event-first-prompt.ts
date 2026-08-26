@@ -36,7 +36,6 @@ export interface FirstPromptContext {
 
 const WORKFLOW_STAGE_LABELS: Record<string, string> = {
   discussing: '讨论',
-  proposed: '提案',
   developing: '实施',
   reviewing: '审查',
   acceptance: '验收',

@@ -6,14 +6,7 @@
  * 源数据出现规则未覆盖的值时一律抛错，不静默转换或丢弃。
  */
 
-const V6_WORKFLOW_STAGES = new Set([
-  'discussing',
-  'proposed',
-  'developing',
-  'reviewing',
-  'acceptance',
-  'done',
-])
+const V6_WORKFLOW_STAGES = new Set(['discussing', 'developing', 'reviewing', 'acceptance', 'done'])
 
 const IMPORTABLE_EVENT_TYPES = new Set([
   'comment',
@@ -146,11 +139,20 @@ export function resolveWorkflowStage(
           : status === 'open'
             ? 'discussing'
             : null
+  if (candidate === 'proposed') return 'discussing'
   if (candidate === null || !V6_WORKFLOW_STAGES.has(candidate))
     throw new Error(
       `Unmappable workflow stage: workflow_stage=${workflowStage} stage=${stage} status=${status}`,
     )
   return candidate
+}
+
+/** V5 事件中的已删除 proposed 阶段并入 discussing；NULL 保持 NULL。 */
+export function mapWorkflowEventStage(stage: string | null): string | null {
+  if (stage === null) return null
+  const mapped = stage === 'proposed' ? 'discussing' : stage
+  if (!V6_WORKFLOW_STAGES.has(mapped)) throw new Error(`Unmappable workflow event stage: ${stage}`)
+  return mapped
 }
 
 /** v5 的 test repo 即 v6 的 systemTest。 */

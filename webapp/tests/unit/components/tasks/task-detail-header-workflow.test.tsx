@@ -7,7 +7,7 @@ import type { TaskConfig } from '@/lib/schemas/task-events.js'
 const TASK: TaskConfig = {
   id: 101,
   repoId: 1,
-  title: '六阶段流程',
+  title: '五阶段流程',
   description: '',
   status: 'open',
   agentIds: [],
