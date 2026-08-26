@@ -8,7 +8,6 @@ const FETCH_TIMEOUT_MS = 5_000
 export type TextAttachmentState =
   | { contentRef: string; status: 'loading'; content: null; fileSize: 0 }
   | { contentRef: string; status: 'ready'; content: string; fileSize: number }
-  | { contentRef: string; status: 'too-large'; content: null; fileSize: number }
   | { contentRef: string; status: 'error'; content: null; fileSize: 0; error: string }
 
 function loadingState(contentRef: string): TextAttachmentState {
@@ -24,8 +23,16 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     let cancelled = false
 
-    const reportTooLarge = (fileSize: number) => {
-      if (!cancelled) setState({ contentRef, status: 'too-large', content: null, fileSize })
+    const reportTooLarge = () => {
+      if (!cancelled) {
+        setState({
+          contentRef,
+          status: 'error',
+          content: null,
+          fileSize: 0,
+          error: '文件超过 2 MiB 文本预览上限',
+        })
+      }
     }
 
     async function load() {
@@ -41,7 +48,7 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
         const contentLength = Number.parseInt(response.headers.get('Content-Length') || '0', 10)
         if (contentLength > MAX_TEXT_PREVIEW_SIZE) {
           controller.abort()
-          reportTooLarge(contentLength)
+          reportTooLarge()
           return
         }
 
@@ -51,7 +58,7 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
           if (cancelled) return
           const fileSize = new Blob([content]).size
           if (fileSize > MAX_TEXT_PREVIEW_SIZE) {
-            reportTooLarge(fileSize)
+            reportTooLarge()
             return
           }
           setState({ contentRef, status: 'ready', content, fileSize })
@@ -68,7 +75,7 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
           fileSize += value.length
           if (fileSize > MAX_TEXT_PREVIEW_SIZE) {
             await reader.cancel()
-            reportTooLarge(fileSize)
+            reportTooLarge()
             return
           }
           chunks.push(decoder.decode(value, { stream: true }))

@@ -201,6 +201,28 @@ describe('TextAttachmentPreviewContent central actions', () => {
     )
   })
 
+  it('copies the complete original text', async () => {
+    const content = 'first line\nsecond line\nlast line'
+    read.mockResolvedValue(response(content))
+    render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'test.txt',
+          typeFilename: 'test.txt',
+          attachmentSrc: testAttachmentSrc,
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+    await screen.findByText(/first line/)
+    fireEvent.click(screen.getByLabelText('更多操作'))
+
+    fireEvent.click(await screen.findByText('复制全文'))
+
+    expect(mockCopy).toHaveBeenCalledWith(content)
+  })
+
   it('renders Markdown read by Attachment SDK', async () => {
     read.mockResolvedValue(response('```mermaid\ngraph TD\nA-->B\n```'))
     render(

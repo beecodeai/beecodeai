@@ -93,13 +93,16 @@ function PreviewActions({
   target,
   onClose,
   mode,
+  content,
   onModeChange,
 }: {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
   mode: PreviewMode | null
+  content: string | null
   onModeChange: (mode: PreviewMode) => void
 }) {
+  const { copy: copyContent, copied: copiedContent } = useClipboard()
   const { copy: copyLink, copied: copiedLink } = useClipboard()
   const { copy: copyReference, copied: copiedReference } = useClipboard()
   const browserUrl = getAttachmentDownloadUrl(target.attachmentSrc, target.filename)
@@ -129,6 +132,15 @@ function PreviewActions({
             <MenuButton onClick={() => onModeChange('raw')}>
               <Check size={16} className={mode === 'raw' ? 'opacity-100' : 'opacity-0'} />
               <span>原文模式</span>
+            </MenuButton>
+            <div className="my-1 border-t border-slate-100" />
+          </>
+        )}
+        {content !== null && (
+          <>
+            <MenuButton onClick={() => copyContent(content)}>
+              {copiedContent ? <Check size={16} /> : <Copy size={16} />}
+              <span>{copiedContent ? '已复制' : '复制全文'}</span>
             </MenuButton>
             <div className="my-1 border-t border-slate-100" />
           </>
@@ -172,7 +184,6 @@ export function TextAttachmentPreviewContent({
   const [mode, setMode] = useState<PreviewMode>('reading')
   const previewType = getPreviewType(target.typeFilename)
   const supportsModeSwitch = previewType === 'md' || previewType === 'code'
-  const browserUrl = getAttachmentDownloadUrl(target.attachmentSrc, target.filename)
 
   let body: React.ReactNode = null
   if (status === 'loading') {
@@ -188,37 +199,6 @@ export function TextAttachmentPreviewContent({
         <FileWarning className="size-8 text-destructive" aria-hidden="true" />
         <p className="font-medium">{isWorkfile ? '工作区文件当前不可用' : '附件读取失败'}</p>
         <p className="text-sm text-muted-foreground break-all">{attachment.error}</p>
-      </div>
-    )
-  } else if (status === 'too-large') {
-    body = (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-        <div className="flex size-12 items-center justify-center rounded-full bg-muted">
-          <FileWarning className="size-6 text-muted-foreground" aria-hidden="true" />
-        </div>
-        <div className="space-y-1.5">
-          <p className="font-medium">文件过大，无法在应用内预览</p>
-          <p className="text-sm text-muted-foreground">应用内预览支持最大 2 MiB 的文本文件</p>
-        </div>
-        <div className="flex flex-wrap justify-center gap-2">
-          <button
-            type="button"
-            className="rounded-md border border-border px-3 py-2 text-sm font-medium transition-colors hover:bg-muted"
-            onClick={() => {
-              onClose()
-              void openLinkInBrowser(browserUrl)
-            }}
-          >
-            用浏览器打开
-          </button>
-          <button
-            type="button"
-            className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-            onClick={() => void downloadPreviewFile(target.attachmentSrc, target.filename)}
-          >
-            下载文件
-          </button>
-        </div>
       </div>
     )
   } else if (content !== null) {
@@ -257,6 +237,7 @@ export function TextAttachmentPreviewContent({
             target={target}
             onClose={onClose}
             mode={status === 'ready' && supportsModeSwitch ? mode : null}
+            content={status === 'ready' ? content : null}
             onModeChange={setMode}
           />
         }
