@@ -234,7 +234,7 @@ MDEOF
 discussing → proposed → developing → reviewing → acceptance → done
 ```
 
-Workflow 是唯一业务流程。推进 Workflow 必须使用 `comment create --workflow-action`。
+六个阶段按顺序推进。只有 `comment create --workflow-action` 能推进阶段；普通评论只传递信息，不改变阶段。
 
 Agent 可执行的动作由当前职责决定：
 
