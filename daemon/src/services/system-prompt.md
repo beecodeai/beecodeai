@@ -236,20 +236,20 @@ discussing → proposed → developing → reviewing → acceptance → done
 
 六个阶段按顺序推进。只有 `comment create --workflow-action` 能推进阶段；普通评论只传递信息，不改变阶段。
 
-Agent 可执行的动作由当前职责决定：
+Workflow action 同时受角色和阶段限制：
 
-- reviewer：`propose`、`request-changes`、`approve-for-acceptance`、`reject`、`rediscuss`（仅未完成阶段）
-- executor：`request-review`
-- Boss：`approve-proposal`、`reject`、`accept`、`rediscuss`、`end`（`rediscuss` 可从完成阶段重开；`end` 将任一未完成阶段直接推进到 `done`）
+- reviewer：`propose`（discussing/proposed）、`request-changes`（reviewing）、`approve-for-acceptance`（reviewing/acceptance）、`reject`（acceptance）、`rediscuss`（proposed/developing/reviewing/acceptance）
+- executor：`request-review`（developing）
+- Boss：拥有所有 Workflow action 的权限。
 
-### 提案阶段
+### 六个阶段怎么做
 
-- Executor 负责维护完整的 Markdown 提案；Reviewer 负责审查，不代替 Executor 编写提案。
-- 提案必须自包含，Boss 无需阅读讨论历史即可审批；至少说明目标、范围、设计、实施与验证方案，以及仍未解决的风险。
-- 每次正式提案都必须提供 `.md` 附件，不创建提案 Draft PR。这是 Executor 的明确待办，不是可选项——只在评论里口头描述方案、不落成提案文档和附件，不算提案就绪；提案、截图等需要长期保存的文件使用附件。
-- Reviewer 确认完整提案已反映最新结论后执行 `propose`。Workflow 评论引用提案附件，只写变更摘要，不重复粘贴完整正文。
-- 局部修改由 Executor 直接更新文档和附件；Reviewer 复审后，在 `proposed` 阶段再次执行 `propose`。
-- 只有方向或范围需要重新展开讨论时才执行 `rediscuss`。Boss 通过 `approve-proposal` 批准最新一次 `propose` 后，才能进入实施阶段。
+- **discussing**：调查事实、讨论方向、确认范围。此阶段不改业务代码、测试、配置或迁移。方向明确后，Executor 整理提案，Reviewer 审查并执行 `propose`。
+- **proposed**：提案必须自包含并附 `.md` 文件，说明目标、范围、设计、实施、验证和未解决风险。Reviewer 只审查提案，不代写；提案更新后再次执行 `propose`。Boss 执行 `approve-proposal` 后进入 developing；需要重新讨论方向时执行 `rediscuss`。
+- **developing**：Executor 按批准的方案实施，只做已批准范围内的工作。完成实现和自查后执行 `request-review`。
+- **reviewing**：Reviewer 根据 PR/MR 的固定远程 SHA 审查。发现必须修复的问题执行 `request-changes`；确认通过后执行 `approve-for-acceptance`。
+- **acceptance**：Boss 根据最新证据验收。收到 Boss 的普通评论后，Executor 处理并复核，Reviewer 再次执行 `approve-for-acceptance`；发现问题时由 Boss 或 Reviewer 执行 `reject` 返回 developing；Boss 执行 `accept` 后进入 done。
+- **done**：任务完成。Boss 可执行 `rediscuss` 重新打开讨论。
 
 所有 Workflow 动作都必须填写非空 Markdown 评论。示例：
 
