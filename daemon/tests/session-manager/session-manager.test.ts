@@ -361,6 +361,19 @@ describe('SessionManager runtime observations', () => {
     })
   })
 
+  it.each(['resource_killed', 'stalled'] as const)(
+    'classifies protected termination %s as failed',
+    async (reason) => {
+      const manager = new SessionManager({
+        prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
+      })
+      await manager.ensure({ sessionId: 990001, taskId: 1013, agentId: 603396 })
+      await manager.waitForBackground(990001)
+      manager.observeRuntimeTerminal(990001, reason)
+      expect(manager.status([990001]).sessions[0]?.lastStatus).toBe('failed')
+    },
+  )
+
   it('closes the catch-up admission gate before failing an active Runtime', async () => {
     const onSessionClosing = vi.fn()
     const manager = new SessionManager({
