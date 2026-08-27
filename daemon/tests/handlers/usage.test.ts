@@ -41,6 +41,7 @@ describe('usage/generate handler', () => {
       { days: 14, timezone: 'Asia/Shanghai' },
       expect.objectContaining({
         sessions: [{ id: 191146 }],
+        sources: ['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi'],
         tasks: [],
         agents: [],
       }),
