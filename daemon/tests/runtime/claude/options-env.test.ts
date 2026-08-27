@@ -89,6 +89,18 @@ describe('buildAgentSdkOptions provider env routing', () => {
     }
   })
 
+  it('strips product context-window suffix before passing model to Claude Code', async () => {
+    const opts = await buildTestOptions({
+      env: {
+        ANTHROPIC_BASE_URL: 'https://api.example.com',
+        ANTHROPIC_AUTH_TOKEN: 'sk-test-token',
+        ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
+      },
+    })
+    const settings = opts.settings as Record<string, unknown>
+    expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('mimo-v2.5-pro')
+  })
+
   it('does NOT merge user.env into options.env (only process.env + daemon injection)', async () => {
     const opts = await buildTestOptions({
       env: {
