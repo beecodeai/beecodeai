@@ -406,7 +406,7 @@ describe('central business HTTP API', () => {
     })
   })
 
-  it('manually triggers recurring membership and Session planning in one transaction', async () => {
+  it('manually triggers an unscheduled recurring Task and plans its Session in one transaction', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
       name: 'Fixture agent a',
@@ -425,8 +425,8 @@ describe('central business HTTP API', () => {
         repoId: 1,
         title: 'Recurring',
         isRecurring: true,
-        recurrenceRule: 'FREQ=DAILY',
-        dtstart: Date.now() - 1_000,
+        recurrenceRule: null,
+        dtstart: null,
         recurringAgentIds: [1],
       })
     ).body
@@ -437,6 +437,7 @@ describe('central business HTTP API', () => {
       agentIds: [1],
       executorAgentId: 1,
       reviewerAgentId: 1,
+      nextRunAt: null,
     })
     const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as Array<Record<string, unknown>>
@@ -1533,6 +1534,26 @@ it('validates recurring configuration and derives the durable next occurrence on
   })
   expect(repoResult.response.status).toBe(200)
   const repo = repoResult.body.id as number
+  const manual = await rpc('task/create', {
+    repoId: repo,
+    title: 'manual recurring',
+    isRecurring: true,
+    recurrenceRule: null,
+    dtstart: null,
+  })
+  expect(manual.response.status).toBe(200)
+  expect(manual.body.nextRunAt).toBeNull()
+  expect(
+    (
+      await rpc('task/update', {
+        id: manual.body.id,
+        recurrenceRule: 'FREQ=DAILY',
+      })
+    ).body,
+  ).toMatchObject({
+    code: 'InvalidParams',
+    message: 'Scheduled recurring Task requires recurrenceRule and dtstart',
+  })
   expect(
     (
       await rpc('task/create', {

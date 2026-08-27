@@ -103,15 +103,23 @@ export async function triggerRecurringTask(
   if (!task) throw new RpcError('ObjectNotFound', 'Task not found')
   if (!task.isRecurring) throw new RpcError('InvalidParams', 'Task is not recurring')
   if (task.status !== 'open') throw new RpcError('InvalidParams', 'Task is closed')
-  if (task.recurringAgentIds.length === 0) throw new Error('RecurringAgentsRequired')
-  if (!task.recurrenceRule || task.dtstart === null)
-    throw new Error('InvalidRecurringConfiguration')
+  if (task.recurringAgentIds.length === 0)
+    throw new RpcError('InvalidParams', 'Recurring Task requires an Agent')
+  if ((task.recurrenceRule === null) !== (task.dtstart === null))
+    throw new RpcError(
+      'InvalidParams',
+      'Scheduled recurring Task requires recurrenceRule and dtstart',
+    )
 
-  const rule = new RRule({
-    ...RRule.parseString(task.recurrenceRule),
-    dtstart: new Date(task.dtstart),
-  })
-  const nextRunAt = rule.after(new Date(at), false)?.getTime() ?? null
+  const nextRunAt =
+    task.recurrenceRule === null
+      ? null
+      : (new RRule({
+          ...RRule.parseString(task.recurrenceRule),
+          dtstart: new Date(task.dtstart as number),
+        })
+          .after(new Date(at), false)
+          ?.getTime() ?? null)
   const busy =
     (
       await tx
