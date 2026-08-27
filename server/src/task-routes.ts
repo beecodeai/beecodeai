@@ -13,11 +13,12 @@ import {
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { recurringCursor } from './recurrence.js'
+import { normalizeRecurringConfiguration } from './recurrence.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
+import { validateRunnableAgents } from './task-agent-validation.js'
 import { lockTaskRows, recordTaskEvent, taskEventRow } from './task-events.js'
 
 const taskCreate: RpcHandler = async (ctx, raw) => {
@@ -40,14 +41,16 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const attachmentIds = [...extractAttachmentRefs(description)]
     .map((ref) => parseAttachmentRef(ref).id)
     .sort()
-  const nextRunAt = recurringCursor({
-    enabled: input.isRecurring ?? false,
+  const recurring = normalizeRecurringConfiguration({
+    isRecurring: input.isRecurring ?? false,
     recurrenceRule: input.recurrenceRule ?? null,
     dtstart: input.dtstart ?? null,
+    recurringAgentIds: input.recurringAgentIds ?? [],
   })
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     const [repo] = await tx.select().from(repos).where(eq(repos.id, input.repoId)).limit(1)
     if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', input.repoId)
+    await validateRunnableAgents(tx, repo, recurring.recurringAgentIds)
     const claimed =
       attachmentIds.length === 0
         ? []
@@ -73,11 +76,12 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         status: 'open',
         createdAt: at,
         updatedAt: at,
-        isRecurring: input.isRecurring ?? false,
-        recurrenceRule: input.recurrenceRule ?? null,
-        dtstart: input.dtstart ?? null,
-        recurringAgentIds: input.recurringAgentIds ?? [],
-        nextRunAt,
+        isRecurring: recurring.isRecurring,
+        recurrenceRule: recurring.recurrenceRule,
+        dtstart: recurring.dtstart,
+        recurringAgentIds: recurring.recurringAgentIds,
+        nextRunAt: recurring.nextRunAt,
+        workflowStage: recurring.isRecurring ? 'developing' : 'discussing',
         credentialIds: mentions.credentialIds,
         referencedRepoIds: mentions.repoIds,
       })
@@ -206,9 +210,13 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
     )
     const affectedAgentIds = [
       ...new Set(
-        requested.flatMap((change) =>
-          change.action === 'assign_role' ? [change.toAgentId] : [change.agentId],
-        ),
+        planned.changes.flatMap((change) => {
+          if (change.action === 'assign_agent' || change.action === 'resume_agent')
+            return [change.agentId]
+          if (change.action === 'assign_role' && change.toAgentId !== null)
+            return [change.toAgentId]
+          return []
+        }),
       ),
     ]
     const rows =

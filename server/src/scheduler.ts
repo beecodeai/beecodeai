@@ -80,6 +80,15 @@ export class Scheduler {
           }),
         )
         if (emitted) await this.options.enqueueTask(id)
+        else
+          console.info(
+            JSON.stringify({
+              level: 'info',
+              component: 'scheduler',
+              kind: 'recurring_skipped_busy',
+              taskId: id,
+            }),
+          )
       } catch (error) {
         console.error(
           JSON.stringify({

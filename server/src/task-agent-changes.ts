@@ -1,3 +1,5 @@
+import { RpcError } from './rpc.js'
+
 export type TaskRole = 'executor' | 'reviewer'
 
 export type RequestedTaskAgentChange =
@@ -79,8 +81,12 @@ export function applyAgentChanges(
   return { agentIds, pausedAgentIds, executorAgentId, reviewerAgentId }
 }
 
-function domainError(code: string, message: string): never {
-  throw new Error(`${code}: ${message}`)
+function invalid(message: string): never {
+  throw new RpcError('InvalidParams', message)
+}
+
+function inUse(message: string): never {
+  throw new RpcError('ObjectInUse', message)
 }
 
 /**
@@ -92,14 +98,14 @@ export function planAgentChanges(
   requested: RequestedTaskAgentChange[],
 ): PlannedAgentUpdate {
   if (requested.length === 0) {
-    domainError('InvalidAgentChange', 'changes 不能为空')
+    invalid('changes 不能为空')
   }
 
   const active = [...task.agentIds]
   const paused = [...task.pausedAgentIds]
   const originalMembers = new Set([...active, ...paused])
   if (active.some((id) => paused.includes(id))) {
-    domainError('InvalidRoleAssignment', 'active 与 paused 成员不能重叠')
+    invalid('active 与 paused 成员不能重叠')
   }
 
   const membershipChanges = new Map<number, RequestedMembershipChange>()
@@ -110,13 +116,13 @@ export function planAgentChanges(
   for (const change of requested) {
     if (change.action === 'assign_role') {
       if (roleChanges.has(change.role)) {
-        domainError('ConflictingAgentChange', `role "${change.role}" 重复分配`)
+        invalid(`role "${change.role}" 重复分配`)
       }
       roleChanges.set(change.role, change)
       continue
     }
     if (membershipChanges.has(change.agentId)) {
-      domainError('ConflictingAgentChange', `agent "${change.agentId}" 有多个成员动作`)
+      invalid(`agent "${change.agentId}" 有多个成员动作`)
     }
     membershipChanges.set(change.agentId, change)
   }
@@ -128,18 +134,18 @@ export function planAgentChanges(
     switch (change.action) {
       case 'assign_agent':
         if (isActive) continue
-        if (isPaused)
-          domainError('AgentPaused', `agent "${change.agentId}" 已暂停，应使用 resume_agent`)
-        effectiveMembership.push(change)
+        effectiveMembership.push(
+          isPaused ? { action: 'resume_agent', agentId: change.agentId } : change,
+        )
         break
       case 'pause_agent':
         if (isPaused) continue
-        if (!isActive) domainError('AgentNotMember', `agent "${change.agentId}" 不是当前成员`)
+        if (!isActive) invalid(`agent "${change.agentId}" 不是当前成员`)
         effectiveMembership.push(change)
         break
       case 'resume_agent':
         if (isActive) continue
-        if (!isPaused) domainError('AgentNotMember', `agent "${change.agentId}" 不是当前成员`)
+        if (!isPaused) invalid(`agent "${change.agentId}" 不是当前成员`)
         effectiveMembership.push(change)
         break
       case 'remove_agent':
@@ -193,7 +199,7 @@ export function planAgentChanges(
 
   for (const [role, change] of roleChanges) {
     if (!finalMembers.has(change.toAgentId)) {
-      domainError('RoleTargetNotMember', `role "${role}" 的目标不是最终成员`)
+      invalid(`role "${role}" 的目标不是最终成员`)
     }
     if (role === 'executor') executor = change.toAgentId
     else reviewer = change.toAgentId
@@ -203,7 +209,7 @@ export function planAgentChanges(
     executor = null
     reviewer = null
   } else if (!executor || !reviewer || !finalMembers.has(executor) || !finalMembers.has(reviewer)) {
-    domainError('RoleHandoffRequired', '移除职责成员前必须在同一请求中完成交接')
+    inUse('移除职责成员前必须在同一请求中完成交接')
   }
 
   const removedRoleHolder = effectiveMembership.some(
@@ -216,7 +222,7 @@ export function planAgentChanges(
       (originalExecutor && !finalMembers.has(originalExecutor) && !roleChanges.has('executor')) ||
       (originalReviewer && !finalMembers.has(originalReviewer) && !roleChanges.has('reviewer'))
     ) {
-      domainError('RoleHandoffRequired', '移除职责成员前必须在同一请求中完成交接')
+      inUse('移除职责成员前必须在同一请求中完成交接')
     }
   }
 
