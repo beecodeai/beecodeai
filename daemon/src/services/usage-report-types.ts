@@ -1,6 +1,6 @@
 export interface LocalUsageSession {
   id: number
-  runtimeSessionId?: string | null
+  runtimeSessionId: string
   taskId: number
   agentId: number
   runtimeType: string
@@ -89,7 +89,7 @@ export interface GenerateUsageParams {
 export interface GenerateUsageDependencies {
   runCommand: UsageCommandRunner
   sessions: LocalUsageSession[]
-  tasks: UsageTask[]
-  agents: UsageAgent[]
+  tasks?: UsageTask[]
+  agents?: UsageAgent[]
   ccusageVersion?: string
 }

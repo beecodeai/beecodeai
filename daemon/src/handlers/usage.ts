@@ -1,4 +1,6 @@
 import { parseInbound } from '../api-helpers'
+import { type DrizzleDb, getDatabase } from '../db/database'
+import { listUsageSessionBindings } from '../db/session-checkpoints'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import { UsageGenerateParamsSchema } from '../schemas/wire-inbound/usage'
@@ -14,7 +16,8 @@ import {
 } from '../services/usage-report'
 
 interface UsageHandlerDependencies {
-  listSessions(): LocalUsageSession[]
+  getDatabase(): DrizzleDb
+  listSessions(db: DrizzleDb): LocalUsageSession[]
   generateReport: (
     params: GenerateUsageParams,
     dependencies: GenerateUsageDependencies,
@@ -39,7 +42,7 @@ export function createUsageGenerateHandler(
         { days: params.days, timezone: 'Asia/Shanghai' },
         {
           runCommand: dependencies.runCommand,
-          sessions: dependencies.listSessions(),
+          sessions: dependencies.listSessions(dependencies.getDatabase()),
           tasks: [],
           agents: [],
           ccusageVersion: CCUSAGE_VERSION,
@@ -55,7 +58,8 @@ export function createUsageGenerateHandler(
 }
 
 export const handleUsageGenerate = createUsageGenerateHandler({
-  listSessions: () => [],
+  getDatabase,
+  listSessions: listUsageSessionBindings,
   generateReport: generateUsageReport,
   runCommand: createCcusageRunner(),
 })

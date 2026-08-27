@@ -12,7 +12,9 @@ const SourceCard: FC<{ source: UsageSourceReport }> = ({ source }) => {
     return (
       <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
         <p className="text-sm font-semibold text-foreground">{label}</p>
-        <p className="mt-2 text-xs leading-5 text-muted-foreground">未安装或未配置</p>
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">
+          所选电脑未安装 ccusage 20.0.19，安装后点击刷新
+        </p>
       </div>
     )
   }
