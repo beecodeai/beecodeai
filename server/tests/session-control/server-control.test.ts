@@ -52,6 +52,11 @@ async function until(check: () => boolean | Promise<boolean>, timeoutMs = 500): 
   }
 }
 
+async function drainCoordinatorQueries(): Promise<void> {
+  const coordinator = deps.coordinator as unknown as { queryJobs: Set<Promise<void>> }
+  while (coordinator.queryJobs.size > 0) await Promise.allSettled([...coordinator.queryJobs])
+}
+
 async function rpc(method: string, params: unknown = {}, headers: Record<string, string> = {}) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
@@ -198,6 +203,7 @@ describe('server session control', () => {
 
     const beforePausedComment = seen.length
     await rpc('comment/create', { taskId: t.id, content: 'queued while paused' })
+    await drainCoordinatorQueries()
     expect(seen.slice(beforePausedComment)).not.toContain('/api/daemon/session/eventsAvailable')
 
     const beforeResume = seen.length
