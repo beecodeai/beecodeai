@@ -469,6 +469,45 @@ describe('central business HTTP API', () => {
         task.id,
       ]),
     ).toEqual({ desiredState: 'active' })
+    await target.client.query(
+      `UPDATE "sessions" SET "lastStatus"='turn_running' WHERE "taskId"=$1 AND "agentId"=1`,
+      [task.id],
+    )
+    const busy = await rpc('task/trigger', { id: task.id })
+    expect(busy.response.status).toBe(409)
+    expect(busy.body.code).toBe('RunAlreadyActive')
+  })
+
+  it('allows idempotent membership cleanup without revalidating deleted Agents', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent removed',
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('repo/create', {
+      name: 'Fixture repo repo',
+      repoType: 'git',
+      gitUrl: 'git@example/repo.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    await target.client.query('DELETE FROM "sessions" WHERE "taskId"=$1', [task.id])
+    await target.client.query('DELETE FROM "agents" WHERE "id"=1')
+
+    const removed = await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'remove_agent', agentId: 1 }],
+    })
+    expect(removed.response.status).toBe(200)
+    expect(removed.body).toMatchObject({
+      agentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+    })
   })
 
   it('applies Human comment mentions before recording the comment event', async () => {
@@ -1482,7 +1521,7 @@ describe('CRUD completeness and Task copy protection', () => {
     expect((await rpc('task/copy', { id: task.id, targetRepoId: 1 })).response.status).toBe(404)
   })
 
-  it('confirmed Repo change clears non-session execution state and preserves status and Workflow', async () => {
+  it('Repo change clears execution ownership while preserving recurring configuration and Workflow', async () => {
     await rpc('repo/create', {
       name: 'Fixture repo r1',
 
@@ -1517,8 +1556,8 @@ describe('CRUD completeness and Task copy protection', () => {
         executorAgentId: null,
         reviewerAgentId: null,
         privilegedMode: false,
-        isRecurring: false,
-        recurrenceRule: null,
+        isRecurring: true,
+        recurrenceRule: 'FREQ=DAILY',
         recurringAgentIds: [],
         autoFollowUpEnabled: false,
       },
@@ -1583,4 +1622,19 @@ it('validates recurring configuration and derives the durable next occurrence on
   })
   expect(updated.response.status).toBe(200)
   expect(updated.body.nextRunAt).toBe(second)
+
+  await target.client.query(
+    `UPDATE "tasks" SET "recurrenceRule"='FREQ=DAILY',"dtstart"=1,"recurringAgentIds"='[]'::jsonb WHERE "id"=$1`,
+    [manual.body.id],
+  )
+  const titleOnly = await rpc('task/update', { id: manual.body.id, title: 'still editable' })
+  expect(titleOnly.response.status).toBe(200)
+  const ordinary = await rpc('task/update', { id: manual.body.id, isRecurring: false })
+  expect(ordinary.body).toMatchObject({
+    isRecurring: false,
+    recurrenceRule: null,
+    dtstart: null,
+    recurringAgentIds: [],
+    nextRunAt: null,
+  })
 })

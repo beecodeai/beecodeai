@@ -25,21 +25,12 @@ type ComputerTarget = {
 type SessionTarget = ComputerTarget & { id: number; shouldStop: boolean }
 type ResetTargets = { sessions: SessionTarget[]; computers: ComputerTarget[] }
 
-function hasNonSessionExecutionState(task: typeof tasks.$inferSelect): boolean {
+function hasCurrentMembership(task: typeof tasks.$inferSelect): boolean {
   return (
     task.agentIds.length > 0 ||
     task.pausedAgentIds.length > 0 ||
     task.executorAgentId !== null ||
-    task.reviewerAgentId !== null ||
-    task.privilegedMode ||
-    task.autoFollowUpEnabled ||
-    task.autoFollowUpLastActivityAt !== null ||
-    task.isRecurring ||
-    task.recurrenceRule !== null ||
-    task.dtstart !== null ||
-    task.lastTriggeredAt !== null ||
-    task.recurringAgentIds.length > 0 ||
-    task.nextRunAt !== null
+    task.reviewerAgentId !== null
   )
 }
 
@@ -47,7 +38,7 @@ async function requiresReset(
   db: Parameters<RpcHandler>[0]['deps']['db']['orm'],
   task: typeof tasks.$inferSelect,
 ) {
-  if (hasNonSessionExecutionState(task)) return true
+  if (hasCurrentMembership(task)) return true
   return (
     (
       await db
@@ -148,12 +139,6 @@ async function resetTaskExecution(
       privilegedMode: false,
       autoFollowUpEnabled: false,
       autoFollowUpLastActivityAt: null,
-      isRecurring: false,
-      recurrenceRule: null,
-      dtstart: null,
-      lastTriggeredAt: null,
-      recurringAgentIds: [],
-      nextRunAt: null,
       updatedAt: at,
     })
     .where(eq(tasks.id, taskId))
@@ -259,7 +244,7 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
       const capturedSessionIds = resetTargets.sessions.map((session) => session.id)
       if (
         task.repoId !== originalRepoId ||
-        hasNonSessionExecutionState(task) ||
+        hasCurrentMembership(task) ||
         currentSessionIds.length !== capturedSessionIds.length ||
         currentSessionIds.some((id, index) => id !== capturedSessionIds[index])
       )
@@ -267,7 +252,13 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
       await tx.delete(sessions).where(eq(sessions.taskId, input.id))
       const [changed] = await tx
         .update(tasks)
-        .set({ repoId: input.repoId, updatedAt: Date.now() })
+        .set({
+          repoId: input.repoId,
+          privilegedMode: false,
+          autoFollowUpEnabled: false,
+          autoFollowUpLastActivityAt: null,
+          updatedAt: Date.now(),
+        })
         .where(eq(tasks.id, input.id))
         .returning()
       if (!changed) objectNotFound('task', input.id)

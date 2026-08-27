@@ -40,11 +40,9 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const attachmentIds = [...extractAttachmentRefs(description)]
     .map((ref) => parseAttachmentRef(ref).id)
     .sort()
-  const nextRunAt = recurringCursor({
-    enabled: input.isRecurring ?? false,
-    recurrenceRule: input.recurrenceRule ?? null,
-    dtstart: input.dtstart ?? null,
-  })
+  const isRecurring = input.isRecurring ?? false
+  const recurrenceRule = isRecurring ? (input.recurrenceRule ?? null) : null
+  const dtstart = isRecurring ? (input.dtstart ?? null) : null
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     const [repo] = await tx.select().from(repos).where(eq(repos.id, input.repoId)).limit(1)
     if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', input.repoId)
@@ -73,11 +71,11 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         status: 'open',
         createdAt: at,
         updatedAt: at,
-        isRecurring: input.isRecurring ?? false,
-        recurrenceRule: input.recurrenceRule ?? null,
-        dtstart: input.dtstart ?? null,
-        recurringAgentIds: input.recurringAgentIds ?? [],
-        nextRunAt,
+        isRecurring,
+        recurrenceRule,
+        dtstart,
+        recurringAgentIds: isRecurring ? [...new Set(input.recurringAgentIds ?? [])] : [],
+        nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
         credentialIds: mentions.credentialIds,
         referencedRepoIds: mentions.repoIds,
       })
@@ -206,9 +204,13 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
     )
     const affectedAgentIds = [
       ...new Set(
-        requested.flatMap((change) =>
-          change.action === 'assign_role' ? [change.toAgentId] : [change.agentId],
-        ),
+        planned.changes.flatMap((change) => {
+          if (change.action === 'assign_agent' || change.action === 'resume_agent')
+            return [change.agentId]
+          if (change.action === 'assign_role' && change.toAgentId !== null)
+            return [change.toAgentId]
+          return []
+        }),
       ),
     ]
     const rows =

@@ -111,15 +111,19 @@ export async function triggerRecurringTask(
       'Scheduled recurring Task requires recurrenceRule and dtstart',
     )
 
-  const nextRunAt =
-    task.recurrenceRule === null
-      ? null
-      : (new RRule({
+  let nextRunAt: number | null = null
+  if (task.recurrenceRule !== null)
+    try {
+      nextRunAt =
+        new RRule({
           ...RRule.parseString(task.recurrenceRule),
           dtstart: new Date(task.dtstart as number),
         })
           .after(new Date(at), false)
-          ?.getTime() ?? null)
+          ?.getTime() ?? null
+    } catch {
+      throw new RpcError('InvalidParams', 'Invalid RRULE')
+    }
   const busy =
     (
       await tx
@@ -135,6 +139,8 @@ export async function triggerRecurringTask(
         .limit(1)
     ).length > 0
   if (busy) {
+    if (author.type !== 'system')
+      throw new RpcError('RunAlreadyActive', 'Task already has an active run')
     const [updated] = await tx
       .update(tasks)
       .set({ nextRunAt, updatedAt: at })
@@ -144,7 +150,6 @@ export async function triggerRecurringTask(
     recordTaskChange(changes, 'updated', updated)
     return false
   }
-
   const planned = planAgentChanges(
     {
       agentIds: task.agentIds,

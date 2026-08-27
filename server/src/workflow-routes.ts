@@ -165,27 +165,39 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     ctx.deps.db.orm,
     async (tx, changes) => {
       const current = await requiredTask(tx, input.id)
+      const recurringChanged =
+        input.isRecurring !== undefined ||
+        input.recurrenceRule !== undefined ||
+        input.dtstart !== undefined ||
+        input.recurringAgentIds !== undefined
       const isRecurring = input.isRecurring ?? current.isRecurring
-      const recurrenceRule =
-        input.recurrenceRule === undefined ? current.recurrenceRule : input.recurrenceRule
-      const dtstart = input.dtstart === undefined ? current.dtstart : input.dtstart
-      const nextRunAt = recurringCursor({
-        enabled: isRecurring,
-        recurrenceRule,
-        dtstart,
-      })
+      const recurrenceRule = isRecurring
+        ? input.recurrenceRule === undefined
+          ? current.recurrenceRule
+          : input.recurrenceRule
+        : null
+      const dtstart = isRecurring
+        ? input.dtstart === undefined
+          ? current.dtstart
+          : input.dtstart
+        : null
+      const recurring = recurringChanged
+        ? {
+            isRecurring,
+            recurrenceRule,
+            dtstart,
+            recurringAgentIds: isRecurring
+              ? [...new Set(input.recurringAgentIds ?? current.recurringAgentIds)]
+              : [],
+            nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
+          }
+        : null
       const [task] = await tx
         .update(tasks)
         .set({
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.description === undefined ? {} : { description: input.description }),
-          ...(input.isRecurring === undefined ? {} : { isRecurring: input.isRecurring }),
-          ...(input.recurrenceRule === undefined ? {} : { recurrenceRule: input.recurrenceRule }),
-          ...(input.dtstart === undefined ? {} : { dtstart: input.dtstart }),
-          ...(input.recurringAgentIds === undefined
-            ? {}
-            : { recurringAgentIds: [...new Set(input.recurringAgentIds)] }),
-          nextRunAt,
+          ...(recurring ?? {}),
           updatedAt: Date.now(),
         })
         .where(eq(tasks.id, input.id))
