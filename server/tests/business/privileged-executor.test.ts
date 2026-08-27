@@ -41,11 +41,13 @@ beforeEach(async () => {
         mergeState: merged ? 'terminal' : 'mergeable',
         mergeConditions: [],
         changeSummary: {
+          status: 'available',
           commitCount: 2,
           changedFileCount: 5,
           deletedFileCount: 1,
           addedLineCount: 72,
           deletedLineCount: 9,
+          lowerBoundFields: [],
         },
       }
     } else if (req.url === '/api/daemon/pullRequest/merge') {
@@ -67,11 +69,13 @@ beforeEach(async () => {
           mergeState: 'terminal',
           mergeConditions: [],
           changeSummary: {
+            status: 'available',
             commitCount: 2,
             changedFileCount: 5,
             deletedFileCount: 1,
             addedLineCount: 72,
             deletedLineCount: 9,
+            lowerBoundFields: [],
           },
         },
       }

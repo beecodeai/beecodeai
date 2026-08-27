@@ -29,11 +29,13 @@ const snapshot = () => ({
   mergeState: merged ? 'terminal' : 'mergeable',
   mergeConditions: [],
   changeSummary: {
+    status: 'available',
     commitCount: 2,
     changedFileCount: 5,
     deletedFileCount: 1,
     addedLineCount: 72,
     deletedLineCount: 9,
+    lowerBoundFields: [],
   },
 })
 beforeEach(async () => {

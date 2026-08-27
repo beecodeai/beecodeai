@@ -25,13 +25,24 @@ export interface PullRequestMergeCondition {
   action?: PullRequestAgentAction
 }
 
-export interface PullRequestChangeSummary {
-  commitCount: number
-  changedFileCount: number
-  deletedFileCount: number
-  addedLineCount: number
-  deletedLineCount: number
-}
+export type PullRequestChangeSummaryField =
+  | 'commitCount'
+  | 'changedFileCount'
+  | 'deletedFileCount'
+  | 'addedLineCount'
+  | 'deletedLineCount'
+
+export type PullRequestChangeSummary =
+  | {
+      status: 'available'
+      commitCount: number
+      changedFileCount: number
+      deletedFileCount: number
+      addedLineCount: number
+      deletedLineCount: number
+      lowerBoundFields: PullRequestChangeSummaryField[]
+    }
+  | { status: 'unavailable'; reason: string }
 
 export type PullRequestFailureReason =
   | 'not_installed'

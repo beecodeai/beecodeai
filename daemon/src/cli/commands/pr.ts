@@ -3,27 +3,43 @@ import { addPublicCommand } from '../public-command-metadata'
 import type { CliCommandServices } from '../runtime-services'
 
 function printSnapshot(data: unknown, write: (value: string) => void): void {
+  type SummaryField =
+    | 'commitCount'
+    | 'changedFileCount'
+    | 'deletedFileCount'
+    | 'addedLineCount'
+    | 'deletedLineCount'
+  type Summary =
+    | {
+        status: 'available'
+        commitCount?: number
+        changedFileCount?: number
+        deletedFileCount?: number
+        addedLineCount?: number
+        deletedLineCount?: number
+        lowerBoundFields?: SummaryField[]
+      }
+    | { status: 'unavailable'; reason?: string }
   const snapshot = data as {
     title?: string
     state?: string
     head?: { label?: string }
     base?: { label?: string }
     mergeState?: string
-    changeSummary?: {
-      commitCount?: number
-      changedFileCount?: number
-      deletedFileCount?: number
-      addedLineCount?: number
-      deletedLineCount?: number
-    }
+    changeSummary?: Summary
   }
   write(`标题: ${snapshot.title ?? '-'}`)
   write(`状态: ${snapshot.state ?? '-'}`)
   write(`分支: ${snapshot.head?.label ?? '-'} → ${snapshot.base?.label ?? '-'}`)
   const summary = snapshot.changeSummary
-  if (summary) {
+  if (summary?.status === 'unavailable') {
+    write('变更: 暂不可用')
+    write(`原因: ${summary.reason ?? '平台统计接口未返回有效数据'}`)
+  } else if (summary) {
+    const value = (field: SummaryField, count: number | undefined) =>
+      `${count ?? '-'}${summary.lowerBoundFields?.includes(field) ? '+' : ''}`
     write(
-      `变更: ${summary.commitCount ?? '-'} 提交 · ${summary.changedFileCount ?? '-'} 文件（删除 ${summary.deletedFileCount ?? '-'}） · +${summary.addedLineCount ?? '-'} / -${summary.deletedLineCount ?? '-'} 行`,
+      `变更: ${value('commitCount', summary.commitCount)} 提交 · ${value('changedFileCount', summary.changedFileCount)} 文件（删除 ${value('deletedFileCount', summary.deletedFileCount)}） · 新增 ${value('addedLineCount', summary.addedLineCount)} / 删除 ${value('deletedLineCount', summary.deletedLineCount)} 行`,
     )
   }
   write(`合并状态: ${snapshot.mergeState ?? '-'}`)

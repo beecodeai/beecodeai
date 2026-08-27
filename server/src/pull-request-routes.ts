@@ -88,13 +88,21 @@ function snapshotDto(snapshot: z.infer<typeof pullRequestSnapshot>, lastRefreshe
       ...(condition.url === undefined ? {} : { url: condition.url }),
       ...(condition.action === undefined ? {} : { action: condition.action }),
     })),
-    changeSummary: {
-      commitCount: snapshot.changeSummary.commitCount,
-      changedFileCount: snapshot.changeSummary.changedFileCount,
-      deletedFileCount: snapshot.changeSummary.deletedFileCount,
-      addedLineCount: snapshot.changeSummary.addedLineCount,
-      deletedLineCount: snapshot.changeSummary.deletedLineCount,
-    },
+    changeSummary:
+      snapshot.changeSummary.status === 'available'
+        ? {
+            status: 'available' as const,
+            commitCount: snapshot.changeSummary.commitCount,
+            changedFileCount: snapshot.changeSummary.changedFileCount,
+            deletedFileCount: snapshot.changeSummary.deletedFileCount,
+            addedLineCount: snapshot.changeSummary.addedLineCount,
+            deletedLineCount: snapshot.changeSummary.deletedLineCount,
+            lowerBoundFields: [...snapshot.changeSummary.lowerBoundFields],
+          }
+        : {
+            status: 'unavailable' as const,
+            reason: snapshot.changeSummary.reason,
+          },
     lastRefreshedAt,
   }
 }

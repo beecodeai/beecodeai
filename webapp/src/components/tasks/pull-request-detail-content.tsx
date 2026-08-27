@@ -17,12 +17,7 @@ export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
           </div>
         </div>
         <BranchSummary snapshot={snapshot} />
-        <p className="text-sm text-muted-foreground">
-          变更: {snapshot.changeSummary.commitCount} 提交 ·{' '}
-          {snapshot.changeSummary.changedFileCount} 文件（删除{' '}
-          {snapshot.changeSummary.deletedFileCount}） · +{snapshot.changeSummary.addedLineCount} / -
-          {snapshot.changeSummary.deletedLineCount} 行
-        </p>
+        <ChangeSummary snapshot={snapshot} />
         <p className="text-xs text-muted-foreground">
           {snapshot.author ? `@${snapshot.author} · ` : ''}
           {new Date(snapshot.updatedAt).toLocaleString()}
@@ -48,6 +43,29 @@ export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
         </section>
       )}
     </div>
+  )
+}
+
+function ChangeSummary({ snapshot }: { snapshot: PullRequestSnapshot }) {
+  const summary = snapshot.changeSummary
+  if (summary.status === 'unavailable') {
+    return (
+      <div className="space-y-1 text-sm text-amber-700 dark:text-amber-400">
+        <p>变更: 暂不可用</p>
+        <p className="whitespace-pre-wrap break-words text-xs">原因: {summary.reason}</p>
+      </div>
+    )
+  }
+  const value = (field: (typeof summary.lowerBoundFields)[number], count: number) =>
+    `${count}${summary.lowerBoundFields.includes(field) ? '+' : ''}`
+  return (
+    <p className="text-sm text-muted-foreground">
+      变更: {value('commitCount', summary.commitCount)} 提交 ·{' '}
+      {value('changedFileCount', summary.changedFileCount)} 文件（删除{' '}
+      {value('deletedFileCount', summary.deletedFileCount)}） · 新增{' '}
+      {value('addedLineCount', summary.addedLineCount)} / 删除{' '}
+      {value('deletedLineCount', summary.deletedLineCount)} 行
+    </p>
   )
 }
 

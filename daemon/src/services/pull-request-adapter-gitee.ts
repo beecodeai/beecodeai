@@ -11,7 +11,6 @@ import { PullRequestCommandError } from './pull-request-adapter-types'
 import {
   classifyFailure,
   invalidRequiredField,
-  nonNegativeInteger,
   objectString,
   objectValue,
   parseCommandJson,
@@ -22,6 +21,7 @@ import {
   requiredTimestamp,
   sortMergeConditions,
   stringValue,
+  unavailableChangeSummary,
 } from './pull-request-adapter-utils'
 import type { ResolvedPullRequestUrl } from './pull-request-links'
 
@@ -55,8 +55,6 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
     const baseSha = requiredString(baseValue?.sha, 'Gitee base.sha')
     const updatedAt = requiredTimestamp(detail.updatedAt, 'Gitee updatedAt')
     const conflict = requiredBoolean(detail.is_conflict, 'Gitee is_conflict')
-    const comparison = await this.compareBehind(binary, identity, headSha, baseSha)
-    const behind = comparison.behind
     const mergeState: PullRequestMergeState =
       state !== 'open' ? 'terminal' : conflict ? 'conflict' : isDraft ? 'blocked' : 'mergeable'
     return {
@@ -73,9 +71,6 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
         state,
         isDraft,
         conflict,
-        targetBranch: baseLabel,
-        behind,
-        comparisonAvailable: comparison.available,
       }),
       changeSummary: await this.changeSummary(binary, identity, baseSha, headSha),
     }
@@ -114,35 +109,6 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
     }
   }
 
-  private async compareBehind(
-    binary: PullRequestCliTool,
-    identity: { owner: string; repo: string },
-    headSha: string,
-    baseSha: string,
-  ): Promise<{ behind: number | null; available: boolean }> {
-    try {
-      const comparison = parseGiteeCommandJson(
-        await this.dependencies.command(
-          binary,
-          mcporterArgs('gitee.compare_branches_tags', {
-            ...identity,
-            base: headSha,
-            head: baseSha,
-          }),
-        ),
-      )
-      return {
-        behind:
-          comparison.truncated === false && Array.isArray(comparison.commits)
-            ? nonNegativeInteger(comparison.commits.length)
-            : null,
-        available: comparison.truncated === false,
-      }
-    } catch {
-      return { behind: null, available: false }
-    }
-  }
-
   private requireBinary(): PullRequestCliTool {
     return 'mcporter'
   }
@@ -153,39 +119,59 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
     baseSha: string,
     headSha: string,
   ): Promise<PullRequestSnapshot['changeSummary']> {
-    const comparison = parseGiteeCommandJson(
-      await this.dependencies.command(
-        binary,
-        mcporterArgs('gitee.compare_branches_tags', {
-          ...identity,
-          base: baseSha,
-          head: headSha,
-        }),
-      ),
-    )
-    if (comparison.truncated !== false)
-      invalidRequiredField('Gitee complete comparison', comparison)
-    if (!Array.isArray(comparison.commits))
-      invalidRequiredField('Gitee comparison commits', comparison.commits)
-    if (!Array.isArray(comparison.files))
-      invalidRequiredField('Gitee comparison files', comparison.files)
-    let deletedFileCount = 0
-    let addedLineCount = 0
-    let deletedLineCount = 0
-    for (const file of comparison.files) {
-      const entry = objectValue(file)
-      const status = entry?.status
-      if (typeof status !== 'string') invalidRequiredField('Gitee diff file status', status)
-      if (status === 'removed') deletedFileCount += 1
-      addedLineCount += requiredNonNegativeInteger(entry?.additions, 'Gitee diff file additions')
-      deletedLineCount += requiredNonNegativeInteger(entry?.deletions, 'Gitee diff file deletions')
-    }
-    return {
-      commitCount: comparison.commits.length,
-      changedFileCount: comparison.files.length,
-      deletedFileCount,
-      addedLineCount,
-      deletedLineCount,
+    try {
+      const comparison = parseGiteeCommandJson(
+        await this.dependencies.command(
+          binary,
+          mcporterArgs('gitee.compare_branches_tags', {
+            ...identity,
+            base: baseSha,
+            head: headSha,
+          }),
+        ),
+      )
+      if (typeof comparison.truncated !== 'boolean')
+        invalidRequiredField('Gitee comparison truncated', comparison.truncated)
+      if (!Array.isArray(comparison.commits))
+        invalidRequiredField('Gitee comparison commits', comparison.commits)
+      if (!Array.isArray(comparison.files))
+        invalidRequiredField('Gitee comparison files', comparison.files)
+      let deletedFileCount = 0
+      let addedLineCount = 0
+      let deletedLineCount = 0
+      for (const file of comparison.files) {
+        const entry = objectValue(file)
+        const status = entry?.status
+        if (typeof status !== 'string') invalidRequiredField('Gitee diff file status', status)
+        if (status === 'removed') deletedFileCount += 1
+        addedLineCount += requiredNonNegativeInteger(entry?.additions, 'Gitee diff file additions')
+        deletedLineCount += requiredNonNegativeInteger(
+          entry?.deletions,
+          'Gitee diff file deletions',
+        )
+      }
+      const allFields = [
+        'commitCount',
+        'changedFileCount',
+        'deletedFileCount',
+        'addedLineCount',
+        'deletedLineCount',
+      ] as const
+      return {
+        status: 'available',
+        commitCount: comparison.commits.length,
+        changedFileCount: comparison.files.length,
+        deletedFileCount,
+        addedLineCount,
+        deletedLineCount,
+        lowerBoundFields: comparison.truncated
+          ? [...allFields]
+          : comparison.commits.length >= 100
+            ? ['commitCount']
+            : [],
+      }
+    } catch (error) {
+      return unavailableChangeSummary('Gitee', error)
     }
   }
 }
@@ -211,9 +197,6 @@ function giteeMergeConditions(input: {
   state: PullRequestSnapshot['state']
   isDraft: boolean
   conflict: boolean
-  targetBranch: string
-  behind: number | null
-  comparisonAvailable: boolean
 }): PullRequestMergeCondition[] {
   if (input.state !== 'open') return []
   const conditions: PullRequestMergeCondition[] = []
@@ -225,14 +208,6 @@ function giteeMergeConditions(input: {
     })
   if (input.isDraft)
     conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
-  if (!input.comparisonAvailable)
-    conditions.push({ level: 'warning', text: '无法确认源分支是否落后目标分支' })
-  else if (input.behind !== null && input.behind > 0)
-    conditions.push({
-      level: input.conflict || input.isDraft ? 'blocking' : 'warning',
-      text: `源分支落后 ${input.targetBranch} ${input.behind} 个提交`,
-      action: 'update',
-    })
   conditions.push({ level: 'warning', text: '平台未提供审批和 CI 信息' })
   return sortMergeConditions(conditions)
 }

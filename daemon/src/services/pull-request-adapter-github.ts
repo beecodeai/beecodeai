@@ -22,6 +22,7 @@ import {
   requiredTimestamp,
   sortMergeConditions,
   stringValue,
+  unavailableChangeSummary,
 } from './pull-request-adapter-utils'
 import type { ResolvedPullRequestUrl } from './pull-request-links'
 
@@ -46,15 +47,12 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
     const binary = this.requireBinary()
-    const github = parseCommandJson(
-      await this.dependencies.command(binary, [
-        'pr',
-        'view',
-        ref.canonicalUrl,
-        '--json',
-        VIEW_FIELDS,
-      ]),
-    )
+    const [github, changeSummary] = await Promise.all([
+      this.dependencies
+        .command(binary, ['pr', 'view', ref.canonicalUrl, '--json', VIEW_FIELDS])
+        .then(parseCommandJson),
+      this.changeSummary(binary, ref),
+    ])
     const title = requiredString(github.title, 'GitHub title')
     const state = requiredState(github.state, 'GitHub state')
     const isDraft = requiredBoolean(github.isDraft, 'GitHub isDraft')
@@ -96,7 +94,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
         mergeable: decision.mergeable,
         mergeState: decision.mergeState,
       }),
-      changeSummary: await this.changeSummary(binary, ref),
+      changeSummary,
     }
   }
 
@@ -117,40 +115,42 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
     binary: PullRequestCliTool,
     ref: ResolvedPullRequestUrl,
   ): Promise<PullRequestSnapshot['changeSummary']> {
-    const detail = parseCommandJson(
-      await this.dependencies.command(binary, [
-        'api',
-        `repos/${ref.repositoryPath}/pulls/${ref.number}`,
-      ]),
-    )
-    return {
-      commitCount: requiredNonNegativeInteger(detail.commits, 'GitHub commits'),
-      changedFileCount: requiredNonNegativeInteger(detail.changed_files, 'GitHub changed_files'),
-      deletedFileCount: await this.deletedFileCount(binary, ref),
-      addedLineCount: requiredNonNegativeInteger(detail.additions, 'GitHub additions'),
-      deletedLineCount: requiredNonNegativeInteger(detail.deletions, 'GitHub deletions'),
-    }
-  }
-
-  private async deletedFileCount(
-    binary: PullRequestCliTool,
-    ref: ResolvedPullRequestUrl,
-  ): Promise<number> {
-    let count = 0
-    for (let page = 1; ; page += 1) {
-      const files = parseCommandJsonArray(
-        await this.dependencies.command(binary, [
-          'api',
-          `repos/${ref.repositoryPath}/pulls/${ref.number}/files?per_page=100&page=${page}`,
-        ]),
+    try {
+      const [detail, files] = await Promise.all([
+        this.dependencies
+          .command(binary, ['api', `repos/${ref.repositoryPath}/pulls/${ref.number}`])
+          .then(parseCommandJson),
+        this.dependencies
+          .command(binary, [
+            'api',
+            `repos/${ref.repositoryPath}/pulls/${ref.number}/files?per_page=100&page=1`,
+          ])
+          .then(parseCommandJsonArray),
+      ])
+      const changedFileCount = requiredNonNegativeInteger(
+        detail.changed_files,
+        'GitHub changed_files',
       )
+      if (files.length > changedFileCount)
+        invalidRequiredField('GitHub first page file count', files.length)
+      let deletedFileCount = 0
       for (const file of files) {
         const status =
           file && typeof file === 'object' ? (file as Record<string, unknown>).status : undefined
         if (typeof status !== 'string') invalidRequiredField('GitHub file status', status)
-        if (status === 'removed') count += 1
+        if (status === 'removed') deletedFileCount += 1
       }
-      if (files.length < 100) return count
+      return {
+        status: 'available',
+        commitCount: requiredNonNegativeInteger(detail.commits, 'GitHub commits'),
+        changedFileCount,
+        deletedFileCount,
+        addedLineCount: requiredNonNegativeInteger(detail.additions, 'GitHub additions'),
+        deletedLineCount: requiredNonNegativeInteger(detail.deletions, 'GitHub deletions'),
+        lowerBoundFields: changedFileCount > files.length ? ['deletedFileCount'] : [],
+      }
+    } catch (error) {
+      return unavailableChangeSummary('GitHub', error)
     }
   }
 }

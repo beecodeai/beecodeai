@@ -16,6 +16,8 @@ import { resolvePullRequestUrl } from './pull-request-links'
 export type {
   PullRequestAdapterDependencies,
   PullRequestAgentAction,
+  PullRequestChangeSummary,
+  PullRequestChangeSummaryField,
   PullRequestCheckStatus,
   PullRequestCliTool,
   PullRequestCommand,

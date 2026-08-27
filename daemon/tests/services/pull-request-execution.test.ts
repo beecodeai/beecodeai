@@ -14,11 +14,13 @@ const snapshot = {
   mergeState: 'mergeable' as const,
   mergeConditions: [],
   changeSummary: {
+    status: 'available' as const,
     commitCount: 2,
     changedFileCount: 5,
     deletedFileCount: 1,
     addedLineCount: 72,
     deletedLineCount: 9,
+    lowerBoundFields: [],
   },
 }
 

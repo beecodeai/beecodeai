@@ -1,4 +1,5 @@
 import type {
+  PullRequestChangeSummary,
   PullRequestCheckStatus,
   PullRequestCommandResult,
   PullRequestConditionLevel,
@@ -140,6 +141,17 @@ export function invalidRequiredField(field: string, value: unknown = undefined):
     `平台返回缺少或包含无效字段：${field}（原始值：${describeRawValue(value)}）`,
     'invalid_output',
   )
+}
+
+export function unavailableChangeSummary(
+  platform: string,
+  error: unknown,
+): PullRequestChangeSummary {
+  const detail = (error instanceof Error ? error.message : String(error)).trim()
+  return {
+    status: 'unavailable',
+    reason: detail ? `${platform} 变更统计失败：${detail}` : `${platform} 统计接口未返回有效数据`,
+  }
 }
 
 export function requiredString(value: unknown, field: string): string {

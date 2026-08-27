@@ -66,11 +66,13 @@ describe('pull request adapter registry', () => {
       mergeable: true,
       mergeState: 'mergeable',
       changeSummary: {
+        status: 'available',
         commitCount: 2,
         changedFileCount: 5,
         deletedFileCount: 1,
         addedLineCount: 72,
         deletedLineCount: 9,
+        lowerBoundFields: ['deletedFileCount'],
       },
       mergeConditions: [
         {
@@ -343,12 +345,33 @@ describe('pull request adapter registry', () => {
     })
   })
 
-  it('returns zero change summary for GitLab without calling commits/diffs APIs', async () => {
+  it('uses GitLab aggregate GraphQL data and marks first-page deleted files as a lower bound', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'glab',
       command: async (binary, args) => {
         calls.push({ binary, args })
+        if (args[1] === 'graphql') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              data: {
+                project: {
+                  mergeRequest: {
+                    commitCount: 7,
+                    diffStatsSummary: { fileCount: 25, additions: 120, deletions: 30 },
+                  },
+                },
+              },
+            }),
+          }
+        }
+        if (args[1]?.includes('/diffs?per_page=20&page=1')) {
+          return {
+            ...success,
+            stdout: JSON.stringify([{ deleted_file: true }, { deleted_file: false }]),
+          }
+        }
         return {
           ...success,
           stdout: JSON.stringify({
@@ -373,14 +396,55 @@ describe('pull request adapter registry', () => {
     const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       changeSummary: {
-        commitCount: 0,
-        changedFileCount: 0,
-        deletedFileCount: 0,
-        addedLineCount: 0,
-        deletedLineCount: 0,
+        status: 'available',
+        commitCount: 7,
+        changedFileCount: 25,
+        deletedFileCount: 1,
+        addedLineCount: 120,
+        deletedLineCount: 30,
+        lowerBoundFields: ['deletedFileCount'],
       },
     })
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(3)
+    expect(calls.filter((call) => call.args[1]?.includes('/diffs?'))).toHaveLength(1)
+  })
+
+  it('keeps GitLab core status when its statistics API fails', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'glab',
+      command: async (_binary, args) => {
+        if (args[0] === 'mr') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              title: 'GitLab core survives',
+              state: 'opened',
+              author: { username: 'code1' },
+              draft: false,
+              source_branch: 'feature',
+              sha: 'abc1234',
+              target_branch: 'main',
+              updated_at: '2026-07-31T00:00:00Z',
+              detailed_merge_status: 'mergeable',
+              has_conflicts: false,
+              diverged_commits_count: 0,
+              pipeline: null,
+            }),
+          }
+        }
+        return { ...success, succeeded: false, diagnostic: '500 Internal Server Error' }
+      },
+    })
+
+    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      title: 'GitLab core survives',
+      mergeState: 'mergeable',
+      changeSummary: {
+        status: 'unavailable',
+        reason: 'GitLab 变更统计失败：500 Internal Server Error',
+      },
+    })
   })
 
   it('returns a condition-free terminal snapshot regardless of stale merge fields', async () => {
@@ -467,20 +531,15 @@ describe('pull request adapter registry', () => {
       mergeable: true,
       mergeState: 'mergeable',
       changeSummary: {
+        status: 'available',
         commitCount: 2,
         changedFileCount: 2,
         deletedFileCount: 1,
         addedLineCount: 72,
         deletedLineCount: 9,
+        lowerBoundFields: [],
       },
-      mergeConditions: [
-        {
-          level: 'warning',
-          text: '源分支落后 main 2 个提交',
-          action: 'update',
-        },
-        { level: 'warning', text: '平台未提供审批和 CI 信息' },
-      ],
+      mergeConditions: [{ level: 'warning', text: '平台未提供审批和 CI 信息' }],
     })
     expect(calls).toEqual([
       {
@@ -500,17 +559,6 @@ describe('pull request adapter registry', () => {
           'call',
           'gitee.compare_branches_tags',
           '--args',
-          '{"owner":"acme","repo":"mobile","base":"head-sha","head":"base-sha"}',
-          '--output',
-          'json',
-        ],
-      },
-      {
-        binary: 'mcporter',
-        args: [
-          'call',
-          'gitee.compare_branches_tags',
-          '--args',
           '{"owner":"acme","repo":"mobile","base":"base-sha","head":"head-sha"}',
           '--output',
           'json',
@@ -519,7 +567,7 @@ describe('pull request adapter registry', () => {
     ])
   })
 
-  it('maps Gitee conflicts and treats truncated comparison as unknown behind', async () => {
+  it('maps Gitee conflicts without a reverse comparison request', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'mcporter',
       command: async (_binary, args) => {
@@ -555,13 +603,12 @@ describe('pull request adapter registry', () => {
           text: '源分支与目标分支存在冲突',
           action: 'resolve_conflict',
         },
-        { level: 'warning', text: '无法确认源分支是否落后目标分支' },
         { level: 'warning', text: '平台未提供审批和 CI 信息' },
       ],
     })
   })
 
-  it('rejects Gitee statistics from a truncated source comparison', async () => {
+  it('keeps Gitee truncated statistics as visible lower bounds', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'mcporter',
       command: async (_binary, args) => {
@@ -584,9 +631,20 @@ describe('pull request adapter registry', () => {
     })
 
     const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
-    await expect(resolved?.adapter.view(resolved.ref)).rejects.toMatchObject({
-      reason: 'invalid_output',
-      message: expect.stringContaining('Gitee complete comparison'),
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      title: 'Incomplete Gitee comparison',
+      changeSummary: {
+        status: 'available',
+        commitCount: 1,
+        changedFileCount: 0,
+        lowerBoundFields: [
+          'commitCount',
+          'changedFileCount',
+          'deletedFileCount',
+          'addedLineCount',
+          'deletedLineCount',
+        ],
+      },
     })
   })
 

@@ -8,20 +8,38 @@ import type {
   PullRequestSnapshot,
 } from './pull-request-adapter-types'
 import {
+  invalidRequiredField,
   mapCheckStatus,
   nonNegativeInteger,
   normalizeText,
   objectString,
   objectValue,
   parseCommandJson,
+  parseCommandJsonArray,
   requiredBoolean,
+  requiredNonNegativeInteger,
   requiredState,
   requiredString,
   requiredTimestamp,
   sortMergeConditions,
   stringValue,
+  unavailableChangeSummary,
 } from './pull-request-adapter-utils'
 import type { ResolvedPullRequestUrl } from './pull-request-links'
+
+const CHANGE_SUMMARY_QUERY = `
+query($fullPath: ID!, $iid: String!) {
+  project(fullPath: $fullPath) {
+    mergeRequest(iid: $iid) {
+      commitCount
+      diffStatsSummary {
+        additions
+        deletions
+        fileCount
+      }
+    }
+  }
+}`
 
 export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
   readonly platform = 'gitlab' as const
@@ -29,13 +47,17 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
     const binary = this.requireBinary()
-    const gitlab = parseCommandJson(
-      await this.dependencies.command(
-        binary,
-        ['mr', 'view', String(ref.number), '--repo', ref.repositoryPath, '--output', 'json'],
-        { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } },
-      ),
-    )
+    const options = { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } }
+    const [gitlab, changeSummary] = await Promise.all([
+      this.dependencies
+        .command(
+          binary,
+          ['mr', 'view', String(ref.number), '--repo', ref.repositoryPath, '--output', 'json'],
+          options,
+        )
+        .then(parseCommandJson),
+      this.changeSummary(binary, ref, options),
+    ])
     const title = requiredString(gitlab.title, 'GitLab title')
     const state = requiredState(gitlab.state, 'GitLab state')
     const isDraft = requiredBoolean(gitlab.draft, 'GitLab draft')
@@ -66,7 +88,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
         mergeState: decision.mergeState,
         status: decision.status,
       }),
-      changeSummary: await this.changeSummary(),
+      changeSummary,
     }
   }
 
@@ -90,13 +112,78 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     return 'glab'
   }
 
-  private async changeSummary(): Promise<PullRequestSnapshot['changeSummary']> {
-    return {
-      commitCount: 0,
-      changedFileCount: 0,
-      deletedFileCount: 0,
-      addedLineCount: 0,
-      deletedLineCount: 0,
+  private async changeSummary(
+    binary: PullRequestCliTool,
+    ref: ResolvedPullRequestUrl,
+    options: { env: NodeJS.ProcessEnv },
+  ): Promise<PullRequestSnapshot['changeSummary']> {
+    try {
+      const project = encodeURIComponent(ref.repositoryPath)
+      const [graphql, diffs] = await Promise.all([
+        this.dependencies
+          .command(
+            binary,
+            [
+              'api',
+              'graphql',
+              '-f',
+              `query=${CHANGE_SUMMARY_QUERY}`,
+              '-f',
+              `fullPath=${ref.repositoryPath}`,
+              '-f',
+              `iid=${ref.number}`,
+            ],
+            options,
+          )
+          .then(parseCommandJson),
+        this.dependencies
+          .command(
+            binary,
+            ['api', `projects/${project}/merge_requests/${ref.number}/diffs?per_page=20&page=1`],
+            options,
+          )
+          .then(parseCommandJsonArray),
+      ])
+      const data = objectValue(graphql.data)
+      const projectData = objectValue(data?.project)
+      const mergeRequest = objectValue(projectData?.mergeRequest)
+      const stats = objectValue(mergeRequest?.diffStatsSummary)
+      if (!mergeRequest) invalidRequiredField('GitLab GraphQL mergeRequest', mergeRequest)
+      if (!stats) invalidRequiredField('GitLab GraphQL diffStatsSummary', stats)
+      const changedFileCount = requiredNonNegativeInteger(
+        stats.fileCount,
+        'GitLab GraphQL diffStatsSummary.fileCount',
+      )
+      if (diffs.length > changedFileCount)
+        invalidRequiredField('GitLab first page diff count', diffs.length)
+      let deletedFileCount = 0
+      for (const entry of diffs) {
+        const diff = objectValue(entry)
+        if (!diff) invalidRequiredField('GitLab diff', entry)
+        if (typeof diff.deleted_file !== 'boolean')
+          invalidRequiredField('GitLab diff.deleted_file', diff.deleted_file)
+        if (diff.deleted_file) deletedFileCount += 1
+      }
+      return {
+        status: 'available',
+        commitCount: requiredNonNegativeInteger(
+          mergeRequest.commitCount,
+          'GitLab GraphQL commitCount',
+        ),
+        changedFileCount,
+        deletedFileCount,
+        addedLineCount: requiredNonNegativeInteger(
+          stats.additions,
+          'GitLab GraphQL diffStatsSummary.additions',
+        ),
+        deletedLineCount: requiredNonNegativeInteger(
+          stats.deletions,
+          'GitLab GraphQL diffStatsSummary.deletions',
+        ),
+        lowerBoundFields: changedFileCount > diffs.length ? ['deletedFileCount'] : [],
+      }
+    } catch (error) {
+      return unavailableChangeSummary('GitLab', error)
     }
   }
 }
