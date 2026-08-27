@@ -10,38 +10,6 @@ import { recordTaskEvent } from './task-events.js'
 
 const PR_MERGE_DAEMON_TIMEOUT_MS = 25_000
 
-async function target(ctx: Parameters<RpcHandler>[0], taskId: number) {
-  const [task] = await ctx.deps.db.orm.select().from(tasks).where(eq(tasks.id, taskId))
-  if (!task)
-    throw new RpcError('ObjectNotFound', 'task not found', {
-      objectType: 'task',
-      objectId: String(taskId),
-    })
-  if (!task.executorAgentId) throw new RpcError('SessionNotFound', 'Task has no executor Session')
-  const rows = await ctx.deps.db.orm
-    .select({
-      id: sessions.id,
-      daemonEndpoint: computers.daemonEndpoint,
-      deletedAt: computers.deletedAt,
-    })
-    .from(sessions)
-    .innerJoin(computers, eq(computers.id, sessions.computerId))
-    .where(
-      and(
-        eq(sessions.taskId, taskId),
-        eq(sessions.agentId, task.executorAgentId),
-        eq(sessions.desiredState, 'active'),
-      ),
-    )
-  if (rows.length !== 1)
-    throw new RpcError('SessionNotFound', 'Task has no unique executor Session')
-  const row = rows[0]
-  if (!row) throw new RpcError('SessionNotFound', 'Task has no unique executor Session')
-  if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
-  if (!row.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
-  return { task, sessionId: row.id, endpoint: row.daemonEndpoint }
-}
-
 async function repoTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
   const [row] = await ctx.deps.db.orm
     .select({
@@ -54,26 +22,46 @@ async function repoTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
     .innerJoin(repos, eq(repos.id, tasks.repoId))
     .leftJoin(computers, eq(computers.id, repos.computerId))
     .where(eq(tasks.id, taskId))
-  if (!row) throw new RpcError('ObjectNotFound', 'task not found', { objectType: 'task', objectId: String(taskId) })
+  if (!row)
+    throw new RpcError('ObjectNotFound', 'task not found', {
+      objectType: 'task',
+      objectId: String(taskId),
+    })
   if (row.computerId === null || row.daemonEndpoint === null)
     throw new RpcError('ComputerOffline', 'Repository has no available Computer')
   if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
-  return { task: row.task, endpoint: row.daemonEndpoint, sessionId: undefined as number | undefined }
+  return {
+    task: row.task,
+    endpoint: row.daemonEndpoint,
+    sessionId: undefined as number | undefined,
+  }
 }
 
 async function callerTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
   if (!ctx.sessionContext) return undefined
   let value: unknown
-  try { value = JSON.parse(Buffer.from(ctx.sessionContext, 'base64url').toString()) } catch { return undefined }
+  try {
+    value = JSON.parse(Buffer.from(ctx.sessionContext, 'base64url').toString())
+  } catch {
+    throw new RpcError('InvalidParams', 'Invalid Session context')
+  }
   const parsed = z.object({ sessionId: z.number().int().positive() }).safeParse(value)
-  if (!parsed.success) return undefined
+  if (!parsed.success) throw new RpcError('InvalidParams', 'Invalid Session context')
   const [row] = await ctx.deps.db.orm
-    .select({ task: tasks, daemonEndpoint: computers.daemonEndpoint, deletedAt: computers.deletedAt })
+    .select({
+      task: tasks,
+      desiredState: sessions.desiredState,
+      daemonEndpoint: computers.daemonEndpoint,
+      deletedAt: computers.deletedAt,
+    })
     .from(sessions)
     .innerJoin(computers, eq(computers.id, sessions.computerId))
     .innerJoin(tasks, eq(tasks.id, taskId))
-    .where(eq(sessions.id, parsed.data.sessionId))
-  if (!row || row.deletedAt !== null || !row.daemonEndpoint) return undefined
+    .where(and(eq(sessions.id, parsed.data.sessionId), eq(sessions.taskId, taskId)))
+  if (row?.desiredState !== 'active')
+    throw new RpcError('SessionNotFound', 'Session not found', { sessionId: parsed.data.sessionId })
+  if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
+  if (!row.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
   return { task: row.task, endpoint: row.daemonEndpoint, sessionId: parsed.data.sessionId }
 }
 
@@ -220,12 +208,15 @@ async function mayMerge(
 const view: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ taskId: z.number().int().positive(), url: z.url() }).strict(), raw)
   const ref = resolveUrl(p.url)
-  const current = (await callerTarget(ctx, p.taskId)) ?? (await repoTarget(ctx, p.taskId).catch(async () => target(ctx, p.taskId)))
+  const current = (await callerTarget(ctx, p.taskId)) ?? (await repoTarget(ctx, p.taskId))
   const result = await daemonCall(
     ctx,
     current.endpoint,
     'pullRequest/view',
-    { ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }), url: ref.canonicalUrl },
+    {
+      ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+      url: ref.canonicalUrl,
+    },
     pullRequestSnapshot,
   )
   return upsert(ctx, ref, result)
@@ -234,12 +225,15 @@ const view: RpcHandler = async (ctx, raw) => {
 const merge: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ taskId: z.number().int().positive(), url: z.url() }).strict(), raw)
   const ref = resolveUrl(p.url)
-  const firstTarget = (await callerTarget(ctx, p.taskId)) ?? (await repoTarget(ctx, p.taskId).catch(async () => target(ctx, p.taskId)))
+  const firstTarget = (await callerTarget(ctx, p.taskId)) ?? (await repoTarget(ctx, p.taskId))
   const before = await daemonCall(
     ctx,
     firstTarget.endpoint,
     'pullRequest/view',
-    { ...(firstTarget.sessionId === undefined ? {} : { sessionId: firstTarget.sessionId }), url: ref.canonicalUrl },
+    {
+      ...(firstTarget.sessionId === undefined ? {} : { sessionId: firstTarget.sessionId }),
+      url: ref.canonicalUrl,
+    },
     pullRequestSnapshot,
   )
   await upsert(ctx, ref, before)
@@ -258,7 +252,10 @@ const merge: RpcHandler = async (ctx, raw) => {
     ctx,
     current.endpoint,
     'pullRequest/merge',
-    { ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }), url: ref.canonicalUrl },
+    {
+      ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+      url: ref.canonicalUrl,
+    },
     mergeResult,
     PR_MERGE_DAEMON_TIMEOUT_MS,
   )
@@ -266,7 +263,10 @@ const merge: RpcHandler = async (ctx, raw) => {
     ctx,
     current.endpoint,
     'pullRequest/view',
-    { ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }), url: ref.canonicalUrl },
+    {
+      ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+      url: ref.canonicalUrl,
+    },
     pullRequestSnapshot,
   )
   const stored = await upsert(ctx, ref, after)

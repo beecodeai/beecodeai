@@ -59,10 +59,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   if (p.repoType === 'git') {
     if (!p.gitUrl || p.localPath)
-      throw new RpcError(
-        'InvalidParams',
-        'Git repo requires gitUrl and forbids localPath',
-      )
+      throw new RpcError('InvalidParams', 'Git repo requires gitUrl and forbids localPath')
     const urlError = validateGitUrl(p.gitUrl)
     if (urlError) throw new RpcError('InvalidParams', urlError)
     if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
@@ -157,7 +154,8 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   const targetLocalPath =
     p.localPath === undefined ? (current.localPath as string | null) : p.localPath
   const targetGitUrl = p.gitUrl === undefined ? (current.gitUrl as string | null) : p.gitUrl
-  const targetComputerId = p.computerId === undefined ? (current.computerId as number | null) : p.computerId
+  const targetComputerId =
+    p.computerId === undefined ? (current.computerId as number | null) : p.computerId
   if (targetType === 'local_path') {
     if (
       !targetComputerId ||

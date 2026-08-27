@@ -644,8 +644,8 @@ describe('PullRequestDetailSheet', () => {
     expect(screen.getByText(/任务未指定执行者/)).toBeInTheDocument()
   })
 
-  it('fails closed without a unique executor Session and sends no PR request', async () => {
-    const view = vi.fn()
+  it('loads PR details without an executor Session', async () => {
+    const view = vi.fn().mockResolvedValue(snapshot())
     client.current = { pullRequest: { view, merge: vi.fn() } }
     render(
       <PullRequestDetailSheet
@@ -665,8 +665,11 @@ describe('PullRequestDetailSheet', () => {
         onOpenChange={vi.fn()}
       />,
     )
-    expect(await screen.findByText('没有唯一的执行者 Session')).toBeInTheDocument()
-    expect(view).not.toHaveBeenCalled()
+    expect(await screen.findByText('PR')).toBeInTheDocument()
+    expect(view).toHaveBeenCalledWith({
+      taskId: 'repo_1',
+      url: 'https://github.com/acme/app/pull/42',
+    })
   })
 })
 
@@ -725,6 +728,13 @@ function snapshot(overrides: Partial<PullRequestSnapshot> = {}): PullRequestSnap
       lowerBoundFields: [],
     },
     mergeConditions: [{ level: 'success', text: '审查已通过' }],
+    changeSummary: {
+      commitCount: 2,
+      changedFileCount: 5,
+      deletedFileCount: 1,
+      addedLineCount: 72,
+      deletedLineCount: 9,
+    },
     lastRefreshedAt: 1_000,
     ...overrides,
   }

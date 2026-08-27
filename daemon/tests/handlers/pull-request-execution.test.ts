@@ -38,11 +38,15 @@ describe('daemon pull request execution handlers', () => {
   it('routes requests without sessionId to global handlers', async () => {
     const ops = operations()
     const handlers = createPullRequestExecutionHandlers(ops)
-    await expect(handlers.view(ctx, { url: 'https://github.com/acme/repo/pull/7' })).resolves.toEqual({
+    await expect(
+      handlers.view(ctx, { url: 'https://github.com/acme/repo/pull/7' }),
+    ).resolves.toEqual({
       title: 'PR',
       state: 'open',
     })
-    await expect(handlers.merge(ctx, { url: 'https://github.com/acme/repo/pull/7' })).resolves.toEqual({
+    await expect(
+      handlers.merge(ctx, { url: 'https://github.com/acme/repo/pull/7' }),
+    ).resolves.toEqual({
       outcome: 'merged',
     })
     expect(ops.viewGlobal).toHaveBeenCalledWith('https://github.com/acme/repo/pull/7')

@@ -85,7 +85,7 @@ beforeEach(async () => {
   )
   await target.client.query(`
     INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1);
-    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1),(2,'Other','git','https://github.com/acme/other.git',1,1);
+    INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git',1,'https://github.com/acme/repo.git',1,1),(2,'Other','git',1,'https://github.com/acme/other.git',1,1);
     INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","createdAt","updatedAt") VALUES (1,1,'T','open','[1]'::jsonb,1,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
   `)
@@ -108,23 +108,25 @@ afterEach(async () => {
   await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
-function context() {
+function context(sessionId = 1) {
   return Buffer.from(
     JSON.stringify({
       serverUrl: base,
       daemonUrl: daemonBase,
-      sessionId: 1,
+      sessionId,
       agentId: 1,
       taskId: 1,
     }),
   ).toString('base64url')
 }
-async function rpc(method: string, params: unknown, asAgent = false) {
+async function rpc(method: string, params: unknown, asAgent: boolean | number = false) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(asAgent ? { 'x-beecodeai-session-context': context() } : {}),
+      ...(asAgent
+        ? { 'x-beecodeai-session-context': context(typeof asAgent === 'number' ? asAgent : 1) }
+        : {}),
     },
     body: JSON.stringify(params),
   })
@@ -138,7 +140,7 @@ it('validates Task/Repo/session relationships, calls exact execution endpoint an
   expect(calls).toEqual([
     {
       path: '/api/daemon/pullRequest/view',
-      body: { sessionId: 1, url: 'https://github.com/acme/repo/pull/42' },
+      body: { url: 'https://github.com/acme/repo/pull/42' },
     },
   ])
   expect(
@@ -162,7 +164,7 @@ it('preserves an unavailable change-summary reason in the public DTO', async () 
   })
 })
 
-it('rejects unsupported URLs, allows unrelated repositories and requires a unique executor session', async () => {
+it('routes Human views through the Repo Computer without an executor Session', async () => {
   expect(
     (await rpc('pullRequest/view', { taskId: 1, url: 'https://example.com/x/1' })).body.code,
   ).toBe('InvalidParams')
@@ -177,8 +179,8 @@ it('rejects unsupported URLs, allows unrelated repositories and requires a uniqu
   await target.client.query(
     `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2 WHERE "id"=1`,
   )
-  expect((await rpc('pullRequest/view', { taskId: 1, url })).body.code).toBe('SessionNotFound')
-  expect(calls).toHaveLength(1)
+  expect((await rpc('pullRequest/view', { taskId: 1, url })).response.status).toBe(200)
+  expect(calls).toHaveLength(2)
 })
 
 it('rejects an ended agent context before any PR daemon request', async () => {
@@ -186,6 +188,17 @@ it('rejects an ended agent context before any PR daemon request', async () => {
     `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='agent_paused',"desiredEndedAt"=2 WHERE "id"=1`,
   )
   const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+  expect(result.response.status).toBe(404)
+  expect(result.body.code).toBe('SessionNotFound')
+  expect(calls).toEqual([])
+})
+
+it('rejects a caller Session that belongs to another Task', async () => {
+  await target.client.query(`
+    INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","createdAt","updatedAt") VALUES (2,1,'Other task','open','[1]'::jsonb,1,1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,2,1,1,'active',1,1);
+  `)
+  const result = await rpc('pullRequest/view', { taskId: 1, url }, 2)
   expect(result.response.status).toBe(404)
   expect(result.body.code).toBe('SessionNotFound')
   expect(calls).toEqual([])

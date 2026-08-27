@@ -59,6 +59,40 @@ describe('pull request execution operations', () => {
     expect(command).toHaveBeenCalledWith('gh', ['pr', 'view'], { cwd: '/tmp/session-1' })
   })
 
+  it('runs global view without resolving a Session workdir', async () => {
+    const resolveWorkdir = vi.fn(async () => '/tmp/session-1')
+    const command = vi.fn(async () => ({
+      succeeded: true,
+      exit_code: 0,
+      stdout: '{}',
+      stderr: '',
+      diagnostic: null,
+    }))
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir,
+      command,
+      createRegistry: ({ command: registryCommand }) => ({
+        resolve: () => ({
+          ref: {} as never,
+          adapter: {
+            platform: 'github',
+            view: async () => {
+              await registryCommand('gh', ['pr', 'view'])
+              return snapshot
+            },
+            merge: vi.fn(),
+          },
+        }),
+      }),
+    })
+
+    await expect(operations.viewGlobal('https://github.com/acme/repo/pull/7')).resolves.toEqual(
+      snapshot,
+    )
+    expect(resolveWorkdir).not.toHaveBeenCalled()
+    expect(command).toHaveBeenCalledWith('gh', ['pr', 'view'])
+  })
+
   it('returns merge execution and refreshed transient snapshot without an audit writer', async () => {
     const merged = {
       ...snapshot,

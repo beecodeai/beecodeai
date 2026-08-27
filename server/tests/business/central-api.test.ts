@@ -317,12 +317,28 @@ describe('central business HTTP API', () => {
     expect(invalidPath.body.code).toBe('InvalidParams')
     const otherComputer = (await rpc('computer/create', { name: 'Other' })).body
       .computerId as number
-    const immutableComputer = await rpc('repo/update', {
+    const changedComputer = await rpc('repo/update', {
       id: 1,
       computerId: otherComputer,
     })
-    expect(immutableComputer.response.status).toBe(409)
-    expect(immutableComputer.body.code).toBe('ImmutableField')
+    expect(changedComputer.response.status).toBe(200)
+    expect(changedComputer.body.computerId).toBe(otherComputer)
+  })
+
+  it('allows a Git Repo to set and change its host Computer', async () => {
+    const first = (await rpc('computer/create', { name: 'Git host 1' })).body.computerId as number
+    const second = (await rpc('computer/create', { name: 'Git host 2' })).body.computerId as number
+    const created = await rpc('repo/create', {
+      name: 'Hosted Git repo',
+      repoType: 'git',
+      gitUrl: 'https://github.com/acme/repo.git',
+      computerId: first,
+    })
+    expect(created.response.status).toBe(200)
+    expect(created.body.computerId).toBe(first)
+    const updated = await rpc('repo/update', { id: created.body.id, computerId: second })
+    expect(updated.response.status).toBe(200)
+    expect(updated.body.computerId).toBe(second)
   })
 
   it('rejects structured workdir cache values at the Repo API boundary', async () => {

@@ -47,7 +47,8 @@ export function createPullRequestExecutionOperations(
   const resolveGlobal = async (url: string) => {
     const registry = (dependencies.createRegistry ?? createPullRequestAdapterRegistry)({ command })
     const resolved = registry.resolve(url)
-    if (!resolved) throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request URL')
+    if (!resolved)
+      throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request URL')
     return resolved
   }
 
