@@ -1,4 +1,4 @@
-import { arrayContains, asc, eq, isNull, or } from 'drizzle-orm'
+import { and, arrayContains, asc, eq, isNull, or } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   assertComputer,
@@ -143,7 +143,7 @@ const agentDelete: RpcHandler = async (ctx, raw) => {
           arrayContains(tasks.pausedAgentIds, [p.id]),
           eq(tasks.executorAgentId, p.id),
           eq(tasks.reviewerAgentId, p.id),
-          arrayContains(tasks.recurringAgentIds, [p.id]),
+          and(eq(tasks.isRecurring, true), arrayContains(tasks.recurringAgentIds, [p.id])),
         ),
       )
       .limit(1),

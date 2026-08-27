@@ -521,6 +521,31 @@ describe('central business HTTP API', () => {
     expect(invalidPause.body.code).toBe('InvalidParams')
   })
 
+  it('does not treat hidden recurring defaults on an ordinary Task as Agent usage', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const agent = (
+      await rpc('agent/create', {
+        name: 'Fixture agent stale recurring',
+        computerId: computer,
+        runtimeType: 'claude',
+      })
+    ).body.id as number
+    await rpc('repo/create', {
+      name: 'Fixture repo repo',
+      repoType: 'git',
+      gitUrl: 'git@example/repo.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Ordinary' })).body
+    await target.client.query('UPDATE "tasks" SET "recurringAgentIds"=$1 WHERE "id"=$2', [
+      JSON.stringify([agent]),
+      task.id,
+    ])
+
+    const deleted = await rpc('agent/delete', { id: agent })
+    expect(deleted.response.status).toBe(200)
+    expect(deleted.body).toEqual({ deleted: true })
+  })
+
   it('applies Human comment mentions before recording the comment event', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
@@ -1570,6 +1595,15 @@ describe('CRUD completeness and Task copy protection', () => {
     expect(result.response.status).toBe(409)
     expect(result.body.code).toBe('RepoComputerMismatch')
     expect((await rpc('task/get', { id: task.id })).body.repoId).toBe(source)
+
+    const ordinary = (await rpc('task/create', { repoId: source, title: 'Ordinary' })).body
+    await target.client.query('UPDATE "tasks" SET "recurringAgentIds"=$1 WHERE "id"=$2', [
+      JSON.stringify([agent]),
+      ordinary.id,
+    ])
+    const changed = await rpc('task/changeRepo', { id: ordinary.id, repoId: targetRepo })
+    expect(changed.response.status).toBe(200)
+    expect(changed.body.task).toMatchObject({ repoId: targetRepo, isRecurring: false })
   })
 
   it('Repo change clears execution ownership while preserving recurring configuration and Workflow', async () => {

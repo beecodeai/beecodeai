@@ -189,7 +189,7 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
   if (current.repoId === input.repoId) return { task: taskRow(current), resetRequired: false }
   if (target.repoType === 'local_path')
     await ctx.deps.db.orm.transaction((tx) =>
-      validateRunnableAgents(tx, target, current.recurringAgentIds),
+      validateRunnableAgents(tx, target, current.isRecurring ? current.recurringAgentIds : []),
     )
   if ((await requiresReset(ctx.deps.db.orm, current)) && input.confirmReset !== true)
     return { task: taskRow(current), resetRequired: true }
