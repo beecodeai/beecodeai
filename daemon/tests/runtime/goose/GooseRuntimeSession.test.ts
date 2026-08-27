@@ -331,7 +331,7 @@ describe('GooseRuntimeSession close', () => {
     }
   })
 
-  it('acknowledges interrupt after Goose confirms cancellation', async () => {
+  it('sends the ACP cancel notification for the active turn', async () => {
     const { session, conn } = makeSession({
       prompt: vi.fn(() => new Promise(() => undefined)),
     })
@@ -346,10 +346,14 @@ describe('GooseRuntimeSession close', () => {
     await consumerNext
   })
 
-  it('emits one interrupted terminal after cancel confirmation and accepts the next turn', async () => {
+  it('waits for the cancelled prompt to settle before starting the next turn', async () => {
+    let settleFirst!: (result: { stopReason: string }) => void
+    const firstPrompt = new Promise<{ stopReason: string }>((resolve) => {
+      settleFirst = resolve
+    })
     const prompt = vi
       .fn()
-      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockImplementationOnce(() => firstPrompt)
       .mockResolvedValueOnce({ stopReason: 'end_turn' })
     const { session, conn } = makeSession({ prompt })
     const outputs: RuntimeOutput[] = []
@@ -360,18 +364,23 @@ describe('GooseRuntimeSession close', () => {
     await session.prompt({ text: 'long-running turn' })
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
     await session.interrupt()
+    await session.prompt({ text: 'continue after interrupt' })
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 30))
+    expect(prompt).toHaveBeenCalledTimes(1)
+    expect(outputs.flatMap((output) => output.normalized)).not.toContainEqual(
+      expect.objectContaining({ terminal_reason: 'aborted_streaming' }),
+    )
+
+    settleFirst({ stopReason: 'cancelled' })
     await vi.waitFor(() => {
+      expect(prompt).toHaveBeenCalledTimes(2)
       const interrupted = outputs
         .flatMap((output) => output.normalized)
         .filter(
           (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
         )
       expect(interrupted).toHaveLength(1)
-    })
-
-    await session.prompt({ text: 'continue after interrupt' })
-    await vi.waitFor(() => {
-      expect(prompt).toHaveBeenCalledTimes(2)
       const successes = outputs
         .flatMap((output) => output.normalized)
         .filter(

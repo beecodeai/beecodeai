@@ -32,7 +32,7 @@ export interface GooseSessionInit {
 }
 
 interface ActiveTurn {
-  interruptConfirmed: boolean
+  interruptRequested: boolean
 }
 
 export class GooseRuntimeSession implements IRuntimeSession {
@@ -110,14 +110,13 @@ export class GooseRuntimeSession implements IRuntimeSession {
 
         this._status = 'turn-running'
         const activeTurn: ActiveTurn = {
-          interruptConfirmed: false,
+          interruptRequested: false,
         }
         this.activeTurn = activeTurn
         type PendingItem = { msg: SDKMessage; raw?: unknown; rawContentType?: RawContentType }
 
         const pendingMessages: PendingItem[] = []
         let turnCompleted = false
-        let terminalQueued = false
         let usage: unknown
         const aggregator = new ChunkAggregator()
 
@@ -135,7 +134,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
         this.conn
           .prompt({ sessionId: this.extSessionId, prompt: [{ type: 'text', text }] })
           .then((result) => {
-            if (terminalQueued) return
             const flushed = aggregator.flushAndDrain()
             for (const out of flushed.outputs) {
               pendingMessages.push({
@@ -145,7 +143,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
               })
             }
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
-            if (stopReason === 'cancelled' || activeTurn.interruptConfirmed) {
+            if (stopReason === 'cancelled' || activeTurn.interruptRequested) {
               pendingMessages.push({
                 msg: toSDKMessage({ type: 'interrupted' }),
                 rawContentType: 'sdk_message',
@@ -171,11 +169,9 @@ export class GooseRuntimeSession implements IRuntimeSession {
                 rawContentType: 'error',
               })
             }
-            terminalQueued = true
             turnCompleted = true
           })
           .catch((err) => {
-            if (terminalQueued) return
             const flushed = aggregator.flushAndDrain()
             for (const out of flushed.outputs) {
               pendingMessages.push({
@@ -184,7 +180,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
                 rawContentType: out.rawContentType,
               })
             }
-            if (activeTurn.interruptConfirmed) {
+            if (activeTurn.interruptRequested) {
               pendingMessages.push({
                 msg: toSDKMessage({ type: 'interrupted' }),
                 rawContentType: 'sdk_message',
@@ -196,7 +192,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
                 rawContentType: 'error',
               })
             }
-            terminalQueued = true
             turnCompleted = true
           })
 
@@ -245,15 +240,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
             }
           }
           if (turnCompleted) break
-          if (activeTurn.interruptConfirmed) {
-            pendingMessages.push({
-              msg: toSDKMessage({ type: 'interrupted' }),
-              rawContentType: 'sdk_message',
-            })
-            terminalQueued = true
-            turnCompleted = true
-            continue
-          }
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
         for (const out of aggregator.flushAndDrain().outputs) {
@@ -291,12 +277,14 @@ export class GooseRuntimeSession implements IRuntimeSession {
   async interrupt(): Promise<void> {
     const activeTurn = this.activeTurn
     if (this._status !== 'turn-running' || !activeTurn) return
+    activeTurn.interruptRequested = true
     try {
       await withGooseTimeout(this.conn.cancel({ sessionId: this.extSessionId }), 'session/cancel')
-      if (this._status === 'turn-running' && this.activeTurn === activeTurn) {
-        activeTurn.interruptConfirmed = true
-      }
+      // session/cancel is an ACP notification: successful completion only
+      // proves the notification was written. Keep the turn active until the
+      // original session/prompt settles so a continuation cannot overlap it.
     } catch (error) {
+      activeTurn.interruptRequested = false
       if (!(error instanceof GooseRequestTimeoutError)) throw error
       // Cancel timeout is fail-closed: terminate the session so pending requests
       // drain via process death, and the output consumer enters fatal cleanup.
