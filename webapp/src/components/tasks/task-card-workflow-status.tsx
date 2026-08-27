@@ -1,4 +1,4 @@
-import { BellRing, ShieldAlert } from 'lucide-react'
+import { ShieldAlert, TimerReset } from 'lucide-react'
 import { WorkflowStageIcon } from '@/components/tasks/workflow-stage-icon.js'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { WORKFLOW_STAGE_LABELS } from '@/lib/task-workflow.js'
@@ -29,7 +29,7 @@ export function TaskCardWorkflowStatus({ task }: TaskCardWorkflowStatusProps) {
           aria-label="自动跟进已开启"
           title="自动跟进已开启"
         >
-          <BellRing size={13} strokeWidth={2.25} aria-hidden="true" />
+          <TimerReset size={14} strokeWidth={2.25} aria-hidden="true" />
         </span>
       )}
       <span className="inline-flex items-center gap-1 font-medium text-slate-500">
