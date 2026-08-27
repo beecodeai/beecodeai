@@ -157,6 +157,40 @@ describe('server session control', () => {
     expect((await rpc('session/list', {})).body.items).toHaveLength(1)
     expect(seen).toContain('/api/daemon/session/ensure')
   })
+  it('stops an active Session immediately when its Agent is paused', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const seen: string[] = []
+    const port = await daemon(c, seen)
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: INSTANCE_ID,
+      daemonUrl: `http://127.0.0.1:${port}`,
+      ...MACHINE,
+    })
+    await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', {
+      name: 'Fixture repo r1',
+      repoType: 'git',
+      gitUrl: 'git@example.com:r1.git',
+    })
+    const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: number }
+    await rpc('task/updateAgents', {
+      id: t.id,
+      changes: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    await until(() => seen.includes('/api/daemon/session/ensure'))
+
+    await rpc('task/updateAgents', {
+      id: t.id,
+      changes: [{ action: 'pause_agent', agentId: 1 }],
+    })
+
+    await until(() => seen.includes('/api/daemon/session/stop'))
+    expect(seen).toContain('/api/daemon/session/stop')
+    expect((await rpc('session/list', { taskId: t.id })).body.items).toMatchObject([
+      { desiredState: 'ended', desiredReason: 'agent_paused' },
+    ])
+  })
   it('rejects a wrong health identity without overwriting the prior endpoint', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const goodSeen: string[] = []

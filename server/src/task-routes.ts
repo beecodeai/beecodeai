@@ -257,7 +257,7 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
       )
     return (await lockTaskRows(tx, [input.id]))[0] ?? current
   })
-  ctx.deps.coordinator.wakeTask(input.id)
+  ctx.deps.coordinator.enqueueTask(input.id)
   return taskRow(task)
 }
 
