@@ -343,60 +343,44 @@ describe('pull request adapter registry', () => {
     })
   })
 
-  it('maps GitLab commits and diffs into the canonical change summary', async () => {
+  it('returns zero change summary for GitLab without calling commits/diffs APIs', async () => {
+    const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'glab',
-      command: async (_binary, args) => {
-        if (args[0] === 'mr') {
-          return {
-            ...success,
-            stdout: JSON.stringify({
-              title: 'GitLab summary',
-              state: 'opened',
-              author: { username: 'code1' },
-              draft: false,
-              source_branch: 'feature',
-              sha: 'abc1234',
-              target_branch: 'main',
-              updated_at: '2026-07-31T00:00:00Z',
-              detailed_merge_status: 'mergeable',
-              has_conflicts: false,
-              diverged_commits_count: 0,
-              changes_count: '5',
-              pipeline: null,
-            }),
-          }
+      command: async (binary, args) => {
+        calls.push({ binary, args })
+        return {
+          ...success,
+          stdout: JSON.stringify({
+            title: 'GitLab summary',
+            state: 'opened',
+            author: { username: 'code1' },
+            draft: false,
+            source_branch: 'feature',
+            sha: 'abc1234',
+            target_branch: 'main',
+            updated_at: '2026-07-31T00:00:00Z',
+            detailed_merge_status: 'mergeable',
+            has_conflicts: false,
+            diverged_commits_count: 0,
+            changes_count: '5',
+            pipeline: null,
+          }),
         }
-        if (args[1]?.includes('/commits?per_page=100&page=1'))
-          return { ...success, stdout: JSON.stringify([{ id: '1' }, { id: '2' }]) }
-        if (args[1]?.includes('/diffs?per_page=100&page=1')) {
-          return {
-            ...success,
-            stdout: JSON.stringify([
-              { deleted_file: true, collapsed: false, too_large: false, diff: '--- a/a\n-removed' },
-              {
-                deleted_file: false,
-                collapsed: false,
-                too_large: false,
-                diff: '+++ b/b\n+added\n-removed',
-              },
-            ]),
-          }
-        }
-        throw new Error(`unexpected argv: ${JSON.stringify(args)}`)
       },
     })
 
     const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       changeSummary: {
-        commitCount: 2,
-        changedFileCount: 5,
-        deletedFileCount: 1,
-        addedLineCount: 1,
-        deletedLineCount: 2,
+        commitCount: 0,
+        changedFileCount: 0,
+        deletedFileCount: 0,
+        addedLineCount: 0,
+        deletedLineCount: 0,
       },
     })
+    expect(calls).toHaveLength(1)
   })
 
   it('returns a condition-free terminal snapshot regardless of stale merge fields', async () => {

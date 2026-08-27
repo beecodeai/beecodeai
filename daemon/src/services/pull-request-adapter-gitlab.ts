@@ -8,16 +8,13 @@ import type {
   PullRequestSnapshot,
 } from './pull-request-adapter-types'
 import {
-  invalidRequiredField,
   mapCheckStatus,
   nonNegativeInteger,
   normalizeText,
   objectString,
   objectValue,
   parseCommandJson,
-  parseCommandJsonArray,
   requiredBoolean,
-  requiredNonNegativeIntegerString,
   requiredState,
   requiredString,
   requiredTimestamp,
@@ -69,7 +66,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
         mergeState: decision.mergeState,
         status: decision.status,
       }),
-      changeSummary: await this.changeSummary(binary, ref, gitlab),
+      changeSummary: await this.changeSummary(),
     }
   }
 
@@ -93,77 +90,15 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     return 'glab'
   }
 
-  private async changeSummary(
-    binary: PullRequestCliTool,
-    ref: ResolvedPullRequestUrl,
-    gitlab: Record<string, unknown>,
-  ): Promise<PullRequestSnapshot['changeSummary']> {
-    const project = encodeURIComponent(ref.repositoryPath)
-    const options = { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } }
-    const commits = await this.paginatedRows(
-      binary,
-      `projects/${project}/merge_requests/${ref.number}/commits`,
-      options,
-    )
-    const diffs = await this.paginatedRows(
-      binary,
-      `projects/${project}/merge_requests/${ref.number}/diffs`,
-      options,
-    )
-    const diffSummary = summarizeGitlabDiffs(diffs)
+  private async changeSummary(): Promise<PullRequestSnapshot['changeSummary']> {
     return {
-      commitCount: commits.length,
-      changedFileCount: requiredNonNegativeIntegerString(
-        gitlab.changes_count,
-        'GitLab changes_count',
-      ),
-      deletedFileCount: diffSummary.deletedFileCount,
-      addedLineCount: diffSummary.addedLineCount,
-      deletedLineCount: diffSummary.deletedLineCount,
+      commitCount: 0,
+      changedFileCount: 0,
+      deletedFileCount: 0,
+      addedLineCount: 0,
+      deletedLineCount: 0,
     }
   }
-
-  private async paginatedRows(
-    binary: PullRequestCliTool,
-    endpoint: string,
-    options: { env: NodeJS.ProcessEnv },
-  ): Promise<unknown[]> {
-    const rows: unknown[] = []
-    for (let page = 1; ; page += 1) {
-      const current = parseCommandJsonArray(
-        await this.dependencies.command(
-          binary,
-          ['api', `${endpoint}?per_page=100&page=${page}`],
-          options,
-        ),
-      )
-      rows.push(...current)
-      if (current.length < 100) return rows
-    }
-  }
-}
-
-function summarizeGitlabDiffs(diffs: unknown[]): {
-  deletedFileCount: number
-  addedLineCount: number
-  deletedLineCount: number
-} {
-  let deletedFileCount = 0
-  let addedLineCount = 0
-  let deletedLineCount = 0
-  for (const entry of diffs) {
-    const diff = objectValue(entry)
-    if (!diff) return invalidRequiredField('GitLab diff', entry)
-    if (diff.collapsed === true || diff.too_large === true)
-      return invalidRequiredField('GitLab complete diff', diff)
-    if (diff.deleted_file === true) deletedFileCount += 1
-    const text = requiredString(diff.diff, 'GitLab diff.diff')
-    for (const line of text.split('\n')) {
-      if (line.startsWith('+') && !line.startsWith('+++')) addedLineCount += 1
-      if (line.startsWith('-') && !line.startsWith('---')) deletedLineCount += 1
-    }
-  }
-  return { deletedFileCount, addedLineCount, deletedLineCount }
 }
 
 function gitlabDecision(
