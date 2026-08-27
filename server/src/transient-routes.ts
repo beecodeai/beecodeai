@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { runAgentSelfTest } from './agent-self-test.js'
 import { BuildIdSchema } from './build-id-format.js'
@@ -11,7 +11,7 @@ import {
   sql,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
-import { agents, computers, sessions } from './db/schema.js'
+import { agents, computers, sessions, tasks } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
@@ -188,13 +188,37 @@ const usage: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
-  return call(
+  const report = await call(
     ctx,
     await computerTarget(ctx, p.computerId),
     'runtime/usage',
     { days: p.days },
     usageResponse,
   )
+  if (report.taskUsage.length === 0) return report
+
+  const taskIds = [...new Set(report.taskUsage.map((row) => row.taskId))]
+  const agentIds = [...new Set(report.taskUsage.map((row) => row.agentId))]
+  const [taskRows, agentRows] = await Promise.all([
+    sql(ctx)
+      .select({ id: tasks.id, title: tasks.title })
+      .from(tasks)
+      .where(inArray(tasks.id, taskIds)),
+    sql(ctx)
+      .select({ id: agents.id, name: agents.name })
+      .from(agents)
+      .where(inArray(agents.id, agentIds)),
+  ])
+  const taskTitles = new Map(taskRows.map((row) => [row.id, row.title]))
+  const agentNames = new Map(agentRows.map((row) => [row.id, row.name]))
+  return {
+    ...report,
+    taskUsage: report.taskUsage.map((row) => ({
+      ...row,
+      taskTitle: taskTitles.get(row.taskId) ?? row.taskTitle,
+      agentName: agentNames.get(row.agentId) ?? row.agentName,
+    })),
+  }
 }
 const providerSelfTest: RpcHandler = async (_ctx, raw) => {
   const p = parse(z.object({ env: z.record(z.string(), z.string()) }), raw)

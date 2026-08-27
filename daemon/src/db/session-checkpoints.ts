@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import type { DrizzleDb } from './database'
 import { sessionCheckpoints } from './schema'
@@ -56,6 +56,35 @@ export interface SessionCheckpointBinding {
 }
 
 export type SessionCheckpointOwnership = Omit<SessionCheckpointBinding, 'runtimeSessionId'>
+
+export interface UsageSessionBinding {
+  id: number
+  taskId: number
+  agentId: number
+  runtimeType: 'claude' | 'codex'
+  runtimeSessionId: string
+}
+
+export function listUsageSessionBindings(db: DrizzleDb): UsageSessionBinding[] {
+  return db
+    .select({
+      id: sessionCheckpoints.sessionId,
+      taskId: sessionCheckpoints.taskId,
+      agentId: sessionCheckpoints.agentId,
+      runtimeType: sessionCheckpoints.runtimeType,
+      runtimeSessionId: sessionCheckpoints.runtimeSessionId,
+    })
+    .from(sessionCheckpoints)
+    .where(
+      and(
+        isNotNull(sessionCheckpoints.taskId),
+        isNotNull(sessionCheckpoints.agentId),
+        inArray(sessionCheckpoints.runtimeType, ['claude', 'codex']),
+        isNotNull(sessionCheckpoints.runtimeSessionId),
+      ),
+    )
+    .all() as UsageSessionBinding[]
+}
 
 function sameBinding(checkpoint: SessionCheckpoint, binding: SessionCheckpointBinding): boolean {
   return (

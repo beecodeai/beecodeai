@@ -9,7 +9,7 @@ import { SectionHeader } from './components/SectionHeader'
 import { SourceOverview } from './components/SourceOverview'
 import { TaskUsage } from './components/TaskUsage'
 import { UsageHeader } from './components/UsageHeader'
-import { combineDailyUsage } from './usage-format'
+import { combineDailyUsage, formatPercent } from './usage-format'
 import { FirstLoadSkeleton } from './usage-skeleton'
 
 export const UsagePage: FC = () => {
@@ -89,7 +89,7 @@ export const UsagePage: FC = () => {
 
             <SectionHeader
               title="任务用量明细"
-              subtitle={`按会话统计 · 覆盖 ${(report.attribution.sessionTokenCoverage ?? 0) * 100}%`}
+              subtitle={`按会话统计 · 覆盖 ${formatPercent(report.attribution.sessionTokenCoverage)}`}
             />
             <TaskUsage taskUsage={report.taskUsage} attribution={report.attribution} />
           </div>

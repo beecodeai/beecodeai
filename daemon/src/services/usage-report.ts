@@ -186,17 +186,15 @@ function aggregateModels(rows: UsageModelRow[]): UsageModelRow[] {
 function attributeSessions(
   usageSessions: NormalizedSession[],
   dbSessions: LocalUsageSession[],
-  tasks: UsageTask[],
-  agents: UsageAgent[],
+  tasks: UsageTask[] = [],
+  agents: UsageAgent[] = [],
 ): {
   taskUsage: UsageTaskRow[]
   summary: UsageReport['attribution']
 } {
-  const sessionByCentralId = new Map<number, LocalUsageSession>()
   const sessionByRuntimeId = new Map<string, LocalUsageSession>()
   for (const session of dbSessions) {
-    sessionByCentralId.set(session.id, session)
-    if (session.runtimeSessionId) sessionByRuntimeId.set(session.runtimeSessionId, session)
+    sessionByRuntimeId.set(`${session.runtimeType}\u0000${session.runtimeSessionId}`, session)
   }
 
   const taskById = new Map(tasks.map((task) => [task.id, task]))
@@ -208,10 +206,7 @@ function attributeSessions(
   for (const usage of usageSessions) {
     const externalId =
       usage.source === 'codex' ? extractCodexThreadId(usage.sessionId) : usage.sessionId
-    const session =
-      usage.source === 'claude'
-        ? sessionByRuntimeId.get(externalId)
-        : sessionByRuntimeId.get(externalId)
+    const session = sessionByRuntimeId.get(`${usage.source}\u0000${externalId}`)
     if (!session) continue
 
     matchedSessions += 1
