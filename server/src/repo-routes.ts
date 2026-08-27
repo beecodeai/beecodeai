@@ -58,13 +58,14 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   )
   const orm = db(ctx)
   if (p.repoType === 'git') {
-    if (!p.gitUrl || p.computerId || p.localPath)
+    if (!p.gitUrl || p.localPath)
       throw new RpcError(
         'InvalidParams',
-        'Git repo requires gitUrl and forbids computerId/localPath',
+        'Git repo requires gitUrl and forbids localPath',
       )
     const urlError = validateGitUrl(p.gitUrl)
     if (urlError) throw new RpcError('InvalidParams', urlError)
+    if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
   } else {
     if (
       !p.computerId ||
@@ -149,8 +150,6 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
-  if (p.computerId !== undefined)
-    throw new RpcError('ImmutableField', 'Repo computerId is immutable')
   const orm = db(ctx)
   const current = await getRow(orm, 'repos', p.id)
   if (!current) objectNotFound('repo', p.id)
@@ -158,9 +157,10 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   const targetLocalPath =
     p.localPath === undefined ? (current.localPath as string | null) : p.localPath
   const targetGitUrl = p.gitUrl === undefined ? (current.gitUrl as string | null) : p.gitUrl
+  const targetComputerId = p.computerId === undefined ? (current.computerId as number | null) : p.computerId
   if (targetType === 'local_path') {
     if (
-      !current.computerId ||
+      !targetComputerId ||
       !targetLocalPath ||
       (!isAbsolute(targetLocalPath) && !targetLocalPath.startsWith('~/')) ||
       targetGitUrl
@@ -176,6 +176,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       if (urlError) throw new RpcError('InvalidParams', urlError)
     }
   }
+  if (targetComputerId !== null) await assertComputer(orm, targetComputerId)
   const validatedCredentialIds =
     p.credentialIds === undefined ? undefined : await credentialIds(orm, p.credentialIds)
   const [updated] = await orm
@@ -185,6 +186,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       ...(p.repoType !== undefined ? { repoType: p.repoType } : {}),
       ...(p.localPath !== undefined ? { localPath: p.localPath } : {}),
       ...(p.gitUrl !== undefined ? { gitUrl: p.gitUrl } : {}),
+      ...(p.computerId !== undefined ? { computerId: p.computerId } : {}),
       ...(p.branch !== undefined ? { branch: p.branch ?? 'main' } : {}),
       ...(p.description !== undefined ? { description: p.description } : {}),
       ...(p.subdirectory !== undefined ? { subdirectory: p.subdirectory } : {}),

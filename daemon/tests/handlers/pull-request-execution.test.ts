@@ -7,6 +7,8 @@ function operations() {
   return {
     view: vi.fn(async () => ({ title: 'PR', state: 'open' })),
     merge: vi.fn(async () => ({ outcome: 'merged' as const })),
+    viewGlobal: vi.fn(async () => ({ title: 'PR', state: 'open' })),
+    mergeGlobal: vi.fn(async () => ({ outcome: 'merged' as const })),
   }
 }
 
@@ -32,4 +34,18 @@ describe('daemon pull request execution handlers', () => {
       }
     },
   )
+
+  it('routes requests without sessionId to global handlers', async () => {
+    const ops = operations()
+    const handlers = createPullRequestExecutionHandlers(ops)
+    await expect(handlers.view(ctx, { url: 'https://github.com/acme/repo/pull/7' })).resolves.toEqual({
+      title: 'PR',
+      state: 'open',
+    })
+    await expect(handlers.merge(ctx, { url: 'https://github.com/acme/repo/pull/7' })).resolves.toEqual({
+      outcome: 'merged',
+    })
+    expect(ops.viewGlobal).toHaveBeenCalledWith('https://github.com/acme/repo/pull/7')
+    expect(ops.mergeGlobal).toHaveBeenCalledWith('https://github.com/acme/repo/pull/7')
+  })
 })

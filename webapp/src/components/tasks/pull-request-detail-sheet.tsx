@@ -86,14 +86,6 @@ export function PullRequestDetailSheet({
 
   const load = useCallback(async () => {
     if (!link || loadingRef.current) return
-    if (!executorSessionId) {
-      setError({
-        title: '没有唯一的执行者 Session',
-        guidance: 'PR 操作需要一个未结束的执行者 Session。',
-        diagnostic: null,
-      })
-      return
-    }
     const client = getClient()
     if (!client) {
       setError({ title: '未连接 Server', guidance: '请先恢复 Server 连接。', diagnostic: null })
@@ -119,7 +111,7 @@ export function PullRequestDetailSheet({
       loadingRef.current = false
       setLoading(false)
     }
-  }, [executorSessionId, link, taskId])
+  }, [link, taskId])
 
   useEffect(() => {
     if (open && link) {

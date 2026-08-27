@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { parse, type Register, stamp } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
-import { computers, pullRequests, sessions, taskEvents, tasks } from './db/schema.js'
+import { computers, pullRequests, repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { mergeResult, pullRequestSnapshot, type Ref, resolveUrl } from './pull-request-contract.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -40,6 +40,41 @@ async function target(ctx: Parameters<RpcHandler>[0], taskId: number) {
   if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
   if (!row.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
   return { task, sessionId: row.id, endpoint: row.daemonEndpoint }
+}
+
+async function repoTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
+  const [row] = await ctx.deps.db.orm
+    .select({
+      task: tasks,
+      computerId: repos.computerId,
+      daemonEndpoint: computers.daemonEndpoint,
+      deletedAt: computers.deletedAt,
+    })
+    .from(tasks)
+    .innerJoin(repos, eq(repos.id, tasks.repoId))
+    .leftJoin(computers, eq(computers.id, repos.computerId))
+    .where(eq(tasks.id, taskId))
+  if (!row) throw new RpcError('ObjectNotFound', 'task not found', { objectType: 'task', objectId: String(taskId) })
+  if (row.computerId === null || row.daemonEndpoint === null)
+    throw new RpcError('ComputerOffline', 'Repository has no available Computer')
+  if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
+  return { task: row.task, endpoint: row.daemonEndpoint, sessionId: undefined as number | undefined }
+}
+
+async function callerTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
+  if (!ctx.sessionContext) return undefined
+  let value: unknown
+  try { value = JSON.parse(Buffer.from(ctx.sessionContext, 'base64url').toString()) } catch { return undefined }
+  const parsed = z.object({ sessionId: z.number().int().positive() }).safeParse(value)
+  if (!parsed.success) return undefined
+  const [row] = await ctx.deps.db.orm
+    .select({ task: tasks, daemonEndpoint: computers.daemonEndpoint, deletedAt: computers.deletedAt })
+    .from(sessions)
+    .innerJoin(computers, eq(computers.id, sessions.computerId))
+    .innerJoin(tasks, eq(tasks.id, taskId))
+    .where(eq(sessions.id, parsed.data.sessionId))
+  if (!row || row.deletedAt !== null || !row.daemonEndpoint) return undefined
+  return { task: row.task, endpoint: row.daemonEndpoint, sessionId: parsed.data.sessionId }
 }
 
 async function daemonCall<T>(
@@ -185,12 +220,12 @@ async function mayMerge(
 const view: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ taskId: z.number().int().positive(), url: z.url() }).strict(), raw)
   const ref = resolveUrl(p.url)
-  const current = await target(ctx, p.taskId)
+  const current = (await callerTarget(ctx, p.taskId)) ?? (await repoTarget(ctx, p.taskId).catch(async () => target(ctx, p.taskId)))
   const result = await daemonCall(
     ctx,
     current.endpoint,
     'pullRequest/view',
-    { sessionId: current.sessionId, url: ref.canonicalUrl },
+    { ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }), url: ref.canonicalUrl },
     pullRequestSnapshot,
   )
   return upsert(ctx, ref, result)
@@ -199,12 +234,12 @@ const view: RpcHandler = async (ctx, raw) => {
 const merge: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ taskId: z.number().int().positive(), url: z.url() }).strict(), raw)
   const ref = resolveUrl(p.url)
-  const firstTarget = await target(ctx, p.taskId)
+  const firstTarget = (await callerTarget(ctx, p.taskId)) ?? (await repoTarget(ctx, p.taskId).catch(async () => target(ctx, p.taskId)))
   const before = await daemonCall(
     ctx,
     firstTarget.endpoint,
     'pullRequest/view',
-    { sessionId: firstTarget.sessionId, url: ref.canonicalUrl },
+    { ...(firstTarget.sessionId === undefined ? {} : { sessionId: firstTarget.sessionId }), url: ref.canonicalUrl },
     pullRequestSnapshot,
   )
   await upsert(ctx, ref, before)
@@ -218,12 +253,12 @@ const merge: RpcHandler = async (ctx, raw) => {
       snapshot: snapshotDto(before, stamp()),
     }
 
-  const current = await target(ctx, p.taskId)
+  const current = firstTarget
   const executed = await daemonCall(
     ctx,
     current.endpoint,
     'pullRequest/merge',
-    { sessionId: current.sessionId, url: ref.canonicalUrl },
+    { ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }), url: ref.canonicalUrl },
     mergeResult,
     PR_MERGE_DAEMON_TIMEOUT_MS,
   )
@@ -231,7 +266,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     ctx,
     current.endpoint,
     'pullRequest/view',
-    { sessionId: current.sessionId, url: ref.canonicalUrl },
+    { ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }), url: ref.canonicalUrl },
     pullRequestSnapshot,
   )
   const stored = await upsert(ctx, ref, after)
