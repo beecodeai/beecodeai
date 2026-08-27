@@ -205,6 +205,39 @@ describe('Pi Worker adapter', () => {
     )
     expect(mocks.createAgentSession).not.toHaveBeenCalled()
   })
+  it.each([
+    {
+      provider: 'anthropic',
+      providerEnv: {
+        ANTHROPIC_API_KEY: 'secret',
+        ANTHROPIC_BASE_URL: 'https://anthropic.example',
+      },
+      expectedApi: 'anthropic-messages',
+    },
+    {
+      provider: 'openai',
+      providerEnv: {
+        OPENAI_API_KEY: 'secret',
+        OPENAI_BASE_URL: 'https://openai.example/v1',
+      },
+      expectedApi: 'openai-completions',
+    },
+  ])('registers $provider with $expectedApi', async ({ provider, providerEnv, expectedApi }) => {
+    await createPiWorkerSession(
+      config({
+        provider,
+        modelId: 'test-model',
+        providerEnv,
+      }),
+    )
+
+    expect(mocks.modelRuntime.registerProvider).toHaveBeenCalledWith(
+      provider,
+      expect.objectContaining({
+        models: [expect.objectContaining({ api: expectedApi })],
+      }),
+    )
+  })
 })
 
 describe('Pi Worker resume failure classification', () => {

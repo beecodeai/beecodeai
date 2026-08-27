@@ -44,13 +44,14 @@ export async function createPiWorkerSession(
       refreshOnCreate: false,
     })
     await modelRuntime.setRuntimeApiKey(config.provider, material.apiKey)
+    const api = config.provider === 'anthropic' ? 'anthropic-messages' : 'openai-completions'
     modelRuntime.registerProvider(config.provider, {
       baseUrl: material.baseUrl,
       models: [
         {
           id: config.modelId,
           name: config.modelId,
-          api: 'openai-completions',
+          api,
           baseUrl: material.baseUrl,
           reasoning: true,
           input: ['text', 'image'],
