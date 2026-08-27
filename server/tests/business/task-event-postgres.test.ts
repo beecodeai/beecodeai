@@ -70,7 +70,7 @@ describe('PostgreSQL task event transaction', () => {
 
     const emitted = await publisher.transaction(orm, (tx, changes) =>
       triggerRecurringTask(tx, changes, 1, Date.UTC(2026, 0, 2), {
-        type: 'human',
+        type: 'system',
         id: null,
         taskId: null,
       }),
