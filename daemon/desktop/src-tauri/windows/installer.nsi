@@ -20,7 +20,9 @@
 Name "BeeCodeAI"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\BeeCodeAI"
-RequestExecutionLevel user
+; Firewall rules for the daemon's inbound callback require an elevated
+; installer. Keep the application itself per-user under %LOCALAPPDATA%.
+RequestExecutionLevel admin
 Unicode True
 Var installFailure
 Var snapshotReady

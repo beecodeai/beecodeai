@@ -19,6 +19,8 @@ $taskEnabled = Join-Path $previous 'daemon-enabled.txt'
 $desktopState = Join-Path $previous 'desktop-state.txt'
 $installationState = Join-Path $previous 'installation-state.txt'
 $registryState = Join-Path $previous 'registry-state.json'
+$firewallState = Join-Path $previous 'firewall-state.json'
+$firewallCreated = Join-Path $previous 'firewall-created.txt'
 $shortcutState = Join-Path $previous 'shortcut.lnk'
 $uninstallerState = Join-Path $previous 'uninstall.exe'
 $transactionState = Join-Path $previous 'installer-transaction.ps1'
@@ -28,6 +30,48 @@ $uninstaller = Join-Path $Root 'uninstall.exe'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'BeeCodeAI.lnk'
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $arpPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI'
+
+function Get-BeeCodeAiFirewallRules {
+  $daemonPath = [IO.Path]::GetFullPath($daemon)
+  foreach ($rule in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {
+    foreach ($filter in @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)) {
+      if ([string]$filter.Program -and [IO.Path]::GetFullPath([string]$filter.Program) -ieq $daemonPath) {
+        [pscustomobject]@{ rule = $rule; filter = $filter }
+        break
+      }
+    }
+  }
+}
+
+function Configure-Firewall {
+  $matches = @(Get-BeeCodeAiFirewallRules)
+  if ($matches.Count -eq 0) {
+    New-NetFirewallRule -Name 'BeeCodeAI-Daemon-Inbound-TCP' -DisplayName 'BeeCodeAI Daemon' -Direction Inbound -Program $daemon -Protocol TCP -LocalPort 9690 -Action Allow -Enabled True -Profile Private,Public -ErrorAction Stop | Out-Null
+    Set-Content -LiteralPath $firewallCreated -Value 'True' -Encoding ASCII
+    return
+  }
+  foreach ($match in $matches) {
+    Set-NetFirewallRule -Name ([string]$match.rule.Name) -Action Allow -Enabled True -ErrorAction Stop
+  }
+  Set-Content -LiteralPath $firewallCreated -Value 'False' -Encoding ASCII
+}
+
+function Restore-Firewall {
+  if ((Test-Path -LiteralPath $firewallCreated -PathType Leaf) -and ((Get-Content -Raw -LiteralPath $firewallCreated).Trim() -eq 'True')) {
+    Remove-NetFirewallRule -Name 'BeeCodeAI-Daemon-Inbound-TCP' -ErrorAction SilentlyContinue
+  }
+  if (Test-Path -LiteralPath $firewallState -PathType Leaf) {
+    foreach ($item in @(Get-Content -Raw -LiteralPath $firewallState | ConvertFrom-Json)) {
+      Set-NetFirewallRule -Name ([string]$item.name) -Action ([string]$item.action) -ErrorAction SilentlyContinue
+    }
+  }
+}
+
+function Remove-Firewall {
+  foreach ($match in @(Get-BeeCodeAiFirewallRules)) {
+    Remove-NetFirewallRule -Name ([string]$match.rule.Name) -ErrorAction SilentlyContinue
+  }
+}
 
 function Get-Task {
   Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -210,6 +254,10 @@ switch ($Phase) {
     [string]$hadInstallation | Set-Content -LiteralPath (Join-Path $staging 'installation-state.txt') -Encoding UTF8
     [string](Get-DesktopRunning) | Set-Content -LiteralPath (Join-Path $staging 'desktop-state.txt') -Encoding UTF8
     Save-RegistryState (Join-Path $staging 'registry-state.json')
+    $firewallSnapshot = @(Get-BeeCodeAiFirewallRules | ForEach-Object {
+      [ordered]@{ name = [string]$_.rule.Name; action = [string]$_.rule.Action }
+    })
+    $firewallSnapshot | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $staging 'firewall-state.json') -Encoding UTF8
     New-Item -ItemType File -Path (Join-Path $staging 'complete.marker') -Force | Out-Null
     if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
     if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $backup }
@@ -228,6 +276,7 @@ switch ($Phase) {
   }
   'register' {
     Register-TaskIfMissing
+    Configure-Firewall
   }
   'validate' {
     if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { throw 'Installed daemon executable is missing' }
@@ -279,6 +328,7 @@ switch ($Phase) {
   'rollback' {
     if (-not (Test-Path -LiteralPath $complete -PathType Leaf)) { throw 'BeeCodeAI rollback snapshot is incomplete' }
     Restore-InstallationState
+    Restore-Firewall
     if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
   }
@@ -293,5 +343,6 @@ switch ($Phase) {
     }
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     if ($null -ne (Get-Task)) { throw 'BeeCodeAI task could not be unregistered' }
+    Remove-Firewall
   }
 }

@@ -48,10 +48,18 @@ function Assert-Installed([string]$buildId) {
 
 function Assert-Uninstalled([string]$markerName, [string]$markerValue) {
   $root = Join-Path $env:LOCALAPPDATA 'BeeCodeAI'
+  $daemon = Join-Path $root 'beecodeai.exe'
   if (Test-Path -LiteralPath $root) { throw 'BeeCodeAI installation root remains after uninstall' }
   if ($null -ne (Get-TaskOrNull)) { throw 'Scheduled Task remains after uninstall' }
   if ((Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name BeeCodeAI -ErrorAction SilentlyContinue)) { throw 'Run entry remains after uninstall' }
   if (Test-Path -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI') { throw 'ARP entry remains after uninstall' }
+  foreach ($rule in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {
+    foreach ($filter in @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)) {
+      if ([string]$filter.Program -and [IO.Path]::GetFullPath([string]$filter.Program) -ieq [IO.Path]::GetFullPath($daemon)) {
+        throw 'BeeCodeAI firewall rule remains after uninstall'
+      }
+    }
+  }
   $marker = Join-Path (Join-Path $env:USERPROFILE '.beecodeai-v6') $markerName
   if (-not (Test-Path -LiteralPath $marker) -or (Get-Content -Raw -LiteralPath $marker).Trim() -ne $markerValue) { throw 'Acceptance data marker was not preserved' }
   Remove-Item -LiteralPath $marker -Force
