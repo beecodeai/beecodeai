@@ -6,6 +6,15 @@ const DEFAULT_TIMEOUT_MS = 15_000
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024
 
 export const CCUSAGE_VERSION = 'external'
+export const CCUSAGE_SOURCES = [
+  'claude',
+  'codex',
+  'opencode',
+  'goose',
+  'pi',
+  'qwen',
+  'kimi',
+] as const
 
 type ExecuteCommand = (command: string, args: string[], timeoutMs: number) => Promise<string>
 

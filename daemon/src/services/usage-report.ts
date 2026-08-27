@@ -47,7 +47,7 @@ export async function generateUsageReport(
   const sources: UsageSourceReport[] = []
   const normalizedSessions: NormalizedSession[] = []
 
-  for (const source of ['claude', 'codex'] as const) {
+  for (const source of dependencies.sources ?? ['claude', 'codex']) {
     try {
       const dailyRaw = await dependencies.runCommand(source, 'daily', range)
       const sessionRaw = await dependencies.runCommand(source, 'session', range)
@@ -135,9 +135,23 @@ function normalizeSource(
       totals: dailyReport.totals ? toTokenUsage(dailyReport.totals) : { ...EMPTY_USAGE },
       daily: dailyReport.daily.map((row) => ({ date: row.date, ...toTokenUsage(row) })),
       models: aggregateModels(
-        dailyReport.daily.flatMap((row) =>
-          Object.entries(row.models).map(([model, usage]) => ({ model, ...toTokenUsage(usage) })),
-        ),
+        dailyReport.daily.flatMap((row) => [
+          ...Object.entries(row.models).map(([model, usage]) => ({
+            model,
+            ...toTokenUsage(usage),
+          })),
+          ...row.modelBreakdowns.map((model) => ({
+            model: model.modelName,
+            ...toTokenUsage({
+              ...model,
+              totalTokens:
+                model.inputTokens +
+                model.outputTokens +
+                model.cacheReadTokens +
+                model.cacheCreationTokens,
+            }),
+          })),
+        ]),
       ),
     },
     sessions,
@@ -206,7 +220,9 @@ function attributeSessions(
   for (const usage of usageSessions) {
     const externalId =
       usage.source === 'codex' ? extractCodexThreadId(usage.sessionId) : usage.sessionId
-    const session = sessionByRuntimeId.get(`${usage.source}\u0000${externalId}`)
+    const runtimeType =
+      usage.source === 'qwen' ? 'qwencode' : usage.source === 'kimi' ? 'kimicode' : usage.source
+    const session = sessionByRuntimeId.get(`${runtimeType}\u0000${externalId}`)
     if (!session) continue
 
     matchedSessions += 1

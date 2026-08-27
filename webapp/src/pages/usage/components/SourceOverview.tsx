@@ -7,7 +7,15 @@ interface SourceOverviewProps {
 }
 
 const SourceCard: FC<{ source: UsageSourceReport }> = ({ source }) => {
-  const label = source.source === 'claude' ? 'Claude' : 'Codex'
+  const label = {
+    claude: 'Claude Code',
+    codex: 'Codex',
+    opencode: 'OpenCode',
+    goose: 'Goose',
+    pi: 'Pi',
+    qwen: 'Qwen Code',
+    kimi: 'Kimi Code',
+  }[source.source]
   if (source.status === 'unavailable') {
     return (
       <div className="rounded-xl border border-border bg-background p-4 shadow-sm">

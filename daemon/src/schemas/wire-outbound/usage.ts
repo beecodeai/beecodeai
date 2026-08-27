@@ -9,7 +9,7 @@ export const TokenUsageSchema = z.object({
   cacheHitRate: z.number().min(0).max(1).nullable(),
 })
 
-const UsageSourceSchema = z.enum(['claude', 'codex'])
+const UsageSourceSchema = z.enum(['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi'])
 
 export const UsageSourceReportSchema = z.discriminatedUnion('status', [
   z.object({

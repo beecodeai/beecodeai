@@ -61,7 +61,7 @@ export interface UsageSessionBinding {
   id: number
   taskId: number
   agentId: number
-  runtimeType: 'claude' | 'codex'
+  runtimeType: string
   runtimeSessionId: string
 }
 
@@ -79,7 +79,15 @@ export function listUsageSessionBindings(db: DrizzleDb): UsageSessionBinding[] {
       and(
         isNotNull(sessionCheckpoints.taskId),
         isNotNull(sessionCheckpoints.agentId),
-        inArray(sessionCheckpoints.runtimeType, ['claude', 'codex']),
+        inArray(sessionCheckpoints.runtimeType, [
+          'claude',
+          'codex',
+          'opencode',
+          'goose',
+          'pi',
+          'qwencode',
+          'kimicode',
+        ]),
         isNotNull(sessionCheckpoints.runtimeSessionId),
       ),
     )
