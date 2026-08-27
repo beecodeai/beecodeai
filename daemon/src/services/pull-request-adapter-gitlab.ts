@@ -45,7 +45,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     const sourceBranch = requiredString(gitlab.source_branch, 'GitLab source_branch')
     const sourceSha = requiredString(gitlab.sha, 'GitLab sha')
     const targetBranch = requiredString(gitlab.target_branch, 'GitLab target_branch')
-    const updatedAt = requiredTimestamp(gitlab.updatedAt, 'GitLab updatedAt')
+    const updatedAt = requiredTimestamp(gitlab.updated_at, 'GitLab updated_at')
     const hasConflicts = requiredBoolean(gitlab.has_conflicts, 'GitLab has_conflicts')
     const decision = gitlabDecision(gitlab.detailed_merge_status, hasConflicts, state, isDraft)
     const behind = nonNegativeInteger(gitlab.diverged_commits_count)
