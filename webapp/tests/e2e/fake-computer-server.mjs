@@ -133,6 +133,13 @@ const visualSessions = [
   desiredEndedAt: desiredState === 'ended' ? 2000 + index : null,
 }))
 
+const recurringVisualSession = {
+  ...visualSessions[0],
+  id: 283,
+  taskId: 83,
+  lastStatus: 'turn_running',
+}
+
 const gooseMessageEvents = [
   {
     type: 'UserPrompt',
@@ -251,12 +258,50 @@ function visualTask() {
     pausedAgentIds: [],
     executorAgentId: 101,
     reviewerAgentId: 102,
-    workflowStage: 'developing',
-    privilegedMode: false,
+    workflowStage: 'reviewing',
+    privilegedMode: true,
+    autoFollowUpEnabled: true,
     lastEventId: null,
     createdAt: 1,
     updatedAt: 1,
     closedAt: null,
+  }
+}
+
+function recurringWaitingTask() {
+  return {
+    id: 82,
+    repoId: 91,
+    title: '每日需求整理',
+    status: 'open',
+    agentIds: [],
+    pausedAgentIds: [],
+    executorAgentId: null,
+    reviewerAgentId: null,
+    workflowStage: 'discussing',
+    privilegedMode: true,
+    autoFollowUpEnabled: true,
+    lastEventId: null,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    closedAt: null,
+    isRecurring: true,
+    recurrenceRule: 'FREQ=DAILY',
+    dtstart: Date.now(),
+    recurringAgentIds: [101],
+  }
+}
+
+function recurringRunningTask() {
+  return {
+    ...recurringWaitingTask(),
+    id: 83,
+    title: '每周质量巡检',
+    agentIds: [101],
+    executorAgentId: 101,
+    workflowStage: 'developing',
+    privilegedMode: false,
+    recurrenceRule: 'FREQ=WEEKLY',
   }
 }
 
@@ -808,7 +853,9 @@ const server = http
       })
     }
     if (sessionVisuals && req.url === '/api/task/list') {
-      return send(res, 200, { items: [visualTask()] })
+      return send(res, 200, {
+        items: [visualTask(), recurringWaitingTask(), recurringRunningTask()],
+      })
     }
     if (taskSession && req.url === '/api/task/list') {
       return send(res, 200, {
@@ -902,7 +949,13 @@ const server = http
       })
     }
     if (sessionVisuals && req.url === '/api/task/get') {
-      return send(res, 200, visualTask())
+      const task =
+        params.id === 82
+          ? recurringWaitingTask()
+          : params.id === 83
+            ? recurringRunningTask()
+            : visualTask()
+      return send(res, 200, task)
     }
     if (taskSession && req.url === '/api/task/get') {
       const local = params.id === 32
@@ -975,7 +1028,13 @@ const server = http
       })
     if (acceptance && req.url === '/api/session/list') return send(res, 200, { items: [] })
     if (sessionVisuals && req.url === '/api/session/list') {
-      return send(res, 200, { items: visualSessions })
+      return send(res, 200, {
+        items: params.taskId
+          ? params.taskId === 83
+            ? [recurringVisualSession]
+            : visualSessions
+          : [...visualSessions, recurringVisualSession],
+      })
     }
     if (taskSession && req.url === '/api/session/list')
       return send(res, 200, {
@@ -1011,7 +1070,9 @@ const server = http
         desiredEndedAt: null,
       })
     if (sessionVisuals && req.url === '/api/session/get') {
-      const session = visualSessions.find((item) => item.id === params.id)
+      const session = [...visualSessions, recurringVisualSession].find(
+        (item) => item.id === params.sessionId,
+      )
       return session
         ? send(res, 200, session)
         : send(res, 404, { code: 'SessionNotFound', message: 'not found' })

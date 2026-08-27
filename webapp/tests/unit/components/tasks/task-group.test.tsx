@@ -13,6 +13,9 @@ function makeTask(id: string, title: string): TaskConfig {
     title,
     status: 'open',
     agentIds: [],
+    workflowStage: 'discussing',
+    privilegedMode: false,
+    autoFollowUpEnabled: false,
     lastEventId: null,
     parentId: null,
     relatedIds: [],
@@ -35,7 +38,6 @@ describe('TaskGroup', () => {
         tasks={[makeTask('i1', 'Task 1'), makeTask('i2', 'Task 2')]}
         defaultOpen
         isUnread={() => false}
-        commentPreviews={() => null}
         onClickTask={() => {}}
       />,
     )
@@ -52,7 +54,6 @@ describe('TaskGroup', () => {
         tasks={[makeTask('i1', 'Task 1'), makeTask('i2', 'Task 2')]}
         defaultOpen
         isUnread={() => false}
-        commentPreviews={() => null}
         onClickTask={() => {}}
       />,
     )
@@ -69,7 +70,6 @@ describe('TaskGroup', () => {
         tasks={[makeTask('i1', 'Task 1'), makeTask('i2', 'Task 2')]}
         defaultOpen
         isUnread={() => false}
-        commentPreviews={() => null}
         onClickTask={() => {}}
       />,
     )
@@ -91,7 +91,6 @@ describe('TaskGroup', () => {
           tasks={[makeTask('task-qa', 'BPR 5 APK 验收')]}
           defaultOpen
           isUnread={() => false}
-          commentPreviews={() => null}
           onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
         />
       )
@@ -118,7 +117,6 @@ describe('TaskGroup', () => {
         tasks={[]}
         defaultOpen={false}
         isUnread={() => false}
-        commentPreviews={() => null}
         onClickTask={() => {}}
       />,
     )
