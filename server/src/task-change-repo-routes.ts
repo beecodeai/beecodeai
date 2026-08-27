@@ -183,14 +183,14 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
     .where(eq(repos.id, input.repoId))
     .limit(1)
   if (!target || target.repoType === 'systemTest') objectNotFound('repo', input.repoId)
-  if (target.repoType === 'local_path')
-    await ctx.deps.db.orm.transaction((tx) =>
-      validateRunnableAgents(tx, target, current.recurringAgentIds),
-    )
   const author = await resolveRequestAuthor(ctx)
   if (author.type === 'agent' && !(await isPrivilegedExecutor(ctx.deps.db.orm, author)))
     throw new RpcError('PermissionDenied', 'Changing Task Repo requires privileged executor')
   if (current.repoId === input.repoId) return { task: taskRow(current), resetRequired: false }
+  if (target.repoType === 'local_path')
+    await ctx.deps.db.orm.transaction((tx) =>
+      validateRunnableAgents(tx, target, current.recurringAgentIds),
+    )
   if ((await requiresReset(ctx.deps.db.orm, current)) && input.confirmReset !== true)
     return { task: taskRow(current), resetRequired: true }
 

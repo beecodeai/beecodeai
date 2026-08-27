@@ -72,7 +72,7 @@ describe('canonical applied agent changes', () => {
     expect(applyAgentChanges(resumed.task, removed.changes)).toEqual(removed.task)
     expect(() =>
       planAgentChanges(resumed.task, [{ action: 'remove_agent', agentId: 'a' }]),
-    ).toThrow(/RoleHandoffRequired/)
+    ).toThrow(/移除职责成员/)
   })
 
   it('drops no-op retries without producing an empty business event', () => {
@@ -86,6 +86,24 @@ describe('canonical applied agent changes', () => {
       changes: [],
       task: before,
     })
+  })
+
+  it('normalizes assigning a paused member to resume and rejects nonmember pause/resume', () => {
+    const paused: TaskAgentSnapshot = {
+      agentIds: [],
+      pausedAgentIds: ['a'],
+      executorAgentId: 'a',
+      reviewerAgentId: 'a',
+    }
+    expect(planAgentChanges(paused, [{ action: 'assign_agent', agentId: 'a' }]).changes).toEqual([
+      { action: 'resume_agent', agentId: 'a', fromStatus: 'paused', toStatus: 'active' },
+    ])
+    expect(() => planAgentChanges(empty, [{ action: 'pause_agent', agentId: 'a' }])).toThrow(
+      /不是当前成员/,
+    )
+    expect(() => planAgentChanges(empty, [{ action: 'resume_agent', agentId: 'a' }])).toThrow(
+      /不是当前成员/,
+    )
   })
 })
 

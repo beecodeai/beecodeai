@@ -142,7 +142,7 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {
   await target.client.query(`
-    INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (1,1,'T','D','open',true,'FREQ=DAILY',900000,1000000,'[1]'::jsonb,'[1]'::jsonb,'[2]'::jsonb,1,'[3]'::jsonb,'[1]'::jsonb,1,1);
+    INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (1,1,'T','[credential](mention://credential/3) [repo](mention://repo/1)','open',true,'FREQ=DAILY',900000,1000000,'[1]'::jsonb,'[1]'::jsonb,'[2]'::jsonb,1,'[99]'::jsonb,'[99]'::jsonb,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
   `)
   await target.syncIdentities()
@@ -161,12 +161,12 @@ it('closing a recurring instance atomically creates and links an empty next inst
   })
   expect(
     await target.one(
-      'SELECT "title","description","isRecurring","recurrenceRule","dtstart"::float8 AS "dtstart","nextRunAt"::float8 AS "nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","relatedIds" FROM "tasks" WHERE "id"=$1',
+      'SELECT "title","description","isRecurring","recurrenceRule","dtstart"::float8 AS "dtstart","nextRunAt"::float8 AS "nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","relatedIds","workflowStage" FROM "tasks" WHERE "id"=$1',
       [nextId],
     ),
   ).toEqual({
     title: 'T',
-    description: 'D',
+    description: '[credential](mention://credential/3) [repo](mention://repo/1)',
     isRecurring: true,
     recurrenceRule: 'FREQ=DAILY',
     dtstart: 900000,
@@ -175,9 +175,10 @@ it('closing a recurring instance atomically creates and links an empty next inst
     agentIds: [],
     pausedAgentIds: [],
     executorAgentId: null,
-    credentialIds: [],
-    referencedRepoIds: [],
+    credentialIds: [3],
+    referencedRepoIds: [1],
     relatedIds: [1],
+    workflowStage: 'developing',
   })
   expect(
     await target.one('SELECT count(*)::int AS n FROM "sessions" WHERE "taskId"=$1', [nextId]),
