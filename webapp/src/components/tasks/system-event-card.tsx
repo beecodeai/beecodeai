@@ -81,12 +81,11 @@ function formatEventText(
       return `关联了 Task ${getTaskReference(event.relatedTaskId)}`
     case 'task_triggered':
       return '触发了任务'
-    case 'auto_follow_up':
-      return '自动跟进'
     case 'pull_request_merged':
       return 'PR/MR 合并成功'
     case 'task_created':
     case 'comment':
+    case 'auto_follow_up':
       return null
     default:
       return assertNever(event)

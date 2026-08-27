@@ -87,12 +87,13 @@ export function TaskDisplayItemContent({
       </div>
     )
   }
-  if (item.type === 'comment') {
+  if (item.type === 'comment' || item.type === 'auto_follow_up') {
+    const comment = item.type === 'comment' ? item : { ...item, type: 'comment' as const }
     return (
       <div className="px-3 py-2 comment-card-container">
         <CommentCard
-          comment={item}
-          agentName={item.authorId === null ? undefined : getAgentName(item.authorId)}
+          comment={comment}
+          agentName={comment.authorId === null ? undefined : getAgentName(comment.authorId)}
           onMentionClick={onMentionClick}
           onRetry={onRetry}
           expanded={expanded}
