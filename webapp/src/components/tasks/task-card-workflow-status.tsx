@@ -12,10 +12,6 @@ export function TaskCardWorkflowStatus({ task }: TaskCardWorkflowStatusProps) {
 
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-[12px] leading-none">
-      <span className="inline-flex items-center gap-1 font-medium text-slate-500">
-        <WorkflowStageIcon stage={task.workflowStage} size={12} strokeWidth={2.25} />
-        {stageLabel}
-      </span>
       {task.privilegedMode && (
         <span
           className="inline-flex text-amber-600"
@@ -36,6 +32,10 @@ export function TaskCardWorkflowStatus({ task }: TaskCardWorkflowStatusProps) {
           <BellRing size={13} strokeWidth={2.25} aria-hidden="true" />
         </span>
       )}
+      <span className="inline-flex items-center gap-1 font-medium text-slate-500">
+        <WorkflowStageIcon stage={task.workflowStage} size={14} strokeWidth={2.25} />
+        {stageLabel}
+      </span>
     </span>
   )
 }

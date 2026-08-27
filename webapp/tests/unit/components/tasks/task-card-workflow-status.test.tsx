@@ -33,4 +33,23 @@ describe('TaskCardWorkflowStatus', () => {
     expect(screen.getByLabelText('特权模式已开启')).toBeVisible()
     expect(screen.getByLabelText('自动跟进已开启')).toBeVisible()
   })
+
+  it('keeps the workflow stage after the optional status icons', () => {
+    render(
+      <TaskCardWorkflowStatus
+        task={{ workflowStage: 'developing', privilegedMode: true, autoFollowUpEnabled: true }}
+      />,
+    )
+
+    const stage = screen.getByText('实施')
+    const privilege = screen.getByLabelText('特权模式已开启')
+    const autoFollowUp = screen.getByLabelText('自动跟进已开启')
+
+    expect(privilege.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(autoFollowUp.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
 })

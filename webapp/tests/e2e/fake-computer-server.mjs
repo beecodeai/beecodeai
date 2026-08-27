@@ -305,6 +305,22 @@ function recurringRunningTask() {
   }
 }
 
+function regularNoAgentTask() {
+  return {
+    ...visualTask(),
+    id: 84,
+    title: '暂无 Agent 的待办任务',
+    agentIds: [],
+    executorAgentId: null,
+    reviewerAgentId: null,
+    workflowStage: 'discussing',
+    privilegedMode: false,
+    autoFollowUpEnabled: false,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = ''
@@ -854,7 +870,7 @@ const server = http
     }
     if (sessionVisuals && req.url === '/api/task/list') {
       return send(res, 200, {
-        items: [visualTask(), recurringWaitingTask(), recurringRunningTask()],
+        items: [visualTask(), recurringWaitingTask(), recurringRunningTask(), regularNoAgentTask()],
       })
     }
     if (taskSession && req.url === '/api/task/list') {
@@ -954,7 +970,9 @@ const server = http
           ? recurringWaitingTask()
           : params.id === 83
             ? recurringRunningTask()
-            : visualTask()
+            : params.id === 84
+              ? regularNoAgentTask()
+              : visualTask()
       return send(res, 200, task)
     }
     if (taskSession && req.url === '/api/task/get') {
