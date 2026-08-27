@@ -508,42 +508,6 @@ describe('central business HTTP API', () => {
       executorAgentId: null,
       reviewerAgentId: null,
     })
-    const retried = await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'remove_agent', agentId: 1 }],
-    })
-    expect(retried.response.status).toBe(200)
-    const invalidPause = await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'pause_agent', agentId: 1 }],
-    })
-    expect(invalidPause.response.status).toBe(400)
-    expect(invalidPause.body.code).toBe('InvalidParams')
-  })
-
-  it('does not treat hidden recurring defaults on an ordinary Task as Agent usage', async () => {
-    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-    const agent = (
-      await rpc('agent/create', {
-        name: 'Fixture agent stale recurring',
-        computerId: computer,
-        runtimeType: 'claude',
-      })
-    ).body.id as number
-    await rpc('repo/create', {
-      name: 'Fixture repo repo',
-      repoType: 'git',
-      gitUrl: 'git@example/repo.git',
-    })
-    const task = (await rpc('task/create', { repoId: 1, title: 'Ordinary' })).body
-    await target.client.query('UPDATE "tasks" SET "recurringAgentIds"=$1 WHERE "id"=$2', [
-      JSON.stringify([agent]),
-      task.id,
-    ])
-
-    const deleted = await rpc('agent/delete', { id: agent })
-    expect(deleted.response.status).toBe(200)
-    expect(deleted.body).toEqual({ deleted: true })
   })
 
   it('applies Human comment mentions before recording the comment event', async () => {
@@ -1557,55 +1521,6 @@ describe('CRUD completeness and Task copy protection', () => {
     expect((await rpc('task/copy', { id: task.id, targetRepoId: 1 })).response.status).toBe(404)
   })
 
-  it('rejects preserving a recurring Agent on an incompatible local Repo', async () => {
-    const c1 = (await rpc('computer/create', { name: 'C1' })).body.computerId as number
-    const c2 = (await rpc('computer/create', { name: 'C2' })).body.computerId as number
-    const agent = (
-      await rpc('agent/create', {
-        name: 'Recurring agent',
-        computerId: c1,
-        runtimeType: 'claude',
-      })
-    ).body.id as number
-    const source = (
-      await rpc('repo/create', {
-        name: 'Git repo',
-        repoType: 'git',
-        gitUrl: 'git@example/source.git',
-      })
-    ).body.id as number
-    const targetRepo = (
-      await rpc('repo/create', {
-        name: 'Local repo',
-        repoType: 'local_path',
-        computerId: c2,
-        localPath: '/repo',
-      })
-    ).body.id as number
-    const task = (
-      await rpc('task/create', {
-        repoId: source,
-        title: 'Recurring',
-        isRecurring: true,
-        recurringAgentIds: [agent],
-      })
-    ).body
-
-    const result = await rpc('task/changeRepo', { id: task.id, repoId: targetRepo })
-    expect(result.response.status).toBe(409)
-    expect(result.body.code).toBe('RepoComputerMismatch')
-    expect((await rpc('task/get', { id: task.id })).body.repoId).toBe(source)
-
-    const ordinary = (await rpc('task/create', { repoId: source, title: 'Ordinary' })).body
-    await target.client.query('UPDATE "tasks" SET "recurringAgentIds"=$1 WHERE "id"=$2', [
-      JSON.stringify([agent]),
-      ordinary.id,
-    ])
-    const changed = await rpc('task/changeRepo', { id: ordinary.id, repoId: targetRepo })
-    expect(changed.response.status).toBe(200)
-    expect(changed.body.task).toMatchObject({ repoId: targetRepo, isRecurring: false })
-  })
-
   it('Repo change clears execution ownership while preserving recurring configuration and Workflow', async () => {
     await rpc('repo/create', {
       name: 'Fixture repo r1',
@@ -1651,15 +1566,6 @@ describe('CRUD completeness and Task copy protection', () => {
 })
 
 it('validates recurring configuration and derives the durable next occurrence on create and update', async () => {
-  const computer = (await rpc('computer/create', { name: 'Recurring computer' })).body
-    .computerId as number
-  const agent = (
-    await rpc('agent/create', {
-      name: 'Recurring agent',
-      computerId: computer,
-      runtimeType: 'claude',
-    })
-  ).body.id as number
   const repoResult = await rpc('repo/create', {
     name: 'Recurring repo',
     repoType: 'git',
@@ -1673,11 +1579,9 @@ it('validates recurring configuration and derives the durable next occurrence on
     isRecurring: true,
     recurrenceRule: null,
     dtstart: null,
-    recurringAgentIds: [agent],
   })
   expect(manual.response.status).toBe(200)
   expect(manual.body.nextRunAt).toBeNull()
-  expect(manual.body.workflowStage).toBe('developing')
   expect(
     (
       await rpc('task/update', {
@@ -1697,7 +1601,6 @@ it('validates recurring configuration and derives the durable next occurrence on
         isRecurring: true,
         recurrenceRule: 'not-an-rrule',
         dtstart: Date.now() + 60_000,
-        recurringAgentIds: [agent],
       })
     ).body.code,
   ).toBe('InvalidParams')
@@ -1708,7 +1611,6 @@ it('validates recurring configuration and derives the durable next occurrence on
     isRecurring: true,
     recurrenceRule: 'FREQ=DAILY',
     dtstart: first,
-    recurringAgentIds: [agent],
   })
   expect(created.response.status).toBe(200)
   expect(created.body.nextRunAt).toBe(first)
@@ -1729,22 +1631,6 @@ it('validates recurring configuration and derives the durable next occurrence on
   expect(titleOnly.response.status).toBe(200)
   const ordinary = await rpc('task/update', { id: manual.body.id, isRecurring: false })
   expect(ordinary.body).toMatchObject({
-    isRecurring: false,
-    recurrenceRule: null,
-    dtstart: null,
-    recurringAgentIds: [],
-    nextRunAt: null,
-  })
-
-  const hidden = await rpc('task/create', {
-    repoId: repo,
-    title: 'ordinary ignores recurring fields',
-    isRecurring: false,
-    recurrenceRule: 'FREQ=DAILY',
-    dtstart: first,
-    recurringAgentIds: [agent],
-  })
-  expect(hidden.body).toMatchObject({
     isRecurring: false,
     recurrenceRule: null,
     dtstart: null,

@@ -1,13 +1,13 @@
 import { and, eq, inArray } from 'drizzle-orm'
+import rrule from 'rrule'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { repos, sessions, tasks } from './db/schema.js'
-import { extractMentions } from './markdown-mentions.js'
-import { nextRecurringOccurrence } from './recurrence.js'
+import { sessions, tasks } from './db/schema.js'
 import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
-import { validateRunnableAgents } from './task-agent-validation.js'
 import { type Author, lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
+
+const { RRule } = rrule
 
 export async function closeTaskAndChainRecurring(
   tx: TaskTransaction,
@@ -33,8 +33,6 @@ export async function closeTaskAndChainRecurring(
     return null
   }
 
-  const mentions = extractMentions(task.description)
-
   const [next] = await tx
     .insert(tasks)
     .values({
@@ -52,9 +50,8 @@ export async function closeTaskAndChainRecurring(
       dtstart: task.dtstart,
       recurringAgentIds: task.recurringAgentIds,
       nextRunAt: task.nextRunAt,
-      workflowStage: 'developing',
-      credentialIds: mentions.credentialIds,
-      referencedRepoIds: mentions.repoIds,
+      credentialIds: [],
+      referencedRepoIds: [],
     })
     .returning()
   if (!next) throw new Error('Recurring task insert returned no row')
@@ -114,10 +111,19 @@ export async function triggerRecurringTask(
       'Scheduled recurring Task requires recurrenceRule and dtstart',
     )
 
-  const nextRunAt =
-    task.recurrenceRule === null
-      ? null
-      : nextRecurringOccurrence(task.recurrenceRule, task.dtstart as number, at)
+  let nextRunAt: number | null = null
+  if (task.recurrenceRule !== null)
+    try {
+      nextRunAt =
+        new RRule({
+          ...RRule.parseString(task.recurrenceRule),
+          dtstart: new Date(task.dtstart as number),
+        })
+          .after(new Date(at), false)
+          ?.getTime() ?? null
+    } catch {
+      throw new RpcError('InvalidParams', 'Invalid RRULE')
+    }
   const busy =
     (
       await tx
@@ -144,11 +150,6 @@ export async function triggerRecurringTask(
     recordTaskChange(changes, 'updated', updated)
     return false
   }
-
-  const [repo] = await tx.select().from(repos).where(eq(repos.id, task.repoId)).limit(1)
-  if (!repo) throw new RpcError('ObjectNotFound', 'Repo not found')
-  await validateRunnableAgents(tx, repo, task.recurringAgentIds)
-
   const planned = planAgentChanges(
     {
       agentIds: task.agentIds,

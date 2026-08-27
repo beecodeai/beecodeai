@@ -13,7 +13,6 @@ import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-con
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefreshes } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
-import { validateRunnableAgents } from './task-agent-validation.js'
 import { type Author, lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
 
 const cleanupResponse = z.object({ status: z.enum(['cleaned', 'already-cleaned']) }).strict()
@@ -187,10 +186,6 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
   if (author.type === 'agent' && !(await isPrivilegedExecutor(ctx.deps.db.orm, author)))
     throw new RpcError('PermissionDenied', 'Changing Task Repo requires privileged executor')
   if (current.repoId === input.repoId) return { task: taskRow(current), resetRequired: false }
-  if (target.repoType === 'local_path')
-    await ctx.deps.db.orm.transaction((tx) =>
-      validateRunnableAgents(tx, target, current.isRecurring ? current.recurringAgentIds : []),
-    )
   if ((await requiresReset(ctx.deps.db.orm, current)) && input.confirmReset !== true)
     return { task: taskRow(current), resetRequired: true }
 

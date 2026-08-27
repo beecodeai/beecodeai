@@ -422,9 +422,7 @@ describe('legacy center API behavior', () => {
   it('filters task lists and projects only Markdown AST credential/repo mentions on create', async () => {
     const repo = await createGitRepo('repo')
     await target.client.query(
-      `INSERT INTO "computers" ("id","name","createdAt","updatedAt") VALUES (1,'C',1,1);
-       INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'A',1,'claude',1,1);
-       INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","credentialIds","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,'[]'::jsonb,1,1)`,
+      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","credentialIds","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,'[]'::jsonb,1,1)`,
     )
     const normal = await rpc('task/create', {
       repoId: repo.id,
@@ -446,7 +444,6 @@ describe('legacy center API behavior', () => {
       isRecurring: true,
       recurrenceRule: 'FREQ=DAILY',
       dtstart: Date.now() + 60_000,
-      recurringAgentIds: [1],
     })
     await target.client.query(
       `INSERT INTO "tasks" ("id","repoId","title","description","status","createdAt","updatedAt","isRecurring","recurringAgentIds","credentialIds","referencedRepoIds") VALUES (999,2,'Hidden','','open',1,1,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`,

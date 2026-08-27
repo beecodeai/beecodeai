@@ -13,12 +13,11 @@ import {
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { normalizeRecurringConfiguration } from './recurrence.js'
+import { recurringCursor } from './recurrence.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
-import { validateRunnableAgents } from './task-agent-validation.js'
 import { lockTaskRows, recordTaskEvent, taskEventRow } from './task-events.js'
 
 const taskCreate: RpcHandler = async (ctx, raw) => {
@@ -41,16 +40,12 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const attachmentIds = [...extractAttachmentRefs(description)]
     .map((ref) => parseAttachmentRef(ref).id)
     .sort()
-  const recurring = normalizeRecurringConfiguration({
-    isRecurring: input.isRecurring ?? false,
-    recurrenceRule: input.recurrenceRule ?? null,
-    dtstart: input.dtstart ?? null,
-    recurringAgentIds: input.recurringAgentIds ?? [],
-  })
+  const isRecurring = input.isRecurring ?? false
+  const recurrenceRule = isRecurring ? (input.recurrenceRule ?? null) : null
+  const dtstart = isRecurring ? (input.dtstart ?? null) : null
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     const [repo] = await tx.select().from(repos).where(eq(repos.id, input.repoId)).limit(1)
     if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', input.repoId)
-    await validateRunnableAgents(tx, repo, recurring.recurringAgentIds)
     const claimed =
       attachmentIds.length === 0
         ? []
@@ -76,12 +71,11 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         status: 'open',
         createdAt: at,
         updatedAt: at,
-        isRecurring: recurring.isRecurring,
-        recurrenceRule: recurring.recurrenceRule,
-        dtstart: recurring.dtstart,
-        recurringAgentIds: recurring.recurringAgentIds,
-        nextRunAt: recurring.nextRunAt,
-        workflowStage: recurring.isRecurring ? 'developing' : 'discussing',
+        isRecurring,
+        recurrenceRule,
+        dtstart,
+        recurringAgentIds: isRecurring ? [...new Set(input.recurringAgentIds ?? [])] : [],
+        nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
         credentialIds: mentions.credentialIds,
         referencedRepoIds: mentions.repoIds,
       })

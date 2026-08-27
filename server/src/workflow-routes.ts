@@ -2,13 +2,12 @@ import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, objectNotFound, parse, type Register } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { repos, tasks } from './db/schema.js'
-import { normalizeRecurringConfiguration } from './recurrence.js'
+import { tasks } from './db/schema.js'
+import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringTask } from './recurring-task.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
-import { validateRunnableAgents } from './task-agent-validation.js'
 import {
   type Author,
   type LockedTask,
@@ -171,20 +170,28 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         input.recurrenceRule !== undefined ||
         input.dtstart !== undefined ||
         input.recurringAgentIds !== undefined
-      const recurring = recurringChanged
-        ? normalizeRecurringConfiguration({
-            isRecurring: input.isRecurring ?? current.isRecurring,
-            recurrenceRule:
-              input.recurrenceRule === undefined ? current.recurrenceRule : input.recurrenceRule,
-            dtstart: input.dtstart === undefined ? current.dtstart : input.dtstart,
-            recurringAgentIds: input.recurringAgentIds ?? current.recurringAgentIds,
-          })
+      const isRecurring = input.isRecurring ?? current.isRecurring
+      const recurrenceRule = isRecurring
+        ? input.recurrenceRule === undefined
+          ? current.recurrenceRule
+          : input.recurrenceRule
         : null
-      if (recurring) {
-        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
-        if (!repo) objectNotFound('repo', current.repoId)
-        await validateRunnableAgents(tx, repo, recurring.recurringAgentIds)
-      }
+      const dtstart = isRecurring
+        ? input.dtstart === undefined
+          ? current.dtstart
+          : input.dtstart
+        : null
+      const recurring = recurringChanged
+        ? {
+            isRecurring,
+            recurrenceRule,
+            dtstart,
+            recurringAgentIds: isRecurring
+              ? [...new Set(input.recurringAgentIds ?? current.recurringAgentIds)]
+              : [],
+            nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
+          }
+        : null
       const [task] = await tx
         .update(tasks)
         .set({
