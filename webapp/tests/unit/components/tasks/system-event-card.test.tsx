@@ -72,6 +72,7 @@ describe('SystemEventCard', () => {
   it.each([
     [{ ...baseEvent, type: 'task_created' as const }],
     [{ ...baseEvent, type: 'comment' as const, content: 'Comment' }],
+    [{ ...baseEvent, type: 'auto_follow_up' as const, content: '请继续推进任务' }],
   ])('does not duplicate %s events already rendered elsewhere', (event) => {
     const { container } = renderEvent(event)
 
@@ -125,25 +126,18 @@ describe('SystemEventCard', () => {
     expect(onMentionClick).toHaveBeenNthCalledWith(2, { type: 'agent', id: 'code1' })
   })
 
-  it.each([
-    ['auto follow-up', 'auto_follow_up' as const, '请继续推进任务'],
-    [
-      'pull request merged',
-      'pull_request_merged' as const,
-      '[PR #42](https://github.com/acme/app/pull/42) 已合并',
-    ],
-  ])('renders canonical %s Markdown content', (_label, type, content) => {
-    renderEvent({ ...baseEvent, type, content })
+  it('renders canonical pull request merged Markdown content', () => {
+    renderEvent({
+      ...baseEvent,
+      type: 'pull_request_merged',
+      content: '[PR #42](https://github.com/acme/app/pull/42) 已合并',
+    })
 
-    expect(
-      screen.getByText(type === 'auto_follow_up' ? '自动跟进' : 'PR/MR 合并成功'),
-    ).toBeInTheDocument()
-    if (type === 'auto_follow_up') expect(screen.getByText(content)).toBeInTheDocument()
-    else
-      expect(screen.getByRole('link', { name: 'PR #42' })).toHaveAttribute(
-        'href',
-        'https://github.com/acme/app/pull/42',
-      )
+    expect(screen.getByText('PR/MR 合并成功')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'PR #42' })).toHaveAttribute(
+      'href',
+      'https://github.com/acme/app/pull/42',
+    )
   })
 
   it('renders an empty workflow action without a comment bubble', () => {
