@@ -180,6 +180,11 @@ describe('server session control', () => {
     })
     await until(() => seen.includes('/api/daemon/session/ensure'))
 
+    const sessionBeforePause = (
+      (await rpc('session/list', { taskId: t.id })).body.items as Array<{ id: number }>
+    )[0]?.id
+    expect(sessionBeforePause).toBeDefined()
+
     await rpc('task/updateAgents', {
       id: t.id,
       changes: [{ action: 'pause_agent', agentId: 1 }],
@@ -190,6 +195,24 @@ describe('server session control', () => {
     expect((await rpc('session/list', { taskId: t.id })).body.items).toMatchObject([
       { desiredState: 'ended', desiredReason: 'agent_paused' },
     ])
+
+    const beforePausedComment = seen.length
+    await rpc('comment/create', { taskId: t.id, content: 'queued while paused' })
+    expect(seen.slice(beforePausedComment)).not.toContain('/api/daemon/session/eventsAvailable')
+
+    const beforeResume = seen.length
+    await rpc('task/updateAgents', {
+      id: t.id,
+      changes: [{ action: 'resume_agent', agentId: 1 }],
+    })
+    await until(
+      () =>
+        seen.slice(beforeResume).includes('/api/daemon/session/ensure') &&
+        seen.slice(beforeResume).includes('/api/daemon/session/eventsAvailable'),
+    )
+    expect(
+      (await rpc('session/list', { taskId: t.id, desiredState: 'active' })).body.items,
+    ).toMatchObject([{ id: sessionBeforePause, desiredState: 'active' }])
   })
   it('rejects a wrong health identity without overwriting the prior endpoint', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
