@@ -107,6 +107,101 @@ describe('pull request adapter registry', () => {
     })
   })
 
+  it('keeps GitHub small-PR statistics exact when the first page is complete', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'gh',
+      command: async (_binary, args) => {
+        if (args[1] === 'view') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              title: 'Small PR',
+              state: 'OPEN',
+              author: { login: 'code1' },
+              isDraft: false,
+              headRefName: 'feature',
+              headRefOid: 'abc1234',
+              baseRefName: 'main',
+              updatedAt: '2026-07-31T00:00:00Z',
+              reviewDecision: 'APPROVED',
+              mergeable: 'MERGEABLE',
+              mergeStateStatus: 'CLEAN',
+              statusCheckRollup: [],
+            }),
+          }
+        }
+        if (args[1]?.includes('/files?')) {
+          return {
+            ...success,
+            stdout: JSON.stringify([
+              { filename: 'removed.ts', status: 'removed' },
+              { filename: 'changed.ts', status: 'modified' },
+            ]),
+          }
+        }
+        if (args[1]?.includes('/compare/'))
+          return { ...success, stdout: JSON.stringify({ behind_by: 0 }) }
+        return {
+          ...success,
+          stdout: JSON.stringify({ commits: 2, changed_files: 2, additions: 72, deletions: 9 }),
+        }
+      },
+    })
+
+    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      changeSummary: {
+        status: 'available',
+        commitCount: 2,
+        changedFileCount: 2,
+        deletedFileCount: 1,
+        addedLineCount: 72,
+        deletedLineCount: 9,
+        lowerBoundFields: [],
+      },
+    })
+  })
+
+  it('keeps GitHub core status when its statistics API fails', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'gh',
+      command: async (_binary, args) => {
+        if (args[1] === 'view') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              title: 'GitHub core survives',
+              state: 'OPEN',
+              author: { login: 'code1' },
+              isDraft: false,
+              headRefName: 'feature',
+              headRefOid: 'abc1234',
+              baseRefName: 'main',
+              updatedAt: '2026-07-31T00:00:00Z',
+              reviewDecision: 'APPROVED',
+              mergeable: 'MERGEABLE',
+              mergeStateStatus: 'CLEAN',
+              statusCheckRollup: [],
+            }),
+          }
+        }
+        if (args[1]?.includes('/compare/'))
+          return { ...success, stdout: JSON.stringify({ behind_by: 0 }) }
+        return { ...success, succeeded: false, diagnostic: '503 Service Unavailable' }
+      },
+    })
+
+    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      title: 'GitHub core survives',
+      mergeState: 'mergeable',
+      changeSummary: {
+        status: 'unavailable',
+        reason: 'GitHub 变更统计失败：503 Service Unavailable',
+      },
+    })
+  })
+
   it('preserves an unrecognized GitHub merge state in the invalid output diagnostic', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'gh',
@@ -447,6 +542,64 @@ describe('pull request adapter registry', () => {
     })
   })
 
+  it('keeps GitLab small-MR statistics exact when the first page is complete', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'glab',
+      command: async (_binary, args) => {
+        if (args[1] === 'graphql') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              data: {
+                project: {
+                  mergeRequest: {
+                    commitCount: 2,
+                    diffStatsSummary: { fileCount: 2, additions: 72, deletions: 9 },
+                  },
+                },
+              },
+            }),
+          }
+        }
+        if (args[1]?.includes('/diffs?'))
+          return {
+            ...success,
+            stdout: JSON.stringify([{ deleted_file: true }, { deleted_file: false }]),
+          }
+        return {
+          ...success,
+          stdout: JSON.stringify({
+            title: 'Small GitLab MR',
+            state: 'opened',
+            author: { username: 'code1' },
+            draft: false,
+            source_branch: 'feature',
+            sha: 'abc1234',
+            target_branch: 'main',
+            updated_at: '2026-07-31T00:00:00Z',
+            detailed_merge_status: 'mergeable',
+            has_conflicts: false,
+            diverged_commits_count: 0,
+            pipeline: null,
+          }),
+        }
+      },
+    })
+
+    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      changeSummary: {
+        status: 'available',
+        commitCount: 2,
+        changedFileCount: 2,
+        deletedFileCount: 1,
+        addedLineCount: 72,
+        deletedLineCount: 9,
+        lowerBoundFields: [],
+      },
+    })
+  })
+
   it('returns a condition-free terminal snapshot regardless of stale merge fields', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'gh',
@@ -644,6 +797,37 @@ describe('pull request adapter registry', () => {
           'addedLineCount',
           'deletedLineCount',
         ],
+      },
+    })
+  })
+
+  it('keeps Gitee core status when its comparison API fails', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'mcporter',
+      command: async (_binary, args) => {
+        if (args[1] === 'gitee.get_pull_detail') {
+          return jsonSuccess({
+            title: 'Gitee core survives',
+            state: 'open',
+            user: { login: 'gitee-user' },
+            draft: false,
+            head: { label: 'feature', sha: 'head' },
+            base: { label: 'main', sha: 'base' },
+            updatedAt: '2026-07-31T08:00:00+08:00',
+            is_conflict: false,
+          })
+        }
+        return { ...success, succeeded: false, diagnostic: 'comparison timed out' }
+      },
+    })
+
+    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      title: 'Gitee core survives',
+      mergeState: 'mergeable',
+      changeSummary: {
+        status: 'unavailable',
+        reason: 'Gitee 变更统计失败：comparison timed out',
       },
     })
   })

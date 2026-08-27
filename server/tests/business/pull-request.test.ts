@@ -17,6 +17,7 @@ const calls: Array<{ path: string; body: unknown }> = []
 let baseLabel = 'feature/base'
 let mergeDelayMs = 0
 let merged = false
+let summaryUnavailable = false
 const snapshot = () => ({
   title: 'PR title',
   state: merged ? 'merged' : 'open',
@@ -28,15 +29,17 @@ const snapshot = () => ({
   mergeable: !merged,
   mergeState: merged ? 'terminal' : 'mergeable',
   mergeConditions: [],
-  changeSummary: {
-    status: 'available',
-    commitCount: 2,
-    changedFileCount: 5,
-    deletedFileCount: 1,
-    addedLineCount: 72,
-    deletedLineCount: 9,
-    lowerBoundFields: [],
-  },
+  changeSummary: summaryUnavailable
+    ? { status: 'unavailable', reason: 'GitLab 变更统计失败：500 Internal Server Error' }
+    : {
+        status: 'available',
+        commitCount: 2,
+        changedFileCount: 5,
+        deletedFileCount: 1,
+        addedLineCount: 72,
+        deletedLineCount: 9,
+        lowerBoundFields: [],
+      },
 })
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'pull-request-'))
@@ -44,6 +47,7 @@ beforeEach(async () => {
   merged = false
   mergeDelayMs = 0
   baseLabel = 'feature/base'
+  summaryUnavailable = false
   daemon = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(Buffer.from(c))
@@ -145,6 +149,17 @@ it('validates Task/Repo/session relationships, calls exact execution endpoint an
     state: 'open',
   })
   expect(await target.one('SELECT count(*)::int AS n FROM "taskEvents"')).toEqual({ n: 0 })
+})
+
+it('preserves an unavailable change-summary reason in the public DTO', async () => {
+  summaryUnavailable = true
+  const result = await rpc('pullRequest/view', { taskId: 1, url })
+
+  expect(result.response.status).toBe(200)
+  expect(result.body.changeSummary).toEqual({
+    status: 'unavailable',
+    reason: 'GitLab 变更统计失败：500 Internal Server Error',
+  })
 })
 
 it('rejects unsupported URLs, allows unrelated repositories and requires a unique executor session', async () => {
