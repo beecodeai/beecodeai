@@ -2,7 +2,7 @@ import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer, type ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { type AddressInfo, connect } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -125,8 +125,15 @@ describe('managed Runtime Worker bootstrap process', () => {
     bootstrapResponse?.destroy()
     await expect(readFile(`/proc/${pid}/stat`, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(
-      fetch(`http://127.0.0.1:${port}/api/worker/input`, { method: 'POST' }),
-    ).rejects.toThrow()
+      new Promise<void>((resolve, reject) => {
+        const socket = connect(port, '127.0.0.1')
+        socket.once('connect', () => {
+          socket.destroy()
+          resolve()
+        })
+        socket.once('error', reject)
+      }),
+    ).rejects.toMatchObject({ code: 'ECONNREFUSED' })
     await new Promise<void>((resolve, reject) =>
       daemon.close((error) => (error ? reject(error) : resolve())),
     )

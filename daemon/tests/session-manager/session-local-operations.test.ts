@@ -134,8 +134,8 @@ describe('daemon Session local operations HTTP', () => {
     const close = vi.fn(async () => gate)
     const { port } = await start({ status: () => 'idle', close }, { deadlineMs: 100 })
     const first = post(port, 'daemon/session/close')
-    const second = post(port, 'daemon/session/abandon')
     await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1))
+    const second = post(port, 'daemon/session/abandon')
     release()
     await expect(first).resolves.toMatchObject({ status: 200, body: { status: 'stopped' } })
     await expect(second).resolves.toMatchObject({
