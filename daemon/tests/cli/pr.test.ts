@@ -60,10 +60,10 @@ describe('pr CLI', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('变更: 2 提交 · 5 文件（删除 1+） · 新增 72 / 删除 9 行')
+    expect(result.stdout).toContain('变更: 2 提交 · 5 文件（删除 1+） · +72 / -9 行')
   })
 
-  it('renders an unavailable summary reason below the replacement status line', async () => {
+  it('renders an unavailable summary reason on the replacement status line', async () => {
     const { result } = await runWithJsonResponse(
       ['pr', 'view', '--url', 'https://gitlab.example.test/acme/app/-/merge_requests/12'],
       {
@@ -76,7 +76,7 @@ describe('pr CLI', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('变更: 暂不可用')
-    expect(result.stdout).toContain('原因: GitLab API 返回 500\n响应未包含统计')
+    expect(result.stdout).toContain('变更: 暂不可用。GitLab API 返回 500 响应未包含统计')
+    expect(result.stdout).not.toContain('原因:')
   })
 })

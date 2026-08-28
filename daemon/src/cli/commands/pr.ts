@@ -33,13 +33,13 @@ function printSnapshot(data: unknown, write: (value: string) => void): void {
   write(`分支: ${snapshot.head?.label ?? '-'} → ${snapshot.base?.label ?? '-'}`)
   const summary = snapshot.changeSummary
   if (summary?.status === 'unavailable') {
-    write('变更: 暂不可用')
-    write(`原因: ${summary.reason ?? '平台统计接口未返回有效数据'}`)
+    const reason = (summary.reason ?? '平台统计接口未返回有效数据').replace(/\s+/g, ' ').trim()
+    write(`变更: 暂不可用。${reason}`)
   } else if (summary) {
     const value = (field: SummaryField, count: number | undefined) =>
       `${count ?? '-'}${summary.lowerBoundFields?.includes(field) ? '+' : ''}`
     write(
-      `变更: ${value('commitCount', summary.commitCount)} 提交 · ${value('changedFileCount', summary.changedFileCount)} 文件（删除 ${value('deletedFileCount', summary.deletedFileCount)}） · 新增 ${value('addedLineCount', summary.addedLineCount)} / 删除 ${value('deletedLineCount', summary.deletedLineCount)} 行`,
+      `变更: ${value('commitCount', summary.commitCount)} 提交 · ${value('changedFileCount', summary.changedFileCount)} 文件（删除 ${value('deletedFileCount', summary.deletedFileCount)}） · +${value('addedLineCount', summary.addedLineCount)} / -${value('deletedLineCount', summary.deletedLineCount)} 行`,
     )
   }
   write(`合并状态: ${snapshot.mergeState ?? '-'}`)

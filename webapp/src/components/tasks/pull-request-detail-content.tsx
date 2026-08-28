@@ -50,10 +50,9 @@ function ChangeSummary({ snapshot }: { snapshot: PullRequestSnapshot }) {
   const summary = snapshot.changeSummary
   if (summary.status === 'unavailable') {
     return (
-      <div className="space-y-1 text-sm text-amber-700 dark:text-amber-400">
-        <p>变更: 暂不可用</p>
-        <p className="whitespace-pre-wrap break-words text-xs">原因: {summary.reason}</p>
-      </div>
+      <p className="break-words text-sm text-amber-700 dark:text-amber-400">
+        变更: 暂不可用。{summary.reason.replace(/\s+/g, ' ').trim()}
+      </p>
     )
   }
   const value = (field: (typeof summary.lowerBoundFields)[number], count: number) =>
@@ -62,8 +61,8 @@ function ChangeSummary({ snapshot }: { snapshot: PullRequestSnapshot }) {
     <p className="text-sm text-muted-foreground">
       变更: {value('commitCount', summary.commitCount)} 提交 ·{' '}
       {value('changedFileCount', summary.changedFileCount)} 文件（删除{' '}
-      {value('deletedFileCount', summary.deletedFileCount)}） · 新增{' '}
-      {value('addedLineCount', summary.addedLineCount)} / 删除{' '}
+      {value('deletedFileCount', summary.deletedFileCount)}） · +
+      {value('addedLineCount', summary.addedLineCount)} / -
       {value('deletedLineCount', summary.deletedLineCount)} 行
     </p>
   )

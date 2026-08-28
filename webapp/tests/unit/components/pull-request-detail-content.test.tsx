@@ -31,7 +31,7 @@ describe('pull request change summary', () => {
     render(<SnapshotView snapshot={snapshot} />)
 
     expect(screen.getByText(/13 提交 · 185 文件/)).toHaveTextContent(
-      '变更: 13 提交 · 185 文件（删除 78+） · 新增 5731 / 删除 13997 行',
+      '变更: 13 提交 · 185 文件（删除 78+） · +5731 / -13997 行',
     )
   })
 
@@ -48,10 +48,9 @@ describe('pull request change summary', () => {
       />,
     )
 
-    expect(screen.getByText('变更: 暂不可用')).toBeInTheDocument()
-    expect(screen.getByText(/GitLab API 返回 500/)).toHaveClass(
-      'whitespace-pre-wrap',
-      'break-words',
+    expect(screen.getByText(/变更: 暂不可用/)).toHaveTextContent(
+      '变更: 暂不可用。GitLab API 返回 500 响应未包含可用的变更统计',
     )
+    expect(screen.getByText(/变更: 暂不可用/)).toHaveClass('break-words')
   })
 })
