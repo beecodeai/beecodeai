@@ -36,7 +36,7 @@ export async function runToolCallScenario(options: ScenarioOptions): Promise<{
   await acceptedPrompt(
     options,
     {
-      text: `In the current working directory, create ${filename} containing exactly ${options.num}, read it back, then reply with exactly ${token}.`,
+      text: `Create the relative file ./${filename} containing exactly ${options.num}, read it back, then reply with exactly ${token}. Do not use an absolute path.`,
     },
     'tool contract prompt',
   )
