@@ -5,6 +5,38 @@ test.beforeEach(async ({ page }) => {
   await page.request.post(`${process.env.PLAYWRIGHT_SERVER_URL}/__test/session-visuals`)
 })
 
+for (const key of ['Enter', 'Space']) {
+  test(`keyboard ${key} triggers a waiting recurring task without opening it`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 900 })
+    await page.goto('/')
+
+    let triggerRequests = 0
+    let finishTrigger: (() => void) | undefined
+    const triggerBlocked = new Promise<void>((resolve) => {
+      finishTrigger = resolve
+    })
+    await page.route('**/api/task/trigger', async (route) => {
+      triggerRequests += 1
+      await triggerBlocked
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'RunAlreadyActive', message: 'keyboard fixture' }),
+      })
+    })
+
+    const waitingCard = page.getByText('每日需求整理').locator('..').locator('..')
+    const executeButton = waitingCard.getByRole('button', { name: '执行', exact: true })
+    await executeButton.focus()
+    await page.keyboard.press(key)
+
+    await expect(waitingCard.getByText('触发中')).toBeVisible()
+    await expect.poll(() => triggerRequests).toBe(1)
+    expect(new URL(page.url()).pathname).toBe('/home')
+    finishTrigger?.()
+  })
+}
+
 test('shows task workflow metadata and keeps recurring states distinct', async ({
   page,
 }, testInfo) => {

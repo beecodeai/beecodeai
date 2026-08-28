@@ -183,6 +183,7 @@ export function RecurringTaskCard({
         tabIndex={0}
         onClick={() => onClickTask(task)}
         onKeyDown={(e) => {
+          if (e.target instanceof HTMLElement && e.target.closest('button')) return
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
             onClickTask(task)
