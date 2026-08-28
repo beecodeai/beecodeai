@@ -90,7 +90,7 @@ async function daemon(computerId: number | string, seen: string[], instanceId = 
 }
 
 describe('server session control', () => {
-  it('registers only after health identity verification and keeps list/get center-only', async () => {
+  it('registers only after status identity verification and keeps list/get center-only', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
@@ -221,7 +221,7 @@ describe('server session control', () => {
       (await rpc('session/list', { taskId: t.id, desiredState: 'active' })).body.items,
     ).toMatchObject([{ id: sessionBeforePause, desiredState: 'active' }])
   })
-  it('rejects a wrong health identity without overwriting the prior endpoint', async () => {
+  it('rejects a wrong status identity without overwriting the prior endpoint', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const goodSeen: string[] = []
     const goodPort = await daemon(c, goodSeen)
