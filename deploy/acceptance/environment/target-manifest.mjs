@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
+import { createHash } from 'node:crypto'
+import { isAbsolute, join, resolve } from 'node:path'
 import { assertEnvironmentManifest } from './manifest.mjs'
 
 function nonempty(value) {
   return typeof value === 'string' && value.length > 0
 }
 
-function sha256(value) {
+function isSha256(value) {
   return typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value)
 }
 
@@ -42,9 +43,9 @@ function assertFormalManifest(value) {
     !artifact ||
     !/^\d{14}-[0-9a-f]{12}$/u.test(artifact.buildId ?? '') ||
     !/^[0-9a-f]{40}$/u.test(artifact.gitSha ?? '') ||
-    !sha256(artifact.serverSha256) ||
-    !sha256(artifact.daemonSha256) ||
-    !sha256(artifact.verifierSha256)
+    !isSha256(artifact.serverSha256) ||
+    !isSha256(artifact.daemonSha256) ||
+    !isSha256(artifact.verifierSha256)
   ) {
     throw new Error('Formal target artifact identity is invalid')
   }
@@ -68,4 +69,69 @@ export async function readVerificationManifest(path) {
     ...local,
     target: { mode: 'local-source', targetId: local.environmentId },
   }
+}
+
+function sha256(buffer) {
+  return createHash('sha256').update(buffer).digest('hex')
+}
+
+export async function generateFormalTargetManifest({
+  distRoot,
+  targetId,
+  serverUrl,
+  reportRoot,
+  fixtureRepoRoot,
+  computerId,
+  platform,
+  architecture,
+  read = readFile,
+} = {}) {
+  if (!isAbsolute(reportRoot) || !isAbsolute(fixtureRepoRoot))
+    throw new Error('reportRoot and fixtureRepoRoot must be absolute paths')
+  const root = resolve(distRoot)
+  const [buildInfo, verifierAudit, daemonManifest, daemonAudit, serverArchive] = await Promise.all([
+    read(join(root, 'build-info.json'), 'utf8').then(JSON.parse),
+    read(join(root, 'acceptance', 'beecodeai-runtime-test.audit.json'), 'utf8').then(JSON.parse),
+    read(join(root, 'daemon', 'manifest.json'), 'utf8').then(JSON.parse),
+    read(join(root, 'daemon', 'audit.json'), 'utf8').then(JSON.parse),
+    read(join(root, 'server.docker'), null),
+  ])
+  const buildId = buildInfo?.buildId
+  const gitSha = verifierAudit?.gitSha
+  if (
+    !buildId ||
+    !gitSha ||
+    verifierAudit?.buildId !== buildId ||
+    daemonManifest?.buildId !== buildId ||
+    daemonManifest?.gitSha !== gitSha
+  )
+    throw new Error('Dist artifacts do not share buildId and gitSha')
+  const target = daemonManifest.targets?.find(
+    (item) => item.platform === platform && item.architecture === architecture,
+  )
+  const auditTarget = daemonAudit.targets?.find(
+    (item) => item.platform === platform && item.architecture === architecture,
+  )
+  if (!target || !auditTarget) throw new Error('Daemon target platform/architecture not found')
+  const daemonSha256 = target.bundle?.sha256 ?? target.binary?.sha256
+  if (!daemonSha256) throw new Error('Daemon target has no packaged SHA-256')
+  const manifest = {
+    schemaVersion: 1,
+    manifestType: 'formal-target',
+    targetId,
+    serverUrl,
+    reportRoot,
+    fixtureRepoRoot,
+    computerId,
+    platform,
+    architecture,
+    artifact: {
+      buildId,
+      gitSha,
+      serverSha256: sha256(serverArchive),
+      daemonSha256,
+      verifierSha256: verifierAudit.sha256,
+    },
+  }
+  return assertFormalManifest(manifest)
 }

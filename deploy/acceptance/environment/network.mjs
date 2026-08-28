@@ -96,11 +96,11 @@ export async function resolveAcceptanceNetwork(options, reservePort = reserveLoo
   }
 }
 
-export async function assertPortAvailable(port) {
+export async function assertPortAvailable(port, host = '127.0.0.1') {
   await new Promise((resolve, reject) => {
     const server = createServer()
     server.once('error', reject)
-    server.listen(port, '127.0.0.1', () => {
+    server.listen(port, host, () => {
       server.close((error) => (error ? reject(error) : resolve()))
     })
   })

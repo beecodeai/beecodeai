@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { createWriteStream } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startOwnedProcess } from './process-tree.mjs'
@@ -39,11 +40,12 @@ export async function buildProducts() {
   }
 }
 
-export function startProduct(args, { command = 'npm', cwd, env }) {
+export function startProduct(args, { command = 'npm', cwd, env, logPath }) {
+  const log = logPath ? createWriteStream(logPath, { flags: 'a', mode: 0o600 }) : null
   return startOwnedProcess(command, args, {
     cwd,
     env: { ...process.env, ...env },
-    stdio: 'inherit',
+    stdio: log ? ['ignore', log, log] : 'inherit',
     shell: false,
   })
 }

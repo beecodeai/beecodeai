@@ -1,6 +1,9 @@
 import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
 import { parseEnvironmentArguments } from '../environment/network.mjs'
 import {
   runLocalAcceptance,
@@ -10,6 +13,7 @@ import { readVerificationManifest } from '../environment/target-manifest.mjs'
 import { ProductClient } from '../verifier/product-client.mjs'
 import { loadProviderConfig } from '../verifier/provider-config.mjs'
 import { runRuntimeSuite } from '../verifier/runtime-suite.mjs'
+import { waitForWebSocketReady } from '../environment/readiness.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -130,7 +134,15 @@ export async function doctorCommand(options) {
     return { status: 'ready', mode: 'local', runtimeType: options.runtimeType }
   }
   const manifest = await readVerificationManifest(options.manifestPath)
+  await access(manifest.reportRoot, constants.W_OK)
+  const bundleRoot = dirname(fileURLToPath(import.meta.url))
+  for (const file of ['../bin/beecodeai-runtime-test.mjs', '../verifier/runtime-suite.mjs']) {
+    await access(join(bundleRoot, file), constants.R_OK)
+  }
   const client = new ProductClient({ serverUrl: manifest.serverUrl })
+  const serverUrl = new URL(manifest.serverUrl)
+  const wsUrl = `${serverUrl.protocol === 'https:' ? 'wss:' : 'ws:'}//${serverUrl.host}/api/ws/stream`
+  await waitForWebSocketReady(wsUrl, manifest.serverUrl)
   const [health, status, computer, runtimes] = await Promise.all([
     client.serverHealth(),
     client.computerStatus(manifest.computerId),
