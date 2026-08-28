@@ -1,7 +1,8 @@
 param(
   [Parameter(Mandatory = $true)][string]$ControllerPath,
   [Parameter(Mandatory = $true)][string]$RequestPath,
-  [Parameter(Mandatory = $true)][string]$EvidencePath
+  [Parameter(Mandatory = $true)][string]$EvidencePath,
+  [ValidateRange(1000, 3600000)][int]$TimeoutMilliseconds = 300000
 )
 $ErrorActionPreference = 'Stop'
 
@@ -12,7 +13,34 @@ if ([string]::IsNullOrWhiteSpace($request)) { throw 'Request is empty' }
 
 $parent = Split-Path -Parent ([IO.Path]::GetFullPath($EvidencePath))
 New-Item -ItemType Directory -Force -Path $parent | Out-Null
-$output = $request | & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $ControllerPath
-$exitCode = $LASTEXITCODE
-$output | Set-Content -LiteralPath $EvidencePath -Encoding utf8
-if ($exitCode -ne 0) { exit $exitCode }
+$stderrPath = "$EvidencePath.stderr"
+$psi = [Diagnostics.ProcessStartInfo]::new()
+$psi.FileName = 'powershell.exe'
+$psi.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ControllerPath`""
+$psi.UseShellExecute = $false
+$psi.CreateNoWindow = $true
+$psi.RedirectStandardInput = $true
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+$process = [Diagnostics.Process]::new()
+$process.StartInfo = $psi
+if (-not $process.Start()) { throw 'Unable to start acceptance controller' }
+$process.StandardInput.Write($request)
+$process.StandardInput.Close()
+if (-not $process.WaitForExit($TimeoutMilliseconds)) {
+  try { $process.Kill($true) } catch { }
+  $timeout = [ordered]@{ ok = $false; error = "controller timed out after ${TimeoutMilliseconds}ms" }
+  $timeout | ConvertTo-Json -Compress | Set-Content -LiteralPath $EvidencePath -Encoding utf8
+  "controller timed out after ${TimeoutMilliseconds}ms" | Set-Content -LiteralPath $stderrPath -Encoding utf8
+  exit 124
+}
+$stdout = $process.StandardOutput.ReadToEnd()
+$stderr = $process.StandardError.ReadToEnd()
+$stderr | Set-Content -LiteralPath $stderrPath -Encoding utf8
+if ([string]::IsNullOrWhiteSpace($stdout)) {
+  $failure = [ordered]@{ ok = $false; error = "controller exited with code $($process.ExitCode)"; stderrFile = $stderrPath }
+  $failure | ConvertTo-Json -Compress | Set-Content -LiteralPath $EvidencePath -Encoding utf8
+} else {
+  $stdout | Set-Content -LiteralPath $EvidencePath -Encoding utf8
+}
+if ($process.ExitCode -ne 0) { exit $process.ExitCode }

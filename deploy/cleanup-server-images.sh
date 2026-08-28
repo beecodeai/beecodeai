@@ -8,7 +8,7 @@ esac
 
 images=$(docker image ls 'beecodeai-server:*' --format '{{.CreatedAt}}\t{{.Repository}}:{{.Tag}}' \
   | sort -r \
-  | awk -v keep="$KEEP_IMAGES" 'NR > keep { print $2 }')
+  | awk -F '\t' -v keep="$KEEP_IMAGES" 'NR > keep { print $2 }')
 
 if [ -z "$images" ]; then
   echo "No old beecodeai-server images to remove"
