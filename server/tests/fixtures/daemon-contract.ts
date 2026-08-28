@@ -10,13 +10,6 @@ export interface DaemonContractFixture {
 const session = { sessionId: 'session_a' }
 export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   {
-    method: 'computer/health',
-    validRequest: { computerId: 'computer_a' },
-    invalidRequest: {},
-    validResponse: { ok: true, computerId: 'computer_a' },
-    invalidResponse: { ok: 'yes' },
-  },
-  {
     method: 'pullRequest/view',
     validRequest: { ...session, url: 'https://github.com/a/b/pull/1' },
     invalidRequest: { url: 'https://github.com/a/b/pull/1' },

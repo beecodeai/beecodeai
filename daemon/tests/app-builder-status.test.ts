@@ -17,6 +17,7 @@ describe('GET /api/daemon/status', () => {
     const app = buildApp({
       registry: { activeCount: 0 },
       router: { dispatch: async () => null },
+      instanceId: 'instance-current',
       buildId: '20260816051456-6a335a4155d9',
     } as never)
 
@@ -27,6 +28,8 @@ describe('GET /api/daemon/status', () => {
     expect(oldRes.status).toBe(404)
     expect(body).toMatchObject({
       status: 'ok',
+      computerId: null,
+      instanceId: 'instance-current',
       env: 'dev',
       buildId: '20260816051456-6a335a4155d9',
       sdkVersion: '0.3.201',

@@ -237,10 +237,8 @@ export class Daemon {
     const app = buildApp({
       registry: runtimeHost.registry,
       sessionManager,
+      instanceId,
       router: createRouter({
-        buildId,
-        instanceId,
-        getComputerConfig: () => structuredClone(startupComputerConfig),
         acceptanceOperations: {
           getIdentity: () => {
             if (!startupComputerConfig.valid)

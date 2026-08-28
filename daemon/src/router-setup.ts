@@ -1,7 +1,5 @@
-import type { ComputerConfigRead } from './computer/config'
 import { getEnv } from './env-config'
 import { type AcceptanceOperations, createAcceptanceHandlers } from './handlers/acceptance'
-import { createComputerHealthHandler } from './handlers/computer'
 import { handleDaemonResource } from './handlers/daemon-resource'
 import { createHeavyHandlers, type HeavyOperations } from './handlers/heavy'
 import {
@@ -26,9 +24,6 @@ import { createDaemonSessionHandlers } from './session-manager/session-handlers'
 import type { SessionManager } from './session-manager/session-manager'
 
 export interface RouterSetupOptions {
-  buildId?: string
-  instanceId?: string
-  getComputerConfig?: () => ComputerConfigRead
   acceptanceOperations?: AcceptanceOperations
   sessionManager?: SessionManager
   heavyOperations?: HeavyOperations
@@ -44,16 +39,6 @@ const unavailable =
 
 export function createRouter(options: RouterSetupOptions = {}): Router {
   const router = new Router()
-  router.register(
-    Methods.daemon.computerHealth,
-    createComputerHealthHandler(
-      options.getComputerConfig ??
-        (() => ({ valid: false, issues: ['computer control is not configured'] })),
-      options.instanceId ?? 'unconfigured-instance',
-      options.buildId,
-    ),
-  )
-
   if (getEnv() === 'acceptance' && options.acceptanceOperations) {
     const acceptance = createAcceptanceHandlers(options.acceptanceOperations)
     router.register(Methods.acceptance.terminateWorker, acceptance.terminateWorker)

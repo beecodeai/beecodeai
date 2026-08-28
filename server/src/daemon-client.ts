@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { BuildIdSchema } from './build-id-format.js'
 import { sessionStatusResponse } from './transient-schemas.js'
 export type DaemonClientErrorCode =
   | 'DaemonTimeout'
@@ -15,14 +14,6 @@ export class DaemonClientError extends Error {
     super(message)
   }
 }
-const healthResponse = z
-  .object({
-    ok: z.literal(true),
-    computerId: z.number().int().positive().safe(),
-    instanceId: z.string().min(1),
-    buildId: BuildIdSchema.optional(),
-  })
-  .strict()
 const ensureResponse = z.discriminatedUnion('status', [
   z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }).strict(),
   z
@@ -53,17 +44,48 @@ export class DaemonClient {
     this.fetcher = options.fetch ?? fetch
     this.onSuccess = options.onSuccess
   }
-  health(e: string, c: number, instanceId: string, r: string, signal?: AbortSignal) {
-    return this.call(
-      e,
-      'computer/health',
-      { computerId: c, instanceId },
-      healthResponse,
-      r,
-      signal,
-      this.timeoutMs,
-      false,
-    )
+  async daemonStatus(
+    endpoint: string,
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+    let response: Response
+    try {
+      response = await this.fetcher(`${endpoint.replace(/\/+$/, '')}/api/daemon/status`, {
+        method: 'GET',
+        redirect: 'error',
+        signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
+        headers: { 'x-request-id': requestId },
+      })
+    } catch (error) {
+      if (controller.signal.aborted)
+        throw new DaemonClientError('DaemonTimeout', 'Daemon request timed out')
+      throw new DaemonClientError('ComputerOffline', 'Daemon is unreachable', {
+        cause: String(error),
+      })
+    } finally {
+      clearTimeout(timer)
+    }
+    let json: unknown
+    try {
+      json = await response.json()
+    } catch {
+      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
+    }
+    if (!response.ok) {
+      throw new DaemonClientError('DaemonRpcError', 'Daemon status request failed', {
+        status: response.status,
+        response: json,
+      })
+    }
+    if (typeof json !== 'object' || json === null || Array.isArray(json))
+      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
+    return json as Record<string, unknown>
+  }
+  recordSuccess(endpoint: string): void {
+    this.onSuccess?.(endpoint.replace(/\/+$/, ''))
   }
   ensure(
     e: string,
@@ -163,7 +185,7 @@ export class DaemonClient {
         ...parsed.data,
       })
     }
-    this.onSuccess?.(endpoint.replace(/\/+$/, ''))
+    this.recordSuccess(endpoint)
     return response
   }
   private async call<T>(
@@ -219,7 +241,7 @@ export class DaemonClient {
         'InvalidDaemonResponse',
         'Daemon returned an invalid success response',
       )
-    if (recordEvidence) this.onSuccess?.(endpoint.replace(/\/+$/, ''))
+    if (recordEvidence) this.recordSuccess(endpoint)
     return p.data
   }
 }

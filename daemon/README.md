@@ -35,11 +35,11 @@ listener ready 后 Daemon 调用 Server `POST /api/daemon/computer/register`，�
 
 ## API
 
-Daemon 主 listener 只接受固定 `POST /api/daemon/...` execution routes。唯一清单见 `src/wire/methods.ts`，路由注册见 `src/router-setup.ts`；表外路径返回 404/MethodNotFound。
+Daemon 主 listener 接受固定 `POST /api/daemon/...` execution routes，并提供唯一的无参数状态入口 `GET /api/daemon/status`。execution route 清单见 `src/wire/methods.ts`，路由注册见 `src/router-setup.ts`；表外路径返回 404/MethodNotFound。
 
 主要分组：
 
-- `/api/daemon/computer/health`
+- `GET /api/daemon/status`：返回 daemon 自身 `computerId`、当前进程 `instanceId`、构建信息和本机诊断状态；Server 使用返回身份判断 endpoint 是否属于当前 Computer 实例
 - `/api/daemon/session/*`：ensure、stop、status、eventsAvailable、messages、messagesStream、interrupt、close、abandon、cleanup、gitStatus、contextUsage
 - `/api/daemon/runtime/*`：models、resource、runtimeInfo、usage
 - `/api/daemon/heavy/*`：start、list、stop

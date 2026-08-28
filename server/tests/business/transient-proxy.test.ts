@@ -25,10 +25,10 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'transient-proxy-'))
   calls.length = 0
   daemonHandler = (path) => {
-    if (path === '/api/daemon/computer/health')
+    if (path === '/api/daemon/status')
       return {
         body: {
-          ok: true,
+          status: 'ok',
           computerId: 1,
           instanceId: INSTANCE_ID,
           buildId: '20260816051456-6a335a4155d9',
@@ -174,12 +174,7 @@ async function rpc(method: string, params: unknown, requestId = 'request-1') {
 it('validates canonical relations then routes transient calls with exact bodies and no persistence', async () => {
   const before = await snapshotDatabase()
   const cases = [
-    [
-      'computer/status',
-      { computerId: 1 },
-      '/api/daemon/computer/health',
-      { computerId: 1, instanceId: INSTANCE_ID },
-    ],
+    ['computer/status', { computerId: 1 }, '/api/daemon/status', {}],
     [
       'runtime/listModels',
       { computerId: 1, runtimeType: 'claude' },
@@ -205,7 +200,7 @@ it('validates canonical relations then routes transient calls with exact bodies 
   expect(await snapshotDatabase()).toStrictEqual(before)
 })
 
-it('forwards the target Daemon buildId and rejects a malformed one', async () => {
+it('forwards a canonical Daemon buildId and omits a malformed optional value', async () => {
   const status = await rpc('computer/status', { computerId: 1 })
   expect(status.response.status).toBe(200)
   expect(status.body).toEqual({
@@ -217,15 +212,19 @@ it('forwards the target Daemon buildId and rejects a malformed one', async () =>
 
   daemonHandler = () => ({
     body: {
-      ok: true,
+      status: 'ok',
       computerId: 1,
       instanceId: INSTANCE_ID,
       buildId: '20260230051456-6a335a4155d9',
     },
   })
   const malformed = await rpc('computer/status', { computerId: 1 })
-  expect(malformed.response.status).toBe(502)
-  expect(malformed.body.code).toBe('InvalidDaemonResponse')
+  expect(malformed.response.status).toBe(200)
+  expect(malformed.body).toEqual({
+    ok: true,
+    computerId: 1,
+    instanceId: INSTANCE_ID,
+  })
 })
 
 it('strips unknown session input while rejecting missing relations and offline computers before calls', async () => {

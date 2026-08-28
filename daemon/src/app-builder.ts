@@ -79,6 +79,7 @@ export function rfc5987Encode(name: string): string {
 export interface AppDeps {
   registry: SessionRegistry
   router: Router
+  instanceId: string
   buildId?: string
   sessionManager?: SessionManager
   /** 可选：获取 ResourceMonitor PSI 健康状态（monitor 未启动时不传） */
@@ -106,14 +107,16 @@ export function buildApp(deps: AppDeps): Hono {
   // GET /api/daemon/status — 健康检查（特例，唯一 GET 端点）
   app.get('/api/daemon/status', (c) => {
     const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
+    const computerControl = deps.getComputerControlStatus?.()
     const body: Record<string, unknown> = {
       status: 'ok',
+      computerId: computerControl?.configuration.computerId ?? null,
+      instanceId: deps.instanceId,
       ...(deps.buildId ? { buildId: deps.buildId } : {}),
       sdkVersion: CLAUDE_AGENT_SDK_VERSION,
       activeQueries: registry.activeCount,
       env: getEnv(),
     }
-    const computerControl = deps.getComputerControlStatus?.()
     if (computerControl) body.computerControl = computerControl
     const health = deps.getResourceMonitorHealth?.()
     if (health) {

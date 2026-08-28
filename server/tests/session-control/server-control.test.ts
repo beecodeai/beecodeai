@@ -70,10 +70,11 @@ async function daemon(computerId: number | string, seen: string[], instanceId = 
     seen.push(req.url ?? '')
     const chunks = []
     for await (const c of req) chunks.push(c)
-    const body = JSON.parse(Buffer.concat(chunks).toString())
+    const text = Buffer.concat(chunks).toString()
+    const body = text ? JSON.parse(text) : undefined
     res.setHeader('content-type', 'application/json')
-    if (req.url?.endsWith('/computer/health'))
-      res.end(JSON.stringify({ ok: true, computerId: computerId, instanceId }))
+    if (req.url?.endsWith('/daemon/status'))
+      res.end(JSON.stringify({ status: 'ok', computerId: computerId, instanceId }))
     else if (req.url?.endsWith('/session/ensure'))
       res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
     else if (req.url?.endsWith('/session/eventsAvailable'))
@@ -89,7 +90,7 @@ async function daemon(computerId: number | string, seen: string[], instanceId = 
 }
 
 describe('server session control', () => {
-  it('registers only after health identity verification and keeps list/get center-only', async () => {
+  it('registers only after status identity verification and keeps list/get center-only', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
@@ -220,7 +221,7 @@ describe('server session control', () => {
       (await rpc('session/list', { taskId: t.id, desiredState: 'active' })).body.items,
     ).toMatchObject([{ id: sessionBeforePause, desiredState: 'active' }])
   })
-  it('rejects a wrong health identity without overwriting the prior endpoint', async () => {
+  it('rejects a wrong status identity without overwriting the prior endpoint', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const goodSeen: string[] = []
     const goodPort = await daemon(c, goodSeen)
@@ -342,8 +343,8 @@ describe('server session control', () => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
       res.setHeader('content-type', 'application/json')
-      if (req.url?.endsWith('/computer/health'))
-        res.end(JSON.stringify({ ok: true, computerId: c, instanceId: INSTANCE_ID }))
+      if (req.url?.endsWith('/daemon/status'))
+        res.end(JSON.stringify({ status: 'ok', computerId: c, instanceId: INSTANCE_ID }))
       else {
         res.statusCode = 503
         res.end(JSON.stringify({ code: 'Busy', message: 'offline' }))
@@ -555,8 +556,8 @@ describe('server session control', () => {
         /* drain */
       }
       res.setHeader('content-type', 'application/json')
-      if (req.url?.endsWith('/computer/health'))
-        res.end(JSON.stringify({ ok: true, computerId: c, instanceId: INSTANCE_ID }))
+      if (req.url?.endsWith('/daemon/status'))
+        res.end(JSON.stringify({ status: 'ok', computerId: c, instanceId: INSTANCE_ID }))
       else if (req.url?.endsWith('/session/ensure')) {
         ensureStarted = true
         await ensureBlocked

@@ -73,7 +73,7 @@ Server 面向客户端，Daemon 表达单机执行能力，因此允许存在显
 
 | Server RPC | Daemon RPC |
 |---|---|
-| `computer/status` | `daemon/computer/health` |
+| `computer/status` | `GET /api/daemon/status`（Server 比较返回的 Computer/进程身份） |
 | `computer/resource` | `daemon/runtime/resource` |
 | `computer/runtimeInfo` | `daemon/runtime/runtimeInfo` |
 | `runtime/listModels` | `daemon/runtime/models` |

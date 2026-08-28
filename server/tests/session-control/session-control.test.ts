@@ -105,16 +105,28 @@ describe('typed daemon client', () => {
     ).resolves.toEqual({ ok: true })
   })
 
-  it('maps timeout and malformed success without guessing', async () => {
+  it('gets the unparameterized Daemon status and maps transport failures', async () => {
     const slow = await fake((_req, _res) => {})
     await expect(
-      new DaemonClient({ timeoutMs: 10 }).health(slow, 1, 'instance-current', 'rid'),
+      new DaemonClient({ timeoutMs: 10 }).daemonStatus(slow, 'rid'),
     ).rejects.toMatchObject({
       code: 'DaemonTimeout',
     })
-    const malformed = await fake((_req, res) => res.end('{}'))
+    let method = ''
+    let url = ''
+    const status = await fake((req, res) => {
+      method = req.method ?? ''
+      url = req.url ?? ''
+      res.setHeader('content-type', 'application/json')
+      res.end('{"computerId":1,"instanceId":"instance-current","extra":true}')
+    })
     await expect(
-      new DaemonClient({ timeoutMs: 100 }).health(malformed, 1, 'instance-current', 'rid'),
+      new DaemonClient({ timeoutMs: 100 }).daemonStatus(status, 'rid'),
+    ).resolves.toMatchObject({ computerId: 1, instanceId: 'instance-current', extra: true })
+    expect({ method, url }).toEqual({ method: 'GET', url: '/api/daemon/status' })
+    const malformed = await fake((_req, res) => res.end('null'))
+    await expect(
+      new DaemonClient({ timeoutMs: 100 }).daemonStatus(malformed, 'rid'),
     ).rejects.toBeInstanceOf(DaemonClientError)
   })
 

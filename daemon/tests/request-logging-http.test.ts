@@ -9,7 +9,11 @@ afterEach(() => vi.restoreAllMocks())
 function createApp(method: string, handler: () => Promise<unknown>) {
   const router = new Router()
   router.register(method, handler)
-  return buildApp({ registry: new SessionRegistry({ idleTimeoutMs: 0 }), router })
+  return buildApp({
+    registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+    router,
+    instanceId: 'instance-test',
+  })
 }
 
 describe('Daemon HTTP request logging', () => {

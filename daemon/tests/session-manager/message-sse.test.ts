@@ -31,6 +31,7 @@ async function start(storePath: string, buffer?: SessionStreamBuffer, busyTimeou
   const app = buildApp({
     registry,
     router: createRouter({ sessionManager: manager }),
+    instanceId: 'instance-test',
     sessionManager: manager,
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })

@@ -1,8 +1,5 @@
 /** Final Daemon execution RPC method table. Center business methods live on Server. */
 export const Methods = {
-  daemon: {
-    computerHealth: 'daemon/computer/health',
-  },
   acceptance: {
     terminateWorker: 'daemon/acceptance/terminateWorker',
     terminateSelf: 'daemon/acceptance/terminateSelf',
@@ -49,7 +46,6 @@ export const Methods = {
 } as const
 
 export type MethodPath =
-  | (typeof Methods.daemon)[keyof typeof Methods.daemon]
   | (typeof Methods.acceptance)[keyof typeof Methods.acceptance]
   | (typeof Methods.pullRequest)[keyof typeof Methods.pullRequest]
   | (typeof Methods.task)[keyof typeof Methods.task]

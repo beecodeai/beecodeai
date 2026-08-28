@@ -103,6 +103,7 @@ describe('daemon acceptance router', () => {
     const scheduleAbnormalExit = vi.fn()
     const app = buildApp({
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      instanceId: 'daemon-instance-1',
       router: createRouter({
         acceptanceOperations: {
           getIdentity: () => ({ computerId: 41, daemonInstanceId: 'daemon-instance-1' }),
