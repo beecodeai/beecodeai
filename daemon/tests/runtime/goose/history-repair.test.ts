@@ -42,6 +42,21 @@ describe('Goose history repair', () => {
     expect(readNormalizedContents(fixture.messageStorePath)[1]).toContain('"content":""')
   })
 
+  it('reads native history through a Task-scoped checkpoint identity', () => {
+    const fixture = createFixture()
+    const daemonDb = new Database(fixture.daemonDbPath)
+    const scopedIdentity = `beecodeai-task:7:${fixture.runtimeSessionId}`
+    daemonDb
+      .prepare('UPDATE sessionCheckpoints SET runtimeSessionId = ? WHERE sessionId = ?')
+      .run(scopedIdentity, 42)
+    daemonDb.close()
+
+    const report = repairGooseHistory({ taskId: 7, sessionId: 42, apply: false, ...fixture })
+
+    expect(report.runtimeSessionId).toBe(scopedIdentity)
+    expect(report.plannedRows).toHaveLength(2)
+  })
+
   it('backs up and repairs the derived rows while preserving raw rows and sequence links', () => {
     const fixture = createFixture()
     const beforeDb = new Database(fixture.messageStorePath, { readonly: true })

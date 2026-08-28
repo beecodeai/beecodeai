@@ -115,10 +115,31 @@ describe('createGooseWorkerSession', () => {
     expect(prompt).toContain('Use `rg` to search')
     expect(prompt).toContain('Use shell commands such as `cat` or `sed` to read text files')
     expect(prompt).toContain('There is no dedicated Read tool')
-    expect(session.runtimeSessionId).toBe('goose-native-id')
+    expect(session.runtimeSessionId).toBe('beecodeai-task:1019:goose-native-id')
+    expect(session.extSessionId).toBe('goose-native-id')
   })
 
   it('loads the persisted Goose session inside the Worker', async () => {
+    const conn = connection()
+    mockCreateGooseConnection.mockResolvedValue(conn)
+
+    const session = await createGooseWorkerSession({
+      ...config,
+      runtimeSessionId: 'beecodeai-task:1019:old-goose-id',
+    })
+
+    expect(conn.conn.loadSession).toHaveBeenCalledWith({
+      sessionId: 'old-goose-id',
+      cwd: '/workspace/a',
+      mcpServers: [],
+    })
+    expect(conn.conn.newSession).not.toHaveBeenCalled()
+    expect(conn.onUpdate).not.toHaveBeenCalled()
+    expect(session.runtimeSessionId).toBe('beecodeai-task:1019:old-goose-id')
+    expect(session.extSessionId).toBe('old-goose-id')
+  })
+
+  it('loads a legacy unscoped Goose checkpoint', async () => {
     const conn = connection()
     mockCreateGooseConnection.mockResolvedValue(conn)
 
@@ -129,9 +150,8 @@ describe('createGooseWorkerSession', () => {
       cwd: '/workspace/a',
       mcpServers: [],
     })
-    expect(conn.conn.newSession).not.toHaveBeenCalled()
-    expect(conn.onUpdate).not.toHaveBeenCalled()
     expect(session.runtimeSessionId).toBe('old-goose-id')
+    expect(session.extSessionId).toBe('old-goose-id')
   })
 
   it('closes the ACP process when system prompt setup fails', async () => {

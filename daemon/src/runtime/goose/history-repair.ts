@@ -14,6 +14,7 @@ import {
   readRepairCandidateIds,
 } from './history-repair-plan'
 import { readGooseTools, readRuntimeSessionId, sha256 } from './history-repair-support'
+import { decodeGooseSessionIdentity } from './session-identity'
 
 interface RepairOptions {
   taskId: number
@@ -51,8 +52,9 @@ export function repairGooseHistory(options: RepairOptions): GooseHistoryRepairRe
   }
 
   const runtimeSessionId = readRuntimeSessionId(daemonDbPath, options.sessionId)
+  const nativeSessionId = decodeGooseSessionIdentity(options.taskId, runtimeSessionId)
   const candidates = readRepairCandidateIds(messageStorePath)
-  const { schemaVersion, tools } = readGooseTools(gooseDbPath, runtimeSessionId, candidates)
+  const { schemaVersion, tools } = readGooseTools(gooseDbPath, nativeSessionId, candidates)
   const updates = planMessageStoreUpdates(messageStorePath, tools)
   const report: GooseHistoryRepairReport = {
     version: 1,

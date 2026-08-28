@@ -143,7 +143,9 @@ export async function buildAgentSdkOptions(
     (left, right) => right.length - left.length,
   )
   const hasProviderEnv = Object.keys(rawUserEnv).length > 0
-  const userEnv = hasProviderEnv ? resolveStaleEnvOverrides(rawUserEnv) : rawUserEnv
+  const sessionHome = baseEnv?.HOME ?? baseEnv?.USERPROFILE
+  const settingsPath = sessionHome ? join(sessionHome, '.claude', 'settings.json') : undefined
+  const userEnv = hasProviderEnv ? resolveStaleEnvOverrides(rawUserEnv, settingsPath) : rawUserEnv
   let settings = user.settings as Record<string, unknown> | undefined
   if (settings?.apiKeyHelper !== undefined) {
     throw new Error('Claude Runtime does not support apiKeyHelper overrides')

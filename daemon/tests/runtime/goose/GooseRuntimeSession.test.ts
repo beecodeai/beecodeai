@@ -38,6 +38,7 @@ function makeSession(
   }
   const session = new GooseRuntimeSession({
     sessionId: 585616,
+    runtimeSessionId: 'beecodeai-task:1019:goose-session',
     extSessionId: 'goose-session',
     conn: conn as never,
     proc: proc as never,
@@ -330,13 +331,70 @@ describe('GooseRuntimeSession close', () => {
     }
   })
 
-  it('acknowledges interrupt after Goose confirms cancellation', async () => {
-    const { session, conn } = makeSession()
-    ;(session as unknown as { _status: string })._status = 'turn-running'
+  it('sends the ACP cancel notification for the active turn', async () => {
+    const { session, conn } = makeSession({
+      prompt: vi.fn(() => new Promise(() => undefined)),
+    })
+    const consumerNext = session.messages().next()
+    await session.prompt({ text: 'long-running turn' })
+    await vi.waitFor(() => expect(conn.prompt).toHaveBeenCalledOnce())
 
     await session.interrupt()
 
     expect(conn.cancel).toHaveBeenCalledWith({ sessionId: 'goose-session' })
+    await session.close()
+    await consumerNext
+  })
+
+  it('waits for the cancelled prompt to settle before starting the next turn', async () => {
+    let settleFirst!: (result: { stopReason: string }) => void
+    const firstPrompt = new Promise<{ stopReason: string }>((resolve) => {
+      settleFirst = resolve
+    })
+    const prompt = vi
+      .fn()
+      .mockImplementationOnce(() => firstPrompt)
+      .mockResolvedValueOnce({ stopReason: 'end_turn' })
+    const { session, conn } = makeSession({ prompt })
+    const outputs: RuntimeOutput[] = []
+    const consumer = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    await session.prompt({ text: 'long-running turn' })
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
+    await session.interrupt()
+    await session.prompt({ text: 'continue after interrupt' })
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 30))
+    expect(prompt).toHaveBeenCalledTimes(1)
+    expect(outputs.flatMap((output) => output.normalized)).not.toContainEqual(
+      expect.objectContaining({ terminal_reason: 'aborted_streaming' }),
+    )
+
+    settleFirst({ stopReason: 'cancelled' })
+    await vi.waitFor(() => {
+      expect(prompt).toHaveBeenCalledTimes(2)
+      const interrupted = outputs
+        .flatMap((output) => output.normalized)
+        .filter(
+          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+        )
+      expect(interrupted).toHaveLength(1)
+      const successes = outputs
+        .flatMap((output) => output.normalized)
+        .filter(
+          (message) =>
+            message.type === 'result' &&
+            message.subtype === 'success' &&
+            message.terminal_reason === undefined,
+        )
+      expect(successes).toHaveLength(1)
+    })
+
+    expect(conn.cancel).toHaveBeenCalledOnce()
+    await session.close()
+    await consumer
   })
 
   it('bounds an unresponsive ACP cancel rather than hanging interrupt', async () => {
@@ -344,13 +402,17 @@ describe('GooseRuntimeSession close', () => {
     try {
       const { session, proc } = makeSession({
         cancel: vi.fn(() => new Promise<void>(() => undefined)),
+        prompt: vi.fn(() => new Promise(() => undefined)),
       })
-      ;(session as unknown as { _status: string })._status = 'turn-running'
+      const consumerNext = session.messages().next()
+      await session.prompt({ text: 'long-running turn' })
+      await vi.advanceTimersByTimeAsync(0)
       const interrupting = session.interrupt()
       const interruptFailure = expect(interrupting).rejects.toThrow('session/cancel timed out')
       await vi.advanceTimersByTimeAsync(GOOSE_ACP_REQUEST_TIMEOUT_MS)
       await interruptFailure
       expect(proc.kill).toHaveBeenCalledOnce()
+      await consumerNext
     } finally {
       vi.useRealTimers()
     }
