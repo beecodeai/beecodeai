@@ -2,13 +2,17 @@ import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionUpdateHandler } from '../../../src/runtime/goose/client-connection'
 import { GooseRuntimeSession } from '../../../src/runtime/goose/GooseRuntimeSession'
-import { GOOSE_ACP_REQUEST_TIMEOUT_MS } from '../../../src/runtime/goose/process-cleanup'
+import {
+  GOOSE_ACP_REQUEST_TIMEOUT_MS,
+  GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS,
+} from '../../../src/runtime/goose/process-cleanup'
 import type { RuntimeOutput } from '../../../src/runtime/interface'
 
 function makeSession(
   overrides: {
     closeSession?: ReturnType<typeof vi.fn>
     cancel?: ReturnType<typeof vi.fn>
+    emitExitOnKill?: boolean
     kill?: ReturnType<typeof vi.fn>
     prompt?: ReturnType<typeof vi.fn>
   } = {},
@@ -25,8 +29,10 @@ function makeSession(
   const onKill = overrides.kill ?? vi.fn(() => true)
   proc.kill = vi.fn(() => {
     const result = onKill()
-    proc.exitCode = 0
-    proc.emit('exit', 0, null)
+    if (overrides.emitExitOnKill !== false) {
+      proc.exitCode = 0
+      proc.emit('exit', 0, null)
+    }
     return result
   })
   proc.off = vi.fn()
@@ -332,16 +338,24 @@ describe('GooseRuntimeSession close', () => {
   })
 
   it('sends the ACP cancel notification for the active turn', async () => {
+    let settlePrompt!: (result: { stopReason: string }) => void
     const { session, conn } = makeSession({
-      prompt: vi.fn(() => new Promise(() => undefined)),
+      prompt: vi.fn(
+        () =>
+          new Promise<{ stopReason: string }>((resolve) => {
+            settlePrompt = resolve
+          }),
+      ),
     })
     const consumerNext = session.messages().next()
     await session.prompt({ text: 'long-running turn' })
     await vi.waitFor(() => expect(conn.prompt).toHaveBeenCalledOnce())
 
-    await session.interrupt()
-
+    const interrupting = session.interrupt()
+    await vi.waitFor(() => expect(conn.cancel).toHaveBeenCalledOnce())
     expect(conn.cancel).toHaveBeenCalledWith({ sessionId: 'goose-session' })
+    settlePrompt({ stopReason: 'cancelled' })
+    await interrupting
     await session.close()
     await consumerNext
   })
@@ -363,7 +377,8 @@ describe('GooseRuntimeSession close', () => {
 
     await session.prompt({ text: 'long-running turn' })
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
-    await session.interrupt()
+    const interrupting = session.interrupt()
+    await vi.waitFor(() => expect(conn.cancel).toHaveBeenCalledOnce())
     await session.prompt({ text: 'continue after interrupt' })
 
     await new Promise<void>((resolve) => setTimeout(resolve, 30))
@@ -373,6 +388,7 @@ describe('GooseRuntimeSession close', () => {
     )
 
     settleFirst({ stopReason: 'cancelled' })
+    await interrupting
     await vi.waitFor(() => {
       expect(prompt).toHaveBeenCalledTimes(2)
       const interrupted = outputs
@@ -413,6 +429,100 @@ describe('GooseRuntimeSession close', () => {
       await interruptFailure
       expect(proc.kill).toHaveBeenCalledOnce()
       await consumerNext
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('terminates Goose when a cancelled prompt does not settle', async () => {
+    vi.useFakeTimers()
+    try {
+      let rejectPrompt!: (error: Error) => void
+      const prompt = vi.fn(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectPrompt = reject
+          }),
+      )
+      const outputs: RuntimeOutput[] = []
+      const { session, proc } = makeSession({
+        prompt,
+        emitExitOnKill: false,
+        kill: vi.fn(() => {
+          setTimeout(() => {
+            proc.exitCode = 0
+            proc.emit('exit', 0, null)
+            setTimeout(() => rejectPrompt(new Error('ACP connection closed')), 30)
+          }, 50)
+          return true
+        }),
+      })
+      const consumer = (async () => {
+        try {
+          for await (const output of session.messages()) outputs.push(output)
+        } catch {
+          // Process termination is the intended fail-closed outcome.
+        }
+      })()
+
+      await session.prompt({ text: 'long-running turn' })
+      await vi.advanceTimersByTimeAsync(0)
+      const interrupting = session.interrupt()
+      const interruptFailure = expect(interrupting).rejects.toThrow(
+        'session/prompt cancellation timed out',
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      await session.prompt({ text: 'must not overlap the cancelled turn' })
+      await vi.advanceTimersByTimeAsync(GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS)
+      await vi.advanceTimersByTimeAsync(80)
+      await interruptFailure
+      await vi.runAllTimersAsync()
+      await consumer
+
+      expect(proc.kill).toHaveBeenCalledOnce()
+      expect(prompt).toHaveBeenCalledOnce()
+      const normalized = outputs.flatMap((output) => output.normalized)
+      expect(
+        normalized.filter(
+          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+        ),
+      ).toHaveLength(1)
+      const interruptedIndex = normalized.findIndex(
+        (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+      )
+      const terminatedIndex = normalized.findIndex((message) => message.status === 'process_died')
+      expect(interruptedIndex).toBeGreaterThanOrEqual(0)
+      expect(terminatedIndex).toBeGreaterThan(interruptedIndex)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not terminate Goose when the cancelled prompt settles before the deadline', async () => {
+    vi.useFakeTimers()
+    try {
+      let settlePrompt!: (result: { stopReason: string }) => void
+      const { session, proc } = makeSession({
+        prompt: vi.fn(
+          () =>
+            new Promise<{ stopReason: string }>((resolve) => {
+              settlePrompt = resolve
+            }),
+        ),
+      })
+      const consumer = session.messages().next()
+      await session.prompt({ text: 'long-running turn' })
+      await vi.advanceTimersByTimeAsync(0)
+
+      const interrupting = session.interrupt()
+      await vi.advanceTimersByTimeAsync(GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS - 1)
+      settlePrompt({ stopReason: 'cancelled' })
+      await vi.advanceTimersByTimeAsync(1)
+
+      await expect(interrupting).resolves.toBeUndefined()
+      expect(proc.kill).not.toHaveBeenCalled()
+      await session.close()
+      await consumer
     } finally {
       vi.useRealTimers()
     }

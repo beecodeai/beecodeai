@@ -3,6 +3,7 @@ import type { ChildProcess } from 'node:child_process'
 // Keep ACP control calls below the daemon→Worker HTTP timeout so cleanup remains
 // owned by the Worker rather than being preempted by Supervisor termination.
 export const GOOSE_ACP_REQUEST_TIMEOUT_MS = 2_000
+export const GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS = 4_000
 export const GOOSE_PROCESS_SIGNAL_GRACE_MS = 1_500
 
 export class GooseRequestTimeoutError extends Error {
