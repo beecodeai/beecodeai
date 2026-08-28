@@ -118,7 +118,7 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
         )}
 
         <p className="text-center text-xs text-muted-foreground">
-          北京时间 · 读取所选电脑的 Claude 与 Codex 用量日志
+          北京时间 · 读取所选电脑的 Runtime 用量日志
         </p>
       </div>
 

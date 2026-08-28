@@ -17,16 +17,18 @@ export interface UsageModelRow extends TokenUsage {
   model: string
 }
 
+export type UsageSource = 'claude' | 'codex' | 'opencode' | 'goose' | 'pi' | 'qwen' | 'kimi'
+
 export type UsageSourceReport =
   | {
-      source: 'claude' | 'codex'
+      source: UsageSource
       status: 'ok'
       totals: TokenUsage
       daily: UsageDailyRow[]
       models: UsageModelRow[]
     }
-  | { source: 'claude' | 'codex'; status: 'unavailable' }
-  | { source: 'claude' | 'codex'; status: 'error'; error: string }
+  | { source: UsageSource; status: 'unavailable' }
+  | { source: UsageSource; status: 'error'; error: string }
 
 export interface UsageTaskRow extends TokenUsage {
   taskId: number

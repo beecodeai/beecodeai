@@ -343,6 +343,82 @@ describe('generateUsageReport', () => {
 
     expect(calls).toEqual(['claude:daily', 'claude:session', 'codex:daily', 'codex:session'])
   })
+
+  it('parses ccusage modelBreakdowns for additional runtimes and maps Qwen/Kimi attribution', async () => {
+    const daily = {
+      daily: [
+        {
+          date: '2026-08-01',
+          inputTokens: 7,
+          outputTokens: 3,
+          cacheReadTokens: 10,
+          cacheCreationTokens: 0,
+          totalTokens: 20,
+          modelBreakdowns: [
+            {
+              modelName: 'qwen-max',
+              inputTokens: 7,
+              outputTokens: 3,
+              cacheReadTokens: 10,
+              cacheCreationTokens: 0,
+            },
+          ],
+        },
+      ],
+      totals: {
+        inputTokens: 7,
+        outputTokens: 3,
+        cacheReadTokens: 10,
+        cacheCreationTokens: 0,
+        totalTokens: 20,
+      },
+    }
+    const qwenSession = {
+      sessions: [
+        {
+          sessionId: 'qwen-session-1',
+          inputTokens: 7,
+          outputTokens: 3,
+          cacheReadTokens: 10,
+          cacheCreationTokens: 0,
+          totalTokens: 20,
+        },
+      ],
+      totals: daily.totals,
+    }
+    const report = await generateUsageReport(
+      { days: 7, timezone: 'Asia/Shanghai', now: new Date('2026-08-02T04:00:00Z') },
+      {
+        sources: ['opencode', 'qwen', 'kimi'],
+        runCommand: async (source, reportKind) => {
+          if (source === 'qwen') return reportKind === 'daily' ? daily : qwenSession
+          return reportKind === 'daily'
+            ? { daily: [], totals: null }
+            : { sessions: [], totals: null }
+        },
+        sessions: [
+          session({
+            id: 42,
+            runtimeType: 'qwencode',
+            runtimeSessionId: 'qwen-session-1',
+          }),
+        ],
+        tasks: [task(1007, 'Qwen task')],
+        agents: [agent(478296, 'qwencode')],
+      },
+    )
+
+    expect(report.sources).toHaveLength(3)
+    expect(report.sources.find((source) => source.source === 'qwen')).toEqual(
+      expect.objectContaining({
+        status: 'ok',
+        models: [expect.objectContaining({ model: 'qwen-max', totalTokens: 20 })],
+      }),
+    )
+    expect(report.taskUsage).toEqual([
+      expect.objectContaining({ runtimeType: 'qwencode', totalTokens: 20 }),
+    ])
+  })
 })
 
 function readFixture(name: string): Record<'daily' | 'session', unknown> {

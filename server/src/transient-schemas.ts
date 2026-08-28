@@ -113,18 +113,18 @@ export const usageResponse = strict({
   sources: z.array(
     z.discriminatedUnion('status', [
       strict({
-        source: z.enum(['claude', 'codex']),
+        source: z.enum(['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi']),
         status: z.literal('ok'),
         totals: strict(tokenUsage),
         daily: z.array(strict({ ...tokenUsage, date: z.string() })),
         models: z.array(strict({ ...tokenUsage, model: z.string() })),
       }),
       strict({
-        source: z.enum(['claude', 'codex']),
+        source: z.enum(['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi']),
         status: z.literal('unavailable'),
       }),
       strict({
-        source: z.enum(['claude', 'codex']),
+        source: z.enum(['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi']),
         status: z.literal('error'),
         error: z.string(),
       }),

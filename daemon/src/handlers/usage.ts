@@ -5,7 +5,7 @@ import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import { UsageGenerateParamsSchema } from '../schemas/wire-inbound/usage'
 import { type UsageReportOut, UsageReportSchema } from '../schemas/wire-outbound/usage'
-import { CCUSAGE_VERSION, createCcusageRunner } from '../services/ccusage-runner'
+import { CCUSAGE_SOURCES, CCUSAGE_VERSION, createCcusageRunner } from '../services/ccusage-runner'
 import {
   type GenerateUsageDependencies,
   type GenerateUsageParams,
@@ -43,6 +43,7 @@ export function createUsageGenerateHandler(
         {
           runCommand: dependencies.runCommand,
           sessions: dependencies.listSessions(dependencies.getDatabase()),
+          sources: [...CCUSAGE_SOURCES],
           tasks: [],
           agents: [],
           ccusageVersion: CCUSAGE_VERSION,

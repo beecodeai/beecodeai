@@ -21,6 +21,7 @@ export const ClaudeDailySchema = z.object({
     TokenFieldsSchema.extend({
       date: z.string().min(1),
       modelBreakdowns: z.array(ClaudeModelSchema).default([]),
+      models: z.record(z.string(), TokenFieldsSchema).default({}),
     }),
   ),
   totals: TokenFieldsSchema.nullable(),
@@ -36,6 +37,7 @@ export const CodexDailySchema = z.object({
     TokenFieldsSchema.extend({
       date: z.string().min(1),
       models: z.record(z.string(), CodexModelSchema).default({}),
+      modelBreakdowns: z.array(ClaudeModelSchema).default([]),
     }),
   ),
   totals: TokenFieldsSchema.extend({

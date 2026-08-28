@@ -16,7 +16,7 @@ export interface UsageAgent {
   name: string
 }
 
-export type UsageSource = 'claude' | 'codex'
+export type UsageSource = 'claude' | 'codex' | 'opencode' | 'goose' | 'pi' | 'qwen' | 'kimi'
 export type UsageReportKind = 'daily' | 'session'
 
 export type UsageCommandRunner = (
@@ -89,6 +89,7 @@ export interface GenerateUsageParams {
 export interface GenerateUsageDependencies {
   runCommand: UsageCommandRunner
   sessions: LocalUsageSession[]
+  sources?: UsageSource[]
   tasks?: UsageTask[]
   agents?: UsageAgent[]
   ccusageVersion?: string
