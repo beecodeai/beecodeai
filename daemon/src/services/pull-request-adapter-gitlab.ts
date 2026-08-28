@@ -68,6 +68,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     const hasConflicts = requiredBoolean(gitlab.has_conflicts, 'GitLab has_conflicts')
     const decision = gitlabDecision(gitlab.detailed_merge_status, hasConflicts, state, isDraft)
     const behind = nonNegativeInteger(gitlab.diverged_commits_count)
+    const childPipelines = await this.childPipelines(binary, ref, gitlab.pipeline, options)
     return {
       title,
       state,
@@ -87,6 +88,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
         behind,
         mergeState: decision.mergeState,
         status: decision.status,
+        childPipelines,
       }),
       changeSummary,
     }
@@ -110,6 +112,29 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
 
   private requireBinary(): PullRequestCliTool {
     return 'glab'
+  }
+
+  private async childPipelines(
+    binary: PullRequestCliTool,
+    ref: ResolvedPullRequestUrl,
+    pipelineValue: unknown,
+    options: { env: NodeJS.ProcessEnv },
+  ): Promise<ChildPipelineResult> {
+    const pipeline = objectValue(pipelineValue)
+    const pipelineId = nonNegativeInteger(pipeline?.id)
+    if (pipelineId === null) return { status: 'absent', items: [] }
+    try {
+      const project = encodeURIComponent(ref.repositoryPath)
+      const result = await this.dependencies.command(
+        binary,
+        ['api', `projects/${project}/pipelines/${pipelineId}/bridges?per_page=100&page=1`],
+        options,
+      )
+      const items = parseCommandJsonArray(result)
+      return { status: 'available', items, truncated: items.length >= 100 }
+    } catch (error) {
+      return { status: 'unavailable', reason: error instanceof Error ? error.message : String(error), items: [] }
+    }
   }
 
   private async changeSummary(
@@ -232,6 +257,7 @@ function gitlabMergeConditions(input: {
   behind: number | null
   mergeState: PullRequestMergeState
   status: string | null
+  childPipelines: ChildPipelineResult
 }): PullRequestMergeCondition[] {
   if (input.state !== 'open') return []
   const conditions: PullRequestMergeCondition[] = []
@@ -257,6 +283,7 @@ function gitlabMergeConditions(input: {
   }
 
   addPipelineCondition(conditions, input.gitlab.pipeline, input.mergeState)
+  addChildPipelineConditions(conditions, input.childPipelines, input.gitlab.sha, input.mergeState)
   if (input.behind !== null && input.behind > 0) {
     conditions.push({
       level: input.mergeState === 'mergeable' ? 'warning' : 'blocking',
@@ -272,6 +299,61 @@ function gitlabMergeConditions(input: {
     conditions.push({ level: 'success', text: '审查已通过' })
   }
   return sortMergeConditions(conditions)
+}
+
+type ChildPipelineResult =
+  | { status: 'absent'; items: unknown[] }
+  | { status: 'available'; items: unknown[]; truncated?: boolean }
+  | { status: 'unavailable'; items: unknown[]; reason: string }
+
+function addChildPipelineConditions(
+  conditions: PullRequestMergeCondition[],
+  result: ChildPipelineResult,
+  sourceSha: unknown,
+  mergeState: PullRequestMergeState,
+): void {
+  if (result.status === 'unavailable') {
+    conditions.push({ level: 'warning', text: '子流水线状态暂不可用' })
+    return
+  }
+  if (result.status !== 'available') return
+  for (const entry of result.items) {
+    const bridge = objectValue(entry)
+    const child = objectValue(bridge?.downstream_pipeline)
+    if (!bridge || !child) continue
+    const name = stringValue(bridge.name) ?? 'child pipeline'
+    const status = mapCheckStatus(child.status, child.status)
+    const url = stringValue(child.web_url)
+    const optional = bridge.allow_failure === true
+    const sha = stringValue(child.sha)
+    const stale = sha !== null && typeof sourceSha === 'string' && sha !== sourceSha
+    const prefix = optional ? '可选 CI ' : 'CI '
+    const suffix = stale ? '（非当前 MR HEAD）' : ''
+    const text =
+      status === 'failed'
+        ? `${prefix}${name}：失败${suffix}`
+        : status === 'cancelled'
+          ? `${prefix}${name}：已取消${suffix}`
+          : status === 'pending'
+            ? `${prefix}${name}：正在运行${suffix}`
+            : status === 'passed'
+              ? `${prefix}${name}：已通过${suffix}`
+              : `${prefix}${name}：状态未知${suffix}`
+    const level =
+      status === 'failed' || status === 'cancelled'
+        ? optional
+          ? 'warning'
+          : mergeState === 'mergeable'
+            ? 'warning'
+            : 'blocking'
+        : status === 'pending'
+          ? 'pending'
+          : status === 'passed'
+            ? 'success'
+            : 'warning'
+    conditions.push({ level, text, ...(url ? { url } : {}), ...(status === 'failed' || status === 'cancelled' ? { action: 'fix_ci' } : {}) })
+  }
+  if (result.truncated) conditions.push({ level: 'warning', text: '子流水线列表可能不完整' })
 }
 
 function addPipelineCondition(
