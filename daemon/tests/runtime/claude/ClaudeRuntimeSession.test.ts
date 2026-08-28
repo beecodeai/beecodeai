@@ -189,7 +189,7 @@ describe('ClaudeRuntimeSession', () => {
     expect(session.status).toBe('idle')
   })
 
-  it('queues an active-turn prompt as the next SDK input', async () => {
+  it('preempts an active turn with an immediate SDK input', async () => {
     const inbox = new InputInbox<SDKUserMessage>()
     const query = Object.assign(
       (async function* () {
@@ -219,12 +219,14 @@ describe('ClaudeRuntimeSession', () => {
     await expect(session.prompt({ text: 'steer prompt' })).resolves.toEqual({
       disposition: 'steered-turn',
     })
-    await expect(inputs.next()).resolves.toMatchObject({
+    const steerInput = await inputs.next()
+    expect(steerInput).toMatchObject({
       value: {
         message: { content: 'steer prompt' },
-        priority: 'next',
+        priority: 'now',
       },
     })
+    expect(steerInput.value).not.toHaveProperty('shouldQuery')
   })
 
   // ── interrupt ──────────────────────────────────────────────────────

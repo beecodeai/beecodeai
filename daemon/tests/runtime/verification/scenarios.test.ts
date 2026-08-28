@@ -92,6 +92,8 @@ describe('runtime verification scenarios', () => {
       timeoutMs: 100,
     })
 
+    expect(prompt.mock.calls[0][0].text).toContain('./verification-1002.txt')
+    expect(prompt.mock.calls[0][0].text).toContain('Do not use an absolute path')
     expect(prompt.mock.calls[0][0].text).not.toMatch(/bash|shell|tool name/i)
     expect(evidence.pairs).toEqual([{ toolUseId: 'tool-1', resultSeq: 3 }])
   })

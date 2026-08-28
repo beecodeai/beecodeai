@@ -261,7 +261,7 @@ describe('buildAgentSdkOptions stale settings.json env cleanup', () => {
     const settings = opts.settings as Record<string, unknown>
     const env = settings.env as Record<string, string>
 
-    expect(env.ANTHROPIC_MODEL).toBe('glm-5.2[1m]')
+    expect(env.ANTHROPIC_MODEL).toBe('glm-5.2')
     expect(env.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('glm-4.7')
   })
 
