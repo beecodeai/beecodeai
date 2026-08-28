@@ -78,10 +78,10 @@ export const UsagePage: FC = () => {
               {loading && <span className="ml-2 text-foreground">正在刷新…</span>}
             </div>
 
-            <SectionHeader title="Claude 与 Codex 用量" />
+            <SectionHeader title="各 Runtime 用量" />
             <SourceOverview sources={report.sources} />
 
-            <SectionHeader title="每日趋势" subtitle="Claude + Codex" />
+            <SectionHeader title="每日趋势" />
             <DailyTrend daily={daily} />
 
             <SectionHeader title="模型用量" subtitle={`${models.length} 个`} />
