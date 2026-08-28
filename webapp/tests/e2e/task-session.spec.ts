@@ -31,7 +31,7 @@ test('Task converges from the central HTTP cursor snapshot after a lost notifica
     requests
       .filter((request) => request.path === '/api/task/getEvents')
       .map((request) => request.body),
-  ).toContainEqual({ taskId: 31, afterEventId: 0 })
+  ).toContainEqual({ taskId: 31, afterEventId: 0, throughEventId: 1, limit: 50 })
 })
 
 test('Workfile preview reads live text, images, and unavailable state through Server', async ({

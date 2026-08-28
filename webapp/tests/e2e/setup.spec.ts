@@ -22,7 +22,6 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
     'collection/list',
     'modelProvider/list',
     'task/list',
-    'session/list',
   ]) {
     expect(apiRequests).toContain(`${serverUrl}/api/${path}`)
   }

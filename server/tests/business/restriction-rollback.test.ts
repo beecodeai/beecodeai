@@ -316,7 +316,6 @@ describe('legacy workflow and event query behavior', () => {
       taskId: task.id,
       afterEventId: 0,
       throughEventId: 1000,
-      limit: 50,
     })
     expect(watermarked.body).toMatchObject({ hasMore: true })
     expect(watermarked.body.items).toHaveLength(50)

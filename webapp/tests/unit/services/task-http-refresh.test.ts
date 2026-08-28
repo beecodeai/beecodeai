@@ -136,4 +136,72 @@ describe('Task HTTP snapshot cursor', () => {
       closedTotal: 0,
     })
   })
+
+  it('moves a loaded Task between indexes when detail history is refreshed', async () => {
+    useTaskStore.setState({
+      taskById: { 1: task },
+      openTaskIds: [1],
+      closedPageIds: [],
+      closedQueryRepoIds: null,
+      closedTotal: 0,
+      eventLogs: { 1: [] },
+    })
+    get.mockResolvedValueOnce({
+      ...task,
+      status: 'closed',
+      lastEventId: 13,
+      updatedAt: 3,
+      closedAt: 3,
+    })
+    getEventsPage.mockResolvedValueOnce({
+      items: [
+        {
+          id: 13,
+          taskId: 1,
+          type: 'workflow_changed',
+          authorId: 1,
+          authorType: 'human',
+          createdAt: 3,
+          oldStage: 'acceptance',
+          newStage: 'done',
+        },
+      ],
+      nextAfterEventId: 13,
+      hasMore: false,
+    })
+    await useTaskStore.getState().loadTask(1)
+    expect(useTaskStore.getState()).toMatchObject({
+      openTaskIds: [],
+      closedPageIds: [1],
+      closedTotal: 1,
+    })
+
+    get.mockResolvedValueOnce({
+      ...task,
+      lastEventId: 14,
+      updatedAt: 4,
+    })
+    getEventsPage.mockResolvedValueOnce({
+      items: [
+        {
+          id: 14,
+          taskId: 1,
+          type: 'workflow_changed',
+          authorId: 1,
+          authorType: 'human',
+          createdAt: 4,
+          oldStage: 'done',
+          newStage: 'discussing',
+        },
+      ],
+      nextAfterEventId: 14,
+      hasMore: false,
+    })
+    await useTaskStore.getState().loadTask(1)
+    expect(useTaskStore.getState()).toMatchObject({
+      openTaskIds: [1],
+      closedPageIds: [],
+      closedTotal: 0,
+    })
+  })
 })

@@ -387,6 +387,57 @@ function send(res, status, value) {
   res.end(JSON.stringify(value))
 }
 
+function taskListPage(items, params) {
+  const filtered = items.filter(
+    (task) =>
+      (params.status === undefined || task.status === params.status) &&
+      (params.repoId === undefined || task.repoId === params.repoId) &&
+      (!Array.isArray(params.repoIds) || params.repoIds.includes(task.repoId)) &&
+      (params.isRecurring === undefined || task.isRecurring === params.isRecurring),
+  )
+  return { items: filtered, nextCursor: null, hasMore: false, total: filtered.length }
+}
+
+function taskEventPage(items, params) {
+  const afterEventId = params.afterEventId ?? 0
+  const throughEventId = params.throughEventId ?? Number.POSITIVE_INFINITY
+  const limit = params.limit ?? items.length
+  const matching = items.filter((event) => event.id > afterEventId && event.id <= throughEventId)
+  const pageItems = matching.slice(0, limit)
+  return {
+    items: pageItems,
+    nextAfterEventId: pageItems.at(-1)?.id ?? afterEventId,
+    hasMore: matching.length > pageItems.length,
+  }
+}
+
+function sessionListPage(items, params) {
+  let filtered = items.filter(
+    (session) =>
+      (params.taskId === undefined || session.taskId === params.taskId) &&
+      (!Array.isArray(params.taskIds) || params.taskIds.includes(session.taskId)) &&
+      (params.agentId === undefined || session.agentId === params.agentId) &&
+      (params.computerId === undefined || session.computerId === params.computerId) &&
+      (params.desiredState === undefined || session.desiredState === params.desiredState) &&
+      (params.lastStatus === undefined || session.lastStatus === params.lastStatus),
+  )
+  if (params.latestPerTaskAgent) {
+    const latest = new Map()
+    for (const session of filtered) {
+      const key = `${session.taskId}:${session.agentId}`
+      const current = latest.get(key)
+      if (
+        !current ||
+        session.createdAt > current.createdAt ||
+        (session.createdAt === current.createdAt && session.id > current.id)
+      )
+        latest.set(key, session)
+    }
+    filtered = [...latest.values()]
+  }
+  return { items: filtered, nextCursor: null, hasMore: false, total: filtered.length }
+}
+
 const server = http
   .createServer(async (req, res) => {
     if (req.method === 'OPTIONS') {
@@ -845,81 +896,101 @@ const server = http
     }
 
     if (acceptance && req.url === '/api/task/list') {
-      return send(res, 200, {
-        items: [
-          {
-            id: 601,
-            repoId: 701,
-            title: 'BPR 5 APK 验收',
-            description:
-              '[acceptance.txt](mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
+      return send(
+        res,
+        200,
+        taskListPage(
+          [
+            {
+              id: 601,
+              repoId: 701,
+              title: 'BPR 5 APK 验收',
+              description:
+                '[acceptance.txt](mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
+              status: 'open',
+              agentIds: [801],
+              pausedAgentIds: [],
+              executorAgentId: 801,
+              reviewerAgentId: null,
+              workflowStage: 'developing',
+              privilegedMode: false,
+              lastEventId: 1,
+              createdAt: 1,
+              updatedAt: 1,
+              closedAt: null,
+            },
+          ],
+          params,
+        ),
+      )
+    }
+    if (taskSearch && req.url === '/api/task/list') {
+      return send(
+        res,
+        200,
+        taskListPage(
+          Array.from({ length: 11 }, (_, index) => ({
+            id: 7101 + index,
+            repoId: index === 10 ? 72 : 71,
+            title: `搜索结果任务 ${index + 1}`,
             status: 'open',
-            agentIds: [801],
+            agentIds: [61],
             pausedAgentIds: [],
-            executorAgentId: 801,
+            executorAgentId: 61,
             reviewerAgentId: null,
             workflowStage: 'developing',
             privilegedMode: false,
-            lastEventId: 1,
+            lastEventId: null,
             createdAt: 1,
-            updatedAt: 1,
+            updatedAt: 1_700_000_000_000 + index,
             closedAt: null,
-          },
-        ],
-      })
-    }
-    if (taskSearch && req.url === '/api/task/list') {
-      return send(res, 200, {
-        items: Array.from({ length: 11 }, (_, index) => ({
-          id: 7101 + index,
-          repoId: index === 10 ? 72 : 71,
-          title: `搜索结果任务 ${index + 1}`,
-          status: 'open',
-          agentIds: [61],
-          pausedAgentIds: [],
-          executorAgentId: 61,
-          reviewerAgentId: null,
-          workflowStage: 'developing',
-          privilegedMode: false,
-          lastEventId: null,
-          createdAt: 1,
-          updatedAt: 1_700_000_000_000 + index,
-          closedAt: null,
-        })),
-      })
+          })),
+          params,
+        ),
+      )
     }
     if (sessionVisuals && req.url === '/api/task/list') {
-      return send(res, 200, {
-        items: [
-          visualTask(),
-          recurringWaitingTask(),
-          recurringRunningTask(),
-          regularNoAgentTask(),
-          regularClosedTask(),
-        ],
-      })
+      return send(
+        res,
+        200,
+        taskListPage(
+          [
+            visualTask(),
+            recurringWaitingTask(),
+            recurringRunningTask(),
+            regularNoAgentTask(),
+            regularClosedTask(),
+          ],
+          params,
+        ),
+      )
     }
     if (taskSession && req.url === '/api/task/list') {
-      return send(res, 200, {
-        items: [31, 32].map((id) => ({
-          id,
-          repoId: id === 31 ? 21 : 22,
-          title: id === 31 ? 'Git Task' : 'Local Task',
-          status: 'open',
-          agentIds: [11],
-          pausedAgentIds: [],
-          executorAgentId: 11,
-          reviewerAgentId: null,
-          workflowStage: 'developing',
-          privilegedMode: false,
-          lastEventId: taskEventVersion,
-          createdAt: 1,
-          updatedAt: taskEventVersion,
-          closedAt: null,
-        })),
-      })
+      return send(
+        res,
+        200,
+        taskListPage(
+          [31, 32].map((id) => ({
+            id,
+            repoId: id === 31 ? 21 : 22,
+            title: id === 31 ? 'Git Task' : 'Local Task',
+            status: 'open',
+            agentIds: [11],
+            pausedAgentIds: [],
+            executorAgentId: 11,
+            reviewerAgentId: null,
+            workflowStage: 'developing',
+            privilegedMode: false,
+            lastEventId: taskEventVersion,
+            createdAt: 1,
+            updatedAt: taskEventVersion,
+            closedAt: null,
+          })),
+          params,
+        ),
+      )
     }
-    if (req.url === '/api/task/list') return send(res, 200, { items: [] })
+    if (req.url === '/api/task/list') return send(res, 200, taskListPage([], params))
     if (taskSearch && req.url === '/api/task/search') {
       const allowedRepoIds = Array.isArray(params.repoIds) ? params.repoIds : [71, 72]
       const page =
@@ -969,7 +1040,8 @@ const server = http
         closedAt: null,
       })
     }
-    if (taskSearch && req.url === '/api/task/getEvents') return send(res, 200, { items: [] })
+    if (taskSearch && req.url === '/api/task/getEvents')
+      return send(res, 200, taskEventPage([], params))
     if (acceptance && req.url === '/api/task/get' && params.id === 601) {
       return send(res, 200, {
         id: 601,
@@ -1048,12 +1120,10 @@ const server = http
             ]
           : []),
       ]
-      return send(res, 200, {
-        items: events.filter((event) => event.id > (params.afterEventId ?? 0)),
-      })
+      return send(res, 200, taskEventPage(events, params))
     }
     if (sessionVisuals && req.url === '/api/task/getEvents') {
-      return send(res, 200, { items: [] })
+      return send(res, 200, taskEventPage([], params))
     }
     if (sessionVisuals && req.url === '/api/task/setPinned') {
       if (params.pinned) pinnedVisualTaskIds.add(params.id)
@@ -1087,35 +1157,46 @@ const server = http
         updatedAt: 2,
         closedAt: null,
       })
-    if (acceptance && req.url === '/api/session/list') return send(res, 200, { items: [] })
+    if (acceptance && req.url === '/api/session/list')
+      return send(res, 200, sessionListPage([], params))
     if (sessionVisuals && req.url === '/api/session/list') {
-      return send(res, 200, {
-        items: params.taskId
-          ? params.taskId === 83
-            ? [recurringVisualSession]
-            : visualSessions
-          : [...visualSessions, recurringVisualSession],
-      })
+      return send(
+        res,
+        200,
+        sessionListPage(
+          params.taskId
+            ? params.taskId === 83
+              ? [recurringVisualSession]
+              : visualSessions
+            : [...visualSessions, recurringVisualSession],
+          params,
+        ),
+      )
     }
     if (taskSession && req.url === '/api/session/list')
-      return send(res, 200, {
-        items: [
-          {
-            id: 41,
-            taskId: 31,
-            agentId: 11,
-            computerId: 2,
-            desiredState: 'active',
-            desiredReason: 'task_lifecycle',
-            lastStatus: 'failed',
-            lastStatusAt: 1000,
-            createdAt: 1,
-            updatedAt: 2,
-            desiredEndedAt: null,
-          },
-        ],
-      })
-    if (req.url === '/api/session/list') return send(res, 200, { items: [] })
+      return send(
+        res,
+        200,
+        sessionListPage(
+          [
+            {
+              id: 41,
+              taskId: 31,
+              agentId: 11,
+              computerId: 2,
+              desiredState: 'active',
+              desiredReason: 'task_lifecycle',
+              lastStatus: 'failed',
+              lastStatusAt: 1000,
+              createdAt: 1,
+              updatedAt: 2,
+              desiredEndedAt: null,
+            },
+          ],
+          params,
+        ),
+      )
+    if (req.url === '/api/session/list') return send(res, 200, sessionListPage([], params))
     if (taskSession && req.url === '/api/session/get')
       return send(res, 200, {
         id: 41,

@@ -329,7 +329,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         if (currentEventId > responseEventId) return state
         const mergedEvents = mergeTaskEvents(state.eventLogs[taskId] ?? [], events)
         return {
-          taskById: { ...state.taskById, [taskId]: config },
+          ...mergeTaskState(state, config),
           eventLogs: {
             ...state.eventLogs,
             [taskId]: mergedEvents,

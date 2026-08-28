@@ -200,6 +200,8 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   const afterEventId = input.afterEventId ?? 0
   if (input.throughEventId !== undefined && input.throughEventId < afterEventId)
     throw new RpcError('InvalidParams', 'throughEventId must not be before afterEventId')
+  const limit =
+    input.throughEventId === undefined ? input.limit : (input.limit ?? DEFAULT_PAGE_SIZE)
   let query = ctx.deps.db.orm
     .select()
     .from(taskEventsTable)
@@ -214,14 +216,14 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
     )
     .orderBy(taskEventsTable.id)
     .$dynamic()
-  if (input.limit !== undefined) query = query.limit(input.limit + 1)
+  if (limit !== undefined) query = query.limit(limit + 1)
   const rows = await query
-  const hasMore = input.limit !== undefined && rows.length > input.limit
-  const pageRows = input.limit === undefined ? rows : rows.slice(0, input.limit)
+  const hasMore = limit !== undefined && rows.length > limit
+  const pageRows = limit === undefined ? rows : rows.slice(0, limit)
   const nextAfterEventId = pageRows.at(-1)?.id ?? afterEventId
   return {
     items: await enrichPullRequestLinks(ctx.deps.db.orm, pageRows.map(taskEventRow)),
-    ...(input.limit === undefined ? {} : { nextAfterEventId, hasMore }),
+    ...(limit === undefined ? {} : { nextAfterEventId, hasMore }),
   }
 }
 
