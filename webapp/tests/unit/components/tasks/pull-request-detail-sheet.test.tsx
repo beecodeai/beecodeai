@@ -85,20 +85,20 @@ describe('PullRequestDetailSheet', () => {
   })
 
   it.each([
-    ['clean mergeable', snapshot(), 'merge'],
+    ['clean mergeable', snapshot(), { merge: true, agent: null }],
     [
       'warning mergeable',
       snapshot({
         mergeConditions: [{ level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' }],
       }),
-      'merge',
+      { merge: true, agent: 'update' },
     ],
     [
       'failed CI mergeable',
       snapshot({
         mergeConditions: [{ level: 'warning', text: 'CI 有 1 项失败：unit', action: 'fix_ci' }],
       }),
-      'merge',
+      { merge: true, agent: 'fix_ci' },
     ],
     [
       'conflict',
@@ -107,7 +107,7 @@ describe('PullRequestDetailSheet', () => {
         mergeState: 'conflict',
         mergeConditions: [{ level: 'blocking', text: '存在冲突', action: 'resolve_conflict' }],
       }),
-      'resolve_conflict',
+      { merge: false, agent: 'resolve_conflict' },
     ],
     [
       'blocked',
@@ -116,12 +116,28 @@ describe('PullRequestDetailSheet', () => {
         mergeState: 'blocked',
         mergeConditions: [{ level: 'blocking', text: '需要审批', action: 'handle' }],
       }),
-      'handle',
+      { merge: false, agent: 'handle' },
     ],
-    ['checking', snapshot({ mergeable: false, mergeState: 'checking' }), null],
-    ['unknown', snapshot({ mergeable: false, mergeState: 'unknown' }), 'investigate'],
-    ['merged', snapshot({ state: 'merged', mergeable: false, mergeState: 'terminal' }), null],
-    ['closed', snapshot({ state: 'closed', mergeable: false, mergeState: 'terminal' }), null],
+    [
+      'checking',
+      snapshot({ mergeable: false, mergeState: 'checking' }),
+      { merge: false, agent: null },
+    ],
+    [
+      'unknown',
+      snapshot({ mergeable: false, mergeState: 'unknown' }),
+      { merge: false, agent: null },
+    ],
+    [
+      'merged',
+      snapshot({ state: 'merged', mergeable: false, mergeState: 'terminal' }),
+      { merge: false, agent: null },
+    ],
+    [
+      'closed',
+      snapshot({ state: 'closed', mergeable: false, mergeState: 'terminal' }),
+      { merge: false, agent: null },
+    ],
   ])('derives the %s action only from the refreshed snapshot', (_name, current, expected) => {
     expect(getPullRequestAction(current)).toEqual(expected)
   })
@@ -139,7 +155,7 @@ describe('PullRequestDetailSheet', () => {
           ],
         }),
       ),
-    ).toBe('resolve_conflict')
+    ).toEqual({ merge: false, agent: 'resolve_conflict' })
   })
 
   it('builds an actionable executor mention with URL and current behind context', () => {
@@ -223,7 +239,7 @@ describe('PullRequestDetailSheet', () => {
       'GPT Sol',
     )
 
-    expect(prompt).toContain('平台未返回可识别的合并状态，请排查平台状态与阻塞原因')
+    expect(prompt).toContain('平台未提供具体问题说明，请排查当前阻塞原因')
   })
 
   it('keeps the full title and target-first branch summary readable', async () => {
@@ -353,7 +369,7 @@ describe('PullRequestDetailSheet', () => {
     )
   })
 
-  it('treats a behind-source update as informational instead of elevating the merge action', async () => {
+  it('shows merge and Agent update actions when a mergeable PR is behind', async () => {
     client.current = {
       pullRequest: {
         view: vi.fn().mockResolvedValue(
@@ -369,6 +385,7 @@ describe('PullRequestDetailSheet', () => {
     renderSheet()
 
     expect(await screen.findByRole('button', { name: '合并 PR' })).not.toHaveClass('bg-amber-500')
+    expect(screen.getByRole('button', { name: '让 Agent 更新 PR' })).toBeInTheDocument()
     expect(screen.getByText('源分支落后 main 3 个提交').previousElementSibling).toHaveClass(
       'text-muted-foreground',
     )
@@ -393,10 +410,10 @@ describe('PullRequestDetailSheet', () => {
     expect(status.previousElementSibling).not.toHaveClass('animate-spin')
     expect(screen.getByRole('button', { name: '刷新平台状态' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /合并 PR/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /让 Agent/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '让 Agent 排查修复' })).toBeInTheDocument()
   })
 
-  it('shows an investigation action for an unknown platform state', async () => {
+  it('does not show an Agent action when unknown has no non-success conditions', async () => {
     client.current = {
       pullRequest: {
         view: vi
@@ -412,7 +429,25 @@ describe('PullRequestDetailSheet', () => {
     expect(
       await screen.findByText('平台未返回可识别的合并状态，可让 Agent 排查或手动刷新'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '让 Agent 排查问题' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /让 Agent/ })).not.toBeInTheDocument()
+  })
+
+  it('uses the unified Agent label for non-success conditions without an action', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            mergeable: false,
+            mergeState: 'unknown',
+            mergeConditions: [{ level: 'warning', text: '平台状态暂不可识别' }],
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByRole('button', { name: '让 Agent 排查修复' })).toBeInTheDocument()
   })
 
   it('submits one merge without an executor Session, prevents duplicates, and renders the outcome', async () => {
