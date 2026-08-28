@@ -2,17 +2,26 @@
  * RecurringTaskCard — 重复任务卡片
  *
  * 设计要点：
- *   - Grid 布局：3 行 × 2 列
+ *   - Grid 布局：最多 3 行
  *     row 1: 状态点 + 标题（flex-1，截断省略） + 触发规则胶囊
- *     row 2: RepoName#TaskID + Workflow/特权/自动跟进
- *     row 3: 当前 Agent + 更新时间
- *     row 2-3 右列: 执行/触发中按钮（仅待触发/触发请求中）
+ *     row 2: RepoName#TaskID + 更新时间 + Workflow/特权/自动跟进
+ *     row 3: 当前 Agent；待触发时显示状态 + 执行/触发中按钮
  *   - 触发规则胶囊：浅色填充 + 主色文字 + 类型图标（按 daily/weekly/monthly/manual 配色）
  *   - Soft 风格执行按钮：浅蓝填充 + 主色文字 + 闪电图标
  *   - 待触发（无 Agent）显示按钮；执行中（有 Agent）隐藏按钮，Agent 在 row 3
  */
 
-import { Calendar, CalendarDays, Clock, Hand, Loader2, Settings2, Timer, Zap } from 'lucide-react'
+import {
+  Calendar,
+  CalendarDays,
+  Circle,
+  Clock,
+  Hand,
+  Loader2,
+  Settings2,
+  Timer,
+  Zap,
+} from 'lucide-react'
 import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-badges'
 import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-status'
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
@@ -110,13 +119,7 @@ export function RecurringTaskCard({
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
 
   return (
-    <div
-      className="grid items-center"
-      style={{
-        gridTemplateColumns: '1fr auto',
-        gridTemplateRows: 'auto auto auto',
-      }}
-    >
+    <div className="grid grid-cols-1 items-center">
       {/* 行 1：状态点 + 标题 + 触发规则胶囊（全宽） */}
       <div
         role="button"
@@ -128,7 +131,7 @@ export function RecurringTaskCard({
             onClickTask(task)
           }
         }}
-        className="col-span-full row-start-1 flex items-center gap-2 px-4 pt-3 pb-0 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
+        className="row-start-1 flex items-center gap-2 px-4 pt-3 pb-0 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
       >
         <span
           className="w-2 h-2 rounded-full shrink-0 mt-[2px]"
@@ -154,7 +157,7 @@ export function RecurringTaskCard({
         </span>
       </div>
 
-      {/* 行 2：RepoName#TaskID + Workflow/特权/自动跟进状态 */}
+      {/* 行 2：RepoName#TaskID + 时间 + Workflow/特权/自动跟进状态 */}
       <div
         role="button"
         tabIndex={0}
@@ -165,16 +168,16 @@ export function RecurringTaskCard({
             onClickTask(task)
           }
         }}
-        className="col-start-1 row-start-2 flex min-w-0 items-center gap-2 pl-4 pr-2 pt-1 text-left text-[12px] text-slate-400 active:bg-slate-50 transition-colors duration-100 cursor-pointer"
+        className="task-card-metadata-row row-start-2 flex min-w-0 items-center gap-2 px-4 pt-1 text-left text-[12px] text-slate-400 active:bg-slate-50 transition-colors duration-100 cursor-pointer"
       >
         <span className="flex min-w-0 flex-1 items-center font-medium tabular-nums">
           <span className="truncate">{repoName}</span>
           <span className="shrink-0">#{task.id}</span>
         </span>
-        <TaskCardWorkflowStatus task={task} />
+        <TaskCardWorkflowStatus task={task} timeDisplay={timeDisplay} />
       </div>
 
-      {/* 行 3：当前 Agent + 时间 */}
+      {/* 行 3：执行中显示当前 Agent；待触发显示状态与执行控件 */}
       <div
         role="button"
         tabIndex={0}
@@ -185,50 +188,58 @@ export function RecurringTaskCard({
             onClickTask(task)
           }
         }}
-        className="col-start-1 row-start-3 flex min-h-[30px] min-w-0 items-center gap-2 pb-3 pl-4 pr-2 text-left text-[12px] text-slate-400 active:bg-slate-50 transition-colors duration-100 cursor-pointer"
+        className={cn(
+          'row-start-3 flex min-h-[30px] min-w-0 items-center gap-2 px-4 pb-3',
+          'text-left text-[12px] text-slate-400 active:bg-slate-50',
+          'transition-colors duration-100 cursor-pointer',
+          isRunning ? 'task-card-agent-row' : 'task-card-trigger-row',
+        )}
       >
-        {isRunning && agentStates.length > 0 && (
+        {isRunning ? (
           <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
             <TaskAgentSessionBadges agents={agentStates} loaded={loaded} error={error} />
           </span>
+        ) : (
+          <>
+            <span className="inline-flex min-w-0 flex-1 items-center gap-1 text-slate-400">
+              <Circle size={11} strokeWidth={2} aria-hidden="true" />
+              待触发
+            </span>
+            {showRunButton && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onTrigger(task.id)
+                }}
+                disabled={triggering}
+                className={cn(
+                  'inline-flex items-center gap-1 px-3.5 py-1.5 pl-2.5 rounded-full',
+                  'text-[13px] font-semibold leading-none tracking-tight whitespace-nowrap',
+                  'bg-blue-50 text-[var(--primary,#1976d2)]',
+                  'hover:bg-blue-100 active:bg-blue-100 active:scale-95',
+                  'transition-all duration-100 border border-transparent',
+                )}
+              >
+                <Zap size={13} strokeWidth={2.5} fill="currentColor" />
+                执行
+              </button>
+            )}
+            {showTriggering && (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 px-3.5 py-1.5 pl-2.5 rounded-full',
+                  'text-[13px] font-semibold leading-none tracking-tight whitespace-nowrap',
+                  'bg-slate-100 text-slate-400',
+                )}
+              >
+                <Loader2 size={13} className="animate-spin" />
+                触发中
+              </span>
+            )}
+          </>
         )}
-        <span className="ml-auto shrink-0">{timeDisplay}</span>
       </div>
-
-      {/* 右列：执行按钮（跨行 2-3，垂直居中） */}
-      {showRunButton && (
-        <div className="col-start-2 row-start-2 row-span-2 flex items-center justify-end pr-4 pl-1">
-          <button
-            type="button"
-            onClick={() => onTrigger(task.id)}
-            disabled={triggering}
-            className={cn(
-              'inline-flex items-center gap-1 px-3.5 py-1.5 pl-2.5 rounded-full',
-              'text-[13px] font-semibold leading-none tracking-tight whitespace-nowrap',
-              'bg-blue-50 text-[var(--primary,#1976d2)]',
-              'hover:bg-blue-100 active:bg-blue-100 active:scale-95',
-              'transition-all duration-100 border border-transparent',
-            )}
-          >
-            <Zap size={13} strokeWidth={2.5} fill="currentColor" />
-            执行
-          </button>
-        </div>
-      )}
-      {showTriggering && (
-        <div className="col-start-2 row-start-2 row-span-2 flex items-center justify-end pr-4 pl-1">
-          <span
-            className={cn(
-              'inline-flex items-center gap-1 px-3.5 py-1.5 pl-2.5 rounded-full',
-              'text-[13px] font-semibold leading-none tracking-tight whitespace-nowrap',
-              'bg-slate-100 text-slate-400',
-            )}
-          >
-            <Loader2 size={13} className="animate-spin" />
-            触发中
-          </span>
-        </div>
-      )}
     </div>
   )
 }

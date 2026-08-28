@@ -18,6 +18,7 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(waitingCard.getByLabel('自动跟进已开启')).toBeVisible()
   await expect(waitingCard.getByRole('button', { name: '执行', exact: true })).toBeVisible()
   await expect(waitingCard.locator('.agent-status-row')).toHaveCount(0)
+  await expect(waitingCard.locator('.task-card-trigger-row')).toContainText('待触发')
 
   const runningCard = page.getByText('每周质量巡检').locator('..').locator('..')
   await expect(runningCard).toBeVisible()
@@ -35,7 +36,13 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(noAgentCard).toBeVisible()
   await expect(noAgentCard.getByText('讨论')).toBeVisible()
   await expect(noAgentCard.locator('.agent-status-row')).toHaveCount(0)
-  await expect(noAgentCard.locator('div').last()).toHaveText(/\d{2}:\d{2}/)
+  await expect(noAgentCard.locator('.task-card-agent-row')).toHaveCount(0)
+  await expect(noAgentCard.locator('.task-card-metadata-row')).toContainText(/\d{2}:\d{2}/)
+
+  await page.getByText('已关闭', { exact: true }).click()
+  const closedCard = page.getByRole('button', { name: '打开任务 已完成的历史任务' })
+  await expect(closedCard.getByText('完成', { exact: true })).toBeVisible()
+  await expect(closedCard.locator('.task-card-agent-row')).toHaveCount(0)
 
   await expect(page.getByText(/central event|Comment preview/i)).toHaveCount(0)
 
@@ -45,4 +52,37 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
     path: screenshot,
     contentType: 'image/png',
   })
+
+  await page.setViewportSize({ width: 320, height: 900 })
+  await expect(waitingCard.getByText('#82')).toBeVisible()
+  await expect(waitingCard.getByText('讨论')).toBeVisible()
+  const screenshot320 = testInfo.outputPath('task-card-workflow-metadata-320.png')
+  await page.screenshot({ path: screenshot320, fullPage: true })
+  await testInfo.attach('task-card-workflow-metadata-320', {
+    path: screenshot320,
+    contentType: 'image/png',
+  })
+
+  let finishTrigger: (() => void) | undefined
+  const triggerBlocked = new Promise<void>((resolve) => {
+    finishTrigger = resolve
+  })
+  await page.route('**/api/task/trigger', async (route) => {
+    await triggerBlocked
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 'RunAlreadyActive', message: 'visual fixture' }),
+    })
+  })
+  await waitingCard.getByRole('button', { name: '执行', exact: true }).click()
+  await expect(waitingCard.getByText('触发中')).toBeVisible()
+  await expect(waitingCard.locator('.agent-status-row')).toHaveCount(0)
+  const triggeringScreenshot = testInfo.outputPath('task-card-triggering-320.png')
+  await page.screenshot({ path: triggeringScreenshot, fullPage: true })
+  await testInfo.attach('task-card-triggering-320', {
+    path: triggeringScreenshot,
+    contentType: 'image/png',
+  })
+  finishTrigger?.()
 })

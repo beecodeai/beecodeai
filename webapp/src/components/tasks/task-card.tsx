@@ -60,22 +60,21 @@ export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
           </span>
         </div>
 
-        <div className="flex min-w-0 items-center gap-2 pl-4 text-[12px] text-slate-400">
+        <div className="task-card-metadata-row flex min-w-0 items-center gap-2 pl-4 text-[12px] text-slate-400">
           <span className="flex min-w-0 flex-1 items-center font-medium tabular-nums">
             <span className="truncate">{repoName}</span>
             <span className="shrink-0">#{task.id}</span>
           </span>
-          <TaskCardWorkflowStatus task={task} />
+          <TaskCardWorkflowStatus task={task} timeDisplay={timeDisplay} />
         </div>
 
-        <div className="flex min-h-[18px] min-w-0 items-center gap-2 pl-4 text-[12px] text-slate-400">
-          {agentStates.length > 0 && (
+        {task.agentIds.length > 0 && (
+          <div className="task-card-agent-row flex min-h-[18px] min-w-0 items-center gap-2 pl-4 text-[12px] text-slate-400">
             <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
               <TaskAgentSessionBadges agents={agentStates} loaded={loaded} error={error} />
             </span>
-          )}
-          <span className="shrink-0 ml-auto">{timeDisplay}</span>
-        </div>
+          </div>
+        )}
       </div>
     </div>
   )

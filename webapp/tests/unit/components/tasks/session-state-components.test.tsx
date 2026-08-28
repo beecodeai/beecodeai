@@ -82,6 +82,15 @@ describe('Session state components', () => {
     })
   })
 
+  it('omits the ordinary Task Agent row when agentIds is empty', () => {
+    const { container } = render(
+      <TaskCard task={{ ...task, agentIds: [] }} isUnread={false} onClick={vi.fn()} />,
+    )
+
+    expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
+    expect(container.querySelector('.task-card-metadata-row')).toBeInTheDocument()
+  })
+
   it('shows a loading placeholder before this Task Session list is known', () => {
     useSessionStore.setState({
       sessions: {},
@@ -166,6 +175,8 @@ describe('Session state components', () => {
     fireEvent.click(screen.getByRole('button', { name: '执行' }))
     expect(onTrigger).toHaveBeenCalledWith(1)
     expect(screen.queryByText('Agent A')).not.toBeInTheDocument()
+    expect(document.querySelector('.task-card-trigger-row')).toHaveTextContent('待触发')
+    expect(document.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
 
     rerender(
       <RecurringTaskCard
@@ -179,6 +190,7 @@ describe('Session state components', () => {
     expect(screen.getByText('触发中')).toBeVisible()
     expect(screen.queryByRole('button', { name: '执行' })).not.toBeInTheDocument()
     expect(screen.queryByText('Agent A')).not.toBeInTheDocument()
+    expect(document.querySelector('.task-card-trigger-row')).toBeInTheDocument()
 
     useSessionStore.setState({
       sessions: { 1: [session] },
@@ -195,6 +207,8 @@ describe('Session state components', () => {
       />,
     )
     expect(screen.getByText('Agent A')).toBeVisible()
+    expect(document.querySelector('.task-card-agent-row')).toBeInTheDocument()
+    expect(document.querySelector('.task-card-trigger-row')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '执行' })).not.toBeInTheDocument()
     expect(screen.queryByText('触发中')).not.toBeInTheDocument()
   })

@@ -8,6 +8,7 @@ describe('TaskCardWorkflowStatus', () => {
     render(
       <TaskCardWorkflowStatus
         task={{ workflowStage, privilegedMode: false, autoFollowUpEnabled: false }}
+        timeDisplay="00:08"
       />,
     )
 
@@ -18,6 +19,7 @@ describe('TaskCardWorkflowStatus', () => {
     const { rerender } = render(
       <TaskCardWorkflowStatus
         task={{ workflowStage: 'discussing', privilegedMode: false, autoFollowUpEnabled: false }}
+        timeDisplay="00:08"
       />,
     )
 
@@ -27,6 +29,7 @@ describe('TaskCardWorkflowStatus', () => {
     rerender(
       <TaskCardWorkflowStatus
         task={{ workflowStage: 'discussing', privilegedMode: true, autoFollowUpEnabled: true }}
+        timeDisplay="00:08"
       />,
     )
 
@@ -38,16 +41,22 @@ describe('TaskCardWorkflowStatus', () => {
     render(
       <TaskCardWorkflowStatus
         task={{ workflowStage: 'developing', privilegedMode: true, autoFollowUpEnabled: true }}
+        timeDisplay="00:08"
       />,
     )
 
     const stage = screen.getByText('实施')
     const privilege = screen.getByLabelText('特权模式已开启')
     const autoFollowUp = screen.getByLabelText('自动跟进已开启')
+    const time = screen.getByText('00:08')
 
-    expect(privilege.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+    expect(time.compareDocumentPosition(privilege) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
+    expect(privilege.compareDocumentPosition(autoFollowUp) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+
     expect(autoFollowUp.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )

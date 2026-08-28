@@ -5,13 +5,15 @@ import { WORKFLOW_STAGE_LABELS } from '@/lib/task-workflow.js'
 
 interface TaskCardWorkflowStatusProps {
   task: Pick<TaskConfig, 'workflowStage' | 'privilegedMode' | 'autoFollowUpEnabled'>
+  timeDisplay: string
 }
 
-export function TaskCardWorkflowStatus({ task }: TaskCardWorkflowStatusProps) {
+export function TaskCardWorkflowStatus({ task, timeDisplay }: TaskCardWorkflowStatusProps) {
   const stageLabel = WORKFLOW_STAGE_LABELS[task.workflowStage]
 
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-[12px] leading-none">
+      <span className="shrink-0 tabular-nums text-slate-500">{timeDisplay}</span>
       {task.privilegedMode && (
         <span
           className="inline-flex text-amber-600"

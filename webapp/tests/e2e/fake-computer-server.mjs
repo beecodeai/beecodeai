@@ -321,6 +321,19 @@ function regularNoAgentTask() {
   }
 }
 
+function regularClosedTask() {
+  return {
+    ...regularNoAgentTask(),
+    id: 85,
+    title: '已完成的历史任务',
+    status: 'closed',
+    workflowStage: 'done',
+    createdAt: 1,
+    updatedAt: 1,
+    closedAt: 1,
+  }
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = ''
@@ -590,7 +603,7 @@ const server = http
       repos = [
         {
           id: 91,
-          name: 'Visual Repo',
+          name: '超长代码库名称示例',
           repoType: 'git',
           computerId: null,
           gitUrl: 'git@example/visual.git',
@@ -870,7 +883,13 @@ const server = http
     }
     if (sessionVisuals && req.url === '/api/task/list') {
       return send(res, 200, {
-        items: [visualTask(), recurringWaitingTask(), recurringRunningTask(), regularNoAgentTask()],
+        items: [
+          visualTask(),
+          recurringWaitingTask(),
+          recurringRunningTask(),
+          regularNoAgentTask(),
+          regularClosedTask(),
+        ],
       })
     }
     if (taskSession && req.url === '/api/task/list') {
@@ -972,7 +991,9 @@ const server = http
             ? recurringRunningTask()
             : params.id === 84
               ? regularNoAgentTask()
-              : visualTask()
+              : params.id === 85
+                ? regularClosedTask()
+                : visualTask()
       return send(res, 200, task)
     }
     if (taskSession && req.url === '/api/task/get') {
