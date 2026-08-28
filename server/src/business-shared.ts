@@ -110,6 +110,7 @@ export function taskRow(row: Record<string, unknown>) {
     updatedAt: Number(row.updatedAt),
     closedAt: row.closedAt === null ? null : Number(row.closedAt),
     isRecurring: row.isRecurring === true,
+    isPinned: row.isPinned === true,
     recurrenceRule: row.recurrenceRule === null ? null : String(row.recurrenceRule),
     dtstart: row.dtstart === null ? null : Number(row.dtstart),
     lastTriggeredAt: row.lastTriggeredAt === null ? null : Number(row.lastTriggeredAt),

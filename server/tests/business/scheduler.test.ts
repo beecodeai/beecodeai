@@ -142,7 +142,7 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {
   await target.client.query(`
-    INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (1,1,'T','D','open',true,'FREQ=DAILY',900000,1000000,'[1]'::jsonb,'[1]'::jsonb,'[2]'::jsonb,1,'[3]'::jsonb,'[1]'::jsonb,1,1);
+    INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","isPinned","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (1,1,'T','D','open',true,true,'FREQ=DAILY',900000,1000000,'[1]'::jsonb,'[1]'::jsonb,'[2]'::jsonb,1,'[3]'::jsonb,'[1]'::jsonb,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
   `)
   await target.syncIdentities()
@@ -155,19 +155,23 @@ it('closing a recurring instance atomically creates and links an empty next inst
     }),
   )
   expect(nextId).toBeGreaterThan(1)
-  expect(await target.one('SELECT "status","relatedIds" FROM "tasks" WHERE "id"=1')).toEqual({
+  expect(
+    await target.one('SELECT "status","isPinned","relatedIds" FROM "tasks" WHERE "id"=1'),
+  ).toEqual({
     status: 'closed',
+    isPinned: false,
     relatedIds: [nextId],
   })
   expect(
     await target.one(
-      'SELECT "title","description","isRecurring","recurrenceRule","dtstart"::float8 AS "dtstart","nextRunAt"::float8 AS "nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","relatedIds" FROM "tasks" WHERE "id"=$1',
+      'SELECT "title","description","isRecurring","isPinned","recurrenceRule","dtstart"::float8 AS "dtstart","nextRunAt"::float8 AS "nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","relatedIds" FROM "tasks" WHERE "id"=$1',
       [nextId],
     ),
   ).toEqual({
     title: 'T',
     description: 'D',
     isRecurring: true,
+    isPinned: true,
     recurrenceRule: 'FREQ=DAILY',
     dtstart: 900000,
     nextRunAt: 1000000,
@@ -240,7 +244,7 @@ it('loads the compiled production Scheduler under native Node ESM', async () => 
 
 it('permanently closes a recurring Task without chaining another instance', async () => {
   await target.client.query(
-    `INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (2,1,'Permanent','D','open',true,'FREQ=DAILY',900000,1000000,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,1,1)`,
+    `INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","isPinned","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (2,1,'Permanent','D','open',true,true,'FREQ=DAILY',900000,1000000,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,1,1)`,
   )
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
   const nextId = await committedChanges.transaction(db.orm, (tx, changes) =>
@@ -257,7 +261,26 @@ it('permanently closes a recurring Task without chaining another instance', asyn
   expect(nextId).toBeNull()
   expect(
     await target.one(
-      'SELECT "status","isRecurring","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=2',
+      'SELECT "status","isRecurring","isPinned","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=2',
     ),
-  ).toEqual({ status: 'closed', isRecurring: false, nextRunAt: null })
+  ).toEqual({ status: 'closed', isRecurring: false, isPinned: false, nextRunAt: null })
+})
+
+it('closing an ordinary Task clears its pinned state', async () => {
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","isPinned","createdAt","updatedAt") VALUES (3,1,'Pinned','open',true,1,1)`,
+  )
+  const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
+  await committedChanges.transaction(db.orm, (tx, changes) =>
+    closeTaskAndChainRecurring(tx, changes, 3, now, {
+      type: 'human',
+      id: null,
+      taskId: null,
+    }),
+  )
+
+  expect(await target.one('SELECT "status","isPinned" FROM "tasks" WHERE "id"=3')).toEqual({
+    status: 'closed',
+    isPinned: false,
+  })
 })

@@ -76,6 +76,10 @@ export class TaskModule {
     return this.#http.post('task/setAutoFollowUp', { ...params })
   }
 
+  setPinned(params: { id: number; pinned: boolean }): Promise<TaskResponse> {
+    return this.#http.post('task/setPinned', { ...params })
+  }
+
   close(params: { id: number; permanent?: boolean }): Promise<TaskResponse> {
     return this.#http.post('task/close', { ...params })
   }

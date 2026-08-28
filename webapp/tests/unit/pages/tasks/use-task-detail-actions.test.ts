@@ -9,6 +9,7 @@ const resumeTaskAgent = vi.fn()
 const loadTask = vi.fn()
 const fetchSessions = vi.fn()
 const updateAutoFollowUp = vi.fn()
+const setPinned = vi.fn()
 
 vi.mock('react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('@/services/task-store', () => ({
     loadTask,
     triggerTask: vi.fn(),
     updateAutoFollowUp,
+    setPinned,
   }),
 }))
 
@@ -48,6 +50,7 @@ describe('useTaskDetailActions comment payloads', () => {
     loadTask.mockReset().mockResolvedValue(undefined)
     fetchSessions.mockReset().mockResolvedValue(undefined)
     updateAutoFollowUp.mockReset().mockResolvedValue(undefined)
+    setPinned.mockReset().mockResolvedValue(undefined)
   })
 
   it('sends mention markdown unchanged without the retired mentioned_agentIds field', async () => {
@@ -116,6 +119,14 @@ describe('useTaskDetailActions comment payloads', () => {
     await act(() => result.current.handleAutoFollowUpChange(true))
 
     expect(updateAutoFollowUp).toHaveBeenCalledWith(1, true)
+  })
+
+  it('updates pinning through the Task action', async () => {
+    const { result } = renderHook(() => useTaskDetailActions(1))
+
+    await act(() => result.current.handlePinnedChange(true))
+
+    expect(setPinned).toHaveBeenCalledWith(1, true)
   })
 
   it.each([

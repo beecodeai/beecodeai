@@ -43,6 +43,11 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await page.setViewportSize({ width: 360, height: 900 })
   await page.goto('/')
 
+  const pinnedGroup = page.getByText('置顶', { exact: true }).locator('../..')
+  await expect(pinnedGroup.getByText('Session 状态视觉验收')).toBeVisible()
+  await expect(pinnedGroup.getByText('每日需求整理')).toBeVisible()
+  await expect(pinnedGroup.getByText('已完成的历史任务')).toBeVisible()
+
   const waitingCard = page.getByText('每日需求整理').locator('..').locator('..')
   await expect(waitingCard).toBeVisible()
   await expect(waitingCard.getByText('讨论')).toBeVisible()
@@ -71,7 +76,6 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(noAgentCard.locator('.task-card-agent-row')).toHaveCount(0)
   await expect(noAgentCard.locator('.task-card-metadata-row')).toContainText(/\d{2}:\d{2}/)
 
-  await page.getByText('已关闭', { exact: true }).click()
   const closedCard = page.getByRole('button', { name: '打开任务 已完成的历史任务' })
   await expect(closedCard.getByText('完成', { exact: true })).toBeVisible()
   await expect(closedCard.locator('.task-card-agent-row')).toHaveCount(0)
@@ -117,4 +121,61 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
     contentType: 'image/png',
   })
   finishTrigger?.()
+})
+
+test('pins and unpins from the task detail title bar', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 900 })
+  await page.goto('/')
+
+  const pinnedGroup = page.getByText('置顶', { exact: true }).locator('../..')
+  await expect(pinnedGroup).toContainText('Session 状态视觉验收')
+  await expect(pinnedGroup).toContainText('每日需求整理')
+  await expect(pinnedGroup).toContainText('已完成的历史任务')
+  await expect(page.getByRole('button', { name: '置顶任务', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '取消置顶', exact: true })).toHaveCount(0)
+
+  const homepageScreenshot = testInfo.outputPath('task-pinned-group-360.png')
+  await page.screenshot({ path: homepageScreenshot, fullPage: true })
+  await testInfo.attach('task-pinned-group-360', {
+    path: homepageScreenshot,
+    contentType: 'image/png',
+  })
+
+  await page.getByRole('button', { name: '打开任务 暂无 Agent 的待办任务' }).click()
+  const pinButton = page.getByRole('button', { name: '置顶任务', exact: true })
+  await expect(pinButton).toBeVisible()
+
+  const unpinnedDetailScreenshot = testInfo.outputPath('task-detail-unpinned-360.png')
+  await page.screenshot({ path: unpinnedDetailScreenshot, fullPage: true })
+  await testInfo.attach('task-detail-unpinned-360', {
+    path: unpinnedDetailScreenshot,
+    contentType: 'image/png',
+  })
+
+  await pinButton.click()
+  await expect(page.getByRole('button', { name: '取消置顶', exact: true })).toBeVisible()
+  await expect(page.getByText('已置顶', { exact: true })).toBeVisible()
+
+  const pinnedDetailScreenshot = testInfo.outputPath('task-detail-pinned-360.png')
+  await page.screenshot({ path: pinnedDetailScreenshot, fullPage: true })
+  await testInfo.attach('task-detail-pinned-360', {
+    path: pinnedDetailScreenshot,
+    contentType: 'image/png',
+  })
+
+  await page.getByRole('button', { name: '返回任务列表' }).click()
+  await expect(page.getByText('置顶', { exact: true }).locator('../..')).toContainText(
+    '暂无 Agent 的待办任务',
+  )
+
+  await page.getByRole('button', { name: '打开任务 暂无 Agent 的待办任务' }).click()
+  await page.getByRole('button', { name: '取消置顶', exact: true }).click()
+  await expect(page.getByRole('button', { name: '置顶任务', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '返回任务列表' }).click()
+  await expect(page.getByText('置顶', { exact: true }).locator('../..')).not.toContainText(
+    '暂无 Agent 的待办任务',
+  )
+  await expect(page.getByText('待办', { exact: true }).locator('../..')).toContainText(
+    '暂无 Agent 的待办任务',
+  )
 })

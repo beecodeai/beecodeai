@@ -21,11 +21,22 @@ export async function closeTaskAndChainRecurring(
   if (!task) throw new Error('TaskNotFound')
   if (task.status !== 'open') return null
   await recordTaskEvent(tx, { taskId, type: 'task_closed', author, at }, changes)
-  if (!task.isRecurring) return null
+  if (!task.isRecurring) {
+    if (task.isPinned) {
+      const [updated] = await tx
+        .update(tasks)
+        .set({ isPinned: false })
+        .where(eq(tasks.id, taskId))
+        .returning()
+      if (!updated) throw new Error('TaskNotFound')
+      recordTaskChange(changes, 'updated', updated)
+    }
+    return null
+  }
   if (permanent) {
     const [updated] = await tx
       .update(tasks)
-      .set({ isRecurring: false, nextRunAt: null, updatedAt: at })
+      .set({ isRecurring: false, isPinned: false, nextRunAt: null, updatedAt: at })
       .where(eq(tasks.id, taskId))
       .returning()
     if (!updated) throw new Error('TaskNotFound')
@@ -46,6 +57,7 @@ export async function closeTaskAndChainRecurring(
       createdAt: at,
       updatedAt: at,
       isRecurring: true,
+      isPinned: task.isPinned,
       recurrenceRule: task.recurrenceRule,
       dtstart: task.dtstart,
       recurringAgentIds: task.recurringAgentIds,
@@ -55,6 +67,15 @@ export async function closeTaskAndChainRecurring(
     })
     .returning()
   if (!next) throw new Error('Recurring task insert returned no row')
+  if (task.isPinned) {
+    const [updated] = await tx
+      .update(tasks)
+      .set({ isPinned: false })
+      .where(eq(tasks.id, taskId))
+      .returning()
+    if (!updated) throw new Error('TaskNotFound')
+    recordTaskChange(changes, 'updated', updated)
+  }
   await enqueueSearchRefresh(tx, 'task', next.id, at)
   recordTaskChange(changes, 'created', next)
   await recordTaskEvent(

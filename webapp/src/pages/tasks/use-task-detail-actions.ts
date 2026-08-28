@@ -26,11 +26,13 @@ export function useTaskDetailActions(taskId: number | undefined) {
     loadTask,
     triggerTask,
     updateAutoFollowUp,
+    setPinned,
   } = useTaskStore()
   const { fetchSessions } = useSessionStore()
   const [triggering, setTriggering] = useState(false)
   const [closing, setClosing] = useState(false)
   const [reopening, setReopening] = useState(false)
+  const [pinning, setPinning] = useState(false)
 
   const handleSend = useCallback(
     async (content: string, workflowAction?: WorkflowAction) => {
@@ -199,6 +201,22 @@ export function useTaskDetailActions(taskId: number | undefined) {
     [taskId, updateAutoFollowUp],
   )
 
+  const handlePinnedChange = useCallback(
+    async (pinned: boolean) => {
+      if (!taskId || pinning) return
+      setPinning(true)
+      try {
+        await setPinned(taskId, pinned)
+        toast.success(pinned ? '已置顶' : '已取消置顶')
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : '更新置顶状态失败')
+      } finally {
+        setPinning(false)
+      }
+    },
+    [taskId, pinning, setPinned],
+  )
+
   return {
     handleSend,
     handleRetry,
@@ -212,8 +230,10 @@ export function useTaskDetailActions(taskId: number | undefined) {
     handleMentionClick,
     handleTrigger,
     handleAutoFollowUpChange,
+    handlePinnedChange,
     triggering,
     closing,
     reopening,
+    pinning,
   }
 }

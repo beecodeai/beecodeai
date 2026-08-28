@@ -11,6 +11,7 @@
 
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
+import { RecurringTaskCard } from '@/components/tasks/recurring-task-card'
 import { TaskCard } from '@/components/tasks/task-card'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 
@@ -21,6 +22,8 @@ interface TaskGroupProps {
   defaultOpen: boolean
   isUnread: (task: TaskConfig) => boolean
   onClickTask: (task: TaskConfig) => void
+  onTrigger?: (taskId: number) => void
+  triggeringTaskId?: number | null
 }
 
 export function TaskGroup({
@@ -30,6 +33,8 @@ export function TaskGroup({
   defaultOpen,
   isUnread,
   onClickTask,
+  onTrigger,
+  triggeringTaskId,
 }: TaskGroupProps) {
   const [open, setOpen] = useState(defaultOpen)
   const Icon = open ? ChevronDown : ChevronRight
@@ -59,7 +64,17 @@ export function TaskGroup({
         <div>
           {tasks.map((task, index) => (
             <div key={task.id} className={index !== 0 ? 'border-t border-slate-100' : undefined}>
-              <TaskCard task={task} isUnread={isUnread(task)} onClick={() => onClickTask(task)} />
+              {task.isRecurring && onTrigger ? (
+                <RecurringTaskCard
+                  task={task}
+                  isUnread={isUnread(task)}
+                  onTrigger={onTrigger}
+                  onClickTask={onClickTask}
+                  triggering={triggeringTaskId === task.id}
+                />
+              ) : (
+                <TaskCard task={task} isUnread={isUnread(task)} onClick={() => onClickTask(task)} />
+              )}
             </div>
           ))}
         </div>

@@ -339,6 +339,16 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
   },
 
+  setPinned: async (id, pinned) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接 Server')
+    const res = await executeCentralMutation({
+      mutate: () => client.task.setPinned({ id, pinned }),
+      reconcile: () => get().loadTask(id),
+    })
+    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
+  },
+
   triggerTask: async (taskId) => {
     const client = getClient()
     if (!client) throw new Error('未连接 Server')

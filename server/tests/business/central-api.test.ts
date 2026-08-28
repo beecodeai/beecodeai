@@ -79,6 +79,36 @@ async function rpc(method: string, params: unknown = {}) {
 }
 
 describe('central business HTTP API', () => {
+  it('sets Task pinning without changing business updatedAt and remains idempotent', async () => {
+    await rpc('repo/create', {
+      name: 'Pin repo',
+      repoType: 'git',
+      gitUrl: 'git@example/pin.git',
+    })
+    const created = (await rpc('task/create', { repoId: 1, title: 'Pinned Task' })).body
+
+    const pinned = await rpc('task/setPinned', { id: created.id, pinned: true })
+    expect(pinned.response.status).toBe(200)
+    expect(pinned.body).toMatchObject({ isPinned: true, updatedAt: created.updatedAt })
+
+    const repeated = await rpc('task/setPinned', { id: created.id, pinned: true })
+    expect(repeated.response.status).toBe(200)
+    expect(repeated.body).toMatchObject({ isPinned: true, updatedAt: created.updatedAt })
+
+    const unpinned = await rpc('task/setPinned', { id: created.id, pinned: false })
+    expect(unpinned.body).toMatchObject({ isPinned: false, updatedAt: created.updatedAt })
+
+    await rpc('task/setPinned', { id: created.id, pinned: true })
+    const closed = await rpc('task/close', { id: created.id })
+    expect(closed.body).toMatchObject({ status: 'closed', isPinned: false })
+
+    const closedPinned = await rpc('task/setPinned', { id: created.id, pinned: true })
+    expect(closedPinned.body).toMatchObject({ status: 'closed', isPinned: true })
+
+    const reopened = await rpc('task/reopen', { id: created.id })
+    expect(reopened.body).toMatchObject({ status: 'open', isPinned: true })
+  })
+
   it('maps real PostgreSQL constraint and lock failures to stable non-500 RPC errors', async () => {
     const expected = {
       unique: ['ObjectAlreadyExists', 409],

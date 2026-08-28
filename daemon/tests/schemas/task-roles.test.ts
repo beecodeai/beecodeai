@@ -16,6 +16,7 @@ const task = {
   updatedAt: 1,
   closedAt: null,
   isRecurring: false,
+  isPinned: false,
   recurrenceRule: null,
   dtstart: null,
   lastTriggeredAt: null,

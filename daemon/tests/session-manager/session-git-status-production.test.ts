@@ -54,6 +54,7 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
       updatedAt: 2,
       closedAt: null,
       isRecurring: false,
+      isPinned: false,
       recurrenceRule: null,
       dtstart: null,
       lastTriggeredAt: null,

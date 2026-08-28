@@ -86,6 +86,7 @@ export interface TaskConfig {
   updatedAt: number
   closedAt: number | null
   isRecurring: boolean
+  isPinned: boolean
   recurrenceRule: string | null
   dtstart: number | null
   lastTriggeredAt: number | null

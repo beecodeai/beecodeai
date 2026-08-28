@@ -5,6 +5,7 @@ const changeRepo = vi.fn()
 const getTask = vi.fn()
 const getEvents = vi.fn()
 const listTasks = vi.fn()
+const setPinned = vi.fn()
 
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
@@ -14,6 +15,7 @@ vi.mock('@/services/agent-client.js', () => ({
       get: getTask,
       getEvents,
       list: listTasks,
+      setPinned,
     },
   }),
 }))
@@ -46,11 +48,21 @@ afterEach(() => {
   getTask.mockReset()
   getEvents.mockReset().mockResolvedValue([])
   listTasks.mockReset()
+  setPinned.mockReset()
   useTaskStore.setState({ tasks: {}, eventLogs: {}, loading: false })
   useSessionStore.setState({ sessions: {}, messages: {}, lastSeq: {}, blocks: {}, smContexts: {} })
 })
 
 describe('Task central mutation wiring', () => {
+  it('stores the pinned Task snapshot returned by the central mutation', async () => {
+    setPinned.mockResolvedValue({ ...taskResponse(101), isPinned: true })
+
+    await useTaskStore.getState().setPinned(101, true)
+
+    expect(setPinned).toHaveBeenCalledWith({ id: 101, pinned: true })
+    expect(useTaskStore.getState().tasks[101]?.isPinned).toBe(true)
+  })
+
   it('creates once and reconciles the Task list without replaying an unknown outcome', async () => {
     createTask.mockRejectedValue(unknown())
     listTasks.mockResolvedValue([taskResponse(101)])

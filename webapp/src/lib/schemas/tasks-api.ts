@@ -22,6 +22,7 @@ export interface TaskResponse {
   updatedAt: number
   closedAt: number | null
   isRecurring?: boolean
+  isPinned?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
   nextRunAt?: number | null

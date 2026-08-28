@@ -195,6 +195,7 @@ export const tasks = pgTable('tasks', {
   updatedAt: timestamp('updatedAt').notNull(),
   closedAt: timestamp('closedAt'),
   isRecurring: boolean('isRecurring').notNull().default(false),
+  isPinned: boolean('isPinned').notNull().default(false),
   recurrenceRule: text('recurrenceRule'),
   dtstart: timestamp('dtstart'),
   lastTriggeredAt: timestamp('lastTriggeredAt'),

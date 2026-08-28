@@ -22,7 +22,7 @@ export function decrementOptimisticId(): number {
 // ---------------------------------------------------------------------------
 
 export interface GroupedTasks {
-  recurring: TaskConfig[]
+  pinned: TaskConfig[]
   inProgress: TaskConfig[]
   backlog: TaskConfig[]
   closed: TaskConfig[]
@@ -94,6 +94,7 @@ export interface TaskActions {
     },
   ) => Promise<void>
   updateAutoFollowUp: (id: number, enabled: boolean) => Promise<void>
+  setPinned: (id: number, pinned: boolean) => Promise<void>
   triggerTask: (taskId: number) => Promise<TaskConfig>
   changeRepo: (
     id: number,
@@ -145,6 +146,7 @@ export function fromApi(r: TaskResponse): TaskConfig {
     updatedAt: r.updatedAt,
     closedAt: r.closedAt,
     isRecurring: r.isRecurring ?? false,
+    isPinned: r.isPinned ?? false,
     recurrenceRule: r.recurrenceRule ?? null,
     dtstart: r.dtstart ?? null,
     nextRunAt: r.nextRunAt ?? null,

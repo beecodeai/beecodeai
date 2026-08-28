@@ -91,9 +91,11 @@ export function TaskDetail() {
     handleMentionClick,
     handleTrigger,
     handleAutoFollowUpChange,
+    handlePinnedChange,
     triggering,
     closing,
     reopening,
+    pinning,
   } = useTaskDetailActions(id)
 
   useEffect(() => {
@@ -223,6 +225,8 @@ export function TaskDetail() {
               repoName={repoName}
               backTarget={backTarget}
               onClick={() => setDetailSheetOpen(true)}
+              onTogglePinned={() => void handlePinnedChange(!task.isPinned)}
+              pinning={pinning}
             />
             <AgentButtonRow taskId={id ?? 0} onAgentClick={handleAgentClick} />
 

@@ -62,6 +62,7 @@ let searchManagement = false
 let searchManagementState = 'normal'
 let searchRebuildFailed = false
 let sessionVisuals = false
+let pinnedVisualTaskIds = new Set([81, 82, 85])
 let gooseMessages = false
 let taskEventVersion = 1
 const requests = []
@@ -260,6 +261,7 @@ function visualTask() {
     reviewerAgentId: 102,
     workflowStage: 'reviewing',
     privilegedMode: true,
+    isPinned: pinnedVisualTaskIds.has(81),
     autoFollowUpEnabled: true,
     lastEventId: null,
     createdAt: 1,
@@ -280,6 +282,7 @@ function recurringWaitingTask() {
     reviewerAgentId: null,
     workflowStage: 'discussing',
     privilegedMode: true,
+    isPinned: pinnedVisualTaskIds.has(82),
     autoFollowUpEnabled: true,
     lastEventId: null,
     createdAt: Date.now(),
@@ -301,6 +304,7 @@ function recurringRunningTask() {
     executorAgentId: 101,
     workflowStage: 'developing',
     privilegedMode: false,
+    isPinned: pinnedVisualTaskIds.has(83),
     recurrenceRule: 'FREQ=WEEKLY',
   }
 }
@@ -315,6 +319,7 @@ function regularNoAgentTask() {
     reviewerAgentId: null,
     workflowStage: 'discussing',
     privilegedMode: false,
+    isPinned: pinnedVisualTaskIds.has(84),
     autoFollowUpEnabled: false,
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -328,6 +333,7 @@ function regularClosedTask() {
     title: '已完成的历史任务',
     status: 'closed',
     workflowStage: 'done',
+    isPinned: pinnedVisualTaskIds.has(85),
     createdAt: 1,
     updatedAt: 1,
     closedAt: 1,
@@ -409,6 +415,7 @@ const server = http
       searchManagementState = 'normal'
       searchRebuildFailed = false
       sessionVisuals = false
+      pinnedVisualTaskIds = new Set([81, 82, 85])
       gooseMessages = false
       taskEventVersion = 1
       requests.length = 0
@@ -1047,6 +1054,21 @@ const server = http
     }
     if (sessionVisuals && req.url === '/api/task/getEvents') {
       return send(res, 200, { items: [] })
+    }
+    if (sessionVisuals && req.url === '/api/task/setPinned') {
+      if (params.pinned) pinnedVisualTaskIds.add(params.id)
+      else pinnedVisualTaskIds.delete(params.id)
+      const task =
+        params.id === 82
+          ? recurringWaitingTask()
+          : params.id === 83
+            ? recurringRunningTask()
+            : params.id === 84
+              ? regularNoAgentTask()
+              : params.id === 85
+                ? regularClosedTask()
+                : visualTask()
+      return send(res, 200, task)
     }
     if (taskSession && req.url === '/api/task/updateAgents')
       return send(res, 200, {
