@@ -12,23 +12,24 @@ export type PullRequestAction =
   | 'handle'
   | 'investigate'
 
-export function getPullRequestAction(snapshot: PullRequestSnapshot): PullRequestAction | null {
-  if (
-    snapshot.state !== 'open' ||
-    snapshot.mergeState === 'terminal' ||
-    snapshot.mergeState === 'checking'
-  ) {
-    return null
+export interface PullRequestActions {
+  merge: boolean
+  agent: Exclude<PullRequestAction, 'merge'> | null
+}
+
+export function getPullRequestAction(snapshot: PullRequestSnapshot): PullRequestActions {
+  if (snapshot.state !== 'open' || snapshot.mergeState === 'terminal') {
+    return { merge: false, agent: null }
   }
-  if (snapshot.mergeable) return 'merge'
-  for (const condition of snapshot.mergeConditions) {
-    if (condition.action) return condition.action
-  }
-  return snapshot.mergeState === 'unknown' ? 'investigate' : null
+  const actionable = snapshot.mergeConditions.filter((condition) => condition.level !== 'success')
+  const agent =
+    actionable.find((condition) => condition.action)?.action ??
+    (actionable.length > 0 ? 'investigate' : null)
+  return { merge: snapshot.mergeable, agent }
 }
 
 export function buildPullRequestAgentPrompt(
-  action: Exclude<PullRequestAction, 'merge'>,
+  _action: Exclude<PullRequestAction, 'merge'>,
   link: PullRequestLink,
   snapshot: PullRequestSnapshot,
   executorAgentId: number,
@@ -36,22 +37,16 @@ export function buildPullRequestAgentPrompt(
 ): string {
   const mention = `[@${executorAgentName}](mention://agent/${executorAgentId})`
   const details = snapshot.mergeConditions
-    .filter((condition) =>
-      action === 'investigate'
-        ? condition.level === 'warning' || condition.level === 'blocking'
-        : Boolean(condition.action),
-    )
+    .filter((condition) => condition.level !== 'success')
     .map((condition) => condition.text)
     .join('；')
-  const fallback =
-    action === 'investigate'
-      ? '平台未返回可识别的合并状态，请排查平台状态与阻塞原因'
-      : '平台未提供具体问题说明，请排查当前阻塞原因'
+  const fallback = '平台未提供具体问题说明，请排查当前阻塞原因'
   return `${mention} 请处理 ${canonicalLinkUrl(link)}：${details || fallback}。请定位原因、完成处理并更新 PR/MR。`
 }
 
 export function ActionPanel({
-  action,
+  mergeAction,
+  agentAction,
   kind,
   warningMerge,
   mergeDisabled,
@@ -61,7 +56,8 @@ export function ActionPanel({
   onMerge,
   onAgentAction,
 }: {
-  action: PullRequestAction | null
+  mergeAction: boolean
+  agentAction: Exclude<PullRequestAction, 'merge'> | null
   kind: 'PR' | 'MR'
   warningMerge: boolean
   mergeDisabled: boolean
@@ -71,7 +67,7 @@ export function ActionPanel({
   onMerge: () => void
   onAgentAction: (action: Exclude<PullRequestAction, 'merge'>) => void
 }) {
-  if (!action) return null
+  if (!mergeAction && !agentAction) return null
   const labels: Record<Exclude<PullRequestAction, 'merge'>, string> = {
     update: `让 Agent 更新 ${kind}`,
     fix_ci: '让 Agent 修复 CI',
@@ -81,7 +77,7 @@ export function ActionPanel({
   }
   return (
     <section className="shrink-0 space-y-2 bg-background px-4 py-3">
-      {action === 'merge' ? (
+      {mergeAction && (
         <Button
           className={warningMerge ? 'w-full bg-amber-500 text-white hover:bg-amber-600' : 'w-full'}
           disabled={mergeDisabled}
@@ -94,17 +90,18 @@ export function ActionPanel({
           ) : null}
           {merging ? '正在合并并确认平台状态…' : `合并 ${kind}`}
         </Button>
-      ) : (
+      )}
+      {agentAction && (
         <Button
           className="w-full"
           variant="outline"
           disabled={!executorAgentId || agentSubmitting}
-          onClick={() => onAgentAction(action)}
+          onClick={() => onAgentAction(agentAction)}
         >
-          {labels[action]}
+          {agentAction === 'investigate' ? '让 Agent 排查修复' : labels[agentAction]}
         </Button>
       )}
-      {!executorAgentId && action !== 'merge' && (
+      {!executorAgentId && agentAction && (
         <p className="text-xs text-muted-foreground">任务未指定执行者，无法发送 Agent action。</p>
       )}
     </section>

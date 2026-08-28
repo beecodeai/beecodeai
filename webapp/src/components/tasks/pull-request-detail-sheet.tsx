@@ -186,7 +186,7 @@ export function PullRequestDetailSheet({
     [agentSubmitting, executorAgentId, executorAgentName, link, onAgentAction, snapshot],
   )
 
-  const action = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
+  const actions = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
   const kind = link?.platform === 'gitlab' ? 'MR' : 'PR'
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
@@ -251,7 +251,8 @@ export function PullRequestDetailSheet({
         </div>
 
         <ActionPanel
-          action={action}
+          mergeAction={Boolean(actions?.merge)}
+          agentAction={actions?.agent ?? null}
           kind={kind}
           warningMerge={Boolean(
             snapshot?.mergeConditions.some(
