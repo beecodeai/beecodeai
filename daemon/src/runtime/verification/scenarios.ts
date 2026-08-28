@@ -66,7 +66,7 @@ export async function runSteerActiveTurnScenario(
   await acceptedPrompt(
     options,
     {
-      text: `Execute this verification command exactly and wait for it to finish before replying: ${options.activeCommand}`,
+      text: `Execute this verification command exactly and wait for it to finish before replying. If an additional instruction arrives while it runs, remember it and follow that instruction after the command finishes: ${options.activeCommand}`,
     },
     'active turn prompt',
   )
