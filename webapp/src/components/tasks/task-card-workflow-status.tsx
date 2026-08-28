@@ -13,7 +13,6 @@ export function TaskCardWorkflowStatus({ task, timeDisplay }: TaskCardWorkflowSt
 
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-[12px] leading-none">
-      <span className="shrink-0 tabular-nums text-slate-500">{timeDisplay}</span>
       {task.privilegedMode && (
         <span
           className="inline-flex text-amber-600"
@@ -38,6 +37,7 @@ export function TaskCardWorkflowStatus({ task, timeDisplay }: TaskCardWorkflowSt
         <WorkflowStageIcon stage={task.workflowStage} size={14} strokeWidth={2.25} />
         {stageLabel}
       </span>
+      <span className="shrink-0 tabular-nums text-slate-500">{timeDisplay}</span>
     </span>
   )
 }
