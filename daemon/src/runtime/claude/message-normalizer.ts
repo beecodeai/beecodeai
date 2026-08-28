@@ -15,6 +15,26 @@ type ClaudeMessage = {
 export function normalizeClaudeMessage(message: unknown): RuntimeOutput {
   const sdkMessage = message as ClaudeMessage
   if (
+    sdkMessage.type === 'result' &&
+    (sdkMessage.terminal_reason === 'aborted_streaming' ||
+      sdkMessage.terminal_reason === 'aborted_tools')
+  ) {
+    const { errors: _errors, ...result } = sdkMessage
+    return {
+      raw: message,
+      normalized: [
+        {
+          ...result,
+          subtype: 'success',
+          is_error: false,
+          result: 'Turn interrupted',
+        } as unknown as SDKMessage,
+      ],
+      rawContentType: 'sdk_message',
+    }
+  }
+
+  if (
     sdkMessage.type === 'system' &&
     (sdkMessage.subtype === 'thinking_tokens' ||
       sdkMessage.subtype === 'task_started' ||
