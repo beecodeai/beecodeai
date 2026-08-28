@@ -28,10 +28,20 @@ if (-not $process.Start()) { throw 'Unable to start acceptance controller' }
 $process.StandardInput.Write($request)
 $process.StandardInput.Close()
 if (-not $process.WaitForExit($TimeoutMilliseconds)) {
-  try { $process.Kill($true) } catch { }
-  $timeout = [ordered]@{ ok = $false; error = "controller timed out after ${TimeoutMilliseconds}ms" }
+  $killOutput = & taskkill.exe /PID $process.Id /T /F 2>&1
+  $killExitCode = $LASTEXITCODE
+  $killed = $killExitCode -eq 0
+  $killMessage = ($killOutput | Out-String).Trim()
+  $timeout = [ordered]@{
+    ok = $false
+    error = "controller timed out after ${TimeoutMilliseconds}ms"
+    processTreeKilled = $killed
+    processTreeKillExitCode = $killExitCode
+  }
+  if ($killMessage) { $timeout.processTreeKillOutput = $killMessage }
   $timeout | ConvertTo-Json -Compress | Set-Content -LiteralPath $EvidencePath -Encoding utf8
-  "controller timed out after ${TimeoutMilliseconds}ms" | Set-Content -LiteralPath $stderrPath -Encoding utf8
+  @("controller timed out after ${TimeoutMilliseconds}ms", "processTreeKilled=$killed", $killMessage) |
+    Set-Content -LiteralPath $stderrPath -Encoding utf8
   exit 124
 }
 $stdout = $process.StandardOutput.ReadToEnd()
