@@ -44,7 +44,6 @@ export {
 
 interface PullRequestDetailSheetProps {
   taskId: number
-  executorSessionId: number | null
   executorAgentId: number | null
   executorAgentName?: string
   onAgentAction: (content: string) => Promise<boolean>
@@ -56,7 +55,6 @@ interface PullRequestDetailSheetProps {
 
 export function PullRequestDetailSheet({
   taskId,
-  executorSessionId,
   executorAgentId,
   executorAgentName,
   onAgentAction,
@@ -136,7 +134,7 @@ export function PullRequestDetailSheet({
   }, [open, link, load])
 
   const submitMerge = useCallback(async () => {
-    if (!link || !executorSessionId || mergingRef.current || pendingConfirmation || stale) return
+    if (!link || mergingRef.current || pendingConfirmation || stale) return
     const client = getClient()
     if (!client) {
       setMergeError('未连接 Server')
@@ -161,7 +159,7 @@ export function PullRequestDetailSheet({
       mergingRef.current = false
       setMerging(false)
     }
-  }, [executorSessionId, link, pendingConfirmation, stale, taskId])
+  }, [link, pendingConfirmation, stale, taskId])
 
   const requestAgentAction = useCallback(
     async (action: Exclude<PullRequestAction, 'merge'>) => {

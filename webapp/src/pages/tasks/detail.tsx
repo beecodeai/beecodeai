@@ -176,12 +176,6 @@ export function TaskDetail() {
     () => sessionsLoaded && (sessionsMap[id ?? ''] ?? []).length > 0,
     [sessionsLoaded, sessionsMap, id],
   )
-  const executorSessionId = useMemo(() => {
-    const matches = (sessionsMap[id ?? ''] ?? []).filter(
-      (session) => session.agentId === task?.executorAgentId && session.desiredState === 'active',
-    )
-    return matches.length === 1 ? matches[0].id : null
-  }, [id, sessionsMap, task?.executorAgentId])
   const getAgentName = useCallback(
     (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
     [agents],
@@ -287,7 +281,6 @@ export function TaskDetail() {
         />
         <PullRequestDetailSheet
           taskId={id!}
-          executorSessionId={executorSessionId}
           executorAgentId={task.executorAgentId}
           executorAgentName={task.executorAgentId ? getAgentName(task.executorAgentId) : undefined}
           link={pullRequestLink}
