@@ -74,7 +74,7 @@ export function WorkflowSheet({
                   <div
                     className={cn(
                       'relative z-10 grid h-8 w-8 place-items-center rounded-full border',
-                      isCurrent && 'border-primary bg-primary text-white shadow-sm',
+                      isCurrent && 'border-primary bg-accent text-primary ring-2 ring-primary/15',
                       isPast && 'border-primary/30 bg-primary/10 text-primary',
                       !isCurrent && !isPast && 'border-slate-200 bg-white text-slate-300',
                     )}

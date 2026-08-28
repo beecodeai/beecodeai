@@ -1,4 +1,4 @@
-import { BadgeCheck, CircleCheckBig, Hammer, MessageCircle, SearchCheck } from 'lucide-react'
+import { CircleCheckBig, ClipboardCheck, FileSearch, Hammer, MessageCircle } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import type { WorkflowStage } from '@/lib/task-workflow.js'
 
@@ -8,8 +8,8 @@ export function WorkflowStageIcon({ stage, ...props }: IconProps & { stage: Work
   const Icon = {
     discussing: MessageCircle,
     developing: Hammer,
-    reviewing: SearchCheck,
-    acceptance: BadgeCheck,
+    reviewing: FileSearch,
+    acceptance: ClipboardCheck,
     done: CircleCheckBig,
   }[stage]
   return <Icon {...props} />
