@@ -77,19 +77,14 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
 
     // push 到 inbox → SDK streamInput 立即 drain → write stdin。
     //
-    // Claude Code 会把 active turn 期间到达的普通输入按 queued_command
-    // 附着到当前 tool_result 后，再以 mid-conversation system 内容送给模型。
-    // 这条协议在部分 Anthropic-compatible Provider 上无法可靠驱动模型响应，
-    // 即使消息已经进入 transcript 和请求上下文也可能不触发预期回复。
-    // busy 输入因此显式使用 SDK 的 priority:'now'：抢占当前 turn，并把输入
-    // 作为新的普通 user turn 处理，绕开 queued_command 的中途 system 路径。
-    // 这是有意的 interrupt+new-turn 语义；当前工具可能被取消。idle 首条
-    // 输入不设置 priority，shouldQuery 也不设置，交给 SDK 默认行为。
+    // busy 输入使用 SDK 的 priority:'next'：保留当前 turn 的工具和推理，
+    // 并让新输入按 Claude 原生 queued-command 语义进入同一 logical turn。
+    // idle 首条输入不设置 priority，shouldQuery 也不设置，交给 SDK 默认行为。
     await binding.inbox.push({
       type: 'user',
       message: { role: 'user', content: input.text },
       parent_tool_use_id: null,
-      ...(!wasIdle && { priority: 'now' as const }),
+      ...(!wasIdle && { priority: 'next' as const }),
     } as unknown as SDKUserMessage)
 
     // 立即置状态为非 idle，确保连续 prompt() 在首输出前到达时也能正确报 disposition

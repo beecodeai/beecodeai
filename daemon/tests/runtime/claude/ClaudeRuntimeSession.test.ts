@@ -189,7 +189,7 @@ describe('ClaudeRuntimeSession', () => {
     expect(session.status).toBe('idle')
   })
 
-  it('preempts an active turn with an immediate SDK input', async () => {
+  it('queues an active-turn prompt as the next SDK input', async () => {
     const inbox = new InputInbox<SDKUserMessage>()
     const query = Object.assign(
       (async function* () {
@@ -223,7 +223,7 @@ describe('ClaudeRuntimeSession', () => {
     expect(steerInput).toMatchObject({
       value: {
         message: { content: 'steer prompt' },
-        priority: 'now',
+        priority: 'next',
       },
     })
     expect(steerInput.value).not.toHaveProperty('shouldQuery')
