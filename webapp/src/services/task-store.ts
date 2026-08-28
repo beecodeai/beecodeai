@@ -475,7 +475,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       mutate: () => client.task.setPinned({ id, pinned }),
       reconcile: () => get().loadTask(id),
     })
-    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
+    set((state) => mergeTaskState(state, fromApi(res)))
   },
 
   triggerTask: async (taskId) => {
