@@ -16,6 +16,7 @@ import { toSDKMessage } from '../types'
 import { ChunkAggregator } from './chunk-aggregator'
 import type { SessionUpdateHandler } from './client-connection'
 import {
+  GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS,
   GOOSE_PROCESS_SIGNAL_GRACE_MS,
   GooseRequestTimeoutError,
   terminateGooseProcess,
@@ -33,6 +34,8 @@ export interface GooseSessionInit {
 
 interface ActiveTurn {
   interruptRequested: boolean
+  settled: Promise<void>
+  resolveSettled(): void
 }
 
 export class GooseRuntimeSession implements IRuntimeSession {
@@ -109,8 +112,13 @@ export class GooseRuntimeSession implements IRuntimeSession {
         if (!text) continue
 
         this._status = 'turn-running'
+        let resolveSettled!: () => void
         const activeTurn: ActiveTurn = {
           interruptRequested: false,
+          settled: new Promise<void>((resolve) => {
+            resolveSettled = resolve
+          }),
+          resolveSettled: () => resolveSettled(),
         }
         this.activeTurn = activeTurn
         type PendingItem = { msg: SDKMessage; raw?: unknown; rawContentType?: RawContentType }
@@ -194,6 +202,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
             }
             turnCompleted = true
           })
+          .finally(() => activeTurn.resolveSettled())
 
         while (this._status === 'turn-running') {
           for (const batch of aggregator.takeReady()) {
@@ -242,6 +251,20 @@ export class GooseRuntimeSession implements IRuntimeSession {
           if (turnCompleted) break
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
+        if (activeTurn.interruptRequested && !turnCompleted) {
+          // Cleanup marks the session dead before Goose exits. Wait for ACP to
+          // reject the in-flight prompt so its interrupted terminal is queued
+          // before the consumer emits process_died and exits.
+          try {
+            await withGooseTimeout(
+              activeTurn.settled,
+              'interrupted session/prompt shutdown',
+              GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS,
+            )
+          } catch (error) {
+            if (!(error instanceof GooseRequestTimeoutError)) throw error
+          }
+        }
         for (const out of aggregator.flushAndDrain().outputs) {
           yield { raw: out.raw, normalized: [out.msg], rawContentType: out.rawContentType }
         }
@@ -280,9 +303,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
     activeTurn.interruptRequested = true
     try {
       await withGooseTimeout(this.conn.cancel({ sessionId: this.extSessionId }), 'session/cancel')
-      // session/cancel is an ACP notification: successful completion only
-      // proves the notification was written. Keep the turn active until the
-      // original session/prompt settles so a continuation cannot overlap it.
     } catch (error) {
       activeTurn.interruptRequested = false
       if (!(error instanceof GooseRequestTimeoutError)) throw error
@@ -292,6 +312,30 @@ export class GooseRuntimeSession implements IRuntimeSession {
         await this._cleanup()
       } catch (cleanupError) {
         throw new AggregateError([error, cleanupError], 'Goose cancel timed out and cleanup failed')
+      }
+      throw error
+    }
+
+    // session/cancel is an ACP notification: successful completion only proves
+    // the notification was written. Keep the turn active until the original
+    // session/prompt settles so a continuation cannot overlap it.
+    try {
+      await withGooseTimeout(
+        activeTurn.settled,
+        'session/prompt cancellation',
+        GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS,
+      )
+    } catch (error) {
+      if (!(error instanceof GooseRequestTimeoutError)) throw error
+      // Keep interruptRequested set: terminating Goose rejects the pending ACP
+      // prompt, whose existing catch branch emits the one interrupted terminal.
+      try {
+        await this._cleanup()
+      } catch (cleanupError) {
+        throw new AggregateError(
+          [error, cleanupError],
+          'Goose prompt cancellation timed out and cleanup failed',
+        )
       }
       throw error
     }
