@@ -23,6 +23,8 @@ import { buildTaskDisplayItems, estimateTaskDisplayItems } from './task-display-
 import { TaskEventList } from './task-event-list'
 import { useTaskDetailActions } from './use-task-detail-actions'
 
+const EMPTY_SESSION_IDS: number[] = []
+
 export function TaskDetail() {
   const { id: idParam } = useParams<{ id: string }>()
   const id = parseTaskIdParam(idParam)
@@ -44,7 +46,7 @@ export function TaskDetail() {
   } = useTaskStore()
   const fetchSessions = useSessionStore((state) => state.fetchSessions)
   const sessionIds = useSessionStore((state) =>
-    id === undefined ? [] : (state.sessionIdsByTask[id] ?? []),
+    id === undefined ? EMPTY_SESSION_IDS : (state.sessionIdsByTask[id] ?? EMPTY_SESSION_IDS),
   )
   const sessionsLoaded = useSessionStore((state) =>
     id === undefined ? false : state.loadedTaskIds[id] === true,
