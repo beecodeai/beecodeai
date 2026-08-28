@@ -24,12 +24,11 @@ export function CollectionsList() {
     isDefaultCollection,
     getCollectionTaskCount,
   } = useCollectionStore()
-  const { tasks, fetchTasks } = useTaskStore()
+  const taskById = useTaskStore((state) => state.taskById)
 
   useEffect(() => {
     fetchCollections()
-    fetchTasks()
-  }, [fetchCollections, fetchTasks])
+  }, [fetchCollections])
 
   // 分离默认清单和自定义清单
   const defaultCollection = collections.find((c) => isDefaultCollection(c.id))
@@ -88,7 +87,7 @@ export function CollectionsList() {
                       {defaultCollection.name}
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5">
-                      {getCollectionTaskCount(defaultCollection.id, tasks)} 个待办任务
+                      {getCollectionTaskCount(defaultCollection.id, taskById)} 个待办任务
                     </div>
                   </div>
                 </div>
@@ -102,7 +101,7 @@ export function CollectionsList() {
             {customCollections.length > 0 ? (
               <div className="divide-y divide-border">
                 {customCollections.map((collection) => {
-                  const taskCount = getCollectionTaskCount(collection.id, tasks)
+                  const taskCount = getCollectionTaskCount(collection.id, taskById)
                   return (
                     <div
                       role="button"

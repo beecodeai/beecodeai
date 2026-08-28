@@ -40,7 +40,7 @@ import type { ConnectionStatus } from '@/lib/sdk'
 import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { refreshAppData } from '@/services/app-data'
-import { useCollectionStore } from '@/services/collection-store'
+import { DEFAULT_COLLECTION_ID, useCollectionStore } from '@/services/collection-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useSearchStore } from '@/services/search-store'
@@ -143,25 +143,30 @@ export function TaskList() {
     return () => window.clearInterval(timer)
   }, [activeComputerIds, connectionStatus, refreshComputerHealthList])
 
-  const tasks = useTaskStore((s) => s.tasks)
+  const taskById = useTaskStore((s) => s.taskById)
+  useTaskStore((s) => s.openTaskIds)
+  useTaskStore((s) => s.closedPageIds)
+  const closedTotal = useTaskStore((s) => s.closedTotal)
+  const closedHasMore = useTaskStore((s) => s.closedHasMore)
+  const loadMoreClosedTasks = useTaskStore((s) => s.loadMoreClosedTasks)
+  const refreshTaskLists = useTaskStore((s) => s.refreshTaskLists)
   const activeCollection = collections.find((c) => c.id === activeCollectionId)
   const activeCollectionName = activeCollection?.name ?? '全部任务'
 
-  // 显式把 tasks 传入 getGroupedTasks，既让 useMemo 在 store 内任务变化时重算，
-  // 也让 biome 的 useExhaustiveDependencies 能识别依赖。
-  // 之前遗漏 tasks 导致创建/关闭/状态更新后首页不刷新。
-  const grouped = useMemo(
-    () => getGroupedTasks(activeCollectionId, tasks, collections),
-    [getGroupedTasks, activeCollectionId, tasks, collections],
-  )
+  // The entity/index subscriptions above make this recompute only when the visible Task set changes.
+  const grouped = getGroupedTasks(activeCollectionId, undefined, collections)
   const canCreateTask = repos.length > 0 && agents.length > 0
 
   const handleSelectCollection = useCallback(
     (id: number) => {
       setActiveCollection(id)
       setDrawerOpen(false)
+      const collection = collections.find((item) => item.id === id)
+      void refreshTaskLists(
+        collection && collection.id !== DEFAULT_COLLECTION_ID ? collection.repoIds : undefined,
+      )
     },
-    [setActiveCollection],
+    [collections, refreshTaskLists, setActiveCollection],
   )
 
   const handleTrigger = useCallback(
@@ -222,7 +227,7 @@ ${errorDetail || '无详细信息'}`
                 <DrawerDescription className="sr-only">选择一个清单查看对应任务</DrawerDescription>
                 <div className="min-h-0 flex-1 overflow-auto">
                   {collections.map((collection) => {
-                    const count = getCollectionTaskCount(collection.id, tasks)
+                    const count = getCollectionTaskCount(collection.id, taskById)
                     const isActive = collection.id === activeCollectionId
                     return (
                       <button
@@ -423,13 +428,15 @@ ${errorDetail || '无详细信息'}`
               />
               <TaskGroup
                 title="已关闭"
-                count={grouped.closed.length}
+                count={closedTotal}
                 tasks={grouped.closed}
                 defaultOpen={false}
                 isUnread={(task) => isUnread(task.id)}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                 onTrigger={handleTrigger}
                 triggeringTaskId={triggeringTaskId}
+                hasMore={closedHasMore}
+                onLoadMore={() => void loadMoreClosedTasks()}
               />
 
               {/* 空状态（有项目和 Agent 但没有任务时显示） */}

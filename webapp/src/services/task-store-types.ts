@@ -29,7 +29,13 @@ export interface GroupedTasks {
 }
 
 export interface TaskState {
-  tasks: Record<string, TaskConfig>
+  taskById: Record<string, TaskConfig>
+  openTaskIds: number[]
+  closedPageIds: number[]
+  closedPageCursor: string | null
+  closedHasMore: boolean
+  closedTotal: number
+  closedQueryRepoIds: number[] | null
   eventLogs: Record<string, TaskEvent[]>
   /** Mutable PR cache projection, kept separate from immutable task events. */
   pullRequestStates: PullRequestProjectionState
@@ -43,10 +49,9 @@ export interface TaskState {
 }
 
 export interface TaskActions {
-  fetchTasks: (
-    params?: { repoId?: number; status?: 'open' | 'closed' },
-    options?: { throwOnError?: boolean },
-  ) => Promise<void>
+  refreshTaskLists: (repoIds?: number[], options?: { throwOnError?: boolean }) => Promise<void>
+  loadMoreClosedTasks: () => Promise<void>
+  refreshTaskMetadata: (taskId: number, options?: { throwOnError?: boolean }) => Promise<void>
   loadTask: (taskId: number, options?: { throwOnError?: boolean }) => Promise<void>
   applyEvent: (event: TaskEvent) => void
   addTask: (data: {

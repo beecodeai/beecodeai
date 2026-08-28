@@ -20,7 +20,7 @@ type GetFn = () => TaskState
 export function createSelectorActions(set: SetFn, get: GetFn) {
   return {
     markAsRead: (taskId: number) => {
-      const task = get().tasks[taskId]
+      const task = get().taskById[taskId]
       if (!task) return
       const lastEventId = task.lastEventId ?? 0
       const lastRead = { ...get().lastReadEventId, [taskId]: lastEventId }
@@ -29,7 +29,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
     },
 
     isUnread: (taskId: number) => {
-      const task = get().tasks[taskId]
+      const task = get().taskById[taskId]
       if (!task?.lastEventId) return false
       const lastRead = get().lastReadEventId[taskId] ?? 0
       return lastRead < task.lastEventId
@@ -40,11 +40,21 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
       tasksOverride?: Record<string, TaskConfig>,
       collections?: CollectionConfig[],
     ): GroupedTasks => {
-      const tasks = tasksOverride ?? get().tasks
+      const state = get()
+      const tasks = tasksOverride ?? state.taskById
       if (!tasks || typeof tasks !== 'object') {
         return { pinned: [], inProgress: [], backlog: [], closed: [] }
       }
-      let all = Object.values(tasks)
+      let all = tasksOverride
+        ? Object.values(tasks)
+        : [...state.openTaskIds, ...state.closedPageIds]
+            .map((id) => tasks[id])
+            .filter((task): task is TaskConfig => task !== undefined)
+      // Point mutations may populate the SSOT entity map before the first list
+      // response; keep those entities visible until the authoritative indexes arrive.
+      if (!tasksOverride && all.length === 0 && Object.keys(tasks).length > 0) {
+        all = Object.values(tasks)
+      }
 
       // 按清单过滤：默认清单（DEFAULT_COLLECTION_ID）不过滤，其他按 repoIds 过滤
       if (collectionId && collectionId !== DEFAULT_COLLECTION_ID) {
@@ -81,7 +91,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
       return { pinned, inProgress, backlog, closed }
     },
 
-    getTask: (id: number) => get().tasks[id],
+    getTask: (id: number) => get().taskById[id],
 
     clearError: () => set({ error: null, errorDetail: null }),
   }

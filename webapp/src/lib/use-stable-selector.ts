@@ -9,12 +9,12 @@
  *   import { useSessionStore } from '@/services/session-store'
  *
  *   // ❌ 错误：直接使用 selector 可能导致无限重渲染
- *   const sessions = useSessionStore((s) => s.sessions[taskId] ?? []) // zustand-stability: ignore
+ *   const sessionIds = useSessionStore((s) => s.sessionIdsByTask[taskId] ?? []) // zustand-stability: ignore
  *
  *   // ✅ 正确：使用 useStableSelector 检测 selector 稳定性
  *   const sessions = useStableSelector(
  *     useSessionStore,
- *     (s) => s.sessions[taskId] ?? [],
+ *     (s) => s.sessionIdsByTask[taskId] ?? [],
  *     'SessionStore.sessions[taskId]'
  *   )
  *

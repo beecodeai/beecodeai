@@ -64,6 +64,29 @@ describe('TaskModule central event cursor', () => {
       afterEventId: 41,
     })
   })
+
+  it('uses bounded event pages with a frozen waterline', async () => {
+    const post = vi.fn().mockResolvedValue({ items: [], nextAfterEventId: 41, hasMore: false })
+    const task = new TaskModule({ post } as never)
+    await task.getEventsPage({ taskId: 1, afterEventId: 41, throughEventId: 90 })
+    expect(post).toHaveBeenCalledWith('task/getEvents', {
+      taskId: 1,
+      afterEventId: 41,
+      throughEventId: 90,
+      limit: 50,
+    })
+  })
+})
+
+describe('TaskModule bounded lists', () => {
+  it('defaults new list pages to 50 without changing legacy list', async () => {
+    const post = vi
+      .fn()
+      .mockResolvedValue({ items: [], nextCursor: null, hasMore: false, total: 0 })
+    const task = new TaskModule({ post } as never)
+    await task.listPage({ status: 'open' })
+    expect(post).toHaveBeenCalledWith('task/list', { status: 'open', limit: 50 })
+  })
 })
 
 describe('TaskModule lifecycle', () => {

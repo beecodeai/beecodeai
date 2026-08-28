@@ -1,8 +1,14 @@
-import { and, asc, eq, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, stamp } from './business-shared.js'
 import { recordSessionChange } from './committed-changes.js'
 import { sessions } from './db/schema.js'
+import {
+  DEFAULT_PAGE_SIZE,
+  decodePageCursor,
+  encodePageCursor,
+  MAX_PAGE_SIZE,
+} from './page-cursor.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { EndReason } from './session-planner.js'
 
@@ -14,21 +20,88 @@ const list: RpcHandler = async (ctx, raw) => {
       computerId: IdSchema.optional(),
       desiredState: z.enum(['active', 'ended']).optional(),
       lastStatus: z.string().optional(),
+      taskIds: z.array(IdSchema).max(50).optional(),
+      latestPerTaskAgent: z.literal(true).optional(),
+      limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
+      cursor: z.string().min(1).optional(),
     }),
     raw,
   )
+  if (p.taskId !== undefined && p.taskIds !== undefined)
+    throw new RpcError('InvalidParams', 'taskId and taskIds cannot be combined')
+  if (p.latestPerTaskAgent && p.taskIds === undefined)
+    throw new RpcError('InvalidParams', 'latestPerTaskAgent requires taskIds')
   const filters: SQL[] = []
   if (p.taskId !== undefined) filters.push(eq(sessions.taskId, p.taskId))
   if (p.agentId !== undefined) filters.push(eq(sessions.agentId, p.agentId))
   if (p.computerId !== undefined) filters.push(eq(sessions.computerId, p.computerId))
   if (p.desiredState !== undefined) filters.push(eq(sessions.desiredState, p.desiredState))
   if (p.lastStatus !== undefined) filters.push(eq(sessions.lastStatus, p.lastStatus))
+  const taskIds = p.taskIds === undefined ? undefined : [...new Set(p.taskIds)].sort()
+  if (taskIds !== undefined)
+    filters.push(taskIds.length === 0 ? sql`false` : inArray(sessions.taskId, taskIds))
+  const paginated =
+    p.limit !== undefined ||
+    p.cursor !== undefined ||
+    p.taskIds !== undefined ||
+    p.latestPerTaskAgent
+  if (!paginated)
+    return {
+      items: await ctx.deps.db.orm
+        .select()
+        .from(sessions)
+        .where(filters.length ? and(...filters) : undefined)
+        .orderBy(asc(sessions.createdAt), asc(sessions.id)),
+    }
+  const limit = p.limit ?? DEFAULT_PAGE_SIZE
+  const filter = JSON.stringify({
+    taskId: p.taskId ?? null,
+    taskIds: taskIds ?? null,
+    agentId: p.agentId ?? null,
+    computerId: p.computerId ?? null,
+    desiredState: p.desiredState ?? null,
+    lastStatus: p.lastStatus ?? null,
+    latestPerTaskAgent: p.latestPerTaskAgent ?? false,
+  })
+  const cursor = decodePageCursor(p.cursor, { kind: 'session-list', filter })
+  const base = p.latestPerTaskAgent
+    ? ctx.deps.db.orm
+        .selectDistinctOn([sessions.taskId, sessions.agentId])
+        .from(sessions)
+        .where(filters.length ? and(...filters) : undefined)
+        .orderBy(sessions.taskId, sessions.agentId, desc(sessions.createdAt), desc(sessions.id))
+        .as('latest_sessions')
+    : ctx.deps.db.orm
+        .select()
+        .from(sessions)
+        .where(filters.length ? and(...filters) : undefined)
+        .as('listed_sessions')
+  const pageFilters: SQL[] = []
+  if (cursor)
+    pageFilters.push(
+      or(
+        lt(base.createdAt, cursor.value),
+        and(eq(base.createdAt, cursor.value), lt(base.id, cursor.id)),
+      )!,
+    )
+  const rows = await ctx.deps.db.orm
+    .select()
+    .from(base)
+    .where(pageFilters.length ? and(...pageFilters) : undefined)
+    .orderBy(desc(base.createdAt), desc(base.id))
+    .limit(limit + 1)
+  const hasMore = rows.length > limit
+  const pageRows = rows.slice(0, limit)
+  const last = pageRows.at(-1)
+  const [totalRow] = await ctx.deps.db.orm.select({ value: count() }).from(base)
   return {
-    items: await ctx.deps.db.orm
-      .select()
-      .from(sessions)
-      .where(filters.length ? and(...filters) : undefined)
-      .orderBy(asc(sessions.createdAt), asc(sessions.id)),
+    items: pageRows,
+    nextCursor:
+      hasMore && last
+        ? encodePageCursor({ kind: 'session-list', filter, value: last.createdAt, id: last.id })
+        : null,
+    hasMore,
+    total: totalRow?.value ?? 0,
   }
 }
 

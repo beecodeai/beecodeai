@@ -43,6 +43,19 @@ describe('SessionModule central Session contract', () => {
     await expect(session.status({ sessionId: 11 })).rejects.toThrow()
   })
 
+  it('defaults new Session pages to 50 and validates the envelope', async () => {
+    const post = vi
+      .fn()
+      .mockResolvedValue({ items: [], nextCursor: null, hasMore: false, total: 0 })
+    const session = new SessionModule({ post } as never)
+    await session.listPage({ taskIds: [101], latestPerTaskAgent: true })
+    expect(post).toHaveBeenCalledWith('session/list', {
+      taskIds: [101],
+      latestPerTaskAgent: true,
+      limit: 50,
+    })
+  })
+
   it('gets and mutates a Session by canonical sessionId', async () => {
     const row = {
       id: 11,

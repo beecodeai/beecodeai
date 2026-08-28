@@ -13,10 +13,10 @@ const mocks = vi.hoisted(() => ({
   fetchRepos: vi.fn(),
   fetchCollections: vi.fn(),
   fetchProviders: vi.fn(),
-  fetchTasks: vi.fn(),
-  fetchAllSessions: vi.fn(),
+  refreshTaskLists: vi.fn(),
+  fetchLatestSessionSummaries: vi.fn(),
   loadTask: vi.fn(),
-  tasks: {} as Record<string, { status: 'open' | 'closed' }>,
+  openTaskIds: [] as number[],
 }))
 
 vi.mock('@/services/server-url', () => ({ getServerUrl: mocks.getServerUrl }))
@@ -35,7 +35,13 @@ vi.mock('@/services/repo-store', () => ({
   useRepoStore: { getState: () => ({ fetchRepos: mocks.fetchRepos }) },
 }))
 vi.mock('@/services/collection-store', () => ({
-  useCollectionStore: { getState: () => ({ fetchCollections: mocks.fetchCollections }) },
+  useCollectionStore: {
+    getState: () => ({
+      fetchCollections: mocks.fetchCollections,
+      collections: [],
+      activeCollectionId: -1,
+    }),
+  },
 }))
 vi.mock('@/services/provider-store', () => ({
   useProviderStore: { getState: () => ({ fetchProviders: mocks.fetchProviders }) },
@@ -43,23 +49,23 @@ vi.mock('@/services/provider-store', () => ({
 vi.mock('@/services/task-store', () => ({
   useTaskStore: {
     getState: () => ({
-      tasks: mocks.tasks,
-      fetchTasks: mocks.fetchTasks,
+      openTaskIds: mocks.openTaskIds,
+      eventLogs: {},
+      refreshTaskLists: mocks.refreshTaskLists,
       loadTask: mocks.loadTask,
     }),
   },
 }))
 vi.mock('@/services/session-store', () => ({
-  useSessionStore: { getState: () => ({ fetchAllSessions: mocks.fetchAllSessions }) },
+  useSessionStore: {
+    getState: () => ({ fetchLatestSessionSummaries: mocks.fetchLatestSessionSummaries }),
+  },
 }))
 
 describe('useAppState Server bootstrap', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.tasks = {
-      '101': { status: 'open' },
-      '102': { status: 'closed' },
-    }
+    mocks.openTaskIds = [101]
     mocks.getServerUrl.mockReturnValue('http://server.test')
     mocks.getClient.mockReturnValue({ server: { health: mocks.health } })
     mocks.health.mockResolvedValue({ ok: true, buildId: 'server-build-1' })
@@ -70,15 +76,15 @@ describe('useAppState Server bootstrap', () => {
       mocks.fetchRepos,
       mocks.fetchCollections,
       mocks.fetchProviders,
-      mocks.fetchTasks,
-      mocks.fetchAllSessions,
+      mocks.refreshTaskLists,
+      mocks.fetchLatestSessionSummaries,
       mocks.loadTask,
     ]) {
       mock.mockResolvedValue(undefined)
     }
   })
 
-  it('loads every shared snapshot and open Task events before becoming ready', async () => {
+  it('loads bounded Task and Session summaries before becoming ready', async () => {
     const { result } = renderHook(() => useAppState())
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
@@ -89,10 +95,9 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.fetchRepos).toHaveBeenCalledOnce()
     expect(mocks.fetchCollections).toHaveBeenCalledOnce()
     expect(mocks.fetchProviders).toHaveBeenCalledOnce()
-    expect(mocks.fetchTasks).toHaveBeenCalledOnce()
-    expect(mocks.fetchAllSessions).toHaveBeenCalledOnce()
-    expect(mocks.loadTask).toHaveBeenCalledOnce()
-    expect(mocks.loadTask).toHaveBeenCalledWith(101, { throwOnError: true })
+    expect(mocks.refreshTaskLists).toHaveBeenCalledOnce()
+    expect(mocks.fetchLatestSessionSummaries).toHaveBeenCalledWith([101], { throwOnError: true })
+    expect(mocks.loadTask).not.toHaveBeenCalled()
     expect(mocks.ensureConnected).toHaveBeenCalledOnce()
     expect(result.current.serverBuild).toEqual({ state: 'ready', buildId: 'server-build-1' })
   })
@@ -108,8 +113,8 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.serverBuild).toEqual({ state: 'ready', buildId: 'server-build-2' })
     expect(mocks.health).toHaveBeenCalledOnce()
     expect(mocks.ensureConnected).not.toHaveBeenCalled()
-    expect(mocks.fetchTasks).not.toHaveBeenCalled()
-    expect(mocks.fetchAllSessions).not.toHaveBeenCalled()
+    expect(mocks.refreshTaskLists).not.toHaveBeenCalled()
+    expect(mocks.fetchLatestSessionSummaries).not.toHaveBeenCalled()
   })
 
   it('keeps the public Server refresh action stable across state updates', async () => {
@@ -159,16 +164,9 @@ describe('useAppState Server bootstrap', () => {
     })
   })
 
-  it('does not become ready until open Task events finish loading', async () => {
-    let finishEvents: () => void = () => undefined
-    mocks.loadTask.mockReturnValue(new Promise<void>((resolve) => (finishEvents = resolve)))
-
+  it('becomes ready without loading open Task event history', async () => {
     const { result } = renderHook(() => useAppState())
 
-    await waitFor(() => expect(mocks.loadTask).toHaveBeenCalledWith(101, { throwOnError: true }))
-    expect(result.current.status).toBe('loading')
-
-    await act(async () => finishEvents())
     await waitFor(() => expect(result.current.status).toBe('ready'))
   })
 
@@ -190,13 +188,13 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.error).toBe('provider snapshot unavailable')
   })
 
-  it('shows an initialization error when an open Task event snapshot cannot be loaded', async () => {
-    mocks.loadTask.mockRejectedValue(new Error('task events unavailable'))
+  it('shows an initialization error when bounded Task data cannot be loaded', async () => {
+    mocks.refreshTaskLists.mockRejectedValue(new Error('task snapshot unavailable'))
 
     const { result } = renderHook(() => useAppState())
 
     await waitFor(() => expect(result.current.status).toBe('error'))
-    expect(result.current.error).toBe('task events unavailable')
+    expect(result.current.error).toBe('task snapshot unavailable')
   })
 
   it('retries the same global bootstrap after an initialization failure', async () => {
@@ -210,6 +208,6 @@ describe('useAppState Server bootstrap', () => {
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(mocks.fetchRepos).toHaveBeenCalledTimes(2)
-    expect(mocks.loadTask).toHaveBeenCalledOnce()
+    expect(mocks.refreshTaskLists).toHaveBeenCalledOnce()
   })
 })

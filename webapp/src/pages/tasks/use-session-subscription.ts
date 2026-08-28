@@ -39,7 +39,11 @@ export function useSessionSubscription({ sessionId, session }: Options): {
       sessionId: sid,
       client,
       getLastSeq: () => useSessionStore.getState().lastSeq[sid] ?? 0,
-      onState: (next) => setStates((previous) => ({ ...previous, [sid]: next })),
+      onState: (next) => {
+        if (next.kind === 'unavailable' && next.reason === 'session-deleted')
+          useSessionStore.getState().removeSession(sid)
+        setStates((previous) => ({ ...previous, [sid]: next }))
+      },
     })
     return () => {
       void subscriptionRegistry.unregister(sid)

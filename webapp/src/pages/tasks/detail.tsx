@@ -34,7 +34,7 @@ export function TaskDetail() {
       : '/home'
 
   const {
-    tasks,
+    taskById,
     eventLogs,
     pullRequestStates,
     sending,
@@ -42,7 +42,10 @@ export function TaskDetail() {
     markAsRead,
     recordPullRequestState,
   } = useTaskStore()
-  const { fetchSessions, sessions: sessionsMap } = useSessionStore()
+  const fetchSessions = useSessionStore((state) => state.fetchSessions)
+  const sessionIds = useSessionStore((state) =>
+    id === undefined ? [] : (state.sessionIdsByTask[id] ?? []),
+  )
   const sessionsLoaded = useSessionStore((state) =>
     id === undefined ? false : state.loadedTaskIds[id] === true,
   )
@@ -65,7 +68,7 @@ export function TaskDetail() {
   const hasInitiallyScrolledRef = useRef(false)
   const currentScrollVisitTaskIdRef = useRef(id)
 
-  const task = tasks[id ?? '']
+  const task = taskById[id ?? '']
   const repoName = task ? repos.find((repo) => repo.id === task.repoId)?.name : null
   const activePreview = preview && preview.taskId === id ? preview.target : null
   const closePreview = useCallback(() => setPreview(null), [])
@@ -175,8 +178,8 @@ export function TaskDetail() {
   })
 
   const hasSessions = useMemo(
-    () => sessionsLoaded && (sessionsMap[id ?? ''] ?? []).length > 0,
-    [sessionsLoaded, sessionsMap, id],
+    () => sessionsLoaded && sessionIds.length > 0,
+    [sessionsLoaded, sessionIds.length],
   )
   const getAgentName = useCallback(
     (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',

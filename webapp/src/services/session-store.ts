@@ -8,6 +8,7 @@
 import { produce } from 'immer'
 import { create } from 'zustand'
 import type { SDKMessage } from '@/lib/schemas/messages.js'
+import { isSdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
 import type { StateMachineContext } from '@/services/chat-agent-data.js'
 import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
@@ -23,10 +24,15 @@ type SessionBlocks = Record<number, ContentBlock[]>
 type SessionSMContexts = Record<number, StateMachineContext>
 type NormalizedSessionEvent = Record<string, unknown>
 const taskFetchTails = new Map<number, Promise<void>>()
-let completeFetchTail = Promise.resolve()
 
 interface SessionState {
-  sessions: Record<string, SessionConfig[]>
+  sessionById: Record<string, SessionConfig>
+  sessionIdsByTask: Record<number, number[]>
+  latestSessionIdByTaskAgent: Record<string, number>
+  latestSummaryLoadedTaskIds: Record<number, boolean>
+  sessionPageCursorByTask: Record<number, string | null>
+  sessionHasMoreByTask: Record<number, boolean>
+  sessionTotalByTask: Record<number, number>
   messages: SessionMessages
   lastSeq: Record<number, number>
   blocks: SessionBlocks
@@ -40,7 +46,13 @@ interface SessionState {
 
 interface SessionActions {
   fetchSessions: (taskId: number) => Promise<void>
-  fetchAllSessions: (options?: { throwOnError?: boolean; taskIds?: number[] }) => Promise<void>
+  loadMoreSessions: (taskId: number) => Promise<void>
+  fetchLatestSessionSummaries: (
+    taskIds: number[],
+    options?: { throwOnError?: boolean },
+  ) => Promise<void>
+  refreshSession: (sessionId: number, options?: { throwOnError?: boolean }) => Promise<void>
+  removeSession: (sessionId: number) => void
   addSessionOptimistic: (taskId: number, session: SessionConfig) => void
   addSessionFromApi: (session: SessionRowResponse) => void
   updateSessionFromApi: (session: SessionRowResponse) => void
@@ -58,8 +70,48 @@ interface SessionActions {
 
 export type SessionStore = SessionState & SessionActions
 
+const latestKey = (taskId: number, agentId: number) => `${taskId}:${agentId}`
+
+function compareSession(left: SessionConfig, right: SessionConfig): number {
+  return right.createdAt - left.createdAt || right.id - left.id
+}
+
+function mergeSessionState(state: SessionState, session: SessionConfig): Partial<SessionState> {
+  const current = state.sessionById[session.id]
+  if (current && current.updatedAt > session.updatedAt) return {}
+  const sessionById: Record<string, SessionConfig> = {
+    ...state.sessionById,
+    [session.id]: session,
+  }
+  let sessionIdsByTask = state.sessionIdsByTask
+  if (state.loadedTaskIds[session.taskId]) {
+    sessionIdsByTask = {
+      ...state.sessionIdsByTask,
+      [session.taskId]: [
+        ...new Set([...(state.sessionIdsByTask[session.taskId] ?? []), session.id]),
+      ].sort((left, right) => compareSession(sessionById[left], sessionById[right])),
+    }
+  }
+  let latestSessionIdByTaskAgent = state.latestSessionIdByTaskAgent
+  if (state.latestSummaryLoadedTaskIds[session.taskId]) {
+    const key = latestKey(session.taskId, session.agentId)
+    const latest = state.latestSessionIdByTaskAgent[key]
+      ? sessionById[state.latestSessionIdByTaskAgent[key]]
+      : undefined
+    if (!latest || compareSession(session, latest) < 0)
+      latestSessionIdByTaskAgent = { ...state.latestSessionIdByTaskAgent, [key]: session.id }
+  }
+  return { sessionById, sessionIdsByTask, latestSessionIdByTaskAgent }
+}
+
 export const useSessionStore = create<SessionStore>()((set, get) => ({
-  sessions: {},
+  sessionById: {},
+  sessionIdsByTask: {},
+  latestSessionIdByTaskAgent: {},
+  latestSummaryLoadedTaskIds: {},
+  sessionPageCursorByTask: {},
+  sessionHasMoreByTask: {},
+  sessionTotalByTask: {},
   messages: {},
   lastSeq: {},
   blocks: {},
@@ -77,8 +129,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
       error: null,
     }))
     const previous = taskFetchTails.get(taskId) ?? Promise.resolve()
-    const completePredecessor = completeFetchTail
-    const request = Promise.all([previous, completePredecessor]).then(async () => {
+    const request = previous.then(async () => {
       try {
         const client = getClient()
         if (!client) {
@@ -88,9 +139,30 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
           }))
           return
         }
-        const list = await client.session.list({ taskId: taskId })
+        const page = await client.session.listPage({ taskId: taskId })
         set((state) => ({
-          sessions: { ...state.sessions, [taskId]: list.map(fromApi) },
+          sessionById: page.items.reduce(
+            (byId, row) => {
+              const session = fromApi(row)
+              const current = byId[session.id]
+              if (!current || current.updatedAt <= session.updatedAt) byId[session.id] = session
+              return byId
+            },
+            { ...state.sessionById },
+          ),
+          sessionIdsByTask: {
+            ...state.sessionIdsByTask,
+            [taskId]: page.items.map((session) => session.id),
+          },
+          sessionPageCursorByTask: {
+            ...state.sessionPageCursorByTask,
+            [taskId]: page.nextCursor,
+          },
+          sessionHasMoreByTask: {
+            ...state.sessionHasMoreByTask,
+            [taskId]: page.hasMore,
+          },
+          sessionTotalByTask: { ...state.sessionTotalByTask, [taskId]: page.total },
           loadedTaskIds: { ...state.loadedTaskIds, [taskId]: true },
           taskErrors: { ...state.taskErrors, [taskId]: undefined },
         }))
@@ -113,86 +185,157 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
     return request
   },
 
-  fetchAllSessions: (options) => {
-    set({ loading: true, error: null })
-    const predecessors = [completeFetchTail, ...taskFetchTails.values()]
-    const request = Promise.all(predecessors).then(async () => {
-      try {
-        const client = getClient()
-        if (!client) {
-          const error = new Error('客户端未连接')
-          set({ loading: false, error: error.message })
-          if (options?.throwOnError) throw error
-          return
-        }
-        const list = await client.session.list({})
-        const grouped: Record<string, SessionConfig[]> = {}
-        for (const taskId of options?.taskIds ?? []) grouped[taskId] = []
-        for (const s of list) {
-          if (!grouped[s.taskId]) grouped[s.taskId] = []
-          grouped[s.taskId].push(fromApi(s))
-        }
-        set({
-          sessions: grouped,
-          loadedTaskIds: Object.fromEntries(
-            Object.keys(grouped).map((taskId) => [Number(taskId), true]),
-          ),
-          taskErrors: {},
-          loading: false,
-        })
-      } catch (e) {
-        set({ loading: false, error: e instanceof Error ? e.message : '加载全部会话失败' })
-        if (options?.throwOnError) throw e
+  loadMoreSessions: async (taskId) => {
+    const client = getClient()
+    const cursor = get().sessionPageCursorByTask[taskId]
+    if (!client || !cursor || !get().sessionHasMoreByTask[taskId]) return
+    const page = await client.session.listPage({ taskId, cursor })
+    set((state) => {
+      let sessionById = state.sessionById
+      for (const row of page.items) {
+        const session = fromApi(row)
+        if ((sessionById[session.id]?.updatedAt ?? -1) > session.updatedAt) continue
+        sessionById = { ...sessionById, [session.id]: session }
+      }
+      return {
+        sessionById,
+        sessionIdsByTask: {
+          ...state.sessionIdsByTask,
+          [taskId]: [
+            ...new Set([...(state.sessionIdsByTask[taskId] ?? []), ...page.items.map((s) => s.id)]),
+          ],
+        },
+        sessionPageCursorByTask: { ...state.sessionPageCursorByTask, [taskId]: page.nextCursor },
+        sessionHasMoreByTask: { ...state.sessionHasMoreByTask, [taskId]: page.hasMore },
+        sessionTotalByTask: { ...state.sessionTotalByTask, [taskId]: page.total },
       }
     })
-    completeFetchTail = request.catch(() => undefined)
-    return request
+  },
+
+  fetchLatestSessionSummaries: async (taskIds, options) => {
+    const client = getClient()
+    if (!client) {
+      const error = new Error('客户端未连接')
+      if (options?.throwOnError) throw error
+      set({ error: error.message })
+      return
+    }
+    const requested = [...new Set(taskIds)]
+    const incoming: SessionConfig[] = []
+    try {
+      for (let index = 0; index < requested.length; index += 50) {
+        const batch = requested.slice(index, index + 50)
+        let cursor: string | undefined
+        do {
+          const page = await client.session.listPage({
+            taskIds: batch,
+            latestPerTaskAgent: true,
+            cursor,
+          })
+          incoming.push(...page.items.map(fromApi))
+          cursor = page.nextCursor ?? undefined
+        } while (cursor)
+      }
+      set((state) => {
+        let sessionById = state.sessionById
+        for (const session of incoming) {
+          if ((sessionById[session.id]?.updatedAt ?? -1) > session.updatedAt) continue
+          sessionById = { ...sessionById, [session.id]: session }
+        }
+        const requestedSet = new Set(requested)
+        const latestSessionIdByTaskAgent = Object.fromEntries(
+          Object.entries(state.latestSessionIdByTaskAgent).filter(([key]) => {
+            const taskId = Number(key.split(':', 1)[0])
+            return !requestedSet.has(taskId)
+          }),
+        )
+        for (const session of incoming)
+          latestSessionIdByTaskAgent[latestKey(session.taskId, session.agentId)] = session.id
+        return {
+          sessionById,
+          latestSessionIdByTaskAgent,
+          latestSummaryLoadedTaskIds: {
+            ...state.latestSummaryLoadedTaskIds,
+            ...Object.fromEntries(requested.map((taskId) => [taskId, true])),
+          },
+          loading: false,
+        }
+      })
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : '加载 Session 摘要失败' })
+      if (options?.throwOnError) throw error
+    }
+  },
+
+  refreshSession: async (sessionId, options) => {
+    const client = getClient()
+    if (!client) return
+    try {
+      const session = fromApi(await client.session.get({ sessionId }))
+      set((state) => mergeSessionState(state, session))
+    } catch (error) {
+      if (isSdkError(error) && error.code === 'SessionNotFound') get().removeSession(sessionId)
+      if (options?.throwOnError) throw error
+    }
+  },
+
+  removeSession: (sessionId) => {
+    useSessionStatusStore.getState().removeSessions([sessionId])
+    set((state) => {
+      const sessionById = { ...state.sessionById }
+      delete sessionById[sessionId]
+      return {
+        sessionById,
+        sessionIdsByTask: Object.fromEntries(
+          Object.entries(state.sessionIdsByTask).map(([taskId, ids]) => [
+            taskId,
+            ids.filter((id) => id !== sessionId),
+          ]),
+        ),
+        latestSessionIdByTaskAgent: Object.fromEntries(
+          Object.entries(state.latestSessionIdByTaskAgent).filter(([, id]) => id !== sessionId),
+        ),
+        messages: Object.fromEntries(
+          Object.entries(state.messages).filter(([id]) => Number(id) !== sessionId),
+        ),
+        lastSeq: Object.fromEntries(
+          Object.entries(state.lastSeq).filter(([id]) => Number(id) !== sessionId),
+        ),
+        blocks: Object.fromEntries(
+          Object.entries(state.blocks).filter(([id]) => Number(id) !== sessionId),
+        ),
+        smContexts: Object.fromEntries(
+          Object.entries(state.smContexts).filter(([id]) => Number(id) !== sessionId),
+        ),
+      }
+    })
   },
 
   addSessionOptimistic: (taskId, session) => {
+    void taskId
     set((state) => {
-      const existing = state.sessions[taskId] ?? []
-      if (existing.some((s) => s.id === session.id)) return state
-      return { sessions: { ...state.sessions, [taskId]: [...existing, session] } }
+      if (state.sessionById[session.id]) return state
+      return mergeSessionState(state, session)
     })
   },
 
   addSessionFromApi: (row) => {
     const session = fromApi(row)
-    set((state) => {
-      const taskId = session.taskId
-      const existing = state.sessions[taskId] ?? []
-      if (existing.some((s) => s.id === session.id)) {
-        return {
-          sessions: {
-            ...state.sessions,
-            [taskId]: existing.map((s) => (s.id === session.id ? session : s)),
-          },
-        }
-      }
-      return { sessions: { ...state.sessions, [taskId]: [...existing, session] } }
-    })
+    set((state) => mergeSessionState(state, session))
   },
 
   updateSessionFromApi: (row) => {
     const session = fromApi(row)
-    set((state) => {
-      const taskId = session.taskId
-      const existing = state.sessions[taskId] ?? []
-      if (!existing.some((s) => s.id === session.id)) {
-        return { sessions: { ...state.sessions, [taskId]: [...existing, session] } }
-      }
-      return {
-        sessions: {
-          ...state.sessions,
-          [taskId]: existing.map((s) => (s.id === session.id ? session : s)),
-        },
-      }
-    })
+    set((state) => mergeSessionState(state, session))
   },
 
   removeTaskSessions: (taskId) => {
-    const sessionIds = new Set((get().sessions[taskId] ?? []).map((session) => session.id))
+    const sessionIds = new Set([
+      ...(get().sessionIdsByTask[taskId] ?? []),
+      ...Object.entries(get().latestSessionIdByTaskAgent)
+        .filter(([key]) => Number(key.split(':', 1)[0]) === taskId)
+        .map(([, sessionId]) => sessionId),
+    ])
     useSessionStatusStore.getState().removeSessions([...sessionIds])
     set((state) => {
       const withoutTaskSessions = <T>(record: Record<number, T>): Record<number, T> =>
@@ -200,7 +343,17 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
           Object.entries(record).filter(([sessionId]) => !sessionIds.has(Number(sessionId))),
         )
       return {
-        sessions: { ...state.sessions, [taskId]: [] },
+        sessionById: Object.fromEntries(
+          Object.entries(state.sessionById).filter(
+            ([sessionId]) => !sessionIds.has(Number(sessionId)),
+          ),
+        ),
+        sessionIdsByTask: { ...state.sessionIdsByTask, [taskId]: [] },
+        latestSessionIdByTaskAgent: Object.fromEntries(
+          Object.entries(state.latestSessionIdByTaskAgent).filter(
+            ([key]) => Number(key.split(':', 1)[0]) !== taskId,
+          ),
+        ),
         loadedTaskIds: { ...state.loadedTaskIds, [taskId]: true },
         messages: withoutTaskSessions(state.messages),
         lastSeq: withoutTaskSessions(state.lastSeq),
@@ -285,15 +438,14 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
 
   getAllActiveSessions: () => {
     const result: SessionConfig[] = []
-    for (const list of Object.values(get().sessions)) {
-      for (const s of list) {
-        if (s.desiredState === 'active') result.push(s)
-      }
-    }
+    for (const session of Object.values(get().sessionById))
+      if (session.desiredState === 'active') result.push(session)
     return result
   },
 
   getActiveSessions: (taskId) => {
-    return (get().sessions[taskId] ?? []).filter((s) => s.desiredState === 'active')
+    return (get().sessionIdsByTask[taskId] ?? [])
+      .map((id) => get().sessionById[id])
+      .filter((session): session is SessionConfig => session?.desiredState === 'active')
   },
 }))

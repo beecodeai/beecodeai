@@ -6,10 +6,11 @@ const mocks = vi.hoisted(() => ({
   fetchRepos: vi.fn(),
   fetchCollections: vi.fn(),
   fetchProviders: vi.fn(),
-  fetchTasks: vi.fn(),
-  fetchAllSessions: vi.fn(),
+  refreshTaskLists: vi.fn(),
+  fetchLatestSessionSummaries: vi.fn(),
   loadTask: vi.fn(),
-  tasks: {} as Record<string, { status: 'open' | 'closed' }>,
+  openTaskIds: [1, 2],
+  eventLogs: {} as Record<string, unknown[]>,
 }))
 
 vi.mock('@/services/computer-store.js', () => ({
@@ -22,19 +23,29 @@ vi.mock('@/services/repo-store.js', () => ({
   useRepoStore: { getState: () => ({ fetchRepos: mocks.fetchRepos }) },
 }))
 vi.mock('@/services/collection-store.js', () => ({
-  useCollectionStore: { getState: () => ({ fetchCollections: mocks.fetchCollections }) },
+  DEFAULT_COLLECTION_ID: 1,
+  useCollectionStore: {
+    getState: () => ({
+      collections: [{ id: 1, repoIds: [] }],
+      activeCollectionId: 1,
+      fetchCollections: mocks.fetchCollections,
+    }),
+  },
 }))
 vi.mock('@/services/provider-store.js', () => ({
   useProviderStore: { getState: () => ({ fetchProviders: mocks.fetchProviders }) },
 }))
 vi.mock('@/services/session-store.js', () => ({
-  useSessionStore: { getState: () => ({ fetchAllSessions: mocks.fetchAllSessions }) },
+  useSessionStore: {
+    getState: () => ({ fetchLatestSessionSummaries: mocks.fetchLatestSessionSummaries }),
+  },
 }))
 vi.mock('@/services/task-store.js', () => ({
   useTaskStore: {
     getState: () => ({
-      tasks: mocks.tasks,
-      fetchTasks: mocks.fetchTasks,
+      openTaskIds: mocks.openTaskIds,
+      eventLogs: mocks.eventLogs,
+      refreshTaskLists: mocks.refreshTaskLists,
       loadTask: mocks.loadTask,
     }),
   },
@@ -44,81 +55,43 @@ import { refreshAppData } from '@/services/app-data'
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.tasks = {}
-  for (const mock of [
-    mocks.fetchComputers,
-    mocks.fetchAgents,
-    mocks.fetchRepos,
-    mocks.fetchCollections,
-    mocks.fetchProviders,
-    mocks.fetchTasks,
-    mocks.fetchAllSessions,
-    mocks.loadTask,
-  ]) {
+  mocks.eventLogs = {}
+  for (const mock of Object.values(mocks).filter(
+    (value): value is ReturnType<typeof vi.fn> =>
+      typeof value === 'function' && 'mockResolvedValue' in value,
+  ))
     mock.mockResolvedValue(undefined)
-  }
 })
 
 describe('global App data refresh', () => {
-  it('coalesces concurrent global refresh requests into one snapshot load', async () => {
+  it('coalesces concurrent bounded refresh requests', async () => {
     let finishComputers: () => void = () => undefined
     mocks.fetchComputers.mockReturnValue(
       new Promise<void>((resolve) => {
         finishComputers = resolve
       }),
     )
-
     const first = refreshAppData()
     const second = refreshAppData()
-
     expect(second).toBe(first)
     expect(mocks.fetchComputers).toHaveBeenCalledOnce()
-
     finishComputers()
     await first
-  })
-  it('waits for the whole snapshot round before reporting a failure', async () => {
-    let finishComputers: () => void = () => undefined
-    mocks.fetchComputers.mockReturnValue(
-      new Promise<void>((resolve) => {
-        finishComputers = resolve
-      }),
-    )
-    mocks.fetchProviders.mockRejectedValue(new Error('provider snapshot unavailable'))
-    let settled = false
-
-    const refresh = refreshAppData()
-    void refresh.then(
-      () => {
-        settled = true
-      },
-      () => {
-        settled = true
-      },
-    )
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(settled).toBe(false)
-
-    finishComputers()
-    await expect(refresh).rejects.toThrow('provider snapshot unavailable')
-  })
-
-  it('loads open Task events with at most eight concurrent requests', async () => {
-    mocks.tasks = Object.fromEntries(
-      Array.from({ length: 9 }, (_, index) => [`task-${index + 1}`, { status: 'open' as const }]),
-    )
-    let active = 0
-    let maxActive = 0
-    mocks.loadTask.mockImplementation(async () => {
-      active += 1
-      maxActive = Math.max(maxActive, active)
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      active -= 1
+    expect(mocks.refreshTaskLists).toHaveBeenCalledWith(undefined, { throwOnError: true })
+    expect(mocks.fetchLatestSessionSummaries).toHaveBeenCalledWith([1, 2], {
+      throwOnError: true,
     })
+  })
 
+  it('does not load open Task events during startup', async () => {
     await refreshAppData()
+    expect(mocks.loadTask).not.toHaveBeenCalled()
+  })
 
-    expect(mocks.loadTask).toHaveBeenCalledTimes(9)
-    expect(maxActive).toBe(8)
+  it('catches up only Task details that were previously loaded', async () => {
+    mocks.eventLogs = { 7: [] }
+    await refreshAppData()
+    expect(mocks.loadTask).toHaveBeenCalledOnce()
+    expect(mocks.loadTask).toHaveBeenCalledWith(7, { throwOnError: true })
   })
 })

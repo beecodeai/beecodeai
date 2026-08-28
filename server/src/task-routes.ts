@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, inArray, ne } from 'drizzle-orm'
+import { and, count, desc, eq, exists, gt, inArray, lt, lte, ne, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { IdSchema, objectNotFound, parse, type Register, taskRow } from './business-shared.js'
@@ -12,6 +12,12 @@ import {
 } from './db/schema.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
+import {
+  DEFAULT_PAGE_SIZE,
+  decodePageCursor,
+  encodePageCursor,
+  MAX_PAGE_SIZE,
+} from './page-cursor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
 import { resolveRequestAuthor } from './request-author-context.js'
@@ -106,8 +112,11 @@ const taskList: RpcHandler = async (ctx, raw) => {
     z
       .object({
         repoId: IdSchema.optional(),
+        repoIds: z.array(IdSchema).max(1000).optional(),
         status: z.enum(['open', 'closed']).optional(),
         isRecurring: z.boolean().optional(),
+        limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
+        cursor: z.string().min(1).optional(),
       })
       .strict(),
     raw,
@@ -120,15 +129,62 @@ const taskList: RpcHandler = async (ctx, raw) => {
         .where(and(eq(repos.id, tasks.repoId), ne(repos.repoType, 'systemTest'))),
     ),
   ]
+  if (input.repoId !== undefined && input.repoIds !== undefined)
+    throw new RpcError('InvalidParams', 'repoId and repoIds cannot be combined')
   if (input.repoId !== undefined) conditions.push(eq(tasks.repoId, input.repoId))
+  const repoIds = input.repoIds === undefined ? undefined : [...new Set(input.repoIds)].sort()
+  if (repoIds !== undefined)
+    conditions.push(repoIds.length === 0 ? sql`false` : inArray(tasks.repoId, repoIds))
   if (input.status !== undefined) conditions.push(eq(tasks.status, input.status))
   if (input.isRecurring !== undefined) conditions.push(eq(tasks.isRecurring, input.isRecurring))
+  const paginated =
+    input.limit !== undefined || input.cursor !== undefined || input.repoIds !== undefined
+  if (!paginated) {
+    const rows = await ctx.deps.db.orm
+      .select()
+      .from(tasks)
+      .where(and(...conditions))
+      .orderBy(desc(tasks.createdAt))
+    return { items: rows.map(taskRow) }
+  }
+  const limit = input.limit ?? DEFAULT_PAGE_SIZE
+  const filter = JSON.stringify({
+    repoId: input.repoId ?? null,
+    repoIds: repoIds ?? null,
+    status: input.status ?? null,
+    isRecurring: input.isRecurring ?? null,
+  })
+  const cursor = decodePageCursor(input.cursor, { kind: 'task-list', filter })
+  if (cursor)
+    conditions.push(
+      or(
+        lt(tasks.updatedAt, cursor.value),
+        and(eq(tasks.updatedAt, cursor.value), lt(tasks.id, cursor.id)),
+      )!,
+    )
   const rows = await ctx.deps.db.orm
     .select()
     .from(tasks)
     .where(and(...conditions))
-    .orderBy(desc(tasks.createdAt))
-  return { items: rows.map(taskRow) }
+    .orderBy(desc(tasks.updatedAt), desc(tasks.id))
+    .limit(limit + 1)
+  const hasMore = rows.length > limit
+  const pageRows = rows.slice(0, limit)
+  const last = pageRows.at(-1)
+  const totalConditions = cursor ? conditions.slice(0, -1) : conditions
+  const [totalRow] = await ctx.deps.db.orm
+    .select({ value: count() })
+    .from(tasks)
+    .where(and(...totalConditions))
+  return {
+    items: pageRows.map(taskRow),
+    nextCursor:
+      hasMore && last
+        ? encodePageCursor({ kind: 'task-list', filter, value: last.updatedAt, id: last.id })
+        : null,
+    hasMore,
+    total: totalRow?.value ?? 0,
+  }
 }
 
 const taskEvents: RpcHandler = async (ctx, raw) => {
@@ -136,21 +192,36 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
     z.object({
       taskId: z.number().int().positive(),
       afterEventId: z.number().int().min(0).optional(),
+      throughEventId: z.number().int().min(0).optional(),
+      limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
     }),
     raw,
   )
-  const rows = await ctx.deps.db.orm
+  const afterEventId = input.afterEventId ?? 0
+  if (input.throughEventId !== undefined && input.throughEventId < afterEventId)
+    throw new RpcError('InvalidParams', 'throughEventId must not be before afterEventId')
+  let query = ctx.deps.db.orm
     .select()
     .from(taskEventsTable)
     .where(
       and(
         eq(taskEventsTable.taskId, input.taskId),
-        gt(taskEventsTable.id, input.afterEventId ?? 0),
+        gt(taskEventsTable.id, afterEventId),
+        input.throughEventId === undefined
+          ? undefined
+          : lte(taskEventsTable.id, input.throughEventId),
       ),
     )
     .orderBy(taskEventsTable.id)
+    .$dynamic()
+  if (input.limit !== undefined) query = query.limit(input.limit + 1)
+  const rows = await query
+  const hasMore = input.limit !== undefined && rows.length > input.limit
+  const pageRows = input.limit === undefined ? rows : rows.slice(0, input.limit)
+  const nextAfterEventId = pageRows.at(-1)?.id ?? afterEventId
   return {
-    items: await enrichPullRequestLinks(ctx.deps.db.orm, rows.map(taskEventRow)),
+    items: await enrichPullRequestLinks(ctx.deps.db.orm, pageRows.map(taskEventRow)),
+    ...(input.limit === undefined ? {} : { nextAfterEventId, hasMore }),
   }
 }
 

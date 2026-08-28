@@ -11,7 +11,10 @@ const { handleSessionEvent } = await import('@/services/session-events.js')
 
 function resetStore() {
   useSessionStore.setState({
-    sessions: {},
+    sessionById: {},
+    sessionIdsByTask: {},
+    latestSessionIdByTaskAgent: {},
+    latestSummaryLoadedTaskIds: {},
     messages: {},
     lastSeq: {},
     blocks: {},

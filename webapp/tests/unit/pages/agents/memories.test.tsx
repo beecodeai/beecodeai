@@ -141,7 +141,7 @@ beforeEach(() => {
     ],
   })
   useTaskStore.setState({
-    tasks: {
+    taskById: {
       1: {
         ...createInitialTaskConfig(),
         id: 1,

@@ -24,6 +24,8 @@ interface TaskGroupProps {
   onClickTask: (task: TaskConfig) => void
   onTrigger?: (taskId: number) => void
   triggeringTaskId?: number | null
+  hasMore?: boolean
+  onLoadMore?: () => void
 }
 
 export function TaskGroup({
@@ -35,6 +37,8 @@ export function TaskGroup({
   onClickTask,
   onTrigger,
   triggeringTaskId,
+  hasMore,
+  onLoadMore,
 }: TaskGroupProps) {
   const [open, setOpen] = useState(defaultOpen)
   const Icon = open ? ChevronDown : ChevronRight
@@ -77,6 +81,18 @@ export function TaskGroup({
               )}
             </div>
           ))}
+          {hasMore && onLoadMore && (
+            <button
+              type="button"
+              className="w-full border-t border-slate-100 px-4 py-3 text-sm font-medium text-primary active:bg-slate-50"
+              onClick={(event) => {
+                event.stopPropagation()
+                onLoadMore()
+              }}
+            >
+              加载更多
+            </button>
+          )}
         </div>
       )}
     </div>

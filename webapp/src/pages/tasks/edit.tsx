@@ -22,12 +22,12 @@ export function TaskEdit() {
   const { id: idParam } = useParams<{ id: string }>()
   const id = parseTaskIdParam(idParam)
   const navigate = useNavigate()
-  const { tasks, fetchTasks, updateTask, closeTask } = useTaskStore()
+  const { taskById, refreshTaskMetadata, updateTask, closeTask } = useTaskStore()
   const { repos, fetchRepos } = useRepoStore()
   const { agents, fetchAgents } = useAgentStore()
   const [submitting, setSubmitting] = useState(false)
 
-  const task = useMemo(() => tasks[id ?? ''], [tasks, id])
+  const task = useMemo(() => taskById[id ?? ''], [taskById, id])
 
   // 编辑模式：可选项目只含当前任务的 repo
   const editRepos = useMemo(() => {
@@ -38,10 +38,10 @@ export function TaskEdit() {
 
   // 初始加载
   useEffect(() => {
-    fetchTasks()
+    if (id) void refreshTaskMetadata(id)
     fetchRepos()
     fetchAgents()
-  }, [fetchTasks, fetchRepos, fetchAgents])
+  }, [id, refreshTaskMetadata, fetchRepos, fetchAgents])
 
   /** 永久关闭重复任务 */
   const handlePermanentClose = async () => {

@@ -34,12 +34,18 @@ function makeTask(overrides: Partial<TaskConfig>): TaskConfig {
   }
 }
 
-afterEach(() => useTaskStore.setState({ tasks: {} }))
+afterEach(() =>
+  useTaskStore.setState({
+    taskById: {},
+    openTaskIds: [],
+    closedPageIds: [],
+  }),
+)
 
 describe('getGroupedTasks: pinned 分组', () => {
   it('置顶优先于任务状态且不重复进入其他分组', () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         1: makeTask({ id: 1, isPinned: true, agentIds: [1] }),
         2: makeTask({ id: 2, isPinned: true, status: 'closed', closedAt: 1000 }),
       },
@@ -53,7 +59,7 @@ describe('getGroupedTasks: pinned 分组', () => {
 
   it('置顶分组沿用 updatedAt 降序', () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         1: makeTask({ id: 1, isPinned: true, updatedAt: 1000 }),
         2: makeTask({ id: 2, isPinned: true, updatedAt: 3000 }),
         3: makeTask({ id: 3, isPinned: true, updatedAt: 2000 }),
@@ -72,7 +78,7 @@ describe('getGroupedTasks: pinned 分组', () => {
 describe('getGroupedTasks: recurring 回归状态分组', () => {
   it('待触发重复任务进入待办，执行中重复任务进入进行中', () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         1: makeTask({ id: 1, isRecurring: true }),
         2: makeTask({ id: 2, isRecurring: true, agentIds: [1] }),
       },
@@ -85,7 +91,7 @@ describe('getGroupedTasks: recurring 回归状态分组', () => {
 
   it('未置顶关闭任务进入已关闭', () => {
     useTaskStore.setState({
-      tasks: { 1: makeTask({ id: 1, status: 'closed', isRecurring: true }) },
+      taskById: { 1: makeTask({ id: 1, status: 'closed', isRecurring: true }) },
     })
     expect(
       useTaskStore
@@ -102,7 +108,7 @@ describe('getGroupedTasks: collection 过滤', () => {
       { id: 10, name: '前端', repoIds: [1], order: 1, createdAt: 0, updatedAt: 0 },
     ]
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         1: makeTask({ id: 1, repoId: 1, isPinned: true }),
         2: makeTask({ id: 2, repoId: 2, isPinned: true }),
       },

@@ -104,7 +104,7 @@ export function MemoryMeta({ memory }: { memory: AgentMemoryView }) {
 }
 
 function MemoryActivityMeta({ memory }: { memory: AgentMemoryView }) {
-  const tasks = useTaskStore((state) => state.tasks)
+  const tasks = useTaskStore((state) => state.taskById)
   const repos = useRepoStore((state) => state.repos)
   const sourceTask = memory.createdTaskId ? tasks[memory.createdTaskId] : undefined
   const sourceRepoName = sourceTask

@@ -31,7 +31,7 @@ export function ResourceSection({
   onCloseSession(sessionId: number): void
 }) {
   const sessions = sortSessions(resource.sessions)
-  const tasks = useTaskStore((state) => state.tasks)
+  const tasks = useTaskStore((state) => state.taskById)
   const repos = useRepoStore((state) => state.repos)
   const agents = useAgentStore((state) => state.agents)
   return (
