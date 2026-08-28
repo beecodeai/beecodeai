@@ -86,7 +86,6 @@ export const SERVER_METHODS = [
   'workfile/create',
 ] as const
 export const DAEMON_EXECUTION_METHODS = [
-  'computer/health',
   'pullRequest/merge',
   'pullRequest/view',
   'runtime/models',

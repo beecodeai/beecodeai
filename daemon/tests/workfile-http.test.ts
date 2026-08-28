@@ -7,7 +7,11 @@ import { SessionRegistry } from '../src/session/registry'
 
 function createApp(operations: Parameters<typeof createRouter>[0]['workfileOperations']) {
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-  return buildApp({ registry, router: createRouter({ workfileOperations: operations }) })
+  return buildApp({
+    registry,
+    router: createRouter({ workfileOperations: operations }),
+    instanceId: 'instance-test',
+  })
 }
 
 describe('Daemon Workfile HTTP API', () => {

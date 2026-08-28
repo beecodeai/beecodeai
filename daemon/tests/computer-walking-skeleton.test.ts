@@ -26,7 +26,8 @@ describe('Computer register walking skeleton', () => {
     let daemonPort = 0
     let registers = 0
     let reports = 0
-    let healthBody: unknown
+    let statusBody: unknown
+    let registeredInstanceId = ''
     let registerCompleted = false
     const fake = createServer((req, res) => {
       let body = ''
@@ -53,15 +54,9 @@ describe('Computer register walking skeleton', () => {
           daemonUrl: `http://127.0.0.1:${daemonPort}`,
         })
         expect(register.instanceId).toEqual(expect.any(String))
-        const health = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/computer/health`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            computerId: register.computerId,
-            instanceId: register.instanceId,
-          }),
-        })
-        healthBody = await health.json()
+        registeredInstanceId = register.instanceId
+        const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/status`)
+        statusBody = await status.json()
         res.setHeader('content-type', 'application/json')
         res.end('{"ok":true,"computerId":859458}')
         registerCompleted = true
@@ -90,7 +85,11 @@ describe('Computer register walking skeleton', () => {
     await daemon.start()
     await waitFor(() => registerCompleted)
     await waitFor(() => reports === 1)
-    expect(healthBody).toMatchObject({ ok: true, computerId: 859458 })
+    expect(statusBody).toMatchObject({
+      status: 'ok',
+      computerId: 859458,
+      instanceId: registeredInstanceId,
+    })
     await waitFor(async () => {
       const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/status`)
       const body = (await status.json()) as { computerControl?: { register?: { state?: string } } }

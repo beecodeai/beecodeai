@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { runAgentSelfTest } from './agent-self-test.js'
-import { BuildIdSchema } from './build-id-format.js'
+import { isCanonicalBuildId } from './build-id-format.js'
 import {
   assertComputer,
   IdSchema,
@@ -72,29 +72,30 @@ async function call<T>(
       ctx.requestId,
     )
   } catch (error) {
-    if (error instanceof DaemonClientError) {
-      if (error.code === 'ComputerOffline')
-        throw new RpcError('ComputerOffline', error.message, error.data)
-      if (error.code === 'InvalidDaemonResponse')
-        throw new RpcError('InvalidDaemonResponse', error.message, error.data)
-      if (error.code === 'DaemonRpcError') {
-        const data = error.data as { code?: string; data?: unknown } | undefined
-        const known = data?.code
-        if (
-          known &&
-          ['InvalidParams', 'SessionNotFound', 'ObjectNotFound', 'PermissionDenied'].includes(known)
-        )
-          throw new RpcError(
-            known as 'InvalidParams' | 'SessionNotFound' | 'ObjectNotFound' | 'PermissionDenied',
-            error.message,
-            data?.data,
-          )
-        throw new RpcError('InvalidDaemonResponse', 'Daemon returned an unknown error code')
-      }
-      throw new RpcError('OutcomeUnknown', 'Daemon operation outcome is unknown')
-    }
-    throw error
+    rethrowDaemonError(error)
   }
+}
+function rethrowDaemonError(error: unknown): never {
+  if (!(error instanceof DaemonClientError)) throw error
+  if (error.code === 'ComputerOffline')
+    throw new RpcError('ComputerOffline', error.message, error.data)
+  if (error.code === 'InvalidDaemonResponse')
+    throw new RpcError('InvalidDaemonResponse', error.message, error.data)
+  if (error.code === 'DaemonRpcError') {
+    const data = error.data as { code?: string; data?: unknown } | undefined
+    const known = data?.code
+    if (
+      known &&
+      ['InvalidParams', 'SessionNotFound', 'ObjectNotFound', 'PermissionDenied'].includes(known)
+    )
+      throw new RpcError(
+        known as 'InvalidParams' | 'SessionNotFound' | 'ObjectNotFound' | 'PermissionDenied',
+        error.message,
+        data?.data,
+      )
+    throw new RpcError('InvalidDaemonResponse', 'Daemon returned an unknown error code')
+  }
+  throw new RpcError('OutcomeUnknown', 'Daemon operation outcome is unknown')
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
@@ -103,25 +104,22 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
     throw new RpcError('ComputerOffline', 'Computer has no registered Daemon instance', {
       computerId: p.computerId,
     })
-  const result = await call(
-    ctx,
-    target,
-    'computer/health',
-    { computerId: p.computerId, instanceId: target.instanceId },
-    z
-      .object({
-        ok: z.literal(true),
-        computerId: z.literal(p.computerId),
-        instanceId: z.literal(target.instanceId),
-        buildId: BuildIdSchema.optional(),
-      })
-      .strict(),
-  )
+  let result: Record<string, unknown>
+  try {
+    result = await ctx.deps.daemonClient.daemonStatus(target.endpoint, ctx.requestId)
+  } catch (error) {
+    rethrowDaemonError(error)
+  }
+  if (result.computerId !== p.computerId || result.instanceId !== target.instanceId)
+    throw new RpcError('InvalidDaemonResponse', 'Daemon endpoint identity does not match')
+  ctx.deps.daemonClient.recordSuccess(target.endpoint)
   return {
-    ok: result.ok,
-    computerId: result.computerId,
-    instanceId: result.instanceId,
-    ...(result.buildId ? { buildId: result.buildId } : {}),
+    ok: true,
+    computerId: p.computerId,
+    instanceId: target.instanceId,
+    ...(typeof result.buildId === 'string' && isCanonicalBuildId(result.buildId)
+      ? { buildId: result.buildId }
+      : {}),
   }
 }
 const computerResource: RpcHandler = async (ctx, raw) => {

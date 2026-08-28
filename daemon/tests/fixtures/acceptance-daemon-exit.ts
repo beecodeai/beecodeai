@@ -8,6 +8,7 @@ const registry = new SessionRegistry({ idleTimeoutMs: 0 })
 process.env.BEECODEAI_ENV = 'acceptance'
 const app = buildApp({
   registry,
+  instanceId: 'daemon-instance-1',
   router: createRouter({
     acceptanceOperations: {
       getIdentity: () => ({ computerId: 41, daemonInstanceId: 'daemon-instance-1' }),

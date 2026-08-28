@@ -45,13 +45,8 @@ async function verifyCandidate(
   endpoint: string,
 ): Promise<void> {
   try {
-    const health = await ctx.deps.daemonClient.health(
-      endpoint,
-      request.computerId,
-      request.instanceId,
-      ctx.requestId,
-    )
-    if (health.computerId !== request.computerId || health.instanceId !== request.instanceId)
+    const status = await ctx.deps.daemonClient.daemonStatus(endpoint, ctx.requestId)
+    if (status.computerId !== request.computerId || status.instanceId !== request.instanceId)
       throw new RpcError('EndpointUnreachable', 'Daemon endpoint identity does not match')
   } catch (error) {
     if (error instanceof RpcError) throw error
@@ -65,13 +60,8 @@ async function currentDaemonIsHealthy(
 ): Promise<boolean> {
   if (current.instanceId === null || current.daemonEndpoint === null) return false
   try {
-    const health = await ctx.deps.daemonClient.health(
-      current.daemonEndpoint,
-      current.id,
-      current.instanceId,
-      ctx.requestId,
-    )
-    return health.computerId === current.id && health.instanceId === current.instanceId
+    const status = await ctx.deps.daemonClient.daemonStatus(current.daemonEndpoint, ctx.requestId)
+    return status.computerId === current.id && status.instanceId === current.instanceId
   } catch {
     return false
   }
