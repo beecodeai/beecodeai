@@ -16,11 +16,13 @@ const baseSnapshot = {
     text: string
   }>,
   changeSummary: {
+    status: 'available' as const,
     commitCount: 2,
     changedFileCount: 5,
     deletedFileCount: 1,
     addedLineCount: 72,
     deletedLineCount: 9,
+    lowerBoundFields: [],
   },
 }
 
@@ -69,5 +71,14 @@ describe('PullRequestSnapshotSchema invariants', () => {
         changeSummary: { ...baseSnapshot.changeSummary, deletedLineCount: -1 },
       }).success,
     ).toBe(false)
+  })
+
+  it('accepts a visible unavailable change summary reason', () => {
+    expect(
+      PullRequestSnapshotSchema.safeParse({
+        ...baseSnapshot,
+        changeSummary: { status: 'unavailable', reason: 'GitLab API 返回 500' },
+      }).success,
+    ).toBe(true)
   })
 })

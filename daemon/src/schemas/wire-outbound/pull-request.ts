@@ -7,13 +7,25 @@ const MergeConditionSchema = z.object({
   action: z.enum(['update', 'fix_ci', 'resolve_conflict', 'handle']).optional(),
 })
 
-const ChangeSummarySchema = z.object({
-  commitCount: z.number().int().nonnegative(),
-  changedFileCount: z.number().int().nonnegative(),
-  deletedFileCount: z.number().int().nonnegative(),
-  addedLineCount: z.number().int().nonnegative(),
-  deletedLineCount: z.number().int().nonnegative(),
-})
+const ChangeSummaryFieldSchema = z.enum([
+  'commitCount',
+  'changedFileCount',
+  'deletedFileCount',
+  'addedLineCount',
+  'deletedLineCount',
+])
+const ChangeSummarySchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('available'),
+    commitCount: z.number().int().nonnegative(),
+    changedFileCount: z.number().int().nonnegative(),
+    deletedFileCount: z.number().int().nonnegative(),
+    addedLineCount: z.number().int().nonnegative(),
+    deletedLineCount: z.number().int().nonnegative(),
+    lowerBoundFields: z.array(ChangeSummaryFieldSchema),
+  }),
+  z.object({ status: z.literal('unavailable'), reason: z.string().trim().min(1) }),
+])
 
 const PullRequestSnapshotBaseSchema = z.object({
   title: z.string().min(1),

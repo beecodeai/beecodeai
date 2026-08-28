@@ -13,13 +13,24 @@ export interface PullRequestMergeCondition {
   action?: 'update' | 'fix_ci' | 'resolve_conflict' | 'handle'
 }
 
-export interface PullRequestChangeSummary {
-  commitCount: number
-  changedFileCount: number
-  deletedFileCount: number
-  addedLineCount: number
-  deletedLineCount: number
-}
+export type PullRequestChangeSummaryField =
+  | 'commitCount'
+  | 'changedFileCount'
+  | 'deletedFileCount'
+  | 'addedLineCount'
+  | 'deletedLineCount'
+
+export type PullRequestChangeSummary =
+  | {
+      status: 'available'
+      commitCount: number
+      changedFileCount: number
+      deletedFileCount: number
+      addedLineCount: number
+      deletedLineCount: number
+      lowerBoundFields: PullRequestChangeSummaryField[]
+    }
+  | { status: 'unavailable'; reason: string }
 
 export interface PullRequestSnapshot {
   title: string

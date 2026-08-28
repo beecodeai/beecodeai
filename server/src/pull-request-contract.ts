@@ -9,13 +9,25 @@ const mergeCondition = strict({
   url: z.url().optional(),
   action: z.enum(['update', 'fix_ci', 'resolve_conflict', 'handle']).optional(),
 })
-const changeSummary = strict({
-  commitCount: z.number().int().nonnegative(),
-  changedFileCount: z.number().int().nonnegative(),
-  deletedFileCount: z.number().int().nonnegative(),
-  addedLineCount: z.number().int().nonnegative(),
-  deletedLineCount: z.number().int().nonnegative(),
-})
+const changeSummaryField = z.enum([
+  'commitCount',
+  'changedFileCount',
+  'deletedFileCount',
+  'addedLineCount',
+  'deletedLineCount',
+])
+const changeSummary = z.discriminatedUnion('status', [
+  strict({
+    status: z.literal('available'),
+    commitCount: z.number().int().nonnegative(),
+    changedFileCount: z.number().int().nonnegative(),
+    deletedFileCount: z.number().int().nonnegative(),
+    addedLineCount: z.number().int().nonnegative(),
+    deletedLineCount: z.number().int().nonnegative(),
+    lowerBoundFields: z.array(changeSummaryField),
+  }),
+  strict({ status: z.literal('unavailable'), reason: z.string().trim().min(1) }),
+])
 const snapshotBase = strict({
   title: z.string().min(1),
   state: z.enum(['open', 'closed', 'merged']),
