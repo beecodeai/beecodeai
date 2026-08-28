@@ -401,6 +401,76 @@ describe('pull request adapter registry', () => {
     })
   })
 
+  it('shows required and optional downstream pipeline states from GitLab bridges', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'glab',
+      command: async (_binary, args) => {
+        if (args[0] === 'mr') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              title: 'Child pipelines',
+              state: 'opened',
+              author: { username: 'code1' },
+              draft: false,
+              source_branch: 'feature',
+              sha: 'head-sha',
+              target_branch: 'main',
+              updated_at: '2026-07-31T00:00:00Z',
+              detailed_merge_status: 'mergeable',
+              has_conflicts: false,
+              diverged_commits_count: 0,
+              pipeline: { id: 51521, status: 'success', web_url: 'https://ci/51521' },
+            }),
+          }
+        }
+        if (args[1]?.includes('/pipelines/51521/bridges?')) {
+          return {
+            ...success,
+            stdout: JSON.stringify([
+              {
+                name: 'required child',
+                allow_failure: false,
+                downstream_pipeline: {
+                  status: 'success',
+                  sha: 'head-sha',
+                  web_url: 'https://ci/51522',
+                },
+              },
+              {
+                name: 'observation child',
+                allow_failure: true,
+                downstream_pipeline: {
+                  status: 'failed',
+                  sha: 'head-sha',
+                  web_url: 'https://ci/51523',
+                },
+              },
+            ]),
+          }
+        }
+        if (args[1] === 'graphql') {
+          return {
+            ...success,
+            stdout: JSON.stringify({
+              data: { project: { mergeRequest: { commitCount: 1, diffStatsSummary: { fileCount: 0, additions: 0, deletions: 0 } } } },
+            }),
+          }
+        }
+        if (args[1]?.includes('/diffs?')) return { ...success, stdout: JSON.stringify([]) }
+        return { ...success, stdout: JSON.stringify([]) }
+      },
+    })
+
+    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      mergeConditions: expect.arrayContaining([
+        { level: 'success', text: 'CI required child：已通过', url: 'https://ci/51522' },
+        { level: 'warning', text: '可选 CI observation child：失败', url: 'https://ci/51523', action: 'fix_ci' },
+      ]),
+    })
+  })
+
   it('preserves an unrecognized GitLab merge state in the warning condition', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'glab',
