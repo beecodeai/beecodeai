@@ -28,8 +28,17 @@ if (-not $process.Start()) { throw 'Unable to start acceptance controller' }
 $process.StandardInput.Write($request)
 $process.StandardInput.Close()
 if (-not $process.WaitForExit($TimeoutMilliseconds)) {
-  $killOutput = & taskkill.exe /PID $process.Id /T /F 2>&1
-  $killExitCode = $LASTEXITCODE
+  $previousErrorActionPreference = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $killOutput = & taskkill.exe /PID $process.Id /T /F 2>&1
+    $killExitCode = $LASTEXITCODE
+  } catch {
+    $killOutput = @($_ | Out-String)
+    $killExitCode = 1
+  } finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+  }
   $killed = $killExitCode -eq 0
   $killMessage = ($killOutput | Out-String).Trim()
   $timeout = [ordered]@{
