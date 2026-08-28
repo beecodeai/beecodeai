@@ -42,7 +42,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
     ): GroupedTasks => {
       const tasks = tasksOverride ?? get().tasks
       if (!tasks || typeof tasks !== 'object') {
-        return { recurring: [], inProgress: [], backlog: [], closed: [] }
+        return { pinned: [], inProgress: [], backlog: [], closed: [] }
       }
       let all = Object.values(tasks)
 
@@ -55,16 +55,16 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
         }
       }
 
-      const recurring: TaskConfig[] = []
+      const pinned: TaskConfig[] = []
       const inProgress: TaskConfig[] = []
       const backlog: TaskConfig[] = []
       const closed: TaskConfig[] = []
 
       for (const task of all) {
-        if (task.status === 'closed') {
+        if (task.isPinned) {
+          pinned.push(task)
+        } else if (task.status === 'closed') {
           closed.push(task)
-        } else if (task.isRecurring) {
-          recurring.push(task)
         } else if (task.agentIds.length > 0 || task.pausedAgentIds.length > 0) {
           inProgress.push(task)
         } else {
@@ -73,12 +73,12 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
       }
 
       const sortByTime = (a: TaskConfig, b: TaskConfig) => b.updatedAt - a.updatedAt
-      recurring.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
+      pinned.sort(sortByTime)
       inProgress.sort(sortByTime)
       backlog.sort(sortByTime)
       closed.sort(sortByTime)
 
-      return { recurring, inProgress, backlog, closed }
+      return { pinned, inProgress, backlog, closed }
     },
 
     getTask: (id: number) => get().tasks[id],

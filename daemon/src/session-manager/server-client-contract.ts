@@ -48,6 +48,7 @@ const taskSchema = z.object({
   updatedAt: timestamp,
   closedAt: nullableTimestamp,
   isRecurring: z.boolean(),
+  isPinned: z.boolean(),
   recurrenceRule: z.string().nullable(),
   dtstart: nullableTimestamp,
   lastTriggeredAt: nullableTimestamp,

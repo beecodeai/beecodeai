@@ -236,6 +236,22 @@ const taskAuto: RpcHandler = async (ctx, raw) => {
   })
 }
 
+const taskPinned: RpcHandler = async (ctx, raw) => {
+  const input = parse(z.object({ id: z.number().int().positive(), pinned: z.boolean() }), raw)
+  return ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
+    const current = await requiredTask(tx, input.id)
+    if (current.isPinned === input.pinned) return current
+    const [task] = await tx
+      .update(tasks)
+      .set({ isPinned: input.pinned })
+      .where(eq(tasks.id, input.id))
+      .returning()
+    if (!task) objectNotFound('task', input.id)
+    recordTaskChange(changes, 'updated', task)
+    return task
+  })
+}
+
 const taskLifecycle =
   (kind: 'close' | 'reopen'): RpcHandler =>
   async (ctx, raw) => {
@@ -334,6 +350,7 @@ export function registerWorkflowRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'task/update': taskUpdate,
     'task/setAutoFollowUp': taskAuto,
+    'task/setPinned': taskPinned,
     'task/close': taskLifecycle('close'),
     'task/reopen': taskLifecycle('reopen'),
     'task/link': taskLink,

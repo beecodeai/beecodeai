@@ -1,9 +1,9 @@
 /**
  * TaskList — 任务列表页（首页 Tab 内容）
  *
- * 四个分组：重复任务、进行中、待办、已关闭
- * 分组可折叠，重复任务/进行中/待办默认展开，已关闭默认折叠
- * 重复任务区域为空时不显示。
+ * 四个分组：置顶、进行中、待办、已关闭
+ * 分组可折叠，置顶/进行中/待办默认展开，已关闭默认折叠
+ * 置顶区域为空时不显示；重复任务回归实际状态分组。
  *
  */
 
@@ -26,7 +26,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ConnectionStatusText } from '@/components/connection-status-text'
-import { RecurringTaskCard } from '@/components/tasks/recurring-task-card'
 import { TaskGroup } from '@/components/tasks/task-group'
 import { Button } from '@/components/ui'
 import {
@@ -37,7 +36,6 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/drawer'
-import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
@@ -92,61 +90,6 @@ function SetupGuide() {
           <Bot size={18} className="mr-2" />
           添加 Agent
         </Button>
-      )}
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// RecurringSection — 重复任务区域（可折叠，复用 TaskGroup 视觉风格）
-// ---------------------------------------------------------------------------
-
-interface RecurringSectionProps {
-  tasks: TaskConfig[]
-  isUnread: (task: TaskConfig) => boolean
-  onTrigger: (taskId: number) => void
-  onClickTask: (task: TaskConfig) => void
-  triggeringTaskId?: number | null
-}
-
-function RecurringSection({
-  tasks,
-  isUnread,
-  onTrigger,
-  onClickTask,
-  triggeringTaskId,
-}: RecurringSectionProps) {
-  const [open, setOpen] = useState(true)
-  const Icon = open ? ChevronDown : ChevronRight
-
-  return (
-    <div className="mx-3 mb-3 rounded-2xl bg-white overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="flex items-center justify-between w-full px-4 py-3 active:bg-slate-50 transition-colors duration-100"
-      >
-        <span className="text-[15px] font-semibold text-slate-900">重复任务</span>
-        <div className="flex items-center gap-1.5 text-slate-400">
-          <span className="text-[14px] font-medium">{tasks.length}</span>
-          <Icon size={16} />
-        </div>
-      </button>
-
-      {open && tasks.length > 0 && (
-        <div>
-          {tasks.map((task, index) => (
-            <div key={task.id} className={index !== 0 ? 'border-t border-slate-100' : undefined}>
-              <RecurringTaskCard
-                task={task}
-                isUnread={isUnread(task)}
-                onTrigger={onTrigger}
-                onClickTask={onClickTask}
-                triggering={triggeringTaskId === task.id}
-              />
-            </div>
-          ))}
-        </div>
       )}
     </div>
   )
@@ -445,10 +388,12 @@ ${errorDetail || '无详细信息'}`
           {/* Task 分组列表 */}
           {canCreateTask && (
             <div className="py-2">
-              {/* 重复任务区域 */}
-              {grouped.recurring.length > 0 && (
-                <RecurringSection
-                  tasks={grouped.recurring}
+              {grouped.pinned.length > 0 && (
+                <TaskGroup
+                  title="置顶"
+                  count={grouped.pinned.length}
+                  tasks={grouped.pinned}
+                  defaultOpen
                   isUnread={(task) => isUnread(task.id)}
                   onTrigger={handleTrigger}
                   onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
@@ -463,6 +408,8 @@ ${errorDetail || '无详细信息'}`
                 defaultOpen
                 isUnread={(task) => isUnread(task.id)}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                onTrigger={handleTrigger}
+                triggeringTaskId={triggeringTaskId}
               />
               <TaskGroup
                 title="待办"
@@ -471,6 +418,8 @@ ${errorDetail || '无详细信息'}`
                 defaultOpen
                 isUnread={(task) => isUnread(task.id)}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                onTrigger={handleTrigger}
+                triggeringTaskId={triggeringTaskId}
               />
               <TaskGroup
                 title="已关闭"
@@ -479,10 +428,12 @@ ${errorDetail || '无详细信息'}`
                 defaultOpen={false}
                 isUnread={(task) => isUnread(task.id)}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                onTrigger={handleTrigger}
+                triggeringTaskId={triggeringTaskId}
               />
 
               {/* 空状态（有项目和 Agent 但没有任务时显示） */}
-              {grouped.recurring.length === 0 &&
+              {grouped.pinned.length === 0 &&
                 grouped.inProgress.length === 0 &&
                 grouped.backlog.length === 0 &&
                 grouped.closed.length === 0 && (

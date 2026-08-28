@@ -114,8 +114,8 @@ export function RecurringTaskCard({
   const { agents: agentStates, loaded, error, hasRunningAgent } = useTaskAgentPresentations(task)
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
   const isRunning = task.agentIds.length > 0
-  const showRunButton = !isRunning && !triggering
-  const showTriggering = !isRunning && triggering
+  const showRunButton = task.status === 'open' && !isRunning && !triggering
+  const showTriggering = task.status === 'open' && !isRunning && triggering
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
 
   return (
@@ -204,7 +204,7 @@ export function RecurringTaskCard({
           <>
             <span className="inline-flex min-w-0 flex-1 items-center gap-1 text-slate-400">
               <Circle size={11} strokeWidth={2} aria-hidden="true" />
-              待触发
+              {task.status === 'closed' ? '已关闭' : '待触发'}
             </span>
             {showRunButton && (
               <button

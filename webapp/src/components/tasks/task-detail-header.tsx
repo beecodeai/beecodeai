@@ -5,7 +5,7 @@
  * 水平居中，与返回箭头垂直居中
  * 点击主副标题区域弹出 TaskDetailSheet
  */
-import { ArrowLeft, RotateCw } from 'lucide-react'
+import { ArrowLeft, Pin, RotateCw } from 'lucide-react'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { TaskStatusIcon } from '@/components/tasks/task-status-icon.js'
@@ -20,6 +20,8 @@ interface TaskDetailHeaderProps {
   repoName?: string | null
   onClick?: () => void
   backTarget?: string
+  onTogglePinned: () => void
+  pinning?: boolean
 }
 
 export function TaskDetailHeader({
@@ -27,6 +29,8 @@ export function TaskDetailHeader({
   repoName,
   onClick,
   backTarget = '/home',
+  onTogglePinned,
+  pinning = false,
 }: TaskDetailHeaderProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
@@ -85,8 +89,18 @@ export function TaskDetailHeader({
             </div>
           </div>
 
-          {/* 右侧占位，保持对称 */}
-          <div className="w-12 shrink-0" />
+          <button
+            type="button"
+            aria-label={task.isPinned ? '取消置顶' : '置顶任务'}
+            disabled={pinning}
+            onClick={onTogglePinned}
+            className="w-12 h-8 flex items-center justify-end pr-1 hover:bg-slate-100 active:scale-95 transition-all shrink-0 disabled:opacity-50"
+          >
+            <Pin
+              size={19}
+              className={task.isPinned ? 'text-primary fill-current' : 'text-slate-500'}
+            />
+          </button>
         </div>
       </div>
     </div>
