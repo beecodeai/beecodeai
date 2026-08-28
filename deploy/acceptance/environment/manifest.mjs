@@ -12,10 +12,10 @@ const requiredStringFields = [
   'databaseName',
 ]
 
-function assertLoopbackUrl(value, field) {
+function assertHttpUrl(value, field, { loopbackOnly = false } = {}) {
   const url = new URL(value)
-  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
-    throw new Error(`${field} must use an HTTP loopback URL`)
+  if (url.protocol !== 'http:' || (loopbackOnly && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) {
+    throw new Error(`${field} must use an HTTP${loopbackOnly ? ' loopback' : ''} URL`)
   }
 }
 
@@ -29,9 +29,9 @@ export function assertEnvironmentManifest(value) {
       throw new Error(`Manifest ${field} must be a non-empty string`)
     }
   }
-  for (const field of ['serverUrl', 'daemonUrl', 'webappUrl']) {
-    assertLoopbackUrl(value[field], field)
-  }
+  assertHttpUrl(value.serverUrl, 'serverUrl')
+  assertHttpUrl(value.webappUrl, 'webappUrl')
+  assertHttpUrl(value.daemonUrl, 'daemonUrl', { loopbackOnly: true })
   if (!Number.isSafeInteger(value.computerId) || value.computerId <= 0) {
     throw new Error('Manifest computerId must be a positive integer')
   }
