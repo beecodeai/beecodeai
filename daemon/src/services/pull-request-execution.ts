@@ -44,6 +44,13 @@ export function createPullRequestExecutionOperations(
       throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request URL')
     return workdirResolved
   }
+  const resolveGlobal = async (url: string) => {
+    const registry = (dependencies.createRegistry ?? createPullRequestAdapterRegistry)({ command })
+    const resolved = registry.resolve(url)
+    if (!resolved)
+      throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request URL')
+    return resolved
+  }
 
   return {
     async view(sessionId: number, url: string): Promise<PullRequestSnapshot> {
@@ -56,6 +63,36 @@ export function createPullRequestExecutionOperations(
     },
     async merge(sessionId: number, url: string): Promise<PullRequestExecutionMergeResult> {
       const resolved = await resolve(sessionId, url)
+      let execution: PullRequestCommandResult
+      try {
+        execution = await resolved.adapter.merge(resolved.ref)
+      } catch (error) {
+        throw executionError('PullRequestMergeFailed', error)
+      }
+      let snapshot: PullRequestSnapshot
+      try {
+        snapshot = await resolved.adapter.view(resolved.ref)
+      } catch (error) {
+        throw executionError('PullRequestMergeFailed', error)
+      }
+      return {
+        outcome: snapshot.state === 'merged' ? 'merged' : 'not_merged',
+        cliSucceeded: execution.succeeded,
+        cliFailureReason: execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
+        snapshot,
+        diagnostic: execution.diagnostic,
+      }
+    },
+    async viewGlobal(url: string): Promise<PullRequestSnapshot> {
+      const resolved = await resolveGlobal(url)
+      try {
+        return await resolved.adapter.view(resolved.ref)
+      } catch (error) {
+        throw executionError('PullRequestViewFailed', error)
+      }
+    },
+    async mergeGlobal(url: string): Promise<PullRequestExecutionMergeResult> {
+      const resolved = await resolveGlobal(url)
       let execution: PullRequestCommandResult
       try {
         execution = await resolved.adapter.merge(resolved.ref)

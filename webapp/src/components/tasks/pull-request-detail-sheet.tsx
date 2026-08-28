@@ -44,7 +44,6 @@ export {
 
 interface PullRequestDetailSheetProps {
   taskId: number
-  executorSessionId: number | null
   executorAgentId: number | null
   executorAgentName?: string
   onAgentAction: (content: string) => Promise<boolean>
@@ -56,7 +55,6 @@ interface PullRequestDetailSheetProps {
 
 export function PullRequestDetailSheet({
   taskId,
-  executorSessionId,
   executorAgentId,
   executorAgentName,
   onAgentAction,
@@ -86,14 +84,6 @@ export function PullRequestDetailSheet({
 
   const load = useCallback(async () => {
     if (!link || loadingRef.current) return
-    if (!executorSessionId) {
-      setError({
-        title: '没有唯一的执行者 Session',
-        guidance: 'PR 操作需要一个未结束的执行者 Session。',
-        diagnostic: null,
-      })
-      return
-    }
     const client = getClient()
     if (!client) {
       setError({ title: '未连接 Server', guidance: '请先恢复 Server 连接。', diagnostic: null })
@@ -119,7 +109,7 @@ export function PullRequestDetailSheet({
       loadingRef.current = false
       setLoading(false)
     }
-  }, [executorSessionId, link, taskId])
+  }, [link, taskId])
 
   useEffect(() => {
     if (open && link) {
@@ -144,7 +134,7 @@ export function PullRequestDetailSheet({
   }, [open, link, load])
 
   const submitMerge = useCallback(async () => {
-    if (!link || !executorSessionId || mergingRef.current || pendingConfirmation || stale) return
+    if (!link || mergingRef.current || pendingConfirmation || stale) return
     const client = getClient()
     if (!client) {
       setMergeError('未连接 Server')
@@ -169,7 +159,7 @@ export function PullRequestDetailSheet({
       mergingRef.current = false
       setMerging(false)
     }
-  }, [executorSessionId, link, pendingConfirmation, stale, taskId])
+  }, [link, pendingConfirmation, stale, taskId])
 
   const requestAgentAction = useCallback(
     async (action: Exclude<PullRequestAction, 'merge'>) => {

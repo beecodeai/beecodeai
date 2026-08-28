@@ -27,7 +27,6 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
-        executorSessionId="session-1"
         executorAgentId="example"
         onAgentAction={vi.fn()}
         link={{
@@ -268,7 +267,6 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
-        executorSessionId="session-1"
         executorAgentId="example"
         onAgentAction={vi.fn()}
         onSnapshotLoaded={onSnapshotLoaded}
@@ -298,7 +296,6 @@ describe('PullRequestDetailSheet', () => {
     client.current = { pullRequest: { view, merge: vi.fn() } }
     const props = {
       taskId: 'repo_1',
-      executorSessionId: 'session-1',
       executorAgentId: 'example',
       onAgentAction: vi.fn(),
       link: {
@@ -418,7 +415,7 @@ describe('PullRequestDetailSheet', () => {
     expect(screen.getByRole('button', { name: '让 Agent 排查问题' })).toBeInTheDocument()
   })
 
-  it('submits one merge directly, prevents duplicates, and renders the returned outcome', async () => {
+  it('submits one merge without an executor Session, prevents duplicates, and renders the outcome', async () => {
     const current = snapshot()
     const merge = vi.fn().mockResolvedValue({
       outcome: 'merged',
@@ -438,8 +435,7 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
-        executorSessionId="session-1"
-        executorAgentId="example"
+        executorAgentId={null}
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/app/pull/42',
@@ -586,7 +582,6 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
-        executorSessionId="session-1"
         executorAgentId="example"
         onAgentAction={onAgentAction}
         link={{
@@ -624,7 +619,6 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
-        executorSessionId="session-1"
         executorAgentId={null}
         onAgentAction={vi.fn()}
         link={{
@@ -644,13 +638,12 @@ describe('PullRequestDetailSheet', () => {
     expect(screen.getByText(/任务未指定执行者/)).toBeInTheDocument()
   })
 
-  it('fails closed without a unique executor Session and sends no PR request', async () => {
-    const view = vi.fn()
+  it('loads PR details without an executor Session', async () => {
+    const view = vi.fn().mockResolvedValue(snapshot())
     client.current = { pullRequest: { view, merge: vi.fn() } }
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
-        executorSessionId={null}
         executorAgentId="example"
         onAgentAction={vi.fn()}
         link={{
@@ -665,8 +658,11 @@ describe('PullRequestDetailSheet', () => {
         onOpenChange={vi.fn()}
       />,
     )
-    expect(await screen.findByText('没有唯一的执行者 Session')).toBeInTheDocument()
-    expect(view).not.toHaveBeenCalled()
+    expect(await screen.findByText('PR')).toBeInTheDocument()
+    expect(view).toHaveBeenCalledWith({
+      taskId: 'repo_1',
+      url: 'https://github.com/acme/app/pull/42',
+    })
   })
 })
 
@@ -683,7 +679,6 @@ function renderSheet(
   return render(
     <PullRequestDetailSheet
       taskId="repo_1"
-      executorSessionId="session-1"
       executorAgentId="example"
       onAgentAction={vi.fn()}
       link={link}
