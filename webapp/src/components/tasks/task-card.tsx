@@ -1,6 +1,6 @@
 import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-badges'
+import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-status'
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
-import { formatTaskReference } from '@/lib/display-labels'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { useRepoStore } from '@/services/repo-store'
 import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/task-status-colors'
@@ -9,7 +9,6 @@ import { formatTime } from '@/utils/time-format'
 interface TaskCardProps {
   task: TaskConfig
   isUnread: boolean
-  commentPreview: string | null
   onClick: () => void
 }
 
@@ -24,9 +23,10 @@ function getTaskDotColor(
   return '#8e8e93'
 }
 
-export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardProps) {
+export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
   const repos = useRepoStore((state) => state.repos)
+  const repoName = repos.find((repo) => repo.id === task.repoId)?.name.trim() || '未知代码库'
   const { agents: agentStates, loaded, error, hasRunningAgent } = useTaskAgentPresentations(task)
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
 
@@ -60,24 +60,20 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[12px] text-slate-400 pl-4 truncate">
-          <span className="shrink-0">
-            {formatTaskReference(task.id, repos.find((repo) => repo.id === task.repoId)?.name)}
+        <div className="task-card-metadata-row flex min-w-0 items-center gap-2 pl-4 text-[12px] text-slate-400">
+          <span className="flex min-w-0 flex-1 items-center font-medium tabular-nums">
+            <span className="truncate">{repoName}</span>
+            <span className="shrink-0">#{task.id}</span>
           </span>
-          {agentStates.length > 0 && (
-            <>
-              <span className="text-slate-300">·</span>
-              <span className="flex items-center gap-1.5 min-w-0 truncate">
-                <TaskAgentSessionBadges agents={agentStates} loaded={loaded} error={error} />
-              </span>
-            </>
-          )}
-          <span className="text-slate-300">·</span>
-          <span className="shrink-0 ml-auto">{timeDisplay}</span>
+          <TaskCardWorkflowStatus task={task} timeDisplay={timeDisplay} />
         </div>
 
-        {commentPreview && (
-          <p className="text-[13px] text-slate-400 font-normal pl-4 truncate">{commentPreview}</p>
+        {task.agentIds.length > 0 && (
+          <div className="task-card-agent-row flex min-h-[18px] min-w-0 items-center gap-2 pl-4 text-[12px] text-slate-400">
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+              <TaskAgentSessionBadges agents={agentStates} loaded={loaded} error={error} />
+            </span>
+          </div>
         )}
       </div>
     </div>

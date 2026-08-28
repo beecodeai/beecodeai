@@ -74,14 +74,21 @@ describe('Session state components', () => {
   })
 
   it('renders TaskCard with the projected idle badge and no running dot', () => {
-    const { container } = render(
-      <TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />,
-    )
+    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
     expect(container.querySelector('[data-state="idle"]')).toHaveTextContent('Agent A')
     expect(screen.queryByText(/目标运行/)).not.toBeInTheDocument()
     expect(container.querySelector('[aria-hidden="true"]')).toHaveStyle({
       backgroundColor: '#8e8e93',
     })
+  })
+
+  it('omits the ordinary Task Agent row when agentIds is empty', () => {
+    const { container } = render(
+      <TaskCard task={{ ...task, agentIds: [] }} isUnread={false} onClick={vi.fn()} />,
+    )
+
+    expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
+    expect(container.querySelector('.task-card-metadata-row')).toBeInTheDocument()
   })
 
   it('shows a loading placeholder before this Task Session list is known', () => {
@@ -92,7 +99,7 @@ describe('Session state components', () => {
       taskErrors: {},
     })
 
-    render(<TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />)
+    render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
 
     expect(screen.getByText('Session 加载中')).toBeInTheDocument()
     expect(screen.queryByText('Session 数据异常')).not.toBeInTheDocument()
@@ -106,7 +113,7 @@ describe('Session state components', () => {
       taskErrors: { 1: 'network failed' },
     })
 
-    render(<TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />)
+    render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
 
     expect(screen.getByText('Session 加载失败')).toBeInTheDocument()
     expect(screen.queryByText('Session 加载中')).not.toBeInTheDocument()
@@ -129,7 +136,7 @@ describe('Session state components', () => {
       loadingTaskIds: { 1: false },
     })
 
-    render(<TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />)
+    render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
 
     expect(screen.getByText(/Session 数据异常/)).toBeInTheDocument()
     expect(screen.queryByText('状态未知')).not.toBeInTheDocument()
@@ -137,19 +144,73 @@ describe('Session state components', () => {
 
   it('renders RecurringTaskCard and AgentButtonRow from the same projected badge', () => {
     const { container, rerender } = render(
-      <RecurringTaskCard
-        task={task}
-        isUnread={false}
-        commentPreview={null}
-        onTrigger={vi.fn()}
-        onClickTask={vi.fn()}
-      />,
+      <RecurringTaskCard task={task} isUnread={false} onTrigger={vi.fn()} onClickTask={vi.fn()} />,
     )
     expect(container.querySelector('[data-state="idle"]')).toHaveTextContent('Agent A')
 
     rerender(<AgentButtonRow taskId={1} onAgentClick={vi.fn()} />)
     expect(container.querySelector('[data-state="idle"]')).toHaveTextContent('Agent A')
     expect(screen.queryByText(/目标：/)).not.toBeInTheDocument()
+  })
+
+  it('keeps recurring waiting, triggering, and running states distinct', () => {
+    const onTrigger = vi.fn()
+    const waitingTask = { ...task, agentIds: [] }
+    useSessionStore.setState({
+      sessions: { 1: [] },
+      loadedTaskIds: { 1: true },
+      loadingTaskIds: { 1: false },
+      taskErrors: {},
+    })
+
+    const { rerender } = render(
+      <RecurringTaskCard
+        task={waitingTask}
+        isUnread={false}
+        onTrigger={onTrigger}
+        onClickTask={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '执行' }))
+    expect(onTrigger).toHaveBeenCalledWith(1)
+    expect(screen.queryByText('Agent A')).not.toBeInTheDocument()
+    expect(document.querySelector('.task-card-trigger-row')).toHaveTextContent('待触发')
+    expect(document.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
+
+    rerender(
+      <RecurringTaskCard
+        task={waitingTask}
+        isUnread={false}
+        onTrigger={onTrigger}
+        onClickTask={vi.fn()}
+        triggering
+      />,
+    )
+    expect(screen.getByText('触发中')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '执行' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Agent A')).not.toBeInTheDocument()
+    expect(document.querySelector('.task-card-trigger-row')).toBeInTheDocument()
+
+    useSessionStore.setState({
+      sessions: { 1: [session] },
+      loadedTaskIds: { 1: true },
+      loadingTaskIds: { 1: false },
+      taskErrors: {},
+    })
+    rerender(
+      <RecurringTaskCard
+        task={task}
+        isUnread={false}
+        onTrigger={onTrigger}
+        onClickTask={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Agent A')).toBeVisible()
+    expect(document.querySelector('.task-card-agent-row')).toBeInTheDocument()
+    expect(document.querySelector('.task-card-trigger-row')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '执行' })).not.toBeInTheDocument()
+    expect(screen.queryByText('触发中')).not.toBeInTheDocument()
   })
 
   it('distinguishes an unloaded Agent history row from a loaded empty row', () => {
@@ -185,9 +246,7 @@ describe('Session state components', () => {
     })
     useComputerStore.setState({ computers: [] })
 
-    const { container } = render(
-      <TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />,
-    )
+    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
     const badge = container.querySelector('[data-state="unknown"]')
     expect(badge).toHaveTextContent('Agent A')
     expect(badge).not.toHaveTextContent('状态未知')

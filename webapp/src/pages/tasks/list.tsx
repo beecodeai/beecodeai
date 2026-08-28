@@ -5,8 +5,6 @@
  * 分组可折叠，重复任务/进行中/待办默认展开，已关闭默认折叠
  * 重复任务区域为空时不显示。
  *
- * Comment preview (v4.3)：从 taskStore.eventLogs 派生最后一条 comment，
- * 不再使用 mock-preview。
  */
 
 import {
@@ -106,7 +104,6 @@ function SetupGuide() {
 interface RecurringSectionProps {
   tasks: TaskConfig[]
   isUnread: (task: TaskConfig) => boolean
-  commentPreviews: (task: TaskConfig) => string | null
   onTrigger: (taskId: number) => void
   onClickTask: (task: TaskConfig) => void
   triggeringTaskId?: number | null
@@ -115,7 +112,6 @@ interface RecurringSectionProps {
 function RecurringSection({
   tasks,
   isUnread,
-  commentPreviews,
   onTrigger,
   onClickTask,
   triggeringTaskId,
@@ -144,7 +140,6 @@ function RecurringSection({
               <RecurringTaskCard
                 task={task}
                 isUnread={isUnread(task)}
-                commentPreview={commentPreviews(task)}
                 onTrigger={onTrigger}
                 onClickTask={onClickTask}
                 triggering={triggeringTaskId === task.id}
@@ -206,8 +201,6 @@ export function TaskList() {
   }, [activeComputerIds, connectionStatus, refreshComputerHealthList])
 
   const tasks = useTaskStore((s) => s.tasks)
-  // 订阅 eventLogs 变化，确保评论更新时 Comment Preview 重算
-  const eventLogs = useTaskStore((s) => s.eventLogs)
   const activeCollection = collections.find((c) => c.id === activeCollectionId)
   const activeCollectionName = activeCollection?.name ?? '全部任务'
 
@@ -264,26 +257,6 @@ ${errorDetail || '无详细信息'}`
       toast.error('复制失败，请手动复制')
     }
   }, [error, errorDetail])
-
-  // Comment preview 派生函数：从已订阅的 eventLogs 取最后一条 comment
-  const getCommentPreview = useCallback(
-    (task: TaskConfig): string | null => {
-      const logs = eventLogs[task.id] ?? []
-      for (let i = logs.length - 1; i >= 0; i--) {
-        const ev = logs[i]
-        if (
-          (ev.type === 'comment' ||
-            ev.type === 'auto_follow_up' ||
-            ev.type === 'pull_request_merged' ||
-            ev.type === 'workflow_action') &&
-          ev.content
-        )
-          return ev.content.slice(0, 80)
-      }
-      return null
-    },
-    [eventLogs],
-  )
 
   return (
     <div className="flex-1 overflow-auto bg-[#f2f3f5]">
@@ -477,7 +450,6 @@ ${errorDetail || '无详细信息'}`
                 <RecurringSection
                   tasks={grouped.recurring}
                   isUnread={(task) => isUnread(task.id)}
-                  commentPreviews={getCommentPreview}
                   onTrigger={handleTrigger}
                   onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                   triggeringTaskId={triggeringTaskId}
@@ -490,7 +462,6 @@ ${errorDetail || '无详细信息'}`
                 tasks={grouped.inProgress}
                 defaultOpen
                 isUnread={(task) => isUnread(task.id)}
-                commentPreviews={getCommentPreview}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
               />
               <TaskGroup
@@ -499,7 +470,6 @@ ${errorDetail || '无详细信息'}`
                 tasks={grouped.backlog}
                 defaultOpen
                 isUnread={(task) => isUnread(task.id)}
-                commentPreviews={getCommentPreview}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
               />
               <TaskGroup
@@ -508,7 +478,6 @@ ${errorDetail || '无详细信息'}`
                 tasks={grouped.closed}
                 defaultOpen={false}
                 isUnread={(task) => isUnread(task.id)}
-                commentPreviews={getCommentPreview}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
               />
 

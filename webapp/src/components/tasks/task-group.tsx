@@ -20,7 +20,6 @@ interface TaskGroupProps {
   tasks: TaskConfig[]
   defaultOpen: boolean
   isUnread: (task: TaskConfig) => boolean
-  commentPreviews: (task: TaskConfig) => string | null
   onClickTask: (task: TaskConfig) => void
 }
 
@@ -30,7 +29,6 @@ export function TaskGroup({
   tasks,
   defaultOpen,
   isUnread,
-  commentPreviews,
   onClickTask,
 }: TaskGroupProps) {
   const [open, setOpen] = useState(defaultOpen)
@@ -61,12 +59,7 @@ export function TaskGroup({
         <div>
           {tasks.map((task, index) => (
             <div key={task.id} className={index !== 0 ? 'border-t border-slate-100' : undefined}>
-              <TaskCard
-                task={task}
-                isUnread={isUnread(task)}
-                commentPreview={commentPreviews(task)}
-                onClick={() => onClickTask(task)}
-              />
+              <TaskCard task={task} isUnread={isUnread(task)} onClick={() => onClickTask(task)} />
             </div>
           ))}
         </div>
