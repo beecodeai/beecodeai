@@ -32,6 +32,7 @@ function memory(overrides: Partial<AgentMemoryView>): AgentMemoryView {
     scope: 'agent',
     memoryPoolId: 1,
     repoId: null,
+    name: 'Concise explanations improve reviews',
     content: 'Prefer concise explanations',
     maintainedBy: 'human',
     createdTaskId: null,
@@ -238,7 +239,11 @@ describe('MemoryManagement for a Memory Pool', () => {
   })
 
   it('adds a Human-managed memory and refetches the list', async () => {
-    const added = memory({ id: 4, content: 'Always verify migrations' })
+    const added = memory({
+      id: 4,
+      name: 'Verify migrations before release',
+      content: 'Always verify migrations',
+    })
     list
       .mockResolvedValueOnce(state)
       .mockResolvedValueOnce({ ...state, items: [added, ...state.items] })
@@ -247,6 +252,9 @@ describe('MemoryManagement for a Memory Pool', () => {
     renderAgentPage()
     await screen.findByText('Prefer concise explanations')
     fireEvent.click(screen.getByRole('button', { name: /新增/ }))
+    fireEvent.change(screen.getByPlaceholderText('说明何时想起什么'), {
+      target: { value: 'Verify migrations before release' },
+    })
     fireEvent.change(screen.getByPlaceholderText('写下值得影响 Agent 未来行为的长期认知'), {
       target: { value: 'Always verify migrations' },
     })
@@ -256,6 +264,7 @@ describe('MemoryManagement for a Memory Pool', () => {
       expect(add).toHaveBeenCalledWith({
         scope: 'agent',
         memoryPoolId: 1,
+        name: 'Verify migrations before release',
         contents: ['Always verify migrations'],
       }),
     )
@@ -324,6 +333,7 @@ describe('RepoMemories', () => {
           memoryPoolId: null,
           repoId: 7,
           createdAgentId: 5,
+          name: 'Use the canonical build for releases',
           content: 'Use the canonical build',
           usedTaskCount: 4,
           contentTokens: 6,
@@ -340,6 +350,9 @@ describe('RepoMemories', () => {
     expect(screen.getByText('用于 4 个任务')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /新增/ }))
+    fireEvent.change(screen.getByPlaceholderText('说明何时想起什么'), {
+      target: { value: 'Share repository knowledge across agents' },
+    })
     fireEvent.change(screen.getByPlaceholderText('写下值得影响 Agent 未来行为的长期认知'), {
       target: { value: 'Share repo knowledge' },
     })
@@ -349,6 +362,7 @@ describe('RepoMemories', () => {
       expect(add).toHaveBeenCalledWith({
         scope: 'repo',
         repoId: 7,
+        name: 'Share repository knowledge across agents',
         contents: ['Share repo knowledge'],
       }),
     )
