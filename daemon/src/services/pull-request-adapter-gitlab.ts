@@ -133,7 +133,11 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
       const items = parseCommandJsonArray(result)
       return { status: 'available', items, truncated: items.length >= 100 }
     } catch (error) {
-      return { status: 'unavailable', reason: error instanceof Error ? error.message : String(error), items: [] }
+      return {
+        status: 'unavailable',
+        reason: error instanceof Error ? error.message : String(error),
+        items: [],
+      }
     }
   }
 
@@ -351,7 +355,12 @@ function addChildPipelineConditions(
           : status === 'passed'
             ? 'success'
             : 'warning'
-    conditions.push({ level, text, ...(url ? { url } : {}), ...(status === 'failed' || status === 'cancelled' ? { action: 'fix_ci' } : {}) })
+    conditions.push({
+      level,
+      text,
+      ...(url ? { url } : {}),
+      ...(status === 'failed' || status === 'cancelled' ? { action: 'fix_ci' } : {}),
+    })
   }
   if (result.truncated) conditions.push({ level: 'warning', text: '子流水线列表可能不完整' })
 }
