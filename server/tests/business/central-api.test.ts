@@ -1382,7 +1382,7 @@ describe('CRUD completeness and Task copy protection', () => {
     ).toEqual({ count: 1 })
   })
 
-  it('confirmed Repo change stops Sessions, cleans every Task root, then deletes Sessions', async () => {
+  it('confirmed Repo change abandons Sessions and cleans every Task root', async () => {
     const calls: Array<{ path: string; body: Record<string, unknown> }> = []
     const daemon = createServer((request, response) => {
       const chunks: Buffer[] = []
@@ -1449,15 +1449,24 @@ describe('CRUD completeness and Task copy protection', () => {
       expect(calls).toEqual([
         {
           path: '/api/daemon/session/stop',
-          body: { sessionId: 2, reason: 'task_lifecycle' },
+          body: { sessionId: 2, reason: 'abandon' },
         },
         { path: '/api/daemon/task/cleanup', body: { taskId: task.id } },
       ])
       expect(
-        await target.one('SELECT count(*)::int AS count FROM "sessions" WHERE "taskId"=$1', [
-          task.id,
-        ]),
-      ).toEqual({ count: 0 })
+        await target.query(
+          'SELECT "id","desiredState","desiredReason","desiredEndedAt" FROM "sessions" WHERE "taskId"=$1 ORDER BY "id"',
+          [task.id],
+        ),
+      ).toEqual([
+        {
+          id: 2,
+          desiredState: 'ended',
+          desiredReason: 'abandon',
+          desiredEndedAt: expect.any(String),
+        },
+        { id: 3, desiredState: 'ended', desiredReason: 'abandon', desiredEndedAt: '1' },
+      ])
     } finally {
       await new Promise<void>((resolve) => daemon.close(() => resolve()))
     }
@@ -1528,8 +1537,11 @@ describe('CRUD completeness and Task copy protection', () => {
         agentIds: [],
         executorAgentId: null,
       })
-      expect(await target.one('SELECT "desiredState" FROM "sessions" WHERE "id"=2')).toEqual({
+      expect(
+        await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=2'),
+      ).toEqual({
         desiredState: 'ended',
+        desiredReason: 'abandon',
       })
     } finally {
       await new Promise<void>((resolve) => daemon.close(() => resolve()))

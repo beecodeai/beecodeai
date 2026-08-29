@@ -22,7 +22,6 @@ import {
   pullRequestProjectionKey,
 } from '@/services/pull-request-projection.js'
 import { useRepoStore } from '@/services/repo-store.js'
-import { useSessionStore } from '@/services/session-store.js'
 import {
   applyTaskAgentChanges,
   validateTaskAgentComputerConstraint,
@@ -505,7 +504,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const task = fromApi(res.task)
     if (!res.resetRequired) {
       set((state) => mergeTaskState(state, task))
-      if (confirmReset) useSessionStore.getState().removeTaskSessions(id)
     }
     return { task, resetRequired: res.resetRequired }
   },

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq, inArray } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, objectNotFound, parse, type Register, taskRow } from './business-shared.js'
 import {
@@ -145,17 +145,17 @@ async function resetTaskExecution(
     .returning()
   if (!updatedTask) objectNotFound('task', taskId)
   recordTaskChange(changes, 'updated', updatedTask)
-  const endedSessions = await tx
+  const abandonedSessions = await tx
     .update(sessions)
     .set({
       desiredState: 'ended',
-      desiredReason: 'task_lifecycle',
-      desiredEndedAt: at,
+      desiredReason: 'abandon',
+      desiredEndedAt: sql`COALESCE(${sessions.desiredEndedAt}, ${at})`,
       updatedAt: at,
     })
-    .where(and(eq(sessions.taskId, taskId), eq(sessions.desiredState, 'active')))
+    .where(eq(sessions.taskId, taskId))
     .returning()
-  for (const session of endedSessions) recordSessionChange(changes, 'updated', session)
+  for (const session of abandonedSessions) recordSessionChange(changes, 'updated', session)
   return { sessions: resetSessions, computers: [...computerTargets.values()] }
 }
 
@@ -205,7 +205,7 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
     try {
       await ctx.deps.daemonClient.stop(
         session.daemonEndpoint,
-        { sessionId: session.id, reason: 'task_lifecycle' },
+        { sessionId: session.id, reason: 'abandon' },
         randomUUID(),
       )
     } catch (error) {
@@ -249,7 +249,6 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
         currentSessionIds.some((id, index) => id !== capturedSessionIds[index])
       )
         throw new RpcError('ObjectInUse', 'Task execution state changed during Repo reset')
-      await tx.delete(sessions).where(eq(sessions.taskId, input.id))
       const [changed] = await tx
         .update(tasks)
         .set({
