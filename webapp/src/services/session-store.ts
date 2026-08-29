@@ -51,7 +51,10 @@ interface SessionActions {
     taskIds: number[],
     options?: { throwOnError?: boolean },
   ) => Promise<void>
-  refreshSession: (sessionId: number, options?: { throwOnError?: boolean }) => Promise<void>
+  refreshSession: (
+    sessionId: number,
+    options?: { throwOnError?: boolean; updateLatestWhenSummaryUnknown?: boolean },
+  ) => Promise<void>
   removeSession: (sessionId: number) => void
   addSessionOptimistic: (taskId: number, session: SessionConfig) => void
   addSessionFromApi: (session: SessionRowResponse) => void
@@ -76,7 +79,11 @@ function compareSession(left: SessionConfig, right: SessionConfig): number {
   return right.createdAt - left.createdAt || right.id - left.id
 }
 
-function mergeSessionState(state: SessionState, session: SessionConfig): Partial<SessionState> {
+function mergeSessionState(
+  state: SessionState,
+  session: SessionConfig,
+  options: { updateLatestWhenSummaryUnknown?: boolean } = {},
+): Partial<SessionState> {
   const current = state.sessionById[session.id]
   if (current && current.updatedAt > session.updatedAt) return {}
   const sessionById: Record<string, SessionConfig> = {
@@ -93,7 +100,7 @@ function mergeSessionState(state: SessionState, session: SessionConfig): Partial
     }
   }
   let latestSessionIdByTaskAgent = state.latestSessionIdByTaskAgent
-  if (state.latestSummaryLoadedTaskIds[session.taskId]) {
+  if (state.latestSummaryLoadedTaskIds[session.taskId] || options.updateLatestWhenSummaryUnknown) {
     const key = latestKey(session.taskId, session.agentId)
     const latest = state.latestSessionIdByTaskAgent[key]
       ? sessionById[state.latestSessionIdByTaskAgent[key]]
@@ -272,7 +279,11 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
     if (!client) return
     try {
       const session = fromApi(await client.session.get({ sessionId }))
-      set((state) => mergeSessionState(state, session))
+      set((state) =>
+        mergeSessionState(state, session, {
+          updateLatestWhenSummaryUnknown: options?.updateLatestWhenSummaryUnknown,
+        }),
+      )
     } catch (error) {
       if (isSdkError(error) && error.code === 'SessionNotFound') get().removeSession(sessionId)
       if (options?.throwOnError) throw error
