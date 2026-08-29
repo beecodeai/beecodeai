@@ -187,19 +187,36 @@ describe('daemon ingress', () => {
       content: string,
       at: number,
       deletedAt: number | null,
+      name: string | null = null,
     ) => {
       const row = await target.one<{ id: number }>(
-        `INSERT INTO "memories" ("scope","memoryPoolId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
-         VALUES ($1,$2,$3,$4,'human',NULL,NULL,NULL,0,$5,$5,$5,$6) RETURNING "id"`,
-        [scope, memoryPoolId, repoId, content, at, deletedAt],
+        `INSERT INTO "memories" ("scope","memoryPoolId","repoId","name","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
+         VALUES ($1,$2,$3,$4,$5,'human',NULL,NULL,NULL,0,$6,$6,$6,$7) RETURNING "id"`,
+        [scope, memoryPoolId, repoId, name, content, at, deletedAt],
       )
       if (!row) throw new Error('missing memory id')
       return row.id
     }
     const oldActiveId = await insertMemory('agent', 1, null, 'old active', 100, null)
     const overflowId = await insertMemory('agent', 1, null, 'x'.repeat(64_001), 300, null)
-    const newActiveId = await insertMemory('agent', 1, null, 'new active', 200, null)
-    const repoActiveId = await insertMemory('repo', null, 1, 'repo active', 150, null)
+    const newActiveId = await insertMemory(
+      'agent',
+      1,
+      null,
+      'new active',
+      200,
+      null,
+      '新上下文用 <name> & 属性',
+    )
+    const repoActiveId = await insertMemory(
+      'repo',
+      null,
+      1,
+      'repo active',
+      150,
+      null,
+      '仓库记忆使用稳定入口',
+    )
     await insertMemory('agent', 1, null, 'forgotten', 400, 500)
     await target.client.query(
       'INSERT INTO "memoryReinforces" ("memoryId","taskId","agentId","note","createdAt") VALUES ($1,1,1,$2,600)',
@@ -218,15 +235,22 @@ describe('daemon ingress', () => {
         id: oldActiveId,
         scope: 'agent',
         memoryPoolId: 1,
+        name: null,
         content: 'old active',
       }),
       expect.objectContaining({
         id: newActiveId,
         scope: 'agent',
         memoryPoolId: 1,
+        name: '新上下文用 <name> & 属性',
         content: 'new active',
       }),
-      expect.objectContaining({ id: repoActiveId, scope: 'repo', content: 'repo active' }),
+      expect.objectContaining({
+        id: repoActiveId,
+        scope: 'repo',
+        name: '仓库记忆使用稳定入口',
+        content: 'repo active',
+      }),
     ])
     expect(
       (context.body.memories as Array<{ id: number }>).map((memory) => memory.id),
@@ -236,13 +260,13 @@ describe('daemon ingress', () => {
   <memory id="${oldActiveId}" maintained_by="human">
     old active
   </memory>
-  <memory id="${newActiveId}" maintained_by="human">
+  <memory id="${newActiveId}" name="新上下文用 &lt;name&gt; &amp; 属性" maintained_by="human">
     new active
     <reinforce>用于新上下文验证</reinforce>
   </memory>
 </agent_memory>
 <agent_memory scope="repo">
-  <memory id="${repoActiveId}" maintained_by="human">
+  <memory id="${repoActiveId}" name="仓库记忆使用稳定入口" maintained_by="human">
     repo active
   </memory>
 </agent_memory>`)

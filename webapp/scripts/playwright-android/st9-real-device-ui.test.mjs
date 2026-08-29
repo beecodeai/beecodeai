@@ -323,6 +323,10 @@ test('createFixture builds isolated business data and preserves attachment bytes
     memoryAdds.map((call) => call.params.contents[0].length),
     [7_800, 8_200, 'ST-9 forgotten memory'.length],
   )
+  assert.deepEqual(
+    memoryAdds.map((call) => call.params.name),
+    ['ST-9 活跃记忆进入上下文', 'ST-9 超量记忆进入 overflow', 'ST-9 已忘记记忆可恢复'],
+  )
   assert.ok(
     memoryAdds.every(
       (call) => call.params.scope === 'agent' && !('includeForgotten' in call.params),

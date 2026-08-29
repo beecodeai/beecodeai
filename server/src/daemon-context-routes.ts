@@ -125,6 +125,7 @@ const context: RpcHandler = async (ctx, raw) => {
       memoryPoolId: memory.memory_pool_id,
       repoId: memory.repo_id,
       scope: memory.scope,
+      name: memory.name,
       content: memory.content,
       maintainedBy: memory.maintained_by,
       createdAt: memory.created_at,

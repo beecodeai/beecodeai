@@ -158,6 +158,7 @@ describe('Server-owned Agent Memory contract', () => {
     const added = await rpc('memory/add', {
       ...humanActor(),
       memoryPoolId,
+      name: 'Human 维护长期事实',
       contents: ['first', 'second'],
     })
     expect(added.response.status).toBe(200)
@@ -165,9 +166,11 @@ describe('Server-owned Agent Memory contract', () => {
     const ids = added.body.affectedMemoryIds as number[]
 
     expect((await rpc('memory/list', humanProjection(true))).body).toMatchObject({
-      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 4 } },
+      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 16 } },
       items: expect.arrayContaining(
-        ids.map((id) => expect.objectContaining({ id, status: 'active' })),
+        ids.map((id) =>
+          expect.objectContaining({ id, name: 'Human 维护长期事实', status: 'active' }),
+        ),
       ),
     })
     expect((await rpc('memory/forget', { ...humanActor(), ids })).body).toEqual({
@@ -186,10 +189,76 @@ describe('Server-owned Agent Memory contract', () => {
     expect((await rpc('memory/list', humanProjection(true))).body.items).toEqual([])
   })
 
+  it('requires name on add and enforces the shared 20-token boundary', async () => {
+    expect(
+      (await rpc('memory/add', { ...agentActor(), contents: ['missing'] })).response.status,
+    ).toBe(400)
+    expectRpcError(
+      await rpc('memory/add', { ...agentActor(), name: '   ', contents: ['blank'] }),
+      'InvalidParams',
+      'Memory name 不能为空',
+    )
+    expect(
+      (
+        await rpc('memory/add', {
+          ...agentActor(),
+          name: 'a'.repeat(80),
+          contents: ['exact ASCII boundary'],
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(
+      (
+        await rpc('memory/add', {
+          ...agentActor(),
+          name: '好'.repeat(26),
+          contents: ['exact CJK boundary'],
+        })
+      ).response.status,
+    ).toBe(200)
+    expectRpcError(
+      await rpc('memory/add', {
+        ...agentActor(),
+        name: 'a'.repeat(81),
+        contents: ['over boundary'],
+      }),
+      'InvalidParams',
+      '20 tokens',
+    )
+  })
+
+  it('edits name independently while allowing legacy null-name content edits', async () => {
+    const id = await insertMemory({
+      content: 'legacy body',
+      lastActivatedAt: 10,
+      maintainedBy: 'agent',
+    })
+    expect(
+      (await rpc('memory/edit', { ...agentActor(), id, content: 'legacy body revised' })).response
+        .status,
+    ).toBe(200)
+    expect((await rpc('memory/list', humanProjection())).body).toMatchObject({
+      items: [expect.objectContaining({ id, name: null, content: 'legacy body revised' })],
+    })
+    expect(
+      (await rpc('memory/edit', { ...agentActor(), id, name: '旧记忆编辑时补齐主张' })).response
+        .status,
+    ).toBe(200)
+    expect((await rpc('memory/list', humanProjection())).body).toMatchObject({
+      items: [expect.objectContaining({ id, name: '旧记忆编辑时补齐主张' })],
+    })
+    expectRpcError(
+      await rpc('memory/edit', { ...agentActor(), id, name: 'a'.repeat(81) }),
+      'InvalidParams',
+      '20 tokens',
+    )
+  })
+
   it('requires the full Agent actor triple but allows Human mutations without author IDs', async () => {
     const human = await rpc('memory/add', {
       memoryPoolId,
       authorType: 'human',
+      name: 'Human 可直接新增记忆',
       contents: ['human fact'],
     })
     expect(human.response.status).toBe(200)
@@ -198,18 +267,27 @@ describe('Server-owned Agent Memory contract', () => {
       memoryPoolId,
       authorType: 'agent',
       authorId: 1,
+      name: 'Agent 写入需要任务上下文',
       contents: ['agent fact'],
     })
     expect(missingTask.response.status).toBe(400)
     expect(missingTask.body.code).toBe('InvalidParams')
 
-    const agent = await rpc('memory/add', { ...agentActor(), contents: ['agent fact'] })
+    const agent = await rpc('memory/add', {
+      ...agentActor(),
+      name: 'Agent 可新增长期事实',
+      contents: ['agent fact'],
+    })
     expect(agent.response.status).toBe(200)
     expect(agent.body).toEqual({ affectedMemoryIds: [expect.any(Number)] })
   })
 
   it('rejects an invalid batch without partial writes and returns an idempotent reinforce record', async () => {
-    const added = await rpc('memory/add', { ...agentActor(), contents: ['one', 'two'] })
+    const added = await rpc('memory/add', {
+      ...agentActor(),
+      name: '批量写入保持原子性',
+      contents: ['one', 'two'],
+    })
     const ids = added.body.affectedMemoryIds as number[]
 
     const invalid = await rpc('memory/forget', {
@@ -251,6 +329,7 @@ describe('Server-owned Agent Memory contract', () => {
       await rpc('memory/add', {
         ...agentActor(),
         authorId: 999,
+        name: 'Agent 身份必须存在',
         contents: ['fact'],
       }),
       'ObjectNotFound',
@@ -260,6 +339,7 @@ describe('Server-owned Agent Memory contract', () => {
       await rpc('memory/add', {
         ...agentActor(),
         authorTaskId: 999999,
+        name: '任务身份必须存在',
         contents: ['fact'],
       }),
       'ObjectNotFound',
@@ -271,6 +351,7 @@ describe('Server-owned Agent Memory contract', () => {
     const notMember = await rpc('memory/add', {
       ...agentActor(),
       authorTaskId: otherTaskId,
+      name: 'Agent 必须是任务成员',
       contents: ['fact'],
     })
     expectRpcError(notMember, 'InvalidParams', '不是 Task 当前成员')
@@ -546,7 +627,11 @@ describe('Server-owned Agent Memory contract', () => {
     )?.count
 
     expectRpcError(
-      await rpc('memory/add', { ...agentActor(), contents: ['valid', '   '] }),
+      await rpc('memory/add', {
+        ...agentActor(),
+        name: '批量内容必须全部有效',
+        contents: ['valid', '   '],
+      }),
       'InvalidParams',
       'Memory 内容不能为空',
     )

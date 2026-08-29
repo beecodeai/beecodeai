@@ -11,6 +11,7 @@ export const AgentMemorySchema = z.object({
   scope: MemoryScopeSchema,
   memoryPoolId: z.number().int().positive().safe().nullable(),
   repoId: z.number().int().positive().safe().nullable(),
+  name: z.string().nullable(),
   content: z.string(),
   maintainedBy: z.enum(['human', 'agent']),
   createdTaskId: z.number().int().positive().safe().nullable(),

@@ -11,10 +11,16 @@ describe('MemoryModule', () => {
     await memory.add({
       scope: 'agent',
       memoryPoolId: 12,
+      name: '解释应保持简洁直接',
       contents: ['Prefer concise explanations'],
     })
-    await memory.add({ scope: 'repo', repoId: 7, contents: ['Use the canonical build'] })
-    await memory.edit({ id: 12, content: 'Prefer direct explanations' })
+    await memory.add({
+      scope: 'repo',
+      repoId: 7,
+      name: '构建应使用规范入口',
+      contents: ['Use the canonical build'],
+    })
+    await memory.edit({ id: 12, name: '解释应直接给出结论', content: 'Prefer direct explanations' })
     await memory.forget({ ids: [12] })
     await memory.restore({ ids: [12] })
     await memory.purge({ ids: [12] })
@@ -31,14 +37,29 @@ describe('MemoryModule', () => {
           scope: 'agent',
           memoryPoolId: 12,
           authorType: 'human',
+          name: '解释应保持简洁直接',
           contents: ['Prefer concise explanations'],
         },
       ],
       [
         'memory/add',
-        { scope: 'repo', repoId: 7, authorType: 'human', contents: ['Use the canonical build'] },
+        {
+          scope: 'repo',
+          repoId: 7,
+          authorType: 'human',
+          name: '构建应使用规范入口',
+          contents: ['Use the canonical build'],
+        },
       ],
-      ['memory/edit', { id: 12, content: 'Prefer direct explanations', authorType: 'human' }],
+      [
+        'memory/edit',
+        {
+          id: 12,
+          name: '解释应直接给出结论',
+          content: 'Prefer direct explanations',
+          authorType: 'human',
+        },
+      ],
       ['memory/forget', { ids: [12], authorType: 'human' }],
       ['memory/restore', { ids: [12], authorType: 'human' }],
       ['memory/purge', { ids: [12], authorType: 'human' }],

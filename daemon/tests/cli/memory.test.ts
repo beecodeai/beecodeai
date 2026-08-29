@@ -26,25 +26,28 @@ describe('memory CLI', () => {
       '<memory_reinforce memoryId="12" taskId="1019" agentId="529838" createdAt="100">\n  查 &lt;config&gt; 再选\n</memory_reinforce>',
     )
     expect(formatMemoryListXml({ effectiveContexts: {}, items: [] })).toContain('<memory_list>')
-    expect(
-      formatMemoryListXml({
-        effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7 } },
-        items: [
-          {
-            id: 12,
-            scope: 'agent',
-            content: '稳定认知',
-            maintainedBy: 'agent',
-            usedTaskCount: 2,
-            lastActivatedAt: 100,
-            status: 'active',
-            rank: 1,
-            contentTokens: 3,
-            reinforceNotes: [{ note: '在配置选择时有效', agentId: 529838, createdAt: 99 }],
-          },
-        ],
-      }),
-    ).toContain('<reinforce agentId="529838" createdAt="99">在配置选择时有效</reinforce>')
+    const listXml = formatMemoryListXml({
+      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7 } },
+      items: [
+        {
+          id: 12,
+          scope: 'agent',
+          name: '配置含 & 特殊字符',
+          content: '稳定认知',
+          maintainedBy: 'agent',
+          usedTaskCount: 2,
+          lastActivatedAt: 100,
+          status: 'active',
+          rank: 1,
+          contentTokens: 3,
+          reinforceNotes: [{ note: '在配置选择时有效', agentId: 529838, createdAt: 99 }],
+        },
+      ],
+    })
+    expect(listXml).toContain('name="配置含 &amp; 特殊字符"')
+    expect(listXml).toContain(
+      '<reinforce agentId="529838" createdAt="99">在配置选择时有效</reinforce>',
+    )
   })
 
   it.each([
@@ -59,13 +62,14 @@ describe('memory CLI', () => {
       { authorType: 'agent', authorId: 529838, authorTaskId: 1019, scopes: ['repo'], repoId: 7 },
     ],
     [
-      ['memory', 'add', '--scope', 'repo', '--content', '共享'],
+      ['memory', 'add', '--scope', 'repo', '--name', '仓库共享稳定认知', '--content', '共享'],
       'memory/add',
       {
         authorType: 'agent',
         authorId: 529838,
         authorTaskId: 1019,
         scope: 'repo',
+        name: '仓库共享稳定认知',
         contents: ['共享'],
       },
     ],
@@ -79,6 +83,11 @@ describe('memory CLI', () => {
         id: 1,
         note: '实际用于定位配置',
       },
+    ],
+    [
+      ['memory', 'edit', '--id', '2', '--name', '修订后的主张'],
+      'memory/edit',
+      { authorType: 'agent', authorId: 529838, authorTaskId: 1019, id: 2, name: '修订后的主张' },
     ],
     [
       ['memory', 'edit', '--id', '2', '--scope', 'repo'],
@@ -105,6 +114,7 @@ describe('memory CLI', () => {
   })
 
   it.each([
+    ['memory', 'add', '--content', '缺少 name'],
     ['memory', 'reinforce', '--id', '1'],
     ['memory', 'reinforce', '--id', '1,2', '--note', '实际用于定位配置'],
   ])('rejects invalid single reinforce arguments: %j', async (...argv) => {

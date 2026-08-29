@@ -174,6 +174,7 @@ export const memories = pgTable(
     scope: text('scope').notNull(),
     memoryPoolId: integer('memoryPoolId'),
     repoId: integer('repoId'),
+    name: text('name'),
     content: text('content').notNull(),
     maintainedBy: text('maintainedBy').notNull(),
     createdTaskId: integer('createdTaskId'),

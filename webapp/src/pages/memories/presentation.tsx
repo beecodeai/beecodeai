@@ -11,10 +11,12 @@ import {
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
+  Input,
   Textarea,
 } from '@/components/ui'
 import { formatTaskReference } from '@/lib/display-labels'
 import type { AgentMemoryView } from '@/lib/schemas/memories-api'
+import { estimateTokens } from '@/lib/token-estimator'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
 import { useRepoStore } from '@/services/repo-store'
@@ -38,6 +40,7 @@ export function MemoryCard({
   return (
     <Card className={cn(memory.status === 'overflow' && 'border-amber-500/50 bg-amber-500/5')}>
       <CardContent className="p-4">
+        <MemoryTitle memory={memory} />
         <MemoryMeta memory={memory} />
         <MemoryContent memory={memory} />
         <MemoryReinforceNotes memory={memory} />
@@ -51,6 +54,14 @@ export function MemoryCard({
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+export function MemoryTitle({ memory }: { memory: AgentMemoryView }) {
+  return (
+    <h3 className="mb-2 break-words text-base font-semibold leading-6">
+      {memory.name ?? `未命名 Memory #${memory.id}`}
+    </h3>
   )
 }
 
@@ -157,19 +168,25 @@ function formatMemoryActivity(timestamp: number): string {
 
 export function MemoryEditor({
   editor,
+  name,
   content,
   saving,
+  onNameChange,
   onContentChange,
   onClose,
   onSave,
 }: {
   editor: MemoryEditorState | null
+  name: string
   content: string
   saving: boolean
+  onNameChange: (name: string) => void
   onContentChange: (content: string) => void
   onClose: () => void
   onSave: () => void
 }) {
+  const nameTokens = estimateTokens(name)
+  const nameInvalid = name.trim().length === 0 || nameTokens > 20
   return (
     <Drawer open={editor !== null} onOpenChange={(open) => !open && onClose()}>
       <DrawerContent>
@@ -186,16 +203,38 @@ export function MemoryEditor({
               <MemoryActivityMeta memory={editor.memory} />
             </div>
           )}
+          <label className="mb-1.5 block text-sm font-medium" htmlFor="memory-name">
+            Name
+          </label>
+          <Input
+            id="memory-name"
+            value={name}
+            onChange={(event) => onNameChange(event.target.value)}
+            placeholder="说明何时想起什么"
+            aria-invalid={nameTokens > 20}
+            autoFocus
+          />
+          <div className="mb-4 mt-1 flex justify-between gap-3 text-xs">
+            <span className={nameTokens > 20 ? 'text-destructive' : 'text-muted-foreground'}>
+              主张式短句，不要只写主题
+            </span>
+            <span className={nameTokens > 20 ? 'text-destructive' : 'text-muted-foreground'}>
+              {nameTokens} / 20 tokens
+            </span>
+          </div>
+          <label className="mb-1.5 block text-sm font-medium" htmlFor="memory-content">
+            正文
+          </label>
           <Textarea
+            id="memory-content"
             value={content}
             onChange={(event) => onContentChange(event.target.value)}
             placeholder="写下值得影响 Agent 未来行为的长期认知"
             rows={6}
-            autoFocus
           />
         </div>
         <DrawerFooter>
-          <Button onClick={onSave} disabled={saving || content.trim().length === 0}>
+          <Button onClick={onSave} disabled={saving || nameInvalid || content.trim().length === 0}>
             {saving ? '保存中…' : '保存'}
           </Button>
           <Button variant="ghost" onClick={onClose} disabled={saving}>

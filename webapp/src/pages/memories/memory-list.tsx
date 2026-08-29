@@ -5,7 +5,13 @@ import type {
   MemoryEffectiveContext,
   MemoryScope,
 } from '@/lib/schemas/memories-api'
-import { MemoryCard, MemoryContent, MemoryMeta, MemoryReinforceNotes } from './presentation'
+import {
+  MemoryCard,
+  MemoryContent,
+  MemoryMeta,
+  MemoryReinforceNotes,
+  MemoryTitle,
+} from './presentation'
 
 export function MemoryList({
   scope,
@@ -92,6 +98,7 @@ export function MemoryList({
               {forgotten.map((memory) => (
                 <Card key={memory.id} className="border-dashed opacity-80">
                   <CardContent className="p-4">
+                    <MemoryTitle memory={memory} />
                     <MemoryMeta memory={memory} />
                     <MemoryContent memory={memory} />
                     <MemoryReinforceNotes memory={memory} />

@@ -64,6 +64,13 @@
       "when": 1788003048078,
       "tag": "0008_memory-pools",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1788010898257,
+      "tag": "0009_memory-name",
+      "breakpoints": true
     }
   ]
 }

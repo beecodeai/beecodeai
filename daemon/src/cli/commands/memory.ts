@@ -9,6 +9,7 @@ interface MemoryListState {
   items: Array<{
     id: number
     scope: MemoryScope
+    name: string | null
     content: string
     maintainedBy: 'human' | 'agent'
     usedTaskCount: number
@@ -74,8 +75,9 @@ export function formatMemoryListXml(rawState: unknown): string {
     )
     for (const memory of state.items.filter((item) => item.scope === scope)) {
       const rank = memory.rank === null ? '' : ` rank="${memory.rank}"`
+      const name = memory.name === null ? '' : ` name="${escapeXml(memory.name)}"`
       lines.push(
-        `    <memory id="${memory.id}"${rank} status="${memory.status}" maintainedBy="${memory.maintainedBy}" usedTaskCount="${memory.usedTaskCount}" contentTokens="${memory.contentTokens}" lastActivatedAt="${memory.lastActivatedAt}">`,
+        `    <memory id="${memory.id}"${name}${rank} status="${memory.status}" maintainedBy="${memory.maintainedBy}" usedTaskCount="${memory.usedTaskCount}" contentTokens="${memory.contentTokens}" lastActivatedAt="${memory.lastActivatedAt}">`,
       )
       for (const contentLine of escapeXml(memory.content).split('\n'))
         lines.push(`      ${contentLine}`)
@@ -161,11 +163,17 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .command('add')
     .description('新增 Memory；默认写入 Agent Memory，Repo Memory 需显式 --scope repo')
     .option('--scope <scope>', '写入 agent 或 repo 层', parseScope)
+    .requiredOption('--name <name>', '主张式短句，最多 20 tokens')
     .option('--content <text>', 'Memory 正文（可重复）', collect, [])
     .option('--content-file <path>', '从 UTF-8 文件读取 Memory 正文（可重复）', collect, [])
     .action(
       withErrorHandling(
-        async (opts: { scope?: MemoryScope; content: string[]; contentFile: string[] }) => {
+        async (opts: {
+          scope?: MemoryScope
+          name: string
+          content: string[]
+          contentFile: string[]
+        }) => {
           const contents = [
             ...opts.content,
             ...opts.contentFile.map((path) => readFileSync(path, 'utf8')),
@@ -174,6 +182,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
           const result = await serverApiCall('memory/add', {
             ...agentMutationParams(services),
             ...(opts.scope === undefined ? {} : { scope: opts.scope }),
+            name: opts.name,
             contents,
           })
           printMemoryMutation(result, services)
@@ -201,22 +210,26 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .command('edit')
     .description('修订正文或在 Agent/Repo Memory 间移动一条 Agent-managed Memory')
     .requiredOption('--id <id>', 'Memory ID')
+    .option('--name <name>', '主张式短句，最多 20 tokens')
     .option('--content <text>', '修订后的完整正文')
     .option('--scope <scope>', '移动到 agent 或 repo 层', parseScope)
     .action(
-      withErrorHandling(async (opts: { id: string; content?: string; scope?: MemoryScope }) => {
-        const ids = parseMemoryIds(opts.id)
-        if (ids.length !== 1) throw new Error('memory edit 一次只能编辑一条 Memory')
-        if (opts.content === undefined && opts.scope === undefined)
-          throw new Error('至少提供 --content 或 --scope')
-        const result = await serverApiCall('memory/edit', {
-          ...agentMutationParams(services),
-          id: ids[0],
-          ...(opts.content === undefined ? {} : { content: opts.content }),
-          ...(opts.scope === undefined ? {} : { scope: opts.scope }),
-        })
-        printMemoryMutation(result, services)
-      }),
+      withErrorHandling(
+        async (opts: { id: string; name?: string; content?: string; scope?: MemoryScope }) => {
+          const ids = parseMemoryIds(opts.id)
+          if (ids.length !== 1) throw new Error('memory edit 一次只能编辑一条 Memory')
+          if (opts.name === undefined && opts.content === undefined && opts.scope === undefined)
+            throw new Error('至少提供 --name、--content 或 --scope')
+          const result = await serverApiCall('memory/edit', {
+            ...agentMutationParams(services),
+            id: ids[0],
+            ...(opts.name === undefined ? {} : { name: opts.name }),
+            ...(opts.content === undefined ? {} : { content: opts.content }),
+            ...(opts.scope === undefined ? {} : { scope: opts.scope }),
+          })
+          printMemoryMutation(result, services)
+        },
+      ),
     )
 
   memory

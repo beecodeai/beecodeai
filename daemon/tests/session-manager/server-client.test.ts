@@ -74,6 +74,7 @@ const validContext = {
       scope: 'agent',
       memoryPoolId: 701245,
       repoId: null,
+      name: '稳定记忆影响未来行动',
       content: 'memory',
       maintainedBy: 'agent',
       createdAt: 1,

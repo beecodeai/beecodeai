@@ -7,6 +7,7 @@ export interface AgentMemoryResponse {
   scope: MemoryScope
   memoryPoolId: number | null
   repoId: number | null
+  name: string | null
   content: string
   maintainedBy: AgentMemoryMaintainer
   createdTaskId: number | null
