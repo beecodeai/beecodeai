@@ -5,7 +5,7 @@ import type {
   MemoryEffectiveContext,
   MemoryScope,
 } from '@/lib/schemas/memories-api'
-import { MemoryCard, MemoryContent, MemoryMeta } from './presentation'
+import { MemoryCard, MemoryContent, MemoryMeta, MemoryReinforceNotes } from './presentation'
 
 export function MemoryList({
   scope,
@@ -94,6 +94,7 @@ export function MemoryList({
                   <CardContent className="p-4">
                     <MemoryMeta memory={memory} />
                     <MemoryContent memory={memory} />
+                    <MemoryReinforceNotes memory={memory} />
                     <div className="mt-4 flex justify-end gap-2">
                       <Button
                         variant="outline"

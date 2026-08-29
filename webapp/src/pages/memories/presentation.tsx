@@ -54,7 +54,7 @@ export function MemoryCard({
   )
 }
 
-function MemoryReinforceNotes({ memory }: { memory: AgentMemoryView }) {
+export function MemoryReinforceNotes({ memory }: { memory: AgentMemoryView }) {
   const agents = useAgentStore((state) => state.agents)
   if (memory.reinforceNotes.length === 0) return null
   return (

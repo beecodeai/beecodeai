@@ -80,6 +80,7 @@ const state: AgentMemoryState = {
       status: 'forgotten',
       rank: null,
       contentTokens: 5,
+      reinforceNotes: [{ note: '历史强化用途', agentId: 5, createdAt: 70 }],
     }),
   ],
 }
@@ -181,6 +182,7 @@ describe('AgentMemories', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /已忘记（可恢复）1/ }))
     expect(screen.getByText('Obsolete preference')).toBeInTheDocument()
+    expect(screen.getByText('历史强化用途')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '恢复 Memory' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '永久删除 Memory' })).toBeInTheDocument()
   })
