@@ -3,6 +3,24 @@
 用真实 provider + 真实 runtime 验证 daemon 的错误处理对齐 Claude Agent SDK。
 依赖 daemon DB（provider env）、codex/opencode CLI、真实 LLM API（消耗少量 token）。
 
+## 第三方 SDK 兼容补丁
+
+`package.json` 的 `postinstall` 会运行两个临时、精确版本锁定的兼容补丁。它们会修改安装后的 SDK 发布文件，因此依赖升级时必须重新核对上游行为；脚本会在版本或源码锚点不符时直接失败，不能静默跳过。
+
+### `patch-qwen-sdk.mjs`
+
+- 目标版本：`@qwen-code/sdk@0.1.8`；2026-08-29 复核时仍是官方 latest。
+- 上游缺口：Windows npm 全局安装提供 `.cmd/.bat` shim，SDK 的 `shell:false` 启动路径不能直接执行；Daemon 能定位真实 `cli-entry.js`，但 SDK 会用宿主 `process.execPath` 启动普通 `.js`，而 Daemon 宿主是 Bun、外部 Qwen CLI 要求 Node。SDK README 记录了 `node:<cli.js>` 形式，0.1.8 发布代码却没有实现。
+- 补丁行为：把 `node:<cli.js>` 解析为 `node` 命令和 JS 路径参数，不改变 Linux/macOS 的普通 executable 路径。
+- 移除条件：官方 SDK 发布相同行为，并使用未修改的官方包通过 Windows 11 npm 全局 `.cmd/.bat` 启动 POC。
+
+### `patch-opencode-sdk.mjs`
+
+- 目标版本：`@opencode-ai/sdk@1.18.21`；2026-08-29 复核时的官方 latest `1.18.25` 仍有相同生成代码。
+- 上游缺口：SSE abort handler 用同步 `try/catch` 包裹异步 `reader.cancel()`，接不住 rejected Promise；`reader.read()` 因主动 abort 抛错后仍进入连接 retry backoff。Bun 实测普通关闭多等待约 3 秒，异常 cancel rejection 会成为 unhandled rejection。
+- 补丁行为：消费 `reader.cancel()` rejection，并在 AbortSignal 已取消时直接退出 retry 分支；不修改 Session API、事件内容或正常连接重试。
+- 移除条件：官方 SDK 同时修复 cancel rejection 与 aborted retry，并使用未修改的官方包通过真实 V1 SSE close 回归。
+
 ## 脚本
 
 | 脚本 | 用途 |
