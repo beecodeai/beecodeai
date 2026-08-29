@@ -9,8 +9,9 @@ interface MemoryPoolState {
   fetchPools: () => Promise<void>
   createPool: (name: string) => Promise<MemoryPoolResponse>
   renamePool: (id: number, name: string) => Promise<MemoryPoolResponse>
+  deletePool: (id: number) => Promise<void>
   bindAgent: (agentId: number, memoryPoolId: number) => Promise<void>
-  mergePools: (sourcePoolId: number, targetPoolId: number) => Promise<MemoryPoolResponse>
+  mergePools: (targetPoolId: number, sourcePoolIds: number[]) => Promise<MemoryPoolResponse>
 }
 
 function client() {
@@ -40,8 +41,16 @@ export const useMemoryPoolStore = create<MemoryPoolState>()((set) => ({
 
   renamePool: async (id, name) => {
     const updated = await client().memoryPool.rename(id, name)
-    set((state) => ({ pools: state.pools.map((pool) => (pool.id === id ? updated : pool)) }))
+    set((state) => ({
+      pools: state.pools.map((pool) => (pool.id === id ? updated : pool)),
+    }))
     return updated
+  },
+
+  deletePool: async (id) => {
+    await client().memoryPool.delete(id)
+    set((state) => ({ pools: state.pools.filter((pool) => pool.id !== id) }))
+    await useAgentStore.getState().fetchAgents({ throwOnError: true })
   },
 
   bindAgent: async (agentId, memoryPoolId) => {
@@ -49,11 +58,11 @@ export const useMemoryPoolStore = create<MemoryPoolState>()((set) => ({
     await useAgentStore.getState().fetchAgents({ throwOnError: true })
   },
 
-  mergePools: async (sourcePoolId, targetPoolId) => {
-    const { target } = await client().memoryPool.merge(sourcePoolId, targetPoolId)
+  mergePools: async (targetPoolId, sourcePoolIds) => {
+    const { target, sources } = await client().memoryPool.merge(targetPoolId, sourcePoolIds)
     set((state) => ({
       pools: state.pools
-        .filter((pool) => pool.id !== sourcePoolId)
+        .filter((pool) => !sources.some((source) => source.id === pool.id))
         .map((pool) => (pool.id === targetPoolId ? target : pool)),
     }))
     await useAgentStore.getState().fetchAgents({ throwOnError: true })

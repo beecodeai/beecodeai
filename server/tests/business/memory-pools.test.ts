@@ -82,8 +82,15 @@ async function createTask(agentIds: number[]) {
 describe('Memory Pool lifecycle', () => {
   it('creates an independent pool by default and reuses a selected pool for create and copy', async () => {
     const first = await createAgent('Pool owner')
-    const pool = await rpc('memoryPool/get', { ...human, id: first.memoryPoolId })
-    expect(pool.body).toMatchObject({ id: first.memoryPoolId, name: 'Pool owner', deletedAt: null })
+    const pool = await rpc('memoryPool/get', {
+      ...human,
+      id: first.memoryPoolId,
+    })
+    expect(pool.body).toMatchObject({
+      id: first.memoryPoolId,
+      name: 'Pool owner',
+      deletedAt: null,
+    })
 
     const second = await createAgent('Pool member', first.memoryPoolId)
     expect(second.memoryPoolId).toBe(first.memoryPoolId)
@@ -103,15 +110,30 @@ describe('Memory Pool lifecycle', () => {
 
   it('supports Human create, rename and bind while rejecting Agent actor shapes', async () => {
     const first = await createAgent('Independent agent')
-    const created = await rpc('memoryPool/create', { ...human, name: 'Shared experience' })
+    const created = await rpc('memoryPool/create', {
+      ...human,
+      name: 'Shared experience',
+    })
     expect(created.response.status).toBe(200)
     const poolId = created.body.id as number
 
     expect(
-      (await rpc('memoryPool/rename', { ...human, id: poolId, name: 'Shared Memory' })).body,
+      (
+        await rpc('memoryPool/rename', {
+          ...human,
+          id: poolId,
+          name: 'Shared Memory',
+        })
+      ).body,
     ).toMatchObject({ id: poolId, name: 'Shared Memory' })
     expect(
-      (await rpc('memoryPool/bind', { ...human, agentId: first.id, memoryPoolId: poolId })).body,
+      (
+        await rpc('memoryPool/bind', {
+          ...human,
+          agentId: first.id,
+          memoryPoolId: poolId,
+        })
+      ).body,
     ).toMatchObject({ id: first.id, memoryPoolId: poolId })
 
     for (const [method, body] of [
@@ -119,7 +141,7 @@ describe('Memory Pool lifecycle', () => {
       ['memoryPool/create', { name: 'Forbidden pool' }],
       ['memoryPool/rename', { id: poolId, name: 'Forbidden rename' }],
       ['memoryPool/bind', { agentId: first.id, memoryPoolId: first.memoryPoolId }],
-      ['memoryPool/merge', { sourcePoolId: first.memoryPoolId, targetPoolId: poolId }],
+      ['memoryPool/merge', { targetPoolId: poolId, sourcePoolIds: [first.memoryPoolId] }],
     ] as const) {
       const result = await rpc(method, { authorType: 'agent', ...body })
       expect(result.response.status).toBe(400)
@@ -144,12 +166,22 @@ describe('Memory Pool lifecycle', () => {
     })
     const memoryId = (added.body.affectedMemoryIds as number[])[0]
     expect(
-      (await rpc('memory/edit', { ...actor(second.id), id: memoryId, content: 'shared update' }))
-        .response.status,
+      (
+        await rpc('memory/edit', {
+          ...actor(second.id),
+          id: memoryId,
+          content: 'shared update',
+        })
+      ).response.status,
     ).toBe(200)
     expect(
-      (await rpc('memory/edit', { ...actor(third.id), id: memoryId, content: 'foreign update' }))
-        .response.status,
+      (
+        await rpc('memory/edit', {
+          ...actor(third.id),
+          id: memoryId,
+          content: 'foreign update',
+        })
+      ).response.status,
     ).toBe(400)
 
     const humanMemory = await rpc('memory/add', {
@@ -197,16 +229,18 @@ describe('Memory Pool lifecycle', () => {
 
     const merged = await rpc('memoryPool/merge', {
       ...human,
-      sourcePoolId: sourceAgent.memoryPoolId,
       targetPoolId: targetAgent.memoryPoolId,
+      sourcePoolIds: [sourceAgent.memoryPoolId],
     })
     expect(merged.response.status).toBe(200)
     expect(merged.body).toMatchObject({
-      source: {
-        id: sourceAgent.memoryPoolId,
-        mergedIntoPoolId: targetAgent.memoryPoolId,
-        deletedAt: expect.any(Number),
-      },
+      sources: [
+        expect.objectContaining({
+          id: sourceAgent.memoryPoolId,
+          mergedIntoPoolId: targetAgent.memoryPoolId,
+          deletedAt: expect.any(Number),
+        }),
+      ],
       target: { id: targetAgent.memoryPoolId, deletedAt: null },
     })
     expect(
@@ -300,8 +334,8 @@ describe('Memory Pool lifecycle', () => {
     `)
     const failed = await rpc('memoryPool/merge', {
       ...human,
-      sourcePoolId: source.memoryPoolId,
       targetPoolId: targetAgent.memoryPoolId,
+      sourcePoolIds: [source.memoryPoolId],
     })
     expect(failed.response.status).toBe(500)
     expect(
@@ -318,13 +352,13 @@ describe('Memory Pool lifecycle', () => {
     const [first, second] = await Promise.all([
       rpc('memoryPool/merge', {
         ...human,
-        sourcePoolId: source.memoryPoolId,
         targetPoolId: targetAgent.memoryPoolId,
+        sourcePoolIds: [source.memoryPoolId],
       }),
       rpc('memoryPool/merge', {
         ...human,
-        sourcePoolId: targetAgent.memoryPoolId,
         targetPoolId: source.memoryPoolId,
+        sourcePoolIds: [targetAgent.memoryPoolId],
       }),
     ])
     expect([first.response.status, second.response.status].sort()).toEqual([200, 400])
@@ -338,7 +372,9 @@ describe('Memory Pool lifecycle', () => {
       name: '删除最后成员保留记忆池',
       contents: ['survives agent deletion'],
     })
-    expect((await rpc('agent/delete', { id: agent.id })).body).toEqual({ deleted: true })
+    expect((await rpc('agent/delete', { id: agent.id })).body).toEqual({
+      deleted: true,
+    })
     expect(
       (await rpc('memoryPool/get', { ...human, id: agent.memoryPoolId })).response.status,
     ).toBe(200)
@@ -347,5 +383,103 @@ describe('Memory Pool lifecycle', () => {
         (added.body.affectedMemoryIds as number[])[0],
       ]),
     ).toEqual({ memoryPoolId: agent.memoryPoolId })
+  })
+
+  it('soft-deletes a pool, unbinds its agents and keeps Memory rows for audit', async () => {
+    const agent = await createAgent('Doomed pool agent')
+    const poolId = agent.memoryPoolId
+    const added = await rpc('memory/add', {
+      ...human,
+      memoryPoolId: poolId,
+      name: '删除池保留审计',
+      contents: ['kept for audit'],
+    })
+    expect(added.response.status).toBe(200)
+
+    const deleted = await rpc('memoryPool/delete', { ...human, id: poolId })
+    expect(deleted.response.status).toBe(200)
+    expect(deleted.body).toMatchObject({ id: poolId, deletedAt: expect.any(Number) })
+
+    expect((await rpc('agent/get', { id: agent.id })).body).toMatchObject({
+      id: agent.id,
+      memoryPoolId: null,
+    })
+    expect(
+      await target.one('SELECT "memoryPoolId", "deletedAt" FROM "memories" WHERE "id"=$1', [
+        (added.body.affectedMemoryIds as number[])[0],
+      ]),
+    ).toEqual({ memoryPoolId: poolId, deletedAt: null })
+    expect((await rpc('memoryPool/delete', { ...human, id: poolId })).response.status).toBe(404)
+  })
+
+  it('keeps a pool-less agent readable and running but rejects Agent Memory writes', async () => {
+    const agent = await createAgent('Unbound agent')
+    await rpc('memoryPool/delete', { ...human, id: agent.memoryPoolId })
+    const taskId = await createTask([agent.id])
+    const actor = {
+      authorType: 'agent' as const,
+      authorId: agent.id,
+      authorTaskId: taskId,
+    }
+
+    const listed = await rpc('memory/list', { ...actor, scopes: ['agent'] })
+    expect(listed.response.status).toBe(200)
+    expect(listed.body.items).toEqual([])
+
+    const added = await rpc('memory/add', {
+      ...actor,
+      name: '无池写入',
+      contents: ['should fail'],
+    })
+    expect(added.response.status).toBe(400)
+    expect(JSON.stringify(added.body)).toContain('未绑定记忆池')
+
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt")
+       VALUES (1, $1, $2, $3, 'active', 1, 1)`,
+      [taskId, agent.id, computerId],
+    )
+    const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
+    expect(context.response.status).toBe(200)
+    expect(context.body.agent).toMatchObject({ id: agent.id, memoryPoolId: null })
+    expect(context.body.agentMemory).toBe('')
+    expect(context.body.memories).toEqual([])
+  })
+
+  it('skips stale sources in merge, returns only actually merged sources and allows empty source list', async () => {
+    const targetAgent = await createAgent('Merge target')
+    const sourceAgent = await createAgent('Merge source')
+    const staleAgent = await createAgent('Stale source')
+    expect(
+      (await rpc('memoryPool/delete', { ...human, id: staleAgent.memoryPoolId })).response.status,
+    ).toBe(200)
+
+    const merged = await rpc('memoryPool/merge', {
+      ...human,
+      targetPoolId: targetAgent.memoryPoolId,
+      sourcePoolIds: [sourceAgent.memoryPoolId, staleAgent.memoryPoolId],
+    })
+    expect(merged.response.status).toBe(200)
+    expect(merged.body.sources).toEqual([
+      expect.objectContaining({
+        id: sourceAgent.memoryPoolId,
+        mergedIntoPoolId: targetAgent.memoryPoolId,
+        deletedAt: expect.any(Number),
+      }),
+    ])
+    expect(
+      await target.one('SELECT "mergedIntoPoolId" FROM "memoryPools" WHERE "id"=$1', [
+        staleAgent.memoryPoolId,
+      ]),
+    ).toEqual({ mergedIntoPoolId: null })
+
+    const noop = await rpc('memoryPool/merge', {
+      ...human,
+      targetPoolId: targetAgent.memoryPoolId,
+      sourcePoolIds: [],
+    })
+    expect(noop.response.status).toBe(200)
+    expect(noop.body.sources).toEqual([])
+    expect(noop.body.target).toMatchObject({ id: targetAgent.memoryPoolId })
   })
 })

@@ -258,21 +258,25 @@ export function AgentDetail() {
                 记忆池
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {pools.find((pool) => pool.id === agent.memoryPoolId)?.name ??
-                  `#${agent.memoryPoolId}`}
+                {agent.memoryPoolId === null
+                  ? '未绑定记忆池，Agent 运行时不注入长期记忆'
+                  : (pools.find((pool) => pool.id === agent.memoryPoolId)?.name ??
+                    `#${agent.memoryPoolId}`)}
               </p>
             </div>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={() => setMemoryPoolPickerOpen(true)}>
                 更换
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => navigate(`/memory-pools/${agent.memoryPoolId}`)}
-              >
-                <Brain size={16} className="mr-1" /> 管理
-              </Button>
+              {agent.memoryPoolId !== null && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate(`/memory-pools/${agent.memoryPoolId}`)}
+                >
+                  <Brain size={16} className="mr-1" /> 管理
+                </Button>
+              )}
             </div>
           </section>
 

@@ -1,0 +1,1 @@
+ALTER TABLE "agents" ALTER COLUMN "memoryPoolId" DROP NOT NULL;

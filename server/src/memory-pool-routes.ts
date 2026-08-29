@@ -76,54 +76,83 @@ const bind: RpcHandler = async (ctx, raw) => {
   })
 }
 
+const remove: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ ...human, id: IdSchema }).strict(), raw)
+  return sql(ctx).transaction(async (tx) => {
+    const time = stamp()
+    const [pool] = await tx
+      .update(memoryPools)
+      .set({ deletedAt: time, updatedAt: time })
+      .where(activePoolWhere(p.id))
+      .returning()
+    if (!pool) objectNotFound('memoryPool', p.id)
+    await tx
+      .update(agents)
+      .set({ memoryPoolId: null, updatedAt: time })
+      .where(eq(agents.memoryPoolId, p.id))
+    return pool
+  })
+}
+
 const merge: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z
-      .object({ ...human, sourcePoolId: IdSchema, targetPoolId: IdSchema })
-      .strict()
-      .refine((value) => value.sourcePoolId !== value.targetPoolId, {
-        message: 'source 与 target 不能相同',
-      }),
+      .object({
+        ...human,
+        targetPoolId: IdSchema,
+        sourcePoolIds: z.array(IdSchema),
+      })
+      .strict(),
     raw,
   )
   try {
     return await sql(ctx).transaction(async (tx) => {
+      const ids = [...new Set([p.targetPoolId, ...p.sourcePoolIds])]
       const locked = await tx
         .select()
         .from(memoryPools)
-        .where(inArray(memoryPools.id, [p.sourcePoolId, p.targetPoolId]))
+        .where(inArray(memoryPools.id, ids))
         .orderBy(asc(memoryPools.id))
         .for('update')
-      const source = locked.find((pool) => pool.id === p.sourcePoolId)
       const target = locked.find((pool) => pool.id === p.targetPoolId)
-      if (!source) objectNotFound('memoryPool', p.sourcePoolId)
       if (!target) objectNotFound('memoryPool', p.targetPoolId)
-      if (source.deletedAt !== null || source.mergedIntoPoolId !== null)
-        throw new RpcError('InvalidParams', 'source Memory Pool 已被合并')
       if (target.deletedAt !== null || target.mergedIntoPoolId !== null)
         throw new RpcError('InvalidParams', 'target Memory Pool 已被合并')
 
       const time = stamp()
-      await tx
-        .update(memories)
-        .set({ memoryPoolId: target.id })
-        .where(eq(memories.memoryPoolId, source.id))
-      await tx
-        .update(agents)
-        .set({ memoryPoolId: target.id, updatedAt: time })
-        .where(eq(agents.memoryPoolId, source.id))
-      const [deletedSource] = await tx
-        .update(memoryPools)
-        .set({ mergedIntoPoolId: target.id, deletedAt: time, updatedAt: time })
-        .where(eq(memoryPools.id, source.id))
-        .returning()
+      const mergedSources: (typeof memoryPools.$inferSelect)[] = []
+      const sources = locked.filter(
+        (pool) => pool.id !== target.id && p.sourcePoolIds.includes(pool.id),
+      )
+      for (const source of sources) {
+        if (source.deletedAt !== null || source.mergedIntoPoolId !== null) continue
+        await tx
+          .update(memories)
+          .set({ memoryPoolId: target.id })
+          .where(eq(memories.memoryPoolId, source.id))
+        await tx
+          .update(agents)
+          .set({ memoryPoolId: target.id, updatedAt: time })
+          .where(eq(agents.memoryPoolId, source.id))
+        const [deletedSource] = await tx
+          .update(memoryPools)
+          .set({
+            mergedIntoPoolId: target.id,
+            deletedAt: time,
+            updatedAt: time,
+          })
+          .where(eq(memoryPools.id, source.id))
+          .returning()
+        if (!deletedSource) throw new Error('Memory Pool merge source update failed')
+        mergedSources.push(deletedSource)
+      }
       const [updatedTarget] = await tx
         .update(memoryPools)
         .set({ updatedAt: time })
         .where(eq(memoryPools.id, target.id))
         .returning()
-      if (!deletedSource || !updatedTarget) throw new Error('Memory Pool merge update failed')
-      return { source: deletedSource, target: updatedTarget }
+      if (!updatedTarget) throw new Error('Memory Pool merge update failed')
+      return { sources: mergedSources, target: updatedTarget }
     })
   } catch (error) {
     throw mapPostgresError(error)
@@ -137,6 +166,7 @@ export function registerMemoryPoolRoutes(register: (method: string, handler: Rpc
     'memoryPool/create': create,
     'memoryPool/rename': rename,
     'memoryPool/bind': bind,
+    'memoryPool/delete': remove,
     'memoryPool/merge': merge,
   }))
     register(method, handler)

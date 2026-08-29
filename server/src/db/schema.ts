@@ -97,7 +97,7 @@ export const agents = pgTable(
   {
     id: id(),
     computerId: integer('computerId').notNull(),
-    memoryPoolId: integer('memoryPoolId').notNull(),
+    memoryPoolId: integer('memoryPoolId'),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
     providerId: integer('providerId'),
@@ -130,7 +130,7 @@ export const memoryPools = pgTable(
     check('memoryPools_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check(
       'memoryPools_merge_state',
-      sql`(${table.deletedAt} IS NULL AND ${table.mergedIntoPoolId} IS NULL) OR (${table.deletedAt} IS NOT NULL AND ${table.mergedIntoPoolId} IS NOT NULL AND ${table.mergedIntoPoolId} <> ${table.id})`,
+      sql`${table.mergedIntoPoolId} IS NULL OR (${table.deletedAt} IS NOT NULL AND ${table.mergedIntoPoolId} <> ${table.id})`,
     ),
     uniqueIndex('idx_memoryPools_active_name')
       .on(sql`lower(${table.name})`)

@@ -1,0 +1,2 @@
+ALTER TABLE "memoryPools" DROP CONSTRAINT "memoryPools_merge_state";--> statement-breakpoint
+ALTER TABLE "memoryPools" ADD CONSTRAINT "memoryPools_merge_state" CHECK ("memoryPools"."mergedIntoPoolId" IS NULL OR ("memoryPools"."deletedAt" IS NOT NULL AND "memoryPools"."mergedIntoPoolId" <> "memoryPools"."id"));

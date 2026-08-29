@@ -181,6 +181,23 @@ describe('SessionServerClient', () => {
     ).resolves.toEqual(validContext)
   })
 
+  it('accepts an agent whose memoryPoolId is null after its pool was deleted', async () => {
+    const context = {
+      ...validContext,
+      agent: { ...validContext.agent, memoryPoolId: null },
+      agentMemory: '',
+      memories: [],
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => json(context)))
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+    })
+    await expect(
+      client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
+    ).resolves.toEqual(context)
+  })
+
   it('accepts Repo Memory owned by the current repository', async () => {
     const context = {
       ...validContext,
