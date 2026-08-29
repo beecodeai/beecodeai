@@ -17,17 +17,12 @@ export interface TaskAgentPresentation {
 
 export function useTaskAgentPresentations(task: Pick<TaskConfig, 'id' | 'agentIds'>): {
   agents: TaskAgentPresentation[]
-  loaded: boolean
-  error: string | undefined
   hasRunningAgent: boolean
 } {
   const sessionById = useSessionStore((state) => state.sessionById)
   const latestSessionIdByTaskAgent = useSessionStore((state) => state.latestSessionIdByTaskAgent)
-  const taskLoaded = useSessionStore((state) => state.latestSummaryLoadedTaskIds[task.id] === true)
-  const error = useSessionStore((state) => state.taskErrors[task.id])
   const computers = useComputerStore((state) => state.computers)
   const configuredAgents = useAgentStore((state) => state.agents)
-  const loaded = taskLoaded
   const agents = useMemo(
     () =>
       task.agentIds.map((agentId) => {
@@ -56,8 +51,6 @@ export function useTaskAgentPresentations(task: Pick<TaskConfig, 'id' | 'agentId
 
   return {
     agents,
-    loaded,
-    error,
-    hasRunningAgent: loaded && agents.some((agent) => agent.presentation?.isObservedActive),
+    hasRunningAgent: agents.some((agent) => agent.presentation?.isObservedActive),
   }
 }

@@ -107,6 +107,15 @@ describe('Session Store bounded loading and SSOT', () => {
     expect(state.latestSessionIdByTaskAgent['1:1']).toBe(2)
   })
 
+  it('projects a newly created Session before the Task summary is loaded', async () => {
+    get.mockResolvedValue(row(2, 1, 1, 20))
+    await useSessionStore.getState().refreshSession(2, { updateLatestWhenSummaryUnknown: true })
+    const state = useSessionStore.getState()
+    expect(state.sessionById[2]).toMatchObject({ id: 2 })
+    expect(state.latestSessionIdByTaskAgent['1:1']).toBe(2)
+    expect(state.latestSummaryLoadedTaskIds[1]).toBeUndefined()
+  })
+
   it('records a Task error when disconnected', async () => {
     clientAvailable = false
     await useSessionStore.getState().fetchSessions(1)

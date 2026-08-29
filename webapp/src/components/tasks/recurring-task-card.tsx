@@ -111,7 +111,8 @@ export function RecurringTaskCard({
 
   const repos = useRepoStore((state) => state.repos)
   const repoName = repos.find((repo) => repo.id === task.repoId)?.name.trim() || '未知代码库'
-  const { agents: agentStates, loaded, error, hasRunningAgent } = useTaskAgentPresentations(task)
+  const { agents: agentStates, hasRunningAgent } = useTaskAgentPresentations(task)
+  const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
   const isRunning = task.agentIds.length > 0
   const showRunButton = task.status === 'open' && !isRunning && !triggering
@@ -168,7 +169,11 @@ export function RecurringTaskCard({
             onClickTask(task)
           }
         }}
-        className="task-card-metadata-row row-start-2 flex min-w-0 items-center gap-2 pl-8 pr-4 pt-1 text-left text-[12px] text-slate-400 active:bg-slate-50 transition-colors duration-100 cursor-pointer"
+        className={cn(
+          'task-card-metadata-row row-start-2 flex min-w-0 items-center gap-2 pl-8 pr-4 pt-1',
+          'text-left text-[12px] text-slate-400 active:bg-slate-50 transition-colors duration-100 cursor-pointer',
+          isRunning && !hasAgentSession && 'pb-3',
+        )}
       >
         <span className="flex min-w-0 flex-1 items-center font-medium tabular-nums">
           <span className="truncate">{repoName}</span>
@@ -178,69 +183,71 @@ export function RecurringTaskCard({
       </div>
 
       {/* 行 3：执行中显示当前 Agent；待触发显示状态与执行控件 */}
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => onClickTask(task)}
-        onKeyDown={(e) => {
-          if (e.target instanceof HTMLElement && e.target.closest('button')) return
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            onClickTask(task)
-          }
-        }}
-        className={cn(
-          'row-start-3 flex min-h-[30px] min-w-0 items-center gap-2 pl-8 pr-4 pb-3',
-          'text-left text-[12px] text-slate-400 active:bg-slate-50',
-          'transition-colors duration-100 cursor-pointer',
-          isRunning ? 'task-card-agent-row' : 'task-card-trigger-row',
-        )}
-      >
-        {isRunning ? (
-          <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-            <TaskAgentSessionBadges agents={agentStates} loaded={loaded} error={error} />
-          </span>
-        ) : (
-          <>
-            <span className="inline-flex min-w-0 flex-1 items-center gap-1 text-slate-400">
-              <Circle size={11} strokeWidth={2} aria-hidden="true" />
-              {task.status === 'closed' ? '已关闭' : '待触发'}
+      {(!isRunning || hasAgentSession) && (
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => onClickTask(task)}
+          onKeyDown={(e) => {
+            if (e.target instanceof HTMLElement && e.target.closest('button')) return
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onClickTask(task)
+            }
+          }}
+          className={cn(
+            'row-start-3 flex min-h-[30px] min-w-0 items-center gap-2 pl-8 pr-4 pb-3',
+            'text-left text-[12px] text-slate-400 active:bg-slate-50',
+            'transition-colors duration-100 cursor-pointer',
+            isRunning ? 'task-card-agent-row' : 'task-card-trigger-row',
+          )}
+        >
+          {isRunning ? (
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+              <TaskAgentSessionBadges agents={agentStates} />
             </span>
-            {showRunButton && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onTrigger(task.id)
-                }}
-                disabled={triggering}
-                className={cn(
-                  'inline-flex items-center gap-1 px-3.5 py-1.5 pl-2.5 rounded-full',
-                  'text-[13px] font-semibold leading-none tracking-tight whitespace-nowrap',
-                  'bg-blue-50 text-[var(--primary,#1976d2)]',
-                  'hover:bg-blue-100 active:bg-blue-100 active:scale-95',
-                  'transition-all duration-100 border border-transparent',
-                )}
-              >
-                <Zap size={13} strokeWidth={2.5} fill="currentColor" />
-                执行
-              </button>
-            )}
-            {showTriggering && (
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1 px-3.5 py-1.5 pl-2.5 rounded-full',
-                  'text-[13px] font-semibold leading-none tracking-tight whitespace-nowrap',
-                  'bg-slate-100 text-slate-400',
-                )}
-              >
-                <Loader2 size={13} className="animate-spin" />
-                触发中
+          ) : (
+            <>
+              <span className="inline-flex min-w-0 flex-1 items-center gap-1 text-slate-400">
+                <Circle size={11} strokeWidth={2} aria-hidden="true" />
+                {task.status === 'closed' ? '已关闭' : '待触发'}
               </span>
-            )}
-          </>
-        )}
-      </div>
+              {showRunButton && (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onTrigger(task.id)
+                  }}
+                  disabled={triggering}
+                  className={cn(
+                    'inline-flex items-center gap-1 px-3.5 py-1.5 pl-2.5 rounded-full',
+                    'text-[13px] font-semibold leading-none tracking-tight whitespace-nowrap',
+                    'bg-blue-50 text-[var(--primary,#1976d2)]',
+                    'hover:bg-blue-100 active:bg-blue-100 active:scale-95',
+                    'transition-all duration-100 border border-transparent',
+                  )}
+                >
+                  <Zap size={13} strokeWidth={2.5} fill="currentColor" />
+                  执行
+                </button>
+              )}
+              {showTriggering && (
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 px-3.5 py-1.5 pl-2.5 rounded-full',
+                    'text-[13px] font-semibold leading-none tracking-tight whitespace-nowrap',
+                    'bg-slate-100 text-slate-400',
+                  )}
+                >
+                  <Loader2 size={13} className="animate-spin" />
+                  触发中
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }

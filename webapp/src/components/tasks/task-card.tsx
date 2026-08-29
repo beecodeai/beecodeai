@@ -27,7 +27,8 @@ export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
   const repos = useRepoStore((state) => state.repos)
   const repoName = repos.find((repo) => repo.id === task.repoId)?.name.trim() || '未知代码库'
-  const { agents: agentStates, loaded, error, hasRunningAgent } = useTaskAgentPresentations(task)
+  const { agents: agentStates, hasRunningAgent } = useTaskAgentPresentations(task)
+  const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
 
   return (
@@ -68,10 +69,10 @@ export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
           <TaskCardWorkflowStatus task={task} timeDisplay={timeDisplay} />
         </div>
 
-        {task.agentIds.length > 0 && (
+        {hasAgentSession && (
           <div className="task-card-agent-row flex min-h-[18px] min-w-0 items-center gap-2 pl-4 text-[12px] text-slate-400">
             <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-              <TaskAgentSessionBadges agents={agentStates} loaded={loaded} error={error} />
+              <TaskAgentSessionBadges agents={agentStates} />
             </span>
           </div>
         )}

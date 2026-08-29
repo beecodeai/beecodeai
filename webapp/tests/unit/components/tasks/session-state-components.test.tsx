@@ -115,7 +115,7 @@ describe('Session state components', () => {
     expect(container.querySelector('.task-card-metadata-row')).toBeInTheDocument()
   })
 
-  it('shows a loading placeholder before this Task Session list is known', () => {
+  it('omits Session synchronization state before the projection is known', () => {
     useSessionStore.setState({
       sessionById: {},
       latestSessionIdByTaskAgent: {},
@@ -125,13 +125,13 @@ describe('Session state components', () => {
       taskErrors: {},
     })
 
-    render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
 
-    expect(screen.getByText('Session 加载中')).toBeInTheDocument()
-    expect(screen.queryByText('Session 数据异常')).not.toBeInTheDocument()
+    expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Session (加载中|加载失败|数据异常)/)).not.toBeInTheDocument()
   })
 
-  it('shows a load error instead of claiming the Task is still loading', () => {
+  it('keeps Session request errors out of the Task card', () => {
     useSessionStore.setState({
       sessionById: {},
       latestSessionIdByTaskAgent: {},
@@ -141,10 +141,10 @@ describe('Session state components', () => {
       taskErrors: { 1: 'network failed' },
     })
 
-    render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
 
-    expect(screen.getByText('Session 加载失败')).toBeInTheDocument()
-    expect(screen.queryByText('Session 加载中')).not.toBeInTheDocument()
+    expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Session (加载中|加载失败|数据异常)/)).not.toBeInTheDocument()
   })
 
   it('offers a retry when the Session detail list failed to load', () => {
@@ -157,7 +157,7 @@ describe('Session state components', () => {
     expect(onRetry).toHaveBeenCalledOnce()
   })
 
-  it('exposes an invariant error when a loaded active Agent has no Session', () => {
+  it('does not turn a Task/Session projection race into a data error', () => {
     useSessionStore.setState({
       sessionById: {},
       latestSessionIdByTaskAgent: {},
@@ -166,10 +166,23 @@ describe('Session state components', () => {
       loadingTaskIds: { 1: false },
     })
 
-    render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
 
-    expect(screen.getByText(/Session 数据异常/)).toBeInTheDocument()
-    expect(screen.queryByText('状态未知')).not.toBeInTheDocument()
+    expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Session (加载中|加载失败|数据异常)/)).not.toBeInTheDocument()
+  })
+
+  it('renders a known session.created projection before the full summary is loaded', () => {
+    useSessionStore.setState({
+      sessionById: { 1: session },
+      latestSessionIdByTaskAgent: { '1:1': 1 },
+      latestSummaryLoadedTaskIds: {},
+    })
+
+    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+
+    expect(container.querySelector('[data-state="idle"]')).toHaveTextContent('Agent A')
+    expect(screen.queryByText(/Session (加载中|加载失败|数据异常)/)).not.toBeInTheDocument()
   })
 
   it('renders RecurringTaskCard and AgentButtonRow from the same projected badge', () => {
