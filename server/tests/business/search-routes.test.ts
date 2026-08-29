@@ -203,6 +203,24 @@ describe('task/search', () => {
         })
       ).response.status,
     ).toBe(400)
+    expect(
+      (
+        await rpc('task/search', {
+          query: '中文',
+          createdAtFrom: -1,
+          createdAtTo: 100,
+        })
+      ).response.status,
+    ).toBe(400)
+    expect(
+      (
+        await rpc('task/search', {
+          query: '中文',
+          createdAtFrom: 100,
+          createdAtTo: Number.MAX_SAFE_INTEGER + 1,
+        })
+      ).response.status,
+    ).toBe(400)
     expect(searched).toBeUndefined()
   })
 })

@@ -154,6 +154,26 @@ describe('Meilisearch HTTP client', () => {
     ).resolves.toBe(19)
   })
 
+  it('waits for multiple task UIDs with one bounded task-list request', async () => {
+    let capturedUrl: URL | undefined
+    const url = await fakeMeilisearch((request) => {
+      capturedUrl = new URL(request.url)
+      return Response.json({
+        results: [
+          { uid: 21, status: 'succeeded' },
+          { uid: 22, status: 'succeeded' },
+        ],
+      })
+    })
+    const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
+
+    await client.waitTasks([21, 22, 21])
+
+    expect(capturedUrl?.pathname).toBe('/tasks')
+    expect(capturedUrl?.searchParams.get('uids')).toBe('21,22')
+    expect(capturedUrl?.searchParams.get('limit')).toBe('2')
+  })
+
   it('reports an explicit failed Meilisearch task', async () => {
     const url = await fakeMeilisearch((request) => {
       const pathname = new URL(request.url).pathname

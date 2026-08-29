@@ -327,6 +327,22 @@
   color: var(--primary-foreground);
 }
 
+.search-range-calendar .rdp-root {
+  --rdp-accent-color: var(--primary);
+  --rdp-range_middle-background-color: color-mix(in srgb, var(--primary) 12%, transparent);
+  --rdp-range_middle-color: var(--foreground);
+  --rdp-day_button-height: 36px;
+  --rdp-day_button-width: 36px;
+  --rdp-month_caption-font-size: 14px;
+  --rdp-weekday-font-size: 12px;
+  --rdp-day-font-size: 13px;
+  margin: 0 auto;
+}
+
+.search-range-calendar .rdp-caption {
+  margin-bottom: 8px;
+}
+
 /* ─── WS 订阅加载条动画 ─────────────────────────────────────────── */
 
 @keyframes indeterminate-bar {

@@ -1,6 +1,8 @@
-import { Check, Search } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Input } from '@/components/ui'
+import { type DateRange, DayPicker } from 'react-day-picker'
+import { zhCN } from 'react-day-picker/locale'
+import { Button } from '@/components/ui'
 import {
   Drawer,
   DrawerContent,
@@ -9,6 +11,12 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
+import {
+  ALL_TIME_FILTER,
+  customTimeFilter,
+  presetTimeFilter,
+  type SearchTimeFilter,
+} from '@/lib/search-time-filter'
 import type { CollectionConfig } from '@/services/collection-store'
 import type { RepoConfig } from '@/services/repo-store'
 
@@ -18,11 +26,21 @@ interface SearchScopeDrawerProps {
   collections: CollectionConfig[]
   repos: RepoConfig[]
   repoIds: number[]
-  onApply: (repoIds: number[], label: string) => void
+  scopeLabel: string
+  timeFilter: SearchTimeFilter
+  onApply: (repoIds: number[], scopeLabel: string, timeFilter: SearchTimeFilter) => void
 }
+
+type ScopeMode = 'collection' | 'repositories'
 
 function collectionRepoIds(collection: CollectionConfig, allRepoIds: number[]): number[] {
   return collection.repoIds.length === 0 ? allRepoIds : collection.repoIds
+}
+
+function sameIds(first: number[], second: number[]): boolean {
+  if (first.length !== second.length) return false
+  const values = new Set(first)
+  return second.every((id) => values.has(id))
 }
 
 export function SearchScopeDrawer({
@@ -31,25 +49,32 @@ export function SearchScopeDrawer({
   collections,
   repos,
   repoIds,
+  scopeLabel,
+  timeFilter,
   onApply,
 }: SearchScopeDrawerProps) {
+  const allRepoIds = useMemo(() => repos.map((repo) => repo.id), [repos])
+  const [scopeMode, setScopeMode] = useState<ScopeMode>('collection')
   const [selectedCollectionId, setSelectedCollectionId] = useState<number | null>(null)
   const [selectedRepoIds, setSelectedRepoIds] = useState<number[]>(repoIds)
-  const [repoQuery, setRepoQuery] = useState('')
-  const allRepoIds = useMemo(() => repos.map((repo) => repo.id), [repos])
+  const [draftTimeKind, setDraftTimeKind] = useState<SearchTimeFilter['kind']>('all')
+  const [customRange, setCustomRange] = useState<DateRange | undefined>()
 
   useEffect(() => {
     if (!open) return
+    const collection = collections.find(
+      (item) => item.name === scopeLabel && sameIds(collectionRepoIds(item, allRepoIds), repoIds),
+    )
+    setScopeMode(collection ? 'collection' : 'repositories')
+    setSelectedCollectionId(collection?.id ?? null)
     setSelectedRepoIds(repoIds)
-    setSelectedCollectionId(null)
-    setRepoQuery('')
-  }, [open, repoIds])
-
-  const visibleRepos = useMemo(() => {
-    const query = repoQuery.trim().toLocaleLowerCase()
-    if (!query) return repos
-    return repos.filter((repo) => repo.name.toLocaleLowerCase().includes(query))
-  }, [repoQuery, repos])
+    setDraftTimeKind(timeFilter.kind)
+    setCustomRange(
+      timeFilter.kind === 'custom'
+        ? { from: new Date(timeFilter.createdAtFrom), to: new Date(timeFilter.createdAtTo) }
+        : undefined,
+    )
+  }, [allRepoIds, collections, open, repoIds, scopeLabel, timeFilter])
 
   function chooseCollection(collection: CollectionConfig) {
     setSelectedCollectionId(collection.id)
@@ -57,94 +82,178 @@ export function SearchScopeDrawer({
   }
 
   function toggleRepo(repoId: number) {
-    setSelectedCollectionId(null)
     setSelectedRepoIds((current) =>
       current.includes(repoId) ? current.filter((id) => id !== repoId) : [...current, repoId],
+    )
+  }
+
+  function chooseDay(day: Date) {
+    if (!customRange?.from || customRange.to) {
+      setCustomRange({ from: day })
+      return
+    }
+    setCustomRange(
+      day.getTime() < customRange.from.getTime()
+        ? { from: day, to: customRange.from }
+        : { from: customRange.from, to: day },
     )
   }
 
   function apply() {
     if (selectedRepoIds.length === 0) return
     const collection = collections.find((item) => item.id === selectedCollectionId)
-    const label = collection?.name ?? `自定义范围 · ${selectedRepoIds.length} 个代码库`
-    onApply(selectedRepoIds, label)
+    const label =
+      scopeMode === 'collection' && collection
+        ? collection.name
+        : `${selectedRepoIds.length} 个代码库`
+    let appliedTime = ALL_TIME_FILTER
+    if (draftTimeKind === 'last7' || draftTimeKind === 'last30')
+      appliedTime = presetTimeFilter(draftTimeKind)
+    if (draftTimeKind === 'custom') {
+      if (!customRange?.from || !customRange.to) return
+      appliedTime = customTimeFilter(customRange.from, customRange.to)
+    }
+    onApply(selectedRepoIds, label, appliedTime)
     onOpenChange(false)
   }
 
+  const customIncomplete = draftTimeKind === 'custom' && (!customRange?.from || !customRange.to)
+
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="max-h-[82vh]">
-        <DrawerHeader className="pb-2 text-left">
-          <DrawerTitle>搜索范围</DrawerTitle>
-          <DrawerDescription>选择清单，或手工勾选多个代码库</DrawerDescription>
+      <DrawerContent className="max-h-[88vh]">
+        <DrawerHeader className="pb-3 text-left">
+          <DrawerTitle>筛选搜索</DrawerTitle>
+          <DrawerDescription className="sr-only">选择搜索范围和内容时间</DrawerDescription>
         </DrawerHeader>
 
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="border-y border-border">
-            {collections.map((collection) => {
-              const selected = selectedCollectionId === collection.id
-              return (
+        <div className="min-h-0 flex-1 overflow-auto px-4 pb-2">
+          <section>
+            <h3 className="mb-2 text-sm font-medium text-muted-foreground">搜索范围</h3>
+            <div className="mb-3 grid grid-cols-2 rounded-lg bg-muted p-1">
+              {(['collection', 'repositories'] as const).map((mode) => (
                 <button
                   type="button"
-                  key={collection.id}
-                  onClick={() => chooseCollection(collection)}
-                  className="flex w-full items-center gap-3 border-b border-border px-4 py-3 text-left last:border-b-0 active:bg-muted/50"
-                >
-                  <span className="flex h-5 w-5 items-center justify-center">
-                    {selected && <Check size={18} className="text-primary" />}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-[15px] font-medium">
-                    {collection.name}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="sticky top-0 z-10 bg-background px-4 py-3">
-            <div className="relative">
-              <Search
-                size={17}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                value={repoQuery}
-                onChange={(event) => setRepoQuery(event.target.value)}
-                placeholder="搜索代码库"
-                className="pl-9"
-              />
-            </div>
-          </div>
-
-          <div className="divide-y divide-border border-y border-border">
-            {visibleRepos.map((repo) => (
-              <button
-                type="button"
-                key={repo.id}
-                aria-pressed={selectedRepoIds.includes(repo.id)}
-                onClick={() => toggleRepo(repo.id)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-muted/50"
-              >
-                <span
-                  aria-hidden
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border border-primary ${
-                    selectedRepoIds.includes(repo.id) ? 'bg-primary text-primary-foreground' : ''
+                  key={mode}
+                  aria-pressed={scopeMode === mode}
+                  onClick={() => setScopeMode(mode)}
+                  className={`rounded-md py-2 text-sm font-medium ${
+                    scopeMode === mode
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground'
                   }`}
                 >
-                  {selectedRepoIds.includes(repo.id) && <Check size={14} className="stroke-[3]" />}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[15px]">{repo.name}</span>
-              </button>
-            ))}
-          </div>
+                  {mode === 'collection' ? '清单' : '代码库'}
+                </button>
+              ))}
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-border">
+              {scopeMode === 'collection'
+                ? collections.map((collection, index) => {
+                    const selected = selectedCollectionId === collection.id
+                    return (
+                      <button
+                        type="button"
+                        key={collection.id}
+                        aria-pressed={selected}
+                        onClick={() => chooseCollection(collection)}
+                        className={`flex w-full items-center gap-3 px-3 py-3 text-left active:bg-muted/50 ${
+                          index === 0 ? '' : 'border-t border-border'
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1 truncate text-[15px]">
+                          {collection.name}
+                        </span>
+                        {selected && <Check size={18} className="shrink-0 text-primary" />}
+                      </button>
+                    )
+                  })
+                : repos.map((repo, index) => {
+                    const selected = selectedRepoIds.includes(repo.id)
+                    return (
+                      <button
+                        type="button"
+                        key={repo.id}
+                        aria-pressed={selected}
+                        onClick={() => toggleRepo(repo.id)}
+                        className={`flex w-full items-center gap-3 px-3 py-3 text-left active:bg-muted/50 ${
+                          index === 0 ? '' : 'border-t border-border'
+                        }`}
+                      >
+                        <span
+                          aria-hidden
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border border-primary ${
+                            selected ? 'bg-primary text-primary-foreground' : ''
+                          }`}
+                        >
+                          {selected && <Check size={14} className="stroke-[3]" />}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[15px]">{repo.name}</span>
+                      </button>
+                    )
+                  })}
+            </div>
+          </section>
+
+          <section className="mt-5">
+            <h3 className="mb-2 text-sm font-medium text-muted-foreground">内容时间</h3>
+            <div className="grid grid-cols-4 gap-2">
+              {(
+                [
+                  ['all', '不限'],
+                  ['last7', '近 7 天'],
+                  ['last30', '近 30 天'],
+                  ['custom', '自定义'],
+                ] as const
+              ).map(([kind, label]) => (
+                <button
+                  type="button"
+                  key={kind}
+                  aria-pressed={draftTimeKind === kind}
+                  onClick={() => setDraftTimeKind(kind)}
+                  className={`rounded-lg border px-1 py-2 text-sm ${
+                    draftTimeKind === kind
+                      ? 'border-primary bg-primary/10 font-medium text-primary'
+                      : 'border-border text-foreground'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {draftTimeKind === 'custom' && (
+              <div className="search-range-calendar mt-3 rounded-xl border border-border p-2">
+                <p className="px-2 pb-1 text-center text-sm text-muted-foreground">
+                  {!customRange?.from
+                    ? '选择开始日期'
+                    : customRange.to
+                      ? customTimeFilter(customRange.from, customRange.to).label
+                      : '选择结束日期'}
+                </p>
+                <DayPicker
+                  mode="range"
+                  locale={zhCN}
+                  weekStartsOn={1}
+                  selected={customRange}
+                  onDayClick={chooseDay}
+                />
+              </div>
+            )}
+          </section>
         </div>
 
         <DrawerFooter>
           {selectedRepoIds.length === 0 && (
             <p className="text-center text-sm text-destructive">至少选择一个代码库</p>
           )}
-          <Button size="lg" onClick={apply} disabled={selectedRepoIds.length === 0}>
-            应用范围
+          <Button
+            size="lg"
+            onClick={apply}
+            disabled={selectedRepoIds.length === 0 || customIncomplete}
+          >
+            应用筛选
           </Button>
         </DrawerFooter>
       </DrawerContent>

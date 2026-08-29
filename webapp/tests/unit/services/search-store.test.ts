@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TaskSearchResponse } from '@/lib/schemas/search-api'
+import type { SearchTimeFilter } from '@/lib/search-time-filter'
 
 const searchTasks = vi.fn()
 
@@ -74,12 +75,23 @@ describe('search store request ordering', () => {
     useSearchStore.getState().setDraftQuery('中文')
     await useSearchStore.getState().submit()
 
-    await useSearchStore.getState().applyScope([8, 9], '自定义范围 · 2 个代码库')
+    await useSearchStore.getState().applyFilters([8, 9], '2 个代码库', {
+      kind: 'custom',
+      label: '2026/8/1–15',
+      createdAtFrom: 100,
+      createdAtTo: 200,
+    })
 
-    expect(searchTasks).toHaveBeenLastCalledWith({ query: '中文', repoIds: [8, 9] })
+    expect(searchTasks).toHaveBeenLastCalledWith({
+      query: '中文',
+      repoIds: [8, 9],
+      createdAtFrom: 100,
+      createdAtTo: 200,
+    })
     expect(useSearchStore.getState()).toMatchObject({
       repoIds: [8, 9],
-      scopeLabel: '自定义范围 · 2 个代码库',
+      scopeLabel: '2 个代码库',
+      timeFilter: { kind: 'custom', createdAtFrom: 100, createdAtTo: 200 },
       items: response(2).items,
     })
   })
@@ -104,6 +116,29 @@ describe('search store pagination', () => {
       nextOffset: 20,
       loadingMore: false,
       loadMoreError: '网络超时',
+    })
+  })
+
+  it('keeps the exact applied time bounds while loading more', async () => {
+    const timeFilter: SearchTimeFilter = {
+      kind: 'last7',
+      label: '近 7 天',
+      createdAtFrom: 100,
+      createdAtTo: 200,
+    }
+    searchTasks.mockResolvedValueOnce(response(1, 10)).mockResolvedValueOnce(response(2))
+    useSearchStore.getState().initializeScope([7], '当前清单')
+    await useSearchStore.getState().applyFilters([7], '当前清单', timeFilter)
+    useSearchStore.getState().setDraftQuery('任务')
+    await useSearchStore.getState().submit()
+    await useSearchStore.getState().loadMore()
+
+    expect(searchTasks).toHaveBeenLastCalledWith({
+      query: '任务',
+      repoIds: [7],
+      createdAtFrom: 100,
+      createdAtTo: 200,
+      offset: 10,
     })
   })
 
