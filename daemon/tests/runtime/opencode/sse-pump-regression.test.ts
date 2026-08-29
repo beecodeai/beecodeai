@@ -75,11 +75,13 @@ async function nextOutput(session: OpenCodeRuntimeSession): Promise<RuntimeOutpu
 describe('OpenCodeRuntimeSession standard V1 event pump', () => {
   it('closes a real SDK V1 subscription without entering abort retry', async () => {
     let response: import('node:http').ServerResponse | undefined
+    let requestCount = 0
     let connected!: () => void
     const connection = new Promise<void>((resolve) => {
       connected = resolve
     })
     const httpServer = createServer((_request, nextResponse) => {
+      requestCount += 1
       response = nextResponse
       nextResponse.writeHead(200, {
         'content-type': 'text/event-stream',
@@ -90,11 +92,20 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
     })
     await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve))
     const port = (httpServer.address() as AddressInfo).port
-    const retrySleep = vi.fn().mockResolvedValue(undefined)
     const client = createOpencodeClient({
       baseUrl: `http://127.0.0.1:${port}`,
-      sseSleepFn: retrySleep,
     })
+    const unhandled: unknown[] = []
+    const onUnhandled = (error: unknown) => unhandled.push(error)
+    process.on('unhandledRejection', onUnhandled)
+
+    const readerPrototype = ReadableStreamDefaultReader.prototype
+    const originalCancel = readerPrototype.cancel
+    readerPrototype.cancel = function cancel(reason?: unknown): Promise<void> {
+      return originalCancel.call(this, reason).then(() => {
+        throw new Error('synthetic reader.cancel rejection')
+      })
+    }
     const session = new OpenCodeRuntimeSession({
       sessionId: 698589,
       opencodeSessionId: 'ses-current',
@@ -105,13 +116,24 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
       },
     })
 
-    await session.ready()
-    await connection
+    try {
+      await session.ready()
+      await connection
 
-    await expect(session.close()).resolves.toBeUndefined()
-    expect(retrySleep).not.toHaveBeenCalled()
-    response?.end()
-    httpServer.close()
+      const startedAt = Date.now()
+      await expect(session.close()).resolves.toBeUndefined()
+      const elapsedMs = Date.now() - startedAt
+      await new Promise<void>((resolve) => setImmediate(resolve))
+
+      expect(requestCount).toBe(1)
+      expect(elapsedMs).toBeLessThan(1_000)
+      expect(unhandled).toEqual([])
+    } finally {
+      readerPrototype.cancel = originalCancel
+      process.off('unhandledRejection', onUnhandled)
+      response?.end()
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()))
+    }
   })
 
   it('establishes one persistent V1 subscription before ready resolves', async () => {

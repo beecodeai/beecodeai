@@ -2,6 +2,28 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/**
+ * Temporary upstream compatibility patch for @opencode-ai/sdk@1.18.21.
+ *
+ * OpenCodeRuntimeSession owns one persistent V1 SSE subscription and aborts it
+ * during Runtime cleanup. The generated SDK client has two abort lifecycle
+ * defects:
+ * - reader.cancel() returns a Promise, so a synchronous try/catch around
+ *   `void reader.cancel()` cannot consume a rejected cancellation Promise;
+ * - an AbortError from reader.read() enters the generic connection retry
+ *   backoff before the loop observes that the signal is already aborted.
+ *
+ * With the unmodified SDK under Bun, a normal abort was measured to wait about
+ * three seconds, and a rejected reader.cancel() Promise becomes an unhandled
+ * rejection. The same generated behavior was still present in the latest
+ * package checked on 2026-08-29, @opencode-ai/sdk@1.18.25.
+ *
+ * This patch changes only SSE shutdown: consume the cancellation rejection and
+ * stop retry handling once the caller has aborted. Keep the exact-version and
+ * source-anchor checks fail-closed. Remove it only after an official SDK
+ * release fixes both behaviors and the real-SDK close regression passes against
+ * the unmodified package.
+ */
 const EXPECTED_VERSION = '1.18.21'
 const CANCEL_ANCHOR = 'void reader.cancel();'
 const CANCEL_REPLACEMENT = 'void reader.cancel().catch(() => undefined);'
