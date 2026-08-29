@@ -1,7 +1,10 @@
 import { asc } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { CommittedChangePublisher } from '../../src/committed-changes.js'
 import { computers, sessions } from '../../src/db/schema.js'
+import { type GlobalEvent, GlobalEventPublisher } from '../../src/global-events.js'
 import { StatusProjector } from '../../src/status-projector.js'
+import { TaskEventPublisher } from '../../src/task-event-publisher.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let target: OpenTestDatabase
@@ -71,8 +74,13 @@ afterEach(async () => {
 
 describe('Computer status projection', () => {
   it('applies the asymmetric missing-session rules in one snapshot', async () => {
-    const published: unknown[] = []
-    const projector = new StatusProjector(target.database.orm, (event) => published.push(event))
+    const globalEvents = new GlobalEventPublisher()
+    const published: GlobalEvent[] = []
+    globalEvents.subscribe((event) => published.push(event))
+    const projector = new StatusProjector(
+      target.database.orm,
+      new CommittedChangePublisher(globalEvents, new TaskEventPublisher()),
+    )
 
     await projector.applyReport({
       computerId: 1,
@@ -92,12 +100,20 @@ describe('Computer status projection', () => {
       { id: 3, lastStatus: 'ended' },
       { id: 4, lastStatus: 'ended' },
     ])
-    expect(published).toHaveLength(2)
+    expect(published).toEqual([
+      { type: 'session.updated', sessionId: 1, taskId: 1 },
+      { type: 'session.updated', sessionId: 3, taskId: 3 },
+    ])
   })
 
   it('rejects duplicate or foreign Session IDs atomically', async () => {
-    const published: unknown[] = []
-    const projector = new StatusProjector(target.database.orm, (event) => published.push(event))
+    const globalEvents = new GlobalEventPublisher()
+    const published: GlobalEvent[] = []
+    globalEvents.subscribe((event) => published.push(event))
+    const projector = new StatusProjector(
+      target.database.orm,
+      new CommittedChangePublisher(globalEvents, new TaskEventPublisher()),
+    )
     const before = await target.database.orm.select().from(sessions).orderBy(asc(sessions.id))
 
     await expect(
