@@ -105,6 +105,7 @@ export function RepoCreate() {
     const base = {
       name: normalizedName,
       repoType,
+      computerId,
       description: description || undefined,
       credentialIds: dsPicker.credentialIds,
     }
@@ -201,6 +202,17 @@ export function RepoCreate() {
             />
           </FormField>
 
+          <FormField label="Computer" required={repoType === 'local_path'}>
+            <button
+              type="button"
+              className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
+              onClick={() => setShowComputerPicker(true)}
+            >
+              {availableComputers.find((computer) => computer.id === computerId)?.name ||
+                (repoType === 'git' ? '选择 PR 操作 Computer（可选）' : '选择 Computer')}
+            </button>
+          </FormField>
+
           {repoType === 'git' ? (
             <>
               <FormField label="Git 仓库地址">
@@ -285,38 +297,26 @@ export function RepoCreate() {
               />
             </>
           ) : (
-            <>
-              <FormField label="Computer" required>
-                <button
-                  type="button"
-                  className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
-                  onClick={() => setShowComputerPicker(true)}
-                >
-                  {availableComputers.find((computer) => computer.id === computerId)?.name ||
-                    '选择 Computer'}
-                </button>
-              </FormField>
-              <FormField label="固定路径" required>
-                <div className="flex items-center gap-2">
-                  <FolderOpen size={16} className="text-muted-foreground shrink-0" />
-                  <Input
-                    type="text"
-                    value={localPath}
-                    onChange={(e) => {
-                      setLocalPath(e.target.value)
-                      setError('')
-                    }}
-                    placeholder="~/my-project 或 /home/user/my-project"
-                    className="flex-1"
-                    error={
-                      localPath && validateLocalPathFormat(localPath)
-                        ? validateLocalPathFormat(localPath)!
-                        : undefined
-                    }
-                  />
-                </div>
-              </FormField>
-            </>
+            <FormField label="固定路径" required>
+              <div className="flex items-center gap-2">
+                <FolderOpen size={16} className="text-muted-foreground shrink-0" />
+                <Input
+                  type="text"
+                  value={localPath}
+                  onChange={(e) => {
+                    setLocalPath(e.target.value)
+                    setError('')
+                  }}
+                  placeholder="~/my-project 或 /home/user/my-project"
+                  className="flex-1"
+                  error={
+                    localPath && validateLocalPathFormat(localPath)
+                      ? validateLocalPathFormat(localPath)!
+                      : undefined
+                  }
+                />
+              </div>
+            </FormField>
           )}
 
           <RepoCredentialField picker={dsPicker} />

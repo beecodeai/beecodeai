@@ -49,6 +49,7 @@ export interface CreateRepoParams {
 
 export interface UpdateRepoParams {
   id: number
+  computerId?: number | null
   name?: string
   gitUrl?: string
   branch?: string

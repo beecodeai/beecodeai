@@ -245,7 +245,7 @@ export class SessionServerClient {
     )
       return false
     const validRepoPlacement = (repo: typeof context.repo) => {
-      if (repo.repoType === 'git') return repo.computerId === null && repo.localPath === null
+      if (repo.repoType === 'git') return repo.localPath === null
       if (repo.repoType === 'local_path')
         return repo.computerId === this.computerId && Boolean(repo.localPath)
       return (
