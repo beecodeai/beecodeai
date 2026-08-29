@@ -247,10 +247,10 @@ export function formatTaskEvent(
         ? `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
         : `<workflow-action ${attrs.join(' ')} />`
       if (event.newStage !== 'done') return formatted
-      const maintenance = `任务已进入 done。现在进行一次 Memory 维护和任务复盘：
+      const maintenance = `任务已进入 done。先回顾本次 Boss 的全部反馈评论，再进行一次 Memory 维护：
 1. 运行 beecodeai memory list 查看两层（Agent / 仓库）及 overflow Memory。
-2. 只对本任务实际影响过行动且有代码、测试、结果或 Human 反馈支持的已有 Memory 执行 reinforce。
-3. 把值得影响未来行为的新认知 add；已证伪或表达不准的内容立即 edit；不再需要的 Agent-managed 内容 forget。不要复制任务事件、评论、Git 或测试原文。
+2. 先整理后新增：修订过时表述、按 name 合并重复、忘记低价值；overflow 与低频长文三选一处理——简略改写、合并、删除。
+3. 对本任务实际影响过行动且有代码、测试、结果或反馈支持的 Memory 执行 reinforce（--note 必填，写精炼用途）；确有新认知最后 add。不要复制任务事件、评论、Git 或测试原文。
 4. 完成后在任务评论中简要说明维护结果；无变化也要在任务评论中说明。处理完即可停止。`
       return `${formatted}\n<memory-maintenance>${cdata(maintenance)}</memory-maintenance>`
     }
