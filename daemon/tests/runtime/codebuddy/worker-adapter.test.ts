@@ -101,6 +101,7 @@ describe('createCodeBuddyWorkerSession', () => {
         sessionId: expect.any(String),
         permissionMode: 'bypassPermissions',
         maxTurns: 500,
+        settingSources: ['project'],
         systemPrompt: { append: 'system-a' },
         env: expect.objectContaining({
           PATH: '/managed/bin',

@@ -219,9 +219,8 @@ export async function buildAgentSdkOptions(
     stderr,
     pathToClaudeCodeExecutable: claudePath,
 
-    // 显式设置配置源：加载所有三级配置（user/project/local）
-    // 必须包含 'project' 才能加载 CLAUDE.md 文件
-    settingSources: ['user', 'project', 'local'],
+    // BeeCodeAI 统一管理 Agent 上下文；仅保留仓库内版本化的 project 配置。
+    settingSources: ['project'],
 
     // 额外 CLI 参数：启用消息回放确认机制
     // 让 SDK 在启动时回放用户消息，前端可以确认消息已被接收
