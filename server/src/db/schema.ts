@@ -174,6 +174,8 @@ export const memoryReinforces = pgTable(
   {
     memoryId: integer('memoryId').notNull(),
     taskId: integer('taskId').notNull(),
+    agentId: integer('agentId'),
+    note: text('note'),
     createdAt: timestamp('createdAt').notNull(),
   },
   (table) => [primaryKey({ columns: [table.memoryId, table.taskId] })],

@@ -26,6 +26,13 @@ export const AgentMemoryViewSchema = AgentMemorySchema.extend({
   status: z.enum(['active', 'overflow', 'forgotten']),
   rank: z.number().int().positive().nullable(),
   contentTokens: z.number().int().nonnegative(),
+  reinforceNotes: z.array(
+    z.object({
+      note: z.string(),
+      agentId: z.number().int().positive().safe(),
+      createdAt: z.number().int(),
+    }),
+  ),
 })
 export const AgentMemoryStateSchema = z.object({
   effectiveContexts: z.object({
@@ -37,8 +44,16 @@ export const AgentMemoryStateSchema = z.object({
 export const AgentMemoryMutationStateSchema = z.object({
   affectedMemoryIds: z.array(z.number().int().positive()),
 })
+export const AgentMemoryReinforceRecordSchema = z.object({
+  memoryId: z.number().int().positive(),
+  taskId: z.number().int().positive(),
+  agentId: z.number().int().positive(),
+  note: z.string(),
+  createdAt: z.number().int(),
+})
 
 export type AgentMemoryOut = z.infer<typeof AgentMemorySchema>
 export type AgentMemoryViewOut = z.infer<typeof AgentMemoryViewSchema>
 export type AgentMemoryStateOut = z.infer<typeof AgentMemoryStateSchema>
 export type AgentMemoryMutationStateOut = z.infer<typeof AgentMemoryMutationStateSchema>
+export type AgentMemoryReinforceRecordOut = z.infer<typeof AgentMemoryReinforceRecordSchema>

@@ -16,10 +16,18 @@ interface MemoryListState {
     status: 'active' | 'overflow' | 'forgotten'
     rank: number | null
     contentTokens: number
+    reinforceNotes: Array<{ note: string; agentId: number; createdAt: number }>
   }>
 }
 interface MemoryMutationReceipt {
   affectedMemoryIds: number[]
+}
+interface MemoryReinforceRecord {
+  memoryId: number
+  taskId: number
+  agentId: number
+  note: string
+  createdAt: number
 }
 
 function collect(value: string, previous: string[] = []): string[] {
@@ -71,6 +79,10 @@ export function formatMemoryListXml(rawState: unknown): string {
       )
       for (const contentLine of escapeXml(memory.content).split('\n'))
         lines.push(`      ${contentLine}`)
+      for (const note of memory.reinforceNotes)
+        lines.push(
+          `      <reinforce agentId="${note.agentId}" createdAt="${note.createdAt}">${escapeXml(note.note)}</reinforce>`,
+        )
       lines.push('    </memory>')
     }
     lines.push('  </memory_scope>')
@@ -81,6 +93,10 @@ export function formatMemoryListXml(rawState: unknown): string {
 export function formatMemoryMutationXml(rawReceipt: unknown): string {
   const receipt = rawReceipt as MemoryMutationReceipt
   return `<memory_mutation affectedMemoryIds="${receipt.affectedMemoryIds.join(',')}" />`
+}
+export function formatMemoryReinforceXml(rawRecord: unknown): string {
+  const record = rawRecord as MemoryReinforceRecord
+  return `<memory_reinforce memoryId="${record.memoryId}" taskId="${record.taskId}" agentId="${record.agentId}" createdAt="${record.createdAt}">\n  ${escapeXml(record.note)}\n</memory_reinforce>`
 }
 
 function agentReadParams(services: CliCommandServices): {
@@ -111,6 +127,9 @@ function printMemoryList(result: unknown, services: CliCommandServices): void {
 }
 function printMemoryMutation(result: unknown, services: CliCommandServices): void {
   services.output(result, (data) => services.write(formatMemoryMutationXml(data)))
+}
+function printMemoryReinforce(result: unknown, services: CliCommandServices): void {
+  services.output(result, (data) => services.write(formatMemoryReinforceXml(data)))
 }
 
 export function registerMemoryCommands(program: Command, services: CliCommandServices): void {
@@ -164,15 +183,17 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
 
   memory
     .command('reinforce')
-    .description('标记本任务实际使用并验证过的 Memory，刷新近期活跃度')
-    .requiredOption('--id <ids>', 'Memory ID，可重复或用逗号分隔', collect)
+    .description('记录一条 Memory 在本任务中的实际用途并刷新近期活跃度')
+    .requiredOption('--id <id>', 'Memory ID')
+    .requiredOption('--note <note>', '适用原因，最多 15 tokens')
     .action(
-      withErrorHandling(async (opts: { id: string[] }) => {
+      withErrorHandling(async (opts: { id: string; note: string }) => {
         const result = await serverApiCall('memory/reinforce', {
           ...agentMutationParams(services),
-          ids: parseMemoryIds(opts.id),
+          id: parsePositiveId(opts.id),
+          note: opts.note,
         })
-        printMemoryMutation(result, services)
+        printMemoryReinforce(result, services)
       }),
     )
 

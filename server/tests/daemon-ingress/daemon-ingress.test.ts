@@ -201,6 +201,10 @@ describe('daemon ingress', () => {
     const newActiveId = await insertMemory('agent', 1, null, 'new active', 200, null)
     const repoActiveId = await insertMemory('repo', null, 1, 'repo active', 150, null)
     await insertMemory('agent', 1, null, 'forgotten', 400, 500)
+    await target.client.query(
+      'INSERT INTO "memoryReinforces" ("memoryId","taskId","agentId","note","createdAt") VALUES ($1,1,1,$2,600)',
+      [newActiveId, '用于新上下文验证'],
+    )
 
     const context = await rpc('daemon/executionContext/get', {
       sessionId: 1,
@@ -224,6 +228,7 @@ describe('daemon ingress', () => {
   </memory>
   <memory id="${newActiveId}" maintained_by="human">
     new active
+    <reinforce>用于新上下文验证</reinforce>
   </memory>
 </agent_memory>
 <agent_memory scope="repo">

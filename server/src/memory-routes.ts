@@ -7,6 +7,7 @@ import type { RpcHandler } from './rpc.js'
 import {
   type AgentMemoryActor,
   type AgentMemoryMutationResult,
+  type AgentMemoryReinforceRecord,
   type AgentMemoryState,
   type AgentMemoryView,
   addAgentMemories,
@@ -15,7 +16,7 @@ import {
   listAgentMemoryState,
   type MemoryScope,
   purgeAgentMemories,
-  reinforceAgentMemories,
+  reinforceAgentMemory,
   restoreAgentMemories,
 } from './services/agent-memory.js'
 
@@ -60,6 +61,11 @@ function item(memory: AgentMemoryView) {
     status: memory.status,
     rank: memory.rank,
     contentTokens: memory.content_tokens,
+    reinforceNotes: memory.reinforce_notes.map((note) => ({
+      note: note.note,
+      agentId: note.agent_id,
+      createdAt: note.created_at,
+    })),
   }
 }
 function state(value: AgentMemoryState) {
@@ -78,6 +84,15 @@ function state(value: AgentMemoryState) {
 }
 function receipt(value: AgentMemoryMutationResult) {
   return { affectedMemoryIds: value.affected_memory_ids }
+}
+function reinforce(value: AgentMemoryReinforceRecord) {
+  return {
+    memoryId: value.memory_id,
+    taskId: value.task_id,
+    agentId: value.agent_id,
+    note: value.note,
+    createdAt: value.created_at,
+  }
 }
 async function assertPublicAgentOwner(
   ctx: Parameters<RpcHandler>[0],
@@ -145,8 +160,10 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
   )
 }
 const memoryReinforce: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ ...actorShape, ids: z.array(memoryId).min(1) }).strict(), raw)
-  return receipt(await reinforceAgentMemories(sql(ctx), { actor: actor(p), ids: p.ids }))
+  const p = parse(z.object({ ...actorShape, id: memoryId, note: z.string() }).strict(), raw)
+  return reinforce(
+    await reinforceAgentMemory(sql(ctx), { actor: actor(p), id: p.id, note: p.note }),
+  )
 }
 const memoryEdit: RpcHandler = async (ctx, raw) => {
   const p = parse(

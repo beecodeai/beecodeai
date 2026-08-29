@@ -162,9 +162,15 @@ describe('two-scope Memory contract', () => {
       ).body,
       [id],
     )
-    expectReceipt((await rpc('memory/reinforce', { ...agentActor(taskId, 2), ids: [id] })).body, [
-      id,
-    ])
+    expect(
+      (
+        await rpc('memory/reinforce', {
+          ...agentActor(taskId, 2),
+          id,
+          note: '由 Agent two 验证共享事实',
+        })
+      ).body,
+    ).toMatchObject({ memoryId: id, taskId, agentId: 2 })
     expect(
       await target.one(
         'SELECT "content","createdAgentId","usedTaskCount" FROM "memories" WHERE "id"=$1',
@@ -181,11 +187,30 @@ describe('two-scope Memory contract', () => {
     const added = await rpc('memory/add', { ...agentActor(), contents: ['used fact'] })
     const id = (added.body.affectedMemoryIds as number[])[0]
 
-    expectReceipt((await rpc('memory/reinforce', { ...agentActor(), ids: [id] })).body, [id])
-    expectReceipt((await rpc('memory/reinforce', { ...agentActor(otherTaskId), ids: [id] })).body, [
+    const first = await rpc('memory/reinforce', {
+      ...agentActor(),
       id,
-    ])
-    expectReceipt((await rpc('memory/reinforce', { ...agentActor(), ids: [id] })).body, [])
+      note: 'Task one 实际使用',
+    })
+    expect(first.body).toMatchObject({ memoryId: id, taskId, agentId: 1 })
+    expect(
+      (
+        await rpc('memory/reinforce', {
+          ...agentActor(otherTaskId),
+          id,
+          note: 'Task two 实际使用',
+        })
+      ).body,
+    ).toMatchObject({ memoryId: id, taskId: otherTaskId, agentId: 1 })
+    expect(
+      (
+        await rpc('memory/reinforce', {
+          ...agentActor(),
+          id,
+          note: 'Task one 实际使用',
+        })
+      ).body,
+    ).toEqual(first.body)
 
     expect(
       await target.one('SELECT "usedTaskCount","lastUsedTaskId" FROM "memories" WHERE "id"=$1', [
@@ -208,7 +233,7 @@ describe('two-scope Memory contract', () => {
   it('moves Agent-managed Memory between scopes without changing ID or reinforce history', async () => {
     const added = await rpc('memory/add', { ...agentActor(), contents: ['move me'] })
     const id = (added.body.affectedMemoryIds as number[])[0]
-    await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
+    await rpc('memory/reinforce', { ...agentActor(), id, note: '移动前实际使用' })
     const beforeMove = await target.one(
       'SELECT "lastUsedTaskId","lastActivatedAt","createdAt","updatedAt" FROM "memories" WHERE "id"=$1',
       [id],
