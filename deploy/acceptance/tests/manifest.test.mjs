@@ -41,7 +41,7 @@ test('rejects unknown schema versions and non-loopback local URLs', async () => 
 
   await writeFile(
     manifestPath,
-    `${JSON.stringify({ ...validManifest(), serverUrl: 'http://192.0.2.10:41001' })}\n`,
+    `${JSON.stringify({ ...validManifest(), daemonUrl: 'http://192.0.2.10:41001' })}\n`,
   )
   await assert.rejects(readEnvironmentManifest(manifestPath), /loopback/)
 

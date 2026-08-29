@@ -23,6 +23,17 @@ node deploy/acceptance/bin/beecodeai-runtime-test.mjs run --local \
 HOME、Daemon data root、attachment root、fixture Repo 和三个 loopback 端口。结束后回收上述资源，
 报告保留在 `tmp/runtime-test/reports/<run-id>/`。
 
+需要让同一局域网内的 APP/浏览器连接本地环境时，可显式指定控制机 LAN 地址；Server 会绑定
+`0.0.0.0`，Daemon 仍只在 loopback 提供回连端口：
+
+```bash
+node deploy/acceptance/bin/beecodeai-runtime-test.mjs run --local \
+  --host 192.0.2.20 --runtime=claude --profile=full --env-file=/secure/provider.env
+```
+
+本地环境的 Server、Webapp、Daemon 输出会分别追加到本轮报告目录的 `server.log`、`webapp.log`、
+`daemon.log`。
+
 需要人工保留环境时，使用前台入口：
 
 ```bash
@@ -63,6 +74,20 @@ HTTP/WS 完成；SSH/WinRM 不参与逐题控制。
 `formal-target` manifest 必须绑定 target、Computer、平台/架构、Server URL、控制机报告目录、目标
 fixture Repo 路径，以及同一轮 Server、Daemon、Verifier 的制品 SHA。Provider credential 只留在
 控制机；日志、evidence 和报告不得包含 key、Base URL 或 Model 值。
+
+manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildId 或 SHA：
+
+```bash
+./bin/generate-target-manifest.mjs --dist=/controller/dist \
+  --target-id=macbook-1 --server-url=https://server.example \
+  --report-root=/controller/reports/run-1 \
+  --fixture-repo-root=/Users/tester/fixture/run-1 \
+  --computer-id=42 --platform=macos --architecture=arm64 \
+  --output=/controller/run/target.json
+```
+
+生产部署不得开启 acceptance 环境；部署完成后使用同一 bundle 的 `doctor`，再以 `--profile=quick`
+运行前四题。`full` 仅用于隔离的 acceptance 环境。
 
 ## 固定考卷
 

@@ -60,6 +60,9 @@ export async function startLocalAcceptanceEnvironment(
         reportRoot: layout?.reportRoot,
         keepData: options.keepData,
         ports: network ? [network.serverPort, network.daemonPort, network.webappPort] : [],
+        portHosts: network
+          ? [network.serverBindHost, network.daemonBindHost, network.publicHost]
+          : [],
         cleanupDatabase:
           databaseName && !options.keepData
             ? () => provisionAcceptanceDatabase('drop', databaseName)
@@ -72,11 +75,12 @@ export async function startLocalAcceptanceEnvironment(
   try {
     if (build) await buildProducts()
     network = await resolveAcceptanceNetwork(options)
-    if (network.publicHost !== '127.0.0.1') {
-      throw new Error('Local runtime test environment must bind to 127.0.0.1')
-    }
     await Promise.all(
-      [network.serverPort, network.daemonPort, network.webappPort].map(assertPortAvailable),
+      [
+        [network.serverPort, network.serverBindHost],
+        [network.daemonPort, network.daemonBindHost],
+        [network.webappPort, network.publicHost],
+      ].map(([port, host]) => assertPortAvailable(port, host)),
     )
     const environmentId = createEnvironmentId()
     layout = await createEnvironmentLayout({ repositoryRoot, environmentId })
@@ -94,13 +98,18 @@ export async function startLocalAcceptanceEnvironment(
       layout,
       acceptanceDatabaseUrl(databaseName),
     )
-    server = startProduct(['run', 'start:production'], { cwd: serverRoot, env: serverRuntime.env })
+    server = startProduct(['run', 'start:production'], {
+      cwd: serverRoot,
+      env: serverRuntime.env,
+      logPath: join(layout.reportRoot, 'server.log'),
+    })
     const serverFailure = childFailure('Server', server, () => stopping)
     await waitForServer(network)
 
     webapp = startProduct(['run', 'preview', '--', ...serverRuntime.viteArgs.slice(1)], {
       cwd: webappRoot,
       env: serverRuntime.viteEnv,
+      logPath: join(layout.reportRoot, 'webapp.log'),
     })
     const webappFailure = childFailure('Webapp', webapp, () => stopping)
     await waitForWebapp(network)
@@ -142,6 +151,7 @@ export async function startLocalAcceptanceEnvironment(
           command: daemonRuntime.command,
           cwd: daemonRoot,
           env: daemonRuntime.env,
+          logPath: join(layout.reportRoot, 'daemon.log'),
         }),
       stopProcess: async (child) => {
         const { stopOwnedProcess } = await import('./process-tree.mjs')

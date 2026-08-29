@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { closeSync, openSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startOwnedProcess } from './process-tree.mjs'
@@ -39,11 +40,14 @@ export async function buildProducts() {
   }
 }
 
-export function startProduct(args, { command = 'npm', cwd, env }) {
-  return startOwnedProcess(command, args, {
+export function startProduct(args, { command = 'npm', cwd, env, logPath }) {
+  const logFd = logPath ? openSync(logPath, 'a', 0o600) : null
+  const child = startOwnedProcess(command, args, {
     cwd,
     env: { ...process.env, ...env },
-    stdio: 'inherit',
+    stdio: logFd === null ? 'inherit' : ['ignore', logFd, logFd],
     shell: false,
   })
+  if (logFd !== null) child.once('close', () => closeSync(logFd))
+  return child
 }

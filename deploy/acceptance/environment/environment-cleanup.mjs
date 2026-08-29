@@ -11,6 +11,7 @@ export async function cleanupEnvironment({
   reportRoot,
   keepData,
   ports,
+  portHosts,
   cleanupDatabase,
 }) {
   const errors = []
@@ -25,9 +26,9 @@ export async function cleanupEnvironment({
       errors.push(error)
     }
   }
-  for (const port of ports ?? []) {
+  for (const [index, port] of (ports ?? []).entries()) {
     try {
-      await assertPortAvailable(port)
+      await assertPortAvailable(port, portHosts?.[index] ?? '127.0.0.1')
     } catch (error) {
       errors.push(error)
     }

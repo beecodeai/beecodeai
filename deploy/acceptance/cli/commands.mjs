@@ -1,6 +1,9 @@
 import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { access as fsAccess, readFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
 import { parseEnvironmentArguments } from '../environment/network.mjs'
 import {
   runLocalAcceptance,
@@ -10,6 +13,7 @@ import { readVerificationManifest } from '../environment/target-manifest.mjs'
 import { ProductClient } from '../verifier/product-client.mjs'
 import { loadProviderConfig } from '../verifier/provider-config.mjs'
 import { runRuntimeSuite } from '../verifier/runtime-suite.mjs'
+import { waitForWebSocketReady } from '../environment/readiness.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -120,8 +124,17 @@ export async function runLocalCommand(options) {
   }
 }
 
-export async function doctorCommand(options) {
-  await loadProviderConfig(options.envFile, options.runtimeType)
+export async function doctorCommand(
+  options,
+  {
+    access = fsAccess,
+    loadProvider = loadProviderConfig,
+    waitForWs = waitForWebSocketReady,
+    readManifest = readVerificationManifest,
+    Client = ProductClient,
+  } = {},
+) {
+  await loadProvider(options.envFile, options.runtimeType)
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Node.js 24 is required')
   if (!options.manifestPath) {
     if (!process.env.PG17_DATABASE_URL || !process.env.PG17_APP_DATABASE_URL) {
@@ -129,8 +142,16 @@ export async function doctorCommand(options) {
     }
     return { status: 'ready', mode: 'local', runtimeType: options.runtimeType }
   }
-  const manifest = await readVerificationManifest(options.manifestPath)
-  const client = new ProductClient({ serverUrl: manifest.serverUrl })
+  const manifest = await readManifest(options.manifestPath)
+  await access(manifest.reportRoot, constants.W_OK)
+  const bundleRoot = dirname(fileURLToPath(import.meta.url))
+  for (const file of ['../bin/beecodeai-runtime-test.mjs', '../verifier/runtime-suite.mjs']) {
+    await access(join(bundleRoot, file), constants.R_OK)
+  }
+  const serverUrl = new URL(manifest.serverUrl)
+  const wsUrl = `${serverUrl.protocol === 'https:' ? 'wss:' : 'ws:'}//${serverUrl.host}/api/ws/stream`
+  await waitForWs(wsUrl, manifest.serverUrl)
+  const client = new Client({ serverUrl: manifest.serverUrl })
   const [health, status, computer, runtimes] = await Promise.all([
     client.serverHealth(),
     client.computerStatus(manifest.computerId),

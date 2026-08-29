@@ -238,11 +238,13 @@ export function packageRuntimeTestBundle(context) {
 		for (const name of ["package.json", "package-lock.json"]) {
 			cpSync(join(sourceRoot, name), join(stagingRoot, name));
 		}
-		cpSync(
-			join(sourceRoot, "node_modules", "ws"),
-			join(stagingRoot, "node_modules", "ws"),
-			{ recursive: true },
-		);
+		const wsSource = join(sourceRoot, "node_modules", "ws");
+		if (!statSync(wsSource, { throwIfNoEntry: false })) {
+			throw new Error(
+				`Acceptance bundle dependency missing: ${wsSource}. Hydrate deploy/acceptance/node_modules via the configured workdir cache before building; build does not install dependencies.`,
+			);
+		}
+		cpSync(wsSource, join(stagingRoot, "node_modules", "ws"), { recursive: true });
 		chmodSync(join(stagingRoot, "bin", "beecodeai-runtime-test.mjs"), 0o755);
 		writeFileSync(
 			join(stagingRoot, "build-info.json"),
