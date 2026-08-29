@@ -33,7 +33,7 @@ async function database() {
       title: 'First',
       description: 'First body',
       status: 'open',
-      createdAt: 1,
+      createdAt: 11,
       updatedAt: 1,
     },
     {
@@ -41,7 +41,7 @@ async function database() {
       repoId: 1,
       title: 'Second',
       status: 'closed',
-      createdAt: 1,
+      createdAt: 12,
       updatedAt: 1,
     },
   ])
@@ -51,7 +51,7 @@ async function database() {
       taskId: 1,
       type: 'comment',
       authorType: 'human',
-      createdAt: 1,
+      createdAt: 21,
       content: 'Event one',
     },
     {
@@ -71,6 +71,7 @@ class FakeSearchClient implements SearchIndexClient {
   calls: Array<{ name: string; value?: unknown }> = []
   activeExists = true
   failAdd = false
+  failWait = false
   addError: Error = new Error('bulk failed')
   existingIndexes = new Set<string>()
 
@@ -94,6 +95,15 @@ class FakeSearchClient implements SearchIndexClient {
     this.calls.push({ name: 'add', value: { indexUid, documents } })
     if (this.failAdd) throw this.addError
     return 3
+  }
+  async enqueueDocuments(indexUid: string, documents: SearchDocument[]): Promise<number> {
+    this.calls.push({ name: 'enqueue', value: { indexUid, documents } })
+    if (this.failAdd) throw this.addError
+    return 3
+  }
+  async waitTasks(taskUids: number[]): Promise<void> {
+    this.calls.push({ name: 'wait', value: taskUids })
+    if (this.failWait) throw this.addError
   }
   async swapIndexes(first: string, second: string): Promise<number> {
     this.calls.push({ name: 'swap', value: [first, second] })
@@ -141,20 +151,21 @@ describe('search index rebuild', () => {
       'exists',
       'create',
       'settings',
-      'add',
+      'enqueue',
+      'wait',
       'exists',
       'swap',
       'delete',
     ])
-    const added = client.calls.find((call) => call.name === 'add')?.value as {
+    const added = client.calls.find((call) => call.name === 'enqueue')?.value as {
       indexUid: string
       documents: SearchDocument[]
     }
     expect(added.indexUid).toBe(`tasks_build_${operation.id}`)
     expect(added.documents).toMatchObject([
-      { id: 'task_1', kind: 'task', title: 'First' },
-      { id: 'task_2', kind: 'task', title: 'Second' },
-      { id: 'event_1', kind: 'event', content: 'Event one' },
+      { id: 'task_1', kind: 'task', title: 'First', createdAt: 11 },
+      { id: 'task_2', kind: 'task', title: 'Second', createdAt: 12 },
+      { id: 'event_1', kind: 'event', content: 'Event one', createdAt: 21 },
     ])
     expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(1)
     expect(await target.database.orm.select().from(searchRebuilds)).toMatchObject([
@@ -192,6 +203,26 @@ describe('search index rebuild', () => {
       code: 'request_timeout',
     })
     expect(log.mock.calls.flat().join(' ')).not.toContain('sensitive upstream detail')
+  })
+
+  it('does not swap and cleans the build index when an enqueued task fails', async () => {
+    const target = await database()
+    const client = new FakeSearchClient()
+    client.failWait = true
+    client.addError = new MeilisearchError('invalid_document', 'rejected document', true)
+    const search = service(target, client)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await search.requestRebuild()
+    await search.processOnce()
+
+    expect(client.calls.some((call) => call.name === 'enqueue')).toBe(true)
+    expect(client.calls.some((call) => call.name === 'wait')).toBe(true)
+    expect(client.calls.some((call) => call.name === 'swap')).toBe(false)
+    expect(client.calls).toContainEqual({ name: 'delete', value: 'tasks_build_1' })
+    expect(await target.database.orm.select().from(searchRebuilds)).toMatchObject([
+      { status: 'failed', lastError: 'invalid_document', finishedAt: 100 },
+    ])
   })
 
   it('cleans build indexes left by earlier rebuild operations before starting', async () => {

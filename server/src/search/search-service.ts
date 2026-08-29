@@ -32,6 +32,8 @@ export interface SearchSystem {
   search(input: {
     query: string
     repoIds?: number[]
+    createdAtFrom?: number
+    createdAtTo?: number
     offset: number
     highlightStart: string
     highlightEnd: string
@@ -44,6 +46,8 @@ export interface SearchSystem {
 export interface SearchIndexClient {
   search(input: Parameters<SearchSystem['search']>[0]): Promise<MeilisearchSearchResult>
   addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number>
+  enqueueDocuments(indexUid: string, documents: SearchDocument[]): Promise<number>
+  waitTasks(taskUids: number[]): Promise<void>
   createIndex(indexUid: string): Promise<number>
   updateSettings(indexUid: string): Promise<number>
   swapIndexes(first: string, second: string): Promise<number>

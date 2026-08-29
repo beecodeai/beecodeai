@@ -14,8 +14,23 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
         query: z.string().trim().min(1).max(100),
         repoIds: z.array(IdSchema).min(1).optional(),
         offset: z.number().int().min(0).optional(),
+        createdAtFrom: z.number().int().safe().min(0).optional(),
+        createdAtTo: z.number().int().safe().min(0).optional(),
       })
-      .strict(),
+      .strict()
+      .refine(
+        (value) => (value.createdAtFrom === undefined) === (value.createdAtTo === undefined),
+        {
+          message: 'Search time range requires both bounds',
+        },
+      )
+      .refine(
+        (value) =>
+          value.createdAtFrom === undefined ||
+          value.createdAtTo === undefined ||
+          value.createdAtFrom <= value.createdAtTo,
+        { message: 'Search time range is invalid' },
+      ),
     raw,
   )
   const repoIds = input.repoIds ? [...new Set(input.repoIds)] : undefined
@@ -34,6 +49,9 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
     .search({
       query: input.query,
       ...(repoIds ? { repoIds } : {}),
+      ...(input.createdAtFrom === undefined
+        ? {}
+        : { createdAtFrom: input.createdAtFrom, createdAtTo: input.createdAtTo as number }),
       offset: input.offset ?? 0,
       highlightStart,
       highlightEnd,

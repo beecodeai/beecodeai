@@ -37,32 +37,63 @@ async function database() {
 describe('search documents', () => {
   it('uses stable Task and Event document identities and omits empty content', () => {
     expect(
-      taskSearchDocument({ id: 7, repoId: 3, title: '标题', description: '  描述正文  ' }),
+      taskSearchDocument({
+        id: 7,
+        repoId: 3,
+        title: '标题',
+        description: '  描述正文  ',
+        createdAt: 123,
+      }),
     ).toEqual({
       id: 'task_7',
       taskId: 7,
       repoId: 3,
+      createdAt: 123,
       kind: 'task',
       title: '标题',
       content: '描述正文',
     })
-    expect(taskSearchDocument({ id: 7, repoId: 3, title: '标题', description: '  ' })).toEqual({
+    expect(
+      taskSearchDocument({
+        id: 7,
+        repoId: 3,
+        title: '标题',
+        description: '  ',
+        createdAt: 123,
+      }),
+    ).toEqual({
       id: 'task_7',
       taskId: 7,
       repoId: 3,
+      createdAt: 123,
       kind: 'task',
       title: '标题',
     })
-    expect(eventSearchDocument({ id: 9, taskId: 7, repoId: 3, content: '  Event 正文  ' })).toEqual(
-      {
-        id: 'event_9',
+    expect(
+      eventSearchDocument({
+        id: 9,
         taskId: 7,
         repoId: 3,
-        kind: 'event',
-        content: 'Event 正文',
-      },
-    )
-    expect(eventSearchDocument({ id: 9, taskId: 7, repoId: 3, content: '   ' })).toBeNull()
+        content: '  Event 正文  ',
+        createdAt: 456,
+      }),
+    ).toEqual({
+      id: 'event_9',
+      taskId: 7,
+      repoId: 3,
+      createdAt: 456,
+      kind: 'event',
+      content: 'Event 正文',
+    })
+    expect(
+      eventSearchDocument({
+        id: 9,
+        taskId: 7,
+        repoId: 3,
+        content: '   ',
+        createdAt: 456,
+      }),
+    ).toBeNull()
   })
 })
 
