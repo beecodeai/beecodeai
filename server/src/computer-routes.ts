@@ -9,6 +9,7 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
+import { recordSessionChange } from './committed-changes.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonRegistrationSchema, registerDaemon } from './computer-registration.js'
 import { computers, sessions } from './db/schema.js'
@@ -101,9 +102,7 @@ const computerRegister: RpcHandler = async (ctx, raw) => {
 
 const computerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  const ids: number[] = []
-  let endpoint: string | null = null
-  await db(ctx).transaction(async (tx) => {
+  const result = await ctx.deps.committedChanges.transaction(db(ctx), async (tx, changes) => {
     const [computer] = await tx
       .select()
       .from(computers)
@@ -112,27 +111,27 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       .limit(1)
     if (!computer)
       throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-    if (computer.deletedAt !== null) return
-    endpoint = computer.daemonEndpoint
-    const active = await tx
-      .select({ id: sessions.id })
-      .from(sessions)
-      .where(and(eq(sessions.computerId, p.id), eq(sessions.desiredState, 'active')))
-    ids.push(...active.map((row) => row.id))
+    if (computer.deletedAt !== null) return { sessionIds: [], endpoint: null }
     const at = now()
-    if (ids.length > 0)
-      await tx
-        .update(sessions)
-        .set({
-          desiredState: 'ended',
-          desiredReason: 'computer_deleted',
-          desiredEndedAt: at,
-          updatedAt: at,
-        })
-        .where(and(eq(sessions.computerId, p.id), eq(sessions.desiredState, 'active')))
+    const ended = await tx
+      .update(sessions)
+      .set({
+        desiredState: 'ended',
+        desiredReason: 'computer_deleted',
+        desiredEndedAt: at,
+        updatedAt: at,
+      })
+      .where(and(eq(sessions.computerId, p.id), eq(sessions.desiredState, 'active')))
+      .returning()
+    for (const session of ended) recordSessionChange(changes, 'updated', session)
     await tx.update(computers).set({ deletedAt: at, updatedAt: at }).where(eq(computers.id, p.id))
+    return {
+      sessionIds: ended.map((session) => session.id),
+      endpoint: computer.daemonEndpoint,
+    }
   })
-  for (const sessionId of ids) ctx.deps.coordinator.enqueueSession(sessionId, endpoint ?? undefined)
+  for (const sessionId of result.sessionIds)
+    ctx.deps.coordinator.enqueueSession(sessionId, result.endpoint ?? undefined)
   return { deleted: true }
 }
 

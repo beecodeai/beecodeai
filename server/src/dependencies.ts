@@ -81,10 +81,8 @@ export function createServerDependencies(
   })
   const taskEvents = new TaskEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
-  const statusProjector = new StatusProjector(
-    db.orm,
-    (event) => globalEvents.publish(event),
-    (computerId, at) => computerReachability.notePersistedEvidence(computerId, at),
+  const statusProjector = new StatusProjector(db.orm, committedChanges, (computerId, at) =>
+    computerReachability.notePersistedEvidence(computerId, at),
   )
   const coordinator = new SessionCoordinator(
     db.orm,

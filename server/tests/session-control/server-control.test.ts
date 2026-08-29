@@ -435,9 +435,21 @@ describe('server session control', () => {
       id: t.id,
       changes: [{ action: 'assign_agent', agentId: 1 }],
     })
+    const session = (
+      (await rpc('session/list', { taskId: t.id })).body.items as Array<{ id: number }>
+    )[0]
+    if (!session) throw new Error('expected Session')
+    const published: unknown[] = []
+    const unsubscribe = deps.globalEvents.subscribe((event) => published.push(event))
     await rpc('computer/delete', { id: c })
     await until(() => seen.includes('/api/daemon/session/stop'))
     expect((await rpc('task/get', { id: t.id })).body.agentIds).toEqual([1])
+    expect(published).toEqual([
+      { type: 'session.updated', sessionId: session.id, taskId: Number(t.id) },
+    ])
+    await rpc('computer/delete', { id: c })
+    expect(published).toHaveLength(1)
+    unsubscribe()
     expect(seen).toContain('/api/daemon/session/stop')
   })
   it('accepts an unknown register extension and routes through the declared daemon URL', async () => {

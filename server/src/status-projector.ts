@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { type CommittedChangePublisher, recordSessionChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
 import { computers, sessions } from './db/schema.js'
 import { RpcError } from './rpc.js'
@@ -11,7 +12,6 @@ type Status =
   | 'turn_error'
   | 'ended'
   | 'failed'
-type Publish = (event: { type: 'session.updated'; sessionId: number; taskId: number }) => void
 
 export interface ComputerStatusReport {
   computerId: number
@@ -23,12 +23,12 @@ export interface ComputerStatusReport {
 export class StatusProjector {
   constructor(
     private readonly db: ServerOrm,
-    private readonly publish: Publish,
+    private readonly committedChanges: CommittedChangePublisher,
     private readonly noteEvidence: (computerId: number, at: number) => void = () => undefined,
   ) {}
 
   async applyReport(report: ComputerStatusReport): Promise<void> {
-    const result = await this.db.transaction(async (tx) => {
+    const result = await this.committedChanges.transaction(this.db, async (tx, changes) => {
       const [computer] = await tx
         .select()
         .from(computers)
@@ -51,7 +51,7 @@ export class StatusProjector {
           .update(computers)
           .set({ lastSeenAt: at })
           .where(eq(computers.id, report.computerId))
-        return { at, updated: [] }
+        return { at }
       }
 
       const found = new Set(report.sessions.map((item) => item.sessionId))
@@ -82,7 +82,6 @@ export class StatusProjector {
         nextStatus.set(row.id, row.desiredState === 'ended' ? 'ended' : 'not_running')
       }
 
-      const changed: Array<Record<string, unknown>> = []
       for (const row of center) {
         const status = nextStatus.get(row.id)
         if (!status || status === row.lastStatus) continue
@@ -91,20 +90,14 @@ export class StatusProjector {
           .set({ lastStatus: status, lastStatusAt: at, updatedAt: at })
           .where(eq(sessions.id, row.id))
           .returning()
-        if (session) changed.push(session)
+        if (session) recordSessionChange(changes, 'updated', session)
       }
       await tx
         .update(computers)
         .set({ lastReportSeq: report.reportSeq, lastSeenAt: at })
         .where(eq(computers.id, report.computerId))
-      return { at, updated: changed }
+      return { at }
     })
     this.noteEvidence(report.computerId, result.at)
-    for (const session of result.updated)
-      this.publish({
-        type: 'session.updated',
-        sessionId: Number(session.id),
-        taskId: Number(session.taskId),
-      })
   }
 }
