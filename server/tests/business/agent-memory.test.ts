@@ -196,7 +196,7 @@ describe('Server-owned Agent Memory contract', () => {
     expect(agent.body).toEqual({ affectedMemoryIds: [expect.any(Number)] })
   })
 
-  it('rejects an invalid batch without partial writes and makes same-task reinforce a no-op', async () => {
+  it('rejects an invalid batch without partial writes and returns an idempotent reinforce record', async () => {
     const added = await rpc('memory/add', { ...agentActor(), contents: ['one', 'two'] })
     const ids = added.body.affectedMemoryIds as number[]
 
@@ -214,10 +214,24 @@ describe('Server-owned Agent Memory contract', () => {
       )?.count,
     ).toBe(0)
 
-    const first = await rpc('memory/reinforce', { ...agentActor(), ids })
-    expect(first.body).toMatchObject({ affectedMemoryIds: ids })
-    const second = await rpc('memory/reinforce', { ...agentActor(), ids })
-    expect(second.body).toMatchObject({ affectedMemoryIds: [] })
+    const first = await rpc('memory/reinforce', {
+      ...agentActor(),
+      id: ids[0],
+      note: '用于验证原子失败',
+    })
+    expect(first.body).toMatchObject({
+      memoryId: ids[0],
+      taskId,
+      agentId: 1,
+      note: '用于验证原子失败',
+      createdAt: expect.any(Number),
+    })
+    const second = await rpc('memory/reinforce', {
+      ...agentActor(),
+      id: ids[0],
+      note: '用于验证原子失败',
+    })
+    expect(second.body).toEqual(first.body)
   })
 
   it('rejects mismatched Agent identity, missing Tasks, and Tasks without membership', async () => {
@@ -338,20 +352,156 @@ describe('Server-owned Agent Memory contract', () => {
     expect(afterEdit.lastUsedTaskId).toBeNull()
     expect(afterEdit.lastActivatedAt).toBeGreaterThan(10)
 
-    const first = await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
+    const first = await rpc('memory/reinforce', {
+      ...agentActor(),
+      id,
+      note: '用于验证编辑后强化',
+    })
     expect(first.response.status).toBe(200)
     const afterFirst = await target.one(
       'SELECT "lastUsedTaskId","lastActivatedAt","updatedAt" FROM "memories" WHERE "id"=$1',
       [id],
     )
-    const second = await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
-    expect(second.body).toMatchObject({ affectedMemoryIds: [] })
+    const second = await rpc('memory/reinforce', {
+      ...agentActor(),
+      id,
+      note: '用于验证编辑后强化',
+    })
+    expect(second.body).toEqual(first.body)
     expect(
       await target.one(
         'SELECT "lastUsedTaskId","lastActivatedAt","updatedAt" FROM "memories" WHERE "id"=$1',
         [id],
       ),
     ).toEqual(afterFirst)
+  })
+
+  it('requires a nonblank reinforce Note and enforces the 15-token boundary', async () => {
+    const id = await insertMemory({
+      content: 'agent memory',
+      lastActivatedAt: 10,
+      maintainedBy: 'agent',
+    })
+
+    expect((await rpc('memory/reinforce', { ...agentActor(), id })).response.status).toBe(400)
+    expectRpcError(
+      await rpc('memory/reinforce', { ...agentActor(), id, note: '   ' }),
+      'InvalidParams',
+      '不能为空',
+    )
+    expect(
+      (await rpc('memory/reinforce', { ...agentActor(), id, note: 'a'.repeat(60) })).response
+        .status,
+    ).toBe(200)
+
+    const secondId = await insertMemory({
+      content: 'second agent memory',
+      lastActivatedAt: 9,
+      maintainedBy: 'agent',
+    })
+    expectRpcError(
+      await rpc('memory/reinforce', { ...agentActor(), id: secondId, note: 'a'.repeat(61) }),
+      'InvalidParams',
+      '15 tokens',
+    )
+
+    const cjkId = await insertMemory({
+      content: 'cjk agent memory',
+      lastActivatedAt: 8,
+      maintainedBy: 'agent',
+    })
+    expect(
+      (await rpc('memory/reinforce', { ...agentActor(), id: cjkId, note: '好'.repeat(20) }))
+        .response.status,
+    ).toBe(200)
+    const mixedId = await insertMemory({
+      content: 'mixed agent memory',
+      lastActivatedAt: 7,
+      maintainedBy: 'agent',
+    })
+    expectRpcError(
+      await rpc('memory/reinforce', {
+        ...agentActor(),
+        id: mixedId,
+        note: `${'好'.repeat(19)}abcd`,
+      }),
+      'InvalidParams',
+      '15 tokens',
+    )
+  })
+
+  it('conflicts on a different same-task Note and preserves legacy nullable reinforce rows', async () => {
+    const id = await insertMemory({
+      content: 'agent memory',
+      lastActivatedAt: 10,
+      maintainedBy: 'agent',
+    })
+    const first = await rpc('memory/reinforce', { ...agentActor(), id, note: '首次实际用途' })
+    const conflict = await rpc('memory/reinforce', { ...agentActor(), id, note: '不同实际用途' })
+    expect(conflict.response.status).toBe(409)
+    expect(conflict.body).toMatchObject({
+      code: 'ObjectAlreadyExists',
+      data: { existing: first.body },
+    })
+
+    const legacyId = await insertMemory({
+      content: 'legacy memory',
+      lastActivatedAt: 9,
+      maintainedBy: 'agent',
+    })
+    await target.client.query(
+      'INSERT INTO "memoryReinforces" ("memoryId","taskId","agentId","note","createdAt") VALUES ($1,$2,NULL,NULL,$3)',
+      [legacyId, taskId, 1],
+    )
+    const legacyConflict = await rpc('memory/reinforce', {
+      ...agentActor(),
+      id: legacyId,
+      note: '补充历史用途',
+    })
+    expect(legacyConflict.response.status).toBe(409)
+    expect(legacyConflict.body).toMatchObject({
+      code: 'ObjectAlreadyExists',
+      data: {
+        existing: { memoryId: legacyId, taskId, agentId: null, note: null, createdAt: 1 },
+      },
+    })
+  })
+
+  it('projects only the latest five valid Notes and counts rendered Notes in packing', async () => {
+    const almostFullId = await insertMemory({
+      content: 'a'.repeat(63_940),
+      lastActivatedAt: 300,
+      maintainedBy: 'agent',
+    })
+    const laterId = await insertMemory({ content: 'last', lastActivatedAt: 100 })
+    for (let index = 0; index < 6; index += 1) {
+      await target.client.query(
+        'INSERT INTO "memoryReinforces" ("memoryId","taskId","agentId","note","createdAt") VALUES ($1,$2,1,$3,$4)',
+        [almostFullId, taskId + index + 1, `note-${index}`, 10],
+      )
+    }
+    await target.client.query(
+      'INSERT INTO "memoryReinforces" ("memoryId","taskId","agentId","note","createdAt") VALUES ($1,$2,NULL,NULL,$3)',
+      [almostFullId, taskId + 20, 100],
+    )
+
+    const listed = await rpc('memory/list', humanProjection())
+    expect(listed.body).toMatchObject({
+      items: [
+        expect.objectContaining({
+          id: almostFullId,
+          status: 'overflow',
+          reinforceNotes: [
+            expect.objectContaining({ note: 'note-5' }),
+            expect.objectContaining({ note: 'note-4' }),
+            expect.objectContaining({ note: 'note-3' }),
+            expect.objectContaining({ note: 'note-2' }),
+            expect.objectContaining({ note: 'note-1' }),
+          ],
+        }),
+        expect.objectContaining({ id: laterId, status: 'active' }),
+      ],
+    })
   })
 
   it('rejects blank batch content, duplicate IDs, and cross-Agent IDs with zero partial writes', async () => {

@@ -40,6 +40,7 @@ export function MemoryCard({
       <CardContent className="p-4">
         <MemoryMeta memory={memory} />
         <MemoryContent memory={memory} />
+        <MemoryReinforceNotes memory={memory} />
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" size="sm" disabled={busy} onClick={onEdit}>
             <Pencil size={15} className="mr-1" /> 编辑
@@ -50,6 +51,24 @@ export function MemoryCard({
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+function MemoryReinforceNotes({ memory }: { memory: AgentMemoryView }) {
+  const agents = useAgentStore((state) => state.agents)
+  if (memory.reinforceNotes.length === 0) return null
+  return (
+    <div className="mt-3 space-y-2 border-l-2 border-primary/25 pl-3">
+      {memory.reinforceNotes.map((note) => (
+        <div key={`${note.agentId}-${note.createdAt}-${note.note}`}>
+          <p className="whitespace-pre-wrap break-words text-sm leading-5">{note.note}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {agents.find((agent) => agent.id === note.agentId)?.name ?? '已删除 Agent'} ·{' '}
+            {formatMemoryActivity(note.createdAt)}
+          </p>
+        </div>
+      ))}
+    </div>
   )
 }
 

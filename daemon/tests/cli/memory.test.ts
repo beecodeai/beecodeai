@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatMemoryListXml,
   formatMemoryMutationXml,
+  formatMemoryReinforceXml,
   parseMemoryIds,
 } from '../../src/cli/commands/memory.js'
 import { runWithJsonResponse } from './run-cli-test-helpers'
@@ -12,6 +13,17 @@ describe('memory CLI', () => {
     expect(() => parseMemoryIds('12,12')).toThrow(/重复/)
     expect(formatMemoryMutationXml({ affectedMemoryIds: [2, 3] })).toBe(
       '<memory_mutation affectedMemoryIds="2,3" />',
+    )
+    expect(
+      formatMemoryReinforceXml({
+        memoryId: 12,
+        taskId: 1019,
+        agentId: 529838,
+        note: '查 <config> 再选',
+        createdAt: 100,
+      }),
+    ).toBe(
+      '<memory_reinforce memoryId="12" taskId="1019" agentId="529838" createdAt="100">\n  查 &lt;config&gt; 再选\n</memory_reinforce>',
     )
     expect(formatMemoryListXml({ effectiveContexts: {}, items: [] })).toContain('<memory_list>')
     expect(
@@ -28,28 +40,11 @@ describe('memory CLI', () => {
             status: 'active',
             rank: 1,
             contentTokens: 3,
+            reinforceNotes: [{ note: '在配置选择时有效', agentId: 529838, createdAt: 99 }],
           },
         ],
       }),
-    ).toContain('<memory_scope scope="agent" capacityTokens="16000" usedTokens="7">')
-    expect(
-      formatMemoryListXml({
-        effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7 } },
-        items: [
-          {
-            id: 12,
-            scope: 'agent',
-            content: '稳定认知',
-            maintainedBy: 'agent',
-            usedTaskCount: 2,
-            lastActivatedAt: 100,
-            status: 'active',
-            rank: 1,
-            contentTokens: 3,
-          },
-        ],
-      }),
-    ).toContain('contentTokens="3"')
+    ).toContain('<reinforce agentId="529838" createdAt="99">在配置选择时有效</reinforce>')
   })
 
   it.each([
@@ -75,9 +70,15 @@ describe('memory CLI', () => {
       },
     ],
     [
-      ['memory', 'reinforce', '--id', '1', '--id', '2,3'],
+      ['memory', 'reinforce', '--id', '1', '--note', '实际用于定位配置'],
       'memory/reinforce',
-      { authorType: 'agent', authorId: 529838, authorTaskId: 1019, ids: [1, 2, 3] },
+      {
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1019,
+        id: 1,
+        note: '实际用于定位配置',
+      },
     ],
     [
       ['memory', 'edit', '--id', '2', '--scope', 'repo'],
@@ -91,11 +92,25 @@ describe('memory CLI', () => {
     ],
   ] as const)('routes %j with its actor and parameters', async (argv, method, body) => {
     const response =
-      method === 'memory/list' ? { effectiveContexts: {}, items: [] } : { affectedMemoryIds: [1] }
+      method === 'memory/list'
+        ? { effectiveContexts: {}, items: [] }
+        : method === 'memory/reinforce'
+          ? { memoryId: 1, taskId: 1019, agentId: 529838, note: '实际用于定位配置', createdAt: 1 }
+          : { affectedMemoryIds: [1] }
     const { result, requests } = await runWithJsonResponse([...argv], response)
 
     expect(result.exitCode).toBe(0)
     expect(requests[0].request.url).toBe(`https://server.example.test/control/api/${method}`)
     expect(requests[0].body).toEqual(body)
+  })
+
+  it.each([
+    ['memory', 'reinforce', '--id', '1'],
+    ['memory', 'reinforce', '--id', '1,2', '--note', '实际用于定位配置'],
+  ])('rejects invalid single reinforce arguments: %j', async (...argv) => {
+    const { result, requests } = await runWithJsonResponse(argv, {})
+
+    expect(result.exitCode).toBe(1)
+    expect(requests).toEqual([])
   })
 })

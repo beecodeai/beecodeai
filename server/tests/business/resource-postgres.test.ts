@@ -179,15 +179,27 @@ it('persists and projects Agent Memory through PostgreSQL transactions', async (
     { content: 'remember native PostgreSQL', scope: 'agent', status: 'active' },
   ])
   expect(
-    await memory.reinforceAgentMemories(database.orm, {
+    await memory.reinforceAgentMemory(database.orm, {
       actor,
-      ids: added.affected_memory_ids,
+      id: added.affected_memory_ids[0]!,
+      note: '用于原生 PostgreSQL 验证',
     }),
-  ).toEqual({ affected_memory_ids: added.affected_memory_ids })
+  ).toMatchObject({
+    memory_id: added.affected_memory_ids[0],
+    task_id: task!.id,
+    agent_id: agent.id,
+    note: '用于原生 PostgreSQL 验证',
+  })
   expect(
-    await memory.reinforceAgentMemories(database.orm, {
+    await memory.reinforceAgentMemory(database.orm, {
       actor,
-      ids: added.affected_memory_ids,
+      id: added.affected_memory_ids[0]!,
+      note: '用于原生 PostgreSQL 验证',
     }),
-  ).toEqual({ affected_memory_ids: [] })
+  ).toMatchObject({
+    memory_id: added.affected_memory_ids[0],
+    task_id: task!.id,
+    agent_id: agent.id,
+    note: '用于原生 PostgreSQL 验证',
+  })
 })

@@ -22,6 +22,7 @@ export interface AgentMemoryView extends AgentMemoryResponse {
   status: AgentMemoryStatus
   rank: number | null
   contentTokens: number
+  reinforceNotes: Array<{ note: string; agentId: number; createdAt: number }>
 }
 export interface MemoryEffectiveContext {
   capacityTokens: number

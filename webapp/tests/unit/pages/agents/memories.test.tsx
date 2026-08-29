@@ -44,6 +44,7 @@ function memory(overrides: Partial<AgentMemoryView>): AgentMemoryView {
     status: 'active',
     rank: 1,
     contentTokens: 7,
+    reinforceNotes: [],
     ...overrides,
   }
 }
@@ -51,7 +52,9 @@ function memory(overrides: Partial<AgentMemoryView>): AgentMemoryView {
 const state: AgentMemoryState = {
   effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7 } },
   items: [
-    memory({}),
+    memory({
+      reinforceNotes: [{ note: '用于评审时保持回答简洁', agentId: 5, createdAt: 7_200_090 }],
+    }),
     memory({
       id: 2,
       content: 'Old experimental lesson',
@@ -63,6 +66,7 @@ const state: AgentMemoryState = {
       status: 'overflow',
       rank: 2,
       contentTokens: 6,
+      reinforceNotes: [{ note: '用于旧实验对照', agentId: 999, createdAt: 90 }],
     }),
     memory({
       id: 3,
@@ -169,6 +173,10 @@ describe('AgentMemories', () => {
     expect(screen.getAllByText('用于 2 个任务')).toHaveLength(2)
     expect(screen.getByText('Human 管理')).toBeInTheDocument()
     expect(screen.getByText('Agent 学习')).toBeInTheDocument()
+    expect(screen.getByText('用于评审时保持回答简洁')).toBeInTheDocument()
+    expect(screen.getByText(/Builder Agent/)).toBeInTheDocument()
+    expect(screen.getByText('用于旧实验对照')).toBeInTheDocument()
+    expect(screen.getByText(/已删除 Agent/)).toBeInTheDocument()
     expect(screen.queryByText('Obsolete preference')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /已忘记（可恢复）1/ }))

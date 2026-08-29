@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { AgentMemoryStateSchema } from '../../src/schemas/wire-outbound/memories'
+import {
+  AgentMemoryReinforceRecordSchema,
+  AgentMemoryStateSchema,
+} from '../../src/schemas/wire-outbound/memories'
 
 const item = {
   id: 1,
@@ -19,6 +22,7 @@ const item = {
   status: 'active' as const,
   rank: 1,
   contentTokens: 3,
+  reinforceNotes: [{ note: '用于确认稳定配置', agentId: 1, createdAt: 2 }],
 }
 
 describe('AgentMemoryStateSchema', () => {
@@ -41,5 +45,23 @@ describe('AgentMemoryStateSchema', () => {
         items: [{ ...item, contentTokens: undefined, contentChars: 4 }],
       }),
     ).toThrow()
+  })
+
+  it('accepts the canonical single reinforce record', () => {
+    expect(
+      AgentMemoryReinforceRecordSchema.parse({
+        memoryId: 1,
+        taskId: 2,
+        agentId: 3,
+        note: '用于确认稳定配置',
+        createdAt: 4,
+      }),
+    ).toEqual({
+      memoryId: 1,
+      taskId: 2,
+      agentId: 3,
+      note: '用于确认稳定配置',
+      createdAt: 4,
+    })
   })
 })

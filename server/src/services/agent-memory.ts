@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { agents, memories, memoryReinforces, repos, tasks } from '../db/schema.js'
 import { RpcError } from '../errors.js'
@@ -8,6 +8,13 @@ export const AGENT_MEMORY_CAPACITY_TOKENS = 16_000
 export type MemoryScope = 'agent' | 'repo'
 export type AgentMemoryMaintainer = 'human' | 'agent'
 export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
+export const MEMORY_REINFORCE_NOTE_MAX_TOKENS = 15
+
+export interface MemoryReinforceNote {
+  note: string
+  agent_id: number
+  created_at: number
+}
 
 export interface AgentMemory {
   id: number
@@ -29,6 +36,7 @@ export interface AgentMemoryView extends AgentMemory {
   status: AgentMemoryStatus
   rank: number | null
   content_tokens: number
+  reinforce_notes: MemoryReinforceNote[]
 }
 export interface MemoryEffectiveContext {
   capacity_tokens: number
@@ -40,6 +48,13 @@ export interface AgentMemoryState {
 }
 export interface AgentMemoryMutationResult {
   affected_memory_ids: number[]
+}
+export interface AgentMemoryReinforceRecord {
+  memory_id: number
+  task_id: number
+  agent_id: number
+  note: string
+  created_at: number
 }
 export interface AgentMemoryActor {
   author_type: 'human' | 'agent'
@@ -60,6 +75,7 @@ interface MutationInput {
   now?: number
 }
 type MemoryDbRow = typeof memories.$inferSelect
+type MemoryReinforceDbRow = typeof memoryReinforces.$inferSelect
 type Transaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
 type Db = ServerOrm | Transaction
 interface AgentTaskContext {
@@ -120,6 +136,14 @@ async function agentTaskContext(
 
 function validateContent(content: string): void {
   if (content.trim().length === 0) throw new RpcError('InvalidParams', 'Memory 内容不能为空')
+}
+function validateReinforceNote(note: string): void {
+  if (note.trim().length === 0) throw new RpcError('InvalidParams', 'Reinforce Note 不能为空')
+  if (estimateTokens(note) > MEMORY_REINFORCE_NOTE_MAX_TOKENS)
+    throw new RpcError(
+      'InvalidParams',
+      `Reinforce Note 不能超过 ${MEMORY_REINFORCE_NOTE_MAX_TOKENS} tokens`,
+    )
 }
 function validateIds(ids: readonly number[]): void {
   if (ids.length === 0) throw new RpcError('InvalidParams', 'Memory ID 不能为空')
@@ -214,9 +238,50 @@ async function readPool(db: Db, scope: MemoryScope, ownerId: number) {
   return rows.map(toMemory)
 }
 
+async function readRecentReinforceNotes(
+  db: Db,
+  memoryIds: readonly number[],
+): Promise<Map<number, MemoryReinforceNote[]>> {
+  const notesByMemoryId = new Map<number, MemoryReinforceNote[]>()
+  if (memoryIds.length === 0) return notesByMemoryId
+  const rows = await db
+    .select({
+      memoryId: memoryReinforces.memoryId,
+      taskId: memoryReinforces.taskId,
+      agentId: memoryReinforces.agentId,
+      note: memoryReinforces.note,
+      createdAt: memoryReinforces.createdAt,
+    })
+    .from(memoryReinforces)
+    .where(
+      and(
+        inArray(memoryReinforces.memoryId, [...memoryIds]),
+        isNotNull(memoryReinforces.agentId),
+        isNotNull(memoryReinforces.note),
+      ),
+    )
+    .orderBy(desc(memoryReinforces.createdAt), desc(memoryReinforces.taskId))
+  for (const row of rows) {
+    if (row.agentId === null || row.note === null) continue
+    const notes = notesByMemoryId.get(row.memoryId) ?? []
+    if (notes.length >= 5) continue
+    notes.push({ note: row.note, agent_id: row.agentId, created_at: row.createdAt })
+    notesByMemoryId.set(row.memoryId, notes)
+  }
+  return notesByMemoryId
+}
+
+function memoryPayload(content: string, notes: readonly MemoryReinforceNote[]): string {
+  return [
+    escapeXml(content),
+    ...notes.map((note) => `<reinforce>${escapeXml(note.note)}</reinforce>`),
+  ].join('\n')
+}
+
 export function buildMemoryPoolState(
   memoryRows: readonly AgentMemory[],
   includeForgotten = false,
+  notesByMemoryId: ReadonlyMap<number, readonly MemoryReinforceNote[]> = new Map(),
 ): { context: MemoryEffectiveContext; memories: AgentMemoryView[] } {
   const current = memoryRows
     .filter((memory) => memory.deleted_at === null)
@@ -224,17 +289,20 @@ export function buildMemoryPoolState(
   let remaining = AGENT_MEMORY_CAPACITY_TOKENS
   let usedTokens = 0
   const views = current.map<AgentMemoryView>((memory, index) => {
+    const reinforceNotes = [...(notesByMemoryId.get(memory.id) ?? [])]
     const contentTokens = estimateTokens(memory.content)
-    const fits = contentTokens <= remaining
+    const payloadTokens = estimateTokens(memoryPayload(memory.content, reinforceNotes))
+    const fits = payloadTokens <= remaining
     if (fits) {
-      remaining -= contentTokens
-      usedTokens += contentTokens
+      remaining -= payloadTokens
+      usedTokens += payloadTokens
     }
     return {
       ...memory,
       status: fits ? 'active' : 'overflow',
       rank: index + 1,
       content_tokens: contentTokens,
+      reinforce_notes: reinforceNotes,
     }
   })
   if (includeForgotten)
@@ -247,6 +315,7 @@ export function buildMemoryPoolState(
           status: 'forgotten' as const,
           rank: null,
           content_tokens: estimateTokens(memory.content),
+          reinforce_notes: [...(notesByMemoryId.get(memory.id) ?? [])],
         })),
     )
   return {
@@ -267,9 +336,14 @@ export async function listAgentMemoryState(
   for (const scope of owners.scopes) {
     const ownerId = scope === 'agent' ? owners.agentId : owners.repoId
     if (!ownerId) throw new Error(`Memory ${scope} owner 缺失`)
+    const memories = await readPool(db, scope, ownerId)
     const pool = buildMemoryPoolState(
-      await readPool(db, scope, ownerId),
+      memories,
       input.includeForgotten ?? false,
+      await readRecentReinforceNotes(
+        db,
+        memories.map((memory) => memory.id),
+      ),
     )
     state.effective_contexts[scope] = pool.context
     state.memories.push(...pool.memories)
@@ -349,25 +423,54 @@ export async function addAgentMemories(
   })
 }
 
-export async function reinforceAgentMemories(
+function reinforceRecord(row: MemoryReinforceDbRow): AgentMemoryReinforceRecord | null {
+  if (row.agentId === null || row.note === null) return null
+  return {
+    memory_id: row.memoryId,
+    task_id: row.taskId,
+    agent_id: row.agentId,
+    note: row.note,
+    created_at: row.createdAt,
+  }
+}
+
+function reinforceConflict(row: MemoryReinforceDbRow): RpcError {
+  return new RpcError('ObjectAlreadyExists', '当前 Task 已 reinforce 这条 Memory', {
+    existing: {
+      memoryId: row.memoryId,
+      taskId: row.taskId,
+      agentId: row.agentId,
+      note: row.note,
+      createdAt: row.createdAt,
+    },
+  })
+}
+
+export async function reinforceAgentMemory(
   db: ServerOrm,
-  input: MutationInput & { ids: number[] },
-): Promise<AgentMemoryMutationResult> {
+  input: MutationInput & { id: number; note: string },
+): Promise<AgentMemoryReinforceRecord> {
+  validateReinforceNote(input.note)
   return db.transaction(async (tx) => {
-    const rows = await loadByIds(tx, input.ids)
-    if (rows.some((row) => row.deletedAt !== null))
+    const [memory] = await loadByIds(tx, [input.id])
+    if (!memory) throw new Error(`Memory ${input.id} 查询结果缺失`)
+    if (memory.deletedAt !== null)
       throw new RpcError('InvalidParams', '已忘记的 Memory 不能 reinforce')
-    const task = await authorizeRows(tx, input.actor, rows, 'reinforce')
+    const task = await authorizeRows(tx, input.actor, [memory], 'reinforce')
     if (!task) throw new RpcError('InvalidParams', '此操作只能由 Agent 执行')
     const now = input.now ?? Date.now()
-    const affected: number[] = []
-    for (const row of rows) {
-      const inserted = await tx
-        .insert(memoryReinforces)
-        .values({ memoryId: row.id, taskId: task.taskId, createdAt: now })
-        .onConflictDoNothing()
-        .returning({ memoryId: memoryReinforces.memoryId })
-      if (inserted.length === 0) continue
+    const [inserted] = await tx
+      .insert(memoryReinforces)
+      .values({
+        memoryId: memory.id,
+        taskId: task.taskId,
+        agentId: task.agentId,
+        note: input.note,
+        createdAt: now,
+      })
+      .onConflictDoNothing()
+      .returning()
+    if (inserted) {
       await tx
         .update(memories)
         .set({
@@ -376,10 +479,22 @@ export async function reinforceAgentMemories(
           lastActivatedAt: now,
           updatedAt: now,
         })
-        .where(eq(memories.id, row.id))
-      affected.push(row.id)
+        .where(eq(memories.id, memory.id))
+      const record = reinforceRecord(inserted)
+      if (!record) throw new Error('新建 Memory reinforce 缺少 Note 或 Agent 归因')
+      return record
     }
-    return { affected_memory_ids: affected }
+    const [existing] = await tx
+      .select()
+      .from(memoryReinforces)
+      .where(
+        and(eq(memoryReinforces.memoryId, memory.id), eq(memoryReinforces.taskId, task.taskId)),
+      )
+      .limit(1)
+    if (!existing) throw new Error('Memory reinforce 冲突后记录缺失')
+    const record = reinforceRecord(existing)
+    if (record && record.note === input.note) return record
+    throw reinforceConflict(existing)
   })
 }
 
@@ -514,7 +629,7 @@ export function renderEffectiveAgentMemory(memories: readonly AgentMemoryView[])
       .sort((a, b) => a.id - b.id)
     if (active.length === 0) continue
     const rendered = active.map((memory) => {
-      const content = escapeXml(memory.content)
+      const content = memoryPayload(memory.content, memory.reinforce_notes)
         .split('\n')
         .map((line) => `    ${line}`)
         .join('\n')
