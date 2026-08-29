@@ -137,10 +137,22 @@ async function rpc(method: string, params: unknown = {}, sessionContext?: string
 
 describe('task/search', () => {
   it('hydrates current Task facts, keeps formatted stale text, and returns the next offset', async () => {
-    const result = await rpc('task/search', { query: '  中文  ', repoIds: [1, 1], offset: 10 })
+    const result = await rpc('task/search', {
+      query: '  中文  ',
+      repoIds: [1, 1],
+      offset: 10,
+      createdAtFrom: 100,
+      createdAtTo: 200,
+    })
 
     expect(result.response.status).toBe(200)
-    expect(searched).toMatchObject({ query: '中文', repoIds: [1], offset: 10 })
+    expect(searched).toMatchObject({
+      query: '中文',
+      repoIds: [1],
+      offset: 10,
+      createdAtFrom: 100,
+      createdAtTo: 200,
+    })
     expect(result.body).toEqual({
       items: [
         {
@@ -176,6 +188,40 @@ describe('task/search', () => {
   it('rejects empty and overlong queries', async () => {
     expect((await rpc('task/search', { query: '   ' })).response.status).toBe(400)
     expect((await rpc('task/search', { query: 'x'.repeat(101) })).response.status).toBe(400)
+  })
+
+  it('requires a complete ordered time range', async () => {
+    expect((await rpc('task/search', { query: '中文', createdAtFrom: 100 })).response.status).toBe(
+      400,
+    )
+    expect(
+      (
+        await rpc('task/search', {
+          query: '中文',
+          createdAtFrom: 200,
+          createdAtTo: 100,
+        })
+      ).response.status,
+    ).toBe(400)
+    expect(
+      (
+        await rpc('task/search', {
+          query: '中文',
+          createdAtFrom: -1,
+          createdAtTo: 100,
+        })
+      ).response.status,
+    ).toBe(400)
+    expect(
+      (
+        await rpc('task/search', {
+          query: '中文',
+          createdAtFrom: 100,
+          createdAtTo: Number.MAX_SAFE_INTEGER + 1,
+        })
+      ).response.status,
+    ).toBe(400)
+    expect(searched).toBeUndefined()
   })
 })
 

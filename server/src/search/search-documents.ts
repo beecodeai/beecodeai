@@ -2,6 +2,7 @@ export type TaskSearchDocument = {
   id: string
   taskId: number
   repoId: number
+  createdAt: number
   kind: 'task'
   title: string
   content?: string
@@ -11,6 +12,7 @@ export type EventSearchDocument = {
   id: string
   taskId: number
   repoId: number
+  createdAt: number
   kind: 'event'
   content: string
 }
@@ -22,12 +24,14 @@ export function taskSearchDocument(input: {
   repoId: number
   title: string
   description: string
+  createdAt: number
 }): TaskSearchDocument {
   const content = input.description.trim()
   return {
     id: `task_${input.id}`,
     taskId: input.id,
     repoId: input.repoId,
+    createdAt: input.createdAt,
     kind: 'task',
     title: input.title,
     ...(content ? { content } : {}),
@@ -39,6 +43,7 @@ export function eventSearchDocument(input: {
   taskId: number
   repoId: number
   content: string | null
+  createdAt: number
 }): EventSearchDocument | null {
   const content = input.content?.trim() ?? ''
   if (!content) return null
@@ -46,6 +51,7 @@ export function eventSearchDocument(input: {
     id: `event_${input.id}`,
     taskId: input.taskId,
     repoId: input.repoId,
+    createdAt: input.createdAt,
     kind: 'event',
     content,
   }

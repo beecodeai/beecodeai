@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { TaskSearchItem, TaskSearchRequest } from '@/lib/schemas/search-api'
+import { ALL_TIME_FILTER, type SearchTimeFilter } from '@/lib/search-time-filter'
 import { getClient } from '@/services/agent-client'
 
 interface SearchState {
@@ -8,6 +9,7 @@ interface SearchState {
   submittedQuery: string
   repoIds: number[]
   scopeLabel: string
+  timeFilter: SearchTimeFilter
   items: TaskSearchItem[]
   nextOffset: number | null
   loading: boolean
@@ -17,7 +19,11 @@ interface SearchState {
   scrollTop: number
   initializeScope: (repoIds: number[], scopeLabel: string) => void
   setDraftQuery: (query: string) => void
-  applyScope: (repoIds: number[], scopeLabel: string) => Promise<void>
+  applyFilters: (
+    repoIds: number[],
+    scopeLabel: string,
+    timeFilter: SearchTimeFilter,
+  ) => Promise<void>
   submit: () => Promise<void>
   loadMore: () => Promise<void>
   setScrollTop: (scrollTop: number) => void
@@ -30,6 +36,7 @@ const initialState = {
   submittedQuery: '',
   repoIds: [] as number[],
   scopeLabel: '',
+  timeFilter: ALL_TIME_FILTER,
   items: [] as TaskSearchItem[],
   nextOffset: null as number | null,
   loading: false,
@@ -61,7 +68,11 @@ export const useSearchStore = create<SearchState>()((set, get) => {
     return client.task.search(params)
   }
 
-  async function submitQuery(query: string, repoIds: number[]): Promise<void> {
+  async function submitQuery(
+    query: string,
+    repoIds: number[],
+    timeFilter: SearchTimeFilter,
+  ): Promise<void> {
     const normalizedQuery = query.trim()
     if (!normalizedQuery) return
     const requestId = ++latestRequestId
@@ -76,7 +87,16 @@ export const useSearchStore = create<SearchState>()((set, get) => {
       scrollTop: 0,
     })
     try {
-      const result = await request({ query: normalizedQuery, repoIds })
+      const result = await request({
+        query: normalizedQuery,
+        repoIds,
+        ...(timeFilter.kind === 'all'
+          ? {}
+          : {
+              createdAtFrom: timeFilter.createdAtFrom,
+              createdAtTo: timeFilter.createdAtTo,
+            }),
+      })
       if (requestId !== latestRequestId) return
       set({ items: result.items, nextOffset: result.nextOffset, loading: false })
     } catch (error) {
@@ -92,20 +112,30 @@ export const useSearchStore = create<SearchState>()((set, get) => {
       set({ initialized: true, repoIds: uniqueIds(repoIds), scopeLabel })
     },
     setDraftQuery: (draftQuery) => set({ draftQuery }),
-    applyScope: async (repoIds, scopeLabel) => {
+    applyFilters: async (repoIds, scopeLabel, timeFilter) => {
       const normalizedRepoIds = uniqueIds(repoIds)
-      set({ repoIds: normalizedRepoIds, scopeLabel })
+      set({ repoIds: normalizedRepoIds, scopeLabel, timeFilter })
       const query = get().submittedQuery
-      if (query) await submitQuery(query, normalizedRepoIds)
+      if (query) await submitQuery(query, normalizedRepoIds, timeFilter)
     },
-    submit: async () => submitQuery(get().draftQuery, get().repoIds),
+    submit: async () => submitQuery(get().draftQuery, get().repoIds, get().timeFilter),
     loadMore: async () => {
-      const { submittedQuery, repoIds, nextOffset, loadingMore } = get()
+      const { submittedQuery, repoIds, timeFilter, nextOffset, loadingMore } = get()
       if (!submittedQuery || nextOffset === null || loadingMore) return
       const requestId = ++latestRequestId
       set({ loadingMore: true, loadMoreError: null })
       try {
-        const result = await request({ query: submittedQuery, repoIds, offset: nextOffset })
+        const result = await request({
+          query: submittedQuery,
+          repoIds,
+          ...(timeFilter.kind === 'all'
+            ? {}
+            : {
+                createdAtFrom: timeFilter.createdAtFrom,
+                createdAtTo: timeFilter.createdAtTo,
+              }),
+          offset: nextOffset,
+        })
         if (requestId !== latestRequestId) return
         set((state) => ({
           items: appendUnique(state.items, result.items),

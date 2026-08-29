@@ -9,6 +9,8 @@ type TaskResponse = {
   error?: { code?: string; message?: string }
 }
 
+type TasksResponse = { results?: TaskResponse[] }
+
 export type MeilisearchHit = {
   taskId: number
   repoId: number
@@ -43,13 +45,21 @@ export class MeilisearchClient {
   async search(input: {
     query: string
     repoIds?: number[]
+    createdAtFrom?: number
+    createdAtTo?: number
     offset: number
     highlightStart: string
     highlightEnd: string
   }): Promise<MeilisearchSearchResult> {
+    const filters = [
+      ...(input.repoIds ? [`repoId IN [${input.repoIds.join(', ')}]`] : []),
+      ...(input.createdAtFrom === undefined
+        ? []
+        : [`createdAt >= ${input.createdAtFrom}`, `createdAt <= ${input.createdAtTo}`]),
+    ]
     const body = {
       q: input.query,
-      ...(input.repoIds ? { filter: `repoId IN [${input.repoIds.join(', ')}]` } : {}),
+      ...(filters.length > 0 ? { filter: filters.join(' AND ') } : {}),
       offset: input.offset,
       limit: 10,
       matchingStrategy: 'all',
@@ -70,10 +80,42 @@ export class MeilisearchClient {
 
   async addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number> {
     if (documents.length === 0) return 0
-    return this.runTask(`/indexes/${encodeURIComponent(indexUid)}/documents`, {
+    const taskUid = await this.enqueueDocuments(indexUid, documents)
+    await this.waitTasks([taskUid])
+    return taskUid
+  }
+
+  async enqueueDocuments(indexUid: string, documents: SearchDocument[]): Promise<number> {
+    if (documents.length === 0) return 0
+    return this.enqueueTask(`/indexes/${encodeURIComponent(indexUid)}/documents`, {
       method: 'POST',
       body: JSON.stringify(documents),
     })
+  }
+
+  async waitTasks(taskUids: number[]): Promise<void> {
+    if (taskUids.length === 0) return
+    const unique = [...new Set(taskUids)]
+    const deadline = Date.now() + (this.options.taskTimeoutMs ?? this.options.timeoutMs)
+    while (true) {
+      const tasks = await this.request<TasksResponse>(
+        `/tasks?uids=${unique.join(',')}&limit=${unique.length}`,
+        { method: 'GET' },
+      )
+      const results = tasks.results ?? []
+      const failed = results.find((task) => task.status === 'failed')
+      if (failed)
+        throw new MeilisearchError(
+          failed.error?.code ?? 'task_failed',
+          failed.error?.message ?? 'Meilisearch task failed',
+          true,
+        )
+      if (results.length === unique.length && results.every((task) => task.status === 'succeeded'))
+        return
+      if (Date.now() >= deadline)
+        throw new MeilisearchError('task_timeout', 'Meilisearch task timed out')
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
   }
 
   async createIndex(indexUid: string): Promise<number> {
@@ -88,7 +130,7 @@ export class MeilisearchClient {
       method: 'PATCH',
       body: JSON.stringify({
         searchableAttributes: ['title', 'content'],
-        filterableAttributes: ['repoId'],
+        filterableAttributes: ['repoId', 'createdAt'],
         distinctAttribute: 'taskId',
         pagination: { maxTotalHits: 5_000 },
         typoTolerance: { disableOnNumbers: true },
@@ -131,24 +173,16 @@ export class MeilisearchClient {
   }
 
   private async runTask(path: string, init: RequestInit): Promise<number> {
+    const taskUid = await this.enqueueTask(path, init)
+    await this.waitTasks([taskUid])
+    return taskUid
+  }
+
+  private async enqueueTask(path: string, init: RequestInit): Promise<number> {
     const queued = await this.request<TaskResponse>(path, init)
     if (!Number.isInteger(queued.taskUid))
       throw new MeilisearchError('invalid_task', 'Missing task UID')
-    const taskUid = queued.taskUid as number
-    const deadline = Date.now() + (this.options.taskTimeoutMs ?? this.options.timeoutMs)
-    while (true) {
-      const task = await this.request<TaskResponse>(`/tasks/${taskUid}`, { method: 'GET' })
-      if (task.status === 'succeeded') return taskUid
-      if (task.status === 'failed')
-        throw new MeilisearchError(
-          task.error?.code ?? 'task_failed',
-          task.error?.message ?? 'Meilisearch task failed',
-          true,
-        )
-      if (Date.now() >= deadline)
-        throw new MeilisearchError('task_timeout', 'Meilisearch task timed out')
-      await new Promise((resolve) => setTimeout(resolve, 10))
-    }
+    return queued.taskUid as number
   }
 
   private async request<T = unknown>(path: string, init: RequestInit): Promise<T> {

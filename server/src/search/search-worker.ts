@@ -90,6 +90,7 @@ export class SearchOutboxWorker {
               repoId: tasks.repoId,
               title: tasks.title,
               description: tasks.description,
+              createdAt: tasks.createdAt,
             })
             .from(tasks)
             .innerJoin(repos, eq(repos.id, tasks.repoId))
@@ -103,6 +104,7 @@ export class SearchOutboxWorker {
               taskId: taskEvents.taskId,
               repoId: tasks.repoId,
               content: taskEvents.content,
+              createdAt: taskEvents.createdAt,
             })
             .from(taskEvents)
             .innerJoin(tasks, eq(tasks.id, taskEvents.taskId))

@@ -68,6 +68,8 @@ describe('Meilisearch HTTP client', () => {
     const result = await client.search({
       query: '中文',
       repoIds: [4, 8],
+      createdAtFrom: 100,
+      createdAtTo: 200,
       offset: 10,
       highlightStart: '__START__',
       highlightEnd: '__END__',
@@ -78,7 +80,7 @@ describe('Meilisearch HTTP client', () => {
       connection: 'close',
       body: {
         q: '中文',
-        filter: 'repoId IN [4, 8]',
+        filter: 'repoId IN [4, 8] AND createdAt >= 100 AND createdAt <= 200',
         offset: 10,
         limit: 10,
         matchingStrategy: 'all',
@@ -100,20 +102,22 @@ describe('Meilisearch HTTP client', () => {
       if (pathname === '/indexes/tasks/documents') {
         expect(request.method).toBe('POST')
         expect(await request.json()).toEqual([
-          { id: 'task_1', taskId: 1, repoId: 2, kind: 'task', title: 'Task' },
+          { id: 'task_1', taskId: 1, repoId: 2, createdAt: 1, kind: 'task', title: 'Task' },
         ])
         return Response.json({ taskUid: 17 }, { status: 202 })
       }
-      if (pathname === '/tasks/17') {
+      if (pathname === '/tasks') {
         polls += 1
-        return Response.json({ uid: 17, status: polls === 1 ? 'processing' : 'succeeded' })
+        return Response.json({
+          results: [{ uid: 17, status: polls === 1 ? 'processing' : 'succeeded' }],
+        })
       }
       return Response.json({ message: 'missing' }, { status: 404 })
     })
     const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
 
     await client.addDocuments('tasks', [
-      { id: 'task_1', taskId: 1, repoId: 2, kind: 'task', title: 'Task' },
+      { id: 'task_1', taskId: 1, repoId: 2, createdAt: 1, kind: 'task', title: 'Task' },
     ])
 
     expect(polls).toBe(2)
@@ -125,10 +129,14 @@ describe('Meilisearch HTTP client', () => {
       const pathname = new URL(request.url).pathname
       if (pathname === '/indexes/tasks/documents')
         return Response.json({ taskUid: 19 }, { status: 202 })
-      if (pathname === '/tasks/19')
+      if (pathname === '/tasks')
         return Response.json({
-          uid: 19,
-          status: Date.now() - startedAt < 300 ? 'processing' : 'succeeded',
+          results: [
+            {
+              uid: 19,
+              status: Date.now() - startedAt < 300 ? 'processing' : 'succeeded',
+            },
+          ],
         })
       return Response.json({ message: 'missing' }, { status: 404 })
     })
@@ -141,9 +149,29 @@ describe('Meilisearch HTTP client', () => {
 
     await expect(
       client.addDocuments('tasks', [
-        { id: 'task_1', taskId: 1, repoId: 2, kind: 'task', title: 'Task' },
+        { id: 'task_1', taskId: 1, repoId: 2, createdAt: 1, kind: 'task', title: 'Task' },
       ]),
     ).resolves.toBe(19)
+  })
+
+  it('waits for multiple task UIDs with one bounded task-list request', async () => {
+    let capturedUrl: URL | undefined
+    const url = await fakeMeilisearch((request) => {
+      capturedUrl = new URL(request.url)
+      return Response.json({
+        results: [
+          { uid: 21, status: 'succeeded' },
+          { uid: 22, status: 'succeeded' },
+        ],
+      })
+    })
+    const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
+
+    await client.waitTasks([21, 22, 21])
+
+    expect(capturedUrl?.pathname).toBe('/tasks')
+    expect(capturedUrl?.searchParams.get('uids')).toBe('21,22')
+    expect(capturedUrl?.searchParams.get('limit')).toBe('2')
   })
 
   it('reports an explicit failed Meilisearch task', async () => {
@@ -151,11 +179,15 @@ describe('Meilisearch HTTP client', () => {
       const pathname = new URL(request.url).pathname
       if (pathname === '/indexes/tasks/documents')
         return Response.json({ taskUid: 18 }, { status: 202 })
-      if (pathname === '/tasks/18')
+      if (pathname === '/tasks')
         return Response.json({
-          uid: 18,
-          status: 'failed',
-          error: { code: 'invalid_document_id', message: 'bad document' },
+          results: [
+            {
+              uid: 18,
+              status: 'failed',
+              error: { code: 'invalid_document_id', message: 'bad document' },
+            },
+          ],
         })
       return Response.json({ message: 'missing' }, { status: 404 })
     })
@@ -163,7 +195,7 @@ describe('Meilisearch HTTP client', () => {
 
     await expect(
       client.addDocuments('tasks', [
-        { id: 'task_1', taskId: 1, repoId: 2, kind: 'task', title: 'Task' },
+        { id: 'task_1', taskId: 1, repoId: 2, createdAt: 1, kind: 'task', title: 'Task' },
       ]),
     ).rejects.toMatchObject({ code: 'invalid_document_id', explicitTaskFailure: true })
   })

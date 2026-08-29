@@ -77,11 +77,19 @@ describe('search outbox worker', () => {
           id: 'task_1',
           taskId: 1,
           repoId: 1,
+          createdAt: 1,
           kind: 'task',
           title: 'Current title',
           content: 'Current body',
         },
-        { id: 'event_1', taskId: 1, repoId: 1, kind: 'event', content: 'Event body' },
+        {
+          id: 'event_1',
+          taskId: 1,
+          repoId: 1,
+          createdAt: 1,
+          kind: 'event',
+          content: 'Event body',
+        },
       ],
     ])
     expect(await target.database.orm.select().from(searchOutbox)).toMatchObject([

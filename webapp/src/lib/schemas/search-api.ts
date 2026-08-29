@@ -10,6 +10,8 @@ export interface SearchText {
 export interface TaskSearchRequest {
   query: string
   repoIds?: number[]
+  createdAtFrom?: number
+  createdAtTo?: number
   offset?: number
 }
 

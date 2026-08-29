@@ -47,7 +47,7 @@ export function TaskSearch() {
 
   function searchAllRepos() {
     const allRepoIds = repos.map((repo) => repo.id)
-    void search.applyScope(allRepoIds, '全部任务')
+    void search.applyFilters(allRepoIds, '全部任务', search.timeFilter)
   }
 
   return (
@@ -64,10 +64,15 @@ export function TaskSearch() {
         <button
           type="button"
           onClick={() => setScopeOpen(true)}
-          className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-2 active:bg-muted"
+          className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 active:bg-muted"
         >
-          <span className="truncate text-[17px] font-semibold">
-            {search.scopeLabel || initialScope.label}
+          <span className="min-w-0 text-center">
+            <span className="block truncate text-[16px] font-semibold leading-5">
+              {search.scopeLabel || initialScope.label}
+            </span>
+            <span className="block truncate text-xs font-normal leading-4 text-muted-foreground">
+              {search.timeFilter.label}
+            </span>
           </span>
           <ChevronDown size={17} className="shrink-0 text-muted-foreground" />
         </button>
@@ -181,7 +186,11 @@ export function TaskSearch() {
         collections={collections}
         repos={repos}
         repoIds={search.repoIds}
-        onApply={(repoIds, label) => void search.applyScope(repoIds, label)}
+        scopeLabel={search.scopeLabel || initialScope.label}
+        timeFilter={search.timeFilter}
+        onApply={(repoIds, label, timeFilter) =>
+          void search.applyFilters(repoIds, label, timeFilter)
+        }
       />
     </div>
   )

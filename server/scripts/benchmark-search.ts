@@ -103,6 +103,7 @@ function documents(repoId: number, startTaskId: number, taskCount: number): Sear
       id: `task_${taskId}`,
       taskId,
       repoId,
+      createdAt: taskId,
       kind: 'task',
       title: `容量任务 ${taskId}`,
       content: `中文搜索 Meilisearch capacity task ${taskId}`,
@@ -113,6 +114,7 @@ function documents(repoId: number, startTaskId: number, taskCount: number): Sear
         id: `event_${eventId}`,
         taskId,
         repoId,
+        createdAt: eventId,
         kind: 'event',
         content: `中文搜索 人 Meilisearch capacity event ${eventNo} task ${taskId}`,
       })

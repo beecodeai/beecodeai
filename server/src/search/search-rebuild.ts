@@ -56,6 +56,7 @@ export async function runSearchRebuild(
     let cursor = 0
     let processedTasks = 0
     let indexedDocuments = 0
+    const indexingTaskUids: number[] = []
     while (cursor < maxTaskId) {
       const taskRows = await db
         .select({
@@ -63,6 +64,7 @@ export async function runSearchRebuild(
           repoId: tasks.repoId,
           title: tasks.title,
           description: tasks.description,
+          createdAt: tasks.createdAt,
         })
         .from(tasks)
         .innerJoin(repos, eq(repos.id, tasks.repoId))
@@ -77,13 +79,15 @@ export async function runSearchRebuild(
         id: number
         taskId: number
         content: string
+        createdAt: number
       }>(sql`
-        SELECT ranked.id, ranked."taskId", ranked.content
+        SELECT ranked.id, ranked."taskId", ranked.content, ranked."createdAt"
         FROM (
           SELECT
             ${taskEvents.id} AS id,
             ${taskEvents.taskId} AS "taskId",
             ${taskEvents.content} AS content,
+            ${taskEvents.createdAt} AS "createdAt",
             row_number() OVER (
               PARTITION BY ${taskEvents.taskId}
               ORDER BY ${taskEvents.id}
@@ -101,20 +105,32 @@ export async function runSearchRebuild(
         ...eventRows.rows.flatMap((event) => {
           const repoId = repoByTask.get(event.taskId)
           if (repoId === undefined) return []
-          const document = eventSearchDocument({ ...event, repoId })
+          const document = eventSearchDocument({
+            ...event,
+            repoId,
+            createdAt: Number(event.createdAt),
+          })
           return document ? [document] : []
         }),
       ]
       for (let offset = 0; offset < documents.length; offset += 1_000)
-        await client.addDocuments(buildIndex, documents.slice(offset, offset + 1_000))
+        indexingTaskUids.push(
+          await client.enqueueDocuments(buildIndex, documents.slice(offset, offset + 1_000)),
+        )
       cursor = taskRows.at(-1)?.id ?? maxTaskId
       processedTasks += taskRows.length
       indexedDocuments += documents.length
       await db
         .update(searchRebuilds)
-        .set({ processedTasks, indexedDocuments, updatedAt: now() })
+        .set({ processedTasks, updatedAt: now() })
         .where(eq(searchRebuilds.id, operation.id))
     }
+
+    await client.waitTasks(indexingTaskUids)
+    await db
+      .update(searchRebuilds)
+      .set({ indexedDocuments, updatedAt: now() })
+      .where(eq(searchRebuilds.id, operation.id))
 
     phase = 'switch'
     await db
