@@ -37,7 +37,7 @@ describe('TaskCardWorkflowStatus', () => {
     expect(screen.getByLabelText('自动跟进已开启')).toBeVisible()
   })
 
-  it('keeps the workflow stage after the optional status icons', () => {
+  it('keeps the workflow status order with time on the right', () => {
     render(
       <TaskCardWorkflowStatus
         task={{ workflowStage: 'developing', privilegedMode: true, autoFollowUpEnabled: true }}
@@ -50,14 +50,13 @@ describe('TaskCardWorkflowStatus', () => {
     const autoFollowUp = screen.getByLabelText('自动跟进已开启')
     const time = screen.getByText('00:08')
 
-    expect(time.compareDocumentPosition(privilege) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    )
     expect(privilege.compareDocumentPosition(autoFollowUp) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
-
     expect(autoFollowUp.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(stage.compareDocumentPosition(time) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
   })

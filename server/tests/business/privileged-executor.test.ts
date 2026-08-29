@@ -190,23 +190,18 @@ describe('privileged executor Boss-equivalent permissions', () => {
     })
   })
 
-  it('allows the privileged source executor to merge a cross-task BPR', async () => {
+  it('rejects a source Session that belongs to another Task before PR merge routing', async () => {
     const params = { taskId: 2, url: 'https://github.com/acme/repo/pull/42' }
     const denied = await agentRpc('pullRequest/merge', params)
-    expect(denied.response.status).toBe(403)
-    expect(denied.body.code).toBe('PermissionDenied')
-    expect(daemonCalls).toEqual(['/api/daemon/pullRequest/view'])
+    expect(denied.response.status).toBe(404)
+    expect(denied.body.code).toBe('SessionNotFound')
+    expect(daemonCalls).toEqual([])
 
-    daemonCalls.length = 0
     await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
     const allowed = await agentRpc('pullRequest/merge', params)
-    expect(allowed.response.status).toBe(200)
-    expect(allowed.body.outcome).toBe('merged')
-    expect(daemonCalls.filter((path) => path.startsWith('/api/daemon/pullRequest/'))).toEqual([
-      '/api/daemon/pullRequest/view',
-      '/api/daemon/pullRequest/merge',
-      '/api/daemon/pullRequest/view',
-    ])
+    expect(allowed.response.status).toBe(404)
+    expect(allowed.body.code).toBe('SessionNotFound')
+    expect(daemonCalls).toEqual([])
   })
 
   it('keeps the privileged Agent own-task executor workflow actions', async () => {

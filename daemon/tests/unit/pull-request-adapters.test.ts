@@ -453,7 +453,14 @@ describe('pull request adapter registry', () => {
           return {
             ...success,
             stdout: JSON.stringify({
-              data: { project: { mergeRequest: { commitCount: 1, diffStatsSummary: { fileCount: 0, additions: 0, deletions: 0 } } } },
+              data: {
+                project: {
+                  mergeRequest: {
+                    commitCount: 1,
+                    diffStatsSummary: { fileCount: 0, additions: 0, deletions: 0 },
+                  },
+                },
+              },
             }),
           }
         }
@@ -466,7 +473,12 @@ describe('pull request adapter registry', () => {
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeConditions: expect.arrayContaining([
         { level: 'success', text: 'CI required child：已通过', url: 'https://ci/51522' },
-        { level: 'warning', text: '可选 CI observation child：失败', url: 'https://ci/51523', action: 'fix_ci' },
+        {
+          level: 'warning',
+          text: '可选 CI observation child：失败',
+          url: 'https://ci/51523',
+          action: 'fix_ci',
+        },
       ]),
     })
   })

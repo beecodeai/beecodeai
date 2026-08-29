@@ -472,7 +472,7 @@ describe('legacy repo mutation and slug behavior', () => {
     ).toBe(400)
   })
 
-  it('updates repoType and localPath atomically while keeping computerId immutable', async () => {
+  it('updates repoType, localPath, and Git host computer atomically', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await target.client.query(
       `INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","localPath","credentialIds","createdAt","updatedAt") VALUES (2,'Repo 2','git',$1,'https://example.test/x.git',NULL,'[]'::jsonb,1,1)`,
@@ -504,8 +504,8 @@ describe('legacy repo mutation and slug behavior', () => {
 
     const otherComputer = (await rpc('computer/create', { name: 'Other' })).body
       .computerId as number
-    const immutable = await rpc('repo/update', { id: 2, computerId: otherComputer })
-    expect(immutable.response.status).toBe(409)
-    expect(immutable.body.code).toBe('ImmutableField')
+    const changedComputer = await rpc('repo/update', { id: 2, computerId: otherComputer })
+    expect(changedComputer.response.status).toBe(200)
+    expect(changedComputer.body).toMatchObject({ computerId: otherComputer })
   })
 })
