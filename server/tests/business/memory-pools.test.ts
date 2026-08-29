@@ -245,6 +245,25 @@ describe('Memory Pool lifecycle', () => {
         })
       ).response.status,
     ).toBe(404)
+    expect(
+      (
+        await rpc('memory/add', {
+          ...human,
+          memoryPoolId: sourceAgent.memoryPoolId,
+          contents: ['must not be stranded'],
+        })
+      ).response.status,
+    ).toBe(404)
+    expect(
+      (
+        await rpc('agent/create', {
+          name: 'Must not bind deleted pool',
+          computerId,
+          runtimeType: 'claude',
+          memoryPoolId: sourceAgent.memoryPoolId,
+        })
+      ).response.status,
+    ).toBe(404)
   })
 
   it('rolls back every merge write on failure and serializes opposite merges', async () => {

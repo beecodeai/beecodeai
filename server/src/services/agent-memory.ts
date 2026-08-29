@@ -89,17 +89,19 @@ async function assertExists(
   db: Db,
   table: 'agents' | 'memoryPools' | 'repos',
   id: number,
+  lockMemoryPool = false,
 ): Promise<void> {
-  const rows =
-    table === 'agents'
-      ? await db.select({ id: agents.id }).from(agents).where(eq(agents.id, id)).limit(1)
-      : table === 'memoryPools'
-        ? await db
-            .select({ id: memoryPools.id })
-            .from(memoryPools)
-            .where(and(eq(memoryPools.id, id), sql`${memoryPools.deletedAt} IS NULL`))
-            .limit(1)
-        : await db.select({ id: repos.id }).from(repos).where(eq(repos.id, id)).limit(1)
+  let rows: { id: number }[]
+  if (table === 'agents')
+    rows = await db.select({ id: agents.id }).from(agents).where(eq(agents.id, id)).limit(1)
+  else if (table === 'memoryPools') {
+    const query = db
+      .select({ id: memoryPools.id })
+      .from(memoryPools)
+      .where(and(eq(memoryPools.id, id), sql`${memoryPools.deletedAt} IS NULL`))
+      .limit(1)
+    rows = lockMemoryPool ? await query.for('share') : await query
+  } else rows = await db.select({ id: repos.id }).from(repos).where(eq(repos.id, id)).limit(1)
   if (rows.length > 0) return
   const objectType = table === 'agents' ? 'agent' : table === 'memoryPools' ? 'memoryPool' : 'repo'
   throw new RpcError(
@@ -408,7 +410,6 @@ async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
   if (scope === 'agent') {
     if (!input.memoryPoolId || input.repoId !== undefined)
       throw new RpcError('InvalidParams', 'Agent Memory 写入需要唯一 memoryPoolId owner')
-    await assertExists(db, 'memoryPools', input.memoryPoolId)
     return {
       memoryPoolId: input.memoryPoolId,
       repoId: null,
@@ -449,6 +450,7 @@ export async function addAgentMemories(
   return db.transaction(async (tx) => {
     const scope = input.scope ?? 'agent'
     const owner = await mutationOwner(tx, input, scope)
+    if (owner.memoryPoolId !== null) await assertExists(tx, 'memoryPools', owner.memoryPoolId, true)
     const now = input.now ?? Date.now()
     const inserted = await tx
       .insert(memories)

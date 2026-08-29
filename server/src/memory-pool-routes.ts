@@ -59,19 +59,21 @@ const rename: RpcHandler = async (ctx, raw) => {
 
 const bind: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ ...human, agentId: IdSchema, memoryPoolId: IdSchema }).strict(), raw)
-  const orm = sql(ctx)
-  const [pool] = await orm
-    .select({ id: memoryPools.id })
-    .from(memoryPools)
-    .where(activePoolWhere(p.memoryPoolId))
-    .limit(1)
-  if (!pool) objectNotFound('memoryPool', p.memoryPoolId)
-  const [agent] = await orm
-    .update(agents)
-    .set({ memoryPoolId: p.memoryPoolId, updatedAt: stamp() })
-    .where(eq(agents.id, p.agentId))
-    .returning()
-  return agent ?? objectNotFound('agent', p.agentId)
+  return sql(ctx).transaction(async (tx) => {
+    const [pool] = await tx
+      .select({ id: memoryPools.id })
+      .from(memoryPools)
+      .where(activePoolWhere(p.memoryPoolId))
+      .limit(1)
+      .for('share')
+    if (!pool) objectNotFound('memoryPool', p.memoryPoolId)
+    const [agent] = await tx
+      .update(agents)
+      .set({ memoryPoolId: p.memoryPoolId, updatedAt: stamp() })
+      .where(eq(agents.id, p.agentId))
+      .returning()
+    return agent ?? objectNotFound('agent', p.agentId)
+  })
 }
 
 const merge: RpcHandler = async (ctx, raw) => {

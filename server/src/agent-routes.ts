@@ -51,6 +51,7 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
           .from(memoryPools)
           .where(and(eq(memoryPools.id, memoryPoolId), isNull(memoryPools.deletedAt)))
           .limit(1)
+          .for('share')
         if (!pool) objectNotFound('memoryPool', memoryPoolId)
       } else {
         const [pool] = await tx
