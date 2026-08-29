@@ -319,18 +319,21 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     agentId,
     scope: 'agent',
     authorType: 'human',
+    name: 'ST-9 活跃记忆进入上下文',
     contents: ['A'.repeat(63_200)],
   })
   await rpc.call('memory/add', {
     agentId,
     scope: 'agent',
     authorType: 'human',
+    name: 'ST-9 超量记忆进入 overflow',
     contents: ['O'.repeat(64_800)],
   })
   const forgotten = await rpc.call('memory/add', {
     agentId,
     scope: 'agent',
     authorType: 'human',
+    name: 'ST-9 已忘记记忆可恢复',
     contents: ['ST-9 forgotten memory'],
   })
   const forgottenId = forgotten.affectedMemoryIds[0]

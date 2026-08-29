@@ -1324,7 +1324,13 @@ describe('CRUD completeness and Task copy protection', () => {
       memoryPoolId: agent.body.memoryPoolId as number,
       authorType: 'human' as const,
     }
-    const added = (await rpc('memory/add', { ...human, contents: ['remember'] })).body
+    const added = (
+      await rpc('memory/add', {
+        ...human,
+        name: '中心 API 维护 Memory',
+        contents: ['remember'],
+      })
+    ).body
     const memoryId = (added.affectedMemoryIds as number[])[0]
     const edited = await rpc('memory/edit', {
       authorType: 'human',

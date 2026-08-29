@@ -9,6 +9,7 @@ export type MemoryScope = 'agent' | 'repo'
 export type AgentMemoryMaintainer = 'human' | 'agent'
 export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
 export const MEMORY_REINFORCE_NOTE_MAX_TOKENS = 15
+export const MEMORY_NAME_MAX_TOKENS = 20
 
 export interface MemoryReinforceNote {
   note: string
@@ -21,6 +22,7 @@ export interface AgentMemory {
   scope: MemoryScope
   memory_pool_id: number | null
   repo_id: number | null
+  name: string | null
   content: string
   maintained_by: AgentMemoryMaintainer
   created_task_id: number | null
@@ -164,6 +166,11 @@ async function agentTaskContext(
 function validateContent(content: string): void {
   if (content.trim().length === 0) throw new RpcError('InvalidParams', 'Memory 内容不能为空')
 }
+function validateName(name: string): void {
+  if (name.trim().length === 0) throw new RpcError('InvalidParams', 'Memory name 不能为空')
+  if (estimateTokens(name) > MEMORY_NAME_MAX_TOKENS)
+    throw new RpcError('InvalidParams', `Memory name 不能超过 ${MEMORY_NAME_MAX_TOKENS} tokens`)
+}
 function validateReinforceNote(note: string): void {
   if (note.trim().length === 0) throw new RpcError('InvalidParams', 'Reinforce Note 不能为空')
   if (estimateTokens(note) > MEMORY_REINFORCE_NOTE_MAX_TOKENS)
@@ -191,6 +198,7 @@ function toMemory(row: MemoryDbRow): AgentMemory {
     scope: row.scope,
     memory_pool_id: row.memoryPoolId,
     repo_id: row.repoId,
+    name: row.name,
     content: row.content,
     maintained_by: row.maintainedBy,
     created_task_id: row.createdTaskId,
@@ -318,8 +326,13 @@ async function readRecentReinforceNotes(
   return notesByMemoryId
 }
 
-function memoryPayload(content: string, notes: readonly MemoryReinforceNote[]): string {
+function memoryPayload(
+  name: string | null,
+  content: string,
+  notes: readonly MemoryReinforceNote[],
+): string {
   return [
+    ...(name === null ? [] : [escapeXml(name)]),
     escapeXml(content),
     ...notes.map((note) => `<reinforce>${escapeXml(note.note)}</reinforce>`),
   ].join('\n')
@@ -338,7 +351,7 @@ export function buildMemoryPoolState(
   const views = current.map<AgentMemoryView>((memory, index) => {
     const reinforceNotes = [...(notesByMemoryId.get(memory.id) ?? [])]
     const contentTokens = estimateTokens(memory.content)
-    const payloadTokens = estimateTokens(memoryPayload(memory.content, reinforceNotes))
+    const payloadTokens = estimateTokens(memoryPayload(memory.name, memory.content, reinforceNotes))
     const fits = payloadTokens <= remaining
     if (fits) {
       remaining -= payloadTokens
@@ -443,9 +456,10 @@ async function authorizeRows(
 
 export async function addAgentMemories(
   db: ServerOrm,
-  input: MutationInput & { scope?: MemoryScope; contents: string[] },
+  input: MutationInput & { scope?: MemoryScope; name: string; contents: string[] },
 ): Promise<AgentMemoryMutationResult> {
   if (input.contents.length === 0) throw new RpcError('InvalidParams', '至少需要一条 Memory 内容')
+  validateName(input.name)
   for (const content of input.contents) validateContent(content)
   return db.transaction(async (tx) => {
     const scope = input.scope ?? 'agent'
@@ -459,6 +473,7 @@ export async function addAgentMemories(
           scope,
           memoryPoolId: owner.memoryPoolId,
           repoId: owner.repoId,
+          name: input.name,
           content,
           maintainedBy: input.actor.author_type,
           createdTaskId: owner.task?.taskId ?? null,
@@ -553,10 +568,11 @@ export async function reinforceAgentMemory(
 
 export async function editAgentMemory(
   db: ServerOrm,
-  input: MutationInput & { id: number; content?: string; scope?: MemoryScope },
+  input: MutationInput & { id: number; name?: string; content?: string; scope?: MemoryScope },
 ): Promise<AgentMemoryMutationResult> {
-  if (input.content === undefined && input.scope === undefined)
-    throw new RpcError('InvalidParams', 'content 与 scope 至少提供一个')
+  if (input.name === undefined && input.content === undefined && input.scope === undefined)
+    throw new RpcError('InvalidParams', 'name、content 与 scope 至少提供一个')
+  if (input.name !== undefined) validateName(input.name)
   if (input.content !== undefined) validateContent(input.content)
   return db.transaction(async (tx) => {
     const [row] = await loadByIds(tx, [input.id])
@@ -594,10 +610,11 @@ export async function editAgentMemory(
         memoryPoolId,
         repoId,
         createdAgentId,
-        ...(input.content === undefined
+        ...(input.name === undefined && input.content === undefined
           ? {}
           : {
-              content: input.content,
+              ...(input.name === undefined ? {} : { name: input.name }),
+              ...(input.content === undefined ? {} : { content: input.content }),
               maintainedBy: input.actor.author_type,
               lastUsedTaskId: null,
               lastActivatedAt: now,
@@ -682,11 +699,12 @@ export function renderEffectiveAgentMemory(memories: readonly AgentMemoryView[])
       .sort((a, b) => a.id - b.id)
     if (active.length === 0) continue
     const rendered = active.map((memory) => {
-      const content = memoryPayload(memory.content, memory.reinforce_notes)
+      const content = memoryPayload(null, memory.content, memory.reinforce_notes)
         .split('\n')
         .map((line) => `    ${line}`)
         .join('\n')
-      return `  <memory id="${memory.id}" maintained_by="${memory.maintained_by}">\n${content}\n  </memory>`
+      const name = memory.name === null ? '' : ` name="${escapeXml(memory.name)}"`
+      return `  <memory id="${memory.id}"${name} maintained_by="${memory.maintained_by}">\n${content}\n  </memory>`
     })
     blocks.push(`<agent_memory scope="${scope}">\n${rendered.join('\n')}\n</agent_memory>`)
   }

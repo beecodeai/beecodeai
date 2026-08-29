@@ -81,13 +81,18 @@ function expectReceipt(body: Record<string, unknown>, ids?: number[]) {
 
 describe('two-scope Memory contract', () => {
   it('defaults add to Agent Memory and lists Agent plus current Repo as independent pools', async () => {
-    const agentAdd = await rpc('memory/add', { ...agentActor(), contents: ['agent fact'] })
+    const agentAdd = await rpc('memory/add', {
+      ...agentActor(),
+      name: 'Agent Memory 属于当前池',
+      contents: ['agent fact'],
+    })
     expect(agentAdd.response.status).toBe(200)
     expectReceipt(agentAdd.body)
 
     const repoAdd = await rpc('memory/add', {
       ...agentActor(),
       scope: 'repo',
+      name: 'Repo Memory 属于当前仓库',
       contents: ['repo fact'],
     })
     expect(repoAdd.response.status).toBe(200)
@@ -97,14 +102,15 @@ describe('two-scope Memory contract', () => {
     expect(listed.response.status).toBe(200)
     expect(listed.body).toMatchObject({
       effectiveContexts: {
-        agent: { capacityTokens: 16_000, usedTokens: 3 },
-        repo: { capacityTokens: 16_000, usedTokens: 3 },
+        agent: { capacityTokens: 16_000, usedTokens: 10 },
+        repo: { capacityTokens: 16_000, usedTokens: 10 },
       },
       items: expect.arrayContaining([
         expect.objectContaining({
           scope: 'agent',
           memoryPoolId: firstMemoryPoolId,
           repoId: null,
+          name: 'Agent Memory 属于当前池',
           content: 'agent fact',
           status: 'active',
           rank: 1,
@@ -115,6 +121,7 @@ describe('two-scope Memory contract', () => {
           memoryPoolId: null,
           repoId: 1,
           createdAgentId: 1,
+          name: 'Repo Memory 属于当前仓库',
           content: 'repo fact',
           status: 'active',
           rank: 1,
@@ -142,6 +149,7 @@ describe('two-scope Memory contract', () => {
       ...agentActor(),
       scope: 'repo',
       repoId: 2,
+      name: 'Agent 不能自报 Repo owner',
       contents: ['must not trust client owner'],
     })
     expect(invalidWrite.response.status).toBe(400)
@@ -151,6 +159,7 @@ describe('two-scope Memory contract', () => {
     const added = await rpc('memory/add', {
       ...agentActor(),
       scope: 'repo',
+      name: '任务成员共享 Repo Memory',
       contents: ['shared fact'],
     })
     const id = (added.body.affectedMemoryIds as number[])[0]
@@ -187,7 +196,11 @@ describe('two-scope Memory contract', () => {
   })
 
   it('counts reinforce once per Task even across A-B-A and does not use count for ranking', async () => {
-    const added = await rpc('memory/add', { ...agentActor(), contents: ['used fact'] })
+    const added = await rpc('memory/add', {
+      ...agentActor(),
+      name: 'Reinforce 按任务去重',
+      contents: ['used fact'],
+    })
     const id = (added.body.affectedMemoryIds as number[])[0]
 
     const first = await rpc('memory/reinforce', {
@@ -234,7 +247,11 @@ describe('two-scope Memory contract', () => {
   })
 
   it('moves Agent-managed Memory between scopes without changing ID or reinforce history', async () => {
-    const added = await rpc('memory/add', { ...agentActor(), contents: ['move me'] })
+    const added = await rpc('memory/add', {
+      ...agentActor(),
+      name: 'Memory 可在两层移动',
+      contents: ['move me'],
+    })
     const id = (added.body.affectedMemoryIds as number[])[0]
     await rpc('memory/reinforce', { ...agentActor(), id, note: '移动前实际使用' })
     const beforeMove = await target.one(

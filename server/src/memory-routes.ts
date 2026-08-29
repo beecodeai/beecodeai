@@ -48,6 +48,7 @@ function item(memory: AgentMemoryView) {
     scope: memory.scope,
     memoryPoolId: memory.memory_pool_id,
     repoId: memory.repo_id,
+    name: memory.name,
     content: memory.content,
     maintainedBy: memory.maintained_by,
     createdTaskId: memory.created_task_id,
@@ -143,6 +144,7 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
         ...actorShape,
         ...ownerShape,
         scope: scopeSchema.optional(),
+        name: z.string(),
         contents: z.array(memoryContent).min(1),
       })
       .strict(),
@@ -155,6 +157,7 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
       ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
       ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
       ...(p.scope === undefined ? {} : { scope: p.scope as MemoryScope }),
+      name: p.name,
       contents: p.contents,
     }),
   )
@@ -171,19 +174,25 @@ const memoryEdit: RpcHandler = async (ctx, raw) => {
       .object({
         ...actorShape,
         id: memoryId,
+        name: z.string().optional(),
         content: memoryContent.optional(),
         scope: scopeSchema.optional(),
       })
       .strict()
-      .refine((value) => value.content !== undefined || value.scope !== undefined, {
-        message: 'content 与 scope 至少提供一个',
-      }),
+      .refine(
+        (value) =>
+          value.name !== undefined || value.content !== undefined || value.scope !== undefined,
+        {
+          message: 'name、content 与 scope 至少提供一个',
+        },
+      ),
     raw,
   )
   return receipt(
     await editAgentMemory(sql(ctx), {
       actor: actor(p),
       id: p.id,
+      ...(p.name === undefined ? {} : { name: p.name }),
       ...(p.content === undefined ? {} : { content: p.content }),
       ...(p.scope === undefined ? {} : { scope: p.scope as MemoryScope }),
     }),

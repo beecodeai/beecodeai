@@ -171,6 +171,7 @@ it('persists and projects Agent Memory through PostgreSQL transactions', async (
   }
   const added = await memory.addAgentMemories(database.orm, {
     actor,
+    name: 'PostgreSQL 原生资源可持久化记忆',
     contents: ['remember native PostgreSQL'],
   })
   expect(added.affected_memory_ids).toHaveLength(1)

@@ -40,6 +40,7 @@ export function MemoryManagement({
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<number | null>(null)
   const [editor, setEditor] = useState<MemoryEditorState | null>(null)
+  const [editorName, setEditorName] = useState('')
   const [editorContent, setEditorContent] = useState('')
   const [saving, setSaving] = useState(false)
   const [forgottenOpen, setForgottenOpen] = useState(false)
@@ -101,14 +102,15 @@ export function MemoryManagement({
   }
 
   async function saveEditor() {
+    const name = editorName.trim()
     const content = editorContent.trim()
-    if (!target || !editor || !content) return
+    if (!target || !editor || !name || !content) return
     const client = getClient()
     if (!client) return toast.error('未连接 Server')
     setSaving(true)
     try {
-      if (editor.mode === 'add') await client.memory.add({ ...target, contents: [content] })
-      else await client.memory.edit({ id: editor.memory.id, content })
+      if (editor.mode === 'add') await client.memory.add({ ...target, name, contents: [content] })
+      else await client.memory.edit({ id: editor.memory.id, name, content })
       await refreshAfterMutation(editor.mode === 'add' ? 'Memory 已新增' : 'Memory 已更新')
       setEditor(null)
     } catch (cause) {
@@ -174,6 +176,7 @@ export function MemoryManagement({
             size="sm"
             onClick={() => {
               setEditor({ mode: 'add', memory: null })
+              setEditorName('')
               setEditorContent('')
             }}
             disabled={!state}
@@ -204,6 +207,7 @@ export function MemoryManagement({
             onForgottenOpenChange={setForgottenOpen}
             onEdit={(memory) => {
               setEditor({ mode: 'edit', memory })
+              setEditorName(memory.name ?? '')
               setEditorContent(memory.content)
             }}
             onForget={(memory) => void forgetMemory(memory)}
@@ -214,8 +218,10 @@ export function MemoryManagement({
       </div>
       <MemoryEditor
         editor={editor}
+        name={editorName}
         content={editorContent}
         saving={saving}
+        onNameChange={setEditorName}
         onContentChange={setEditorContent}
         onClose={() => setEditor(null)}
         onSave={() => void saveEditor()}

@@ -9,6 +9,7 @@ const item = {
   scope: 'agent' as const,
   memoryPoolId: 1,
   repoId: null,
+  name: '稳定配置优先使用统一入口',
   content: '稳定认知',
   maintainedBy: 'agent' as const,
   createdTaskId: 1,

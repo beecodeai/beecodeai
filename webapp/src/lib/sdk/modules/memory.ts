@@ -21,10 +21,12 @@ export class MemoryModule {
       includeForgotten: true,
     })
   }
-  add(params: MemoryTarget & { contents: string[] }): Promise<AgentMemoryMutationState> {
+  add(
+    params: MemoryTarget & { name: string; contents: string[] },
+  ): Promise<AgentMemoryMutationState> {
     return this.#http.post('memory/add', { ...params, ...humanActor })
   }
-  edit(params: { id: number; content: string }): Promise<AgentMemoryMutationState> {
+  edit(params: { id: number; name?: string; content?: string }): Promise<AgentMemoryMutationState> {
     return this.#http.post('memory/edit', { ...params, ...humanActor })
   }
   forget(params: { ids: number[] }): Promise<AgentMemoryMutationState> {

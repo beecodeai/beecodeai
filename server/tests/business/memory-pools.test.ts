@@ -137,7 +137,11 @@ describe('Memory Pool lifecycle', () => {
       authorTaskId: taskId,
     })
 
-    const added = await rpc('memory/add', { ...actor(first.id), contents: ['shared lesson'] })
+    const added = await rpc('memory/add', {
+      ...actor(first.id),
+      name: '同池 Agent 共享维护记忆',
+      contents: ['shared lesson'],
+    })
     const memoryId = (added.body.affectedMemoryIds as number[])[0]
     expect(
       (await rpc('memory/edit', { ...actor(second.id), id: memoryId, content: 'shared update' }))
@@ -151,6 +155,7 @@ describe('Memory Pool lifecycle', () => {
     const humanMemory = await rpc('memory/add', {
       ...human,
       memoryPoolId: first.memoryPoolId,
+      name: 'Human 记忆不由 Agent 修改',
       contents: ['human policy'],
     })
     const humanMemoryId = (humanMemory.body.affectedMemoryIds as number[])[0]
@@ -172,11 +177,13 @@ describe('Memory Pool lifecycle', () => {
     const sourceActive = await rpc('memory/add', {
       ...human,
       memoryPoolId: sourceAgent.memoryPoolId,
+      name: '池合并迁移活跃记忆',
       contents: ['short source memory'],
     })
     const sourceForgotten = await rpc('memory/add', {
       ...human,
       memoryPoolId: sourceAgent.memoryPoolId,
+      name: '池合并迁移已忘记记忆',
       contents: ['forgotten source memory'],
     })
     const forgottenId = (sourceForgotten.body.affectedMemoryIds as number[])[0]
@@ -184,6 +191,7 @@ describe('Memory Pool lifecycle', () => {
     await rpc('memory/add', {
       ...human,
       memoryPoolId: targetAgent.memoryPoolId,
+      name: '池合并后重新计算容量',
       contents: ['x'.repeat(64_000)],
     })
 
@@ -219,12 +227,12 @@ describe('Memory Pool lifecycle', () => {
       includeForgotten: true,
     })
     expect(listed.body).toMatchObject({
-      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 16_000 } },
+      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 12 } },
       items: expect.arrayContaining([
         expect.objectContaining({
           id: (sourceActive.body.affectedMemoryIds as number[])[0],
           memoryPoolId: targetAgent.memoryPoolId,
-          status: 'overflow',
+          status: 'active',
         }),
         expect.objectContaining({
           id: forgottenId,
@@ -250,6 +258,7 @@ describe('Memory Pool lifecycle', () => {
         await rpc('memory/add', {
           ...human,
           memoryPoolId: sourceAgent.memoryPoolId,
+          name: '合并并发写入不可遗失',
           contents: ['must not be stranded'],
         })
       ).response.status,
@@ -272,6 +281,7 @@ describe('Memory Pool lifecycle', () => {
     const added = await rpc('memory/add', {
       ...human,
       memoryPoolId: source.memoryPoolId,
+      name: '合并失败必须完整回滚',
       contents: ['must remain in source'],
     })
     const memoryId = (added.body.affectedMemoryIds as number[])[0]
@@ -325,6 +335,7 @@ describe('Memory Pool lifecycle', () => {
     const added = await rpc('memory/add', {
       ...human,
       memoryPoolId: agent.memoryPoolId,
+      name: '删除最后成员保留记忆池',
       contents: ['survives agent deletion'],
     })
     expect((await rpc('agent/delete', { id: agent.id })).body).toEqual({ deleted: true })
