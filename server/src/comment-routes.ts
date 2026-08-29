@@ -24,7 +24,11 @@ export function isHumanWorkflowContentOptional(action: string): boolean {
   return HUMAN_OPTIONAL_CONTENT_ACTIONS.has(action)
 }
 
-async function commentRow(db: Parameters<RpcHandler>[0]['deps']['db']['orm'], eventId: number) {
+async function commentRow(
+  db: Parameters<RpcHandler>[0]['deps']['db']['orm'],
+  eventId: number,
+  includeWorkflowMetadata = false,
+) {
   const [event] = await db.select().from(taskEvents).where(eq(taskEvents.id, eventId)).limit(1)
   if (!event) objectNotFound('taskEvent', eventId)
   const [task] = await db.select().from(tasks).where(eq(tasks.id, event.taskId)).limit(1)
@@ -41,7 +45,17 @@ async function commentRow(db: Parameters<RpcHandler>[0]['deps']['db']['orm'], ev
       createdAt: event.createdAt,
     },
   ])
-  return { ...row, pullRequestLinks: row?.pullRequestLinks ?? [] }
+  return {
+    ...row,
+    pullRequestLinks: row?.pullRequestLinks ?? [],
+    ...(includeWorkflowMetadata && event.type === 'workflow_action'
+      ? {
+          workflowAction: event.workflowAction,
+          oldStage: event.oldStage,
+          newStage: event.newStage,
+        }
+      : {}),
+  }
 }
 
 const commentCreate: RpcHandler = async (ctx, raw) => {
@@ -215,7 +229,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   else ctx.deps.coordinator.wakeTask(input.taskId)
   for (const taskId of result.wakeTaskIds)
     if (taskId !== input.taskId) ctx.deps.coordinator.wakeTask(taskId)
-  return commentRow(ctx.deps.db.orm, result.eventId)
+  return commentRow(ctx.deps.db.orm, result.eventId, true)
 }
 
 const commentList: RpcHandler = async (ctx, raw) => {
