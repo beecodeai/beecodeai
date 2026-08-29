@@ -59,7 +59,7 @@ function item(memory: AgentMemoryView) {
     deletedAt: memory.deleted_at,
     status: memory.status,
     rank: memory.rank,
-    contentChars: memory.content_chars,
+    contentTokens: memory.content_tokens,
   }
 }
 function state(value: AgentMemoryState) {
@@ -67,7 +67,10 @@ function state(value: AgentMemoryState) {
     effectiveContexts: Object.fromEntries(
       Object.entries(value.effective_contexts).map(([scope, context]) => [
         scope,
-        { capacityChars: context?.capacity_chars, usedChars: context?.used_chars },
+        {
+          capacityTokens: context?.capacity_tokens,
+          usedTokens: context?.used_tokens,
+        },
       ]),
     ),
     items: value.memories.map(item),

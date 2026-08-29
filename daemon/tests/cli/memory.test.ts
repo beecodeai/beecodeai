@@ -14,6 +14,42 @@ describe('memory CLI', () => {
       '<memory_mutation affectedMemoryIds="2,3" />',
     )
     expect(formatMemoryListXml({ effectiveContexts: {}, items: [] })).toContain('<memory_list>')
+    expect(
+      formatMemoryListXml({
+        effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7 } },
+        items: [
+          {
+            id: 12,
+            scope: 'agent',
+            content: '稳定认知',
+            maintainedBy: 'agent',
+            usedTaskCount: 2,
+            lastActivatedAt: 100,
+            status: 'active',
+            rank: 1,
+            contentTokens: 3,
+          },
+        ],
+      }),
+    ).toContain('<memory_scope scope="agent" capacityTokens="16000" usedTokens="7">')
+    expect(
+      formatMemoryListXml({
+        effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7 } },
+        items: [
+          {
+            id: 12,
+            scope: 'agent',
+            content: '稳定认知',
+            maintainedBy: 'agent',
+            usedTaskCount: 2,
+            lastActivatedAt: 100,
+            status: 'active',
+            rank: 1,
+            contentTokens: 3,
+          },
+        ],
+      }),
+    ).toContain('contentTokens="3"')
   })
 
   it.each([

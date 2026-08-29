@@ -197,7 +197,7 @@ describe('daemon ingress', () => {
       return row.id
     }
     const oldActiveId = await insertMemory('agent', 1, null, 'old active', 100, null)
-    const overflowId = await insertMemory('agent', 1, null, 'x'.repeat(8_001), 300, null)
+    const overflowId = await insertMemory('agent', 1, null, 'x'.repeat(64_001), 300, null)
     const newActiveId = await insertMemory('agent', 1, null, 'new active', 200, null)
     const repoActiveId = await insertMemory('repo', null, 1, 'repo active', 150, null)
     await insertMemory('agent', 1, null, 'forgotten', 400, 500)

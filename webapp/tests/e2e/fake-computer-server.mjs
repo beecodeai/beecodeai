@@ -740,7 +740,7 @@ const server = http
     if (req.url === '/api/collection/list') return send(res, 200, { items: [] })
     if (acceptance && req.url === '/api/memory/list')
       return send(res, 200, {
-        effectiveContexts: { agent: { capacityChars: 8000, usedChars: 18 } },
+        effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7 } },
         items: [
           {
             id: 1,
@@ -759,7 +759,7 @@ const server = http
             deletedAt: null,
             status: 'active',
             rank: 1,
-            contentChars: 18,
+            contentTokens: 7,
           },
         ],
       })

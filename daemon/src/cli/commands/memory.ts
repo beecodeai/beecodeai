@@ -5,7 +5,7 @@ import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
 type MemoryScope = 'agent' | 'repo'
 interface MemoryListState {
-  effectiveContexts: Partial<Record<MemoryScope, { capacityChars: number; usedChars: number }>>
+  effectiveContexts: Partial<Record<MemoryScope, { capacityTokens: number; usedTokens: number }>>
   items: Array<{
     id: number
     scope: MemoryScope
@@ -15,7 +15,7 @@ interface MemoryListState {
     lastActivatedAt: number
     status: 'active' | 'overflow' | 'forgotten'
     rank: number | null
-    contentChars: number
+    contentTokens: number
   }>
 }
 interface MemoryMutationReceipt {
@@ -62,12 +62,12 @@ export function formatMemoryListXml(rawState: unknown): string {
     const context = state.effectiveContexts[scope]
     if (!context) continue
     lines.push(
-      `  <memory_scope scope="${scope}" capacityChars="${context.capacityChars}" usedChars="${context.usedChars}">`,
+      `  <memory_scope scope="${scope}" capacityTokens="${context.capacityTokens}" usedTokens="${context.usedTokens}">`,
     )
     for (const memory of state.items.filter((item) => item.scope === scope)) {
       const rank = memory.rank === null ? '' : ` rank="${memory.rank}"`
       lines.push(
-        `    <memory id="${memory.id}"${rank} status="${memory.status}" maintainedBy="${memory.maintainedBy}" usedTaskCount="${memory.usedTaskCount}" contentChars="${memory.contentChars}" lastActivatedAt="${memory.lastActivatedAt}">`,
+        `    <memory id="${memory.id}"${rank} status="${memory.status}" maintainedBy="${memory.maintainedBy}" usedTaskCount="${memory.usedTaskCount}" contentTokens="${memory.contentTokens}" lastActivatedAt="${memory.lastActivatedAt}">`,
       )
       for (const contentLine of escapeXml(memory.content).split('\n'))
         lines.push(`      ${contentLine}`)

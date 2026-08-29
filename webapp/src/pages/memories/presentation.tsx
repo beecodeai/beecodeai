@@ -73,7 +73,7 @@ export function MemoryContent({ memory }: { memory: AgentMemoryView }) {
           aria-label={`${expanded ? '收起' : '展开'} Memory`}
           onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? '收起全文' : `展开全文（${memory.contentChars} 字符）`}
+          {expanded ? '收起全文' : `展开全文（约 ${memory.contentTokens.toLocaleString()} tokens）`}
         </button>
       )}
     </div>

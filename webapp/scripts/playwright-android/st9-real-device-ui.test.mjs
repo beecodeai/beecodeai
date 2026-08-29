@@ -279,7 +279,7 @@ test('createFixture builds isolated business data and preserves attachment bytes
         'memory/add': { affectedMemoryIds: [1, 2, 3] },
         'memory/forget': { affectedMemoryIds: [3] },
         'memory/list': {
-          effectiveContexts: { agent: { capacityChars: 8_000, usedChars: 7_800 } },
+          effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 15_800 } },
           items: [
             { id: 1, status: 'active' },
             { id: 2, status: 'overflow' },

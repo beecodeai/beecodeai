@@ -2,8 +2,8 @@ import { z } from 'zod'
 
 const MemoryScopeSchema = z.enum(['agent', 'repo'])
 const EffectiveContextSchema = z.object({
-  capacityChars: z.number().int().positive(),
-  usedChars: z.number().int().nonnegative(),
+  capacityTokens: z.number().int().positive(),
+  usedTokens: z.number().int().nonnegative(),
 })
 
 export const AgentMemorySchema = z.object({
@@ -25,7 +25,7 @@ export const AgentMemorySchema = z.object({
 export const AgentMemoryViewSchema = AgentMemorySchema.extend({
   status: z.enum(['active', 'overflow', 'forgotten']),
   rank: z.number().int().positive().nullable(),
-  contentChars: z.number().int().nonnegative(),
+  contentTokens: z.number().int().nonnegative(),
 })
 export const AgentMemoryStateSchema = z.object({
   effectiveContexts: z.object({
