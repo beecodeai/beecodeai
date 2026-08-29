@@ -121,7 +121,7 @@ beforeEach(async () => {
     `INSERT INTO "modelProviders" ("id","name","createdAt","updatedAt") VALUES (1,'Provider 1',1,1)`,
   )
   await target.client.query(
-    `INSERT INTO "agents" ("id","name","computerId","providerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1)`,
+    `INSERT INTO "agents" ("id","name","computerId","memoryPoolId","providerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,1,'claude',1,1)`,
   )
   await target.client.query(
     `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1)`,

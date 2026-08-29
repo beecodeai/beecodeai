@@ -2,19 +2,32 @@
 
 BeeCodeAI 的长期记忆分为两层：
 
-- **Agent Memory**：绑定一个 Agent，在该 Agent 的不同任务和代码库之间共享。
+- **Agent Memory**：属于一个记忆池。每个 Agent 绑定一个池，多个 Agent 可以共用并共同维护同一池。
 - **Repo Memory**：绑定一个代码库，由该代码库任务中的所有 Agent 共享。
 
 Session 会话历史、临时状态和 workdir 仍只属于当前任务分身；Task 事件、评论、Git 和测试仍是完整证据源，不复制到 Memory。
 
 ## 数据模型
 
+记忆池保存在 `memoryPools` 表：
+
+```text
+id                    自增整数
+name                  Human 可见名称
+merged_into_pool_id   合并后的目标池；未合并时为空
+deleted_at            合并后软删除时间；未合并时为空
+created_at
+updated_at
+```
+
+每个 Agent 的 `memoryPoolId` 指向当前记忆池。池可以暂时没有 Agent；删除最后一个 Agent 不会删除池或池内 Memory。软删除只由合并产生，软删除池不能再绑定。
+
 两层 Memory 共用 `memories` 表。每条记录包含：
 
 ```text
 id                    自增整数
 scope                 agent | repo
-agent_id              Agent Memory owner；Repo Memory 时为空
+memory_pool_id        Agent Memory owner；Repo Memory 时为空
 repo_id               Repo Memory owner；Agent Memory 时为空
 content               正文
 maintained_by         human | agent
@@ -28,9 +41,9 @@ updated_at
 deleted_at            非空表示已忘记
 ```
 
-`agent_id` 与 `repo_id` 恰好一个非空；`scope` 与 owner 的一致性由服务层校验。关联数据生命周期由应用事务显式管理，不使用物理外键。
+Agent scope 必须且只能有 `memory_pool_id`，Repo scope 必须且只能有 `repo_id`；数据库 CHECK 同时约束 scope 与 owner。关联数据生命周期由应用事务显式管理，不使用物理外键。
 
-`maintained_by` 由调用通道决定：Agent CLI 写入为 `agent`，Webapp 写入或编辑为 `human`。Agent Memory 中的 Agent-managed 记录只能由 owner Agent 维护；Repo Memory 中的 Agent-managed 记录可由当前代码库任务成员维护；Agent 不能编辑或忘记 Human-managed 记录。
+`maintained_by` 由调用通道决定：Agent CLI 写入为 `agent`，Webapp 写入或编辑为 `human`。Agent Memory 中的 Agent-managed 记录可由绑定同池的所有 Agent 维护；Repo Memory 中的 Agent-managed 记录可由当前代码库任务成员维护；Agent 不能编辑或忘记 Human-managed 记录。
 
 每次强化记录保存在 `memoryReinforces` 表：
 
@@ -46,6 +59,15 @@ created_at
 
 ## 生命周期
 
+记忆池生命周期只由 Human 在 Webapp 操作：
+
+- 创建和改名。
+- 创建 Agent 时新建独立池，或选择已有池；复制 Agent 默认继承源 Agent 的池。
+- 存量 Agent 可换绑到其他 active 池。换绑只影响之后读取上下文的 Session，已运行 Runtime 不热更新。
+- 合并 source 到 target 时，在一个事务内把 source 的全部 active/overflow/forgotten Memory 改属 target、把全部成员 Agent 换绑 target，并将 source 写入 `merged_into_pool_id` 后软删除。合并不可撤销，target 仍是独立 16K 容量，全部内容重新竞争 active/overflow。
+
+Memory 记录生命周期：
+
 - `add`：新增记录并刷新活跃时间。CLI 默认写 Agent Memory；写 Repo Memory 必须显式指定 `--scope repo`。
 - `reinforce`：本任务确实使用且有代码、测试、结果或 Human 反馈支持时，为单条 Memory 提交一句非空 Note，刷新活跃时间并把 `used_task_count` 增加一次。Note 使用共享近似估算器硬校验，最多 15 tokens。`memoryReinforces(memoryId, taskId)` 保证每个 Task 对每条 Memory 最多一条记录。相同 Note 重试幂等返回原记录；不同 Note 或命中 Note 为空的历史记录时返回 `ObjectAlreadyExists`，不改写原记录。计数不是评分，也不参与排序。
 - `edit`：可替换完整正文，也可用 `--scope` 在 Agent/Repo 两层之间移动；移动保持 ID、计数和时间戳。修改正文会刷新活跃时间，并清空 `last_used_task_id`；历史 reinforce 明细和计数保留。
@@ -57,7 +79,7 @@ created_at
 
 ## 容量、排序与 Runtime 注入
 
-数据库存储不设上下文容量上限。Agent Memory 与当前 Repo Memory 各有独立的 **16,000 个近似 token** 容量，互不挤占。近似 token 按 UTF-8 字节数计算：空文本为 0，其他文本为 `ceil(UTF-8 bytes / 4)`。该数值是 BeeCodeAI 跨 Runtime 的稳定容量预算，不是某个模型 tokenizer 的精确结果。每条 Memory 取最近最多 5 条 `agent_id`、`note` 均有效的强化记录，按 `created_at DESC, task_id DESC` 选择；正文与实际渲染的 `<reinforce>` Note 合并后作为一个整体参与装箱。每个池分别执行：
+数据库存储不设上下文容量上限。当前 Agent 绑定的记忆池与当前 Repo Memory 各有独立的 **16,000 个近似 token** 容量，互不挤占。近似 token 按 UTF-8 字节数计算：空文本为 0，其他文本为 `ceil(UTF-8 bytes / 4)`。该数值是 BeeCodeAI 跨 Runtime 的稳定容量预算，不是某个模型 tokenizer 的精确结果。每条 Memory 取最近最多 5 条 `agent_id`、`note` 均有效的强化记录，按 `created_at DESC, task_id DESC` 选择；正文与实际渲染的 `<reinforce>` Note 合并后作为一个整体参与装箱。每个池分别执行：
 
 1. 按 `last_activated_at DESC, id DESC` 排序。
 2. 依次尝试装入；整条放不下则标为 overflow，并继续尝试后续记录。
@@ -80,7 +102,7 @@ Runtime 注入分为两个稳定 XML 块；某一层无 active 条目时省略�
 
 Runtime 中的 Note 只包含 Note 正文，不包含 Agent ID、Task 或时间。`usedTaskCount`、rank、status、活跃时间和容量只在维护列表中展示，不注入 Runtime。Memory 顺序和使用计数均不表示可信度或规则优先级；系统规则、当前任务指令和代码事实始终优先。
 
-已有原生 Session 不热更新，新 Session 启动时读取该 Agent 和当前代码库当时的 Effective Memory。所有 Runtime 通过统一的 `buildSystemPrompt` 路径消费同一份上下文。
+已有运行中的 Runtime 不热更新；新 Session 启动时按 Agent 当前绑定池和当前代码库读取 Effective Memory。旧 Session 不做额外的池快照、恢复或兼容处理。所有 Runtime 通过统一的 `buildSystemPrompt` 路径消费同一份上下文。
 
 ## CLI
 
@@ -100,7 +122,7 @@ beecodeai memory edit --id 12 --scope repo
 beecodeai memory forget --id 12,27
 ```
 
-无参 `list` 返回自己的 Agent Memory 加当前任务的 Repo Memory；无 Task 上下文时只返回 Agent Memory。`--repo <id>` 可读取任意代码库的 Repo Memory，但写 Repo Memory 的 owner 始终由 Server 从当前 Task 推导，客户端不能指定其他代码库。
+无参 `list` 返回当前 Agent 绑定池的 Agent Memory 加当前任务的 Repo Memory；客户端不能指定其他记忆池。无 Task 上下文时只返回 Agent Memory。`--repo <id>` 可读取任意代码库的 Repo Memory，但写 Repo Memory 的 owner 始终由 Server 从当前 Task 推导，客户端不能指定其他代码库。
 
 `reinforce` 一次只接受一个 ID，`--note` 必填。`forget` 的多 ID 可用逗号分隔或重复 `--id`；所有值 flatten 后统一校验。`edit` 只接受一个 ID，`--content` 与 `--scope` 至少提供一个。默认输出 XML，`--json` 输出 wire 数据。Agent 的 list 不返回已忘记记录。
 
@@ -110,15 +132,21 @@ beecodeai memory forget --id 12,27
 
 | Method | 主要参数 | 权限 |
 | --- | --- | --- |
-| `memory/list` | actor, `scopes?`, `agentId?`, `repoId?`, `includeForgotten?` | 读 |
-| `memory/add` | actor, `scope?`, `agentId?`, `repoId?`, `contents[]` | Agent / Human |
+| `memory/list` | actor, `scopes?`, `memoryPoolId?`, `repoId?`, `includeForgotten?` | 读 |
+| `memory/add` | actor, `scope?`, `memoryPoolId?`, `repoId?`, `contents[]` | Agent / Human |
 | `memory/reinforce` | Agent actor, `id`, `note` | Agent |
 | `memory/edit` | actor, `id`, `content?`, `scope?` | Agent / Human |
 | `memory/forget` | actor, `ids[]` | Agent / Human |
 | `memory/restore` | Human actor, `ids[]` | Human |
 | `memory/purge` | Human actor, `ids[]` | Human |
+| `memoryPool/list` | Human actor | Human |
+| `memoryPool/get` | Human actor, `id` | Human |
+| `memoryPool/create` | Human actor, `name` | Human |
+| `memoryPool/rename` | Human actor, `id`, `name` | Human |
+| `memoryPool/bind` | Human actor, `agentId`, `memoryPoolId` | Human |
+| `memoryPool/merge` | Human actor, `sourcePoolId`, `targetPoolId` | Human |
 
-Agent actor 需要 `authorType=agent`、`authorId` 和写操作所需的 `authorTaskId`；Human 使用 `authorType=human`。批量请求先完整校验，任一 ID 不存在、状态错误或越权时整批失败。
+Agent actor 需要 `authorType=agent`、`authorId` 和写操作所需的 `authorTaskId`；Human 使用 `authorType=human`。池操作仅接受 Human actor；沿用现有产品 actor 约定，不在本机制中引入额外身份鉴权。批量请求先完整校验，任一 ID 不存在、状态错误或 owner 不匹配时整批失败。
 
 `memory/list` 是唯一读 API，返回持久字段与派生视图：
 
@@ -150,4 +178,4 @@ items[]: 持久字段 + { status, rank, contentTokens, reinforceNotes[] }
 
 相同 Note 重试返回完全相同的记录；同一 Task 对同一 Memory 改用不同 Note 时返回 HTTP 409 `ObjectAlreadyExists`，`data.existing` 带已有记录（历史数据的 `agentId`、`note` 可为 `null`）。客户端需要最新集合状态时显式重新调用 `memory/list`；Note 选择、active/overflow 和 token 占用是 Server 按池计算的集合级派生视图，客户端不得自行选择 Note 或装箱。
 
-Memory 的可编辑事实只保存在 Server。`memory/list`、Webapp 与 `daemon/executionContext/get` 复用同一份服务端投影；executionContext 只投影 Agent 池和当前 Repo 池的 active 集合及其已选 Note，overflow、forgotten 和使用计数不进入 Runtime 上下文。
+Memory 的可编辑事实只保存在 Server。`memory/list`、Webapp 与 `daemon/executionContext/get` 复用同一份服务端投影；executionContext 只投影当前 Agent 绑定的记忆池和当前 Repo 池的 active 集合及其已选 Note，overflow、forgotten 和使用计数不进入 Runtime 上下文。Webapp 以记忆池为 Agent Memory 的稳定页面 owner，显示池成员、容量和全部状态，并提供建池、改名、换绑与合并入口。

@@ -17,6 +17,7 @@ let server: Server
 let base: string
 let taskId: number
 let otherTaskId: number
+let firstMemoryPoolId: number
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'memory-scopes-'))
@@ -35,7 +36,9 @@ beforeEach(async () => {
 
   const computerId = (await rpc('computer/create', { name: 'Memory computer' })).body
     .computerId as number
-  await rpc('agent/create', { name: 'Agent one', computerId, runtimeType: 'claude' })
+  firstMemoryPoolId = (
+    await rpc('agent/create', { name: 'Agent one', computerId, runtimeType: 'claude' })
+  ).body.memoryPoolId as number
   await rpc('agent/create', { name: 'Agent two', computerId, runtimeType: 'claude' })
   await rpc('repo/create', { name: 'Repo one', repoType: 'git', gitUrl: 'git@example/one.git' })
   await rpc('repo/create', { name: 'Repo two', repoType: 'git', gitUrl: 'git@example/two.git' })
@@ -100,7 +103,7 @@ describe('two-scope Memory contract', () => {
       items: expect.arrayContaining([
         expect.objectContaining({
           scope: 'agent',
-          agentId: 1,
+          memoryPoolId: firstMemoryPoolId,
           repoId: null,
           content: 'agent fact',
           status: 'active',
@@ -109,7 +112,7 @@ describe('two-scope Memory contract', () => {
         }),
         expect.objectContaining({
           scope: 'repo',
-          agentId: null,
+          memoryPoolId: null,
           repoId: 1,
           createdAgentId: 1,
           content: 'repo fact',
@@ -123,7 +126,7 @@ describe('two-scope Memory contract', () => {
 
   it('allows any Agent to read an explicitly selected Repo but keeps writes on the current Task Repo', async () => {
     await target.client.query(
-      `INSERT INTO "memories" ("scope","agentId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
+      `INSERT INTO "memories" ("scope","memoryPoolId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
        VALUES ('repo',NULL,2,'other repo fact','agent',$1,1,NULL,0,1,1,1,NULL)`,
       [otherTaskId],
     )
@@ -242,12 +245,12 @@ describe('two-scope Memory contract', () => {
     expectReceipt((await rpc('memory/edit', { ...agentActor(), id, scope: 'repo' })).body, [id])
     expect(
       await target.one(
-        'SELECT "scope","agentId","repoId","usedTaskCount","lastUsedTaskId","lastActivatedAt","createdAt","updatedAt" FROM "memories" WHERE "id"=$1',
+        'SELECT "scope","memoryPoolId","repoId","usedTaskCount","lastUsedTaskId","lastActivatedAt","createdAt","updatedAt" FROM "memories" WHERE "id"=$1',
         [id],
       ),
     ).toEqual({
       scope: 'repo',
-      agentId: null,
+      memoryPoolId: null,
       repoId: 1,
       usedTaskCount: 1,
       ...(beforeMove as Record<string, unknown>),
@@ -260,12 +263,12 @@ describe('two-scope Memory contract', () => {
     )
     expect(
       await target.one(
-        'SELECT "scope","agentId","repoId","content","usedTaskCount" FROM "memories" WHERE "id"=$1',
+        'SELECT "scope","memoryPoolId","repoId","content","usedTaskCount" FROM "memories" WHERE "id"=$1',
         [id],
       ),
     ).toEqual({
       scope: 'agent',
-      agentId: 1,
+      memoryPoolId: firstMemoryPoolId,
       repoId: null,
       content: 'moved back',
       usedTaskCount: 1,

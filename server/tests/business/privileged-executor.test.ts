@@ -99,10 +99,10 @@ beforeEach(async () => {
     [daemonBase],
   )
   await target.client.query(`
-    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES
-      (1,'Agent 1',1,'claude',1,1),
-      (2,'Target executor',1,'claude',1,1),
-      (3,'Target reviewer',1,'claude',1,1);
+    INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES
+      (1,'Agent 1',1,1,'claude',1,1),
+      (2,'Target executor',1,2,'claude',1,1),
+      (3,'Target reviewer',1,3,'claude',1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
     INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","createdAt","updatedAt") VALUES
       (1,1,'Source','open','[1]'::jsonb,1,1,'developing',false,1,1),

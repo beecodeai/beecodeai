@@ -97,6 +97,7 @@ export const agents = pgTable(
   {
     id: id(),
     computerId: integer('computerId').notNull(),
+    memoryPoolId: integer('memoryPoolId').notNull(),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
     providerId: integer('providerId'),
@@ -111,6 +112,30 @@ export const agents = pgTable(
     check('agents_runtimeType', sql`${table.runtimeType} IN (${runtimeTypesSql})`),
     caseInsensitiveName('idx_agents_name', table.name),
     index('idx_agents_computerId').on(table.computerId),
+    index('idx_agents_memoryPoolId').on(table.memoryPoolId),
+  ],
+)
+
+export const memoryPools = pgTable(
+  'memoryPools',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    mergedIntoPoolId: integer('mergedIntoPoolId'),
+    deletedAt: timestamp('deletedAt'),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+  },
+  (table) => [
+    check('memoryPools_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    check(
+      'memoryPools_merge_state',
+      sql`(${table.deletedAt} IS NULL AND ${table.mergedIntoPoolId} IS NULL) OR (${table.deletedAt} IS NOT NULL AND ${table.mergedIntoPoolId} IS NOT NULL AND ${table.mergedIntoPoolId} <> ${table.id})`,
+    ),
+    uniqueIndex('idx_memoryPools_active_name')
+      .on(sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} IS NULL`),
+    index('idx_memoryPools_mergedIntoPoolId').on(table.mergedIntoPoolId),
   ],
 )
 
@@ -147,7 +172,7 @@ export const memories = pgTable(
   {
     id: id(),
     scope: text('scope').notNull(),
-    agentId: integer('agentId'),
+    memoryPoolId: integer('memoryPoolId'),
     repoId: integer('repoId'),
     content: text('content').notNull(),
     maintainedBy: text('maintainedBy').notNull(),
@@ -162,9 +187,12 @@ export const memories = pgTable(
   },
   (table) => [
     check('memories_scope', sql`${table.scope} IN ('agent','repo')`),
-    check('memories_owner', sql`(${table.agentId} IS NULL) <> (${table.repoId} IS NULL)`),
+    check(
+      'memories_owner',
+      sql`(${table.scope} = 'agent' AND ${table.memoryPoolId} IS NOT NULL AND ${table.repoId} IS NULL) OR (${table.scope} = 'repo' AND ${table.memoryPoolId} IS NULL AND ${table.repoId} IS NOT NULL)`,
+    ),
     check('memories_usedTaskCount', sql`${table.usedTaskCount} >= 0`),
-    index('idx_memories_agentId').on(table.agentId),
+    index('idx_memories_memoryPoolId').on(table.memoryPoolId),
     index('idx_memories_repoId').on(table.repoId),
   ],
 )

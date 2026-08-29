@@ -9,6 +9,7 @@ import {
   ArrowRight,
   BarChart3,
   Bot,
+  Brain,
   Cpu,
   FolderOpen,
   GitBranch,
@@ -101,6 +102,7 @@ export function Profile() {
           count={agents.length}
           onClick={() => navigate('/agents')}
         />
+        <ListItem icon={Brain} label="记忆池" onClick={() => navigate('/memory-pools')} />
         <ListItem
           icon={GitBranch}
           label="代码库"

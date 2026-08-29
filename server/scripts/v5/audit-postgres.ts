@@ -28,6 +28,10 @@ export async function auditImportedReferences(
       sql`SELECT count(*)::int AS count FROM "agents" child LEFT JOIN "modelProviders" parent ON parent.id=child."providerId" WHERE child."providerId" IS NOT NULL AND parent.id IS NULL`,
     ],
     [
+      'agents.memoryPoolId',
+      sql`SELECT count(*)::int AS count FROM "agents" child LEFT JOIN "memoryPools" parent ON parent.id=child."memoryPoolId" WHERE parent.id IS NULL OR parent."deletedAt" IS NOT NULL`,
+    ],
+    [
       'repos.computerId',
       sql`SELECT count(*)::int AS count FROM "repos" child LEFT JOIN "computers" parent ON parent.id=child."computerId" WHERE child."computerId" IS NOT NULL AND parent.id IS NULL`,
     ],
@@ -37,7 +41,7 @@ export async function auditImportedReferences(
     ],
     [
       'memories.owner',
-      sql`SELECT count(*)::int AS count FROM "memories" row LEFT JOIN "agents" agent ON agent.id=row."agentId" LEFT JOIN "repos" repo ON repo.id=row."repoId" WHERE (row.scope='agent' AND agent.id IS NULL) OR (row.scope='repo' AND repo.id IS NULL)`,
+      sql`SELECT count(*)::int AS count FROM "memories" row LEFT JOIN "memoryPools" pool ON pool.id=row."memoryPoolId" LEFT JOIN "repos" repo ON repo.id=row."repoId" WHERE (row.scope='agent' AND pool.id IS NULL) OR (row.scope='repo' AND repo.id IS NULL)`,
     ],
     [
       'memories.taskIds',

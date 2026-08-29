@@ -84,7 +84,7 @@ beforeEach(async () => {
     [daemonBase],
   )
   await target.client.query(`
-    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1);
+    INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1);
     INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git',1,'https://github.com/acme/repo.git',1,1),(2,'Other','git',1,'https://github.com/acme/other.git',1,1);
     INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","createdAt","updatedAt") VALUES (1,1,'T','open','[1]'::jsonb,1,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
@@ -206,7 +206,7 @@ it('rejects a caller Session that belongs to another Task', async () => {
 
 it('enforces agent role and main-branch privilege before merge execution', async () => {
   await target.client.query(`
-    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,'claude',1,1);
+    INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,2,'claude',1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,1,2,1,'active',1,1);
     UPDATE "tasks" SET "executorAgentId"=2 WHERE "id"=1;
   `)

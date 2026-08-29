@@ -59,7 +59,7 @@ export function MemoryList({
       {current.length === 0 ? (
         <div className="py-12 text-center">
           <p className="text-sm text-muted-foreground">
-            {scope === 'agent' ? '这个 Agent 还没有长期 Memory。' : '这个仓库还没有共享 Memory。'}
+            {scope === 'agent' ? '这个记忆池还没有长期 Memory。' : '这个仓库还没有共享 Memory。'}
           </p>
         </div>
       ) : (

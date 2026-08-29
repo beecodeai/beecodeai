@@ -232,8 +232,8 @@ export class SessionServerClient {
     if (
       context.memories.some((memory) =>
         memory.scope === 'agent'
-          ? memory.agentId !== context.session.agentId || memory.repoId !== null
-          : memory.repoId !== context.repo.id || memory.agentId !== null,
+          ? memory.memoryPoolId !== context.agent.memoryPoolId || memory.repoId !== null
+          : memory.repoId !== context.repo.id || memory.memoryPoolId !== null,
       )
     )
       return false

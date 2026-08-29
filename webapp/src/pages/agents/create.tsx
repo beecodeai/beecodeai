@@ -14,6 +14,7 @@ import { isSdkError } from '@/lib/sdk/errors'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
+import { useMemoryPoolStore } from '@/services/memory-pool-store'
 import { useProviderStore } from '@/services/provider-store'
 
 function getRuntimeErrorMessage(cause: unknown): string {
@@ -32,8 +33,12 @@ export function AgentCreate() {
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
+  const pools = useMemoryPoolStore((state) => state.pools)
+  const fetchPools = useMemoryPoolStore((state) => state.fetchPools)
   const [computerId, setComputerId] = useState<number | null>(null)
   const [showComputerPicker, setShowComputerPicker] = useState(false)
+  const [memoryPoolId, setMemoryPoolId] = useState<number | null>(null)
+  const [showMemoryPoolPicker, setShowMemoryPoolPicker] = useState(false)
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -63,7 +68,8 @@ export function AgentCreate() {
     if (providers.length === 0) {
       fetchProviders()
     }
-  }, [computers.length, fetchComputers, providers.length, fetchProviders])
+    if (pools.length === 0) void fetchPools()
+  }, [computers.length, fetchComputers, fetchPools, pools.length, providers.length, fetchProviders])
 
   const fetchRuntimeInfo = useCallback(async (targetComputerId: number) => {
     const generation = ++runtimeRequestGeneration.current
@@ -155,6 +161,7 @@ export function AgentCreate() {
       const agent = await addAgent({
         name: normalizedName,
         computerId,
+        memoryPoolId: memoryPoolId ?? undefined,
         description: description || undefined,
         providerId:
           modelValue.type === 'provider' ? (modelValue.providerId ?? undefined) : undefined,
@@ -205,6 +212,19 @@ export function AgentCreate() {
               autoComplete="off"
               error={nameDuplicate ? '该名称已存在' : undefined}
             />
+          </FormField>
+
+          <FormField label="记忆池">
+            <button
+              type="button"
+              className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
+              onClick={() => setShowMemoryPoolPicker(true)}
+            >
+              {memoryPoolId === null
+                ? '新建独立池（默认）'
+                : (pools.find((pool) => pool.id === memoryPoolId)?.name ?? '选择记忆池')}
+            </button>
+            <p className="text-xs text-muted-foreground">选择已有池可继承其中的长期 Memory</p>
           </FormField>
 
           <FormField label="描述">
@@ -268,6 +288,18 @@ export function AgentCreate() {
           if (typeof item.id === 'number') handleComputerChange(item.id)
         }}
         onClose={() => setShowComputerPicker(false)}
+      />
+
+      <PickerModal
+        visible={showMemoryPoolPicker}
+        title="选择记忆池"
+        items={[
+          { id: 'new', label: '新建独立池', subtitle: '使用 Agent 名称创建' },
+          ...pools.map((pool) => ({ id: pool.id, label: pool.name, subtitle: '继承已有 Memory' })),
+        ]}
+        selectedId={memoryPoolId ?? 'new'}
+        onSelect={(item) => setMemoryPoolId(typeof item.id === 'number' ? item.id : null)}
+        onClose={() => setShowMemoryPoolPicker(false)}
       />
 
       <PickerModal

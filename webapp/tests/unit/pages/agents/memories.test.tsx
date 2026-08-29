@@ -23,13 +23,14 @@ vi.mock('@/services/agent-client', () => ({
 }))
 vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 
-import { AgentMemories, RepoMemories } from '@/pages/agents/memories'
+import { RepoMemories } from '@/pages/agents/memories'
+import { MemoryManagement } from '@/pages/memories/management'
 
 function memory(overrides: Partial<AgentMemoryView>): AgentMemoryView {
   return {
     id: 1,
     scope: 'agent',
-    agentId: 1,
+    memoryPoolId: 1,
     repoId: null,
     content: 'Prefer concise explanations',
     maintainedBy: 'human',
@@ -87,9 +88,19 @@ const state: AgentMemoryState = {
 
 function renderAgentPage() {
   return render(
-    <MemoryRouter initialEntries={['/agents/1/memories']}>
+    <MemoryRouter initialEntries={['/memory-pools/1/memories']}>
       <Routes>
-        <Route path="/agents/:id/memories" element={<AgentMemories />} />
+        <Route
+          path="/memory-pools/:id/memories"
+          element={
+            <MemoryManagement
+              scope="agent"
+              ownerId={1}
+              title="记忆池 Memory"
+              backButton="/memory-pools/1"
+            />
+          }
+        />
       </Routes>
     </MemoryRouter>,
   )
@@ -111,6 +122,7 @@ beforeEach(() => {
       {
         id: 5,
         computerId: 1,
+        memoryPoolId: 1,
         name: 'Builder Agent',
         providerId: null,
         builtinModel: '',
@@ -162,14 +174,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('AgentMemories', () => {
+describe('MemoryManagement for a Memory Pool', () => {
   it('shows capacity, reinforce usage, statuses, maintainers, and recoverable memories', async () => {
     list.mockResolvedValue(state)
     renderAgentPage()
 
     expect(await screen.findByText('Prefer concise explanations')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Agent Memory' })).toBeInTheDocument()
-    expect(list).toHaveBeenCalledWith({ scope: 'agent', agentId: 1 })
+    expect(screen.getByRole('heading', { name: '记忆池 Memory' })).toBeInTheDocument()
+    expect(list).toHaveBeenCalledWith({ scope: 'agent', memoryPoolId: 1 })
     expect(screen.getByText('7 / 16,000 tokens')).toBeInTheDocument()
     expect(screen.getAllByText('用于 2 个任务')).toHaveLength(2)
     expect(screen.getByText('Human 管理')).toBeInTheDocument()
@@ -243,7 +255,7 @@ describe('AgentMemories', () => {
     await waitFor(() =>
       expect(add).toHaveBeenCalledWith({
         scope: 'agent',
-        agentId: 1,
+        memoryPoolId: 1,
         contents: ['Always verify migrations'],
       }),
     )
@@ -309,7 +321,7 @@ describe('RepoMemories', () => {
       items: [
         memory({
           scope: 'repo',
-          agentId: null,
+          memoryPoolId: null,
           repoId: 7,
           createdAgentId: 5,
           content: 'Use the canonical build',

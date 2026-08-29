@@ -4,12 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AgentDetail } from '@/pages/agents/detail'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
+import { useMemoryPoolStore } from '@/services/memory-pool-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
 const agent = {
   id: 1,
   computerId: 11,
+  memoryPoolId: 21,
   name: 'QA Agent',
   providerId: '',
   builtinModel: '',
@@ -22,11 +24,30 @@ const agent = {
 
 afterEach(() => {
   useRuntimeInfoStore.getState().reset()
+  useMemoryPoolStore.setState({ pools: [], loading: false })
   vi.restoreAllMocks()
 })
 
+function setMemoryPool() {
+  useMemoryPoolStore.setState({
+    pools: [
+      {
+        id: 21,
+        name: 'QA 经验',
+        mergedIntoPoolId: null,
+        deletedAt: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+    fetchPools: vi.fn().mockResolvedValue(undefined),
+    bindAgent: vi.fn().mockResolvedValue(undefined),
+  })
+}
+
 describe('AgentDetail Memory entry', () => {
   it('uses the Agent Computer Runtime metadata for friendly name and builtin self-test', () => {
+    setMemoryPool()
     useAgentStore.setState({ agents: [agent], fetchAgents: vi.fn().mockResolvedValue(undefined) })
     useComputerStore.setState({
       computers: [
@@ -75,6 +96,7 @@ describe('AgentDetail Memory entry', () => {
   })
 
   it('keeps self-test disabled while Runtime metadata is loading', () => {
+    setMemoryPool()
     useAgentStore.setState({ agents: [agent], fetchAgents: vi.fn().mockResolvedValue(undefined) })
     useComputerStore.setState({
       computers: [
@@ -123,6 +145,7 @@ describe('AgentDetail Memory entry', () => {
   })
 
   it('returns to the Agent list instead of re-entering memories history', async () => {
+    setMemoryPool()
     useAgentStore.setState({ agents: [agent], fetchAgents: vi.fn().mockResolvedValue(undefined) })
     useComputerStore.setState({
       computers: [{ id: 11, name: 'QA Computer' }],
@@ -147,7 +170,8 @@ describe('AgentDetail Memory entry', () => {
     expect(await screen.findByText('Agent list reached')).toBeInTheDocument()
   })
 
-  it('exposes one enabled Memory region action and navigates to the Agent memories route', () => {
+  it('exposes the current pool and navigates to the Memory Pool route', () => {
+    setMemoryPool()
     useAgentStore.setState({
       agents: [agent],
       fetchAgents: vi.fn().mockResolvedValue(undefined),
@@ -165,20 +189,22 @@ describe('AgentDetail Memory entry', () => {
       <MemoryRouter initialEntries={['/agents/1']}>
         <Routes>
           <Route path="/agents/:id" element={<AgentDetail />} />
-          <Route path="/agents/:id/memories" element={<div>Memory route reached</div>} />
+          <Route path="/memory-pools/:id" element={<div>Memory Pool route reached</div>} />
         </Routes>
       </MemoryRouter>,
     )
 
-    const memoryRegion = screen.getByRole('region', { name: 'Agent Memory' })
+    const memoryRegion = screen.getByRole('region', { name: '记忆池' })
+    expect(within(memoryRegion).getByText('QA 经验')).toBeInTheDocument()
     const actions = within(memoryRegion).getAllByRole('button', { name: '管理' })
     expect(actions).toHaveLength(1)
     expect(actions[0]).toBeEnabled()
 
     fireEvent.click(actions[0])
-    expect(screen.getByText('Memory route reached')).toBeInTheDocument()
+    expect(screen.getByText('Memory Pool route reached')).toBeInTheDocument()
   })
   it('waits for an asynchronously fetched Agent before exposing the Memory action', async () => {
+    setMemoryPool()
     useAgentStore.setState({
       agents: [],
       fetchAgents: vi.fn().mockImplementation(async () => {
@@ -199,18 +225,18 @@ describe('AgentDetail Memory entry', () => {
       <MemoryRouter initialEntries={['/agents/1']}>
         <Routes>
           <Route path="/agents/:id" element={<AgentDetail />} />
-          <Route path="/agents/:id/memories" element={<div>Memory route reached</div>} />
+          <Route path="/memory-pools/:id" element={<div>Memory Pool route reached</div>} />
         </Routes>
       </MemoryRouter>,
     )
 
     expect(screen.getByText('Agent 不存在')).toBeInTheDocument()
-    const memoryRegion = await screen.findByRole('region', { name: 'Agent Memory' })
+    const memoryRegion = await screen.findByRole('region', { name: '记忆池' })
     const actions = within(memoryRegion).getAllByRole('button', { name: '管理' })
     expect(actions).toHaveLength(1)
     expect(actions[0]).toBeEnabled()
 
     fireEvent.click(actions[0])
-    expect(screen.getByText('Memory route reached')).toBeInTheDocument()
+    expect(screen.getByText('Memory Pool route reached')).toBeInTheDocument()
   })
 })

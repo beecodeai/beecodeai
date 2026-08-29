@@ -18,8 +18,13 @@ vi.mock('@/pages/setup', () => ({ SetupScreen: () => <h1>Setup route</h1> }))
 vi.mock('@/components/loading-screen', () => ({ LoadingScreen: () => <h1>Loading route</h1> }))
 vi.mock('@/components/error-screen', () => ({ ErrorScreen: () => <h1>Error route</h1> }))
 vi.mock('@/pages/agents/memories', () => ({
-  AgentMemories: () => <h1>Agent Memory route</h1>,
   RepoMemories: () => <h1>Repo Memory route</h1>,
+}))
+vi.mock('@/pages/memory-pools/list', () => ({
+  MemoryPoolsList: () => <h1>Memory Pool list route</h1>,
+}))
+vi.mock('@/pages/memory-pools/detail', () => ({
+  MemoryPoolDetail: () => <h1>Memory Pool detail route</h1>,
 }))
 vi.mock('@/pages/collections/list', () => ({
   CollectionsList: () => <h1>Collection list route</h1>,
@@ -64,7 +69,8 @@ describe('app route bootstrap gate', () => {
 
 describe('central product route reachability', () => {
   for (const [path, title] of [
-    ['/agents/1/memories', 'Agent Memory route'],
+    ['/memory-pools', 'Memory Pool list route'],
+    ['/memory-pools/1', 'Memory Pool detail route'],
     ['/repos/7/memories', 'Repo Memory route'],
     ['/collections', 'Collection list route'],
     ['/collections/create', 'Collection create route'],

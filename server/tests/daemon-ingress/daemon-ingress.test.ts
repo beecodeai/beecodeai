@@ -51,7 +51,7 @@ async function fixture() {
     INSERT INTO "modelProviders" ("id","name","env","order","createdAt","updatedAt") VALUES (1,'Provider 1','{"API_KEY":"provider-canary"}'::jsonb,NULL,1,1),(2,'Provider 2','{"API_KEY":"other-provider-canary"}'::jsonb,NULL,1,1);
     INSERT INTO "credentials" ("id","name","description","instructions","envText","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,1),(2,'Referenced','','','TOKEN=referenced-canary',1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',1,1);
     INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,'key','file-canary','utf8',11,1,1);
-    INSERT INTO "agents" ("id","computerId","name","description","providerId","runtimeType","builtinModel","order","createdAt","updatedAt") VALUES (1,1,'Agent','Desc',1,'claude','',NULL,1,1);
+    INSERT INTO "agents" ("id","computerId","memoryPoolId","name","description","providerId","runtimeType","builtinModel","order","createdAt","updatedAt") VALUES (1,1,1,'Agent','Desc',1,'claude','',NULL,1,1);
     INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","credentialIds","createdAt","updatedAt") VALUES (1,'Repo 1','local_path',1,NULL,NULL,'/canonical/path','Repo',NULL,false,NULL,'{"version":1,"entries":[]}','[1]'::jsonb,1,1),(2,'Repo 2','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,'[2]'::jsonb,1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (1,1,'Task','Description','open','[1]'::jsonb,'[]'::jsonb,NULL,NULL,3,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[]'::jsonb,'[2]'::jsonb,false,NULL),(2,1,'Other','','open','[]'::jsonb,'[]'::jsonb,NULL,NULL,2,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[]'::jsonb,'[]'::jsonb,false,NULL);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (1,1,1,1,'active',NULL,NULL,NULL,1,1,NULL);
@@ -182,16 +182,16 @@ describe('daemon ingress', () => {
     await fixture()
     const insertMemory = async (
       scope: 'agent' | 'repo',
-      agentId: number | null,
+      memoryPoolId: number | null,
       repoId: number | null,
       content: string,
       at: number,
       deletedAt: number | null,
     ) => {
       const row = await target.one<{ id: number }>(
-        `INSERT INTO "memories" ("scope","agentId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
+        `INSERT INTO "memories" ("scope","memoryPoolId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
          VALUES ($1,$2,$3,$4,'human',NULL,NULL,NULL,0,$5,$5,$5,$6) RETURNING "id"`,
-        [scope, agentId, repoId, content, at, deletedAt],
+        [scope, memoryPoolId, repoId, content, at, deletedAt],
       )
       if (!row) throw new Error('missing memory id')
       return row.id
@@ -214,8 +214,18 @@ describe('daemon ingress', () => {
 
     expect(context.response.status).toBe(200)
     expect(context.body.memories).toEqual([
-      expect.objectContaining({ id: oldActiveId, scope: 'agent', content: 'old active' }),
-      expect.objectContaining({ id: newActiveId, scope: 'agent', content: 'new active' }),
+      expect.objectContaining({
+        id: oldActiveId,
+        scope: 'agent',
+        memoryPoolId: 1,
+        content: 'old active',
+      }),
+      expect.objectContaining({
+        id: newActiveId,
+        scope: 'agent',
+        memoryPoolId: 1,
+        content: 'new active',
+      }),
       expect.objectContaining({ id: repoActiveId, scope: 'repo', content: 'repo active' }),
     ])
     expect(

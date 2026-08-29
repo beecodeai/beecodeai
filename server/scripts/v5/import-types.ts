@@ -47,6 +47,7 @@ export interface ImportRows {
   credentials: InsertRow<typeof schema.credentials>[]
   credentialFiles: InsertRow<typeof schema.credentialFiles>[]
   repos: InsertRow<typeof schema.repos>[]
+  memoryPools: InsertRow<typeof schema.memoryPools>[]
   agents: InsertRow<typeof schema.agents>[]
   memories: InsertRow<typeof schema.memories>[]
   tasks: InsertRow<typeof schema.tasks>[]
@@ -87,6 +88,7 @@ export function emptyRows(): ImportRows {
     credentials: [],
     credentialFiles: [],
     repos: [],
+    memoryPools: [],
     agents: [],
     memories: [],
     tasks: [],

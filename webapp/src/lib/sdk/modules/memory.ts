@@ -1,7 +1,7 @@
 import type { AgentMemoryMutationState, AgentMemoryState } from '../../schemas/memories-api.js'
 import type { HttpClient } from '../http-transport.js'
 
-export type AgentMemoryTarget = { scope: 'agent'; agentId: number }
+export type AgentMemoryTarget = { scope: 'agent'; memoryPoolId: number }
 export type RepoMemoryTarget = { scope: 'repo'; repoId: number }
 export type MemoryTarget = AgentMemoryTarget | RepoMemoryTarget
 const humanActor = { authorType: 'human' as const }

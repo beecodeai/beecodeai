@@ -7,7 +7,7 @@ import {
 const item = {
   id: 1,
   scope: 'agent' as const,
-  agentId: 1,
+  memoryPoolId: 1,
   repoId: null,
   content: '稳定认知',
   maintainedBy: 'agent' as const,

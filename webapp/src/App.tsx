@@ -5,7 +5,7 @@ import { PlatformShell } from './app/platform-shell'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
-import { AgentMemories, RepoMemories } from './pages/agents/memories'
+import { RepoMemories } from './pages/agents/memories'
 import { CollectionCreate } from './pages/collections/create'
 import { CollectionDetail } from './pages/collections/detail'
 import { CollectionsList } from './pages/collections/list'
@@ -16,6 +16,8 @@ import { ComputerResourcesPage } from './pages/computers/resources'
 import { ResourcesHome } from './pages/computers/resources-home'
 import { CredentialCreate } from './pages/credentials/create'
 import { CredentialList } from './pages/credentials/list'
+import { MemoryPoolDetail } from './pages/memory-pools/detail'
+import { MemoryPoolsList } from './pages/memory-pools/list'
 import { Models } from './pages/models'
 import { ProviderCreate } from './pages/providers/create'
 import { ProviderEdit } from './pages/providers/edit'
@@ -47,7 +49,8 @@ export function ProductRoutes() {
       <Route path="/agents" element={<AgentsList />} />
       <Route path="/agents/create" element={<AgentCreate />} />
       <Route path="/agents/:id" element={<AgentDetail />} />
-      <Route path="/agents/:id/memories" element={<AgentMemories />} />
+      <Route path="/memory-pools" element={<MemoryPoolsList />} />
+      <Route path="/memory-pools/:id" element={<MemoryPoolDetail />} />
       <Route path="/repos" element={<ReposList />} />
       <Route path="/repos/create" element={<RepoCreate />} />
       <Route path="/repos/:id" element={<RepoDetail />} />

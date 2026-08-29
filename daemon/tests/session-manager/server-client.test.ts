@@ -6,6 +6,7 @@ const validContext = {
   agent: {
     id: 603396,
     computerId: 859458,
+    memoryPoolId: 701245,
     name: 'Agent',
     description: '',
     providerId: 462068,
@@ -71,7 +72,7 @@ const validContext = {
     {
       id: 1,
       scope: 'agent',
-      agentId: 603396,
+      memoryPoolId: 701245,
       repoId: null,
       content: 'memory',
       maintainedBy: 'agent',
@@ -189,7 +190,7 @@ describe('SessionServerClient', () => {
           ...validContext.memories[0],
           id: 2,
           scope: 'repo' as const,
-          agentId: null,
+          memoryPoolId: null,
           repoId: validContext.repo.id,
           content: 'shared repo memory',
         },
@@ -284,7 +285,11 @@ describe('SessionServerClient', () => {
         ...validContext,
         agentMemory: '',
         memories: [
-          { ...validContext.memories[0], agentId: 536641, content: 'MEMORY_CANARY_SECRET' },
+          {
+            ...validContext.memories[0],
+            memoryPoolId: 536641,
+            content: 'MEMORY_CANARY_SECRET',
+          },
         ],
       },
     ],
@@ -296,7 +301,7 @@ describe('SessionServerClient', () => {
           {
             ...validContext.memories[0],
             scope: 'repo',
-            agentId: null,
+            memoryPoolId: null,
             repoId: 999,
             content: 'MEMORY_CANARY_SECRET',
           },

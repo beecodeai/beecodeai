@@ -24,6 +24,7 @@ async function assertEmptyDatabase(target: RunV5ImportOptions['target']): Promis
       (SELECT count(*) FROM "modelProviders") +
       (SELECT count(*) FROM "credentials") +
       (SELECT count(*) FROM "credentialFiles") +
+      (SELECT count(*) FROM "memoryPools") +
       (SELECT count(*) FROM "agents") +
       (SELECT count(*) FROM "repos") +
       (SELECT count(*) FROM "memories") +
@@ -114,7 +115,8 @@ export async function runV5Import(options: RunV5ImportOptions): Promise<V5Import
       await insert(schema.credentials, rows.credentials, 7)
       await insert(schema.credentialFiles, rows.credentialFiles, 8)
       await insert(schema.repos, rows.repos, 15)
-      await insert(schema.agents, rows.agents, 10)
+      await insert(schema.memoryPools, rows.memoryPools, 6)
+      await insert(schema.agents, rows.agents, 11)
       await insert(schema.tasks, rows.tasks, 26)
       await insert(schema.memories, rows.memories, 14)
       await insert(schema.taskEvents, rows.taskEvents, 13)

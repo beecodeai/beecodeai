@@ -103,6 +103,7 @@ describe('successful production Daemon Session composition', () => {
       agent: {
         id: 603396,
         computerId: 859458,
+        memoryPoolId: 603396,
         name: 'Agent',
         description: '',
         providerId: 462068,
