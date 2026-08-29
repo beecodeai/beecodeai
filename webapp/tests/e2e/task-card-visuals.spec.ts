@@ -69,6 +69,20 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(regularCard.getByLabel('特权模式已开启')).toBeVisible()
   await expect(regularCard.getByLabel('自动跟进已开启')).toBeVisible()
 
+  const regularMetadata = regularCard.locator('.task-card-metadata-row > span').first()
+  const recurringMetadata = waitingCard.locator('.task-card-metadata-row > span').first()
+  const recurringTrigger = waitingCard.locator('.task-card-trigger-row > span')
+  const [regularMetadataBox, recurringMetadataBox, recurringTriggerBox] = await Promise.all([
+    regularMetadata.boundingBox(),
+    recurringMetadata.boundingBox(),
+    recurringTrigger.boundingBox(),
+  ])
+  expect(regularMetadataBox).not.toBeNull()
+  expect(recurringMetadataBox).not.toBeNull()
+  expect(recurringTriggerBox).not.toBeNull()
+  expect(recurringMetadataBox!.x).toBe(regularMetadataBox!.x)
+  expect(recurringTriggerBox!.x).toBe(regularMetadataBox!.x)
+
   const noAgentCard = page.getByRole('button', { name: '打开任务 暂无 Agent 的待办任务' })
   await expect(noAgentCard).toBeVisible()
   await expect(noAgentCard.getByText('讨论')).toBeVisible()

@@ -168,7 +168,7 @@ export function RecurringTaskCard({
             onClickTask(task)
           }
         }}
-        className="task-card-metadata-row row-start-2 flex min-w-0 items-center gap-2 px-4 pt-1 text-left text-[12px] text-slate-400 active:bg-slate-50 transition-colors duration-100 cursor-pointer"
+        className="task-card-metadata-row row-start-2 flex min-w-0 items-center gap-2 pl-8 pr-4 pt-1 text-left text-[12px] text-slate-400 active:bg-slate-50 transition-colors duration-100 cursor-pointer"
       >
         <span className="flex min-w-0 flex-1 items-center font-medium tabular-nums">
           <span className="truncate">{repoName}</span>
@@ -190,7 +190,7 @@ export function RecurringTaskCard({
           }
         }}
         className={cn(
-          'row-start-3 flex min-h-[30px] min-w-0 items-center gap-2 px-4 pb-3',
+          'row-start-3 flex min-h-[30px] min-w-0 items-center gap-2 pl-8 pr-4 pb-3',
           'text-left text-[12px] text-slate-400 active:bg-slate-50',
           'transition-colors duration-100 cursor-pointer',
           isRunning ? 'task-card-agent-row' : 'task-card-trigger-row',
