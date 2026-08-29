@@ -1,0 +1,321 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { buildApp } from '../../src/app-builder.js'
+import type { ServerDatabase } from '../../src/db/database.js'
+import { createServerDependencies } from '../../src/dependencies.js'
+import { toNodeHandler } from '../../src/http-bridge.js'
+import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+
+let root: string
+let db: ServerDatabase
+let target: OpenTestDatabase
+let server: Server
+let base: string
+let computerId: number
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'memory-pools-'))
+  target = await openTestDatabase('memory_pools')
+  db = target.database
+  const deps = createServerDependencies(db, {
+    publicUrl: 'https://center.example.test',
+    attachmentDir: join(root, 'attachments'),
+  })
+  const app = buildApp({ deps, router: createRouter() })
+  server = createServer(toNodeHandler(app, deps))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('missing address')
+  base = `http://127.0.0.1:${address.port}`
+  computerId = (await rpc('computer/create', { name: 'Memory pool computer' })).body
+    .computerId as number
+})
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  await target.cleanup()
+  rmSync(root, { recursive: true, force: true })
+})
+
+async function rpc(method: string, params: unknown = {}) {
+  const response = await fetch(`${base}/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+const human = { authorType: 'human' as const }
+
+async function createAgent(name: string, memoryPoolId?: number) {
+  const result = await rpc('agent/create', {
+    name,
+    computerId,
+    runtimeType: 'claude',
+    ...(memoryPoolId === undefined ? {} : { memoryPoolId }),
+  })
+  expect(result.response.status).toBe(200)
+  return result.body as { id: number; memoryPoolId: number; name: string }
+}
+
+async function createTask(agentIds: number[]) {
+  await rpc('repo/create', {
+    name: `Memory pool repo ${Date.now()}`,
+    repoType: 'git',
+    gitUrl: `git@example/${Date.now()}.git`,
+  })
+  const repoId = (await target.one<{ id: number }>('SELECT max("id")::int AS "id" FROM "repos"'))
+    ?.id as number
+  const taskId = (await rpc('task/create', { repoId, title: 'Memory pool task' })).body.id as number
+  await target.client.query('UPDATE "tasks" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+    JSON.stringify(agentIds),
+    taskId,
+  ])
+  return taskId
+}
+
+describe('Memory Pool lifecycle', () => {
+  it('creates an independent pool by default and reuses a selected pool for create and copy', async () => {
+    const first = await createAgent('Pool owner')
+    const pool = await rpc('memoryPool/get', { ...human, id: first.memoryPoolId })
+    expect(pool.body).toMatchObject({ id: first.memoryPoolId, name: 'Pool owner', deletedAt: null })
+
+    const second = await createAgent('Pool member', first.memoryPoolId)
+    expect(second.memoryPoolId).toBe(first.memoryPoolId)
+
+    const copied = await rpc('agent/copy', {
+      id: first.id,
+      name: 'Pool owner copy',
+      computerId,
+    })
+    expect(copied.response.status).toBe(200)
+    expect(copied.body).toMatchObject({ memoryPoolId: first.memoryPoolId })
+
+    expect((await rpc('memoryPool/list', human)).body).toMatchObject({
+      items: [expect.objectContaining({ id: first.memoryPoolId })],
+    })
+  })
+
+  it('supports Human create, rename and bind while rejecting Agent actor shapes', async () => {
+    const first = await createAgent('Independent agent')
+    const created = await rpc('memoryPool/create', { ...human, name: 'Shared experience' })
+    expect(created.response.status).toBe(200)
+    const poolId = created.body.id as number
+
+    expect(
+      (await rpc('memoryPool/rename', { ...human, id: poolId, name: 'Shared Memory' })).body,
+    ).toMatchObject({ id: poolId, name: 'Shared Memory' })
+    expect(
+      (await rpc('memoryPool/bind', { ...human, agentId: first.id, memoryPoolId: poolId })).body,
+    ).toMatchObject({ id: first.id, memoryPoolId: poolId })
+
+    for (const [method, body] of [
+      ['memoryPool/list', {}],
+      ['memoryPool/create', { name: 'Forbidden pool' }],
+      ['memoryPool/rename', { id: poolId, name: 'Forbidden rename' }],
+      ['memoryPool/bind', { agentId: first.id, memoryPoolId: first.memoryPoolId }],
+      ['memoryPool/merge', { sourcePoolId: first.memoryPoolId, targetPoolId: poolId }],
+    ] as const) {
+      const result = await rpc(method, { authorType: 'agent', ...body })
+      expect(result.response.status).toBe(400)
+    }
+  })
+
+  it('lets Agents in the same pool share Agent-managed Memory but not Human-managed Memory', async () => {
+    const first = await createAgent('Shared agent one')
+    const second = await createAgent('Shared agent two', first.memoryPoolId)
+    const third = await createAgent('Separate agent')
+    const taskId = await createTask([first.id, second.id, third.id])
+    const actor = (agentId: number) => ({
+      authorType: 'agent' as const,
+      authorId: agentId,
+      authorTaskId: taskId,
+    })
+
+    const added = await rpc('memory/add', { ...actor(first.id), contents: ['shared lesson'] })
+    const memoryId = (added.body.affectedMemoryIds as number[])[0]
+    expect(
+      (await rpc('memory/edit', { ...actor(second.id), id: memoryId, content: 'shared update' }))
+        .response.status,
+    ).toBe(200)
+    expect(
+      (await rpc('memory/edit', { ...actor(third.id), id: memoryId, content: 'foreign update' }))
+        .response.status,
+    ).toBe(400)
+
+    const humanMemory = await rpc('memory/add', {
+      ...human,
+      memoryPoolId: first.memoryPoolId,
+      contents: ['human policy'],
+    })
+    const humanMemoryId = (humanMemory.body.affectedMemoryIds as number[])[0]
+    expect(
+      (
+        await rpc('memory/edit', {
+          ...actor(second.id),
+          id: humanMemoryId,
+          content: 'agent rewrite',
+        })
+      ).response.status,
+    ).toBe(400)
+  })
+
+  it('merges all Memory states and members, soft-deletes the source and repacks the target', async () => {
+    const sourceAgent = await createAgent('Merge source')
+    const sourcePeer = await createAgent('Merge source peer', sourceAgent.memoryPoolId)
+    const targetAgent = await createAgent('Merge target')
+    const sourceActive = await rpc('memory/add', {
+      ...human,
+      memoryPoolId: sourceAgent.memoryPoolId,
+      contents: ['short source memory'],
+    })
+    const sourceForgotten = await rpc('memory/add', {
+      ...human,
+      memoryPoolId: sourceAgent.memoryPoolId,
+      contents: ['forgotten source memory'],
+    })
+    const forgottenId = (sourceForgotten.body.affectedMemoryIds as number[])[0]
+    await rpc('memory/forget', { ...human, ids: [forgottenId] })
+    await rpc('memory/add', {
+      ...human,
+      memoryPoolId: targetAgent.memoryPoolId,
+      contents: ['x'.repeat(64_000)],
+    })
+
+    const merged = await rpc('memoryPool/merge', {
+      ...human,
+      sourcePoolId: sourceAgent.memoryPoolId,
+      targetPoolId: targetAgent.memoryPoolId,
+    })
+    expect(merged.response.status).toBe(200)
+    expect(merged.body).toMatchObject({
+      source: {
+        id: sourceAgent.memoryPoolId,
+        mergedIntoPoolId: targetAgent.memoryPoolId,
+        deletedAt: expect.any(Number),
+      },
+      target: { id: targetAgent.memoryPoolId, deletedAt: null },
+    })
+    expect(
+      await target.client.query(
+        'SELECT "id","memoryPoolId" FROM "agents" WHERE "id" IN ($1,$2) ORDER BY "id"',
+        [sourceAgent.id, sourcePeer.id],
+      ),
+    ).toMatchObject({
+      rows: [
+        { id: sourceAgent.id, memoryPoolId: targetAgent.memoryPoolId },
+        { id: sourcePeer.id, memoryPoolId: targetAgent.memoryPoolId },
+      ],
+    })
+    const listed = await rpc('memory/list', {
+      ...human,
+      scopes: ['agent'],
+      memoryPoolId: targetAgent.memoryPoolId,
+      includeForgotten: true,
+    })
+    expect(listed.body).toMatchObject({
+      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 16_000 } },
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          id: (sourceActive.body.affectedMemoryIds as number[])[0],
+          memoryPoolId: targetAgent.memoryPoolId,
+          status: 'overflow',
+        }),
+        expect.objectContaining({
+          id: forgottenId,
+          memoryPoolId: targetAgent.memoryPoolId,
+          status: 'forgotten',
+        }),
+      ]),
+    })
+    expect(
+      (await rpc('memoryPool/get', { ...human, id: sourceAgent.memoryPoolId })).response.status,
+    ).toBe(404)
+    expect(
+      (
+        await rpc('memoryPool/bind', {
+          ...human,
+          agentId: targetAgent.id,
+          memoryPoolId: sourceAgent.memoryPoolId,
+        })
+      ).response.status,
+    ).toBe(404)
+  })
+
+  it('rolls back every merge write on failure and serializes opposite merges', async () => {
+    const source = await createAgent('Rollback source')
+    const targetAgent = await createAgent('Rollback target')
+    const added = await rpc('memory/add', {
+      ...human,
+      memoryPoolId: source.memoryPoolId,
+      contents: ['must remain in source'],
+    })
+    const memoryId = (added.body.affectedMemoryIds as number[])[0]
+    await target.client.query(`
+      CREATE FUNCTION reject_memory_pool_rebind() RETURNS trigger AS $$
+      BEGIN
+        IF OLD."memoryPoolId" <> NEW."memoryPoolId" THEN
+          RAISE EXCEPTION 'induced merge failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+      CREATE TRIGGER reject_memory_pool_rebind
+      BEFORE UPDATE ON "agents"
+      FOR EACH ROW EXECUTE FUNCTION reject_memory_pool_rebind();
+    `)
+    const failed = await rpc('memoryPool/merge', {
+      ...human,
+      sourcePoolId: source.memoryPoolId,
+      targetPoolId: targetAgent.memoryPoolId,
+    })
+    expect(failed.response.status).toBe(500)
+    expect(
+      await target.one('SELECT "memoryPoolId" FROM "memories" WHERE "id"=$1', [memoryId]),
+    ).toEqual({ memoryPoolId: source.memoryPoolId })
+    expect(
+      await target.one('SELECT "deletedAt","mergedIntoPoolId" FROM "memoryPools" WHERE "id"=$1', [
+        source.memoryPoolId,
+      ]),
+    ).toEqual({ deletedAt: null, mergedIntoPoolId: null })
+    await target.client.query('DROP TRIGGER reject_memory_pool_rebind ON "agents"')
+    await target.client.query('DROP FUNCTION reject_memory_pool_rebind()')
+
+    const [first, second] = await Promise.all([
+      rpc('memoryPool/merge', {
+        ...human,
+        sourcePoolId: source.memoryPoolId,
+        targetPoolId: targetAgent.memoryPoolId,
+      }),
+      rpc('memoryPool/merge', {
+        ...human,
+        sourcePoolId: targetAgent.memoryPoolId,
+        targetPoolId: source.memoryPoolId,
+      }),
+    ])
+    expect([first.response.status, second.response.status].sort()).toEqual([200, 400])
+  })
+
+  it('keeps the pool and its Memory after the last Agent is deleted', async () => {
+    const agent = await createAgent('Disposable agent')
+    const added = await rpc('memory/add', {
+      ...human,
+      memoryPoolId: agent.memoryPoolId,
+      contents: ['survives agent deletion'],
+    })
+    expect((await rpc('agent/delete', { id: agent.id })).body).toEqual({ deleted: true })
+    expect(
+      (await rpc('memoryPool/get', { ...human, id: agent.memoryPoolId })).response.status,
+    ).toBe(200)
+    expect(
+      await target.one('SELECT "memoryPoolId" FROM "memories" WHERE "id"=$1', [
+        (added.body.affectedMemoryIds as number[])[0],
+      ]),
+    ).toEqual({ memoryPoolId: agent.memoryPoolId })
+  })
+})

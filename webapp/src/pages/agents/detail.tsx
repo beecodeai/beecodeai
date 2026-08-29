@@ -17,6 +17,7 @@ import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
+import { useMemoryPoolStore } from '@/services/memory-pool-store'
 
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
@@ -34,6 +35,9 @@ export function AgentDetail() {
   const loadingByComputerId = useRuntimeInfoStore((state) => state.loadingByComputerId)
   const errorByComputerId = useRuntimeInfoStore((state) => state.errorByComputerId)
   const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
+  const pools = useMemoryPoolStore((state) => state.pools)
+  const fetchPools = useMemoryPoolStore((state) => state.fetchPools)
+  const bindAgent = useMemoryPoolStore((state) => state.bindAgent)
 
   const agent = agents.find((a) => a.id === id)
   const runtimeInfos = agent ? itemsByComputerId[agent.computerId] : undefined
@@ -57,6 +61,7 @@ export function AgentDetail() {
   const [copyName, setCopyName] = useState('')
   const [copyComputerId, setCopyComputerId] = useState<number | null>(null)
   const [computerPickerOpen, setComputerPickerOpen] = useState(false)
+  const [memoryPoolPickerOpen, setMemoryPoolPickerOpen] = useState(false)
 
   const [modelValue, setModelValue] = useState<ModelSelectValue>(() => ({
     type: agent?.providerId
@@ -80,6 +85,7 @@ export function AgentDetail() {
     fetchAgents()
     if (computers.length === 0) void fetchComputers()
     if (providers.length === 0) fetchProviders()
+    if (pools.length === 0) void fetchPools()
     if (agent?.computerId) void fetchRuntimeInfos(agent.computerId)
   }, [
     agent?.computerId,
@@ -87,8 +93,10 @@ export function AgentDetail() {
     fetchAgents,
     fetchComputers,
     fetchProviders,
+    fetchPools,
     fetchRuntimeInfos,
     providers.length,
+    pools.length,
   ])
 
   const fetchBuiltinModels = useCallback(
@@ -247,17 +255,25 @@ export function AgentDetail() {
           >
             <div>
               <p id="agent-memory-heading" className="text-sm font-medium">
-                Agent Memory
+                记忆池
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">查看 Agent 现在记住了什么</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {pools.find((pool) => pool.id === agent.memoryPoolId)?.name ??
+                  `#${agent.memoryPoolId}`}
+              </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate(`/agents/${agent.id}/memories`)}
-            >
-              <Brain size={16} className="mr-1" /> 管理
-            </Button>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => setMemoryPoolPickerOpen(true)}>
+                更换
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate(`/memory-pools/${agent.memoryPoolId}`)}
+              >
+                <Brain size={16} className="mr-1" /> 管理
+              </Button>
+            </div>
           </section>
 
           <div className="flex items-center justify-between gap-4 px-4 py-4">
@@ -386,6 +402,26 @@ export function AgentDetail() {
           </Button>
         </div>
       )}
+      <PickerModal
+        visible={memoryPoolPickerOpen}
+        title="更换记忆池"
+        items={pools.map((pool) => ({
+          id: pool.id,
+          label: pool.name,
+          subtitle: `${agents.filter((item) => item.memoryPoolId === pool.id).length} 个 Agent 共用`,
+        }))}
+        selectedId={agent.memoryPoolId}
+        onSelect={(item) => {
+          if (typeof item.id !== 'number' || item.id === agent.memoryPoolId) return
+          void bindAgent(agent.id, item.id)
+            .then(() => toast.success('记忆池已更换；已运行的 Session 不会热更新'))
+            .catch((cause: unknown) =>
+              toast.error(cause instanceof Error ? cause.message : '换绑失败'),
+            )
+        }}
+        onClose={() => setMemoryPoolPickerOpen(false)}
+      />
+
       <PickerModal
         visible={computerPickerOpen}
         title="选择目标 Computer"

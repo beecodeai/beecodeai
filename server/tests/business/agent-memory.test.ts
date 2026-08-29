@@ -16,6 +16,7 @@ let target: OpenTestDatabase
 let server: Server
 let base: string
 let taskId: number
+let memoryPoolId: number
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'agent-memory-'))
@@ -34,7 +35,12 @@ beforeEach(async () => {
 
   const computerId = (await rpc('computer/create', { name: 'Memory computer' })).body
     .computerId as number
-  await rpc('agent/create', { name: 'Fixture agent agent-a', computerId, runtimeType: 'claude' })
+  const agent = await rpc('agent/create', {
+    name: 'Fixture agent agent-a',
+    computerId,
+    runtimeType: 'claude',
+  })
+  memoryPoolId = agent.body.memoryPoolId as number
   await rpc('repo/create', {
     name: 'Fixture repo repo-a',
     repoType: 'git',
@@ -76,10 +82,16 @@ async function insertMemory(input: {
 }) {
   const row = await target.one<{ id: number }>(
     `INSERT INTO "memories" (
-      "scope","agentId","repoId","content","maintainedBy","createdTaskId","createdAgentId",
+      "scope","memoryPoolId","repoId","content","maintainedBy","createdTaskId","createdAgentId",
       "lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt"
-    ) VALUES ('agent',1,NULL,$1,$2,NULL,NULL,NULL,0,$3,$3,$3,$4) RETURNING "id"`,
-    [input.content, input.maintainedBy ?? 'human', input.lastActivatedAt, input.deletedAt ?? null],
+    ) VALUES ('agent',$1,NULL,$2,$3,NULL,NULL,NULL,0,$4,$4,$4,$5) RETURNING "id"`,
+    [
+      memoryPoolId,
+      input.content,
+      input.maintainedBy ?? 'human',
+      input.lastActivatedAt,
+      input.deletedAt ?? null,
+    ],
   )
   if (!row) throw new Error('Memory insert returned no row')
   return row.id
@@ -89,7 +101,7 @@ const humanActor = () => ({ authorType: 'human' as const })
 const humanProjection = (includeForgotten = false) => ({
   ...humanActor(),
   scopes: ['agent'] as const,
-  agentId: 1,
+  memoryPoolId,
   includeForgotten,
 })
 const agentActor = () => ({
@@ -145,7 +157,7 @@ describe('Server-owned Agent Memory contract', () => {
   it('returns simple mutation receipts and completes the Human lifecycle', async () => {
     const added = await rpc('memory/add', {
       ...humanActor(),
-      agentId: 1,
+      memoryPoolId,
       contents: ['first', 'second'],
     })
     expect(added.response.status).toBe(200)
@@ -176,14 +188,14 @@ describe('Server-owned Agent Memory contract', () => {
 
   it('requires the full Agent actor triple but allows Human mutations without author IDs', async () => {
     const human = await rpc('memory/add', {
-      agentId: 1,
+      memoryPoolId,
       authorType: 'human',
       contents: ['human fact'],
     })
     expect(human.response.status).toBe(200)
 
     const missingTask = await rpc('memory/add', {
-      agentId: 1,
+      memoryPoolId,
       authorType: 'agent',
       authorId: 1,
       contents: ['agent fact'],
@@ -513,15 +525,20 @@ describe('Server-owned Agent Memory contract', () => {
     const computerId = (
       await target.one<{ computerId: number }>('SELECT "computerId" FROM "agents" WHERE "id"=1')
     )?.computerId
+    const otherPool = await target.one<{ id: number }>(
+      `INSERT INTO "memoryPools" ("name","createdAt","updatedAt")
+       VALUES ('Agent 2',1,1) RETURNING "id"`,
+    )
     await target.client.query(
-      `INSERT INTO "agents" ("id","name","computerId","description","providerId","runtimeType","builtinModel","order","createdAt","updatedAt")
-       VALUES (2,'Agent 2',$1,'',NULL,'claude','',NULL,1,1)`,
-      [computerId],
+      `INSERT INTO "agents" ("id","name","memoryPoolId","computerId","description","providerId","runtimeType","builtinModel","order","createdAt","updatedAt")
+       VALUES (2,'Agent 2',$1,$2,'',NULL,'claude','',NULL,1,1)`,
+      [otherPool?.id, computerId],
     )
     const otherId = (
       await target.one<{ id: number }>(
-        `INSERT INTO "memories" ("scope","agentId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
-         VALUES ('agent',2,NULL,'other','agent',NULL,NULL,NULL,0,90,90,90,NULL) RETURNING "id"`,
+        `INSERT INTO "memories" ("scope","memoryPoolId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
+         VALUES ('agent',$1,NULL,'other','agent',NULL,NULL,NULL,0,90,90,90,NULL) RETURNING "id"`,
+        [otherPool?.id],
       )
     )?.id
     const countBefore = (
@@ -557,13 +574,13 @@ describe('Server-owned Agent Memory contract', () => {
   })
 
   it('strictly rejects the legacy simplified route shapes', async () => {
-    expect((await rpc('memory/list', { agentId: 1, includeDeleted: true })).response.status).toBe(
+    expect((await rpc('memory/list', { memoryPoolId, includeDeleted: true })).response.status).toBe(
       400,
     )
     expect(
       (
         await rpc('memory/add', {
-          agentId: 1,
+          memoryPoolId,
           content: 'legacy',
           maintainedBy: 'human',
         })

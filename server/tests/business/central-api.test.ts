@@ -1303,7 +1303,7 @@ describe('CRUD completeness and Task copy protection', () => {
   it('supports Provider, Credential, Memory, Collection CRUD and ObjectInUse', async () => {
     await rpc('modelProvider/create', { name: 'Fixture provider p', env: { TOKEN: 'x' } })
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-    await rpc('agent/create', {
+    const agent = await rpc('agent/create', {
       name: 'Fixture agent a',
 
       computerId: computer,
@@ -1320,7 +1320,10 @@ describe('CRUD completeness and Task copy protection', () => {
       credentialIds: [1],
     })
     expect((await rpc('credential/delete', { id: 1 })).body.code).toBe('ObjectInUse')
-    const human = { agentId: 1, authorType: 'human' as const }
+    const human = {
+      memoryPoolId: agent.body.memoryPoolId as number,
+      authorType: 'human' as const,
+    }
     const added = (await rpc('memory/add', { ...human, contents: ['remember'] })).body
     const memoryId = (added.affectedMemoryIds as number[])[0]
     const edited = await rpc('memory/edit', {

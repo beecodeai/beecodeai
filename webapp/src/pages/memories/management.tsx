@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -18,10 +18,22 @@ import { getClient } from '@/services/agent-client'
 import { MemoryList } from './memory-list'
 import { MemoryEditor, type MemoryEditorState } from './presentation'
 
-export function MemoryManagement({ scope, ownerId }: { scope: MemoryScope; ownerId?: number }) {
+export function MemoryManagement({
+  scope,
+  ownerId,
+  title,
+  backButton,
+  headerContent,
+}: {
+  scope: MemoryScope
+  ownerId?: number
+  title?: string
+  backButton?: string
+  headerContent?: ReactNode
+}) {
   const target = useMemo<MemoryTarget | null>(() => {
     if (!ownerId) return null
-    return scope === 'agent' ? { scope, agentId: ownerId } : { scope, repoId: ownerId }
+    return scope === 'agent' ? { scope, memoryPoolId: ownerId } : { scope, repoId: ownerId }
   }, [ownerId, scope])
   const [state, setState] = useState<AgentMemoryState | null>(null)
   const [error, setError] = useState('')
@@ -150,11 +162,12 @@ export function MemoryManagement({ scope, ownerId }: { scope: MemoryScope; owner
   return (
     <PageLayout>
       <PageHeader
-        title={scope === 'agent' ? 'Agent Memory' : 'Repo Memory'}
+        title={title ?? (scope === 'agent' ? '记忆池' : 'Repo Memory')}
         backButton={
-          ownerId
+          backButton ??
+          (ownerId
             ? `/${scope === 'agent' ? 'agents' : 'repos'}/${ownerId}`
-            : `/${scope === 'agent' ? 'agents' : 'repos'}`
+            : `/${scope === 'agent' ? 'memory-pools' : 'repos'}`)
         }
         rightAction={
           <Button
@@ -170,6 +183,7 @@ export function MemoryManagement({ scope, ownerId }: { scope: MemoryScope; owner
         }
       />
       <div className="flex-1 overflow-auto px-4 py-4">
+        {headerContent}
         {loading && <p className="py-12 text-center text-sm text-muted-foreground">正在加载…</p>}
         {!loading && error && (
           <div className="py-12 text-center">

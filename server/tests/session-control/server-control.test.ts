@@ -538,7 +538,7 @@ describe('server session control', () => {
       `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1)`,
     )
     await target.client.query(
-      `INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',$1,'claude',1,1)`,
+      `INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',$1,1,'claude',1,1)`,
       [c],
     )
     await target.client.query(

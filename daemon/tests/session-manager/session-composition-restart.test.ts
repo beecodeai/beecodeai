@@ -22,6 +22,7 @@ function validContext(dir: string) {
     agent: {
       id: 603396,
       computerId: 859458,
+      memoryPoolId: 603396,
       name: 'Agent',
       description: '',
       providerId: 462068,

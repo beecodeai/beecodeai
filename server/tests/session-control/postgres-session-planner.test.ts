@@ -17,6 +17,7 @@ beforeEach(async () => {
   await db.orm.insert(agents).values({
     id: 1,
     computerId: 1,
+    memoryPoolId: 1,
     name: 'agent',
     runtimeType: 'claude',
     createdAt: 1,

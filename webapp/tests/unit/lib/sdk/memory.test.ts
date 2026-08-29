@@ -6,9 +6,13 @@ describe('MemoryModule', () => {
     const post = vi.fn().mockResolvedValue({ affectedMemoryIds: [] })
     const memory = new MemoryModule({ post } as never)
 
-    await memory.list({ scope: 'agent', agentId: 12 })
+    await memory.list({ scope: 'agent', memoryPoolId: 12 })
     await memory.list({ scope: 'repo', repoId: 7 })
-    await memory.add({ scope: 'agent', agentId: 12, contents: ['Prefer concise explanations'] })
+    await memory.add({
+      scope: 'agent',
+      memoryPoolId: 12,
+      contents: ['Prefer concise explanations'],
+    })
     await memory.add({ scope: 'repo', repoId: 7, contents: ['Use the canonical build'] })
     await memory.edit({ id: 12, content: 'Prefer direct explanations' })
     await memory.forget({ ids: [12] })
@@ -18,14 +22,14 @@ describe('MemoryModule', () => {
     expect(post.mock.calls).toEqual([
       [
         'memory/list',
-        { agentId: 12, authorType: 'human', scopes: ['agent'], includeForgotten: true },
+        { memoryPoolId: 12, authorType: 'human', scopes: ['agent'], includeForgotten: true },
       ],
       ['memory/list', { repoId: 7, authorType: 'human', scopes: ['repo'], includeForgotten: true }],
       [
         'memory/add',
         {
           scope: 'agent',
-          agentId: 12,
+          memoryPoolId: 12,
           authorType: 'human',
           contents: ['Prefer concise explanations'],
         },

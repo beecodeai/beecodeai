@@ -23,9 +23,9 @@ async function setupTestDatabase(prefix: string) {
       ("id", "name", "daemonEndpoint", "createdAt", "updatedAt")
     VALUES (1, 'C', 'http://daemon', 1, 1);
     INSERT INTO "agents"
-      ("id", "computerId", "name", "description", "providerId", "runtimeType",
+      ("id", "computerId", "memoryPoolId", "name", "description", "providerId", "runtimeType",
        "builtinModel", "order", "createdAt", "updatedAt")
-    VALUES (1, 1, 'A', '', NULL, 'claude', '', NULL, 1, 1);
+    VALUES (1, 1, 1, 'A', '', NULL, 'claude', '', NULL, 1, 1);
   `)
   await target.syncIdentities()
   return { target, database: target.database }

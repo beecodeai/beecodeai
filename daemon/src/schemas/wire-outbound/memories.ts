@@ -9,7 +9,7 @@ const EffectiveContextSchema = z.object({
 export const AgentMemorySchema = z.object({
   id: z.number().int().positive(),
   scope: MemoryScopeSchema,
-  agentId: z.number().int().positive().safe().nullable(),
+  memoryPoolId: z.number().int().positive().safe().nullable(),
   repoId: z.number().int().positive().safe().nullable(),
   content: z.string(),
   maintainedBy: z.enum(['human', 'agent']),

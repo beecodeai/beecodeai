@@ -5,6 +5,7 @@
 export interface AgentResponse {
   id: number
   computerId: number
+  memoryPoolId: number
   name: string
   providerId: number | null
   builtinModel: string | null
@@ -18,6 +19,7 @@ export interface AgentResponse {
 export interface CreateAgentParams {
   name: string
   computerId: number
+  memoryPoolId?: number
   providerId?: number
   /** Runtime 内置模型名称，与 providerId 互斥 */
   builtinModel?: string

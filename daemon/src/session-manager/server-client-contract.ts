@@ -23,6 +23,7 @@ export const sessionBindingSchema = z
 const agentSchema = z.object({
   id,
   computerId: id,
+  memoryPoolId: id,
   name: z.string().max(10_000),
   description: z.string().max(100_000),
   providerId: nullableId,
@@ -81,7 +82,7 @@ const repoSchema = z.object({
 const memorySchema = z.object({
   id: z.number().int().positive(),
   scope: z.enum(['agent', 'repo']),
-  agentId: nullableId,
+  memoryPoolId: nullableId,
   repoId: nullableId,
   content: z.string().max(1_000_000),
   maintainedBy: z.enum(['human', 'agent']),

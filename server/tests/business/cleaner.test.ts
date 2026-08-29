@@ -64,7 +64,7 @@ beforeEach(async () => {
     [endpointA, endpointB],
   )
   await target.client.query(
-    `INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1),(2,'Agent 2',2,'claude',1,1)`,
+    `INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1),(2,'Agent 2',2,2,'claude',1,1)`,
   )
   await target.client.query(
     `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/x/y.git',1,1)`,

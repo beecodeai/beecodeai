@@ -1,4 +1,4 @@
-import { arrayContains, asc, eq, isNull, or } from 'drizzle-orm'
+import { and, arrayContains, asc, eq, isNull, or } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   assertComputer,
@@ -11,7 +11,7 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
-import { agents, memories, sessions, tasks } from './db/schema.js'
+import { agents, memories, memoryPools, sessions, tasks } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
@@ -28,6 +28,7 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
     z.object({
       name: NameSchema,
       computerId: IdSchema,
+      memoryPoolId: IdSchema.optional(),
       description: z.string().optional(),
       providerId: NullableIdSchema.optional(),
       runtimeType: z.enum(AGENT_RUNTIME_TYPES),
@@ -37,27 +38,46 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const orm = db(ctx)
-  await assertComputer(orm, p.computerId)
-  if (p.providerId && !(await getRow(orm, 'modelProviders', p.providerId)))
-    objectNotFound('modelProvider', p.providerId)
   const time = now()
   try {
-    const [created] = await orm
-      .insert(agents)
-      .values({
-        computerId: p.computerId,
-        name: p.name,
-        description: p.description ?? '',
-        providerId: p.providerId ?? null,
-        runtimeType: p.runtimeType,
-        builtinModel: p.builtinModel ?? '',
-        order: p.order ?? null,
-        createdAt: time,
-        updatedAt: time,
-      })
-      .returning()
-    if (!created) throw new Error('Agent insert returned no row')
-    return created
+    return await orm.transaction(async (tx) => {
+      await assertComputer(tx, p.computerId)
+      if (p.providerId && !(await getRow(tx, 'modelProviders', p.providerId)))
+        objectNotFound('modelProvider', p.providerId)
+      let memoryPoolId = p.memoryPoolId
+      if (memoryPoolId !== undefined) {
+        const [pool] = await tx
+          .select({ id: memoryPools.id })
+          .from(memoryPools)
+          .where(and(eq(memoryPools.id, memoryPoolId), isNull(memoryPools.deletedAt)))
+          .limit(1)
+        if (!pool) objectNotFound('memoryPool', memoryPoolId)
+      } else {
+        const [pool] = await tx
+          .insert(memoryPools)
+          .values({ name: p.name, createdAt: time, updatedAt: time })
+          .returning({ id: memoryPools.id })
+        if (!pool) throw new Error('Memory Pool insert returned no row')
+        memoryPoolId = pool.id
+      }
+      const [created] = await tx
+        .insert(agents)
+        .values({
+          computerId: p.computerId,
+          memoryPoolId,
+          name: p.name,
+          description: p.description ?? '',
+          providerId: p.providerId ?? null,
+          runtimeType: p.runtimeType,
+          builtinModel: p.builtinModel ?? '',
+          order: p.order ?? null,
+          createdAt: time,
+          updatedAt: time,
+        })
+        .returning()
+      if (!created) throw new Error('Agent insert returned no row')
+      return created
+    })
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -151,7 +171,7 @@ const agentDelete: RpcHandler = async (ctx, raw) => {
     orm
       .select({ id: memories.id })
       .from(memories)
-      .where(or(eq(memories.agentId, p.id), eq(memories.createdAgentId, p.id)))
+      .where(eq(memories.createdAgentId, p.id))
       .limit(1),
   ])
   if (taskUse.length || sessionUse.length || memoryUse.length)
@@ -175,6 +195,7 @@ const agentCopy: RpcHandler = async (ctx, raw) => {
     runtimeType: source.runtimeType,
     builtinModel: source.builtinModel,
     order: source.order,
+    memoryPoolId: source.memoryPoolId,
   })
 }
 

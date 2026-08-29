@@ -5,7 +5,7 @@ export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
 export interface AgentMemoryResponse {
   id: number
   scope: MemoryScope
-  agentId: number | null
+  memoryPoolId: number | null
   repoId: number | null
   content: string
   maintainedBy: AgentMemoryMaintainer

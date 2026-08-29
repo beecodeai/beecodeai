@@ -185,9 +185,20 @@ function buildAgents(ctx: ImportContext, rows: ImportRows): void {
       rawProvider && rawProvider !== '' ? ctx.maps.providers.get(rawProvider) : null
     if (rawProvider && rawProvider !== '' && providerId === undefined)
       throw new Error(`agents.${id} references unmapped provider ${rawProvider}`)
+    const agentId = ctx.maps.agents.get(id)
+    if (agentId === undefined) throw new Error(`agents.${id} is not mapped`)
+    rows.memoryPools.push({
+      id: agentId,
+      name: ctx.names.agents.get(id) as string,
+      mergedIntoPoolId: null,
+      deletedAt: null,
+      createdAt: numberValue(row.created_at),
+      updatedAt: numberValue(row.updated_at),
+    })
     rows.agents.push({
-      id: ctx.maps.agents.get(id),
+      id: agentId,
       computerId: ctx.computerId,
+      memoryPoolId: agentId,
       name: ctx.names.agents.get(id) as string,
       description: stringValue(row.description ?? ''),
       providerId: providerId ?? null,
@@ -221,7 +232,7 @@ function buildMemories(ctx: ImportContext, rows: ImportRows): void {
     rows.memories.push({
       id: numberValue(row.id),
       scope: 'agent',
-      agentId,
+      memoryPoolId: agentId,
       repoId: null,
       content: stringValue(row.content),
       maintainedBy: stringValue(row.maintained_by),

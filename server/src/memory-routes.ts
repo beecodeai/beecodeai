@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, sql } from './business-shared.js'
-import { agents } from './db/schema.js'
+import { memoryPools } from './db/schema.js'
 import { RpcError } from './errors.js'
 import type { RpcHandler } from './rpc.js'
 import {
@@ -30,7 +30,7 @@ const actorShape = {
   authorId: IdSchema.nullable().optional(),
   authorTaskId: IdSchema.nullable().optional(),
 }
-const ownerShape = { agentId: IdSchema.optional(), repoId: IdSchema.optional() }
+const ownerShape = { memoryPoolId: IdSchema.optional(), repoId: IdSchema.optional() }
 function actor(value: {
   authorType: 'human' | 'agent'
   authorId?: number | null | undefined
@@ -46,7 +46,7 @@ function item(memory: AgentMemoryView) {
   return {
     id: memory.id,
     scope: memory.scope,
-    agentId: memory.agent_id,
+    memoryPoolId: memory.memory_pool_id,
     repoId: memory.repo_id,
     content: memory.content,
     maintainedBy: memory.maintained_by,
@@ -94,23 +94,23 @@ function reinforce(value: AgentMemoryReinforceRecord) {
     createdAt: value.created_at,
   }
 }
-async function assertPublicAgentOwner(
+async function assertPublicMemoryPoolOwner(
   ctx: Parameters<RpcHandler>[0],
   input: {
     authorType: 'human' | 'agent'
-    agentId?: number | undefined
+    memoryPoolId?: number | undefined
   },
 ) {
-  if (input.authorType !== 'human' || input.agentId === undefined) return
-  const [agent] = await sql(ctx)
-    .select({ id: agents.id })
-    .from(agents)
-    .where(eq(agents.id, input.agentId))
+  if (input.authorType !== 'human' || input.memoryPoolId === undefined) return
+  const [pool] = await sql(ctx)
+    .select({ id: memoryPools.id, deletedAt: memoryPools.deletedAt })
+    .from(memoryPools)
+    .where(eq(memoryPools.id, input.memoryPoolId))
     .limit(1)
-  if (!agent)
-    throw new RpcError('ObjectNotFound', 'Agent not found', {
-      objectType: 'agent',
-      objectId: input.agentId,
+  if (!pool || pool.deletedAt !== null)
+    throw new RpcError('ObjectNotFound', 'Memory Pool not found', {
+      objectType: 'memoryPool',
+      objectId: input.memoryPoolId,
     })
 }
 const memoryList: RpcHandler = async (ctx, raw) => {
@@ -125,12 +125,12 @@ const memoryList: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  await assertPublicAgentOwner(ctx, p)
+  await assertPublicMemoryPoolOwner(ctx, p)
   return state(
     await listAgentMemoryState(sql(ctx), {
       actor: actor(p),
       ...(p.scopes === undefined ? {} : { scopes: p.scopes as MemoryScope[] }),
-      ...(p.agentId === undefined ? {} : { agentId: p.agentId }),
+      ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
       ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
       ...(p.includeForgotten === undefined ? {} : { includeForgotten: p.includeForgotten }),
     }),
@@ -148,11 +148,11 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  await assertPublicAgentOwner(ctx, p)
+  await assertPublicMemoryPoolOwner(ctx, p)
   return receipt(
     await addAgentMemories(sql(ctx), {
       actor: actor(p),
-      ...(p.agentId === undefined ? {} : { agentId: p.agentId }),
+      ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
       ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
       ...(p.scope === undefined ? {} : { scope: p.scope as MemoryScope }),
       contents: p.contents,

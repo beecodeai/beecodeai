@@ -105,6 +105,7 @@ const context: RpcHandler = async (ctx, raw) => {
     },
     agent: {
       id: Number(authority.agent.id),
+      memoryPoolId: Number(authority.agent.memoryPoolId),
       computerId: Number(authority.agent.computerId),
       name: String(authority.agent.name),
       description: String(authority.agent.description),
@@ -121,7 +122,7 @@ const context: RpcHandler = async (ctx, raw) => {
     agentMemory: renderEffectiveAgentMemory(memories),
     memories: memories.map((memory) => ({
       id: memory.id,
-      agentId: memory.agent_id,
+      memoryPoolId: memory.memory_pool_id,
       repoId: memory.repo_id,
       scope: memory.scope,
       content: memory.content,
