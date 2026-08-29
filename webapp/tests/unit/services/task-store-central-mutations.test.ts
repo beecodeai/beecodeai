@@ -106,7 +106,7 @@ describe('Task central mutation wiring', () => {
     expect(useTaskStore.getState().taskById[101]?.repoId).toBe(201)
   })
 
-  it('sends confirmReset, stores the changed Repo, and removes deleted Session caches', async () => {
+  it('sends confirmReset, stores the changed Repo, and keeps abandoned Session caches', async () => {
     const changed = taskResponse(101, 202)
     changeRepo.mockResolvedValue({ task: changed, resetRequired: false })
     useSessionStore.setState({
@@ -129,11 +129,11 @@ describe('Task central mutation wiring', () => {
       confirmReset: true,
     })
     expect(useTaskStore.getState().taskById[101]?.repoId).toBe(202)
-    expect(useSessionStore.getState().sessionIdsByTask[101]).toEqual([])
-    expect(useSessionStore.getState().messages[301]).toBeUndefined()
-    expect(useSessionStore.getState().lastSeq[301]).toBeUndefined()
-    expect(useSessionStore.getState().blocks[301]).toBeUndefined()
-    expect(useSessionStore.getState().smContexts[301]).toBeUndefined()
+    expect(useSessionStore.getState().sessionIdsByTask[101]).toEqual([301])
+    expect(useSessionStore.getState().messages[301]).toEqual([{ type: 'message' }])
+    expect(useSessionStore.getState().lastSeq[301]).toBe(3)
+    expect(useSessionStore.getState().blocks[301]).toEqual([])
+    expect(useSessionStore.getState().smContexts[301]).toEqual({})
   })
 
   it('reloads the original Task after an unknown change outcome without replaying', async () => {
