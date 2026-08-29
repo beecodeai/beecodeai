@@ -758,8 +758,11 @@ describe('formatTaskEvent — XML 格式化', () => {
       const out = formatTaskEvent(event, 529838)
       expect(out).toContain('<workflow-action ')
       expect(out).toContain('<memory-maintenance>')
+      expect(out).toContain('Boss 的全部反馈')
       expect(out).toContain('beecodeai memory list')
+      expect(out).toContain('按 name 合并重复')
       expect(out).toContain('reinforce')
+      expect(out).toContain('--note')
       expect(out).toContain('无变化也要在任务评论中说明')
     })
 
