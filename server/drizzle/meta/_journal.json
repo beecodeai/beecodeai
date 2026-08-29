@@ -43,6 +43,13 @@
       "when": 1787931149812,
       "tag": "0005_nostalgic_yellowjacket",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1787935200000,
+      "tag": "0006_bounded_task_session_pages",
+      "breakpoints": true
     }
   ]
 }

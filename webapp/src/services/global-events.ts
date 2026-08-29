@@ -39,13 +39,18 @@ export function handleGlobalEvent(event: GlobalStreamEvent | null | undefined): 
   if (!event || typeof event !== 'object') return
   if (event.type === 'task.created' || event.type === 'task.updated') {
     if (!event.taskId) return
-    refreshOnce(`task:${event.taskId}`, () => useTaskStore.getState().loadTask(event.taskId))
+    refreshOnce(`task:${event.taskId}`, () => {
+      const store = useTaskStore.getState()
+      return Object.hasOwn(store.eventLogs, event.taskId)
+        ? store.loadTask(event.taskId)
+        : store.refreshTaskMetadata(event.taskId)
+    })
     return
   }
   if (event.type === 'session.created' || event.type === 'session.updated') {
     if (!event.sessionId || !event.taskId) return
-    refreshOnce(`sessions:${event.taskId}`, () =>
-      useSessionStore.getState().fetchSessions(event.taskId),
+    refreshOnce(`session:${event.sessionId}`, () =>
+      useSessionStore.getState().refreshSession(event.sessionId),
     )
     return
   }

@@ -4,6 +4,7 @@ export type RelayUnavailableReason =
   | 'store-not-found'
   | 'computer-offline'
   | 'computer-deleted'
+  | 'session-deleted'
   | 'unknown'
 
 export type SessionRelayState =
@@ -35,7 +36,9 @@ function unavailableState(error: unknown): SessionRelayState {
         ? 'computer-offline'
         : error.code === 'ComputerDeleted'
           ? 'computer-deleted'
-          : 'unknown'
+          : error.code === 'SessionNotFound'
+            ? 'session-deleted'
+            : 'unknown'
   return { kind: 'unavailable', reason, diagnostic }
 }
 
@@ -102,7 +105,10 @@ class SubscriptionRegistry {
       subscription.onState({ kind: 'live' })
     } catch (error) {
       if (this.sessions.get(subscription.sessionId) !== subscription) return
-      subscription.onState(unavailableState(error))
+      const state = unavailableState(error)
+      if (state.kind === 'unavailable' && state.reason === 'session-deleted')
+        this.sessions.delete(subscription.sessionId)
+      subscription.onState(state)
     }
   }
 }

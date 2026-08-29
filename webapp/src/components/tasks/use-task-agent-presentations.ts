@@ -5,7 +5,6 @@ import { getKnownComputerReachability } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import {
   deriveSessionPresentation,
-  getLatestSessionProjection,
   type SessionPresentation,
 } from '@/services/session-presentation'
 import { useSessionStore } from '@/services/session-store'
@@ -22,8 +21,9 @@ export function useTaskAgentPresentations(task: Pick<TaskConfig, 'id' | 'agentId
   error: string | undefined
   hasRunningAgent: boolean
 } {
-  const taskSessions = useSessionStore((state) => state.sessions[task.id])
-  const taskLoaded = useSessionStore((state) => state.loadedTaskIds[task.id] === true)
+  const sessionById = useSessionStore((state) => state.sessionById)
+  const latestSessionIdByTaskAgent = useSessionStore((state) => state.latestSessionIdByTaskAgent)
+  const taskLoaded = useSessionStore((state) => state.latestSummaryLoadedTaskIds[task.id] === true)
   const error = useSessionStore((state) => state.taskErrors[task.id])
   const computers = useComputerStore((state) => state.computers)
   const configuredAgents = useAgentStore((state) => state.agents)
@@ -31,7 +31,8 @@ export function useTaskAgentPresentations(task: Pick<TaskConfig, 'id' | 'agentId
   const agents = useMemo(
     () =>
       task.agentIds.map((agentId) => {
-        const session = getLatestSessionProjection(taskSessions ?? [], agentId)
+        const latestId = latestSessionIdByTaskAgent[`${task.id}:${agentId}`]
+        const session = latestId ? sessionById[latestId] : undefined
         return {
           id: agentId,
           name: configuredAgents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
@@ -50,7 +51,7 @@ export function useTaskAgentPresentations(task: Pick<TaskConfig, 'id' | 'agentId
             : null,
         }
       }),
-    [configuredAgents, computers, task.agentIds, taskSessions],
+    [configuredAgents, computers, latestSessionIdByTaskAgent, sessionById, task.agentIds, task.id],
   )
 
   return {

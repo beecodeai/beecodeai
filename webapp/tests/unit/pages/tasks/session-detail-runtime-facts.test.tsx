@@ -121,17 +121,18 @@ vi.mock('@/services/agent-client', () => ({ getClient: () => null }))
 vi.mock('@/services/task-store', () => ({
   useTaskStore: (selector: (state: unknown) => unknown) =>
     selector({
-      tasks: {
+      taskById: {
         101: { id: 101, title: 'Task', status: 'open' },
         102: { id: 102, title: 'Empty task', status: 'open' },
       },
-      fetchTasks: vi.fn(),
+      refreshTaskMetadata: vi.fn(),
     }),
 }))
 vi.mock('@/services/session-store', () => ({
   useSessionStore: (selector: (state: unknown) => unknown) =>
     selector({
-      sessions: { 101: sessions, 102: [] },
+      sessionById: Object.fromEntries(sessions.map((session) => [session.id, session])),
+      sessionIdsByTask: { 101: sessions.map((session) => session.id), 102: [] },
       blocks: {},
       loadedTaskIds: { 101: true, 102: true },
       loadingTaskIds: {},

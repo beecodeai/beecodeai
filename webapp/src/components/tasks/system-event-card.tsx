@@ -109,7 +109,7 @@ export const SystemEventCard = memo(function SystemEventCard({
 }: SystemEventCardProps) {
   const defaultGetStageName = (id: string) => id
   const getStageName = getStageNameProp ?? defaultGetStageName
-  const tasks = useTaskStore((state) => state.tasks)
+  const tasks = useTaskStore((state) => state.taskById)
   const repos = useRepoStore((state) => state.repos)
   const getTaskReference = (taskId: number) => {
     const task = tasks[taskId]

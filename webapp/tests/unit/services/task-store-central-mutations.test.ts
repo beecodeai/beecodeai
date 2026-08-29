@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const createTask = vi.fn()
 const changeRepo = vi.fn()
 const getTask = vi.fn()
-const getEvents = vi.fn()
-const listTasks = vi.fn()
 const setPinned = vi.fn()
+const getEventsPage = vi.fn()
+const listTaskPage = vi.fn()
 
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
@@ -13,9 +13,9 @@ vi.mock('@/services/agent-client.js', () => ({
       create: createTask,
       changeRepo,
       get: getTask,
-      getEvents,
-      list: listTasks,
       setPinned,
+      getEventsPage,
+      listPage: listTaskPage,
     },
   }),
 }))
@@ -46,11 +46,19 @@ afterEach(() => {
   createTask.mockReset()
   changeRepo.mockReset()
   getTask.mockReset()
-  getEvents.mockReset().mockResolvedValue([])
-  listTasks.mockReset()
   setPinned.mockReset()
-  useTaskStore.setState({ tasks: {}, eventLogs: {}, loading: false })
-  useSessionStore.setState({ sessions: {}, messages: {}, lastSeq: {}, blocks: {}, smContexts: {} })
+  getEventsPage.mockReset().mockResolvedValue({ items: [], nextAfterEventId: 0, hasMore: false })
+  listTaskPage.mockReset()
+  useTaskStore.setState({ taskById: {}, eventLogs: {}, loading: false })
+  useSessionStore.setState({
+    sessionById: {},
+    sessionIdsByTask: {},
+    latestSessionIdByTaskAgent: {},
+    messages: {},
+    lastSeq: {},
+    blocks: {},
+    smContexts: {},
+  })
 })
 
 describe('Task central mutation wiring', () => {
@@ -60,25 +68,32 @@ describe('Task central mutation wiring', () => {
     await useTaskStore.getState().setPinned(101, true)
 
     expect(setPinned).toHaveBeenCalledWith({ id: 101, pinned: true })
-    expect(useTaskStore.getState().tasks[101]?.isPinned).toBe(true)
+    expect(useTaskStore.getState().taskById[101]?.isPinned).toBe(true)
   })
 
   it('creates once and reconciles the Task list without replaying an unknown outcome', async () => {
     createTask.mockRejectedValue(unknown())
-    listTasks.mockResolvedValue([taskResponse(101)])
+    listTaskPage
+      .mockResolvedValueOnce({
+        items: [taskResponse(101)],
+        nextCursor: null,
+        hasMore: false,
+        total: 1,
+      })
+      .mockResolvedValueOnce({ items: [], nextCursor: null, hasMore: false, total: 0 })
 
     await expect(
       useTaskStore.getState().addTask({ repoId: 201, title: 'created' }),
     ).rejects.toMatchObject({ code: 'OutcomeUnknown' })
 
     expect(createTask).toHaveBeenCalledTimes(1)
-    expect(listTasks).toHaveBeenCalledTimes(1)
-    expect(useTaskStore.getState().tasks[101]).toBeDefined()
+    expect(listTaskPage).toHaveBeenCalledTimes(2)
+    expect(useTaskStore.getState().taskById[101]).toBeDefined()
   })
 
   it('returns resetRequired without changing the current Task snapshot', async () => {
     const current = taskResponse(101)
-    useTaskStore.setState({ tasks: { 101: current } })
+    useTaskStore.setState({ taskById: { 101: current } })
     changeRepo.mockResolvedValue({ task: current, resetRequired: true })
 
     await expect(useTaskStore.getState().changeRepo(101, 202)).resolves.toMatchObject({
@@ -88,14 +103,17 @@ describe('Task central mutation wiring', () => {
       id: 101,
       repoId: 202,
     })
-    expect(useTaskStore.getState().tasks[101]?.repoId).toBe(201)
+    expect(useTaskStore.getState().taskById[101]?.repoId).toBe(201)
   })
 
   it('sends confirmReset, stores the changed Repo, and removes deleted Session caches', async () => {
     const changed = taskResponse(101, 202)
     changeRepo.mockResolvedValue({ task: changed, resetRequired: false })
     useSessionStore.setState({
-      sessions: { 101: [{ id: 301, taskId: 101 }] as never },
+      sessionById: {
+        301: { id: 301, taskId: 101, agentId: 1, createdAt: 1, updatedAt: 1 } as never,
+      },
+      sessionIdsByTask: { 101: [301] },
       messages: { 301: [{ type: 'message' }] },
       lastSeq: { 301: 3 },
       blocks: { 301: [] },
@@ -110,8 +128,8 @@ describe('Task central mutation wiring', () => {
       repoId: 202,
       confirmReset: true,
     })
-    expect(useTaskStore.getState().tasks[101]?.repoId).toBe(202)
-    expect(useSessionStore.getState().sessions[101]).toEqual([])
+    expect(useTaskStore.getState().taskById[101]?.repoId).toBe(202)
+    expect(useSessionStore.getState().sessionIdsByTask[101]).toEqual([])
     expect(useSessionStore.getState().messages[301]).toBeUndefined()
     expect(useSessionStore.getState().lastSeq[301]).toBeUndefined()
     expect(useSessionStore.getState().blocks[301]).toBeUndefined()

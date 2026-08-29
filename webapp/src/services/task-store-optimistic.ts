@@ -16,7 +16,7 @@ import { isOutcomeUnknown } from '@/services/central-mutation.js'
 import { decrementOptimisticId } from '@/services/task-store-types.js'
 
 type TaskState = {
-  tasks: Record<string, TaskConfig>
+  taskById: Record<string, TaskConfig>
   eventLogs: Record<string, TaskEvent[]>
   lastReadEventId: Record<string, number>
   loading: boolean
@@ -47,7 +47,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
       // 1. 插入乐观事件
       const counter = decrementOptimisticId()
       const key = `opt-${Date.now()}-${counter}`
-      const task = get().tasks[params.taskId]
+      const task = get().taskById[params.taskId]
       const optimisticEvent: CommentEvent | WorkflowActionEvent = params.workflowAction
         ? {
             id: counter,

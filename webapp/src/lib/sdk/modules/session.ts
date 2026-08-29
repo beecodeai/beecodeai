@@ -36,6 +36,13 @@ export interface ContextUsageResponse {
   message?: string
 }
 
+export interface SessionListPage {
+  items: SessionRow[]
+  nextCursor: string | null
+  hasMore: boolean
+  total: number
+}
+
 // ─── Session Module ────────────────────────────────────────────────
 
 export class SessionModule {
@@ -57,6 +64,31 @@ export class SessionModule {
     return this.#http
       .post('session/list', params ?? {})
       .then((response) => z.object({ items: SessionRowSchema.array() }).parse(response).items)
+  }
+
+  listPage(params?: {
+    taskId?: number
+    agentId?: number
+    computerId?: number
+    desiredState?: 'active' | 'ended'
+    lastStatus?: NonNullable<SessionRow['lastStatus']>
+    taskIds?: number[]
+    latestPerTaskAgent?: true
+    limit?: number
+    cursor?: string
+  }): Promise<SessionListPage> {
+    return this.#http
+      .post('session/list', { ...params, limit: params?.limit ?? 50 })
+      .then((response) =>
+        z
+          .object({
+            items: SessionRowSchema.array(),
+            nextCursor: z.string().nullable(),
+            hasMore: z.boolean(),
+            total: z.number().int().nonnegative(),
+          })
+          .parse(response),
+      )
   }
 
   get(params: { sessionId: number }): Promise<SessionRow> {

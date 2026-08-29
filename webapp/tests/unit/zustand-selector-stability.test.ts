@@ -115,9 +115,9 @@ describe('Zustand Selector Stability', () => {
       expect(result.current).toBe(firstResult)
     })
 
-    it('should return stable reference for fetchTasks function', () => {
+    it('should return stable reference for refreshTaskLists function', () => {
       const { result, rerender } = renderHook(() => {
-        return useTaskStore((s) => s.fetchTasks)
+        return useTaskStore((s) => s.refreshTaskLists)
       })
 
       const firstResult = result.current
@@ -202,7 +202,7 @@ describe('Zustand Selector Stability', () => {
     it('should detect unstable reference when using ?? [] directly', () => {
       // 这个测试验证 ?? [] 模式是不稳定的
       const state = useSessionStore.getState()
-      const selector = (s: typeof state) => s.sessions['test-task-id'] ?? []
+      const selector = (s: typeof state) => s.sessionIdsByTask[999] ?? []
       const value1 = selector(state)
       const value2 = selector(state)
 

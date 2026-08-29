@@ -49,9 +49,9 @@ export function SessionDetail() {
   const [expandedBlocks, setExpandedBlocks] = useState<Set<string>>(new Set())
 
   // Stores — 选择原始 state，避免 store 方法作为 selector 导致无限重渲染
-  const tasks = useTaskStore((s) => s.tasks)
-  const fetchTasks = useTaskStore((s) => s.fetchTasks)
-  const sessionMap = useSessionStore((s) => s.sessions)
+  const taskById = useTaskStore((s) => s.taskById)
+  const refreshTaskMetadata = useTaskStore((s) => s.refreshTaskMetadata)
+  const sessionById = useSessionStore((s) => s.sessionById)
   const fetchSessions = useSessionStore((s) => s.fetchSessions)
   const blocksMap = useSessionStore((s) => s.blocks)
   const sessionsLoaded = useSessionStore((s) =>
@@ -71,9 +71,8 @@ export function SessionDetail() {
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
 
-  const task = tasks[taskId ?? '']
-  const allSessions = sessionMap[taskId ?? ''] ?? []
-  const session = allSessions.find((s) => s.id === sessionId)
+  const task = taskById[taskId ?? '']
+  const session = sessionId === undefined ? undefined : sessionById[sessionId]
   const blocks = useMemo(
     () => (sessionId === undefined ? [] : (blocksMap[sessionId] ?? [])),
     [blocksMap, sessionId],
@@ -107,7 +106,7 @@ export function SessionDetail() {
   // ─── 初始化 ───────────────────────────────────────────────────────
 
   useEffect(() => {
-    fetchTasks()
+    if (taskId) void refreshTaskMetadata(taskId)
     fetchAgents()
     fetchProviders()
     if (computers.length === 0) void fetchComputers()
@@ -115,7 +114,7 @@ export function SessionDetail() {
   }, [
     computers.length,
     taskId,
-    fetchTasks,
+    refreshTaskMetadata,
     fetchSessions,
     fetchAgents,
     fetchProviders,

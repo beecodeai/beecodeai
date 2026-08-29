@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   listProviders: vi.fn(),
   listTasks: vi.fn(),
   listSessions: vi.fn(),
+  listTaskPage: vi.fn(),
+  listSessionPage: vi.fn(),
   getTask: vi.fn(),
   getTaskEvents: vi.fn(),
 }))
@@ -17,8 +19,13 @@ vi.mock('@/services/agent-client', () => ({
     repo: { list: mocks.listRepos },
     collection: { list: mocks.listCollections },
     modelProvider: { list: mocks.listProviders },
-    task: { list: mocks.listTasks, get: mocks.getTask, getEvents: mocks.getTaskEvents },
-    session: { list: mocks.listSessions },
+    task: {
+      list: mocks.listTasks,
+      listPage: mocks.listTaskPage,
+      get: mocks.getTask,
+      getEvents: mocks.getTaskEvents,
+    },
+    session: { list: mocks.listSessions, listPage: mocks.listSessionPage },
   }),
 }))
 
@@ -43,11 +50,16 @@ const operations: Array<[string, ReturnType<typeof vi.fn>, SnapshotLoad]> = [
   ['Providers', mocks.listProviders, useProviderStore.getState().fetchProviders as SnapshotLoad],
   [
     'Tasks',
-    mocks.listTasks,
+    mocks.listTaskPage,
     ((options?: SnapshotOptions) =>
-      useTaskStore.getState().fetchTasks(undefined, options)) as SnapshotLoad,
+      useTaskStore.getState().refreshTaskLists(undefined, options)) as SnapshotLoad,
   ],
-  ['Sessions', mocks.listSessions, useSessionStore.getState().fetchAllSessions as SnapshotLoad],
+  [
+    'Sessions',
+    mocks.listSessionPage,
+    ((options?: SnapshotOptions) =>
+      useSessionStore.getState().fetchLatestSessionSummaries([1], options)) as SnapshotLoad,
+  ],
 ]
 
 beforeEach(() => {

@@ -60,7 +60,7 @@ export const CommentCard = memo(function CommentCard({
   onPreviewRequest,
 }: CommentCardProps) {
   const navigate = useNavigate()
-  const tasks = useTaskStore((state) => state.tasks)
+  const tasks = useTaskStore((state) => state.taskById)
   const repos = useRepoStore((state) => state.repos)
   const isHuman = comment.authorType === 'human'
   const isAgent = comment.authorType === 'agent'

@@ -37,7 +37,10 @@ const session = {
 describe('Session state components', () => {
   beforeEach(() => {
     useSessionStore.setState({
-      sessions: { 1: [session] },
+      sessionById: { 1: session },
+      sessionIdsByTask: { 1: [1] },
+      latestSessionIdByTaskAgent: { '1:1': 1 },
+      latestSummaryLoadedTaskIds: { 1: true },
       loadedTaskIds: { 1: true },
       loadingTaskIds: {},
       taskErrors: {},
@@ -82,6 +85,27 @@ describe('Session state components', () => {
     })
   })
 
+  it.each([
+    ['turn_running', 'active', 'running'],
+    ['ended', 'ended', 'closed'],
+    ['failed', 'active', 'failed'],
+  ] as const)(
+    'renders the homepage badge from the startup summary: %s',
+    (lastStatus, desiredState, expectedState) => {
+      useSessionStore.setState({
+        sessionById: { 1: { ...session, lastStatus, desiredState } },
+        latestSessionIdByTaskAgent: { '1:1': 1 },
+        latestSummaryLoadedTaskIds: { 1: true },
+      })
+
+      const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+
+      expect(container.querySelector(`[data-state="${expectedState}"]`)).toHaveTextContent(
+        'Agent A',
+      )
+    },
+  )
+
   it('omits the ordinary Task Agent row when agentIds is empty', () => {
     const { container } = render(
       <TaskCard task={{ ...task, agentIds: [] }} isUnread={false} onClick={vi.fn()} />,
@@ -93,7 +117,9 @@ describe('Session state components', () => {
 
   it('shows a loading placeholder before this Task Session list is known', () => {
     useSessionStore.setState({
-      sessions: {},
+      sessionById: {},
+      latestSessionIdByTaskAgent: {},
+      latestSummaryLoadedTaskIds: {},
       loadedTaskIds: {},
       loadingTaskIds: { 1: true },
       taskErrors: {},
@@ -107,7 +133,9 @@ describe('Session state components', () => {
 
   it('shows a load error instead of claiming the Task is still loading', () => {
     useSessionStore.setState({
-      sessions: {},
+      sessionById: {},
+      latestSessionIdByTaskAgent: {},
+      latestSummaryLoadedTaskIds: {},
       loadedTaskIds: {},
       loadingTaskIds: { 1: false },
       taskErrors: { 1: 'network failed' },
@@ -131,7 +159,9 @@ describe('Session state components', () => {
 
   it('exposes an invariant error when a loaded active Agent has no Session', () => {
     useSessionStore.setState({
-      sessions: { 1: [] },
+      sessionById: {},
+      latestSessionIdByTaskAgent: {},
+      latestSummaryLoadedTaskIds: { 1: true },
       loadedTaskIds: { 1: true },
       loadingTaskIds: { 1: false },
     })
@@ -157,7 +187,9 @@ describe('Session state components', () => {
     const onTrigger = vi.fn()
     const waitingTask = { ...task, agentIds: [] }
     useSessionStore.setState({
-      sessions: { 1: [] },
+      sessionById: {},
+      latestSessionIdByTaskAgent: {},
+      latestSummaryLoadedTaskIds: { 1: true },
       loadedTaskIds: { 1: true },
       loadingTaskIds: { 1: false },
       taskErrors: {},
@@ -193,7 +225,9 @@ describe('Session state components', () => {
     expect(document.querySelector('.task-card-trigger-row')).toBeInTheDocument()
 
     useSessionStore.setState({
-      sessions: { 1: [session] },
+      sessionById: { 1: session },
+      latestSessionIdByTaskAgent: { '1:1': 1 },
+      latestSummaryLoadedTaskIds: { 1: true },
       loadedTaskIds: { 1: true },
       loadingTaskIds: { 1: false },
       taskErrors: {},
@@ -215,7 +249,9 @@ describe('Session state components', () => {
 
   it('distinguishes an unloaded Agent history row from a loaded empty row', () => {
     useSessionStore.setState({
-      sessions: {},
+      sessionById: {},
+      latestSessionIdByTaskAgent: {},
+      latestSummaryLoadedTaskIds: {},
       loadedTaskIds: {},
       loadingTaskIds: { 1: true },
     })
@@ -223,7 +259,9 @@ describe('Session state components', () => {
     expect(screen.getByText('Session 加载中')).toBeInTheDocument()
 
     useSessionStore.setState({
-      sessions: { 1: [] },
+      sessionById: {},
+      latestSessionIdByTaskAgent: {},
+      latestSummaryLoadedTaskIds: { 1: true },
       loadedTaskIds: { 1: true },
       loadingTaskIds: { 1: false },
     })
@@ -233,16 +271,16 @@ describe('Session state components', () => {
 
   it('marks a Session ended by Computer deletion even when deleted Computers are absent from list', () => {
     useSessionStore.setState({
-      sessions: {
-        1: [
-          {
-            ...session,
-            desiredState: 'ended',
-            desiredReason: 'computer_deleted',
-            lastStatus: 'turn_running',
-          },
-        ],
+      sessionById: {
+        1: {
+          ...session,
+          desiredState: 'ended',
+          desiredReason: 'computer_deleted',
+          lastStatus: 'turn_running',
+        },
       },
+      latestSessionIdByTaskAgent: { '1:1': 1 },
+      latestSummaryLoadedTaskIds: { 1: true },
     })
     useComputerStore.setState({ computers: [] })
 

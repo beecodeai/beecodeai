@@ -35,7 +35,7 @@ function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
 
 afterEach(() => {
   updateAutoFollowUp.mockReset()
-  useTaskStore.setState({ tasks: {}, eventLogs: {} })
+  useTaskStore.setState({ taskById: {}, eventLogs: {} })
 })
 
 describe('task-store auto follow-up', () => {
@@ -49,7 +49,7 @@ describe('task-store auto follow-up', () => {
   })
 
   it('lets Boss toggle auto follow-up and stores the returned snapshot', async () => {
-    useTaskStore.setState({ tasks: { 101: fromApi(taskResponse()) } })
+    useTaskStore.setState({ taskById: { 101: fromApi(taskResponse()) } })
     updateAutoFollowUp.mockResolvedValue(
       taskResponse({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 200 }),
     )
@@ -60,7 +60,7 @@ describe('task-store auto follow-up', () => {
       id: 101,
       enabled: true,
     })
-    expect(useTaskStore.getState().tasks[101]?.autoFollowUpEnabled).toBe(true)
-    expect(useTaskStore.getState().tasks[101]?.autoFollowUpLastActivityAt).toBe(200)
+    expect(useTaskStore.getState().taskById[101]?.autoFollowUpEnabled).toBe(true)
+    expect(useTaskStore.getState().taskById[101]?.autoFollowUpLastActivityAt).toBe(200)
   })
 })

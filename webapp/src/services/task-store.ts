@@ -2,7 +2,7 @@
  * Task Store — Event Sourcing 内存缓存
  *
  * Task 数据由 Server 中心持有，本 store 作为前端缓存。
- * 通过 SDK client.task.* 读写，启动时调用 fetchTasks() 同步。
+ * 通过 SDK client.task.* 读写；启动时只同步 open Task 和一页 closed Task 摘要。
  * 未读状态持久化到 localStorage。
  *
  * Event Sourcing：
@@ -47,11 +47,56 @@ function applyTaskResponseIfFresh(
 ) {
   const config = fromApi(response)
   set((state) => {
-    const currentEventId = state.tasks[id]?.lastEventId ?? -1
+    const currentEventId = state.taskById[id]?.lastEventId ?? -1
     const responseEventId = config.lastEventId ?? -1
     if (currentEventId >= responseEventId) return state
-    return { tasks: { ...state.tasks, [id]: config } }
+    return mergeTaskState(state, config)
   })
+}
+
+function sortTaskIds(ids: number[], taskById: Record<string, TaskConfig>): number[] {
+  return [...new Set(ids)].sort((leftId, rightId) => {
+    const left = taskById[leftId]
+    const right = taskById[rightId]
+    return (right?.updatedAt ?? 0) - (left?.updatedAt ?? 0) || rightId - leftId
+  })
+}
+
+function matchesClosedQuery(task: TaskConfig, repoIds: number[] | null): boolean {
+  return repoIds === null || repoIds.includes(task.repoId)
+}
+
+function mergeTaskState(state: TaskState, config: TaskConfig): Partial<TaskState> | TaskState {
+  const current = state.taskById[config.id]
+  if ((current?.lastEventId ?? -1) > (config.lastEventId ?? -1)) return state
+  const taskById = { ...state.taskById, [config.id]: config }
+  let openTaskIds = state.openTaskIds
+  let closedPageIds = state.closedPageIds
+  let closedTotal = state.closedTotal
+  const wasOpen = state.openTaskIds.includes(config.id)
+  const wasClosed = state.closedPageIds.includes(config.id)
+  if (config.status === 'closed') {
+    openTaskIds = state.openTaskIds.filter((id) => id !== config.id)
+    const shouldBeClosed = matchesClosedQuery(config, state.closedQueryRepoIds)
+    closedPageIds = shouldBeClosed
+      ? sortTaskIds([...state.closedPageIds, config.id], taskById)
+      : state.closedPageIds.filter((id) => id !== config.id)
+    if (shouldBeClosed && !wasClosed) closedTotal += 1
+    if (!shouldBeClosed && wasClosed) closedTotal = Math.max(0, closedTotal - 1)
+  } else {
+    openTaskIds = sortTaskIds([...state.openTaskIds, config.id], taskById)
+    closedPageIds = state.closedPageIds.filter((id) => id !== config.id)
+    if (wasClosed) closedTotal = Math.max(0, closedTotal - 1)
+  }
+  if (
+    current === config &&
+    openTaskIds === state.openTaskIds &&
+    closedPageIds === state.closedPageIds &&
+    closedTotal === state.closedTotal &&
+    wasOpen === openTaskIds.includes(config.id)
+  )
+    return state
+  return { taskById, openTaskIds, closedPageIds, closedTotal }
 }
 
 function mergeTaskEvents(current: TaskEvent[], incoming: TaskEvent[]): TaskEvent[] {
@@ -95,7 +140,7 @@ function assertTaskAgentChangesAllowed(
   taskId: number,
   changes: import('@/lib/sdk/modules/task.js').TaskAgentChange[],
 ) {
-  const task = useTaskStore.getState().tasks[taskId]
+  const task = useTaskStore.getState().taskById[taskId]
   if (!task) throw new SdkError(`Task not found: ${taskId}`, 404, 'ObjectNotFound')
   const repo = useRepoStore.getState().repos.find((item) => item.id === task.repoId)
   if (!repo) throw new SdkError(`Repo not found: ${task.repoId}`, 404, 'ObjectNotFound')
@@ -124,7 +169,13 @@ function assertTaskAgentChangesAllowed(
 }
 
 export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
-  tasks: {},
+  taskById: {},
+  openTaskIds: [],
+  closedPageIds: [],
+  closedPageCursor: null,
+  closedHasMore: false,
+  closedTotal: 0,
+  closedQueryRepoIds: null,
   eventLogs: {},
   pullRequestStates: {},
   lastReadEventId: loadLastRead(),
@@ -142,7 +193,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     get as Parameters<typeof createOptimisticActions>[1],
   ),
 
-  fetchTasks: async (params, options) => {
+  refreshTaskLists: async (repoIds, options) => {
     const client = getClient()
     if (!client) {
       if (options?.throwOnError) throw new Error('未连接 Server')
@@ -150,17 +201,91 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     }
     set({ loading: true, error: null, errorDetail: null })
     try {
-      const list = await client.task.list(params ?? {})
-      const tasks: Record<string, TaskConfig> = {}
-      for (const r of list) {
-        tasks[r.id] = fromApi(r)
+      const previousOpenIds = get().openTaskIds
+      const openIds: number[] = []
+      const incoming: TaskConfig[] = []
+      let openCursor: string | undefined
+      do {
+        const page = await client.task.listPage({ status: 'open', cursor: openCursor })
+        incoming.push(...page.items.map(fromApi))
+        openIds.push(...page.items.map((task) => task.id))
+        openCursor = page.nextCursor ?? undefined
+      } while (openCursor)
+      const normalizedRepoIds = repoIds?.length ? [...new Set(repoIds)].sort() : null
+      const closedPage = await client.task.listPage({
+        status: 'closed',
+        ...(normalizedRepoIds ? { repoIds: normalizedRepoIds } : {}),
+      })
+      incoming.push(...closedPage.items.map(fromApi))
+      set((state) => {
+        let taskById = state.taskById
+        for (const task of incoming) {
+          const current = taskById[task.id]
+          if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
+          taskById = { ...taskById, [task.id]: task }
+        }
+        return {
+          taskById,
+          openTaskIds: sortTaskIds(openIds, taskById),
+          closedPageIds: closedPage.items.map((task) => task.id),
+          closedPageCursor: closedPage.nextCursor,
+          closedHasMore: closedPage.hasMore,
+          closedTotal: closedPage.total,
+          closedQueryRepoIds: normalizedRepoIds,
+          loading: false,
+        }
+      })
+      const missingOpenIds = previousOpenIds.filter((id) => !openIds.includes(id))
+      for (const id of missingOpenIds) {
+        await get().refreshTaskMetadata(id, options)
       }
-      set({ tasks, loading: false })
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       const detail = e instanceof Error ? e.stack || e.message : String(e)
       set({ error: message, errorDetail: detail, loading: false })
       if (options?.throwOnError) throw e
+    }
+  },
+
+  loadMoreClosedTasks: async () => {
+    const client = getClient()
+    const cursor = get().closedPageCursor
+    if (!client || !cursor || !get().closedHasMore) return
+    const repoIds = get().closedQueryRepoIds
+    const page = await client.task.listPage({
+      status: 'closed',
+      ...(repoIds ? { repoIds } : {}),
+      cursor,
+    })
+    set((state) => {
+      let taskById = state.taskById
+      for (const response of page.items) {
+        const task = fromApi(response)
+        if ((taskById[task.id]?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
+        taskById = { ...taskById, [task.id]: task }
+      }
+      return {
+        taskById,
+        closedPageIds: [...new Set([...state.closedPageIds, ...page.items.map((task) => task.id)])],
+        closedPageCursor: page.nextCursor,
+        closedHasMore: page.hasMore,
+        closedTotal: page.total,
+      }
+    })
+  },
+
+  refreshTaskMetadata: async (taskId, options) => {
+    const client = getClient()
+    if (!client) {
+      if (options?.throwOnError) throw new Error('未连接 Server')
+      return
+    }
+    try {
+      const response = await client.task.get({ id: taskId })
+      const config = fromApi(response)
+      set((state) => mergeTaskState(state, config))
+    } catch (error) {
+      if (options?.throwOnError) throw error
     }
   },
 
@@ -175,19 +300,23 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const taskResponse = await client.task.get({ id: taskId })
       const config = fromApi(taskResponse)
       const events: TaskEvent[] = []
-      let afterEventId = 0
+      const currentEvents = get().eventLogs[taskId]
+      let afterEventId = currentEvents
+        ? Math.max(0, ...currentEvents.filter((event) => event.id > 0).map((event) => event.id))
+        : 0
       while (afterEventId < (config.lastEventId ?? 0)) {
-        const page = await client.task.getEvents({
+        const page = await client.task.getEventsPage({
           taskId: taskId,
           afterEventId: afterEventId,
+          throughEventId: config.lastEventId ?? 0,
         })
-        if (page.length === 0) {
+        if (page.items.length === 0) {
           throw new Error(
             `Task Event snapshot stopped at ${afterEventId} before ${config.lastEventId ?? 0}`,
           )
         }
-        events.push(...page)
-        const nextEventId = Math.max(...page.map((event) => event.id))
+        events.push(...page.items)
+        const nextEventId = page.nextAfterEventId
         if (nextEventId <= afterEventId) {
           throw new Error(`Task Event cursor did not advance after ${afterEventId}`)
         }
@@ -195,12 +324,12 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       }
 
       set((state) => {
-        const currentEventId = state.tasks[taskId]?.lastEventId ?? -1
+        const currentEventId = state.taskById[taskId]?.lastEventId ?? -1
         const responseEventId = config.lastEventId ?? -1
         if (currentEventId > responseEventId) return state
         const mergedEvents = mergeTaskEvents(state.eventLogs[taskId] ?? [], events)
         return {
-          tasks: { ...state.tasks, [taskId]: config },
+          ...mergeTaskState(state, config),
           eventLogs: {
             ...state.eventLogs,
             [taskId]: mergedEvents,
@@ -219,7 +348,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   applyEvent: (event) => {
     set((state) => {
       const taskId = event.taskId
-      const task = state.tasks[taskId]
+      const task = state.taskById[taskId]
       if (!task) return state
 
       const updatedTask = applyEvent(event, task)
@@ -248,7 +377,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       }
 
       return {
-        tasks: { ...state.tasks, [taskId]: updatedTask },
+        taskById: { ...state.taskById, [taskId]: updatedTask },
         eventLogs: { ...state.eventLogs, [taskId]: eventLog },
         pullRequestStates: collectPullRequestProjections([event], state.pullRequestStates),
       }
@@ -271,10 +400,10 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     }
     const res = await executeCentralMutation({
       mutate: () => client.task.create(params),
-      reconcile: () => get().fetchTasks(),
+      reconcile: () => get().refreshTaskLists(),
     })
     const config = fromApi(res)
-    set((s) => ({ tasks: { ...s.tasks, [config.id]: config } }))
+    set((state) => mergeTaskState(state, config))
     return config
   },
 
@@ -282,7 +411,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const config = fromApi(task)
     set((state) => {
       // 已存在则覆盖（避免重复）
-      return { tasks: { ...state.tasks, [config.id]: config } }
+      return mergeTaskState(state, config)
     })
   },
 
@@ -322,7 +451,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         }),
       reconcile: () => get().loadTask(id),
     })
-    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
+    set((state) => mergeTaskState(state, fromApi(res)))
   },
 
   updateAutoFollowUp: async (id, enabled) => {
@@ -336,7 +465,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         }),
       reconcile: () => get().loadTask(id),
     })
-    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
+    set((state) => mergeTaskState(state, fromApi(res)))
   },
 
   setPinned: async (id, pinned) => {
@@ -346,7 +475,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       mutate: () => client.task.setPinned({ id, pinned }),
       reconcile: () => get().loadTask(id),
     })
-    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
+    set((state) => mergeTaskState(state, fromApi(res)))
   },
 
   triggerTask: async (taskId) => {
@@ -357,7 +486,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       reconcile: () => get().loadTask(taskId),
     })
     const config = fromApi(res)
-    set((state) => ({ tasks: { ...state.tasks, [taskId]: config } }))
+    set((state) => mergeTaskState(state, config))
     return config
   },
 
@@ -375,7 +504,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     })
     const task = fromApi(res.task)
     if (!res.resetRequired) {
-      set((state) => ({ tasks: { ...state.tasks, [id]: task } }))
+      set((state) => mergeTaskState(state, task))
       if (confirmReset) useSessionStore.getState().removeTaskSessions(id)
     }
     return { task, resetRequired: res.resetRequired }
@@ -388,7 +517,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       mutate: () => client.task.close({ id, permanent }),
       reconcile: () => get().loadTask(id),
     })
-    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
+    set((state) => mergeTaskState(state, fromApi(res)))
   },
 
   reopenTask: async (id) => {
@@ -398,7 +527,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       mutate: () => client.task.reopen({ id }),
       reconcile: () => get().loadTask(id),
     })
-    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
+    set((state) => mergeTaskState(state, fromApi(res)))
   },
 
   updateAgents: async (id, add, pause, remove) => {
@@ -414,12 +543,12 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       mutate: () => client.task.updateAgents({ id, changes }),
       reconcile: () => get().loadTask(id),
     })
-    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
+    set((state) => mergeTaskState(state, fromApi(res)))
   },
 
   assignTaskRole: async (id, role, agentId) =>
     enqueueTaskMutation(id, async () => {
-      const current = get().tasks[id]
+      const current = get().taskById[id]
       if ((role === 'executor' ? current?.executorAgentId : current?.reviewerAgentId) === agentId)
         return
       const client = getClient()

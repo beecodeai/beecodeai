@@ -80,7 +80,7 @@ vi.mock('@/pages/tasks/use-task-detail-actions', () => ({
 }))
 
 const taskStore = {
-  tasks: {} as Record<string, TaskConfig>,
+  taskById: {} as Record<string, TaskConfig>,
   eventLogs: {} as Record<string, TaskEvent[]>,
   sending: false,
   loadTask: vi.fn(),
@@ -89,7 +89,8 @@ const taskStore = {
 
 vi.mock('@/services/task-store', () => ({ useTaskStore: () => taskStore }))
 vi.mock('@/services/session-store', () => ({
-  useSessionStore: () => ({ fetchSessions: vi.fn(), sessions: {} }),
+  useSessionStore: (selector: (state: unknown) => unknown) =>
+    selector({ fetchSessions: vi.fn(), sessionIdsByTask: {}, loadedTaskIds: {} }),
 }))
 vi.mock('@/services/agent-store', () => ({
   useAgentStore: () => ({ agents: [], fetchAgents: vi.fn() }),
@@ -181,7 +182,7 @@ describe('TaskDetail initial scroll', () => {
   beforeEach(() => {
     virtuoso.scrollToIndex.mockReset()
     virtuoso.mountCount = 0
-    taskStore.tasks = {}
+    taskStore.taskById = {}
     taskStore.eventLogs = {}
     taskStore.loadTask.mockReset()
     taskStore.markAsRead.mockReset()
@@ -192,7 +193,7 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('positions the reused detail view at the end on every A → B → A visit', async () => {
-    taskStore.tasks = { 101: createTask(101), 102: createTask(102) }
+    taskStore.taskById = { 101: createTask(101), 102: createTask(102) }
     taskStore.eventLogs = {
       101: [createComment(101, 1)],
       102: [createComment(102, 2)],
@@ -212,7 +213,7 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('positions A again after visiting a task with no display items', async () => {
-    taskStore.tasks = { 101: createTask(101), 102: createTask(102) }
+    taskStore.taskById = { 101: createTask(101), 102: createTask(102) }
     taskStore.eventLogs = {
       101: [createComment(101, 1)],
       102: [],
@@ -229,7 +230,7 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('waits for the current task event cache instead of a cached description', async () => {
-    taskStore.tasks = { 101: createTask(101, 'already cached description') }
+    taskStore.taskById = { 101: createTask(101, 'already cached description') }
 
     const { rerender } = render(<TaskDetailRoute />)
     expect(virtuoso.scrollToIndex).not.toHaveBeenCalled()
@@ -241,7 +242,7 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('shows a preview over the task header, agents, and comments while keeping the input mounted', async () => {
-    taskStore.tasks = { 101: createTask(101, '![预览图](http://example.com/preview.png)') }
+    taskStore.taskById = { 101: createTask(101, '![预览图](http://example.com/preview.png)') }
     taskStore.eventLogs = { 101: [] }
 
     render(<TaskDetailRoute />)
@@ -264,7 +265,7 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('keeps workflow action image previews inline and the task input interactive', async () => {
-    taskStore.tasks = { 101: createTask(101) }
+    taskStore.taskById = { 101: createTask(101) }
     taskStore.eventLogs = { 101: [createWorkflowActionWithImage(101, 1)] }
 
     render(<TaskDetailRoute />)
@@ -280,7 +281,7 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('discards a preview when navigating to another task and does not restore it on return', async () => {
-    taskStore.tasks = {
+    taskStore.taskById = {
       101: createTask(101, '![预览图](http://example.com/preview.png)'),
       102: createTask(102),
     }
@@ -300,7 +301,7 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('does not reposition the reader when a later event arrives in the same task', async () => {
-    taskStore.tasks = { 101: createTask(101) }
+    taskStore.taskById = { 101: createTask(101) }
     taskStore.eventLogs = { 101: [createComment(101, 1)] }
 
     const { rerender } = render(<TaskDetailRoute />)

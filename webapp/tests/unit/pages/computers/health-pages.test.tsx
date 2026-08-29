@@ -168,7 +168,7 @@ describe('Computer health pages', () => {
       ],
     })
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         201: {
           ...createInitialTaskConfig(),
           id: 201,

@@ -86,6 +86,76 @@ describe('session/get RPC contract', () => {
   })
 })
 
+describe('bounded Task and Session pagination', () => {
+  it('pages Tasks by updatedAt/id, binds cursors to filters, and preserves legacy full lists', async () => {
+    const first = await createRepoAndTask('page-repo', 'Task 1')
+    const repoId = first.repoId as number
+    await target.client.query(
+      `INSERT INTO "tasks" ("repoId","title","description","status","createdAt","updatedAt")
+       SELECT $1, 'Task ' || value, '', CASE WHEN value <= 55 THEN 'closed' ELSE 'open' END,
+              value, value
+       FROM generate_series(2, 60) AS value`,
+      [repoId],
+    )
+
+    const firstPage = await rpc('task/list', { status: 'closed', limit: 50 })
+    expect(firstPage.response.status).toBe(200)
+    expect(firstPage.body.items).toHaveLength(50)
+    expect(firstPage.body).toMatchObject({ hasMore: true, total: 54 })
+    const firstIds = (firstPage.body.items as Array<{ id: number }>).map((task) => task.id)
+
+    const secondPage = await rpc('task/list', {
+      status: 'closed',
+      limit: 50,
+      cursor: firstPage.body.nextCursor,
+    })
+    expect(secondPage.body).toMatchObject({ hasMore: false, total: 54 })
+    expect(secondPage.body.items).toHaveLength(4)
+    expect(
+      (secondPage.body.items as Array<{ id: number }>).every((task) => !firstIds.includes(task.id)),
+    ).toBe(true)
+
+    const mismatched = await rpc('task/list', {
+      status: 'open',
+      limit: 50,
+      cursor: firstPage.body.nextCursor,
+    })
+    expect(mismatched.response.status).toBe(400)
+    expect(mismatched.body.code).toBe('InvalidParams')
+
+    const legacy = await rpc('task/list', { status: 'closed' })
+    expect(legacy.body.items).toHaveLength(54)
+  })
+
+  it('returns one latest Session per Task/Agent and pages Task history newest first', async () => {
+    const task = await createRepoAndTask('session-page-repo', 'Session page task')
+    await target.client.query(
+      `INSERT INTO "sessions" ("taskId","agentId","computerId","desiredState","lastStatus","createdAt","updatedAt") VALUES
+       ($1,1,1,'ended','ended',10,10),
+       ($1,1,1,'active','turn_running',20,20),
+       ($1,2,1,'ended','failed',15,15)`,
+      [task.id],
+    )
+
+    const latest = await rpc('session/list', {
+      taskIds: [task.id],
+      latestPerTaskAgent: true,
+      limit: 50,
+    })
+    expect(latest.body).toMatchObject({ hasMore: false, total: 2 })
+    expect(latest.body.items).toMatchObject([
+      { agentId: 1, createdAt: 20 },
+      { agentId: 2, createdAt: 15 },
+    ])
+
+    const history = await rpc('session/list', { taskId: task.id, limit: 2 })
+    expect(history.body).toMatchObject({ hasMore: true, total: 3 })
+    expect(
+      (history.body.items as Array<{ createdAt: number }>).map((item) => item.createdAt),
+    ).toEqual([20, 15])
+  })
+})
+
 describe('legacy permissive inbound schemas', () => {
   it('strips unknown top-level fields while preserving legacy strict list schemas', async () => {
     const created = await rpc('repo/create', {
@@ -232,6 +302,23 @@ describe('legacy workflow and event query behavior', () => {
       .items as Array<{ id: number }>
     expect(tail.every((event) => event.id > 100)).toBe(true)
     expect((await rpc('task/getEvents', { taskId: 999999 })).body).toEqual({ items: [] })
+
+    const firstPage = await rpc('task/getEvents', {
+      taskId: task.id,
+      afterEventId: 0,
+      throughEventId: task.lastEventId,
+      limit: 50,
+    })
+    expect(firstPage.body).toMatchObject({ hasMore: false })
+    expect(firstPage.body.items).toHaveLength(1)
+
+    const watermarked = await rpc('task/getEvents', {
+      taskId: task.id,
+      afterEventId: 0,
+      throughEventId: 1000,
+    })
+    expect(watermarked.body).toMatchObject({ hasMore: true })
+    expect(watermarked.body.items).toHaveLength(50)
   })
 })
 

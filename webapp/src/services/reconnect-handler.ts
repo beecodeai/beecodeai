@@ -29,10 +29,11 @@ function handleStatusChange(status: ConnectionStatus): void {
   }
   if (previousStatus !== 'connected' && status === 'connected') {
     if (connectedOnce) {
-      void refreshAppData().catch((error) => {
-        console.warn('[Reconnect] global App refresh failed', error)
-      })
-      void subscriptionRegistry.resumeAll()
+      void subscriptionRegistry.resumeAll().then(() =>
+        refreshAppData().catch((error) => {
+          console.warn('[Reconnect] global App refresh failed', error)
+        }),
+      )
     }
     connectedOnce = true
   }

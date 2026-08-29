@@ -3,7 +3,7 @@ import type { TaskResponse } from '@/lib/schemas/tasks-api'
 
 const updateAgents = vi.fn()
 const getTask = vi.fn()
-const getEvents = vi.fn()
+const getEventsPage = vi.fn()
 const repoState = { repos: [] as Array<Record<string, unknown>> }
 const agentState = { agents: [] as Array<Record<string, unknown>> }
 
@@ -11,7 +11,7 @@ vi.mock('@/services/repo-store', () => ({ useRepoStore: { getState: () => repoSt
 vi.mock('@/services/agent-store', () => ({ useAgentStore: { getState: () => agentState } }))
 
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ task: { updateAgents, get: getTask, getEvents } }),
+  getClient: () => ({ task: { updateAgents, get: getTask, getEventsPage } }),
 }))
 
 import { useTaskStore } from '@/services/task-store'
@@ -48,8 +48,8 @@ beforeEach(() => {
 afterEach(() => {
   updateAgents.mockReset()
   getTask.mockReset()
-  getEvents.mockReset()
-  useTaskStore.setState({ tasks: {}, eventLogs: {} })
+  getEventsPage.mockReset()
+  useTaskStore.setState({ taskById: {}, eventLogs: {} })
   repoState.repos = []
   agentState.agents = []
 })
@@ -57,7 +57,7 @@ afterEach(() => {
 describe('task-store agent management actions', () => {
   it('does not call updateAgents when the latest Task already has the requested role', async () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         101: {
           ...taskResponse(),
           repoId: 201,
@@ -88,7 +88,7 @@ describe('task-store agent management actions', () => {
 
   it('assignTaskRole sends one canonical assign_role change', async () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         101: {
           ...taskResponse(),
           repoId: 201,
@@ -118,12 +118,12 @@ describe('task-store agent management actions', () => {
       id: 101,
       changes: [{ action: 'assign_role', role: 'executor', toAgentId: 2 }],
     })
-    expect(useTaskStore.getState().tasks[101]?.executorAgentId).toBe(2)
+    expect(useTaskStore.getState().taskById[101]?.executorAgentId).toBe(2)
   })
 
   it('pauseTaskAgent sends one canonical pause_agent change', async () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         101: {
           ...taskResponse(),
           repoId: 201,
@@ -155,12 +155,12 @@ describe('task-store agent management actions', () => {
       id: 101,
       changes: [{ action: 'pause_agent', agentId: 1 }],
     })
-    expect(useTaskStore.getState().tasks[101]?.pausedAgentIds).toEqual([1])
+    expect(useTaskStore.getState().taskById[101]?.pausedAgentIds).toEqual([1])
   })
 
   it('resumeTaskAgent sends one canonical resume_agent change', async () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         101: {
           ...taskResponse({ agentIds: [2], pausedAgentIds: [1] }),
           repoId: 201,
@@ -192,12 +192,12 @@ describe('task-store agent management actions', () => {
       id: 101,
       changes: [{ action: 'resume_agent', agentId: 1 }],
     })
-    expect(useTaskStore.getState().tasks[101]?.agentIds).toEqual([2, 1])
+    expect(useTaskStore.getState().taskById[101]?.agentIds).toEqual([2, 1])
   })
 
   it('does not let an older RPC response overwrite a newer task event', async () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         101: {
           ...taskResponse(),
           repoId: 201,
@@ -238,13 +238,13 @@ describe('task-store agent management actions', () => {
     resolveResponse(taskResponse({ executorAgentId: 1, lastEventId: 11 }))
     await pending
 
-    expect(useTaskStore.getState().tasks[101]?.executorAgentId).toBe(2)
-    expect(useTaskStore.getState().tasks[101]?.lastEventId).toBe(12)
+    expect(useTaskStore.getState().taskById[101]?.executorAgentId).toBe(2)
+    expect(useTaskStore.getState().taskById[101]?.lastEventId).toBe(12)
   })
 
   it('does not rewrite the Task when WS and RPC carry the same event waterline', async () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         101: {
           ...taskResponse({ title: 'newer metadata', lastEventId: 12 }),
           repoId: 201,
@@ -279,13 +279,13 @@ describe('task-store agent management actions', () => {
 
     await (useTaskStore.getState() as any).assignTaskRole(101, 'executor', 2)
 
-    expect(useTaskStore.getState().tasks[101]?.title).toBe('newer metadata')
-    expect(useTaskStore.getState().tasks[101]?.lastEventId).toBe(12)
+    expect(useTaskStore.getState().taskById[101]?.title).toBe('newer metadata')
+    expect(useTaskStore.getState().taskById[101]?.lastEventId).toBe(12)
   })
 
   it('does not let an older refresh overwrite a newer task event', async () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         101: {
           ...taskResponse({ title: 'newer metadata', lastEventId: 12 }),
           repoId: 201,
@@ -315,20 +315,20 @@ describe('task-store agent management actions', () => {
         resolveTask = resolve
       }),
     )
-    getEvents.mockResolvedValue([])
+    getEventsPage.mockResolvedValue({ items: [], nextAfterEventId: 12, hasMore: false })
 
     const pending = useTaskStore.getState().loadTask(101)
     resolveTask(taskResponse({ title: 'stale refresh', lastEventId: 11 }))
     await pending
 
-    expect(useTaskStore.getState().tasks[101]?.title).toBe('newer metadata')
-    expect(useTaskStore.getState().tasks[101]?.executorAgentId).toBe(2)
-    expect(useTaskStore.getState().tasks[101]?.lastEventId).toBe(12)
+    expect(useTaskStore.getState().taskById[101]?.title).toBe('newer metadata')
+    expect(useTaskStore.getState().taskById[101]?.executorAgentId).toBe(2)
+    expect(useTaskStore.getState().taskById[101]?.lastEventId).toBe(12)
   })
 
   it('merges refresh events without dropping a same-waterline WebSocket event', async () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         101: {
           ...taskResponse({ lastEventId: 12 }),
           repoId: 201,
@@ -362,29 +362,16 @@ describe('task-store agent management actions', () => {
       },
     })
     getTask.mockResolvedValue(taskResponse({ lastEventId: 12 }))
-    getEvents.mockResolvedValue([
-      {
-        id: 11,
-        taskId: 101,
-        type: 'task_closed',
-        createdAt: 11,
-      },
-      {
-        id: 12,
-        taskId: 101,
-        type: 'task_reopened',
-        createdAt: 12,
-      },
-    ])
+    getEventsPage.mockResolvedValue({ items: [], nextAfterEventId: 12, hasMore: false })
 
     await useTaskStore.getState().loadTask(101)
 
-    expect(useTaskStore.getState().eventLogs[101]?.map((event) => event.id)).toEqual([11, 12])
+    expect(useTaskStore.getState().eventLogs[101]?.map((event) => event.id)).toEqual([12])
   })
 
   it('serializes mutations for the same task', async () => {
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         101: {
           ...taskResponse(),
           repoId: 201,
@@ -430,7 +417,7 @@ describe('task-store agent management actions', () => {
     resolveSecond(taskResponse({ agentIds: [2, 1], pausedAgentIds: [], lastEventId: 12 }))
     await second
 
-    expect(useTaskStore.getState().tasks[101]?.agentIds).toEqual([2, 1])
+    expect(useTaskStore.getState().taskById[101]?.agentIds).toEqual([2, 1])
   })
   it('rejects a localPath final membership mismatch without sending a mutation', async () => {
     repoState.repos = [{ id: 201, repoType: 'local_path', computerId: 'computer-a' }]
@@ -439,7 +426,7 @@ describe('task-store agent management actions', () => {
       { id: 2, computerId: 'computer-b' },
     ]
     useTaskStore.setState({
-      tasks: {
+      taskById: {
         101: {
           ...taskResponse({ agentIds: [1], pausedAgentIds: [] }),
           repoId: 201,

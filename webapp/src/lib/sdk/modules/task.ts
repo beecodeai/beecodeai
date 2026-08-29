@@ -23,6 +23,19 @@ export type TaskAgentChange =
 
 type TaskUpdateAgentsAuthor = { id: number }
 
+export interface TaskListPage {
+  items: TaskResponse[]
+  nextCursor: string | null
+  hasMore: boolean
+  total: number
+}
+
+export interface TaskEventPage {
+  items: TaskEvent[]
+  nextAfterEventId: number
+  hasMore: boolean
+}
+
 export type TaskUpdateAgentsParams = TaskUpdateAgentsAuthor &
   (
     | {
@@ -54,6 +67,17 @@ export class TaskModule {
     return this.#http
       .post('task/list', { ...params })
       .then((response) => (response as { items: TaskResponse[] }).items)
+  }
+
+  listPage(params?: {
+    repoId?: number
+    repoIds?: number[]
+    status?: 'open' | 'closed'
+    isRecurring?: boolean
+    limit?: number
+    cursor?: string
+  }): Promise<TaskListPage> {
+    return this.#http.post('task/list', { ...params, limit: params?.limit ?? 50 })
   }
 
   get(params: { id: number }): Promise<TaskResponse> {
@@ -100,6 +124,15 @@ export class TaskModule {
     return this.#http
       .post('task/getEvents', { ...params })
       .then((response) => (response as { items: TaskEvent[] }).items)
+  }
+
+  getEventsPage(params: {
+    taskId: number
+    afterEventId?: number
+    throughEventId: number
+    limit?: number
+  }): Promise<TaskEventPage> {
+    return this.#http.post('task/getEvents', { ...params, limit: params.limit ?? 50 })
   }
 
   trigger(params: { id: number }): Promise<TaskResponse> {
