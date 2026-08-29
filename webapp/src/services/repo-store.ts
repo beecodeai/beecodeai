@@ -58,6 +58,7 @@ interface RepoActions {
   updateRepo: (
     id: number,
     updates: {
+      computerId?: number | null
       name?: string
       gitUrl?: string
       branch?: string
@@ -162,6 +163,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const res = await client.repo.update({
       id,
+      computerId: updates.computerId,
       name: updates.name,
       gitUrl: updates.gitUrl,
       branch: updates.branch,

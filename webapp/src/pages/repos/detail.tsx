@@ -12,6 +12,7 @@ import { toast } from 'sonner'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
@@ -36,6 +37,8 @@ export function RepoDetail() {
   const [branch, setBranch] = useState(() => repo?.branch ?? '')
   const [subdirectory, setSubdirectory] = useState(() => repo?.subdirectory ?? '')
   const [localPath, setLocalPath] = useState(() => repo?.localPath ?? '')
+  const [computerId, setComputerId] = useState<number | null>(() => repo?.computerId ?? null)
+  const [showComputerPicker, setShowComputerPicker] = useState(false)
   const [allowInitScript, setAllowInitScript] = useState(() => repo?.allowInitScript ?? false)
   const [initSource, setInitSource] = useState<'repo_file' | 'database'>(
     () => repo?.initSource ?? 'repo_file',
@@ -70,6 +73,7 @@ export function RepoDetail() {
       setBranch(repo.branch)
       setSubdirectory(repo.subdirectory ?? '')
       setLocalPath(repo.localPath ?? '')
+      setComputerId(repo.computerId)
       setAllowInitScript(repo.allowInitScript ?? false)
       setInitSource(repo.initSource)
       setInitSh(repo.initSh ?? '')
@@ -98,6 +102,10 @@ export function RepoDetail() {
   function handleSave() {
     if (!repo) return
     // localPath 类型必须校验路径非空
+    if (isLocalPath && !computerId) {
+      setError('请选择 Computer')
+      return
+    }
     if (isLocalPath && !localPath.trim()) {
       setError('请输入固定路径')
       return
@@ -106,7 +114,7 @@ export function RepoDetail() {
     setSaving(true)
     setError('')
 
-    const base = { name: name.trim(), description: description || undefined }
+    const base = { name: name.trim(), description: description || undefined, computerId }
 
     updateRepo(
       repo.id,
@@ -156,10 +164,12 @@ export function RepoDetail() {
 
   const hasChanges = isLocalPath
     ? name.trim() !== repo.name ||
+      computerId !== repo.computerId ||
       localPath !== (repo.localPath ?? '') ||
       description !== (repo.description ?? '') ||
       !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
     : name.trim() !== repo.name ||
+      computerId !== repo.computerId ||
       description !== (repo.description ?? '') ||
       gitUrl !== (repo.gitUrl ?? '') ||
       branch !== repo.branch ||
@@ -186,16 +196,26 @@ export function RepoDetail() {
             <Input type="text" value={String(repo.id)} readOnly className="bg-muted/30" />
           </FormField>
 
-          {isLocalPath && repo.computerId && (
-            <FormField label="Computer">
-              <Input
-                type="text"
-                value={getComputerLabel(repo.computerId, computers)}
-                readOnly
-                className="bg-muted/30"
-              />
-            </FormField>
-          )}
+          <FormField label="Computer" required={isLocalPath}>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="flex-1 rounded-md border border-input px-3 py-2 text-left text-sm"
+                onClick={() => setShowComputerPicker(true)}
+              >
+                {computerId
+                  ? getComputerLabel(computerId, computers)
+                  : isLocalPath
+                    ? '选择 Computer'
+                    : '未指定（仅影响 PR 操作）'}
+              </button>
+              {!isLocalPath && computerId !== null && (
+                <Button type="button" variant="ghost" size="sm" onClick={() => setComputerId(null)}>
+                  清除
+                </Button>
+              )}
+            </div>
+          </FormField>
 
           <FormField label="类型">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -333,6 +353,19 @@ export function RepoDetail() {
           </p>
         )}
       </div>
+
+      <PickerModal
+        visible={showComputerPicker}
+        title="选择 Computer"
+        items={computers
+          .filter((computer) => computer.deletedAt === null)
+          .map((computer) => ({ id: computer.id, label: computer.name }) satisfies PickerItem)}
+        selectedId={computerId}
+        onSelect={(item) => {
+          if (typeof item.id === 'number') setComputerId(item.id)
+        }}
+        onClose={() => setShowComputerPicker(false)}
+      />
 
       <PageFooter className="space-y-2">
         {error && (
