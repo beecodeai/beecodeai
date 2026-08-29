@@ -336,6 +336,9 @@ describe('legacy center API behavior', () => {
         'content',
         'createdAt',
         'pullRequestLinks',
+        'workflowAction',
+        'oldStage',
+        'newStage',
       ].sort(),
     )
     expect(workflow.body).toMatchObject({
@@ -343,6 +346,9 @@ describe('legacy center API behavior', () => {
       taskId,
       content: 'approved by boss',
       pullRequestLinks: [],
+      workflowAction: 'approve-proposal',
+      oldStage: 'discussing',
+      newStage: 'developing',
     })
   })
 
