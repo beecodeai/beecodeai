@@ -99,26 +99,46 @@ const agentActor = () => ({
 })
 
 describe('Server-owned Agent Memory contract', () => {
-  it('packs exactly 8000 Unicode code points and continues after an overflowing record', async () => {
-    const exactId = await insertMemory({ content: '😀'.repeat(8_000), lastActivatedAt: 300 })
-    const overflowId = await insertMemory({ content: 'too large', lastActivatedAt: 200 })
-    const laterId = await insertMemory({ content: '', lastActivatedAt: 100 })
+  it('packs 16K approximate tokens and continues after an overflowing record', async () => {
+    const almostFullId = await insertMemory({
+      content: 'a'.repeat(63_996),
+      lastActivatedAt: 300,
+    })
+    const overflowId = await insertMemory({
+      content: 'b'.repeat(64_001),
+      lastActivatedAt: 200,
+    })
+    const laterId = await insertMemory({ content: 'last', lastActivatedAt: 100 })
 
     const result = await rpc('memory/list', humanProjection())
 
     expect(result.response.status).toBe(200)
     expect(result.body).toEqual({
-      effectiveContexts: { agent: { capacityChars: 8_000, usedChars: 8_000 } },
+      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 16_000 } },
       items: [
         expect.objectContaining({
-          id: exactId,
+          id: almostFullId,
           status: 'active',
           rank: 1,
-          contentChars: 8_000,
+          contentTokens: 15_999,
         }),
-        expect.objectContaining({ id: overflowId, status: 'overflow', rank: 2 }),
-        expect.objectContaining({ id: laterId, status: 'active', rank: 3, contentChars: 0 }),
+        expect.objectContaining({
+          id: overflowId,
+          status: 'overflow',
+          rank: 2,
+          contentTokens: 16_001,
+        }),
+        expect.objectContaining({ id: laterId, status: 'active', rank: 3, contentTokens: 1 }),
       ],
+    })
+  })
+
+  it('keeps a record at exactly 16K tokens active', async () => {
+    const exactId = await insertMemory({ content: 'a'.repeat(64_000), lastActivatedAt: 100 })
+
+    expect((await rpc('memory/list', humanProjection())).body).toMatchObject({
+      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 16_000 } },
+      items: [expect.objectContaining({ id: exactId, status: 'active', contentTokens: 16_000 })],
     })
   })
 
@@ -133,7 +153,7 @@ describe('Server-owned Agent Memory contract', () => {
     const ids = added.body.affectedMemoryIds as number[]
 
     expect((await rpc('memory/list', humanProjection(true))).body).toMatchObject({
-      effectiveContexts: { agent: { capacityChars: 8_000, usedChars: 11 } },
+      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 4 } },
       items: expect.arrayContaining(
         ids.map((id) => expect.objectContaining({ id, status: 'active' })),
       ),

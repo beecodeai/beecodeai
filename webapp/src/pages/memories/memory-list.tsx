@@ -40,14 +40,14 @@ export function MemoryList({
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="font-semibold">有效上下文</h2>
           <span className="text-sm font-medium">
-            {context.usedChars} / {context.capacityChars} 字符
+            {context.usedTokens.toLocaleString()} / {context.capacityTokens.toLocaleString()} tokens
           </span>
         </div>
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
           <div
             className="h-full rounded-full bg-primary"
             style={{
-              width: `${Math.min(100, (context.usedChars / context.capacityChars) * 100)}%`,
+              width: `${Math.min(100, (context.usedTokens / context.capacityTokens) * 100)}%`,
             }}
           />
         </div>

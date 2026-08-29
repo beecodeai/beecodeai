@@ -2,8 +2,9 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { agents, memories, memoryReinforces, repos, tasks } from '../db/schema.js'
 import { RpcError } from '../errors.js'
+import { estimateTokens } from './token-estimator.js'
 
-export const AGENT_MEMORY_CAPACITY_CHARS = 8_000
+export const AGENT_MEMORY_CAPACITY_TOKENS = 16_000
 export type MemoryScope = 'agent' | 'repo'
 export type AgentMemoryMaintainer = 'human' | 'agent'
 export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
@@ -27,11 +28,11 @@ export interface AgentMemory {
 export interface AgentMemoryView extends AgentMemory {
   status: AgentMemoryStatus
   rank: number | null
-  content_chars: number
+  content_tokens: number
 }
 export interface MemoryEffectiveContext {
-  capacity_chars: number
-  used_chars: number
+  capacity_tokens: number
+  used_tokens: number
 }
 export interface AgentMemoryState {
   effective_contexts: Partial<Record<MemoryScope, MemoryEffectiveContext>>
@@ -65,10 +66,6 @@ interface AgentTaskContext {
   taskId: number
   repoId: number
   agentId: number
-}
-
-function unicodeLength(value: string): number {
-  return Array.from(value).length
 }
 
 async function assertExists(db: Db, table: 'agents' | 'repos', id: number): Promise<void> {
@@ -224,20 +221,20 @@ export function buildMemoryPoolState(
   const current = memoryRows
     .filter((memory) => memory.deleted_at === null)
     .sort((a, b) => b.last_activated_at - a.last_activated_at || b.id - a.id)
-  let remaining = AGENT_MEMORY_CAPACITY_CHARS
-  let usedChars = 0
+  let remaining = AGENT_MEMORY_CAPACITY_TOKENS
+  let usedTokens = 0
   const views = current.map<AgentMemoryView>((memory, index) => {
-    const contentChars = unicodeLength(memory.content)
-    const fits = contentChars <= remaining
+    const contentTokens = estimateTokens(memory.content)
+    const fits = contentTokens <= remaining
     if (fits) {
-      remaining -= contentChars
-      usedChars += contentChars
+      remaining -= contentTokens
+      usedTokens += contentTokens
     }
     return {
       ...memory,
       status: fits ? 'active' : 'overflow',
       rank: index + 1,
-      content_chars: contentChars,
+      content_tokens: contentTokens,
     }
   })
   if (includeForgotten)
@@ -249,11 +246,14 @@ export function buildMemoryPoolState(
           ...memory,
           status: 'forgotten' as const,
           rank: null,
-          content_chars: unicodeLength(memory.content),
+          content_tokens: estimateTokens(memory.content),
         })),
     )
   return {
-    context: { capacity_chars: AGENT_MEMORY_CAPACITY_CHARS, used_chars: usedChars },
+    context: {
+      capacity_tokens: AGENT_MEMORY_CAPACITY_TOKENS,
+      used_tokens: usedTokens,
+    },
     memories: views,
   }
 }

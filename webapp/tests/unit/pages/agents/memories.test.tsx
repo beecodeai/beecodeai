@@ -43,13 +43,13 @@ function memory(overrides: Partial<AgentMemoryView>): AgentMemoryView {
     deletedAt: null,
     status: 'active',
     rank: 1,
-    contentChars: 26,
+    contentTokens: 7,
     ...overrides,
   }
 }
 
 const state: AgentMemoryState = {
-  effectiveContexts: { agent: { capacityChars: 8000, usedChars: 26 } },
+  effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7 } },
   items: [
     memory({}),
     memory({
@@ -62,7 +62,7 @@ const state: AgentMemoryState = {
       updatedAt: 90,
       status: 'overflow',
       rank: 2,
-      contentChars: 23,
+      contentTokens: 6,
     }),
     memory({
       id: 3,
@@ -75,7 +75,7 @@ const state: AgentMemoryState = {
       deletedAt: 110,
       status: 'forgotten',
       rank: null,
-      contentChars: 19,
+      contentTokens: 5,
     }),
   ],
 }
@@ -165,7 +165,7 @@ describe('AgentMemories', () => {
     expect(await screen.findByText('Prefer concise explanations')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Agent Memory' })).toBeInTheDocument()
     expect(list).toHaveBeenCalledWith({ scope: 'agent', agentId: 1 })
-    expect(screen.getByText('26 / 8000 字符')).toBeInTheDocument()
+    expect(screen.getByText('7 / 16,000 tokens')).toBeInTheDocument()
     expect(screen.getAllByText('用于 2 个任务')).toHaveLength(2)
     expect(screen.getByText('Human 管理')).toBeInTheDocument()
     expect(screen.getByText('Agent 学习')).toBeInTheDocument()
@@ -281,11 +281,12 @@ describe('AgentMemories', () => {
   it('collapses unusually long records while keeping the complete text accessible', async () => {
     list.mockResolvedValue({
       ...state,
-      items: [memory({ content: 'long memory '.repeat(100), contentChars: 1200 })],
+      items: [memory({ content: 'long memory '.repeat(100), contentTokens: 300 })],
     })
     renderAgentPage()
 
     const expand = await screen.findByRole('button', { name: '展开 Memory' })
+    expect(expand).toHaveTextContent('展开全文（约 300 tokens）')
     fireEvent.click(expand)
     expect(screen.getByRole('button', { name: '收起 Memory' })).toBeInTheDocument()
   })
@@ -294,7 +295,7 @@ describe('AgentMemories', () => {
 describe('RepoMemories', () => {
   it('reads and writes the shared Repo Memory pool', async () => {
     const repoState: AgentMemoryState = {
-      effectiveContexts: { repo: { capacityChars: 8000, usedChars: 21 } },
+      effectiveContexts: { repo: { capacityTokens: 16_000, usedTokens: 6 } },
       items: [
         memory({
           scope: 'repo',
@@ -303,7 +304,7 @@ describe('RepoMemories', () => {
           createdAgentId: 5,
           content: 'Use the canonical build',
           usedTaskCount: 4,
-          contentChars: 21,
+          contentTokens: 6,
         }),
       ],
     }

@@ -45,7 +45,7 @@ deleted_at            非空表示已忘记
 
 ## 容量、排序与 Runtime 注入
 
-数据库存储不设上下文容量上限。Agent Memory 与当前 Repo Memory 各有独立的 **8,000 个 Unicode code point** 容量，互不挤占。每个池分别执行：
+数据库存储不设上下文容量上限。Agent Memory 与当前 Repo Memory 各有独立的 **16,000 个近似 token** 容量，互不挤占。近似 token 按整条正文的 UTF-8 字节数计算：空正文为 0，其他正文为 `ceil(UTF-8 bytes / 4)`。该数值是 BeeCodeAI 跨 Runtime 的稳定容量预算，不是某个模型 tokenizer 的精确结果。每个池分别执行：
 
 1. 按 `last_activated_at DESC, id DESC` 排序。
 2. 依次尝试装入；整条放不下则标为 overflow，并继续尝试后续记录。
@@ -109,10 +109,10 @@ Agent actor 需要 `authorType=agent`、`authorId` 和写操作所需的 `author
 
 ```text
 effectiveContexts: {
-  agent?: { capacityChars, usedChars },
-  repo?: { capacityChars, usedChars }
+  agent?: { capacityTokens, usedTokens },
+  repo?: { capacityTokens, usedTokens }
 }
-items[]: 持久字段 + { status, rank, contentChars }
+items[]: 持久字段 + { status, rank, contentTokens }
 ```
 
 所有 mutation 只返回：

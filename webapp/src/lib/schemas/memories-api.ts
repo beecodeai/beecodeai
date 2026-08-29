@@ -21,11 +21,11 @@ export interface AgentMemoryResponse {
 export interface AgentMemoryView extends AgentMemoryResponse {
   status: AgentMemoryStatus
   rank: number | null
-  contentChars: number
+  contentTokens: number
 }
 export interface MemoryEffectiveContext {
-  capacityChars: number
-  usedChars: number
+  capacityTokens: number
+  usedTokens: number
 }
 export interface AgentMemoryState {
   effectiveContexts: Partial<Record<MemoryScope, MemoryEffectiveContext>>

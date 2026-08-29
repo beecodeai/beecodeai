@@ -94,8 +94,8 @@ describe('two-scope Memory contract', () => {
     expect(listed.response.status).toBe(200)
     expect(listed.body).toMatchObject({
       effectiveContexts: {
-        agent: { capacityChars: 8_000, usedChars: 10 },
-        repo: { capacityChars: 8_000, usedChars: 9 },
+        agent: { capacityTokens: 16_000, usedTokens: 3 },
+        repo: { capacityTokens: 16_000, usedTokens: 3 },
       },
       items: expect.arrayContaining([
         expect.objectContaining({
@@ -131,7 +131,7 @@ describe('two-scope Memory contract', () => {
     const readOther = await rpc('memory/list', { ...agentActor(), scopes: ['repo'], repoId: 2 })
     expect(readOther.response.status).toBe(200)
     expect(readOther.body).toMatchObject({
-      effectiveContexts: { repo: { usedChars: 15 } },
+      effectiveContexts: { repo: { usedTokens: 4 } },
       items: [expect.objectContaining({ repoId: 2, content: 'other repo fact' })],
     })
 

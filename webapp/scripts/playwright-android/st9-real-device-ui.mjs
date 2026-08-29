@@ -319,13 +319,13 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     agentId,
     scope: 'agent',
     authorType: 'human',
-    contents: ['A'.repeat(7_800)],
+    contents: ['A'.repeat(63_200)],
   })
   await rpc.call('memory/add', {
     agentId,
     scope: 'agent',
     authorType: 'human',
-    contents: ['O'.repeat(8_200)],
+    contents: ['O'.repeat(64_800)],
   })
   const forgotten = await rpc.call('memory/add', {
     agentId,
@@ -346,9 +346,9 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   })
   const statuses = new Set(memory.items.map((item) => item.status))
   if (
-    memory.effectiveContexts.agent.capacityChars !== 8_000 ||
-    memory.effectiveContexts.agent.usedChars < 7_700 ||
-    memory.effectiveContexts.agent.usedChars > 7_900 ||
+    memory.effectiveContexts.agent.capacityTokens !== 16_000 ||
+    memory.effectiveContexts.agent.usedTokens < 15_700 ||
+    memory.effectiveContexts.agent.usedTokens > 15_900 ||
     !['active', 'overflow', 'forgotten'].every((status) => statuses.has(status))
   ) {
     throw new Error('Memory fixture did not produce active/overflow/forgotten near capacity')
