@@ -63,6 +63,7 @@ function item(memory: AgentMemoryView) {
     rank: memory.rank,
     contentTokens: memory.content_tokens,
     reinforceNotes: memory.reinforce_notes.map((note) => ({
+      taskId: note.task_id,
       note: note.note,
       agentId: note.agent_id,
       createdAt: note.created_at,

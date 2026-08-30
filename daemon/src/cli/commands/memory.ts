@@ -17,7 +17,7 @@ interface MemoryListState {
     status: 'active' | 'overflow' | 'forgotten'
     rank: number | null
     contentTokens: number
-    reinforceNotes: Array<{ note: string; agentId: number; createdAt: number }>
+    reinforceNotes: Array<{ taskId: number; note: string; agentId: number; createdAt: number }>
   }>
 }
 interface MemoryMutationReceipt {
@@ -83,7 +83,7 @@ export function formatMemoryListXml(rawState: unknown): string {
         lines.push(`      ${contentLine}`)
       for (const note of memory.reinforceNotes)
         lines.push(
-          `      <reinforce agentId="${note.agentId}" createdAt="${note.createdAt}">${escapeXml(note.note)}</reinforce>`,
+          `      <reinforce task="${note.taskId}" agentId="${note.agentId}" createdAt="${note.createdAt}">${escapeXml(note.note)}</reinforce>`,
         )
       lines.push('    </memory>')
     }
@@ -187,7 +187,8 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
             throw new Error('--repo 不能与 --scope agent 同时使用')
           if (opts.pool !== undefined && opts.scope === 'repo')
             throw new Error('--pool 不能与 --scope repo 同时使用')
-          const scope = opts.repo !== undefined ? 'repo' : (opts.pool !== undefined ? 'agent' : opts.scope)
+          const scope =
+            opts.repo !== undefined ? 'repo' : opts.pool !== undefined ? 'agent' : opts.scope
           const result = await serverApiCall('memory/add', {
             ...agentMutationParams(services),
             ...(scope === undefined ? {} : { scope }),
@@ -205,7 +206,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .command('reinforce')
     .description('记录一条 Memory 在本任务中的实际用途并刷新近期活跃度')
     .requiredOption('--id <id>', 'Memory ID')
-    .requiredOption('--note <note>', '适用原因，最多 15 tokens')
+    .requiredOption('--note <note>', '这次任务用它做了什么，最多 20 tokens')
     .action(
       withErrorHandling(async (opts: { id: string; note: string }) => {
         const result = await serverApiCall('memory/reinforce', {

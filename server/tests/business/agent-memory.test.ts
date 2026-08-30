@@ -473,7 +473,7 @@ describe('Server-owned Agent Memory contract', () => {
     ).toEqual(afterFirst)
   })
 
-  it('requires a nonblank reinforce Note and enforces the 15-token boundary', async () => {
+  it('requires a nonblank reinforce Note and enforces the 20-token boundary', async () => {
     const id = await insertMemory({
       content: 'agent memory',
       lastActivatedAt: 10,
@@ -487,7 +487,7 @@ describe('Server-owned Agent Memory contract', () => {
       '不能为空',
     )
     expect(
-      (await rpc('memory/reinforce', { ...agentActor(), id, note: 'a'.repeat(60) })).response
+      (await rpc('memory/reinforce', { ...agentActor(), id, note: 'a'.repeat(80) })).response
         .status,
     ).toBe(200)
 
@@ -497,9 +497,9 @@ describe('Server-owned Agent Memory contract', () => {
       maintainedBy: 'agent',
     })
     expectRpcError(
-      await rpc('memory/reinforce', { ...agentActor(), id: secondId, note: 'a'.repeat(61) }),
+      await rpc('memory/reinforce', { ...agentActor(), id: secondId, note: 'a'.repeat(81) }),
       'InvalidParams',
-      '15 tokens',
+      '20 tokens',
     )
 
     const cjkId = await insertMemory({
@@ -508,7 +508,7 @@ describe('Server-owned Agent Memory contract', () => {
       maintainedBy: 'agent',
     })
     expect(
-      (await rpc('memory/reinforce', { ...agentActor(), id: cjkId, note: '好'.repeat(20) }))
+      (await rpc('memory/reinforce', { ...agentActor(), id: cjkId, note: '好'.repeat(26) }))
         .response.status,
     ).toBe(200)
     const mixedId = await insertMemory({
@@ -520,10 +520,10 @@ describe('Server-owned Agent Memory contract', () => {
       await rpc('memory/reinforce', {
         ...agentActor(),
         id: mixedId,
-        note: `${'好'.repeat(19)}abcd`,
+        note: `${'好'.repeat(26)}abcd`,
       }),
       'InvalidParams',
-      '15 tokens',
+      '20 tokens',
     )
   })
 
