@@ -1,10 +1,10 @@
 import { create } from 'zustand'
-import type { MemoryPoolResponse } from '@/lib/schemas/memory-pools-api'
+import type { MemoryPoolListItemResponse, MemoryPoolResponse } from '@/lib/schemas/memory-pools-api'
 import { getClient } from './agent-client'
 import { useAgentStore } from './agent-store'
 
 interface MemoryPoolState {
-  pools: MemoryPoolResponse[]
+  pools: MemoryPoolListItemResponse[]
   loading: boolean
   fetchPools: () => Promise<void>
   createPool: (name: string) => Promise<MemoryPoolResponse>
@@ -35,14 +35,16 @@ export const useMemoryPoolStore = create<MemoryPoolState>()((set) => ({
 
   createPool: async (name) => {
     const created = await client().memoryPool.create(name)
-    set((state) => ({ pools: [...state.pools, created] }))
+    set((state) => ({ pools: [...state.pools, { ...created, memoryCount: 0 }] }))
     return created
   },
 
   renamePool: async (id, name) => {
     const updated = await client().memoryPool.rename(id, name)
     set((state) => ({
-      pools: state.pools.map((pool) => (pool.id === id ? updated : pool)),
+      pools: state.pools.map((pool) =>
+        pool.id === id ? { ...updated, memoryCount: pool.memoryCount } : pool,
+      ),
     }))
     return updated
   },
@@ -59,13 +61,11 @@ export const useMemoryPoolStore = create<MemoryPoolState>()((set) => ({
   },
 
   mergePools: async (targetPoolId, sourcePoolIds) => {
-    const { target, sources } = await client().memoryPool.merge(targetPoolId, sourcePoolIds)
-    set((state) => ({
-      pools: state.pools
-        .filter((pool) => !sources.some((source) => source.id === pool.id))
-        .map((pool) => (pool.id === targetPoolId ? target : pool)),
-    }))
-    await useAgentStore.getState().fetchAgents({ throwOnError: true })
+    const { target } = await client().memoryPool.merge(targetPoolId, sourcePoolIds)
+    await Promise.all([
+      useMemoryPoolStore.getState().fetchPools(),
+      useAgentStore.getState().fetchAgents({ throwOnError: true }),
+    ])
     return target
   },
 }))

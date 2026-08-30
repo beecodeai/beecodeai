@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, count, eq, getTableColumns, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, NameSchema, objectNotFound, parse, sql, stamp } from './business-shared.js'
 import { agents, memories, memoryPools } from './db/schema.js'
@@ -15,9 +15,17 @@ const list: RpcHandler = async (ctx, raw) => {
   parse(z.object(human).strict(), raw)
   return {
     items: await sql(ctx)
-      .select()
+      .select({
+        ...getTableColumns(memoryPools),
+        memoryCount: count(memories.id),
+      })
       .from(memoryPools)
+      .leftJoin(
+        memories,
+        and(eq(memories.memoryPoolId, memoryPools.id), isNull(memories.deletedAt)),
+      )
       .where(isNull(memoryPools.deletedAt))
+      .groupBy(memoryPools.id)
       .orderBy(asc(memoryPools.name), asc(memoryPools.id)),
   }
 }

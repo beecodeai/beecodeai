@@ -6,3 +6,7 @@ export interface MemoryPoolResponse {
   createdAt: number
   updatedAt: number
 }
+
+export interface MemoryPoolListItemResponse extends MemoryPoolResponse {
+  memoryCount: number
+}

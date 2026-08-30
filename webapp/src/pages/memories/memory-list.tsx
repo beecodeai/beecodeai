@@ -40,20 +40,21 @@ export function MemoryList({
 }) {
   const activeCount = current.filter((memory) => memory.status === 'active').length
   const overflowCount = current.length - activeCount
+  const totalTokens = context.totalTokens ?? context.usedTokens
   return (
     <div className="space-y-4">
       <section className="rounded-xl border border-border bg-muted/30 p-4">
         <div className="flex items-baseline justify-between gap-3">
-          <h2 className="font-semibold">有效上下文</h2>
+          <h2 className="font-semibold">记忆容量</h2>
           <span className="text-sm font-medium">
-            {context.usedTokens.toLocaleString()} / {context.capacityTokens.toLocaleString()} tokens
+            {totalTokens.toLocaleString()} / {context.capacityTokens.toLocaleString()} tokens
           </span>
         </div>
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
           <div
             className="h-full rounded-full bg-primary"
             style={{
-              width: `${Math.min(100, (context.usedTokens / context.capacityTokens) * 100)}%`,
+              width: `${Math.min(100, (totalTokens / context.capacityTokens) * 100)}%`,
             }}
           />
         </div>

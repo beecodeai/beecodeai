@@ -43,6 +43,7 @@ export interface AgentMemoryView extends AgentMemory {
 export interface MemoryEffectiveContext {
   capacity_tokens: number
   used_tokens: number
+  total_tokens: number
 }
 export interface AgentMemoryState {
   effective_contexts: Partial<Record<MemoryScope, MemoryEffectiveContext>>
@@ -356,10 +357,12 @@ export function buildMemoryPoolState(
     .sort((a, b) => b.last_activated_at - a.last_activated_at || b.id - a.id)
   let remaining = AGENT_MEMORY_CAPACITY_TOKENS
   let usedTokens = 0
+  let totalTokens = 0
   const views = current.map<AgentMemoryView>((memory, index) => {
     const reinforceNotes = [...(notesByMemoryId.get(memory.id) ?? [])]
     const contentTokens = estimateTokens(memory.content)
     const payloadTokens = estimateTokens(memoryPayload(memory.name, memory.content, reinforceNotes))
+    totalTokens += payloadTokens
     const fits = payloadTokens <= remaining
     if (fits) {
       remaining -= payloadTokens
@@ -390,6 +393,7 @@ export function buildMemoryPoolState(
     context: {
       capacity_tokens: AGENT_MEMORY_CAPACITY_TOKENS,
       used_tokens: usedTokens,
+      total_tokens: totalTokens,
     },
     memories: views,
   }
@@ -408,6 +412,7 @@ export async function listAgentMemoryState(
       state.effective_contexts[scope] = {
         capacity_tokens: AGENT_MEMORY_CAPACITY_TOKENS,
         used_tokens: 0,
+        total_tokens: 0,
       }
       continue
     }

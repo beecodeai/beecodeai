@@ -52,7 +52,7 @@ function memory(overrides: Partial<AgentMemoryView>): AgentMemoryView {
 }
 
 const state: AgentMemoryState = {
-  effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7 } },
+  effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7, totalTokens: 18_000 } },
   items: [
     memory({
       reinforceNotes: [{ note: '用于评审时保持回答简洁', agentId: 5, createdAt: 7_200_090 }],
@@ -183,7 +183,8 @@ describe('MemoryManagement for a Memory Pool', () => {
     expect(await screen.findByText('Prefer concise explanations')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '记忆池 Memory' })).toBeInTheDocument()
     expect(list).toHaveBeenCalledWith({ scope: 'agent', memoryPoolId: 1 })
-    expect(screen.getByText('7 / 16,000 tokens')).toBeInTheDocument()
+    expect(screen.getByText('18,000 / 16,000 tokens')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '记忆容量' })).toBeInTheDocument()
     expect(screen.getAllByText('用于 2 个任务')).toHaveLength(2)
     expect(screen.getByText('Human 管理')).toBeInTheDocument()
     expect(screen.getByText('Agent 学习')).toBeInTheDocument()

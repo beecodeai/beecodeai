@@ -1,5 +1,8 @@
 import type { AgentResponse } from '../../schemas/agents-api.js'
-import type { MemoryPoolResponse } from '../../schemas/memory-pools-api.js'
+import type {
+  MemoryPoolListItemResponse,
+  MemoryPoolResponse,
+} from '../../schemas/memory-pools-api.js'
 import type { HttpClient } from '../http-transport.js'
 
 const humanActor = { authorType: 'human' as const }
@@ -11,10 +14,10 @@ export class MemoryPoolModule {
     this.#http = http
   }
 
-  list(): Promise<MemoryPoolResponse[]> {
+  list(): Promise<MemoryPoolListItemResponse[]> {
     return this.#http
       .post('memoryPool/list', humanActor)
-      .then((response) => (response as { items: MemoryPoolResponse[] }).items)
+      .then((response) => (response as { items: MemoryPoolListItemResponse[] }).items)
   }
 
   get(id: number): Promise<MemoryPoolResponse> {

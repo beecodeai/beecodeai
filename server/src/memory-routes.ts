@@ -77,6 +77,7 @@ function state(value: AgentMemoryState) {
         {
           capacityTokens: context?.capacity_tokens,
           usedTokens: context?.used_tokens,
+          totalTokens: context?.total_tokens,
         },
       ]),
     ),
