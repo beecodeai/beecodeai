@@ -178,13 +178,19 @@ const memoryEdit: RpcHandler = async (ctx, raw) => {
         name: z.string().optional(),
         content: memoryContent.optional(),
         scope: scopeSchema.optional(),
+        repoId: IdSchema.optional(),
+        memoryPoolId: IdSchema.optional(),
       })
       .strict()
       .refine(
         (value) =>
-          value.name !== undefined || value.content !== undefined || value.scope !== undefined,
+          value.name !== undefined ||
+          value.content !== undefined ||
+          value.scope !== undefined ||
+          value.repoId !== undefined ||
+          value.memoryPoolId !== undefined,
         {
-          message: 'name、content 与 scope 至少提供一个',
+          message: 'name、content、scope 与 owner 至少提供一个',
         },
       ),
     raw,
@@ -196,6 +202,8 @@ const memoryEdit: RpcHandler = async (ctx, raw) => {
       ...(p.name === undefined ? {} : { name: p.name }),
       ...(p.content === undefined ? {} : { content: p.content }),
       ...(p.scope === undefined ? {} : { scope: p.scope as MemoryScope }),
+      ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
+      ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
     }),
   )
 }

@@ -439,23 +439,32 @@ export async function listAgentMemoryState(
 async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
   if (input.actor.author_type === 'agent') {
     const task = (await agentTaskContext(db, input.actor, true)) as AgentTaskContext
-    if (input.memoryPoolId !== undefined || input.repoId !== undefined)
-      throw new RpcError('InvalidParams', 'Agent 写操作不能自报 Memory owner')
-    if (scope === 'agent' && task.memoryPoolId === null)
-      throw new RpcError('InvalidParams', 'Agent 未绑定记忆池，不能写入 Agent Memory')
-    return scope === 'agent'
-      ? {
-          memoryPoolId: task.memoryPoolId,
-          repoId: null,
-          createdAgentId: null,
-          task,
-        }
-      : {
-          memoryPoolId: null,
-          repoId: task.repoId,
-          createdAgentId: task.agentId,
-          task,
-        }
+    if (scope === 'agent') {
+      // Agent 层只能写自己绑定的记忆池；显式 poolId 必须与之一致
+      if (input.memoryPoolId !== undefined && input.memoryPoolId !== task.memoryPoolId)
+        throw new RpcError('InvalidParams', 'Agent 只能写入自己绑定的记忆池')
+      if (input.repoId !== undefined)
+        throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')
+      if (task.memoryPoolId === null)
+        throw new RpcError('InvalidParams', 'Agent 未绑定记忆池，不能写入 Agent Memory')
+      return {
+        memoryPoolId: task.memoryPoolId,
+        repoId: null,
+        createdAgentId: null,
+        task,
+      }
+    }
+    if (input.memoryPoolId !== undefined)
+      throw new RpcError('InvalidParams', '选择 Repo scope 时不能传 memoryPoolId')
+    // Repo 层任意仓库：显式 repoId 优先，缺省落到当前 Task 的仓库
+    const repoId = input.repoId ?? task.repoId
+    await assertExists(db, 'repos', repoId)
+    return {
+      memoryPoolId: null,
+      repoId,
+      createdAgentId: task.agentId,
+      task,
+    }
   }
   if (scope === 'agent') {
     if (!input.memoryPoolId || input.repoId !== undefined)
@@ -487,9 +496,9 @@ async function authorizeRows(
   if (actor.author_type === 'human') return null
   const task = (await agentTaskContext(db, actor, true)) as AgentTaskContext
   for (const row of rows) {
-    const owned =
-      row.scope === 'agent' ? row.memoryPoolId === task.memoryPoolId : row.repoId === task.repoId
-    if (!owned) throw new RpcError('InvalidParams', '部分 Memory 不属于当前 Agent 或当前仓库')
+    // Agent 层保留记忆池归属（同池共享、跨池隔离）；Repo 层不限制仓库，支持跨 Repo 维护
+    const owned = row.scope === 'agent' ? row.memoryPoolId === task.memoryPoolId : true
+    if (!owned) throw new RpcError('InvalidParams', '部分 Memory 不属于当前 Agent')
     if (action === 'maintain' && row.maintainedBy === 'human')
       throw new RpcError('InvalidParams', 'Human 管理的 Memory 不能由 Agent 修改或忘记')
   }
@@ -619,10 +628,18 @@ export async function editAgentMemory(
     name?: string
     content?: string
     scope?: MemoryScope
+    repoId?: number
+    memoryPoolId?: number
   },
 ): Promise<AgentMemoryMutationResult> {
-  if (input.name === undefined && input.content === undefined && input.scope === undefined)
-    throw new RpcError('InvalidParams', 'name、content 与 scope 至少提供一个')
+  if (
+    input.name === undefined &&
+    input.content === undefined &&
+    input.scope === undefined &&
+    input.repoId === undefined &&
+    input.memoryPoolId === undefined
+  )
+    throw new RpcError('InvalidParams', 'name、content、scope 与 owner 至少提供一个')
   if (input.name !== undefined) validateName(input.name)
   if (input.content !== undefined) validateContent(input.content)
   return db.transaction(async (tx) => {
@@ -630,28 +647,50 @@ export async function editAgentMemory(
     if (!row) throw new Error(`Memory ${input.id} 查询结果缺失`)
     if (row.deletedAt !== null) throw new RpcError('InvalidParams', '已忘记的 Memory 不能编辑')
     const task = await authorizeRows(tx, input.actor, [row], 'maintain')
-    if (
-      input.scope !== undefined &&
-      input.scope !== row.scope &&
-      input.actor.author_type !== 'agent'
-    )
-      throw new RpcError('InvalidParams', 'Human 不能跨层移动 Memory')
+    const isAgent = input.actor.author_type === 'agent'
+    const agentTask = isAgent ? (task as AgentTaskContext) : null
+    const targetScope = input.scope ?? (row.scope as MemoryScope)
+    if (input.repoId !== undefined && targetScope !== 'repo')
+      throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')
+    if (input.memoryPoolId !== undefined && targetScope !== 'agent')
+      throw new RpcError('InvalidParams', '选择 Repo scope 时不能传 memoryPoolId')
+    const ownerChanged =
+      (targetScope === 'repo' && input.repoId !== undefined && input.repoId !== row.repoId) ||
+      (targetScope === 'agent' && input.memoryPoolId !== undefined && input.memoryPoolId !== row.memoryPoolId)
+    const isMove = (input.scope !== undefined && input.scope !== row.scope) || ownerChanged
     const now = input.now ?? Date.now()
     let scope = row.scope as MemoryScope
     let memoryPoolId = row.memoryPoolId
     let repoId = row.repoId
     let createdAgentId = row.createdAgentId
-    if (input.scope !== undefined && input.scope !== row.scope) {
-      if (!task) throw new Error('Agent Task context 缺失')
-      scope = input.scope
+    if (isMove) {
+      scope = targetScope
       if (scope === 'agent') {
-        memoryPoolId = task.memoryPoolId
+        if (isAgent) {
+          if (input.memoryPoolId !== undefined && agentTask && input.memoryPoolId !== agentTask.memoryPoolId)
+            throw new RpcError('InvalidParams', 'Agent 只能移入自己绑定的记忆池')
+          if (!agentTask || agentTask.memoryPoolId == null)
+            throw new RpcError('InvalidParams', 'Agent 未绑定记忆池，不能移入 Agent Memory')
+          memoryPoolId = agentTask.memoryPoolId
+        } else {
+          if (input.memoryPoolId === undefined)
+            throw new RpcError('InvalidParams', '移入 Agent Memory 需要提供 memoryPoolId')
+          await assertExists(tx, 'memoryPools', input.memoryPoolId)
+          memoryPoolId = input.memoryPoolId
+        }
         repoId = null
         createdAgentId = null
       } else {
+        if (isAgent && agentTask) {
+          repoId = input.repoId ?? agentTask.repoId
+          createdAgentId = agentTask.agentId
+        } else {
+          if (input.repoId === undefined)
+            throw new RpcError('InvalidParams', '移入 Repo Memory 需要提供 repoId')
+          repoId = input.repoId
+        }
+        await assertExists(tx, 'repos', repoId)
         memoryPoolId = null
-        repoId = task.repoId
-        createdAgentId = task.agentId
       }
     }
     await tx

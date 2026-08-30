@@ -131,7 +131,7 @@ describe('two-scope Memory contract', () => {
     })
   })
 
-  it('allows any Agent to read an explicitly selected Repo but keeps writes on the current Task Repo', async () => {
+  it('allows an Agent to read and write an explicitly selected Repo across repos', async () => {
     await target.client.query(
       `INSERT INTO "memories" ("scope","memoryPoolId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
        VALUES ('repo',NULL,2,'other repo fact','agent',$1,1,NULL,0,1,1,1,NULL)`,
@@ -145,14 +145,209 @@ describe('two-scope Memory contract', () => {
       items: [expect.objectContaining({ repoId: 2, content: 'other repo fact' })],
     })
 
-    const invalidWrite = await rpc('memory/add', {
+    // 跨仓显式写入：目标仓库由 repoId 决定，不再绑定当前 Task 仓库
+    const explicitWrite = await rpc('memory/add', {
       ...agentActor(),
       scope: 'repo',
       repoId: 2,
-      name: 'Agent 不能自报 Repo owner',
-      contents: ['must not trust client owner'],
+      name: '跨仓写入目标仓库',
+      contents: ['explicit repo fact'],
     })
-    expect(invalidWrite.response.status).toBe(400)
+    expect(explicitWrite.response.status).toBe(200)
+    const explicitId = (explicitWrite.body.affectedMemoryIds as number[])[0]
+    expect(
+      await target.one(
+        'SELECT "scope","memoryPoolId","repoId","createdAgentId" FROM "memories" WHERE "id"=$1',
+        [explicitId],
+      ),
+    ).toEqual({ scope: 'repo', memoryPoolId: null, repoId: 2, createdAgentId: 1 })
+
+    // 省略 repoId 时保持原行为：落入当前 Task 的仓库
+    const defaultWrite = await rpc('memory/add', {
+      ...agentActor(),
+      scope: 'repo',
+      name: '默认当前仓库',
+      contents: ['default repo fact'],
+    })
+    const defaultId = (defaultWrite.body.affectedMemoryIds as number[])[0]
+    expect(
+      (await target.one<{ repoId: number }>('SELECT "repoId" FROM "memories" WHERE "id"=$1', [
+        defaultId,
+      ]))?.repoId,
+    ).toBe(1)
+
+    // 记忆池 → 其他仓库移动（edit + repoId）
+    const poolAdd = await rpc('memory/add', {
+      ...agentActor(),
+      name: '待迁移',
+      contents: ['move me across'],
+    })
+    const poolId = (poolAdd.body.affectedMemoryIds as number[])[0]
+    expectReceipt(
+      (await rpc('memory/edit', { ...agentActor(), id: poolId, scope: 'repo', repoId: 2 })).body,
+      [poolId],
+    )
+    expect(
+      await target.one('SELECT "scope","memoryPoolId","repoId" FROM "memories" WHERE "id"=$1', [
+        poolId,
+      ]),
+    ).toEqual({ scope: 'repo', memoryPoolId: null, repoId: 2 })
+
+    // repo 层内跨仓库移动（不带 scope，仅 repoId）
+    expectReceipt(
+      (await rpc('memory/edit', { ...agentActor(), id: defaultId, repoId: 2 })).body,
+      [defaultId],
+    )
+    expect(
+      (await target.one<{ repoId: number }>('SELECT "repoId" FROM "memories" WHERE "id"=$1', [
+        defaultId,
+      ]))?.repoId,
+    ).toBe(2)
+
+    // 跨仓 Memory 可在本任务 reinforce
+    expect(
+      (
+        await rpc('memory/reinforce', { ...agentActor(), id: explicitId, note: '跨仓读取后使用' })
+      ).body,
+    ).toMatchObject({ memoryId: explicitId, taskId, agentId: 1 })
+
+    // repoId 参数错配仍然拒绝
+    expect(
+      (
+        await rpc('memory/add', {
+          ...agentActor(),
+          repoId: 2,
+          name: '参数错配',
+          contents: ['x'],
+        })
+      ).response.status,
+    ).toBe(400)
+    expect(
+      (
+        await rpc('memory/edit', { ...agentActor(), id: poolId, scope: 'agent', repoId: 2 })
+      ).response.status,
+    ).toBe(400)
+    // Agent 显式传自己的 poolId 合法，他人的拒绝
+    expect(
+      (
+        await rpc('memory/add', {
+          ...agentActor(),
+          memoryPoolId: firstMemoryPoolId,
+          name: '显式自己的池',
+          contents: ['own pool explicit'],
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(
+      (
+        await rpc('memory/edit', {
+          ...agentActor(),
+          id: poolId,
+          scope: 'agent',
+          memoryPoolId: firstMemoryPoolId,
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(
+      (
+        await rpc('memory/edit', {
+          ...agentActor(),
+          id: poolId,
+          scope: 'agent',
+          memoryPoolId: firstMemoryPoolId + 100,
+        })
+      ).response.status,
+    ).toBe(400)
+  })
+
+  it('lets Human move Memory across scopes and owners with explicit owner parameters', async () => {
+    // Agent 层 → 指定仓库：Human 显式 owner 移动，同一条记录不丢 reinforce 历史
+    const added = await rpc('memory/add', {
+      ...agentActor(),
+      name: 'Human 可跨层移动',
+      contents: ['human moves me'],
+    })
+    const poolRowId = (added.body.affectedMemoryIds as number[])[0]
+    await rpc('memory/reinforce', { ...agentActor(), id: poolRowId, note: '移动前实际使用' })
+
+    expectReceipt(
+      (
+        await rpc('memory/edit', {
+          authorType: 'human',
+          id: poolRowId,
+          scope: 'repo',
+          repoId: 2,
+        })
+      ).body,
+      [poolRowId],
+    )
+    expect(
+      await target.one(
+        'SELECT "scope","memoryPoolId","repoId","maintainedBy" FROM "memories" WHERE "id"=$1',
+        [poolRowId],
+      ),
+    ).toEqual({ scope: 'repo', memoryPoolId: null, repoId: 2, maintainedBy: 'agent' })
+    expect(
+      (
+        await target.one<{ count: number }>(
+          'SELECT count(*)::int AS count FROM "memoryReinforces" WHERE "memoryId"=$1',
+          [poolRowId],
+        )
+      )?.count,
+    ).toBe(1)
+
+    // Repo 层 → 指定记忆池：需要显式 memoryPoolId
+    const repoAdd = await rpc('memory/add', {
+      ...agentActor(),
+      scope: 'repo',
+      repoId: 2,
+      name: 'Human 移回记忆池',
+      contents: ['back to pool'],
+    })
+    const repoRowId = (repoAdd.body.affectedMemoryIds as number[])[0]
+    expect(
+      (
+        await rpc('memory/edit', {
+          authorType: 'human',
+          id: repoRowId,
+          scope: 'agent',
+        })
+      ).response.status,
+    ).toBe(400)
+    expectReceipt(
+      (
+        await rpc('memory/edit', {
+          authorType: 'human',
+          id: repoRowId,
+          scope: 'agent',
+          memoryPoolId: firstMemoryPoolId,
+        })
+      ).body,
+      [repoRowId],
+    )
+    expect(
+      await target.one(
+        'SELECT "scope","memoryPoolId","repoId" FROM "memories" WHERE "id"=$1',
+        [repoRowId],
+      ),
+    ).toEqual({ scope: 'agent', memoryPoolId: firstMemoryPoolId, repoId: null })
+
+    // Human repo 层内跨仓移动也走显式 repoId
+    expectReceipt(
+      (
+        await rpc('memory/edit', {
+          authorType: 'human',
+          id: poolRowId,
+          repoId: 1,
+        })
+      ).body,
+      [poolRowId],
+    )
+    expect(
+      (await target.one<{ repoId: number }>('SELECT "repoId" FROM "memories" WHERE "id"=$1', [
+        poolRowId,
+      ]))?.repoId,
+    ).toBe(1)
   })
 
   it('shares Repo Memory maintenance with every Agent in the current Task', async () => {

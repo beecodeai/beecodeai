@@ -647,7 +647,7 @@ describe('Server-owned Agent Memory contract', () => {
     expectRpcError(
       await rpc('memory/forget', { ...agentActor(), ids: [firstId, otherId] }),
       'InvalidParams',
-      '部分 Memory 不属于当前 Agent 或当前仓库',
+      '部分 Memory 不属于当前 Agent',
     )
 
     expect(
