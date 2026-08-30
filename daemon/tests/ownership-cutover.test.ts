@@ -15,6 +15,7 @@ daemon/heavy/list
 daemon/heavy/start
 daemon/heavy/stop
 daemon/pullRequest/merge
+daemon/pullRequest/status
 daemon/pullRequest/view
 daemon/runtime/models
 daemon/runtime/resource

@@ -7,6 +7,7 @@ import type {
   PullRequestMergeState,
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
+  PullRequestStatus,
 } from './pull-request-adapter-types'
 import {
   invalidRequiredField,
@@ -95,6 +96,23 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
         mergeState: decision.mergeState,
       }),
       changeSummary,
+    }
+  }
+
+  /** Lightweight lifecycle facts for the merge path: one call, no change summary. */
+  async status(ref: ResolvedPullRequestUrl): Promise<PullRequestStatus> {
+    const github = parseCommandJson(
+      await this.dependencies.command(this.requireBinary(), [
+        'pr',
+        'view',
+        ref.canonicalUrl,
+        '--json',
+        'state,baseRefName',
+      ]),
+    )
+    return {
+      state: requiredState(github.state, 'GitHub state'),
+      base: { label: requiredString(github.baseRefName, 'GitHub baseRefName') },
     }
   }
 

@@ -68,6 +68,12 @@ export interface PullRequestSnapshot {
   changeSummary: PullRequestChangeSummary
 }
 
+/** Minimal lifecycle facts for the merge path: one platform call, no display data. */
+export interface PullRequestStatus {
+  state: PullRequestSnapshot['state']
+  base: { label: string }
+}
+
 export type PullRequestCliTool = 'gh' | 'glab' | 'mcporter'
 
 export interface PullRequestCommandResult {
@@ -90,6 +96,7 @@ export type PullRequestCommand = (
 export interface PullRequestPlatformAdapter {
   readonly platform: ResolvedPullRequestUrl['platform']
   view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot>
+  status(ref: ResolvedPullRequestUrl): Promise<PullRequestStatus>
   merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult>
 }
 

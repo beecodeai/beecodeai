@@ -3,7 +3,13 @@ import { z } from 'zod'
 import { parse, type Register, stamp } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
 import { computers, pullRequests, repos, sessions, taskEvents, tasks } from './db/schema.js'
-import { mergeResult, pullRequestSnapshot, type Ref, resolveUrl } from './pull-request-contract.js'
+import {
+  mergeResult,
+  pullRequestSnapshot,
+  pullRequestStatus,
+  type Ref,
+  resolveUrl,
+} from './pull-request-contract.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordTaskEvent } from './task-events.js'
@@ -225,29 +231,39 @@ const view: RpcHandler = async (ctx, raw) => {
 const merge: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ taskId: z.number().int().positive(), url: z.url() }).strict(), raw)
   const ref = resolveUrl(p.url)
-  const firstTarget = (await callerTarget(ctx, p.taskId)) ?? (await repoTarget(ctx, p.taskId))
-  const before = await daemonCall(
+  const current = (await callerTarget(ctx, p.taskId)) ?? (await repoTarget(ctx, p.taskId))
+  const status = await daemonCall(
     ctx,
-    firstTarget.endpoint,
-    'pullRequest/view',
+    current.endpoint,
+    'pullRequest/status',
     {
-      ...(firstTarget.sessionId === undefined ? {} : { sessionId: firstTarget.sessionId }),
+      ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
       url: ref.canonicalUrl,
     },
-    pullRequestSnapshot,
+    pullRequestStatus,
   )
-  await upsert(ctx, ref, before)
-  await mayMerge(ctx, firstTarget.task, before.base.label)
-  if (before.state === 'merged')
+  await mayMerge(ctx, current.task, status.base.label)
+  if (status.state === 'merged') {
+    const snapshot = await daemonCall(
+      ctx,
+      current.endpoint,
+      'pullRequest/view',
+      {
+        ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+        url: ref.canonicalUrl,
+      },
+      pullRequestSnapshot,
+    )
+    const stored = await upsert(ctx, ref, snapshot)
     return {
       outcome: 'merged',
       cliSucceeded: true,
       cliFailureReason: null,
       diagnostic: null,
-      snapshot: snapshotDto(before, stamp()),
+      snapshot: stored,
     }
+  }
 
-  const current = firstTarget
   const executed = await daemonCall(
     ctx,
     current.endpoint,
@@ -259,18 +275,8 @@ const merge: RpcHandler = async (ctx, raw) => {
     mergeResult,
     PR_MERGE_DAEMON_TIMEOUT_MS,
   )
-  const after = await daemonCall(
-    ctx,
-    current.endpoint,
-    'pullRequest/view',
-    {
-      ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-      url: ref.canonicalUrl,
-    },
-    pullRequestSnapshot,
-  )
-  const stored = await upsert(ctx, ref, after)
-  if (after.state !== 'merged')
+  const stored = await upsert(ctx, ref, executed.snapshot)
+  if (executed.snapshot.state !== 'merged')
     throw new RpcError('OutcomeUnknown', 'Merge was not confirmed by a fresh platform view', {
       cliSucceeded: executed.cliSucceeded,
     })

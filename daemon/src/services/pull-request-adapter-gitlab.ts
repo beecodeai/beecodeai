@@ -6,6 +6,7 @@ import type {
   PullRequestMergeState,
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
+  PullRequestStatus,
 } from './pull-request-adapter-types'
 import {
   invalidRequiredField,
@@ -91,6 +92,21 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
         childPipelines,
       }),
       changeSummary,
+    }
+  }
+
+  /** Lightweight lifecycle facts for the merge path: the mr view call alone, no summary. */
+  async status(ref: ResolvedPullRequestUrl): Promise<PullRequestStatus> {
+    const gitlab = parseCommandJson(
+      await this.dependencies.command(
+        this.requireBinary(),
+        ['mr', 'view', String(ref.number), '--repo', ref.repositoryPath, '--output', 'json'],
+        { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } },
+      ),
+    )
+    return {
+      state: requiredState(gitlab.state, 'GitLab state'),
+      base: { label: requiredString(gitlab.target_branch, 'GitLab target_branch') },
     }
   }
 

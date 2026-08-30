@@ -6,6 +6,7 @@ import type {
   PullRequestMergeState,
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
+  PullRequestStatus,
 } from './pull-request-adapter-types'
 import { PullRequestCommandError } from './pull-request-adapter-types'
 import {
@@ -73,6 +74,26 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
         conflict,
       }),
       changeSummary: await this.changeSummary(binary, identity, baseSha, headSha),
+    }
+  }
+
+  /** Lightweight lifecycle facts for the merge path: the detail call alone, no comparison. */
+  async status(ref: ResolvedPullRequestUrl): Promise<PullRequestStatus> {
+    const detail = parseGiteeCommandJson(
+      await this.dependencies.command(
+        this.requireBinary(),
+        mcporterArgs('gitee.get_pull_detail', { ...giteeIdentity(ref), number: ref.number }),
+      ),
+    )
+    const baseValue = objectValue(detail.base)
+    return {
+      state: requiredState(detail.state, 'Gitee state'),
+      base: {
+        label:
+          stringValue(baseValue?.label) ??
+          stringValue(baseValue?.ref) ??
+          invalidRequiredField('Gitee base.label', detail.base),
+      },
     }
   }
 
