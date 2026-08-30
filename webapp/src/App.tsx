@@ -16,6 +16,7 @@ import { ComputerResourcesPage } from './pages/computers/resources'
 import { ResourcesHome } from './pages/computers/resources-home'
 import { CredentialCreate } from './pages/credentials/create'
 import { CredentialList } from './pages/credentials/list'
+import { MemoryPoolCreate } from './pages/memory-pools/create'
 import { MemoryPoolDetail } from './pages/memory-pools/detail'
 import { MemoryPoolsList } from './pages/memory-pools/list'
 import { Models } from './pages/models'
@@ -50,6 +51,7 @@ export function ProductRoutes() {
       <Route path="/agents/create" element={<AgentCreate />} />
       <Route path="/agents/:id" element={<AgentDetail />} />
       <Route path="/memory-pools" element={<MemoryPoolsList />} />
+      <Route path="/memory-pools/create" element={<MemoryPoolCreate />} />
       <Route path="/memory-pools/:id" element={<MemoryPoolDetail />} />
       <Route path="/repos" element={<ReposList />} />
       <Route path="/repos/create" element={<RepoCreate />} />
