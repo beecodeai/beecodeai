@@ -645,9 +645,9 @@ describe('Server-owned Agent Memory contract', () => {
       'Memory ID 不能重复',
     )
     // 池隔离限制已移除：Agent 可显式维护任何 Agent-managed Memory（含其他记忆池）
-    expect(
-      (await rpc('memory/forget', { ...agentActor(), ids: [firstId, otherId] })).body,
-    ).toEqual({ affectedMemoryIds: [firstId, otherId] })
+    expect((await rpc('memory/forget', { ...agentActor(), ids: [firstId, otherId] })).body).toEqual(
+      { affectedMemoryIds: [firstId, otherId] },
+    )
 
     expect(
       (await target.one<{ count: number }>('SELECT count(*)::int AS count FROM "memories"'))?.count,
@@ -675,5 +675,113 @@ describe('Server-owned Agent Memory contract', () => {
       ).response.status,
     ).toBe(400)
     expect((await rpc('memory/forget', { id: 1 })).response.status).toBe(400)
+  })
+
+  it('validates markdown reference links on memory mutations', async () => {
+    const seed = await rpc('memory/add', {
+      ...humanActor(),
+      memoryPoolId,
+      name: '引用校验种子',
+      contents: ['种子正文'],
+    })
+    expect(seed.response.status).toBe(200)
+    const seedId = (seed.body as { affectedMemoryIds: number[] }).affectedMemoryIds[0]
+    const attachmentUuid = '0197e1a2-b3c4-7568-9abc-def012345678'
+    const attachmentRef = `20260614/${attachmentUuid}.png`
+    await target.client.query(
+      `INSERT INTO "attachments" ("id","taskId","filename","extension","mediaType","sizeBytes","createdAt")
+       VALUES ($1,$2,'shot.png','png','image/png',10,$3)`,
+      [attachmentUuid, taskId, Date.now()],
+    )
+
+    const ok = await rpc('memory/add', {
+      ...humanActor(),
+      memoryPoolId,
+      name: '引用合法',
+      contents: [
+        `任务 [#${taskId}](mention://task/${taskId})、仓库 [仓库](mention://repo/1)、附件 [截图](mention://attachment/${attachmentRef})、记忆 [种子](mention://memory/${seedId})`,
+      ],
+    })
+    expect(ok.response.status).toBe(200)
+
+    const rejectedAdds: Array<[string, string]> = [
+      ['[@a](mention://agent/1)', 'mention://agent/1 不允许引用'],
+      ['[c](mention://credential/1)', 'mention://credential/1 不允许引用'],
+      ['[w](mention://workfile/1/2.ts)', 'workfile 是临时文件'],
+      ['[u](mention://unknown/1)', '不是有效的 Memory 引用'],
+      ['[t](mention://task/abc)', '不是有效的 Memory 引用'],
+      [`[t](mention://task/999999999)`, 'mention://task/999999999 对应的 Task 不存在'],
+      ['[r](mention://repo/999999999)', 'mention://repo/999999999 对应的 Repo 不存在'],
+      [
+        `[m](mention://memory/999999999)`,
+        'mention://memory/999999999 对应的 Memory 不存在或已忘记',
+      ],
+      [
+        `[a](mention://attachment/20260614/0197e1a2-b3c4-7568-9abc-def012345679.png)`,
+        '对应的附件不存在',
+      ],
+      ['[a](mention://attachment/../etc/passwd)', '引用格式无效'],
+    ]
+    for (const [content, fragment] of rejectedAdds)
+      expectRpcError(
+        await rpc('memory/add', {
+          ...humanActor(),
+          memoryPoolId,
+          name: '坏引用',
+          contents: [content],
+        }),
+        'InvalidParams',
+        fragment,
+      )
+
+    // 互链目标被忘记后引用变坏
+    await rpc('memory/forget', { ...humanActor(), ids: [seedId] })
+    expectRpcError(
+      await rpc('memory/add', {
+        ...humanActor(),
+        memoryPoolId,
+        name: '互链失效',
+        contents: [`[种子](mention://memory/${seedId})`],
+      }),
+      'InvalidParams',
+      `mention://memory/${seedId} 对应的 Memory 不存在或已忘记`,
+    )
+
+    // edit 只校验传入字段：存量 content 带旧引用不受影响，传入新 content 才校验
+    const legacy = await rpc('memory/add', {
+      ...humanActor(),
+      memoryPoolId,
+      name: '存量旧格式',
+      contents: ['旧正文'],
+    })
+    const legacyId = (legacy.body as { affectedMemoryIds: number[] }).affectedMemoryIds[0]
+    await target.client.query(`UPDATE "memories" SET "content"=$1 WHERE "id"=$2`, [
+      '[@a](mention://agent/1)',
+      legacyId,
+    ])
+    expect(
+      (await rpc('memory/edit', { ...humanActor(), id: legacyId, name: '只改名' })).response.status,
+    ).toBe(200)
+    expectRpcError(
+      await rpc('memory/edit', {
+        ...humanActor(),
+        id: legacyId,
+        content: '[@a](mention://agent/1)',
+      }),
+      'InvalidParams',
+      'mention://agent/1 不允许引用',
+    )
+
+    // reinforce note 带坏引用被拒绝
+    const okId = (ok.body as { affectedMemoryIds: number[] }).affectedMemoryIds[0]
+    expectRpcError(
+      await rpc('memory/reinforce', {
+        ...agentActor(),
+        id: okId,
+        note: '[w](mention://workfile/1/2.ts)',
+      }),
+      'InvalidParams',
+      'workfile 是临时文件',
+    )
   })
 })
