@@ -455,6 +455,9 @@ describe('server session control', () => {
       name: `C #${c}`,
       deletedAt: expect.any(String),
     })
+    expect(
+      await target.one('SELECT "desiredReason" FROM "sessions" WHERE "id"=$1', [session.id]),
+    ).toEqual({ desiredReason: 'computer_deleted' })
     expect(published).toEqual([
       { type: 'task.updated', taskId: Number(t.id) },
       { type: 'session.updated', sessionId: session.id, taskId: Number(t.id) },

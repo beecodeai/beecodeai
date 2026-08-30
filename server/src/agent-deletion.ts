@@ -5,6 +5,7 @@ import {
   recordTaskChange,
 } from './committed-changes.js'
 import { agents, sessions, tasks } from './db/schema.js'
+import type { EndReason } from './session-planner.js'
 import type { AppliedTaskAgentChange } from './task-agent-changes.js'
 import { recordTaskEvent, type TaskTransaction } from './task-events.js'
 
@@ -19,6 +20,7 @@ export async function softDeleteAgents(
   requestedIds: number[],
   at: number,
   changes: CommittedChangeSet,
+  endReason: Extract<EndReason, 'abandon' | 'computer_deleted'> = 'abandon',
 ): Promise<SoftDeleteAgentsResult> {
   const ids = [...new Set(requestedIds)]
   if (ids.length === 0) return { agentIds: [], sessionIds: [], taskIds: [] }
@@ -110,7 +112,7 @@ export async function softDeleteAgents(
             executorAgentId: nextExecutor,
             reviewerAgentId: nextReviewer,
           },
-          endReason: 'abandon',
+          endReason,
           at,
         },
         changes,
@@ -122,7 +124,7 @@ export async function softDeleteAgents(
     .update(sessions)
     .set({
       desiredState: 'ended',
-      desiredReason: 'abandon',
+      desiredReason: endReason,
       desiredEndedAt: at,
       updatedAt: at,
     })

@@ -123,6 +123,7 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       computerAgents.map((agent) => agent.id),
       at,
       changes,
+      'computer_deleted',
     )
     const ended = await tx
       .update(sessions)
