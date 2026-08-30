@@ -70,7 +70,7 @@ const WINDOWS_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
 }
 
 const NODE_INSTALL_POSIX =
-  'export PROFILE="$HOME/.bashrc"; curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.7/install.sh | bash && export NVM_DIR="$HOME/.nvm" && test -s "$NVM_DIR/nvm.sh" && . "$NVM_DIR/nvm.sh" && nvm install 24 && nvm alias default 24'
+  'curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.7/install.sh | bash && export NVM_DIR="$HOME/.nvm" && test -s "$NVM_DIR/nvm.sh" && . "$NVM_DIR/nvm.sh" && nvm install 24 && nvm alias default 24'
 const NODE_INSTALL_WINDOWS =
   'winget install --id Schniz.fnm -e --accept-source-agreements --accept-package-agreements; if ($LASTEXITCODE) { exit $LASTEXITCODE }'
 

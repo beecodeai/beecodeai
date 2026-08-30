@@ -104,6 +104,7 @@ describe('ToolInstaller', () => {
       'Node.js install',
     )
     expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).toContain('. "$NVM_DIR/nvm.sh"')
+    expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).not.toContain('PROFILE=')
     expect(dependencies.run).toHaveBeenNthCalledWith(
       2,
       'npm install -g @tencent-ai/codebuddy-code@latest',
