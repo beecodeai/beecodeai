@@ -171,7 +171,12 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .option('--repo <repoId>', '写入指定仓库的 Repo Memory（隐含 repo 层）')
     .option('--pool <poolId>', '写入指定记忆池的 Agent Memory（隐含 agent 层，可指定任意池）')
     .requiredOption('--name <name>', '主张式短句，最多 20 tokens')
-    .option('--content <text>', 'Memory 正文（可重复）', collect, [])
+    .option(
+      '--content <text>',
+      'Memory 正文（可重复）；引用用 markdown 链接，如 [#1](mention://task/1)',
+      collect,
+      [],
+    )
     .option('--content-file <path>', '从 UTF-8 文件读取 Memory 正文（可重复）', collect, [])
     .action(
       withErrorHandling(
@@ -227,7 +232,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .description('修订正文，或在 Agent/Repo Memory 间及跨仓库移动一条 Agent-managed Memory')
     .requiredOption('--id <id>', 'Memory ID')
     .option('--name <name>', '主张式短句，最多 20 tokens')
-    .option('--content <text>', '修订后的完整正文')
+    .option('--content <text>', '修订后的完整正文；引用用 markdown 链接，如 [#1](mention://task/1)')
     .option('--scope <scope>', '移动到 agent 或 repo 层', parseScope)
     .option('--repo <repoId>', '移动到指定仓库的 Repo Memory')
     .option('--pool <poolId>', '移动到指定记忆池的 Agent Memory（可指定任意池）')

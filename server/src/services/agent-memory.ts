@@ -1,7 +1,17 @@
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { ATTACHMENT_REF_PATTERN } from '../attachment-ref.js'
 import type { ServerOrm } from '../db/database.js'
-import { agents, memories, memoryPools, memoryReinforces, repos, tasks } from '../db/schema.js'
+import {
+  agents,
+  attachments,
+  memories,
+  memoryPools,
+  memoryReinforces,
+  repos,
+  tasks,
+} from '../db/schema.js'
 import { RpcError } from '../errors.js'
+import { extractMentions } from '../markdown-mentions.js'
 import { estimateTokens } from './token-estimator.js'
 
 export const AGENT_MEMORY_CAPACITY_TOKENS = 16_000
@@ -187,6 +197,103 @@ function validateReinforceNote(note: string): void {
 function validateIds(ids: readonly number[]): void {
   if (ids.length === 0) throw new RpcError('InvalidParams', 'Memory ID 不能为空')
   if (new Set(ids).size !== ids.length) throw new RpcError('InvalidParams', 'Memory ID 不能重复')
+}
+
+const MEMORY_REFERENCE_SCOPE = 'Memory 里只能引用 Task、Repo、附件、Memory'
+
+async function validateMemoryReferences(
+  db: Db,
+  values: readonly (string | undefined)[],
+): Promise<void> {
+  const texts = values.filter((value): value is string => value !== undefined)
+  if (texts.length === 0) return
+  const agentIds = new Set<number>()
+  const taskIds = new Set<number>()
+  const credentialIds = new Set<number>()
+  const repoIds = new Set<number>()
+  const memoryIds = new Set<number>()
+  const attachmentRefs = new Set<string>()
+  const workfileRefs = new Set<string>()
+  const unknownMentionUrls = new Set<string>()
+  for (const text of texts) {
+    const mentions = extractMentions(text)
+    for (const id of mentions.agentIds) agentIds.add(id)
+    for (const id of mentions.taskIds) taskIds.add(id)
+    for (const id of mentions.credentialIds) credentialIds.add(id)
+    for (const id of mentions.repoIds) repoIds.add(id)
+    for (const id of mentions.memoryIds) memoryIds.add(id)
+    for (const ref of mentions.attachmentRefs) attachmentRefs.add(ref)
+    for (const ref of mentions.workfileRefs) workfileRefs.add(ref)
+    for (const url of mentions.unknownMentionUrls) unknownMentionUrls.add(url)
+  }
+  const problems: string[] = []
+  for (const id of agentIds)
+    problems.push(`mention://agent/${id} 不允许引用（${MEMORY_REFERENCE_SCOPE}）`)
+  for (const id of credentialIds)
+    problems.push(`mention://credential/${id} 不允许引用（${MEMORY_REFERENCE_SCOPE}）`)
+  for (const ref of workfileRefs)
+    problems.push(
+      `mention://workfile/${ref} 不允许引用（workfile 是临时文件，${MEMORY_REFERENCE_SCOPE}）`,
+    )
+  for (const url of unknownMentionUrls)
+    problems.push(`${url} 不是有效的引用类型（${MEMORY_REFERENCE_SCOPE}）`)
+  if (problems.length > 0)
+    throw new RpcError('InvalidParams', `Memory 引用无效：${problems.join('；')}`)
+
+  if (taskIds.size > 0) {
+    const rows = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(inArray(tasks.id, [...taskIds]))
+    const found = new Set(rows.map((row) => row.id))
+    for (const id of taskIds)
+      if (!found.has(id)) problems.push(`mention://task/${id} 对应的 Task 不存在`)
+  }
+  if (repoIds.size > 0) {
+    const rows = await db
+      .select({ id: repos.id })
+      .from(repos)
+      .where(inArray(repos.id, [...repoIds]))
+    const found = new Set(rows.map((row) => row.id))
+    for (const id of repoIds)
+      if (!found.has(id)) problems.push(`mention://repo/${id} 对应的 Repo 不存在`)
+  }
+  if (memoryIds.size > 0) {
+    const rows = await db
+      .select({ id: memories.id, deletedAt: memories.deletedAt })
+      .from(memories)
+      .where(inArray(memories.id, [...memoryIds]))
+    const byId = new Map(rows.map((row) => [row.id, row]))
+    for (const id of memoryIds) {
+      const row = byId.get(id)
+      if (!row || row.deletedAt !== null)
+        problems.push(`mention://memory/${id} 对应的 Memory 不存在或已忘记`)
+    }
+  }
+  const refsByAttachmentId = new Map<string, string[]>()
+  for (const ref of attachmentRefs) {
+    const match = ATTACHMENT_REF_PATTERN.exec(ref)
+    const attachmentId = match?.[2]
+    if (!attachmentId) {
+      problems.push(`mention://attachment/${ref} 引用格式无效`)
+      continue
+    }
+    const refs = refsByAttachmentId.get(attachmentId) ?? []
+    refs.push(ref)
+    refsByAttachmentId.set(attachmentId, refs)
+  }
+  if (refsByAttachmentId.size > 0) {
+    const rows = await db
+      .select({ id: attachments.id })
+      .from(attachments)
+      .where(inArray(attachments.id, [...refsByAttachmentId.keys()]))
+    const found = new Set(rows.map((row) => row.id))
+    for (const [attachmentId, refs] of refsByAttachmentId)
+      if (!found.has(attachmentId))
+        for (const ref of refs) problems.push(`mention://attachment/${ref} 对应的附件不存在`)
+  }
+  if (problems.length > 0)
+    throw new RpcError('InvalidParams', `Memory 引用无效：${problems.join('；')}`)
 }
 function toMemory(row: MemoryDbRow): AgentMemory {
   if (row.scope !== 'agent' && row.scope !== 'repo')
@@ -521,6 +628,7 @@ export async function addAgentMemories(
   validateName(input.name)
   for (const content of input.contents) validateContent(content)
   return db.transaction(async (tx) => {
+    await validateMemoryReferences(tx, [input.name, ...input.contents])
     const scope = input.scope ?? 'agent'
     const owner = await mutationOwner(tx, input, scope)
     if (owner.memoryPoolId !== null) await assertExists(tx, 'memoryPools', owner.memoryPoolId, true)
@@ -585,6 +693,7 @@ export async function reinforceAgentMemory(
       throw new RpcError('InvalidParams', '已忘记的 Memory 不能 reinforce')
     const task = await authorizeRows(tx, input.actor, [memory], 'reinforce')
     if (!task) throw new RpcError('InvalidParams', '此操作只能由 Agent 执行')
+    await validateMemoryReferences(tx, [input.note])
     const now = input.now ?? Date.now()
     const [inserted] = await tx
       .insert(memoryReinforces)
@@ -651,6 +760,7 @@ export async function editAgentMemory(
     if (!row) throw new Error(`Memory ${input.id} 查询结果缺失`)
     if (row.deletedAt !== null) throw new RpcError('InvalidParams', '已忘记的 Memory 不能编辑')
     const task = await authorizeRows(tx, input.actor, [row], 'maintain')
+    await validateMemoryReferences(tx, [input.name, input.content])
     const isAgent = input.actor.author_type === 'agent'
     const agentTask = isAgent ? (task as AgentTaskContext) : null
     const targetScope = input.scope ?? (row.scope as MemoryScope)

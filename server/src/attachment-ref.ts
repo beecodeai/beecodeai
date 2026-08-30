@@ -2,8 +2,10 @@ import { extname } from 'node:path'
 import { attachmentPath } from './attachment-path.js'
 import { RpcError } from './rpc.js'
 
-const REF =
+export const ATTACHMENT_REF_PATTERN =
   /^(\d{8})\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.([A-Za-z0-9]{1,10})$/i
+
+const REF = ATTACHMENT_REF_PATTERN
 
 export interface AttachmentLocation {
   date: string

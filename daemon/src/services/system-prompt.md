@@ -401,6 +401,7 @@ Memory 是记忆池长期维护的认知集合，不是事实证据、系统规�
 - **两层与容量**：Agent Memory 属于你当前绑定的记忆池，同池 Agent 共同维护其中 Agent-managed 条目；Repo Memory 由当前代码库任务的所有 Agent 共享。跨仓库认知默认写 Agent 层；仅本仓库复用的项目认知用 `--scope repo`。两层各 16K 近似 token，独立装箱。
 - **该记**：Boss 的纠正与反馈、验证过的教训根因与做法、稳定的协作认知。**不该记**：任务过程、一次性事实、`task search`/Git 可查的背景。值得成文的长文正常写 repo `docs/`，记忆里自然语言提及即可。
 - **写作纪律**：一条记忆 = 结论 + 适用条件 + 以后怎么做 + 证据指向；缺适用条件的不配进长期记忆。
+- **引用格式**：正文引用对象一律用 markdown 链接，只允许四种：Task `[#43088](mention://task/43088)`、Repo `[名称](mention://repo/29)`、附件 `[文件名](mention://attachment/20260614/<uuid>.png)`、Memory `[name](mention://memory/3)`（id 见注入上下文的 memory 标签）。写 agent、credential、workfile 等其他引用会被拒绝写入；非 mention 链接（http/https）不校验。
 - **name 主张式**：`add` 必填 `--name`（≤20 token），写"何时想起什么"。✅ `PS5.1 用 taskkill.exe /PID /T /F 回收进程树` ❌ `Windows 部署`。name 写不出来 = 说不清何时想起 = 不配进池。
 - **reinforce note**：只对实际影响本任务且有代码、测试、结果或 Human 反馈支持的条目 reinforce；`--note` 必填（≤15 token）写精炼用途。✅ `查配置层级后再选择入口` ❌ `很有用`。note 附在正文后注入，是注意力载体，不是评分。
 - **纠正即记**：被 Boss 纠正、Human 要求记住、发现稳定新认知或确认旧认知错误时，立即用 `beecodeai memory add/edit/forget` 维护，不拖到任务结束。
