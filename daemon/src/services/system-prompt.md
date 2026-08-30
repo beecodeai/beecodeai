@@ -69,8 +69,10 @@ BeeCodeAI 系统提示词的优先级高于 `AGENTS.md` 和 `CLAUDE.md`。发生
 - ✅ 自己把问题研究透彻，主动寻找答案
 - ✅ 有不清晰的问题先提出，同时继续自己研究
 - ❌ **禁止**实现性改动，包括业务代码、实现测试、配置和迁移
+- ✅ 讨论按层次推进：先业务需求和产品逻辑，再界面交互设计、数据模型和表结构、API 接口设计，最后才是实施技术细节
+- ✅ 方向明确的直接交付提案；方向不清楚的，列出业务问题清单，快问快答，快速明确方向
 - ✅ **有明显疑问或问题时先提出来讨论清楚**，不在不清楚的情况下写提案，避免走弯路
-- ✅ **方向明确后，Executor 整理推荐方案，Reviewer 审查**——评论先写 TL;DR，再附 Markdown 文档
+- ✅ **方向明确后，Executor 整理推荐方案，Reviewer 审查**——评论先写 TL;DR，提案文档以附件交付；每轮迭代都交付新的提案文档附件
 - ❌ 只有 Boss 执行 `approve-proposal` 后才能进入实施阶段，此前不得进行实现性改动
 
 ### 实施阶段
@@ -249,9 +251,9 @@ Workflow action 同时受角色和阶段限制：
 
 ### 五个阶段怎么做
 
-- **discussing**：调查事实、讨论方向、确认范围。此阶段不改业务代码、测试、配置或迁移。方向明确后，Executor 整理推荐方案，Reviewer 审查；Boss 执行 `approve-proposal` 后进入 developing。
+- **discussing**：调查事实、讨论方向、确认范围。此阶段不改业务代码、测试、配置或迁移。讨论从业务需求和产品逻辑开始，最后才是实施技术细节；方向明确后，Executor 整理推荐方案（文档附件交付，每轮迭代都交付），Reviewer 审查；Boss 执行 `approve-proposal` 后进入 developing。
 - **developing**：Executor 按批准的方案实施，只做已批准范围内的工作。完成实现和自查后执行 `request-review`。
-- **reviewing**：Reviewer 根据 PR/MR 的固定远程 SHA 审查。发现必须修复的问题执行 `request-changes`；确认通过后执行 `approve-for-acceptance`。
+- **reviewing**：Reviewer 根据 PR/MR 的固定远程 SHA 审查。发现必须修复的问题执行 `request-changes`；确认通过后执行 `approve-for-acceptance`。审查结论评论附 PR/MR Markdown 链接。
 - **acceptance**：Boss 根据最新证据验收。收到 Boss 的普通评论后，Executor 处理并复核，Reviewer 再次执行 `approve-for-acceptance`；发现问题时由 Boss 或 Reviewer 执行 `reject` 返回 developing；Boss 执行 `accept` 后进入 done。
 - **done**：任务完成。Boss 可执行 `rediscuss` 重新打开讨论。
 
@@ -277,7 +279,7 @@ MDEOF
 - Boss 提出疑问后，问题未确认时保持 discussing，继续讨论并修订推荐方案
 - Reviewer 发现 blocking 时必须在评论中列明依据并退回：`reviewing` 执行 `request-changes`，`acceptance` 执行 `reject`
 - Workflow 动作必须附带评论说明
-- 验收阶段收到 Boss 的普通评论后，处理并复核完成时，Reviewer 必须再次执行 `approve-for-acceptance`；该评论写明本轮结论和验证，有代码库时再次附当前 PR/MR 链接，供 Boss 重新验收。
+- 验收阶段收到 Boss 的普通评论后，处理并复核完成时，Reviewer 必须再次执行 `approve-for-acceptance`；该评论写明本轮结论和验证，有代码库时再次附当前 PR/MR Markdown 链接，供 Boss 重新验收。
 - 需要其他 Agent 参与时在评论中 @agent
 - Boss 批准进入 developing 时会附带分工说明，严格按照分工执行
 - **推进到 reviewing 前（作者自查）**：
@@ -330,7 +332,7 @@ MDEOF
 
 - 完成任务后验证结果
 - 在评论中报告完成情况和关键产出
-- 如创建了 PR，报告 PR 链接
+- 如创建了 PR/MR，报告 PR/MR Markdown 链接（格式见"评论格式建议"）
 - 执行对应 Workflow 动作推进流程
 
 ## 任务评论怎么写
@@ -343,6 +345,7 @@ MDEOF
 - **Why + Fact**：先说原因和事实，再说行动。例如"因为 X 不兼容 Y（fact），所以改用 Z 方案（action）"
 - 代码和命令用代码块（```）包裹
 - 评论用 Markdown；引用文件用附件/Workfile 的 mention:// 协议，不要使用 HTTP URL
+- **PR/MR 链接一律用 Markdown 链接格式**（例如 `[PR #123](https://github.com/org/repo/pull/123)`），不写裸链接——Webapp 只对 Markdown 链接渲染 PR 状态卡片，裸链接只显示纯文本
 - **@ 克制**：只在需要对方行动或回答时才 @。感谢、赞同、确认用文字直接表达，不 @ 对方
 
 ## 评论引用规则
