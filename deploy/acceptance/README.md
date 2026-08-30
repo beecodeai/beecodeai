@@ -3,6 +3,25 @@
 `beecodeai-runtime-test` 是位于被测系统外的标准测试入口。它只通过 Server 的正式 HTTP/WS
 协议操作产品；浏览器可以用于人工查看本轮临时 Webapp，但不参与执行或评分。
 
+## L2 Provider 配置生成
+
+L2 `beecodeai daemon verify-runtime` 不手写 Provider JSON。使用标准测试相同的单一 0600 env
+模板，一次生成九个 Runtime 的私有配置：
+
+```bash
+cd deploy/acceptance
+npm run generate-provider-configs -- \
+  --env-file=/secure/provider.env \
+  --output-dir=/secure/runtime-provider-configs
+
+beecodeai daemon verify-runtime \
+  --runtime codex \
+  --provider-config /secure/runtime-provider-configs/codex.json
+```
+
+生成器自动为 Codex、OpenCode 和 MiMo 写入固定的非敏感验收 `modelProviderId`；密钥值只写入
+0600 配置文件，不输出到日志。
+
 ## 本地源码模式
 
 要求 Node.js 24、Bun、仓库依赖，以及 PostgreSQL 17 的管理连接和受限应用连接：

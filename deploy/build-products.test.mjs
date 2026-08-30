@@ -192,6 +192,7 @@ test("packages one self-contained controller-side Runtime test bundle", () => {
 		.trim()
 		.split("\n");
 	assert.ok(entries.includes("./bin/beecodeai-runtime-test.mjs"));
+	assert.ok(entries.includes("./bin/generate-provider-configs.mjs"));
 	assert.ok(entries.includes("./node_modules/ws/package.json"));
 	assert.ok(entries.includes("./build-info.json"));
 	const audit = JSON.parse(readFileSync(result.auditPath, "utf8"));
@@ -208,7 +209,9 @@ test("packages one self-contained controller-side Runtime test bundle", () => {
 	mkdirSync(extracted, { recursive: true });
 	execFileSync("tar", ["-xzf", result.bundlePath, "-C", extracted]);
 	const entry = join(extracted, "bin", "beecodeai-runtime-test.mjs");
+	const providerConfigGenerator = join(extracted, "bin", "generate-provider-configs.mjs");
 	assert.equal(statSync(entry).mode & 0o111, 0o111);
+	assert.equal(statSync(providerConfigGenerator).mode & 0o111, 0o111);
 	const smoke = spawnSync(entry, [], { cwd: extracted, encoding: "utf8" });
 	assert.equal(smoke.status, 2);
 	assert.match(smoke.stderr, /Usage: beecodeai-runtime-test/);
