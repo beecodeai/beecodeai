@@ -28,6 +28,7 @@ export type {
   PullRequestMergeState,
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
+  PullRequestStatus,
   ResolvedPullRequestAdapter,
 } from './pull-request-adapter-types'
 export { PullRequestCommandError } from './pull-request-adapter-types'

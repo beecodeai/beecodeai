@@ -17,6 +17,8 @@ const calls: Array<{ path: string; body: unknown }> = []
 let baseLabel = 'feature/base'
 let mergeDelayMs = 0
 let merged = false
+let statusMerged = false
+let mergeSnapshotOpen = false
 let summaryUnavailable = false
 const snapshot = () => ({
   title: 'PR title',
@@ -45,6 +47,8 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'pull-request-'))
   calls.length = 0
   merged = false
+  statusMerged = false
+  mergeSnapshotOpen = false
   mergeDelayMs = 0
   baseLabel = 'feature/base'
   summaryUnavailable = false
@@ -55,6 +59,8 @@ beforeEach(async () => {
     calls.push({ path: req.url ?? '', body })
     let result: unknown
     if (req.url === '/api/daemon/pullRequest/view') result = snapshot()
+    else if (req.url === '/api/daemon/pullRequest/status')
+      result = { state: statusMerged || merged ? 'merged' : 'open', base: { label: baseLabel } }
     else if (req.url === '/api/daemon/pullRequest/merge') {
       if (mergeDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, mergeDelayMs))
       merged = true
@@ -63,7 +69,7 @@ beforeEach(async () => {
         cliSucceeded: true,
         cliFailureReason: null,
         diagnostic: null,
-        snapshot: snapshot(),
+        snapshot: mergeSnapshotOpen ? { ...snapshot(), state: 'open' } : snapshot(),
       }
     } else {
       res.writeHead(404, { 'content-type': 'application/json' })
@@ -213,14 +219,14 @@ it('enforces agent role and main-branch privilege before merge execution', async
   expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
     'PermissionDenied',
   )
-  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/view'])
+  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/status'])
   calls.length = 0
   await target.client.query('UPDATE "tasks" SET "executorAgentId"=1 WHERE "id"=1')
   baseLabel = 'main'
   expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
     'PermissionDenied',
   )
-  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/view'])
+  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/status'])
   await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
   const mergedResult = await rpc('pullRequest/merge', { taskId: 1, url }, true)
   expect(mergedResult.response.status).toBe(200)
@@ -228,11 +234,35 @@ it('enforces agent role and main-branch privilege before merge execution', async
     calls
       .map((c) => c.path)
       .filter((path) => path.startsWith('/api/daemon/pullRequest/'))
-      .slice(-3),
-  ).toEqual([
+      .slice(-2),
+  ).toEqual(['/api/daemon/pullRequest/status', '/api/daemon/pullRequest/merge'])
+})
+
+it('short-circuits an already merged pull request with a single status and view round trip', async () => {
+  statusMerged = true
+  merged = true
+  const result = await rpc('pullRequest/merge', { taskId: 1, url })
+  expect(result.response.status).toBe(200)
+  expect(result.body.outcome).toBe('merged')
+  expect(result.body.snapshot).toMatchObject({ state: 'merged' })
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/daemon/pullRequest/status',
     '/api/daemon/pullRequest/view',
+  ])
+  expect(await target.one('SELECT "state","lastRefreshedAt" FROM "pullRequests"')).toMatchObject({
+    state: 'merged',
+  })
+  expect(await target.one('SELECT count(*)::int AS n FROM "taskEvents"')).toEqual({ n: 0 })
+})
+
+it('reports OutcomeUnknown when the merge result does not confirm the merged state', async () => {
+  mergeSnapshotOpen = true
+  const result = await rpc('pullRequest/merge', { taskId: 1, url })
+  expect(result.response.status).toBe(504)
+  expect(result.body.code).toBe('OutcomeUnknown')
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/daemon/pullRequest/status',
     '/api/daemon/pullRequest/merge',
-    '/api/daemon/pullRequest/view',
   ])
 })
 

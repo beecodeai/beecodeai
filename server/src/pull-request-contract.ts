@@ -54,6 +54,11 @@ export const pullRequestSnapshot = snapshotBase.superRefine((s, ctx) => {
   if (s.mergeState === 'terminal' && s.mergeConditions.length)
     ctx.addIssue({ code: 'custom', path: ['mergeConditions'], message: 'inconsistent snapshot' })
 })
+/** Minimal lifecycle facts the merge path needs before executing: one platform call. */
+export const pullRequestStatus = strict({
+  state: z.enum(['open', 'closed', 'merged']),
+  base: strict({ label: z.string().min(1) }),
+})
 export const mergeResult = strict({
   outcome: z.enum(['merged', 'not_merged']),
   cliSucceeded: z.boolean(),

@@ -6,6 +6,7 @@ import {
   type PullRequestCommandResult,
   type PullRequestFailureReason,
   type PullRequestSnapshot,
+  type PullRequestStatus,
   type ResolvedPullRequestAdapter,
   runPullRequestCommand,
 } from './pull-request-adapters'
@@ -61,6 +62,14 @@ export function createPullRequestExecutionOperations(
         throw executionError('PullRequestViewFailed', error)
       }
     },
+    async status(sessionId: number, url: string): Promise<PullRequestStatus> {
+      const resolved = await resolve(sessionId, url)
+      try {
+        return await resolved.adapter.status(resolved.ref)
+      } catch (error) {
+        throw executionError('PullRequestViewFailed', error)
+      }
+    },
     async merge(sessionId: number, url: string): Promise<PullRequestExecutionMergeResult> {
       const resolved = await resolve(sessionId, url)
       let execution: PullRequestCommandResult
@@ -87,6 +96,14 @@ export function createPullRequestExecutionOperations(
       const resolved = await resolveGlobal(url)
       try {
         return await resolved.adapter.view(resolved.ref)
+      } catch (error) {
+        throw executionError('PullRequestViewFailed', error)
+      }
+    },
+    async statusGlobal(url: string): Promise<PullRequestStatus> {
+      const resolved = await resolveGlobal(url)
+      try {
+        return await resolved.adapter.status(resolved.ref)
       } catch (error) {
         throw executionError('PullRequestViewFailed', error)
       }

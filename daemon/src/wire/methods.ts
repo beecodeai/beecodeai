@@ -6,6 +6,7 @@ export const Methods = {
   },
   pullRequest: {
     view: 'daemon/pullRequest/view',
+    status: 'daemon/pullRequest/status',
     merge: 'daemon/pullRequest/merge',
   },
   task: { cleanup: 'daemon/task/cleanup' },

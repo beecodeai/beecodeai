@@ -963,6 +963,60 @@ describe('pull request adapter registry', () => {
     ])
   })
 
+  it('resolves merge-path status with a single lightweight call on each platform', async () => {
+    const calls: Array<{ binary: string; args: string[] }> = []
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: (tool) => tool,
+      command: async (binary, args) => {
+        calls.push({ binary, args })
+        if (binary === 'gh') return jsonSuccess({ state: 'OPEN', baseRefName: 'main' })
+        if (binary === 'glab') return jsonSuccess({ state: 'opened', target_branch: 'main' })
+        return jsonSuccess({ state: 'open', base: { label: 'main', sha: 'base-sha' } })
+      },
+    })
+
+    const github = registry.resolve('https://github.com/acme/mobile/pull/42')
+    await expect(github?.adapter.status(github.ref)).resolves.toEqual({
+      state: 'open',
+      base: { label: 'main' },
+    })
+    const gitlab = registry.resolve('https://gitlab.com/acme/mobile/-/merge_requests/42')
+    await expect(gitlab?.adapter.status(gitlab.ref)).resolves.toEqual({
+      state: 'open',
+      base: { label: 'main' },
+    })
+    const gitee = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    await expect(gitee?.adapter.status(gitee.ref)).resolves.toEqual({
+      state: 'open',
+      base: { label: 'main' },
+    })
+
+    expect(calls).toEqual([
+      {
+        binary: 'gh',
+        args: [
+          'pr',
+          'view',
+          'https://github.com/acme/mobile/pull/42',
+          '--json',
+          'state,baseRefName',
+        ],
+      },
+      { binary: 'glab', args: ['mr', 'view', '42', '--repo', 'acme/mobile', '--output', 'json'] },
+      {
+        binary: 'mcporter',
+        args: [
+          'call',
+          'gitee.get_pull_detail',
+          '--args',
+          JSON.stringify({ owner: 'acme', repo: 'mobile', number: 42 }),
+          '--output',
+          'json',
+        ],
+      },
+    ])
+  })
+
   it('detects a Gitee MCP error envelope even when mcporter exits zero', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'mcporter',

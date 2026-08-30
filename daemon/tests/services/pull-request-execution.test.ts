@@ -59,6 +59,43 @@ describe('pull request execution operations', () => {
     expect(command).toHaveBeenCalledWith('gh', ['pr', 'view'], { cwd: '/tmp/session-1' })
   })
 
+  it('runs status in the canonical session workdir with a single lightweight call', async () => {
+    const resolveWorkdir = vi.fn(async () => '/tmp/session-1')
+    const command = vi.fn(async () => ({
+      succeeded: true,
+      exit_code: 0,
+      stdout: '{}',
+      stderr: '',
+      diagnostic: null,
+    }))
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir,
+      command,
+      createRegistry: ({ command: registryCommand }) => ({
+        resolve: () => ({
+          ref: {} as never,
+          adapter: {
+            platform: 'github',
+            status: async () => {
+              await registryCommand('gh', ['pr', 'view', '--json', 'state,baseRefName'])
+              return { state: 'open', base: { label: 'main' } }
+            },
+            view: vi.fn(),
+            merge: vi.fn(),
+          },
+        }),
+      }),
+    })
+
+    await expect(operations.status(191146, 'https://github.com/acme/repo/pull/7')).resolves.toEqual(
+      { state: 'open', base: { label: 'main' } },
+    )
+    expect(resolveWorkdir).toHaveBeenCalledWith(191146)
+    expect(command).toHaveBeenCalledWith('gh', ['pr', 'view', '--json', 'state,baseRefName'], {
+      cwd: '/tmp/session-1',
+    })
+  })
+
   it('runs global view without resolving a Session workdir', async () => {
     const resolveWorkdir = vi.fn(async () => '/tmp/session-1')
     const command = vi.fn(async () => ({
