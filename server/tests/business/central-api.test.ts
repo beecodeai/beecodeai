@@ -884,6 +884,54 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
   })
 
+  it('lets multiple Tasks reference the same Attachment with first-wins claim', async () => {
+    await rpc('repo/create', {
+      name: 'Fixture repo repo',
+
+      repoType: 'git',
+      gitUrl: 'git@example/repo.git',
+    })
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'shared.png', { type: 'image/png' }))
+    const uploaded = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as { id: string; attachmentRef: string }
+    const description = `[shared](${uploaded.attachmentRef})`
+    const first = await rpc('task/create', { repoId: 1, title: 'First', description })
+    expect(first.response.status).toBe(200)
+    const second = await rpc('task/create', { repoId: 1, title: 'Second', description })
+    expect(second.response.status).toBe(200)
+    expect(
+      await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [uploaded.id]),
+    ).toEqual({ taskId: first.body.id })
+  })
+
+  it('lets a new Task reference an Attachment uploaded inside another Task', async () => {
+    await rpc('repo/create', {
+      name: 'Fixture repo repo',
+
+      repoType: 'git',
+      gitUrl: 'git@example/repo.git',
+    })
+    const owner = (await rpc('task/create', { repoId: 1, title: 'Owner' })).body as { id: number }
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([4, 5, 6])], 'owned.png', { type: 'image/png' }))
+    form.set('taskId', String(owner.id))
+    const uploaded = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as { id: string; attachmentRef: string }
+    expect(uploaded.id).toBeTruthy()
+    const created = await rpc('task/create', {
+      repoId: 1,
+      title: 'Referencing',
+      description: `[image](${uploaded.attachmentRef})`,
+    })
+    expect(created.response.status).toBe(200)
+    expect(
+      await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [uploaded.id]),
+    ).toEqual({ taskId: owner.id })
+  })
+
   it('quarantines Attachment bytes until delete commit and restores them on rollback', async () => {
     const upload = async (filename: string) => {
       const form = new FormData()

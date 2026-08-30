@@ -63,10 +63,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
             .for('update')
     const byId = new Map(claimed.map((attachment) => [attachment.id, attachment]))
     for (const attachmentId of attachmentIds) {
-      const attachment = byId.get(attachmentId)
-      if (!attachment) objectNotFound('attachment', attachmentId)
-      if (attachment.taskId !== null)
-        throw new RpcError('ObjectInUse', 'Attachment already belongs to another Task')
+      if (!byId.has(attachmentId)) objectNotFound('attachment', attachmentId)
     }
     const [created] = await tx
       .insert(tasks)
@@ -91,7 +88,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     if (attachmentIds.length > 0)
       await tx
         .update(attachments)
-        .set({ taskId: created.id })
+        .set({ taskId: sql`COALESCE(${attachments.taskId}, ${created.id})` })
         .where(inArray(attachments.id, attachmentIds))
     await recordTaskEvent(tx, { taskId: created.id, type: 'task_created', author, at }, changes)
     return (await lockTaskRows(tx, [created.id]))[0] ?? created
