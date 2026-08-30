@@ -30,17 +30,25 @@ export class MemoryPoolModule {
   }
 
   bind(agentId: number, memoryPoolId: number): Promise<AgentResponse> {
-    return this.#http.post('memoryPool/bind', { ...humanActor, agentId, memoryPoolId })
+    return this.#http.post('memoryPool/bind', {
+      ...humanActor,
+      agentId,
+      memoryPoolId,
+    })
+  }
+
+  delete(id: number): Promise<MemoryPoolResponse> {
+    return this.#http.post('memoryPool/delete', { ...humanActor, id })
   }
 
   merge(
-    sourcePoolId: number,
     targetPoolId: number,
-  ): Promise<{ source: MemoryPoolResponse; target: MemoryPoolResponse }> {
+    sourcePoolIds: number[],
+  ): Promise<{ sources: MemoryPoolResponse[]; target: MemoryPoolResponse }> {
     return this.#http.post('memoryPool/merge', {
       ...humanActor,
-      sourcePoolId,
       targetPoolId,
+      sourcePoolIds,
     })
   }
 }

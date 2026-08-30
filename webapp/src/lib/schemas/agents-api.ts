@@ -5,7 +5,7 @@
 export interface AgentResponse {
   id: number
   computerId: number
-  memoryPoolId: number
+  memoryPoolId: number | null
   name: string
   providerId: number | null
   builtinModel: string | null

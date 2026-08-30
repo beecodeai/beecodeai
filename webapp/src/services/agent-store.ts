@@ -18,7 +18,7 @@ import type { ProviderConfig } from '@/services/provider-store.js'
 export interface AgentConfig {
   id: number
   computerId: number
-  memoryPoolId: number
+  memoryPoolId: number | null
   name: string
   providerId: number | null
   builtinModel: string

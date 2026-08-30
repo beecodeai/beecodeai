@@ -23,7 +23,7 @@ export const sessionBindingSchema = z
 const agentSchema = z.object({
   id,
   computerId: id,
-  memoryPoolId: id,
+  memoryPoolId: nullableId,
   name: z.string().max(10_000),
   description: z.string().max(100_000),
   providerId: nullableId,

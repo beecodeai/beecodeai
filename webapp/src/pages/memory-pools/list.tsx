@@ -6,11 +6,12 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
   Input,
 } from '@/components/ui'
 import { useAgentStore } from '@/services/agent-store'
@@ -103,27 +104,39 @@ export function MemoryPoolsList() {
           </div>
         )}
       </div>
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>创建记忆池</DialogTitle>
-          </DialogHeader>
-          <Input
-            autoFocus
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="例如：前端经验"
-          />
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setCreateOpen(false)}>
+      <Drawer open={createOpen} onOpenChange={setCreateOpen}>
+        <DrawerContent>
+          <DrawerHeader>
+            <DrawerTitle>创建记忆池</DrawerTitle>
+            <DrawerDescription className="mt-2">
+              记忆池存放 Agent 的长期记忆，创建后可将 Agent 绑定到池。
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="px-4 py-3">
+            <label className="mb-1.5 block text-sm font-medium" htmlFor="memory-pool-create">
+              名称
+            </label>
+            <Input
+              id="memory-pool-create"
+              autoFocus
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="例如：前端经验"
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && name.trim() && !saving) void submit()
+              }}
+            />
+          </div>
+          <DrawerFooter>
+            <Button onClick={() => void submit()} disabled={!name.trim() || saving}>
+              {saving ? '创建中…' : '创建'}
+            </Button>
+            <Button variant="ghost" onClick={() => setCreateOpen(false)} disabled={saving}>
               取消
             </Button>
-            <Button disabled={!name.trim() || saving} onClick={() => void submit()}>
-              创建
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
     </PageLayout>
   )
 }
