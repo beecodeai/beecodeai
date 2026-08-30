@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const computer = {
   id: 1,
   name: 'Workstation',
+  reachability: 'online' as const,
+  lastSeenAt: 2,
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
@@ -202,17 +204,23 @@ describe('Computer health pages', () => {
     close.mockResolvedValue({ closed: true })
   })
 
-  it('lists the human-readable status and the last update from the global store', async () => {
+  it('shows status, version, key resources, and the two explicit Computer actions', async () => {
     render(
       <MemoryRouter>
         <ComputersList />
       </MemoryRouter>,
     )
 
-    const row = await screen.findByRole('button', { name: '打开电脑 Workstation' })
-    expect(row).toHaveTextContent('运行正常')
+    const detail = await screen.findByRole('button', { name: '查看详情 Workstation' })
+    const card = detail.closest('article')
+    expect(card).toHaveTextContent('运行正常')
+    expect(card).toHaveTextContent('版本 20260816051456-6a335a4155d9')
+    expect(card).toHaveTextContent('40% 已用')
+    expect(card).toHaveTextContent('内存正常 · IO正常')
+    expect(card).toHaveTextContent('1 个')
+    expect(screen.getByRole('button', { name: '资源监控 Workstation' })).toBeInTheDocument()
     expect(api.resource).toHaveBeenCalledWith({ computerId: 1 })
-    expect(api.status).not.toHaveBeenCalled()
+    expect(api.status).toHaveBeenCalledWith({ computerId: 1 })
   })
 
   it('marks the resource snapshot as last-known when the Server connection drops', async () => {
@@ -221,11 +229,12 @@ describe('Computer health pages', () => {
         <ComputersList />
       </MemoryRouter>,
     )
-    await screen.findByRole('button', { name: '打开电脑 Workstation' })
+    await screen.findByRole('button', { name: '查看详情 Workstation' })
 
     act(() => statusCallback?.('disconnected'))
 
-    expect(screen.getByText(/上次状态：运行正常/)).toBeInTheDocument()
+    expect(screen.getByText(/上次数据/)).toBeInTheDocument()
+    expect(screen.getByText('版本 不可用')).toBeInTheDocument()
   })
 
   it('renders the complete Session resource row and navigates to the Session', async () => {

@@ -278,8 +278,8 @@ ${errorDetail || '无详细信息'}`
                   navigate(
                     systemHealth.computerIds.length === 1
                       ? `/resources/${systemHealth.computerIds[0]}`
-                      : '/resources',
-                    // 单台电脑直达其资源监控页，返回键回首页；多台异常进监控列表
+                      : '/computers',
+                    // 单台电脑直达其资源监控页，返回键回首页；多台异常进统一电脑列表
                     systemHealth.computerIds.length === 1
                       ? { state: { returnTo: '/home' } }
                       : undefined,

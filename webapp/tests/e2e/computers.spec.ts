@@ -27,7 +27,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   // 收起安装面板，回到列表再进入详情
   await page.getByRole('button', { name: '安装 / 重新安装' }).click()
   await page.getByRole('button', { name: '返回' }).click()
-  await page.getByRole('button', { name: '打开电脑 Workstation' }).click()
+  await page.getByRole('button', { name: '查看详情 Workstation' }).click()
   await expect(page.getByText('运行正常')).toBeVisible()
   await expect(page.getByText('Claude', { exact: true })).toBeVisible()
   await expect(page.getByText('vtest')).toBeVisible()
@@ -41,12 +41,13 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await page.getByRole('button', { name: '保存' }).click()
   await expect(page.getByRole('heading', { name: 'Renamed' })).toBeVisible()
 
-  // 资源监控从「我的」进入，与电脑管理完全分离
+  // 电脑列表卡片同时提供版本、资源摘要和两个明确操作
   await page.getByRole('button', { name: '返回' }).click()
-  await page.getByRole('button', { name: '返回' }).click()
-  await page.getByRole('button', { name: '资源监控' }).click()
-  await expect(page.getByRole('heading', { name: '资源监控' })).toBeVisible()
-  await page.getByRole('button', { name: '查看资源监控 Renamed' }).click()
+  const card = page.getByRole('button', { name: '查看详情 Renamed' }).locator('..').locator('..')
+  await expect(card.getByText('20260816051456-6a335a4155d9')).toBeVisible()
+  await expect(card.getByText('40% 已用')).toBeVisible()
+  await expect(card.getByText('内存正常 · IO正常')).toBeVisible()
+  await page.getByRole('button', { name: '资源监控 Renamed' }).click()
   await expect(page.getByText('资源状态')).toBeVisible()
   await expect(page.getByText('活跃会话 0')).toBeVisible()
 
@@ -57,9 +58,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
 
   // 回到详情页执行删除
   await page.getByRole('button', { name: '返回' }).click()
-  await page.getByRole('button', { name: '返回' }).click()
-  await page.getByRole('button', { name: '电脑', exact: true }).click()
-  await page.getByRole('button', { name: '打开电脑 Renamed' }).click()
+  await page.getByRole('button', { name: '查看详情 Renamed' }).click()
   await page.getByText('技术信息').click()
   await expect(page.getByText('暂不可获取')).toBeVisible()
   page.on('dialog', (dialog) => dialog.accept())

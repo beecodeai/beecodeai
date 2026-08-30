@@ -106,4 +106,13 @@ describe('default product route', () => {
     )
     expect(screen.getByRole('heading', { name: 'Computer list route' })).toBeInTheDocument()
   })
+
+  it('redirects the retired resources list to the unified Computer list', async () => {
+    render(
+      <MemoryRouter initialEntries={['/resources']}>
+        <ProductRoutes />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('heading', { name: 'Computer list route' })).toBeInTheDocument()
+  })
 })
