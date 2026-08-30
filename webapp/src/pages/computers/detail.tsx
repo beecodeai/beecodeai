@@ -6,7 +6,7 @@
  * 一律在资源监控页，两页互不嵌套。返回键固定回电脑列表。
  */
 
-import { Check, ChevronDown, Loader2, Pencil } from 'lucide-react'
+import { Check, ChevronDown, Download, Loader2, Pencil } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { Button, Input } from '@/components/ui'
@@ -132,55 +132,60 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
         style={{ paddingBottom: 'calc(var(--safe-area-bottom) + 0.75rem)' }}
       >
         {/* 状态卡：这台电脑是谁、在不在 —— 只承载身份事实，不放资源信息 */}
-        <section className="rounded-2xl bg-background p-4 shadow-sm">
-          <NameRow
-            name={data.computer.name}
-            saving={renaming}
-            onCommit={(value) => void rename(value)}
-          />
-          <div className="mt-2.5 flex items-center gap-1.5 text-sm">
+        <section className="rounded-2xl bg-background shadow-sm">
+          <div className="p-4 pb-3">
+            <NameRow
+              name={data.computer.name}
+              saving={renaming}
+              onCommit={(value) => void rename(value)}
+            />
             <span
               className={cn(
-                'h-2 w-2 rounded-full',
-                online ? 'bg-emerald-500' : 'bg-muted-foreground/40',
+                'mt-2 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium',
+                online ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground',
               )}
-            />
-            <span className={online ? 'text-emerald-600' : 'text-muted-foreground'}>
+            >
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  online ? 'bg-emerald-500' : 'bg-muted-foreground/40',
+                )}
+              />
               {data.computer.reachability === 'offline' ? '离线' : online ? '在线' : '状态未知'}
             </span>
           </div>
-          <p
-            className="mt-1 truncate text-xs text-muted-foreground"
-            title={data.daemonBuildTextValue}
-          >
-            {`版本 ${data.daemonBuildTextValue}`}
-          </p>
-          <p className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-            <span>电脑 ID</span>
-            <span className="font-mono">{data.computerId}</span>
-          </p>
+          <div className="space-y-2 border-t border-border px-4 py-3 text-xs">
+            <div className="flex items-center justify-between gap-3">
+              <span className="shrink-0 text-muted-foreground">版本</span>
+              <span className="truncate font-mono" title={data.daemonBuildTextValue}>
+                {data.daemonBuildTextValue}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="shrink-0 text-muted-foreground">电脑 ID</span>
+              <span className="font-mono">{data.computerId}</span>
+            </div>
+          </div>
         </section>
 
-        <section>
-          <h2 className="px-1 pb-1.5 text-sm font-medium text-muted-foreground">设置</h2>
-          <div className="divide-y divide-border rounded-2xl bg-background shadow-sm">
-            <button
-              type="button"
-              aria-expanded={installOpen}
-              onClick={() => setInstallOpen((value) => !value)}
-              className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors active:bg-muted/50"
-            >
-              <span className="text-[15px]">安装 / 重新安装</span>
-              <ChevronDown
-                size={16}
-                className={cn(
-                  'text-muted-foreground transition-transform',
-                  installOpen && 'rotate-180',
-                )}
-              />
-            </button>
-            {installOpen && <InstallPanel computerId={data.computerId} />}
-          </div>
+        <section className="rounded-2xl bg-background shadow-sm">
+          <button
+            type="button"
+            aria-expanded={installOpen}
+            onClick={() => setInstallOpen((value) => !value)}
+            className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-muted/50"
+          >
+            <Download size={18} className="shrink-0 text-muted-foreground" />
+            <span className="flex-1 text-[15px]">安装 / 重新安装</span>
+            <ChevronDown
+              size={16}
+              className={cn(
+                'shrink-0 text-muted-foreground transition-transform',
+                installOpen && 'rotate-180',
+              )}
+            />
+          </button>
+          {installOpen && <InstallPanel computerId={data.computerId} />}
         </section>
 
         <section>

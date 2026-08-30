@@ -151,7 +151,7 @@ describe('Computer pages', () => {
 
   it('shows management sections on the detail page and monitoring on the resources page', async () => {
     renderAt('/computers/1')
-    expect(await screen.findByText('设置')).toBeInTheDocument()
+    expect(await screen.findByText('安装 / 重新安装')).toBeInTheDocument()
 
     renderAt('/resources/1')
     expect(await screen.findByText('系统压力')).toBeInTheDocument()
@@ -167,7 +167,7 @@ describe('Computer pages', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     api.delete.mockRejectedValueOnce(new Error('delete failed'))
     renderAt('/computers/1')
-    await screen.findByText('设置')
+    await screen.findByText('安装 / 重新安装')
     fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
     expect(confirm).toHaveBeenCalledWith(
       '删除这台电脑？将结束未完成 Session，并删除这台电脑上的 2 个 Agent。历史记录和记忆池会保留；如需保留 Agent 配置，请先复制到其他电脑。',
@@ -177,7 +177,7 @@ describe('Computer pages', () => {
     expect(screen.queryByText(/delete failed/)).not.toBeInTheDocument()
     expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
     // 失败必须留在详情页，不能跳走也不能出现已删除结论
-    expect(screen.getByText('设置')).toBeInTheDocument()
+    expect(screen.getByText('安装 / 重新安装')).toBeInTheDocument()
     expect(screen.queryByText('Computers list destination')).not.toBeInTheDocument()
 
     api.delete.mockResolvedValueOnce({ deleted: true })
@@ -194,7 +194,7 @@ describe('Computer pages', () => {
     api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // store 层未知结果回读
     api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // 数据层确认回读
     renderAt('/computers/1')
-    await screen.findByText('设置')
+    await screen.findByText('安装 / 重新安装')
     fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
     // 回读中心事实确认 deletedAt !== null 后走同一 committed 跳转
     await screen.findByText('Computers list destination')
@@ -220,11 +220,11 @@ describe('Computer pages', () => {
       api.get.mockResolvedValueOnce(computer) // store 层未知结果回读：未删除
       api.get.mockImplementationOnce(thirdRead) // 数据层确认回读：无事实证明
       renderAt('/computers/1')
-      await screen.findByText('设置')
+      await screen.findByText('安装 / 重新安装')
       fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
       // 回读拿不到"已删除"的中心事实证明时，必须留在详情页并保留可读错误
       expect(await screen.findByText(expectedError)).toBeInTheDocument()
-      expect(screen.getByText('设置')).toBeInTheDocument()
+      expect(screen.getByText('安装 / 重新安装')).toBeInTheDocument()
       expect(screen.queryByText('Computers list destination')).not.toBeInTheDocument()
       expect(screen.queryByText('删除已提交')).not.toBeInTheDocument()
     },
@@ -236,7 +236,7 @@ describe('Computer pages', () => {
       throw new Error('central read failed')
     })
     renderAt('/computers/1')
-    await screen.findByText('设置')
+    await screen.findByText('安装 / 重新安装')
     expect(screen.getByText('Workstation', { selector: 'h2' })).toBeInTheDocument()
 
     navigateRef?.('/computers/2')
@@ -246,7 +246,7 @@ describe('Computer pages', () => {
     expect(screen.queryByText(/central read failed/)).not.toBeInTheDocument()
     expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
     expect(screen.queryByText('Workstation', { selector: 'h2' })).not.toBeInTheDocument()
-    expect(screen.queryByText('设置')).not.toBeInTheDocument()
+    expect(screen.queryByText('安装 / 重新安装')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '安装 / 重新安装' })).not.toBeInTheDocument()
   })
@@ -263,7 +263,7 @@ describe('Computer pages', () => {
     )
     api.rename.mockResolvedValue(second)
     renderAt('/computers/1')
-    await screen.findByText('设置')
+    await screen.findByText('安装 / 重新安装')
 
     act(() => {
       navigateRef?.('/computers/2')

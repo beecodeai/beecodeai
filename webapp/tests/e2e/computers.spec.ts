@@ -34,7 +34,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await expect(page.getByText('vtest')).toBeVisible()
 
   // 状态卡直接展示 Daemon 构建号，无需折叠展开
-  await expect(page.getByText('版本 20260816051456-6a335a4155d9')).toBeVisible()
+  await expect(page.getByText('20260816051456-6a335a4155d9')).toBeVisible()
 
   // 重命名走名称旁的行内编辑；改名后 Header 与状态卡同步为新名称
   await page.getByRole('button', { name: '重命名' }).click()
@@ -67,7 +67,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   })
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Renamed' }).first()).toBeVisible()
-  await expect(page.getByText('版本 暂不可获取')).toBeVisible()
+  await expect(page.getByText('暂不可获取')).toBeVisible()
   page.on('dialog', async (dialog) => {
     expect(dialog.message()).toBe(
       '删除这台电脑？将结束未完成 Session，并删除这台电脑上的 1 个 Agent。历史记录和记忆池会保留；如需保留 Agent 配置，请先复制到其他电脑。',
