@@ -10,7 +10,12 @@ import { cn } from '@/lib/utils'
 import { getClient, onStatus } from '@/services/agent-client'
 import { useComputerStore } from '@/services/computer-store'
 import { barColor, formatAgo } from './resource-format'
-import { listHealthPillText, listOnlineState, type StatusTone, summarizeStatus } from './status-summary'
+import {
+  listHealthPillText,
+  listOnlineState,
+  type StatusTone,
+  summarizeStatus,
+} from './status-summary'
 
 type BuildEntry =
   | { state: 'loading' }
@@ -145,10 +150,7 @@ export function ComputersList() {
               const summary = summarizeStatus(entry)
               const pill = listHealthPillText(computer, entry)
               const lastKnown = Boolean(
-                resource &&
-                  (entry?.loading ||
-                    entry?.error ||
-                    connectionStatus !== 'connected'),
+                resource && (entry?.loading || entry?.error || connectionStatus !== 'connected'),
               )
               // 双独立标识：在线状态 = 圆点+文字；资源健康 = 右侧 pill
               const onlineState = listOnlineState(computer, entry)
@@ -169,7 +171,6 @@ export function ComputersList() {
                             'h-1.5 w-1.5 shrink-0 rounded-full',
                             onlineState === '在线' ? 'bg-emerald-500' : 'bg-muted-foreground/40',
                           )}
-                          aria-label={onlineState}
                         />
                         <span className={onlineState === '在线' ? 'text-emerald-600' : undefined}>
                           {onlineState}

@@ -203,7 +203,11 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     }
   }
 
-  if (psiIssueLevel(r.guard.psi.memory) || psiIssueLevel(r.guard.psi.io) || r.sessions.some(nearCpuLimit)) {
+  if (
+    psiIssueLevel(r.guard.psi.memory) ||
+    psiIssueLevel(r.guard.psi.io) ||
+    r.sessions.some(nearCpuLimit)
+  ) {
     const issueKeys: HealthIssueKey[] = []
     if (psiIssueLevel(r.guard.psi.memory)) issueKeys.push('memory-pressure')
     if (psiIssueLevel(r.guard.psi.io)) issueKeys.push('io-pressure')

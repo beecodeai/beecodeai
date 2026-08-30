@@ -17,7 +17,6 @@ describe('computer capability schemas', () => {
         disk: { status: 'unavailable', path: '/', error: 'unsupported' },
         btrfs: {
           health: { status: 'unavailable', path: '/', error: 'unsupported' },
-          subvolumes: { status: 'unavailable', error: 'unsupported' },
         },
         thermal: { sensors: [] },
         activeSessionCount: 0,

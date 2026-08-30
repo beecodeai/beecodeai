@@ -62,7 +62,11 @@ export function ComputerPageGate({
 
   return (
     <PageLayout>
-      <PageHeader title={title ?? computer.name} backButton={backTarget} rightAction={headerAction} />
+      <PageHeader
+        title={title ?? computer.name}
+        backButton={backTarget}
+        rightAction={headerAction}
+      />
       {(controller.mutationError || controller.deleted) && (
         <div className="space-y-2 px-4 pt-3">
           {controller.mutationError && (

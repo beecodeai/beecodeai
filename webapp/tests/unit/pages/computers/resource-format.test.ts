@@ -226,7 +226,12 @@ describe('deriveHealth', () => {
   it('PSI unavailable（平台不支持/读取失败）不产生压力问题项', () => {
     // 回归：Windows/macOS 无 PSI，不再误报内存/IO 压力
     const h = deriveHealth(
-      makeResource({ guard: { psi: { memory: 'unavailable', io: 'unavailable' }, limits: makeResource().guard.limits } }),
+      makeResource({
+        guard: {
+          psi: { memory: 'unavailable', io: 'unavailable' },
+          limits: makeResource().guard.limits,
+        },
+      }),
     )
     expect(h.level).toBe('ok')
     expect(h.issueKeys).toEqual([])

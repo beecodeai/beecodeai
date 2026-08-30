@@ -19,11 +19,7 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   )
 }
 
-export function ResourceDetails({
-  entry,
-}: {
-  entry: ComputerHealthEntry | undefined
-}) {
+export function ResourceDetails({ entry }: { entry: ComputerHealthEntry | undefined }) {
   const resource: ComputerResource | null = entry?.resource ?? null
   if (!resource) return null
   return (

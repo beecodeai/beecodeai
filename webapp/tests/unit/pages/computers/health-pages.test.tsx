@@ -52,13 +52,6 @@ const resource = {
   },
   btrfs: {
     health: { status: 'not_btrfs' as const, path: '/' },
-    subvolumes: {
-      status: 'ok' as const,
-      total: 0,
-      task: 0,
-      nested: 0,
-      expiredClosed: 0,
-    },
   },
   thermal: { sensors: [] },
   activeSessionCount: 1,

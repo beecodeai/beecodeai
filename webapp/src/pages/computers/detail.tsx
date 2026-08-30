@@ -118,7 +118,9 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   }
 
   const reachability = data.computer.reachability
-  const online = reachability === 'online' || (reachability !== 'offline' && data.connectionStatus === 'connected')
+  const online =
+    reachability === 'online' ||
+    (reachability !== 'offline' && data.connectionStatus === 'connected')
 
   if (data.deleted) {
     // 删除通知已由加载门展示，不再渲染管理操作
@@ -126,73 +128,74 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   }
 
   return (
-    <>
-      <div className="flex-1 overflow-auto">
-        {/* 状态卡：这台电脑是谁、在不在 —— 只承载身份事实，不放资源信息 */}
-        <div className="px-4 pt-4">
-          <div className="rounded-2xl bg-background p-4 shadow-sm">
-            <NameRow name={data.computer.name} saving={renaming} onCommit={(value) => void rename(value)} />
-            <div className="mt-2.5 flex items-center gap-1.5 text-sm">
-              <span
-                className={cn(
-                  'h-2 w-2 rounded-full',
-                  online ? 'bg-emerald-500' : 'bg-muted-foreground/40',
-                )}
-              />
-              <span className={online ? 'text-emerald-600' : 'text-muted-foreground'}>
-                {data.computer.reachability === 'offline'
-                  ? '离线'
-                  : online
-                    ? '在线'
-                    : '状态未知'}
-              </span>
-            </div>
-            <p className="mt-1 truncate text-xs text-muted-foreground" title={data.daemonBuildTextValue}>
-              {`版本 ${data.daemonBuildTextValue}`}
-            </p>
-          </div>
-        </div>
-
-        <h2 className="px-4 pt-5 pb-1 text-sm font-medium text-muted-foreground">设置</h2>
-        <div className="divide-y divide-border">
-          <button
-            type="button"
-            aria-expanded={installOpen}
-            onClick={() => setInstallOpen((value) => !value)}
-            className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors active:bg-muted/50"
-          >
-            <span className="text-[15px]">安装 / 重新安装</span>
-            <ChevronDown
-              size={16}
+    <div className="flex-1 overflow-auto">
+      {/* 状态卡：这台电脑是谁、在不在 —— 只承载身份事实，不放资源信息 */}
+      <div className="px-4 pt-4">
+        <div className="rounded-2xl bg-background p-4 shadow-sm">
+          <NameRow
+            name={data.computer.name}
+            saving={renaming}
+            onCommit={(value) => void rename(value)}
+          />
+          <div className="mt-2.5 flex items-center gap-1.5 text-sm">
+            <span
               className={cn(
-                'text-muted-foreground transition-transform',
-                installOpen && 'rotate-180',
+                'h-2 w-2 rounded-full',
+                online ? 'bg-emerald-500' : 'bg-muted-foreground/40',
               )}
             />
-          </button>
-          {installOpen && <InstallPanel computerId={data.computerId} />}
-          <TechInfo computerId={data.computerId} daemonBuildText={data.daemonBuildTextValue} />
-        </div>
-
-        <RuntimeSection
-          runtimeInfos={data.runtimeInfos ?? []}
-          loading={Boolean(data.runtimeLoading)}
-          error={data.runtimeError ?? null}
-          onRetry={data.retryRuntime}
-          onInstall={(runtimeType) => void data.installRuntime(runtimeType)}
-        />
-
-        <div className="px-4 py-4" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
-          <Button
-            variant="outline"
-            size="lg"
-            className="w-full text-destructive"
-            onClick={() => void removeAndReturnToList()}
+            <span className={online ? 'text-emerald-600' : 'text-muted-foreground'}>
+              {data.computer.reachability === 'offline' ? '离线' : online ? '在线' : '状态未知'}
+            </span>
+          </div>
+          <p
+            className="mt-1 truncate text-xs text-muted-foreground"
+            title={data.daemonBuildTextValue}
           >
-            删除电脑
-          </Button>
+            {`版本 ${data.daemonBuildTextValue}`}
+          </p>
         </div>
       </div>
-    </>
+
+      <h2 className="px-4 pt-5 pb-1 text-sm font-medium text-muted-foreground">设置</h2>
+      <div className="divide-y divide-border">
+        <button
+          type="button"
+          aria-expanded={installOpen}
+          onClick={() => setInstallOpen((value) => !value)}
+          className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors active:bg-muted/50"
+        >
+          <span className="text-[15px]">安装 / 重新安装</span>
+          <ChevronDown
+            size={16}
+            className={cn(
+              'text-muted-foreground transition-transform',
+              installOpen && 'rotate-180',
+            )}
+          />
+        </button>
+        {installOpen && <InstallPanel computerId={data.computerId} />}
+        <TechInfo computerId={data.computerId} daemonBuildText={data.daemonBuildTextValue} />
+      </div>
+
+      <RuntimeSection
+        runtimeInfos={data.runtimeInfos ?? []}
+        loading={Boolean(data.runtimeLoading)}
+        error={data.runtimeError ?? null}
+        onRetry={data.retryRuntime}
+        onInstall={(runtimeType) => void data.installRuntime(runtimeType)}
+      />
+
+      <div className="px-4 py-4" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
+        <Button
+          variant="outline"
+          size="lg"
+          className="w-full text-destructive"
+          onClick={() => void removeAndReturnToList()}
+        >
+          删除电脑
+        </Button>
+      </div>
+    </div>
   )
 }
