@@ -39,7 +39,8 @@ node deploy/acceptance/bin/beecodeai-runtime-test.mjs run --local \
 ```
 
 `run --local` 构建并启动真实 Server、Daemon、Webapp production entry，为本轮创建独立数据库、
-HOME、Daemon data root、attachment root、fixture Repo 和三个 loopback 端口。结束后回收上述资源，
+Daemon data root、attachment root、fixture Repo 和三个 loopback 端口。Daemon 沿用当前用户的
+HOME，使 Runtime 原生状态和宿主平台 CLI 登录态与正式运行环境一致。结束后回收本轮拥有的资源，
 报告保留在 `tmp/runtime-test/reports/<run-id>/`。
 
 需要让同一局域网内的 APP/浏览器连接本地环境时，可显式指定控制机 LAN 地址；Server 会绑定

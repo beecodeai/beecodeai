@@ -28,7 +28,7 @@ test('creates isolated runtime and report roots under repository tmp', async () 
 
   assert.equal(layout.environmentRoot, resolve(runtimeTestRoot, 'environments', environmentId))
   assert.equal(layout.reportRoot, resolve(runtimeTestRoot, 'reports', environmentId))
-  assert.equal(layout.homeRoot, resolve(layout.environmentRoot, 'home'))
+  assert.equal(Object.hasOwn(layout, 'homeRoot'), false)
   assert.equal(layout.daemonDataRoot, resolve(layout.environmentRoot, 'daemon'))
   assert.equal(layout.attachmentRoot, resolve(layout.environmentRoot, 'attachments'))
   assert.equal(layout.fixtureRepoRoot, resolve(layout.environmentRoot, 'fixture-repo'))
@@ -39,6 +39,7 @@ test('creates isolated runtime and report roots under repository tmp', async () 
   })
   assert.match(stdout.trim(), /^[0-9a-f]{40}$/)
   assert.equal((await stat(layout.reportRoot)).isDirectory(), true)
+  await assert.rejects(stat(resolve(layout.environmentRoot, 'home')), /ENOENT/)
 })
 
 test('rejects environment identifiers that could escape ownership roots', async () => {
