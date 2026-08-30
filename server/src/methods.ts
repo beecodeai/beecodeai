@@ -47,6 +47,7 @@ export const SERVER_METHODS = [
   'memory/restore',
   'memoryPool/bind',
   'memoryPool/create',
+  'memoryPool/delete',
   'memoryPool/get',
   'memoryPool/list',
   'memoryPool/merge',
