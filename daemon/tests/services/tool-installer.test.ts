@@ -15,7 +15,7 @@ function createDependencies(
       if (command.includes('codebuddy')) versions.set('codebuddy', '2.1.0')
       if (command.includes('ccusage')) versions.set('ccusage', '20.0.0')
       if (command.includes('claude.ai')) versions.set('claude', '2.1.0')
-      if (command.includes('n-install')) {
+      if (command.includes('nvm install 24')) {
         versions.set('node', 'v24.0.0')
         versions.set('npm', '11.0.0')
       }
@@ -88,7 +88,7 @@ describe('ToolInstaller', () => {
     const dependencies = createDependencies({
       resolveVersion,
       run: vi.fn(async (command) => {
-        if (command.includes('n-install')) nodeInstalled = true
+        if (command.includes('nvm install 24')) nodeInstalled = true
       }),
     })
     const installer = new ToolInstaller(dependencies)
@@ -99,10 +99,11 @@ describe('ToolInstaller', () => {
     expect(dependencies.run).toHaveBeenCalledTimes(2)
     expect(dependencies.run).toHaveBeenNthCalledWith(
       1,
-      expect.stringContaining('n-install'),
+      expect.stringContaining('nvm install 24'),
       expect.any(Object),
       'Node.js install',
     )
+    expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).toContain('. "$NVM_DIR/nvm.sh"')
     expect(dependencies.run).toHaveBeenNthCalledWith(
       2,
       'npm install -g @tencent-ai/codebuddy-code@latest',
