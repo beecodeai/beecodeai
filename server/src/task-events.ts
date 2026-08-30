@@ -21,7 +21,7 @@ export type TaskEventInput =
       author: Author
       changes: AppliedTaskAgentChange[]
       task: TaskAgentSnapshot
-      endReason?: 'agent_paused' | 'abandon'
+      endReason?: 'agent_paused' | 'abandon' | 'computer_deleted'
     })
   | (Base & {
       type: 'task_closed' | 'task_reopened' | 'task_triggered'
