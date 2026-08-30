@@ -106,13 +106,43 @@ describe('Session state components', () => {
     },
   )
 
-  it('omits the ordinary Task Agent row when agentIds is empty', () => {
+  it('omits the ordinary Task Agent row when the Task has no current members', () => {
     const { container } = render(
       <TaskCard task={{ ...task, agentIds: [] }} isUnread={false} onClick={vi.fn()} />,
     )
 
     expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
     expect(container.querySelector('.task-card-metadata-row')).toBeInTheDocument()
+  })
+
+  it('renders the latest closed Session for a paused Task Agent', () => {
+    useSessionStore.setState({
+      sessionById: {
+        1: {
+          ...session,
+          desiredState: 'ended',
+          desiredReason: 'agent_paused',
+          lastStatus: 'ended',
+          desiredEndedAt: 101,
+        },
+      },
+      latestSessionIdByTaskAgent: { '1:1': 1 },
+      latestSummaryLoadedTaskIds: { 1: true },
+    })
+
+    const { container } = render(
+      <TaskCard
+        task={{ ...task, agentIds: [], pausedAgentIds: [1] }}
+        isUnread={false}
+        onClick={vi.fn()}
+      />,
+    )
+
+    expect(container.querySelector('[data-state="closed"]')).toHaveTextContent('Agent A')
+    expect(container.querySelector('.task-card-agent-row')).toBeInTheDocument()
+    expect(container.querySelector('[aria-hidden="true"]')).toHaveStyle({
+      backgroundColor: '#8e8e93',
+    })
   })
 
   it('omits Session synchronization state before the projection is known', () => {

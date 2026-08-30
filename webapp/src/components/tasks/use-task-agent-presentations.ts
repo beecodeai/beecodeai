@@ -15,7 +15,9 @@ export interface TaskAgentPresentation {
   presentation: SessionPresentation | null
 }
 
-export function useTaskAgentPresentations(task: Pick<TaskConfig, 'id' | 'agentIds'>): {
+export function useTaskAgentPresentations(
+  task: Pick<TaskConfig, 'id' | 'agentIds' | 'pausedAgentIds'>,
+): {
   agents: TaskAgentPresentation[]
   hasRunningAgent: boolean
 } {
@@ -25,7 +27,7 @@ export function useTaskAgentPresentations(task: Pick<TaskConfig, 'id' | 'agentId
   const configuredAgents = useAgentStore((state) => state.agents)
   const agents = useMemo(
     () =>
-      task.agentIds.map((agentId) => {
+      [...task.agentIds, ...task.pausedAgentIds].map((agentId) => {
         const latestId = latestSessionIdByTaskAgent[`${task.id}:${agentId}`]
         const session = latestId ? sessionById[latestId] : undefined
         return {
@@ -46,7 +48,15 @@ export function useTaskAgentPresentations(task: Pick<TaskConfig, 'id' | 'agentId
             : null,
         }
       }),
-    [configuredAgents, computers, latestSessionIdByTaskAgent, sessionById, task.agentIds, task.id],
+    [
+      configuredAgents,
+      computers,
+      latestSessionIdByTaskAgent,
+      sessionById,
+      task.agentIds,
+      task.id,
+      task.pausedAgentIds,
+    ],
   )
 
   return {

@@ -141,6 +141,14 @@ const recurringVisualSession = {
   lastStatus: 'turn_running',
 }
 
+const pausedVisualSession = {
+  ...visualSessions[4],
+  id: 286,
+  taskId: 86,
+  agentId: 108,
+  desiredReason: 'agent_paused',
+}
+
 const gooseMessageEvents = [
   {
     type: 'UserPrompt',
@@ -337,6 +345,18 @@ function regularClosedTask() {
     createdAt: 1,
     updatedAt: 1,
     closedAt: 1,
+  }
+}
+
+function pausedAgentTask() {
+  return {
+    ...regularNoAgentTask(),
+    id: 86,
+    title: '已停用 Agent 的任务',
+    pausedAgentIds: [108],
+    executorAgentId: 108,
+    workflowStage: 'discussing',
+    isPinned: false,
   }
 }
 
@@ -960,6 +980,7 @@ const server = http
             recurringRunningTask(),
             regularNoAgentTask(),
             regularClosedTask(),
+            pausedAgentTask(),
           ],
           params,
         ),
@@ -1168,7 +1189,7 @@ const server = http
             ? params.taskId === 83
               ? [recurringVisualSession]
               : visualSessions
-            : [...visualSessions, recurringVisualSession],
+            : [...visualSessions, recurringVisualSession, pausedVisualSession],
           params,
         ),
       )

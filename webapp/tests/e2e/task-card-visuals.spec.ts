@@ -90,6 +90,10 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(noAgentCard.locator('.task-card-agent-row')).toHaveCount(0)
   await expect(noAgentCard.locator('.task-card-metadata-row')).toContainText(/\d{2}:\d{2}/)
 
+  const pausedAgentCard = page.getByRole('button', { name: '打开任务 已停用 Agent 的任务' })
+  await expect(pausedAgentCard.locator('[data-state="closed"]')).toContainText('Visual Agent 8')
+  await expect(pausedAgentCard.locator('.task-card-agent-row')).toBeVisible()
+
   const closedCard = page.getByRole('button', { name: '打开任务 已完成的历史任务' })
   await expect(closedCard.getByText('完成', { exact: true })).toBeVisible()
   await expect(closedCard.locator('.task-card-agent-row')).toHaveCount(0)
