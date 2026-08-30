@@ -44,7 +44,7 @@ function makeSession(
   }
   const session = new GooseRuntimeSession({
     sessionId: 585616,
-    runtimeSessionId: 'beecodeai-task:1019:goose-session',
+    runtimeSessionId: 'goose-session',
     extSessionId: 'goose-session',
     conn: conn as never,
     proc: proc as never,

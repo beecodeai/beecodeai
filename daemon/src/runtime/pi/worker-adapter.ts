@@ -1,4 +1,3 @@
-import path from 'node:path'
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -28,18 +27,17 @@ interface ProviderMaterial {
 export async function createPiWorkerSession(
   config: ResolvedWorkerConfig,
 ): Promise<PiRuntimeSession> {
-  if (!config.provider || !config.modelId || !config.sessionDir) {
-    throw new Error('Pi Worker start config is missing provider, modelId, or sessionDir')
+  if (!config.provider || !config.modelId) {
+    throw new Error('Pi Worker start config is missing provider or modelId')
   }
 
   const runtimeSessionId = config.runtimeSessionId ?? v7()
   try {
     const sessionManager = config.runtimeSessionId
       ? await openPersistedSession(config, runtimeSessionId)
-      : SessionManager.create(config.workdir, config.sessionDir, { id: runtimeSessionId })
+      : SessionManager.create(config.workdir, undefined, { id: runtimeSessionId })
     const material = resolveProviderMaterial(config.provider, config.providerEnv ?? {})
     const modelRuntime = await ModelRuntime.create({
-      authPath: path.join(config.sessionDir, 'auth.json'),
       modelsPath: null,
       refreshOnCreate: false,
     })
@@ -104,7 +102,7 @@ export async function createPiWorkerSession(
 }
 
 async function openPersistedSession(config: ResolvedWorkerConfig, runtimeSessionId: string) {
-  const sessions = await SessionManager.list(config.workdir, config.sessionDir)
+  const sessions = await SessionManager.list(config.workdir)
   const persisted = sessions.find((session) => session.id === runtimeSessionId)
   if (!persisted) {
     throw new RuntimeWorkerResumeInvalidError(
@@ -112,7 +110,7 @@ async function openPersistedSession(config: ResolvedWorkerConfig, runtimeSession
       `Pi session not found: ${runtimeSessionId}`,
     )
   }
-  return SessionManager.open(persisted.path, config.sessionDir, config.workdir)
+  return SessionManager.open(persisted.path, undefined, config.workdir)
 }
 
 function resolveProviderMaterial(provider: string, env: Record<string, string>): ProviderMaterial {

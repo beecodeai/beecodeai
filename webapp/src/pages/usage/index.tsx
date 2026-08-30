@@ -1,6 +1,8 @@
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Wrench } from 'lucide-react'
 import { type FC, useEffect } from 'react'
+import { useNavigate } from 'react-router'
 import { PageLayout } from '@/components/page-layout'
+import { Button } from '@/components/ui'
 import { useComputerStore } from '@/services/computer-store'
 import { useUsageStore } from '@/services/usage-store'
 import { DailyTrend } from './components/DailyTrend'
@@ -13,6 +15,7 @@ import { combineDailyUsage, formatPercent } from './usage-format'
 import { FirstLoadSkeleton } from './usage-skeleton'
 
 export const UsagePage: FC = () => {
+  const navigate = useNavigate()
   const report = useUsageStore((state) => state.report)
   const days = useUsageStore((state) => state.days)
   const loading = useUsageStore((state) => state.loading)
@@ -36,6 +39,10 @@ export const UsagePage: FC = () => {
       ? source.models.map((model) => ({ ...model, source: source.source }))
       : [],
   )
+  const ccusageUnavailable =
+    report !== null &&
+    report.sources.length > 0 &&
+    report.sources.every((source) => source.status === 'unavailable')
 
   const formatDuration = (durationMs: number): string =>
     durationMs < 1_000 ? `${durationMs}ms` : `${(durationMs / 1_000).toFixed(1)} 秒`
@@ -53,11 +60,14 @@ export const UsagePage: FC = () => {
       <UsageHeader onRefresh={() => void refresh()} />
 
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
-        {computerId && !report && !error && <FirstLoadSkeleton />}
+        {computerId !== 0 && !report && !error && <FirstLoadSkeleton />}
 
-        {!computerId && (
-          <div className="px-6 py-12 text-center text-sm text-muted-foreground">
-            请选择电脑后生成用量报告
+        {computerId === 0 && (
+          <div className="px-6 py-10 text-center">
+            <p className="text-sm font-medium text-foreground">先选择一台电脑</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              选择后会自动读取这台电脑的 Runtime 用量
+            </p>
           </div>
         )}
 
@@ -70,7 +80,24 @@ export const UsagePage: FC = () => {
           </div>
         )}
 
-        {report && (
+        {ccusageUnavailable && (
+          <div className="mx-4 mt-4 rounded-xl border border-border bg-background p-5 text-center shadow-sm">
+            <Wrench size={22} className="mx-auto text-muted-foreground" />
+            <p className="mt-3 text-sm font-semibold text-foreground">ccusage 当前不可用</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              请前往电脑管理安装或升级 ccusage，完成后返回刷新
+            </p>
+            <Button
+              className="mt-4"
+              variant="outline"
+              onClick={() => navigate(`/computers/${computerId}`)}
+            >
+              前往电脑管理
+            </Button>
+          </div>
+        )}
+
+        {report && !ccusageUnavailable && (
           <div className="animate-page-enter space-y-6 pb-6 px-4">
             <div className="text-xs text-muted-foreground">
               {report.since} 至 {report.until} · 用时 {formatDuration(report.durationMs)} ·{' '}

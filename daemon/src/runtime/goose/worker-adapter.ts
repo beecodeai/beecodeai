@@ -8,7 +8,6 @@ import { createGooseConnection, type GooseConnection } from './client-connection
 import { mapGooseProviderEnv } from './config'
 import { GooseRuntimeSession } from './GooseRuntimeSession'
 import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
-import { decodeGooseSessionIdentity, encodeGooseSessionIdentity } from './session-identity'
 
 const MINIMUM_GOOSE_VERSION = [1, 47, 0] as const
 const GOOSE_TOOL_GUIDANCE = `## Goose file tools
@@ -22,7 +21,6 @@ export async function createGooseWorkerSession(
   config: ResolvedWorkerConfig,
 ): Promise<GooseRuntimeSession> {
   if (!config.providerEnv) throw new Error('Goose Worker start config is missing providerEnv')
-  if (!config.sessionDir) throw new Error('Goose Worker start config is missing sessionDir')
   const provider = mapGooseProviderEnv(config.providerEnv)
   const product = await resolveExternalProduct('goose')
   if (!product)
@@ -31,7 +29,7 @@ export async function createGooseWorkerSession(
   const connection = await createGooseConnection(
     {
       ...provider,
-      env: { ...config.runtimeEnv, ...provider.env, GOOSE_PATH_ROOT: config.sessionDir },
+      env: { ...config.runtimeEnv, ...provider.env },
     },
     config.workdir,
     product.executable,
@@ -97,7 +95,7 @@ async function createOrLoadSession(
   config: ResolvedWorkerConfig,
 ): Promise<{ nativeSessionId: string; runtimeSessionId: string }> {
   if (config.runtimeSessionId) {
-    const nativeSessionId = decodeGooseSessionIdentity(config.taskId, config.runtimeSessionId)
+    const nativeSessionId = config.runtimeSessionId
     try {
       await withGooseTimeout(
         connection.conn.loadSession({
@@ -127,7 +125,7 @@ async function createOrLoadSession(
   if (!session.sessionId) throw new Error('GooseRuntime: session/new returned no sessionId')
   return {
     nativeSessionId: session.sessionId,
-    runtimeSessionId: encodeGooseSessionIdentity(config.taskId, session.sessionId),
+    runtimeSessionId: session.sessionId,
   }
 }
 
