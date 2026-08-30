@@ -169,7 +169,7 @@ describe('Memory Pool lifecycle', () => {
     })
   })
 
-  it('lets Agents in the same pool share Agent-managed Memory but not Human-managed Memory', async () => {
+  it('lets Agents share and cross-maintain Agent-managed Memory but not Human-managed Memory', async () => {
     const first = await createAgent('Shared agent one')
     const second = await createAgent('Shared agent two', first.memoryPoolId)
     const third = await createAgent('Separate agent')
@@ -200,10 +200,10 @@ describe('Memory Pool lifecycle', () => {
         await rpc('memory/edit', {
           ...actor(third.id),
           id: memoryId,
-          content: 'foreign update',
+          content: 'cross-pool update',
         })
       ).response.status,
-    ).toBe(400)
+    ).toBe(200)
 
     const humanMemory = await rpc('memory/add', {
       ...human,

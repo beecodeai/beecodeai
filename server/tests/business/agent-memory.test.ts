@@ -601,7 +601,7 @@ describe('Server-owned Agent Memory contract', () => {
     })
   })
 
-  it('rejects blank batch content, duplicate IDs, and cross-Agent IDs with zero partial writes', async () => {
+  it('rejects blank batch content, duplicate IDs, and cross-Agent IDs with zero partial writes and allows cross-pool maintenance', async () => {
     const firstId = await insertMemory({
       content: 'first',
       lastActivatedAt: 100,
@@ -644,11 +644,10 @@ describe('Server-owned Agent Memory contract', () => {
       'InvalidParams',
       'Memory ID 不能重复',
     )
-    expectRpcError(
-      await rpc('memory/forget', { ...agentActor(), ids: [firstId, otherId] }),
-      'InvalidParams',
-      '部分 Memory 不属于当前 Agent 或当前仓库',
-    )
+    // 池隔离限制已移除：Agent 可显式维护任何 Agent-managed Memory（含其他记忆池）
+    expect(
+      (await rpc('memory/forget', { ...agentActor(), ids: [firstId, otherId] })).body,
+    ).toEqual({ affectedMemoryIds: [firstId, otherId] })
 
     expect(
       (await target.one<{ count: number }>('SELECT count(*)::int AS count FROM "memories"'))?.count,
@@ -659,7 +658,7 @@ describe('Server-owned Agent Memory contract', () => {
           'SELECT count(*)::int AS count FROM "memories" WHERE "deletedAt" IS NOT NULL',
         )
       )?.count,
-    ).toBe(0)
+    ).toBe(2)
   })
 
   it('strictly rejects the legacy simplified route shapes', async () => {

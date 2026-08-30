@@ -95,6 +95,48 @@ describe('memory CLI', () => {
       { authorType: 'agent', authorId: 529838, authorTaskId: 1019, id: 2, scope: 'repo' },
     ],
     [
+      ['memory', 'add', '--repo', '7', '--name', '跨仓共享稳定认知', '--content', '共享'],
+      'memory/add',
+      {
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1019,
+        scope: 'repo',
+        repoId: 7,
+        name: '跨仓共享稳定认知',
+        contents: ['共享'],
+      },
+    ],
+    [
+      ['memory', 'add', '--pool', '7', '--name', '显式其他池', '--content', '共享'],
+      'memory/add',
+      {
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1019,
+        scope: 'agent',
+        memoryPoolId: 7,
+        name: '显式其他池',
+        contents: ['共享'],
+      },
+    ],
+    [
+      ['memory', 'edit', '--id', '2', '--scope', 'repo', '--repo', '7'],
+      'memory/edit',
+      { authorType: 'agent', authorId: 529838, authorTaskId: 1019, id: 2, scope: 'repo', repoId: 7 },
+    ],
+    [
+      ['memory', 'edit', '--id', '2', '--pool', '7'],
+      'memory/edit',
+      {
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1019,
+        id: 2,
+        memoryPoolId: 7,
+      },
+    ],
+    [
       ['memory', 'forget', '--id', '1,2', '--id', '3'],
       'memory/forget',
       { authorType: 'agent', authorId: 529838, authorTaskId: 1019, ids: [1, 2, 3] },
