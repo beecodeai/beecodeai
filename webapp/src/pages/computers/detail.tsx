@@ -128,10 +128,13 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   }
 
   return (
-    <div className="flex-1 overflow-auto">
-      {/* 状态卡：这台电脑是谁、在不在 —— 只承载身份事实，不放资源信息 */}
-      <div className="px-4 pt-4">
-        <div className="rounded-2xl bg-background p-4 shadow-sm">
+    <div className="flex-1 overflow-auto bg-muted/70">
+      <div
+        className="space-y-3 px-3 py-3"
+        style={{ paddingBottom: 'calc(var(--safe-area-bottom) + 0.75rem)' }}
+      >
+        {/* 状态卡：这台电脑是谁、在不在 —— 只承载身份事实，不放资源信息 */}
+        <section className="rounded-2xl bg-background p-4 shadow-sm">
           <NameRow
             name={data.computer.name}
             saving={renaming}
@@ -154,43 +157,47 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
           >
             {`版本 ${data.daemonBuildTextValue}`}
           </p>
-        </div>
-      </div>
+        </section>
 
-      <h2 className="px-4 pt-5 pb-1 text-sm font-medium text-muted-foreground">设置</h2>
-      <div className="divide-y divide-border">
-        <button
-          type="button"
-          aria-expanded={installOpen}
-          onClick={() => setInstallOpen((value) => !value)}
-          className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors active:bg-muted/50"
-        >
-          <span className="text-[15px]">安装 / 重新安装</span>
-          <ChevronDown
-            size={16}
-            className={cn(
-              'text-muted-foreground transition-transform',
-              installOpen && 'rotate-180',
-            )}
-          />
-        </button>
-        {installOpen && <InstallPanel computerId={data.computerId} />}
-        <TechInfo computerId={data.computerId} daemonBuildText={data.daemonBuildTextValue} />
-      </div>
+        <section>
+          <h2 className="px-1 pb-1.5 text-sm font-medium text-muted-foreground">设置</h2>
+          <div className="divide-y divide-border rounded-2xl bg-background shadow-sm">
+            <button
+              type="button"
+              aria-expanded={installOpen}
+              onClick={() => setInstallOpen((value) => !value)}
+              className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors active:bg-muted/50"
+            >
+              <span className="text-[15px]">安装 / 重新安装</span>
+              <ChevronDown
+                size={16}
+                className={cn(
+                  'text-muted-foreground transition-transform',
+                  installOpen && 'rotate-180',
+                )}
+              />
+            </button>
+            {installOpen && <InstallPanel computerId={data.computerId} />}
+            <TechInfo computerId={data.computerId} daemonBuildText={data.daemonBuildTextValue} />
+          </div>
+        </section>
 
-      <RuntimeSection
-        runtimeInfos={data.runtimeInfos ?? []}
-        loading={Boolean(data.runtimeLoading)}
-        error={data.runtimeError ?? null}
-        onRetry={data.retryRuntime}
-        onInstall={(runtimeType) => void data.installRuntime(runtimeType)}
-      />
+        <section>
+          <div className="rounded-2xl bg-background shadow-sm">
+            <RuntimeSection
+              runtimeInfos={data.runtimeInfos ?? []}
+              loading={Boolean(data.runtimeLoading)}
+              error={data.runtimeError ?? null}
+              onRetry={data.retryRuntime}
+              onInstall={(runtimeType) => void data.installRuntime(runtimeType)}
+            />
+          </div>
+        </section>
 
-      <div className="px-4 py-4" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         <Button
           variant="outline"
           size="lg"
-          className="w-full text-destructive"
+          className="w-full bg-background text-destructive"
           onClick={() => void removeAndReturnToList()}
         >
           删除电脑
