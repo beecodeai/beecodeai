@@ -92,7 +92,7 @@ describe('Memory Pool pages', () => {
 
   it('shows members and Memory, then renames and merges the source pool', async () => {
     const renamePool = vi.fn().mockResolvedValue({ ...source, name: 'Frontend lessons' })
-    const mergePools = vi.fn().mockResolvedValue(target)
+    const mergePools = vi.fn().mockResolvedValue(source)
     useMemoryPoolStore.setState({
       pools: [source, target],
       loading: false,
