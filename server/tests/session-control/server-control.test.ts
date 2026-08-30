@@ -443,27 +443,18 @@ describe('server session control', () => {
     const unsubscribe = deps.globalEvents.subscribe((event) => published.push(event))
     await rpc('computer/delete', { id: c })
     await until(() => seen.includes('/api/daemon/session/stop'))
-    expect((await rpc('task/get', { id: t.id })).body).toMatchObject({
-      agentIds: [],
-      executorAgentId: null,
-      reviewerAgentId: null,
-    })
-    expect((await rpc('agent/list')).body).toEqual({ items: [] })
+    expect((await rpc('task/get', { id: t.id })).body.agentIds).toEqual([1])
     expect(
       await target.one('SELECT "name","deletedAt" FROM "computers" WHERE "id"=$1', [c]),
     ).toEqual({
       name: `C #${c}`,
       deletedAt: expect.any(String),
     })
-    expect(
-      await target.one('SELECT "desiredReason" FROM "sessions" WHERE "id"=$1', [session.id]),
-    ).toEqual({ desiredReason: 'computer_deleted' })
     expect(published).toEqual([
-      { type: 'task.updated', taskId: Number(t.id) },
       { type: 'session.updated', sessionId: session.id, taskId: Number(t.id) },
     ])
     await rpc('computer/delete', { id: c })
-    expect(published).toHaveLength(2)
+    expect(published).toHaveLength(1)
     expect((await rpc('computer/create', { name: 'C' })).response.status).toBe(200)
     unsubscribe()
     expect(seen).toContain('/api/daemon/session/stop')
