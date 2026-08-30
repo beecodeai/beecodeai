@@ -281,7 +281,7 @@ const merge: RpcHandler = async (ctx, raw) => {
       cliSucceeded: executed.cliSucceeded,
     })
 
-  const content = `Pull request merged: ${ref.canonicalUrl}`
+  const content = `PR/MR 合并成功：[#${ref.number}](${ref.canonicalUrl})`
   const emitted = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {
