@@ -631,10 +631,10 @@ export async function addAgentMemories(
   validateName(input.name)
   for (const content of input.contents) validateContent(content)
   return db.transaction(async (tx) => {
-    await validateMemoryReferences(tx, [input.name, ...input.contents])
     const scope = input.scope ?? 'agent'
     const owner = await mutationOwner(tx, input, scope)
     if (owner.memoryPoolId !== null) await assertExists(tx, 'memoryPools', owner.memoryPoolId, true)
+    await validateMemoryReferences(tx, [input.name, ...input.contents])
     const now = input.now ?? Date.now()
     const inserted = await tx
       .insert(memories)
