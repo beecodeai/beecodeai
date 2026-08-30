@@ -21,6 +21,7 @@ export type TaskEventInput =
       author: Author
       changes: AppliedTaskAgentChange[]
       task: TaskAgentSnapshot
+      endReason?: 'agent_paused' | 'abandon'
     })
   | (Base & {
       type: 'task_closed' | 'task_reopened' | 'task_triggered'
@@ -192,7 +193,7 @@ export async function recordTaskEvent(
     input.type === 'task_closed' || input.type === 'task_reopened'
       ? { endReason: 'task_lifecycle' }
       : input.type === 'agents_updated'
-        ? { endReason: 'agent_paused' }
+        ? { endReason: input.endReason ?? 'agent_paused' }
         : undefined,
     changes,
   )

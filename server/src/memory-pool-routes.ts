@@ -78,7 +78,7 @@ const bind: RpcHandler = async (ctx, raw) => {
     const [agent] = await tx
       .update(agents)
       .set({ memoryPoolId: p.memoryPoolId, updatedAt: stamp() })
-      .where(eq(agents.id, p.agentId))
+      .where(and(eq(agents.id, p.agentId), isNull(agents.deletedAt)))
       .returning()
     return agent ?? objectNotFound('agent', p.agentId)
   })
@@ -88,12 +88,19 @@ const remove: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ ...human, id: IdSchema }).strict(), raw)
   return sql(ctx).transaction(async (tx) => {
     const time = stamp()
+    const [current] = await tx
+      .select()
+      .from(memoryPools)
+      .where(activePoolWhere(p.id))
+      .limit(1)
+      .for('update')
+    if (!current) objectNotFound('memoryPool', p.id)
     const [pool] = await tx
       .update(memoryPools)
-      .set({ deletedAt: time, updatedAt: time })
+      .set({ name: `${current.name} #${current.id}`, deletedAt: time, updatedAt: time })
       .where(activePoolWhere(p.id))
       .returning()
-    if (!pool) objectNotFound('memoryPool', p.id)
+    if (!pool) throw new Error('Memory Pool delete update failed')
     await tx
       .update(agents)
       .set({ memoryPoolId: null, updatedAt: time })
@@ -145,6 +152,7 @@ const merge: RpcHandler = async (ctx, raw) => {
         const [deletedSource] = await tx
           .update(memoryPools)
           .set({
+            name: `${source.name} #${source.id}`,
             mergedIntoPoolId: target.id,
             deletedAt: time,
             updatedAt: time,

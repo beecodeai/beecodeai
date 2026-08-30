@@ -1347,6 +1347,8 @@ describe('CRUD completeness and Task copy protection', () => {
     expect(
       ((await rpc('memory/list', { ...human, scopes: ['agent'] })).body.items as unknown[]).length,
     ).toBe(1)
+    expect((await rpc('agent/delete', { id: agent.body.id })).response.status).toBe(200)
+    expect((await rpc('modelProvider/delete', { id: 1 })).body.deleted).toBe(true)
     const collection = (await rpc('collection/create', { name: 'View', repoIds: [1] })).body
     expect((await rpc('collection/get', { id: collection.id })).body.repoIds).toEqual([1])
     await rpc('collection/update', { id: collection.id, name: 'Renamed' })

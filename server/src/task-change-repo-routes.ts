@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, objectNotFound, parse, type Register, taskRow } from './business-shared.js'
 import {
@@ -125,7 +125,7 @@ async function resetTaskExecution(
       })
       .from(agents)
       .innerJoin(computers, eq(computers.id, agents.computerId))
-      .where(inArray(agents.id, memberIds))
+      .where(and(inArray(agents.id, memberIds), isNull(agents.deletedAt)))
     for (const computer of agentComputers) computerTargets.set(computer.computerId, computer)
   }
   const at = Date.now()

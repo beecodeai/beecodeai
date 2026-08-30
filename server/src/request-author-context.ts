@@ -1,8 +1,8 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, numberArray } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
-import { sessions, tasks } from './db/schema.js'
+import { agents, sessions, tasks } from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { Author } from './task-events.js'
 
@@ -38,7 +38,8 @@ export async function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Prom
   const [session] = await ctx.deps.db.orm
     .select({ taskId: sessions.taskId, agentId: sessions.agentId })
     .from(sessions)
-    .where(eq(sessions.id, context.sessionId))
+    .innerJoin(agents, eq(agents.id, sessions.agentId))
+    .where(and(eq(sessions.id, context.sessionId), isNull(agents.deletedAt)))
     .limit(1)
   if (!session)
     throw new RpcError('SessionNotFound', 'Session not found', { sessionId: context.sessionId })

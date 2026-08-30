@@ -37,7 +37,9 @@ export const computers = pgTable(
   (table) => [
     check('computers_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check('computers_lastReportSeq', sql`${table.lastReportSeq} >= 0`),
-    caseInsensitiveName('idx_computers_name', table.name),
+    uniqueIndex('idx_computers_active_name')
+      .on(sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} IS NULL`),
   ],
 )
 
@@ -104,13 +106,16 @@ export const agents = pgTable(
     runtimeType: text('runtimeType').notNull(),
     builtinModel: text('builtinModel').notNull().default(''),
     order: integer('order'),
+    deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('agents_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check('agents_runtimeType', sql`${table.runtimeType} IN (${runtimeTypesSql})`),
-    caseInsensitiveName('idx_agents_name', table.name),
+    uniqueIndex('idx_agents_active_name')
+      .on(sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} IS NULL`),
     index('idx_agents_computerId').on(table.computerId),
     index('idx_agents_memoryPoolId').on(table.memoryPoolId),
   ],

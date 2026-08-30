@@ -61,7 +61,10 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await page.getByRole('button', { name: '查看详情 Renamed' }).click()
   await page.getByText('技术信息').click()
   await expect(page.getByText('暂不可获取')).toBeVisible()
-  page.on('dialog', (dialog) => dialog.accept())
+  page.on('dialog', async (dialog) => {
+    expect(dialog.message()).toBe('删除这台电脑？这会删除该电脑上的 Agent，并结束未完成 Session。')
+    await dialog.accept()
+  })
   await page.getByRole('button', { name: '删除电脑' }).click()
   // 删除提交成功后 replace 回电脑列表，Back 不再进入已删除详情
   await page.waitForURL(/\/computers$/)

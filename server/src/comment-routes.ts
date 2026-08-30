@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { objectNotFound, parse, type Register } from './business-shared.js'
@@ -125,7 +125,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           })
           .from(agents)
           .innerJoin(computers, eq(computers.id, agents.computerId))
-          .where(inArray(agents.id, mentions.agentIds))
+          .where(and(inArray(agents.id, mentions.agentIds), isNull(agents.deletedAt)))
         const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
         const requested: RequestedTaskAgentChange[] = []
         for (const agentId of mentions.agentIds) {

@@ -1,5 +1,20 @@
-import { and, count, desc, eq, exists, gt, inArray, lt, lte, ne, or, sql } from 'drizzle-orm'
+import {
+  and,
+  count,
+  desc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm'
 import { z } from 'zod'
+import { assertActiveAgentIds } from './active-agents.js'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { IdSchema, objectNotFound, parse, type Register, taskRow } from './business-shared.js'
 import {
@@ -52,6 +67,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     const [repo] = await tx.select().from(repos).where(eq(repos.id, input.repoId)).limit(1)
     if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', input.repoId)
+    if (isRecurring) await assertActiveAgentIds(tx, input.recurringAgentIds ?? [])
     const claimed =
       attachmentIds.length === 0
         ? []
@@ -297,7 +313,7 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
             })
             .from(agents)
             .innerJoin(computers, eq(computers.id, agents.computerId))
-            .where(inArray(agents.id, affectedAgentIds))
+            .where(and(inArray(agents.id, affectedAgentIds), isNull(agents.deletedAt)))
     const byId = new Map(rows.map((row) => [row.id, row]))
     for (const agentId of affectedAgentIds) {
       const agent = byId.get(agentId)

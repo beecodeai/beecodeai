@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { agents, memories, memoryPools, memoryReinforces, repos, tasks } from '../db/schema.js'
 import { RpcError } from '../errors.js'
@@ -96,7 +96,11 @@ async function assertExists(
 ): Promise<void> {
   let rows: { id: number }[]
   if (table === 'agents')
-    rows = await db.select({ id: agents.id }).from(agents).where(eq(agents.id, id)).limit(1)
+    rows = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.id, id), isNull(agents.deletedAt)))
+      .limit(1)
   else if (table === 'memoryPools') {
     const query = db
       .select({ id: memoryPools.id })
@@ -133,7 +137,7 @@ async function agentTaskContext(
   const [agent] = await db
     .select({ memoryPoolId: agents.memoryPoolId })
     .from(agents)
-    .where(eq(agents.id, actor.author_id))
+    .where(and(eq(agents.id, actor.author_id), isNull(agents.deletedAt)))
     .limit(1)
   if (!agent)
     throw new RpcError('ObjectNotFound', `Agent ${actor.author_id} 不存在`, {
@@ -257,7 +261,7 @@ async function projectionOwners(db: Db, input: MemoryProjectionInput) {
         const [agent] = await db
           .select({ memoryPoolId: agents.memoryPoolId })
           .from(agents)
-          .where(eq(agents.id, input.actor.author_id))
+          .where(and(eq(agents.id, input.actor.author_id), isNull(agents.deletedAt)))
           .limit(1)
         if (!agent) throw new RpcError('ObjectNotFound', 'Agent 不存在')
         return {
@@ -279,7 +283,7 @@ async function projectionOwners(db: Db, input: MemoryProjectionInput) {
         await db
           .select({ memoryPoolId: agents.memoryPoolId })
           .from(agents)
-          .where(eq(agents.id, input.actor.author_id))
+          .where(and(eq(agents.id, input.actor.author_id), isNull(agents.deletedAt)))
           .limit(1)
       )[0]?.memoryPoolId
   if (memoryPoolId === undefined) throw new RpcError('ObjectNotFound', 'Agent 不存在')

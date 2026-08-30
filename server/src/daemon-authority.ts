@@ -23,6 +23,11 @@ export async function sessionAuthority(db: ServerOrm, id: number): Promise<Sessi
   if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: id })
   if (!row.computer || !row.task || !row.agent || !row.repo)
     throw new RpcError('InternalError', 'Canonical session relationship is broken')
+  if (row.agent.deletedAt !== null)
+    throw new RpcError('ObjectNotFound', 'Agent not found', {
+      objectType: 'agent',
+      objectId: String(row.agent.id),
+    })
   if (row.computer.deletedAt !== null)
     throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: row.computer.id })
   return row as SessionAuthority

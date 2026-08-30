@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { assertActiveAgentIds } from './active-agents.js'
 import { IdSchema, objectNotFound, parse, type Register } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { tasks } from './db/schema.js'
@@ -192,6 +193,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
             nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
           }
         : null
+      if (recurring) await assertActiveAgentIds(tx, recurring.recurringAgentIds)
       const [task] = await tx
         .update(tasks)
         .set({

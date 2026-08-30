@@ -404,6 +404,100 @@ describe('Memory Pool lifecycle', () => {
         (added.body.affectedMemoryIds as number[])[0],
       ]),
     ).toEqual({ memoryPoolId: agent.memoryPoolId })
+    expect(
+      await target.one('SELECT "name","deletedAt" FROM "agents" WHERE "id"=$1', [agent.id]),
+    ).toEqual({ name: `Disposable agent #${agent.id}`, deletedAt: expect.any(String) })
+    expect((await rpc('agent/list')).body).toEqual({ items: [] })
+    expect((await rpc('agent/get', { id: agent.id })).response.status).toBe(404)
+    expect(
+      (
+        await rpc('agent/create', {
+          name: 'Disposable agent',
+          computerId,
+          memoryPoolId: agent.memoryPoolId,
+          runtimeType: 'claude',
+        })
+      ).response.status,
+    ).toBe(200)
+  })
+
+  it('removes a deleted Agent from current Tasks while retaining closed history', async () => {
+    const agent = await createAgent('Used agent')
+    await rpc('repo/create', {
+      name: 'Agent delete repo',
+      repoType: 'git',
+      gitUrl: 'git@example/agent-delete.git',
+    })
+    const repoId = (await target.one<{ id: number }>('SELECT max("id")::int AS "id" FROM "repos"'))
+      .id
+
+    const historicalTaskId = (await rpc('task/create', { repoId, title: 'Historical Agent task' }))
+      .body.id as number
+    await rpc('task/updateAgents', {
+      id: historicalTaskId,
+      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    })
+    const historicalSession = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',
+      [historicalTaskId, agent.id],
+    )
+    await rpc('task/close', { id: historicalTaskId, permanent: true })
+
+    const currentTaskId = (
+      await rpc('task/create', {
+        repoId,
+        title: 'Current Agent task',
+        isRecurring: true,
+        recurringAgentIds: [agent.id],
+      })
+    ).body.id as number
+    await rpc('task/updateAgents', {
+      id: currentTaskId,
+      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    })
+    const currentSession = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',
+      [currentTaskId, agent.id],
+    )
+    const memory = await rpc('memory/add', {
+      ...human,
+      memoryPoolId: agent.memoryPoolId,
+      name: 'Agent deletion history',
+      contents: ['keep author identity'],
+    })
+    const memoryId = (memory.body.affectedMemoryIds as number[])[0]
+    await target.client.query('UPDATE "memories" SET "createdAgentId"=$1 WHERE "id"=$2', [
+      agent.id,
+      memoryId,
+    ])
+
+    expect((await rpc('agent/delete', { id: agent.id })).response.status).toBe(200)
+    expect((await rpc('task/get', { id: currentTaskId })).body).toMatchObject({
+      agentIds: [],
+      pausedAgentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+      recurringAgentIds: [],
+    })
+    expect((await rpc('task/get', { id: historicalTaskId })).body).toMatchObject({
+      status: 'closed',
+      agentIds: [agent.id],
+      executorAgentId: agent.id,
+      reviewerAgentId: agent.id,
+    })
+    expect(
+      await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
+        currentSession.id,
+      ]),
+    ).toEqual({ desiredState: 'ended', desiredReason: 'abandon' })
+    expect(
+      await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
+        historicalSession.id,
+      ]),
+    ).toEqual({ desiredState: 'ended', desiredReason: 'task_lifecycle' })
+    expect(
+      await target.one('SELECT "createdAgentId" FROM "memories" WHERE "id"=$1', [memoryId]),
+    ).toEqual({ createdAgentId: agent.id })
   })
 
   it('soft-deletes a pool, unbinds its agents and keeps Memory rows for audit', async () => {
@@ -419,7 +513,11 @@ describe('Memory Pool lifecycle', () => {
 
     const deleted = await rpc('memoryPool/delete', { ...human, id: poolId })
     expect(deleted.response.status).toBe(200)
-    expect(deleted.body).toMatchObject({ id: poolId, deletedAt: expect.any(Number) })
+    expect(deleted.body).toMatchObject({
+      id: poolId,
+      name: `Doomed pool agent #${poolId}`,
+      deletedAt: expect.any(Number),
+    })
 
     expect((await rpc('agent/get', { id: agent.id })).body).toMatchObject({
       id: agent.id,
@@ -484,6 +582,7 @@ describe('Memory Pool lifecycle', () => {
     expect(merged.body.sources).toEqual([
       expect.objectContaining({
         id: sourceAgent.memoryPoolId,
+        name: `Merge source #${sourceAgent.memoryPoolId}`,
         mergedIntoPoolId: targetAgent.memoryPoolId,
         deletedAt: expect.any(Number),
       }),

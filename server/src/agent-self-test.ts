@@ -92,7 +92,11 @@ export async function runAgentSelfTest(
   relay = openRelay,
 ) {
   const db = ctx.deps.db.orm
-  const [agent] = await db.select().from(agents).where(eq(agents.id, agentId)).limit(1)
+  const [agent] = await db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.id, agentId), isNull(agents.deletedAt)))
+    .limit(1)
   if (!agent) throw new RpcError('ObjectNotFound', 'Agent not found')
   const [computer] = await db
     .select({ daemonEndpoint: computers.daemonEndpoint })

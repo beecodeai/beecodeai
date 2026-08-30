@@ -260,7 +260,8 @@ export function useComputerDetailData(computerId: number | undefined) {
   const remove = useCallback(async (): Promise<boolean> => {
     if (computerId === undefined) return false
     const requestedComputerId = computerId
-    if (!window.confirm('删除这台电脑？中心删除会结束其未完成 Session。')) return false
+    if (!window.confirm('删除这台电脑？这会删除该电脑上的 Agent，并结束未完成 Session。'))
+      return false
     setMutationError(null)
     try {
       await useComputerStore.getState().deleteComputer(requestedComputerId)
