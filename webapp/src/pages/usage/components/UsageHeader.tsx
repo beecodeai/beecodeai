@@ -47,6 +47,7 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
 
   const isGenerating = loading || (!!computerId && ccusageStatus?.available && !report && !error)
   const effectiveDays = pendingDays ?? days
+  const ccusageVersion = ccusageStatus?.version?.replace(/^ccusage\s+v?/i, '')
 
   useEffect(() => {
     if (computers.length === 0) void fetchComputers()
@@ -130,7 +131,7 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
                 <span className={ccusageStatus.error ? 'text-destructive' : undefined}>
                   {ccusageStatus.error
                     ? `升级失败：${ccusageStatus.error}`
-                    : `ccusage ${ccusageStatus.version ? `v${ccusageStatus.version}` : ''} · 用量提取`}
+                    : `ccusage ${ccusageVersion ? `v${ccusageVersion}` : ''} · 用量提取`}
                 </span>
                 <Button
                   size="sm"
