@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
+import { softDeleteAgents } from './agent-deletion.js'
 import {
   assertComputer,
   sql as db,
@@ -12,7 +13,7 @@ import {
 import { recordSessionChange } from './committed-changes.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonRegistrationSchema, registerDaemon } from './computer-registration.js'
-import { computers, sessions } from './db/schema.js'
+import { agents, computers, sessions } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -75,7 +76,7 @@ const computerRename: RpcHandler = async (ctx, raw) => {
     const [updated] = await db(ctx)
       .update(computers)
       .set({ name: p.name, updatedAt: now() })
-      .where(eq(computers.id, p.id))
+      .where(and(eq(computers.id, p.id), isNull(computers.deletedAt)))
       .returning()
     if (!updated) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
     return computerResponse(updated)
@@ -111,8 +112,19 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       .limit(1)
     if (!computer)
       throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-    if (computer.deletedAt !== null) return { sessionIds: [], endpoint: null }
+    if (computer.deletedAt !== null) return { sessionIds: [], taskIds: [], endpoint: null }
     const at = now()
+    const computerAgents = await tx
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.computerId, p.id), isNull(agents.deletedAt)))
+    const deletedAgents = await softDeleteAgents(
+      tx,
+      computerAgents.map((agent) => agent.id),
+      at,
+      changes,
+      'computer_deleted',
+    )
     const ended = await tx
       .update(sessions)
       .set({
@@ -124,12 +136,19 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       .where(and(eq(sessions.computerId, p.id), eq(sessions.desiredState, 'active')))
       .returning()
     for (const session of ended) recordSessionChange(changes, 'updated', session)
-    await tx.update(computers).set({ deletedAt: at, updatedAt: at }).where(eq(computers.id, p.id))
+    await tx
+      .update(computers)
+      .set({ name: `${computer.name} #${computer.id}`, deletedAt: at, updatedAt: at })
+      .where(eq(computers.id, p.id))
     return {
-      sessionIds: ended.map((session) => session.id),
+      sessionIds: [
+        ...new Set([...deletedAgents.sessionIds, ...ended.map((session) => session.id)]),
+      ],
+      taskIds: deletedAgents.taskIds,
       endpoint: computer.daemonEndpoint,
     }
   })
+  for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
   for (const sessionId of result.sessionIds)
     ctx.deps.coordinator.enqueueSession(sessionId, result.endpoint ?? undefined)
   return { deleted: true }

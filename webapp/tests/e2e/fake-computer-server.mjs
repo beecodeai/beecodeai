@@ -854,6 +854,7 @@ const server = http
     }
     if (req.url === '/api/computer/delete') {
       computer = { ...computer, deletedAt: Date.now() }
+      agents = agents.filter((agent) => agent.computerId !== params.id)
       return send(res, 200, { deleted: true })
     }
 
@@ -1290,6 +1291,7 @@ const server = http
       const created = {
         id: 101,
         computerId: params.computerId,
+        memoryPoolId: null,
         name: params.name,
         providerId: params.providerId ?? null,
         builtinModel: params.builtinModel ?? null,

@@ -59,9 +59,19 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   // 回到详情页执行删除
   await page.getByRole('button', { name: '返回' }).click()
   await page.getByRole('button', { name: '查看详情 Renamed' }).click()
+  await page.request.post(`${serverUrl}/api/agent/create`, {
+    data: { name: 'Delete impact Agent', computerId: 1, runtimeType: 'claude' },
+  })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Renamed' })).toBeVisible()
   await page.getByText('技术信息').click()
   await expect(page.getByText('暂不可获取')).toBeVisible()
-  page.on('dialog', (dialog) => dialog.accept())
+  page.on('dialog', async (dialog) => {
+    expect(dialog.message()).toBe(
+      '删除这台电脑？将结束未完成 Session，并删除这台电脑上的 1 个 Agent。历史记录和记忆池会保留；如需保留 Agent 配置，请先复制到其他电脑。',
+    )
+    await dialog.accept()
+  })
   await page.getByRole('button', { name: '删除电脑' }).click()
   // 删除提交成功后 replace 回电脑列表，Back 不再进入已删除详情
   await page.waitForURL(/\/computers$/)

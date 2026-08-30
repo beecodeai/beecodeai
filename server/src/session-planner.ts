@@ -109,7 +109,7 @@ export async function planSessionTargetInTransaction(
     const [agent] = await tx
       .select({ computerId: agents.computerId })
       .from(agents)
-      .where(eq(agents.id, agentId))
+      .where(and(eq(agents.id, agentId), isNull(agents.deletedAt)))
     if (!agent) throw new Error('AgentNotFound')
     const [created] = await tx
       .insert(sessions)

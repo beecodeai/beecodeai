@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { repos, sessions, tasks } from '../../src/db/schema.js'
+import { agents, repos, sessions, tasks } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -238,6 +238,14 @@ describe('search management API', () => {
   })
 
   it('denies Agent search management operations', async () => {
+    await target.database.orm.insert(agents).values({
+      id: 9,
+      computerId: 1,
+      name: 'Search Agent',
+      runtimeType: 'claude',
+      createdAt: 1,
+      updatedAt: 1,
+    })
     await target.database.orm.insert(tasks).values({
       id: 3,
       repoId: 1,

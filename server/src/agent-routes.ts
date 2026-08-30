@@ -1,5 +1,6 @@
-import { and, arrayContains, asc, eq, isNull, or } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
+import { softDeleteAgents } from './agent-deletion.js'
 import {
   assertComputer,
   sql as db,
@@ -11,7 +12,7 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
-import { agents, memories, memoryPools, sessions, tasks } from './db/schema.js'
+import { agents, memoryPools } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
@@ -19,7 +20,11 @@ import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
 const NullableIdSchema = IdSchema.nullable()
 
 async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
-  const [row] = await orm.select().from(agents).where(eq(agents.id, id)).limit(1)
+  const [row] = await orm
+    .select()
+    .from(agents)
+    .where(and(eq(agents.id, id), isNull(agents.deletedAt)))
+    .limit(1)
   return row
 }
 
@@ -89,6 +94,7 @@ const agentList: RpcHandler = async (ctx, raw) => {
   const rows = await db(ctx)
     .select()
     .from(agents)
+    .where(isNull(agents.deletedAt))
     .orderBy(isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id))
   return {
     items: rows,
@@ -152,35 +158,13 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
 
 const agentDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  const orm = db(ctx)
-  if (!(await ordinaryAgent(orm, p.id))) objectNotFound('agent', p.id)
-  const [taskUse, sessionUse, memoryUse] = await Promise.all([
-    orm
-      .select({ id: tasks.id })
-      .from(tasks)
-      .where(
-        or(
-          arrayContains(tasks.agentIds, [p.id]),
-          arrayContains(tasks.pausedAgentIds, [p.id]),
-          eq(tasks.executorAgentId, p.id),
-          eq(tasks.reviewerAgentId, p.id),
-          arrayContains(tasks.recurringAgentIds, [p.id]),
-        ),
-      )
-      .limit(1),
-    orm.select({ id: sessions.id }).from(sessions).where(eq(sessions.agentId, p.id)).limit(1),
-    orm
-      .select({ id: memories.id })
-      .from(memories)
-      .where(eq(memories.createdAgentId, p.id))
-      .limit(1),
-  ])
-  if (taskUse.length || sessionUse.length || memoryUse.length)
-    throw new RpcError('ObjectInUse', 'Agent is in use', {
-      objectType: 'agent',
-      objectId: p.id,
-    })
-  await orm.delete(agents).where(eq(agents.id, p.id))
+  const result = await ctx.deps.committedChanges.transaction(db(ctx), async (tx, changes) => {
+    const deleted = await softDeleteAgents(tx, [p.id], now(), changes)
+    if (deleted.agentIds.length === 0) objectNotFound('agent', p.id)
+    return deleted
+  })
+  for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
+  for (const sessionId of result.sessionIds) ctx.deps.coordinator.enqueueSession(sessionId)
   return { deleted: true }
 }
 

@@ -13,6 +13,7 @@ import type { Computer } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { isSdkError } from '@/lib/sdk'
 import { getClient, onStatus } from '@/services/agent-client'
+import { useAgentStore } from '@/services/agent-store'
 import { type ComputerHealthEntry, useComputerStore } from '@/services/computer-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
@@ -81,6 +82,11 @@ export interface ComputerDetailData {
 }
 
 export function useComputerDetailData(computerId: number | undefined) {
+  const affectedAgentCount = useAgentStore((state) =>
+    computerId === undefined
+      ? 0
+      : state.agents.filter((agent) => agent.computerId === computerId).length,
+  )
   const existing = useComputerStore((state) =>
     computerId === undefined ? undefined : state.computers.find((item) => item.id === computerId),
   )
@@ -260,7 +266,12 @@ export function useComputerDetailData(computerId: number | undefined) {
   const remove = useCallback(async (): Promise<boolean> => {
     if (computerId === undefined) return false
     const requestedComputerId = computerId
-    if (!window.confirm('删除这台电脑？中心删除会结束其未完成 Session。')) return false
+    if (
+      !window.confirm(
+        `删除这台电脑？将结束未完成 Session，并删除这台电脑上的 ${affectedAgentCount} 个 Agent。历史记录和记忆池会保留；如需保留 Agent 配置，请先复制到其他电脑。`,
+      )
+    )
+      return false
     setMutationError(null)
     try {
       await useComputerStore.getState().deleteComputer(requestedComputerId)
@@ -284,7 +295,7 @@ export function useComputerDetailData(computerId: number | undefined) {
       }
       return false
     }
-  }, [computerId, loadCentral])
+  }, [affectedAgentCount, computerId, loadCentral])
 
   const closeSession = useCallback(
     async (sessionId: number) => {

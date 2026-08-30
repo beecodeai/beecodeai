@@ -58,6 +58,7 @@ vi.mock('@/services/agent-client', () => ({
 import { ComputerDetail } from '@/pages/computers/detail'
 import { ComputersList } from '@/pages/computers/list'
 import { ComputerResourcesPage } from '@/pages/computers/resources'
+import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 
 let navigateRef: ((to: string, options?: { replace?: boolean }) => void) | null = null
@@ -86,6 +87,38 @@ function renderAt(initialEntry: string) {
 describe('Computer pages', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useAgentStore.setState({
+      agents: [
+        {
+          id: 11,
+          computerId: 1,
+          memoryPoolId: 21,
+          name: 'Agent A',
+          providerId: null,
+          builtinModel: '',
+          description: '',
+          runtimeType: 'claude',
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 12,
+          computerId: 1,
+          memoryPoolId: 22,
+          name: 'Agent B',
+          providerId: null,
+          builtinModel: '',
+          description: '',
+          runtimeType: 'codex',
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      loading: false,
+      error: null,
+    })
     useComputerStore.getState().reset()
     useComputerStore.setState({ computers: [computer] })
     api.get.mockResolvedValue(computer)
@@ -132,11 +165,14 @@ describe('Computer pages', () => {
   })
 
   it('keeps the detail page with an error when deletion fails, and returns to the list once the Server confirms it', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     api.delete.mockRejectedValueOnce(new Error('delete failed'))
     renderAt('/computers/1')
     await screen.findByText('运行正常')
     fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
+    expect(confirm).toHaveBeenCalledWith(
+      '删除这台电脑？将结束未完成 Session，并删除这台电脑上的 2 个 Agent。历史记录和记忆池会保留；如需保留 Agent 配置，请先复制到其他电脑。',
+    )
     // 未知异常只显示上下文中文兜底，原始英文错误不上主界面
     expect(await screen.findByText('删除失败')).toBeInTheDocument()
     expect(screen.queryByText(/delete failed/)).not.toBeInTheDocument()

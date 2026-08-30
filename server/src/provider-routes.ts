@@ -1,4 +1,4 @@
-import { asc, eq, isNull } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   getRow as get,
@@ -112,7 +112,7 @@ const providerDelete: RpcHandler = async (ctx, raw) => {
   const [used] = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(eq(agents.providerId, p.id))
+    .where(and(eq(agents.providerId, p.id), isNull(agents.deletedAt)))
     .limit(1)
   if (used) throw new RpcError('ObjectInUse', 'Provider is in use')
   await db.delete(modelProviders).where(eq(modelProviders.id, p.id))
