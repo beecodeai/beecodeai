@@ -236,7 +236,7 @@ async function validateMemoryReferences(
       `mention://workfile/${ref} 不允许引用（workfile 是临时文件，${MEMORY_REFERENCE_SCOPE}）`,
     )
   for (const url of unknownMentionUrls)
-    problems.push(`${url} 不是有效的引用类型（${MEMORY_REFERENCE_SCOPE}）`)
+    problems.push(`${url} 不是有效的 Memory 引用（${MEMORY_REFERENCE_SCOPE}）`)
   if (problems.length > 0)
     throw new RpcError('InvalidParams', `Memory 引用无效：${problems.join('；')}`)
 

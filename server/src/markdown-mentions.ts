@@ -11,15 +11,7 @@ export interface ExtractedMentions {
   unknownMentionUrls: string[]
 }
 
-export const KNOWN_MENTION_HOSTS = [
-  'agent',
-  'task',
-  'credential',
-  'repo',
-  'memory',
-  'attachment',
-  'workfile',
-] as const
+// 已知引用类型共七种：agent、task、credential、repo、memory、attachment、workfile
 
 function parseMentionId(id: string): number | undefined {
   if (!/^[1-9]\d*$/.test(id)) return undefined
@@ -79,8 +71,8 @@ function collectMentions(into: ReturnType<typeof emptyMentions>, content: string
     else if (host === 'memory' && numericId !== undefined) into.memoryIds.add(numericId)
     else if (host === 'attachment') into.attachmentRefs.add(id)
     else if (host === 'workfile') into.workfileRefs.add(id)
-    else if (!KNOWN_MENTION_HOSTS.includes(host as (typeof KNOWN_MENTION_HOSTS)[number]))
-      into.unknownMentionUrls.add(url.href)
+    // 已知类型但 ID 格式非法、或未知类型：都收进 unknown，由消费方决定是否拒绝
+    else into.unknownMentionUrls.add(url.href)
   })
 }
 
