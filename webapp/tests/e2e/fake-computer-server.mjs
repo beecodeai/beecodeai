@@ -106,6 +106,8 @@ const runtimeInfo = {
       deliveryLevel: 'required',
       registered: true,
       availability: 'available',
+      installable: true,
+      installing: false,
       version: 'test',
     },
   ],

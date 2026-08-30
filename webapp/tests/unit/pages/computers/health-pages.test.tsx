@@ -197,6 +197,8 @@ describe('Computer health pages', () => {
           execution: 'externalProduct',
           registered: true,
           availability: 'available',
+          installable: true,
+          installing: false,
           version: '1.2.3',
         },
       ],

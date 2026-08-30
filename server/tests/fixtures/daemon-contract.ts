@@ -10,6 +10,13 @@ export interface DaemonContractFixture {
 const session = { sessionId: 'session_a' }
 export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   {
+    method: 'runtime/install',
+    validRequest: { runtimeType: 'claude' },
+    invalidRequest: {},
+    validResponse: { installing: true },
+    invalidResponse: null,
+  },
+  {
     method: 'pullRequest/view',
     validRequest: { ...session, url: 'https://github.com/a/b/pull/1' },
     invalidRequest: { url: 'https://github.com/a/b/pull/1' },
@@ -49,6 +56,20 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     validRequest: { runtimeType: 'claude' },
     invalidRequest: {},
     validResponse: {},
+    invalidResponse: null,
+  },
+  {
+    method: 'usage/ccusageInstall',
+    validRequest: {},
+    invalidRequest: { cached: true },
+    validResponse: { installing: true },
+    invalidResponse: null,
+  },
+  {
+    method: 'usage/ccusageStatus',
+    validRequest: {},
+    invalidRequest: { cached: true },
+    validResponse: { installable: true, available: false, installing: false },
     invalidResponse: null,
   },
   {

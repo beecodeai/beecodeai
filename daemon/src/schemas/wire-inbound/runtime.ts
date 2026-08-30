@@ -11,4 +11,9 @@ export const RuntimeListModelsParamsSchema = z
   .strict()
 
 export const RuntimeInfoParamsSchema = z.object({}).strict()
+export const RuntimeInstallParamsSchema = z
+  .object({
+    runtimeType: z.enum(RUNTIME_TYPES),
+  })
+  .strict()
 export type RuntimeListModelsParams = z.infer<typeof RuntimeListModelsParamsSchema>

@@ -8,6 +8,7 @@ interface RuntimeInfoState {
   loadingByComputerId: Record<number, boolean>
   errorByComputerId: Record<number, string | null>
   fetchRuntimeInfos(computerId: number, options?: { force?: boolean }): Promise<void>
+  markInstalling(computerId: number, runtimeType: string): void
   reset(): void
 }
 
@@ -87,6 +88,16 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
 
     inFlight.set(computerId, request)
     return request
+  },
+  markInstalling(computerId, runtimeType) {
+    set((state) => ({
+      itemsByComputerId: {
+        ...state.itemsByComputerId,
+        [computerId]: (state.itemsByComputerId[computerId] ?? []).map((item) =>
+          item.type === runtimeType ? { ...item, installing: true, error: undefined } : item,
+        ),
+      },
+    }))
   },
   reset() {
     connectionGeneration += 1

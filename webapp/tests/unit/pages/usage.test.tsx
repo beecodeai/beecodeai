@@ -1,17 +1,32 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const generate = vi.fn()
+const ccusageStatus = vi.fn()
+const ccusageInstall = vi.fn()
 const listComputers = vi.fn()
 
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ usage: { generate }, computer: { list: listComputers } }),
+  getClient: () => ({
+    usage: { generate, ccusageStatus, ccusageInstall },
+    computer: { list: listComputers },
+  }),
 }))
 
 import { UsagePage } from '@/pages/usage'
 import { useComputerStore } from '@/services/computer-store'
 import { useUsageStore } from '@/services/usage-store'
+
+beforeEach(() => {
+  ccusageStatus.mockReset().mockResolvedValue({
+    installable: true,
+    available: true,
+    version: '20.0.20',
+    installing: false,
+  })
+  ccusageInstall.mockReset().mockResolvedValue({ installing: true })
+})
 
 afterEach(() => {
   generate.mockReset()
@@ -21,6 +36,38 @@ afterEach(() => {
 })
 
 describe('UsagePage', () => {
+  it('installs ccusage in place instead of attempting a report', async () => {
+    ccusageStatus.mockResolvedValue({
+      installable: true,
+      available: false,
+      installing: false,
+    })
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          name: 'Workstation',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    act(() => useUsageStore.getState().selectComputer(1))
+
+    render(
+      <MemoryRouter>
+        <UsagePage />
+      </MemoryRouter>,
+    )
+
+    const install = await screen.findByRole('button', { name: '安装 ccusage' })
+    expect(generate).not.toHaveBeenCalled()
+    await act(async () => install.click())
+    expect(ccusageInstall).toHaveBeenCalledWith({ computerId: 1 })
+    expect(screen.getByText('正在安装 ccusage…')).toBeInTheDocument()
+  })
+
   it('starts the first report automatically and shows a loading state', async () => {
     useComputerStore.setState({
       computers: [
@@ -77,54 +124,6 @@ describe('UsagePage', () => {
     expect(screen.queryByText('北京时间 · 读取所选电脑的 Runtime 用量日志')).not.toBeInTheDocument()
     expect(screen.queryByText('0')).not.toBeInTheDocument()
     expect(generate).not.toHaveBeenCalled()
-  })
-
-  it('collapses an unavailable ccusage report into one page-level action', async () => {
-    useComputerStore.setState({
-      computers: [
-        {
-          id: 4,
-          name: 'backup-host',
-          deletedAt: null,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ],
-    })
-    act(() => useUsageStore.getState().selectComputer(4))
-    generate.mockResolvedValue({
-      generatedAt: Date.now(),
-      durationMs: 2,
-      since: '2026-08-24',
-      until: '2026-08-30',
-      timezone: 'Asia/Shanghai',
-      ccusageVersion: 'external',
-      sources: ['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi'].map((source) => ({
-        source,
-        status: 'unavailable',
-      })),
-      taskUsage: [],
-      attribution: {
-        matchedSessions: 0,
-        totalSessions: 0,
-        matchedTokens: 0,
-        totalSessionTokens: 0,
-        sessionTokenCoverage: null,
-      },
-    })
-
-    await act(async () => {
-      render(
-        <MemoryRouter>
-          <UsagePage />
-        </MemoryRouter>,
-      )
-    })
-
-    expect(await screen.findByText('ccusage 当前不可用')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '前往电脑管理' })).toBeInTheDocument()
-    expect(screen.queryByText('各 Runtime 用量')).not.toBeInTheDocument()
-    expect(screen.queryAllByText('该 Runtime 的用量来源不可用')).toHaveLength(0)
   })
 
   it('shows pending state when switching day range', async () => {

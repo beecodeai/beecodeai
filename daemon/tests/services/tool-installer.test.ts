@@ -1,0 +1,152 @@
+import { describe, expect, it, vi } from 'vitest'
+import { ToolInstaller, type ToolInstallerDependencies } from '../../src/services/tool-installer'
+
+function createDependencies(
+  overrides: Partial<ToolInstallerDependencies> = {},
+): ToolInstallerDependencies {
+  const versions = new Map<string, string | undefined>([
+    ['node', 'v24.0.0'],
+    ['npm', '11.0.0'],
+  ])
+  return {
+    platform: 'linux',
+    arch: 'x64',
+    run: vi.fn(async (command: string) => {
+      if (command.includes('codebuddy')) versions.set('codebuddy', '2.1.0')
+      if (command.includes('ccusage')) versions.set('ccusage', '20.0.0')
+      if (command.includes('claude.ai')) versions.set('claude', '2.1.0')
+      if (command.includes('nvm install 24')) {
+        versions.set('node', 'v24.0.0')
+        versions.set('npm', '11.0.0')
+      }
+    }),
+    getEnvironment: vi.fn(async () => ({ PATH: '/usr/bin' })),
+    clearEnvironment: vi.fn(),
+    resolveVersion: vi.fn(async (command: string) => versions.get(command)),
+    ...overrides,
+  }
+}
+
+async function waitForInstall(
+  installer: ToolInstaller,
+  toolId: 'claude' | 'codebuddy',
+): Promise<void> {
+  await vi.waitFor(() => expect(installer.getState(toolId).installing).toBe(false))
+}
+
+describe('ToolInstaller', () => {
+  it('returns immediately and verifies the installed executable version', async () => {
+    const dependencies = createDependencies()
+    const installer = new ToolInstaller(dependencies)
+
+    expect(installer.install('claude')).toEqual({ installing: true })
+    await waitForInstall(installer, 'claude')
+
+    expect(installer.getState('claude')).toEqual({ installing: false })
+    expect(dependencies.clearEnvironment).toHaveBeenCalled()
+    expect(dependencies.resolveVersion).toHaveBeenCalledWith('claude', { PATH: '/usr/bin' })
+  })
+
+  it('keeps one global install and makes the same tool idempotent', async () => {
+    let finish: (() => void) | undefined
+    const dependencies = createDependencies({
+      run: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve
+          }),
+      ),
+    })
+    const installer = new ToolInstaller(dependencies)
+
+    expect(installer.install('claude')).toEqual({ installing: true })
+    expect(installer.install('claude')).toEqual({ installing: true })
+    expect(() => installer.install('codebuddy')).toThrowError(
+      expect.objectContaining({ code: 'ToolBusy' }),
+    )
+
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    finish?.()
+    await waitForInstall(installer, 'claude')
+  })
+
+  it('installs Node before an npm tool only when node or npm is missing', async () => {
+    const resolveVersion = vi
+      .fn<NonNullable<ToolInstallerDependencies['resolveVersion']>>()
+      .mockImplementation(async (command) =>
+        command === 'node' || command === 'npm'
+          ? undefined
+          : command === 'codebuddy'
+            ? '2.1.0'
+            : undefined,
+      )
+    let nodeInstalled = false
+    resolveVersion.mockImplementation(async (command) => {
+      if (command === 'node' || command === 'npm') return nodeInstalled ? 'installed' : undefined
+      return command === 'codebuddy' ? '2.1.0' : undefined
+    })
+    const dependencies = createDependencies({
+      resolveVersion,
+      run: vi.fn(async (command) => {
+        if (command.includes('nvm install 24')) nodeInstalled = true
+      }),
+    })
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('codebuddy')
+    await waitForInstall(installer, 'codebuddy')
+
+    expect(dependencies.run).toHaveBeenCalledTimes(2)
+    expect(dependencies.run).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('nvm install 24'),
+      expect.any(Object),
+      'Node.js install',
+    )
+    expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).toContain('. "$NVM_DIR/nvm.sh"')
+    expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).not.toContain('PROFILE=')
+    expect(dependencies.run).toHaveBeenNthCalledWith(
+      2,
+      'npm install -g @tencent-ai/codebuddy-code@latest',
+      expect.any(Object),
+      'codebuddy install',
+    )
+  })
+
+  it('does not replace an existing Node installation', async () => {
+    const dependencies = createDependencies()
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('codebuddy')
+    await waitForInstall(installer, 'codebuddy')
+
+    expect(dependencies.run).toHaveBeenCalledTimes(1)
+    expect(dependencies.run).toHaveBeenCalledWith(
+      'npm install -g @tencent-ai/codebuddy-code@latest',
+      expect.any(Object),
+      'codebuddy install',
+    )
+  })
+
+  it('reports command success without a discoverable executable as an install error', async () => {
+    const dependencies = createDependencies({ resolveVersion: vi.fn(async () => undefined) })
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('claude')
+    await waitForInstall(installer, 'claude')
+
+    expect(installer.getState('claude')).toEqual({
+      installing: false,
+      error: '安装完成，但未发现命令',
+    })
+  })
+
+  it('marks the unsupported Windows ARM64 tools as non-installable', async () => {
+    const installer = new ToolInstaller(createDependencies({ platform: 'win32', arch: 'arm64' }))
+
+    await expect(installer.status('goose')).resolves.toMatchObject({ installable: false })
+    expect(() => installer.install('goose')).toThrowError(
+      expect.objectContaining({ code: 'ToolUnsupported' }),
+    )
+  })
+})

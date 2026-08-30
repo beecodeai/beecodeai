@@ -3,9 +3,20 @@ import { type DrizzleDb, getDatabase } from '../db/database'
 import { listUsageSessionBindings } from '../db/session-checkpoints'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
-import { UsageGenerateParamsSchema } from '../schemas/wire-inbound/usage'
-import { type UsageReportOut, UsageReportSchema } from '../schemas/wire-outbound/usage'
+import {
+  CcusageInstallParamsSchema,
+  CcusageStatusParamsSchema,
+  UsageGenerateParamsSchema,
+} from '../schemas/wire-inbound/usage'
+import type { ToolInstallResponse } from '../schemas/wire-outbound/runtime'
+import {
+  type CcusageStatusOut,
+  CcusageStatusSchema,
+  type UsageReportOut,
+  UsageReportSchema,
+} from '../schemas/wire-outbound/usage'
 import { CCUSAGE_SOURCES, CCUSAGE_VERSION, createCcusageRunner } from '../services/ccusage-runner'
+import { getToolInstaller } from '../services/tool-installer'
 import {
   type GenerateUsageDependencies,
   type GenerateUsageParams,
@@ -64,3 +75,19 @@ export const handleUsageGenerate = createUsageGenerateHandler({
   generateReport: generateUsageReport,
   runCommand: createCcusageRunner(),
 })
+
+export const handleCcusageStatus: RpcHandler<Record<string, unknown>, CcusageStatusOut> = async (
+  _ctx,
+  rawParams,
+) => {
+  parseInbound('daemon/usage/ccusageStatus', CcusageStatusParamsSchema, rawParams)
+  return CcusageStatusSchema.parse(await getToolInstaller().status('ccusage'))
+}
+
+export const handleCcusageInstall: RpcHandler<
+  Record<string, unknown>,
+  ToolInstallResponse
+> = async (_ctx, rawParams) => {
+  parseInbound('daemon/usage/ccusageInstall', CcusageInstallParamsSchema, rawParams)
+  return getToolInstaller().install('ccusage')
+}

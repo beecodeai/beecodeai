@@ -35,6 +35,8 @@ export const ErrorCode = {
   PermissionDenied: 'PermissionDenied',
   InvalidWorkflowTransition: 'InvalidWorkflowTransition',
   SearchUnavailable: 'SearchUnavailable',
+  ToolBusy: 'ToolBusy',
+  ToolUnsupported: 'ToolUnsupported',
 } as const
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export class RpcError extends Error {
@@ -84,5 +86,7 @@ export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
     RunAlreadyActive: 409,
     InvalidWorkflowTransition: 409,
     SearchUnavailable: 503,
+    ToolBusy: 409,
+    ToolUnsupported: 400,
   }[code]
 }

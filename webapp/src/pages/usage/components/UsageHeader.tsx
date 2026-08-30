@@ -25,6 +25,9 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
   const loading = useUsageStore((state) => state.loading)
   const report = useUsageStore((state) => state.report)
   const error = useUsageStore((state) => state.error)
+  const ccusageStatus = useUsageStore((state) => state.ccusageStatus)
+  const ccusageLoading = useUsageStore((state) => state.ccusageLoading)
+  const installCcusage = useUsageStore((state) => state.installCcusage)
 
   const selectedComputer = computers.find((computer) => computer.id === computerId)
   const selectedHealth = computerId ? healthByComputerId[computerId] : null
@@ -42,8 +45,9 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
     }
   })
 
-  const isGenerating = loading || (!!computerId && !report && !error)
+  const isGenerating = loading || (!!computerId && ccusageStatus?.available && !report && !error)
   const effectiveDays = pendingDays ?? days
+  const ccusageVersion = ccusageStatus?.version?.replace(/^ccusage\s+v?/i, '')
 
   useEffect(() => {
     if (computers.length === 0) void fetchComputers()
@@ -61,7 +65,12 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
         backButton="/home?tab=profile"
         rightAction={
           computerId !== 0 ? (
-            <Button size="sm" variant="ghost" disabled={isGenerating} onClick={onRefresh}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={isGenerating || !ccusageStatus?.available}
+              onClick={onRefresh}
+            >
               {isGenerating ? (
                 <Loader2 size={15} className="mr-1.5 animate-spin" />
               ) : (
@@ -104,7 +113,7 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
                 <button
                   key={option}
                   type="button"
-                  disabled={loading}
+                  disabled={loading || !ccusageStatus?.available || ccusageStatus.installing}
                   onClick={() => handleDaySelect(option)}
                   className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
                     effectiveDays === option
@@ -116,6 +125,30 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
                 </button>
               ))}
             </div>
+
+            {ccusageStatus?.available && (
+              <div className="flex items-center justify-between gap-3 border-t border-border pt-3 text-xs text-muted-foreground">
+                <span className={ccusageStatus.error ? 'text-destructive' : undefined}>
+                  {ccusageStatus.error
+                    ? `升级失败：${ccusageStatus.error}`
+                    : `ccusage ${ccusageVersion ? `v${ccusageVersion}` : ''} · 用量提取`}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={ccusageStatus.installing || ccusageLoading}
+                  onClick={() => void installCcusage()}
+                >
+                  {ccusageStatus.installing ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : ccusageStatus.error ? (
+                    '重试'
+                  ) : (
+                    '升级'
+                  )}
+                </Button>
+              </div>
+            )}
 
             {pendingDays && (
               <p className="text-center text-xs text-primary">正在生成 {pendingDays} 天报告…</p>

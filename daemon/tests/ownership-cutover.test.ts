@@ -17,6 +17,7 @@ daemon/heavy/stop
 daemon/pullRequest/merge
 daemon/pullRequest/status
 daemon/pullRequest/view
+daemon/runtime/install
 daemon/runtime/models
 daemon/runtime/resource
 daemon/runtime/runtimeInfo
@@ -37,6 +38,8 @@ daemon/session/messagesStream
 daemon/session/status
 daemon/session/stop
 daemon/task/cleanup
+daemon/usage/ccusageInstall
+daemon/usage/ccusageStatus
 daemon/workfile/read
 daemon/workfile/validate
 `

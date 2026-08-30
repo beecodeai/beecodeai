@@ -16,6 +16,7 @@ import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
   agentSelfTestResponse,
+  ccusageStatusResponse,
   contextUsageResponse,
   gitStatusResponse,
   interruptResponse,
@@ -24,6 +25,7 @@ import {
   runtimeInfoResponse,
   runtimeListModelsResponse,
   sessionStatusResponse,
+  toolInstallResponse,
   usageResponse,
 } from './transient-schemas.js'
 
@@ -86,10 +88,23 @@ function rethrowDaemonError(error: unknown): never {
     const known = data?.code
     if (
       known &&
-      ['InvalidParams', 'SessionNotFound', 'ObjectNotFound', 'PermissionDenied'].includes(known)
+      [
+        'InvalidParams',
+        'SessionNotFound',
+        'ObjectNotFound',
+        'PermissionDenied',
+        'ToolBusy',
+        'ToolUnsupported',
+      ].includes(known)
     )
       throw new RpcError(
-        known as 'InvalidParams' | 'SessionNotFound' | 'ObjectNotFound' | 'PermissionDenied',
+        known as
+          | 'InvalidParams'
+          | 'SessionNotFound'
+          | 'ObjectNotFound'
+          | 'PermissionDenied'
+          | 'ToolBusy'
+          | 'ToolUnsupported',
         error.message,
         data?.data,
       )
@@ -140,6 +155,16 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     'runtime/runtimeInfo',
     {},
     runtimeInfoResponse,
+  )
+}
+const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'runtime/install',
+    { runtimeType: p.runtimeType },
+    toolInstallResponse,
   )
 }
 const sessionStatus: RpcHandler = async (ctx, raw) => {
@@ -218,6 +243,26 @@ const usage: RpcHandler = async (ctx, raw) => {
     })),
   }
 }
+const ccusageStatus: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'usage/ccusageStatus',
+    {},
+    ccusageStatusResponse,
+  )
+}
+const ccusageInstall: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'usage/ccusageInstall',
+    {},
+    toolInstallResponse,
+  )
+}
 const providerSelfTest: RpcHandler = async (_ctx, raw) => {
   const p = parse(z.object({ env: z.record(z.string(), z.string()) }), raw)
   return providerSelfTestResponse.parse(await selfTestModelProvider(p.env))
@@ -237,12 +282,15 @@ export function registerTransientRoutes(register: Register) {
     'computer/status': computerStatus,
     'computer/resource': computerResource,
     'computer/runtimeInfo': computerRuntimeInfo,
+    'computer/runtimeInstall': computerRuntimeInstall,
     'session/status': sessionStatus,
     'session/interrupt': sessionRoute('session/interrupt', interruptResponse),
     'session/gitStatus': sessionRoute('session/gitStatus', gitStatusResponse),
     'session/contextUsage': sessionRoute('session/contextUsage', contextUsageResponse),
     'runtime/listModels': runtimeListModels,
     'usage/generate': usage,
+    'usage/ccusageStatus': ccusageStatus,
+    'usage/ccusageInstall': ccusageInstall,
     'modelProvider/selfTest': providerSelfTest,
     'agent/selfTest': agentSelfTest,
   }))

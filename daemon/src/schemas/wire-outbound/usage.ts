@@ -51,3 +51,14 @@ export const UsageReportSchema = z.object({
 })
 
 export type UsageReportOut = z.infer<typeof UsageReportSchema>
+
+export const CcusageStatusSchema = z
+  .object({
+    installable: z.boolean(),
+    available: z.boolean(),
+    version: z.string().optional(),
+    installing: z.boolean(),
+    error: z.string().optional(),
+  })
+  .strict()
+export type CcusageStatusOut = z.infer<typeof CcusageStatusSchema>

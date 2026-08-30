@@ -79,6 +79,7 @@ export interface ComputerDetailData {
   /** Server 确认删除提交后返回 true（含未知结果回读确认）；失败返回 false */
   remove(): Promise<boolean>
   closeSession(sessionId: number): Promise<void>
+  installRuntime(runtimeType: string): Promise<void>
 }
 
 export function useComputerDetailData(computerId: number | undefined) {
@@ -115,6 +116,7 @@ export function useComputerDetailData(computerId: number | undefined) {
     computerId === undefined ? undefined : state.errorByComputerId[computerId],
   )
   const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
+  const markRuntimeInstalling = useRuntimeInfoStore((state) => state.markInstalling)
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [closingSessionId, setClosingSessionId] = useState<number | null>(null)
   const [, setClock] = useState(0)
@@ -239,6 +241,15 @@ export function useComputerDetailData(computerId: number | undefined) {
     return () => window.clearInterval(timer)
   }, [])
 
+  useEffect(() => {
+    if (computerId === undefined || !runtimeInfos?.some((item) => item.installing)) return
+    const timer = window.setInterval(
+      () => void fetchRuntimeInfos(computerId, { force: true }),
+      2_000,
+    )
+    return () => window.clearInterval(timer)
+  }, [computerId, fetchRuntimeInfos, runtimeInfos])
+
   async function refreshAll() {
     const central = await loadCentral()
     if (central?.deletedAt === null) await loadRealtime(true)
@@ -316,6 +327,23 @@ export function useComputerDetailData(computerId: number | undefined) {
     [computerId, refreshComputerHealth],
   )
 
+  const installRuntime = useCallback(
+    async (runtimeType: string) => {
+      if (computerId === undefined) return
+      const client = getClient()
+      if (!client) return
+      markRuntimeInstalling(computerId, runtimeType)
+      try {
+        await client.computer.runtimeInstall({ computerId, runtimeType })
+      } catch (error) {
+        toast.error(errorMessage(error, '无法开始安装'))
+      } finally {
+        await fetchRuntimeInfos(computerId, { force: true })
+      }
+    },
+    [computerId, fetchRuntimeInfos, markRuntimeInstalling],
+  )
+
   const retryCentral = useCallback(() => void loadCentral(), [loadCentral])
 
   const retryRuntime = useCallback(() => {
@@ -341,6 +369,7 @@ export function useComputerDetailData(computerId: number | undefined) {
     rename,
     remove,
     closeSession,
+    installRuntime,
     retryCentral,
     retryRuntime,
   }
