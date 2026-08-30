@@ -13,6 +13,7 @@ function makeTask(id: string, title: string): TaskConfig {
     title,
     status: 'open',
     agentIds: [],
+    pausedAgentIds: [],
     workflowStage: 'discussing',
     privilegedMode: false,
     autoFollowUpEnabled: false,

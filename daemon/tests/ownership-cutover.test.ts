@@ -148,8 +148,6 @@ describe('production ownership reverse allowlist', () => {
       '/ws/stream',
       'WebSocket',
       'global-event',
-      'desiredState',
-      'desiredState',
       'BEECODEAI_RECURRING_SCHEDULER',
       'BEECODEAI_AUTO_FOLLOW_UP',
       'BEECODEAI_UPLOAD_MAX_BYTES',

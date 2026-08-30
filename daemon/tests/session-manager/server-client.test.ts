@@ -188,7 +188,10 @@ describe('SessionServerClient', () => {
       agentMemory: '',
       memories: [],
     }
-    vi.stubGlobal('fetch', vi.fn(async () => json(context)))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(context)),
+    )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
