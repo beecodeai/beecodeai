@@ -645,9 +645,9 @@ describe('Server-owned Agent Memory contract', () => {
       'Memory ID 不能重复',
     )
     // 池隔离限制已移除：Agent 可显式维护任何 Agent-managed Memory（含其他记忆池）
-    expect(
-      (await rpc('memory/forget', { ...agentActor(), ids: [firstId, otherId] })).body,
-    ).toEqual({ affectedMemoryIds: [firstId, otherId] })
+    expect((await rpc('memory/forget', { ...agentActor(), ids: [firstId, otherId] })).body).toEqual(
+      { affectedMemoryIds: [firstId, otherId] },
+    )
 
     expect(
       (await target.one<{ count: number }>('SELECT count(*)::int AS count FROM "memories"'))?.count,

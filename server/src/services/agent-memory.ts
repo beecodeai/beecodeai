@@ -558,7 +558,10 @@ async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
         throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')
       const memoryPoolId = input.memoryPoolId ?? task.memoryPoolId
       if (memoryPoolId === null)
-        throw new RpcError('InvalidParams', '未绑定记忆池且未显式指定 memoryPoolId，不能写入 Agent Memory')
+        throw new RpcError(
+          'InvalidParams',
+          '未绑定记忆池且未显式指定 memoryPoolId，不能写入 Agent Memory',
+        )
       return {
         memoryPoolId,
         repoId: null,
@@ -770,7 +773,9 @@ export async function editAgentMemory(
       throw new RpcError('InvalidParams', '选择 Repo scope 时不能传 memoryPoolId')
     const ownerChanged =
       (targetScope === 'repo' && input.repoId !== undefined && input.repoId !== row.repoId) ||
-      (targetScope === 'agent' && input.memoryPoolId !== undefined && input.memoryPoolId !== row.memoryPoolId)
+      (targetScope === 'agent' &&
+        input.memoryPoolId !== undefined &&
+        input.memoryPoolId !== row.memoryPoolId)
     const isMove = (input.scope !== undefined && input.scope !== row.scope) || ownerChanged
     const now = input.now ?? Date.now()
     let scope = row.scope as MemoryScope
