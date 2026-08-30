@@ -163,7 +163,8 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .command('add')
     .description('新增 Memory；默认写入 Agent Memory，Repo Memory 需显式 --scope repo')
     .option('--scope <scope>', '写入 agent 或 repo 层', parseScope)
-    .option('--repo <repoId>', '写入指定仓库的 Repo Memory（隐含 repo 层，支持跨仓库）')
+    .option('--repo <repoId>', '写入指定仓库的 Repo Memory（隐含 repo 层）')
+    .option('--pool <poolId>', '写入指定记忆池的 Agent Memory（隐含 agent 层，可指定任意池）')
     .requiredOption('--name <name>', '主张式短句，最多 20 tokens')
     .option('--content <text>', 'Memory 正文（可重复）', collect, [])
     .option('--content-file <path>', '从 UTF-8 文件读取 Memory 正文（可重复）', collect, [])
@@ -172,6 +173,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
         async (opts: {
           scope?: MemoryScope
           repo?: string
+          pool?: string
           name: string
           content: string[]
           contentFile: string[]
@@ -183,11 +185,14 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
           if (contents.length === 0) throw new Error('至少提供一个 --content 或 --content-file')
           if (opts.repo !== undefined && opts.scope === 'agent')
             throw new Error('--repo 不能与 --scope agent 同时使用')
-          const scope = opts.repo !== undefined ? 'repo' : opts.scope
+          if (opts.pool !== undefined && opts.scope === 'repo')
+            throw new Error('--pool 不能与 --scope repo 同时使用')
+          const scope = opts.repo !== undefined ? 'repo' : (opts.pool !== undefined ? 'agent' : opts.scope)
           const result = await serverApiCall('memory/add', {
             ...agentMutationParams(services),
             ...(scope === undefined ? {} : { scope }),
             ...(opts.repo === undefined ? {} : { repoId: parsePositiveId(opts.repo) }),
+            ...(opts.pool === undefined ? {} : { memoryPoolId: parsePositiveId(opts.pool) }),
             name: opts.name,
             contents,
           })
@@ -219,7 +224,8 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .option('--name <name>', '主张式短句，最多 20 tokens')
     .option('--content <text>', '修订后的完整正文')
     .option('--scope <scope>', '移动到 agent 或 repo 层', parseScope)
-    .option('--repo <repoId>', '移动到指定仓库的 Repo Memory（支持跨仓库）')
+    .option('--repo <repoId>', '移动到指定仓库的 Repo Memory')
+    .option('--pool <poolId>', '移动到指定记忆池的 Agent Memory（可指定任意池）')
     .action(
       withErrorHandling(
         async (opts: {
@@ -228,6 +234,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
           content?: string
           scope?: MemoryScope
           repo?: string
+          pool?: string
         }) => {
           const ids = parseMemoryIds(opts.id)
           if (ids.length !== 1) throw new Error('memory edit 一次只能编辑一条 Memory')
@@ -235,11 +242,14 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
             opts.name === undefined &&
             opts.content === undefined &&
             opts.scope === undefined &&
-            opts.repo === undefined
+            opts.repo === undefined &&
+            opts.pool === undefined
           )
-            throw new Error('至少提供 --name、--content、--scope 或 --repo')
+            throw new Error('至少提供 --name、--content、--scope、--repo 或 --pool')
           if (opts.repo !== undefined && opts.scope === 'agent')
             throw new Error('--repo 不能与 --scope agent 同时使用')
+          if (opts.pool !== undefined && opts.scope === 'repo')
+            throw new Error('--pool 不能与 --scope repo 同时使用')
           const result = await serverApiCall('memory/edit', {
             ...agentMutationParams(services),
             id: ids[0],
@@ -247,6 +257,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
             ...(opts.content === undefined ? {} : { content: opts.content }),
             ...(opts.scope === undefined ? {} : { scope: opts.scope }),
             ...(opts.repo === undefined ? {} : { repoId: parsePositiveId(opts.repo) }),
+            ...(opts.pool === undefined ? {} : { memoryPoolId: parsePositiveId(opts.pool) }),
           })
           printMemoryMutation(result, services)
         },

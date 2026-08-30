@@ -108,14 +108,33 @@ describe('memory CLI', () => {
       },
     ],
     [
+      ['memory', 'add', '--pool', '7', '--name', '显式其他池', '--content', '共享'],
+      'memory/add',
+      {
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1019,
+        scope: 'agent',
+        memoryPoolId: 7,
+        name: '显式其他池',
+        contents: ['共享'],
+      },
+    ],
+    [
       ['memory', 'edit', '--id', '2', '--scope', 'repo', '--repo', '7'],
       'memory/edit',
       { authorType: 'agent', authorId: 529838, authorTaskId: 1019, id: 2, scope: 'repo', repoId: 7 },
     ],
     [
-      ['memory', 'edit', '--id', '2', '--repo', '7'],
+      ['memory', 'edit', '--id', '2', '--pool', '7'],
       'memory/edit',
-      { authorType: 'agent', authorId: 529838, authorTaskId: 1019, id: 2, repoId: 7 },
+      {
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1019,
+        id: 2,
+        memoryPoolId: 7,
+      },
     ],
     [
       ['memory', 'forget', '--id', '1,2', '--id', '3'],

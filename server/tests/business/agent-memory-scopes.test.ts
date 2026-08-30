@@ -227,24 +227,14 @@ describe('two-scope Memory contract', () => {
         await rpc('memory/edit', { ...agentActor(), id: poolId, scope: 'agent', repoId: 2 })
       ).response.status,
     ).toBe(400)
-    // Agent 显式传自己的 poolId 合法，他人的拒绝
+    // Agent 显式指定任意记忆池：他人的池也合法；不存在的池报 ObjectNotFound
     expect(
       (
         await rpc('memory/add', {
           ...agentActor(),
-          memoryPoolId: firstMemoryPoolId,
-          name: '显式自己的池',
-          contents: ['own pool explicit'],
-        })
-      ).response.status,
-    ).toBe(200)
-    expect(
-      (
-        await rpc('memory/edit', {
-          ...agentActor(),
-          id: poolId,
-          scope: 'agent',
-          memoryPoolId: firstMemoryPoolId,
+          memoryPoolId: firstMemoryPoolId + 1,
+          name: '显式其他池',
+          contents: ['other pool explicit'],
         })
       ).response.status,
     ).toBe(200)
@@ -257,7 +247,79 @@ describe('two-scope Memory contract', () => {
           memoryPoolId: firstMemoryPoolId + 100,
         })
       ).response.status,
+    ).toBe(404)
+  })
+
+  it('lets an unbound-pool Agent write into an explicitly named pool', async () => {
+    const unboundPoolId = (
+      await rpc('agent/create', { name: 'Unbound agent', computerId: 1, runtimeType: 'claude' })
+    ).body.memoryPoolId as number
+    const unboundAgentId = (
+      await target.one<{ id: number }>(
+        'SELECT "id" FROM "agents" WHERE "memoryPoolId"=$1',
+        [unboundPoolId],
+      )
+    )?.id as number
+    await target.client.query('UPDATE "agents" SET "memoryPoolId"=NULL WHERE "id"=$1', [
+      unboundAgentId,
+    ])
+    await target.client.query('UPDATE "tasks" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+      JSON.stringify([1, unboundAgentId]),
+      taskId,
+    ])
+    const unboundActor = { authorType: 'agent' as const, authorId: unboundAgentId, authorTaskId: taskId }
+
+    // 未绑池且未显式指定：拒绝（避免写出 owner 全空的非法行）
+    expect(
+      (
+        await rpc('memory/add', { ...unboundActor, name: '无池无指向', contents: ['x'] })
+      ).response.status,
     ).toBe(400)
+
+    // 显式指定池：合法写入与移入
+    const added = await rpc('memory/add', {
+      ...unboundActor,
+      memoryPoolId: firstMemoryPoolId,
+      name: '显式池写入',
+      contents: ['into named pool'],
+    })
+    expect(added.response.status).toBe(200)
+    const rowId = (added.body.affectedMemoryIds as number[])[0]
+    expect(
+      (
+        await target.one<{ memoryPoolId: number }>(
+          'SELECT "memoryPoolId" FROM "memories" WHERE "id"=$1',
+          [rowId],
+        )
+      )?.memoryPoolId,
+    ).toBe(firstMemoryPoolId)
+
+    const repoAdd = await rpc('memory/add', {
+      ...unboundActor,
+      scope: 'repo',
+      name: '待移回池',
+      contents: ['move back'],
+    })
+    const repoRowId = (repoAdd.body.affectedMemoryIds as number[])[0]
+    expectReceipt(
+      (
+        await rpc('memory/edit', {
+          ...unboundActor,
+          id: repoRowId,
+          scope: 'agent',
+          memoryPoolId: unboundPoolId,
+        })
+      ).body,
+      [repoRowId],
+    )
+    expect(
+      (
+        await target.one<{ memoryPoolId: number }>(
+          'SELECT "memoryPoolId" FROM "memories" WHERE "id"=$1',
+          [repoRowId],
+        )
+      )?.memoryPoolId,
+    ).toBe(unboundPoolId)
   })
 
   it('lets Human move Memory across scopes and owners with explicit owner parameters', async () => {

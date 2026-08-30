@@ -440,15 +440,14 @@ async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
   if (input.actor.author_type === 'agent') {
     const task = (await agentTaskContext(db, input.actor, true)) as AgentTaskContext
     if (scope === 'agent') {
-      // Agent 层只能写自己绑定的记忆池；显式 poolId 必须与之一致
-      if (input.memoryPoolId !== undefined && input.memoryPoolId !== task.memoryPoolId)
-        throw new RpcError('InvalidParams', 'Agent 只能写入自己绑定的记忆池')
+      // Agent 层：显式 poolId 指定任意记忆池；未指定时用自己的绑定池
       if (input.repoId !== undefined)
         throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')
-      if (task.memoryPoolId === null)
-        throw new RpcError('InvalidParams', 'Agent 未绑定记忆池，不能写入 Agent Memory')
+      const memoryPoolId = input.memoryPoolId ?? task.memoryPoolId
+      if (memoryPoolId === null)
+        throw new RpcError('InvalidParams', 'Agent 未绑定记忆池且未显式指定 memoryPoolId')
       return {
-        memoryPoolId: task.memoryPoolId,
+        memoryPoolId,
         repoId: null,
         createdAgentId: null,
         task,
@@ -495,12 +494,11 @@ async function authorizeRows(
 ): Promise<AgentTaskContext | null> {
   if (actor.author_type === 'human') return null
   const task = (await agentTaskContext(db, actor, true)) as AgentTaskContext
-  for (const row of rows) {
-    // Agent 层保留记忆池归属（同池共享、跨池隔离）；Repo 层不限制仓库，支持跨 Repo 维护
-    const owned = row.scope === 'agent' ? row.memoryPoolId === task.memoryPoolId : true
-    if (!owned) throw new RpcError('InvalidParams', '部分 Memory 不属于当前 Agent')
-    if (action === 'maintain' && row.maintainedBy === 'human')
-      throw new RpcError('InvalidParams', 'Human 管理的 Memory 不能由 Agent 修改或忘记')
+  if (action === 'maintain') {
+    for (const row of rows) {
+      if (row.maintainedBy === 'human')
+        throw new RpcError('InvalidParams', 'Human 管理的 Memory 不能由 Agent 修改或忘记')
+    }
   }
   return task
 }
@@ -666,31 +664,26 @@ export async function editAgentMemory(
     if (isMove) {
       scope = targetScope
       if (scope === 'agent') {
-        if (isAgent) {
-          if (input.memoryPoolId !== undefined && agentTask && input.memoryPoolId !== agentTask.memoryPoolId)
-            throw new RpcError('InvalidParams', 'Agent 只能移入自己绑定的记忆池')
-          if (!agentTask || agentTask.memoryPoolId == null)
-            throw new RpcError('InvalidParams', 'Agent 未绑定记忆池，不能移入 Agent Memory')
-          memoryPoolId = agentTask.memoryPoolId
-        } else {
-          if (input.memoryPoolId === undefined)
-            throw new RpcError('InvalidParams', '移入 Agent Memory 需要提供 memoryPoolId')
-          await assertExists(tx, 'memoryPools', input.memoryPoolId)
-          memoryPoolId = input.memoryPoolId
-        }
+        // 显式 poolId 指定任意记忆池；未指定时用自己的绑定池
+        const targetPool = input.memoryPoolId ?? agentTask?.memoryPoolId ?? null
+        if (targetPool === null)
+          throw new RpcError(
+            'InvalidParams',
+            'Agent 未绑定记忆池且未显式指定 memoryPoolId，不能移入 Agent Memory',
+          )
+        await assertExists(tx, 'memoryPools', targetPool)
+        memoryPoolId = targetPool
         repoId = null
         createdAgentId = null
       } else {
-        if (isAgent && agentTask) {
-          repoId = input.repoId ?? agentTask.repoId
-          createdAgentId = agentTask.agentId
-        } else {
-          if (input.repoId === undefined)
-            throw new RpcError('InvalidParams', '移入 Repo Memory 需要提供 repoId')
-          repoId = input.repoId
-        }
-        await assertExists(tx, 'repos', repoId)
+        // 显式 repoId 指定任意仓库；未指定时 Agent 用当前任务仓库
+        const targetRepo = input.repoId ?? agentTask?.repoId ?? null
+        if (targetRepo === null)
+          throw new RpcError('InvalidParams', '移入 Repo Memory 需要提供 repoId')
+        await assertExists(tx, 'repos', targetRepo)
+        repoId = targetRepo
         memoryPoolId = null
+        if (agentTask) createdAgentId = agentTask.agentId
       }
     }
     await tx
