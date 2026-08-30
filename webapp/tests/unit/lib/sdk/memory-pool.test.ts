@@ -11,7 +11,7 @@ describe('MemoryPoolModule', () => {
     await memoryPool.create('Shared experience')
     await memoryPool.rename(3, 'Shared Memory')
     await memoryPool.bind(7, 3)
-    await memoryPool.merge(3, 5)
+    await memoryPool.merge(3, [5])
 
     expect(post.mock.calls).toEqual([
       ['memoryPool/list', { authorType: 'human' }],
@@ -19,7 +19,7 @@ describe('MemoryPoolModule', () => {
       ['memoryPool/create', { authorType: 'human', name: 'Shared experience' }],
       ['memoryPool/rename', { authorType: 'human', id: 3, name: 'Shared Memory' }],
       ['memoryPool/bind', { authorType: 'human', agentId: 7, memoryPoolId: 3 }],
-      ['memoryPool/merge', { authorType: 'human', sourcePoolId: 3, targetPoolId: 5 }],
+      ['memoryPool/merge', { authorType: 'human', targetPoolId: 3, sourcePoolIds: [5] }],
     ])
   })
 })
