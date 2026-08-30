@@ -257,16 +257,6 @@ export const resourceResponse = strict({
       strict({ status: z.literal('not_btrfs'), path: z.string() }),
       strict({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
     ]),
-    subvolumes: z.discriminatedUnion('status', [
-      strict({
-        status: z.literal('ok'),
-        total: z.number().int().nonnegative(),
-        task: z.number().int().nonnegative(),
-        nested: z.number().int().nonnegative(),
-        expiredClosed: z.number().int().nonnegative(),
-      }),
-      strict({ status: z.literal('unavailable'), error: z.string() }),
-    ]),
   }),
   thermal: strict({ sensors: z.array(thermalSensor) }),
   activeSessionCount: z.number(),

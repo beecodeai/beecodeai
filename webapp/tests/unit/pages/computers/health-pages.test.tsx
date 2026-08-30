@@ -52,13 +52,6 @@ const resource = {
   },
   btrfs: {
     health: { status: 'not_btrfs' as const, path: '/' },
-    subvolumes: {
-      status: 'ok' as const,
-      total: 0,
-      task: 0,
-      nested: 0,
-      expiredClosed: 0,
-    },
   },
   thermal: { sensors: [] },
   activeSessionCount: 1,
@@ -260,8 +253,7 @@ describe('Computer health pages', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('Daemon 构建')).toBeInTheDocument()
-    expect(screen.getByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
+    expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     expect(api.status).toHaveBeenCalledWith({ computerId: 1 })
   })
 
@@ -369,7 +361,6 @@ describe('Computer health pages', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('Daemon 构建')).toBeInTheDocument()
     expect(await screen.findByText('暂不可获取')).toBeInTheDocument()
   })
 

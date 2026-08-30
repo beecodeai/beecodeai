@@ -27,17 +27,10 @@ const btrfs = {
       criticalChunks: 4,
     },
   },
-  subvolumes: {
-    status: 'ok',
-    total: 168,
-    task: 140,
-    nested: 36,
-    expiredClosed: 4,
-  },
 }
 
 describe('DaemonResourceSchema disk capacity', () => {
-  it('preserves compact Btrfs runway and subvolume status', () => {
+  it('preserves compact Btrfs runway status', () => {
     expect(
       DaemonResourceSchema.parse({
         ...base,

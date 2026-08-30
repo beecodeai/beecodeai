@@ -115,7 +115,6 @@ describe('Computer SDK HTTP contract', () => {
         },
         btrfs: {
           health: { status: 'not_btrfs', path: '/' },
-          subvolumes: { status: 'ok', total: 0, task: 0, nested: 0, expiredClosed: 0 },
         },
         thermal: { sensors: [] },
         activeSessionCount: 0,
@@ -160,7 +159,6 @@ describe('Computer SDK HTTP contract', () => {
       },
       btrfs: {
         health: { status: 'not_btrfs', path: '/' },
-        subvolumes: { status: 'ok', total: 0, task: 0, nested: 0, expiredClosed: 0 },
       },
       thermal: { sensors: [] },
       activeSessionCount: 1,

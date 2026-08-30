@@ -15,7 +15,6 @@ const resource = {
   disk: { status: 'warning', usedPercent: 85, availableBytes: 1024, totalBytes: 2048 },
   btrfs: {
     health: { status: 'not_btrfs' },
-    subvolumes: { status: 'unavailable', error: 'not available' },
   },
   activeSessionCount: 0,
   sessions: [],

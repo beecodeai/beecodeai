@@ -176,16 +176,6 @@ export type BtrfsHealth =
   | { status: 'not_btrfs'; path: string }
   | { status: 'unavailable'; path: string; error: string }
 
-export type BtrfsSubvolumes =
-  | {
-      status: 'ok'
-      total: number
-      task: number
-      nested: number
-      expiredClosed: number
-    }
-  | { status: 'unavailable'; error: string }
-
 export interface DaemonResource {
   /** 全局隔离是否生效 */
   isolation: IsolationStatus
@@ -207,7 +197,6 @@ export interface DaemonResource {
   disk: DiskCapacity
   btrfs: {
     health: BtrfsHealth
-    subvolumes: BtrfsSubvolumes
   }
   thermal: {
     sensors: ThermalSensor[]
@@ -261,16 +250,6 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
       }),
       z.object({ status: z.literal('not_btrfs'), path: z.string() }),
       z.object({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
-    ]),
-    subvolumes: z.union([
-      z.object({
-        status: z.literal('ok'),
-        total: z.number(),
-        task: z.number(),
-        nested: z.number(),
-        expiredClosed: z.number(),
-      }),
-      z.object({ status: z.literal('unavailable'), error: z.string() }),
     ]),
   }),
   thermal: z.object({

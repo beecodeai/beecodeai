@@ -64,14 +64,6 @@ export function humanizeDaemonResource(
       `BTRFS 元数据: ${data.btrfs.health.status} ${runway.chunks.toFixed(1)} chunks (当前 ${runway.currentChunks.toFixed(1)} + 可扩 ${runway.expandableChunks})`,
     )
   }
-  if (data.btrfs.subvolumes.status === 'unavailable') {
-    write(`BTRFS 子卷: unavailable (${data.btrfs.subvolumes.error})`)
-  } else {
-    const subvolumes = data.btrfs.subvolumes
-    write(
-      `BTRFS 子卷: 总计 ${subvolumes.total}, Task 树 ${subvolumes.task}, 嵌套 ${subvolumes.nested}, 过期残留 ${subvolumes.expiredClosed}`,
-    )
-  }
   write(
     `限额: CPU=${data.guard.limits.cpuCores}核, 内存=${formatMemBytes(data.guard.limits.memoryHighBytes)}(high) / ${formatMemBytes(data.guard.limits.memoryMaxBytes)}(max)`,
   )

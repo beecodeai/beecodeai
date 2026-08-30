@@ -9,9 +9,13 @@ import type { ConnectionStatus } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { getClient, onStatus } from '@/services/agent-client'
 import { useComputerStore } from '@/services/computer-store'
-import { STATUS_DOT_CLASS } from './overview'
 import { barColor, formatAgo } from './resource-format'
-import { listRowStatusText, type StatusTone, summarizeStatus } from './status-summary'
+import {
+  listHealthPillText,
+  listOnlineState,
+  type StatusTone,
+  summarizeStatus,
+} from './status-summary'
 
 type BuildEntry =
   | { state: 'loading' }
@@ -28,7 +32,7 @@ const STATUS_PILL_CLASS: Record<StatusTone, string> = {
 function pressureText(level: PsiLevel): string {
   if (level === 'critical') return '高压'
   if (level === 'warning') return '紧张'
-  if (level === 'unavailable') return '不可读取'
+  if (level === 'unavailable') return '—'
   return '正常'
 }
 
@@ -143,16 +147,13 @@ export function ComputersList() {
             {activeComputers.map((computer) => {
               const entry = healthByComputerId[computer.id]
               const resource = entry?.resource ?? null
-              const status = listRowStatusText(computer, entry, now)
               const summary = summarizeStatus(entry)
+              const pill = listHealthPillText(computer, entry)
               const lastKnown = Boolean(
-                resource &&
-                  (computer.reachability === 'offline' ||
-                    entry?.loading ||
-                    entry?.error ||
-                    connectionStatus !== 'connected'),
+                resource && (entry?.loading || entry?.error || connectionStatus !== 'connected'),
               )
-              const headline = computer.reachability === 'offline' ? '电脑离线' : summary.headline
+              // 双独立标识：在线状态 = 圆点+文字；资源健康 = 右侧 pill
+              const onlineState = listOnlineState(computer, entry)
               const issueText = summary.issues.join(' · ')
               const version = buildText(
                 buildByComputerId[computer.id],
@@ -162,25 +163,31 @@ export function ComputersList() {
               return (
                 <article key={computer.id} className="rounded-2xl bg-background p-4 shadow-sm">
                   <div className="flex items-start gap-2.5">
-                    <span
-                      className={cn(
-                        'mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full',
-                        STATUS_DOT_CLASS[status.tone],
-                      )}
-                    />
                     <div className="min-w-0 flex-1">
                       <h2 className="truncate text-lg font-semibold">{computer.name}</h2>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground" title={version}>
-                        {`版本 ${version}`}
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <span
+                          className={cn(
+                            'h-1.5 w-1.5 shrink-0 rounded-full',
+                            onlineState === '在线' ? 'bg-emerald-500' : 'bg-muted-foreground/40',
+                          )}
+                        />
+                        <span className={onlineState === '在线' ? 'text-emerald-600' : undefined}>
+                          {onlineState}
+                        </span>
+                        <span aria-hidden>·</span>
+                        <span className="truncate" title={version}>
+                          {`版本 ${version}`}
+                        </span>
                       </p>
                     </div>
                     <span
                       className={cn(
                         'shrink-0 rounded-full px-2 py-1 text-xs font-medium',
-                        STATUS_PILL_CLASS[status.tone],
+                        STATUS_PILL_CLASS[pill.tone],
                       )}
                     >
-                      {lastKnown && headline !== '电脑离线' ? `上次${headline}` : headline}
+                      {lastKnown && pill.text !== '无数据' ? `上次${pill.text}` : pill.text}
                     </span>
                   </div>
 
@@ -188,7 +195,7 @@ export function ComputersList() {
                     <p
                       className={cn(
                         'mt-3 rounded-lg px-3 py-2 text-sm',
-                        status.tone === 'danger'
+                        summary.tone === 'danger'
                           ? 'bg-destructive/10 text-destructive'
                           : 'bg-yellow-500/10 text-yellow-700',
                         lastKnown && 'opacity-70',
