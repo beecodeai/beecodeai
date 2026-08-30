@@ -31,7 +31,6 @@ const resource = {
   },
   btrfs: {
     health: { status: 'not_btrfs' as const, path: '/' },
-    subvolumes: { status: 'ok' as const, total: 0, task: 0, nested: 0, expiredClosed: 0 },
   },
   thermal: { sensors: [] },
   activeSessionCount: 0,
@@ -155,7 +154,7 @@ describe('Computer pages', () => {
     expect(await screen.findByText('设置')).toBeInTheDocument()
 
     renderAt('/resources/1')
-    expect(await screen.findByText('资源状态')).toBeInTheDocument()
+    expect(await screen.findByText('系统压力')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '刷新实时资源' })).toBeInTheDocument()
   })
 
@@ -168,7 +167,7 @@ describe('Computer pages', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     api.delete.mockRejectedValueOnce(new Error('delete failed'))
     renderAt('/computers/1')
-    await screen.findByText('运行正常')
+    await screen.findByText('设置')
     fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
     expect(confirm).toHaveBeenCalledWith(
       '删除这台电脑？将结束未完成 Session，并删除这台电脑上的 2 个 Agent。历史记录和记忆池会保留；如需保留 Agent 配置，请先复制到其他电脑。',
@@ -195,7 +194,7 @@ describe('Computer pages', () => {
     api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // store 层未知结果回读
     api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // 数据层确认回读
     renderAt('/computers/1')
-    await screen.findByText('运行正常')
+    await screen.findByText('设置')
     fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
     // 回读中心事实确认 deletedAt !== null 后走同一 committed 跳转
     await screen.findByText('Computers list destination')
@@ -221,7 +220,7 @@ describe('Computer pages', () => {
       api.get.mockResolvedValueOnce(computer) // store 层未知结果回读：未删除
       api.get.mockImplementationOnce(thirdRead) // 数据层确认回读：无事实证明
       renderAt('/computers/1')
-      await screen.findByText('运行正常')
+      await screen.findByText('设置')
       fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
       // 回读拿不到"已删除"的中心事实证明时，必须留在详情页并保留可读错误
       expect(await screen.findByText(expectedError)).toBeInTheDocument()
@@ -238,7 +237,7 @@ describe('Computer pages', () => {
     })
     renderAt('/computers/1')
     await screen.findByText('设置')
-    expect(screen.getByDisplayValue('Workstation')).toBeInTheDocument()
+    expect(screen.getByText('Workstation', { selector: 'h2' })).toBeInTheDocument()
 
     navigateRef?.('/computers/2')
     // 第二台读取失败：第一台的一切（名称/设置/安装/删除）必须立即消失，
@@ -246,7 +245,7 @@ describe('Computer pages', () => {
     expect(await screen.findByText('电脑信息暂时不可用')).toBeInTheDocument()
     expect(screen.queryByText(/central read failed/)).not.toBeInTheDocument()
     expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
-    expect(screen.queryByDisplayValue('Workstation')).not.toBeInTheDocument()
+    expect(screen.queryByText('Workstation', { selector: 'h2' })).not.toBeInTheDocument()
     expect(screen.queryByText('设置')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '安装 / 重新安装' })).not.toBeInTheDocument()
@@ -270,16 +269,18 @@ describe('Computer pages', () => {
       navigateRef?.('/computers/2')
     })
     // 切换瞬间：旧电脑必须立即消失并进入加载态，不得等第二台读取完成
-    expect(screen.queryByDisplayValue('Workstation')).not.toBeInTheDocument()
+    expect(screen.queryByText('Workstation', { selector: 'h2' })).not.toBeInTheDocument()
     expect(screen.getByText('正在读取电脑信息…')).toBeInTheDocument()
     resolveSecond(second)
+    expect(await screen.findByText('Laptop', { selector: 'h2' })).toBeInTheDocument()
+    expect(screen.queryByText('Workstation', { selector: 'h2' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
     expect(await screen.findByDisplayValue('Laptop')).toBeInTheDocument()
-    expect(screen.queryByDisplayValue('Workstation')).not.toBeInTheDocument()
 
     // 所有动作必须指向第二台：rename 收到 id=2
     const nameInput = screen.getByDisplayValue('Laptop')
     fireEvent.change(nameInput, { target: { value: 'Laptop X' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认名称' }))
     await waitFor(() =>
       expect(api.rename).toHaveBeenCalledWith(expect.objectContaining({ id: 2, name: 'Laptop X' })),
     )

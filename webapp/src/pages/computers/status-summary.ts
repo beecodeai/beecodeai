@@ -7,7 +7,6 @@
 
 import type { Computer } from '@/lib/schemas/computers-api'
 import type { HealthIssueKey } from '@/pages/computers/resource-format'
-import { formatAgo } from '@/pages/computers/resource-format'
 import type { ComputerHealthEntry } from '@/services/computer-store'
 
 export type StatusTone = 'ok' | 'attention' | 'danger' | 'muted'
@@ -32,7 +31,6 @@ const ISSUE_PHRASES: Record<HealthIssueKey, string> = {
   'cpu-overheat-critical': 'CPU 温度过高',
   'cpu-overheat-warning': 'CPU 温度偏高',
   'near-cpu-limit': '任务接近 CPU 配额上限',
-  'subvolume-residue': '后台清理未完成',
 }
 
 const ERROR_HEADLINES: Record<string, string> = {
@@ -72,28 +70,28 @@ export function summarizeStatus(entry: ComputerHealthEntry | undefined): Compute
 }
 
 /**
- * 列表行状态文本：canonical 在线事实（Server 投影）优先于本地健康检查
+ * 列表行资源健康 pill：只表达资源健康，不混合在线语义。
  *
- * Server 已知离线时直接展示「上次在线」，不再依赖逐台 resource 探测；
- * online / unknown 仍用健康检查结论兜底（压力、磁盘等）。
+ * 电脑不可达（Server 投影或本地检查任一确认离线）时资源健康无数据；
+ * 在线状态由独立的在线标识（圆点+文字）表达。
  */
-export function listRowStatusText(
-  computer: Pick<Computer, 'reachability' | 'lastSeenAt'>,
+export function listHealthPillText(
+  computer: Pick<Computer, 'reachability'>,
   entry: ComputerHealthEntry | undefined,
-  now: number,
 ): { tone: StatusTone; text: string } {
-  if (computer.reachability === 'offline') {
-    return {
-      tone: 'muted',
-      text:
-        computer.lastSeenAt !== null
-          ? `上次在线 ${formatAgo(Math.max(0, now - computer.lastSeenAt))}`
-          : '电脑离线',
-    }
+  if (computer.reachability === 'offline' || entry?.reachability === 'offline') {
+    return { tone: 'muted', text: '无数据' }
   }
   const summary = summarizeStatus(entry)
-  return {
-    tone: summary.tone,
-    text: summary.issues.length > 0 ? summary.issues.join(' · ') : summary.headline,
-  }
+  return { tone: summary.tone, text: summary.headline }
+}
+
+/** 列表行在线状态：综合 Server canonical 投影与本地健康检查 */
+export function listOnlineState(
+  computer: Pick<Computer, 'reachability'>,
+  entry: ComputerHealthEntry | undefined,
+): '在线' | '离线' | '状态未知' {
+  if (computer.reachability === 'online' || entry?.reachability === 'online') return '在线'
+  if (computer.reachability === 'offline' || entry?.reachability === 'offline') return '离线'
+  return '状态未知'
 }

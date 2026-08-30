@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { HealthIssueKey } from '@/pages/computers/resource-format'
-import { listRowStatusText, summarizeStatus } from '@/pages/computers/status-summary'
+import { listHealthPillText, summarizeStatus } from '@/pages/computers/status-summary'
 import type { ComputerHealthEntry } from '@/services/computer-store'
 
 function makeEntry(over: Partial<ComputerHealthEntry> = {}): ComputerHealthEntry {
@@ -120,19 +120,12 @@ describe('summarizeStatus', () => {
   })
 })
 
-describe('listRowStatusText', () => {
-  const now = 1_000_000_000
-
-  it('canonical 离线优先：显示上次在线时间，不依赖健康检查结果', () => {
-    expect(
-      listRowStatusText({ reachability: 'offline', lastSeenAt: now - 5 * 60_000 }, undefined, now),
-    ).toEqual({ tone: 'muted', text: '上次在线 5 分钟前' })
-  })
-
-  it('离线但从未上线只显示电脑离线', () => {
-    expect(
-      listRowStatusText({ reachability: 'offline', lastSeenAt: null }, undefined, now),
-    ).toEqual({ tone: 'muted', text: '电脑离线' })
+describe('listHealthPillText', () => {
+  it('canonical 离线：资源健康无数据（在线状态由独立的在线标识表达）', () => {
+    expect(listHealthPillText({ reachability: 'offline' }, undefined)).toEqual({
+      tone: 'muted',
+      text: '无数据',
+    })
   })
 
   it('canonical 在线使用健康摘要的问题清单', () => {
@@ -140,14 +133,16 @@ describe('listRowStatusText', () => {
       reachability: 'online',
       health: { level: 'busy', text: '', issueKeys: ['memory-pressure', 'io-pressure'] },
     })
-    expect(
-      listRowStatusText({ reachability: 'online', lastSeenAt: now - 1000 }, entry, now),
-    ).toEqual({ tone: 'attention', text: '内存压力过大 · 磁盘读写压力过大' })
+    expect(listHealthPillText({ reachability: 'online' }, entry)).toEqual({
+      tone: 'attention',
+      text: '需要关注',
+    })
   })
 
   it('canonical 未知时用健康检查结果兜底', () => {
-    expect(
-      listRowStatusText({ reachability: 'unknown', lastSeenAt: null }, makeEntry(), now),
-    ).toEqual({ tone: 'ok', text: '运行正常' })
+    expect(listHealthPillText({ reachability: 'unknown' }, makeEntry())).toEqual({
+      tone: 'ok',
+      text: '运行正常',
+    })
   })
 })

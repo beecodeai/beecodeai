@@ -22,12 +22,15 @@ export function ComputerPageGate({
   controller,
   backTarget,
   title,
+  headerAction,
   children,
 }: {
   controller: ComputerDetailController
   backTarget: string
   /** 覆盖 Header 标题；默认用电脑名称 */
   title?: string
+  /** Header 右上角动作（如资源监控页的刷新按钮） */
+  headerAction?: React.ReactNode
   children: (view: ComputerReadyView) => React.ReactNode
 }) {
   const { computer } = controller
@@ -59,7 +62,7 @@ export function ComputerPageGate({
 
   return (
     <PageLayout>
-      <PageHeader title={title ?? computer.name} backButton={backTarget} />
+      <PageHeader title={title ?? computer.name} backButton={backTarget} rightAction={headerAction} />
       {(controller.mutationError || controller.deleted) && (
         <div className="space-y-2 px-4 pt-3">
           {controller.mutationError && (

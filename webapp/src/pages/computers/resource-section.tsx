@@ -63,11 +63,7 @@ export function ResourceSection({
         <InfoRow
           icon={Layers}
           label="文件系统"
-          value={
-            resource.btrfs.health.status === 'not_btrfs'
-              ? '未使用'
-              : btrfsHealthSummary(resource.btrfs.health)
-          }
+          value={btrfsHealthSummary(resource.btrfs.health)}
         />
         <InfoRow icon={Layers} label="活跃会话" value={String(resource.activeSessionCount)} />
       </div>

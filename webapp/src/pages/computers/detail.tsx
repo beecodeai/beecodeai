@@ -1,25 +1,23 @@
 /**
  * 电脑详情页（/computers/:computerId）
  *
- * 只负责电脑本身的管理：状态摘要、名称、安装/重装、技术信息、
- * 运行环境与删除。资源监控由电脑列表卡片的独立操作进入，
- * 不在本页嵌套。返回键固定回电脑列表。
+ * 电脑身份的管理页：在线状态、名称、安装/重装、运行环境、
+ * 技术信息（电脑 ID / Daemon 构建）与删除。
+ * 运行观察信息（压力/磁盘/文件系统/会话/明细）一律在资源监控页，
+ * 两页互不嵌套。返回键固定回电脑列表。
  */
 
-import { ChevronDown, Loader2 } from 'lucide-react'
+import { Check, ChevronDown, Loader2, Pencil } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { PageFooter } from '@/components/page-footer'
-import { Button, FormField, Input } from '@/components/ui'
+import { Button, Input } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { useComputerDetailData } from './detail-data'
 import type { ComputerPageState } from './detail-navigation'
 import { ComputerPageGate, type ComputerReadyView } from './detail-state'
 import { InstallPanel } from './install-panel'
-import { STATUS_DOT_CLASS } from './overview'
 import { RuntimeSection } from './runtime-section'
-import { listRowStatusText } from './status-summary'
 import { TechInfo } from './tech-info'
 
 export function ComputerDetail() {
@@ -32,25 +30,82 @@ export function ComputerDetail() {
   )
 }
 
+/** 名称行：展示态点击进入编辑，编辑态失焦/确认保存 */
+function NameRow({
+  name,
+  saving,
+  onCommit,
+}: {
+  name: string
+  saving: boolean
+  onCommit(value: string): void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(name)
+
+  useEffect(() => setDraft(name), [name])
+
+  if (editing) {
+    const commit = () => {
+      const trimmed = draft.trim()
+      setEditing(false)
+      if (trimmed && trimmed !== name) onCommit(trimmed)
+    }
+    return (
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label="显示名称"
+          value={draft}
+          autoFocus
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commit()
+            if (event.key === 'Escape') setEditing(false)
+          }}
+          className="h-9"
+        />
+        <Button
+          size="icon"
+          variant="primary"
+          aria-label="确认名称"
+          className="size-9 shrink-0 rounded-full"
+          disabled={!draft.trim() || saving}
+          onClick={commit}
+        >
+          {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <h2 className="min-w-0 truncate text-xl font-semibold">{name}</h2>
+      <button
+        type="button"
+        aria-label="重命名"
+        onClick={() => setEditing(true)}
+        className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors active:bg-muted"
+      >
+        <Pencil size={15} />
+      </button>
+    </div>
+  )
+}
+
 function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const [name, setName] = useState(data.computer.name)
   const [renaming, setRenaming] = useState(false)
   // 从创建页 replace 过来时默认展开安装指引
   const [installOpen, setInstallOpen] = useState(() =>
     Boolean((location.state as ComputerPageState | null)?.justCreated),
   )
 
-  // 重命名成功后中心事实回流，输入框跟随最新名称
-  useEffect(() => setName(data.computer.name), [data.computer.name])
-
-  async function saveName() {
-    const trimmed = name.trim()
-    if (!trimmed || renaming) return
+  async function rename(value: string) {
     setRenaming(true)
     try {
-      await data.rename(trimmed)
+      await data.rename(value)
     } finally {
       setRenaming(false)
     }
@@ -62,7 +117,8 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
     if (committed) navigate('/computers', { replace: true })
   }
 
-  const status = listRowStatusText(data.computer, data.health, Date.now())
+  const reachability = data.computer.reachability
+  const online = reachability === 'online' || (reachability !== 'offline' && data.connectionStatus === 'connected')
 
   if (data.deleted) {
     // 删除通知已由加载门展示，不再渲染管理操作
@@ -72,23 +128,33 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   return (
     <>
       <div className="flex-1 overflow-auto">
-        <div className="flex items-center gap-2.5 px-4 py-3">
-          <span
-            className={cn('h-2.5 w-2.5 shrink-0 rounded-full', STATUS_DOT_CLASS[status.tone])}
-          />
-          <p className="truncate text-sm text-muted-foreground">{status.text}</p>
+        {/* 状态卡：这台电脑是谁、在不在 —— 只承载身份事实，不放资源信息 */}
+        <div className="px-4 pt-4">
+          <div className="rounded-2xl bg-background p-4 shadow-sm">
+            <NameRow name={data.computer.name} saving={renaming} onCommit={(value) => void rename(value)} />
+            <div className="mt-2.5 flex items-center gap-1.5 text-sm">
+              <span
+                className={cn(
+                  'h-2 w-2 rounded-full',
+                  online ? 'bg-emerald-500' : 'bg-muted-foreground/40',
+                )}
+              />
+              <span className={online ? 'text-emerald-600' : 'text-muted-foreground'}>
+                {data.computer.reachability === 'offline'
+                  ? '离线'
+                  : online
+                    ? '在线'
+                    : '状态未知'}
+              </span>
+            </div>
+            <p className="mt-1 truncate text-xs text-muted-foreground" title={data.daemonBuildTextValue}>
+              {`版本 ${data.daemonBuildTextValue}`}
+            </p>
+          </div>
         </div>
 
-        <h2 className="px-4 pt-3 pb-1 text-sm font-medium text-muted-foreground">设置</h2>
+        <h2 className="px-4 pt-5 pb-1 text-sm font-medium text-muted-foreground">设置</h2>
         <div className="divide-y divide-border">
-          <FormField label="显示名称">
-            <Input
-              aria-label="显示名称"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              autoComplete="off"
-            />
-          </FormField>
           <button
             type="button"
             aria-expanded={installOpen}
@@ -105,11 +171,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
             />
           </button>
           {installOpen && <InstallPanel computerId={data.computerId} />}
-          <TechInfo
-            computerId={data.computerId}
-            daemonBuildText={data.daemonBuildTextValue}
-            entry={data.health}
-          />
+          <TechInfo computerId={data.computerId} daemonBuildText={data.daemonBuildTextValue} />
         </div>
 
         <RuntimeSection
@@ -131,18 +193,6 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
           </Button>
         </div>
       </div>
-      <PageFooter>
-        <Button
-          variant="primary"
-          size="lg"
-          className="w-full"
-          disabled={!name.trim() || renaming}
-          onClick={() => void saveName()}
-        >
-          {renaming && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-          保存
-        </Button>
-      </PageFooter>
     </>
   )
 }

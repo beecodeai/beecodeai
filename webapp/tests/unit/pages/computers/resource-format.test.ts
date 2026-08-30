@@ -9,13 +9,13 @@ import { describe, expect, it } from 'vitest'
 import type { DaemonResource, DaemonResourceSession } from '@/lib/schemas/computer-capabilities'
 import {
   btrfsHealthSummary,
-  btrfsSubvolumeSummary,
   deriveHealth,
   formatAgo,
   formatBps,
   formatBytes,
   formatCores,
   formatTemperature,
+  psiLabel,
   sortSessions,
 } from '@/pages/computers/resource-format'
 
@@ -42,21 +42,6 @@ describe('BTRFS 展示摘要', () => {
     expect(
       btrfsHealthSummary({ status: 'unavailable', path: '/data/tasks', error: 'timeout' }),
     ).toBe('不可读取')
-    expect(btrfsSubvolumeSummary({ status: 'unavailable', error: 'ENOENT: no such file' })).toBe(
-      '不可读取',
-    )
-  })
-
-  it('显示总数、Task、嵌套和过期残留子卷数', () => {
-    expect(
-      btrfsSubvolumeSummary({
-        status: 'ok',
-        total: 168,
-        task: 140,
-        nested: 3,
-        expiredClosed: 2,
-      }),
-    ).toBe('总计 168 · Task 树 140 · 嵌套 3 · 过期残留 2')
   })
 })
 
@@ -109,7 +94,6 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
           criticalChunks: 4,
         },
       },
-      subvolumes: { status: 'ok', total: 168, task: 140, nested: 0, expiredClosed: 0 },
     },
     thermal: { sensors: [] },
     activeSessionCount: 0,
@@ -239,21 +223,20 @@ describe('deriveHealth', () => {
     })
   })
 
-  it('嵌套或过期 Task 子卷只产生 lifecycle warning', () => {
-    const resource = makeResource()
+  it('PSI unavailable（平台不支持/读取失败）不产生压力问题项', () => {
+    // 回归：Windows/macOS 无 PSI，不再误报内存/IO 压力
     const h = deriveHealth(
-      makeResource({
-        btrfs: {
-          ...resource.btrfs,
-          subvolumes: { status: 'ok', total: 168, task: 140, nested: 3, expiredClosed: 2 },
-        },
-      }),
+      makeResource({ guard: { psi: { memory: 'unavailable', io: 'unavailable' }, limits: makeResource().guard.limits } }),
     )
-    expect(h).toEqual({
-      level: 'busy',
-      text: 'Task 子卷生命周期异常（嵌套 3 · 过期残留 2）',
-      issueKeys: ['subvolume-residue'],
-    })
+    expect(h.level).toBe('ok')
+    expect(h.issueKeys).toEqual([])
+  })
+
+  it('PSI label：unavailable 显示灰态“—”，不伪造成正常或故障', () => {
+    expect(psiLabel('unavailable')).toBe('—')
+    expect(psiLabel('ok')).toBe('正常')
+    expect(psiLabel('warning')).toBe('紧张')
+    expect(psiLabel('critical')).toBe('高压')
   })
 
   it('一切正常 → ok', () => {

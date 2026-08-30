@@ -85,17 +85,6 @@ const BtrfsHealthSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
 ])
 
-const BtrfsSubvolumeSchema = z.discriminatedUnion('status', [
-  z.object({
-    status: z.literal('ok'),
-    total: z.number().int().nonnegative(),
-    task: z.number().int().nonnegative(),
-    nested: z.number().int().nonnegative(),
-    expiredClosed: z.number().int().nonnegative(),
-  }),
-  z.object({ status: z.literal('unavailable'), error: z.string() }),
-])
-
 const HeavyWorkloadSchema = z.object({
   name: z.string(),
   alive: z.boolean(),
@@ -162,7 +151,6 @@ export const DaemonResourceSchema = z.object({
   disk: DiskCapacitySchema,
   btrfs: z.object({
     health: BtrfsHealthSchema,
-    subvolumes: BtrfsSubvolumeSchema,
   }),
   thermal: z.object({
     sensors: z.array(ThermalSensorSchema),

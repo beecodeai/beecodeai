@@ -242,7 +242,7 @@ async function defaultReadAccounting(uuid: string): Promise<BtrfsMetadataAccount
     zoneUnusableBytes,
     chunkSizeBytes,
   ] = await Promise.all([
-    readNumber('totalBytes'),
+    readNumber('total_bytes'),
     readNumber('bytes_used'),
     readNumber('bytes_may_use'),
     readNumber('bytes_reserved'),

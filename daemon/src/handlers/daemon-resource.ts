@@ -13,7 +13,6 @@ import {
   getSessionMemoryMaxOfDaemonPercent,
 } from '../env-config'
 import { getBtrfsHealthService } from '../resources/btrfs-health'
-import { getBtrfsSubvolumeInventoryService } from '../resources/btrfs-subvolumes'
 import { DiskCapacityUnavailableError, getDiskCapacityService } from '../resources/disk-capacity'
 import { readHeavyWorkloadStats } from '../resources/heavy-stats'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
@@ -25,12 +24,16 @@ import { DaemonResourceParamsSchema } from '../schemas/wire-inbound/daemon'
 import type { DaemonResourceOut, HeavyWorkloadOut } from '../schemas/wire-outbound/daemon-resource'
 import { DaemonResourceSchema } from '../schemas/wire-outbound/daemon-resource'
 
-/** PSI 健康态映射：ResourceMonitor 内部状态 → wire 三档 */
+/**
+ * PSI 健康态映射：ResourceMonitor 内部状态 → wire 四档。
+ *
+ * 只有真实采样出的压力档位才映射 ok/warning/critical；
+ * 读取失败（error）与尚未采样（unknown）都不是压力，统一 unavailable，
+ * 避免容器无 PSI、启动初期被前端误报成高压/紧张。
+ */
 function mapPsiLevel(level: string): 'ok' | 'warning' | 'critical' | 'unavailable' {
-  if (level === 'unavailable') return 'unavailable'
-  if (level === 'error') return 'critical'
-  if (level === 'unknown') return 'warning'
-  return 'ok'
+  if (level === 'ok' || level === 'warning' || level === 'critical') return level
+  return 'unavailable'
 }
 
 export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonResourceOut> = async (
@@ -62,11 +65,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   const thermal = { sensors: await collectThermalSensors() }
 
   const health = await getBtrfsHealthService().read()
-  const subvolumes =
-    health.status === 'not_btrfs'
-      ? { status: 'unavailable' as const, error: 'Task storage is not on BTRFS' }
-      : await getBtrfsSubvolumeInventoryService().read(new Set())
-  const btrfs: DaemonResourceOut['btrfs'] = { health, subvolumes }
+  const btrfs: DaemonResourceOut['btrfs'] = { health }
 
   const sysInfo = await getSystemInfo()
   const daemonCpuQuota = getDaemonCpuQuotaPercent()

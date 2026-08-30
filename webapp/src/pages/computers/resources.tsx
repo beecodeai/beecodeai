@@ -1,8 +1,8 @@
 /**
  * 资源监控页（/resources/:computerId）
  *
- * 独立于电脑详情的运行观察页：人话结论横幅 + 单次刷新 +
- * 关键指标 / 会话 / 重负载任务 / 温度明细。
+ * 独立于电脑详情的运行观察页：人话结论横幅 + 关键指标 /
+ * 会话 / 重负载任务 / 温度 / 资源明细。刷新按钮在标题栏右上角。
  * 返回键按来源回任务首页或电脑列表，冷启动回退电脑列表。
  */
 
@@ -15,6 +15,7 @@ import { resolveBackTarget } from './detail-navigation'
 import { ComputerPageGate, type ComputerReadyView } from './detail-state'
 import { StatusBanner } from './overview'
 import { formatAgo } from './resource-format'
+import { ResourceDetails } from './resource-details'
 import { ResourceSection } from './resource-section'
 import { summarizeStatus } from './status-summary'
 import { ThermalSection } from './thermal-section'
@@ -26,8 +27,24 @@ export function ComputerResourcesPage() {
   const data = useComputerDetailData(parsePositiveIdParam(computerIdParam))
   const location = useLocation()
   const backTarget = resolveBackTarget(location.state, COMPUTERS_HOME)
+  const refreshing = Boolean(data.health?.loading)
   return (
-    <ComputerPageGate controller={data} backTarget={backTarget}>
+    <ComputerPageGate
+      controller={data}
+      backTarget={backTarget}
+      headerAction={
+        <Button
+          variant="ghost"
+          size="icon"
+          className="rounded-full"
+          aria-label="刷新实时资源"
+          disabled={refreshing}
+          onClick={() => void data.refreshAll()}
+        >
+          {refreshing ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />}
+        </Button>
+      }
+    >
       {(view) => <ComputerResourcesBody data={view} />}
     </ComputerPageGate>
   )
@@ -45,29 +62,11 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
 
       {resource && !data.deleted && (
         <>
-          <div className="flex items-center justify-between px-4 pt-3 pb-1">
-            <h2 className="text-sm font-medium text-muted-foreground">
-              资源状态
-              {data.health?.fetchedAt != null && (
-                <span className="ml-2 text-xs text-muted-foreground">
-                  更新于 {formatAgo(Date.now() - data.health.fetchedAt)}
-                </span>
-              )}
-            </h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="刷新实时资源"
-              disabled={data.health?.loading}
-              onClick={() => void data.refreshAll()}
-            >
-              {data.health?.loading ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <RefreshCw size={14} />
-              )}
-            </Button>
-          </div>
+          {data.health?.fetchedAt != null && (
+            <p className="px-4 pt-2 text-xs text-muted-foreground">
+              更新于 {formatAgo(Date.now() - data.health.fetchedAt)}
+            </p>
+          )}
           {data.health?.error && (
             <p className="px-4 pb-2 text-sm text-destructive">{data.health.error}</p>
           )}
@@ -96,6 +95,8 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
           <ThermalSection sensors={sensors} />
         </>
       )}
+
+      {!data.deleted && <ResourceDetails entry={data.health} />}
     </div>
   )
 }

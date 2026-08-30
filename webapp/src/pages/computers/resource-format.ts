@@ -7,7 +7,6 @@
 
 import type {
   BtrfsHealth,
-  BtrfsSubvolumes,
   DaemonResource,
   DaemonResourceSession,
   PsiLevel,
@@ -62,16 +61,18 @@ export function barColor(pct: number): string {
   return 'bg-primary'
 }
 
-/** PSI 分档 → 圆点颜色 */
+/** PSI 分档 → 圆点颜色；unavailable 用灰点表示不适用 */
 export function psiDotColor(level: PsiLevel): string {
   if (level === 'critical') return 'bg-destructive'
   if (level === 'warning') return 'bg-yellow-500'
+  if (level === 'unavailable') return 'bg-muted-foreground/40'
   return 'bg-emerald-500'
 }
 
 export function psiLabel(level: PsiLevel): string {
   if (level === 'critical') return '高压'
   if (level === 'warning') return '紧张'
+  if (level === 'unavailable') return '—'
   return '正常'
 }
 
@@ -83,16 +84,11 @@ export function formatTemperature(value: number | null): string {
 
 export function btrfsHealthSummary(health: BtrfsHealth): string {
   if (health.status === 'not_btrfs') return '非 BTRFS'
-  // 采集失败只显示灰态摘要；完整错误保留在技术信息折叠区
+  // 采集失败只显示灰态摘要；完整错误保留在资源明细折叠区
   if (health.status === 'unavailable') return '不可读取'
   const status = health.status === 'ok' ? '正常' : health.status === 'warning' ? '预警' : '危险'
   const runway = health.metadataRunway
   return `${status} · ${runway.chunks.toFixed(1)} chunks · 当前 ${runway.currentChunks.toFixed(1)} + 可扩 ${runway.expandableChunks}`
-}
-
-export function btrfsSubvolumeSummary(subvolumes: BtrfsSubvolumes): string {
-  if (subvolumes.status === 'unavailable') return '不可读取'
-  return `总计 ${subvolumes.total} · Task 树 ${subvolumes.task} · 嵌套 ${subvolumes.nested} · 过期残留 ${subvolumes.expiredClosed}`
 }
 
 // ── 健康分档 ─────────────────────────────────────────────────────────
@@ -111,13 +107,17 @@ export type HealthIssueKey =
   | 'cpu-overheat-critical'
   | 'cpu-overheat-warning'
   | 'near-cpu-limit'
-  | 'subvolume-residue'
 
 export interface HealthStatus {
   level: HealthLevel
   text: string
   /** 本次判定命中的问题键；正常运行时为空数组 */
   issueKeys: HealthIssueKey[]
+}
+
+/** PSI 非正常档位是否构成压力问题；unavailable（平台不支持/读取失败/未采样）不算 */
+function psiIssueLevel(level: PsiLevel): boolean {
+  return level === 'warning' || level === 'critical'
 }
 
 /** CPU 是否接近配额（>80%），用于"资源紧张"判定 */
@@ -155,7 +155,6 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   const interrupted = r.sessions.filter((s) => s.breaker.state === 'interrupted').length
   const memCritical = r.guard.psi.memory === 'critical'
   const ioCritical = r.guard.psi.io === 'critical'
-
   if (interrupted > 0 || memCritical || ioCritical) {
     const parts: string[] = []
     const issueKeys: HealthIssueKey[] = []
@@ -204,23 +203,12 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     }
   }
 
-  if (r.guard.psi.memory !== 'ok' || r.guard.psi.io !== 'ok' || r.sessions.some(nearCpuLimit)) {
+  if (psiIssueLevel(r.guard.psi.memory) || psiIssueLevel(r.guard.psi.io) || r.sessions.some(nearCpuLimit)) {
     const issueKeys: HealthIssueKey[] = []
-    if (r.guard.psi.memory !== 'ok') issueKeys.push('memory-pressure')
-    if (r.guard.psi.io !== 'ok') issueKeys.push('io-pressure')
+    if (psiIssueLevel(r.guard.psi.memory)) issueKeys.push('memory-pressure')
+    if (psiIssueLevel(r.guard.psi.io)) issueKeys.push('io-pressure')
     if (r.sessions.some(nearCpuLimit)) issueKeys.push('near-cpu-limit')
     return { level: 'busy', text: '资源紧张', issueKeys }
-  }
-
-  if (
-    r.btrfs.subvolumes.status === 'ok' &&
-    (r.btrfs.subvolumes.nested > 0 || r.btrfs.subvolumes.expiredClosed > 0)
-  ) {
-    return {
-      level: 'busy',
-      text: `Task 子卷生命周期异常（嵌套 ${r.btrfs.subvolumes.nested} · 过期残留 ${r.btrfs.subvolumes.expiredClosed}）`,
-      issueKeys: ['subvolume-residue'],
-    }
   }
 
   if (r.isolation === 'noop') {

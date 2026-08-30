@@ -409,7 +409,6 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
           disk: { status: 'unavailable', path: '', error: 'unavailable' },
           btrfs: {
             health: { status: 'unavailable', path: '', error: 'unavailable' },
-            subvolumes: { status: 'unavailable', error: 'unavailable' },
           },
           thermal: { sensors: [] },
           activeSessionCount: 0,
