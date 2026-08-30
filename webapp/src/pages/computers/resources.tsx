@@ -3,7 +3,7 @@
  *
  * 独立于电脑详情的运行观察页：人话结论横幅 + 单次刷新 +
  * 关键指标 / 会话 / 重负载任务 / 温度明细。
- * 返回键按来源回任务首页或监控列表，冷启动回退监控列表。
+ * 返回键按来源回任务首页或电脑列表，冷启动回退电脑列表。
  */
 
 import { Loader2, RefreshCw } from 'lucide-react'
@@ -19,13 +19,13 @@ import { ResourceSection } from './resource-section'
 import { summarizeStatus } from './status-summary'
 import { ThermalSection } from './thermal-section'
 
-const RESOURCES_HOME = '/resources'
+const COMPUTERS_HOME = '/computers'
 
 export function ComputerResourcesPage() {
   const { computerId: computerIdParam } = useParams()
   const data = useComputerDetailData(parsePositiveIdParam(computerIdParam))
   const location = useLocation()
-  const backTarget = resolveBackTarget(location.state, RESOURCES_HOME)
+  const backTarget = resolveBackTarget(location.state, COMPUTERS_HOME)
   return (
     <ComputerPageGate controller={data} backTarget={backTarget}>
       {(view) => <ComputerResourcesBody data={view} />}

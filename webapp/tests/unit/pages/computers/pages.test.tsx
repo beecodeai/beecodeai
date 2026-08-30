@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
+import { MemoryRouter, Navigate, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkError } from '@/lib/sdk/errors'
 
 const computer = {
   id: 1,
   name: 'Workstation',
+  reachability: 'online' as const,
+  lastSeenAt: 2,
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
@@ -56,7 +58,6 @@ vi.mock('@/services/agent-client', () => ({
 import { ComputerDetail } from '@/pages/computers/detail'
 import { ComputersList } from '@/pages/computers/list'
 import { ComputerResourcesPage } from '@/pages/computers/resources'
-import { ResourcesHome } from '@/pages/computers/resources-home'
 import { useComputerStore } from '@/services/computer-store'
 
 let navigateRef: ((to: string, options?: { replace?: boolean }) => void) | null = null
@@ -75,7 +76,7 @@ function renderAt(initialEntry: string) {
       <Routes>
         <Route path="/computers" element={<div>Computers list destination</div>} />
         <Route path="/computers/:computerId" element={<ComputerDetail />} />
-        <Route path="/resources" element={<ResourcesHome />} />
+        <Route path="/resources" element={<Navigate to="/computers" replace />} />
         <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
       </Routes>
     </MemoryRouter>,
@@ -125,11 +126,9 @@ describe('Computer pages', () => {
     expect(screen.getByRole('button', { name: '刷新实时资源' })).toBeInTheDocument()
   })
 
-  it('lists computers on the resources home and opens one monitor page', async () => {
+  it('redirects the retired resources home to the unified Computers list', async () => {
     renderAt('/resources')
-    const row = await screen.findByRole('button', { name: '查看资源监控 Workstation' })
-    fireEvent.click(row)
-    expect(await screen.findByText('资源状态')).toBeInTheDocument()
+    expect(await screen.findByText('Computers list destination')).toBeInTheDocument()
   })
 
   it('keeps the detail page with an error when deletion fails, and returns to the list once the Server confirms it', async () => {

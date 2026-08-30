@@ -13,7 +13,6 @@ import { ComputerCreate } from './pages/computers/create'
 import { ComputerDetail } from './pages/computers/detail'
 import { ComputersList } from './pages/computers/list'
 import { ComputerResourcesPage } from './pages/computers/resources'
-import { ResourcesHome } from './pages/computers/resources-home'
 import { CredentialCreate } from './pages/credentials/create'
 import { CredentialList } from './pages/credentials/list'
 import { MemoryPoolCreate } from './pages/memory-pools/create'
@@ -70,7 +69,7 @@ export function ProductRoutes() {
       <Route path="/computers" element={<ComputersList />} />
       <Route path="/computers/create" element={<ComputerCreate />} />
       <Route path="/computers/:computerId" element={<ComputerDetail />} />
-      <Route path="/resources" element={<ResourcesHome />} />
+      <Route path="/resources" element={<Navigate to="/computers" replace />} />
       <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
       <Route path="/search-service" element={<SearchManagementPage />} />
       <Route path="*" element={<Navigate to="/home" replace />} />
