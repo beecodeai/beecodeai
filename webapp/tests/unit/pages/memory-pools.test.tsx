@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryPoolCreate } from '@/pages/memory-pools/create'
 import { MemoryPoolDetail } from '@/pages/memory-pools/detail'
 import { MemoryPoolsList } from '@/pages/memory-pools/list'
 import { useAgentStore } from '@/services/agent-store'
@@ -24,6 +25,7 @@ const source = {
   deletedAt: null,
   createdAt: 1,
   updatedAt: 1,
+  memoryCount: 65,
 }
 const target = { ...source, id: 2, name: 'Shared experience' }
 
@@ -70,13 +72,14 @@ describe('Memory Pool pages', () => {
       <MemoryRouter initialEntries={['/memory-pools']}>
         <Routes>
           <Route path="/memory-pools" element={<MemoryPoolsList />} />
+          <Route path="/memory-pools/create" element={<MemoryPoolCreate />} />
           <Route path="/memory-pools/:id" element={<div>Created pool reached</div>} />
         </Routes>
       </MemoryRouter>,
     )
 
     expect(screen.getByText('Frontend experience')).toBeInTheDocument()
-    expect(screen.getByText('1 个 Agent 共用')).toBeInTheDocument()
+    expect(screen.getByText(/1 个 Agent 共用 · 65 条记忆/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '创建记忆池' }))
     fireEvent.change(screen.getByPlaceholderText('例如：前端经验'), {
       target: { value: 'New pool' },
@@ -107,16 +110,15 @@ describe('Memory Pool pages', () => {
 
     expect(await screen.findByText('Frontend Agent')).toBeInTheDocument()
     expect(memoryList).toHaveBeenCalledWith({ scope: 'agent', memoryPoolId: 1 })
-    fireEvent.click(screen.getByRole('button', { name: /改名/ }))
     const input = screen.getByDisplayValue('Frontend experience')
     fireEvent.change(input, { target: { value: 'Frontend lessons' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(renamePool).toHaveBeenCalledWith(1, 'Frontend lessons'))
 
     fireEvent.click(screen.getByRole('button', { name: /合并/ }))
-    expect(screen.getByText(/此操作不可撤销/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Shared experience' }))
-    fireEvent.click(screen.getByRole('button', { name: '确认合并' }))
-    await waitFor(() => expect(mergePools).toHaveBeenCalledWith(1, 2))
+    expect(screen.getByText(/来源池随后删除/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: /Shared experience/ }))
+    fireEvent.click(screen.getByRole('button', { name: '合并 1 个记忆池' }))
+    await waitFor(() => expect(mergePools).toHaveBeenCalledWith(1, [2]))
   })
 })

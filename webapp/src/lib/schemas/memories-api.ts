@@ -28,6 +28,7 @@ export interface AgentMemoryView extends AgentMemoryResponse {
 export interface MemoryEffectiveContext {
   capacityTokens: number
   usedTokens: number
+  totalTokens?: number
 }
 export interface AgentMemoryState {
   effectiveContexts: Partial<Record<MemoryScope, MemoryEffectiveContext>>

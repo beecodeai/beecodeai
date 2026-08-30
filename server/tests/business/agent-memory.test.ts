@@ -126,7 +126,9 @@ describe('Server-owned Agent Memory contract', () => {
 
     expect(result.response.status).toBe(200)
     expect(result.body).toEqual({
-      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 16_000 } },
+      effectiveContexts: {
+        agent: { capacityTokens: 16_000, usedTokens: 16_000, totalTokens: 32_001 },
+      },
       items: [
         expect.objectContaining({
           id: almostFullId,
@@ -149,7 +151,9 @@ describe('Server-owned Agent Memory contract', () => {
     const exactId = await insertMemory({ content: 'a'.repeat(64_000), lastActivatedAt: 100 })
 
     expect((await rpc('memory/list', humanProjection())).body).toMatchObject({
-      effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 16_000 } },
+      effectiveContexts: {
+        agent: { capacityTokens: 16_000, usedTokens: 16_000, totalTokens: 16_000 },
+      },
       items: [expect.objectContaining({ id: exactId, status: 'active', contentTokens: 16_000 })],
     })
   })

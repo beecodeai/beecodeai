@@ -148,6 +148,27 @@ describe('Memory Pool lifecycle', () => {
     }
   })
 
+  it('lists the current Memory count without forgotten records', async () => {
+    const agent = await createAgent('Counted pool')
+    const added = await rpc('memory/add', {
+      ...human,
+      memoryPoolId: agent.memoryPoolId,
+      name: 'Counted memory',
+      contents: ['current', 'forgotten'],
+    })
+    const ids = added.body.affectedMemoryIds as number[]
+    await rpc('memory/forget', { ...human, ids: [ids[1]] })
+
+    expect((await rpc('memoryPool/list', human)).body).toMatchObject({
+      items: [
+        expect.objectContaining({
+          id: agent.memoryPoolId,
+          memoryCount: 1,
+        }),
+      ],
+    })
+  })
+
   it('lets Agents in the same pool share Agent-managed Memory but not Human-managed Memory', async () => {
     const first = await createAgent('Shared agent one')
     const second = await createAgent('Shared agent two', first.memoryPoolId)

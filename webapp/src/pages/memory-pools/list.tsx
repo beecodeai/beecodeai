@@ -63,7 +63,8 @@ export function MemoryPoolsList() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[17px] font-medium">{pool.name}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {count === 0 ? '暂无 Agent 绑定' : `${count} 个 Agent 共用`}
+                      {count === 0 ? '暂无 Agent 绑定' : `${count} 个 Agent 共用`} ·{' '}
+                      {pool.memoryCount} 条记忆
                     </p>
                   </div>
                   <ChevronRight size={18} className="text-muted-foreground" />
