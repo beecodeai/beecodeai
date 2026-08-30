@@ -1,19 +1,9 @@
 import { Brain, ChevronRight, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
-import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  Input,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
 import { useAgentStore } from '@/services/agent-store'
 import { useMemoryPoolStore } from '@/services/memory-pool-store'
 
@@ -22,34 +12,13 @@ export function MemoryPoolsList() {
   const pools = useMemoryPoolStore((state) => state.pools)
   const loading = useMemoryPoolStore((state) => state.loading)
   const fetchPools = useMemoryPoolStore((state) => state.fetchPools)
-  const createPool = useMemoryPoolStore((state) => state.createPool)
   const agents = useAgentStore((state) => state.agents)
   const fetchAgents = useAgentStore((state) => state.fetchAgents)
-  const [createOpen, setCreateOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     void fetchPools()
     void fetchAgents()
   }, [fetchAgents, fetchPools])
-
-  async function submit() {
-    const value = name.trim()
-    if (!value) return
-    setSaving(true)
-    try {
-      const pool = await createPool(value)
-      setCreateOpen(false)
-      setName('')
-      toast.success('记忆池已创建')
-      navigate(`/memory-pools/${pool.id}`)
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '创建失败')
-    } finally {
-      setSaving(false)
-    }
-  }
 
   return (
     <PageLayout>
@@ -61,7 +30,7 @@ export function MemoryPoolsList() {
             size="icon"
             className="rounded-full"
             aria-label="创建记忆池"
-            onClick={() => setCreateOpen(true)}
+            onClick={() => navigate('/memory-pools/create')}
           >
             <Plus size={20} />
           </Button>
@@ -104,39 +73,6 @@ export function MemoryPoolsList() {
           </div>
         )}
       </div>
-      <Drawer open={createOpen} onOpenChange={setCreateOpen}>
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>创建记忆池</DrawerTitle>
-            <DrawerDescription className="mt-2">
-              记忆池存放 Agent 的长期记忆，创建后可将 Agent 绑定到池。
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="px-4 py-3">
-            <label className="mb-1.5 block text-sm font-medium" htmlFor="memory-pool-create">
-              名称
-            </label>
-            <Input
-              id="memory-pool-create"
-              autoFocus
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="例如：前端经验"
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && name.trim() && !saving) void submit()
-              }}
-            />
-          </div>
-          <DrawerFooter>
-            <Button onClick={() => void submit()} disabled={!name.trim() || saving}>
-              {saving ? '创建中…' : '创建'}
-            </Button>
-            <Button variant="ghost" onClick={() => setCreateOpen(false)} disabled={saving}>
-              取消
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
     </PageLayout>
   )
 }

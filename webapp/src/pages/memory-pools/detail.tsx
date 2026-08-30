@@ -1,4 +1,4 @@
-import { Bot, Brain, Check, GitMerge, Pencil, Trash2 } from 'lucide-react'
+import { Bot, Brain, Check, GitMerge, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -10,6 +10,7 @@ import {
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
+  FormField,
   Input,
 } from '@/components/ui'
 import { MemoryManagement } from '@/pages/memories/management'
@@ -34,18 +35,29 @@ export function MemoryPoolDetail() {
     () => agents.filter((agent) => agent.memoryPoolId === poolId),
     [agents, poolId],
   )
-  const [renameOpen, setRenameOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [renaming, setRenaming] = useState(false)
   const [mergeOpen, setMergeOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [name, setName] = useState('')
   const [sourceIds, setSourceIds] = useState<number[]>([])
   const [memoryCount, setMemoryCount] = useState<number | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [merging, setMerging] = useState(false)
 
   useEffect(() => {
     void fetchPools()
     void fetchAgents()
   }, [fetchAgents, fetchPools])
+
+  // 名称输入跟随中心事实：池改名回流后清空本地草稿
+  useEffect(() => {
+    if (pool) setName(pool.name)
+  }, [pool])
+
+  useEffect(() => {
+    if (!mergeOpen) return
+    setSourceIds([])
+  }, [mergeOpen])
 
   useEffect(() => {
     if (!deleteOpen || !pool) return
@@ -67,51 +79,39 @@ export function MemoryPoolDetail() {
     }
   }, [deleteOpen, pool])
 
-  function openRename() {
-    if (!pool) return
-    setName(pool.name)
-    setRenameOpen(true)
-  }
-
-  function openMerge() {
-    setSourceIds([])
-    setMergeOpen(true)
-  }
+  const nameDirty = Boolean(pool) && name.trim() !== '' && name.trim() !== pool?.name
 
   async function rename() {
-    if (!pool || !name.trim()) return
-    setSaving(true)
+    if (!pool || !nameDirty || renaming) return
+    setRenaming(true)
     try {
       await renamePool(pool.id, name.trim())
-      setRenameOpen(false)
       toast.success('记忆池已改名')
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '改名失败')
     } finally {
-      setSaving(false)
+      setRenaming(false)
     }
   }
 
   async function merge() {
-    if (!pool) return
-    setSaving(true)
+    if (!pool || merging) return
+    setMerging(true)
     try {
       const target = await mergePools(pool.id, sourceIds)
       setMergeOpen(false)
-      toast.success(
-        sourceIds.length > 0 ? `已合并 ${sourceIds.length} 个记忆池` : '没有需要合并的记忆池',
-      )
+      toast.success(`已合并 ${sourceIds.length} 个记忆池`)
       navigate(`/memory-pools/${target.id}`, { replace: true })
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '合并失败')
     } finally {
-      setSaving(false)
+      setMerging(false)
     }
   }
 
   async function remove() {
-    if (!pool) return
-    setSaving(true)
+    if (!pool || deleting) return
+    setDeleting(true)
     try {
       await deletePool(pool.id)
       setDeleteOpen(false)
@@ -120,7 +120,7 @@ export function MemoryPoolDetail() {
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '删除失败')
     } finally {
-      setSaving(false)
+      setDeleting(false)
     }
   }
 
@@ -155,17 +155,25 @@ export function MemoryPoolDetail() {
           </div>
         )}
       </section>
-      <section
-        className="flex items-center justify-between gap-4 px-4 py-4"
-        aria-label="重命名记忆池"
-      >
-        <div>
-          <p className="text-sm font-medium">重命名</p>
-          <p className="mt-1 text-xs text-muted-foreground">修改记忆池名称</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={openRename}>
-          <Pencil size={16} className="mr-1" /> 改名
-        </Button>
+      <section className="px-4 py-4" aria-label="重命名记忆池">
+        <FormField label="名称">
+          <div className="flex items-center gap-2">
+            <Input
+              aria-label="记忆池名称"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              autoComplete="off"
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && nameDirty) void rename()
+              }}
+            />
+            {nameDirty && (
+              <Button size="sm" onClick={() => void rename()} disabled={renaming}>
+                {renaming ? '保存中…' : '保存'}
+              </Button>
+            )}
+          </div>
+        </FormField>
       </section>
       {mergeCandidates.length > 0 && (
         <section
@@ -178,7 +186,7 @@ export function MemoryPoolDetail() {
               把其他池的 Agent 和 Memory 转入当前池
             </p>
           </div>
-          <Button variant="outline" size="sm" onClick={openMerge}>
+          <Button variant="outline" size="sm" onClick={() => setMergeOpen(true)}>
             <GitMerge size={16} className="mr-1" /> 合并
           </Button>
         </section>
@@ -214,35 +222,6 @@ export function MemoryPoolDetail() {
         backButton="/memory-pools"
         headerContent={header}
       />
-      <Drawer open={renameOpen} onOpenChange={setRenameOpen}>
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>重命名记忆池</DrawerTitle>
-          </DrawerHeader>
-          <div className="px-4 py-3">
-            <label className="mb-1.5 block text-sm font-medium" htmlFor="memory-pool-rename">
-              名称
-            </label>
-            <Input
-              id="memory-pool-rename"
-              autoFocus
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && name.trim() && !saving) void rename()
-              }}
-            />
-          </div>
-          <DrawerFooter>
-            <Button onClick={() => void rename()} disabled={!name.trim() || saving}>
-              {saving ? '保存中…' : '保存'}
-            </Button>
-            <Button variant="ghost" onClick={() => setRenameOpen(false)} disabled={saving}>
-              取消
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
       <Drawer open={mergeOpen} onOpenChange={setMergeOpen}>
         <DrawerContent>
           <DrawerHeader>
@@ -265,7 +244,7 @@ export function MemoryPoolDetail() {
                   key={item.id}
                   role="option"
                   aria-selected={selected}
-                  className="flex w-full items-center gap-3 py-3 text-left hover:bg-accent transition-colors"
+                  className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-accent"
                   onClick={() =>
                     setSourceIds((ids) =>
                       ids.includes(item.id)
@@ -290,15 +269,8 @@ export function MemoryPoolDetail() {
             })}
           </div>
           <DrawerFooter>
-            <Button onClick={() => void merge()} disabled={saving}>
-              {saving
-                ? '合并中…'
-                : sourceIds.length > 0
-                  ? `合并 ${sourceIds.length} 个记忆池`
-                  : '不合并，仅关闭'}
-            </Button>
-            <Button variant="ghost" onClick={() => setMergeOpen(false)} disabled={saving}>
-              取消
+            <Button onClick={() => void merge()} disabled={sourceIds.length === 0 || merging}>
+              {merging ? '合并中…' : `合并 ${sourceIds.length} 个记忆池`}
             </Button>
           </DrawerFooter>
         </DrawerContent>
@@ -325,11 +297,8 @@ export function MemoryPoolDetail() {
             <li>· 界面上无法恢复已删除的记忆池</li>
           </ul>
           <DrawerFooter>
-            <Button variant="destructive" onClick={() => void remove()} disabled={saving}>
-              {saving ? '删除中…' : '删除'}
-            </Button>
-            <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={saving}>
-              取消
+            <Button variant="destructive" onClick={() => void remove()} disabled={deleting}>
+              {deleting ? '删除中…' : '删除'}
             </Button>
           </DrawerFooter>
         </DrawerContent>
