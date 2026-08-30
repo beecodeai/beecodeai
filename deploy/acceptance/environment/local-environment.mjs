@@ -12,7 +12,6 @@ import { writeEnvironmentManifest } from './manifest.mjs'
 import { assertPortAvailable, parseEnvironmentArguments, resolveAcceptanceNetwork } from './network.mjs'
 import { createDaemonSupervisor } from './process-supervisor.mjs'
 import {
-  buildAcceptanceLoginProfile,
   buildDaemonRuntimeConfiguration,
   buildMarker,
   buildServerRuntimeConfiguration,
@@ -85,11 +84,6 @@ export async function startLocalAcceptanceEnvironment(
     const environmentId = createEnvironmentId()
     layout = await createEnvironmentLayout({ repositoryRoot, environmentId })
     manifestPath = join(layout.reportRoot, 'environment.json')
-    if (!process.env.PATH) throw new Error('Runtime test host PATH is missing')
-    await writeFile(join(layout.homeRoot, '.profile'), buildAcceptanceLoginProfile(process.env.PATH), {
-      mode: 0o600,
-      flag: 'wx',
-    })
     databaseName = buildDatabaseName(environmentId)
     await provisionAcceptanceDatabase('create', databaseName)
 

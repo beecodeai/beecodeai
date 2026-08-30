@@ -30,7 +30,6 @@ export function buildServerRuntimeConfiguration(network, layout, databaseUrl) {
 
 export function buildDaemonRuntimeConfiguration(network, layout, computerId) {
   const daemonDataRoot = typeof layout === 'string' ? join(layout, 'daemon') : layout.daemonDataRoot
-  const homeRoot = typeof layout === 'string' ? join(layout, 'home') : layout.homeRoot
   return {
     command: 'bun',
     config: { computerId, serverUrl: network.daemonServerUrl },
@@ -38,16 +37,11 @@ export function buildDaemonRuntimeConfiguration(network, layout, computerId) {
     env: {
       BEECODEAI_ENV: 'acceptance',
       BEECODEAI_DIR: daemonDataRoot,
-      HOME: homeRoot,
       HOST: network.daemonBindHost,
       PORT: String(network.daemonPort),
       BEECODEAI_PORT: String(network.daemonPort),
     },
   }
-}
-
-export function buildAcceptanceLoginProfile(path) {
-  return `export PATH="$PATH":'${path.replaceAll("'", `'"'"'`)}'\n`
 }
 
 export function buildProductEnvironment() {

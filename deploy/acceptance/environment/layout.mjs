@@ -42,7 +42,6 @@ export async function createEnvironmentLayout({ repositoryRoot, environmentId })
     runtimeTestRoot,
     environmentRoot,
     reportRoot,
-    homeRoot: resolve(environmentRoot, 'home'),
     daemonDataRoot: resolve(environmentRoot, 'daemon'),
     attachmentRoot: resolve(environmentRoot, 'attachments'),
     fixtureRepoRoot: resolve(environmentRoot, 'fixture-repo'),
@@ -52,7 +51,6 @@ export async function createEnvironmentLayout({ repositoryRoot, environmentId })
   await Promise.all(
     [
       layout.reportRoot,
-      layout.homeRoot,
       layout.daemonDataRoot,
       layout.attachmentRoot,
       layout.fixtureRepoRoot,

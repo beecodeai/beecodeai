@@ -9,7 +9,6 @@ export {
   resolveAcceptanceNetwork,
 } from './network.mjs'
 export {
-  buildAcceptanceLoginProfile,
   buildDaemonRuntimeConfiguration,
   buildProductEnvironment,
   buildServerRuntimeConfiguration,
