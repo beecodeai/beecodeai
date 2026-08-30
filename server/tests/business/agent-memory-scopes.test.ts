@@ -248,6 +248,39 @@ describe('two-scope Memory contract', () => {
         })
       ).response.status,
     ).toBe(404)
+
+    // 读路径对称：Agent 可显式列出任意记忆池；不存在报 404；scope 错配拒绝
+    const pool2List = await rpc('memory/list', {
+      ...agentActor(),
+      scopes: ['agent'],
+      memoryPoolId: firstMemoryPoolId + 1,
+    })
+    expect(pool2List.response.status).toBe(200)
+    expect(pool2List.body.items).toEqual([
+      expect.objectContaining({
+        scope: 'agent',
+        memoryPoolId: firstMemoryPoolId + 1,
+        name: '显式其他池',
+      }),
+    ])
+    expect(
+      (
+        await rpc('memory/list', {
+          ...agentActor(),
+          scopes: ['agent'],
+          memoryPoolId: firstMemoryPoolId + 100,
+        })
+      ).response.status,
+    ).toBe(404)
+    expect(
+      (
+        await rpc('memory/list', {
+          ...agentActor(),
+          scopes: ['repo'],
+          memoryPoolId: firstMemoryPoolId + 1,
+        })
+      ).response.status,
+    ).toBe(400)
   })
 
   it('lets an unbound-pool Agent write into an explicitly named pool', async () => {

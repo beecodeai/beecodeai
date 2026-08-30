@@ -251,13 +251,13 @@ async function projectionOwners(db: Db, input: MemoryProjectionInput) {
     return { scopes, memoryPoolId: input.memoryPoolId, repoId: input.repoId }
   }
   if (!input.actor.author_id) throw new RpcError('InvalidParams', 'Agent Memory 读取缺少 authorId')
-  if (input.memoryPoolId !== undefined)
-    throw new RpcError('InvalidParams', 'Agent 不能自报 Agent Memory owner')
+  if (input.memoryPoolId !== undefined && !scopes.includes('agent'))
+    throw new RpcError('InvalidParams', '选择 Repo scope 时不能传 memoryPoolId')
   const task = await agentTaskContext(db, input.actor, false)
   let repoId = input.repoId
   if (scopes.includes('repo') && repoId === undefined) {
     if (!task) {
-      if (input.scopes === undefined) {
+      if (input.scopes === undefined && input.memoryPoolId === undefined) {
         const [agent] = await db
           .select({ memoryPoolId: agents.memoryPoolId })
           .from(agents)
@@ -276,17 +276,23 @@ async function projectionOwners(db: Db, input: MemoryProjectionInput) {
   if (!scopes.includes('repo') && repoId !== undefined)
     throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')
   if (repoId !== undefined) await assertExists(db, 'repos', repoId)
+  // 显式 memoryPoolId 指定任意记忆池；未指定时用自己的绑定池。
   // undefined 表示 Agent 行不存在；null 表示 Agent 存在但尚未绑定记忆池（合法状态）
-  const memoryPoolId = task
-    ? task.memoryPoolId
-    : (
-        await db
-          .select({ memoryPoolId: agents.memoryPoolId })
-          .from(agents)
-          .where(and(eq(agents.id, input.actor.author_id), isNull(agents.deletedAt)))
-          .limit(1)
-      )[0]?.memoryPoolId
-  if (memoryPoolId === undefined) throw new RpcError('ObjectNotFound', 'Agent 不存在')
+  let memoryPoolId: number | null | undefined = input.memoryPoolId
+  if (memoryPoolId === undefined) {
+    memoryPoolId = task
+      ? task.memoryPoolId
+      : (
+          await db
+            .select({ memoryPoolId: agents.memoryPoolId })
+            .from(agents)
+            .where(and(eq(agents.id, input.actor.author_id), isNull(agents.deletedAt)))
+            .limit(1)
+        )[0]?.memoryPoolId
+    if (memoryPoolId === undefined) throw new RpcError('ObjectNotFound', 'Agent 不存在')
+  } else {
+    await assertExists(db, 'memoryPools', memoryPoolId)
+  }
   return { scopes, memoryPoolId, repoId }
 }
 
@@ -445,7 +451,7 @@ async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
         throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')
       const memoryPoolId = input.memoryPoolId ?? task.memoryPoolId
       if (memoryPoolId === null)
-        throw new RpcError('InvalidParams', 'Agent 未绑定记忆池且未显式指定 memoryPoolId')
+        throw new RpcError('InvalidParams', '未绑定记忆池且未显式指定 memoryPoolId，不能写入 Agent Memory')
       return {
         memoryPoolId,
         repoId: null,
@@ -669,7 +675,7 @@ export async function editAgentMemory(
         if (targetPool === null)
           throw new RpcError(
             'InvalidParams',
-            'Agent 未绑定记忆池且未显式指定 memoryPoolId，不能移入 Agent Memory',
+            '未绑定记忆池且未显式指定 memoryPoolId，不能移入 Agent Memory',
           )
         await assertExists(tx, 'memoryPools', targetPool)
         memoryPoolId = targetPool

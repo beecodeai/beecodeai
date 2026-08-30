@@ -62,6 +62,17 @@ describe('memory CLI', () => {
       { authorType: 'agent', authorId: 529838, authorTaskId: 1019, scopes: ['repo'], repoId: 7 },
     ],
     [
+      ['memory', 'list', '--pool', '7'],
+      'memory/list',
+      {
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1019,
+        scopes: ['agent'],
+        memoryPoolId: 7,
+      },
+    ],
+    [
       ['memory', 'add', '--scope', 'repo', '--name', '仓库共享稳定认知', '--content', '共享'],
       'memory/add',
       {
