@@ -29,6 +29,7 @@ export const AgentMemoryViewSchema = AgentMemorySchema.extend({
   contentTokens: z.number().int().nonnegative(),
   reinforceNotes: z.array(
     z.object({
+      taskId: z.number().int().positive().safe(),
       note: z.string(),
       agentId: z.number().int().positive().safe(),
       createdAt: z.number().int(),

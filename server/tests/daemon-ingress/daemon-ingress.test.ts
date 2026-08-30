@@ -262,7 +262,7 @@ describe('daemon ingress', () => {
   </memory>
   <memory id="${newActiveId}" name="新上下文用 &lt;name&gt; &amp; 属性" maintained_by="human">
     new active
-    <reinforce>用于新上下文验证</reinforce>
+    <reinforce task="1">用于新上下文验证</reinforce>
   </memory>
 </agent_memory>
 <agent_memory scope="repo">

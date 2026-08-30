@@ -40,13 +40,15 @@ describe('memory CLI', () => {
           status: 'active',
           rank: 1,
           contentTokens: 3,
-          reinforceNotes: [{ note: '在配置选择时有效', agentId: 529838, createdAt: 99 }],
+          reinforceNotes: [
+            { taskId: 1019, note: '在配置选择时有效', agentId: 529838, createdAt: 99 },
+          ],
         },
       ],
     })
     expect(listXml).toContain('name="配置含 &amp; 特殊字符"')
     expect(listXml).toContain(
-      '<reinforce agentId="529838" createdAt="99">在配置选择时有效</reinforce>',
+      '<reinforce task="1019" agentId="529838" createdAt="99">在配置选择时有效</reinforce>',
     )
   })
 
@@ -134,7 +136,14 @@ describe('memory CLI', () => {
     [
       ['memory', 'edit', '--id', '2', '--scope', 'repo', '--repo', '7'],
       'memory/edit',
-      { authorType: 'agent', authorId: 529838, authorTaskId: 1019, id: 2, scope: 'repo', repoId: 7 },
+      {
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1019,
+        id: 2,
+        scope: 'repo',
+        repoId: 7,
+      },
     ],
     [
       ['memory', 'edit', '--id', '2', '--pool', '7'],

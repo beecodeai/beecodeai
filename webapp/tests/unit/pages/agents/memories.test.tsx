@@ -55,7 +55,9 @@ const state: AgentMemoryState = {
   effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7, totalTokens: 18_000 } },
   items: [
     memory({
-      reinforceNotes: [{ note: '用于评审时保持回答简洁', agentId: 5, createdAt: 7_200_090 }],
+      reinforceNotes: [
+        { taskId: 1, note: '用于评审时保持回答简洁', agentId: 5, createdAt: 7_200_090 },
+      ],
     }),
     memory({
       id: 2,
@@ -68,7 +70,7 @@ const state: AgentMemoryState = {
       status: 'overflow',
       rank: 2,
       contentTokens: 6,
-      reinforceNotes: [{ note: '用于旧实验对照', agentId: 999, createdAt: 90 }],
+      reinforceNotes: [{ taskId: 1, note: '用于旧实验对照', agentId: 999, createdAt: 90 }],
     }),
     memory({
       id: 3,
@@ -82,7 +84,7 @@ const state: AgentMemoryState = {
       status: 'forgotten',
       rank: null,
       contentTokens: 5,
-      reinforceNotes: [{ note: '历史强化用途', agentId: 5, createdAt: 70 }],
+      reinforceNotes: [{ taskId: 1, note: '历史强化用途', agentId: 5, createdAt: 70 }],
     }),
   ],
 }

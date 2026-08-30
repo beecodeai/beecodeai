@@ -23,7 +23,7 @@ const item = {
   status: 'active' as const,
   rank: 1,
   contentTokens: 3,
-  reinforceNotes: [{ note: '用于确认稳定配置', agentId: 1, createdAt: 2 }],
+  reinforceNotes: [{ taskId: 1, note: '用于确认稳定配置', agentId: 1, createdAt: 2 }],
 }
 
 describe('AgentMemoryStateSchema', () => {
