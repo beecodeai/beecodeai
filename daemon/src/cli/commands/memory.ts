@@ -143,17 +143,22 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .description('列出 Agent Memory 与当前 Repo Memory，包括 active 和 overflow')
     .option('--scope <scope>', '只查看 agent 或 repo 单层')
     .option('--repo <repoId>', '查看指定仓库的 Repo Memory')
+    .option('--pool <poolId>', '查看指定记忆池的 Agent Memory（可指定任意池）')
     .action(
-      withErrorHandling(async (opts: { scope?: string; repo?: string }) => {
+      withErrorHandling(async (opts: { scope?: string; repo?: string; pool?: string }) => {
         const scope = opts.scope === undefined ? undefined : parseScope(opts.scope)
         if (opts.repo !== undefined && scope === 'agent')
           throw new Error('--repo 不能与 --scope agent 同时使用')
+        if (opts.pool !== undefined && scope === 'repo')
+          throw new Error('--pool 不能与 --scope repo 同时使用')
+        const effectiveScope = opts.pool !== undefined ? 'agent' : scope
         const result = await serverApiCall('memory/list', {
           ...agentReadParams(services),
-          ...(scope === undefined && opts.repo === undefined
+          ...(effectiveScope === undefined && opts.repo === undefined
             ? {}
-            : { scopes: [opts.repo === undefined ? scope : 'repo'] }),
+            : { scopes: [opts.repo === undefined ? effectiveScope : 'repo'] }),
           ...(opts.repo === undefined ? {} : { repoId: parsePositiveId(opts.repo) }),
+          ...(opts.pool === undefined ? {} : { memoryPoolId: parsePositiveId(opts.pool) }),
         })
         printMemoryList(result, services)
       }),
