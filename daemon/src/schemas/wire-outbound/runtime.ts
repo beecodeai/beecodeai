@@ -33,3 +33,6 @@ export const RuntimeListModelsResponseSchema = z.object({
   emptyMessage: z.string(),
 })
 export type RuntimeListModelsResponse = z.infer<typeof RuntimeListModelsResponseSchema>
+
+export const ToolInstallResponseSchema = z.object({ installing: z.boolean() }).strict()
+export type ToolInstallResponse = z.infer<typeof ToolInstallResponseSchema>

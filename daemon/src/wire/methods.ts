@@ -29,10 +29,15 @@ export const Methods = {
     stop: 'daemon/heavy/stop',
   },
   runtime: {
+    install: 'daemon/runtime/install',
     models: 'daemon/runtime/models',
     resource: 'daemon/runtime/resource',
     runtimeInfo: 'daemon/runtime/runtimeInfo',
     usage: 'daemon/runtime/usage',
+  },
+  usage: {
+    ccusageStatus: 'daemon/usage/ccusageStatus',
+    ccusageInstall: 'daemon/usage/ccusageInstall',
   },
   runtimeWorker: {
     attach: 'daemon/runtimeWorker/attach',
@@ -53,6 +58,7 @@ export type MethodPath =
   | (typeof Methods.session)[keyof typeof Methods.session]
   | (typeof Methods.heavy)[keyof typeof Methods.heavy]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]
+  | (typeof Methods.usage)[keyof typeof Methods.usage]
   | (typeof Methods.runtimeWorker)[keyof typeof Methods.runtimeWorker]
   | (typeof Methods.workfile)[keyof typeof Methods.workfile]
 

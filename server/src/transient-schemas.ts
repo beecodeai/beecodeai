@@ -160,10 +160,21 @@ export const runtimeInfoResponse = strict({
       execution: z.enum(['embedded', 'externalProduct']),
       registered: z.boolean(),
       availability: z.enum(['available', 'unavailable']),
+      installable: z.boolean(),
+      installing: z.boolean(),
+      error: z.string().optional(),
       unavailableReason: z.string().optional(),
       version: z.string().optional(),
     }),
   ),
+})
+export const toolInstallResponse = strict({ installing: z.boolean() })
+export const ccusageStatusResponse = strict({
+  installable: z.boolean(),
+  available: z.boolean(),
+  version: z.string().optional(),
+  installing: z.boolean(),
+  error: z.string().optional(),
 })
 
 const isolation = z.enum(['cgroup', 'noop'])

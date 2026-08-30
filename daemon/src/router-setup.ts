@@ -6,14 +6,18 @@ import {
   createPullRequestExecutionHandlers,
   type PullRequestExecutionOperations,
 } from './handlers/pull-request-execution'
-import { handleRuntimeInfo, handleRuntimeListModels } from './handlers/runtime'
+import {
+  handleRuntimeInfo,
+  handleRuntimeInstall,
+  handleRuntimeListModels,
+} from './handlers/runtime'
 import {
   handleRuntimeWorkerAttach,
   handleRuntimeWorkerBootstrap,
   handleRuntimeWorkerMessageCommitted,
   handleRuntimeWorkerStartupResult,
 } from './handlers/runtime-worker'
-import { handleUsageGenerate } from './handlers/usage'
+import { handleCcusageInstall, handleCcusageStatus, handleUsageGenerate } from './handlers/usage'
 import { createWorkfileHandlers, type WorkfileOperations } from './handlers/workfile'
 import { Methods } from './protocol'
 import { getResourceGuard } from './resources/resource-guard-singleton'
@@ -94,9 +98,12 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.heavy.stop, heavy.stop)
 
   router.register(Methods.runtime.models, handleRuntimeListModels)
+  router.register(Methods.runtime.install, handleRuntimeInstall)
   router.register(Methods.runtime.resource, handleDaemonResource)
   router.register(Methods.runtime.runtimeInfo, handleRuntimeInfo)
   router.register(Methods.runtime.usage, handleUsageGenerate)
+  router.register(Methods.usage.ccusageStatus, handleCcusageStatus)
+  router.register(Methods.usage.ccusageInstall, handleCcusageInstall)
 
   router.register(Methods.runtimeWorker.attach, handleRuntimeWorkerAttach)
   router.register(Methods.runtimeWorker.bootstrap, handleRuntimeWorkerBootstrap)

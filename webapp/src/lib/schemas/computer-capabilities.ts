@@ -9,6 +9,9 @@ export const RuntimeInfoSchema = z.object({
   deliveryLevel: z.enum(['required', 'bestEffort']),
   registered: z.boolean(),
   availability: z.enum(['available', 'unavailable']),
+  installable: z.boolean(),
+  installing: z.boolean(),
+  error: z.string().optional(),
   unavailableReason: z.string().optional(),
   version: z.string().optional(),
 })

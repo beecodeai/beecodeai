@@ -57,6 +57,14 @@ export interface UsageReport {
   }
 }
 
+export interface CcusageStatus {
+  installable: boolean
+  available: boolean
+  version?: string
+  installing: boolean
+  error?: string
+}
+
 export class UsageModule {
   readonly #http: HttpClient
 
@@ -66,5 +74,13 @@ export class UsageModule {
 
   generate(params: { computerId: number; days: 7 | 14 | 30 }): Promise<UsageReport> {
     return this.#http.post<UsageReport>('usage/generate', { ...params }, 70_000)
+  }
+
+  ccusageStatus(params: { computerId: number }): Promise<CcusageStatus> {
+    return this.#http.post<CcusageStatus>('usage/ccusageStatus', params)
+  }
+
+  ccusageInstall(params: { computerId: number }): Promise<{ installing: boolean }> {
+    return this.#http.post<{ installing: boolean }>('usage/ccusageInstall', params)
   }
 }

@@ -221,15 +221,22 @@ export function getLoginEnvironmentDiagnostics(cwd: string): Buffer {
   return loginEnvironmentDiagnostics.get(cwd) ?? Buffer.alloc(0)
 }
 
+export function clearLoginEnvironmentCache(): void {
+  loginEnvironmentManager.clear()
+}
+
 async function collectLoginEnvironment(
   cwd: string,
   env: NodeJS.ProcessEnv,
   owner = `explicit:${cwd}`,
 ): Promise<Record<string, string>> {
   if (process.platform === 'win32') {
-    return Object.fromEntries(
+    const result = Object.fromEntries(
       Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
     )
+    const path = await readWindowsRegisteredPath(cwd, result)
+    if (path) result.PATH = path
+    return readWindowsProfileEnvironment(cwd, result)
   }
   const marker = `beecodeai-env-${randomUUID()}\n`
   const invocation = buildLoginShellInvocation({
@@ -322,6 +329,67 @@ async function collectLoginEnvironment(
       resolve(result)
     })
   })
+}
+
+async function readWindowsProfileEnvironment(
+  cwd: string,
+  env: Readonly<Record<string, string>>,
+): Promise<Record<string, string>> {
+  const marker = 'BEECODEAI_WINDOWS_ENV|'
+  try {
+    const output = await runLoginShellProcess({
+      cwd,
+      executable: 'powershell.exe',
+      args: [
+        '-NoLogo',
+        '-NonInteractive',
+        '-Command',
+        `$json=Get-ChildItem Env: | Sort-Object Name | ForEach-Object { [PSCustomObject]@{name=$_.Name;value=$_.Value} } | ConvertTo-Json -Compress; [Console]::Out.Write(${JSON.stringify(marker)}+$json)`,
+      ],
+      timeoutMs: 10_000,
+      maxOutputBytes: 4 * 1024 * 1024,
+      captureStdout: true,
+      resolvedEnv: env,
+      label: 'Windows PowerShell profile environment discovery',
+    })
+    const text = output.toString('utf8')
+    const markerIndex = text.lastIndexOf(marker)
+    if (markerIndex < 0) return { ...env }
+    const rows = JSON.parse(text.slice(markerIndex + marker.length)) as Array<{
+      name: string
+      value: string
+    }>
+    return Object.fromEntries(rows.map((row) => [row.name, row.value]))
+  } catch {
+    return { ...env }
+  }
+}
+
+async function readWindowsRegisteredPath(
+  cwd: string,
+  env: Readonly<Record<string, string>>,
+): Promise<string | undefined> {
+  try {
+    const output = await runLoginShellProcess({
+      cwd,
+      executable: 'powershell.exe',
+      args: [
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "$machine=[Environment]::GetEnvironmentVariable('Path','Machine'); $user=[Environment]::GetEnvironmentVariable('Path','User'); [Console]::Out.Write(((@($machine,$user) | Where-Object { $_ }) -join ';'))",
+      ],
+      timeoutMs: 5_000,
+      maxOutputBytes: 64 * 1024,
+      captureStdout: true,
+      resolvedEnv: env,
+      label: 'Windows registered PATH discovery',
+    })
+    return output.toString('utf8').trim() || undefined
+  } catch {
+    return env.PATH
+  }
 }
 
 function filterLoginShellWarnings(stderr: Buffer): Buffer {

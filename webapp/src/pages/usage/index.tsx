@@ -1,6 +1,5 @@
-import { AlertCircle, Wrench } from 'lucide-react'
-import { type FC, useEffect } from 'react'
-import { useNavigate } from 'react-router'
+import { AlertCircle, Loader2 } from 'lucide-react'
+import { type FC, useEffect, useRef } from 'react'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { useComputerStore } from '@/services/computer-store'
@@ -15,13 +14,18 @@ import { combineDailyUsage, formatPercent } from './usage-format'
 import { FirstLoadSkeleton } from './usage-skeleton'
 
 export const UsagePage: FC = () => {
-  const navigate = useNavigate()
   const report = useUsageStore((state) => state.report)
   const days = useUsageStore((state) => state.days)
   const loading = useUsageStore((state) => state.loading)
   const error = useUsageStore((state) => state.error)
   const computerId = useUsageStore((state) => state.computerId)
   const refresh = useUsageStore((state) => state.refresh)
+  const ccusageStatus = useUsageStore((state) => state.ccusageStatus)
+  const ccusageLoading = useUsageStore((state) => state.ccusageLoading)
+  const ccusageError = useUsageStore((state) => state.ccusageError)
+  const refreshCcusage = useUsageStore((state) => state.refreshCcusage)
+  const installCcusage = useUsageStore((state) => state.installCcusage)
+  const wasInstalling = useRef(false)
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
 
@@ -30,8 +34,23 @@ export const UsagePage: FC = () => {
   }, [computers.length, fetchComputers])
 
   useEffect(() => {
-    if (computerId && !report && !loading && !error) void refresh(days)
-  }, [computerId, days, error, loading, refresh, report])
+    if (computerId) void refreshCcusage()
+  }, [computerId, refreshCcusage])
+
+  useEffect(() => {
+    if (!computerId || !ccusageStatus?.installing) return
+    wasInstalling.current = true
+    const timer = window.setInterval(() => void refreshCcusage(), 2_000)
+    return () => window.clearInterval(timer)
+  }, [ccusageStatus?.installing, computerId, refreshCcusage])
+
+  useEffect(() => {
+    if (!ccusageStatus?.available || ccusageStatus.installing || loading) return
+    if (!report || wasInstalling.current) {
+      wasInstalling.current = false
+      void refresh(days)
+    }
+  }, [ccusageStatus, days, loading, refresh, report])
 
   const daily = combineDailyUsage(report?.sources ?? [])
   const models = (report?.sources ?? []).flatMap((source) =>
@@ -39,10 +58,6 @@ export const UsagePage: FC = () => {
       ? source.models.map((model) => ({ ...model, source: source.source }))
       : [],
   )
-  const ccusageUnavailable =
-    report !== null &&
-    report.sources.length > 0 &&
-    report.sources.every((source) => source.status === 'unavailable')
 
   const formatDuration = (durationMs: number): string =>
     durationMs < 1_000 ? `${durationMs}ms` : `${(durationMs / 1_000).toFixed(1)} 秒`
@@ -60,7 +75,9 @@ export const UsagePage: FC = () => {
       <UsageHeader onRefresh={() => void refresh()} />
 
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
-        {computerId !== 0 && !report && !error && <FirstLoadSkeleton />}
+        {computerId &&
+          ((ccusageLoading && !ccusageStatus) ||
+            (ccusageStatus?.available && !report && !error && loading)) && <FirstLoadSkeleton />}
 
         {computerId === 0 && (
           <div className="px-6 py-10 text-center">
@@ -80,24 +97,43 @@ export const UsagePage: FC = () => {
           </div>
         )}
 
-        {ccusageUnavailable && (
-          <div className="mx-4 mt-4 rounded-xl border border-border bg-background p-5 text-center shadow-sm">
-            <Wrench size={22} className="mx-auto text-muted-foreground" />
-            <p className="mt-3 text-sm font-semibold text-foreground">ccusage 当前不可用</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              请前往电脑管理安装或升级 ccusage，完成后返回刷新
-            </p>
-            <Button
-              className="mt-4"
-              variant="outline"
-              onClick={() => navigate(`/computers/${computerId}`)}
-            >
-              前往电脑管理
-            </Button>
+        {computerId && ccusageError && (
+          <div className="mx-4 mt-3 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+            {ccusageError}
           </div>
         )}
 
-        {report && !ccusageUnavailable && (
+        {computerId && ccusageStatus && !ccusageStatus.available && (
+          <div className="mx-4 mt-5 rounded-xl border border-border bg-background p-6 text-center shadow-sm">
+            {ccusageStatus.installing ? (
+              <>
+                <Loader2 className="mx-auto animate-spin text-primary" size={24} />
+                <p className="mt-3 font-medium">正在安装 ccusage…</p>
+                <p className="mt-1 text-sm text-muted-foreground">完成后会自动生成本页报告</p>
+              </>
+            ) : ccusageStatus.error ? (
+              <>
+                <p className="font-medium">ccusage 安装失败</p>
+                <p className="mt-1 text-sm text-destructive">{ccusageStatus.error}</p>
+                <Button className="mt-4" onClick={() => void installCcusage()}>
+                  重试
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="font-medium">尚未安装用量提取工具</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  安装 ccusage 后即可读取这台电脑的 Agent Runtime 用量
+                </p>
+                <Button className="mt-4" onClick={() => void installCcusage()}>
+                  安装 ccusage
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+
+        {report && (
           <div className="animate-page-enter space-y-6 pb-6 px-4">
             <div className="text-xs text-muted-foreground">
               {report.since} 至 {report.until} · 用时 {formatDuration(report.durationMs)} ·{' '}

@@ -51,4 +51,13 @@ export class ComputerModule {
   async runtimeInfo(params: { computerId: number }): Promise<ComputerRuntimeInfo> {
     return ComputerRuntimeInfoSchema.parse(await this.http.post('computer/runtimeInfo', params))
   }
+  async runtimeInstall(params: {
+    computerId: number
+    runtimeType: string
+  }): Promise<{ installing: boolean }> {
+    return z
+      .object({ installing: z.boolean() })
+      .strict()
+      .parse(await this.http.post('computer/runtimeInstall', params))
+  }
 }

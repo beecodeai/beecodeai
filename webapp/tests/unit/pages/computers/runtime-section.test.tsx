@@ -4,8 +4,8 @@
  * daemon 下发的 unavailableReason 是英文技术串，展示层必须人话化。
  */
 
-import { cleanup } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import { runtimeAvailabilityText } from '@/pages/computers/runtime-section'
 
@@ -18,6 +18,8 @@ function makeRuntimeInfo(over: Partial<RuntimeInfo> = {}): RuntimeInfo {
     execution: 'externalProduct',
     registered: true,
     availability: 'available',
+    installable: true,
+    installing: false,
     version: null,
     unavailableReason: null,
     ...over,
@@ -81,6 +83,7 @@ describe('RuntimeSection 渲染状态机', () => {
         loading={false}
         error="电脑离线，暂时无法查看编程工具"
         onRetry={() => {}}
+        onInstall={() => {}}
       />,
     )
 
@@ -93,7 +96,15 @@ describe('RuntimeSection 渲染状态机', () => {
     const { screen } = await import('@testing-library/react')
     const { RuntimeSection } = await import('@/pages/computers/runtime-section')
 
-    render(<RuntimeSection runtimeInfos={[]} loading={false} error={null} onRetry={() => {}} />)
+    render(
+      <RuntimeSection
+        runtimeInfos={[]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onInstall={() => {}}
+      />,
+    )
 
     expect(screen.getByText('暂无可用的编程工具')).toBeInTheDocument()
   })
@@ -109,11 +120,47 @@ describe('RuntimeSection 渲染状态机', () => {
         loading={false}
         error={null}
         onRetry={() => {}}
+        onInstall={() => {}}
       />,
     )
 
     expect(screen.getByText('Claude Code')).toBeInTheDocument()
     expect(screen.getByText('v1.0.0')).toBeInTheDocument()
     expect(screen.queryByText('暂无可用的编程工具')).not.toBeInTheDocument()
+  })
+
+  it('安装中时禁用所有安装按钮，并正确显示内嵌与不支持状态', async () => {
+    const { render, screen } = await import('@testing-library/react')
+    const { RuntimeSection } = await import('@/pages/computers/runtime-section')
+    const onInstall = vi.fn()
+
+    render(
+      <RuntimeSection
+        runtimeInfos={[
+          makeRuntimeInfo({ type: 'claude', name: 'Claude', installing: true }),
+          makeRuntimeInfo({ type: 'codex', name: 'Codex', availability: 'unavailable' }),
+          makeRuntimeInfo({
+            type: 'goose',
+            name: 'Goose',
+            availability: 'unavailable',
+            installable: false,
+          }),
+          makeRuntimeInfo({ type: 'pi', name: 'Pi', execution: 'embedded', installable: false }),
+        ]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onInstall={onInstall}
+      />,
+    )
+
+    expect(screen.getByText('正在安装…')).toBeInTheDocument()
+    expect(screen.getByText('此平台暂不支持')).toBeInTheDocument()
+    expect(screen.getByText('随 Daemon 提供')).toBeInTheDocument()
+    for (const button of screen.getAllByRole('button', { name: /安装中|安装/ })) {
+      expect(button).toBeDisabled()
+      fireEvent.click(button)
+    }
+    expect(onInstall).not.toHaveBeenCalled()
   })
 })

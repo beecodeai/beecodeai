@@ -38,6 +38,8 @@ describe('computer capability schemas', () => {
         deliveryLevel: 'required',
         registered: true,
         availability: 'available',
+        installable: true,
+        installing: false,
       }).deliveryLevel,
     ).toBe('required')
   })

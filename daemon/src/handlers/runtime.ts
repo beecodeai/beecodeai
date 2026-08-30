@@ -8,13 +8,19 @@
 import { LRUCache } from 'lru-cache'
 import { parseInbound } from '../api-helpers'
 import type { RpcHandler } from '../rpc'
+import { RpcError } from '../rpc'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import {
   RuntimeInfoParamsSchema,
+  RuntimeInstallParamsSchema,
   RuntimeListModelsParamsSchema,
 } from '../schemas/wire-inbound/runtime'
 import { RuntimeInfoSchema } from '../schemas/wire-outbound/daemon'
-import type { RuntimeListModelsResponse } from '../schemas/wire-outbound/runtime'
+import type {
+  RuntimeListModelsResponse,
+  ToolInstallResponse,
+} from '../schemas/wire-outbound/runtime'
+import { getToolInstaller, isInstallableRuntimeType } from '../services/tool-installer'
 
 /** 内置模型列表缓存 TTL（10 分钟） */
 const MODEL_LIST_CACHE_TTL_MS = 10 * 60 * 1000
@@ -162,5 +168,31 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
   rawParams,
 ) => {
   parseInbound('daemon/runtime/runtimeInfo', RuntimeInfoParamsSchema, rawParams)
-  return { items: RuntimeInfoSchema.array().parse(await getRuntimeManager().listRuntimeInfos()) }
+  const installer = getToolInstaller()
+  const items = await Promise.all(
+    (await getRuntimeManager().listRuntimeInfos()).map(async (info) => {
+      if (!isInstallableRuntimeType(info.type)) {
+        return { ...info, installable: false, installing: false }
+      }
+      const status = installer.getState(info.type)
+      return {
+        ...info,
+        installable: installer.isSupported(info.type),
+        installing: status.installing,
+        ...(status.error ? { error: status.error } : {}),
+      }
+    }),
+  )
+  return { items: RuntimeInfoSchema.array().parse(items) }
+}
+
+export const handleRuntimeInstall: RpcHandler<
+  Record<string, unknown>,
+  ToolInstallResponse
+> = async (_ctx, rawParams) => {
+  const params = parseInbound('daemon/runtime/install', RuntimeInstallParamsSchema, rawParams)
+  if (!isInstallableRuntimeType(params.runtimeType)) {
+    throw new RpcError('InvalidParams', '内嵌 Runtime 无需单独安装')
+  }
+  return getToolInstaller().install(params.runtimeType)
 }

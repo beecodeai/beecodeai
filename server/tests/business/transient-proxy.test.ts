@@ -44,6 +44,17 @@ beforeEach(async () => {
           emptyMessage: '',
         },
       }
+    if (path === '/api/daemon/runtime/install') return { body: { installing: true } }
+    if (path === '/api/daemon/usage/ccusageInstall') return { body: { installing: true } }
+    if (path === '/api/daemon/usage/ccusageStatus')
+      return {
+        body: {
+          installable: true,
+          available: true,
+          version: '20.0.20',
+          installing: false,
+        },
+      }
     if (path === '/api/daemon/session/status')
       return {
         body: {
@@ -181,6 +192,12 @@ it('validates canonical relations then routes transient calls with exact bodies 
       '/api/daemon/runtime/models',
       { runtimeType: 'claude' },
     ],
+    [
+      'computer/runtimeInstall',
+      { computerId: 1, runtimeType: 'claude' },
+      '/api/daemon/runtime/install',
+      { runtimeType: 'claude' },
+    ],
     ['session/status', { sessionId: 1 }, '/api/daemon/session/status', { sessionIds: [1] }],
     ['session/interrupt', { sessionId: 1 }, '/api/daemon/session/interrupt', { sessionId: 1 }],
     ['session/gitStatus', { sessionId: 1 }, '/api/daemon/session/gitStatus', { sessionId: 1 }],
@@ -191,6 +208,8 @@ it('validates canonical relations then routes transient calls with exact bodies 
       { sessionId: 1 },
     ],
     ['usage/generate', { computerId: 1, days: 7 }, '/api/daemon/runtime/usage', { days: 7 }],
+    ['usage/ccusageStatus', { computerId: 1 }, '/api/daemon/usage/ccusageStatus', {}],
+    ['usage/ccusageInstall', { computerId: 1 }, '/api/daemon/usage/ccusageInstall', {}],
   ] as const
   for (const [method, params, path, body] of cases) {
     const result = await rpc(method, params)
@@ -343,6 +362,20 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
   expect(calls).toHaveLength(2)
 })
 
+it('preserves the two installer concurrency and platform errors', async () => {
+  for (const code of ['ToolBusy', 'ToolUnsupported']) {
+    daemonHandler = () => ({
+      status: code === 'ToolBusy' ? 409 : 400,
+      body: { code, message: code },
+    })
+    const result = await rpc('computer/runtimeInstall', {
+      computerId: 1,
+      runtimeType: 'claude',
+    })
+    expect(result.body.code).toBe(code)
+  }
+})
+
 it('proxies camelCase resource and runtimeInfo responses without schema rejection', async () => {
   daemonHandler = (path) => {
     if (path === '/api/daemon/runtime/runtimeInfo')
@@ -358,6 +391,8 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
               execution: 'externalProduct',
               registered: true,
               availability: 'available',
+              installable: true,
+              installing: false,
             },
           ],
         },

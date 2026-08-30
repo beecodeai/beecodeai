@@ -50,6 +50,8 @@ export const ErrorCode = {
   DaemonInstanceSuperseded: 'DaemonInstanceSuperseded',
   DaemonRegistrationConflict: 'DaemonRegistrationConflict',
   UsageGenerationInProgress: 'UsageGenerationInProgress',
+  ToolBusy: 'ToolBusy',
+  ToolUnsupported: 'ToolUnsupported',
   QueryNotFound: 'QueryNotFound',
   CallbackNotFound: 'CallbackNotFound',
   StreamNotFound: 'StreamNotFound',
@@ -168,6 +170,8 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   DaemonInstanceSuperseded: 409,
   DaemonRegistrationConflict: 409,
   UsageGenerationInProgress: 409,
+  ToolBusy: 409,
+  ToolUnsupported: 400,
   InternalError: 500,
   MessageProjectionFailed: 500,
 }

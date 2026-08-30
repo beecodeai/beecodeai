@@ -117,6 +117,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
           loading={Boolean(data.runtimeLoading)}
           error={data.runtimeError ?? null}
           onRetry={data.retryRuntime}
+          onInstall={(runtimeType) => void data.installRuntime(runtimeType)}
         />
 
         <div className="px-4 py-4" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
