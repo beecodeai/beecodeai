@@ -253,8 +253,7 @@ describe('Computer health pages', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('Daemon 构建')).toBeInTheDocument()
-    expect(screen.getByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
+    expect(await screen.findByText('版本 20260816051456-6a335a4155d9')).toBeInTheDocument()
     expect(api.status).toHaveBeenCalledWith({ computerId: 1 })
   })
 
@@ -267,10 +266,10 @@ describe('Computer health pages', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
+    expect(await screen.findByText('版本 20260816051456-6a335a4155d9')).toBeInTheDocument()
     act(() => statusCallback?.('disconnected'))
-    expect(screen.getByText('暂不可获取')).toBeInTheDocument()
-    expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
+    expect(screen.getByText('版本 暂不可获取')).toBeInTheDocument()
+    expect(screen.queryByText('版本 20260816051456-6a335a4155d9')).not.toBeInTheDocument()
   })
 
   it('shows only the second computer center error and drops the previous identity when its lookup fails', async () => {
@@ -288,10 +287,10 @@ describe('Computer health pages', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
+    expect(await screen.findByText('版本 20260816051456-6a335a4155d9')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Second computer'))
     // 第一台的 Daemon build 与管理内容立即消失，不得带着旧身份渲染
-    expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
+    expect(screen.queryByText('版本 20260816051456-6a335a4155d9')).not.toBeInTheDocument()
     // 中心读取失败只显示中文人话错误，内部口径与英文原文不上主界面
     expect(await screen.findByText('电脑信息暂时不可用')).toBeInTheDocument()
     expect(screen.queryByText(/center unavailable/)).not.toBeInTheDocument()
@@ -339,7 +338,7 @@ describe('Computer health pages', () => {
         buildId: '20260816051457-bbbbbbbbbbbb',
       })
     })
-    expect(await screen.findByText('20260816051457-bbbbbbbbbbbb')).toBeInTheDocument()
+    expect(await screen.findByText('版本 20260816051457-bbbbbbbbbbbb')).toBeInTheDocument()
 
     await act(async () => {
       resolvers.get(1)?.({
@@ -348,7 +347,7 @@ describe('Computer health pages', () => {
         buildId: '20260816051456-aaaaaaaaaaaa',
       })
     })
-    expect(screen.getByText('20260816051457-bbbbbbbbbbbb')).toBeInTheDocument()
+    expect(screen.getByText('版本 20260816051457-bbbbbbbbbbbb')).toBeInTheDocument()
     expect(screen.queryByText('20260816051456-aaaaaaaaaaaa')).not.toBeInTheDocument()
   })
 
@@ -362,8 +361,7 @@ describe('Computer health pages', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('Daemon 构建')).toBeInTheDocument()
-    expect(await screen.findByText('暂不可获取')).toBeInTheDocument()
+    expect(await screen.findByText('版本 暂不可获取')).toBeInTheDocument()
   })
 
   it('closes a Session by sessionId and refreshes the current Computer', async () => {

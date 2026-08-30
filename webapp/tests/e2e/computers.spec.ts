@@ -28,18 +28,19 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await page.getByRole('button', { name: '安装 / 重新安装' }).click()
   await page.getByRole('button', { name: '返回' }).click()
   await page.getByRole('button', { name: '查看详情 Workstation' }).click()
-  await expect(page.getByText('运行正常')).toBeVisible()
+  // 详情页只承载身份：在线标识 + 状态卡，资源健康（运行正常）只在资源监控页
+  await expect(page.getByText('在线', { exact: true })).toBeVisible()
   await expect(page.getByText('Claude', { exact: true })).toBeVisible()
   await expect(page.getByText('vtest')).toBeVisible()
 
-  // 技术信息折叠区包含 Daemon 构建号
-  await page.getByText('技术信息').click()
-  await expect(page.getByText('20260816051456-6a335a4155d9')).toBeVisible()
+  // 状态卡直接展示 Daemon 构建号，无需折叠展开
+  await expect(page.getByText('版本 20260816051456-6a335a4155d9')).toBeVisible()
 
-  // 重命名走底部主按钮
+  // 重命名走名称旁的行内编辑；改名后 Header 与状态卡同步为新名称
+  await page.getByRole('button', { name: '重命名' }).click()
   await page.getByLabel('显示名称').fill('Renamed')
-  await page.getByRole('button', { name: '保存' }).click()
-  await expect(page.getByRole('heading', { name: 'Renamed' })).toBeVisible()
+  await page.getByRole('button', { name: '确认名称' }).click()
+  await expect(page.getByRole('heading', { name: 'Renamed' }).first()).toBeVisible()
 
   // 电脑列表卡片同时提供版本、资源摘要和两个明确操作
   await page.getByRole('button', { name: '返回' }).click()
@@ -48,7 +49,9 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await expect(card.getByText('40% 已用')).toBeVisible()
   await expect(card.getByText('内存正常 · IO正常')).toBeVisible()
   await page.getByRole('button', { name: '资源监控 Renamed' }).click()
-  await expect(page.getByText('资源状态')).toBeVisible()
+  // 监控页：刷新按钮在标题栏右上角，关键指标与结论横幅齐备
+  await expect(page.getByRole('button', { name: '刷新实时资源' })).toBeVisible()
+  await expect(page.getByText('系统压力')).toBeVisible()
   await expect(page.getByText('活跃会话 0')).toBeVisible()
 
   // 离线后手动刷新仍保留在监控页，结论横幅人话化
@@ -63,9 +66,8 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
     data: { name: 'Delete impact Agent', computerId: 1, runtimeType: 'claude' },
   })
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Renamed' })).toBeVisible()
-  await page.getByText('技术信息').click()
-  await expect(page.getByText('暂不可获取')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Renamed' }).first()).toBeVisible()
+  await expect(page.getByText('版本 暂不可获取')).toBeVisible()
   page.on('dialog', async (dialog) => {
     expect(dialog.message()).toBe(
       '删除这台电脑？将结束未完成 Session，并删除这台电脑上的 1 个 Agent。历史记录和记忆池会保留；如需保留 Agent 配置，请先复制到其他电脑。',

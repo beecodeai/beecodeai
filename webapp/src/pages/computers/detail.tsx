@@ -1,10 +1,9 @@
 /**
  * 电脑详情页（/computers/:computerId）
  *
- * 电脑身份的管理页：在线状态、名称、安装/重装、运行环境、
- * 技术信息（电脑 ID / Daemon 构建）与删除。
- * 运行观察信息（压力/磁盘/文件系统/会话/明细）一律在资源监控页，
- * 两页互不嵌套。返回键固定回电脑列表。
+ * 电脑身份的管理页：在线状态、名称、电脑 ID、安装/重装、
+ * 运行环境与删除。运行观察信息（压力/磁盘/文件系统/会话/明细）
+ * 一律在资源监控页，两页互不嵌套。返回键固定回电脑列表。
  */
 
 import { Check, ChevronDown, Loader2, Pencil } from 'lucide-react'
@@ -18,7 +17,6 @@ import type { ComputerPageState } from './detail-navigation'
 import { ComputerPageGate, type ComputerReadyView } from './detail-state'
 import { InstallPanel } from './install-panel'
 import { RuntimeSection } from './runtime-section'
-import { TechInfo } from './tech-info'
 
 export function ComputerDetail() {
   const { computerId: computerIdParam } = useParams()
@@ -157,6 +155,10 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
           >
             {`版本 ${data.daemonBuildTextValue}`}
           </p>
+          <p className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+            <span>电脑 ID</span>
+            <span className="font-mono">{data.computerId}</span>
+          </p>
         </section>
 
         <section>
@@ -178,7 +180,6 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
               />
             </button>
             {installOpen && <InstallPanel computerId={data.computerId} />}
-            <TechInfo computerId={data.computerId} daemonBuildText={data.daemonBuildTextValue} />
           </div>
         </section>
 
