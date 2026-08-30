@@ -69,7 +69,6 @@ function config(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerCo
     agentId: 603396,
     workdir: '/work',
     messageStorePath: '/messages/s1.sqlite',
-    sessionDir: '/sessions/pi',
     provider: 'deepseek',
     modelId: 'deepseek-v4-pro',
     providerEnv: {
@@ -96,14 +95,13 @@ describe('Pi Worker adapter', () => {
     const session = await createPiWorkerSession(config({ systemPrompt: 'system prompt' }))
 
     expect(session.runtimeSessionId).toEqual(expect.any(String))
-    expect(mocks.sessionCreate).toHaveBeenCalledWith('/work', '/sessions/pi', {
+    expect(mocks.sessionCreate).toHaveBeenCalledWith('/work', undefined, {
       id: session.runtimeSessionId,
     })
     const { SettingsManager } = await import('@earendil-works/pi-coding-agent')
     expect(SettingsManager.create).toHaveBeenCalledWith('/work', '/home/user/.pi/agent')
     const { ModelRuntime } = await import('@earendil-works/pi-coding-agent')
     expect(ModelRuntime.create).toHaveBeenCalledWith({
-      authPath: '/sessions/pi/auth.json',
       modelsPath: null,
       refreshOnCreate: false,
     })
@@ -155,10 +153,10 @@ describe('Pi Worker adapter', () => {
     const session = await createPiWorkerSession(config({ runtimeSessionId: 'pi-existing' }))
 
     expect(session.runtimeSessionId).toBe('pi-existing')
-    expect(mocks.sessionList).toHaveBeenCalledWith('/work', '/sessions/pi')
+    expect(mocks.sessionList).toHaveBeenCalledWith('/work')
     expect(mocks.sessionOpen).toHaveBeenCalledWith(
       '/sessions/pi/existing.jsonl',
-      '/sessions/pi',
+      undefined,
       '/work',
     )
     expect(mocks.sessionCreate).not.toHaveBeenCalled()

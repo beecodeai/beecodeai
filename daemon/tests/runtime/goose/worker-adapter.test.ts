@@ -27,7 +27,6 @@ const config = {
   agentId: 529838,
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
-  sessionDir: '/tasks/1019/sessions/goose',
   runtimeEnv: { PATH: '/session/bin:/usr/bin' },
   providerEnv: {
     OPENAI_API_KEY: 'key-a',
@@ -93,7 +92,6 @@ describe('createGooseWorkerSession', () => {
         provider: 'openai',
         model: 'model-a',
         env: expect.objectContaining({
-          GOOSE_PATH_ROOT: '/tasks/1019/sessions/goose',
           OPENAI_API_KEY: 'key-a',
           OPENAI_HOST: 'https://provider-a.example/v1',
         }),
@@ -101,6 +99,8 @@ describe('createGooseWorkerSession', () => {
       '/workspace/a',
       '/home/user/.local/bin/goose',
     )
+    const gooseEnv = mockCreateGooseConnection.mock.calls[0]?.[0]?.env
+    expect(gooseEnv).not.toHaveProperty('GOOSE_PATH_ROOT')
     expect(conn.conn.newSession).toHaveBeenCalledWith({ cwd: '/workspace/a', mcpServers: [] })
     expect(conn.conn.extMethod).toHaveBeenCalledWith(
       '_goose/unstable/session/system-prompt/set',
@@ -115,7 +115,7 @@ describe('createGooseWorkerSession', () => {
     expect(prompt).toContain('Use `rg` to search')
     expect(prompt).toContain('Use shell commands such as `cat` or `sed` to read text files')
     expect(prompt).toContain('There is no dedicated Read tool')
-    expect(session.runtimeSessionId).toBe('beecodeai-task:1019:goose-native-id')
+    expect(session.runtimeSessionId).toBe('goose-native-id')
     expect(session.extSessionId).toBe('goose-native-id')
   })
 
@@ -125,7 +125,7 @@ describe('createGooseWorkerSession', () => {
 
     const session = await createGooseWorkerSession({
       ...config,
-      runtimeSessionId: 'beecodeai-task:1019:old-goose-id',
+      runtimeSessionId: 'old-goose-id',
     })
 
     expect(conn.conn.loadSession).toHaveBeenCalledWith({
@@ -135,21 +135,6 @@ describe('createGooseWorkerSession', () => {
     })
     expect(conn.conn.newSession).not.toHaveBeenCalled()
     expect(conn.onUpdate).not.toHaveBeenCalled()
-    expect(session.runtimeSessionId).toBe('beecodeai-task:1019:old-goose-id')
-    expect(session.extSessionId).toBe('old-goose-id')
-  })
-
-  it('loads a legacy unscoped Goose checkpoint', async () => {
-    const conn = connection()
-    mockCreateGooseConnection.mockResolvedValue(conn)
-
-    const session = await createGooseWorkerSession({ ...config, runtimeSessionId: 'old-goose-id' })
-
-    expect(conn.conn.loadSession).toHaveBeenCalledWith({
-      sessionId: 'old-goose-id',
-      cwd: '/workspace/a',
-      mcpServers: [],
-    })
     expect(session.runtimeSessionId).toBe('old-goose-id')
     expect(session.extSessionId).toBe('old-goose-id')
   })

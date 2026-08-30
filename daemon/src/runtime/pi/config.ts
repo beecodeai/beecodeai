@@ -1,6 +1,5 @@
 import { PI_CODING_AGENT_VERSION } from '../../build-metadata'
 import { parseModelWithContextWindow } from '../../services/model-utils'
-import { taskSessionsDir } from '../../services/task-paths'
 
 export interface ResolvedPiModel {
   provider: string
@@ -63,10 +62,6 @@ export function resolvePiModel(env: Record<string, string>): ResolvedPiModel {
   }
 
   throw new Error('No supported provider API key found. Set ANTHROPIC_AUTH_TOKEN or OPENAI_API_KEY')
-}
-
-export function piSessionDir(taskId: number): string {
-  return `${taskSessionsDir(taskId)}/pi`
 }
 
 export async function getPiVersion(): Promise<string> {

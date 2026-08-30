@@ -71,7 +71,60 @@ describe('UsagePage', () => {
     })
     // Header button shows "选择电脑" when no computer selected
     expect(screen.getByRole('button', { name: /选择电脑/i })).toBeInTheDocument()
+    expect(screen.getByText('先选择一台电脑')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '生成' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '7 天' })).not.toBeInTheDocument()
+    expect(screen.queryByText('北京时间 · 读取所选电脑的 Runtime 用量日志')).not.toBeInTheDocument()
+    expect(screen.queryByText('0')).not.toBeInTheDocument()
     expect(generate).not.toHaveBeenCalled()
+  })
+
+  it('collapses an unavailable ccusage report into one page-level action', async () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 4,
+          name: 'backup-host',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    act(() => useUsageStore.getState().selectComputer(4))
+    generate.mockResolvedValue({
+      generatedAt: Date.now(),
+      durationMs: 2,
+      since: '2026-08-24',
+      until: '2026-08-30',
+      timezone: 'Asia/Shanghai',
+      ccusageVersion: 'external',
+      sources: ['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi'].map((source) => ({
+        source,
+        status: 'unavailable',
+      })),
+      taskUsage: [],
+      attribution: {
+        matchedSessions: 0,
+        totalSessions: 0,
+        matchedTokens: 0,
+        totalSessionTokens: 0,
+        sessionTokenCoverage: null,
+      },
+    })
+
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <UsagePage />
+        </MemoryRouter>,
+      )
+    })
+
+    expect(await screen.findByText('ccusage 当前不可用')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '前往电脑管理' })).toBeInTheDocument()
+    expect(screen.queryByText('各 Runtime 用量')).not.toBeInTheDocument()
+    expect(screen.queryAllByText('该 Runtime 的用量来源不可用')).toHaveLength(0)
   })
 
   it('shows pending state when switching day range', async () => {

@@ -156,9 +156,7 @@ describe('Goose daemon-owned session path', () => {
       const options = workerMocks.supervisorOptions as {
         startConfig: { sessionDir?: string }
       }
-      expect(options.startConfig.sessionDir).toBe(
-        join(dataDir, 'tasks', '1019', 'sessions', 'goose'),
-      )
+      expect(options.startConfig).not.toHaveProperty('sessionDir')
     } finally {
       if (previousDir === undefined) delete process.env.BEECODEAI_DIR
       else process.env.BEECODEAI_DIR = previousDir

@@ -60,14 +60,16 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
         title="用量概览"
         backButton="/home?tab=profile"
         rightAction={
-          <Button size="sm" variant="ghost" disabled={isGenerating} onClick={onRefresh}>
-            {isGenerating ? (
-              <Loader2 size={15} className="mr-1.5 animate-spin" />
-            ) : (
-              <RefreshCw size={15} className="mr-1.5" />
-            )}
-            {report ? '刷新' : isGenerating ? '生成中' : '生成'}
-          </Button>
+          computerId !== 0 ? (
+            <Button size="sm" variant="ghost" disabled={isGenerating} onClick={onRefresh}>
+              {isGenerating ? (
+                <Loader2 size={15} className="mr-1.5 animate-spin" />
+              ) : (
+                <RefreshCw size={15} className="mr-1.5" />
+              )}
+              {report ? '刷新' : isGenerating ? '生成中' : '生成'}
+            </Button>
+          ) : undefined
         }
       />
 
@@ -79,7 +81,7 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
         >
           <div className="flex items-center gap-2">
             <span>{selectedComputer?.name ?? '选择电脑'}</span>
-            {computerId && (
+            {computerId !== 0 && (
               <span className="flex items-center gap-1 text-[11px]">
                 {isOnline ? (
                   <Wifi size={10} className="text-green-500" />
@@ -95,31 +97,35 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
           <ChevronRight size={16} />
         </Button>
 
-        <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
-          {DAY_OPTIONS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              disabled={loading}
-              onClick={() => handleDaySelect(option)}
-              className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
-                effectiveDays === option
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground'
-              }`}
-            >
-              {option} 天
-            </button>
-          ))}
-        </div>
+        {computerId !== 0 && (
+          <>
+            <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
+              {DAY_OPTIONS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleDaySelect(option)}
+                  className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
+                    effectiveDays === option
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground'
+                  }`}
+                >
+                  {option} 天
+                </button>
+              ))}
+            </div>
 
-        {pendingDays && (
-          <p className="text-center text-xs text-primary">正在生成 {pendingDays} 天报告…</p>
+            {pendingDays && (
+              <p className="text-center text-xs text-primary">正在生成 {pendingDays} 天报告…</p>
+            )}
+
+            <p className="text-center text-xs text-muted-foreground">
+              北京时间 · 读取所选电脑的 Runtime 用量日志
+            </p>
+          </>
         )}
-
-        <p className="text-center text-xs text-muted-foreground">
-          北京时间 · 读取所选电脑的 Runtime 用量日志
-        </p>
       </div>
 
       <PickerModal

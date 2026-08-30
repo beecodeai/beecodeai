@@ -2,11 +2,10 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import { taskSessionsDir } from '../../services/task-paths'
 import { resolveExternalProduct } from '../external-product'
 import type { IRuntimeSession } from '../interface'
 import type { ManagedRuntimeType } from '../managed-runtime-manifest'
-import { piSessionDir, resolvePiModel } from '../pi/config'
+import { resolvePiModel } from '../pi/config'
 import type { CreateRuntimeWorkerSessionOptions } from './runtime-worker-factory'
 import type { ResolvedWorkerConfig, WorkerStartConfig } from './worker-protocol'
 
@@ -120,7 +119,6 @@ function buildPi(
 ): WorkerStartConfig {
   const model = resolvePiModel(options.providerEnv)
   return baseConfig('pi', options, messageStorePath, context, {
-    sessionDir: piSessionDir(options.taskId),
     provider: model.provider,
     modelId: model.modelId,
     providerEnv: model.extraEnv,
@@ -139,9 +137,7 @@ function buildGoose(
   path: string,
   context: WorkerDefinitionContext,
 ) {
-  return baseConfig('goose', options, path, context, {
-    sessionDir: join(taskSessionsDir(options.taskId), 'goose'),
-  })
+  return baseConfig('goose', options, path, context)
 }
 function buildQwen(
   options: CreateRuntimeWorkerSessionOptions,
