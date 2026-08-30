@@ -1,5 +1,9 @@
-import { readFile, stat } from 'node:fs/promises'
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { assertRuntimeType, runtimeProviderProfiles } from './runtime-catalog.mjs'
+
+const acceptanceModelProviderId = 1
+const runtimesRequiringModelProviderId = new Set(['codex', 'opencode', 'mimocode'])
 
 const profileFields = Object.freeze({
   anthropic: {
@@ -8,6 +12,7 @@ const profileFields = Object.freeze({
       'ACCEPTANCE_ANTHROPIC_BASE_URL',
       'ACCEPTANCE_ANTHROPIC_MODEL',
     ],
+    modelKey: 'ANTHROPIC_MODEL',
     build(values) {
       const model = values.ACCEPTANCE_ANTHROPIC_MODEL
       return {
@@ -26,6 +31,7 @@ const profileFields = Object.freeze({
       'ACCEPTANCE_OPENAI_BASE_URL',
       'ACCEPTANCE_OPENAI_MODEL',
     ],
+    modelKey: 'OPENAI_MODEL',
     build: (values) => ({
       OPENAI_API_KEY: values.ACCEPTANCE_OPENAI_API_KEY,
       OPENAI_BASE_URL: values.ACCEPTANCE_OPENAI_BASE_URL,
@@ -38,6 +44,7 @@ const profileFields = Object.freeze({
       'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL',
       'ACCEPTANCE_OPENAI_RESPONSE_MODEL',
     ],
+    modelKey: 'OPENAI_MODEL',
     build: (values) => ({
       OPENAI_API_KEY: values.ACCEPTANCE_OPENAI_RESPONSE_API_KEY,
       OPENAI_BASE_URL: values.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL,
@@ -65,13 +72,16 @@ function parseEnv(contents) {
   return values
 }
 
-export async function loadProviderConfig(path, runtimeType) {
-  assertRuntimeType(runtimeType)
+async function loadProviderValues(path) {
   const file = await stat(path)
   if ((file.mode & 0o077) !== 0) {
     throw new Error('Acceptance env file permissions must be 0600 or stricter')
   }
-  const values = parseEnv(await readFile(path, 'utf8'))
+  return parseEnv(await readFile(path, 'utf8'))
+}
+
+function buildProviderConfig(values, runtimeType) {
+  assertRuntimeType(runtimeType)
   const profile = runtimeProviderProfiles[runtimeType]
   const definition = profileFields[profile]
   for (const name of definition.source) {
@@ -82,4 +92,33 @@ export async function loadProviderConfig(path, runtimeType) {
     name: `Runtime test ${runtimeType} provider`,
     env: definition.build(values),
   }
+}
+
+export async function loadProviderConfig(path, runtimeType) {
+  return buildProviderConfig(await loadProviderValues(path), runtimeType)
+}
+
+export async function generateRuntimeProviderConfigs({ envFile, outputDir }) {
+  const values = await loadProviderValues(envFile)
+  await mkdir(outputDir, { recursive: true, mode: 0o700 })
+  await chmod(outputDir, 0o700)
+  const paths = Object.create(null)
+
+  for (const runtimeType of Object.keys(runtimeProviderProfiles)) {
+    const provider = buildProviderConfig(values, runtimeType)
+    const definition = profileFields[provider.profile]
+    const path = resolve(outputDir, `${runtimeType}.json`)
+    const config = {
+      label: `acceptance-${runtimeType}`,
+      model: provider.env[definition.modelKey],
+      ...(runtimesRequiringModelProviderId.has(runtimeType)
+        ? { modelProviderId: acceptanceModelProviderId }
+        : {}),
+      env: provider.env,
+    }
+    await writeFile(path, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
+    await chmod(path, 0o600)
+    paths[runtimeType] = path
+  }
+  return paths
 }

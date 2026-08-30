@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import test, { afterEach } from 'node:test'
-import { loadProviderConfig } from '../verifier/provider-config.mjs'
+import {
+  generateRuntimeProviderConfigs,
+  loadProviderConfig,
+} from '../verifier/provider-config.mjs'
 
 const root = resolve('tmp/provider-config')
 const envFile = resolve(root, 'provider.env')
@@ -48,4 +51,57 @@ test('requires selected provider fields and private file permissions', async () 
     0o644,
   )
   await assert.rejects(loadProviderConfig(envFile, 'opencode'), /permissions/)
+})
+
+test('generates private L2 configs from the single acceptance env template', async () => {
+  await writeEnv(`
+ACCEPTANCE_ANTHROPIC_API_KEY=anthropic-secret
+ACCEPTANCE_ANTHROPIC_BASE_URL=https://anthropic.invalid
+ACCEPTANCE_ANTHROPIC_MODEL=anthropic-model
+ACCEPTANCE_OPENAI_API_KEY=openai-secret
+ACCEPTANCE_OPENAI_BASE_URL=https://openai.invalid
+ACCEPTANCE_OPENAI_MODEL=openai-model
+ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-secret
+ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://response.invalid
+ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
+`)
+  const outputDir = resolve(root, 'generated')
+
+  const paths = await generateRuntimeProviderConfigs({ envFile, outputDir })
+
+  assert.deepEqual(Object.keys(paths), [
+    'claude',
+    'codex',
+    'opencode',
+    'codebuddy',
+    'goose',
+    'mimocode',
+    'qwencode',
+    'kimicode',
+    'pi',
+  ])
+  assert.deepEqual(JSON.parse(await readFile(paths.codex, 'utf8')), {
+    label: 'acceptance-codex',
+    model: 'response-model',
+    modelProviderId: 1,
+    env: {
+      OPENAI_API_KEY: 'response-secret',
+      OPENAI_BASE_URL: 'https://response.invalid',
+      OPENAI_MODEL: 'response-model',
+    },
+  })
+  assert.deepEqual(JSON.parse(await readFile(paths.opencode, 'utf8')), {
+    label: 'acceptance-opencode',
+    model: 'openai-model',
+    modelProviderId: 1,
+    env: {
+      OPENAI_API_KEY: 'openai-secret',
+      OPENAI_BASE_URL: 'https://openai.invalid',
+      OPENAI_MODEL: 'openai-model',
+    },
+  })
+  assert.equal(JSON.parse(await readFile(paths.mimocode, 'utf8')).modelProviderId, 1)
+  assert.equal(JSON.parse(await readFile(paths.pi, 'utf8')).modelProviderId, undefined)
+  assert.equal((await stat(outputDir)).mode & 0o077, 0)
+  assert.equal((await stat(paths.mimocode)).mode & 0o077, 0)
 })
