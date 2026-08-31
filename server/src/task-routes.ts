@@ -66,7 +66,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const dtstart = isRecurring ? (input.dtstart ?? null) : null
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     const [repo] = await tx.select().from(repos).where(eq(repos.id, input.repoId)).limit(1)
-    if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', input.repoId)
+    if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
+      objectNotFound('repo', input.repoId)
     if (isRecurring) await assertActiveAgentIds(tx, input.recurringAgentIds ?? [])
     const claimed =
       attachmentIds.length === 0

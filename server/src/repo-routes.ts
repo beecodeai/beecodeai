@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path'
-import { arrayContains, desc, eq, inArray, ne, or } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   assertComputer,
@@ -13,8 +13,10 @@ import {
   type Register,
   repoRow,
 } from './business-shared.js'
-import { collections, credentials, memories, repos, tasks } from './db/schema.js'
+import { credentials, repos, tasks } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
+import { closeTaskAndChainRecurring } from './recurring-task.js'
+import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 function validateGitUrl(url: string): string | null {
@@ -110,7 +112,7 @@ const repoList: RpcHandler = async (ctx, raw) => {
   const rows = await db(ctx)
     .select()
     .from(repos)
-    .where(ne(repos.repoType, 'systemTest'))
+    .where(and(ne(repos.repoType, 'systemTest'), isNull(repos.deletedAt)))
     .orderBy(desc(repos.createdAt))
   return {
     items: rows.map((row) => ({
@@ -149,7 +151,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   )
   const orm = db(ctx)
   const current = await getRow(orm, 'repos', p.id)
-  if (!current) objectNotFound('repo', p.id)
+  if (!current || current.deletedAt !== null) objectNotFound('repo', p.id)
   const targetType = p.repoType ?? String(current.repoType)
   const targetLocalPath =
     p.localPath === undefined ? (current.localPath as string | null) : p.localPath
@@ -201,27 +203,30 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
 
 const repoDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  const orm = db(ctx)
-  if (!(await getRow(orm, 'repos', p.id))) objectNotFound('repo', p.id)
-  const [taskUse, collectionUse, memoryUse] = await Promise.all([
-    orm
-      .select({ id: tasks.id })
-      .from(tasks)
-      .where(or(eq(tasks.repoId, p.id), arrayContains(tasks.referencedRepoIds, [p.id])))
-      .limit(1),
-    orm
-      .select({ id: collections.id })
-      .from(collections)
-      .where(arrayContains(collections.repoIds, [p.id]))
-      .limit(1),
-    orm.select({ id: memories.id }).from(memories).where(eq(memories.repoId, p.id)).limit(1),
-  ])
-  if (taskUse.length || collectionUse.length || memoryUse.length)
-    throw new RpcError('ObjectInUse', 'Repo is in use', {
-      objectType: 'repo',
-      objectId: p.id,
-    })
-  await orm.delete(repos).where(eq(repos.id, p.id))
+  const author = await Promise.resolve(resolveRequestAuthor(ctx))
+  const at = Date.now()
+  const result = await ctx.deps.committedChanges.transaction(
+    ctx.deps.db.orm,
+    async (tx, changes) => {
+      const [repo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
+      if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
+        objectNotFound('repo', p.id)
+      const openTasks = await tx
+        .select({ id: tasks.id })
+        .from(tasks)
+        .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
+      for (const task of openTasks)
+        await closeTaskAndChainRecurring(tx, changes, task.id, at, author, true)
+      const [deleted] = await tx
+        .update(repos)
+        .set({ name: `${repo.name} #${repo.id}`, deletedAt: at, updatedAt: at })
+        .where(and(eq(repos.id, p.id), isNull(repos.deletedAt)))
+        .returning()
+      if (!deleted) objectNotFound('repo', p.id)
+      return { taskIds: openTasks.map((task) => task.id) }
+    },
+  )
+  for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
   return { deleted: true }
 }
 

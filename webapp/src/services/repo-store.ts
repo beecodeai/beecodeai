@@ -31,6 +31,7 @@ export interface RepoConfig {
   credentialIds: number[]
   createdAt: number
   updatedAt: number
+  deletedAt: number | null
 }
 
 interface RepoState {
@@ -107,6 +108,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
     credentialIds: r.credentialIds ?? [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    deletedAt: r.deletedAt ?? null,
   }
 }
 

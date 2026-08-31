@@ -1,7 +1,6 @@
-import { desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import {
-  getRow as get,
   IdSchema,
   NameSchema,
   objectNotFound as nf,
@@ -16,14 +15,26 @@ import type { RpcHandler } from './rpc.js'
 async function assertRepos(db: ReturnType<typeof sql>, ids: number[]) {
   const unique = [...new Set(ids)]
   if (unique.length === 0) return unique
-  const existing = await db.select({ id: repos.id }).from(repos).where(inArray(repos.id, unique))
+  const existing = await db
+    .select({ id: repos.id })
+    .from(repos)
+    .where(and(inArray(repos.id, unique), isNull(repos.deletedAt)))
   const found = new Set(existing.map((row) => row.id))
   for (const id of unique) if (!found.has(id)) nf('repo', id)
   return unique
 }
 
 async function collection(db: ReturnType<typeof sql>, id: number) {
-  return (await get(db, 'collections', id)) ?? nf('collection', id)
+  const [row] = await db.select().from(collections).where(eq(collections.id, id)).limit(1)
+  if (!row) nf('collection', id)
+  const active =
+    row.repoIds.length === 0
+      ? []
+      : await db
+          .select({ id: repos.id })
+          .from(repos)
+          .where(and(inArray(repos.id, row.repoIds), isNull(repos.deletedAt)))
+  return { ...row, repoIds: active.map((item) => item.id) }
 }
 
 const collectionCreate: RpcHandler = async (ctx, raw) => {
@@ -48,11 +59,24 @@ const collectionCreate: RpcHandler = async (ctx, raw) => {
 
 const collectionList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
+  const rows = await sql(ctx)
+    .select()
+    .from(collections)
+    .orderBy(desc(collections.order), desc(collections.createdAt))
+  const repoIds = [...new Set(rows.flatMap((row) => row.repoIds))]
+  const active =
+    repoIds.length === 0
+      ? []
+      : await sql(ctx)
+          .select({ id: repos.id })
+          .from(repos)
+          .where(and(inArray(repos.id, repoIds), isNull(repos.deletedAt)))
+  const activeIds = new Set(active.map((row) => row.id))
   return {
-    items: await sql(ctx)
-      .select()
-      .from(collections)
-      .orderBy(desc(collections.order), desc(collections.createdAt)),
+    items: rows.map((row) => ({
+      ...row,
+      repoIds: row.repoIds.filter((repoId) => activeIds.has(repoId)),
+    })),
   }
 }
 

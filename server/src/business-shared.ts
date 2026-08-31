@@ -88,6 +88,7 @@ export function repoRow(row: Record<string, unknown>) {
     initSh: row.initSh === null ? null : String(row.initSh),
     workdirCacheJson,
     credentialIds: numberArray(row.credentialIds),
+    deletedAt: row.deletedAt === null ? null : Number(row.deletedAt),
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
   }

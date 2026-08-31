@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { and, eq, inArray, ne } from 'drizzle-orm'
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register } from '../business-shared.js'
 import { repos, tasks } from '../db/schema.js'
@@ -38,7 +38,9 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
     const visible = await ctx.deps.db.orm
       .select({ id: repos.id })
       .from(repos)
-      .where(and(inArray(repos.id, repoIds), ne(repos.repoType, 'systemTest')))
+      .where(
+        and(inArray(repos.id, repoIds), ne(repos.repoType, 'systemTest'), isNull(repos.deletedAt)),
+      )
     if (visible.length !== repoIds.length)
       throw new RpcError('InvalidParams', 'Search Repo scope is invalid')
   }
