@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, win32 } from 'node:path'
+import { join } from 'node:path'
 import type { HookCallbackMatcher, Options } from '@tencent-ai/agent-sdk'
 import { v7 } from 'uuid'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
@@ -9,6 +9,7 @@ import {
   RuntimeWorkerResumeInvalidError,
 } from '../worker/worker-protocol'
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
+import { resolveCodeBuddyLaunch } from './launch'
 import { resolveCodeBuddyEnv, stripCodeBuddyProviderEnv } from './shared'
 
 const CODEBUDDY_DISABLED_TOOLS = [
@@ -87,36 +88,6 @@ export async function createCodeBuddyWorkerSession(
     codebuddySessionId: runtimeSessionId,
     initialMode: config.runtimeSessionId ? 'resume' : 'new',
   })
-}
-
-/** Resolves the official native/npm install into the SDK's expected launch shape. */
-function resolveCodeBuddyLaunch(
-  executable: string,
-  sessionDir: string,
-): { path: string; executable?: string } {
-  if (win32.isAbsolute(executable) && win32.extname(executable).toLowerCase() === '.cmd') {
-    return {
-      path: win32.join(
-        win32.dirname(executable),
-        'node_modules',
-        '@tencent-ai',
-        'codebuddy-code',
-        'bin',
-        'codebuddy',
-      ),
-      executable: 'node',
-    }
-  }
-  if (!executable.startsWith('/')) throw new Error('CodeBuddy executable must be absolute')
-  mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
-  const alias = join(sessionDir, 'codebuddy.exe')
-  try {
-    unlinkSync(alias)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-  }
-  symlinkSync(executable, alias)
-  return { path: alias }
 }
 
 /** Rejects a missing CodeBuddy transcript before the SDK's resume path can hang. */
