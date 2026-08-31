@@ -19,8 +19,6 @@ import type { AgentMemoryView } from '@/lib/schemas/memories-api'
 import { estimateTokens } from '@/lib/token-estimator'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
-import { useRepoStore } from '@/services/repo-store'
-import { useTaskStore } from '@/services/task-store'
 
 export type MemoryEditorState =
   | { mode: 'add'; memory: null }
@@ -134,17 +132,13 @@ export function MemoryMeta({ memory }: { memory: AgentMemoryView }) {
 }
 
 function MemoryActivityMeta({ memory }: { memory: AgentMemoryView }) {
-  const tasks = useTaskStore((state) => state.taskById)
-  const repos = useRepoStore((state) => state.repos)
-  const sourceTask = memory.createdTaskId ? tasks[memory.createdTaskId] : undefined
-  const sourceRepoName = sourceTask
-    ? repos.find((repo) => repo.id === sourceTask.repoId)?.name
-    : null
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span>最近活跃 {formatMemoryActivity(memory.lastActivatedAt)}</span>
       {memory.createdTaskId && (
-        <span>来源 Task {formatTaskReference(memory.createdTaskId, sourceRepoName)}</span>
+        <span>
+          来源 Task {formatTaskReference(memory.createdTaskId, memory.createdTaskRepoName)}
+        </span>
       )}
     </div>
   )

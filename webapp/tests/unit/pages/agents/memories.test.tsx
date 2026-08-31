@@ -3,9 +3,6 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentMemoryState, AgentMemoryView } from '@/lib/schemas/memories-api'
 import { useAgentStore } from '@/services/agent-store'
-import { useRepoStore } from '@/services/repo-store'
-import { createInitialTaskConfig } from '@/services/task-state-machine'
-import { useTaskStore } from '@/services/task-store'
 
 const { list, add, edit, forget, restore, purge, toastSuccess, toastError } = vi.hoisted(() => ({
   list: vi.fn(),
@@ -36,6 +33,7 @@ function memory(overrides: Partial<AgentMemoryView>): AgentMemoryView {
     content: 'Prefer concise explanations',
     maintainedBy: 'human',
     createdTaskId: null,
+    createdTaskRepoName: null,
     createdAgentId: null,
     lastUsedTaskId: null,
     usedTaskCount: 2,
@@ -64,6 +62,7 @@ const state: AgentMemoryState = {
       content: 'Old experimental lesson',
       maintainedBy: 'agent',
       createdTaskId: 1,
+      createdTaskRepoName: 'BeeCodeAI',
       lastActivatedAt: 90,
       createdAt: 90,
       updatedAt: 90,
@@ -77,6 +76,7 @@ const state: AgentMemoryState = {
       content: 'Obsolete preference',
       maintainedBy: 'agent',
       createdTaskId: 1,
+      createdTaskRepoName: 'BeeCodeAI',
       lastActivatedAt: 80,
       createdAt: 80,
       updatedAt: 80,
@@ -137,39 +137,6 @@ beforeEach(() => {
       },
     ],
   })
-  useRepoStore.setState({
-    repos: [
-      {
-        id: 7,
-        name: 'BeeCodeAI',
-        repoType: 'git',
-        computerId: null,
-        gitUrl: null,
-        branch: 'main',
-        description: '',
-        subdirectory: null,
-        localPath: null,
-        allowInitScript: false,
-        initSh: null,
-        workdirCacheJson: null,
-        initSource: 'database',
-        workdirCacheSource: 'database',
-        credentialIds: [],
-        createdAt: 1,
-        updatedAt: 1,
-      },
-    ],
-  })
-  useTaskStore.setState({
-    taskById: {
-      1: {
-        ...createInitialTaskConfig(),
-        id: 1,
-        repoId: 7,
-        title: 'Source task',
-      },
-    },
-  })
 })
 
 afterEach(() => {
@@ -218,6 +185,21 @@ describe('MemoryManagement for a Memory Pool', () => {
     const drawer = screen.getByRole('dialog')
     expect(within(drawer).getByText('最近活跃 2 小时前')).toBeInTheDocument()
     expect(within(drawer).getByText('来源 Task BeeCodeAI#1')).toBeInTheDocument()
+  })
+
+  it('keeps an unknown Repo label when the source Task cannot be resolved', async () => {
+    list.mockResolvedValue({
+      ...state,
+      items: state.items.map((item) =>
+        item.id === 2 ? { ...item, createdTaskRepoName: null } : item,
+      ),
+    })
+    renderAgentPage()
+
+    const content = await screen.findByText('Old experimental lesson')
+    const card = content.closest('[class*="rounded-lg"]')
+    expect(card).not.toBeNull()
+    expect(within(card as HTMLElement).getByText('来源 Task 未知代码库#1')).toBeInTheDocument()
   })
 
   it('refetches the complete list after restore', async () => {

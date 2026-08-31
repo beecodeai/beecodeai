@@ -11,6 +11,7 @@ export interface AgentMemoryResponse {
   content: string
   maintainedBy: AgentMemoryMaintainer
   createdTaskId: number | null
+  createdTaskRepoName?: string | null
   createdAgentId: number | null
   lastUsedTaskId: number | null
   usedTaskCount: number

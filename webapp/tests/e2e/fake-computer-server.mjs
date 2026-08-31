@@ -771,6 +771,7 @@ const server = http
             content: '中心 Memory 验收数据',
             maintainedBy: 'human',
             createdTaskId: 601,
+            createdTaskRepoName: 'BPR 5 Repo',
             createdAgentId: null,
             lastUsedTaskId: 601,
             usedTaskCount: 1,

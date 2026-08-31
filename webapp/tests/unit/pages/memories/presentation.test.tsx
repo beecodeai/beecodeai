@@ -12,6 +12,7 @@ const memory = {
   content: '正文',
   maintainedBy: 'human',
   createdTaskId: null,
+  createdTaskRepoName: null,
   createdAgentId: null,
   lastUsedTaskId: null,
   usedTaskCount: 0,
