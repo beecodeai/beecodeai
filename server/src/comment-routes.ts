@@ -8,7 +8,11 @@ import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
+import {
+  planAgentChanges,
+  type RequestedTaskAgentChange,
+  taskAgentChangeSchema,
+} from './task-agent-changes.js'
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
 
@@ -65,18 +69,20 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       content: z.string(),
       attachmentRefs: z.array(z.string()).optional(),
       workflowAction: z.string().optional(),
+      agentChanges: z.array(taskAgentChangeSchema).min(1).max(32).optional(),
     }),
     raw,
   )
   const author = await resolveRequestAuthor(ctx)
-  const humanMayOmitContent =
+  const hasAgentChanges = input.agentChanges !== undefined
+  const humanMayOmitWorkflowContent =
     author.type === 'human' &&
-    input.content.length === 0 &&
     input.workflowAction !== undefined &&
     isHumanWorkflowContentOptional(input.workflowAction)
+  // 纯成员指令（agentChanges）允许空正文；workflow 动作的正文要求保持既有规则
   if (
-    (!input.workflowAction && input.content.length === 0) ||
-    (input.workflowAction && !input.content.trim() && !humanMayOmitContent)
+    (!input.workflowAction && !hasAgentChanges && input.content.length === 0) ||
+    (input.workflowAction && !input.content.trim() && !humanMayOmitWorkflowContent)
   )
     throw new RpcError('InvalidParams', 'Workflow action requires content')
 
@@ -114,6 +120,50 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       let membershipChanged = false
+      // 显式成员/职责指令：随评论在同一个事务内原子生效，语义等同 task/updateAgents。
+      const explicitAgentIds = new Set<number>()
+      if (input.agentChanges) {
+        if (current.status !== 'open')
+          throw new RpcError('InvalidParams', 'Agent changes require an open Task')
+        if (author.type === 'agent') {
+          const authorTask = author.taskId === null ? undefined : taskById.get(author.taskId)
+          const privileged =
+            authorTask?.status === 'open' &&
+            authorTask.privilegedMode &&
+            authorTask.executorAgentId === author.id &&
+            authorTask.agentIds.includes(author.id)
+          if (!privileged)
+            throw new RpcError('PermissionDenied', 'Only Boss may update Task agents')
+        }
+        const planned = planAgentChanges(
+          {
+            agentIds: current.agentIds,
+            pausedAgentIds: current.pausedAgentIds,
+            executorAgentId: current.executorAgentId,
+            reviewerAgentId: current.reviewerAgentId,
+          },
+          input.agentChanges,
+        )
+        if (planned.changes.length > 0) {
+          await recordTaskEvent(
+            tx,
+            {
+              taskId: input.taskId,
+              type: 'agents_updated',
+              author,
+              changes: planned.changes,
+              task: planned.task,
+            },
+            changes,
+          )
+          membershipChanged = true
+        }
+        for (const change of input.agentChanges) {
+          if (change.action === 'assign_role') explicitAgentIds.add(change.toAgentId)
+          else explicitAgentIds.add(change.agentId)
+        }
+      }
+
       if (current.status === 'open' && mentions.agentIds.length > 0) {
         const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         if (!repo) objectNotFound('repo', current.repoId)
@@ -125,10 +175,19 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           })
           .from(agents)
           .innerJoin(computers, eq(computers.id, agents.computerId))
-          .where(and(inArray(agents.id, mentions.agentIds), isNull(agents.deletedAt)))
+          .where(
+            and(
+              inArray(
+                agents.id,
+                mentions.agentIds.filter((agentId) => !explicitAgentIds.has(agentId)),
+              ),
+              isNull(agents.deletedAt),
+            ),
+          )
         const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
         const requested: RequestedTaskAgentChange[] = []
         for (const agentId of mentions.agentIds) {
+          if (explicitAgentIds.has(agentId)) continue
           const agent = agentById.get(agentId)
           if (!agent) continue
           if (current.agentIds.includes(agentId)) continue

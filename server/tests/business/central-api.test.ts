@@ -637,6 +637,218 @@ describe('central business HTTP API', () => {
     })
   })
 
+  it('applies explicit comment agentChanges atomically with the comment event', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent lead',
+
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('agent/create', {
+      name: 'Fixture agent next',
+
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('repo/create', {
+      name: 'Fixture repo atomic',
+
+      repoType: 'git',
+      gitUrl: 'git@example/atomic.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Atomic handover' })).body
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 2 }],
+    })
+
+    // 交接：停用 A + 指定 B 为执行者，与评论在同一个事务内原子生效
+    const handover = await rpc('comment/create', {
+      taskId: task.id,
+      content: 'A 收尾，B 接手执行',
+      agentChanges: [
+        { action: 'pause_agent', agentId: 1 },
+        { action: 'assign_role', role: 'executor', toAgentId: 2 },
+      ],
+    })
+    expect(handover.response.status).toBe(200)
+    expect(handover.body).toMatchObject({ content: 'A 收尾，B 接手执行' })
+    let events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 }))
+      .body as unknown as { items: Array<Record<string, unknown>> }
+    expect(events.items.slice(-2).map((event) => event.type)).toEqual([
+      'agents_updated',
+      'comment',
+    ])
+    expect(events.items.at(-2)).toMatchObject({
+      authorType: 'human',
+      changes: [
+        { action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 },
+        { action: 'pause_agent', agentId: 1, fromStatus: 'active', toStatus: 'paused' },
+      ],
+    })
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: [2],
+      pausedAgentIds: [1],
+      executorAgentId: 2,
+    })
+
+    // 空正文 + 纯操作可发送
+    const resumeOnly = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'resume_agent', agentId: 1 }],
+    })
+    expect(resumeOnly.response.status).toBe(200)
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: [2, 1],
+      pausedAgentIds: [],
+    })
+
+    // 显式指令优先：显式 resume A，正文再 @ A 不触发 mention 二次处理
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'pause_agent', agentId: 1 }],
+    })
+    const deduped = await rpc('comment/create', {
+      taskId: task.id,
+      content: '回来 [@lead](mention://agent/1)',
+      agentChanges: [{ action: 'resume_agent', agentId: 1 }],
+    })
+    expect(deduped.response.status).toBe(200)
+    events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 }))
+      .body as unknown as { items: Array<Record<string, unknown>> }
+    expect(events.items.slice(-2).map((event) => event.type)).toEqual([
+      'agents_updated',
+      'comment',
+    ])
+    expect(events.items.at(-2)).toMatchObject({
+      changes: [{ action: 'resume_agent', agentId: 1 }],
+    })
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: [2, 1],
+      pausedAgentIds: [],
+    })
+  })
+
+  it('rejects comment agentChanges on closed Tasks, invalid handovers, and non-privileged Agents', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent lead',
+
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('agent/create', {
+      name: 'Fixture agent next',
+
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('repo/create', {
+      name: 'Fixture repo guard',
+
+      repoType: 'git',
+      gitUrl: 'git@example/guard.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Guard rails' })).body
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [
+        { action: 'assign_agent', agentId: 2 },
+        { action: 'assign_role', role: 'executor', toAgentId: 2 },
+      ],
+    })
+    const session = await target.one<{ id: number }>(
+      `SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2 AND "desiredState"='active'`,
+      [task.id, 2],
+    )
+    if (!session) throw new Error('expected an active session for agent 2')
+    const sessionContext = Buffer.from(
+      JSON.stringify({ sessionId: session.id, agentId: 2, taskId: task.id }),
+    ).toString('base64url')
+    const agentRpc = (params: Record<string, unknown>) =>
+      fetch(`${base}/api/comment/create`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-beecodeai-session-context': sessionContext,
+        },
+        body: JSON.stringify(params),
+      })
+
+    const eventCount = async () =>
+      ((await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body as unknown as {
+        items: unknown[]
+      }).items.length
+
+    // 非特权 Agent 发成员指令 → 拒绝且评论不写入
+    const deniedCount = await eventCount()
+    const denied = await agentRpc({
+      taskId: task.id,
+      content: 'agent managed changes',
+      agentChanges: [{ action: 'pause_agent', agentId: 1 }],
+    })
+    expect(denied.status).toBe(403)
+    expect(((await denied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
+    expect(await eventCount()).toBe(deniedCount)
+
+    // 移除当前执行者且无交接 → ObjectInUse 且评论回滚不写入
+    const beforeInUse = await eventCount()
+    const inUse = await rpc('comment/create', {
+      taskId: task.id,
+      content: '这条评论不应出现',
+      agentChanges: [{ action: 'remove_agent', agentId: 2 }],
+    })
+    expect(inUse.response.status).toBe(409)
+    expect(inUse.body.code).toBe('ObjectInUse')
+    expect(await eventCount()).toBe(beforeInUse)
+
+    // 特权在岗 executor 可以随评论携带成员指令
+    await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=$1', [task.id])
+    const privilegedCount = await eventCount()
+    const privileged = await agentRpc({
+      taskId: task.id,
+      content: '由我安排 [@lead](mention://agent/1) 之外的事',
+      agentChanges: [{ action: 'pause_agent', agentId: 1 }],
+    })
+    expect(privileged.status).toBe(200)
+    expect(await eventCount()).toBe(privilegedCount + 2)
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: [2],
+      pausedAgentIds: [1],
+    })
+
+    // agentChanges 不豁免 workflow 动作的正文要求（rediscuss 内容必填）
+    const workflowRequired = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      workflowAction: 'rediscuss',
+      agentChanges: [{ action: 'pause_agent', agentId: 1 }],
+    })
+    expect(workflowRequired.response.status).toBe(400)
+
+    // 已关闭任务拒绝成员指令
+    await rpc('task/close', { id: task.id })
+    const closedCount = await eventCount()
+    const onClosed = await rpc('comment/create', {
+      taskId: task.id,
+      content: 'x',
+      agentChanges: [{ action: 'resume_agent', agentId: 1 }],
+    })
+    expect(onClosed.response.status).toBe(400)
+    expect(onClosed.body.code).toBe('InvalidParams')
+    expect(await eventCount()).toBe(closedCount)
+  })
+
   it('makes a previously closed session permanently abandoned and publishes the change', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
