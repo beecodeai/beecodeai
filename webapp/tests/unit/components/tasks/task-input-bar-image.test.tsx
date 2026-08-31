@@ -179,9 +179,6 @@ const AGENTS = [
 const AGENT_PROPS = {
   task: TASK,
   agents: AGENTS,
-  onAssignTaskRole: vi.fn().mockResolvedValue(undefined),
-  onPauseTaskAgent: vi.fn().mockResolvedValue(undefined),
-  onResumeTaskAgent: vi.fn().mockResolvedValue(undefined),
 }
 const EDITOR = '[data-testid="task-message-editor-container"]'
 const SEND_TITLE = '发送（Ctrl/⌘Enter）'
@@ -764,5 +761,87 @@ describe('TaskInputBar — 回归测试', () => {
 
       expect(document.querySelector('[title="发送（Ctrl/⌘Enter）"]')).toBeTruthy()
     })
+  })
+
+  // ═══ 待发送成员/职责操作 chip（随评论原子生效）═══
+
+  it('Sheet 暂存操作以 chip 展示并随评论一起发送', async () => {
+    const onSend = vi.fn().mockResolvedValue(true)
+    render(<TaskInputBar {...PROPS} {...AGENT_PROPS} onSend={onSend} />)
+    act(() =>
+      useTaskDraftStore.getState().setDraftAgentChanges(1, [
+        { action: 'assign_role', role: 'executor', toAgentId: 2 },
+        { action: 'pause_agent', agentId: 1 },
+      ]),
+    )
+
+    expect(screen.getByText('Gamma 设为执行者')).toBeInTheDocument()
+    expect(screen.getByText('停用 Alpha')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByTestId('mock-editor-textarea'), {
+      target: { value: '交接说明' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }))
+
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith(
+        '交接说明',
+        undefined,
+        expect.arrayContaining([
+          { action: 'assign_role', role: 'executor', toAgentId: 2 },
+          { action: 'pause_agent', agentId: 1 },
+        ]),
+      ),
+    )
+    // 发送成功后草稿（含 chip）清空
+    expect(screen.queryByText('Gamma 设为执行者')).not.toBeInTheDocument()
+  })
+
+  it('仅操作无正文也可发送且发送内容为空', async () => {
+    const onSend = vi.fn().mockResolvedValue(true)
+    render(<TaskInputBar {...PROPS} {...AGENT_PROPS} onSend={onSend} />)
+    act(() =>
+      useTaskDraftStore
+        .getState()
+        .setDraftAgentChanges(1, [{ action: 'resume_agent', agentId: 1 }]),
+    )
+
+    const send = screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' })
+    expect(send).toBeEnabled()
+    fireEvent.click(send)
+
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith('', undefined, [{ action: 'resume_agent', agentId: 1 }]),
+    )
+  })
+
+  it('chip 的移除按钮删除对应待发送操作', () => {
+    render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
+    act(() =>
+      useTaskDraftStore.getState().setDraftAgentChanges(1, [{ action: 'pause_agent', agentId: 1 }]),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '移除待发送操作：停用 Alpha' }))
+
+    expect(screen.queryByText('停用 Alpha')).not.toBeInTheDocument()
+    expect(useTaskDraftStore.getState().getDraft(1).agentChanges).toEqual([])
+  })
+
+  it('草稿中的待发送操作可整体覆盖写', () => {
+    render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
+    act(() =>
+      useTaskDraftStore.getState().setDraftAgentChanges(1, [{ action: 'pause_agent', agentId: 1 }]),
+    )
+
+    // 用户改主意：换成恢复（同成员冲突，应替换）
+    act(() =>
+      useTaskDraftStore
+        .getState()
+        .setDraftAgentChanges(1, [{ action: 'resume_agent', agentId: 1 }]),
+    )
+
+    expect(useTaskDraftStore.getState().getDraft(1).agentChanges).toEqual([
+      { action: 'resume_agent', agentId: 1 },
+    ])
   })
 })

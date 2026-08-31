@@ -1,7 +1,8 @@
-import { ClipboardCheck, Hammer, Loader2, Pause, Play } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { ClipboardCheck, Hammer, Pause, Play } from 'lucide-react'
+import { memo, useEffect, useMemo } from 'react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer.js'
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
+import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { cn } from '@/lib/utils.js'
 import type { AgentConfig } from '@/services/agent-store.js'
 import { getComputerLabel } from '@/services/computer-ownership'
@@ -9,25 +10,42 @@ import { useComputerStore } from '@/services/computer-store'
 import { getProviderModel } from '@/services/provider-manager.js'
 import { type ProviderConfig, useProviderStore } from '@/services/provider-store.js'
 
-type ActionKind = 'executor' | 'reviewer' | 'status'
-
 interface TaskAgentSheetProps {
   open: boolean
   task: Pick<
     TaskConfig,
-    'status' | 'agentIds' | 'pausedAgentIds' | 'executorAgentId' | 'reviewerAgentId'
+    'id' | 'status' | 'agentIds' | 'pausedAgentIds' | 'executorAgentId' | 'reviewerAgentId'
   >
   agents: AgentConfig[]
+  /** 随下一次评论发送的暂存操作（含其他来源写入的同一草稿集合） */
+  pendingChanges: TaskAgentChange[]
   onClose: () => void
   onAfterClose?: () => void
   onMention: (agentId: number) => void
-  onAssignRole: (agentId: number, role: TaskRole) => Promise<void> | void
-  onPause: (agentId: number) => Promise<void> | void
-  onResume: (agentId: number) => Promise<void> | void
+  /** 暂存/取消一条操作；不直接生效 */
+  onToggleChange: (change: TaskAgentChange) => void
 }
 
 function sameIds(left: number[], right: number[]) {
   return left.length === right.length && left.every((id, index) => id === right[index])
+}
+
+function changesEqual(left: TaskAgentChange, right: TaskAgentChange): boolean {
+  if (left.action !== right.action) return false
+  if (left.action === 'assign_role' && right.action === 'assign_role')
+    return left.role === right.role && left.toAgentId === right.toAgentId
+  return (
+    left.action !== 'assign_role' &&
+    right.action !== 'assign_role' &&
+    left.agentId === right.agentId
+  )
+}
+
+function sameChanges(left: TaskAgentChange[], right: TaskAgentChange[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((change, index) => changesEqual(change, right[index]))
+  )
 }
 
 function taskAgentSheetPropsEqual(previous: TaskAgentSheetProps, next: TaskAgentSheetProps) {
@@ -39,12 +57,11 @@ function taskAgentSheetPropsEqual(previous: TaskAgentSheetProps, next: TaskAgent
     sameIds(previous.task.pausedAgentIds, next.task.pausedAgentIds) &&
     previous.task.executorAgentId === next.task.executorAgentId &&
     previous.task.reviewerAgentId === next.task.reviewerAgentId &&
+    sameChanges(previous.pendingChanges, next.pendingChanges) &&
     previous.onClose === next.onClose &&
     previous.onAfterClose === next.onAfterClose &&
     previous.onMention === next.onMention &&
-    previous.onAssignRole === next.onAssignRole &&
-    previous.onPause === next.onPause &&
-    previous.onResume === next.onResume
+    previous.onToggleChange === next.onToggleChange
   )
 }
 
@@ -55,25 +72,28 @@ function getAgentModelLabel(agent: AgentConfig, providers: ProviderConfig[]): st
   return `${provider.name} · ${getProviderModel(agent.providerId, providers) ?? '模型未配置'}`
 }
 
+/** 待发送标记（琥珀色小圆点），与生效状态区分 */
+function PendingDot() {
+  return (
+    <span
+      aria-hidden
+      className="absolute right-0.5 top-1.5 h-1.5 w-1.5 rounded-full bg-amber-500"
+    />
+  )
+}
+
 export const TaskAgentSheet = memo(function TaskAgentSheet({
   open,
   task,
   agents,
+  pendingChanges,
   onClose,
   onAfterClose,
   onMention,
-  onAssignRole,
-  onPause,
-  onResume,
+  onToggleChange,
 }: TaskAgentSheetProps) {
   const computers = useComputerStore((state) => state.computers)
   const providers = useProviderStore((state) => state.providers)
-  const [pendingActions, setPendingActions] = useState<Record<ActionKind, string | null>>({
-    executor: null,
-    reviewer: null,
-    status: null,
-  })
-  const pendingActionsRef = useRef(pendingActions)
   const members = useMemo(() => new Set([...task.agentIds, ...task.pausedAgentIds]), [task])
   const orderedAgents = useMemo(
     () => [
@@ -86,22 +106,6 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   useEffect(() => {
     if (open && task.status === 'closed') onClose()
   }, [open, task.status, onClose])
-
-  const run = async (kind: ActionKind, key: string, action: () => Promise<void> | void) => {
-    if (pendingActionsRef.current[kind]) return
-    const pending = { ...pendingActionsRef.current, [kind]: key }
-    pendingActionsRef.current = pending
-    setPendingActions(pending)
-    try {
-      await action()
-    } finally {
-      setPendingActions((current) => {
-        const next = { ...current, [kind]: null }
-        pendingActionsRef.current = next
-        return next
-      })
-    }
-  }
 
   return (
     <Drawer
@@ -117,13 +121,28 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
           {orderedAgents.map((agent) => {
             const isMember = members.has(agent.id)
             const paused = task.pausedAgentIds.includes(agent.id)
-            const executor = task.executorAgentId === agent.id
-            const reviewer = task.reviewerAgentId === agent.id
-            const pendingStatus = pendingActions.status?.endsWith(`:${agent.id}`)
-              ? pendingActions.status.split(':')[0]
-              : null
-            const displayedPaused =
-              pendingStatus === 'pause' ? false : pendingStatus === 'resume' ? true : paused
+            const pendingMemberChange = pendingChanges.find(
+              (change) => change.action !== 'assign_role' && change.agentId === agent.id,
+            )
+            const pendingRoleFor = (
+              role: TaskRole,
+            ): Extract<TaskAgentChange, { action: 'assign_role' }> | undefined =>
+              pendingChanges.find(
+                (change): change is Extract<TaskAgentChange, { action: 'assign_role' }> =>
+                  change.action === 'assign_role' && change.role === role,
+              )
+            const pendingExecutor = pendingRoleFor('executor')
+            const pendingReviewer = pendingRoleFor('reviewer')
+            const executor = pendingExecutor
+              ? pendingExecutor.toAgentId === agent.id
+              : task.executorAgentId === agent.id
+            const reviewer = pendingReviewer
+              ? pendingReviewer.toAgentId === agent.id
+              : task.reviewerAgentId === agent.id
+            // 预览按暂存后的目标状态显示：pending 停用 → 显示为已停用，pending 恢复 → 显示为启用中
+            const displayedPaused = pendingMemberChange
+              ? pendingMemberChange.action === 'pause_agent'
+              : paused
             return (
               <div
                 key={agent.id}
@@ -150,68 +169,72 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                   <>
                     <button
                       type="button"
-                      aria-label={`设 ${agent.name} 为执行者`}
+                      aria-label={`设 ${agent.name} 为执行者${executor && pendingExecutor ? '（待发送）' : ''}`}
                       aria-pressed={executor}
-                      aria-disabled={pendingActions.executor !== null}
                       onClick={() => {
-                        if (executor) return
-                        void run('executor', `executor:${agent.id}`, () =>
-                          onAssignRole(agent.id, 'executor'),
-                        )
+                        if (pendingExecutor && pendingExecutor.toAgentId === agent.id) {
+                          onToggleChange(pendingExecutor)
+                          return
+                        }
+                        if (executor && !pendingExecutor) return
+                        onToggleChange({
+                          action: 'assign_role',
+                          role: 'executor',
+                          toAgentId: agent.id,
+                        })
                       }}
                       className={cn(
-                        'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center',
+                        'relative min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center',
                         executor ? 'text-green-600' : 'text-slate-400',
                       )}
                     >
-                      {pendingActions.executor === `executor:${agent.id}` ? (
-                        <Loader2 size={16} className="animate-spin" />
-                      ) : (
-                        <Hammer size={16} />
-                      )}
+                      <Hammer size={16} />
+                      {pendingExecutor?.toAgentId === agent.id && <PendingDot />}
                       执行者
                     </button>
                     <button
                       type="button"
-                      aria-label={`设 ${agent.name} 为审查者`}
+                      aria-label={`设 ${agent.name} 为审查者${reviewer && pendingReviewer ? '（待发送）' : ''}`}
                       aria-pressed={reviewer}
-                      aria-disabled={pendingActions.reviewer !== null}
                       onClick={() => {
-                        if (reviewer) return
-                        void run('reviewer', `reviewer:${agent.id}`, () =>
-                          onAssignRole(agent.id, 'reviewer'),
-                        )
+                        if (pendingReviewer && pendingReviewer.toAgentId === agent.id) {
+                          onToggleChange(pendingReviewer)
+                          return
+                        }
+                        if (reviewer && !pendingReviewer) return
+                        onToggleChange({
+                          action: 'assign_role',
+                          role: 'reviewer',
+                          toAgentId: agent.id,
+                        })
                       }}
                       className={cn(
-                        'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center',
+                        'relative min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center',
                         reviewer ? 'text-blue-600' : 'text-slate-400',
                       )}
                     >
-                      {pendingActions.reviewer === `reviewer:${agent.id}` ? (
-                        <Loader2 size={16} className="animate-spin" />
-                      ) : (
-                        <ClipboardCheck size={16} />
-                      )}
+                      <ClipboardCheck size={16} />
+                      {pendingReviewer?.toAgentId === agent.id && <PendingDot />}
                       审查者
                     </button>
                     <button
                       type="button"
-                      aria-label={displayedPaused ? `恢复 ${agent.name}` : `停用 ${agent.name}`}
-                      aria-disabled={pendingActions.status !== null}
-                      onClick={() =>
-                        run('status', `${paused ? 'resume' : 'pause'}:${agent.id}`, () =>
-                          paused ? onResume(agent.id) : onPause(agent.id),
+                      aria-label={`${displayedPaused ? '恢复' : '停用'} ${agent.name}${pendingMemberChange ? '（待发送）' : ''}`}
+                      onClick={() => {
+                        if (pendingMemberChange) {
+                          onToggleChange(pendingMemberChange)
+                          return
+                        }
+                        onToggleChange(
+                          paused
+                            ? { action: 'resume_agent', agentId: agent.id }
+                            : { action: 'pause_agent', agentId: agent.id },
                         )
-                      }
-                      className="min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center"
+                      }}
+                      className="relative min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center"
                     >
-                      {pendingStatus ? (
-                        <Loader2 size={16} className="animate-spin" />
-                      ) : displayedPaused ? (
-                        <Play size={16} />
-                      ) : (
-                        <Pause size={16} />
-                      )}
+                      {displayedPaused ? <Play size={16} /> : <Pause size={16} />}
+                      {pendingMemberChange && <PendingDot />}
                       {displayedPaused ? '恢复' : '停用'}
                     </button>
                   </>

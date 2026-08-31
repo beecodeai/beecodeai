@@ -7,6 +7,7 @@ import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
+import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
@@ -20,9 +21,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
     closeTask,
     reopenTask,
     updateAgents,
-    assignTaskRole,
-    pauseTaskAgent,
-    resumeTaskAgent,
     loadTask,
     triggerTask,
     updateAutoFollowUp,
@@ -35,17 +33,29 @@ export function useTaskDetailActions(taskId: number | undefined) {
   const [pinning, setPinning] = useState(false)
 
   const handleSend = useCallback(
-    async (content: string, workflowAction?: WorkflowAction) => {
-      if ((!content && !workflowAction) || !taskId) return false
+    async (content: string, workflowAction?: WorkflowAction, agentChanges?: TaskAgentChange[]) => {
+      if ((!content && !workflowAction && !agentChanges) || !taskId) return false
       const result = await addComment({
         taskId: taskId,
         content,
         ...(workflowAction ? { workflowAction: workflowAction } : {}),
+        ...(agentChanges && agentChanges.length > 0 ? { agentChanges } : {}),
       })
-      if (!result.ok) toast.error(result.error)
-      return result.ok
+      if (!result.ok) {
+        toast.error(result.error)
+        // 成员指令未生效（事务回滚），刷新本地任务状态避免草稿指令基于过期状态
+        if (agentChanges && agentChanges.length > 0) void loadTask(taskId)
+        return false
+      }
+      if (agentChanges && agentChanges.length > 0) {
+        // 成员变化通常由 task.updated 全局事件驱动刷新；这里主动兜底一次，
+        // 同时刷新 Session 列表（停用/恢复会结束或重建 Session）
+        void loadTask(taskId)
+        void fetchSessions(taskId)
+      }
+      return true
     },
-    [taskId, addComment],
+    [taskId, addComment, loadTask, fetchSessions],
   )
 
   const handleRetry = useCallback(
@@ -88,47 +98,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
       setReopening(false)
     }
   }, [taskId, reopening, reopenTask])
-
-  const handleAssignTaskRole = useCallback(
-    async (agentId: number, role: 'executor' | 'reviewer') => {
-      if (!taskId) return
-      try {
-        await assignTaskRole(taskId, role, agentId)
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : '设置职责失败')
-        await loadTask(taskId)
-      }
-    },
-    [taskId, assignTaskRole, loadTask],
-  )
-
-  const handlePauseTaskAgent = useCallback(
-    async (agentId: number) => {
-      if (!taskId) return
-      try {
-        await pauseTaskAgent(taskId, agentId)
-        void fetchSessions(taskId)
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : '停用 Agent 失败')
-        await loadTask(taskId)
-      }
-    },
-    [taskId, pauseTaskAgent, fetchSessions, loadTask],
-  )
-
-  const handleResumeTaskAgent = useCallback(
-    async (agentId: number) => {
-      if (!taskId) return
-      try {
-        await resumeTaskAgent(taskId, agentId)
-        void fetchSessions(taskId)
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : '恢复 Agent 失败')
-        await loadTask(taskId)
-      }
-    },
-    [taskId, resumeTaskAgent, fetchSessions, loadTask],
-  )
 
   const handleMoveToPending = useCallback(
     async (allAgentIds: number[], allPausedAgentIds: number[]) => {
@@ -223,9 +192,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
     handleClose,
     handleReopen,
     handleMoveToPending,
-    handleAssignTaskRole,
-    handlePauseTaskAgent,
-    handleResumeTaskAgent,
     handleAgentClick,
     handleMentionClick,
     handleTrigger,

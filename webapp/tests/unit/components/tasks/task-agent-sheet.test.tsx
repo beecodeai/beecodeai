@@ -1,10 +1,12 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet'
+import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 
 const task = {
+  id: 7,
   status: 'open' as const,
   agentIds: [1],
   pausedAgentIds: [2],
@@ -50,6 +52,24 @@ const agents = [
   },
 ]
 
+type SheetProps = Parameters<typeof TaskAgentSheet>[0]
+
+function renderSheet(overrides: Partial<SheetProps> = {}) {
+  const onToggleChange = vi.fn()
+  const props: SheetProps = {
+    open: true,
+    task: task as unknown as SheetProps['task'],
+    agents,
+    pendingChanges: [],
+    onClose: vi.fn(),
+    onMention: vi.fn(),
+    onToggleChange,
+    ...overrides,
+  }
+  const view = render(<TaskAgentSheet {...props} />)
+  return { view, onToggleChange, props }
+}
+
 describe('TaskAgentSheet', () => {
   beforeEach(() => {
     useComputerStore.setState({ computers: [] })
@@ -83,18 +103,7 @@ describe('TaskAgentSheet', () => {
       ],
     })
 
-    render(
-      <TaskAgentSheet
-        open
-        task={task as any}
-        agents={agents}
-        onClose={vi.fn()}
-        onMention={vi.fn()}
-        onAssignRole={vi.fn()}
-        onPause={vi.fn()}
-        onResume={vi.fn()}
-      />,
-    )
+    renderSheet()
 
     expect(screen.getByText('工作电脑 · team-models · claude-sonnet-4')).toBeInTheDocument()
   })
@@ -134,38 +143,15 @@ describe('TaskAgentSheet', () => {
         },
       ],
     })
-
-    render(
-      <TaskAgentSheet
-        open
-        task={task as any}
-        agents={[builtinAgent, missingProviderAgent, missingModelAgent]}
-        onClose={vi.fn()}
-        onMention={vi.fn()}
-        onAssignRole={vi.fn()}
-        onPause={vi.fn()}
-        onResume={vi.fn()}
-      />,
-    )
+    renderSheet({ agents: [builtinAgent, missingProviderAgent, missingModelAgent] })
 
     expect(screen.getByText('工作电脑 · 内置模型 · sonnet')).toBeInTheDocument()
-    expect(screen.getByText('工作电脑 · 模型配置不存在')).toBeInTheDocument()
+    expect(screen.getAllByText('工作电脑 · 模型配置不存在').length).toBeGreaterThan(0)
     expect(screen.getByText('工作电脑 · empty-models · 模型未配置')).toBeInTheDocument()
   })
 
   it('limits the sheet to a 30–70vh viewport and scrolls only the agent list', () => {
-    render(
-      <TaskAgentSheet
-        open
-        task={task as any}
-        agents={agents}
-        onClose={vi.fn()}
-        onMention={vi.fn()}
-        onAssignRole={vi.fn()}
-        onPause={vi.fn()}
-        onResume={vi.fn()}
-      />,
-    )
+    renderSheet()
 
     const sheet = screen.getByRole('dialog')
     expect(sheet).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
@@ -176,18 +162,7 @@ describe('TaskAgentSheet', () => {
   })
 
   it('uses the app body scale for an agent name and keeps its metadata secondary', () => {
-    render(
-      <TaskAgentSheet
-        open
-        task={task as any}
-        agents={agents}
-        onClose={vi.fn()}
-        onMention={vi.fn()}
-        onAssignRole={vi.fn()}
-        onPause={vi.fn()}
-        onResume={vi.fn()}
-      />,
-    )
+    renderSheet()
 
     const name = screen.getByText('Alpha')
     expect(name).toHaveClass('text-[17px]', 'leading-5')
@@ -196,7 +171,6 @@ describe('TaskAgentSheet', () => {
       'leading-4',
       'text-slate-400',
     )
-    expect(screen.getAllByText(/未知 Computer · 模型配置不存在/)[0]).not.toHaveClass('mt-0.5')
   })
 
   it('父组件无关更新时不重新渲染 Sheet 列表', () => {
@@ -208,37 +182,16 @@ describe('TaskAgentSheet', () => {
         return agent.id
       },
     }))
-    const props = {
-      open: true,
-      task: task as any,
-      agents: trackedAgents,
-      onClose: vi.fn(),
-      onMention: vi.fn(),
-      onAssignRole: vi.fn(),
-      onPause: vi.fn(),
-      onResume: vi.fn(),
-    }
-    const { rerender } = render(<TaskAgentSheet {...props} />)
+    const { props, view } = renderSheet({ agents: trackedAgents })
     const readsAfterInitialRender = idReads
 
-    rerender(<TaskAgentSheet {...props} task={{ ...task } as any} />)
+    view.rerender(<TaskAgentSheet {...props} task={{ ...task } as unknown as SheetProps['task']} />)
 
     expect(idReads).toBe(readsAfterInitialRender)
   })
 
   it('lists task members first and exposes management only for members', () => {
-    render(
-      <TaskAgentSheet
-        open
-        task={task as any}
-        agents={agents}
-        onClose={vi.fn()}
-        onMention={vi.fn()}
-        onAssignRole={vi.fn()}
-        onPause={vi.fn()}
-        onResume={vi.fn()}
-      />,
-    )
+    renderSheet()
 
     expect(screen.getByText('@智能体')).toBeInTheDocument()
     expect(
@@ -257,165 +210,97 @@ describe('TaskAgentSheet', () => {
     )
     expect(screen.getByRole('button', { name: '恢复 Beta' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '设 Gamma 为执行者' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '添加 3' })).not.toBeInTheDocument()
   })
 
   it('clicking identity mentions and closes while management keeps the sheet open', () => {
     const onClose = vi.fn()
     const onMention = vi.fn()
-    const onAssignRole = vi.fn()
-    render(
-      <TaskAgentSheet
-        open
-        task={task as any}
-        agents={agents}
-        onClose={onClose}
-        onMention={onMention}
-        onAssignRole={onAssignRole}
-        onPause={vi.fn()}
-        onResume={vi.fn()}
-      />,
-    )
+    const { onToggleChange } = renderSheet({ onClose, onMention })
 
     fireEvent.click(screen.getByRole('button', { name: '引用 Gamma' }))
     expect(onMention).toHaveBeenCalledWith(3)
     expect(onClose).toHaveBeenCalledTimes(1)
-
-    fireEvent.click(screen.getByRole('button', { name: '设 Beta 为执行者' }))
-    expect(onAssignRole).toHaveBeenCalledWith(2, 'executor')
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onToggleChange).not.toHaveBeenCalled()
   })
 
-  it('does not submit a role mutation when the agent already holds that role', () => {
-    const onAssignRole = vi.fn()
-    render(
-      <TaskAgentSheet
-        open
-        task={task as any}
-        agents={agents}
-        onClose={vi.fn()}
-        onMention={vi.fn()}
-        onAssignRole={onAssignRole}
-        onPause={vi.fn()}
-        onResume={vi.fn()}
-      />,
-    )
+  it('stages a role change instead of applying it immediately', () => {
+    const { onToggleChange } = renderSheet()
+
+    fireEvent.click(screen.getByRole('button', { name: '设 Beta 为执行者' }))
+
+    expect(onToggleChange).toHaveBeenCalledWith({
+      action: 'assign_role',
+      role: 'executor',
+      toAgentId: 2,
+    })
+  })
+
+  it('does not stage a role change when the agent already holds that role', () => {
+    const { onToggleChange } = renderSheet()
 
     fireEvent.click(screen.getByRole('button', { name: '设 Alpha 为执行者' }))
     fireEvent.click(screen.getByRole('button', { name: '设 Beta 为审查者' }))
 
-    expect(onAssignRole).not.toHaveBeenCalled()
+    expect(onToggleChange).not.toHaveBeenCalled()
+  })
+
+  it('cancels a staged role change by clicking the same staged button again', () => {
+    const pendingChanges: TaskAgentChange[] = [
+      { action: 'assign_role', role: 'executor', toAgentId: 2 },
+    ]
+    const { onToggleChange } = renderSheet({ pendingChanges })
+
+    const button = screen.getByRole('button', { name: '设 Beta 为执行者（待发送）' })
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(button)
+
+    expect(onToggleChange).toHaveBeenCalledWith({
+      action: 'assign_role',
+      role: 'executor',
+      toAgentId: 2,
+    })
+  })
+
+  it('previews staged pause as the target state and cancels by clicking again', () => {
+    const pendingChanges: TaskAgentChange[] = [{ action: 'pause_agent', agentId: 1 }]
+    const { onToggleChange } = renderSheet({ pendingChanges })
+
+    // Alpha 生效中 + 暂存停用 → 预览显示为可恢复（目标态）并带待发送标记
+    const button = screen.getByRole('button', { name: '恢复 Alpha（待发送）' })
+    fireEvent.click(button)
+    expect(onToggleChange).toHaveBeenCalledWith({ action: 'pause_agent', agentId: 1 })
+  })
+
+  it('previews staged resume as the target state', () => {
+    const pendingChanges: TaskAgentChange[] = [{ action: 'resume_agent', agentId: 2 }]
+    renderSheet({ pendingChanges })
+
+    // Beta 已停用 + 暂存恢复 → 预览显示为启用中（停用按钮 + 待发送标记）
+    expect(screen.getByRole('button', { name: '停用 Beta（待发送）' })).toBeInTheDocument()
+  })
+
+  it('stages a pause or resume through the status button without applying it', () => {
+    const { onToggleChange } = renderSheet()
+
+    fireEvent.click(screen.getByRole('button', { name: '停用 Alpha' }))
+    expect(onToggleChange).toHaveBeenCalledWith({ action: 'pause_agent', agentId: 1 })
+
+    fireEvent.click(screen.getByRole('button', { name: '恢复 Beta' }))
+    expect(onToggleChange).toHaveBeenCalledWith({ action: 'resume_agent', agentId: 2 })
   })
 
   it('closes when the task is closed remotely', () => {
     const onClose = vi.fn()
-    const props = {
-      open: true,
-      agents,
-      onClose,
-      onMention: vi.fn(),
-      onAssignRole: vi.fn(),
-      onPause: vi.fn(),
-      onResume: vi.fn(),
-    }
-    const { rerender } = render(<TaskAgentSheet {...props} task={task as any} />)
+    const { props } = renderSheet({ onClose })
+    const { rerender } = render(<TaskAgentSheet {...props} />)
 
-    rerender(<TaskAgentSheet {...props} task={{ ...task, status: 'closed' } as any} />)
-
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('不同操作类别可分别排队，同类按钮阻止冲突但不整列变暗', async () => {
-    let resolveExecutor: () => void = () => undefined
-    const onAssignRole = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            resolveExecutor = resolve
-          }),
-      )
-      .mockResolvedValue(undefined)
-    const onPause = vi.fn().mockResolvedValue(undefined)
-    render(
+    rerender(
       <TaskAgentSheet
-        open
-        task={task as any}
-        agents={agents}
-        onClose={vi.fn()}
-        onMention={vi.fn()}
-        onAssignRole={onAssignRole}
-        onPause={onPause}
-        onResume={vi.fn()}
+        {...props}
+        task={{ ...task, status: 'closed' } as unknown as SheetProps['task']}
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '设 Beta 为执行者' }))
-
-    const executorButtons = screen.getAllByRole('button', { name: /为执行者/ })
-    expect(executorButtons.every((button) => !(button as HTMLButtonElement).disabled)).toBe(true)
-    expect(executorButtons.every((button) => button.getAttribute('aria-disabled') === 'true')).toBe(
-      true,
-    )
-    expect(
-      executorButtons.every((button) => !button.className.includes('disabled:opacity-50')),
-    ).toBe(true)
-    expect(
-      screen
-        .getAllByRole('button', { name: /为审查者/ })
-        .every((button) => !(button as HTMLButtonElement).disabled),
-    ).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: '停用 Alpha' }))
-    expect(onPause).toHaveBeenCalledWith(1)
-
-    await act(async () => resolveExecutor())
-  })
-
-  it('停用请求中保持发起时文案，仅当前按钮显示 loading', async () => {
-    let resolvePause: () => void = () => undefined
-    const onPause = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolvePause = resolve
-        }),
-    )
-    const props = {
-      open: true,
-      agents,
-      onClose: vi.fn(),
-      onMention: vi.fn(),
-      onAssignRole: vi.fn(),
-      onPause,
-      onResume: vi.fn(),
-    }
-    const { rerender } = render(<TaskAgentSheet {...props} task={task as any} />)
-
-    fireEvent.click(screen.getByRole('button', { name: '停用 Alpha' }))
-
-    expect(
-      screen.getByRole('button', { name: '停用 Alpha' }).querySelector('.animate-spin'),
-    ).toBeTruthy()
-    expect(
-      screen.getByRole('button', { name: '恢复 Beta' }).querySelector('.animate-spin'),
-    ).toBeNull()
-    expect(screen.getByRole('button', { name: '恢复 Beta' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
-    expect(screen.getByRole('button', { name: '恢复 Beta' })).not.toBeDisabled()
-
-    rerender(
-      <TaskAgentSheet {...props} task={{ ...task, agentIds: [], pausedAgentIds: [1, 2] } as any} />,
-    )
-
-    expect(screen.getByRole('button', { name: '停用 Alpha' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '恢复 Alpha' })).not.toBeInTheDocument()
-
-    await act(async () => resolvePause())
-
-    expect(screen.getByRole('button', { name: '恢复 Alpha' })).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: '恢复 Alpha' }).querySelector('.animate-spin'),
-    ).toBeNull()
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

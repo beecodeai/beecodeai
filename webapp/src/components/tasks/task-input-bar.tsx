@@ -8,7 +8,16 @@
  * 使用 TaskMessageEditor 共享组件复用详情页输入能力。
  */
 
-import { Loader2, Send } from 'lucide-react'
+import {
+  ClipboardCheck,
+  Hammer,
+  Loader2,
+  type LucideIcon,
+  Pause,
+  Play,
+  Send,
+  X,
+} from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
@@ -19,7 +28,9 @@ import {
 } from '@/components/tasks/task-message-editor.js'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
-import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
+import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
+import { agentChangeConflictsWith, agentChangesEqual } from '@/lib/task-agent-changes.js'
 import {
   isHumanWorkflowContentOptional,
   WORKFLOW_ACTION_LABELS,
@@ -31,7 +42,11 @@ import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-dra
 
 interface TaskInputBarProps {
   taskId: number
-  onSend: (content: string, workflowAction?: WorkflowAction) => Promise<boolean>
+  onSend: (
+    content: string,
+    workflowAction?: WorkflowAction,
+    agentChanges?: TaskAgentChange[],
+  ) => Promise<boolean>
   onCloseTask: () => void
   onReopenTask: () => void
   onTrigger?: () => void
@@ -52,9 +67,23 @@ interface TaskInputBarProps {
   /** 任务所属代码库 ID（用于置灰当前代码库） */
   repoId?: number
   task?: TaskConfig
-  onAssignTaskRole?: (agentId: number, role: TaskRole) => Promise<void>
-  onPauseTaskAgent?: (agentId: number) => Promise<void>
-  onResumeTaskAgent?: (agentId: number) => Promise<void>
+}
+
+/** 待发送操作 chip 的展示文案与图标 */
+function describeAgentChange(
+  change: TaskAgentChange,
+  getAgentName: (id: number) => string,
+): { icon: LucideIcon; label: string } {
+  if (change.action === 'assign_role')
+    return {
+      icon: change.role === 'executor' ? Hammer : ClipboardCheck,
+      label: `${getAgentName(change.toAgentId)} 设为${change.role === 'executor' ? '执行者' : '审查者'}`,
+    }
+  if (change.action === 'pause_agent')
+    return { icon: Pause, label: `停用 ${getAgentName(change.agentId)}` }
+  if (change.action === 'resume_agent')
+    return { icon: Play, label: `恢复 ${getAgentName(change.agentId)}` }
+  return { icon: X, label: `移除 ${getAgentName(change.agentId)}` }
 }
 
 export function TaskInputBar({
@@ -76,9 +105,6 @@ export function TaskInputBar({
   privilegedMode = false,
   repoId,
   task,
-  onAssignTaskRole,
-  onPauseTaskAgent,
-  onResumeTaskAgent,
 }: TaskInputBarProps) {
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
@@ -95,15 +121,12 @@ export function TaskInputBar({
   const [selectedWorkflowAction, setSelectedWorkflowAction] = useState<WorkflowAction | null>(null)
 
   // 草稿 store
-  const draftSelector = useCallback(
-    (s: { drafts: Record<string, { text: string; attachments: TaskDraftAttachment[] }> }) =>
-      s.drafts[taskId],
-    [taskId],
-  )
-  const draftData = useTaskDraftStore(draftSelector)
+  const draftData = useTaskDraftStore((s) => s.drafts[taskId])
   const input = draftData?.text ?? ''
   const attachments = draftData?.attachments ?? []
+  const agentChanges = draftData?.agentChanges ?? []
   const setDraft = useTaskDraftStore((s) => s.setDraft)
+  const setDraftAgentChanges = useTaskDraftStore((s) => s.setDraftAgentChanges)
   const clearDraft = useTaskDraftStore((s) => s.clearDraft)
 
   // Refs for latest values (used in callbacks that depend on both text and attachments)
@@ -126,11 +149,26 @@ export function TaskInputBar({
     [taskId, setDraft],
   )
 
+  /**
+   * 暂存/取消一条成员/职责操作（同一角色或同一成员动作只保留最新一条）。
+   * 操作不直接生效，随下一次评论原子发送。
+   */
+  const handleToggleAgentChange = useCallback(
+    (change: TaskAgentChange) => {
+      const current = useTaskDraftStore.getState().drafts[taskId]?.agentChanges ?? []
+      const next = current.some((item) => agentChangesEqual(item, change))
+        ? current.filter((item) => !agentChangesEqual(item, change))
+        : [...current.filter((item) => !agentChangeConflictsWith(item, change)), change]
+      setDraftAgentChanges(taskId, next)
+    },
+    [taskId, setDraftAgentChanges],
+  )
+
   const handleSend = useCallback(async () => {
     const text = input.trim()
     const mayOmitContent =
       selectedWorkflowAction !== null && isHumanWorkflowContentOptional(selectedWorkflowAction)
-    if (!text && attachments.length === 0 && !mayOmitContent) return
+    if (!text && attachments.length === 0 && agentChanges.length === 0 && !mayOmitContent) return
     if (sending || isUploadingRef.current) return
 
     const attachmentMd = getAttachmentMarkdown(
@@ -143,14 +181,26 @@ export function TaskInputBar({
     )
     const content = [text, attachmentMd].filter(Boolean).join('\n\n')
 
-    const sent = selectedWorkflowAction
-      ? await onSend(content, selectedWorkflowAction)
-      : await onSend(content)
+    const sent =
+      agentChanges.length > 0
+        ? await onSend(content, selectedWorkflowAction ?? undefined, agentChanges)
+        : selectedWorkflowAction
+          ? await onSend(content, selectedWorkflowAction)
+          : await onSend(content)
     if (sent) {
       clearDraft(taskId)
       setSelectedWorkflowAction(null)
     }
-  }, [taskId, input, attachments, sending, selectedWorkflowAction, onSend, clearDraft])
+  }, [
+    taskId,
+    input,
+    attachments,
+    agentChanges,
+    sending,
+    selectedWorkflowAction,
+    onSend,
+    clearDraft,
+  ])
 
   const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
   const closeAgentSheet = useCallback(() => setMentionPickerOpen(false), [])
@@ -174,6 +224,11 @@ export function TaskInputBar({
     void handleSend()
   }, [handleSend])
 
+  const getAgentName = useCallback(
+    (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+    [agents],
+  )
+
   const workflowContentOptional =
     selectedWorkflowAction !== null && isHumanWorkflowContentOptional(selectedWorkflowAction)
   const placeholder = selectedWorkflowAction
@@ -183,7 +238,9 @@ export function TaskInputBar({
     : '输入指令...'
 
   const hasAttachments = attachments.length > 0
-  const canSend = Boolean(input.trim() || hasAttachments || workflowContentOptional)
+  const canSend = Boolean(
+    input.trim() || hasAttachments || agentChanges.length > 0 || workflowContentOptional,
+  )
 
   return (
     <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}>
@@ -213,6 +270,35 @@ export function TaskInputBar({
 
         {/* Separator */}
         <div className="mx-4 h-px bg-[#F0F0F0]" />
+
+        {/* 待发送成员/职责操作 chip（随下一次评论原子生效） */}
+        {agentChanges.length > 0 && (
+          <div className="flex items-center gap-2 px-4 pt-2 overflow-x-auto">
+            {agentChanges.map((change) => {
+              const { icon: Icon, label } = describeAgentChange(change, getAgentName)
+              return (
+                <div
+                  key={`${change.action}-${'role' in change ? change.role : change.agentId}-${
+                    'toAgentId' in change ? change.toAgentId : change.agentId
+                  }`}
+                  className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#F5F5F5] pl-2.5 pr-1 py-1 text-[13px] font-medium text-[#333]"
+                >
+                  <Icon size={13} className="text-[#666]" />
+                  <span className="whitespace-nowrap">{label}</span>
+                  <button
+                    type="button"
+                    aria-label={`移除待发送操作：${label}`}
+                    disabled={sending}
+                    onClick={() => handleToggleAgentChange(change)}
+                    className="w-5 h-5 rounded-full bg-[#E5E5E5] text-[#666] flex items-center justify-center disabled:opacity-50"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
 
         {/* Row 2-3: Shared TaskMessageEditor + Send button via children */}
         <div className="px-4 pt-2">
@@ -246,17 +332,16 @@ export function TaskInputBar({
         </div>
       </div>
 
-      {task && onAssignTaskRole && onPauseTaskAgent && onResumeTaskAgent && (
+      {task && (
         <TaskAgentSheet
           open={mentionPickerOpen}
           task={task}
           agents={agents}
+          pendingChanges={agentChanges}
           onClose={closeAgentSheet}
           onAfterClose={restoreEditorFocus}
           onMention={handleMentionPick}
-          onAssignRole={onAssignTaskRole}
-          onPause={onPauseTaskAgent}
-          onResume={onResumeTaskAgent}
+          onToggleChange={handleToggleAgentChange}
         />
       )}
 
