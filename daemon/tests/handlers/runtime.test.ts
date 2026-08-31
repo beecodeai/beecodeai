@@ -5,6 +5,19 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const { mockResolveCodeBuddyLaunch, mockResolveExternalProduct } = vi.hoisted(() => ({
+  mockResolveCodeBuddyLaunch: vi.fn(),
+  mockResolveExternalProduct: vi.fn(),
+}))
+
+vi.mock('../../src/runtime/external-product', () => ({
+  resolveExternalProduct: mockResolveExternalProduct,
+}))
+
+vi.mock('../../src/runtime/codebuddy/launch', () => ({
+  resolveCodeBuddyLaunch: mockResolveCodeBuddyLaunch,
+}))
+
 // 构造 mock session，每个测试动态控制其行为
 let mockSession: {
   connect: ReturnType<typeof vi.fn>
@@ -60,6 +73,13 @@ function expectedSuccessResult() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockResolveExternalProduct.mockResolvedValue({
+    executable: '/home/user/.local/bin/codebuddy',
+    version: '2.119.4',
+  })
+  mockResolveCodeBuddyLaunch.mockReturnValue({
+    path: '/managed/codebuddy/model-list/codebuddy.exe',
+  })
   mockSession = {
     connect: vi.fn().mockResolvedValue(undefined),
     getAvailableModelsRaw: vi.fn().mockResolvedValue(fakeRawModels()),
@@ -80,6 +100,16 @@ describe('handleRuntimeListModels — 缓存', () => {
     const result = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
 
     expect(result).toEqual(expectedSuccessResult())
+    expect(mockResolveExternalProduct).toHaveBeenCalledWith('codebuddy')
+    expect(mockResolveCodeBuddyLaunch).toHaveBeenCalledWith(
+      '/home/user/.local/bin/codebuddy',
+      expect.stringMatching(/codebuddy-executables\/model-list$/),
+    )
+    expect(mockSessionFactory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pathToCodebuddyCode: '/managed/codebuddy/model-list/codebuddy.exe',
+      }),
+    )
     expect(mockSessionFactory).toHaveBeenCalledTimes(1)
     expect(mockSession.connect).toHaveBeenCalledTimes(1)
     expect(mockSession.getAvailableModelsRaw).toHaveBeenCalledTimes(1)
@@ -137,6 +167,43 @@ describe('handleRuntimeListModels — 缓存', () => {
       items: [],
       emptyMessage: '请先在终端执行 codebuddy login 登录，登录后可使用内置模型',
     })
+  })
+
+  it('CodeBuddy 未安装时返回准确提示且不启动 SDK', async () => {
+    const { handleRuntimeListModels, clearModelListCache } = await loadModule()
+    clearModelListCache()
+    mockResolveExternalProduct.mockResolvedValue(undefined)
+
+    const result = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
+
+    expect(result).toEqual({
+      supported: true,
+      loggedIn: false,
+      account: null,
+      items: [],
+      emptyMessage: 'CodeBuddy 未安装或无法启动',
+    })
+    expect(mockResolveCodeBuddyLaunch).not.toHaveBeenCalled()
+    expect(mockSessionFactory).not.toHaveBeenCalled()
+  })
+
+  it('Windows npm 安装使用共享启动参数', async () => {
+    const { handleRuntimeListModels, clearModelListCache } = await loadModule()
+    clearModelListCache()
+    mockResolveCodeBuddyLaunch.mockReturnValue({
+      path: 'C:\\Users\\tester\\npm\\node_modules\\@tencent-ai\\codebuddy-code\\bin\\codebuddy',
+      executable: 'node',
+    })
+
+    await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
+
+    expect(mockSessionFactory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pathToCodebuddyCode:
+          'C:\\Users\\tester\\npm\\node_modules\\@tencent-ai\\codebuddy-code\\bin\\codebuddy',
+        executable: 'node',
+      }),
+    )
   })
 })
 

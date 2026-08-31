@@ -5,10 +5,14 @@
  *
  * CodeBuddy 内置模型查询需要启动 CLI 进程（~1.4s），通过 TTL 缓存将后续请求降到 <1ms。
  */
+import { join } from 'node:path'
 import { LRUCache } from 'lru-cache'
 import { parseInbound } from '../api-helpers'
+import { getBeecodeaiDir } from '../env-config'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
+import { resolveCodeBuddyLaunch } from '../runtime/codebuddy/launch'
+import { resolveExternalProduct } from '../runtime/external-product'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import {
   RuntimeInfoParamsSchema,
@@ -73,11 +77,27 @@ export const handleRuntimeListModels: RpcHandler<
 
   // ── CodeBuddy 路径 ──────────────────────────────────────────
   try {
+    const runtimeProduct = await resolveExternalProduct('codebuddy')
+    if (!runtimeProduct) {
+      return {
+        supported: true,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: 'CodeBuddy 未安装或无法启动',
+      }
+    }
+    const launch = resolveCodeBuddyLaunch(
+      runtimeProduct.executable,
+      join(getBeecodeaiDir(), 'codebuddy-executables', 'model-list'),
+    )
     const { unstable_v2_createSession } = await import('@tencent-ai/agent-sdk')
 
     // 创建临时 session，仅用于查询可用模型列表
     const session = unstable_v2_createSession({
       cwd: process.cwd(),
+      pathToCodebuddyCode: launch.path,
+      ...(launch.executable ? { executable: launch.executable } : {}),
       permissionMode: 'bypassPermissions',
       settingSources: ['user', 'project', 'local'],
     })
