@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, sql } from './business-shared.js'
-import { memoryPools } from './db/schema.js'
+import { memoryPools, repos, tasks } from './db/schema.js'
 import { RpcError } from './errors.js'
 import type { RpcHandler } from './rpc.js'
 import {
@@ -42,7 +42,7 @@ function actor(value: {
     author_task_id: value.authorTaskId ?? null,
   }
 }
-function item(memory: AgentMemoryView) {
+function item(memory: AgentMemoryView, taskRepoNames: ReadonlyMap<number, string>) {
   return {
     id: memory.id,
     scope: memory.scope,
@@ -52,6 +52,8 @@ function item(memory: AgentMemoryView) {
     content: memory.content,
     maintainedBy: memory.maintained_by,
     createdTaskId: memory.created_task_id,
+    createdTaskRepoName:
+      memory.created_task_id === null ? null : (taskRepoNames.get(memory.created_task_id) ?? null),
     createdAgentId: memory.created_agent_id,
     lastUsedTaskId: memory.last_used_task_id,
     usedTaskCount: memory.used_task_count,
@@ -70,7 +72,7 @@ function item(memory: AgentMemoryView) {
     })),
   }
 }
-function state(value: AgentMemoryState) {
+function state(value: AgentMemoryState, taskRepoNames: ReadonlyMap<number, string>) {
   return {
     effectiveContexts: Object.fromEntries(
       Object.entries(value.effective_contexts).map(([scope, context]) => [
@@ -82,7 +84,7 @@ function state(value: AgentMemoryState) {
         },
       ]),
     ),
-    items: value.memories.map(item),
+    items: value.memories.map((memory) => item(memory, taskRepoNames)),
   }
 }
 function receipt(value: AgentMemoryMutationResult) {
@@ -129,15 +131,30 @@ const memoryList: RpcHandler = async (ctx, raw) => {
     raw,
   )
   await assertPublicMemoryPoolOwner(ctx, p)
-  return state(
-    await listAgentMemoryState(sql(ctx), {
-      actor: actor(p),
-      ...(p.scopes === undefined ? {} : { scopes: p.scopes as MemoryScope[] }),
-      ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
-      ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
-      ...(p.includeForgotten === undefined ? {} : { includeForgotten: p.includeForgotten }),
-    }),
-  )
+  const db = sql(ctx)
+  const value = await listAgentMemoryState(db, {
+    actor: actor(p),
+    ...(p.scopes === undefined ? {} : { scopes: p.scopes as MemoryScope[] }),
+    ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
+    ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
+    ...(p.includeForgotten === undefined ? {} : { includeForgotten: p.includeForgotten }),
+  })
+  const taskIds = [
+    ...new Set(
+      value.memories.flatMap((memory) =>
+        memory.created_task_id === null ? [] : [memory.created_task_id],
+      ),
+    ),
+  ]
+  const taskRows =
+    taskIds.length === 0
+      ? []
+      : await db
+          .select({ taskId: tasks.id, repoName: repos.name })
+          .from(tasks)
+          .innerJoin(repos, eq(repos.id, tasks.repoId))
+          .where(inArray(tasks.id, taskIds))
+  return state(value, new Map(taskRows.map((row) => [row.taskId, row.repoName])))
 }
 const memoryAdd: RpcHandler = async (ctx, raw) => {
   const p = parse(

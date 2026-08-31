@@ -78,17 +78,19 @@ async function insertMemory(input: {
   content: string
   lastActivatedAt: number
   maintainedBy?: 'human' | 'agent'
+  createdTaskId?: number | null
   deletedAt?: number | null
 }) {
   const row = await target.one<{ id: number }>(
     `INSERT INTO "memories" (
       "scope","memoryPoolId","repoId","content","maintainedBy","createdTaskId","createdAgentId",
       "lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt"
-    ) VALUES ('agent',$1,NULL,$2,$3,NULL,NULL,NULL,0,$4,$4,$4,$5) RETURNING "id"`,
+    ) VALUES ('agent',$1,NULL,$2,$3,$4,NULL,NULL,0,$5,$5,$5,$6) RETURNING "id"`,
     [
       memoryPoolId,
       input.content,
       input.maintainedBy ?? 'human',
+      input.createdTaskId ?? null,
       input.lastActivatedAt,
       input.deletedAt ?? null,
     ],
@@ -111,6 +113,37 @@ const agentActor = () => ({
 })
 
 describe('Server-owned Agent Memory contract', () => {
+  it('projects source Task Repo names in one memory/list response', async () => {
+    const sourceId = await insertMemory({
+      content: 'source task exists',
+      createdTaskId: taskId,
+      lastActivatedAt: 200,
+    })
+    const missingId = await insertMemory({
+      content: 'source task is missing',
+      createdTaskId: 999_999,
+      lastActivatedAt: 100,
+    })
+
+    const result = await rpc('memory/list', humanProjection())
+
+    expect(result.response.status).toBe(200)
+    expect(result.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: sourceId,
+          createdTaskId: taskId,
+          createdTaskRepoName: 'Fixture repo repo-a',
+        }),
+        expect.objectContaining({
+          id: missingId,
+          createdTaskId: 999_999,
+          createdTaskRepoName: null,
+        }),
+      ]),
+    )
+  })
+
   it('packs 16K approximate tokens and continues after an overflowing record', async () => {
     const almostFullId = await insertMemory({
       content: 'a'.repeat(63_996),
