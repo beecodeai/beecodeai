@@ -17,3 +17,7 @@ CLI 会按平台选择 systemd、LaunchAgent 或 Windows Scheduled Task backend�
 Windows 保留 GUI 安装和 `/S` 静默安装。远程自动化调用仓库内 `daemon/desktop/src-tauri/windows/deploy-wrapper.ps1`，由它转发到现有 `release-acceptance-controller.ps1` 并以 exit code/evidence 判定结果。
 
 macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复；`invalid signature` 后出现 `replacing existing signature` 且最终 `valid on disk` 属于预期输出，不代表 Developer ID 公证。
+
+## V 代号切代
+
+V 代号是部署隔离代，不等同于 package.json semver 或 Android versionCode/versionName。切代时先在零改动 origin/main 创建并推送基线 tag，再同步 daemon DEPLOY_ENV、顺延生产端口、数据目录/DB/systemd 派生命名、Web APP_ENV 与 Gradle appEnv；旧代生产端口/env 的安全拒绝清单必须 additive 保留，历史提案和原始 fixture 不得盲目替换。验证包含默认契约测试、全量 daemon/webapp 检查和实际 prod APK 的 package/label。

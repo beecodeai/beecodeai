@@ -1,0 +1,43 @@
+# 开发指南
+
+测试环境、提交惯例与日常开发约定。部署与发布见 [release-build.md](./release-build.md)、[deploy-server.md](./deploy-server.md)、[deploy-daemon.md](./deploy-daemon.md)、[deploy-webapp.md](./deploy-webapp.md)。
+
+## 测试
+
+### server（PostgreSQL 17）
+
+- 测试环境凭据来自 credential `beecodeai-local-pg17`（PG17_DATABASE_URL 管理 / PG17_APP_DATABASE_URL 宿主 app / PG17_SHARED_APP_DATABASE_URL 容器 app）。
+- env 文件变量不带 export，导入须 `set -a; source <env>; set +a`；缺 PG17_DATABASE_URL 时 server 测试整批挂且报错藏在 fixture 里，勿误判为代码回归。
+- 建/删库：`npm run db:provision -- create|drop run <id>`（库名白名单 `^beecodeai_[a-z0-9_]{1,51}$`）。
+- `tests/business/*` 的 `rpc()` 是真实集成（随机端口 listen + fetch + 每用例隔离 PG 库），复核真实链路可直接跑 focused business 测试，不必另起完整 Server。
+- webapp 真实 acceptance：`npm run acceptance:webapp-e2e -- --acceptance-env-file=<绝对路径>`，Key 复用 llm-apikey.env（0600）。
+- 容器验证必须传 `BEECODEAI_SERVER_ATTACHMENT_DIR`（默认路径属 root → EACCES）+ `--network shared`；deploy/server-container.test.mjs 从仓库根运行；用隔离容器名/端口，勿用默认名。
+
+### daemon
+
+- 测试三层归属见 `daemon/vitest.test-files.ts` 清单（unit 默认 / node-compat / bun-integration）；单跑指定文件先确认属于哪层再选 config，传错报 "No test files found"。
+- unit 清单内文件也可能 import bun:sqlite，须用 package.json 的 npm script（bun runtime）跑，不自己拼 npx。
+- node-compat 层 worker-bootstrap 测试先 `npm run build` 产出 dist/，否则环境性失败易误判为代码问题。
+- 测试若通过真实 production CLI（仅 dist）启动，dist 须在 Vitest root globalSetup 串行构建一次；不得为测试把生产 bin 回退到 tsx/source；build 的 error/signal/非零退出均 fail-closed。
+- bun:sqlite 相关生产语义——checkpoint、Message Store 的 WAL/事务/lease/refSeq/分页/只读锁——必须用真实 Bun 测试验证，不得 alias 回 better-sqlite3 作为默认门禁。
+- 性能微基准前后必须同 cwd、同 config、同命令（从 daemon/ 跑会触发 global-setup 全量 build，与仓库根直跑不可比）；同时记录 Vitest Duration 与 `/usr/bin/time -v`（wall/CPU/RSS）；必要时 `strace -f -e execve` 精确确认目标 login-shell/which/executable 未启动。
+
+### webapp
+
+- 两个 e2e 是独立命令且常被漏跑：`npm run test:e2e`（Playwright，已 build 的 dist）与 `npm run acceptance:webapp-e2e`（环境见上节）。
+- 三模块本地验收：webapp/ 目录下 `npm run acceptance:local`，PG17 等凭据同样 set-a source 导入；就绪行 LOCAL_ACCEPTANCE_READY 为 JSON（含 serverUrl/webappUrl）；环境预置一台真实 daemon 电脑，离线态可经 UI 创建第二台；runtime-section 终态文本为 v{version} 形式，截图等待条件勿用加载态文案。
+
+### 通用
+
+- 断言端口关闭用 node:net 直连断言 ECONNREFUSED——本机 HTTP 代理会把 loopback 连接拒绝转成 502 响应，fetch().rejects 断言在本机失效。
+- 三模块测试套件并发跑会 CPU 争用产生超时类 flake，复核以串行为准；既有坏测试用 main 基线差分判恶化。
+
+## 提交
+
+- commit-msg hook 要求提交信息含独立一行 `ALL_TESTS_PASSED`；纯 docs 提交用 `SKIP_TEST_CHECK=1` 并在 message 注明 docs-only。hook 禁止直接提交 main、要求无未暂存/未跟踪文件。
+- 仓库根 .gitignore 忽略 proposals/，docs/proposals/ 文档要 `git add -f`。
+- workdir 是单分支 clone（无 remote-tracking ref）：新分支 `git push -u origin <branch>`；更新已推分支用显式 lease：`git push --force-with-lease=refs/heads/<branch>:<远程SHA> origin HEAD:<branch>`。
+
+## Runtime 验收
+
+`daemon verify-runtime` 的执行合同（delegated cgroup、冻结 SHA、考卷纪律）与 multipass 实测工作流见 [acceptance-runtime.md](./acceptance-runtime.md)。

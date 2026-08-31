@@ -19,6 +19,10 @@ node deploy/build-app.mjs
 
 Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。
 
+## Daemon 发布验证
+
+typecheck/build 通过不等于可发布：ESM 产物必须在 `npm pack` → 空目录 `npm install` 后以 `node dist/index.js` 实际启动并完成 listener/register/优雅退出。构建须重写全部 relative specifier 为 Node 可解析扩展名，并递归扫描 `dist/` 验证重写完整；CLI launcher 与 systemd ExecStart 也必须只运行编译产物，禁止 tsx、experimental resolution 或源码 fallback。
+
 最终目录：
 
 ```text
