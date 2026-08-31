@@ -234,6 +234,13 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           loading: false,
         }
       })
+      const knownRepoIds = new Set(useRepoStore.getState().repos.map((repo) => repo.id))
+      const historicalRepoIds = [...new Set(incoming.map((task) => task.repoId))].filter(
+        (repoId) => !knownRepoIds.has(repoId),
+      )
+      await Promise.all(
+        historicalRepoIds.map((repoId) => useRepoStore.getState().fetchRepo(repoId)),
+      )
       const missingOpenIds = previousOpenIds.filter((id) => !openIds.includes(id))
       for (const id of missingOpenIds) {
         await get().refreshTaskMetadata(id, options)

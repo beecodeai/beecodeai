@@ -205,9 +205,9 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const at = Date.now()
-  const result = await ctx.deps.committedChanges.transaction(
-    ctx.deps.db.orm,
-    async (tx, changes) => {
+  let result: { taskIds: number[] }
+  try {
+    result = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
       if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
         objectNotFound('repo', p.id)
@@ -224,8 +224,10 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         .returning()
       if (!deleted) objectNotFound('repo', p.id)
       return { taskIds: openTasks.map((task) => task.id) }
-    },
-  )
+    })
+  } catch (error) {
+    throw mapPostgresError(error)
+  }
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
   return { deleted: true }
 }

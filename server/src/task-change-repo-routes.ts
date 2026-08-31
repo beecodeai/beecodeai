@@ -234,6 +234,14 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
   const updated = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {
+      const [targetRepo] = await tx
+        .select({ id: repos.id, repoType: repos.repoType, deletedAt: repos.deletedAt })
+        .from(repos)
+        .where(eq(repos.id, input.repoId))
+        .limit(1)
+        .for('update')
+      if (!targetRepo || targetRepo.repoType === 'systemTest' || targetRepo.deletedAt !== null)
+        objectNotFound('repo', input.repoId)
       const [task] = await lockTaskRows(tx, [input.id])
       if (!task) objectNotFound('task', input.id)
       const currentSessions = await tx
