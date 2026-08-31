@@ -41,3 +41,7 @@
 ## Runtime 验收
 
 `daemon verify-runtime` 的执行合同（delegated cgroup、冻结 SHA、考卷纪律）与 multipass 实测工作流见 [acceptance-runtime.md](./acceptance-runtime.md)。
+
+## UI 设计对比图
+
+做 webapp UI 方案对比图的工作流（真实 token 渲染 360px 手机框、图标转换、截图与量化验证）见 [ui-mockup.md](./ui-mockup.md)。
