@@ -66,7 +66,6 @@ export function SessionDetail() {
   const agents = useAgentStore((s) => s.agents)
   const fetchAgents = useAgentStore((s) => s.fetchAgents)
   const providers = useProviderStore((s) => s.providers)
-  const repos = useRepoStore((state) => state.repos)
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
@@ -242,7 +241,7 @@ export function SessionDetail() {
         sessionId={sessionId}
         taskTitle={task?.title}
         taskId={taskId}
-        repoName={task ? repos.find((repo) => repo.id === task.repoId)?.name : null}
+        repoName={task ? useRepoStore.getState().getRepo(task.repoId)?.name : null}
         agentId={session?.agentId}
         agentName={agentConfig?.name}
         taskStatus={task?.status}

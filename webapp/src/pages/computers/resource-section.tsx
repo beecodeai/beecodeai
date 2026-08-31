@@ -32,7 +32,6 @@ export function ResourceSection({
 }) {
   const sessions = sortSessions(resource.sessions)
   const tasks = useTaskStore((state) => state.taskById)
-  const repos = useRepoStore((state) => state.repos)
   const agents = useAgentStore((state) => state.agents)
   return (
     <div>
@@ -73,7 +72,7 @@ export function ResourceSection({
         <div className="divide-y divide-border">
           {sessions.map((session) => {
             const task = tasks[session.taskId]
-            const repoName = task ? repos.find((repo) => repo.id === task.repoId)?.name : undefined
+            const repoName = task ? useRepoStore.getState().getRepo(task.repoId)?.name : undefined
             const agentName = agents.find((agent) => agent.id === session.agentId)?.name
             return (
               <SessionResourceRow

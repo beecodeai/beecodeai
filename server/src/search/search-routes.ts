@@ -80,6 +80,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
             and(
               inArray(tasks.id, taskIds),
               ne(repos.repoType, 'systemTest'),
+              isNull(repos.deletedAt),
               ...(repoIds ? [inArray(tasks.repoId, repoIds)] : []),
             ),
           )

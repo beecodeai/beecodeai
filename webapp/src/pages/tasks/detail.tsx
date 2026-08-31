@@ -52,7 +52,6 @@ export function TaskDetail() {
     id === undefined ? false : state.loadedTaskIds[id] === true,
   )
   const { agents, fetchAgents } = useAgentStore()
-  const repos = useRepoStore((state) => state.repos)
 
   const [detailSheetOpen, setDetailSheetOpen] = useState(false)
   const [pullRequestLink, setPullRequestLink] = useState<PullRequestLink | null>(null)
@@ -71,7 +70,7 @@ export function TaskDetail() {
   const currentScrollVisitTaskIdRef = useRef(id)
 
   const task = taskById[id ?? '']
-  const repoName = task ? repos.find((repo) => repo.id === task.repoId)?.name : null
+  const repoName = task ? useRepoStore.getState().getRepo(task.repoId)?.name : null
   const activePreview = preview && preview.taskId === id ? preview.target : null
   const closePreview = useCallback(() => setPreview(null), [])
   const handlePreviewRequest = useCallback(

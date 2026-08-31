@@ -276,10 +276,7 @@ const taskLifecycle =
             .where(eq(repos.id, current.repoId))
             .limit(1)
           if (!repo || repo.deletedAt !== null)
-            throw new RpcError(
-              'RepoDeleted',
-              'Task Repo has been deleted; change Repo before reopening',
-            )
+            throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
         }
         const at = Date.now()
         if (kind === 'close')
