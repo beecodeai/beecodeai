@@ -71,6 +71,7 @@ export function SessionDetail() {
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
 
   const task = taskById[taskId ?? '']
+  const repoName = useRepoStore((state) => (task ? state.getRepo(task.repoId)?.name : null))
   const session = sessionId === undefined ? undefined : sessionById[sessionId]
   const blocks = useMemo(
     () => (sessionId === undefined ? [] : (blocksMap[sessionId] ?? [])),
@@ -241,7 +242,7 @@ export function SessionDetail() {
         sessionId={sessionId}
         taskTitle={task?.title}
         taskId={taskId}
-        repoName={task ? useRepoStore.getState().getRepo(task.repoId)?.name : null}
+        repoName={repoName}
         agentId={session?.agentId}
         agentName={agentConfig?.name}
         taskStatus={task?.status}

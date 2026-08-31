@@ -25,8 +25,7 @@ function getTaskDotColor(
 
 export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
-  const getRepo = useRepoStore((state) => state.getRepo)
-  const repoName = getRepo(task.repoId)?.name.trim() || '未知代码库'
+  const repoName = useRepoStore((state) => state.getRepo(task.repoId))?.name.trim() || '未知代码库'
   const { agents: agentStates, hasRunningAgent } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
