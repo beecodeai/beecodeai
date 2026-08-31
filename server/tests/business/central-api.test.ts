@@ -637,6 +637,107 @@ describe('central business HTTP API', () => {
     })
   })
 
+  it('packs explicit agentChanges and mention auto-assign into one agents_updated event', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent leaving',
+
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('agent/create', {
+      name: 'Fixture agent joining',
+
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('repo/create', {
+      name: 'Fixture repo mixed',
+
+      repoType: 'git',
+      gitUrl: 'git@example/mixed.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Mixed handover' })).body
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 1 }],
+    })
+
+    // 显式停用 A + 正文 @ 未加入的 B：单事件打包，无中间态
+    const mixed = await rpc('comment/create', {
+      taskId: task.id,
+      content: 'A 停用，由 [@joining](mention://agent/2) 接手',
+      agentChanges: [{ action: 'pause_agent', agentId: 1 }],
+    })
+    expect(mixed.response.status).toBe(200)
+    const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 }))
+      .body as unknown as { items: Array<Record<string, unknown>> }
+    expect(events.items.slice(-2).map((event) => event.type)).toEqual(['agents_updated', 'comment'])
+    expect(events.items.at(-2)).toMatchObject({
+      changes: [
+        { action: 'assign_agent', agentId: 2 },
+        { action: 'assign_role', role: 'reviewer', fromAgentId: 1, toAgentId: 2 },
+        { action: 'pause_agent', agentId: 1, fromStatus: 'active', toStatus: 'paused' },
+      ],
+    })
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: [2],
+      pausedAgentIds: [1],
+    })
+  })
+
+  it('rejects comment agentChanges that assign unknown or cross-computer Agents', async () => {
+    const computer = (await rpc('computer/create', { name: 'C1' })).body.computerId as number
+    await rpc('computer/create', { name: 'C2' })
+    await rpc('agent/create', {
+      name: 'Fixture agent local',
+
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('agent/create', {
+      name: 'Fixture agent remote',
+
+      computerId: 2,
+      runtimeType: 'claude',
+    })
+    await rpc('repo/create', {
+      name: 'Fixture repo localpath',
+
+      repoType: 'local_path',
+      computerId: computer,
+      localPath: '/repo',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Assign guards' })).body
+
+    const missing = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 99 }],
+    })
+    expect(missing.response.status).toBe(404)
+    expect(missing.body.code).toBe('ObjectNotFound')
+
+    const mismatch = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
+    })
+    expect(mismatch.response.status).toBe(409)
+    expect(mismatch.body.code).toBe('RepoComputerMismatch')
+
+    const local = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    expect(local.response.status).toBe(200)
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: [1],
+      executorAgentId: 1,
+    })
+  })
+
   it('applies explicit comment agentChanges atomically with the comment event', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
@@ -680,10 +781,7 @@ describe('central business HTTP API', () => {
     expect(handover.body).toMatchObject({ content: 'A 收尾，B 接手执行' })
     let events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 }))
       .body as unknown as { items: Array<Record<string, unknown>> }
-    expect(events.items.slice(-2).map((event) => event.type)).toEqual([
-      'agents_updated',
-      'comment',
-    ])
+    expect(events.items.slice(-2).map((event) => event.type)).toEqual(['agents_updated', 'comment'])
     expect(events.items.at(-2)).toMatchObject({
       authorType: 'human',
       changes: [
@@ -722,10 +820,7 @@ describe('central business HTTP API', () => {
     expect(deduped.response.status).toBe(200)
     events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 }))
       .body as unknown as { items: Array<Record<string, unknown>> }
-    expect(events.items.slice(-2).map((event) => event.type)).toEqual([
-      'agents_updated',
-      'comment',
-    ])
+    expect(events.items.slice(-2).map((event) => event.type)).toEqual(['agents_updated', 'comment'])
     expect(events.items.at(-2)).toMatchObject({
       changes: [{ action: 'resume_agent', agentId: 1 }],
     })
@@ -786,9 +881,11 @@ describe('central business HTTP API', () => {
       })
 
     const eventCount = async () =>
-      ((await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body as unknown as {
-        items: unknown[]
-      }).items.length
+      (
+        (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body as unknown as {
+          items: unknown[]
+        }
+      ).items.length
 
     // 非特权 Agent 发成员指令 → 拒绝且评论不写入
     const deniedCount = await eventCount()

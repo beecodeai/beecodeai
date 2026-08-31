@@ -69,7 +69,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       content: z.string(),
       attachmentRefs: z.array(z.string()).optional(),
       workflowAction: z.string().optional(),
-      agentChanges: z.array(taskAgentChangeSchema).min(1).max(32).optional(),
+      agentChanges: z.array(taskAgentChangeSchema).min(1).optional(),
     }),
     raw,
   )
@@ -120,7 +120,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       let membershipChanged = false
-      // 显式成员/职责指令：随评论在同一个事务内原子生效，语义等同 task/updateAgents。
+      // 显式成员/职责指令与正文 mention 的自动加入/恢复合并成同一次规划，
+      // 一个事务最多写一条打包的 agents_updated；同一 Agent 命中两种来源时显式优先。
+      const requested: RequestedTaskAgentChange[] = []
       const explicitAgentIds = new Set<number>()
       if (input.agentChanges) {
         if (current.status !== 'open')
@@ -135,29 +137,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           if (!privileged)
             throw new RpcError('PermissionDenied', 'Only Boss may update Task agents')
         }
-        const planned = planAgentChanges(
-          {
-            agentIds: current.agentIds,
-            pausedAgentIds: current.pausedAgentIds,
-            executorAgentId: current.executorAgentId,
-            reviewerAgentId: current.reviewerAgentId,
-          },
-          input.agentChanges,
-        )
-        if (planned.changes.length > 0) {
-          await recordTaskEvent(
-            tx,
-            {
-              taskId: input.taskId,
-              type: 'agents_updated',
-              author,
-              changes: planned.changes,
-              task: planned.task,
-            },
-            changes,
-          )
-          membershipChanged = true
-        }
+        requested.push(...input.agentChanges)
         for (const change of input.agentChanges) {
           if (change.action === 'assign_role') explicitAgentIds.add(change.toAgentId)
           else explicitAgentIds.add(change.agentId)
@@ -167,25 +147,22 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       if (current.status === 'open' && mentions.agentIds.length > 0) {
         const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         if (!repo) objectNotFound('repo', current.repoId)
-        const mentionedAgents = await tx
-          .select({
-            id: agents.id,
-            computerId: agents.computerId,
-            deletedAt: computers.deletedAt,
-          })
-          .from(agents)
-          .innerJoin(computers, eq(computers.id, agents.computerId))
-          .where(
-            and(
-              inArray(
-                agents.id,
-                mentions.agentIds.filter((agentId) => !explicitAgentIds.has(agentId)),
-              ),
-              isNull(agents.deletedAt),
-            ),
-          )
+        const candidateAgentIds = mentions.agentIds.filter(
+          (agentId) => !explicitAgentIds.has(agentId),
+        )
+        const mentionedAgents =
+          candidateAgentIds.length === 0
+            ? []
+            : await tx
+                .select({
+                  id: agents.id,
+                  computerId: agents.computerId,
+                  deletedAt: computers.deletedAt,
+                })
+                .from(agents)
+                .innerJoin(computers, eq(computers.id, agents.computerId))
+                .where(and(inArray(agents.id, candidateAgentIds), isNull(agents.deletedAt)))
         const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
-        const requested: RequestedTaskAgentChange[] = []
         for (const agentId of mentions.agentIds) {
           if (explicitAgentIds.has(agentId)) continue
           const agent = agentById.get(agentId)
@@ -206,30 +183,62 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             if (author.type === 'human') requested.push({ action: 'resume_agent', agentId })
           } else requested.push({ action: 'assign_agent', agentId })
         }
-        if (requested.length > 0) {
-          const planned = planAgentChanges(
+      }
+
+      // 显式指令中的新成员沿用 task/updateAgents 的 Agent/Computer 合同校验
+      if (requested.some((change) => change.action === 'assign_agent')) {
+        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
+        if (!repo) objectNotFound('repo', current.repoId)
+        const assignIds = requested
+          .filter((change) => change.action === 'assign_agent')
+          .map((change) => change.agentId)
+        const assignedAgents = await tx
+          .select({ id: agents.id, computerId: agents.computerId, deletedAt: computers.deletedAt })
+          .from(agents)
+          .innerJoin(computers, eq(computers.id, agents.computerId))
+          .where(and(inArray(agents.id, assignIds), isNull(agents.deletedAt)))
+        const agentById = new Map(assignedAgents.map((agent) => [agent.id, agent]))
+        for (const change of requested) {
+          if (change.action !== 'assign_agent') continue
+          const agent = agentById.get(change.agentId)
+          if (!agent) objectNotFound('agent', change.agentId)
+          if (agent.deletedAt !== null)
+            throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+              computerId: agent.computerId,
+            })
+          if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
+            throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
+              repoId: repo.id,
+              repoComputerId: repo.computerId,
+              agentId: change.agentId,
+              agentComputerId: agent.computerId,
+            })
+        }
+      }
+
+      if (requested.length > 0) {
+        const planned = planAgentChanges(
+          {
+            agentIds: current.agentIds,
+            pausedAgentIds: current.pausedAgentIds,
+            executorAgentId: current.executorAgentId,
+            reviewerAgentId: current.reviewerAgentId,
+          },
+          requested,
+        )
+        if (planned.changes.length > 0) {
+          await recordTaskEvent(
+            tx,
             {
-              agentIds: current.agentIds,
-              pausedAgentIds: current.pausedAgentIds,
-              executorAgentId: current.executorAgentId,
-              reviewerAgentId: current.reviewerAgentId,
+              taskId: input.taskId,
+              type: 'agents_updated',
+              author,
+              changes: planned.changes,
+              task: planned.task,
             },
-            requested,
+            changes,
           )
-          if (planned.changes.length > 0) {
-            await recordTaskEvent(
-              tx,
-              {
-                taskId: input.taskId,
-                type: 'agents_updated',
-                author,
-                changes: planned.changes,
-                task: planned.task,
-              },
-              changes,
-            )
-            membershipChanged = true
-          }
+          membershipChanged = true
         }
       }
 
