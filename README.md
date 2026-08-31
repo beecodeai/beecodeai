@@ -76,7 +76,7 @@ cd daemon && bun install --frozen-lockfile && BEECODEAI_ENV=dev bun run dev:conf
 cd webapp && npm install --include=dev && npm run dev
 ```
 
-详细流程见各组件 README。架构决策记录（ADR）见 [docs/architecture-decisions.md](./docs/architecture-decisions.md)。
+详细流程见各组件 README。测试环境、提交惯例与开发约定见 [docs/development.md](./docs/development.md)；架构决策记录（ADR）见 [docs/architecture-decisions.md](./docs/architecture-decisions.md)。
 
 ## License
 
