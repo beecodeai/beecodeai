@@ -333,7 +333,12 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   response.end(JSON.stringify(body))
 }
 
-/** Keep the Worker alive until Bun has flushed the one-shot close response. */
+/**
+ * Keep the Worker alive until Bun has flushed the one-shot close response.
+ * Closing the control listener right after response.end() (even via setImmediate)
+ * can reset the loopback socket to ECONNRESET under Bun, misreporting a normal
+ * daemon shutdown as RUNTIME_WORKER_CLOSE_FAILED/dead.
+ */
 export function sendJsonAndWait(
   response: ServerResponse,
   status: number,
