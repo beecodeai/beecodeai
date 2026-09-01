@@ -5,7 +5,7 @@ export interface TextAttachmentInfo {
 }
 
 export type AttachmentPreviewTarget =
-  | { kind: 'image'; url: string; attachmentSrc?: string; alt?: string }
+  | { kind: 'image'; url: string; attachmentSrc?: string; filename?: string; alt?: string }
   | ({ kind: 'text' } & TextAttachmentInfo)
 
 export type AttachmentPreviewRequestHandler = (target: AttachmentPreviewTarget) => void

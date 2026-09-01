@@ -165,6 +165,35 @@ describe('Workfile routes', () => {
     expect(await response.text()).toBe('current')
   })
 
+  it('uses the requested display name and download disposition before the Workfile fallback', async () => {
+    const [row] = await target.database.orm.select().from(workfiles)
+    daemonResponse = new Response('current', {
+      headers: { 'content-length': '7', 'content-type': 'text/markdown' },
+    })
+    const app = buildApp({ deps: ctx.deps, router: {} as Router })
+
+    const named = await app.request(
+      `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('实时报告.md')}`,
+    )
+    expect(named.headers.get('content-disposition')).toBe(
+      "inline; filename*=UTF-8''%E5%AE%9E%E6%97%B6%E6%8A%A5%E5%91%8A.md",
+    )
+
+    const download = await app.request(
+      `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('实时报告.md')}&download=1`,
+    )
+    expect(download.headers.get('content-disposition')).toBe(
+      "attachment; filename*=UTF-8''%E5%AE%9E%E6%97%B6%E6%8A%A5%E5%91%8A.md",
+    )
+
+    const invalidName = await app.request(
+      `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('/\\\r\n')}`,
+    )
+    expect(invalidName.headers.get('content-disposition')).toBe(
+      "inline; filename*=UTF-8''report.md",
+    )
+  })
+
   it('cancels an invalid Daemon response body before rejecting it', async () => {
     const [row] = await target.database.orm.select().from(workfiles)
     let cancelled = false

@@ -2,13 +2,14 @@ import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Download, MoreHorizontal } from 'lucide-react'
 import { useState } from 'react'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
-import { fileResourceKind } from '@/utils/file-resource-url'
+import { fileResourceKind, withExtensionFallback } from '@/utils/file-resource-url'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { canDownloadPreviewUrl, downloadPreviewFile } from './download-preview-file'
 
 interface ImagePreviewContentProps {
   url: string
   attachmentSrc?: string
+  filename?: string
   alt?: string
   onClose: () => void
 }
@@ -18,7 +19,7 @@ function ImagePreviewActions({
   filename,
 }: {
   attachmentSrc?: string
-  filename: string
+  filename?: string
 }) {
   if (!attachmentSrc || !canDownloadPreviewUrl(attachmentSrc)) return null
 
@@ -56,10 +57,15 @@ function ImagePreviewActions({
 export function ImagePreviewContent({
   url,
   attachmentSrc,
+  filename,
   alt,
   onClose,
 }: ImagePreviewContentProps) {
-  const title = alt?.trim() || '图片预览'
+  const effectiveFilename =
+    filename ||
+    (attachmentSrc ? withExtensionFallback(alt ?? '', attachmentSrc) : alt?.trim()) ||
+    undefined
+  const title = effectiveFilename || '图片预览'
   const [unavailable, setUnavailable] = useState(false)
 
   return (
@@ -68,7 +74,7 @@ export function ImagePreviewContent({
         title={title}
         onClose={onClose}
         tone="dark"
-        actions={<ImagePreviewActions attachmentSrc={attachmentSrc} filename={title} />}
+        actions={<ImagePreviewActions attachmentSrc={attachmentSrc} filename={effectiveFilename} />}
       />
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {unavailable ? (

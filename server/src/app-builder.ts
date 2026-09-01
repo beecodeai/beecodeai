@@ -23,7 +23,7 @@ export interface AppDeps {
   webRoot?: string
 }
 
-export function contentDisposition(raw: string): string {
+function safeDownloadFilename(raw: string): string {
   const withoutControls = [...raw]
     .filter((character) => {
       const code = character.codePointAt(0) ?? 0
@@ -34,12 +34,16 @@ export function contentDisposition(raw: string): string {
     .replace(/[/\\]/g, '')
     .replace(/\p{Cf}/gu, '')
     .trim()
-  const safe = filename || 'download'
+  return [...filename].slice(0, 128).join('')
+}
+
+export function contentDisposition(raw: string, download = false): string {
+  const safe = safeDownloadFilename(raw) || 'download'
   const encoded = encodeURIComponent([...safe].slice(0, 128).join('')).replace(
     /['()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   )
-  return `inline; filename*=UTF-8''${encoded}`
+  return `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encoded}`
 }
 
 export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
@@ -50,20 +54,23 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
       origin: '*',
       allowMethods: ['GET', 'POST', 'OPTIONS'],
       allowHeaders: ['Content-Type', 'X-Request-Id'],
-      exposeHeaders: ['Content-Length'],
+      exposeHeaders: ['Content-Length', 'Content-Disposition'],
     }),
   )
   const binaryResponse = (
     result: BinaryResult,
     requestId: string,
-    downloadFilename?: string,
+    disposition?: { requestedFilename: string | undefined; download: boolean },
   ): Response => {
     const headers: Record<string, string> = {
       'content-type': result.mediaType,
       'x-request-id': requestId,
       'content-length': String(result.sizeBytes),
     }
-    if (downloadFilename) headers['content-disposition'] = contentDisposition(downloadFilename)
+    if (disposition) {
+      const filename = safeDownloadFilename(disposition.requestedFilename ?? '') || result.filename
+      headers['content-disposition'] = contentDisposition(filename, disposition.download)
+    }
     return new Response(result.stream, {
       status: 200,
       headers,
@@ -77,7 +84,10 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
     try {
       const result = await readAttachmentBinary(makeHandlerCtx(deps, requestId), value)
       logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.sizeBytes)
-      return binaryResponse(result, requestId)
+      return binaryResponse(result, requestId, {
+        requestedFilename: ctx.req.query('name'),
+        download: ctx.req.query('download') === '1',
+      })
     } catch (error) {
       const rpcError = publicRpcError(error, requestId, ctx.req.path)
       const body =
@@ -110,7 +120,10 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         ctx.req.raw.signal,
       )
       logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.sizeBytes)
-      return binaryResponse(result, requestId, result.filename)
+      return binaryResponse(result, requestId, {
+        requestedFilename: ctx.req.query('name'),
+        download: ctx.req.query('download') === '1',
+      })
     } catch (error) {
       const rpcError = publicRpcError(error, requestId, ctx.req.path)
       const body =

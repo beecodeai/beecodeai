@@ -14,6 +14,7 @@ export function AttachmentPreviewContent({ target, onClose }: AttachmentPreviewC
         key={target.url}
         url={target.url}
         attachmentSrc={target.attachmentSrc}
+        filename={target.filename}
         alt={target.alt}
         onClose={onClose}
       />

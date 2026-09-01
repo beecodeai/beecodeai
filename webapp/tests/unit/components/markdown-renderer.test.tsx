@@ -281,7 +281,7 @@ describe('MarkdownRenderer', () => {
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
         attachmentSrc: 'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
-        filename: '笔记',
+        filename: '笔记.md',
         typeFilename: '20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()

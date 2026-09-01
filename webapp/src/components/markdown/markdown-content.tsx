@@ -6,7 +6,7 @@
  */
 
 import { GitPullRequest } from 'lucide-react'
-import { memo, useState } from 'react'
+import { isValidElement, memo, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkBreaks from 'remark-breaks'
@@ -79,6 +79,15 @@ function MarkdownImage({
       onError={unavailableOnError ? () => setUnavailable(true) : undefined}
     />
   )
+}
+
+function markdownLinkText(node: React.ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(markdownLinkText).join('')
+  if (isValidElement<{ children?: React.ReactNode }>(node)) {
+    return markdownLinkText(node.props.children)
+  }
+  return ''
 }
 
 /** Repair an unfinished fenced block while assistant content is streaming. */
@@ -163,10 +172,10 @@ export const MarkdownContent = memo(function MarkdownContent({
       }
 
       if (isFileResourceUrl(href)) {
-        const linkText = typeof props.children === 'string' ? props.children : ''
+        const linkText = markdownLinkText(props.children)
         const filename = withExtensionFallback(linkText, href)
         const typeFilename = extractStoredFilename(href)
-        const url = buildFileResourceUrl(href)
+        const url = buildFileResourceUrl(href, { filename })
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
           if (isTextPreviewable(typeFilename) && onPreviewRequest) {
@@ -268,8 +277,13 @@ export const MarkdownContent = memo(function MarkdownContent({
       return <ol className="list-decimal pl-5 my-1 space-y-0.5">{props.children}</ol>
     },
     img(props: React.ImgHTMLAttributes<HTMLImageElement>) {
-      const src = isFileResourceUrl(props.src) ? buildFileResourceUrl(props.src) : props.src
-      const previewSrc = resolveFileResourceSrc(props.src) ?? props.src
+      const filename = isFileResourceUrl(props.src)
+        ? withExtensionFallback(props.alt ?? '', props.src)
+        : undefined
+      const src = isFileResourceUrl(props.src)
+        ? buildFileResourceUrl(props.src, { filename })
+        : props.src
+      const previewSrc = resolveFileResourceSrc(props.src, filename) ?? props.src
       const image = (
         <MarkdownImage
           src={src}
@@ -295,6 +309,7 @@ export const MarkdownContent = memo(function MarkdownContent({
               kind: 'image',
               url: previewSrc,
               attachmentSrc: isFileResourceUrl(props.src) ? props.src : undefined,
+              filename: filename || undefined,
               alt: props.alt ?? undefined,
             })
           }

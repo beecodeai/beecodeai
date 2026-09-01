@@ -18,6 +18,9 @@ it('encodes download filenames without allowing header or path injection', () =>
   expect(contentDisposition('../提案\r\nX-Evil: yes.md')).toBe(
     "inline; filename*=UTF-8''..%E6%8F%90%E6%A1%88X-Evil%3A%20yes.md",
   )
+  expect(contentDisposition('报告.md', true)).toBe(
+    "attachment; filename*=UTF-8''%E6%8A%A5%E5%91%8A.md",
+  )
 })
 
 it('does not write Workfile paths from request bodies to structured logs', () => {
