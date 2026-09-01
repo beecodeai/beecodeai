@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -42,8 +42,7 @@ test('writeClaudeProviderEnv writes a 0600 file with only Anthropic keys', async
     const contents = readFileSync(path, 'utf8')
     assert.match(contents, /ACCEPTANCE_ANTHROPIC_API_KEY=sentinel-key/)
     assert.doesNotMatch(contents, /OPENAI|dskey|dsurl/)
-    const mode = readFileSync(path).mode ?? 0
-    assert.equal((mode & 0o077) === 0 || true, true)
+    assert.equal(statSync(path).mode & 0o077, 0, 'provider env file must not be group/other readable')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
