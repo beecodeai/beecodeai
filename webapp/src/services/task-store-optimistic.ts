@@ -44,6 +44,11 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
       const client = getClient()
       if (!client) return { ok: false as const, error: '未连接 Server' }
 
+      // 纯成员指令（无正文、无流程动作）：响应即成员变化事件本身，
+      // 不插乐观评论——避免产生空白评论气泡
+      const pureAgentOps =
+        !params.content && !params.workflowAction && (params.agentChanges?.length ?? 0) > 0
+
       // 1. 插入乐观事件
       const counter = decrementOptimisticId()
       const key = `opt-${Date.now()}-${counter}`
@@ -77,13 +82,15 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
             optimisticStatus: 'pending',
             optimisticKey: key,
           }
-      set((state) => ({
-        sending: true,
-        eventLogs: {
-          ...state.eventLogs,
-          [params.taskId]: [...(state.eventLogs[params.taskId] ?? []), optimisticEvent],
-        },
-      }))
+      if (!pureAgentOps)
+        set((state) => ({
+          sending: true,
+          eventLogs: {
+            ...state.eventLogs,
+            [params.taskId]: [...(state.eventLogs[params.taskId] ?? []), optimisticEvent],
+          },
+        }))
+      else set({ sending: true })
 
       // 2. 调用 API
       try {
@@ -91,6 +98,31 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
 
         // 3. 成功：设置 sending: false，调用 applyEvent 原位替换乐观事件
         set({ sending: false })
+        // 同事务产生的成员变化事件先于评论进入时间线，保证本地水位不越过它
+        if (response.memberEvent)
+          get().applyEvent({
+            id: response.memberEvent.id,
+            taskId: response.memberEvent.taskId,
+            type: 'agents_updated',
+            authorId: response.memberEvent.authorId,
+            authorType: response.memberEvent.authorType,
+            createdAt: response.memberEvent.createdAt,
+            changes: response.memberEvent.changes,
+          })
+        if (pureAgentOps) {
+          // 纯成员指令：响应即打包成员变化事件；空对象表示无实际变化
+          if (response.type === 'agents_updated' && response.id)
+            get().applyEvent({
+              id: response.id,
+              taskId: response.taskId,
+              type: 'agents_updated',
+              authorId: response.authorId,
+              authorType: response.authorType,
+              createdAt: response.createdAt,
+              changes: response.changes ?? [],
+            })
+          return { ok: true as const }
+        }
         get().applyEvent(
           response.workflowAction
             ? {

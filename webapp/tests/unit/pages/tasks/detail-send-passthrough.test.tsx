@@ -18,13 +18,7 @@ import { useTaskDraftStore } from '@/services/task-draft-store'
 const addComment = vi.fn()
 
 vi.mock('react-virtuoso', () => ({
-  Virtuoso: ({ data }: { data?: unknown[] }) => (
-    <div data-testid="virtuoso">
-      {(data ?? []).map((item, index) => (
-        <div key={index}>{String(index)}</div>
-      ))}
-    </div>
-  ),
+  Virtuoso: () => <div data-testid="virtuoso" />,
 }))
 vi.mock('@/components/markdown/markdown-renderer.js', () => ({
   MarkdownRenderer: () => <div />,
@@ -181,9 +175,7 @@ describe('TaskDetail send passthrough', () => {
     // eslint-disable-next-line no-console
     // jsdom 中 Drawer 动画不结束，sheet 保持挂载并把输入区置为 aria-hidden，
     // 故发送按钮用 DOM 查询（按钮真实存在于 floating card 内）
-    const send = document.querySelector<HTMLButtonElement>(
-      'button[title="发送（Ctrl/⌘Enter）"]',
-    )
+    const send = document.querySelector<HTMLButtonElement>('button[title="发送（Ctrl/⌘Enter）"]')
     expect(send).toBeTruthy()
     await act(async () => {
       fireEvent.click(send)

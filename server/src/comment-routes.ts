@@ -13,7 +13,7 @@ import {
   type RequestedTaskAgentChange,
   taskAgentChangeSchema,
 } from './task-agent-changes.js'
-import { lockTaskRows, recordTaskEvent } from './task-events.js'
+import { lockTaskRows, recordTaskEvent, taskEventRow } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
 
 const HUMAN_OPTIONAL_CONTENT_ACTIONS = new Set([
@@ -122,6 +122,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       let membershipChanged = false
       // 显式成员/职责指令与正文 mention 的自动加入/恢复合并成同一次规划，
       // 一个事务最多写一条打包的 agents_updated；同一 Agent 命中两种来源时显式优先。
+      let memberEventId: number | undefined
       const requested: RequestedTaskAgentChange[] = []
       const explicitAgentIds = new Set<number>()
       if (input.agentChanges) {
@@ -227,7 +228,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           requested,
         )
         if (planned.changes.length > 0) {
-          await recordTaskEvent(
+          memberEventId = await recordTaskEvent(
             tx,
             {
               taskId: input.taskId,
@@ -243,6 +244,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       const refreshedRoot = (await lockTaskRows(tx, [input.taskId]))[0] ?? current
+      // 纯成员指令（无正文、无流程动作）不产生空评论事件：成员变化卡即本次提交的全部内容
+      const pureAgentChanges =
+        !input.workflowAction && !input.content.trim() && input.agentChanges !== undefined
       const eventId = input.workflowAction
         ? await applyWorkflow(
             tx,
@@ -256,16 +260,18 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
               ? taskById.get(author.taskId)
               : undefined,
           )
-        : await recordTaskEvent(
-            tx,
-            {
-              taskId: input.taskId,
-              type: 'comment',
-              content: input.content,
-              author,
-            },
-            changes,
-          )
+        : pureAgentChanges
+          ? (memberEventId ?? objectNotFound('taskEvent', 0))
+          : await recordTaskEvent(
+              tx,
+              {
+                taskId: input.taskId,
+                type: 'comment',
+                content: input.content,
+                author,
+              },
+              changes,
+            )
 
       const wakeTaskIds = new Set<number>()
       for (const relatedTaskId of mentions.taskIds) {
@@ -290,14 +296,46 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           wakeTaskIds.add(taskId)
         }
       }
-      return { eventId, membershipChanged, wakeTaskIds: [...wakeTaskIds] }
+      return {
+        eventId,
+        membershipChanged,
+        wakeTaskIds: [...wakeTaskIds],
+        pureAgentChanges,
+        memberEventId,
+      }
     },
   )
   if (result.membershipChanged) ctx.deps.coordinator.enqueueTask(input.taskId)
   else ctx.deps.coordinator.wakeTask(input.taskId)
   for (const taskId of result.wakeTaskIds)
     if (taskId !== input.taskId) ctx.deps.coordinator.wakeTask(taskId)
-  return commentRow(ctx.deps.db.orm, result.eventId, true)
+
+  const [task] = await ctx.deps.db.orm
+    .select({ repoId: tasks.repoId })
+    .from(tasks)
+    .where(eq(tasks.id, input.taskId))
+    .limit(1)
+  if (!task) objectNotFound('task', input.taskId)
+  const memberEventRow = result.memberEventId
+    ? await ctx.deps.db.orm
+        .select()
+        .from(taskEvents)
+        .where(eq(taskEvents.id, result.memberEventId))
+        .limit(1)
+    : []
+  const memberEvent = memberEventRow[0]
+    ? { ...taskEventRow(memberEventRow[0]), repoId: task.repoId }
+    : undefined
+
+  // 纯成员指令：响应即成员变化事件本身（无任何变化时返回空对象）
+  if (result.pureAgentChanges) {
+    if (!memberEvent) return {}
+    return memberEvent
+  }
+  return {
+    ...(await commentRow(ctx.deps.db.orm, result.eventId, true)),
+    ...(memberEvent ? { memberEvent } : {}),
+  }
 }
 
 const commentList: RpcHandler = async (ctx, raw) => {
