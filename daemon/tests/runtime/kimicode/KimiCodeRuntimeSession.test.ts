@@ -123,6 +123,114 @@ describe('KimiCodeRuntimeSession', () => {
     await consumer
   })
 
+  it('includes the trailing usage update in the same turn result', async () => {
+    let resolvePrompt!: (value: { stopReason: string }) => void
+    const fixture = makeSession(
+      vi.fn(
+        () =>
+          new Promise<{ stopReason: string }>((resolve) => {
+            resolvePrompt = resolve
+          }),
+      ),
+    )
+    const outputs: RuntimeOutput[] = []
+    const consumer = (async () => {
+      for await (const output of fixture.session.messages()) outputs.push(output)
+    })()
+    await fixture.session.prompt({ text: 'usage' })
+    await vi.waitFor(() => expect(resolvePrompt).toBeTypeOf('function'))
+    fixture.emitUpdate({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'answer' },
+    })
+    resolvePrompt({ stopReason: 'end_turn' })
+    queueMicrotask(() => {
+      fixture.emitUpdate({ sessionUpdate: 'usage_update', used: 321, size: 1_000 })
+    })
+
+    await vi.waitFor(() =>
+      expect(outputs.flatMap((output) => output.normalized)).toContainEqual(
+        expect.objectContaining({
+          type: 'result',
+          usage: { used: 321, size: 1_000 },
+        }),
+      ),
+    )
+    const usageIndex = outputs.findIndex(
+      (output) => (output.raw as Record<string, unknown>).sessionUpdate === 'usage_update',
+    )
+    const resultIndex = outputs.findIndex((output) =>
+      output.normalized.some((message) => message.type === 'result'),
+    )
+    expect(usageIndex).toBeGreaterThanOrEqual(0)
+    expect(resultIndex).toBeGreaterThan(usageIndex)
+    await fixture.session.close()
+    await consumer
+  })
+
+  it('does not attach a previous turn usage update to a later result', async () => {
+    let resolveFirst!: (value: { stopReason: string }) => void
+    let resolveSecond!: (value: { stopReason: string }) => void
+    const prompt = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ stopReason: string }>((resolve) => {
+            resolveFirst = resolve
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ stopReason: string }>((resolve) => {
+            resolveSecond = resolve
+          }),
+      )
+    const fixture = makeSession(prompt)
+    const outputs: RuntimeOutput[] = []
+    const consumer = (async () => {
+      for await (const output of fixture.session.messages()) outputs.push(output)
+    })()
+
+    await fixture.session.prompt({ text: 'first' })
+    await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledTimes(1))
+    fixture.emitUpdate({ sessionUpdate: 'usage_update', used: 123, size: 1_000 })
+    fixture.emitUpdate({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'first answer' },
+    })
+    resolveFirst({ stopReason: 'end_turn' })
+    await vi.waitFor(() =>
+      expect(
+        outputs
+          .flatMap((output) => output.normalized)
+          .filter((message) => message.type === 'result'),
+      ).toHaveLength(1),
+    )
+
+    await fixture.session.prompt({ text: 'second' })
+    await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledTimes(2))
+    fixture.emitUpdate({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'second answer' },
+    })
+    resolveSecond({ stopReason: 'end_turn' })
+    await vi.waitFor(() =>
+      expect(
+        outputs
+          .flatMap((output) => output.normalized)
+          .filter((message) => message.type === 'result'),
+      ).toHaveLength(2),
+    )
+
+    const results = outputs
+      .flatMap((output) => output.normalized)
+      .filter((message) => message.type === 'result')
+    expect(results[0]).toEqual(expect.objectContaining({ usage: { used: 123, size: 1_000 } }))
+    expect(results[1]).toHaveProperty('usage', undefined)
+    await fixture.session.close()
+    await consumer
+  })
+
   it('waits for the active prompt to settle after cancel and emits one interrupted terminal', async () => {
     let resolvePrompt!: (value: { stopReason: string }) => void
     const prompt = vi.fn(

@@ -29,6 +29,8 @@ export interface KimiSessionInit {
   systemPrompt?: string
 }
 
+const KIMI_TRAILING_UPDATE_GRACE_MS = 20
+
 interface ActiveTurn {
   interruptRequested: boolean
   settled: Promise<void>
@@ -112,14 +114,16 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
         this.activeTurn = activeTurn
         const aggregator = new KimiChunkAggregator()
         const pending: import('../interface').RuntimeOutput[] = []
+        let turnUsage: { used?: number; size?: number } | undefined
         let completed = false
         const handleUpdate: KimiSessionUpdateHandler = (update) => {
           aggregator.put(update)
           if (update.sessionUpdate === 'usage_update') {
-            this.usage = {
+            turnUsage = {
               ...(typeof update.used === 'number' ? { used: update.used } : {}),
               ...(typeof update.size === 'number' ? { size: update.size } : {}),
             }
+            this.usage = turnUsage
           }
         }
         this.onUpdateConnection(handleUpdate)
@@ -127,7 +131,8 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
 
         this.conn
           .prompt({ sessionId: this.extSessionId, prompt: [{ type: 'text', text: promptText }] })
-          .then((result) => {
+          .then(async (result) => {
+            await waitForTrailingKimiUpdates()
             for (const output of aggregator.flushAndDrain()) pending.push(output)
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled' || activeTurn.interruptRequested) {
@@ -139,7 +144,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
                 type: 'result',
                 status: 'success',
                 text: 'Turn completed',
-                usage: this.usage,
+                usage: turnUsage,
               })
               pending.push({ raw: msg, normalized: [msg], rawContentType: 'sdk_message' })
             } else if (stopReason === 'end_turn') {
@@ -147,7 +152,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
                 type: 'result',
                 status: 'error',
                 text: 'Kimi 未返回回答',
-                usage: this.usage,
+                usage: turnUsage,
               })
               pending.push({
                 raw: msg,
@@ -161,7 +166,8 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
             }
             completed = true
           })
-          .catch((error) => {
+          .catch(async (error) => {
+            await waitForTrailingKimiUpdates()
             for (const output of aggregator.flushAndDrain()) pending.push(output)
             if (activeTurn.interruptRequested) {
               for (const output of aggregator.finalizeInterrupted()) pending.push(output)
@@ -327,4 +333,8 @@ function extractTextContent(message: SDKUserMessage): string {
         : [],
     )
     .join('\n')
+}
+
+function waitForTrailingKimiUpdates(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, KIMI_TRAILING_UPDATE_GRACE_MS))
 }

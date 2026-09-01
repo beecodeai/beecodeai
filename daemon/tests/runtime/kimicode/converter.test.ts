@@ -107,6 +107,39 @@ describe('Kimi ACP conversion', () => {
     expect(outputs[1]?.normalized).toHaveLength(1)
   })
 
+  it('keeps the stable tool name when Kimi replaces title with progress text', () => {
+    const aggregator = new KimiChunkAggregator()
+    aggregator.put({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'read-progress',
+      title: 'Read',
+      kind: 'read',
+      status: 'pending',
+    })
+    aggregator.put({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'read-progress',
+      title: 'Reading /workspace/proof.txt',
+      kind: 'read',
+      status: 'in_progress',
+      rawInput: { path: '/workspace/proof.txt' },
+    })
+
+    expect(normalized(aggregator)).toContainEqual(
+      expect.objectContaining({
+        message: expect.objectContaining({
+          content: [
+            expect.objectContaining({
+              type: 'tool_use',
+              name: 'Read',
+              input: { file_path: '/workspace/proof.txt' },
+            }),
+          ],
+        }),
+      }),
+    )
+  })
+
   it('emits fallback tool_use before a terminal update that never supplied rawInput', () => {
     const aggregator = new KimiChunkAggregator()
     aggregator.put({

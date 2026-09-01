@@ -3,11 +3,11 @@ import type { KimiSessionUpdate } from './client-connection'
 
 export function convertKimiToolUse(
   update: KimiSessionUpdate,
-  fallbackName = 'unknown',
+  stableName = 'unknown',
 ): RuntimeMessage | undefined {
   const id = typeof update.toolCallId === 'string' ? update.toolCallId : undefined
   if (!id) return undefined
-  const name = canonicalToolName(toolName(update) ?? fallbackName)
+  const name = canonicalToolName(stableName)
   return {
     type: 'tool_use',
     id,
