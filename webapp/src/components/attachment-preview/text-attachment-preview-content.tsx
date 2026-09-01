@@ -4,8 +4,11 @@ import { useEffect, useRef, useState } from 'react'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
-import { getClient } from '@/services/agent-client'
-import { fileResourceKind } from '@/utils/file-resource-url'
+import {
+  buildFileResourceUrl,
+  fileResourceKind,
+  isFileResourceUrl,
+} from '@/utils/file-resource-url'
 import { getPreviewType } from '@/utils/file-type'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
@@ -20,12 +23,12 @@ interface TextAttachmentPreviewContentProps {
 
 type PreviewMode = 'reading' | 'raw'
 
-function getAttachmentDownloadUrl(attachmentSrc: string, _filename: string): string {
-  const client = getClient()
-  if (!client) throw new Error('未初始化，请先连接 Server')
+function getAttachmentDownloadUrl(attachmentSrc: string, filename: string): string {
   const kind = fileResourceKind(attachmentSrc)
   if (!kind) throw new Error('不支持的文件引用')
-  return client[kind].downloadUrl(attachmentSrc)
+  const url = buildFileResourceUrl(attachmentSrc, { filename })
+  if (isFileResourceUrl(url)) throw new Error('未初始化，请先连接 Server')
+  return url
 }
 
 function formatSize(bytes: number): string {

@@ -37,7 +37,7 @@ describe('downloadPreviewFile', () => {
       'mention://attachment/20260815/0c3947c7-51c8-43a7-a943-a22df6e3235b.bin',
     )
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'https://server.test/api/attachment/20260815/0c3947c7-51c8-43a7-a943-a22df6e3235b.bin',
+      url: 'https://server.test/api/attachment/20260815/0c3947c7-51c8-43a7-a943-a22df6e3235b.bin?name=report.txt&download=1',
       filename: 'report.txt',
     })
   })

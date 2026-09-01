@@ -102,7 +102,7 @@ describe('TaskAttachmentPreview', () => {
       'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
     )
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: SERVER_URL,
+      url: `${SERVER_URL}?name=note.txt&download=1`,
       filename: 'note.txt',
     })
 
@@ -126,8 +126,8 @@ describe('TaskAttachmentPreview', () => {
       'mention://attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
     )
     expect(mockEnqueueDownload).toHaveBeenLastCalledWith({
-      url: 'https://server.test/api/attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
-      filename: 'photo.png',
+      url: 'https://server.test/api/attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin?name=photo.bin&download=1',
+      filename: 'photo.bin',
     })
   })
 
@@ -168,7 +168,7 @@ describe('TaskAttachmentPreview', () => {
     fireEvent.click(screen.getByRole('button', { name: '用浏览器打开' }))
     expect(onClose).toHaveBeenCalledOnce()
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/20260815/a6a4bd57-2c98-4a55-ab58-5fc4d9487cde.bin',
+      'https://server.test/api/attachment/20260815/a6a4bd57-2c98-4a55-ab58-5fc4d9487cde.bin?name=large.txt',
     )
   })
 

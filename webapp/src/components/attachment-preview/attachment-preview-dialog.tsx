@@ -10,7 +10,8 @@ interface AttachmentPreviewDialogProps {
 
 export function AttachmentPreviewDialog({ target, onClose }: AttachmentPreviewDialogProps) {
   const closePreview = usePreviewHistory(target !== null, onClose)
-  const title = target?.kind === 'text' ? target.filename : (target?.alt ?? '图片预览')
+  const title =
+    target?.kind === 'text' ? target.filename : (target?.filename ?? target?.alt ?? '图片预览')
 
   return (
     <DialogPrimitive.Root open={target !== null} onOpenChange={(open) => !open && closePreview()}>

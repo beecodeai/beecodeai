@@ -59,17 +59,25 @@ describe('MarkdownContent central Attachment links', () => {
     )
     expect(screen.getByText('报告.pdf')).toHaveAttribute(
       'href',
-      'https://server.test/api/attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin',
+      'https://server.test/api/attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin?name=%E6%8A%A5%E5%91%8A.bin',
     )
     expect(screen.getByAltText('图片.png')).toHaveAttribute(
       'src',
-      'https://server.test/api/attachment/20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin',
+      'https://server.test/api/attachment/20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin?name=%E5%9B%BE%E7%89%87.bin',
     )
   })
 
   it('leaves ordinary HTTP links outside the Attachment contract', () => {
     render(<MarkdownContent content="[外部链接](https://example.com/page)" />)
     expect(screen.getByText('外部链接')).toHaveAttribute('href', 'https://example.com/page')
+  })
+
+  it('uses the complete rendered Markdown link text as the filename', () => {
+    render(<MarkdownContent content="[**实时报告**](mention://workfile/12/345.md)" />)
+    expect(screen.getByText('实时报告').closest('a')).toHaveAttribute(
+      'href',
+      'https://server.test/api/workfile/12/345.md?name=%E5%AE%9E%E6%97%B6%E6%8A%A5%E5%91%8A.md',
+    )
   })
 
   it('emits a text preview target with the canonical ref and SDK URL', () => {
@@ -101,26 +109,27 @@ describe('MarkdownContent central Attachment links', () => {
 
     expect(screen.getByText('方案')).toHaveAttribute(
       'href',
-      'https://server.test/api/workfile/12/345.md',
+      'https://server.test/api/workfile/12/345.md?name=%E6%96%B9%E6%A1%88.md',
     )
     fireEvent.click(screen.getByText('方案'))
     expect(onPreviewRequest).toHaveBeenCalledWith({
       kind: 'text',
-      filename: '方案',
+      filename: '方案.md',
       typeFilename: '12/345.md',
       attachmentSrc: 'mention://workfile/12/345.md',
     })
 
     expect(screen.getByAltText('截图')).toHaveAttribute(
       'src',
-      'https://server.test/api/workfile/12/346.png',
+      'https://server.test/api/workfile/12/346.png?name=%E6%88%AA%E5%9B%BE.png',
     )
     fireEvent.click(screen.getByRole('button', { name: '截图' }))
     expect(onPreviewRequest).toHaveBeenCalledWith({
       kind: 'image',
-      url: 'https://server.test/api/workfile/12/346.png',
+      url: 'https://server.test/api/workfile/12/346.png?name=%E6%88%AA%E5%9B%BE.png',
       attachmentSrc: 'mention://workfile/12/346.png',
       alt: '截图',
+      filename: '截图.png',
     })
   })
 
@@ -170,7 +179,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     fireEvent.click(screen.getByText('用浏览器打开'))
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
+      'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt',
     )
   })
 
@@ -179,7 +188,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     fireEvent.click(screen.getByText('复制链接'))
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     expect(mockCopy).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
+      'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt',
     )
   })
 
@@ -188,7 +197,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     fireEvent.click(screen.getByText('下载文件'))
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
+      url: 'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt&download=1',
       filename: 'test.txt',
     })
   })
@@ -263,7 +272,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
 
     expect(downloadWorkfileUrl).toHaveBeenCalledWith('mention://workfile/12/345.md')
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'https://server.test/api/workfile/12/345.md',
+      url: 'https://server.test/api/workfile/12/345.md?name=live.md&download=1',
       filename: 'live.md',
     })
   })

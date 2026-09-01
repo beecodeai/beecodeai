@@ -1334,12 +1334,24 @@ describe('center secrets, workflow, context, and attachments', () => {
       ).toEqual({ taskId: task.id })
       const path = String(attachment?.attachmentRef).slice('mention://attachment/'.length)
       const downloaded = await fetch(`${base}/api/attachment/${path}`)
-      expect(downloaded.headers.get('content-disposition')).toBeNull()
-      expect(downloaded.headers.get('access-control-expose-headers')).toBe('Content-Length')
+      expect(downloaded.headers.get('content-disposition')).toBe(
+        `inline; filename*=UTF-8''${encodeURIComponent(source!.filename)}`,
+      )
+      expect(downloaded.headers.get('access-control-expose-headers')).toBe(
+        'Content-Length,Content-Disposition',
+      )
       expect(downloaded.status).toBe(200)
       expect(downloaded.headers.get('content-type')).toBe(source?.mediaType)
       expect(downloaded.headers.get('content-length')).toBe(String(source?.bytes.length))
       expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(source?.bytes)
+
+      const namedDownload = await fetch(
+        `${base}/api/attachment/${path}?name=${encodeURIComponent(`附件 ${index + 1}.${String(source?.filename).split('.').pop()}`)}&download=1`,
+      )
+      expect(namedDownload.headers.get('content-disposition')).toBe(
+        `attachment; filename*=UTF-8''${encodeURIComponent(`附件 ${index + 1}.${String(source?.filename).split('.').pop()}`)}`,
+      )
+      expect(new Uint8Array(await namedDownload.arrayBuffer())).toEqual(source?.bytes)
     }
   })
 

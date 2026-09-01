@@ -25,6 +25,15 @@ describe('file resource URLs', () => {
     expect(isFileResourceUrl(ref)).toBe(true)
     expect(buildFileResourceUrl(ref)).toBe('https://server.test/api/workfile/12/345.png')
     expect(resolveFileResourceSrc(ref)).toBe('https://server.test/api/workfile/12/345.png')
+    expect(buildFileResourceUrl(ref, { filename: '截图.png' })).toBe(
+      'https://server.test/api/workfile/12/345.png?name=%E6%88%AA%E5%9B%BE.png',
+    )
+    expect(buildFileResourceUrl(ref, { filename: '截图.png', download: true })).toBe(
+      'https://server.test/api/workfile/12/345.png?name=%E6%88%AA%E5%9B%BE.png&download=1',
+    )
+    expect(buildFileResourceUrl(ref, { download: true })).toBe(
+      'https://server.test/api/workfile/12/345.png?download=1',
+    )
   })
 
   it('keeps Attachment routing and rejects arbitrary URLs', () => {
@@ -36,13 +45,17 @@ describe('file resource URLs', () => {
     )
   })
 
-  it('keeps the existing Attachment fallback while naming an empty Workfile link as a file', () => {
+  it('uses the Markdown label with the canonical ref extension and leaves empty names to Server fallback', () => {
     expect(
       withExtensionFallback(
-        '',
+        '报告',
         'mention://attachment/20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin',
       ),
-    ).toBe('附件')
-    expect(withExtensionFallback('', 'mention://workfile/12/345.md')).toBe('文件')
+    ).toBe('报告.bin')
+    expect(withExtensionFallback('报告.txt', 'mention://workfile/12/345.md')).toBe('报告.md')
+    expect(withExtensionFallback('archive.tar.gz', 'mention://workfile/12/345.gz')).toBe(
+      'archive.tar.gz',
+    )
+    expect(withExtensionFallback('', 'mention://workfile/12/345.md')).toBe('')
   })
 })
