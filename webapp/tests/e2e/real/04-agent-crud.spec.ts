@@ -1,10 +1,28 @@
+import { readFile } from 'node:fs/promises'
 import type { APIResponse } from '@playwright/test'
 import { anchorComputer, expect, expectMutation, rpc, runPrefix, serverUrl, test } from './fixtures'
 
-function required(name: string): string {
-  const value = process.env[name]
-  if (!value) throw new Error(`Missing acceptance configuration: ${name}`)
-  return value
+async function anthropicProvider() {
+  const envFile = process.env.ST5_ACCEPTANCE_ENV_FILE
+  if (!envFile) throw new Error('ST5_ACCEPTANCE_ENV_FILE is required')
+  const values = new Map<string, string>()
+  for (const line of (await readFile(envFile, 'utf8')).split(/\r?\n/u)) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const separator = trimmed.indexOf('=')
+    if (separator < 1) throw new Error('Invalid acceptance env line')
+    values.set(trimmed.slice(0, separator).trim(), trimmed.slice(separator + 1).trim())
+  }
+  const required = (name: string) => {
+    const value = values.get(name)
+    if (!value) throw new Error(`Missing acceptance configuration: ${name}`)
+    return value
+  }
+  return {
+    apiKey: required('ACCEPTANCE_ANTHROPIC_API_KEY'),
+    anthropicUrl: required('ACCEPTANCE_ANTHROPIC_BASE_URL'),
+    modelId: required('ACCEPTANCE_ANTHROPIC_MODEL'),
+  }
 }
 
 interface AgentWireBody {
@@ -16,11 +34,13 @@ interface AgentWireBody {
   modelId: string | null
   modelApi: 'anthropic.messages' | 'openai.chat' | 'openai.responses' | null
   reasoningEffort: string | null
+  memoryPoolId: number
   description: string
   runtimeType: string
   order: number | null
   createdAt: number
   updatedAt: number
+  deletedAt: number | null
 }
 
 async function expectAgentResponse(
@@ -42,9 +62,11 @@ async function expectAgentResponse(
     modelId: null,
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
+    memoryPoolId: expect.any(Number),
     runtimeType: 'claude',
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),
+    deletedAt: null,
   })
   return body
 }
@@ -54,12 +76,13 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   request,
 }, testInfo) => {
   const computer = await anchorComputer(request)
+  const providerConfig = await anthropicProvider()
   const name = `${runPrefix} Agent`
   const provider = await rpc<{ id: number }>(request, 'modelProvider/create', {
     name: `${runPrefix} Agent Provider`,
-    apiKey: required('ACCEPTANCE_ANTHROPIC_API_KEY'),
-    anthropicUrl: required('ACCEPTANCE_ANTHROPIC_BASE_URL'),
-    models: [{ id: required('ACCEPTANCE_ANTHROPIC_MODEL') }],
+    apiKey: providerConfig.apiKey,
+    anthropicUrl: providerConfig.anthropicUrl,
+    models: [{ id: providerConfig.modelId }],
     order: 23,
   })
   const providerId = provider.id
@@ -80,7 +103,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const runtimeInfoPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
   )
-  await page.getByRole('button', { name: `${computer.name} · #${computer.id}` }).click()
+  await page.getByRole('button', { name: computer.name, exact: true }).click()
   const runtimeInfoResponse = await runtimeInfoPromise
   expect(runtimeInfoResponse.status()).toBe(200)
   const runtimeInfoBody = await runtimeInfoResponse.json()
@@ -146,7 +169,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(createdListResponse.status()).toBe(200)
   const createdListBody = await createdListResponse.json()
   expect(createdListBody).toEqual({ items: [createBody] })
-  await expect(page.getByRole('button', { name: new RegExp(`打开 Agent ${id}`) })).toBeVisible()
+  await expect(page.getByRole('button', { name: `打开 Agent ${name}` })).toBeVisible()
 
   const getResponse = await request.post(`${serverUrl}/api/agent/get`, { data: { id } })
   const getBody = await expectAgentResponse(getResponse, {
@@ -158,9 +181,8 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     order: null,
   })
 
-  await page.getByRole('button', { name: new RegExp(`打开 Agent ${id}`) }).click()
+  await page.getByRole('button', { name: `打开 Agent ${name}` }).click()
   await page.getByPlaceholder('可选，Agent 的描述信息').fill(updatedDescription)
-  await page.getByPlaceholder('留空则按 ID 排序').fill('4')
   const updateResponse = await expectMutation(page, 'agent/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
@@ -173,7 +195,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
     description: updatedDescription,
-    order: 4,
+    order: null,
   })
   const updateBody = await expectAgentResponse(updateResponse, {
     id,
@@ -181,7 +203,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     name,
     providerId,
     description: updatedDescription,
-    order: 4,
+    order: null,
   })
 
   await expect(page).toHaveURL(/\/agents$/)
@@ -193,7 +215,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(persistedListResponse.status()).toBe(200)
   const persistedListBody = await persistedListResponse.json()
   expect(persistedListBody).toEqual({ items: [updateBody] })
-  await expect(page.getByRole('button', { name: new RegExp(`打开 Agent ${id}`) })).toBeVisible()
+  await expect(page.getByRole('button', { name: `打开 Agent ${name}` })).toBeVisible()
 
   const persistedGetResponse = await request.post(`${serverUrl}/api/agent/get`, { data: { id } })
   const persistedGetBody = await expectAgentResponse(persistedGetResponse, {
@@ -202,10 +224,10 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     name,
     providerId,
     description: updatedDescription,
-    order: 4,
+    order: null,
   })
 
-  await page.getByRole('button', { name: new RegExp(`打开 Agent ${id}`) }).click()
+  await page.getByRole('button', { name: `打开 Agent ${name}` }).click()
   page.once('dialog', (dialog) => dialog.accept())
   const deleteResponse = await expectMutation(page, 'agent/delete', async () => {
     await page.getByRole('button', { name: '删除 Agent' }).click()

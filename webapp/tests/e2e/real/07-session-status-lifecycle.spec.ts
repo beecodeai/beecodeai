@@ -15,7 +15,7 @@ interface SessionRow {
   lastStatus: string | null
 }
 
-function acceptanceProviderEnv(content: string): Record<string, string> {
+function acceptanceProvider(content: string) {
   const values = new Map<string, string>()
   for (const line of content.split(/\r?\n/u)) {
     const trimmed = line.trim()
@@ -30,9 +30,9 @@ function acceptanceProviderEnv(content: string): Record<string, string> {
     return value
   }
   return {
-    ANTHROPIC_AUTH_TOKEN: required('ACCEPTANCE_ANTHROPIC_API_KEY'),
-    ANTHROPIC_BASE_URL: required('ACCEPTANCE_ANTHROPIC_BASE_URL'),
-    ANTHROPIC_MODEL: required('ACCEPTANCE_ANTHROPIC_MODEL'),
+    apiKey: required('ACCEPTANCE_ANTHROPIC_API_KEY'),
+    anthropicUrl: required('ACCEPTANCE_ANTHROPIC_BASE_URL'),
+    modelId: required('ACCEPTANCE_ANTHROPIC_MODEL'),
   }
 }
 
@@ -112,15 +112,21 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
 
   await initializeRepository(repositoryPath)
   try {
+    const providerConfig = acceptanceProvider(await readFile(envFile, 'utf8'))
     const provider = await rpc<{ id: number }>(request, 'modelProvider/create', {
       name: `${runPrefix} Session Provider`,
-      env: acceptanceProviderEnv(await readFile(envFile, 'utf8')),
+      apiKey: providerConfig.apiKey,
+      anthropicUrl: providerConfig.anthropicUrl,
+      models: [{ id: providerConfig.modelId }],
     })
     const agent = await rpc<{ id: number }>(request, 'agent/create', {
       name: agentName,
       computerId: computer.id,
       providerId: provider.id,
       builtinModel: '',
+      modelId: providerConfig.modelId,
+      modelApi: 'anthropic.messages',
+      reasoningEffort: null,
       description: 'Real Session lifecycle acceptance Agent',
       runtimeType: 'claude',
     })
