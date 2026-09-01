@@ -57,7 +57,6 @@ export class ComputerModule {
   }): Promise<{ installing: boolean }> {
     return z
       .object({ installing: z.boolean() })
-      .strict()
       .parse(await this.http.post('computer/runtimeInstall', params))
   }
 }

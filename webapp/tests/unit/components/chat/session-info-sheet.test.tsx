@@ -33,6 +33,39 @@ describe('SessionInfoSheet Git changes', () => {
 })
 
 describe('SessionInfoSheet central state facts', () => {
+  it('shows stable identity IDs and copies a readable Session reference', () => {
+    copy.mockClear()
+    render(
+      <SessionInfoSheet
+        open
+        onClose={vi.fn()}
+        contextUsage={null}
+        sessionId={3344}
+        taskId={43124}
+        taskTitle="系统提示词优化-关于链接"
+        repoName="beecodeai"
+        agentId={53}
+        agentName="example"
+        computerId={1}
+        computerName="example"
+      />,
+    )
+
+    expect(screen.getByText('3344')).toBeInTheDocument()
+    expect(screen.getByText('example（ID：53）')).toBeInTheDocument()
+    expect(screen.getByText('example（ID：1）')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '复制会话引用' }))
+    expect(copy).toHaveBeenCalledWith(
+      [
+        '任务：[系统提示词优化-关于链接](mention://task/43124)（beecodeai#43124）',
+        'Session ID：3344',
+        'Agent：example（ID：53）',
+        'Computer：example（ID：1）',
+      ].join('\n'),
+    )
+  })
+
   it('shows raw desired, observed, Computer ownership, and reachability facts without projected status text', () => {
     render(
       <SessionInfoSheet
@@ -58,8 +91,7 @@ describe('SessionInfoSheet central state facts', () => {
     expect(screen.queryByText('展示状态')).not.toBeInTheDocument()
     expect(screen.queryByText('stopping')).not.toBeInTheDocument()
     expect(screen.getByText('Computer')).toBeInTheDocument()
-    expect(screen.getByText('Workstation')).toBeInTheDocument()
-    expect(screen.queryByText(/computer-a/)).not.toBeInTheDocument()
+    expect(screen.getByText('Workstation（ID：computer-a）')).toBeInTheDocument()
     expect(screen.getByText('可达性')).toBeInTheDocument()
     expect(screen.getByText('offline')).toBeInTheDocument()
   })
