@@ -91,7 +91,7 @@ const providerEnv = Object.fromEntries(
       (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
   ),
 ) as Record<string, string>
-const openAiRuntimes = new Set(['codex', 'opencode', 'codebuddy', 'mimocode', 'pi'])
+const openAiRuntimes = new Set(['codex', 'opencode', 'codebuddy', 'mimocode', 'kimicode', 'pi'])
 if (openAiRuntimes.has(runtimeType)) {
   for (const key of Object.keys(providerEnv)) {
     if (key.startsWith('ANTHROPIC_')) delete providerEnv[key]
@@ -310,12 +310,7 @@ try {
     throw new Error('INJECTED_POST_START_ASSERTION_FAILURE')
   }
 
-  const idleMinimumPids =
-    runtimeType === 'mimocode'
-      ? 3
-      : runtimeType === 'kimicode' || runtimeType === 'codebuddy'
-        ? 1
-        : 2
+  const idleMinimumPids = runtimeType === 'mimocode' ? 3 : runtimeType === 'codebuddy' ? 1 : 2
   const idlePids = await waitForPids(cgroupPath, idleMinimumPids, 10_000)
   if (runtimeType === 'goose' && verifyGooseCrash) {
     const processTree = idlePids.map((pid) => ({

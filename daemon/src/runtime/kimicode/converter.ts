@@ -1,185 +1,106 @@
-/**
- * Kimi Code Event → RuntimeMessage 转换
- *
- * 字段名依据 @moonshot-ai/protocol/src/events.ts（glm52 核实）：
- *   - assistant.delta / thinking.delta: { delta: string, turnId: number }
- *   - tool.call.started: { toolCallId, name, args }
- *   - tool.result: { toolCallId, output, isError? }
- *
- * delta 事件无 messageId，仅按 turnId 分桶（一个 turn 一个桶）。
- *
- * 核心产出 7 种：text / thinking / tool_use / tool_result / result / interrupted / system。
- * 其余 30+ 事件降级忽略。
- */
-
 import type { RuntimeMessage } from '../types'
+import type { KimiSessionUpdate } from './client-connection'
 
-// ─── 本地 Event 类型子集（匹配 @moonshot-ai/protocol 实际字段）───
-
-/** Kimi SDK onEvent 推送的 Event 联合类型（我们需要的子集） */
-export type KimiEvent = {
-  type: string
-  [key: string]: unknown
-}
-
-interface ToolCallStartedPayload {
-  toolCallId: string
-  name: string
-  args: unknown
-}
-
-interface ToolResultPayload {
-  toolCallId: string
-  output: unknown
-  isError?: boolean
-}
-
-interface SubagentSpawnedPayload {
-  subagentId: number
-  subagentName: string
-  description: string
-}
-
-interface DeltaPayload {
-  delta?: string
-  turnId?: number
-}
-
-interface ErrorPayload {
-  message: string
-}
-
-interface SubagentEndPayload {
-  subagentId: number
-}
-
-// ─── Event type 判定 ──────────────────────────────────────────────────
-
-function getEventType(event: KimiEvent): string {
-  return typeof event.type === 'string' ? event.type : ''
-}
-
-// ─── 主转换函数 ──────────────────────────────────────────────────────
-
-/**
- * 将单个 Kimi Event 转换为 RuntimeMessage 数组。
- *
- * text/thinking 类 delta 事件不在本函数产出 —— 由 session 层累积后在
- * turn.ended 时 flush。
- */
-export function convertEvent(event: KimiEvent): RuntimeMessage[] {
-  const type = getEventType(event)
-
-  switch (type) {
-    // ── tool ──
-    case 'tool.call.started': {
-      const p = event as unknown as ToolCallStartedPayload
-      return [
-        {
-          type: 'tool_use',
-          id: p.toolCallId || 'kimi_tu_unknown',
-          name: p.name || 'unknown',
-          input: (p.args as Record<string, unknown>) || {},
-        },
-      ]
-    }
-
-    case 'tool.result': {
-      const p = event as unknown as ToolResultPayload
-      return [
-        {
-          type: 'tool_result',
-          tool_use_id: p.toolCallId || 'kimi_tu_unknown',
-          content: typeof p.output === 'string' ? p.output : JSON.stringify(p.output ?? ''),
-          is_error: p.isError,
-        },
-      ]
-    }
-
-    // ── subagent ──
-    case 'subagent.spawned': {
-      const p = event as unknown as SubagentSpawnedPayload
-      return [
-        {
-          type: 'tool_use',
-          id: `kimi_agent_${p.subagentId || 'unknown'}`,
-          name: 'Agent',
-          input: {
-            prompt: p.description || '',
-            agent: p.subagentName || '',
-          },
-        },
-      ]
-    }
-
-    case 'subagent.completed':
-    case 'subagent.failed': {
-      const p = event as unknown as SubagentEndPayload
-      return [
-        {
-          type: 'system',
-          subtype: 'subagent',
-          data: {
-            subagentId: p.subagentId,
-            status: type === 'subagent.completed' ? 'completed' : 'failed',
-          },
-        },
-      ]
-    }
-
-    // ── turn lifecycle（session 层处理）──
-    // protocol TurnStartedEvent 仅 {type, turnId, origin}，无 sessionId/model
-    case 'turn.started':
-      return [
-        {
-          type: 'system',
-          subtype: 'init',
-          data: {
-            turnId: (event as { turnId?: number }).turnId,
-          },
-        },
-      ]
-
-    case 'turn.ended':
-      return [] // session 层 flush delta + yield result
-
-    // ── turn step ──
-    case 'turn.step.interrupted':
-      return [{ type: 'interrupted' }]
-
-    // ── error ──
-    case 'error': {
-      const p = event as unknown as ErrorPayload
-      return [
-        {
-          type: 'result',
-          status: 'error',
-          text: p.message || 'Unknown error',
-        },
-      ]
-    }
-
-    // ── delta（由 session 层累积）──
-    case 'assistant.delta':
-    case 'thinking.delta':
-      return []
-
-    // ── 降级忽略 ──
-    default:
-      return []
+export function convertKimiToolUse(
+  update: KimiSessionUpdate,
+  stableName = 'unknown',
+): RuntimeMessage | undefined {
+  const id = typeof update.toolCallId === 'string' ? update.toolCallId : undefined
+  if (!id) return undefined
+  const name = canonicalToolName(stableName)
+  return {
+    type: 'tool_use',
+    id,
+    name,
+    input: canonicalToolInput(name, update.rawInput),
   }
 }
 
-// ─── helpers ──────────────────────────────────────────────────────────
-
-/** 从 delta 事件中提取文本（protocol 字段名是 `delta`，不是 `text`） */
-export function getDeltaText(event: KimiEvent): string {
-  const p = event as unknown as DeltaPayload
-  return p.delta || ''
+export function convertKimiToolResult(update: KimiSessionUpdate): RuntimeMessage | undefined {
+  const status = typeof update.status === 'string' ? update.status : undefined
+  if (status !== 'completed' && status !== 'failed') return undefined
+  const id = typeof update.toolCallId === 'string' ? update.toolCallId : undefined
+  if (!id) return undefined
+  return {
+    type: 'tool_result',
+    tool_use_id: id,
+    content: convertToolOutput(update.rawOutput ?? update.content),
+    is_error: status === 'failed',
+  }
 }
 
-/** 从 delta 事件中提取 turnId 用于分桶 */
-export function getDeltaTurnId(event: KimiEvent): number {
-  const p = event as unknown as DeltaPayload
-  return p.turnId ?? 0
+export function convertKimiPlan(update: KimiSessionUpdate): RuntimeMessage | undefined {
+  if (update.sessionUpdate !== 'plan' || update.plan === undefined) return undefined
+  return { type: 'system', subtype: 'plan', data: { plan: update.plan } }
+}
+
+export function toolName(update: KimiSessionUpdate): string | undefined {
+  if (typeof update.title === 'string' && update.title) return update.title
+  if (typeof update.kind === 'string' && update.kind) return update.kind
+  return undefined
+}
+
+function canonicalToolName(name: string): string {
+  if (name === 'ReadMediaFile') return 'Read'
+  return name
+}
+
+function canonicalToolInput(name: string, rawInput: unknown): unknown {
+  if (!isRecord(rawInput)) return {}
+  const input = { ...rawInput }
+  if (['Read', 'Write', 'Edit'].includes(name) && 'path' in input) {
+    input.file_path = input.path
+    delete input.path
+  }
+  return input
+}
+
+type ToolResultContent =
+  | string
+  | Array<
+      | { type: 'text'; text: string }
+      | { type: 'image'; source: { type: 'base64'; data: string; mediaType: string } }
+    >
+
+function convertToolOutput(output: unknown): ToolResultContent {
+  if (!Array.isArray(output)) {
+    if (typeof output === 'string') return output
+    return output == null ? '' : JSON.stringify(output)
+  }
+  const blocks: Array<
+    | { type: 'text'; text: string }
+    | { type: 'image'; source: { type: 'base64'; data: string; mediaType: string } }
+  > = []
+  for (const item of output) {
+    if (!isRecord(item)) {
+      blocks.push({ type: 'text', text: JSON.stringify(item) })
+      continue
+    }
+    if (item.type === 'text' && typeof item.text === 'string') {
+      blocks.push({ type: 'text', text: item.text })
+      continue
+    }
+    if (item.type === 'image_url' && isRecord(item.imageUrl)) {
+      const parsed = parseImageDataUrl(item.imageUrl.url)
+      if (parsed) {
+        blocks.push({ type: 'image', source: parsed })
+        continue
+      }
+    }
+    blocks.push({ type: 'text', text: `Unsupported Kimi tool output: ${JSON.stringify(item)}` })
+  }
+  return blocks
+}
+
+function parseImageDataUrl(
+  value: unknown,
+): { type: 'base64'; data: string; mediaType: string } | undefined {
+  if (typeof value !== 'string') return undefined
+  const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=\r\n]+)$/.exec(value)
+  if (!match) return undefined
+  return { type: 'base64', mediaType: match[1], data: match[2].replace(/[\r\n]/g, '') }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

@@ -92,7 +92,6 @@ const requiredInputs = [
   'node_modules/@opencode-ai/sdk/',
   'node_modules/@tencent-ai/agent-sdk/',
   'node_modules/@qwen-code/sdk/',
-  'node_modules/@botiverse/kimi-code-sdk/',
 ]
 
 function inspectMetafile(path) {
@@ -105,6 +104,8 @@ function inspectMetafile(path) {
     if (/\.(?:node|wasm)$/.test(input)) return true
     if (input.includes('node_modules/better-sqlite3/')) return true
     if (input.includes('node_modules/ccusage/')) return true
+    if (input.includes('node_modules/@botiverse/kimi-code-sdk/')) return true
+    if (input.includes('node_modules/@moonshot-ai/kimi-code/')) return true
     if (input.includes('claude-api-key-helper.mjs')) return true
     if (input.includes('@earendil-works/pi-coding-agent/')) return true
     if (/node_modules\/.*\/(?:cli|bin)(?:\/|\.(?:js|mjs|cjs)$)/.test(input)) {

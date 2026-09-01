@@ -15,6 +15,7 @@ function createDependencies(
       if (command.includes('codebuddy')) versions.set('codebuddy', '2.1.0')
       if (command.includes('ccusage')) versions.set('ccusage', '20.0.0')
       if (command.includes('claude.ai')) versions.set('claude', '2.1.0')
+      if (command.includes('code.kimi.com')) versions.set('kimi', '0.39.1')
       if (command.includes('nvm install 24')) {
         versions.set('node', 'v24.0.0')
         versions.set('npm', '11.0.0')
@@ -29,7 +30,7 @@ function createDependencies(
 
 async function waitForInstall(
   installer: ToolInstaller,
-  toolId: 'claude' | 'codebuddy',
+  toolId: 'claude' | 'codebuddy' | 'kimicode',
 ): Promise<void> {
   await vi.waitFor(() => expect(installer.getState(toolId).installing).toBe(false))
 }
@@ -147,6 +148,29 @@ describe('ToolInstaller', () => {
     await expect(installer.status('goose')).resolves.toMatchObject({ installable: false })
     expect(() => installer.install('goose')).toThrowError(
       expect.objectContaining({ code: 'ToolUnsupported' }),
+    )
+  })
+
+  it('installs Kimi with the official platform script and verifies the kimi command', async () => {
+    const posix = createDependencies()
+    const posixInstaller = new ToolInstaller(posix)
+    posixInstaller.install('kimicode')
+    await waitForInstall(posixInstaller, 'kimicode')
+    expect(posix.run).toHaveBeenCalledWith(
+      'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
+      expect.any(Object),
+      'kimicode install',
+    )
+    expect(posix.resolveVersion).toHaveBeenCalledWith('kimi', { PATH: '/usr/bin' })
+
+    const windows = createDependencies({ platform: 'win32' })
+    const windowsInstaller = new ToolInstaller(windows)
+    windowsInstaller.install('kimicode')
+    await waitForInstall(windowsInstaller, 'kimicode')
+    expect(windows.run).toHaveBeenCalledWith(
+      expect.stringContaining('https://code.kimi.com/kimi-code/install.ps1'),
+      expect.any(Object),
+      'kimicode install',
     )
   })
 })

@@ -145,8 +145,7 @@ export class RuntimeManager {
     return Object.entries(MANAGED_RUNTIME_MANIFEST).map(([type, info]) => {
       const isRegistered = registered.has(type)
       const version = versions.get(type)
-      const available =
-        info.included && isRegistered && (info.execution === 'embedded' || version !== undefined)
+      const available = info.included && isRegistered && version !== undefined
       return {
         type,
         name: info.name,
