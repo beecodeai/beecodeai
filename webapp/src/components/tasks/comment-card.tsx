@@ -43,15 +43,13 @@ function describeAgentChange(
 ): string {
   if (change.action === 'assign_role') {
     const role = change.role === 'executor' ? '执行者' : '审查者'
-    if ('fromAgentId' in change)
-      return `${role}：${getAgentName(change.fromAgentId)} → ${getAgentName(change.toAgentId)}`
-    return `${getAgentName(change.toAgentId)} 设为${role}`
+    return `${role} → ${getAgentName(change.toAgentId)}`
   }
   const name = getAgentName(change.agentId)
-  if (change.action === 'assign_agent') return `添加 ${name}`
-  if (change.action === 'pause_agent') return `停用 ${name}`
-  if (change.action === 'resume_agent') return `恢复 ${name}`
-  return `移除 ${name}`
+  if (change.action === 'assign_agent') return `分配了 Agent: ${name}`
+  if (change.action === 'pause_agent') return `${name} 已停用`
+  if (change.action === 'resume_agent') return `${name} 恢复`
+  return `移除了 Agent: ${name}`
 }
 
 interface CommentCardProps {
@@ -103,6 +101,9 @@ export const CommentCard = memo(function CommentCard({
     if (id === null) return '未分配'
     return agents.find((agent) => agent.id === id)?.name ?? `Agent ${id}`
   }
+  const agentChangesText = displayedChanges
+    .map((change) => describeAgentChange(change, getAgentName))
+    .join('；')
 
   // 跨任务标签：仅 agent 评论且 authorTaskId 不同于当前任务时才显示
   const showCrossTaskTag =
@@ -147,138 +148,149 @@ export const CommentCard = memo(function CommentCard({
   }, [comment.content, copy])
 
   return (
-    <div className={cn('flex flex-col w-full min-w-0', isHuman ? 'items-end' : 'items-start')}>
-      {/* 发送者名称 + 时间 + 状态图标 */}
-      <div className={cn('flex items-center gap-2 mb-1', isHuman && 'flex-row-reverse')}>
-        <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
-        {showCrossTaskTag && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              navigate(`/tasks/${comment.authorTaskId}`)
-            }}
-            className="text-[12px] text-blue-500 hover:text-blue-600 active:text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-full font-medium cursor-pointer transition-colors"
-          >
-            via{' '}
-            {formatTaskReference(
-              comment.authorTaskId!,
-              (() => {
-                const sourceTask = tasks[comment.authorTaskId!]
-                return sourceTask
-                  ? (
-                      repos.find((repo) => repo.id === sourceTask.repoId) ??
-                      historicalRepos[sourceTask.repoId]
-                    )?.name
-                  : null
-              })(),
-            )}
-          </button>
-        )}
-        <span className="text-[12px] text-slate-400">{formatDateTime(comment.createdAt)}</span>
-        {/* 发送状态图标（仅 human 评论，放在时间左边） */}
-        {isHuman && isPending && (
-          <Loader2 size={16} className="animate-spin text-slate-400 shrink-0" />
-        )}
-        {isHuman && isFailed && (
-          <button
-            type="button"
-            onClick={() => onRetry?.(comment)}
-            className="shrink-0 rounded-full hover:opacity-70 active:scale-90 transition-all"
-            title="发送失败，点击重试"
-          >
-            <CircleAlert size={16} className="text-red-500" />
-          </button>
-        )}
-      </div>
-
-      {displayedChanges.length > 0 && (
-        <div
-          className={cn(
-            'w-full rounded-xl border px-3 py-2 text-[14px] leading-5',
-            changesPending
-              ? 'border-amber-200 bg-amber-50 text-amber-800'
-              : 'border-blue-100 bg-blue-50 text-slate-700',
+    <div className="w-full min-w-0">
+      {agentChangesText && (
+        <div className="flex items-center justify-center gap-2 py-2">
+          <span className="text-[14px] text-slate-400 break-words">{agentChangesText}</span>
+          <span className="text-[12px] text-slate-300 shrink-0">
+            {formatDateTime(comment.createdAt)}
+          </span>
+          {!comment.content && changesPending && isPending && (
+            <Loader2 size={14} className="animate-spin text-slate-400 shrink-0" />
           )}
-        >
-          {changesPending && <div className="mb-0.5 text-[12px] font-medium">待发送</div>}
-          {displayedChanges.map((change) => (
-            <div key={JSON.stringify(change)}>{describeAgentChange(change, getAgentName)}</div>
-          ))}
+          {!comment.content && isFailed && (
+            <button
+              type="button"
+              onClick={() => onRetry?.(comment)}
+              className="shrink-0 rounded-full hover:opacity-70 active:scale-90 transition-all"
+              title="发送失败，点击重试"
+            >
+              <CircleAlert size={14} className="text-red-500" />
+            </button>
+          )}
         </div>
       )}
 
-      {/* 消息气泡；纯操作事件只显示上方成员变化摘要。 */}
       {comment.content && (
-        <div className="w-full min-w-0">
-          <div
-            className={cn(
-              'w-full rounded-2xl break-words overflow-hidden min-w-0',
-              isHuman
-                ? 'bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5'
-                : isSystem
-                  ? 'bg-slate-50 text-foreground border border-slate-200 px-4 py-2.5'
-                  : 'bg-white text-foreground rounded-tl-md',
-            )}
-          >
-            {/* 内容区域：Agent 长评论折叠时限制高度，展开后全高度页面滚动 */}
-            <div
-              ref={isAgent ? contentRef : undefined}
-              className={cn('relative', isAgent && 'px-4 py-2.5', isCollapsed && 'overflow-hidden')}
-              style={isCollapsed ? { maxHeight: LONG_COMMENT_MAX_HEIGHT } : undefined}
-            >
-              <MarkdownRenderer
-                content={comment.content}
-                className="text-[16px] leading-relaxed"
-                enableImagePreview={true}
-                onMentionClick={onMentionClick}
-                onPreviewRequest={onPreviewRequest}
-                pullRequestLinks={comment.pullRequestLinks}
-                pullRequestStates={pullRequestStates}
-                onPullRequestClick={onPullRequestClick}
-              />
-
-              {/* 渐变遮罩（仅 Agent 长评论折叠态） */}
-              {isCollapsed && (
-                <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-white to-transparent pointer-events-none" />
-              )}
-            </div>
-
-            {/* 展开/收起按钮（仅 Agent 长评论） */}
-            {isLong && isAgent && (
+        <div className={cn('flex flex-col w-full min-w-0', isHuman ? 'items-end' : 'items-start')}>
+          {/* 发送者名称 + 时间 + 状态图标 */}
+          <div className={cn('flex items-center gap-2 mb-1', isHuman && 'flex-row-reverse')}>
+            <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
+            {showCrossTaskTag && (
               <button
                 type="button"
-                onClick={handleExpandToggle}
-                className="w-full flex items-center justify-center gap-1 px-4 py-2 text-[13px] text-blue-500 hover:text-blue-600 active:text-blue-700 transition-colors border-t border-slate-100"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  navigate(`/tasks/${comment.authorTaskId}`)
+                }}
+                className="text-[12px] text-blue-500 hover:text-blue-600 active:text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-full font-medium cursor-pointer transition-colors"
               >
-                {expanded ? (
-                  <>
-                    <ChevronUp size={14} />
-                    <span>收起</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown size={14} />
-                    <span>展开全文</span>
-                  </>
+                via{' '}
+                {formatTaskReference(
+                  comment.authorTaskId!,
+                  (() => {
+                    const sourceTask = tasks[comment.authorTaskId!]
+                    return sourceTask
+                      ? (
+                          repos.find((repo) => repo.id === sourceTask.repoId) ??
+                          historicalRepos[sourceTask.repoId]
+                        )?.name
+                      : null
+                  })(),
                 )}
               </button>
             )}
-          </div>
-
-          {/* 复制按钮 — 始终显示（手机无 hover） */}
-          <button
-            type="button"
-            onClick={handleCopy}
-            className={cn(
-              'mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 active:scale-95 transition-all',
-              isHuman && 'self-end',
+            <span className="text-[12px] text-slate-400">{formatDateTime(comment.createdAt)}</span>
+            {/* 发送状态图标（仅 human 评论，放在时间左边） */}
+            {isHuman && isPending && (
+              <Loader2 size={16} className="animate-spin text-slate-400 shrink-0" />
             )}
-            title="复制评论"
-          >
-            {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
-            <span>{copied ? '已复制' : '复制'}</span>
-          </button>
+            {isHuman && isFailed && (
+              <button
+                type="button"
+                onClick={() => onRetry?.(comment)}
+                className="shrink-0 rounded-full hover:opacity-70 active:scale-90 transition-all"
+                title="发送失败，点击重试"
+              >
+                <CircleAlert size={16} className="text-red-500" />
+              </button>
+            )}
+          </div>
+          {/* 消息气泡 */}
+          <div className="w-full min-w-0">
+            <div
+              className={cn(
+                'w-full rounded-2xl break-words overflow-hidden min-w-0',
+                isHuman
+                  ? 'bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5'
+                  : isSystem
+                    ? 'bg-slate-50 text-foreground border border-slate-200 px-4 py-2.5'
+                    : 'bg-white text-foreground rounded-tl-md',
+              )}
+            >
+              {/* 内容区域：Agent 长评论折叠时限制高度，展开后全高度页面滚动 */}
+              <div
+                ref={isAgent ? contentRef : undefined}
+                className={cn(
+                  'relative',
+                  isAgent && 'px-4 py-2.5',
+                  isCollapsed && 'overflow-hidden',
+                )}
+                style={isCollapsed ? { maxHeight: LONG_COMMENT_MAX_HEIGHT } : undefined}
+              >
+                <MarkdownRenderer
+                  content={comment.content}
+                  className="text-[16px] leading-relaxed"
+                  enableImagePreview={true}
+                  onMentionClick={onMentionClick}
+                  onPreviewRequest={onPreviewRequest}
+                  pullRequestLinks={comment.pullRequestLinks}
+                  pullRequestStates={pullRequestStates}
+                  onPullRequestClick={onPullRequestClick}
+                />
+
+                {/* 渐变遮罩（仅 Agent 长评论折叠态） */}
+                {isCollapsed && (
+                  <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-white to-transparent pointer-events-none" />
+                )}
+              </div>
+
+              {/* 展开/收起按钮（仅 Agent 长评论） */}
+              {isLong && isAgent && (
+                <button
+                  type="button"
+                  onClick={handleExpandToggle}
+                  className="w-full flex items-center justify-center gap-1 px-4 py-2 text-[13px] text-blue-500 hover:text-blue-600 active:text-blue-700 transition-colors border-t border-slate-100"
+                >
+                  {expanded ? (
+                    <>
+                      <ChevronUp size={14} />
+                      <span>收起</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown size={14} />
+                      <span>展开全文</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* 复制按钮 — 始终显示（手机无 hover） */}
+            <button
+              type="button"
+              onClick={handleCopy}
+              className={cn(
+                'mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 active:scale-95 transition-all',
+                isHuman && 'self-end',
+              )}
+              title="复制评论"
+            >
+              {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
+              <span>{copied ? '已复制' : '复制'}</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

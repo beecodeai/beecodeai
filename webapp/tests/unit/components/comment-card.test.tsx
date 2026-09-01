@@ -143,8 +143,36 @@ describe('CommentCard', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('停用 Agent 1')).toBeInTheDocument()
+    const summary = screen.getByText('Agent 1 已停用')
+    expect(summary).toHaveClass('text-slate-400')
+    expect(screen.queryByText('Boss')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '复制' })).not.toBeInTheDocument()
+  })
+
+  it('带正文的成员操作复用紧凑系统摘要和原评论气泡样式', () => {
+    render(
+      <MemoryRouter>
+        <CommentCard
+          comment={{
+            ...humanComment,
+            agentChanges: [
+              {
+                action: 'assign_role',
+                role: 'executor',
+                fromAgentId: 1,
+                toAgentId: 2,
+              },
+            ],
+          }}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('执行者 → Agent 2')).toHaveClass('text-slate-400')
+    const bubble = findAncestorWithClass(screen.getByText('用户消息内容'), 'bg-primary/10')
+    expect(bubble).not.toBeNull()
+    expect(document.querySelector('.bg-blue-50')).toBeNull()
+    expect(document.querySelector('.bg-amber-50')).toBeNull()
   })
 
   // ---- 跨任务标签回归测试 ----
