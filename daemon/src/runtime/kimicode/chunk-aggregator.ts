@@ -5,7 +5,7 @@ import type { KimiSessionUpdate } from './client-connection'
 import { convertKimiPlan, convertKimiToolResult, convertKimiToolUse, toolName } from './converter'
 
 interface ReadyOutput {
-  message?: RuntimeMessage
+  messages?: RuntimeMessage[]
   raw: unknown
   rawContentType: 'aggregated_text' | 'delta_chunk' | 'durable_event'
 }
@@ -35,7 +35,7 @@ export class KimiChunkAggregator {
     if (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
       const content = update.content as Record<string, unknown> | undefined
       const text = content?.type === 'text' && typeof content.text === 'string' ? content.text : ''
-      this.ready.push({ message: undefined, raw: update, rawContentType: 'delta_chunk' })
+      this.ready.push({ raw: update, rawContentType: 'delta_chunk' })
       if (!text) return
       const nextKind = kind === 'agent_message_chunk' ? 'text' : 'thinking'
       if (nextKind === 'text') this.assistantTextSeen = true
@@ -53,10 +53,10 @@ export class KimiChunkAggregator {
     }
     const plan = convertKimiPlan(update)
     if (plan) {
-      this.ready.push({ message: plan, raw: update, rawContentType: 'durable_event' })
+      this.ready.push({ messages: [plan], raw: update, rawContentType: 'durable_event' })
       return
     }
-    this.ready.push({ message: undefined, raw: update, rawContentType: 'durable_event' })
+    this.ready.push({ raw: update, rawContentType: 'durable_event' })
   }
 
   takeReady(): FlushedKimiOutput[] {
@@ -74,12 +74,14 @@ export class KimiChunkAggregator {
     for (const [id, state] of this.tools) {
       if (!state.emitted || state.completed) continue
       this.ready.push({
-        message: {
-          type: 'tool_result',
-          tool_use_id: id,
-          content: 'Tool execution interrupted',
-          is_error: true,
-        },
+        messages: [
+          {
+            type: 'tool_result',
+            tool_use_id: id,
+            content: 'Tool execution interrupted',
+            is_error: true,
+          },
+        ],
         raw: { sessionUpdate: 'tool_call_update', toolCallId: id, status: 'cancelled' },
         rawContentType: 'durable_event',
       })
@@ -95,7 +97,7 @@ export class KimiChunkAggregator {
   private putToolUpdate(update: KimiSessionUpdate): void {
     const id = typeof update.toolCallId === 'string' ? update.toolCallId : undefined
     if (!id) {
-      this.ready.push({ message: undefined, raw: update, rawContentType: 'durable_event' })
+      this.ready.push({ raw: update, rawContentType: 'durable_event' })
       return
     }
     const existing = this.tools.get(id)
@@ -109,30 +111,33 @@ export class KimiChunkAggregator {
       state.name = discoveredName
     }
 
-    if (!state.emitted && isRecord(update.rawInput)) {
-      const toolUse = convertKimiToolUse(update, state.name)
-      if (toolUse) {
-        this.ready.push({ message: toolUse, raw: update, rawContentType: 'durable_event' })
-        state.emitted = true
-      }
-    }
-
     const terminal = update.status === 'completed' || update.status === 'failed'
     if (terminal) {
+      const messages: RuntimeMessage[] = []
       if (!state.emitted) {
-        const toolUse = convertKimiToolUse({ ...update, rawInput: {} }, state.name)
+        const toolUse = convertKimiToolUse(
+          isRecord(update.rawInput) ? update : { ...update, rawInput: {} },
+          state.name,
+        )
         if (toolUse) {
-          this.ready.push({ message: toolUse, raw: update, rawContentType: 'durable_event' })
+          messages.push(toolUse)
           state.emitted = true
         }
       }
       const result = convertKimiToolResult(update)
       if (result) {
-        this.ready.push({ message: result, raw: update, rawContentType: 'durable_event' })
+        messages.push(result)
         state.completed = true
       }
+      this.ready.push({ messages, raw: update, rawContentType: 'durable_event' })
+    } else if (!state.emitted && isRecord(update.rawInput)) {
+      const toolUse = convertKimiToolUse(update, state.name)
+      if (toolUse) {
+        this.ready.push({ messages: [toolUse], raw: update, rawContentType: 'durable_event' })
+        state.emitted = true
+      }
     } else if (!state.emitted) {
-      this.ready.push({ message: undefined, raw: update, rawContentType: 'durable_event' })
+      this.ready.push({ raw: update, rawContentType: 'durable_event' })
     }
     this.tools.set(id, state)
   }
@@ -146,7 +151,7 @@ export class KimiChunkAggregator {
     this.currentKind = null
     this.chunkCount = 0
     this.ready.push({
-      message: { type: kind, content: text },
+      messages: [{ type: kind, content: text }],
       raw: { type: 'aggregated_text', kind, chunkCount, reason },
       rawContentType: 'aggregated_text',
     })
@@ -156,7 +161,7 @@ export class KimiChunkAggregator {
 function toOutput(item: ReadyOutput): FlushedKimiOutput {
   return {
     raw: item.raw,
-    normalized: item.message ? [toSDKMessage(item.message)] : [],
+    normalized: item.messages?.map(toSDKMessage) ?? [],
     rawContentType: item.rawContentType,
   }
 }

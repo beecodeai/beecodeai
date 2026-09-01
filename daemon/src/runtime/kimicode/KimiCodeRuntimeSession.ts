@@ -206,10 +206,10 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
         if (this.activeTurn === activeTurn) this.activeTurn = null
       }
 
-      if (this.status === 'dead') {
+      if (this.status === 'dead' && !this.closeRequested) {
         const terminated = toSDKMessage({ type: 'terminated', reason: 'process_died' })
         yield { raw: terminated, normalized: [terminated], rawContentType: 'error' }
-        if (!this.closeRequested) throw new Error('Kimi ACP process terminated unexpectedly')
+        throw new Error('Kimi ACP process terminated unexpectedly')
       }
     } finally {
       this.proc.off('exit', onProcessEnd)

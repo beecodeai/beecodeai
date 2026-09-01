@@ -161,8 +161,16 @@ describe('KimiCodeRuntimeSession', () => {
 
   it('terminates the process directly because Kimi ACP has no session/close contract', async () => {
     const fixture = makeSession()
+    const outputs: RuntimeOutput[] = []
+    const consumer = (async () => {
+      for await (const output of fixture.session.messages()) outputs.push(output)
+    })()
     await fixture.session.close()
+    await consumer
     expect(fixture.proc.stdin.destroy).toHaveBeenCalledOnce()
     expect(fixture.proc.kill).toHaveBeenCalledWith('SIGTERM')
+    expect(outputs.flatMap((output) => output.normalized)).not.toContainEqual(
+      expect.objectContaining({ type: 'system', subtype: 'status', status: 'process_died' }),
+    )
   })
 })

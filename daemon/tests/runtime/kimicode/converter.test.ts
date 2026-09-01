@@ -122,7 +122,10 @@ describe('Kimi ACP conversion', () => {
       rawOutput: 'missing',
     })
 
-    const messages = normalized(aggregator)
+    const outputs = aggregator.takeReady()
+    const messages = outputs.flatMap((output) => output.normalized)
+    expect(outputs).toHaveLength(2)
+    expect(outputs[1]?.normalized).toHaveLength(2)
     expect(messages[0]).toMatchObject({
       message: { content: [{ type: 'tool_use', id: 'read-1', name: 'Read', input: {} }] },
     })
@@ -133,6 +136,24 @@ describe('Kimi ACP conversion', () => {
         ],
       },
     })
+  })
+
+  it('stores a terminal-only tool update once while projecting both tool messages', () => {
+    const aggregator = new KimiChunkAggregator()
+    const terminal = {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'bash-terminal',
+      title: 'Bash',
+      status: 'completed',
+      rawInput: { command: 'pwd' },
+      rawOutput: '/workspace',
+    }
+    aggregator.put(terminal)
+
+    const outputs = aggregator.takeReady()
+    expect(outputs).toHaveLength(1)
+    expect(outputs[0]?.raw).toBe(terminal)
+    expect(outputs[0]?.normalized).toHaveLength(2)
   })
 
   it('maps ReadMediaFile images to the existing base64 image block', () => {
