@@ -8,7 +8,6 @@ import android.content.IntentFilter;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
-import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 
 import com.getcapacitor.JSObject;
@@ -23,7 +22,7 @@ import java.util.Map;
 @CapacitorPlugin(name = "FileDownload")
 public class FileDownloadPlugin extends Plugin {
 
-    private final Map<Long, PluginCall> pendingCalls = new HashMap<>();
+    private final Map<Long, String> pendingDownloads = new HashMap<>();
     private BroadcastReceiver downloadCompleteReceiver;
 
     @Override
@@ -38,40 +37,7 @@ public class FileDownloadPlugin extends Plugin {
             public void onReceive(Context context, Intent intent) {
                 long downloadId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
                 if (downloadId == -1) return;
-
-                PluginCall call = pendingCalls.remove(downloadId);
-                if (call == null) return;
-
-                DownloadManager dm = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
-                DownloadManager.Query query = new DownloadManager.Query();
-                query.setFilterById(downloadId);
-                try (Cursor cursor = dm.query(query)) {
-                    if (cursor != null && cursor.moveToFirst()) {
-                        int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
-                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                            String localUri = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
-                            JSObject result = new JSObject();
-                            result.put("downloadId", downloadId);
-                            result.put("localUri", localUri);
-                            result.put("status", "success");
-                            call.resolve(result);
-
-                            // Open the downloaded file via content:// URI
-                            openDownloadedFile(dm, downloadId);
-                        } else {
-                            int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
-                            JSObject result = new JSObject();
-                            result.put("downloadId", downloadId);
-                            result.put("status", "failed");
-                            result.put("reason", reason);
-                            call.resolve(result);
-                        }
-                    } else {
-                        call.reject("Download not found");
-                    }
-                } catch (Exception e) {
-                    call.reject("Download query failed: " + e.getMessage());
-                }
+                handleDownloadStatus(context, downloadId);
             }
         };
 
@@ -83,37 +49,31 @@ public class FileDownloadPlugin extends Plugin {
         }
     }
 
-    private void openDownloadedFile(DownloadManager dm, long downloadId) {
-        try {
-            Uri uri = dm.getUriForDownloadedFile(downloadId);
-            // Use ContentResolver to get the actual MIME type for content:// URIs
-            String mimeType = getContext().getContentResolver().getType(uri);
-            if (mimeType == null) {
-                mimeType = getMimeTypeByExtension(uri.toString());
-            }
-            Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(uri, mimeType);
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            try {
-                getContext().startActivity(intent);
-            } catch (Exception e) {
-                // No app can handle this file type — show Toast as fallback
-                Toast.makeText(getContext(), "已下载到 Downloads 文件夹", Toast.LENGTH_LONG).show();
+    private void handleDownloadStatus(Context context, long downloadId) {
+        String filename = pendingDownloads.get(downloadId);
+        if (filename == null) return;
+
+        DownloadManager dm = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+        DownloadManager.Query query = new DownloadManager.Query();
+        query.setFilterById(downloadId);
+        try (Cursor cursor = dm.query(query)) {
+            if (cursor == null || !cursor.moveToFirst()) return;
+
+            int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                pendingDownloads.remove(downloadId);
+                Toast.makeText(
+                    getContext(),
+                    "已保存到 下载/" + filename,
+                    Toast.LENGTH_LONG
+                ).show();
+            } else if (status == DownloadManager.STATUS_FAILED) {
+                pendingDownloads.remove(downloadId);
+                Toast.makeText(getContext(), "下载失败：" + filename, Toast.LENGTH_LONG).show();
             }
         } catch (Exception e) {
-            android.util.Log.e("FileDownload", "Failed to get download URI: " + e.getMessage());
-            Toast.makeText(getContext(), "已下载到 Downloads 文件夹", Toast.LENGTH_LONG).show();
+            android.util.Log.e("FileDownload", "Download query failed: " + e.getMessage());
         }
-    }
-
-    /** Fallback: infer MIME type from file extension in URL string */
-    private String getMimeTypeByExtension(String fileName) {
-        String extension = MimeTypeMap.getFileExtensionFromUrl(fileName);
-        if (extension != null) {
-            String mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
-            if (mimeType != null) return mimeType;
-        }
-        return "application/octet-stream";
     }
 
     @PluginMethod
@@ -144,7 +104,10 @@ public class FileDownloadPlugin extends Plugin {
             DownloadManager dm = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
             long downloadId = dm.enqueue(request);
 
-            pendingCalls.put(downloadId, call);
+            pendingDownloads.put(downloadId, filename);
+            // A small local file can finish before ACTION_DOWNLOAD_COMPLETE reaches this plugin.
+            // Query once after registration so the completion message is not lost in that race.
+            handleDownloadStatus(getContext(), downloadId);
 
             JSObject result = new JSObject();
             result.put("downloadId", downloadId);
