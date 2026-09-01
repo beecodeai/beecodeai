@@ -637,6 +637,79 @@ describe('central business HTTP API', () => {
     })
   })
 
+
+  it('handles pure agent-op submissions: packed event response and no-op success', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent one',
+
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('agent/create', {
+      name: 'Fixture agent two',
+
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('repo/create', {
+      name: 'Fixture repo pure-ops',
+
+      repoType: 'git',
+      gitUrl: 'git@example/pure-ops.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Pure ops' })).body
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const eventsBefore = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 }))
+      .body as unknown as { items: Array<Record<string, unknown>> }
+
+    // 有效纯操作：响应即打包成员变化事件（含 type 与 changes），且不产生空评论
+    const first = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'pause_agent', agentId: 1 }],
+    })
+    expect(first.response.status).toBe(200)
+    expect(first.body).toMatchObject({
+      id: eventsBefore.items.length + 1,
+      taskId: task.id,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'pause_agent',
+          agentId: 1,
+          fromStatus: 'active',
+          toStatus: 'paused',
+        },
+      ],
+    })
+    // 纯成员事件响应不是评论，不携带 content 字段
+    expect(first.body).not.toHaveProperty('content')
+
+    // no-op 纯操作（目标已是该状态）：200 + 空对象响应，不写任何事件、任务状态不变
+    const noop = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'pause_agent', agentId: 1 }],
+    })
+    expect(noop.response.status).toBe(200)
+    expect(noop.body).toEqual({})
+    const eventsAfter = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 }))
+      .body as unknown as { items: Array<Record<string, unknown>> }
+    expect(eventsAfter.items).toHaveLength(eventsBefore.items.length + 1)
+    expect(eventsAfter.items.filter((event) => event.type === 'comment')).toHaveLength(0)
+    // pause 不改变职责：暂停的 Agent 仍是执行者/审查者
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: [],
+      pausedAgentIds: [1],
+      executorAgentId: 1,
+      reviewerAgentId: 1,
+    })
+  })
+
   it('packs explicit agentChanges and mention auto-assign into one agents_updated event', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {

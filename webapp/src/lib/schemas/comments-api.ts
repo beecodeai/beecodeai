@@ -13,21 +13,27 @@ export interface CommentResponse {
   workflowAction?: import('../task-workflow.js').WorkflowAction
   oldStage?: import('../task-workflow.js').WorkflowStage | string | null
   newStage?: import('../task-workflow.js').WorkflowStage | string | null
-  /** 纯成员指令发送：响应即本次提交产生的打包成员变化事件（无变化时整个响应为空对象） */
-  type?: 'agents_updated'
-  changes?: import('./task-events.js').AppliedTaskAgentChange[]
   /** 带正文的成员指令发送：同事务产生的成员变化事件，先于评论进入时间线 */
-  memberEvent?: {
-    id: number
-    taskId: number
-    repoId?: number
-    type: 'agents_updated'
-    authorId: number | null
-    authorType: 'agent' | 'human' | 'system'
-    createdAt: number
-    changes: import('./task-events.js').AppliedTaskAgentChange[]
-  }
+  memberEvent?: MemberEventResponse
 }
+
+/** 纯成员指令（空正文）且实际发生变化：响应即打包成员变化事件本体，非评论 */
+export interface MemberEventResponse {
+  id: number
+  repoId?: number
+  taskId: number
+  type: 'agents_updated'
+  authorId: number | null
+  authorType: 'agent' | 'human' | 'system'
+  createdAt: number
+  changes: import('./task-events.js').AppliedTaskAgentChange[]
+}
+
+/** comment/create 的三种响应形态：普通评论/流程动作、纯成员事件、纯成员指令 no-op */
+export type CreateCommentResponse =
+  | (CommentResponse & { memberEvent?: MemberEventResponse })
+  | MemberEventResponse
+  | Record<string, never>
 
 export interface CreateCommentParams {
   taskId: number

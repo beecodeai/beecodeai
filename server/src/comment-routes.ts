@@ -247,6 +247,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       // 纯成员指令（无正文、无流程动作）不产生空评论事件：成员变化卡即本次提交的全部内容
       const pureAgentChanges =
         !input.workflowAction && !input.content.trim() && input.agentChanges !== undefined
+      // 纯成员指令且无实际变化（no-op）时不写任何事件，eventId 保持 undefined
       const eventId = input.workflowAction
         ? await applyWorkflow(
             tx,
@@ -260,9 +261,11 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
               ? taskById.get(author.taskId)
               : undefined,
           )
-        : pureAgentChanges
-          ? (memberEventId ?? objectNotFound('taskEvent', 0))
-          : await recordTaskEvent(
+        : pureAgentChanges && memberEventId === undefined
+          ? undefined
+          : pureAgentChanges
+            ? memberEventId
+            : await recordTaskEvent(
               tx,
               {
                 taskId: input.taskId,
@@ -297,7 +300,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         }
       }
       return {
-        eventId,
+        // pureAgentChanges（eventId 可为 undefined）在响应构造处先行返回，0 不会被使用
+        eventId: eventId ?? 0,
         membershipChanged,
         wakeTaskIds: [...wakeTaskIds],
         pureAgentChanges,

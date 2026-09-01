@@ -98,53 +98,59 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
 
         // 3. 成功：设置 sending: false，调用 applyEvent 原位替换乐观事件
         set({ sending: false })
-        // 同事务产生的成员变化事件先于评论进入时间线，保证本地水位不越过它
-        if (response.memberEvent)
-          get().applyEvent({
-            id: response.memberEvent.id,
-            taskId: response.memberEvent.taskId,
-            type: 'agents_updated',
-            authorId: response.memberEvent.authorId,
-            authorType: response.memberEvent.authorType,
-            createdAt: response.memberEvent.createdAt,
-            changes: response.memberEvent.changes,
-          })
+        // 纯成员指令：响应即打包成员变化事件；空对象表示无实际变化
         if (pureAgentOps) {
-          // 纯成员指令：响应即打包成员变化事件；空对象表示无实际变化
-          if (response.type === 'agents_updated' && response.id)
+          // 响应合同：有变化时为成员事件本体，no-op 为空对象
+          const memberEventResponse =
+            response as import('@/lib/schemas/comments-api.js').MemberEventResponse
+          if (memberEventResponse.type === 'agents_updated') {
             get().applyEvent({
-              id: response.id,
-              taskId: response.taskId,
+              id: memberEventResponse.id,
+              taskId: memberEventResponse.taskId,
               type: 'agents_updated',
-              authorId: response.authorId,
-              authorType: response.authorType,
-              createdAt: response.createdAt,
-              changes: response.changes ?? [],
+              authorId: memberEventResponse.authorId,
+              authorType: memberEventResponse.authorType,
+              createdAt: memberEventResponse.createdAt,
+              changes: memberEventResponse.changes,
             })
+          }
           return { ok: true as const }
         }
+        // 纯成员指令分支已先行返回，此处 response 必为普通评论/流程动作形态
+        const commentResponse = response as import('@/lib/schemas/comments-api.js').CommentResponse
+        // 同事务产生的成员变化事件先于评论进入时间线，保证本地水位不越过它
+        if (commentResponse.memberEvent)
+          get().applyEvent({
+            id: commentResponse.memberEvent.id,
+            taskId: commentResponse.memberEvent.taskId,
+            type: 'agents_updated',
+            authorId: commentResponse.memberEvent.authorId,
+            authorType: commentResponse.memberEvent.authorType,
+            createdAt: commentResponse.memberEvent.createdAt,
+            changes: commentResponse.memberEvent.changes,
+          })
         get().applyEvent(
-          response.workflowAction
+          commentResponse.workflowAction
             ? {
-                id: response.id,
-                taskId: response.taskId,
+                id: commentResponse.id,
+                taskId: commentResponse.taskId,
                 type: 'workflow_action',
-                workflowAction: response.workflowAction,
-                authorId: response.authorId,
-                authorType: response.authorType,
-                createdAt: response.createdAt,
-                oldStage: response.oldStage as WorkflowActionEvent['oldStage'],
-                newStage: response.newStage as WorkflowActionEvent['newStage'],
-                content: response.content,
+                workflowAction: commentResponse.workflowAction,
+                authorId: commentResponse.authorId,
+                authorType: commentResponse.authorType,
+                createdAt: commentResponse.createdAt,
+                oldStage: commentResponse.oldStage as WorkflowActionEvent['oldStage'],
+                newStage: commentResponse.newStage as WorkflowActionEvent['newStage'],
+                content: commentResponse.content,
               }
             : {
-                id: response.id,
-                taskId: response.taskId,
+                id: commentResponse.id,
+                taskId: commentResponse.taskId,
                 type: 'comment',
-                authorId: response.authorId,
-                authorType: response.authorType,
-                createdAt: response.createdAt,
-                content: response.content,
+                authorId: commentResponse.authorId,
+                authorType: commentResponse.authorType,
+                createdAt: commentResponse.createdAt,
+                content: commentResponse.content,
               },
         )
         return { ok: true as const }

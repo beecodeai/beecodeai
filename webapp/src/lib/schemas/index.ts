@@ -245,6 +245,8 @@ export type {
 export type {
   CommentResponse,
   CreateCommentParams,
+  CreateCommentResponse,
+  MemberEventResponse,
 } from './comments-api'
 export type {
   AgentMemoryMaintainer,

@@ -4,7 +4,11 @@
  * POST /api/comment/{action}
  */
 
-import type { CommentResponse, CreateCommentParams } from '../../schemas/index.js'
+import type {
+  CommentResponse,
+  CreateCommentParams,
+  CreateCommentResponse,
+} from '../../schemas/index.js'
 import { extractAttachmentRefs } from '../attachment-refs.js'
 import type { HttpClient } from '../http-transport.js'
 
@@ -21,7 +25,7 @@ export class CommentModule {
       .then((response) => (response as { items: CommentResponse[] }).items)
   }
 
-  create(params: CreateCommentParams): Promise<CommentResponse> {
+  create(params: CreateCommentParams): Promise<CreateCommentResponse> {
     return this.#http.post('comment/create', {
       ...params,
       attachmentRefs: extractAttachmentRefs(params.content),
