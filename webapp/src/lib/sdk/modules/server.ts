@@ -2,21 +2,18 @@ import { z } from 'zod'
 import { BuildIdSchema } from '../../schemas/build-id'
 import type { HttpClient } from '../http-transport'
 
-const ServerHealthSchema = z
-  .object({
-    service: z.literal('beecodeai-server'),
-    ready: z.literal(true),
-    buildId: BuildIdSchema.optional(),
-    search: z
-      .object({
-        state: z.enum(['normal', 'degraded', 'rebuilding', 'unavailable']),
-        pendingDocuments: z.number().int().nonnegative(),
-        oldestPendingAt: z.number().int().nonnegative().nullable(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict()
+const ServerHealthSchema = z.object({
+  service: z.literal('beecodeai-server'),
+  ready: z.literal(true),
+  buildId: BuildIdSchema.optional(),
+  search: z
+    .object({
+      state: z.enum(['normal', 'degraded', 'rebuilding', 'unavailable']),
+      pendingDocuments: z.number().int().nonnegative(),
+      oldestPendingAt: z.number().int().nonnegative().nullable(),
+    })
+    .optional(),
+})
 export type ServerHealth = z.infer<typeof ServerHealthSchema>
 
 export class ServerModule {

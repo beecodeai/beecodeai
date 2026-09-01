@@ -6,6 +6,7 @@
  * - ContextUsageSection: Token 用量进度条
  */
 
+import { Check, Copy } from 'lucide-react'
 import {
   ContextUsageSection,
   GitStatusSection,
@@ -21,6 +22,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui'
+import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReference } from '@/lib/display-labels'
 import type { GitStatusResult } from '@/lib/schemas/agents-api'
 import type {
@@ -64,6 +66,7 @@ interface SessionInfoSheetProps {
 export function SessionInfoSheet({
   open,
   onClose,
+  sessionId,
   taskTitle,
   taskId,
   repoName,
@@ -87,6 +90,21 @@ export function SessionInfoSheet({
   gitInfo,
   gitStatusMessage,
 }: SessionInfoSheetProps) {
+  const { copy, copied } = useClipboard()
+  const sessionReference =
+    sessionId && taskId && agentId && computerId
+      ? formatSessionReference({
+          sessionId,
+          taskId,
+          taskTitle,
+          repoName,
+          agentId,
+          agentName,
+          computerId,
+          computerName,
+        })
+      : null
+
   return (
     <Drawer
       open={open}
@@ -103,11 +121,27 @@ export function SessionInfoSheet({
         </DrawerHeader>
 
         <div className="min-h-0 flex-1 overflow-auto px-4 pb-6">
+          {sessionReference && (
+            <div className="flex justify-end border-b border-border px-4 pb-2">
+              <button
+                type="button"
+                onClick={() => copy(sessionReference)}
+                className="inline-flex items-center gap-1 text-xs text-primary hover:text-primary/80 active:scale-95 transition-all"
+              >
+                {copied ? <Check size={12} /> : <Copy size={12} />}
+                {copied ? '已复制' : '复制会话引用'}
+              </button>
+            </div>
+          )}
+
           {/* Basic Info */}
           <div className="divide-y divide-border">
             {taskTitle && <InfoRow label="任务标题" value={taskTitle} multiline />}
             {taskId && <InfoRow label="任务" value={formatTaskReference(taskId, repoName)} />}
-            {agentId && <InfoRow label="Agent" value={agentName ?? '已删除 Agent'} />}
+            {sessionId && <InfoRow label="Session ID" value={String(sessionId)} />}
+            {agentId && (
+              <InfoRow label="Agent" value={formatIdentity(agentName ?? '已删除 Agent', agentId)} />
+            )}
             {taskStatus && <InfoRow label="任务状态" value={taskStatus} />}
             {desiredState && <InfoRow label="期望状态" value={desiredState} />}
             {desiredReason && <InfoRow label="期望原因" value={desiredReason} />}
@@ -117,7 +151,12 @@ export function SessionInfoSheet({
                 value={formatSessionLastKnownStatus(lastStatus, lastStatusAt ?? null)}
               />
             )}
-            {computerId && <InfoRow label="Computer" value={computerName ?? '未知 Computer'} />}
+            {computerId && (
+              <InfoRow
+                label="Computer"
+                value={formatIdentity(computerName ?? '未知 Computer', computerId)}
+              />
+            )}
             {reachability && <InfoRow label="可达性" value={reachability} />}
             {model && <InfoRow label="模型" value={model} />}
           </div>
@@ -130,6 +169,38 @@ export function SessionInfoSheet({
       </DrawerContent>
     </Drawer>
   )
+}
+
+function formatSessionReference({
+  sessionId,
+  taskId,
+  taskTitle,
+  repoName,
+  agentId,
+  agentName,
+  computerId,
+  computerName,
+}: {
+  sessionId: number
+  taskId: number
+  taskTitle?: string
+  repoName?: string | null
+  agentId: number
+  agentName?: string
+  computerId: number
+  computerName?: string
+}): string {
+  const taskLabel = taskTitle?.trim() || '未知任务'
+  return [
+    `任务：[${taskLabel}](mention://task/${taskId})（${formatTaskReference(taskId, repoName)}）`,
+    `Session ID：${sessionId}`,
+    `Agent：${formatIdentity(agentName ?? '已删除 Agent', agentId)}`,
+    `Computer：${formatIdentity(computerName ?? '未知 Computer', computerId)}`,
+  ].join('\n')
+}
+
+function formatIdentity(name: string, id: number): string {
+  return `${name}（ID：${id}）`
 }
 
 function InfoRow({

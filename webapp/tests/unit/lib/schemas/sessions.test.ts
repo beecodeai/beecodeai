@@ -59,7 +59,7 @@ describe('SessionRowSchema — canonical central projection', () => {
 })
 
 describe('SessionStatusSchema — transient Runtime facts', () => {
-  it('requires exact workdir only for an active Runtime', async () => {
+  it('validates known Runtime facts and strips additive response fields', async () => {
     const { SessionStatusSchema } = await import('@/lib/schemas/sessions.js')
     expect(
       SessionStatusSchema.parse({
@@ -67,6 +67,13 @@ describe('SessionStatusSchema — transient Runtime facts', () => {
         runtimePresent: true,
         lastStatus: 'idle',
         workdir: '/tmp/exact cwd',
+        checkpoint: {
+          runtimeType: 'claude',
+          runtimeSessionId: 'runtime-1',
+          lastConsumedEventId: 12,
+          taskId: 101,
+          agentId: 21,
+        },
       }),
     ).toEqual({
       sessionId: 11,
@@ -74,6 +81,23 @@ describe('SessionStatusSchema — transient Runtime facts', () => {
       lastStatus: 'idle',
       workdir: '/tmp/exact cwd',
     })
+    expect(
+      SessionStatusSchema.parse({
+        sessionId: 11,
+        runtimePresent: false,
+        lastStatus: 'ended',
+        checkpoint: null,
+        futureField: 'additive',
+      }),
+    ).toEqual({
+      sessionId: 11,
+      runtimePresent: false,
+      lastStatus: 'ended',
+    })
+  })
+
+  it('still rejects missing or invalid known Runtime facts', async () => {
+    const { SessionStatusSchema } = await import('@/lib/schemas/sessions.js')
     expect(
       SessionStatusSchema.safeParse({
         sessionId: 11,
@@ -85,8 +109,7 @@ describe('SessionStatusSchema — transient Runtime facts', () => {
       SessionStatusSchema.safeParse({
         sessionId: 11,
         runtimePresent: false,
-        lastStatus: 'ended',
-        workdir: '/tmp/stale',
+        lastStatus: 'turn_running',
       }).success,
     ).toBe(false)
   })

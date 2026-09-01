@@ -56,6 +56,28 @@ describe('Computer SDK HTTP contract', () => {
     })
   })
 
+  it('accepts and strips additive Server health fields at every response object level', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        service: 'beecodeai-server',
+        ready: true,
+        futureTopLevel: 'additive',
+        search: {
+          state: 'normal',
+          pendingDocuments: 0,
+          oldestPendingAt: null,
+          futureSearchField: 'additive',
+        },
+      }),
+    )
+    const client = createClient({ url: 'http://server.test:9630' })
+    await expect(client.server.health()).resolves.toEqual({
+      service: 'beecodeai-server',
+      ready: true,
+      search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
+    })
+  })
+
   it.each(['20260816051456-ABC35a4155d9', '20260230051456-6a335a4155d9', '1.0.0'])(
     'rejects non-canonical Server buildId %s',
     async (buildId) => {
@@ -209,6 +231,37 @@ describe('Computer SDK HTTP contract', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
     const client = createClient({ url: 'http://server.test:9630' })
     await expect(client.computer.status({ computerId: 31 })).rejects.toThrow()
+  })
+
+  it('accepts additive computer/status and runtimeInstall response fields', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ok: true,
+          computerId: 31,
+          instanceId: '11111111-1111-4111-8111-111111111111',
+          futureStatusField: 'additive',
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ installing: true, futureInstallField: 'additive' }))
+    const client = createClient({ url: 'http://server.test:9630' })
+
+    await expect(client.computer.status({ computerId: 31 })).resolves.toEqual({
+      ok: true,
+      computerId: 31,
+      instanceId: '11111111-1111-4111-8111-111111111111',
+    })
+    await expect(
+      client.computer.runtimeInstall({ computerId: 31, runtimeType: 'claude' }),
+    ).resolves.toEqual({ installing: true })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://server.test:9630/api/computer/runtimeInstall',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ computerId: 31, runtimeType: 'claude' }),
+      }),
+    )
   })
 
   it('strips daemonEndpoint from the Computer product object', async () => {

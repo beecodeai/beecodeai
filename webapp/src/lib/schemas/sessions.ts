@@ -38,23 +38,19 @@ export type SessionDesiredReason = SessionRow['desiredReason']
 export type SessionLastStatus = SessionRow['lastStatus']
 
 export const SessionStatusSchema = z.discriminatedUnion('runtimePresent', [
-  z
-    .object({
-      sessionId: z.number().int().positive().safe(),
-      runtimePresent: z.literal(true),
-      lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
-      workdir: z.string().min(1),
-    })
-    .strict(),
-  z
-    .object({
-      sessionId: z.number().int().positive().safe(),
-      runtimePresent: z.literal(false),
-      lastStatus: z.enum(['not_running', 'preparing', 'ended', 'failed']),
-      endedAt: z.number().optional(),
-      endedReason: z.string().optional(),
-    })
-    .strict(),
+  z.object({
+    sessionId: z.number().int().positive().safe(),
+    runtimePresent: z.literal(true),
+    lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
+    workdir: z.string().min(1),
+  }),
+  z.object({
+    sessionId: z.number().int().positive().safe(),
+    runtimePresent: z.literal(false),
+    lastStatus: z.enum(['not_running', 'preparing', 'ended', 'failed']),
+    endedAt: z.number().optional(),
+    endedReason: z.string().optional(),
+  }),
 ])
 export type SessionStatus = z.infer<typeof SessionStatusSchema>
 

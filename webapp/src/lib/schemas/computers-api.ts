@@ -28,14 +28,12 @@ export type InstallCommandResult = z.infer<typeof InstallCommandResultSchema>
 export const DeleteComputerResultSchema = z.object({ deleted: z.literal(true) })
 export type DeleteComputerResult = z.infer<typeof DeleteComputerResultSchema>
 
-export const ComputerStatusSchema = z
-  .object({
-    ok: z.literal(true),
-    computerId: z.number().int().positive().safe(),
-    instanceId: z.string().min(1),
-    buildId: BuildIdSchema.optional(),
-  })
-  .strict()
+export const ComputerStatusSchema = z.object({
+  ok: z.literal(true),
+  computerId: z.number().int().positive().safe(),
+  instanceId: z.string().min(1),
+  buildId: BuildIdSchema.optional(),
+})
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>
 
 export const ComputerResourceSchema = DaemonResourceSchema
