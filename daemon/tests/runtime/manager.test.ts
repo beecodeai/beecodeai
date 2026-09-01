@@ -111,7 +111,7 @@ describe('RuntimeManager', () => {
           registered: true,
           included: true,
           deliveryLevel: 'required',
-          execution: 'embedded',
+          execution: 'externalProduct',
           availability: 'available',
           version: '1.2.3',
         }),
