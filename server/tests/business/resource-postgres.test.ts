@@ -55,9 +55,17 @@ describe('resource routes on PostgreSQL', () => {
     const computerId = computer.computerId as number
     const provider = await rpc('modelProvider/create', {
       name: 'Resource provider',
-      env: { API_KEY: 'secret', EMPTY: '' },
+      apiKey: 'secret',
+      anthropicUrl: 'https://provider.example.test',
+      models: [{ id: 'model-a[1m]' }],
     })
-    expect(provider.env).toEqual({ API_KEY: 'secret', EMPTY: '' })
+    expect(provider).toMatchObject({
+      hasApiKey: true,
+      anthropicUrl: 'https://provider.example.test',
+      modelApis: ['anthropic.messages'],
+      models: [{ id: 'model-a[1m]' }],
+    })
+    expect(provider).not.toHaveProperty('apiKey')
 
     const credential = await rpc('credential/create', {
       name: 'Resource credential',
@@ -88,6 +96,8 @@ describe('resource routes on PostgreSQL', () => {
       name: 'Resource agent',
       computerId,
       providerId: provider.id,
+      modelId: 'model-a[1m]',
+      modelApi: 'anthropic.messages',
       runtimeType: 'claude',
     })
     expect(agent).toMatchObject({ computerId, providerId: provider.id, runtimeType: 'claude' })

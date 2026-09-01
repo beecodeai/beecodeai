@@ -48,11 +48,11 @@ export function registerRuntimeCommands(program: Command, services: CliCommandSe
     )
     .action(
       withErrorHandling(async (opts: { runtimeType: string }) => {
-        const result = await daemonApiCall('daemon/runtime/models', {
+        const result = await daemonApiCall('daemon/agent/modelOptions', {
           runtimeType: opts.runtimeType,
         })
         output(result, (data) => {
-          const d = data as Record<string, unknown>
+          const d = (data as { builtinModels: Record<string, unknown> }).builtinModels
           if (!d.supported) {
             write(`Runtime "${opts.runtimeType}" 不支持内置模型`)
             return

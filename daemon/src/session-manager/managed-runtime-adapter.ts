@@ -4,6 +4,7 @@ import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import type { AgentContext } from '../services/system-prompt'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
+import { resolveRuntimeModelConfig } from './resolved-model-config'
 import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
 import type { SessionMaterialization } from './session-prepare'
 
@@ -66,6 +67,7 @@ export interface OpenManagedRuntimeOptions {
     context: AgentContext
     providerEnv: Record<string, string>
     modelProviderId?: number
+    reasoningEffort?: string
     runtimeSessionId: string | undefined
     runtimeType: ManagedRuntimeType
     onScopeCleanup(sessionId: number): void
@@ -125,6 +127,7 @@ export async function openManagedRuntime(
   let worker: ManagedWorker | undefined
   let published = false
   try {
+    const modelConfig = resolveRuntimeModelConfig(options.materialization)
     const scope = await options.createScope(sessionId)
     throwIfAborted(options.signal)
     worker = await options.createWorker({
@@ -136,8 +139,9 @@ export async function openManagedRuntime(
       agentId: options.request.agentId,
       workdir: options.workdir,
       context: toAgentContext(options.materialization),
-      providerEnv: options.materialization.provider?.env ?? {},
-      modelProviderId: options.materialization.provider?.providerId,
+      providerEnv: modelConfig.providerEnv,
+      modelProviderId: modelConfig.modelProviderId,
+      reasoningEffort: modelConfig.reasoningEffort,
       runtimeSessionId: options.runtimeSessionId ?? undefined,
       runtimeType: options.materialization.context.agent.runtimeType,
       onScopeCleanup: options.unregisterScope,

@@ -1,20 +1,13 @@
-/**
- * Provider Edit Page — 编辑模型配置
- *
- * 表单页风格：Header + 表单区域 + 底部保存按钮 + 删除按钮。
- * ID 只读 + env key-value 编辑器（预设 key + 已有 env + 自定义） + 删除确认 Dialog。
- */
-
-import { Copy, Loader2, Trash2 } from 'lucide-react'
+import { Loader2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { EnvKvEditor, filterEmpty } from '@/components/env-kv-editor'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -23,21 +16,38 @@ import {
   DialogTitle,
   FormField,
   Input,
+  Textarea,
 } from '@/components/ui'
+import type { ProviderDetailResponse } from '@/lib/schemas/provider-api'
 import type { ProviderSelfTestResult } from '@/lib/sdk/modules/provider'
 import { getClient } from '@/services/agent-client'
-import { PROVIDER_PRESET_GROUPS, PROVIDER_PRESET_KEYS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 
+function parseModels(value: string): Array<{ id: string }> {
+  return [
+    ...new Set(
+      value
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  ].map((id) => ({ id }))
+}
+
 export function ProviderEdit() {
-  const { id: idParam } = useParams<{ id: string }>()
-  const id = parsePositiveIdParam(idParam)
+  const id = parsePositiveIdParam(useParams<{ id: string }>().id)
   const navigate = useNavigate()
-  const { providers, updateProvider, removeProvider, fetchProviders } = useProviderStore()
+  const { updateProvider, removeProvider } = useProviderStore()
+  const [detail, setDetail] = useState<ProviderDetailResponse | null>(null)
   const [name, setName] = useState('')
-  const [env, setEnv] = useState<Record<string, string>>({})
-  const [order, setOrder] = useState<string>('')
+  const [apiKey, setApiKey] = useState('')
+  const [anthropicUrl, setAnthropicUrl] = useState('')
+  const [openaiUrl, setOpenaiUrl] = useState('')
+  const [isSupportResponsesApi, setIsSupportResponsesApi] = useState(false)
+  const [modelsText, setModelsText] = useState('')
+  const [order, setOrder] = useState('')
+  const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -45,84 +55,67 @@ export function ProviderEdit() {
   const [error, setError] = useState('')
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
 
-  const provider = providers.find((p) => p.id === id)
-
   useEffect(() => {
-    if (providers.length === 0) {
-      fetchProviders()
+    if (!id) return setLoading(false)
+    const client = getClient()
+    if (!client) {
+      setError('未连接 Server')
+      return setLoading(false)
     }
-  }, [providers.length, fetchProviders])
-
-  useEffect(() => {
-    if (provider) {
-      setName(provider.name)
-      // 合并：已有 env ∪ 预设 key（确保预设 key 始终显示）
-      const merged = { ...provider.env }
-      for (const preset of PROVIDER_PRESET_KEYS) {
-        if (!(preset.key in merged)) {
-          merged[preset.key] = ''
-        }
-      }
-      setEnv(merged)
-      setOrder(provider.order != null ? String(provider.order) : '')
-    }
-  }, [provider])
-
-  if (!id) {
-    return (
-      <PageLayout>
-        <PageHeader title="编辑模型" backButton />
-        <div className="flex-1 flex items-center justify-center text-muted-foreground">
-          Provider ID 无效
-        </div>
-      </PageLayout>
-    )
-  }
-
-  if (!provider && providers.length > 0) {
-    return (
-      <PageLayout>
-        <PageHeader title="编辑模型" backButton />
-        <div className="flex-1 flex items-center justify-center text-muted-foreground">
-          模型配置不存在
-        </div>
-      </PageLayout>
-    )
-  }
+    void client.modelProvider
+      .get({ id })
+      .then((provider) => {
+        setDetail(provider)
+        setName(provider.name)
+        setAnthropicUrl(provider.anthropicUrl ?? '')
+        setOpenaiUrl(provider.openaiUrl ?? '')
+        setIsSupportResponsesApi(provider.isSupportResponsesApi)
+        setModelsText(provider.models.map((model) => model.id).join('\n'))
+        setOrder(provider.order === null ? '' : String(provider.order))
+      })
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '加载失败'))
+      .finally(() => setLoading(false))
+  }, [id])
 
   async function handleSave() {
     if (!id) return
-    setError('')
+    if (!name.trim()) return setError('请输入名称')
+    if (!anthropicUrl.trim() && !openaiUrl.trim()) return setError('请至少填写一个 API 地址')
     setSaving(true)
+    setError('')
     try {
-      const orderValue = order.trim() ? Number(order) : null
-      await updateProvider(id, { name: name.trim(), env: filterEmpty(env), order: orderValue })
-      toast.success('模型配置已更新')
+      await updateProvider(id, {
+        name: name.trim(),
+        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        anthropicUrl: anthropicUrl.trim() || null,
+        openaiUrl: openaiUrl.trim() || null,
+        isSupportResponsesApi: openaiUrl.trim() ? isSupportResponsesApi : false,
+        models: parseModels(modelsText),
+        order: order.trim() ? Number(order) : null,
+      })
+      toast.success('模型供应商已更新')
       navigate(-1)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '更新失败')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '更新失败')
     } finally {
       setSaving(false)
     }
   }
 
   async function handleSelfTest() {
-    setError('')
+    if (!id) return
     setTesting(true)
+    setError('')
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const result = await client.modelProvider.selfTest({
-        env: filterEmpty(env),
-      })
+      const result = await client.modelProvider.selfTest({ id })
       setTestResults(result.results)
-      if (result.results.every((item) => item.status === 'success')) {
-        toast.success('模型自检通过')
-      } else {
-        toast.error('模型自检未全部通过')
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '自检失败')
+      result.results.every((item) => item.status !== 'failed')
+        ? toast.success('模型自检通过')
+        : toast.error('模型自检未全部通过')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '自检失败')
     } finally {
       setTesting(false)
     }
@@ -133,92 +126,115 @@ export function ProviderEdit() {
     setDeleting(true)
     try {
       await removeProvider(id)
-      toast.success('模型配置已删除')
-      setDeleteDialogOpen(false)
+      toast.success('模型供应商已删除')
       navigate('/models', { replace: true })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '删除失败')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '删除失败')
       setDeleting(false)
     }
   }
 
+  if (loading)
+    return (
+      <PageLayout>
+        <PageHeader title="编辑模型供应商" backButton />
+        <div className="flex flex-1 items-center justify-center text-muted-foreground">
+          加载中...
+        </div>
+      </PageLayout>
+    )
+  if (!id || (!detail && error))
+    return (
+      <PageLayout>
+        <PageHeader title="编辑模型供应商" backButton />
+        <div className="flex flex-1 items-center justify-center px-6 text-center text-muted-foreground">
+          {error || 'Provider ID 无效'}
+        </div>
+      </PageLayout>
+    )
+
   return (
     <PageLayout>
-      <PageHeader
-        title={`编辑 ${provider?.name ?? '模型配置'}`}
-        backButton
-        rightAction={
-          <Button variant="ghost" size="sm" onClick={() => navigate(`/models/create?from=${id}`)}>
-            <Copy size={16} className="mr-1" />
-            创建副本
-          </Button>
-        }
-      />
-
-      {/* Form */}
+      <PageHeader title={`编辑 ${detail?.name ?? '模型供应商'}`} backButton />
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
           <FormField label="名称" required>
             <Input value={name} onChange={(event) => setName(event.target.value)} />
           </FormField>
-
-          <FormField label="ID">
-            <div className="py-2.5 text-[17px] text-foreground">{id}</div>
-            <p className="text-xs text-muted-foreground">Provider ID 不可修改</p>
+          <FormField label="API Key">
+            <Input
+              type="password"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder={detail?.hasApiKey ? '留空表示不修改' : '请输入 API Key'}
+              autoComplete="new-password"
+            />
           </FormField>
-
+          <FormField label="Anthropic API 地址">
+            <Input
+              value={anthropicUrl}
+              onChange={(event) => setAnthropicUrl(event.target.value)}
+              autoCapitalize="none"
+            />
+          </FormField>
+          <FormField label="OpenAI 兼容 API 地址">
+            <Input
+              value={openaiUrl}
+              onChange={(event) => setOpenaiUrl(event.target.value)}
+              autoCapitalize="none"
+            />
+          </FormField>
+          <FormField label="Responses API">
+            <label
+              htmlFor="provider-responses-api"
+              className="flex items-center gap-3 py-2 text-sm"
+            >
+              <Checkbox
+                id="provider-responses-api"
+                checked={isSupportResponsesApi}
+                onCheckedChange={(checked) => setIsSupportResponsesApi(checked === true)}
+                disabled={!openaiUrl.trim()}
+              />
+              支持 OpenAI Responses API
+            </label>
+          </FormField>
+          <FormField label="模型 ID">
+            <Textarea
+              value={modelsText}
+              onChange={(event) => setModelsText(event.target.value)}
+              placeholder="每行一个；留空使用默认模型"
+              autoCapitalize="none"
+            />
+            <p className="text-xs text-muted-foreground">上下文窗口可写在模型 ID 后，如 [1m]。</p>
+          </FormField>
           <FormField label="排序">
             <Input
               type="number"
               step="1"
               value={order}
-              onChange={(e) => setOrder(e.target.value)}
+              onChange={(event) => setOrder(event.target.value)}
               placeholder="留空则使用默认排序"
-              disabled={saving || deleting || testing}
             />
-            <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
           </FormField>
         </div>
-
-        {/* 环境变量区：按 AI 协议分组，作为页面视觉重点 */}
-        <section className="mt-6">
-          <div className="px-4 mb-2 flex items-baseline gap-2">
-            <h2 className="text-[13px] font-semibold text-foreground">环境变量</h2>
-            <span className="text-xs text-muted-foreground">配置 AI 协议与凭证</span>
-          </div>
-          <EnvKvEditor
-            value={env}
-            onChange={setEnv}
-            disabled={saving || deleting || testing}
-            presetGroups={PROVIDER_PRESET_GROUPS}
-          />
-        </section>
       </div>
-
       <PageFooter>
         {error && (
-          <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-destructive/10 text-destructive text-sm mb-3">
-            <span className="shrink-0 mt-0.5">⚠</span>
-            <span>{error}</span>
+          <div className="mb-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+            {error}
           </div>
         )}
         {testResults.length > 0 && (
           <div className="mb-3 space-y-2">
             {testResults.map((result) => (
               <div key={result.protocol} className="rounded-lg bg-muted px-3 py-2 text-sm">
-                <div className="font-medium">
-                  {result.protocol === 'anthropic' ? 'Anthropic 协议' : 'OpenAI 协议'}：
-                  {result.status === 'success'
-                    ? '通过'
-                    : result.status === 'skipped'
-                      ? '未执行'
-                      : '失败'}
-                  {' · '}
-                  {result.latencyMs}ms
-                </div>
-                <p className="mt-1 text-muted-foreground break-words">
-                  {result.reply ?? result.error?.message}
-                </p>
+                {result.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI'}：
+                {result.status === 'success'
+                  ? '通过'
+                  : result.status === 'skipped'
+                    ? '未执行'
+                    : '失败'}{' '}
+                · {result.latencyMs}ms
               </div>
             ))}
           </div>
@@ -230,52 +246,45 @@ export function ProviderEdit() {
           onClick={handleSelfTest}
           disabled={saving || deleting || testing}
         >
-          {testing && <Loader2 size={16} className="animate-spin mr-1.5" />}
-          自检
+          {testing && <Loader2 size={16} className="mr-1.5 animate-spin" />}自检
         </Button>
         <Button
-          variant="primary"
           size="lg"
-          className="w-full mt-2"
+          className="mt-2 w-full"
           onClick={handleSave}
           disabled={saving || deleting || testing}
         >
-          {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
-          保存
+          {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}保存
         </Button>
         <Button
           variant="ghost"
           size="lg"
-          className="w-full mt-2 text-destructive hover:text-destructive"
+          className="mt-2 w-full text-destructive hover:text-destructive"
           onClick={() => setDeleteDialogOpen(true)}
           disabled={saving || deleting || testing}
         >
           <Trash2 size={16} className="mr-1.5" />
-          删除模型配置
+          删除模型供应商
         </Button>
       </PageFooter>
-
-      {/* Delete confirmation dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>确认删除</DialogTitle>
             <DialogDescription>
-              确定要删除模型配置 &quot;{id}&quot; 吗？引用此配置的 Agent 将无法正常工作。
+              确定要删除模型供应商“{detail?.name}”吗？正在使用它的 Agent 会阻止删除。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setDeleteDialogOpen(false)} disabled={deleting}>
+            <Button variant="ghost" onClick={() => setDeleteDialogOpen(false)}>
               取消
             </Button>
             <Button
-              variant="primary"
               className="bg-destructive hover:bg-destructive/90"
               onClick={handleDelete}
               disabled={deleting}
             >
-              {deleting && <Loader2 size={16} className="animate-spin mr-1.5" />}
-              删除
+              {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}删除
             </Button>
           </DialogFooter>
         </DialogContent>

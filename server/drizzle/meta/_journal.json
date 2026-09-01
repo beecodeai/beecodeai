@@ -99,6 +99,13 @@
       "when": 1788196233050,
       "tag": "0013_repo-soft-delete",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1788279411226,
+      "tag": "0014_model-provider-config",
+      "breakpoints": true
     }
   ]
 }

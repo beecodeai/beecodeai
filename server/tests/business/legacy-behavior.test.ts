@@ -61,15 +61,22 @@ async function createGitRepo(name = 'Repo', extra: Record<string, unknown> = {})
 }
 
 describe('legacy center API behavior', () => {
-  it('returns complete provider list rows and trims provider env values on create/update', async () => {
+  it('returns provider model choices while keeping the API key out of list responses', async () => {
     const created = await rpc('modelProvider/create', {
       name: 'Fixture provider provider',
-
-      env: { API_KEY: '  secret  ', ' KEY ': ' value ' },
+      apiKey: '  secret  ',
+      openaiUrl: 'https://provider.example.test/v1',
+      isSupportResponsesApi: true,
+      models: [{ id: ' model-a[1m] ' }, { id: 'model-a[1m]' }],
       order: 2,
     })
     expect(created.response.status).toBe(200)
-    expect(created.body.env).toEqual({ API_KEY: 'secret', ' KEY ': 'value' })
+    expect(created.body).toMatchObject({
+      hasApiKey: true,
+      models: [{ id: 'model-a[1m]' }],
+      modelApis: ['openai.chat', 'openai.responses'],
+    })
+    expect(created.body).not.toHaveProperty('apiKey')
 
     const list = await rpc('modelProvider/list')
     expect(list.body).toEqual({
@@ -77,7 +84,8 @@ describe('legacy center API behavior', () => {
         {
           id: 1,
           name: 'Fixture provider provider',
-          env: { API_KEY: 'secret', ' KEY ': 'value' },
+          modelApis: ['openai.chat', 'openai.responses'],
+          models: [{ id: 'model-a[1m]' }],
           order: 2,
           createdAt: expect.any(Number),
           updatedAt: expect.any(Number),
@@ -87,9 +95,11 @@ describe('legacy center API behavior', () => {
 
     const updated = await rpc('modelProvider/update', {
       id: 1,
-      env: { API_KEY: ' next ' },
+      apiKey: ' next ',
+      models: [{ id: 'model-b' }],
     })
-    expect(updated.body.env).toEqual({ API_KEY: 'next' })
+    expect(updated.body).toMatchObject({ hasApiKey: true, models: [{ id: 'model-b' }] })
+    expect(updated.body).not.toHaveProperty('apiKey')
   })
 
   it('uses legacy Credential Summary/Detail shapes and createdAt-desc ordering', async () => {

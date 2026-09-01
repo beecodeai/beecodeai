@@ -9,7 +9,8 @@ import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input } from '@/components/ui'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
-import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-api'
+import type { ModelApi } from '@/lib/schemas/provider-api'
+import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
 import { isSdkError } from '@/lib/sdk/errors'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
@@ -56,12 +57,16 @@ export function AgentCreate() {
   const [modelValue, setModelValue] = useState<ModelSelectValue>({
     type: 'provider',
     providerId: null,
+    modelId: null,
     builtinModel: '',
   })
 
-  // 内置模型相关状态
-  const [builtinModelsInfo, setBuiltinModelsInfo] = useState<RuntimeListModelsResponse | null>(null)
+  const [modelOptions, setModelOptions] = useState<AgentModelOptions | null>(null)
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
+  const [modelApi, setModelApi] = useState<ModelApi | null>(null)
+  const [reasoningEffort, setReasoningEffort] = useState<string | null>(null)
+  const [showModelApiPicker, setShowModelApiPicker] = useState(false)
+  const [showReasoningPicker, setShowReasoningPicker] = useState(false)
 
   useEffect(() => {
     if (computers.length === 0) void fetchComputers()
@@ -77,11 +82,13 @@ export function AgentCreate() {
     setRuntimeInfos([])
     setRuntimeType('')
     setRuntimeError('')
-    setBuiltinModelsInfo(null)
+    setModelOptions(null)
+    setModelApi(null)
+    setReasoningEffort(null)
     setLoadingBuiltinModels(false)
     setModelValue((current) =>
       current.type === 'builtin'
-        ? { type: 'provider', providerId: null, builtinModel: '' }
+        ? { type: 'provider', providerId: null, modelId: null, builtinModel: '' }
         : current,
     )
     setLoadingRuntimes(true)
@@ -103,18 +110,19 @@ export function AgentCreate() {
 
   const fetchBuiltinModels = useCallback(async (targetComputerId: number, rt: string) => {
     const generation = ++modelRequestGeneration.current
-    setBuiltinModelsInfo(null)
+    setModelOptions(null)
     setRuntimeError('')
     setLoadingBuiltinModels(true)
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const info = await client.runtime.listModels({
+      const info = await client.agent.modelOptions({
         computerId: targetComputerId,
         runtimeType: rt,
       })
       if (generation !== modelRequestGeneration.current) return
-      setBuiltinModelsInfo(info)
+      setModelOptions(info)
+      setReasoningEffort(info.reasoningEfforts[0] ?? null)
     } catch (cause) {
       if (generation !== modelRequestGeneration.current) return
       setRuntimeError(getRuntimeErrorMessage(cause))
@@ -132,7 +140,7 @@ export function AgentCreate() {
     setRuntimeType(rt)
     setModelValue((current) =>
       current.type === 'builtin'
-        ? { type: 'provider', providerId: null, builtinModel: '' }
+        ? { type: 'provider', providerId: null, modelId: null, builtinModel: '' }
         : current,
     )
     if (computerId !== null) void fetchBuiltinModels(computerId, rt)
@@ -140,7 +148,25 @@ export function AgentCreate() {
 
   function handleModelChange(v: ModelSelectValue) {
     setModelValue(v)
+    if (v.type === 'builtin') {
+      setModelApi(null)
+      return
+    }
+    const provider = providers.find((item) => item.id === v.providerId)
+    setModelApi(modelOptions?.modelApis.find((api) => provider?.modelApis.includes(api)) ?? null)
   }
+
+  const compatibleProviders = providers.filter((provider) =>
+    provider.modelApis.some((api) => modelOptions?.modelApis.includes(api)),
+  )
+  const availableModelApis =
+    modelValue.type === 'provider'
+      ? (modelOptions?.modelApis.filter((api) =>
+          providers
+            .find((provider) => provider.id === modelValue.providerId)
+            ?.modelApis.includes(api),
+        ) ?? [])
+      : []
 
   const normalizedName = name.trim()
   const nameDuplicate = agents.some(
@@ -166,6 +192,9 @@ export function AgentCreate() {
         providerId:
           modelValue.type === 'provider' ? (modelValue.providerId ?? undefined) : undefined,
         builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
+        modelId: modelValue.type === 'provider' ? modelValue.modelId : null,
+        modelApi: modelValue.type === 'provider' ? modelApi : null,
+        reasoningEffort,
         runtimeType,
       })
       toast.success('Agent 已创建')
@@ -182,7 +211,7 @@ export function AgentCreate() {
     normalizedName.length > 0 &&
     !nameDuplicate &&
     !!runtimeType &&
-    (modelValue.type === 'provider' ? modelValue.providerId !== null : true) &&
+    (modelValue.type === 'provider' ? modelValue.providerId !== null && modelApi !== null : true) &&
     !saving
 
   return (
@@ -254,10 +283,44 @@ export function AgentCreate() {
             <ModelSelectField
               value={modelValue}
               onChange={handleModelChange}
-              providers={providers}
-              builtinModels={builtinModelsInfo}
+              providers={compatibleProviders}
+              builtinModels={modelOptions?.builtinModels ?? null}
               loading={loadingBuiltinModels}
             />
+          </FormField>
+          <FormField label="接口协议" required>
+            <button
+              type="button"
+              className="flex w-full items-center justify-between py-2.5 text-sm"
+              disabled={modelValue.type === 'builtin' || availableModelApis.length <= 1}
+              onClick={() => setShowModelApiPicker(true)}
+            >
+              <span>
+                {modelValue.type === 'builtin'
+                  ? 'Runtime 内置'
+                  : modelApi
+                    ? (
+                        {
+                          'anthropic.messages': 'Anthropic Messages',
+                          'openai.chat': 'OpenAI 兼容',
+                          'openai.responses': 'OpenAI Responses',
+                        } as const
+                      )[modelApi]
+                    : '选择接口协议'}
+              </span>
+              <span aria-hidden="true">›</span>
+            </button>
+          </FormField>
+          <FormField label="推理强度">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between py-2.5 text-sm"
+              onClick={() => setShowReasoningPicker(true)}
+              disabled={!modelOptions}
+            >
+              <span>{reasoningEffort ?? '默认'}</span>
+              <span aria-hidden="true">›</span>
+            </button>
           </FormField>
         </div>
       </div>
@@ -275,6 +338,36 @@ export function AgentCreate() {
         </Button>
       </PageFooter>
 
+      <PickerModal
+        visible={showModelApiPicker}
+        title="选择接口协议"
+        items={availableModelApis.map((api) => ({
+          id: api,
+          label: (
+            {
+              'anthropic.messages': 'Anthropic Messages',
+              'openai.chat': 'OpenAI 兼容',
+              'openai.responses': 'OpenAI Responses',
+            } as const
+          )[api],
+        }))}
+        selectedId={modelApi}
+        onSelect={(item) => {
+          if (typeof item.id === 'string') setModelApi(item.id as ModelApi)
+        }}
+        onClose={() => setShowModelApiPicker(false)}
+      />
+      <PickerModal
+        visible={showReasoningPicker}
+        title="选择推理强度"
+        items={(modelOptions?.reasoningEfforts ?? [null]).map((effort) => ({
+          id: effort ?? 'default',
+          label: effort ?? '默认',
+        }))}
+        selectedId={reasoningEffort ?? 'default'}
+        onSelect={(item) => setReasoningEffort(item.id === 'default' ? null : String(item.id))}
+        onClose={() => setShowReasoningPicker(false)}
+      />
       <PickerModal
         visible={showComputerPicker}
         title="选择 Computer"

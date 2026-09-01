@@ -110,13 +110,17 @@ describe('resolveCodeBuddyEnv', () => {
     ).toThrow(/CODEBUDDY_BASE_URL.*OPENAI_BASE_URL/)
   })
 
-  it('throws when no model', () => {
-    expect(() =>
+  it('uses the Runtime default model when no model is configured', () => {
+    expect(
       resolveCodeBuddyEnv({
         CODEBUDDY_API_KEY: 'cb-key',
         CODEBUDDY_BASE_URL: 'https://api.example.com/v1',
       }),
-    ).toThrow(/CODEBUDDY_MODEL.*OPENAI_MODEL/)
+    ).toEqual({
+      apiKey: 'cb-key',
+      baseUrl: 'https://api.example.com/v1',
+      cleanModel: '',
+    })
   })
 
   // ─── Anthropic-only provider → 报类型不匹配 ───────────────────────────

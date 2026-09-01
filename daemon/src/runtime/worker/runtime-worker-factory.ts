@@ -38,6 +38,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   context: AgentContext | undefined
   providerEnv: Record<string, string>
   modelProviderId?: number
+  reasoningEffort?: string
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: number): void
   runtimeType: ManagedRuntimeType

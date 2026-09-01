@@ -1,12 +1,21 @@
 import type { APIResponse } from '@playwright/test'
 import { anchorComputer, expect, expectMutation, rpc, runPrefix, serverUrl, test } from './fixtures'
 
+function required(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`Missing acceptance configuration: ${name}`)
+  return value
+}
+
 interface AgentWireBody {
   id: number
   computerId: number
   name: string
   providerId: number | null
-  builtinModel: string | null
+  builtinModel: string
+  modelId: string | null
+  modelApi: 'anthropic.messages' | 'openai.chat' | 'openai.responses' | null
+  reasoningEffort: string | null
   description: string
   runtimeType: string
   order: number | null
@@ -30,6 +39,9 @@ async function expectAgentResponse(
   expect(body).toEqual({
     ...expected,
     builtinModel: '',
+    modelId: null,
+    modelApi: 'anthropic.messages',
+    reasoningEffort: null,
     runtimeType: 'claude',
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),
@@ -45,6 +57,9 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const name = `${runPrefix} Agent`
   const provider = await rpc<{ id: number }>(request, 'modelProvider/create', {
     name: `${runPrefix} Agent Provider`,
+    apiKey: required('ACCEPTANCE_ANTHROPIC_API_KEY'),
+    anthropicUrl: required('ACCEPTANCE_ANTHROPIC_BASE_URL'),
+    models: [{ id: required('ACCEPTANCE_ANTHROPIC_MODEL') }],
     order: 23,
   })
   const providerId = provider.id
@@ -78,19 +93,22 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   await page.getByPlaceholder('例如：代码助手').fill(name)
   await page.getByPlaceholder('可选，Agent 的描述信息').fill(initialDescription)
   await page.getByRole('button', { name: '选择 Runtime' }).click()
-  const listModelsPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/runtime/listModels`,
+  const modelOptionsPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
   )
   await page.getByText('Claude Code', { exact: true }).click()
-  const listModelsResponse = await listModelsPromise
-  expect(listModelsResponse.status()).toBe(200)
-  expect(listModelsResponse.request().postDataJSON()).toEqual({
+  const modelOptionsResponse = await modelOptionsPromise
+  expect(modelOptionsResponse.status()).toBe(200)
+  expect(modelOptionsResponse.request().postDataJSON()).toEqual({
     computerId: computer.id,
     runtimeType: 'claude',
   })
 
   await page.getByRole('button', { name: '选择模型' }).click()
-  await page.getByRole('button', { name: new RegExp(`#${providerId}`) }).click()
+  await page
+    .getByRole('button', { name: new RegExp(`${runPrefix} Agent Provider`) })
+    .first()
+    .click()
 
   const createResponse = await expectMutation(page, 'agent/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
@@ -100,6 +118,9 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     computerId: computer.id,
     providerId,
     builtinModel: '',
+    modelId: null,
+    modelApi: 'anthropic.messages',
+    reasoningEffort: null,
     description: initialDescription,
     runtimeType: 'claude',
   })
@@ -147,6 +168,10 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     id,
     name,
     providerId,
+    builtinModel: '',
+    modelId: null,
+    modelApi: 'anthropic.messages',
+    reasoningEffort: null,
     description: updatedDescription,
     order: 4,
   })
@@ -211,10 +236,10 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
             url: runtimeInfoResponse.url(),
             httpStatus: runtimeInfoResponse.status(),
           },
-          runtimeListModels: {
-            url: listModelsResponse.url(),
-            httpStatus: listModelsResponse.status(),
-            request: listModelsResponse.request().postDataJSON(),
+          agentModelOptions: {
+            url: modelOptionsResponse.url(),
+            httpStatus: modelOptionsResponse.status(),
+            request: modelOptionsResponse.request().postDataJSON(),
           },
           create: {
             url: createResponse.url(),

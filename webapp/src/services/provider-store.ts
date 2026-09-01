@@ -5,7 +5,12 @@
  * 通过 SDK client.modelProvider.* 读写，启动时调用 fetchProviders() 同步。
  */
 import { create } from 'zustand'
-import type { ProviderResponse } from '@/lib/schemas/provider-api.js'
+import type {
+  CreateProviderParams,
+  ModelApi,
+  ProviderResponse,
+  UpdateProviderParams,
+} from '@/lib/schemas/provider-api.js'
 import { getClient } from '@/services/agent-client.js'
 
 // ---------------------------------------------------------------------------
@@ -15,7 +20,8 @@ import { getClient } from '@/services/agent-client.js'
 export interface ProviderConfig {
   id: number
   name: string
-  env: Record<string, string>
+  modelApis: ModelApi[]
+  models: Array<{ id: string }>
   order: number | null
   createdAt: number
   updatedAt: number
@@ -30,14 +36,15 @@ interface ProviderState {
 interface ProviderActions {
   fetchProviders: (options?: { throwOnError?: boolean }) => Promise<void>
   addProvider: (data: {
-    name: string
-    env?: Record<string, string>
-    order?: number | null
+    name: CreateProviderParams['name']
+    apiKey: CreateProviderParams['apiKey']
+    anthropicUrl?: CreateProviderParams['anthropicUrl']
+    openaiUrl?: CreateProviderParams['openaiUrl']
+    isSupportResponsesApi?: CreateProviderParams['isSupportResponsesApi']
+    models: CreateProviderParams['models']
+    order?: CreateProviderParams['order']
   }) => Promise<ProviderConfig>
-  updateProvider: (
-    id: number,
-    updates: { name?: string; env: Record<string, string>; order?: number | null },
-  ) => Promise<void>
+  updateProvider: (id: number, updates: Omit<UpdateProviderParams, 'id'>) => Promise<void>
   removeProvider: (id: number) => Promise<void>
   getProvider: (id: number) => ProviderConfig | undefined
   clearError: () => void
@@ -54,7 +61,8 @@ function fromApi(api: ProviderResponse): ProviderConfig {
   return {
     id: api.id,
     name: api.name,
-    env: api.env,
+    modelApis: api.modelApis,
+    models: api.models,
     order: api.order,
     createdAt: api.createdAt,
     updatedAt: api.updatedAt,
@@ -94,7 +102,11 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const provider = await client.modelProvider.create({
       name: data.name,
-      env: data.env,
+      apiKey: data.apiKey,
+      anthropicUrl: data.anthropicUrl,
+      openaiUrl: data.openaiUrl,
+      isSupportResponsesApi: data.isSupportResponsesApi,
+      models: data.models,
       order: data.order,
     })
     const config = fromApi(provider)
@@ -107,9 +119,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const result = await client.modelProvider.update({
       id,
-      name: updates.name,
-      env: updates.env,
-      order: updates.order,
+      ...updates,
     })
     const config = fromApi(result)
     set((state) => ({

@@ -48,10 +48,10 @@ async function rpc(method: string, body: unknown) {
 async function fixture() {
   await target.client.query(`
     INSERT INTO "computers" ("id","name","daemonEndpoint","deletedAt","createdAt","updatedAt") VALUES (1,'C','http://127.0.0.1:1',NULL,1,1);
-    INSERT INTO "modelProviders" ("id","name","env","order","createdAt","updatedAt") VALUES (1,'Provider 1','{"API_KEY":"provider-canary"}'::jsonb,NULL,1,1),(2,'Provider 2','{"API_KEY":"other-provider-canary"}'::jsonb,NULL,1,1);
+    INSERT INTO "modelProviders" ("id","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,'Provider 1','provider-canary','https://provider-1.test','[]'::jsonb,NULL,1,1),(2,'Provider 2','other-provider-canary','https://provider-2.test','[]'::jsonb,NULL,1,1);
     INSERT INTO "credentials" ("id","name","description","instructions","envText","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,1),(2,'Referenced','','','TOKEN=referenced-canary',1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',1,1);
     INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,'key','file-canary','utf8',11,1,1);
-    INSERT INTO "agents" ("id","computerId","memoryPoolId","name","description","providerId","runtimeType","builtinModel","order","createdAt","updatedAt") VALUES (1,1,1,'Agent','Desc',1,'claude','',NULL,1,1);
+    INSERT INTO "agents" ("id","computerId","memoryPoolId","name","description","providerId","runtimeType","builtinModel","modelApi","order","createdAt","updatedAt") VALUES (1,1,1,'Agent','Desc',1,'claude','','anthropic.messages',NULL,1,1);
     INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","credentialIds","createdAt","updatedAt") VALUES (1,'Repo 1','local_path',1,NULL,NULL,'/canonical/path','Repo',NULL,false,NULL,'{"version":1,"entries":[]}','[1]'::jsonb,1,1),(2,'Repo 2','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,'[2]'::jsonb,1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (1,1,'Task','Description','open','[1]'::jsonb,'[]'::jsonb,NULL,NULL,3,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[]'::jsonb,'[2]'::jsonb,false,NULL),(2,1,'Other','','open','[]'::jsonb,'[]'::jsonb,NULL,NULL,2,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[]'::jsonb,'[]'::jsonb,false,NULL);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (1,1,1,1,'active',NULL,NULL,NULL,1,1,NULL);
@@ -140,7 +140,14 @@ describe('daemon ingress', () => {
           futureExtension: true,
         })
       ).body,
-    ).toMatchObject({ env: { API_KEY: 'provider-canary' } })
+    ).toMatchObject({
+      providerId: 1,
+      apiKey: 'provider-canary',
+      baseUrl: 'https://provider-1.test',
+      modelId: null,
+      modelApi: 'anthropic.messages',
+      reasoningEffort: null,
+    })
     expect(
       (
         await rpc('daemon/credential/materialize', {
@@ -175,7 +182,7 @@ describe('daemon ingress', () => {
           providerId: 2,
         })
       ).body,
-    ).toMatchObject({ env: { API_KEY: 'other-provider-canary' } })
+    ).toMatchObject({ code: 'PermissionDenied' })
   })
 
   it('projects only capacity-active memories into execution context in stable ID order', async () => {

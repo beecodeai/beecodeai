@@ -1,5 +1,8 @@
 /** Final Daemon execution RPC method table. Center business methods live on Server. */
 export const Methods = {
+  agent: {
+    modelOptions: 'daemon/agent/modelOptions',
+  },
   acceptance: {
     terminateWorker: 'daemon/acceptance/terminateWorker',
     terminateSelf: 'daemon/acceptance/terminateSelf',
@@ -30,7 +33,6 @@ export const Methods = {
   },
   runtime: {
     install: 'daemon/runtime/install',
-    models: 'daemon/runtime/models',
     resource: 'daemon/runtime/resource',
     runtimeInfo: 'daemon/runtime/runtimeInfo',
     usage: 'daemon/runtime/usage',
@@ -52,6 +54,7 @@ export const Methods = {
 } as const
 
 export type MethodPath =
+  | (typeof Methods.agent)[keyof typeof Methods.agent]
   | (typeof Methods.acceptance)[keyof typeof Methods.acceptance]
   | (typeof Methods.pullRequest)[keyof typeof Methods.pullRequest]
   | (typeof Methods.task)[keyof typeof Methods.task]

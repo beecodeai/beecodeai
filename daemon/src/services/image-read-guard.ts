@@ -11,7 +11,7 @@
  * 设计依据：
  * - SDK 的 Hook input 没有 model 字段（sdk.d.ts BaseHookInput 确认）
  * - agentId 在子 agent 中存在，主线程为 undefined（sdk.d.ts JSDoc 确认）
- * - 模型信息通过 provider.env 传入（daemon doOpen 中获取）
+ * - 模型信息由 Session 的结构化 Provider 选择解析为 Runtime 内部环境变量
  *
  * 相关任务：beecodeai_36、beecodeai_169
  */
@@ -55,7 +55,7 @@ const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * 从 provider.env 判断当前主模型是否不支持视觉理解。
+ * 从 Runtime 内部 Provider 环境判断当前主模型是否不支持视觉理解。
  *
  * 模型名可能存放在不同的 env var 中，取决于 runtime：
  * - Claude runtime: ANTHROPIC_MODEL
@@ -84,8 +84,7 @@ function isImageByExtension(filePath: string): boolean {
 /**
  * 创建 PreToolUse Hook 回调，阻止 Mimo v2.5 Pro 主线程读取图片。
  *
- * @param providerEnv - 从 provider.env（数据库）获取的环境变量，
- *                      包含 ANTHROPIC_MODEL 用于判断模型能力
+ * @param providerEnv - Session 启动时解析出的 Runtime 内部 Provider 环境变量
  * @returns 仅用于主线程 PreToolUse Read 事件的 HookCallback
  */
 export function createImageReadGuardHook(providerEnv: Record<string, string>): HookCallback {

@@ -48,13 +48,27 @@ export const modelProviders = pgTable(
   {
     id: id(),
     name: text('name').notNull(),
-    env: jsonb('env').$type<Record<string, string>>().notNull().default({}),
+    apiKey: text('apiKey').notNull(),
+    anthropicUrl: text('anthropicUrl'),
+    openaiUrl: text('openaiUrl'),
+    isSupportResponsesApi: boolean('isSupportResponsesApi').notNull().default(false),
+    models: jsonb('models').$type<Array<{ id: string }>>().notNull(),
     order: integer('order'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('modelProviders_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    check('modelProviders_apiKey_nonempty', sql`length(trim(${table.apiKey})) > 0`),
+    check(
+      'modelProviders_url',
+      sql`nullif(trim(${table.anthropicUrl}), '') IS NOT NULL OR nullif(trim(${table.openaiUrl}), '') IS NOT NULL`,
+    ),
+    check(
+      'modelProviders_responsesApi',
+      sql`NOT ${table.isSupportResponsesApi} OR nullif(trim(${table.openaiUrl}), '') IS NOT NULL`,
+    ),
+    check('modelProviders_models', sql`jsonb_typeof(${table.models}) = 'array'`),
     caseInsensitiveName('idx_modelProviders_name', table.name),
   ],
 )
@@ -105,6 +119,9 @@ export const agents = pgTable(
     providerId: integer('providerId'),
     runtimeType: text('runtimeType').notNull(),
     builtinModel: text('builtinModel').notNull().default(''),
+    modelId: text('modelId'),
+    modelApi: text('modelApi'),
+    reasoningEffort: text('reasoningEffort'),
     order: integer('order'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
@@ -113,6 +130,14 @@ export const agents = pgTable(
   (table) => [
     check('agents_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check('agents_runtimeType', sql`${table.runtimeType} IN (${runtimeTypesSql})`),
+    check(
+      'agents_modelApi',
+      sql`${table.modelApi} IS NULL OR ${table.modelApi} IN ('anthropic.messages', 'openai.chat', 'openai.responses')`,
+    ),
+    check(
+      'agents_modelSource',
+      sql`(${table.providerId} IS NULL AND ${table.modelId} IS NULL AND ${table.modelApi} IS NULL) OR (${table.providerId} IS NOT NULL AND ${table.builtinModel} = '' AND ${table.modelApi} IS NOT NULL)`,
+    ),
     uniqueIndex('idx_agents_active_name')
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),

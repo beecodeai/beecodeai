@@ -279,6 +279,19 @@ describe('createClaudeWorkerSession', () => {
     ).rejects.toThrow('ANTHROPIC_AUTH_TOKEN is required for configured provider')
     expect(mocks.query).not.toHaveBeenCalled()
   })
+
+  it('uses the Runtime default model when the Provider model is omitted', async () => {
+    await createClaudeWorkerSession(
+      config({
+        providerEnv: {
+          ANTHROPIC_BASE_URL: 'https://provider-a.test',
+          ANTHROPIC_AUTH_TOKEN: 'token-a',
+        },
+      }),
+    )
+
+    expect(mocks.query).toHaveBeenCalledOnce()
+  })
 })
 
 describe('Claude provider protocol boundary', () => {

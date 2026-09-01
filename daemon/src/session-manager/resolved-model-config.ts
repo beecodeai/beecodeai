@@ -1,0 +1,46 @@
+import type { SessionMaterialization } from './session-prepare'
+
+export interface RuntimeModelConfig {
+  providerEnv: Record<string, string>
+  modelProviderId?: number
+  reasoningEffort?: string
+}
+
+export function resolveRuntimeModelConfig(
+  materialization: SessionMaterialization,
+): RuntimeModelConfig {
+  const provider = materialization.provider
+  if (!provider) {
+    const builtinModel = materialization.context.agent.builtinModel
+    return {
+      providerEnv: builtinModel ? { CODEBUDDY_MODEL: builtinModel } : {},
+      reasoningEffort: materialization.context.agent.reasoningEffort ?? undefined,
+    }
+  }
+
+  const model = provider.modelId ?? undefined
+  if (provider.modelApi === 'anthropic.messages') {
+    return {
+      providerEnv: {
+        ANTHROPIC_AUTH_TOKEN: provider.apiKey,
+        ANTHROPIC_BASE_URL: provider.baseUrl,
+        ...(model ? { ANTHROPIC_MODEL: model } : {}),
+      },
+      modelProviderId: provider.providerId,
+      reasoningEffort: provider.reasoningEffort ?? undefined,
+    }
+  }
+
+  return {
+    providerEnv: {
+      OPENAI_API_KEY: provider.apiKey,
+      OPENAI_BASE_URL: provider.baseUrl,
+      ...(model ? { OPENAI_MODEL: model } : {}),
+      ...(provider.reasoningEffort
+        ? { OPENAI_MODEL_REASONING_EFFORT: provider.reasoningEffort }
+        : {}),
+    },
+    modelProviderId: provider.providerId,
+    reasoningEffort: provider.reasoningEffort ?? undefined,
+  }
+}

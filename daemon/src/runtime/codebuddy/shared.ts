@@ -40,7 +40,8 @@ export function stripCodeBuddyProviderEnv(env: Record<string, string>): Record<s
  * 优先级：CODEBUDDY_* > OPENAI_*。ANTHROPIC_* 只用于错误诊断，不做 fallback。
  *
  * 内置模式：当 apiKey 和 baseUrl 均为空时，使用 CodeBuddy 登录态的内置模型。
- * 此时只需 model 名（可选，为空则使用默认模型）。自配模式下 apiKey/baseUrl/model 三者缺一不可。
+ * 此时 model 名可选，为空则使用 Runtime 默认模型。自配模式同样允许省略 model，
+ * 由 Runtime 使用 Provider 默认模型。
  */
 export function resolveCodeBuddyEnv(providerEnv: Record<string, string>): CodeBuddyEnv {
   const hasAnthropic = !!(
@@ -94,11 +95,6 @@ export function resolveCodeBuddyEnv(providerEnv: Record<string, string>): CodeBu
   }
 
   const modelRaw = providerEnv.CODEBUDDY_MODEL?.trim() || providerEnv.OPENAI_MODEL?.trim() || ''
-  if (!modelRaw) {
-    throw new Error(
-      'CodeBuddyRuntime: CODEBUDDY_MODEL (or OPENAI_MODEL) is required in provider env',
-    )
-  }
   const parsed = parseModelWithContextWindow(modelRaw)
   const cleanModel = parsed?.clean ?? modelRaw
 

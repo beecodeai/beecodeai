@@ -241,14 +241,25 @@ describe('central business HTTP API', () => {
 
   it('updates Agent description, provider, and order together', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-    await rpc('modelProvider/create', { name: 'Fixture provider p1', env: { TOKEN: 'one' } })
-    await rpc('modelProvider/create', { name: 'Fixture provider p2', env: { TOKEN: 'two' } })
+    await rpc('modelProvider/create', {
+      name: 'Fixture provider p1',
+      apiKey: 'one',
+      anthropicUrl: 'https://p1.example.test',
+      models: [],
+    })
+    await rpc('modelProvider/create', {
+      name: 'Fixture provider p2',
+      apiKey: 'two',
+      anthropicUrl: 'https://p2.example.test',
+      models: [],
+    })
     await rpc('agent/create', {
       name: 'Fixture agent update-agent',
 
       computerId: computer,
       runtimeType: 'claude',
       providerId: 1,
+      modelApi: 'anthropic.messages',
       description: 'before',
       order: 1,
     })
@@ -1154,14 +1165,24 @@ describe('center secrets, workflow, context, and attachments', () => {
         (
           await rpc('modelProvider/create', {
             name: 'Fixture provider provider',
-
-            env: { API_KEY: canary },
+            apiKey: canary,
+            openaiUrl: 'https://provider.example.test/v1',
+            isSupportResponsesApi: true,
+            models: [{ id: 'model-a[1m]' }],
           })
         ).response.status,
       ).toBe(200)
       expect((await rpc('modelProvider/list')).body).toMatchObject({
-        items: [{ id: 1, env: { API_KEY: canary }, order: null }],
+        items: [
+          {
+            id: 1,
+            modelApis: ['openai.chat', 'openai.responses'],
+            models: [{ id: 'model-a[1m]' }],
+            order: null,
+          },
+        ],
       })
+      expect(JSON.stringify((await rpc('modelProvider/list')).body)).not.toContain(canary)
     } finally {
       console.log = original
     }
@@ -1839,7 +1860,12 @@ describe('error mapping and boundary guards', () => {
 
 describe('CRUD completeness and Task copy protection', () => {
   it('supports Provider, Credential, Memory, Collection CRUD and ObjectInUse', async () => {
-    await rpc('modelProvider/create', { name: 'Fixture provider p', env: { TOKEN: 'x' } })
+    await rpc('modelProvider/create', {
+      name: 'Fixture provider p',
+      apiKey: 'x',
+      anthropicUrl: 'https://provider.example.test',
+      models: [],
+    })
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const agent = await rpc('agent/create', {
       name: 'Fixture agent a',
@@ -1847,6 +1873,7 @@ describe('CRUD completeness and Task copy protection', () => {
       computerId: computer,
       runtimeType: 'claude',
       providerId: 1,
+      modelApi: 'anthropic.messages',
     })
     expect((await rpc('modelProvider/delete', { id: 1 })).body.code).toBe('ObjectInUse')
     await rpc('credential/create', { name: 'Fixture credential c', envText: 'A=B' })

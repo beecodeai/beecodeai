@@ -6,9 +6,9 @@
  */
 import { create } from 'zustand'
 import type { AgentResponse } from '@/lib/schemas/agents-api.js'
+import type { ModelApi } from '@/lib/schemas/provider-api.js'
 import { SdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
-import { getProviderModel } from '@/services/provider-manager.js'
 import type { ProviderConfig } from '@/services/provider-store.js'
 
 // ---------------------------------------------------------------------------
@@ -22,6 +22,9 @@ export interface AgentConfig {
   name: string
   providerId: number | null
   builtinModel: string
+  modelId: string | null
+  modelApi: ModelApi | null
+  reasoningEffort: string | null
   description: string
   runtimeType: string
   order: number | null
@@ -41,8 +44,11 @@ interface AgentActions {
     name: string
     computerId: number
     memoryPoolId?: number
-    providerId?: number
+    providerId?: number | null
     builtinModel?: string
+    modelId?: string | null
+    modelApi?: ModelApi | null
+    reasoningEffort?: string | null
     description?: string
     runtimeType?: string
     order?: number | null
@@ -52,8 +58,11 @@ interface AgentActions {
     id: number,
     updates: {
       name?: string
-      providerId?: number
+      providerId?: number | null
       builtinModel?: string
+      modelId?: string | null
+      modelApi?: ModelApi | null
+      reasoningEffort?: string | null
       description?: string
       order?: number | null
     },
@@ -78,6 +87,9 @@ export function fromApi(api: AgentResponse): AgentConfig {
     name: api.name,
     providerId: api.providerId,
     builtinModel: api.builtinModel ?? '',
+    modelId: api.modelId,
+    modelApi: api.modelApi,
+    reasoningEffort: api.reasoningEffort,
     description: api.description,
     runtimeType: api.runtimeType,
     order: api.order,
@@ -123,6 +135,9 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       memoryPoolId: data.memoryPoolId,
       providerId: data.providerId,
       builtinModel: data.builtinModel,
+      modelId: data.modelId,
+      modelApi: data.modelApi,
+      reasoningEffort: data.reasoningEffort,
       description: data.description,
       runtimeType: data.runtimeType,
       order: data.order,
@@ -148,6 +163,9 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       name: updates.name,
       providerId: updates.providerId,
       builtinModel: updates.builtinModel,
+      modelId: updates.modelId,
+      modelApi: updates.modelApi,
+      reasoningEffort: updates.reasoningEffort,
       description: updates.description,
       order: updates.order,
     })
@@ -199,6 +217,9 @@ export function getAgentStatus(
   // 自配模型路径
   if (!agent.providerId) return '模型未配置'
   if (!providers) return '未连接'
-  const model = getProviderModel(agent.providerId, providers)
-  return model ? '可用' : '模型不可用'
+  const provider = providers.find((item) => item.id === agent.providerId)
+  if (!provider) return '模型供应商不存在'
+  return agent.modelId === null || provider.models.some((model) => model.id === agent.modelId)
+    ? '可用'
+    : '模型不可用'
 }

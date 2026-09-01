@@ -106,7 +106,7 @@ export class SdkClient {
     this.agent = new AgentModule(http)
     this.attachment = new AttachmentModule(http)
     this.modelProvider = new ModelProviderModule(http)
-    this.runtime = new RuntimeModule(http)
+    this.runtime = new RuntimeModule()
     this.session = new SessionModule(http)
     this.repo = new RepoModule(http)
     this.task = new TaskModule(http)

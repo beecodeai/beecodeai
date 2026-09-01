@@ -11,7 +11,8 @@ import { type PickerItem, PickerModal } from '@/components/picker-modal'
 
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
-import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-api'
+import type { ModelApi } from '@/lib/schemas/provider-api'
+import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
 import type { SelfTestResult } from '@/lib/sdk/index.js'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
@@ -53,6 +54,11 @@ export function AgentDetail() {
   const [description, setDescription] = useState(() => agent?.description ?? '')
   const [providerId, setProviderId] = useState<number | null>(() => agent?.providerId ?? null)
   const [builtinModel, setBuiltinModel] = useState(() => agent?.builtinModel ?? '')
+  const [modelId, setModelId] = useState<string | null>(() => agent?.modelId ?? null)
+  const [modelApi, setModelApi] = useState<ModelApi | null>(() => agent?.modelApi ?? null)
+  const [reasoningEffort, setReasoningEffort] = useState<string | null>(
+    () => agent?.reasoningEffort ?? null,
+  )
   const [order, setOrder] = useState(() => (agent?.order != null ? String(agent.order) : ''))
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -63,20 +69,21 @@ export function AgentDetail() {
   const [computerPickerOpen, setComputerPickerOpen] = useState(false)
   const [memoryPoolPickerOpen, setMemoryPoolPickerOpen] = useState(false)
 
-  const [modelValue, setModelValue] = useState<ModelSelectValue>(() => ({
-    type: agent?.providerId
-      ? 'provider'
-      : agent?.builtinModel
-        ? 'builtin'
-        : isBuiltinRuntime
-          ? 'builtin'
-          : 'provider',
-    providerId: agent?.providerId ?? null,
-    builtinModel: agent?.builtinModel ?? '',
-  }))
+  const [modelValue, setModelValue] = useState<ModelSelectValue>(() =>
+    agent?.providerId
+      ? { type: 'provider', providerId: agent.providerId, modelId: agent.modelId, builtinModel: '' }
+      : {
+          type: 'builtin',
+          providerId: null,
+          modelId: null,
+          builtinModel: agent?.builtinModel ?? '',
+        },
+  )
 
-  const [builtinModelsInfo, setBuiltinModelsInfo] = useState<RuntimeListModelsResponse | null>(null)
+  const [modelOptions, setModelOptions] = useState<AgentModelOptions | null>(null)
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
+  const [modelApiPickerOpen, setModelApiPickerOpen] = useState(false)
+  const [reasoningPickerOpen, setReasoningPickerOpen] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testDrawerOpen, setTestDrawerOpen] = useState(false)
   const [testResult, setTestResult] = useState<SelfTestResult | null>(null)
@@ -101,26 +108,26 @@ export function AgentDetail() {
 
   const fetchBuiltinModels = useCallback(
     async (rt: string) => {
-      if (!agent || !isBuiltinRuntime) {
-        setBuiltinModelsInfo(null)
+      if (!agent || runtimeInfo?.registered !== true || runtimeInfo.availability !== 'available') {
+        setModelOptions(null)
         return
       }
       setLoadingBuiltinModels(true)
       try {
         const client = getClient()
         if (!client) return
-        const info = await client.runtime.listModels({
+        const info = await client.agent.modelOptions({
           computerId: agent.computerId,
           runtimeType: rt,
         })
-        setBuiltinModelsInfo(info)
+        setModelOptions(info)
       } catch {
-        setBuiltinModelsInfo(null)
+        setModelOptions(null)
       } finally {
         setLoadingBuiltinModels(false)
       }
     },
-    [agent, isBuiltinRuntime],
+    [agent, runtimeInfo?.availability, runtimeInfo?.registered],
   )
 
   useEffect(() => {
@@ -129,21 +136,28 @@ export function AgentDetail() {
     setDescription(agent.description ?? '')
     setProviderId(agent.providerId ?? null)
     setBuiltinModel(agent.builtinModel ?? '')
+    setModelId(agent.modelId)
+    setModelApi(agent.modelApi)
+    setReasoningEffort(agent.reasoningEffort)
     setOrder(agent.order != null ? String(agent.order) : '')
-    setModelValue({
-      type: agent.providerId
-        ? 'provider'
-        : agent.builtinModel
-          ? 'builtin'
-          : isBuiltinRuntime
-            ? 'builtin'
-            : 'provider',
-      providerId: agent.providerId ?? null,
-      builtinModel: agent.builtinModel ?? '',
-    })
+    setModelValue(
+      agent.providerId
+        ? {
+            type: 'provider',
+            providerId: agent.providerId,
+            modelId: agent.modelId,
+            builtinModel: '',
+          }
+        : {
+            type: 'builtin',
+            providerId: null,
+            modelId: null,
+            builtinModel: agent.builtinModel ?? '',
+          },
+    )
 
     fetchBuiltinModels(agent.runtimeType)
-  }, [agent, fetchBuiltinModels, isBuiltinRuntime])
+  }, [agent, fetchBuiltinModels])
 
   if (!agent) {
     return (
@@ -163,6 +177,13 @@ export function AgentDetail() {
     setModelValue(v)
     setProviderId(v.providerId)
     setBuiltinModel(v.builtinModel)
+    setModelId(v.modelId)
+    if (v.type === 'builtin') {
+      setModelApi(null)
+      return
+    }
+    const provider = providers.find((item) => item.id === v.providerId)
+    setModelApi(modelOptions?.modelApis.find((api) => provider?.modelApis.includes(api)) ?? null)
   }
 
   async function handleSave() {
@@ -174,9 +195,11 @@ export function AgentDetail() {
       await updateAgent(agent.id, {
         name: name.trim(),
         description,
-        providerId:
-          modelValue.type === 'provider' ? (modelValue.providerId ?? undefined) : undefined,
-        builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : undefined,
+        providerId: modelValue.type === 'provider' ? modelValue.providerId : null,
+        builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
+        modelId: modelValue.type === 'provider' ? modelValue.modelId : null,
+        modelApi: modelValue.type === 'provider' ? modelApi : null,
+        reasoningEffort,
         order: orderValue,
       })
       toast.success('保存成功')
@@ -235,6 +258,9 @@ export function AgentDetail() {
     description !== agent.description ||
     providerId !== agent.providerId ||
     builtinModel !== (agent.builtinModel ?? '') ||
+    modelId !== agent.modelId ||
+    modelApi !== agent.modelApi ||
+    reasoningEffort !== agent.reasoningEffort ||
     order !== (agent.order != null ? String(agent.order) : '')
 
   const runtimeMetadataReady = runtimeInfos !== undefined && !runtimeLoading && !runtimeError
@@ -243,6 +269,17 @@ export function AgentDetail() {
     runtimeInfo?.registered === true &&
     runtimeInfo.availability === 'available' &&
     (!!agent.providerId || (!agent.providerId && isBuiltinRuntime))
+  const compatibleProviders = providers.filter((provider) =>
+    provider.modelApis.some((api) => modelOptions?.modelApis.includes(api)),
+  )
+  const availableModelApis =
+    modelValue.type === 'provider'
+      ? (modelOptions?.modelApis.filter((api) =>
+          providers
+            .find((provider) => provider.id === modelValue.providerId)
+            ?.modelApis.includes(api),
+        ) ?? [])
+      : []
 
   return (
     <PageLayout>
@@ -365,10 +402,44 @@ export function AgentDetail() {
             <ModelSelectField
               value={modelValue}
               onChange={handleModelChange}
-              providers={providers}
-              builtinModels={builtinModelsInfo}
+              providers={compatibleProviders}
+              builtinModels={modelOptions?.builtinModels ?? null}
               loading={loadingBuiltinModels}
             />
+          </FormField>
+          <FormField label="接口协议" required>
+            <button
+              type="button"
+              className="flex w-full items-center justify-between py-2.5 text-sm"
+              disabled={modelValue.type === 'builtin' || availableModelApis.length <= 1}
+              onClick={() => setModelApiPickerOpen(true)}
+            >
+              <span>
+                {modelValue.type === 'builtin'
+                  ? 'Runtime 内置'
+                  : modelApi
+                    ? (
+                        {
+                          'anthropic.messages': 'Anthropic Messages',
+                          'openai.chat': 'OpenAI 兼容',
+                          'openai.responses': 'OpenAI Responses',
+                        } as const
+                      )[modelApi]
+                    : '选择接口协议'}
+              </span>
+              <span aria-hidden="true">›</span>
+            </button>
+          </FormField>
+          <FormField label="推理强度">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between py-2.5 text-sm"
+              disabled={!modelOptions}
+              onClick={() => setReasoningPickerOpen(true)}
+            >
+              <span>{reasoningEffort ?? '默认'}</span>
+              <span aria-hidden="true">›</span>
+            </button>
           </FormField>
         </div>
       </div>
@@ -406,6 +477,36 @@ export function AgentDetail() {
           </Button>
         </div>
       )}
+      <PickerModal
+        visible={modelApiPickerOpen}
+        title="选择接口协议"
+        items={availableModelApis.map((api) => ({
+          id: api,
+          label: (
+            {
+              'anthropic.messages': 'Anthropic Messages',
+              'openai.chat': 'OpenAI 兼容',
+              'openai.responses': 'OpenAI Responses',
+            } as const
+          )[api],
+        }))}
+        selectedId={modelApi}
+        onSelect={(item) => {
+          if (typeof item.id === 'string') setModelApi(item.id as ModelApi)
+        }}
+        onClose={() => setModelApiPickerOpen(false)}
+      />
+      <PickerModal
+        visible={reasoningPickerOpen}
+        title="选择推理强度"
+        items={(modelOptions?.reasoningEfforts ?? [null]).map((effort) => ({
+          id: effort ?? 'default',
+          label: effort ?? '默认',
+        }))}
+        selectedId={reasoningEffort ?? 'default'}
+        onSelect={(item) => setReasoningEffort(item.id === 'default' ? null : String(item.id))}
+        onClose={() => setReasoningPickerOpen(false)}
+      />
       <PickerModal
         visible={memoryPoolPickerOpen}
         title="更换记忆池"

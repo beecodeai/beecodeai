@@ -7,9 +7,9 @@ import {
   type PullRequestExecutionOperations,
 } from './handlers/pull-request-execution'
 import {
+  handleAgentModelOptions,
   handleRuntimeInfo,
   handleRuntimeInstall,
-  handleRuntimeListModels,
 } from './handlers/runtime'
 import {
   handleRuntimeWorkerAttach,
@@ -97,7 +97,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.heavy.list, heavy.list)
   router.register(Methods.heavy.stop, heavy.stop)
 
-  router.register(Methods.runtime.models, handleRuntimeListModels)
+  router.register(Methods.agent.modelOptions, handleAgentModelOptions)
   router.register(Methods.runtime.install, handleRuntimeInstall)
   router.register(Methods.runtime.resource, handleDaemonResource)
   router.register(Methods.runtime.runtimeInfo, handleRuntimeInfo)

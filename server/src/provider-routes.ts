@@ -11,46 +11,97 @@ import {
   stamp,
 } from './business-shared.js'
 import { agents, modelProviders } from './db/schema.js'
+import { providerModelApis } from './model-config.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
-function sanitizeEnv(env: Record<string, string>) {
-  return Object.fromEntries(
-    Object.entries(env)
-      .filter(([key]) => key.trim().length > 0)
-      .map(([key, value]) => [key, value.trim()]),
+const UrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .refine((value) => ['http:', 'https:'].includes(new URL(value).protocol))
+
+const NullableUrlSchema = z.union([UrlSchema, z.literal('').transform(() => null), z.null()])
+
+const ModelsSchema = z
+  .array(z.object({ id: z.string().trim().min(1) }).strict())
+  .transform((models) =>
+    models.filter((model, index) => models.findIndex((m) => m.id === model.id) === index),
   )
+
+const ProviderFieldsBaseSchema = z.object({
+  name: NameSchema,
+  apiKey: z.string().trim().min(1),
+  anthropicUrl: NullableUrlSchema.optional(),
+  openaiUrl: NullableUrlSchema.optional(),
+  isSupportResponsesApi: z.boolean().optional(),
+  models: ModelsSchema,
+  order: z.number().int().nullable().optional(),
+})
+
+const ProviderFieldsSchema = ProviderFieldsBaseSchema.superRefine((value, ctx) => {
+  if (!value.anthropicUrl && !value.openaiUrl)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['anthropicUrl'],
+      message: 'At least one URL is required',
+    })
+  if (value.isSupportResponsesApi && !value.openaiUrl)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['isSupportResponsesApi'],
+      message: 'OpenAI URL is required for Responses API',
+    })
+})
+
+function listRow(provider: typeof modelProviders.$inferSelect) {
+  return {
+    id: provider.id,
+    name: provider.name,
+    modelApis: providerModelApis(provider),
+    models: provider.models,
+    order: provider.order,
+    createdAt: provider.createdAt,
+    updatedAt: provider.updatedAt,
+  }
+}
+
+function detailRow(provider: typeof modelProviders.$inferSelect) {
+  return {
+    ...listRow(provider),
+    anthropicUrl: provider.anthropicUrl,
+    openaiUrl: provider.openaiUrl,
+    isSupportResponsesApi: provider.isSupportResponsesApi,
+    hasApiKey: provider.apiKey.length > 0,
+  }
 }
 
 async function providerDetail(db: ReturnType<typeof sql>, id: number) {
   const provider = await get(db, 'modelProviders', id)
   if (!provider) nf('modelProvider', id)
-  return provider
+  return provider as typeof modelProviders.$inferSelect
 }
 
 const providerCreate: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z.object({
-      name: NameSchema,
-      env: z.record(z.string(), z.string()).optional(),
-      order: z.number().int().nullable().optional(),
-    }),
-    raw,
-  )
+  const p = parse(ProviderFieldsSchema, raw)
   const time = stamp()
   try {
     const [created] = await sql(ctx)
       .insert(modelProviders)
       .values({
         name: p.name,
-        env: sanitizeEnv(p.env ?? {}),
+        apiKey: p.apiKey,
+        anthropicUrl: p.anthropicUrl ?? null,
+        openaiUrl: p.openaiUrl ?? null,
+        isSupportResponsesApi: p.isSupportResponsesApi ?? false,
+        models: p.models,
         order: p.order ?? null,
         createdAt: time,
         updatedAt: time,
       })
       .returning()
     if (!created) throw new Error('Provider insert returned no row')
-    return created
+    return detailRow(created)
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -59,47 +110,80 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
 const providerList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   return {
-    items: await sql(ctx)
-      .select()
-      .from(modelProviders)
-      .orderBy(
-        isNull(modelProviders.order),
-        asc(modelProviders.order),
-        asc(modelProviders.name),
-        asc(modelProviders.id),
-      ),
+    items: (
+      await sql(ctx)
+        .select()
+        .from(modelProviders)
+        .orderBy(
+          isNull(modelProviders.order),
+          asc(modelProviders.order),
+          asc(modelProviders.name),
+          asc(modelProviders.id),
+        )
+    ).map(listRow),
   }
 }
 
 const providerGet: RpcHandler = async (ctx, raw) =>
-  providerDetail(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
+  detailRow(await providerDetail(sql(ctx), parse(z.object({ id: IdSchema }), raw).id))
 
 const providerUpdate: RpcHandler = async (ctx, raw) => {
+  const current = await providerDetail(
+    sql(ctx),
+    parse(z.object({ id: IdSchema }).passthrough(), raw).id,
+  )
   const p = parse(
-    z.object({
-      id: IdSchema,
-      name: NameSchema.optional(),
-      env: z.record(z.string(), z.string()).optional(),
-      order: z.number().int().nullable().optional(),
-    }),
+    ProviderFieldsBaseSchema.partial()
+      .extend({ id: IdSchema })
+      .superRefine((value, ctx) => {
+        const anthropicUrl =
+          value.anthropicUrl === undefined ? current.anthropicUrl : value.anthropicUrl
+        const openaiUrl = value.openaiUrl === undefined ? current.openaiUrl : value.openaiUrl
+        const responses = value.isSupportResponsesApi ?? current.isSupportResponsesApi
+        if (!anthropicUrl && !openaiUrl)
+          ctx.addIssue({
+            code: 'custom',
+            path: ['anthropicUrl'],
+            message: 'At least one URL is required',
+          })
+        if (responses && !openaiUrl)
+          ctx.addIssue({
+            code: 'custom',
+            path: ['isSupportResponsesApi'],
+            message: 'OpenAI URL is required for Responses API',
+          })
+      }),
     raw,
   )
   const db = sql(ctx)
-  if (!(await get(db, 'modelProviders', p.id))) nf('modelProvider', p.id)
-  if (p.name === undefined && p.env === undefined && p.order === undefined)
+  if (
+    p.name === undefined &&
+    p.apiKey === undefined &&
+    p.anthropicUrl === undefined &&
+    p.openaiUrl === undefined &&
+    p.isSupportResponsesApi === undefined &&
+    p.models === undefined &&
+    p.order === undefined
+  )
     throw new RpcError('InvalidParams', 'Empty request body')
   try {
     const [updated] = await db
       .update(modelProviders)
       .set({
         ...(p.name !== undefined ? { name: p.name } : {}),
-        ...(p.env !== undefined ? { env: sanitizeEnv(p.env) } : {}),
+        ...(p.apiKey !== undefined ? { apiKey: p.apiKey } : {}),
+        ...(p.anthropicUrl !== undefined ? { anthropicUrl: p.anthropicUrl } : {}),
+        ...(p.openaiUrl !== undefined ? { openaiUrl: p.openaiUrl } : {}),
+        ...(p.isSupportResponsesApi !== undefined
+          ? { isSupportResponsesApi: p.isSupportResponsesApi }
+          : {}),
+        ...(p.models !== undefined ? { models: p.models } : {}),
         ...(p.order !== undefined ? { order: p.order } : {}),
         updatedAt: stamp(),
       })
       .where(eq(modelProviders.id, p.id))
       .returning()
-    return updated ?? nf('modelProvider', p.id)
+    return updated ? detailRow(updated) : nf('modelProvider', p.id)
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -109,12 +193,14 @@ const providerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const db = sql(ctx)
   if (!(await get(db, 'modelProviders', p.id))) nf('modelProvider', p.id)
-  const [used] = await db
+  const used = await db
     .select({ id: agents.id })
     .from(agents)
     .where(and(eq(agents.providerId, p.id), isNull(agents.deletedAt)))
-    .limit(1)
-  if (used) throw new RpcError('ObjectInUse', 'Provider is in use')
+  if (used.length > 0)
+    throw new RpcError('ObjectInUse', 'Provider is in use', {
+      agentIds: used.map((agent) => agent.id),
+    })
   await db.delete(modelProviders).where(eq(modelProviders.id, p.id))
   return { deleted: true }
 }

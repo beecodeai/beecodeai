@@ -7,6 +7,7 @@
 import type {
   CreateProviderParams,
   DeleteProviderParams,
+  ProviderDetailResponse,
   ProviderResponse,
   UpdateProviderParams,
 } from '../../schemas/provider-api.js'
@@ -39,7 +40,7 @@ export class ModelProviderModule {
       .then((response) => (response as { items: ProviderResponse[] }).items)
   }
 
-  get(params: { id: number }): Promise<ProviderResponse> {
+  get(params: { id: number }): Promise<ProviderDetailResponse> {
     return this.#http.post('modelProvider/get', { ...params })
   }
 
@@ -55,7 +56,7 @@ export class ModelProviderModule {
     return this.#http.post('modelProvider/delete', { ...params })
   }
 
-  selfTest(params: { env: Record<string, string> }): Promise<ProviderSelfTestResponse> {
+  selfTest(params: { id: number }): Promise<ProviderSelfTestResponse> {
     return this.#http.post('modelProvider/selfTest', { ...params }, 30_000)
   }
 }

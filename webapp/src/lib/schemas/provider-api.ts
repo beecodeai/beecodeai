@@ -5,22 +5,40 @@
 export interface ProviderResponse {
   id: number
   name: string
-  env: Record<string, string>
+  modelApis: ModelApi[]
+  models: Array<{ id: string }>
   order: number | null
   createdAt: number
   updatedAt: number
 }
 
+export type ModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses'
+
+export interface ProviderDetailResponse extends ProviderResponse {
+  anthropicUrl: string | null
+  openaiUrl: string | null
+  isSupportResponsesApi: boolean
+  hasApiKey: boolean
+}
+
 export interface CreateProviderParams {
   name: string
-  env?: Record<string, string>
+  apiKey: string
+  anthropicUrl?: string | null
+  openaiUrl?: string | null
+  isSupportResponsesApi?: boolean
+  models: Array<{ id: string }>
   order?: number | null
 }
 
 export interface UpdateProviderParams {
   id: number
   name?: string
-  env: Record<string, string>
+  apiKey?: string
+  anthropicUrl?: string | null
+  openaiUrl?: string | null
+  isSupportResponsesApi?: boolean
+  models?: Array<{ id: string }>
   order?: number | null
 }
 

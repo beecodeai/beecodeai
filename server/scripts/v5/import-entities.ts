@@ -48,10 +48,24 @@ function buildProviders(ctx: ImportContext, rows: ImportRows): void {
     .prepare('SELECT * FROM model_providers ORDER BY created_at,id')
     .iterate() as Iterable<SourceRow>) {
     const id = stringValue(row.id)
+    const env = parseJson<Record<string, string>>(stringValue(row.env ?? '{}'))
+    const models = [env.ANTHROPIC_MODEL, env.OPENAI_MODEL]
+      .map((model) => model?.trim())
+      .filter((model): model is string => Boolean(model))
+      .filter((model, index, all) => all.indexOf(model) === index)
+      .map((modelId) => ({ id: modelId }))
     rows.modelProviders.push({
       id: ctx.maps.providers.get(id),
       name: ctx.names.providers.get(id) as string,
-      env: parseJson<Record<string, string>>(stringValue(row.env ?? '{}')),
+      apiKey:
+        env.ANTHROPIC_AUTH_TOKEN?.trim() ||
+        env.ANTHROPIC_API_KEY?.trim() ||
+        env.OPENAI_API_KEY?.trim() ||
+        '',
+      anthropicUrl: env.ANTHROPIC_BASE_URL?.trim() || null,
+      openaiUrl: env.OPENAI_BASE_URL?.trim() || null,
+      isSupportResponsesApi: false,
+      models,
       order: nullableNumber(row.order),
       createdAt: numberValue(row.created_at),
       updatedAt: numberValue(row.updated_at),

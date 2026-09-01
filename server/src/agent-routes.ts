@@ -4,7 +4,6 @@ import { softDeleteAgents } from './agent-deletion.js'
 import {
   assertComputer,
   sql as db,
-  getRow,
   IdSchema,
   NameSchema,
   stamp as now,
@@ -12,12 +11,51 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
-import { agents, memoryPools } from './db/schema.js'
+import { agents, memoryPools, modelProviders } from './db/schema.js'
+import { type ModelApi, ModelApiSchema, providerModelApis } from './model-config.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
 
 const NullableIdSchema = IdSchema.nullable()
+const NullableStringSchema = z.string().nullable()
+
+interface ModelSelection {
+  providerId: number | null
+  builtinModel: string
+  modelId: string | null
+  modelApi: ModelApi | null
+  reasoningEffort: string | null
+}
+
+async function validateModelSelection(
+  ctx: Parameters<RpcHandler>[0],
+  selection: ModelSelection,
+): Promise<void> {
+  if (selection.providerId === null) {
+    if (selection.modelId !== null || selection.modelApi !== null)
+      throw new RpcError('InvalidParams', 'Provider model fields require a Provider')
+    return
+  }
+
+  if (selection.builtinModel !== '')
+    throw new RpcError('InvalidParams', 'Built-in model must be empty for a Provider model')
+  if (!selection.modelApi)
+    throw new RpcError('InvalidParams', 'Model API is required for a Provider model')
+  const [provider] = await db(ctx)
+    .select()
+    .from(modelProviders)
+    .where(eq(modelProviders.id, selection.providerId))
+    .limit(1)
+  if (!provider) objectNotFound('modelProvider', selection.providerId)
+  if (!providerModelApis(provider).includes(selection.modelApi))
+    throw new RpcError('InvalidParams', 'Provider does not support the selected model API')
+  if (
+    selection.modelId !== null &&
+    !provider.models.some((model) => model.id === selection.modelId)
+  )
+    throw new RpcError('InvalidParams', 'Model ID is not configured on the Provider')
+}
 
 async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
   const [row] = await orm
@@ -38,6 +76,9 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
       providerId: NullableIdSchema.optional(),
       runtimeType: z.enum(AGENT_RUNTIME_TYPES),
       builtinModel: z.string().optional(),
+      modelId: NullableStringSchema.optional(),
+      modelApi: ModelApiSchema.nullable().optional(),
+      reasoningEffort: NullableStringSchema.optional(),
       order: z.number().int().nullable().optional(),
     }),
     raw,
@@ -47,8 +88,14 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
   try {
     return await orm.transaction(async (tx) => {
       await assertComputer(tx, p.computerId)
-      if (p.providerId && !(await getRow(tx, 'modelProviders', p.providerId)))
-        objectNotFound('modelProvider', p.providerId)
+      const selection: ModelSelection = {
+        providerId: p.providerId ?? null,
+        builtinModel: p.providerId ? '' : (p.builtinModel ?? ''),
+        modelId: p.providerId ? (p.modelId ?? null) : null,
+        modelApi: p.providerId ? (p.modelApi ?? null) : null,
+        reasoningEffort: p.reasoningEffort ?? null,
+      }
+      await validateModelSelection(ctx, selection)
       let memoryPoolId = p.memoryPoolId
       if (memoryPoolId !== undefined) {
         const [pool] = await tx
@@ -73,9 +120,12 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
           memoryPoolId,
           name: p.name,
           description: p.description ?? '',
-          providerId: p.providerId ?? null,
+          providerId: selection.providerId,
           runtimeType: p.runtimeType,
-          builtinModel: p.builtinModel ?? '',
+          builtinModel: selection.builtinModel,
+          modelId: selection.modelId,
+          modelApi: selection.modelApi,
+          reasoningEffort: selection.reasoningEffort,
           order: p.order ?? null,
           createdAt: time,
           updatedAt: time,
@@ -117,6 +167,9 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
       description: z.string().optional(),
       providerId: NullableIdSchema.optional(),
       builtinModel: z.string().optional(),
+      modelId: NullableStringSchema.optional(),
+      modelApi: ModelApiSchema.nullable().optional(),
+      reasoningEffort: NullableStringSchema.optional(),
       order: z.number().int().nullable().optional(),
     }),
     raw,
@@ -126,25 +179,56 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
       fields: ['computerId', 'runtimeType'],
     })
   const orm = db(ctx)
-  if (!(await ordinaryAgent(orm, p.id))) objectNotFound('agent', p.id)
-  if (p.providerId && !(await getRow(orm, 'modelProviders', p.providerId)))
-    objectNotFound('modelProvider', p.providerId)
+  const current = await ordinaryAgent(orm, p.id)
+  if (!current) objectNotFound('agent', p.id)
+  let modelSelection: ModelSelection | undefined
   if (
     p.name === undefined &&
     p.description === undefined &&
     p.providerId === undefined &&
     p.builtinModel === undefined &&
+    p.modelId === undefined &&
+    p.modelApi === undefined &&
+    p.reasoningEffort === undefined &&
     p.order === undefined
   )
     throw new RpcError('InvalidParams', 'Empty request body')
+  if (
+    p.providerId !== undefined ||
+    p.builtinModel !== undefined ||
+    p.modelId !== undefined ||
+    p.modelApi !== undefined ||
+    p.reasoningEffort !== undefined
+  ) {
+    const providerId = p.providerId === undefined ? current.providerId : p.providerId
+    const currentModelApi =
+      current.modelApi === null ? null : ModelApiSchema.parse(current.modelApi)
+    modelSelection = {
+      providerId,
+      builtinModel: providerId === null ? (p.builtinModel ?? current.builtinModel) : '',
+      modelId: providerId === null ? null : p.modelId === undefined ? current.modelId : p.modelId,
+      modelApi:
+        providerId === null ? null : p.modelApi === undefined ? currentModelApi : p.modelApi,
+      reasoningEffort:
+        p.reasoningEffort === undefined ? current.reasoningEffort : p.reasoningEffort,
+    }
+    await validateModelSelection(ctx, modelSelection)
+  }
   try {
     const [updated] = await orm
       .update(agents)
       .set({
         ...(p.name !== undefined ? { name: p.name } : {}),
         ...(p.description !== undefined ? { description: p.description } : {}),
-        ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
-        ...(p.builtinModel !== undefined ? { builtinModel: p.builtinModel } : {}),
+        ...(modelSelection
+          ? {
+              providerId: modelSelection.providerId,
+              builtinModel: modelSelection.builtinModel,
+              modelId: modelSelection.modelId,
+              modelApi: modelSelection.modelApi,
+              reasoningEffort: modelSelection.reasoningEffort,
+            }
+          : {}),
         ...(p.order !== undefined ? { order: p.order } : {}),
         updatedAt: now(),
       })
@@ -179,6 +263,9 @@ const agentCopy: RpcHandler = async (ctx, raw) => {
     providerId: source.providerId,
     runtimeType: source.runtimeType,
     builtinModel: source.builtinModel,
+    modelId: source.modelId,
+    modelApi: source.modelApi,
+    reasoningEffort: source.reasoningEffort,
     order: source.order,
     memoryPoolId: source.memoryPoolId,
   })

@@ -192,7 +192,7 @@ describe('legacy permissive inbound schemas', () => {
         'pullRequest/view',
         { taskId: task.id, url: 'https://github.com/example/repo/pull/1', extensionField: true },
       ],
-      ['runtime/listModels', { computerId: computer, runtimeType: 'claude', extensionField: true }],
+      ['agent/modelOptions', { computerId: computer, runtimeType: 'claude', extensionField: true }],
     ]
     for (const [method, params] of strictCalls) {
       const result = await rpc(method, params)

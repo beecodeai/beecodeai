@@ -15,7 +15,7 @@ import { SessionDetailHeader } from '@/components/tasks/session-detail-header'
 import { useAgentStore } from '@/services/agent-store'
 import { getKnownComputerReachability } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
-import { getProviderModel } from '@/services/provider-manager'
+import { cleanModelName } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { deriveSessionPresentation } from '@/services/session-presentation'
@@ -168,7 +168,7 @@ export function SessionDetail() {
   const agentConfig = session?.agentId ? agents.find((a) => a.id === session.agentId) : undefined
   const model =
     agentConfig?.providerId !== null && agentConfig !== undefined && providers.length > 0
-      ? getProviderModel(agentConfig.providerId, providers)
+      ? (cleanModelName(agentConfig.modelId ?? undefined) ?? '默认')
       : undefined
 
   return (

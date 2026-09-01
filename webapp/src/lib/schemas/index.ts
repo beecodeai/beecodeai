@@ -262,7 +262,8 @@ export type {
   UpdateRepoParams,
 } from './repos-api'
 export type {
-  RuntimeListModelsResponse,
+  AgentModelOptions,
+  BuiltinModels,
   RuntimeModelInfo,
 } from './runtime-api'
 export type {

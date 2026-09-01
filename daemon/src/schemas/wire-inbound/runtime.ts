@@ -4,7 +4,7 @@
 import { z } from 'zod'
 import { RUNTIME_TYPES } from '../../runtime/manager'
 
-export const RuntimeListModelsParamsSchema = z
+export const AgentModelOptionsParamsSchema = z
   .object({
     runtimeType: z.enum(RUNTIME_TYPES),
   })
@@ -16,4 +16,4 @@ export const RuntimeInstallParamsSchema = z
     runtimeType: z.enum(RUNTIME_TYPES),
   })
   .strict()
-export type RuntimeListModelsParams = z.infer<typeof RuntimeListModelsParamsSchema>
+export type AgentModelOptionsParams = z.infer<typeof AgentModelOptionsParamsSchema>

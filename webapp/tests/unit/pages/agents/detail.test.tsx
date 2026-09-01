@@ -2,19 +2,25 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AgentDetail } from '@/pages/agents/detail'
+import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useMemoryPoolStore } from '@/services/memory-pool-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
+vi.mock('@/services/agent-client', () => ({ getClient: vi.fn() }))
+
 const agent = {
   id: 1,
   computerId: 11,
   memoryPoolId: 21,
   name: 'QA Agent',
-  providerId: '',
+  providerId: null,
   builtinModel: '',
+  modelId: null,
+  modelApi: null,
+  reasoningEffort: null,
   description: 'QA Agent',
   runtimeType: 'claude',
   order: null,
@@ -26,6 +32,7 @@ afterEach(() => {
   useRuntimeInfoStore.getState().reset()
   useMemoryPoolStore.setState({ pools: [], loading: false })
   vi.restoreAllMocks()
+  vi.mocked(getClient).mockReturnValue(null)
 })
 
 function setMemoryPool() {
@@ -46,6 +53,82 @@ function setMemoryPool() {
 }
 
 describe('AgentDetail Memory entry', () => {
+  it('loads model API choices for a Provider even when the Runtime has no built-in models', async () => {
+    setMemoryPool()
+    const modelOptions = vi.fn().mockResolvedValue({
+      modelApis: ['openai.chat'],
+      reasoningEfforts: [null],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '请使用自配模型',
+      },
+    })
+    vi.mocked(getClient).mockReturnValue({ agent: { modelOptions } } as never)
+    useAgentStore.setState({
+      agents: [
+        {
+          ...agent,
+          runtimeType: 'codebuddy',
+          providerId: 31,
+          modelId: 'provider-model',
+          modelApi: 'openai.chat',
+        },
+      ],
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 31,
+          name: 'Provider QA',
+          modelApis: ['openai.chat'],
+          models: [{ id: 'provider-model' }],
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      fetchProviders: vi.fn().mockResolvedValue(undefined),
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: {
+        11: [
+          {
+            type: 'codebuddy',
+            name: 'CodeBuddy',
+            registered: true,
+            included: true,
+            execution: 'externalProduct',
+            availability: 'available',
+            installable: true,
+            installing: false,
+            supportsBuiltinModels: false,
+          },
+        ],
+      },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/1']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Provider QA · provider-model')).toBeInTheDocument()
+    expect(modelOptions).toHaveBeenCalledWith({ computerId: 11, runtimeType: 'codebuddy' })
+  })
+
   it('uses the Agent Computer Runtime metadata for friendly name and builtin self-test', () => {
     setMemoryPool()
     useAgentStore.setState({ agents: [agent], fetchAgents: vi.fn().mockResolvedValue(undefined) })

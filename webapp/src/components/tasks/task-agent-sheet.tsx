@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils.js'
 import type { AgentConfig } from '@/services/agent-store.js'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
-import { getProviderModel } from '@/services/provider-manager.js'
+import { cleanModelName } from '@/services/provider-manager.js'
 import { type ProviderConfig, useProviderStore } from '@/services/provider-store.js'
 
 interface TaskAgentSheetProps {
@@ -69,7 +69,7 @@ function getAgentModelLabel(agent: AgentConfig, providers: ProviderConfig[]): st
   if (agent.providerId === null) return `内置模型 · ${agent.builtinModel || '默认'}`
   const provider = providers.find((item) => item.id === agent.providerId)
   if (!provider) return '模型配置不存在'
-  return `${provider.name} · ${getProviderModel(agent.providerId, providers) ?? '模型未配置'}`
+  return `${provider.name} · ${cleanModelName(agent.modelId ?? undefined) ?? '默认'}`
 }
 
 /** 待发送标记（琥珀色小圆点），与生效状态区分 */
