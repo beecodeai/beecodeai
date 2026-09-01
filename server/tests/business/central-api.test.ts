@@ -637,7 +637,6 @@ describe('central business HTTP API', () => {
     })
   })
 
-
   it('handles pure agent-op submissions: packed event response and no-op success', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {

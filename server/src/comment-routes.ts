@@ -266,15 +266,15 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           : pureAgentChanges
             ? memberEventId
             : await recordTaskEvent(
-              tx,
-              {
-                taskId: input.taskId,
-                type: 'comment',
-                content: input.content,
-                author,
-              },
-              changes,
-            )
+                tx,
+                {
+                  taskId: input.taskId,
+                  type: 'comment',
+                  content: input.content,
+                  author,
+                },
+                changes,
+              )
 
       const wakeTaskIds = new Set<number>()
       for (const relatedTaskId of mentions.taskIds) {
