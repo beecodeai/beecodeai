@@ -233,7 +233,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<boss-comment id="1" author="boss" time="${BASE_TIME_STR}"><![CDATA[简单讲讲]]></boss-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<boss-comment id="1" author="boss" time="${BASE_TIME_STR}"><content><![CDATA[简单讲讲]]></content></boss-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -246,7 +246,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<system-notification id="1" author="system" time="${BASE_TIME_STR}"><![CDATA[系统通知内容]]></system-notification>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<system-notification id="1" author="system" time="${BASE_TIME_STR}"><content><![CDATA[系统通知内容]]></content></system-notification>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -259,7 +259,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<agent-comment id="1" author="346360" time="${BASE_TIME_STR}"><![CDATA[我处理一下]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="346360" time="${BASE_TIME_STR}"><content><![CDATA[我处理一下]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -272,7 +272,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<agent-comment id="1" author="529838(你)" time="${BASE_TIME_STR}"><![CDATA[我来处理]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="529838(你)" time="${BASE_TIME_STR}"><content><![CDATA[我来处理]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -323,6 +323,20 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toContain('<![CDATA[]]>')
+    })
+
+    it('内联成员变化与正文保持在同一个 comment 节点', () => {
+      const event = makeEvent({
+        type: 'comment',
+        content: '交接说明',
+        agentChanges: [
+          { action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 },
+          { action: 'pause_agent', agentId: 1, fromStatus: 'active', toStatus: 'paused' },
+        ],
+      })
+      expect(formatTaskEvent(event, 529838)).toBe(
+        `<boss-comment id="1" author="boss" time="${BASE_TIME_STR}"><content><![CDATA[交接说明]]></content><agent-changes executor-from="1" executor-to="2" paused="1" /></boss-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+      )
     })
   })
 
@@ -741,7 +755,23 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '成果与证据',
       })
       expect(formatTaskEvent(event, 346360)).toBe(
-        `<workflow-action id="1" author="529838" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="1012"><![CDATA[成果与证据]]></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<workflow-action id="1" author="529838" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="1012"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+      )
+    })
+
+    it('workflow action 内联成员变化且保留既有 action/old/new 属性', () => {
+      const event = makeEvent({
+        type: 'workflow_action',
+        workflowAction: 'request-review',
+        oldStage: 'developing',
+        newStage: 'reviewing',
+        content: '提交审查',
+        agentChanges: [
+          { action: 'resume_agent', agentId: 529838, fromStatus: 'paused', toStatus: 'active' },
+        ],
+      })
+      expect(formatTaskEvent(event, 529838)).toBe(
+        `<workflow-action id="1" author="boss" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}"><content><![CDATA[提交审查]]></content><agent-changes resumed="529838(你)" /></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 

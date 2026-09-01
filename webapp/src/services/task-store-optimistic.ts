@@ -63,6 +63,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
               task?.workflowStage ?? 'discussing',
             ),
             content: params.content,
+            pendingAgentChanges: params.agentChanges,
             optimisticStatus: 'pending',
             optimisticKey: key,
           }
@@ -74,6 +75,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
             authorType: 'human',
             createdAt: Date.now(),
             content: params.content,
+            pendingAgentChanges: params.agentChanges,
             optimisticStatus: 'pending',
             optimisticKey: key,
           }
@@ -89,30 +91,44 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
       try {
         const response = await client.comment.create(params)
 
-        // 3. 成功：设置 sending: false，调用 applyEvent 原位替换乐观事件
-        set({ sending: false })
+        // 3. 成功：先按本次 optimisticKey 精确删除乐观事件。
+        // no-op 响应为空对象，不产生 canonical 事件，也不推进事件水位。
+        set((state) => ({
+          sending: false,
+          eventLogs: {
+            ...state.eventLogs,
+            [params.taskId]: (state.eventLogs[params.taskId] ?? []).filter(
+              (event) => !('optimisticKey' in event) || event.optimisticKey !== key,
+            ),
+          },
+        }))
+        if (!('id' in response)) return { ok: true as const }
+
+        const commentResponse = response as import('@/lib/schemas/comments-api.js').CommentResponse
         get().applyEvent(
-          response.workflowAction
+          commentResponse.workflowAction
             ? {
-                id: response.id,
-                taskId: response.taskId,
+                id: commentResponse.id,
+                taskId: commentResponse.taskId,
                 type: 'workflow_action',
-                workflowAction: response.workflowAction,
-                authorId: response.authorId,
-                authorType: response.authorType,
-                createdAt: response.createdAt,
-                oldStage: response.oldStage as WorkflowActionEvent['oldStage'],
-                newStage: response.newStage as WorkflowActionEvent['newStage'],
-                content: response.content,
+                workflowAction: commentResponse.workflowAction,
+                authorId: commentResponse.authorId,
+                authorType: commentResponse.authorType,
+                createdAt: commentResponse.createdAt,
+                oldStage: commentResponse.oldStage as WorkflowActionEvent['oldStage'],
+                newStage: commentResponse.newStage as WorkflowActionEvent['newStage'],
+                content: commentResponse.content,
+                agentChanges: commentResponse.agentChanges,
               }
             : {
-                id: response.id,
-                taskId: response.taskId,
+                id: commentResponse.id,
+                taskId: commentResponse.taskId,
                 type: 'comment',
-                authorId: response.authorId,
-                authorType: response.authorType,
-                createdAt: response.createdAt,
-                content: response.content,
+                authorId: commentResponse.authorId,
+                authorType: commentResponse.authorType,
+                createdAt: commentResponse.createdAt,
+                content: commentResponse.content,
+                agentChanges: commentResponse.agentChanges,
               },
         )
         return { ok: true as const }

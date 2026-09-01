@@ -5,9 +5,12 @@
  * 附件保存 Server canonical Attachment identity 与 contentRef；发送时不自造路径
  * - type: 'image' | 'file'，区分图片和普通文件
  * - previewData: 图片为 base64 data URL（用于预览恢复），文件为空字符串
+ * agentChanges 保存「@智能体」面板暂存的待发送成员/职责指令，随下一次评论原子生效
  * task 级别粒度：每个 task 独立维护自己的草稿。
  */
+
 import { create } from 'zustand'
+import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 
 export interface TaskDraftAttachment {
   id: string
@@ -22,16 +25,19 @@ export interface TaskDraftAttachment {
 export interface TaskDraftData {
   text: string
   attachments: TaskDraftAttachment[]
+  agentChanges: TaskAgentChange[]
 }
 
 /** 模块级常量：无草稿时的默认值，避免 selector 每次返回新对象 */
-const EMPTY_DRAFT: TaskDraftData = { text: '', attachments: [] }
+const EMPTY_DRAFT: TaskDraftData = { text: '', attachments: [], agentChanges: [] }
 
 interface TaskDraftState {
   /** 多 Task 草稿缓存 */
   drafts: Record<string, TaskDraftData>
-  /** 设置指定 Task 的草稿 */
+  /** 设置指定 Task 的文本与附件草稿（保留已暂存的成员指令） */
   setDraft: (taskId: number, text: string, attachments: TaskDraftAttachment[]) => void
+  /** 设置指定 Task 的待发送成员/职责指令 */
+  setDraftAgentChanges: (taskId: number, agentChanges: TaskAgentChange[]) => void
   /** 清空指定 Task 的草稿 */
   clearDraft: (taskId: number) => void
   /** 获取指定 Task 的草稿 */
@@ -42,12 +48,34 @@ export const useTaskDraftStore = create<TaskDraftState>()((set, get) => ({
   drafts: {},
 
   setDraft: (taskId, text, attachments) =>
-    set((state) => ({
-      drafts: {
-        ...state.drafts,
-        [taskId]: { text, attachments },
-      },
-    })),
+    set((state) => {
+      const current = state.drafts[taskId]
+      return {
+        drafts: {
+          ...state.drafts,
+          [taskId]: {
+            text,
+            attachments,
+            agentChanges: current?.agentChanges ?? EMPTY_DRAFT.agentChanges,
+          },
+        },
+      }
+    }),
+
+  setDraftAgentChanges: (taskId, agentChanges) =>
+    set((state) => {
+      const current = state.drafts[taskId]
+      return {
+        drafts: {
+          ...state.drafts,
+          [taskId]: {
+            text: current?.text ?? EMPTY_DRAFT.text,
+            attachments: current?.attachments ?? EMPTY_DRAFT.attachments,
+            agentChanges,
+          },
+        },
+      }
+    }),
 
   clearDraft: (taskId) =>
     set((state) => {

@@ -1,3 +1,4 @@
+import type { TaskAgentChange } from '../sdk/modules/task.js'
 import type { WorkflowAction, WorkflowStage } from '../task-workflow.js'
 
 export interface PullRequestLink {
@@ -33,6 +34,7 @@ interface BaseEvent {
 interface ContentEvent {
   content: string
   pullRequestLinks?: PullRequestLink[]
+  pendingAgentChanges?: TaskAgentChange[]
   optimisticStatus?: 'pending' | 'failed'
   optimisticKey?: string
 }
@@ -43,7 +45,8 @@ export type AgentsUpdatedEvent = BaseEvent & {
 }
 export type TaskClosedEvent = BaseEvent & { type: 'task_closed' }
 export type TaskReopenedEvent = BaseEvent & { type: 'task_reopened' }
-export type CommentEvent = BaseEvent & ContentEvent & { type: 'comment' }
+export type CommentEvent = BaseEvent &
+  ContentEvent & { type: 'comment'; agentChanges?: AppliedTaskAgentChange[] }
 export type AutoFollowUpEvent = BaseEvent & ContentEvent & { type: 'auto_follow_up' }
 export type PullRequestMergedEvent = BaseEvent & ContentEvent & { type: 'pull_request_merged' }
 export type TasksLinkedEvent = BaseEvent & { type: 'tasks_linked'; relatedTaskId: number }
@@ -53,6 +56,7 @@ export type WorkflowActionEvent = BaseEvent &
     workflowAction: WorkflowAction
     oldStage: WorkflowStage
     newStage: WorkflowStage
+    agentChanges?: AppliedTaskAgentChange[]
   }
 export type TaskTriggeredEvent = BaseEvent & { type: 'task_triggered' }
 export type TaskEvent =

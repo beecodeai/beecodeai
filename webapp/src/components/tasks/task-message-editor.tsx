@@ -90,6 +90,8 @@ export interface TaskMessageEditorProps {
   blockOnFailedUpload?: boolean
   /** Task-specific Mod-Enter action for the embedded MentionEditor. */
   onSubmitShortcut?: () => void
+  /** Rendered directly below the attachment preview strip (e.g., staged agent-op chips) */
+  belowAttachments?: React.ReactNode
 }
 
 export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEditorProps>(
@@ -109,6 +111,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onUploadingChange,
       blockOnFailedUpload = false,
       onSubmitShortcut,
+      belowAttachments,
     },
     ref,
   ) {
@@ -625,6 +628,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             ))}
           </div>
         )}
+        {belowAttachments}
 
         {/* Editor */}
         <div className="pt-1 pb-1">

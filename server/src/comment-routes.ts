@@ -8,7 +8,13 @@ import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
+import {
+  type AppliedTaskAgentChange,
+  planAgentChanges,
+  type RequestedTaskAgentChange,
+  type TaskAgentSnapshot,
+  taskAgentChangeSchema,
+} from './task-agent-changes.js'
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
 
@@ -48,6 +54,14 @@ async function commentRow(
   return {
     ...row,
     pullRequestLinks: row?.pullRequestLinks ?? [],
+    ...(event.agentChanges === null
+      ? {}
+      : {
+          agentChanges:
+            typeof event.agentChanges === 'string'
+              ? (JSON.parse(event.agentChanges) as unknown)
+              : event.agentChanges,
+        }),
     ...(includeWorkflowMetadata && event.type === 'workflow_action'
       ? {
           workflowAction: event.workflowAction,
@@ -65,18 +79,20 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       content: z.string(),
       attachmentRefs: z.array(z.string()).optional(),
       workflowAction: z.string().optional(),
+      agentChanges: z.array(taskAgentChangeSchema).min(1).optional(),
     }),
     raw,
   )
   const author = await resolveRequestAuthor(ctx)
-  const humanMayOmitContent =
+  const hasAgentChanges = input.agentChanges !== undefined
+  const humanMayOmitWorkflowContent =
     author.type === 'human' &&
-    input.content.length === 0 &&
     input.workflowAction !== undefined &&
     isHumanWorkflowContentOptional(input.workflowAction)
+  // 纯成员指令（agentChanges）允许空正文；workflow 动作的正文要求保持既有规则
   if (
-    (!input.workflowAction && input.content.length === 0) ||
-    (input.workflowAction && !input.content.trim() && !humanMayOmitContent)
+    (!input.workflowAction && !hasAgentChanges && input.content.length === 0) ||
+    (input.workflowAction && !input.content.trim() && !humanMayOmitWorkflowContent)
   )
     throw new RpcError('InvalidParams', 'Workflow action requires content')
 
@@ -114,21 +130,53 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       let membershipChanged = false
+      // 显式成员/职责指令与正文 mention 的自动加入/恢复合并成同一次规划，
+      // 规范化后的 applied changes 内联进本条评论/流程动作事件。
+      let memberChanges: AppliedTaskAgentChange[] | undefined
+      let memberTask: TaskAgentSnapshot | undefined
+      const requested: RequestedTaskAgentChange[] = []
+      const explicitAgentIds = new Set<number>()
+      if (input.agentChanges) {
+        if (current.status !== 'open')
+          throw new RpcError('InvalidParams', 'Agent changes require an open Task')
+        if (author.type === 'agent') {
+          const authorTask = author.taskId === null ? undefined : taskById.get(author.taskId)
+          const privileged =
+            authorTask?.status === 'open' &&
+            authorTask.privilegedMode &&
+            authorTask.executorAgentId === author.id &&
+            authorTask.agentIds.includes(author.id)
+          if (!privileged)
+            throw new RpcError('PermissionDenied', 'Only Boss may update Task agents')
+        }
+        requested.push(...input.agentChanges)
+        for (const change of input.agentChanges) {
+          if (change.action === 'assign_role') explicitAgentIds.add(change.toAgentId)
+          else explicitAgentIds.add(change.agentId)
+        }
+      }
+
       if (current.status === 'open' && mentions.agentIds.length > 0) {
         const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         if (!repo) objectNotFound('repo', current.repoId)
-        const mentionedAgents = await tx
-          .select({
-            id: agents.id,
-            computerId: agents.computerId,
-            deletedAt: computers.deletedAt,
-          })
-          .from(agents)
-          .innerJoin(computers, eq(computers.id, agents.computerId))
-          .where(and(inArray(agents.id, mentions.agentIds), isNull(agents.deletedAt)))
+        const candidateAgentIds = mentions.agentIds.filter(
+          (agentId) => !explicitAgentIds.has(agentId),
+        )
+        const mentionedAgents =
+          candidateAgentIds.length === 0
+            ? []
+            : await tx
+                .select({
+                  id: agents.id,
+                  computerId: agents.computerId,
+                  deletedAt: computers.deletedAt,
+                })
+                .from(agents)
+                .innerJoin(computers, eq(computers.id, agents.computerId))
+                .where(and(inArray(agents.id, candidateAgentIds), isNull(agents.deletedAt)))
         const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
-        const requested: RequestedTaskAgentChange[] = []
         for (const agentId of mentions.agentIds) {
+          if (explicitAgentIds.has(agentId)) continue
           const agent = agentById.get(agentId)
           if (!agent) continue
           if (current.agentIds.includes(agentId)) continue
@@ -147,34 +195,62 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             if (author.type === 'human') requested.push({ action: 'resume_agent', agentId })
           } else requested.push({ action: 'assign_agent', agentId })
         }
-        if (requested.length > 0) {
-          const planned = planAgentChanges(
-            {
-              agentIds: current.agentIds,
-              pausedAgentIds: current.pausedAgentIds,
-              executorAgentId: current.executorAgentId,
-              reviewerAgentId: current.reviewerAgentId,
-            },
-            requested,
-          )
-          if (planned.changes.length > 0) {
-            await recordTaskEvent(
-              tx,
-              {
-                taskId: input.taskId,
-                type: 'agents_updated',
-                author,
-                changes: planned.changes,
-                task: planned.task,
-              },
-              changes,
-            )
-            membershipChanged = true
-          }
+      }
+
+      // 显式指令中的新成员沿用 task/updateAgents 的 Agent/Computer 合同校验
+      if (requested.some((change) => change.action === 'assign_agent')) {
+        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
+        if (!repo) objectNotFound('repo', current.repoId)
+        const assignIds = requested
+          .filter((change) => change.action === 'assign_agent')
+          .map((change) => change.agentId)
+        const assignedAgents = await tx
+          .select({ id: agents.id, computerId: agents.computerId, deletedAt: computers.deletedAt })
+          .from(agents)
+          .innerJoin(computers, eq(computers.id, agents.computerId))
+          .where(and(inArray(agents.id, assignIds), isNull(agents.deletedAt)))
+        const agentById = new Map(assignedAgents.map((agent) => [agent.id, agent]))
+        for (const change of requested) {
+          if (change.action !== 'assign_agent') continue
+          const agent = agentById.get(change.agentId)
+          if (!agent) objectNotFound('agent', change.agentId)
+          if (agent.deletedAt !== null)
+            throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+              computerId: agent.computerId,
+            })
+          if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
+            throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
+              repoId: repo.id,
+              repoComputerId: repo.computerId,
+              agentId: change.agentId,
+              agentComputerId: agent.computerId,
+            })
+        }
+      }
+
+      if (requested.length > 0) {
+        const planned = planAgentChanges(
+          {
+            agentIds: current.agentIds,
+            pausedAgentIds: current.pausedAgentIds,
+            executorAgentId: current.executorAgentId,
+            reviewerAgentId: current.reviewerAgentId,
+          },
+          requested,
+        )
+        if (planned.changes.length > 0) {
+          membershipChanged = true
+          memberChanges = planned.changes
+          memberTask = planned.task
         }
       }
 
       const refreshedRoot = (await lockTaskRows(tx, [input.taskId]))[0] ?? current
+      const pureAgentOps =
+        !input.workflowAction && !input.content.trim() && input.agentChanges !== undefined
+      const agentUpdate =
+        memberChanges && memberTask ? { changes: memberChanges, task: memberTask } : undefined
+      // 纯成员指令且无实际变化（no-op）时不写任何事件，eventId 保持 undefined
       const eventId = input.workflowAction
         ? await applyWorkflow(
             tx,
@@ -187,17 +263,21 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             author.type === 'agent' && author.taskId !== null
               ? taskById.get(author.taskId)
               : undefined,
+            agentUpdate,
           )
-        : await recordTaskEvent(
-            tx,
-            {
-              taskId: input.taskId,
-              type: 'comment',
-              content: input.content,
-              author,
-            },
-            changes,
-          )
+        : pureAgentOps && !agentUpdate
+          ? undefined
+          : await recordTaskEvent(
+              tx,
+              {
+                taskId: input.taskId,
+                type: 'comment',
+                content: input.content,
+                author,
+                ...(agentUpdate ? { agentUpdate } : {}),
+              },
+              changes,
+            )
 
       const wakeTaskIds = new Set<number>()
       for (const relatedTaskId of mentions.taskIds) {
@@ -222,13 +302,21 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           wakeTaskIds.add(taskId)
         }
       }
-      return { eventId, membershipChanged, wakeTaskIds: [...wakeTaskIds] }
+      return {
+        // 纯操作 no-op（eventId 可为 undefined）在响应构造处先行返回，0 不会被使用
+        eventId: eventId ?? 0,
+        membershipChanged,
+        wakeTaskIds: [...wakeTaskIds],
+        pureAgentOps,
+      }
     },
   )
   if (result.membershipChanged) ctx.deps.coordinator.enqueueTask(input.taskId)
   else ctx.deps.coordinator.wakeTask(input.taskId)
   for (const taskId of result.wakeTaskIds)
     if (taskId !== input.taskId) ctx.deps.coordinator.wakeTask(taskId)
+
+  if (result.pureAgentOps && result.eventId === 0) return {}
   return commentRow(ctx.deps.db.orm, result.eventId, true)
 }
 

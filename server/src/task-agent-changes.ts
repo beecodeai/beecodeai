@@ -1,6 +1,21 @@
+import { z } from 'zod'
+import { IdSchema } from './business-shared.js'
 import { RpcError } from './rpc.js'
 
 export type TaskRole = 'executor' | 'reviewer'
+
+/** 一次 Task 成员/职责变更的请求项；多项组合在同一次事务内原子生效。 */
+export const taskAgentChangeSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('assign_agent'), agentId: IdSchema }),
+  z.object({ action: z.literal('pause_agent'), agentId: IdSchema }),
+  z.object({ action: z.literal('resume_agent'), agentId: IdSchema }),
+  z.object({ action: z.literal('remove_agent'), agentId: IdSchema }),
+  z.object({
+    action: z.literal('assign_role'),
+    role: z.enum(['executor', 'reviewer']),
+    toAgentId: IdSchema,
+  }),
+])
 
 export type RequestedTaskAgentChange =
   | { action: 'assign_agent'; agentId: number }

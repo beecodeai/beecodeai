@@ -118,6 +118,63 @@ describe('CommentCard', () => {
     expect(screen.queryByRole('button', { name: '查看技术诊断' })).not.toBeInTheDocument()
   })
 
+  it('纯成员操作只显示 canonical 变化摘要，不渲染空评论气泡', () => {
+    render(
+      <MemoryRouter>
+        <CommentCard
+          comment={{
+            id: 10,
+            taskId: 1,
+            type: 'comment',
+            authorId: null,
+            authorType: 'human',
+            createdAt: Date.now(),
+            content: '',
+            agentChanges: [
+              {
+                action: 'pause_agent',
+                agentId: 1,
+                fromStatus: 'active',
+                toStatus: 'paused',
+              },
+            ],
+          }}
+        />
+      </MemoryRouter>,
+    )
+
+    const summary = screen.getByText('Agent 1 已停用')
+    expect(summary).toHaveClass('text-slate-400')
+    expect(screen.queryByText('Boss')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '复制' })).not.toBeInTheDocument()
+  })
+
+  it('带正文的成员操作复用紧凑系统摘要和原评论气泡样式', () => {
+    render(
+      <MemoryRouter>
+        <CommentCard
+          comment={{
+            ...humanComment,
+            agentChanges: [
+              {
+                action: 'assign_role',
+                role: 'executor',
+                fromAgentId: 1,
+                toAgentId: 2,
+              },
+            ],
+          }}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('执行者 → Agent 2')).toHaveClass('text-slate-400')
+    const bubble = findAncestorWithClass(screen.getByText('用户消息内容'), 'bg-primary/10')
+    expect(bubble).not.toBeNull()
+    expect(document.querySelector('.bg-blue-50')).toBeNull()
+    expect(document.querySelector('.bg-amber-50')).toBeNull()
+  })
+
   // ---- 跨任务标签回归测试 ----
 
   it('agent 跨任务评论显示 repoName#taskId 标签，点击后导航到来源任务', () => {

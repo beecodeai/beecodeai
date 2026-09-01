@@ -16,7 +16,12 @@ export type TaskEvent =
   | (BaseEvent & { type: 'agents_updated'; changes: AppliedTaskAgentChange[] })
   | (BaseEvent & { type: 'task_closed' })
   | (BaseEvent & { type: 'task_reopened' })
-  | (BaseEvent & { type: 'comment'; content: string; pullRequestLinks?: PullRequestLink[] })
+  | (BaseEvent & {
+      type: 'comment'
+      content: string
+      agentChanges?: AppliedTaskAgentChange[]
+      pullRequestLinks?: PullRequestLink[]
+    })
   | (BaseEvent & { type: 'auto_follow_up'; content: string; pullRequestLinks?: PullRequestLink[] })
   | (BaseEvent & {
       type: 'pull_request_merged'
@@ -30,6 +35,7 @@ export type TaskEvent =
       oldStage: WorkflowStage
       newStage: WorkflowStage
       content: string
+      agentChanges?: AppliedTaskAgentChange[]
       pullRequestLinks?: PullRequestLink[]
     })
   | (BaseEvent & { type: 'task_triggered' })

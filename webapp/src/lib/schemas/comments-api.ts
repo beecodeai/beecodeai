@@ -13,10 +13,17 @@ export interface CommentResponse {
   workflowAction?: import('../task-workflow.js').WorkflowAction
   oldStage?: import('../task-workflow.js').WorkflowStage | string | null
   newStage?: import('../task-workflow.js').WorkflowStage | string | null
+  /** 与评论/流程动作同一持久化事件内的服务端 canonical 成员变化。 */
+  agentChanges?: import('./task-events.js').AppliedTaskAgentChange[]
 }
+
+/** comment/create 返回单条评论/流程事件；纯成员指令 no-op 返回空对象。 */
+export type CreateCommentResponse = CommentResponse | Record<string, never>
 
 export interface CreateCommentParams {
   taskId: number
   content: string
   workflowAction?: import('../task-workflow.js').WorkflowAction
+  /** 随评论原子生效的成员/职责指令；server 将 applied changes 内联到同一事件。 */
+  agentChanges?: import('../../lib/sdk/modules/task.js').TaskAgentChange[]
 }

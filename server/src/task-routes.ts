@@ -38,7 +38,11 @@ import { recurringCursor } from './recurrence.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
-import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
+import {
+  planAgentChanges,
+  type RequestedTaskAgentChange,
+  taskAgentChangeSchema,
+} from './task-agent-changes.js'
 import { lockTaskRows, recordTaskEvent, taskEventRow } from './task-events.js'
 
 const taskCreate: RpcHandler = async (ctx, raw) => {
@@ -246,23 +250,11 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   }
 }
 
-const changeSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('assign_agent'), agentId: IdSchema }),
-  z.object({ action: z.literal('pause_agent'), agentId: IdSchema }),
-  z.object({ action: z.literal('resume_agent'), agentId: IdSchema }),
-  z.object({ action: z.literal('remove_agent'), agentId: IdSchema }),
-  z.object({
-    action: z.literal('assign_role'),
-    role: z.enum(['executor', 'reviewer']),
-    toAgentId: IdSchema,
-  }),
-])
-
 const updateAgents: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
       id: z.number().int().positive(),
-      changes: z.array(changeSchema).min(1),
+      changes: z.array(taskAgentChangeSchema).min(1),
     }),
     raw,
   )

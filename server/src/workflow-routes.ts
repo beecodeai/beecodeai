@@ -9,6 +9,7 @@ import { closeTaskAndChainRecurring, triggerRecurringTask } from './recurring-ta
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
+import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 import {
   type Author,
   type LockedTask,
@@ -84,6 +85,10 @@ export async function applyWorkflow(
   author: Author,
   taskSnapshot?: LockedTask,
   authorTaskSnapshot?: LockedTask,
+  agentUpdate?: {
+    changes: AppliedTaskAgentChange[]
+    task: TaskAgentSnapshot
+  },
 ): Promise<number> {
   const task = taskSnapshot ?? (await lockTaskRows(tx, [taskId]))[0]
   if (!task) objectNotFound('task', taskId)
@@ -108,6 +113,7 @@ export async function applyWorkflow(
         newStage: task.workflowStage,
         content,
         author,
+        ...(agentUpdate ? { agentUpdate } : {}),
       },
       changes,
     )
@@ -138,6 +144,7 @@ export async function applyWorkflow(
       newStage: rule.to,
       content,
       author,
+      ...(agentUpdate ? { agentUpdate } : {}),
     },
     changes,
   )

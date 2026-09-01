@@ -10,9 +10,9 @@
  * - 前端状态机实时处理所有事件
  * - 支持增量同步
  */
-import { create, type StoreApi } from 'zustand'
+import { create } from 'zustand'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
-import type { CreateTaskParams, TaskResponse } from '@/lib/schemas/tasks-api.js'
+import type { CreateTaskParams } from '@/lib/schemas/tasks-api.js'
 import { SdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
 import { useAgentStore } from '@/services/agent-store.js'
@@ -38,20 +38,6 @@ export type { GroupedTasks, TaskStore } from '@/services/task-store-types.js'
 // ---------------------------------------------------------------------------
 // Store 实现
 // ---------------------------------------------------------------------------
-
-function applyTaskResponseIfFresh(
-  set: StoreApi<TaskState & TaskActions>['setState'],
-  id: number,
-  response: TaskResponse,
-) {
-  const config = fromApi(response)
-  set((state) => {
-    const currentEventId = state.taskById[id]?.lastEventId ?? -1
-    const responseEventId = config.lastEventId ?? -1
-    if (currentEventId >= responseEventId) return state
-    return mergeTaskState(state, config)
-  })
-}
 
 function sortTaskIds(ids: number[], taskById: Record<string, TaskConfig>): number[] {
   return [...new Set(ids)].sort((leftId, rightId) => {
@@ -117,22 +103,6 @@ function mergeTaskEvents(current: TaskEvent[], incoming: TaskEvent[]): TaskEvent
     else merged.push(event)
   }
   return merged.sort((a, b) => a.createdAt - b.createdAt || a.id - b.id)
-}
-
-const taskMutationQueues = new Map<number, Promise<void>>()
-
-function enqueueTaskMutation<T>(taskId: number, operation: () => Promise<T>): Promise<T> {
-  const previous = taskMutationQueues.get(taskId) ?? Promise.resolve()
-  const current = previous.catch(() => undefined).then(operation)
-  const settled = current.then(
-    () => undefined,
-    () => undefined,
-  )
-  taskMutationQueues.set(taskId, settled)
-  void settled.finally(() => {
-    if (taskMutationQueues.get(taskId) === settled) taskMutationQueues.delete(taskId)
-  })
-  return current
 }
 
 function assertTaskAgentChangesAllowed(
@@ -554,46 +524,4 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     })
     set((state) => mergeTaskState(state, fromApi(res)))
   },
-
-  assignTaskRole: async (id, role, agentId) =>
-    enqueueTaskMutation(id, async () => {
-      const current = get().taskById[id]
-      if ((role === 'executor' ? current?.executorAgentId : current?.reviewerAgentId) === agentId)
-        return
-      const client = getClient()
-      if (!client) throw new Error('未连接 Server')
-      const changes = [{ action: 'assign_role' as const, role, toAgentId: agentId }]
-      assertTaskAgentChangesAllowed(id, changes)
-      const res = await executeCentralMutation({
-        mutate: () => client.task.updateAgents({ id, changes }),
-        reconcile: () => get().loadTask(id),
-      })
-      applyTaskResponseIfFresh(set, id, res)
-    }),
-
-  pauseTaskAgent: async (id, agentId) =>
-    enqueueTaskMutation(id, async () => {
-      const client = getClient()
-      if (!client) throw new Error('未连接 Server')
-      const changes = [{ action: 'pause_agent' as const, agentId: agentId }]
-      assertTaskAgentChangesAllowed(id, changes)
-      const res = await executeCentralMutation({
-        mutate: () => client.task.updateAgents({ id, changes }),
-        reconcile: () => get().loadTask(id),
-      })
-      applyTaskResponseIfFresh(set, id, res)
-    }),
-
-  resumeTaskAgent: async (id, agentId) =>
-    enqueueTaskMutation(id, async () => {
-      const client = getClient()
-      if (!client) throw new Error('未连接 Server')
-      const changes = [{ action: 'resume_agent' as const, agentId: agentId }]
-      assertTaskAgentChangesAllowed(id, changes)
-      const res = await executeCentralMutation({
-        mutate: () => client.task.updateAgents({ id, changes }),
-        reconcile: () => get().loadTask(id),
-      })
-      applyTaskResponseIfFresh(set, id, res)
-    }),
 }))

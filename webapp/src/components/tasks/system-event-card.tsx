@@ -128,21 +128,27 @@ export const SystemEventCard = memo(function SystemEventCard({
   const content = hasTaskEventContent(event) ? event.content : null
 
   // 构造 CommentEvent 对象用于 CommentCard 展示
-  const contentAsComment: CommentEvent | null = content
-    ? {
-        id: event.id,
-        taskId: event.taskId,
-        type: 'comment',
-        authorId: event.authorId,
-        authorType: event.authorType,
-        authorTaskId: (event as { authorTaskId?: number | null }).authorTaskId,
-        createdAt: event.createdAt,
-        content,
-        pullRequestLinks: 'pullRequestLinks' in event ? event.pullRequestLinks : undefined,
-        optimisticStatus: event.type === 'workflow_action' ? event.optimisticStatus : undefined,
-        optimisticKey: event.type === 'workflow_action' ? event.optimisticKey : undefined,
-      }
-    : null
+  const contentAsComment: CommentEvent | null =
+    content ||
+    (event.type === 'workflow_action' &&
+      ((event.agentChanges?.length ?? 0) > 0 || (event.pendingAgentChanges?.length ?? 0) > 0))
+      ? {
+          id: event.id,
+          taskId: event.taskId,
+          type: 'comment',
+          authorId: event.authorId,
+          authorType: event.authorType,
+          authorTaskId: (event as { authorTaskId?: number | null }).authorTaskId,
+          createdAt: event.createdAt,
+          content: content ?? '',
+          agentChanges: event.type === 'workflow_action' ? event.agentChanges : undefined,
+          pendingAgentChanges:
+            event.type === 'workflow_action' ? event.pendingAgentChanges : undefined,
+          pullRequestLinks: 'pullRequestLinks' in event ? event.pullRequestLinks : undefined,
+          optimisticStatus: event.type === 'workflow_action' ? event.optimisticStatus : undefined,
+          optimisticKey: event.type === 'workflow_action' ? event.optimisticKey : undefined,
+        }
+      : null
 
   return (
     <div className="flex flex-col items-center gap-1 py-2">
