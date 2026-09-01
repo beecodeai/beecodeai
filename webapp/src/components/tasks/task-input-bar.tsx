@@ -271,35 +271,6 @@ export function TaskInputBar({
         {/* Separator */}
         <div className="mx-4 h-px bg-[#F0F0F0]" />
 
-        {/* 待发送成员/职责操作 chip（随下一次评论原子生效） */}
-        {agentChanges.length > 0 && (
-          <div className="flex items-center gap-2 px-4 pt-2 overflow-x-auto">
-            {agentChanges.map((change) => {
-              const { icon: Icon, label } = describeAgentChange(change, getAgentName)
-              return (
-                <div
-                  key={`${change.action}-${'role' in change ? change.role : change.agentId}-${
-                    'toAgentId' in change ? change.toAgentId : change.agentId
-                  }`}
-                  className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#F5F5F5] pl-2.5 pr-1 py-1 text-[13px] font-medium text-[#333]"
-                >
-                  <Icon size={13} className="text-[#666]" />
-                  <span className="whitespace-nowrap">{label}</span>
-                  <button
-                    type="button"
-                    aria-label={`移除待发送操作：${label}`}
-                    disabled={sending}
-                    onClick={() => handleToggleAgentChange(change)}
-                    className="w-5 h-5 rounded-full bg-[#E5E5E5] text-[#666] flex items-center justify-center disabled:opacity-50"
-                  >
-                    <X size={10} />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-        )}
-
         {/* Row 2-3: Shared TaskMessageEditor + Send button via children */}
         <div className="px-4 pt-2">
           <TaskMessageEditor
@@ -316,6 +287,35 @@ export function TaskInputBar({
             onTriggerMention={handleTriggeredMention}
             onUploadingChange={handleUploadingChange}
             onSubmitShortcut={handleSubmitShortcut}
+            belowAttachments={
+              agentChanges.length > 0 ? (
+                <div className="flex items-center gap-2 pt-2 overflow-x-auto">
+                  {agentChanges.map((change) => {
+                    const { icon: Icon, label } = describeAgentChange(change, getAgentName)
+                    return (
+                      <div
+                        key={`${change.action}-${
+                          'role' in change ? change.role : change.agentId
+                        }-${'toAgentId' in change ? change.toAgentId : change.agentId}`}
+                        className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#F5F5F5] pl-2.5 pr-1 py-1 text-[13px] font-medium text-[#333]"
+                      >
+                        <Icon size={13} className="text-[#666]" />
+                        <span className="whitespace-nowrap">{label}</span>
+                        <button
+                          type="button"
+                          aria-label={`移除待发送操作：${label}`}
+                          disabled={sending}
+                          onClick={() => handleToggleAgentChange(change)}
+                          className="w-5 h-5 rounded-full bg-[#E5E5E5] text-[#666] flex items-center justify-center disabled:opacity-50"
+                        >
+                          <X size={10} />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : undefined
+            }
           >
             <Button
               variant={canSend ? 'primary' : 'secondary'}
