@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { KimiChunkAggregator } from '../../../src/runtime/kimicode/chunk-aggregator'
 
 function normalized(aggregator: KimiChunkAggregator) {
-  return aggregator.takeReady().map((output) => output.msg)
+  return aggregator.takeReady().flatMap((output) => output.normalized)
 }
 
 describe('Kimi ACP conversion', () => {
@@ -82,6 +82,29 @@ describe('Kimi ACP conversion', () => {
         }),
       }),
     ])
+  })
+
+  it('preserves raw update order when rawInput arrives in a later update', () => {
+    const aggregator = new KimiChunkAggregator()
+    const started = {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'read-ordered',
+      title: 'Read',
+      status: 'pending',
+    }
+    const input = {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'read-ordered',
+      status: 'in_progress',
+      rawInput: { path: 'ordered.txt' },
+    }
+    aggregator.put(started)
+    aggregator.put(input)
+
+    const outputs = aggregator.takeReady()
+    expect(outputs.map((output) => output.raw)).toEqual([started, input])
+    expect(outputs[0]?.normalized).toEqual([])
+    expect(outputs[1]?.normalized).toHaveLength(1)
   })
 
   it('emits fallback tool_use before a terminal update that never supplied rawInput', () => {
@@ -177,7 +200,7 @@ describe('Kimi ACP conversion', () => {
     })
     normalized(aggregator)
 
-    expect(aggregator.finalizeInterrupted().map((output) => output.msg)).toEqual([
+    expect(aggregator.finalizeInterrupted().flatMap((output) => output.normalized)).toEqual([
       expect.objectContaining({
         message: expect.objectContaining({
           content: [

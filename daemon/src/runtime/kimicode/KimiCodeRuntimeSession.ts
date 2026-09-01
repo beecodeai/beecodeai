@@ -1,7 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import type { ClientSideConnection } from '@agentclientprotocol/sdk'
-import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { RawContentType } from '../../session/message-store/types'
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type {
   IRuntimeSession,
   PromptResult,
@@ -34,12 +33,6 @@ interface ActiveTurn {
   interruptRequested: boolean
   settled: Promise<void>
   resolveSettled(): void
-}
-
-interface PendingItem {
-  msg: SDKMessage
-  raw?: unknown
-  rawContentType?: RawContentType
 }
 
 export class KimiCodeRuntimeSession implements IRuntimeSession {
@@ -118,7 +111,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
         }
         this.activeTurn = activeTurn
         const aggregator = new KimiChunkAggregator()
-        const pending: PendingItem[] = []
+        const pending: import('../interface').RuntimeOutput[] = []
         let completed = false
         const handleUpdate: KimiSessionUpdateHandler = (update) => {
           aggregator.put(update)
@@ -139,32 +132,32 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled' || activeTurn.interruptRequested) {
               for (const output of aggregator.finalizeInterrupted()) pending.push(output)
-              pending.push({ msg: toSDKMessage({ type: 'interrupted' }) })
+              const msg = toSDKMessage({ type: 'interrupted' })
+              pending.push({ raw: msg, normalized: [msg], rawContentType: 'sdk_message' })
             } else if (stopReason === 'end_turn' && aggregator.hasAssistantText()) {
-              pending.push({
-                msg: toSDKMessage({
-                  type: 'result',
-                  status: 'success',
-                  text: 'Turn completed',
-                  usage: this.usage,
-                }),
+              const msg = toSDKMessage({
+                type: 'result',
+                status: 'success',
+                text: 'Turn completed',
+                usage: this.usage,
               })
+              pending.push({ raw: msg, normalized: [msg], rawContentType: 'sdk_message' })
             } else if (stopReason === 'end_turn') {
+              const msg = toSDKMessage({
+                type: 'result',
+                status: 'error',
+                text: 'Kimi 未返回回答',
+                usage: this.usage,
+              })
               pending.push({
-                msg: toSDKMessage({
-                  type: 'result',
-                  status: 'error',
-                  text: 'Kimi 未返回回答',
-                  usage: this.usage,
-                }),
+                raw: msg,
+                normalized: [msg],
                 rawContentType: 'error',
               })
             } else {
               const message = stopReason ?? 'unknown stop reason'
-              pending.push({
-                msg: toSDKMessage({ type: 'result', status: 'error', text: message }),
-                rawContentType: 'error',
-              })
+              const msg = toSDKMessage({ type: 'result', status: 'error', text: message })
+              pending.push({ raw: msg, normalized: [msg], rawContentType: 'error' })
             }
             completed = true
           })
@@ -172,13 +165,12 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
             for (const output of aggregator.flushAndDrain()) pending.push(output)
             if (activeTurn.interruptRequested) {
               for (const output of aggregator.finalizeInterrupted()) pending.push(output)
-              pending.push({ msg: toSDKMessage({ type: 'interrupted' }) })
+              const msg = toSDKMessage({ type: 'interrupted' })
+              pending.push({ raw: msg, normalized: [msg], rawContentType: 'sdk_message' })
             } else {
               const message = error instanceof Error ? error.message : String(error)
-              pending.push({
-                msg: toSDKMessage({ type: 'result', status: 'error', text: message }),
-                rawContentType: 'error',
-              })
+              const msg = toSDKMessage({ type: 'result', status: 'error', text: message })
+              pending.push({ raw: msg, normalized: [msg], rawContentType: 'error' })
             }
             completed = true
           })
@@ -186,23 +178,8 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
 
         while (this.status === 'turn-running') {
           for (const output of aggregator.takeReady()) pending.push(output)
-          for (let raw = aggregator.takeRaw(); raw; raw = aggregator.takeRaw()) {
-            yield {
-              raw,
-              normalized: [],
-              rawContentType:
-                typeof raw.sessionUpdate === 'string' && raw.sessionUpdate.endsWith('_chunk')
-                  ? 'delta_chunk'
-                  : 'durable_event',
-            }
-          }
           while (pending.length > 0) {
-            const item = pending.shift()!
-            yield {
-              raw: item.raw ?? item.msg,
-              normalized: [item.msg],
-              rawContentType: item.rawContentType ?? 'sdk_message',
-            }
+            yield pending.shift()!
           }
           if (completed) break
           await new Promise((resolve) => setTimeout(resolve, 20))
@@ -220,15 +197,10 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
           }
         }
         for (const output of aggregator.flushAndDrain()) {
-          yield { raw: output.raw, normalized: [output.msg], rawContentType: output.rawContentType }
+          yield output
         }
         while (pending.length > 0) {
-          const item = pending.shift()!
-          yield {
-            raw: item.raw ?? item.msg,
-            normalized: [item.msg],
-            rawContentType: item.rawContentType ?? 'sdk_message',
-          }
+          yield pending.shift()!
         }
         if (this.status === 'turn-running') this.status = 'idle'
         if (this.activeTurn === activeTurn) this.activeTurn = null

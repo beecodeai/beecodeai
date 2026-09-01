@@ -23,7 +23,6 @@ Requires the `opencode` CLI in `PATH`.
 ## Other runtimes and protocol diagnostics
 
 - `test-codebuddy-daemon-api.mjs`, `test-codebuddy-sdk.mjs`: CodeBuddy API and SDK behavior.
-- `test-kimicode-events.mjs`: Kimi Code events.
 - `test-mimo-runtime-direct.mjs`: direct Mimo runtime behavior.
 - `verify-message-conversion.ts`: message conversion inspection.
 

@@ -5,9 +5,9 @@ import type { KimiSessionUpdate } from './client-connection'
 import { convertKimiPlan, convertKimiToolResult, convertKimiToolUse, toolName } from './converter'
 
 interface ReadyOutput {
-  message: RuntimeMessage
+  message?: RuntimeMessage
   raw: unknown
-  rawContentType: 'aggregated_text' | 'durable_event'
+  rawContentType: 'aggregated_text' | 'delta_chunk' | 'durable_event'
 }
 
 interface ToolState {
@@ -17,9 +17,9 @@ interface ToolState {
 }
 
 export interface FlushedKimiOutput {
-  msg: SDKMessage
   raw: unknown
-  rawContentType: 'aggregated_text' | 'durable_event'
+  normalized: SDKMessage[]
+  rawContentType: 'aggregated_text' | 'delta_chunk' | 'durable_event'
 }
 
 export class KimiChunkAggregator {
@@ -27,7 +27,6 @@ export class KimiChunkAggregator {
   private buffer = ''
   private chunkCount = 0
   private readonly ready: ReadyOutput[] = []
-  private readonly rawOnly: KimiSessionUpdate[] = []
   private readonly tools = new Map<string, ToolState>()
   private assistantTextSeen = false
 
@@ -36,7 +35,7 @@ export class KimiChunkAggregator {
     if (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
       const content = update.content as Record<string, unknown> | undefined
       const text = content?.type === 'text' && typeof content.text === 'string' ? content.text : ''
-      this.rawOnly.push(update)
+      this.ready.push({ message: undefined, raw: update, rawContentType: 'delta_chunk' })
       if (!text) return
       const nextKind = kind === 'agent_message_chunk' ? 'text' : 'thinking'
       if (nextKind === 'text') this.assistantTextSeen = true
@@ -57,16 +56,12 @@ export class KimiChunkAggregator {
       this.ready.push({ message: plan, raw: update, rawContentType: 'durable_event' })
       return
     }
-    this.rawOnly.push(update)
+    this.ready.push({ message: undefined, raw: update, rawContentType: 'durable_event' })
   }
 
   takeReady(): FlushedKimiOutput[] {
     const result = this.ready.splice(0)
     return result.map(toOutput)
-  }
-
-  takeRaw(): KimiSessionUpdate | undefined {
-    return this.rawOnly.shift()
   }
 
   flushAndDrain(reason = 'turn_end'): FlushedKimiOutput[] {
@@ -100,7 +95,7 @@ export class KimiChunkAggregator {
   private putToolUpdate(update: KimiSessionUpdate): void {
     const id = typeof update.toolCallId === 'string' ? update.toolCallId : undefined
     if (!id) {
-      this.rawOnly.push(update)
+      this.ready.push({ message: undefined, raw: update, rawContentType: 'durable_event' })
       return
     }
     const existing = this.tools.get(id)
@@ -137,7 +132,7 @@ export class KimiChunkAggregator {
         state.completed = true
       }
     } else if (!state.emitted) {
-      this.rawOnly.push(update)
+      this.ready.push({ message: undefined, raw: update, rawContentType: 'durable_event' })
     }
     this.tools.set(id, state)
   }
@@ -159,7 +154,11 @@ export class KimiChunkAggregator {
 }
 
 function toOutput(item: ReadyOutput): FlushedKimiOutput {
-  return { msg: toSDKMessage(item.message), raw: item.raw, rawContentType: item.rawContentType }
+  return {
+    raw: item.raw,
+    normalized: item.message ? [toSDKMessage(item.message)] : [],
+    rawContentType: item.rawContentType,
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
