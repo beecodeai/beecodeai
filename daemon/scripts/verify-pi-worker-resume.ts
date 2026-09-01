@@ -1,7 +1,7 @@
 /** Verify the managed Pi Worker persists and resumes a completed turn by runtime session ID. */
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -31,14 +31,12 @@ const [
   { ResourceGuard },
   { createRuntimeWorkerSession, setRuntimeWorkerDaemonBaseUrl },
   { runtimeWorkerRegistry },
-  { piSessionDir },
   { SessionMessageReader },
   { SessionRegistry },
 ] = await Promise.all([
   import('../src/resources/resource-guard'),
   import('../src/runtime/worker/runtime-worker-factory'),
   import('../src/runtime/worker/runtime-worker-registry'),
-  import('../src/runtime/pi/config'),
   import('../src/session/message-store/sqlite-store'),
   import('../src/session/registry'),
 ])
@@ -49,14 +47,19 @@ const callbackServer = createServer(async (request, response) => {
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
       sessionId: number
+      workerInstanceId: string
       pid?: number
       port?: number
       committedThrough?: number
     }
     if (request.url === '/api/daemon/runtimeWorker/attach') {
-      await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
+      await runtimeWorkerRegistry.attach(body.sessionId, body.pid!, body.workerInstanceId)
     } else if (request.url === '/api/daemon/runtimeWorker/bootstrap') {
-      const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.port!)
+      const config = await runtimeWorkerRegistry.bootstrap(
+        body.sessionId,
+        body.port!,
+        body.workerInstanceId,
+      )
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify(config))
       return
@@ -64,9 +67,14 @@ const callbackServer = createServer(async (request, response) => {
       runtimeWorkerRegistry.reportStartupResult(
         body.sessionId,
         body as Parameters<typeof runtimeWorkerRegistry.reportStartupResult>[1],
+        body.workerInstanceId,
       )
     } else if (request.url === '/api/daemon/runtimeWorker/messageCommitted') {
-      runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
+      runtimeWorkerRegistry.reportCommitted(
+        body.sessionId,
+        body.committedThrough!,
+        body.workerInstanceId,
+      )
     } else {
       response.writeHead(404)
       response.end('not found')
@@ -99,7 +107,7 @@ try {
   await registry.close(fresh.sessionId)
 
   assert(
-    readdirSync(piSessionDir(taskId)).some((name) => name.includes(runtimeSessionId)),
+    findPiSessionFilePath(tempRoot, runtimeSessionId) !== undefined,
     `Pi session file was not persisted for ${runtimeSessionId}`,
   )
 
@@ -121,6 +129,28 @@ try {
   }
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
   rmSync(tempRoot, { recursive: true, force: true })
+}
+
+/** 外置 pi 的会话文件位于 <BEECODEAI_DIR>/tasks/<taskId>/sessions/pi-agent-<sessionId>/ 下的 JSONL。 */
+function findPiSessionFilePath(beecodeaiDir: string, runtimeSessionId: string): string | undefined {
+  const sessionsRoot = join(beecodeaiDir, 'tasks', String(taskId), 'sessions')
+  let entries: string[]
+  try {
+    entries = readdirSync(sessionsRoot, { recursive: true }).map((entry) => String(entry))
+  } catch {
+    return undefined
+  }
+  for (const entry of entries) {
+    if (!entry.endsWith('.jsonl')) continue
+    const filePath = join(sessionsRoot, entry)
+    try {
+      const header = JSON.parse(readFileSync(filePath, 'utf8').split('\n', 1)[0] ?? '')
+      if (header && typeof header === 'object' && header.id === runtimeSessionId) return filePath
+    } catch {
+      // 无法解析首行 header 的文件不属于目标 id，跳过。
+    }
+  }
+  return undefined
 }
 
 async function openWorker(sessionId: number, runtimeSessionId?: string) {
@@ -170,13 +200,44 @@ async function promptUntilStored(
   assert.equal(result.disposition, 'started-turn')
   const deadline = Date.now() + 90_000
   let observed = ''
+  let messages: ReturnType<SessionMessageReader['listNormalizedAfter']> = []
   while (Date.now() < deadline) {
     const reader = new SessionMessageReader(sessionId, messageStorePath)
-    const messages = reader.listNormalizedAfter(0)
+    messages = reader.listNormalizedAfter(0)
     reader.close()
-    observed = messages.map((message) => message.content).join('')
+    observed = messages.map(extractText).join('')
     if (observed.includes(expectedText)) return
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
-  throw new Error(`Pi output did not contain ${expectedText}: ${observed.slice(0, 500)}`)
+  throw new Error(
+    `Pi output did not contain ${expectedText}: ${observed.slice(0, 500)} :: ${JSON.stringify(
+      messages
+        .slice(0, 3)
+        .map((m) => ({ kind: m.kind, contentType: m.contentType, content: m.content })),
+    ).slice(0, 1500)}`,
+  )
+}
+
+/** normalized content 可能是字符串、user_prompt 对象或 SDKMessage 信封，统一提取可读文本。 */
+function extractText(message: { content: unknown }): string {
+  const content = message.content
+  if (typeof content === 'string') return content
+  if (content === null || typeof content !== 'object') return ''
+  const record = content as Record<string, unknown>
+  if (typeof record.text === 'string') return record.text
+  const inner = record.message as Record<string, unknown> | undefined
+  const innerContent = inner?.content ?? record.content
+  if (typeof innerContent === 'string') return innerContent
+  if (Array.isArray(innerContent)) {
+    return innerContent
+      .map((block) =>
+        block &&
+        typeof block === 'object' &&
+        typeof (block as Record<string, unknown>).text === 'string'
+          ? ((block as Record<string, unknown>).text as string)
+          : '',
+      )
+      .join('')
+  }
+  return ''
 }

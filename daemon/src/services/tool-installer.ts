@@ -17,6 +17,7 @@ export const INSTALLABLE_RUNTIME_TYPES = [
   'goose',
   'mimocode',
   'qwencode',
+  'pi',
 ] as const
 
 export type InstallableRuntimeType = (typeof INSTALLABLE_RUNTIME_TYPES)[number]
@@ -49,6 +50,7 @@ const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
   mimocode: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
   qwencode:
     'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest',
+  pi: 'curl -fsSL https://pi.dev/install.sh | sh',
   ccusage: 'npm install -g ccusage@latest',
 }
 
@@ -66,6 +68,7 @@ const WINDOWS_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
     "$script=Join-Path $env:TEMP 'mimo-install.ps1'; Invoke-WebRequest https://mimo.xiaomi.com/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
   qwencode:
     "$script=Join-Path $env:TEMP 'qwen-install.ps1'; Invoke-WebRequest https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
+  pi: 'npm install -g @earendil-works/pi-coding-agent@latest',
   ccusage: 'npm install -g ccusage@latest',
 }
 

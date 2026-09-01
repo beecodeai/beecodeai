@@ -146,14 +146,15 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   pi: {
     deliveryLevel: 'required',
     included: true,
-    execution: 'embedded',
+    execution: 'externalProduct',
+    command: 'pi',
     name: 'Pi',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
-        kind: 'package',
-        packageName: '@earendil-works/pi-coding-agent',
-        remediation: 'Install the BeeCodeAI daemon package',
+        kind: 'executable',
+        command: 'pi',
+        remediation: 'curl -fsSL https://pi.dev/install.sh | sh',
       },
       providerProfile: 'openai',
       compiledAdapter: 'runtime/pi/worker-adapter.js',

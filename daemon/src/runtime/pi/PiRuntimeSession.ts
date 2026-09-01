@@ -1,17 +1,10 @@
-/** Pi AgentSession 到统一 Runtime session 合同的适配。 */
+/** Pi RPC 子进程到统一 Runtime session 合同的适配。 */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
 import { type RuntimeMessage, toSDKMessage } from '../types'
 import { type PiEvent, type PiTurnEndEvent, piEventToRuntimeMessages } from './converter'
-
-interface PiAgentSession {
-  subscribe(listener: (event: unknown) => void): () => void
-  prompt(message: string): Promise<void>
-  steer(message: string): Promise<void>
-  abort(): Promise<void>
-  dispose(): void
-}
+import type { PiRpcClient } from './rpc-client'
 
 // ─── 队列条目 ────────────────────────────────────────────────────────
 
@@ -19,7 +12,7 @@ interface QueueEntry {
   output: RuntimeOutput
 }
 
-// ─── raw 累计快照压缩（方案 B：只压 content 文本载荷）──────────────
+// ─── raw 累计快照压缩（只压 content 文本载荷）──────────────────────
 
 /**
  * 把一个膨胀字段的值替换为字符数观测串。
@@ -66,15 +59,11 @@ function compactCumulativeMessage(message: unknown): unknown {
 }
 
 /**
- * 对 message_update 事件压缩累计快照（方案 B）；其他事件原样返回。
+ * 对 message_update 事件压缩累计快照；其他事件原样返回。
  *
- * Pi 的 message_update 每帧携带两份同源重复的完整累计 AssistantMessage
- * （顶层 message + assistantMessageEvent.partial），其 content[].thinking/text/arguments
- * 随 token 累积全文、逐帧重复存储 → O(n²)（实测 5min 会话 148 MiB）。
- *
- * 只压缩 message 与 partial 的 content[] 里每个 block 的文本载荷字段（thinking/text/
- * arguments），保留对象结构、block 结构（类型 / 数量 / 顺序）、toolCall.id/name、
- * thinkingSignature 等所有非膨胀字段。最终完整消息由 message_end 原样保留。
+ * RPC 模式下 pi 的 toJsonEvent 已裁剪 message_update 的完整累计消息（只留 delta 与
+ * usage），体积天然有界；此压缩仅在事件仍携带 partial/message 载荷时生效
+ * （兼容 pi 版本差异），保留 block 结构，压缩文本载荷，避免 O(n²) 存储。
  */
 function compactRawForStorage(event: PiEvent): PiEvent {
   if (event.type !== 'message_update') return event
@@ -102,25 +91,44 @@ function compactRawForStorage(event: PiEvent): PiEvent {
 export class PiRuntimeSession implements IRuntimeSession {
   readonly sessionId: number
   readonly runtimeSessionId: string
-  private readonly agentSession: PiAgentSession
+  private readonly client: PiRpcClient
   private outQueue: QueueEntry[] = []
   private pullWaiter: ((r: IteratorResult<RuntimeOutput>) => void) | null = null
   private queueClosed = false
   private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private _closing = false
-  private unsubscribe: (() => void) | null = null
   private deathError: unknown | null = null
   private disposed = false
   private latestTurnEnd: PiTurnEndEvent['message'] | undefined
   private interruptRequested = false
+  /**
+   * RPC 模式恢复会话时，pi 会在启动阶段把历史消息重放为事件流；这些事实已在
+   * Message Store 中，重放记录会产生重复。首次 prompt 前丢弃全部事件。
+   */
+  private recording = false
 
-  constructor(sessionId: number, agentSession: PiAgentSession, runtimeSessionId: string) {
+  constructor(sessionId: number, client: PiRpcClient, runtimeSessionId: string) {
     this.sessionId = sessionId
     this.runtimeSessionId = runtimeSessionId
-    this.agentSession = agentSession
-    this.unsubscribe = this.agentSession.subscribe((event: unknown) => {
-      this.handlePiEvent(event as PiEvent)
-    })
+    this.client = client
+  }
+
+  // ─── RPC 桥接（由 worker-adapter 注入 client 回调） ─────────────
+
+  /** stdout 事件入口：进转换管线，raw 忠实记录。 */
+  handleRpcEvent(event: PiEvent): void {
+    if (!this.recording) return
+    this.handlePiEvent(event)
+  }
+
+  /** 进程退出（非 close() 主动触发）：session 死亡，队列以错误收尾。 */
+  handleRpcExit(info: { code: number | null; signal: string | null; stderrTail: string }): void {
+    const tail = info.stderrTail.trim()
+    this.markDead(
+      `pi rpc process exited (code=${info.code} signal=${info.signal})${
+        tail ? ` stderr: ${tail.slice(-800)}` : ''
+      }`,
+    )
   }
 
   // ─── IRuntimeSession: prompt() ──────────────────────────────────
@@ -138,11 +146,14 @@ export class PiRuntimeSession implements IRuntimeSession {
       if (wasIdle) {
         this.latestTurnEnd = undefined
         this.interruptRequested = false
+        this.recording = true
         this._status = 'turn-running'
-        void this.agentSession.prompt(input.text).catch((error: unknown) => this.markDead(error))
+        void this.client
+          .request({ type: 'prompt', message: input.text })
+          .catch((error: unknown) => this.markDead(error))
         return { disposition: 'started-turn' }
       }
-      await this.agentSession.steer(input.text)
+      await this.client.request({ type: 'steer', message: input.text })
       return { disposition: 'steered-turn' }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
@@ -185,7 +196,10 @@ export class PiRuntimeSession implements IRuntimeSession {
   async interrupt(): Promise<void> {
     if (this._status === 'turn-running') this.interruptRequested = true
     try {
-      await Promise.race([this.agentSession.abort(), new Promise((r) => setTimeout(r, 3000))])
+      await Promise.race([
+        this.client.request({ type: 'abort' }),
+        new Promise((r) => setTimeout(r, 3000)),
+      ])
     } catch {
       // best-effort
     }
@@ -287,13 +301,7 @@ export class PiRuntimeSession implements IRuntimeSession {
   private disposeSessionOnce(): void {
     if (this.disposed) return
     this.disposed = true
-    this.unsubscribe?.()
-    this.unsubscribe = null
-    try {
-      this.agentSession.dispose()
-    } catch {
-      // best-effort cleanup
-    }
+    void this.client.close().catch(() => undefined)
   }
 
   private markDead(error?: unknown): void {

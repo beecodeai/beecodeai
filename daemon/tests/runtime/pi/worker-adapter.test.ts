@@ -1,59 +1,48 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ResolvedWorkerConfig } from '../../../src/runtime/worker/worker-protocol'
 
 const mocks = vi.hoisted(() => {
-  const session = {
-    sessionId: 'pi-sdk-session',
-    subscribe: vi.fn(() => () => undefined),
-    prompt: vi.fn(),
-    steer: vi.fn(),
-    abort: vi.fn(),
-    dispose: vi.fn(),
-  }
-  const model = { provider: 'deepseek', id: 'deepseek-v4-pro' }
-  const modelRuntime = {
-    setRuntimeApiKey: vi.fn(),
-    registerProvider: vi.fn(),
-    getModel: vi.fn(() => model),
-  }
-  const settingsManager = { kind: 'settings' }
-  const resourceLoader = { reload: vi.fn() }
   return {
-    session,
-    model,
-    modelRuntime,
-    settingsManager,
-    resourceLoader,
-    resourceLoaderOptions: undefined as Record<string, unknown> | undefined,
-    sessionCreate: vi.fn(),
-    sessionList: vi.fn(),
-    sessionOpen: vi.fn(),
-    createAgentSession: vi.fn(async () => ({ session })),
+    resolveExternalProduct: vi.fn(),
+    rpcOptions: undefined as Record<string, unknown> | undefined,
+    rpcRequest: vi.fn(),
+    rpcClose: vi.fn(async () => undefined),
+    rpcInstances: [] as Array<{ options: Record<string, unknown> }>,
+    rpcEchoSessionId: undefined as string | undefined,
+    rpcRequestOverride: false,
   }
 })
 
-vi.mock('@earendil-works/pi-coding-agent', () => ({
-  ModelRuntime: { create: vi.fn(async () => mocks.modelRuntime) },
-  SettingsManager: { create: vi.fn(() => mocks.settingsManager) },
-  SessionManager: {
-    create: mocks.sessionCreate,
-    list: mocks.sessionList,
-    open: mocks.sessionOpen,
-  },
-  DefaultResourceLoader: vi.fn(function (
-    this: Record<string, unknown>,
-    options: Record<string, unknown>,
-  ) {
-    mocks.resourceLoaderOptions = options
-    Object.assign(this, mocks.resourceLoader)
-  }),
-  createAgentSession: mocks.createAgentSession,
-  getAgentDir: vi.fn(() => '/home/user/.pi/agent'),
+vi.mock('../../../src/runtime/external-product', () => ({
+  resolveExternalProduct: mocks.resolveExternalProduct,
 }))
 
-const imageGuard = { name: 'beecodeai-image-read-guard', factory: vi.fn() }
-vi.mock('../../../src/runtime/pi/hooks', () => ({
-  buildImageReadGuardExtension: vi.fn(() => imageGuard),
+vi.mock('../../../src/runtime/pi/rpc-client', () => ({
+  PiRpcClient: class {
+    options: Record<string, unknown>
+    constructor(options: Record<string, unknown>) {
+      this.options = options
+      mocks.rpcOptions = options
+      mocks.rpcInstances.push({ options })
+      // 默认握手行为：get_state 回显本次 spawn 绑定的 session id（新会话取 --session-id）。
+      if (!mocks.rpcRequestOverride) {
+        mocks.rpcRequest.mockImplementation(async (command: Record<string, unknown>) => {
+          if (command.type !== 'get_state') return undefined
+          const args = (mocks.rpcOptions?.args as string[]) ?? []
+          return { sessionId: mocks.rpcEchoSessionId ?? args[args.indexOf('--session-id') + 1] }
+        })
+      }
+    }
+    request(command: Record<string, unknown>, timeoutMs?: number) {
+      return mocks.rpcRequest(command, timeoutMs)
+    }
+    close() {
+      return mocks.rpcClose()
+    }
+  },
 }))
 
 import {
@@ -62,8 +51,10 @@ import {
   PiResumeInvalidError,
 } from '../../../src/runtime/pi/worker-adapter'
 
+let tempRoot: string
+
 function config(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerConfig {
-  return {
+  const merged = {
     sessionId: 335153,
     taskId: 1013,
     agentId: 603396,
@@ -78,163 +69,213 @@ function config(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerCo
     runtimeEnv: { PATH: '/daemon/bin:/usr/bin' },
     ...overrides,
   }
+  return { ...merged, piAgentDir: join(tempRoot, `pi-agent-${merged.sessionId}`) }
 }
 
-describe('Pi Worker adapter', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mocks.resourceLoaderOptions = undefined
-    mocks.modelRuntime.getModel.mockReturnValue(mocks.model)
-    mocks.sessionCreate.mockReturnValue({ kind: 'fresh-session-manager' })
-    mocks.sessionList.mockResolvedValue([])
-    mocks.sessionOpen.mockReturnValue({ kind: 'resumed-session-manager' })
-    mocks.createAgentSession.mockResolvedValue({ session: mocks.session })
-  })
+function writePiSessionFile(piAgentDir: string, runtimeSessionId: string): string {
+  const dir = join(piAgentDir, 'sessions', '--work--')
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, `2026-09-01T00-00-00-000Z_${runtimeSessionId}.jsonl`)
+  writeFileSync(path, `${JSON.stringify({ id: runtimeSessionId, cwd: '/work' })}\n{}\n`)
+  return path
+}
 
-  it('creates a fixed-id SDK session with explicit provider and resources', async () => {
-    const session = await createPiWorkerSession(config({ systemPrompt: 'system prompt' }))
+beforeEach(() => {
+  tempRoot = mkdtempSync(join(tmpdir(), 'pi-adapter-test-'))
+  vi.clearAllMocks()
+  mocks.rpcInstances.length = 0
+  mocks.rpcOptions = undefined
+  mocks.rpcEchoSessionId = undefined
+  mocks.rpcRequestOverride = false
+  mocks.rpcClose.mockClear()
+  mocks.resolveExternalProduct.mockResolvedValue({
+    executable: '/usr/local/bin/pi',
+    version: '0.84.4',
+  })
+})
+
+afterEach(() => {
+  rmSync(tempRoot, { recursive: true, force: true })
+})
+
+describe('Pi Worker adapter', () => {
+  it('spawns the external pi CLI in rpc mode with an isolated agent dir', async () => {
+    const cfg = config({ systemPrompt: 'system prompt' })
+    const session = await createPiWorkerSession(cfg)
 
     expect(session.runtimeSessionId).toEqual(expect.any(String))
-    expect(mocks.sessionCreate).toHaveBeenCalledWith('/work', undefined, {
-      id: session.runtimeSessionId,
+    expect(mocks.resolveExternalProduct).toHaveBeenCalledWith('pi')
+    expect(mocks.rpcOptions).toMatchObject({
+      executable: '/usr/local/bin/pi',
+      cwd: '/work',
     })
-    const { SettingsManager } = await import('@earendil-works/pi-coding-agent')
-    expect(SettingsManager.create).toHaveBeenCalledWith('/work', '/home/user/.pi/agent')
-    const { ModelRuntime } = await import('@earendil-works/pi-coding-agent')
-    expect(ModelRuntime.create).toHaveBeenCalledWith({
-      modelsPath: null,
-      refreshOnCreate: false,
-    })
-    expect(mocks.modelRuntime.setRuntimeApiKey).toHaveBeenCalledWith('deepseek', 'secret')
-    expect(mocks.modelRuntime.registerProvider).toHaveBeenCalledWith(
+    const args = mocks.rpcOptions?.args as string[]
+    expect(args[0]).toBe('--mode')
+    expect(args[1]).toBe('rpc')
+    for (const flag of ['--no-extensions', '--no-prompt-templates', '--no-themes']) {
+      expect(args).toContain(flag)
+    }
+    // deepseek-v4-pro 是无视觉模型：守卫 extension 以显式 flag 注入
+    const providerIndex = args.indexOf('--provider')
+    expect(args.slice(providerIndex, providerIndex + 4)).toEqual([
+      '--provider',
       'deepseek',
-      expect.objectContaining({
-        baseUrl: 'https://provider.example/v1',
-        models: [
-          expect.objectContaining({
-            id: 'deepseek-v4-pro',
-            api: 'openai-completions',
-            baseUrl: 'https://provider.example/v1',
-          }),
-        ],
-      }),
-    )
-    expect(mocks.modelRuntime.getModel).toHaveBeenCalledWith('deepseek', 'deepseek-v4-pro')
-    expect(mocks.resourceLoaderOptions).toMatchObject({
-      cwd: '/work',
-      agentDir: '/home/user/.pi/agent',
-      settingsManager: mocks.settingsManager,
-      extensionFactories: [imageGuard],
-      noExtensions: true,
-      noPromptTemplates: true,
-      noThemes: true,
-      appendSystemPrompt: ['system prompt'],
-    })
-    expect(mocks.resourceLoaderOptions).not.toHaveProperty('noSkills')
-    expect(mocks.resourceLoaderOptions).not.toHaveProperty('noContextFiles')
-    expect(mocks.resourceLoader.reload).toHaveBeenCalledOnce()
-    expect(mocks.createAgentSession).toHaveBeenCalledWith({
-      cwd: '/work',
-      modelRuntime: mocks.modelRuntime,
-      model: mocks.model,
-      sessionManager: { kind: 'fresh-session-manager' },
-      settingsManager: mocks.settingsManager,
-      resourceLoader: mocks.resourceLoader,
-    })
-    await session.close()
-  })
-
-  it('resumes by resolving the exact session ID to its JSONL path', async () => {
-    mocks.sessionList.mockResolvedValue([
-      { id: 'pi-other', path: '/sessions/pi/other.jsonl' },
-      { id: 'pi-existing', path: '/sessions/pi/existing.jsonl' },
+      '--model',
+      'deepseek-v4-pro',
     ])
-
-    const session = await createPiWorkerSession(config({ runtimeSessionId: 'pi-existing' }))
-
-    expect(session.runtimeSessionId).toBe('pi-existing')
-    expect(mocks.sessionList).toHaveBeenCalledWith('/work')
-    expect(mocks.sessionOpen).toHaveBeenCalledWith(
-      '/sessions/pi/existing.jsonl',
-      undefined,
-      '/work',
-    )
-    expect(mocks.sessionCreate).not.toHaveBeenCalled()
+    expect(args).toContain('system prompt')
+    const sessionIdIndex = args.indexOf('--session-id')
+    expect(sessionIdIndex).toBeGreaterThan(0)
+    expect(args[sessionIdIndex + 1]).toBe(session.runtimeSessionId)
+    expect(mocks.rpcOptions?.env).toEqual({
+      PATH: '/daemon/bin:/usr/bin',
+      DEEPSEEK_API_KEY: 'secret',
+      DEEPSEEK_BASE_URL: 'https://provider.example/v1',
+      PI_CODING_AGENT_DIR: cfg.piAgentDir,
+    })
     await session.close()
   })
 
-  it('returns resume-invalid when the exact persisted session does not exist', async () => {
-    mocks.sessionList.mockResolvedValue([{ id: 'pi-other', path: '/sessions/pi/other.jsonl' }])
-
-    const error = await createPiWorkerSession(config({ runtimeSessionId: 'pi-missing' })).catch(
-      (cause: unknown) => cause,
-    )
-
-    expect(error).toBeInstanceOf(PiResumeInvalidError)
-    expect((error as PiResumeInvalidError).reason).toBe('not_found')
-    expect(mocks.sessionOpen).not.toHaveBeenCalled()
+  it('omits the system prompt flag when no system prompt is configured', async () => {
+    await createPiWorkerSession(config())
+    const args = mocks.rpcOptions?.args as string[]
+    expect(args).not.toContain('--append-system-prompt')
   })
 
-  it('classifies corrupt persisted session open failures as resume-invalid', async () => {
-    mocks.sessionList.mockResolvedValue([{ id: 'pi-broken', path: '/sessions/pi/broken.jsonl' }])
-    mocks.sessionOpen.mockImplementationOnce(() => {
-      throw new Error('Unexpected token at line 1')
+  it('writes models.json with the provider material but without secrets', async () => {
+    const cfg = config()
+    await createPiWorkerSession(cfg)
+
+    const modelsJson = JSON.parse(readFileSync(join(cfg.piAgentDir!, 'models.json'), 'utf8'))
+    expect(modelsJson).toEqual({
+      providers: {
+        deepseek: {
+          baseUrl: 'https://provider.example/v1',
+          api: 'openai-completions',
+          models: [
+            {
+              id: 'deepseek-v4-pro',
+              name: 'deepseek-v4-pro',
+              reasoning: true,
+              input: ['text', 'image'],
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              contextWindow: 1_000_000,
+              maxTokens: 32_768,
+            },
+          ],
+        },
+      },
     })
-
-    const error = await createPiWorkerSession(config({ runtimeSessionId: 'pi-broken' })).catch(
-      (cause: unknown) => cause,
-    )
-
-    expect(error).toBeInstanceOf(PiResumeInvalidError)
-    expect((error as PiResumeInvalidError).reason).toBe('corrupt')
+    expect(JSON.stringify(modelsJson)).not.toContain('secret')
   })
 
-  it('keeps provider, model, and network startup failures fatal', async () => {
-    mocks.createAgentSession.mockRejectedValueOnce(new Error('401 unauthorized API key'))
-
-    await expect(createPiWorkerSession(config())).rejects.toThrow('401 unauthorized API key')
-  })
-
-  it('rejects models that are absent from the SDK registry', async () => {
-    mocks.modelRuntime.getModel.mockReturnValueOnce(undefined)
-
-    await expect(createPiWorkerSession(config())).rejects.toThrow(
-      'Pi model not found: deepseek/deepseek-v4-pro',
-    )
-    expect(mocks.createAgentSession).not.toHaveBeenCalled()
-  })
   it.each([
     {
       provider: 'anthropic',
-      providerEnv: {
-        ANTHROPIC_API_KEY: 'secret',
-        ANTHROPIC_BASE_URL: 'https://anthropic.example',
-      },
+      providerEnv: { ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: 'https://a.example' },
       expectedApi: 'anthropic-messages',
     },
     {
       provider: 'openai',
-      providerEnv: {
-        OPENAI_API_KEY: 'secret',
-        OPENAI_BASE_URL: 'https://openai.example/v1',
-      },
+      providerEnv: { OPENAI_API_KEY: 'k', OPENAI_BASE_URL: 'https://o.example/v1' },
       expectedApi: 'openai-completions',
     },
-  ])('registers $provider with $expectedApi', async ({ provider, providerEnv, expectedApi }) => {
-    await createPiWorkerSession(
-      config({
-        provider,
-        modelId: 'test-model',
-        providerEnv,
-      }),
-    )
+  ])(
+    'writes $provider models.json with $expectedApi api',
+    async ({ provider, providerEnv, expectedApi }) => {
+      const cfg = config({ provider, modelId: 'test-model', providerEnv })
+      await createPiWorkerSession(cfg)
+      const modelsJson = JSON.parse(readFileSync(join(cfg.piAgentDir!, 'models.json'), 'utf8'))
+      expect(modelsJson.providers[provider].api).toBe(expectedApi)
+      expect(modelsJson.providers[provider].baseUrl).toBe(
+        providerEnv[`${provider.toUpperCase()}_BASE_URL`],
+      )
+    },
+  )
 
-    expect(mocks.modelRuntime.registerProvider).toHaveBeenCalledWith(
-      provider,
-      expect.objectContaining({
-        models: [expect.objectContaining({ api: expectedApi })],
-      }),
+  it('writes the image-read-guard extension for no-vision models only', async () => {
+    const cfg = config({ modelId: 'deepseek-v4-pro' })
+    await createPiWorkerSession(cfg)
+    const guardPath = join(cfg.piAgentDir!, 'beecodeai-image-read-guard.mjs')
+    const guardSource = readFileSync(guardPath, 'utf8')
+    expect(guardSource).toContain("pi.on('tool_call'")
+    expect(guardSource).toContain('does not support visual understanding')
+    const args = mocks.rpcOptions?.args as string[]
+    expect(args[args.indexOf('--extension') + 1]).toBe(guardPath)
+
+    const visionCfg = config({
+      sessionId: 335154,
+      provider: 'anthropic',
+      modelId: 'claude-opus-4-8',
+      providerEnv: { ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: 'https://a.example' },
+    })
+    await createPiWorkerSession(visionCfg)
+    const visionArgs = mocks.rpcOptions?.args as string[]
+    expect(visionArgs).not.toContain('--extension')
+    expect(() =>
+      readFileSync(join(visionCfg.piAgentDir!, 'beecodeai-image-read-guard.mjs'), 'utf8'),
+    ).toThrow()
+  })
+
+  it('verifies the rpc handshake echoes the bound session id', async () => {
+    mocks.rpcEchoSessionId = '0198aaaa-0000-7000-8000-000000000009'
+    await expect(createPiWorkerSession(config())).rejects.toThrow('session mismatch')
+    expect(mocks.rpcClose).toHaveBeenCalled()
+  })
+
+  it('keeps provider material problems fatal', async () => {
+    await expect(
+      createPiWorkerSession(config({ providerEnv: { DEEPSEEK_API_KEY: 'k' } })),
+    ).rejects.toThrow('Pi provider material is incomplete')
+    expect(mocks.rpcInstances).toHaveLength(0)
+  })
+
+  it('fails fast when pi is not installed', async () => {
+    mocks.resolveExternalProduct.mockResolvedValue(undefined)
+    await expect(createPiWorkerSession(config())).rejects.toThrow(
+      'Pi is unavailable: pi is not installed',
     )
+    expect(mocks.rpcInstances).toHaveLength(0)
+  })
+
+  describe('resume', () => {
+    it('resumes by locating the persisted JSONL and passing --session', async () => {
+      const cfg = config({ runtimeSessionId: '0198dead-0000-7000-8000-000000000001' })
+      const sessionFile = writePiSessionFile(cfg.piAgentDir!, cfg.runtimeSessionId!)
+      mocks.rpcEchoSessionId = cfg.runtimeSessionId
+
+      const session = await createPiWorkerSession(cfg)
+
+      const args = mocks.rpcOptions?.args as string[]
+      expect(args).toContain('--session')
+      expect(args[args.indexOf('--session') + 1]).toBe(sessionFile)
+      expect(args).not.toContain('--session-id')
+      expect(session.runtimeSessionId).toBe(cfg.runtimeSessionId)
+      await session.close()
+    })
+
+    it('returns resume-invalid when the persisted session file is gone', async () => {
+      const error = await createPiWorkerSession(
+        config({ runtimeSessionId: '0198dead-0000-7000-8000-000000000002' }),
+      ).catch((cause: unknown) => cause)
+
+      expect(error).toBeInstanceOf(PiResumeInvalidError)
+      expect((error as PiResumeInvalidError).reason).toBe('not_found')
+      expect(mocks.rpcInstances).toHaveLength(0)
+    })
+
+    it('classifies handshake failures on resumed sessions as resume-invalid', async () => {
+      const cfg = config({ runtimeSessionId: '0198dead-0000-7000-8000-000000000003' })
+      writePiSessionFile(cfg.piAgentDir!, cfg.runtimeSessionId!)
+      mocks.rpcRequestOverride = true
+      mocks.rpcRequest.mockRejectedValue(
+        new Error('pi rpc command get_state failed: Session file is not a valid pi session'),
+      )
+
+      const error = await createPiWorkerSession(cfg).catch((cause: unknown) => cause)
+      expect(error).toBeInstanceOf(PiResumeInvalidError)
+      expect((error as PiResumeInvalidError).reason).toBe('corrupt')
+    })
   })
 })
 
