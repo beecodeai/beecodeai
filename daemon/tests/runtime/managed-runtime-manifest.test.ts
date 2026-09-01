@@ -119,9 +119,9 @@ describe('managed runtime manifest', () => {
       },
       kimicode: {
         probe: {
-          kind: 'package',
-          packageName: '@botiverse/kimi-code-sdk',
-          remediation: 'Install the BeeCodeAI daemon package',
+          kind: 'executable',
+          command: 'kimi',
+          remediation: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
         },
         compiledAdapter: 'runtime/kimicode/worker-adapter.js',
         providerProfile: 'anthropic',
@@ -200,8 +200,8 @@ describe('managed runtime manifest', () => {
       kimicode: {
         included: true,
         deliveryLevel: 'required',
-        execution: 'embedded',
-        command: undefined,
+        execution: 'externalProduct',
+        command: 'kimi',
       },
       pi: {
         included: true,

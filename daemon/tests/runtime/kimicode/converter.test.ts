@@ -1,281 +1,194 @@
-/**
- * Kimi Code converter 单元测试
- *
- * 字段名依据 @moonshot-ai/protocol/src/events.ts（glm52 核实）：
- *   delta: { delta, turnId }  tool.call.started: { toolCallId, name, args }
- *   tool.result: { toolCallId, output, isError? }
- */
 import { describe, expect, it } from 'vitest'
+import { KimiChunkAggregator } from '../../../src/runtime/kimicode/chunk-aggregator'
 
-import { convertEvent, getDeltaText, getDeltaTurnId } from '../../../src/runtime/kimicode/converter'
-import { toSDKMessage } from '../../../src/runtime/types'
+function normalized(aggregator: KimiChunkAggregator) {
+  return aggregator.takeReady().map((output) => output.msg)
+}
 
-// ─── tool.call.started ────────────────────────────────────────────────
-
-describe('convertEvent tool.call.started', () => {
-  it('produces tool_use', () => {
-    const msgs = convertEvent({
-      type: 'tool.call.started',
-      toolCallId: 'tc_abc123',
-      name: 'Bash',
-      args: { command: 'ls -la' },
+describe('Kimi ACP conversion', () => {
+  it('waits for rawInput, keeps interleaved tool ids paired, and normalizes file inputs', () => {
+    const aggregator = new KimiChunkAggregator()
+    aggregator.put({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'write-1',
+      title: 'Write',
+      status: 'pending',
     })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0]).toEqual({
-      type: 'tool_use',
-      id: 'tc_abc123',
-      name: 'Bash',
-      input: { command: 'ls -la' },
+    aggregator.put({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'bash-1',
+      title: 'Bash',
+      status: 'pending',
     })
+    expect(normalized(aggregator)).toEqual([])
+
+    aggregator.put({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'bash-1',
+      status: 'in_progress',
+      rawInput: { command: 'pwd' },
+    })
+    aggregator.put({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'write-1',
+      status: 'in_progress',
+      rawInput: { path: 'proof.txt', content: 'ok' },
+    })
+    aggregator.put({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'write-1',
+      status: 'completed',
+      rawOutput: 'wrote file',
+    })
+    aggregator.put({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'bash-1',
+      status: 'failed',
+      rawOutput: 'command failed',
+    })
+
+    expect(normalized(aggregator)).toEqual([
+      expect.objectContaining({
+        message: expect.objectContaining({
+          content: [expect.objectContaining({ type: 'tool_use', id: 'bash-1', name: 'Bash' })],
+        }),
+      }),
+      expect.objectContaining({
+        message: expect.objectContaining({
+          content: [
+            expect.objectContaining({
+              type: 'tool_use',
+              id: 'write-1',
+              name: 'Write',
+              input: { file_path: 'proof.txt', content: 'ok' },
+            }),
+          ],
+        }),
+      }),
+      expect.objectContaining({
+        message: expect.objectContaining({
+          content: [expect.objectContaining({ type: 'tool_result', tool_use_id: 'write-1' })],
+        }),
+      }),
+      expect.objectContaining({
+        message: expect.objectContaining({
+          content: [
+            expect.objectContaining({
+              type: 'tool_result',
+              tool_use_id: 'bash-1',
+              is_error: true,
+            }),
+          ],
+        }),
+      }),
+    ])
   })
 
-  it('handles missing toolCallId', () => {
-    const msgs = convertEvent({ type: 'tool.call.started', name: 'Read' })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].id).toBe('kimi_tu_unknown')
-  })
+  it('emits fallback tool_use before a terminal update that never supplied rawInput', () => {
+    const aggregator = new KimiChunkAggregator()
+    aggregator.put({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'read-1',
+      title: 'Read',
+      status: 'pending',
+    })
+    aggregator.put({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'read-1',
+      status: 'failed',
+      rawOutput: 'missing',
+    })
 
-  it('handles string args', () => {
-    const msgs = convertEvent({
-      type: 'tool.call.started',
-      toolCallId: 'tc_1',
-      name: 'Write',
-      args: '{"file_path":"/tmp/test.txt"}',
+    const messages = normalized(aggregator)
+    expect(messages[0]).toMatchObject({
+      message: { content: [{ type: 'tool_use', id: 'read-1', name: 'Read', input: {} }] },
     })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0]).toMatchObject({
-      type: 'tool_use',
-      id: 'tc_1',
-      name: 'Write',
-    })
-  })
-
-  it('produces valid SDKMessage', () => {
-    const msgs = convertEvent({
-      type: 'tool.call.started',
-      toolCallId: 'tc_1',
-      name: 'Write',
-      args: { file_path: '/tmp/test.txt' },
-    })
-    const sdk = toSDKMessage(msgs[0])
-    expect(sdk.type).toBe('assistant')
-  })
-})
-
-// ─── tool.result ──────────────────────────────────────────────────────
-
-describe('convertEvent tool.result', () => {
-  it('produces tool_result (success)', () => {
-    const msgs = convertEvent({
-      type: 'tool.result',
-      toolCallId: 'tc_1',
-      output: 'stdout output',
-    })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0]).toMatchObject({
-      type: 'tool_result',
-      tool_use_id: 'tc_1',
-      content: 'stdout output',
-    })
-  })
-
-  it('produces tool_result (error)', () => {
-    const msgs = convertEvent({
-      type: 'tool.result',
-      toolCallId: 'tc_1',
-      output: 'command not found',
-      isError: true,
-    })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].is_error).toBe(true)
-  })
-
-  it('handles object output', () => {
-    const msgs = convertEvent({
-      type: 'tool.result',
-      toolCallId: 'tc_1',
-      output: { status: 'ok' },
-    })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].content).toBe('{"status":"ok"}')
-  })
-})
-
-// ─── subagent ─────────────────────────────────────────────────────────
-
-describe('convertEvent subagent', () => {
-  it('subagent.spawned → tool_use(Agent)', () => {
-    const msgs = convertEvent({
-      type: 'subagent.spawned',
-      subagentId: 'agent-001',
-      subagentName: 'code-reviewer',
-      description: 'Review auth.ts',
-    })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0]).toMatchObject({
-      type: 'tool_use',
-      id: 'kimi_agent_agent-001',
-      name: 'Agent',
-      input: { prompt: 'Review auth.ts', agent: 'code-reviewer' },
-    })
-  })
-
-  it('subagent.completed → system', () => {
-    const msgs = convertEvent({
-      type: 'subagent.completed',
-      subagentId: 'agent-001',
-    })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0]).toMatchObject({
-      type: 'system',
-      subtype: 'subagent',
-      data: { subagentId: 'agent-001', status: 'completed' },
+    expect(messages[1]).toMatchObject({
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: 'read-1', content: 'missing', is_error: true },
+        ],
+      },
     })
   })
 
-  it('subagent.failed → system', () => {
-    const msgs = convertEvent({
-      type: 'subagent.failed',
-      subagentId: 'agent-001',
+  it('maps ReadMediaFile images to the existing base64 image block', () => {
+    const aggregator = new KimiChunkAggregator()
+    aggregator.put({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'image-1',
+      title: 'ReadMediaFile',
     })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0]).toMatchObject({
-      type: 'system',
-      subtype: 'subagent',
-      data: { subagentId: 'agent-001', status: 'failed' },
+    aggregator.put({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'image-1',
+      status: 'in_progress',
+      rawInput: { path: 'proof.png' },
     })
-  })
-})
-
-// ─── turn lifecycle ───────────────────────────────────────────────────
-
-describe('convertEvent turn lifecycle', () => {
-  it('turn.started → system init', () => {
-    const msgs = convertEvent({
-      type: 'turn.started',
-      turnId: 1,
+    aggregator.put({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'image-1',
+      status: 'completed',
+      rawOutput: [
+        { type: 'text', text: '<image>' },
+        { type: 'image_url', imageUrl: { url: 'data:image/png;base64,aGVsbG8=' } },
+      ],
     })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0]).toMatchObject({
-      type: 'system',
-      subtype: 'init',
-      data: { turnId: 1 },
+
+    expect(normalized(aggregator)).toEqual([
+      expect.objectContaining({
+        message: expect.objectContaining({
+          content: [
+            expect.objectContaining({
+              type: 'tool_use',
+              name: 'Read',
+              input: { file_path: 'proof.png' },
+            }),
+          ],
+        }),
+      }),
+      expect.objectContaining({
+        message: expect.objectContaining({
+          content: [
+            expect.objectContaining({
+              type: 'tool_result',
+              content: [
+                { type: 'text', text: '<image>' },
+                {
+                  type: 'image',
+                  source: { type: 'base64', mediaType: 'image/png', data: 'aGVsbG8=' },
+                },
+              ],
+            }),
+          ],
+        }),
+      }),
+    ])
+  })
+
+  it('closes an emitted tool card when interruption has no terminal tool update', () => {
+    const aggregator = new KimiChunkAggregator()
+    aggregator.put({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'bash-1',
+      title: 'Bash',
+      status: 'in_progress',
+      rawInput: { command: 'sleep 20' },
     })
-  })
+    normalized(aggregator)
 
-  it('turn.ended → empty (session 层处理)', () => {
-    const msgs = convertEvent({ type: 'turn.ended' })
-    expect(msgs).toHaveLength(0)
-  })
-
-  it('turn.step.interrupted → interrupted', () => {
-    const msgs = convertEvent({ type: 'turn.step.interrupted' })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0]).toEqual({ type: 'interrupted' })
-  })
-})
-
-// ─── error ────────────────────────────────────────────────────────────
-
-describe('convertEvent error', () => {
-  it('produces result(error)', () => {
-    const msgs = convertEvent({
-      type: 'error',
-      message: 'API rate limit exceeded',
-    })
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0]).toMatchObject({
-      type: 'result',
-      status: 'error',
-      text: 'API rate limit exceeded',
-    })
-  })
-
-  it('handles missing message', () => {
-    const msgs = convertEvent({ type: 'error' })
-    expect(msgs[0].text).toBe('Unknown error')
-  })
-})
-
-// ─── delta（不产出，由 session 层累积）─────────────────────────────
-
-describe('convertEvent delta', () => {
-  it('assistant.delta → empty', () => {
-    const msgs = convertEvent({ type: 'assistant.delta', delta: 'Hello' })
-    expect(msgs).toHaveLength(0)
-  })
-
-  it('thinking.delta → empty', () => {
-    const msgs = convertEvent({ type: 'thinking.delta', delta: 'Hmm...' })
-    expect(msgs).toHaveLength(0)
-  })
-})
-
-// ─── unknown event → empty (降级不崩) ──────────────────────────────
-
-describe('convertEvent unknown', () => {
-  it('compaction events → empty', () => {
-    expect(convertEvent({ type: 'compaction.started' })).toHaveLength(0)
-  })
-
-  it('background.task → empty', () => {
-    expect(convertEvent({ type: 'background.task.started' })).toHaveLength(0)
-  })
-
-  it('unknown → empty', () => {
-    expect(convertEvent({ type: 'some.future.event' })).toHaveLength(0)
-  })
-
-  it('missing type → empty', () => {
-    const msgs = convertEvent({ type: '' } as unknown as Parameters<typeof convertEvent>[0])
-    expect(msgs).toHaveLength(0)
-  })
-})
-
-// ─── delta helpers ────────────────────────────────────────────────────
-
-describe('getDeltaText', () => {
-  it('extracts delta from event', () => {
-    expect(getDeltaText({ type: 'assistant.delta', delta: 'Hello world' })).toBe('Hello world')
-  })
-
-  it('returns empty for missing delta field', () => {
-    expect(getDeltaText({ type: 'assistant.delta' })).toBe('')
-  })
-})
-
-describe('getDeltaTurnId', () => {
-  it('extracts turnId from delta event', () => {
-    expect(getDeltaTurnId({ type: 'assistant.delta', turnId: 42 })).toBe(42)
-  })
-
-  it('returns 0 for missing turnId', () => {
-    expect(getDeltaTurnId({ type: 'assistant.delta' })).toBe(0)
-  })
-})
-
-// ─── schema 验证：产出的 SDKMessage 是合法格式 ─────────────────────
-
-describe('SDKMessage schema validation', () => {
-  it('all converter outputs produce valid SDKMessage types', () => {
-    const events = [
-      { type: 'tool.call.started', toolCallId: 't1', name: 'Bash', args: { command: 'ls' } },
-      { type: 'tool.result', toolCallId: 't1', output: 'ok' },
-      { type: 'subagent.spawned', subagentId: 'a1', subagentName: 'test', description: 'do' },
-      { type: 'subagent.completed', subagentId: 'a1' },
-      { type: 'subagent.failed', subagentId: 'a1' },
-      { type: 'turn.started', turnId: 1 },
-      { type: 'turn.step.interrupted' },
-      { type: 'error', message: 'e1' },
-    ]
-
-    for (const evt of events) {
-      const rms = convertEvent(evt)
-      for (const rm of rms) {
-        const sdk = toSDKMessage(rm)
-        expect(sdk.type).toBeTruthy()
-        expect(['assistant', 'user', 'result', 'system']).toContain(sdk.type)
-      }
-    }
+    expect(aggregator.finalizeInterrupted().map((output) => output.msg)).toEqual([
+      expect.objectContaining({
+        message: expect.objectContaining({
+          content: [
+            expect.objectContaining({
+              type: 'tool_result',
+              tool_use_id: 'bash-1',
+              is_error: true,
+            }),
+          ],
+        }),
+      }),
+    ])
   })
 })

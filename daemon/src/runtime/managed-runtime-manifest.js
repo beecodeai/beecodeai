@@ -130,14 +130,15 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   kimicode: {
     deliveryLevel: 'required',
     included: true,
-    execution: 'embedded',
+    execution: 'externalProduct',
+    command: 'kimi',
     name: 'Kimi Code',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
-        kind: 'package',
-        packageName: '@botiverse/kimi-code-sdk',
-        remediation: 'Install the BeeCodeAI daemon package',
+        kind: 'executable',
+        command: 'kimi',
+        remediation: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/kimicode/worker-adapter.js',

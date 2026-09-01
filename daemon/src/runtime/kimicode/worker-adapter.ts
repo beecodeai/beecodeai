@@ -1,12 +1,13 @@
-import { v7 } from 'uuid'
 import { parseModelWithContextWindow } from '../../services/model-utils'
+import { resolveExternalProduct } from '../external-product'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
   type RuntimeWorkerResumeInvalidReason,
 } from '../worker/worker-protocol'
-import type { KimiHarness, KimiSession } from './KimiCodeRuntimeSession'
+import { createKimiConnection, type KimiConnection } from './client-connection'
 import { KimiCodeRuntimeSession } from './KimiCodeRuntimeSession'
+import { terminateKimiProcess, withKimiTimeout } from './process-cleanup'
 
 export { RuntimeWorkerResumeInvalidError as KimiWorkerResumeInvalidError }
 
@@ -14,123 +15,132 @@ export interface KimiWorkerStartConfig extends ResolvedWorkerConfig {
   providerEnv: Record<string, string>
 }
 
-/** Loaded only after the managed Worker receives its bootstrap config. */
 export async function createKimiWorkerSession(
   config: KimiWorkerStartConfig,
 ): Promise<KimiCodeRuntimeSession> {
-  applyKimiWorkerEnv(config)
-  const { ErrorCodes, createKimiHarness } = await import('@botiverse/kimi-code-sdk')
-  let harness: ReturnType<typeof createKimiHarness>
-  try {
-    harness = createKimiHarness({})
-  } catch (error) {
-    throw new Error(`Kimi Code harness creation failed: ${(error as Error).message}`, {
-      cause: error,
-    })
+  const product = await resolveExternalProduct('kimi')
+  if (!product) {
+    throw new Error('Kimi Code is unavailable: kimi is not installed or could not be started')
   }
-
+  const connection = await createKimiConnection(
+    { ...config.runtimeEnv, ...mapKimiProviderEnv(config.providerEnv) },
+    config.workdir,
+    product.executable,
+  )
   try {
-    const rawRpc = (harness as unknown as Record<string, unknown>).rpc as {
-      core: { getKaos(): Promise<{ withEnv(env: Record<string, string>): unknown }> }
-    }
-    const baseKaos = await rawRpc.core.getKaos()
-    const sessionKaos = baseKaos
-    const runtimeSessionId = config.runtimeSessionId ?? v7()
-    let session: KimiSession
-    if (config.runtimeSessionId) {
-      try {
-        session = (await harness.resumeSession({
-          id: runtimeSessionId,
-          kaos: sessionKaos as never,
-        })) as unknown as KimiSession
-      } catch (error) {
-        const reason = classifyKimiResumeFailure(error, ErrorCodes)
-        if (reason) {
-          throw new RuntimeWorkerResumeInvalidError(
-            reason,
-            error instanceof Error ? error.message : String(error),
-            error,
-          )
-        }
-        throw error
-      }
-    } else {
-      session = (await harness.createSession({
-        id: runtimeSessionId,
-        workDir: config.workdir,
-        permission: 'yolo',
-        kaos: sessionKaos as never,
-      })) as unknown as KimiSession
-    }
+    const session = await createOrResumeSession(connection, config)
+    await withKimiTimeout(
+      connection.conn.setSessionMode({ sessionId: session.nativeSessionId, modeId: 'yolo' }),
+      'session/set_mode',
+    )
     return new KimiCodeRuntimeSession({
       sessionId: config.sessionId,
-      runtimeSessionId: session.id,
-      harness: harness as unknown as KimiHarness,
-      session,
+      runtimeSessionId: session.runtimeSessionId,
+      extSessionId: session.nativeSessionId,
+      conn: connection.conn,
+      proc: connection.proc,
+      onUpdate: connection.onUpdate,
       systemPrompt: config.systemPrompt,
     })
   } catch (error) {
     try {
-      await harness.close()
-    } catch (closeError) {
-      throw new AggregateError([error, closeError], 'Kimi worker startup cleanup failed')
+      await terminateKimiProcess(connection.proc)
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        'Kimi Worker startup failed and cleanup failed',
+      )
     }
     throw error
   }
 }
 
-function applyKimiWorkerEnv(config: KimiWorkerStartConfig): void {
-  const env = config.providerEnv
-  const apiKey = env.ANTHROPIC_AUTH_TOKEN || env.OPENAI_API_KEY || env.KIMI_API_KEY
-  if (!apiKey) {
-    throw new Error(
-      'Kimi Code: no API key found in provider env ' +
-        '(need ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, or KIMI_API_KEY)',
-    )
-  }
-  if (env.ANTHROPIC_AUTH_TOKEN && !env.ANTHROPIC_BASE_URL?.trim()) {
-    throw new Error('Kimi Code: ANTHROPIC_BASE_URL is required in provider env')
-  }
-  if (env.OPENAI_API_KEY && !env.OPENAI_BASE_URL?.trim()) {
-    throw new Error('Kimi Code: OPENAI_BASE_URL is required in provider env')
-  }
-
+export function mapKimiProviderEnv(env: Record<string, string>): Record<string, string> {
   if (env.ANTHROPIC_AUTH_TOKEN) {
-    process.env.KIMI_MODEL_PROVIDER_TYPE = 'anthropic'
-    process.env.KIMI_MODEL_API_KEY = env.ANTHROPIC_AUTH_TOKEN
-    process.env.KIMI_MODEL_BASE_URL = env.ANTHROPIC_BASE_URL ?? ''
-    process.env.KIMI_MODEL_NAME = parseModelWithContextWindow(env.ANTHROPIC_MODEL)?.clean ?? ''
-    return
+    if (!env.ANTHROPIC_BASE_URL?.trim()) {
+      throw new Error('Kimi Code: ANTHROPIC_BASE_URL is required in provider env')
+    }
+    return {
+      KIMI_MODEL_PROVIDER_TYPE: 'anthropic',
+      KIMI_MODEL_API_KEY: env.ANTHROPIC_AUTH_TOKEN,
+      KIMI_MODEL_BASE_URL: env.ANTHROPIC_BASE_URL,
+      KIMI_MODEL_NAME: parseModelWithContextWindow(env.ANTHROPIC_MODEL)?.clean ?? '',
+    }
   }
   if (env.OPENAI_API_KEY) {
-    process.env.KIMI_MODEL_PROVIDER_TYPE = 'openai'
-    process.env.KIMI_MODEL_API_KEY = env.OPENAI_API_KEY
-    process.env.KIMI_MODEL_BASE_URL = env.OPENAI_BASE_URL ?? ''
-    process.env.KIMI_MODEL_NAME = parseModelWithContextWindow(env.OPENAI_MODEL)?.clean ?? ''
-    return
+    if (!env.OPENAI_BASE_URL?.trim()) {
+      throw new Error('Kimi Code: OPENAI_BASE_URL is required in provider env')
+    }
+    return {
+      KIMI_MODEL_PROVIDER_TYPE: 'openai',
+      KIMI_MODEL_API_KEY: env.OPENAI_API_KEY,
+      KIMI_MODEL_BASE_URL: env.OPENAI_BASE_URL,
+      KIMI_MODEL_NAME: parseModelWithContextWindow(env.OPENAI_MODEL)?.clean ?? '',
+    }
   }
-  process.env.KIMI_MODEL_PROVIDER_TYPE = 'kimi'
-  process.env.KIMI_MODEL_API_KEY = env.KIMI_API_KEY!
-  process.env.KIMI_MODEL_BASE_URL = env.KIMI_BASE_URL ?? ''
-  process.env.KIMI_MODEL_NAME =
-    parseModelWithContextWindow(env.KIMI_MODEL)?.clean ?? 'kimi-for-coding'
+  if (env.KIMI_API_KEY) {
+    return {
+      KIMI_MODEL_PROVIDER_TYPE: 'kimi',
+      KIMI_MODEL_API_KEY: env.KIMI_API_KEY,
+      KIMI_MODEL_BASE_URL: env.KIMI_BASE_URL ?? '',
+      KIMI_MODEL_NAME: parseModelWithContextWindow(env.KIMI_MODEL)?.clean ?? 'kimi-for-coding',
+    }
+  }
+  throw new Error(
+    'Kimi Code: no API key found in provider env ' +
+      '(need ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, or KIMI_API_KEY)',
+  )
 }
 
-function classifyKimiResumeFailure(
+async function createOrResumeSession(
+  connection: KimiConnection,
+  config: ResolvedWorkerConfig,
+): Promise<{ nativeSessionId: string; runtimeSessionId: string }> {
+  if (config.runtimeSessionId) {
+    try {
+      await withKimiTimeout(
+        connection.conn.resumeSession({
+          sessionId: config.runtimeSessionId,
+          cwd: config.workdir,
+          mcpServers: [],
+        }),
+        'session/resume',
+      )
+    } catch (error) {
+      const reason = classifyKimiResumeFailure(error)
+      if (reason) {
+        throw new RuntimeWorkerResumeInvalidError(
+          reason,
+          error instanceof Error ? error.message : String(error),
+          error,
+        )
+      }
+      throw error
+    }
+    return {
+      nativeSessionId: config.runtimeSessionId,
+      runtimeSessionId: config.runtimeSessionId,
+    }
+  }
+  const session = await withKimiTimeout(
+    connection.conn.newSession({ cwd: config.workdir, mcpServers: [] }),
+    'session/new',
+  )
+  if (!session.sessionId) throw new Error('KimiRuntime: session/new returned no sessionId')
+  return { nativeSessionId: session.sessionId, runtimeSessionId: session.sessionId }
+}
+
+export function classifyKimiResumeFailure(
   error: unknown,
-  errorCodes: {
-    SESSION_NOT_FOUND: string
-    SESSION_STATE_NOT_FOUND: string
-    SESSION_STATE_INVALID: string
-  },
 ): RuntimeWorkerResumeInvalidReason | undefined {
-  const code =
-    error !== null && typeof error === 'object' && 'code' in error
-      ? (error as { code?: unknown }).code
-      : undefined
-  if (code === errorCodes.SESSION_NOT_FOUND) return 'not_found'
-  if (code === errorCodes.SESSION_STATE_NOT_FOUND || code === errorCodes.SESSION_STATE_INVALID) {
-    return 'corrupt'
+  if (!error || typeof error !== 'object') return undefined
+  const record = error as { code?: unknown; message?: unknown; data?: unknown }
+  if (
+    record.code === -32602 &&
+    typeof record.message === 'string' &&
+    record.message.startsWith('Invalid params: Unknown sessionId:')
+  ) {
+    return 'not_found'
   }
   return undefined
 }

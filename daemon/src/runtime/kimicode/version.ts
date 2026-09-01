@@ -1,4 +1,5 @@
-/** Kimi Code is embedded; its package version is intentionally not read at runtime. */
-export async function getKimiVersion(): Promise<undefined> {
-  return undefined
+import { resolveExternalProduct } from '../external-product'
+
+export async function getKimiVersion(): Promise<string | undefined> {
+  return (await resolveExternalProduct('kimi'))?.version
 }
