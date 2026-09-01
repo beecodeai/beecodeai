@@ -79,6 +79,35 @@ async function rpc(method: string, params: unknown = {}) {
 }
 
 describe('central business HTTP API', () => {
+  it('soft deletes a Repo, closes its Task, and hides it from active lists', async () => {
+    const repo = (
+      await rpc('repo/create', {
+        name: 'Delete me',
+        repoType: 'git',
+        gitUrl: 'git@example/delete-me.git',
+      })
+    ).body
+    const task = (await rpc('task/create', { repoId: repo.id, title: 'Will close' })).body
+    const deleted = await rpc('repo/delete', { id: repo.id })
+    expect(deleted.response.status).toBe(200)
+    expect((await rpc('repo/list')).body.items).not.toContainEqual(
+      expect.objectContaining({ id: repo.id }),
+    )
+    expect((await rpc('repo/get', { id: repo.id })).body).toEqual(
+      expect.objectContaining({
+        id: repo.id,
+        name: `Delete me #${repo.id}`,
+        deletedAt: expect.any(Number),
+      }),
+    )
+    expect((await rpc('task/get', { id: task.id })).body).toEqual(
+      expect.objectContaining({ id: task.id, status: 'closed' }),
+    )
+    expect((await rpc('task/reopen', { id: task.id })).body.code).toBe('RepoDeleted')
+    expect((await rpc('task/create', { repoId: repo.id, title: 'blocked' })).body.code).toBe(
+      'ObjectNotFound',
+    )
+  })
   it('sets Task pinning without changing business updatedAt and remains idempotent', async () => {
     await rpc('repo/create', {
       name: 'Pin repo',

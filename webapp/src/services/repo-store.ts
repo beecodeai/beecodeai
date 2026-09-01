@@ -31,10 +31,12 @@ export interface RepoConfig {
   credentialIds: number[]
   createdAt: number
   updatedAt: number
+  deletedAt: number | null
 }
 
 interface RepoState {
   repos: RepoConfig[]
+  historicalRepos: Record<number, RepoConfig>
   loading: boolean
   error: string | null
 }
@@ -107,6 +109,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
     credentialIds: r.credentialIds ?? [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    deletedAt: r.deletedAt ?? null,
   }
 }
 
@@ -116,6 +119,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
 
 export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
   repos: [],
+  historicalRepos: {},
   loading: false,
   error: null,
 
@@ -185,11 +189,15 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const config = fromApi(await client.repo.get({ id }))
-    set((s) => ({
-      repos: s.repos.some((repo) => repo.id === id)
-        ? s.repos.map((repo) => (repo.id === id ? config : repo))
-        : [...s.repos, config],
-    }))
+    set((s) =>
+      config.deletedAt === null
+        ? {
+            repos: s.repos.some((repo) => repo.id === id)
+              ? s.repos.map((repo) => (repo.id === id ? config : repo))
+              : [...s.repos, config],
+          }
+        : { historicalRepos: { ...s.historicalRepos, [id]: config } },
+    )
     return config
   },
 
@@ -200,7 +208,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     set((s) => ({ repos: s.repos.filter((r) => r.id !== id) }))
   },
 
-  getRepo: (id) => get().repos.find((r) => r.id === id),
+  getRepo: (id) => get().repos.find((r) => r.id === id) ?? get().historicalRepos[id],
 
   clearError: () => set({ error: null }),
 }))

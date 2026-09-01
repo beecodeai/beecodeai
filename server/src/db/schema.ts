@@ -160,12 +160,15 @@ export const repos = pgTable(
     initSh: text('initSh'),
     workdirCacheJson: text('workdirCacheJson'),
     credentialIds: jsonb('credentialIds').$type<number[]>().notNull().default([]),
+    deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('repos_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    caseInsensitiveName('idx_repos_name', table.name),
+    uniqueIndex('idx_repos_active_name')
+      .on(sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} IS NULL`),
     uniqueIndex('idx_repos_systemTest')
       .on(table.repoType)
       .where(sql`${table.repoType} = 'systemTest'`),

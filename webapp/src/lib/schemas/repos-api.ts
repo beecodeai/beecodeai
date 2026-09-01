@@ -19,6 +19,7 @@ interface RepoBase {
   credentialIds: number[]
   createdAt: number
   updatedAt: number
+  deletedAt: number | null
 }
 
 export interface RepoListResponse extends RepoBase {

@@ -109,8 +109,7 @@ export function RecurringTaskCard({
   const ruleMeta = RULE_PILL_META[kind]
   const RuleIcon = ruleMeta.Icon
 
-  const repos = useRepoStore((state) => state.repos)
-  const repoName = repos.find((repo) => repo.id === task.repoId)?.name.trim() || '未知代码库'
+  const repoName = useRepoStore((state) => state.getRepo(task.repoId))?.name.trim() || '未知代码库'
   const { agents: agentStates, hasRunningAgent } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)

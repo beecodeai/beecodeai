@@ -119,7 +119,12 @@ async function assertExists(
       .where(and(eq(memoryPools.id, id), sql`${memoryPools.deletedAt} IS NULL`))
       .limit(1)
     rows = lockMemoryPool ? await query.for('share') : await query
-  } else rows = await db.select({ id: repos.id }).from(repos).where(eq(repos.id, id)).limit(1)
+  } else
+    rows = await db
+      .select({ id: repos.id })
+      .from(repos)
+      .where(and(eq(repos.id, id), isNull(repos.deletedAt)))
+      .limit(1)
   if (rows.length > 0) return
   const objectType = table === 'agents' ? 'agent' : table === 'memoryPools' ? 'memoryPool' : 'repo'
   throw new RpcError(
@@ -254,7 +259,7 @@ async function validateMemoryReferences(
     const rows = await db
       .select({ id: repos.id })
       .from(repos)
-      .where(inArray(repos.id, [...repoIds]))
+      .where(and(inArray(repos.id, [...repoIds]), isNull(repos.deletedAt)))
     const found = new Set(rows.map((row) => row.id))
     for (const id of repoIds)
       if (!found.has(id)) problems.push(`mention://repo/${id} 对应的 Repo 不存在`)

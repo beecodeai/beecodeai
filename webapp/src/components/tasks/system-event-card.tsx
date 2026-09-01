@@ -111,11 +111,14 @@ export const SystemEventCard = memo(function SystemEventCard({
   const getStageName = getStageNameProp ?? defaultGetStageName
   const tasks = useTaskStore((state) => state.taskById)
   const repos = useRepoStore((state) => state.repos)
+  const historicalRepos = useRepoStore((state) => state.historicalRepos)
   const getTaskReference = (taskId: number) => {
     const task = tasks[taskId]
     return formatTaskReference(
       taskId,
-      task ? repos.find((repo) => repo.id === task.repoId)?.name : null,
+      task
+        ? (repos.find((repo) => repo.id === task.repoId) ?? historicalRepos[task.repoId])?.name
+        : null,
     )
   }
 

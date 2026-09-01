@@ -62,6 +62,7 @@ export const CommentCard = memo(function CommentCard({
   const navigate = useNavigate()
   const tasks = useTaskStore((state) => state.taskById)
   const repos = useRepoStore((state) => state.repos)
+  const historicalRepos = useRepoStore((state) => state.historicalRepos)
   const isHuman = comment.authorType === 'human'
   const isAgent = comment.authorType === 'agent'
   const isSystem = comment.authorType === 'system'
@@ -134,7 +135,12 @@ export const CommentCard = memo(function CommentCard({
               comment.authorTaskId!,
               (() => {
                 const sourceTask = tasks[comment.authorTaskId!]
-                return sourceTask ? repos.find((repo) => repo.id === sourceTask.repoId)?.name : null
+                return sourceTask
+                  ? (
+                      repos.find((repo) => repo.id === sourceTask.repoId) ??
+                      historicalRepos[sourceTask.repoId]
+                    )?.name
+                  : null
               })(),
             )}
           </button>

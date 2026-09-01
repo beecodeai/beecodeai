@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { IdSchema, objectNotFound, parse, type Register } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { tasks } from './db/schema.js'
+import { repos, tasks } from './db/schema.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringTask } from './recurring-task.js'
 import { resolveRequestAuthor } from './request-author-context.js'
@@ -268,7 +268,16 @@ const taskLifecycle =
     const task = await ctx.deps.committedChanges.transaction(
       ctx.deps.db.orm,
       async (tx, changes) => {
-        await requiredTask(tx, input.id)
+        const current = await requiredTask(tx, input.id)
+        if (kind === 'reopen') {
+          const [repo] = await tx
+            .select({ deletedAt: repos.deletedAt })
+            .from(repos)
+            .where(eq(repos.id, current.repoId))
+            .limit(1)
+          if (!repo || repo.deletedAt !== null)
+            throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
+        }
         const at = Date.now()
         if (kind === 'close')
           await closeTaskAndChainRecurring(

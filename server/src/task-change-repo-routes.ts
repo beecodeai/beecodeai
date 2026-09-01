@@ -181,7 +181,8 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
     .from(repos)
     .where(eq(repos.id, input.repoId))
     .limit(1)
-  if (!target || target.repoType === 'systemTest') objectNotFound('repo', input.repoId)
+  if (!target || target.repoType === 'systemTest' || target.deletedAt !== null)
+    objectNotFound('repo', input.repoId)
   const author = await resolveRequestAuthor(ctx)
   if (author.type === 'agent' && !(await isPrivilegedExecutor(ctx.deps.db.orm, author)))
     throw new RpcError('PermissionDenied', 'Changing Task Repo requires privileged executor')
@@ -233,6 +234,14 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
   const updated = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {
+      const [targetRepo] = await tx
+        .select({ id: repos.id, repoType: repos.repoType, deletedAt: repos.deletedAt })
+        .from(repos)
+        .where(eq(repos.id, input.repoId))
+        .limit(1)
+        .for('update')
+      if (!targetRepo || targetRepo.repoType === 'systemTest' || targetRepo.deletedAt !== null)
+        objectNotFound('repo', input.repoId)
       const [task] = await lockTaskRows(tx, [input.id])
       if (!task) objectNotFound('task', input.id)
       const currentSessions = await tx

@@ -234,6 +234,13 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           loading: false,
         }
       })
+      const knownRepoIds = new Set(useRepoStore.getState().repos.map((repo) => repo.id))
+      const historicalRepoIds = [...new Set(incoming.map((task) => task.repoId))].filter(
+        (repoId) => !knownRepoIds.has(repoId),
+      )
+      await Promise.all(
+        historicalRepoIds.map((repoId) => useRepoStore.getState().fetchRepo(repoId)),
+      )
       const missingOpenIds = previousOpenIds.filter((id) => !openIds.includes(id))
       for (const id of missingOpenIds) {
         await get().refreshTaskMetadata(id, options)
@@ -282,6 +289,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     try {
       const response = await client.task.get({ id: taskId })
       const config = fromApi(response)
+      if (!useRepoStore.getState().repos.some((repo) => repo.id === config.repoId))
+        await useRepoStore.getState().fetchRepo(config.repoId)
       set((state) => mergeTaskState(state, config))
     } catch (error) {
       if (options?.throwOnError) throw error
@@ -298,6 +307,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     try {
       const taskResponse = await client.task.get({ id: taskId })
       const config = fromApi(taskResponse)
+      if (!useRepoStore.getState().repos.some((repo) => repo.id === config.repoId))
+        await useRepoStore.getState().fetchRepo(config.repoId)
       const events: TaskEvent[] = []
       const currentEvents = get().eventLogs[taskId]
       let afterEventId = currentEvents
