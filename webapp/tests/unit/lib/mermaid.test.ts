@@ -14,5 +14,6 @@ describe('renderMermaid', () => {
   it('无效语法抛出错误', async () => {
     const { renderMermaid } = await import('@/lib/mermaid')
     await expect(renderMermaid('test-err-1', 'not a valid mermaid diagram')).rejects.toThrow()
+    expect(document.getElementById('dtest-err-1')).not.toBeInTheDocument()
   })
 })

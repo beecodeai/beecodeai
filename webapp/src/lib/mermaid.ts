@@ -28,6 +28,7 @@ async function processQueue() {
           startOnLoad: false,
           theme: 'default',
           securityLevel: 'strict',
+          suppressErrorRendering: true,
         })
         initialized = true
       }
