@@ -31,6 +31,9 @@ describe('file resource URLs', () => {
     expect(buildFileResourceUrl(ref, { filename: '截图.png', download: true })).toBe(
       'https://server.test/api/workfile/12/345.png?name=%E6%88%AA%E5%9B%BE.png&download=1',
     )
+    expect(buildFileResourceUrl(ref, { download: true })).toBe(
+      'https://server.test/api/workfile/12/345.png?download=1',
+    )
   })
 
   it('keeps Attachment routing and rejects arbitrary URLs', () => {
