@@ -118,6 +118,35 @@ describe('CommentCard', () => {
     expect(screen.queryByRole('button', { name: '查看技术诊断' })).not.toBeInTheDocument()
   })
 
+  it('纯成员操作只显示 canonical 变化摘要，不渲染空评论气泡', () => {
+    render(
+      <MemoryRouter>
+        <CommentCard
+          comment={{
+            id: 10,
+            taskId: 1,
+            type: 'comment',
+            authorId: null,
+            authorType: 'human',
+            createdAt: Date.now(),
+            content: '',
+            agentChanges: [
+              {
+                action: 'pause_agent',
+                agentId: 1,
+                fromStatus: 'active',
+                toStatus: 'paused',
+              },
+            ],
+          }}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('停用 Agent 1')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '复制' })).not.toBeInTheDocument()
+  })
+
   // ---- 跨任务标签回归测试 ----
 
   it('agent 跨任务评论显示 repoName#taskId 标签，点击后导航到来源任务', () => {

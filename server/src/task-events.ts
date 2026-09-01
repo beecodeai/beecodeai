@@ -27,7 +27,15 @@ export type TaskEventInput =
       type: 'task_closed' | 'task_reopened' | 'task_triggered'
       author: Author
     })
-  | (Base & { type: 'comment'; author: Author; content: string })
+  | (Base & {
+      type: 'comment'
+      author: Author
+      content: string
+      agentUpdate?: {
+        changes: AppliedTaskAgentChange[]
+        task: TaskAgentSnapshot
+      }
+    })
   | (Base & { type: 'auto_follow_up' | 'pull_request_merged'; content: string })
   | (Base & { type: 'tasks_linked'; author: Author; relatedTaskId: number })
   | (Base & {
@@ -37,6 +45,10 @@ export type TaskEventInput =
       workflowAction: string
       oldStage: string
       newStage: string
+      agentUpdate?: {
+        changes: AppliedTaskAgentChange[]
+        task: TaskAgentSnapshot
+      }
     })
 
 export type TaskTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
@@ -104,7 +116,12 @@ export async function recordTaskEvent(
       authorTaskId: author.taskId,
       createdAt: at,
       content: 'content' in input ? input.content : null,
-      agentChanges: input.type === 'agents_updated' ? input.changes : null,
+      agentChanges:
+        input.type === 'agents_updated'
+          ? input.changes
+          : input.type === 'comment' || input.type === 'workflow_action'
+            ? (input.agentUpdate?.changes ?? null)
+            : null,
       relatedTaskId: input.type === 'tasks_linked' ? input.relatedTaskId : null,
       workflowAction: input.type === 'workflow_action' ? input.workflowAction : null,
       oldStage: input.type === 'workflow_action' ? input.oldStage : null,
@@ -130,12 +147,19 @@ export async function recordTaskEvent(
     lastEventId: event.id,
     updatedAt: at,
   }
-  if (input.type === 'agents_updated') {
-    updates.agentIds = input.task.agentIds
-    updates.pausedAgentIds = input.task.pausedAgentIds
-    updates.executorAgentId = input.task.executorAgentId
-    updates.reviewerAgentId = input.task.reviewerAgentId
-  } else if (input.type === 'task_closed') {
+  const agentTask =
+    input.type === 'agents_updated'
+      ? input.task
+      : input.type === 'comment' || input.type === 'workflow_action'
+        ? input.agentUpdate?.task
+        : undefined
+  if (agentTask) {
+    updates.agentIds = agentTask.agentIds
+    updates.pausedAgentIds = agentTask.pausedAgentIds
+    updates.executorAgentId = agentTask.executorAgentId
+    updates.reviewerAgentId = agentTask.reviewerAgentId
+  }
+  if (input.type === 'task_closed') {
     updates.status = 'closed'
     updates.closedAt = at
     updates.privilegedMode = false
@@ -192,8 +216,13 @@ export async function recordTaskEvent(
     at,
     input.type === 'task_closed' || input.type === 'task_reopened'
       ? { endReason: 'task_lifecycle' }
-      : input.type === 'agents_updated'
-        ? { endReason: input.endReason ?? 'agent_paused' }
+      : input.type === 'agents_updated' || agentTask
+        ? {
+            endReason:
+              input.type === 'agents_updated'
+                ? (input.endReason ?? 'agent_paused')
+                : 'agent_paused',
+          }
         : undefined,
     changes,
   )
@@ -216,6 +245,12 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
   const type = String(row.type)
   if (!eventTypes.has(type)) throw new Error(`Unknown task event type: ${type}`)
   const author = taskEventAuthor(row)
+  const agentChanges =
+    row.agentChanges === null
+      ? null
+      : typeof row.agentChanges === 'string'
+        ? (JSON.parse(row.agentChanges) as unknown[])
+        : row.agentChanges
   return {
     id: Number(row.id),
     taskId: Number(row.taskId),
@@ -225,14 +260,11 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
     authorTaskId: author.taskId,
     createdAt: Number(row.createdAt),
     ...(row.content === null ? {} : { content: String(row.content) }),
-    ...(row.agentChanges === null
+    ...(agentChanges === null
       ? {}
-      : {
-          changes:
-            typeof row.agentChanges === 'string'
-              ? (JSON.parse(row.agentChanges) as unknown[])
-              : row.agentChanges,
-        }),
+      : type === 'comment' || type === 'workflow_action'
+        ? { agentChanges }
+        : { changes: agentChanges }),
     ...(row.relatedTaskId === null ? {} : { relatedTaskId: Number(row.relatedTaskId) }),
     ...(row.workflowAction === null ? {} : { workflowAction: String(row.workflowAction) }),
     ...(row.oldStage === null ? {} : { oldStage: String(row.oldStage) }),

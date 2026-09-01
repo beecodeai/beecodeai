@@ -22,6 +22,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
 import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
+import type { AppliedTaskAgentChange } from './task-agent-changes'
 
 function formatTime(ts: number): string {
   const date = new Date(ts)
@@ -75,6 +76,39 @@ function formatAuthor(event: TaskEvent, selfAgentId: number): string {
  */
 function formatAgentIds(ids: number[], selfAgentId: number): string {
   return escapeAttr(ids.map((id) => (id === selfAgentId ? `${id}(你)` : id)).join(', '))
+}
+
+function formatAgentChangeAttrs(changes: AppliedTaskAgentChange[], selfAgentId: number): string[] {
+  const attrs: string[] = []
+  const added: number[] = []
+  const paused: number[] = []
+  const resumed: number[] = []
+  const removed: number[] = []
+  for (const change of changes) {
+    if (change.action === 'assign_agent') added.push(change.agentId)
+    else if (change.action === 'pause_agent') paused.push(change.agentId)
+    else if (change.action === 'resume_agent') resumed.push(change.agentId)
+    else if (change.action === 'remove_agent') removed.push(change.agentId)
+    else {
+      attrs.push(
+        `${change.role}-from="${escapeAttr(String(change.fromAgentId ?? ''))}"`,
+        `${change.role}-to="${escapeAttr(String(change.toAgentId ?? ''))}"`,
+      )
+    }
+  }
+  if (added.length > 0) attrs.push(`added="${formatAgentIds(added, selfAgentId)}"`)
+  if (paused.length > 0) attrs.push(`paused="${formatAgentIds(paused, selfAgentId)}"`)
+  if (resumed.length > 0) attrs.push(`resumed="${formatAgentIds(resumed, selfAgentId)}"`)
+  if (removed.length > 0) attrs.push(`removed="${formatAgentIds(removed, selfAgentId)}"`)
+  return attrs
+}
+
+function formatInlineAgentChanges(
+  changes: AppliedTaskAgentChange[] | undefined,
+  selfAgentId: number,
+): string {
+  if (!changes || changes.length === 0) return ''
+  return `<agent-changes ${formatAgentChangeAttrs(changes, selfAgentId).join(' ')} />`
 }
 
 /**
@@ -181,36 +215,31 @@ export function formatTaskEvent(
     }
 
     case 'agents_updated': {
-      const attrs: string[] = [`id="${id}"`, `author="${author}"`]
-      const added: number[] = []
-      const paused: number[] = []
-      const resumed: number[] = []
-      const removed: number[] = []
-      for (const change of event.changes) {
-        if (change.action === 'assign_agent') {
-          added.push(change.agentId)
-        } else if (change.action === 'pause_agent') {
-          paused.push(change.agentId)
-        } else if (change.action === 'resume_agent') {
-          resumed.push(change.agentId)
-        } else if (change.action === 'remove_agent') {
-          removed.push(change.agentId)
-        } else {
-          attrs.push(
-            `${change.role}-from="${escapeAttr(String(change.fromAgentId ?? ''))}"`,
-            `${change.role}-to="${escapeAttr(String(change.toAgentId ?? ''))}"`,
-          )
-        }
-      }
-      if (added.length > 0) attrs.push(`added="${formatAgentIds(added, selfAgentId)}"`)
-      if (paused.length > 0) attrs.push(`paused="${formatAgentIds(paused, selfAgentId)}"`)
-      if (resumed.length > 0) attrs.push(`resumed="${formatAgentIds(resumed, selfAgentId)}"`)
-      if (removed.length > 0) attrs.push(`removed="${formatAgentIds(removed, selfAgentId)}"`)
+      const attrs: string[] = [
+        `id="${id}"`,
+        `author="${author}"`,
+        ...formatAgentChangeAttrs(event.changes, selfAgentId),
+      ]
       attrs.push(`time="${escapeAttr(time)}"`)
       return `<agents-updated ${attrs.join(' ')} />`
     }
 
-    case 'comment':
+    case 'comment': {
+      const content = event.content || ''
+      const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
+      const mentionTargetsNode = buildMentionTargetsNode(content, selfAgentId, isSoleAgent)
+      const authorTaskAttr = formatAuthorTaskAttr(event)
+      const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
+      const body = `<content>${cdata(content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId)}`
+      const tag =
+        event.authorType === 'human'
+          ? 'boss-comment'
+          : event.authorType === 'system'
+            ? 'system-notification'
+            : 'agent-comment'
+      return `<${tag} id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${body}</${tag}>${pathsNode}${mentionTargetsNode}`
+    }
+
     case 'auto_follow_up':
     case 'pull_request_merged': {
       const content = event.content || ''
@@ -243,9 +272,11 @@ export function formatTaskEvent(
         `time="${escapeAttr(time)}"`,
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
-      const formatted = event.content
-        ? `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
-        : `<workflow-action ${attrs.join(' ')} />`
+      const body = `<content>${cdata(event.content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId)}`
+      const formatted =
+        event.content || event.agentChanges?.length
+          ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
+          : `<workflow-action ${attrs.join(' ')} />`
       if (event.newStage !== 'done') return formatted
       const maintenance = `任务已进入 done。先回顾本次 Boss 的全部反馈评论，再进行一次 Memory 维护：
 1. 运行 beecodeai memory list 查看两层（Agent / 仓库）及 overflow Memory。

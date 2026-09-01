@@ -1,12 +1,8 @@
 /**
  * 成员指令发送的响应处理回归。
  *
- * Boss 验收实错：纯操作发送时 server 写了一条空评论事件（渲染成空白气泡），
- * 且乐观替换把本地水位推到较大的评论 ID 后，loadTask 增量拉取永久跳过
- * 同事务里先写入的 agents_updated——成员变化卡直到 reload 才出现。
- *
- * 合同：纯成员指令响应即打包成员变化事件（无空评论）；带正文的成员指令
- * 响应携带 memberEvent，并先于评论进入时间线。
+ * 合同：评论、流程动作与 applied agent changes 共用一条 canonical 事件；
+ * requested changes 只存在于负 ID 乐观事件的 pendingAgentChanges 字段。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskEvent } from '@/lib/schemas/task-events'
@@ -62,7 +58,7 @@ describe('comment create agent-ops response handling', () => {
     useTaskStore.setState({ eventLogs: { 101: [] }, taskById: {}, sending: false })
   })
 
-  it('纯成员指令：响应即成员变化事件，时间线只有成员卡、没有空评论', async () => {
+  it('纯成员指令：以一条空正文 comment 承载 applied changes', async () => {
     seedLogs([
       {
         id: 9,
@@ -82,8 +78,7 @@ describe('comment create agent-ops response handling', () => {
       authorType: 'human',
       content: '',
       createdAt: 10,
-      type: 'agents_updated',
-      changes: [
+      agentChanges: [
         { action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 },
         { action: 'assign_role', role: 'reviewer', fromAgentId: 2, toAgentId: 1 },
       ],
@@ -101,10 +96,19 @@ describe('comment create agent-ops response handling', () => {
     expect(result).toEqual({ ok: true })
     const logs = useTaskStore.getState().eventLogs[101]
     expect(logs.map((event) => event.id)).toEqual([9, 10])
-    expect(logs.at(-1)).toMatchObject({ type: 'agents_updated' })
-    expect(logs.some((event) => event.type === 'comment' && !(event.content ?? '').trim())).toBe(
-      false,
-    )
+    expect(logs.at(-1)).toMatchObject({
+      type: 'comment',
+      content: '',
+      agentChanges: [
+        { action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 },
+        { action: 'assign_role', role: 'reviewer', fromAgentId: 2, toAgentId: 1 },
+      ],
+    })
+    expect(useTaskStore.getState().taskById[101]).toMatchObject({
+      executorAgentId: 2,
+      reviewerAgentId: 1,
+      lastEventId: 10,
+    })
   })
 
   it('纯成员指令无变化：响应为空对象时时间线保持不变', async () => {
@@ -134,7 +138,7 @@ describe('comment create agent-ops response handling', () => {
     expect(useTaskStore.getState().eventLogs[101].map((event) => event.id)).toEqual([9])
   })
 
-  it('文字+成员指令：memberEvent 先于评论落日志，两个事件都保留', async () => {
+  it('文字+成员指令：一条 comment 同时推进正文与成员投影', async () => {
     seedLogs([
       {
         id: 9,
@@ -147,22 +151,14 @@ describe('comment create agent-ops response handling', () => {
       },
     ])
     const create = vi.fn().mockResolvedValue({
-      id: 11,
+      id: 10,
       repoId: 21,
       taskId: 101,
       authorId: null,
       authorType: 'human',
       content: '交接说明',
-      createdAt: 11,
-      memberEvent: {
-        id: 10,
-        taskId: 101,
-        type: 'agents_updated',
-        authorId: null,
-        authorType: 'human',
-        createdAt: 10,
-        changes: [{ action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 }],
-      },
+      createdAt: 10,
+      agentChanges: [{ action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 }],
     })
     mockClient.value = { comment: { create } }
     const { createOptimisticActions } = await import('@/services/task-store-optimistic')
@@ -176,12 +172,63 @@ describe('comment create agent-ops response handling', () => {
 
     expect(result).toEqual({ ok: true })
     const logs = useTaskStore.getState().eventLogs[101]
-    // 本地最大 ID 为 11（评论响应），前序成员事件 10 必须也在日志中
-    expect(logs.map((event) => event.id)).toEqual([9, 10, 11])
-    expect(logs.find((event) => event.id === 10)).toMatchObject({ type: 'agents_updated' })
-    expect(logs.find((event) => event.id === 11)).toMatchObject({
+    expect(logs.map((event) => event.id)).toEqual([9, 10])
+    expect(logs.at(-1)).toMatchObject({
       type: 'comment',
       content: '交接说明',
+      agentChanges: [{ action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 }],
+    })
+    expect(useTaskStore.getState().taskById[101]).toMatchObject({
+      executorAgentId: 2,
+      lastEventId: 10,
+    })
+  })
+
+  it('流程动作+成员指令：同一 workflow event 推进阶段与成员投影', async () => {
+    seedLogs([
+      {
+        id: 9,
+        taskId: 101,
+        type: 'comment',
+        authorId: null,
+        authorType: 'human',
+        createdAt: 9,
+        content: '前一条',
+      },
+    ])
+    const create = vi.fn().mockResolvedValue({
+      id: 10,
+      taskId: 101,
+      authorId: null,
+      authorType: 'human',
+      content: '提交审查并交接',
+      createdAt: 10,
+      workflowAction: 'request-review',
+      oldStage: 'developing',
+      newStage: 'reviewing',
+      agentChanges: [{ action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 }],
+    })
+    mockClient.value = { comment: { create } }
+    const { createOptimisticActions } = await import('@/services/task-store-optimistic')
+    const actions = createOptimisticActions(useTaskStore.setState, useTaskStore.getState as never)
+
+    const result = await actions.addComment({
+      taskId: 101,
+      content: '提交审查并交接',
+      workflowAction: 'request-review',
+      agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 2 }],
+    })
+
+    expect(result).toEqual({ ok: true })
+    expect(useTaskStore.getState().eventLogs[101].at(-1)).toMatchObject({
+      type: 'workflow_action',
+      workflowAction: 'request-review',
+      agentChanges: [{ action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 }],
+    })
+    expect(useTaskStore.getState().taskById[101]).toMatchObject({
+      workflowStage: 'reviewing',
+      executorAgentId: 2,
+      lastEventId: 10,
     })
   })
 })

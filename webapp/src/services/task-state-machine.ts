@@ -35,6 +35,7 @@ const eventHandlers: Record<string, EventHandler> = {
  * 状态机入口：应用单个事件到 Task
  */
 export function applyEvent(event: TaskEvent, task: TaskConfig): TaskConfig {
+  if (event.id < 0) return task
   if (task.lastEventId !== null && event.id <= task.lastEventId) return task
   const handler = eventHandlers[event.type]
   if (!handler) return task
@@ -88,15 +89,18 @@ export function createInitialTaskConfig(): TaskConfig {
 
 function handleWorkflowAction(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as WorkflowActionEvent
+  const withAgents = e.agentChanges
+    ? applyAgentChanges({ ...e, changes: e.agentChanges }, task)
+    : task
   return {
-    ...task,
+    ...withAgents,
     workflowStage: e.newStage,
     privilegedMode:
       e.workflowAction === 'enter-privileged'
         ? true
         : e.workflowAction === 'exit-privileged' || e.newStage === 'done'
           ? false
-          : task.privilegedMode,
+          : withAgents.privilegedMode,
     updatedAt: e.createdAt,
     lastEventId: e.id,
   }
@@ -140,7 +144,10 @@ function handleTaskReopened(event: TaskEvent, task: TaskConfig): TaskConfig {
   }
 }
 
-function applyAgentChanges(event: AgentsUpdatedEvent, task: TaskConfig): TaskConfig {
+function applyAgentChanges(
+  event: Pick<AgentsUpdatedEvent, 'id' | 'createdAt' | 'changes'>,
+  task: TaskConfig,
+): TaskConfig {
   const agentIds = [...task.agentIds]
   const pausedAgentIds = [...task.pausedAgentIds]
   let { executorAgentId, reviewerAgentId } = task
@@ -218,6 +225,9 @@ function applyAgentChanges(event: AgentsUpdatedEvent, task: TaskConfig): TaskCon
 }
 
 function handleComment(event: TaskEvent, task: TaskConfig): TaskConfig {
+  if (event.type === 'comment' && event.agentChanges) {
+    return applyAgentChanges({ ...event, changes: event.agentChanges }, task)
+  }
   return {
     ...task,
     lastEventId: event.id,

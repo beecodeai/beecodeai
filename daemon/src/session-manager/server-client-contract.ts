@@ -234,6 +234,7 @@ const taskEventSchema = z
     taskEventBaseSchema.extend({
       type: z.literal('comment'),
       content: z.string(),
+      agentChanges: z.array(appliedAgentChangeSchema).optional(),
       pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
     }),
     taskEventBaseSchema.extend({
@@ -253,6 +254,7 @@ const taskEventSchema = z
       oldStage: z.enum(WORKFLOW_STAGES),
       newStage: z.enum(WORKFLOW_STAGES),
       content: z.string(),
+      agentChanges: z.array(appliedAgentChangeSchema).optional(),
       pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
     }),
     taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),

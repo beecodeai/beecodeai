@@ -44,11 +44,6 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
       const client = getClient()
       if (!client) return { ok: false as const, error: '未连接 Server' }
 
-      // 纯成员指令（无正文、无流程动作）：响应即成员变化事件本身，
-      // 不插乐观评论——避免产生空白评论气泡
-      const pureAgentOps =
-        !params.content && !params.workflowAction && (params.agentChanges?.length ?? 0) > 0
-
       // 1. 插入乐观事件
       const counter = decrementOptimisticId()
       const key = `opt-${Date.now()}-${counter}`
@@ -68,6 +63,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
               task?.workflowStage ?? 'discussing',
             ),
             content: params.content,
+            pendingAgentChanges: params.agentChanges,
             optimisticStatus: 'pending',
             optimisticKey: key,
           }
@@ -79,56 +75,36 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
             authorType: 'human',
             createdAt: Date.now(),
             content: params.content,
+            pendingAgentChanges: params.agentChanges,
             optimisticStatus: 'pending',
             optimisticKey: key,
           }
-      if (!pureAgentOps)
-        set((state) => ({
-          sending: true,
-          eventLogs: {
-            ...state.eventLogs,
-            [params.taskId]: [...(state.eventLogs[params.taskId] ?? []), optimisticEvent],
-          },
-        }))
-      else set({ sending: true })
+      set((state) => ({
+        sending: true,
+        eventLogs: {
+          ...state.eventLogs,
+          [params.taskId]: [...(state.eventLogs[params.taskId] ?? []), optimisticEvent],
+        },
+      }))
 
       // 2. 调用 API
       try {
         const response = await client.comment.create(params)
 
-        // 3. 成功：设置 sending: false，调用 applyEvent 原位替换乐观事件
-        set({ sending: false })
-        // 纯成员指令：响应即打包成员变化事件；空对象表示无实际变化
-        if (pureAgentOps) {
-          // 响应合同：有变化时为成员事件本体，no-op 为空对象
-          const memberEventResponse =
-            response as import('@/lib/schemas/comments-api.js').MemberEventResponse
-          if (memberEventResponse.type === 'agents_updated') {
-            get().applyEvent({
-              id: memberEventResponse.id,
-              taskId: memberEventResponse.taskId,
-              type: 'agents_updated',
-              authorId: memberEventResponse.authorId,
-              authorType: memberEventResponse.authorType,
-              createdAt: memberEventResponse.createdAt,
-              changes: memberEventResponse.changes,
-            })
-          }
-          return { ok: true as const }
-        }
-        // 纯成员指令分支已先行返回，此处 response 必为普通评论/流程动作形态
+        // 3. 成功：先按本次 optimisticKey 精确删除乐观事件。
+        // no-op 响应为空对象，不产生 canonical 事件，也不推进事件水位。
+        set((state) => ({
+          sending: false,
+          eventLogs: {
+            ...state.eventLogs,
+            [params.taskId]: (state.eventLogs[params.taskId] ?? []).filter(
+              (event) => !('optimisticKey' in event) || event.optimisticKey !== key,
+            ),
+          },
+        }))
+        if (!('id' in response)) return { ok: true as const }
+
         const commentResponse = response as import('@/lib/schemas/comments-api.js').CommentResponse
-        // 同事务产生的成员变化事件先于评论进入时间线，保证本地水位不越过它
-        if (commentResponse.memberEvent)
-          get().applyEvent({
-            id: commentResponse.memberEvent.id,
-            taskId: commentResponse.memberEvent.taskId,
-            type: 'agents_updated',
-            authorId: commentResponse.memberEvent.authorId,
-            authorType: commentResponse.memberEvent.authorType,
-            createdAt: commentResponse.memberEvent.createdAt,
-            changes: commentResponse.memberEvent.changes,
-          })
         get().applyEvent(
           commentResponse.workflowAction
             ? {
@@ -142,6 +118,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
                 oldStage: commentResponse.oldStage as WorkflowActionEvent['oldStage'],
                 newStage: commentResponse.newStage as WorkflowActionEvent['newStage'],
                 content: commentResponse.content,
+                agentChanges: commentResponse.agentChanges,
               }
             : {
                 id: commentResponse.id,
@@ -151,6 +128,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
                 authorType: commentResponse.authorType,
                 createdAt: commentResponse.createdAt,
                 content: commentResponse.content,
+                agentChanges: commentResponse.agentChanges,
               },
         )
         return { ok: true as const }

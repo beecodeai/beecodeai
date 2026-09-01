@@ -21,8 +21,14 @@ import type { AttachmentPreviewRequestHandler } from '@/components/attachment-pr
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReference } from '@/lib/display-labels'
-import type { CommentEvent, PullRequestLink } from '@/lib/schemas/task-events.js'
+import type {
+  AppliedTaskAgentChange,
+  CommentEvent,
+  PullRequestLink,
+} from '@/lib/schemas/task-events.js'
+import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { cn } from '@/lib/utils'
+import { useAgentStore } from '@/services/agent-store.js'
 import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
@@ -30,6 +36,23 @@ import { formatDateTime } from '@/utils/time-format.js'
 
 /** Agent 长评论折叠态最大高度（160vh） */
 const LONG_COMMENT_MAX_HEIGHT = '160vh'
+
+function describeAgentChange(
+  change: AppliedTaskAgentChange | TaskAgentChange,
+  getAgentName: (id: number | null) => string,
+): string {
+  if (change.action === 'assign_role') {
+    const role = change.role === 'executor' ? '执行者' : '审查者'
+    if ('fromAgentId' in change)
+      return `${role}：${getAgentName(change.fromAgentId)} → ${getAgentName(change.toAgentId)}`
+    return `${getAgentName(change.toAgentId)} 设为${role}`
+  }
+  const name = getAgentName(change.agentId)
+  if (change.action === 'assign_agent') return `添加 ${name}`
+  if (change.action === 'pause_agent') return `停用 ${name}`
+  if (change.action === 'resume_agent') return `恢复 ${name}`
+  return `移除 ${name}`
+}
 
 interface CommentCardProps {
   comment: CommentEvent
@@ -60,6 +83,7 @@ export const CommentCard = memo(function CommentCard({
   onPreviewRequest,
 }: CommentCardProps) {
   const navigate = useNavigate()
+  const agents = useAgentStore((state) => state.agents)
   const tasks = useTaskStore((state) => state.taskById)
   const repos = useRepoStore((state) => state.repos)
   const historicalRepos = useRepoStore((state) => state.historicalRepos)
@@ -73,6 +97,12 @@ export const CommentCard = memo(function CommentCard({
       : (agentName ?? comment.authorId ?? 'Agent')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
+  const displayedChanges = comment.pendingAgentChanges ?? comment.agentChanges ?? []
+  const changesPending = comment.pendingAgentChanges !== undefined
+  const getAgentName = (id: number | null) => {
+    if (id === null) return '未分配'
+    return agents.find((agent) => agent.id === id)?.name ?? `Agent ${id}`
+  }
 
   // 跨任务标签：仅 agent 评论且 authorTaskId 不同于当前任务时才显示
   const showCrossTaskTag =
@@ -162,77 +192,95 @@ export const CommentCard = memo(function CommentCard({
         )}
       </div>
 
-      {/* 消息气泡 */}
-      <div className="w-full min-w-0">
+      {displayedChanges.length > 0 && (
         <div
           className={cn(
-            'w-full rounded-2xl break-words overflow-hidden min-w-0',
-            isHuman
-              ? 'bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5'
-              : isSystem
-                ? 'bg-slate-50 text-foreground border border-slate-200 px-4 py-2.5'
-                : 'bg-white text-foreground rounded-tl-md',
+            'w-full rounded-xl border px-3 py-2 text-[14px] leading-5',
+            changesPending
+              ? 'border-amber-200 bg-amber-50 text-amber-800'
+              : 'border-blue-100 bg-blue-50 text-slate-700',
           )}
         >
-          {/* 内容区域：Agent 长评论折叠时限制高度，展开后全高度页面滚动 */}
-          <div
-            ref={isAgent ? contentRef : undefined}
-            className={cn('relative', isAgent && 'px-4 py-2.5', isCollapsed && 'overflow-hidden')}
-            style={isCollapsed ? { maxHeight: LONG_COMMENT_MAX_HEIGHT } : undefined}
-          >
-            <MarkdownRenderer
-              content={comment.content}
-              className="text-[16px] leading-relaxed"
-              enableImagePreview={true}
-              onMentionClick={onMentionClick}
-              onPreviewRequest={onPreviewRequest}
-              pullRequestLinks={comment.pullRequestLinks}
-              pullRequestStates={pullRequestStates}
-              onPullRequestClick={onPullRequestClick}
-            />
+          {changesPending && <div className="mb-0.5 text-[12px] font-medium">待发送</div>}
+          {displayedChanges.map((change) => (
+            <div key={JSON.stringify(change)}>{describeAgentChange(change, getAgentName)}</div>
+          ))}
+        </div>
+      )}
 
-            {/* 渐变遮罩（仅 Agent 长评论折叠态） */}
-            {isCollapsed && (
-              <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-white to-transparent pointer-events-none" />
+      {/* 消息气泡；纯操作事件只显示上方成员变化摘要。 */}
+      {comment.content && (
+        <div className="w-full min-w-0">
+          <div
+            className={cn(
+              'w-full rounded-2xl break-words overflow-hidden min-w-0',
+              isHuman
+                ? 'bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5'
+                : isSystem
+                  ? 'bg-slate-50 text-foreground border border-slate-200 px-4 py-2.5'
+                  : 'bg-white text-foreground rounded-tl-md',
+            )}
+          >
+            {/* 内容区域：Agent 长评论折叠时限制高度，展开后全高度页面滚动 */}
+            <div
+              ref={isAgent ? contentRef : undefined}
+              className={cn('relative', isAgent && 'px-4 py-2.5', isCollapsed && 'overflow-hidden')}
+              style={isCollapsed ? { maxHeight: LONG_COMMENT_MAX_HEIGHT } : undefined}
+            >
+              <MarkdownRenderer
+                content={comment.content}
+                className="text-[16px] leading-relaxed"
+                enableImagePreview={true}
+                onMentionClick={onMentionClick}
+                onPreviewRequest={onPreviewRequest}
+                pullRequestLinks={comment.pullRequestLinks}
+                pullRequestStates={pullRequestStates}
+                onPullRequestClick={onPullRequestClick}
+              />
+
+              {/* 渐变遮罩（仅 Agent 长评论折叠态） */}
+              {isCollapsed && (
+                <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-white to-transparent pointer-events-none" />
+              )}
+            </div>
+
+            {/* 展开/收起按钮（仅 Agent 长评论） */}
+            {isLong && isAgent && (
+              <button
+                type="button"
+                onClick={handleExpandToggle}
+                className="w-full flex items-center justify-center gap-1 px-4 py-2 text-[13px] text-blue-500 hover:text-blue-600 active:text-blue-700 transition-colors border-t border-slate-100"
+              >
+                {expanded ? (
+                  <>
+                    <ChevronUp size={14} />
+                    <span>收起</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown size={14} />
+                    <span>展开全文</span>
+                  </>
+                )}
+              </button>
             )}
           </div>
 
-          {/* 展开/收起按钮（仅 Agent 长评论） */}
-          {isLong && isAgent && (
-            <button
-              type="button"
-              onClick={handleExpandToggle}
-              className="w-full flex items-center justify-center gap-1 px-4 py-2 text-[13px] text-blue-500 hover:text-blue-600 active:text-blue-700 transition-colors border-t border-slate-100"
-            >
-              {expanded ? (
-                <>
-                  <ChevronUp size={14} />
-                  <span>收起</span>
-                </>
-              ) : (
-                <>
-                  <ChevronDown size={14} />
-                  <span>展开全文</span>
-                </>
-              )}
-            </button>
-          )}
+          {/* 复制按钮 — 始终显示（手机无 hover） */}
+          <button
+            type="button"
+            onClick={handleCopy}
+            className={cn(
+              'mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 active:scale-95 transition-all',
+              isHuman && 'self-end',
+            )}
+            title="复制评论"
+          >
+            {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
+            <span>{copied ? '已复制' : '复制'}</span>
+          </button>
         </div>
-
-        {/* 复制按钮 — 始终显示（手机无 hover） */}
-        <button
-          type="button"
-          onClick={handleCopy}
-          className={cn(
-            'mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 active:scale-95 transition-all',
-            isHuman && 'self-end',
-          )}
-          title="复制评论"
-        >
-          {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
-          <span>{copied ? '已复制' : '复制'}</span>
-        </button>
-      </div>
+      )}
     </div>
   )
 })
