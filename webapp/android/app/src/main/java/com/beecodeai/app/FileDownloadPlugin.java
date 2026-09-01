@@ -37,36 +37,7 @@ public class FileDownloadPlugin extends Plugin {
             public void onReceive(Context context, Intent intent) {
                 long downloadId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
                 if (downloadId == -1) return;
-
-                String filename = pendingDownloads.remove(downloadId);
-                if (filename == null) return;
-
-                DownloadManager dm = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
-                DownloadManager.Query query = new DownloadManager.Query();
-                query.setFilterById(downloadId);
-                try (Cursor cursor = dm.query(query)) {
-                    if (cursor != null && cursor.moveToFirst()) {
-                        int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
-                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                            Toast.makeText(
-                                getContext(),
-                                "已保存到 下载/" + filename,
-                                Toast.LENGTH_LONG
-                            ).show();
-                        } else {
-                            Toast.makeText(
-                                getContext(),
-                                "下载失败：" + filename,
-                                Toast.LENGTH_LONG
-                            ).show();
-                        }
-                    } else {
-                        Toast.makeText(getContext(), "下载失败：" + filename, Toast.LENGTH_LONG).show();
-                    }
-                } catch (Exception e) {
-                    android.util.Log.e("FileDownload", "Download query failed: " + e.getMessage());
-                    Toast.makeText(getContext(), "下载失败：" + filename, Toast.LENGTH_LONG).show();
-                }
+                handleDownloadStatus(context, downloadId);
             }
         };
 
@@ -75,6 +46,33 @@ public class FileDownloadPlugin extends Plugin {
             getContext().registerReceiver(downloadCompleteReceiver, filter, Context.RECEIVER_EXPORTED);
         } else {
             getContext().registerReceiver(downloadCompleteReceiver, filter);
+        }
+    }
+
+    private void handleDownloadStatus(Context context, long downloadId) {
+        String filename = pendingDownloads.get(downloadId);
+        if (filename == null) return;
+
+        DownloadManager dm = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+        DownloadManager.Query query = new DownloadManager.Query();
+        query.setFilterById(downloadId);
+        try (Cursor cursor = dm.query(query)) {
+            if (cursor == null || !cursor.moveToFirst()) return;
+
+            int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                pendingDownloads.remove(downloadId);
+                Toast.makeText(
+                    getContext(),
+                    "已保存到 下载/" + filename,
+                    Toast.LENGTH_LONG
+                ).show();
+            } else if (status == DownloadManager.STATUS_FAILED) {
+                pendingDownloads.remove(downloadId);
+                Toast.makeText(getContext(), "下载失败：" + filename, Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception e) {
+            android.util.Log.e("FileDownload", "Download query failed: " + e.getMessage());
         }
     }
 
@@ -107,6 +105,9 @@ public class FileDownloadPlugin extends Plugin {
             long downloadId = dm.enqueue(request);
 
             pendingDownloads.put(downloadId, filename);
+            // A small local file can finish before ACTION_DOWNLOAD_COMPLETE reaches this plugin.
+            // Query once after registration so the completion message is not lost in that race.
+            handleDownloadStatus(getContext(), downloadId);
 
             JSObject result = new JSObject();
             result.put("downloadId", downloadId);

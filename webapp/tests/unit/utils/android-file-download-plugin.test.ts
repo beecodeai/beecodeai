@@ -15,5 +15,13 @@ describe('Android FileDownload plugin completion behavior', () => {
     expect(source).toContain('"已保存到 下载/" + filename')
     expect(source).not.toContain('Intent.ACTION_VIEW')
     expect(source).not.toContain('startActivity(')
+
+    const registerDownload = source.indexOf('pendingDownloads.put(downloadId, filename)')
+    const verifyFastDownload = source.indexOf(
+      'handleDownloadStatus(getContext(), downloadId)',
+      registerDownload,
+    )
+    expect(registerDownload).toBeGreaterThan(0)
+    expect(verifyFastDownload).toBeGreaterThan(registerDownload)
   })
 })
