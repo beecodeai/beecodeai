@@ -1,17 +1,24 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  resolveExternalProduct: vi.fn(),
+}))
+
+vi.mock('../../../src/runtime/external-product', () => ({
+  resolveExternalProduct: mocks.resolveExternalProduct,
+}))
+
 import { getPiVersion, resolvePiModel } from '../../../src/runtime/pi/config'
 
 describe('Pi daemon-safe configuration', () => {
-  it('uses embedded version metadata without package or CLI path lookup', async () => {
-    expect(await getPiVersion()).toBe('0.80.6')
-    const source = readFileSync(
-      new URL('../../../src/runtime/pi/config.ts', import.meta.url),
-      'utf8',
-    )
-    expect(source).not.toContain('package.json')
-    expect(source).not.toContain('getPiCliPath')
-    expect(source).not.toContain('node_modules')
+  it('resolves the installed pi product via the login PATH probe', async () => {
+    mocks.resolveExternalProduct.mockResolvedValueOnce({
+      executable: '/usr/local/bin/pi',
+      version: '0.84.4',
+    })
+    await expect(getPiVersion()).resolves.toBe('0.84.4')
+    mocks.resolveExternalProduct.mockResolvedValueOnce(undefined)
+    await expect(getPiVersion()).resolves.toBeUndefined()
   })
 
   it('maps OpenAI-compatible DeepSeek credentials without loading the Pi SDK', () => {

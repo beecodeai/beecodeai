@@ -45,7 +45,6 @@ const buildEnvironment = {
   BEECODEAI_BUILD_ID: buildId,
   BEECODEAI_BUILD_GIT_SHA: gitSha,
   BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION: installedVersion('@anthropic-ai/claude-agent-sdk'),
-  BEECODEAI_BUILD_PI_CODING_AGENT_VERSION: installedVersion('@earendil-works/pi-coding-agent'),
 }
 
 const piRuntimeSources = [
@@ -53,21 +52,15 @@ const piRuntimeSources = [
   'src/runtime/pi/PiRuntimeSession.ts',
   'src/runtime/pi/config.ts',
   'src/runtime/pi/hooks.ts',
+  'src/runtime/pi/rpc-client.ts',
 ]
-const forbiddenPiExecutionPatterns = [
-  'RpcClient',
-  'rpc-entry',
-  'dist/cli',
-  'getPiCliPath',
-  'node:child_process',
-  'process.execPath',
-]
+const forbiddenPiSdkPatterns = ['@earendil-works/pi-coding-agent']
 for (const source of piRuntimeSources) {
   const contents = readFileSync(join(daemonRoot, source), 'utf8')
-  const forbidden = forbiddenPiExecutionPatterns.filter((pattern) => contents.includes(pattern))
+  const forbidden = forbiddenPiSdkPatterns.filter((pattern) => contents.includes(pattern))
   if (forbidden.length > 0) {
     throw new Error(
-      `Pi must use the in-process SDK; forbidden in ${source}: ${forbidden.join(', ')}`,
+      `Pi must run as an external product; forbidden embedded SDK import in ${source}: ${forbidden.join(', ')}`,
     )
   }
 }
@@ -100,7 +93,6 @@ const requiredInputs = [
   'node_modules/@tencent-ai/agent-sdk/',
   'node_modules/@qwen-code/sdk/',
   'node_modules/@botiverse/kimi-code-sdk/',
-  'node_modules/@earendil-works/pi-coding-agent/',
 ]
 
 function inspectMetafile(path) {
@@ -114,11 +106,8 @@ function inspectMetafile(path) {
     if (input.includes('node_modules/better-sqlite3/')) return true
     if (input.includes('node_modules/ccusage/')) return true
     if (input.includes('claude-api-key-helper.mjs')) return true
-    if (input.includes('@earendil-works/pi-coding-agent/dist/rpc-entry')) return true
-    if (
-      /node_modules\/.*\/(?:cli|bin)(?:\/|\.(?:js|mjs|cjs)$)/.test(input) &&
-      !input.includes('@earendil-works/pi-coding-agent/')
-    ) {
+    if (input.includes('@earendil-works/pi-coding-agent/')) return true
+    if (/node_modules\/.*\/(?:cli|bin)(?:\/|\.(?:js|mjs|cjs)$)/.test(input)) {
       return true
     }
     return false
@@ -257,10 +246,9 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
     assetScan: {
       nativeAddonInputs: 0,
       wasmInputs: 0,
-      piExecution: 'in-process-sdk',
-      piCliFallback: false,
+      piExecution: 'externalProduct',
       piRuntimeSources,
-      forbiddenPiExecutionPatterns,
+      forbiddenPiSdkPatterns,
       matchedForbiddenStrings,
     },
     bestEffort: platform === 'windows',
@@ -277,7 +265,6 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
     delete runtimeEnv.BEECODEAI_BUILD_ID
     delete runtimeEnv.BEECODEAI_BUILD_GIT_SHA
     delete runtimeEnv.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION
-    delete runtimeEnv.BEECODEAI_BUILD_PI_CODING_AGENT_VERSION
     const version = execFileSync(binary, ['--version'], {
       encoding: 'utf8',
       env: runtimeEnv,

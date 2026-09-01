@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
 import { buildSystemPrompt } from '../../services/system-prompt'
+import { taskSessionsDir } from '../../services/task-paths'
 import { resolveExternalProduct } from '../external-product'
 import type { IRuntimeSession } from '../interface'
 import type { ManagedRuntimeType } from '../managed-runtime-manifest'
@@ -122,6 +123,9 @@ function buildPi(
     provider: model.provider,
     modelId: model.modelId,
     providerEnv: model.extraEnv,
+    // pi 会话文件与会话 message store 同区（task root 内），生命周期由 task 清理统一收口，
+    // 不做 scope cleanup 删除，保证 pause→resume 与 daemon 重启后可续。
+    piAgentDir: join(taskSessionsDir(options.taskId), `pi-agent-${options.sessionId}`),
   })
 }
 

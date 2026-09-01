@@ -128,9 +128,9 @@ describe('managed runtime manifest', () => {
       },
       pi: {
         probe: {
-          kind: 'package',
-          packageName: '@earendil-works/pi-coding-agent',
-          remediation: 'Install the BeeCodeAI daemon package',
+          kind: 'executable',
+          command: 'pi',
+          remediation: 'curl -fsSL https://pi.dev/install.sh | sh',
         },
         providerProfile: 'openai',
         compiledAdapter: 'runtime/pi/worker-adapter.js',
@@ -206,8 +206,8 @@ describe('managed runtime manifest', () => {
       pi: {
         included: true,
         deliveryLevel: 'required',
-        execution: 'embedded',
-        command: undefined,
+        execution: 'externalProduct',
+        command: 'pi',
       },
     })
   })

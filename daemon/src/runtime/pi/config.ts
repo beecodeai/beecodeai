@@ -1,4 +1,3 @@
-import { PI_CODING_AGENT_VERSION } from '../../build-metadata'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 
 export interface ResolvedPiModel {
@@ -64,6 +63,7 @@ export function resolvePiModel(env: Record<string, string>): ResolvedPiModel {
   throw new Error('No supported provider API key found. Set ANTHROPIC_AUTH_TOKEN or OPENAI_API_KEY')
 }
 
-export async function getPiVersion(): Promise<string> {
-  return PI_CODING_AGENT_VERSION
+export async function getPiVersion(): Promise<string | undefined> {
+  const { resolveExternalProduct } = await import('../external-product')
+  return (await resolveExternalProduct('pi'))?.version
 }

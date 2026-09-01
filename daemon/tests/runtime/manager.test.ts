@@ -100,20 +100,20 @@ describe('RuntimeManager', () => {
 
   it('reports a managed Worker runtime as available without exposing an in-process runtime', async () => {
     const mgr = new RuntimeManager()
-    mgr.registerManaged('pi', async () => '0.80.6')
+    mgr.registerManaged('kimicode', async () => '1.2.3')
 
-    expect(mgr.listRegistered()).toEqual(['pi'])
-    expect(mgr.getRuntime('pi')).toBeUndefined()
+    expect(mgr.listRegistered()).toEqual(['kimicode'])
+    expect(mgr.getRuntime('kimicode')).toBeUndefined()
     await expect(mgr.listRuntimeInfos()).resolves.toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          type: 'pi',
+          type: 'kimicode',
           registered: true,
           included: true,
           deliveryLevel: 'required',
           execution: 'embedded',
           availability: 'available',
-          version: '0.80.6',
+          version: '1.2.3',
         }),
       ]),
     )
