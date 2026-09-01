@@ -98,7 +98,7 @@ describe('buildSystemPrompt', () => {
     expect(result).not.toContain('`propose`')
     expect(result).toContain('方向明确后，Executor 整理推荐方案')
     expect(result).toContain('TL;DR')
-    expect(result).toContain('Markdown 文档')
+    expect(result).toContain('提案文档以附件交付')
     expect(result).toContain('Boss 执行 `approve-proposal` 后进入 developing')
     expect(result).toContain('此前不得进行实现性改动')
     expect(result).toContain('进入 developing 后')
