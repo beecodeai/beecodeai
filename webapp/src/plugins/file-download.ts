@@ -3,7 +3,7 @@
  *
  * Provides reliable download for binary files (Office, zip, apk, etc.)
  * via Android's system DownloadManager, with notification bar progress,
- * resume support, and auto-open on completion.
+ * resume support, and a saved-location message on completion.
  *
  * Web environment: falls back to window.open().
  */
