@@ -45,15 +45,14 @@ async function validateModelSelection(
   const [provider] = await db(ctx)
     .select()
     .from(modelProviders)
-    .where(eq(modelProviders.id, selection.providerId))
+    .where(and(eq(modelProviders.id, selection.providerId), isNull(modelProviders.deletedAt)))
     .limit(1)
   if (!provider) objectNotFound('modelProvider', selection.providerId)
   if (!providerModelApis(provider).includes(selection.modelApi))
     throw new RpcError('InvalidParams', 'Provider does not support the selected model API')
-  if (
-    selection.modelId !== null &&
-    !provider.models.some((model) => model.id === selection.modelId)
-  )
+  if (!selection.modelId)
+    throw new RpcError('InvalidParams', 'Model ID is required for a Provider model')
+  if (!provider.models.some((model) => model.id === selection.modelId))
     throw new RpcError('InvalidParams', 'Model ID is not configured on the Provider')
 }
 
@@ -66,7 +65,11 @@ async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
   return row
 }
 
-const agentCreate: RpcHandler = async (ctx, raw) => {
+async function createAgent(
+  ctx: Parameters<RpcHandler>[0],
+  raw: unknown,
+  validateSelection: boolean,
+) {
   const p = parse(
     z.object({
       name: NameSchema,
@@ -95,7 +98,7 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
         modelApi: p.providerId ? (p.modelApi ?? null) : null,
         reasoningEffort: p.reasoningEffort ?? null,
       }
-      await validateModelSelection(ctx, selection)
+      if (validateSelection) await validateModelSelection(ctx, selection)
       let memoryPoolId = p.memoryPoolId
       if (memoryPoolId !== undefined) {
         const [pool] = await tx
@@ -138,6 +141,8 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
     throw mapPostgresError(error)
   }
 }
+
+const agentCreate: RpcHandler = (ctx, raw) => createAgent(ctx, raw, true)
 
 const agentList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
@@ -256,19 +261,23 @@ const agentCopy: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, name: NameSchema, computerId: IdSchema }), raw)
   const source = await ordinaryAgent(db(ctx), p.id)
   if (!source) objectNotFound('agent', p.id)
-  return agentCreate(ctx, {
-    name: p.name,
-    computerId: p.computerId,
-    description: source.description,
-    providerId: source.providerId,
-    runtimeType: source.runtimeType,
-    builtinModel: source.builtinModel,
-    modelId: source.modelId,
-    modelApi: source.modelApi,
-    reasoningEffort: source.reasoningEffort,
-    order: source.order,
-    memoryPoolId: source.memoryPoolId,
-  })
+  return createAgent(
+    ctx,
+    {
+      name: p.name,
+      computerId: p.computerId,
+      description: source.description,
+      providerId: source.providerId,
+      runtimeType: source.runtimeType,
+      builtinModel: source.builtinModel,
+      modelId: source.modelId,
+      modelApi: source.modelApi,
+      reasoningEffort: source.reasoningEffort,
+      order: source.order,
+      memoryPoolId: source.memoryPoolId,
+    },
+    false,
+  )
 }
 
 export function registerAgentRoutes(register: Register) {

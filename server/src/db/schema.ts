@@ -54,12 +54,15 @@ export const modelProviders = pgTable(
     isSupportResponsesApi: boolean('isSupportResponsesApi').notNull().default(false),
     models: jsonb('models').$type<Array<{ id: string }>>().notNull().default([]),
     order: integer('order'),
+    deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('modelProviders_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    caseInsensitiveName('idx_modelProviders_name', table.name),
+    uniqueIndex('idx_modelProviders_active_name')
+      .on(sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} IS NULL`),
   ],
 )
 

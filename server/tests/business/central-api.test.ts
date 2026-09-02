@@ -245,13 +245,13 @@ describe('central business HTTP API', () => {
       name: 'Fixture provider p1',
       apiKey: 'one',
       anthropicUrl: 'https://p1.example.test',
-      models: [],
+      models: [{ id: 'model-one' }],
     })
     await rpc('modelProvider/create', {
       name: 'Fixture provider p2',
       apiKey: 'two',
       anthropicUrl: 'https://p2.example.test',
-      models: [],
+      models: [{ id: 'model-two' }],
     })
     await rpc('agent/create', {
       name: 'Fixture agent update-agent',
@@ -259,6 +259,7 @@ describe('central business HTTP API', () => {
       computerId: computer,
       runtimeType: 'claude',
       providerId: 1,
+      modelId: 'model-one',
       modelApi: 'anthropic.messages',
       description: 'before',
       order: 1,
@@ -268,6 +269,7 @@ describe('central business HTTP API', () => {
       id: 1,
       description: 'after',
       providerId: 2,
+      modelId: 'model-two',
       order: 4,
     })
     expect(updated.response.status).toBe(200)
@@ -1859,12 +1861,12 @@ describe('error mapping and boundary guards', () => {
 })
 
 describe('CRUD completeness and Task copy protection', () => {
-  it('supports Provider, Credential, Memory, Collection CRUD and ObjectInUse', async () => {
+  it('supports Provider soft delete and Credential, Memory, Collection CRUD', async () => {
     await rpc('modelProvider/create', {
       name: 'Fixture provider p',
       apiKey: 'x',
       anthropicUrl: 'https://provider.example.test',
-      models: [],
+      models: [{ id: 'model-a' }],
     })
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const agent = await rpc('agent/create', {
@@ -1873,9 +1875,43 @@ describe('CRUD completeness and Task copy protection', () => {
       computerId: computer,
       runtimeType: 'claude',
       providerId: 1,
+      modelId: 'model-a',
       modelApi: 'anthropic.messages',
     })
-    expect((await rpc('modelProvider/delete', { id: 1 })).body.code).toBe('ObjectInUse')
+    expect((await rpc('modelProvider/delete', { id: 1 })).body.deleted).toBe(true)
+    expect((await rpc('modelProvider/list')).body.items).toEqual([])
+    expect((await rpc('modelProvider/get', { id: 1 })).body.code).toBe('ObjectNotFound')
+    expect((await rpc('modelProvider/update', { id: 1, name: 'Nope' })).body.code).toBe(
+      'ObjectNotFound',
+    )
+    expect((await rpc('modelProvider/delete', { id: 1 })).body.code).toBe('ObjectNotFound')
+    expect((await rpc('agent/get', { id: agent.body.id })).body).toMatchObject({
+      providerId: 1,
+      modelId: 'model-a',
+    })
+    expect(
+      (await rpc('agent/update', { id: agent.body.id, description: 'still editable' })).body,
+    ).toMatchObject({ description: 'still editable', providerId: 1, modelId: 'model-a' })
+    expect((await rpc('agent/update', { id: agent.body.id, modelId: 'model-a' })).body.code).toBe(
+      'ObjectNotFound',
+    )
+    const copied = await rpc('agent/copy', {
+      id: agent.body.id,
+      name: 'Fixture agent copied-broken',
+      computerId: computer,
+    })
+    expect(copied.response.status).toBe(200)
+    expect(copied.body).toMatchObject({ providerId: 1, modelId: 'model-a' })
+    expect(
+      (
+        await rpc('modelProvider/create', {
+          name: 'Fixture provider p',
+          apiKey: 'replacement',
+          anthropicUrl: 'https://replacement.example.test',
+          models: [{ id: 'replacement-model' }],
+        })
+      ).response.status,
+    ).toBe(200)
     await rpc('credential/create', { name: 'Fixture credential c', envText: 'A=B' })
     await rpc('repo/create', {
       name: 'Fixture repo r',
@@ -1913,7 +1949,6 @@ describe('CRUD completeness and Task copy protection', () => {
       ((await rpc('memory/list', { ...human, scopes: ['agent'] })).body.items as unknown[]).length,
     ).toBe(1)
     expect((await rpc('agent/delete', { id: agent.body.id })).response.status).toBe(200)
-    expect((await rpc('modelProvider/delete', { id: 1 })).body.deleted).toBe(true)
     const collection = (await rpc('collection/create', { name: 'View', repoIds: [1] })).body
     expect((await rpc('collection/get', { id: collection.id })).body.repoIds).toEqual([1])
     await rpc('collection/update', { id: collection.id, name: 'Renamed' })

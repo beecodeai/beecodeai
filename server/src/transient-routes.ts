@@ -268,7 +268,7 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
   const [provider] = await sql(ctx)
     .select()
     .from(modelProviders)
-    .where(eq(modelProviders.id, p.id))
+    .where(and(eq(modelProviders.id, p.id), isNull(modelProviders.deletedAt)))
     .limit(1)
   if (!provider) objectNotFound('modelProvider', p.id)
   const model = provider.models[0]?.id ?? ''
