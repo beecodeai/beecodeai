@@ -4,6 +4,18 @@ import * as scenarioSupport from '../verifier/scenario-support.mjs'
 
 const { waitForSession, waitForSessionEvent } = scenarioSupport
 
+test('accepts both canonical interrupted Runtime terminal reasons', () => {
+  for (const terminalReason of ['aborted_streaming', 'aborted_tools']) {
+    assert.equal(
+      scenarioSupport.abortedResult({
+        type: 'SDKMessage',
+        data: { type: 'result', terminal_reason: terminalReason },
+      }),
+      true,
+    )
+  }
+})
+
 test('matches a validation marker as a complete comment line', () => {
   assert.equal(typeof scenarioSupport.hasMarkerLine, 'function')
   assert.equal(scenarioSupport.hasMarkerLine('STARTED 1234', 'STARTED 1234'), true)

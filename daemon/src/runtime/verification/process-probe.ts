@@ -1,17 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 
 export interface ProcessParent {
   readonly pid: number
   readonly parentPid: number
 }
 
-export interface RuntimeVerificationProbe {
-  readonly command: string
-  readonly scriptPath: string
-  waitStarted(timeoutMs: number): Promise<number>
-  captureTree(): number[]
+export interface RuntimeVerificationProcessObserver {
+  waitForNewDescendants(timeoutMs: number): Promise<number[]>
   waitStopped(pids: readonly number[], timeoutMs: number): Promise<boolean>
 }
 
@@ -33,62 +28,31 @@ export function collectDescendantPids(
   return [...descendants].sort((left, right) => left - right)
 }
 
-export function createRuntimeVerificationProbe(options: {
-  readonly workdir: string
-  readonly num: number
-  readonly durationSeconds: number
+export function createRuntimeVerificationProcessObserver(options: {
+  readonly rootPid: number
   readonly platform?: NodeJS.Platform
   readonly readProcesses?: () => ProcessParent[]
-}): RuntimeVerificationProbe {
+}): RuntimeVerificationProcessObserver {
   const platform = options.platform ?? process.platform
   const readProcesses = options.readProcesses ?? (() => readProcessParents(platform))
-  const stem = `.beecodeai-runtime-probe-${options.num}`
-  const markerPath = join(options.workdir, `${stem}.started`)
-  const pidPath = join(options.workdir, `${stem}.pid`)
-  const windows = platform === 'win32'
-  const scriptPath = join(options.workdir, `${stem}${windows ? '.ps1' : '.sh'}`)
-  if (windows) {
-    writeFileSync(
-      scriptPath,
-      [
-        `$PID | Set-Content -NoNewline -LiteralPath '${escapePowerShell(pidPath)}'`,
-        `'${options.num}' | Set-Content -NoNewline -LiteralPath '${escapePowerShell(markerPath)}'`,
-        `Start-Sleep -Seconds ${options.durationSeconds}`,
-      ].join('\r\n'),
-    )
-  } else {
-    writeFileSync(
-      scriptPath,
-      [
-        '#!/bin/sh',
-        `printf '%s' "$$" > '${escapePosix(pidPath)}'`,
-        `printf '%s' '${options.num}' > '${escapePosix(markerPath)}'`,
-        `sleep ${options.durationSeconds}`,
-      ].join('\n'),
-    )
-    chmodSync(scriptPath, 0o700)
-  }
+  const baseline = new Set(collectDescendantPids(options.rootPid, readProcesses()))
 
-  const readRootPid = () => Number(readFileSync(pidPath, 'utf8').trim())
+  const currentNewDescendants = () =>
+    collectDescendantPids(options.rootPid, readProcesses()).filter((pid) => !baseline.has(pid))
+
   return {
-    command: windows
-      ? `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${scriptPath}"`
-      : `'${escapePosix(scriptPath)}'`,
-    scriptPath,
-    waitStarted: async (timeoutMs) => {
+    waitForNewDescendants: async (timeoutMs) => {
       const deadline = Date.now() + timeoutMs
+      let previous = ''
       while (Date.now() < deadline) {
-        if (existsSync(markerPath) && existsSync(pidPath)) {
-          const pid = readRootPid()
-          if (Number.isSafeInteger(pid) && pid > 0 && (windows || isPidAlive(pid))) {
-            return pid
-          }
-        }
+        const current = currentNewDescendants()
+        const key = current.join(',')
+        if (current.length > 0 && key === previous) return current
+        previous = key
         await sleep(100)
       }
-      throw new Error(`Timed out waiting for verification probe ${options.num} to start`)
+      throw new Error('Timed out waiting for the Runtime command process to start')
     },
-    captureTree: () => collectDescendantPids(readRootPid(), readProcesses()),
     waitStopped: async (pids, timeoutMs) => {
       const deadline = Date.now() + timeoutMs
       while (pids.some(isPidAlive) && Date.now() < deadline) await sleep(100)
@@ -130,14 +94,6 @@ function isPidAlive(pid: number): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
-}
-
-function escapePosix(value: string): string {
-  return value.replaceAll("'", "'\\''")
-}
-
-function escapePowerShell(value: string): string {
-  return value.replaceAll("'", "''")
 }
 
 function sleep(ms: number): Promise<void> {

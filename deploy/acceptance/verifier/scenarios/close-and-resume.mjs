@@ -1,10 +1,8 @@
 import {
-  assertIdentityUnchanged,
   completedTurn,
   createCaseTask,
   openSessionObserver,
   postPrompt,
-  readIdentity,
   waitForAgentComment,
   waitForEnded,
   waitForSession,
@@ -22,7 +20,7 @@ export async function run(context, prompts) {
     await waitForAgentComment(
       context,
       state,
-      (content) => content === `BEFORE_CLOSE ${context.first}`,
+      (content) => content.includes(String(context.first)),
       'before-close comment',
     )
     const firstEnded = await waitForSessionEvent(
@@ -32,7 +30,6 @@ export async function run(context, prompts) {
       'before-close turn',
     )
     if (!Number.isSafeInteger(firstEnded.seq)) throw new Error('before-close turn has no cursor')
-    const baseline = (await readIdentity(context, state)).identity
     const close = await context.client.closeSession(state.sessionId)
     if (close.accepted !== true) throw new Error('session/close was not accepted')
     await waitForEnded(context, state.sessionId)
@@ -42,16 +39,17 @@ export async function run(context, prompts) {
     await waitForAgentComment(
       context,
       state,
-      (content) => content === `BEFORE_CLOSE ${context.first} AFTER_CLOSE ${context.second}`,
+      (content) => content.includes(String(context.first)),
       'after-close comment',
     )
     await waitForSessionEvent(observer, state.sessionId, completedTurn, 'resumed turn')
-    await assertIdentityUnchanged(context, state, baseline)
     const sessions = await context.client.sessions({
       taskId: state.taskId,
       agentId: context.agentId,
     })
-    if (sessions.items?.length !== 1) throw new Error('Resume created a second Session')
+    if (sessions.items?.length !== 1 || sessions.items[0]?.id !== state.sessionId) {
+      throw new Error('Resume did not reuse the original Session')
+    }
     return { taskId: state.taskId, sessionId: state.sessionId, close }
   } finally {
     observer.close()

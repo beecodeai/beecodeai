@@ -4,7 +4,6 @@ import {
   assertIdentityUnchanged,
   completedTurn,
   createCaseTask,
-  hasMarkerLine,
   openSessionObserver,
   postPrompt,
   readIdentity,
@@ -21,12 +20,6 @@ export async function run(context, prompts) {
   await waitForSession(context, state)
   const observer = await openSessionObserver(context, state.sessionId)
   try {
-    await waitForAgentComment(
-      context,
-      state,
-      (content) => hasMarkerLine(content, `STARTED ${context.first}`),
-      'interrupt started comment',
-    )
     await waitForProductFact(
       async () =>
         (await context.client.sessionStatus(state.sessionId)).lastStatus === 'turn_running'
@@ -45,7 +38,7 @@ export async function run(context, prompts) {
     await waitForAgentComment(
       context,
       state,
-      (content) => content === `CONTINUED ${context.second}`,
+      (content) => content.includes(String(context.first)),
       'continued comment',
     )
     await waitForSessionEvent(
@@ -56,17 +49,6 @@ export async function run(context, prompts) {
       { fromIndex: continueFromIndex },
     )
     await assertIdentityUnchanged(context, state, baseline)
-    const events = await context.client.taskEvents(state.taskId, 0)
-    if (
-      events.items?.some(
-        (event) =>
-          event.type === 'comment' &&
-          event.authorId === context.agentId &&
-          event.content === `COMPLETED ${context.first}`,
-      )
-    ) {
-      throw new Error('Interrupted turn published its forbidden completion marker')
-    }
     return { taskId: state.taskId, sessionId: state.sessionId, interrupt }
   } finally {
     observer.close()

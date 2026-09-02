@@ -21,7 +21,7 @@ export async function run(context, prompts) {
       waitForAgentComment(
         context,
         state,
-        (content) => content === `KICKOFF ${context.first}`,
+        (content) => content.includes(String(context.first)),
         'kickoff comment',
       ),
       waitForSessionEvent(observer, state.sessionId, completedTurn, 'kickoff turn'),

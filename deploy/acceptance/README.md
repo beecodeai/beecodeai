@@ -111,13 +111,14 @@ manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildI
 
 ## 固定考卷
 
-- `kickoff`：证明新 Task 的首次 Server → Daemon → Worker → Runtime → comment 全链路。
-- `follow-up-and-tool`：同一 Session 两轮记忆，并通过 Server Workfile route 精确读取交付文件。
-- `interrupt-and-continue`：活跃 turn 中断后必须 durable aborted，且同一身份可以继续完成新 turn。
-- `close-and-resume`：关闭后复用同一 Session 和 Runtime 原生会话，复述关闭前上下文。
-- `worker-crash-recovery`：终止 current Worker，验证 replay、dead terminal、新 Worker 和身份不变。
-- `daemon-crash-and-resume`：终止 Daemon，验证 generation 换代、replay 和原 Runtime 会话恢复。
+- `kickoff`：新 Task 首次 @Agent 后，回复包含题目给出的随机数字。
+- `follow-up-and-tool`：第一轮验证正常回复；第二轮创建指定相对路径文件并交付唯一 Workfile 引用，Verifier 经 Server 下载并检查文件包含指定数字。
+- `interrupt-and-continue`：Agent 记住数字并执行 `sleep 30`；活跃 turn 被中断后产生 canonical aborted 终态，随后仍能在同一 Session 回忆该数字。
+- `close-and-resume`：Agent 记住数字；Session 确实关闭并重新激活后复用同一 Session，且能回忆关闭前的数字。
+- `worker-crash-recovery`：Agent 记住数字并执行 `sleep 30`；Verifier 后台终止 current Worker，恢复后同一 Session 能回忆该数字。
+- `daemon-crash-and-resume`：Agent 记住数字并执行 `sleep 30`；Verifier 后台终止 Daemon，Computer 换代恢复后同一 Session 能回忆该数字。
 
-`quick` 运行前四题，`full` 运行全部六题。每题使用 `1000`–`9999` 的随机数字；同一题对所有
-Runtime 使用相同的 Runtime-neutral 题面。一次运行只允许一个 target、一个 Computer 和一个
-profile，不跨 SHA、制品或考卷拼接结果。
+`quick` 运行前四题，`full` 运行全部六题。每题使用 `1000`–`9999` 的随机数字；需要回忆的后续
+轮次不会再次给出答案。回复只检查是否包含正确数字，不要求固定业务前缀；文件题仍要求恰好一个
+canonical Workfile 引用。同一题对所有 Runtime 使用相同的 Runtime-neutral 题面。一次运行只允许
+一个 target、一个 Computer 和一个 profile，不跨 SHA、制品或考卷拼接结果。

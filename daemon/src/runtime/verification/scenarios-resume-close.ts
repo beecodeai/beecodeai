@@ -5,11 +5,7 @@ import type {
   RuntimeVerificationSession,
 } from './host'
 import { waitForRuntimeVerificationMessages } from './message-observer'
-import {
-  acceptedPrompt,
-  waitForCompletedExactText,
-  waitForCompletedToken,
-} from './scenario-support'
+import { acceptedPrompt, waitForCompletedToken } from './scenario-support'
 
 interface ResumeScenarioResult {
   readonly valid: {
@@ -52,11 +48,11 @@ export async function runResumeScenario(options: {
     await acceptedPrompt(
       { session: first, num: options.num, timeoutMs: options.timeoutMs },
       {
-        text: `Remember ${options.num} for later and reply with exactly ${options.num}.`,
+        text: `Remember the number ${options.num}, and reply with ${options.num} only.`,
       },
       'resume setup prompt',
     )
-    await waitForCompletedExactText(
+    await waitForCompletedToken(
       { session: first, num: options.num, timeoutMs: options.timeoutMs },
       storedNumber,
       1,
@@ -90,7 +86,7 @@ export async function runResumeScenario(options: {
     await acceptedPrompt(
       { session: resumed, num: options.num, timeoutMs: options.timeoutMs },
       {
-        text: 'What exact number did I ask you to remember? Reply again with the number + 1.',
+        text: 'What number did I ask you to remember? Reply with that number plus 1 only.',
       },
       'resumed history prompt',
     )
@@ -173,8 +169,8 @@ export async function runCloseScenario(options: {
   readonly storeReadableAfterClose: true
   readonly cleanupOutcome: ReturnType<RuntimeVerificationSession['handle']['getCleanupOutcome']>
 }> {
-  const token = `CLOSE_${options.num}`
-  await acceptedPrompt(options, { text: `Reply with exactly ${token}.` }, 'close setup prompt')
+  const token = String(options.num)
+  await acceptedPrompt(options, { text: `Reply with ${token} only.` }, 'close setup prompt')
   await waitForCompletedToken(options, token, 1)
   await options.session.close()
   const snapshot = await waitForRuntimeVerificationMessages({

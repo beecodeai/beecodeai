@@ -131,7 +131,8 @@ export function abortedResult(event) {
     event.type === 'SDKMessage' &&
     isRecord(event.data) &&
     event.data.type === 'result' &&
-    event.data.terminal_reason === 'aborted_streaming'
+    (event.data.terminal_reason === 'aborted_streaming' ||
+      event.data.terminal_reason === 'aborted_tools')
   )
 }
 
