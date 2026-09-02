@@ -115,6 +115,13 @@ describe('Model Provider configuration migration', () => {
         },
       ])
 
+      await client.query(`
+        INSERT INTO "modelProviders" ("id", "name", "env", "createdAt", "updatedAt")
+        VALUES (3, 'Legacy writable', '{"OPENAI_MODEL":"legacy-model"}', 1, 1);
+        INSERT INTO "agents" ("id", "providerId", "runtimeType", "builtinModel")
+        VALUES (16, 3, 'claude', '');
+      `)
+
       const agents = await client.query(`
         SELECT "id", "builtinModel", "modelId", "modelApi", "reasoningEffort"
         FROM "agents"
@@ -156,15 +163,23 @@ describe('Model Provider configuration migration', () => {
           modelApi: null,
           reasoningEffort: null,
         },
+        {
+          id: 16,
+          builtinModel: '',
+          modelId: null,
+          modelApi: null,
+          reasoningEffort: null,
+        },
       ])
     } finally {
       await client.end()
     }
   })
 
-  it('fails explicitly and rolls back when a legacy Provider has no usable key or URL', async () => {
+  it('rolls back all changes when the migration SQL fails', async () => {
     const { client } = await legacyDatabase()
     try {
+      await client.query('DROP TABLE "agents"')
       await client.query(`
         INSERT INTO "modelProviders" ("id", "name", "env", "createdAt", "updatedAt")
         VALUES (1, 'Invalid', '{}', 1, 1)

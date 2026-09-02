@@ -1,8 +1,8 @@
-ALTER TABLE "modelProviders" ADD COLUMN "apiKey" text;
+ALTER TABLE "modelProviders" ADD COLUMN "apiKey" text DEFAULT '';
 ALTER TABLE "modelProviders" ADD COLUMN "anthropicUrl" text;
 ALTER TABLE "modelProviders" ADD COLUMN "openaiUrl" text;
 ALTER TABLE "modelProviders" ADD COLUMN "isSupportResponsesApi" boolean DEFAULT false;
-ALTER TABLE "modelProviders" ADD COLUMN "models" jsonb;
+ALTER TABLE "modelProviders" ADD COLUMN "models" jsonb DEFAULT '[]'::jsonb;
 
 ALTER TABLE "agents" ADD COLUMN "modelId" text;
 ALTER TABLE "agents" ADD COLUMN "modelApi" text;
@@ -13,7 +13,8 @@ SET
   "apiKey" = coalesce(
     nullif(trim("env"->>'ANTHROPIC_AUTH_TOKEN'), ''),
     nullif(trim("env"->>'ANTHROPIC_API_KEY'), ''),
-    nullif(trim("env"->>'OPENAI_API_KEY'), '')
+    nullif(trim("env"->>'OPENAI_API_KEY'), ''),
+    ''
   ),
   "anthropicUrl" = nullif(trim("env"->>'ANTHROPIC_BASE_URL'), ''),
   "openaiUrl" = nullif(trim("env"->>'OPENAI_BASE_URL'), ''),
@@ -70,24 +71,5 @@ SET
 FROM "modelProviders"
 WHERE "agents"."providerId" = "modelProviders"."id";
 
-ALTER TABLE "modelProviders" ALTER COLUMN "apiKey" SET NOT NULL;
-ALTER TABLE "modelProviders" ALTER COLUMN "isSupportResponsesApi" SET NOT NULL;
-ALTER TABLE "modelProviders" ALTER COLUMN "models" SET NOT NULL;
-
-ALTER TABLE "modelProviders" ADD CONSTRAINT "modelProviders_apiKey_nonempty"
-  CHECK (length(trim("apiKey")) > 0);
-ALTER TABLE "modelProviders" ADD CONSTRAINT "modelProviders_url"
-  CHECK (nullif(trim("anthropicUrl"), '') IS NOT NULL OR nullif(trim("openaiUrl"), '') IS NOT NULL);
-ALTER TABLE "modelProviders" ADD CONSTRAINT "modelProviders_responsesApi"
-  CHECK (NOT "isSupportResponsesApi" OR nullif(trim("openaiUrl"), '') IS NOT NULL);
-ALTER TABLE "modelProviders" ADD CONSTRAINT "modelProviders_models"
-  CHECK (jsonb_typeof("models") = 'array');
-
 ALTER TABLE "agents" ADD CONSTRAINT "agents_modelApi"
   CHECK ("modelApi" IS NULL OR "modelApi" IN ('anthropic.messages', 'openai.chat', 'openai.responses'));
-ALTER TABLE "agents" ADD CONSTRAINT "agents_modelSource"
-  CHECK (
-    ("providerId" IS NULL AND "modelId" IS NULL AND "modelApi" IS NULL)
-    OR
-    ("providerId" IS NOT NULL AND "builtinModel" = '' AND "modelApi" IS NOT NULL)
-  );
