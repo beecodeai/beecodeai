@@ -110,14 +110,16 @@ describe('daemon verify-runtime CLI', () => {
         runtimeVersion: 'runtime-1',
         provider: {
           label: 'test-provider',
-          model: 'test-model',
+          model: '[REDACTED]',
           modelProviderId: null,
           providerKeyEnvNames: ['API_TOKEN', 'MODEL_ALIAS'],
         },
       }),
     )
     expect(readFileSync(reportPath, 'utf8')).not.toContain('secret-value')
+    expect(readFileSync(reportPath, 'utf8')).not.toContain('test-model')
     expect(JSON.stringify(report)).not.toContain('secret-value')
+    expect(JSON.stringify(report)).not.toContain('test-model')
     expect(fail).toHaveBeenCalledOnce()
     expect(dispose).toHaveBeenCalledOnce()
   })
