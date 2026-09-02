@@ -1,5 +1,4 @@
 import { existsSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { HookCallbackMatcher, Options } from '@tencent-ai/agent-sdk'
 import { v7 } from 'uuid'
@@ -101,7 +100,21 @@ function requirePersistedSession(
   runtimeSessionId: string,
 ): void {
   const configuredHome = runtimeEnv.CODEBUDDY_CONFIG_DIR?.trim()
-  const codebuddyHome = configuredHome || join(homedir(), '.codebuddy')
+  const identityHome = (
+    process.platform === 'win32'
+      ? runtimeEnv.USERPROFILE ||
+        (runtimeEnv.HOMEDRIVE && runtimeEnv.HOMEPATH
+          ? `${runtimeEnv.HOMEDRIVE}${runtimeEnv.HOMEPATH}`
+          : runtimeEnv.HOME)
+      : runtimeEnv.HOME || runtimeEnv.USERPROFILE
+  )?.trim()
+  if (!configuredHome && !identityHome) {
+    throw new RuntimeWorkerResumeInvalidError(
+      'not_found',
+      'CodeBuddy identity config directory was not found',
+    )
+  }
+  const codebuddyHome = configuredHome || join(identityHome!, '.codebuddy')
   const projectDir = realpathSync(config.workdir)
     .replace(/[/\\:]/g, '-')
     .replace(/^-+/, '')

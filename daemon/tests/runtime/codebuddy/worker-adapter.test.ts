@@ -25,11 +25,17 @@ const config: WorkerStartConfig = {
   codebuddyIdentityEnv: {
     HOME: `${sessionRoot}/home`,
     CODEBUDDY_CONFIG_DIR: `${sessionRoot}/config`,
+    CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+    CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+    ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
   },
   runtimeEnv: {
     PATH: '/managed/bin',
     HOME: '/wrong/workdir/home',
     CODEBUDDY_CONFIG_DIR: '/wrong/workdir/config',
+    CODEBUDDY_INTERNET_ENVIRONMENT: 'ioa',
+    CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-ioa',
+    ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'enterprise',
   },
   providerEnv: {
     CODEBUDDY_API_KEY: 'key-a',
@@ -150,7 +156,7 @@ describe('createCodeBuddyWorkerSession', () => {
         MCP_SERVER_API_KEY: 'mcp-tool-key',
         INTERNAL_TOOL_ENDPOINT: 'http://tool.internal',
         CUSTOM_MODEL_CONFIG: 'tool-model-config',
-        CODEBUDDY_INTERNET_ENVIRONMENT: 'intranet',
+        CODEBUDDY_INTERNET_ENVIRONMENT: 'ioa',
       },
       providerEnv: { CODEBUDDY_MODEL: 'builtin-model' },
     })
@@ -177,7 +183,9 @@ describe('createCodeBuddyWorkerSession', () => {
       MCP_SERVER_API_KEY: 'mcp-tool-key',
       INTERNAL_TOOL_ENDPOINT: 'http://tool.internal',
       CUSTOM_MODEL_CONFIG: 'tool-model-config',
-      CODEBUDDY_INTERNET_ENVIRONMENT: 'intranet',
+      CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+      CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+      ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
     })
     expect(options.env.CODEBUDDY_AUTH_TOKEN).toBeUndefined()
     await session.close()
@@ -249,6 +257,25 @@ describe('createCodeBuddyWorkerSession', () => {
       }),
     )
     expect(session.runtimeSessionId).toBe('codebuddy-native-id')
+    await session.close()
+  })
+
+  it('finds a persisted session under the shared identity HOME without a config override', async () => {
+    mockQuery.mockReturnValue(queryStub())
+    const runtimeSessionId = 'identity-home-native-id'
+    const compressedWorkdir = defaultWorkdir.replace(/[/\\:]/g, '-').replace(/^-+|-+$/g, '')
+    const transcriptDir = `${sessionRoot}/identity-home/.codebuddy/projects/${compressedWorkdir}`
+    mkdirSync(transcriptDir, { recursive: true })
+    writeFileSync(`${transcriptDir}/${runtimeSessionId}.jsonl`, '{}\n')
+
+    const session = await createCodeBuddyWorkerSession({
+      ...config,
+      codebuddyIdentityEnv: { HOME: `${sessionRoot}/identity-home` },
+      runtimeSessionId,
+    })
+    await session.prompt({ text: 'resume identity home hello' })
+
+    expect(session.runtimeSessionId).toBe(runtimeSessionId)
     await session.close()
   })
 

@@ -141,4 +141,32 @@ describe('CodeBuddyAuthManager', () => {
     expect(manager.status(second.attemptId)).toEqual({ status: 'pending' })
     manager.cancel(second.attemptId)
   })
+
+  it('settles an auth start replaced before the first URL is published', async () => {
+    mocks.resolveIdentity.mockResolvedValue(identity)
+    mocks.createLaunch.mockReturnValue({ path: '/managed/auth/codebuddy.exe' })
+    const authenticate = vi.fn(
+      (options: { signal?: AbortSignal; onAuthUrl(value: { authUrl: string }): void }) => {
+        const call = authenticate.mock.calls.length
+        if (call === 2) options.onAuthUrl({ authUrl: 'https://auth.example.test/second' })
+        return new Promise((_resolve, reject) => {
+          options.signal?.addEventListener('abort', () => reject({ type: 'cancelled' }))
+        })
+      },
+    )
+    const manager = new CodeBuddyAuthManager(async () => ({
+      authenticate,
+      logout: vi.fn().mockResolvedValue(undefined),
+    }))
+
+    const first = manager.start('internal')
+    const firstResult = expect(first).rejects.toThrow('CodeBuddy 登录已取消')
+    await vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(1))
+    const second = await manager.start('external')
+
+    await firstResult
+    expect(authenticate).toHaveBeenCalledTimes(2)
+    expect(second.authUrl).toBe('https://auth.example.test/second')
+    manager.cancel(second.attemptId)
+  })
 })

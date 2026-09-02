@@ -58,6 +58,31 @@ it('shows the official model name with its concrete model ID and no synthetic de
   expect(screen.queryByText('默认模型')).not.toBeInTheDocument()
 })
 
+it('refreshes builtin models every time the model drawer is reopened', async () => {
+  const refresh = vi.fn().mockResolvedValue(undefined)
+  render(
+    <MemoryRouter>
+      <ModelSelectField
+        value={{ type: 'provider', providerId: null, modelId: null, builtinModel: '' }}
+        onChange={vi.fn()}
+        providers={[]}
+        builtinModels={builtinModels}
+        runtimeType="codebuddy"
+        computerId={1}
+        onBuiltinModelsRefresh={refresh}
+      />
+    </MemoryRouter>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByRole('button', { name: '内置模型' }))
+  fireEvent.click(screen.getByRole('button', { name: 'glm-5.3' }))
+  fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
+})
+
 it('offers only domestic and international CodeBuddy login and opens the official URL', async () => {
   render(
     <MemoryRouter>

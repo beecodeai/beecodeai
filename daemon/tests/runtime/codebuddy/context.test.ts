@@ -19,6 +19,9 @@ describe('CodeBuddy identity context', () => {
       HOME: '/computer/home',
       CODEBUDDY_CONFIG_DIR: '/computer/codebuddy',
       CODEBUDDY_AUTH_TOKEN: 'login-token',
+      CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+      CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+      ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
       CODEBUDDY_API_KEY: 'provider-key',
       OPENAI_API_KEY: 'openai-key',
     }
@@ -43,11 +46,17 @@ describe('CodeBuddy identity context', () => {
         HOME: '/computer/home',
         CODEBUDDY_CONFIG_DIR: '/computer/codebuddy',
         CODEBUDDY_AUTH_TOKEN: 'login-token',
+        CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+        CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+        ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
       },
       identityEnvironment: {
         HOME: '/computer/home',
         CODEBUDDY_CONFIG_DIR: '/computer/codebuddy',
         CODEBUDDY_AUTH_TOKEN: 'login-token',
+        CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+        CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+        ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
       },
     })
   })
@@ -60,14 +69,26 @@ describe('CodeBuddy identity context', () => {
           HOME: '/wrong/home',
           CODEBUDDY_CONFIG_DIR: '/wrong/config',
           CODEBUDDY_AUTH_TOKEN: 'wrong-token',
+          CODEBUDDY_INTERNET_ENVIRONMENT: 'ioa',
+          CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-ioa',
+          ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'enterprise',
           TOOL_ENDPOINT: 'https://tool.example.test',
         },
-        { HOME: '/computer/home', CODEBUDDY_CONFIG_DIR: '/computer/config' },
+        {
+          HOME: '/computer/home',
+          CODEBUDDY_CONFIG_DIR: '/computer/config',
+          CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+          CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+          ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
+        },
       ),
     ).toEqual({
       PATH: '/workdir/bin',
       HOME: '/computer/home',
       CODEBUDDY_CONFIG_DIR: '/computer/config',
+      CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+      CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+      ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
       TOOL_ENDPOINT: 'https://tool.example.test',
     })
   })
@@ -79,11 +100,17 @@ describe('CodeBuddy identity context', () => {
         HOME: '/home/a',
         USERPROFILE: 'C:\\Users\\a',
         ACC_PRODUCT_CONFIG_PATH: '/product.json',
+        CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+        CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+        ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
       }),
     ).toEqual({
       HOME: '/home/a',
       USERPROFILE: 'C:\\Users\\a',
       ACC_PRODUCT_CONFIG_PATH: '/product.json',
+      CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+      CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+      ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
     })
   })
 })

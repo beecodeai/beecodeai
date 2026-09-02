@@ -20,6 +20,7 @@ export interface CodeBuddyAuthStatusResult {
 
 interface AuthAttempt {
   controller: AbortController
+  rejectUrl: (error: unknown) => void
   expiresAt: number
   status: CodeBuddyAuthStatus
   error?: string
@@ -38,6 +39,7 @@ const TERMINAL_RETENTION_MS = 60 * 1000
 export class CodeBuddyAuthManager {
   readonly #attempts = new Map<string, AuthAttempt>()
   #activeAttemptId: string | undefined
+  #startGeneration = 0
 
   constructor(
     private readonly loadSdk: () => Promise<CodeBuddyAuthSdk> = async () => {
@@ -50,9 +52,11 @@ export class CodeBuddyAuthManager {
   ) {}
 
   async start(environment: CodeBuddyAuthEnvironment): Promise<CodeBuddyAuthStartResult> {
+    const generation = ++this.#startGeneration
     if (this.#activeAttemptId) this.cancel(this.#activeAttemptId)
 
     const identity = await resolveCodeBuddyIdentity()
+    if (generation !== this.#startGeneration) throw new Error('CodeBuddy 登录已取消')
     if (!identity) throw new Error('CodeBuddy 未安装或无法启动')
 
     const attemptId = randomUUID()
@@ -61,11 +65,9 @@ export class CodeBuddyAuthManager {
       join(getBeecodeaiDir(), 'codebuddy-executables', `auth-${attemptId}`),
     )
     const sdk = await this.loadSdk()
+    if (generation !== this.#startGeneration) throw new Error('CodeBuddy 登录已取消')
     const controller = new AbortController()
     const expiresAt = Date.now() + AUTH_TIMEOUT_MS
-    const attempt: AuthAttempt = { controller, expiresAt, status: 'pending' }
-    this.#attempts.set(attemptId, attempt)
-    this.#activeAttemptId = attemptId
     let resolveUrl!: (url: string) => void
     let rejectUrl!: (error: unknown) => void
     let urlPublished = false
@@ -73,6 +75,14 @@ export class CodeBuddyAuthManager {
       resolveUrl = resolve
       rejectUrl = reject
     })
+    const attempt: AuthAttempt = {
+      controller,
+      rejectUrl,
+      expiresAt,
+      status: 'pending',
+    }
+    this.#attempts.set(attemptId, attempt)
+    this.#activeAttemptId = attemptId
 
     const common = {
       environment,
@@ -129,6 +139,7 @@ export class CodeBuddyAuthManager {
     const attempt = this.#attempts.get(attemptId)
     if (!attempt) return false
     attempt.controller.abort()
+    attempt.rejectUrl(new Error('CodeBuddy 登录已取消'))
     this.#delete(attemptId)
     return true
   }

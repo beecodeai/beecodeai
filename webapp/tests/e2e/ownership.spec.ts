@@ -114,6 +114,9 @@ test('CodeBuddy login offers two sites and refreshes official model IDs', async 
   await expect(page.getByText('glm-5.3', { exact: true })).toBeVisible()
   await expect(page.getByText('默认模型', { exact: true })).toHaveCount(0)
 
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '选择模型' }).click()
+
   const recorded = (await (
     await page.request.get(`${serverUrl}/__test/requests`)
   ).json()) as Array<{ path: string; body: Record<string, unknown> }>
@@ -126,6 +129,8 @@ test('CodeBuddy login offers two sites and refreshes official model IDs', async 
       .filter((request) => request.path === '/api/agent/modelOptions')
       .map((request) => request.body),
   ).toEqual([
+    { computerId: 1, runtimeType: 'codebuddy' },
+    { computerId: 1, runtimeType: 'codebuddy' },
     { computerId: 1, runtimeType: 'codebuddy' },
     { computerId: 1, runtimeType: 'codebuddy' },
   ])

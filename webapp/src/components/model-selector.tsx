@@ -48,19 +48,23 @@ function OptionRow({
   title,
   subtitle,
   onClick,
+  disabled = false,
 }: {
   selected: boolean
   title: string
   subtitle?: string
   onClick: () => void
+  disabled?: boolean
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       className={cn(
         'w-full px-4 text-left transition-colors active:scale-[0.99]',
         selected ? 'bg-accent/50' : 'active:bg-muted',
+        disabled && 'opacity-60',
       )}
     >
       <div className="flex min-h-[56px] items-center gap-3 border-b border-border py-3">
@@ -219,6 +223,7 @@ export function ModelSelectField({
       <button
         type="button"
         onClick={() => {
+          void refreshBuiltinModelsRef.current?.()
           setTab(showBuiltin ? value.type : 'provider')
           setOpen(true)
         }}
@@ -321,12 +326,14 @@ export function ModelSelectField({
                       title="国内站"
                       subtitle="使用 CodeBuddy 国内站账号登录"
                       onClick={() => void startCodeBuddyAuth('internal')}
+                      disabled={authLoading}
                     />
                     <OptionRow
                       selected={false}
                       title="国际站"
                       subtitle="使用 CodeBuddy International 账号登录"
                       onClick={() => void startCodeBuddyAuth('external')}
+                      disabled={authLoading}
                     />
                   </>
                 )}
