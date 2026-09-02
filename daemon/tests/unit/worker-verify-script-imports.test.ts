@@ -16,6 +16,31 @@ const runtimeParameterizedScripts = [
 ]
 
 describe('Runtime Worker verification scripts', () => {
+  it('pins and applies the fail-closed CodeBuddy authentication lifecycle patch', () => {
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      dependencies: Record<string, string>
+      scripts: Record<string, string>
+    }
+    const patch = readFileSync(`${daemonRoot}/scripts/patch-codebuddy-sdk.mjs`, 'utf8')
+    const auth = readFileSync(
+      `${daemonRoot}/node_modules/@tencent-ai/agent-sdk/lib/auth.js`,
+      'utf8',
+    )
+    const authTypes = readFileSync(
+      `${daemonRoot}/node_modules/@tencent-ai/agent-sdk/lib/auth.d.ts`,
+      'utf8',
+    )
+
+    expect(pkg.dependencies['@tencent-ai/agent-sdk']).toBe('0.3.250')
+    expect(pkg.scripts.postinstall).toContain('bun scripts/patch-codebuddy-sdk.mjs')
+    expect(patch).toContain("const EXPECTED_VERSION = '0.3.250'")
+    expect(patch).toContain('expected one anchor')
+    expect(auth).toContain('requestTimeoutMs: timeout')
+    expect(auth).toContain("AuthenticationError('cancelled'")
+    expect(authTypes).toContain('signal?: AbortSignal;')
+    expect(authTypes).toContain('timeout?: number;')
+  })
+
   it('keeps legacy generic runtime verifier commands aligned for runtimes not migrated to L2', () => {
     const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
       scripts: Record<string, string>

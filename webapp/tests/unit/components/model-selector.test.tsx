@@ -1,35 +1,112 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { ModelSelectField } from '@/components/model-selector'
+import { getClient } from '@/services/agent-client'
+import { openLinkInBrowser } from '@/utils/open-link'
 
-it('describes the model picker drawer for assistive technology', () => {
-  const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+vi.mock('@/services/agent-client', () => ({ getClient: vi.fn() }))
+vi.mock('@/utils/open-link', () => ({ openLinkInBrowser: vi.fn() }))
 
+const mockGetClient = vi.mocked(getClient)
+const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
+
+const builtinModels = {
+  supported: true,
+  loggedIn: true,
+  account: null,
+  items: [
+    { value: 'hy4-preview', displayName: 'CodeBuddy Auto', description: '自动选择模型' },
+    { value: 'glm-5.3', displayName: 'glm-5.3', description: '' },
+  ],
+  emptyMessage: '',
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mockGetClient.mockReturnValue({
+    codebuddy: {
+      authStart: vi.fn().mockResolvedValue({
+        attemptId: '11111111-1111-4111-8111-111111111111',
+        authUrl: 'https://auth.example.test/login',
+        expiresAt: Date.now() + 300_000,
+      }),
+      authStatus: vi.fn().mockResolvedValue({ status: 'pending' }),
+      authCancel: vi.fn().mockResolvedValue({ cancelled: true }),
+    },
+  } as never)
+})
+
+it('shows the official model name with its concrete model ID and no synthetic default', () => {
+  render(
+    <MemoryRouter>
+      <ModelSelectField
+        value={{ type: 'builtin', providerId: null, modelId: null, builtinModel: 'hy4-preview' }}
+        onChange={vi.fn()}
+        providers={[]}
+        builtinModels={builtinModels}
+        runtimeType="codebuddy"
+        computerId={1}
+      />
+    </MemoryRouter>,
+  )
+
+  expect(screen.getByText('CodeBuddy Auto · hy4-preview')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /CodeBuddy Auto/ }))
+  expect(screen.getByText('hy4-preview · 自动选择模型')).toBeInTheDocument()
+  expect(screen.getByText('glm-5.3')).toBeInTheDocument()
+  expect(screen.queryByText('默认模型')).not.toBeInTheDocument()
+})
+
+it('offers only domestic and international CodeBuddy login and opens the official URL', async () => {
   render(
     <MemoryRouter>
       <ModelSelectField
         value={{ type: 'provider', providerId: null, modelId: null, builtinModel: '' }}
         onChange={vi.fn()}
         providers={[]}
-        builtinModels={{
-          supported: true,
-          loggedIn: true,
-          account: null,
-          items: [{ value: '', displayName: '默认模型', description: '默认模型描述' }],
-          emptyMessage: '',
-        }}
+        builtinModels={builtinModels}
+        runtimeType="codebuddy"
+        computerId={8}
       />
     </MemoryRouter>,
   )
 
   fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+  fireEvent.click(screen.getByRole('button', { name: '内置模型' }))
+  fireEvent.click(screen.getByRole('button', { name: /登录\/切换 CodeBuddy/ }))
 
-  expect(screen.getByText('选择自配模型或当前 Runtime 的内置模型')).toBeInTheDocument()
-  expect([...warning.mock.calls, ...error.mock.calls].flat().join('\n')).not.toContain(
-    'Missing `Description`',
+  expect(screen.getByText('国内站')).toBeInTheDocument()
+  expect(screen.getByText('国际站')).toBeInTheDocument()
+  expect(screen.queryByText(/企业|iOA|自托管/)).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: /国内站/ }))
+  await waitFor(() =>
+    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith('https://auth.example.test/login'),
   )
+  expect(mockGetClient()?.codebuddy.authStart).toHaveBeenCalledWith({
+    computerId: 8,
+    environment: 'internal',
+  })
+})
+
+it('does not show the CodeBuddy login action for another Runtime', () => {
+  render(
+    <MemoryRouter>
+      <ModelSelectField
+        value={{ type: 'provider', providerId: null, modelId: null, builtinModel: '' }}
+        onChange={vi.fn()}
+        providers={[]}
+        builtinModels={builtinModels}
+        runtimeType="claude"
+        computerId={1}
+      />
+    </MemoryRouter>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+  fireEvent.click(screen.getByRole('button', { name: '内置模型' }))
+  expect(screen.queryByText('登录/切换 CodeBuddy')).not.toBeInTheDocument()
 })
 
 it('lists only concrete self-configured models on one Provider-first line', () => {

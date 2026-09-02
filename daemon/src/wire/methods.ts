@@ -3,6 +3,11 @@ export const Methods = {
   agent: {
     modelOptions: 'daemon/agent/modelOptions',
   },
+  codebuddy: {
+    authStart: 'daemon/codebuddy/authStart',
+    authStatus: 'daemon/codebuddy/authStatus',
+    authCancel: 'daemon/codebuddy/authCancel',
+  },
   acceptance: {
     terminateWorker: 'daemon/acceptance/terminateWorker',
     terminateSelf: 'daemon/acceptance/terminateSelf',
@@ -55,6 +60,7 @@ export const Methods = {
 
 export type MethodPath =
   | (typeof Methods.agent)[keyof typeof Methods.agent]
+  | (typeof Methods.codebuddy)[keyof typeof Methods.codebuddy]
   | (typeof Methods.acceptance)[keyof typeof Methods.acceptance]
   | (typeof Methods.pullRequest)[keyof typeof Methods.pullRequest]
   | (typeof Methods.task)[keyof typeof Methods.task]

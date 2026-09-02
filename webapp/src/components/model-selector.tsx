@@ -1,5 +1,5 @@
-import { ChevronRight, Loader2, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { ChevronLeft, ChevronRight, Loader2, LogIn, Plus } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Badge, Button } from '@/components/ui'
 import {
@@ -11,7 +11,9 @@ import {
 } from '@/components/ui/drawer'
 import type { BuiltinModels } from '@/lib/schemas/runtime-api'
 import { cn } from '@/lib/utils'
+import { getClient } from '@/services/agent-client'
 import type { ProviderConfig } from '@/services/provider-store'
+import { openLinkInBrowser } from '@/utils/open-link'
 
 export type ModelSelectValue =
   | { type: 'provider'; providerId: number | null; modelId: string | null; builtinModel: '' }
@@ -22,6 +24,9 @@ interface ModelSelectFieldProps {
   onChange: (value: ModelSelectValue) => void
   providers: ProviderConfig[]
   builtinModels: BuiltinModels | null
+  runtimeType?: string
+  computerId?: number | null
+  onBuiltinModelsRefresh?: () => Promise<void> | void
   loading?: boolean
 }
 
@@ -40,11 +45,13 @@ function RadioIndicator({ checked }: { checked: boolean }) {
 
 function OptionRow({
   selected,
-  label,
+  title,
+  subtitle,
   onClick,
 }: {
   selected: boolean
-  label: string
+  title: string
+  subtitle?: string
   onClick: () => void
 }) {
   return (
@@ -58,7 +65,12 @@ function OptionRow({
     >
       <div className="flex min-h-[56px] items-center gap-3 border-b border-border py-3">
         <RadioIndicator checked={selected} />
-        <div className="min-w-0 flex-1 truncate text-[17px] text-foreground">{label}</div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[17px] text-foreground">{title}</div>
+          {subtitle && (
+            <div className="mt-0.5 truncate text-[13px] text-muted-foreground">{subtitle}</div>
+          )}
+        </div>
         {selected && (
           <span className="ml-2 shrink-0 text-[13px] font-medium text-primary">已选</span>
         )}
@@ -72,12 +84,24 @@ export function ModelSelectField({
   onChange,
   providers,
   builtinModels,
+  runtimeType,
+  computerId,
+  onBuiltinModelsRefresh,
   loading,
 }: ModelSelectFieldProps) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<'provider' | 'builtin'>(value.type)
+  const [codeBuddyView, setCodeBuddyView] = useState<'models' | 'sites'>('models')
+  const [authAttemptId, setAuthAttemptId] = useState<string | null>(null)
+  const [authUrl, setAuthUrl] = useState('')
+  const [authExpiresAt, setAuthExpiresAt] = useState(0)
+  const [authError, setAuthError] = useState('')
+  const [authLoading, setAuthLoading] = useState(false)
+  const authAttemptRef = useRef<string | null>(null)
+  const refreshBuiltinModelsRef = useRef(onBuiltinModelsRefresh)
   const showBuiltin = builtinModels?.supported ?? false
+  const showCodeBuddyLogin = runtimeType === 'codebuddy' && computerId != null
   const provider =
     value.type === 'provider' ? providers.find((item) => item.id === value.providerId) : undefined
   const builtin =
@@ -86,12 +110,109 @@ export function ModelSelectField({
       : undefined
   const displayText =
     value.type === 'builtin'
-      ? (builtin?.displayName ?? (value.builtinModel || '默认'))
+      ? builtin
+        ? builtin.displayName === builtin.value
+          ? builtin.value
+          : `${builtin.displayName} · ${builtin.value}`
+        : value.builtinModel
       : provider && value.modelId && provider.models.some((model) => model.id === value.modelId)
         ? `${provider.name} · ${value.modelId}`
         : value.providerId
           ? `自配模型配置不可用 · Provider #${value.providerId} · ${value.modelId ?? '未指定模型 ID'}`
           : ''
+
+  useEffect(() => {
+    refreshBuiltinModelsRef.current = onBuiltinModelsRefresh
+  }, [onBuiltinModelsRefresh])
+
+  const cancelCodeBuddyAuth = useCallback(() => {
+    const attemptId = authAttemptRef.current
+    authAttemptRef.current = null
+    setAuthAttemptId(null)
+    if (!attemptId || computerId == null) return
+    const client = getClient()
+    if (!client) return
+    void client.codebuddy.authCancel({ computerId, attemptId }).catch(() => undefined)
+  }, [computerId])
+
+  useEffect(() => cancelCodeBuddyAuth, [cancelCodeBuddyAuth])
+
+  useEffect(() => {
+    if (!authAttemptId || computerId == null) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const poll = async () => {
+      if (Date.now() >= authExpiresAt) {
+        authAttemptRef.current = null
+        setAuthAttemptId(null)
+        setAuthError('登录链接已过期，请重新登录')
+        return
+      }
+      try {
+        const client = getClient()
+        if (!client) throw new Error('未连接 Server')
+        const result = await client.codebuddy.authStatus({ computerId, attemptId: authAttemptId })
+        if (stopped) return
+        if (result.status === 'succeeded') {
+          authAttemptRef.current = null
+          setAuthUrl('')
+          await refreshBuiltinModelsRef.current?.()
+          if (stopped) return
+          setCodeBuddyView('models')
+          setAuthAttemptId(null)
+          return
+        }
+        if (result.status === 'failed' || result.status === 'expired') {
+          authAttemptRef.current = null
+          setAuthAttemptId(null)
+          setAuthError(result.error || 'CodeBuddy 登录失败，请重试')
+          return
+        }
+        timer = setTimeout(poll, 1_000)
+      } catch (cause) {
+        if (stopped) return
+        authAttemptRef.current = null
+        setAuthAttemptId(null)
+        setAuthError(cause instanceof Error ? cause.message : 'CodeBuddy 登录状态查询失败')
+      }
+    }
+
+    timer = setTimeout(poll, 1_000)
+    return () => {
+      stopped = true
+      if (timer) clearTimeout(timer)
+    }
+  }, [authAttemptId, authExpiresAt, computerId])
+
+  async function startCodeBuddyAuth(environment: 'internal' | 'external') {
+    if (computerId == null) return
+    setAuthError('')
+    setAuthLoading(true)
+    try {
+      const client = getClient()
+      if (!client) throw new Error('未连接 Server')
+      const result = await client.codebuddy.authStart({ computerId, environment })
+      authAttemptRef.current = result.attemptId
+      setAuthAttemptId(result.attemptId)
+      setAuthUrl(result.authUrl)
+      setAuthExpiresAt(result.expiresAt)
+      await openLinkInBrowser(result.authUrl)
+    } catch (cause) {
+      setAuthError(cause instanceof Error ? cause.message : 'CodeBuddy 登录启动失败')
+    } finally {
+      setAuthLoading(false)
+    }
+  }
+
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen)
+    if (nextOpen) return
+    cancelCodeBuddyAuth()
+    setCodeBuddyView('models')
+    setAuthUrl('')
+    setAuthError('')
+  }
 
   return (
     <>
@@ -125,15 +246,15 @@ export function ModelSelectField({
         )}
         <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
       </button>
-      <Drawer open={open} onOpenChange={setOpen}>
+      <Drawer open={open} onOpenChange={handleOpenChange}>
         <DrawerContent>
           <DrawerHeader>
-            <DrawerTitle>选择模型</DrawerTitle>
+            <DrawerTitle>{codeBuddyView === 'sites' ? '登录 CodeBuddy' : '选择模型'}</DrawerTitle>
             <DrawerDescription className="sr-only">
               选择自配模型或当前 Runtime 的内置模型
             </DrawerDescription>
           </DrawerHeader>
-          {showBuiltin && (
+          {codeBuddyView === 'models' && showBuiltin && (
             <div className="mx-4 mb-1 flex rounded-lg bg-muted p-0.5">
               <button
                 type="button"
@@ -162,7 +283,64 @@ export function ModelSelectField({
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-auto">
-            {tab === 'provider' || !showBuiltin ? (
+            {codeBuddyView === 'sites' ? (
+              <div>
+                <button
+                  type="button"
+                  className="flex min-h-[52px] w-full items-center gap-2 px-4 text-sm text-muted-foreground"
+                  onClick={() => {
+                    cancelCodeBuddyAuth()
+                    setCodeBuddyView('models')
+                  }}
+                >
+                  <ChevronLeft size={16} />
+                  返回模型列表
+                </button>
+                {authAttemptId ? (
+                  <div className="flex flex-col items-center px-6 py-10 text-center">
+                    <Loader2 size={24} className="mb-3 animate-spin text-primary" />
+                    <p className="text-[15px] text-foreground">请在浏览器完成 CodeBuddy 登录</p>
+                    <p className="mt-1 text-[13px] text-muted-foreground">
+                      登录完成后模型列表会自动刷新
+                    </p>
+                    {authUrl && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="mt-4"
+                        onClick={() => void openLinkInBrowser(authUrl)}
+                      >
+                        重新打开登录页面
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <OptionRow
+                      selected={false}
+                      title="国内站"
+                      subtitle="使用 CodeBuddy 国内站账号登录"
+                      onClick={() => void startCodeBuddyAuth('internal')}
+                    />
+                    <OptionRow
+                      selected={false}
+                      title="国际站"
+                      subtitle="使用 CodeBuddy International 账号登录"
+                      onClick={() => void startCodeBuddyAuth('external')}
+                    />
+                  </>
+                )}
+                {authLoading && (
+                  <div className="flex items-center justify-center gap-2 px-4 py-4 text-sm text-muted-foreground">
+                    <Loader2 size={14} className="animate-spin" />
+                    正在生成登录链接...
+                  </div>
+                )}
+                {authError && (
+                  <p className="px-6 py-4 text-center text-sm text-destructive">{authError}</p>
+                )}
+              </div>
+            ) : tab === 'provider' || !showBuiltin ? (
               providers.length === 0 ? (
                 <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
                   <Plus size={24} className="mb-3 text-muted-foreground" />
@@ -189,7 +367,7 @@ export function ModelSelectField({
                         value.providerId === provider.id &&
                         value.modelId === model.id
                       }
-                      label={`${provider.name} · ${model.id}`}
+                      title={`${provider.name} · ${model.id}`}
                       onClick={() => {
                         onChange({
                           type: 'provider',
@@ -203,26 +381,48 @@ export function ModelSelectField({
                   )),
                 )
               )
-            ) : builtinModels?.loggedIn ? (
-              builtinModels.items.map((item) => (
-                <OptionRow
-                  key={item.value}
-                  selected={value.type === 'builtin' && value.builtinModel === item.value}
-                  label={item.displayName}
-                  onClick={() => {
-                    onChange({
-                      type: 'builtin',
-                      providerId: null,
-                      modelId: null,
-                      builtinModel: item.value,
-                    })
-                    setOpen(false)
-                  }}
-                />
-              ))
             ) : (
-              <div className="px-6 py-12 text-center text-[15px] text-muted-foreground">
-                {builtinModels?.emptyMessage || '暂无可用的内置模型'}
+              <div>
+                {showCodeBuddyLogin && (
+                  <button
+                    type="button"
+                    className="flex min-h-[52px] w-full items-center justify-center gap-2 border-b border-border px-4 text-sm font-medium text-primary"
+                    onClick={() => {
+                      setAuthError('')
+                      setCodeBuddyView('sites')
+                    }}
+                  >
+                    <LogIn size={16} />
+                    登录/切换 CodeBuddy
+                  </button>
+                )}
+                {builtinModels && builtinModels.items.length > 0 ? (
+                  builtinModels.items.map((item) => (
+                    <OptionRow
+                      key={item.value}
+                      selected={value.type === 'builtin' && value.builtinModel === item.value}
+                      title={item.displayName}
+                      subtitle={
+                        [item.displayName === item.value ? '' : item.value, item.description]
+                          .filter(Boolean)
+                          .join(' · ') || undefined
+                      }
+                      onClick={() => {
+                        onChange({
+                          type: 'builtin',
+                          providerId: null,
+                          modelId: null,
+                          builtinModel: item.value,
+                        })
+                        setOpen(false)
+                      }}
+                    />
+                  ))
+                ) : (
+                  <div className="px-6 py-12 text-center text-[15px] text-muted-foreground">
+                    {builtinModels?.emptyMessage || '暂无可用的内置模型'}
+                  </div>
+                )}
               </div>
             )}
           </div>

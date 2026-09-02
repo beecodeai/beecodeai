@@ -48,6 +48,31 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
+    method: 'codebuddy/authStart',
+    validRequest: { environment: 'internal' },
+    invalidRequest: { environment: 'enterprise' },
+    validResponse: {
+      attemptId: '11111111-1111-4111-8111-111111111111',
+      authUrl: 'https://auth.example.test/login',
+      expiresAt: 1,
+    },
+    invalidResponse: { attemptId: 'invalid', authUrl: 'not-a-url', expiresAt: 0 },
+  },
+  {
+    method: 'codebuddy/authStatus',
+    validRequest: { attemptId: '11111111-1111-4111-8111-111111111111' },
+    invalidRequest: { attemptId: 'invalid' },
+    validResponse: { status: 'pending' },
+    invalidResponse: { status: 'unknown' },
+  },
+  {
+    method: 'codebuddy/authCancel',
+    validRequest: { attemptId: '11111111-1111-4111-8111-111111111111' },
+    invalidRequest: { attemptId: 'invalid' },
+    validResponse: { cancelled: true },
+    invalidResponse: { cancelled: 'yes' },
+  },
+  {
     method: 'runtime/resource',
     validRequest: {},
     invalidRequest: { cached: true },

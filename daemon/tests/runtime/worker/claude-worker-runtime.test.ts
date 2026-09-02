@@ -19,6 +19,10 @@ vi.mock('../../../src/runtime/external-product', () => ({
   resolveExternalProduct: mocks.resolveExternalProduct,
 }))
 vi.mock('../../../src/services/login-shell', () => ({
+  getLoginEnvironment: vi.fn(async () => ({
+    PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+    HOME: '/home/tester',
+  })),
   getAgentWorkdirLoginEnvironment: vi.fn(async () => ({
     PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
   })),

@@ -264,6 +264,10 @@ export type {
 export type {
   AgentModelOptions,
   BuiltinModels,
+  CodeBuddyAuthEnvironment,
+  CodeBuddyAuthStartResult,
+  CodeBuddyAuthStatus,
+  CodeBuddyAuthStatusResult,
   RuntimeModelInfo,
 } from './runtime-api'
 export type {

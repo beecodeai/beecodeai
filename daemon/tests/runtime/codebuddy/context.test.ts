@@ -1,0 +1,89 @@
+import { describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({ resolveExternalProduct: vi.fn() }))
+
+vi.mock('../../../src/runtime/external-product', () => ({
+  resolveExternalProduct: mocks.resolveExternalProduct,
+}))
+
+import {
+  applyCodeBuddyIdentityEnvironment,
+  pickCodeBuddyIdentityEnvironment,
+  resolveCodeBuddyIdentity,
+} from '../../../src/runtime/codebuddy/context'
+
+describe('CodeBuddy identity context', () => {
+  it('resolves the executable and identity from one computer login environment', async () => {
+    const environment = {
+      PATH: '/computer/bin',
+      HOME: '/computer/home',
+      CODEBUDDY_CONFIG_DIR: '/computer/codebuddy',
+      CODEBUDDY_AUTH_TOKEN: 'login-token',
+      CODEBUDDY_API_KEY: 'provider-key',
+      OPENAI_API_KEY: 'openai-key',
+    }
+    mocks.resolveExternalProduct.mockResolvedValue({
+      executable: '/computer/bin/codebuddy',
+      version: '2.143.0',
+    })
+
+    const result = await resolveCodeBuddyIdentity({
+      cwd: '/daemon',
+      getEnvironment: vi.fn().mockResolvedValue(environment),
+    })
+
+    expect(mocks.resolveExternalProduct).toHaveBeenCalledWith('codebuddy', {
+      cwd: '/daemon',
+      resolvedEnv: expect.objectContaining({ PATH: '/computer/bin', HOME: '/computer/home' }),
+    })
+    expect(result).toEqual({
+      executable: '/computer/bin/codebuddy',
+      environment: {
+        PATH: '/computer/bin',
+        HOME: '/computer/home',
+        CODEBUDDY_CONFIG_DIR: '/computer/codebuddy',
+        CODEBUDDY_AUTH_TOKEN: 'login-token',
+      },
+      identityEnvironment: {
+        HOME: '/computer/home',
+        CODEBUDDY_CONFIG_DIR: '/computer/codebuddy',
+        CODEBUDDY_AUTH_TOKEN: 'login-token',
+      },
+    })
+  })
+
+  it('overrides or removes workdir identity fields while retaining unrelated environment', () => {
+    expect(
+      applyCodeBuddyIdentityEnvironment(
+        {
+          PATH: '/workdir/bin',
+          HOME: '/wrong/home',
+          CODEBUDDY_CONFIG_DIR: '/wrong/config',
+          CODEBUDDY_AUTH_TOKEN: 'wrong-token',
+          TOOL_ENDPOINT: 'https://tool.example.test',
+        },
+        { HOME: '/computer/home', CODEBUDDY_CONFIG_DIR: '/computer/config' },
+      ),
+    ).toEqual({
+      PATH: '/workdir/bin',
+      HOME: '/computer/home',
+      CODEBUDDY_CONFIG_DIR: '/computer/config',
+      TOOL_ENDPOINT: 'https://tool.example.test',
+    })
+  })
+
+  it('selects only fields that can choose CodeBuddy account or product state', () => {
+    expect(
+      pickCodeBuddyIdentityEnvironment({
+        PATH: '/bin',
+        HOME: '/home/a',
+        USERPROFILE: 'C:\\Users\\a',
+        ACC_PRODUCT_CONFIG_PATH: '/product.json',
+      }),
+    ).toEqual({
+      HOME: '/home/a',
+      USERPROFILE: 'C:\\Users\\a',
+      ACC_PRODUCT_CONFIG_PATH: '/product.json',
+    })
+  })
+})

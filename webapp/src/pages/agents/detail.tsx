@@ -426,6 +426,9 @@ export function AgentDetail() {
               onChange={handleModelChange}
               providers={compatibleProviders}
               builtinModels={modelOptions?.builtinModels ?? null}
+              runtimeType={agent.runtimeType}
+              computerId={agent.computerId}
+              onBuiltinModelsRefresh={() => fetchBuiltinModels(agent.runtimeType)}
               loading={loadingBuiltinModels}
             />
           </FormField>

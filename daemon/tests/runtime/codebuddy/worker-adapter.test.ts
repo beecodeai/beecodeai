@@ -22,9 +22,14 @@ const config: WorkerStartConfig = {
   messageStorePath: '/messages/a.sqlite',
   sessionDir: `${sessionRoot}/138811`,
   runtimeExecutable: '/home/user/.local/bin/codebuddy',
+  codebuddyIdentityEnv: {
+    HOME: `${sessionRoot}/home`,
+    CODEBUDDY_CONFIG_DIR: `${sessionRoot}/config`,
+  },
   runtimeEnv: {
     PATH: '/managed/bin',
-    CODEBUDDY_CONFIG_DIR: `${sessionRoot}/config`,
+    HOME: '/wrong/workdir/home',
+    CODEBUDDY_CONFIG_DIR: '/wrong/workdir/config',
   },
   providerEnv: {
     CODEBUDDY_API_KEY: 'key-a',
@@ -64,6 +69,12 @@ describe('createCodeBuddyWorkerSession', () => {
     await expect(
       createCodeBuddyWorkerSession({ ...config, runtimeExecutable: undefined }),
     ).rejects.toThrow('CodeBuddy Worker start config is missing runtimeExecutable')
+  })
+
+  it('requires the Daemon-resolved CodeBuddy identity environment', async () => {
+    await expect(
+      createCodeBuddyWorkerSession({ ...config, codebuddyIdentityEnv: undefined }),
+    ).rejects.toThrow('CodeBuddy Worker start config is missing codebuddyIdentityEnv')
   })
 
   it('runs the official Windows npm package through Node', async () => {
@@ -161,11 +172,14 @@ describe('createCodeBuddyWorkerSession', () => {
       expect(options.env).not.toHaveProperty(key)
     }
     expect(options.env).toMatchObject({
+      HOME: `${sessionRoot}/home`,
+      CODEBUDDY_CONFIG_DIR: `${sessionRoot}/config`,
       MCP_SERVER_API_KEY: 'mcp-tool-key',
       INTERNAL_TOOL_ENDPOINT: 'http://tool.internal',
       CUSTOM_MODEL_CONFIG: 'tool-model-config',
       CODEBUDDY_INTERNET_ENVIRONMENT: 'intranet',
     })
+    expect(options.env.CODEBUDDY_AUTH_TOKEN).toBeUndefined()
     await session.close()
   })
 

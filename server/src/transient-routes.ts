@@ -18,6 +18,9 @@ import {
   agentModelOptionsResponse,
   agentSelfTestResponse,
   ccusageStatusResponse,
+  codeBuddyAuthCancelResponse,
+  codeBuddyAuthStartResponse,
+  codeBuddyAuthStatusResponse,
   contextUsageResponse,
   gitStatusResponse,
   interruptResponse,
@@ -64,6 +67,7 @@ async function call<T>(
   action: string,
   body: unknown,
   schema: z.ZodType<T>,
+  timeoutMs?: number,
 ) {
   try {
     return await ctx.deps.daemonClient.transient(
@@ -72,6 +76,8 @@ async function call<T>(
       body,
       schema,
       ctx.requestId,
+      undefined,
+      timeoutMs,
     )
   } catch (error) {
     rethrowDaemonError(error)
@@ -203,6 +209,40 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
     agentModelOptionsResponse,
   )
 }
+const codeBuddyAuthStart: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({ computerId: IdSchema, environment: z.enum(['internal', 'external']) }).strict(),
+    raw,
+  )
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'codebuddy/authStart',
+    { environment: p.environment },
+    codeBuddyAuthStartResponse,
+    20_000,
+  )
+}
+const codeBuddyAuthStatus: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }).strict(), raw)
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'codebuddy/authStatus',
+    { attemptId: p.attemptId },
+    codeBuddyAuthStatusResponse,
+  )
+}
+const codeBuddyAuthCancel: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }).strict(), raw)
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'codebuddy/authCancel',
+    { attemptId: p.attemptId },
+    codeBuddyAuthCancelResponse,
+  )
+}
 const usage: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -312,6 +352,9 @@ export function registerTransientRoutes(register: Register) {
     'session/gitStatus': sessionRoute('session/gitStatus', gitStatusResponse),
     'session/contextUsage': sessionRoute('session/contextUsage', contextUsageResponse),
     'agent/modelOptions': agentModelOptions,
+    'codebuddy/authStart': codeBuddyAuthStart,
+    'codebuddy/authStatus': codeBuddyAuthStatus,
+    'codebuddy/authCancel': codeBuddyAuthCancel,
     'usage/generate': usage,
     'usage/ccusageStatus': ccusageStatus,
     'usage/ccusageInstall': ccusageInstall,

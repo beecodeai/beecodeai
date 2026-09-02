@@ -48,6 +48,16 @@ beforeEach(async () => {
           },
         },
       }
+    if (path === '/api/daemon/codebuddy/authStart')
+      return {
+        body: {
+          attemptId: '22222222-2222-4222-8222-222222222222',
+          authUrl: 'https://auth.example.test/login',
+          expiresAt: Date.now() + 300_000,
+        },
+      }
+    if (path === '/api/daemon/codebuddy/authStatus') return { body: { status: 'pending' } }
+    if (path === '/api/daemon/codebuddy/authCancel') return { body: { cancelled: true } }
     if (path === '/api/daemon/runtime/install') return { body: { installing: true } }
     if (path === '/api/daemon/usage/ccusageInstall') return { body: { installing: true } }
     if (path === '/api/daemon/usage/ccusageStatus')
@@ -197,6 +207,24 @@ it('validates canonical relations then routes transient calls with exact bodies 
       { runtimeType: 'claude' },
     ],
     [
+      'codebuddy/authStart',
+      { computerId: 1, environment: 'internal' },
+      '/api/daemon/codebuddy/authStart',
+      { environment: 'internal' },
+    ],
+    [
+      'codebuddy/authStatus',
+      { computerId: 1, attemptId: '22222222-2222-4222-8222-222222222222' },
+      '/api/daemon/codebuddy/authStatus',
+      { attemptId: '22222222-2222-4222-8222-222222222222' },
+    ],
+    [
+      'codebuddy/authCancel',
+      { computerId: 1, attemptId: '22222222-2222-4222-8222-222222222222' },
+      '/api/daemon/codebuddy/authCancel',
+      { attemptId: '22222222-2222-4222-8222-222222222222' },
+    ],
+    [
       'computer/runtimeInstall',
       { computerId: 1, runtimeType: 'claude' },
       '/api/daemon/runtime/install',
@@ -265,6 +293,36 @@ it('strips unknown session input while rejecting missing relations and offline c
       body: { sessionId: 1 },
     }),
   ])
+})
+
+it('accepts only the two product login sites and routes by the selected computer', async () => {
+  calls.length = 0
+  const international = await rpc('codebuddy/authStart', {
+    computerId: 1,
+    environment: 'external',
+  })
+  expect(international.response.status).toBe(200)
+  expect(calls).toEqual([
+    expect.objectContaining({
+      path: '/api/daemon/codebuddy/authStart',
+      body: { environment: 'external' },
+    }),
+  ])
+
+  calls.length = 0
+  for (const params of [
+    { computerId: 1, environment: 'enterprise' },
+    { computerId: 1, environment: 'internal', endpoint: 'https://custom.example.test' },
+  ]) {
+    const invalid = await rpc('codebuddy/authStart', params)
+    expect(invalid.response.status).toBe(400)
+    expect(invalid.body.code).toBe('InvalidParams')
+  }
+  expect(calls).toEqual([])
+
+  const offline = await rpc('codebuddy/authStart', { computerId: 2, environment: 'internal' })
+  expect(offline.body.code).toBe('ComputerOffline')
+  expect(calls).toEqual([])
 })
 
 it('returns exact active Session status and rejects caller-selected Computer routing', async () => {
