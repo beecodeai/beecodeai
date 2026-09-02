@@ -24,7 +24,11 @@ test('builds simple Runtime-neutral prompts for each product scenario', () => {
     '[@12](mention://agent/12) Remember the number 1234, and reply with 1234 only.',
   )
   assert.equal(prompts.closeAfter, prompts.interruptContinue)
-  assert.equal(prompts.workerBefore, prompts.interrupt)
+  assert.equal(prompts.workerRemember, prompts.closeBefore)
+  assert.equal(
+    prompts.workerActive,
+    '[@12](mention://agent/12) Run the command `sleep 30`.',
+  )
   assert.equal(prompts.workerAfter, prompts.interruptContinue)
   assert.equal(prompts.daemonBefore, prompts.interrupt)
   assert.equal(prompts.daemonAfter, prompts.interruptContinue)

@@ -14,10 +14,19 @@ export const name = 'worker-crash-recovery'
 
 export async function run(context, prompts) {
   const state = await createCaseTask(context, name)
-  await postPrompt(context, state, prompts.workerBefore)
+  await postPrompt(context, state, prompts.workerRemember)
   await waitForSession(context, state)
   let observer = await openSessionObserver(context, state.sessionId)
   try {
+    await waitForAgentComment(
+      context,
+      state,
+      (content) => content.includes(String(context.first)),
+      'Worker recovery memory comment',
+    )
+    await waitForSessionEvent(observer, state.sessionId, completedTurn, 'Worker recovery memory turn')
+
+    await postPrompt(context, state, prompts.workerActive)
     await waitForProductFact(
       async () =>
         (await context.client.sessionStatus(state.sessionId)).lastStatus === 'turn_running'

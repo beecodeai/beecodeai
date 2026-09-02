@@ -20,10 +20,11 @@ export function buildPrompts({ agentId, first, second }) {
       `Remember the number ${first}, and reply with ${first} only.`,
     ),
     closeAfter: mention(agentId, 'What number did I ask you to remember? Reply with it only.'),
-    workerBefore: mention(
+    workerRemember: mention(
       agentId,
-      `Remember the number ${first}. Run the command \`sleep 30\`, then reply with ${first}.`,
+      `Remember the number ${first}, and reply with ${first} only.`,
     ),
+    workerActive: mention(agentId, 'Run the command `sleep 30`.'),
     workerAfter: mention(agentId, 'What number did I ask you to remember? Reply with it only.'),
     daemonBefore: mention(
       agentId,
