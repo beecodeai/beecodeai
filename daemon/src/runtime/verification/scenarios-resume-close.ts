@@ -99,7 +99,7 @@ export async function runResumeScenario(options: {
 
     const invalidAttempt = await options.host.openSessionAttempt(
       options.workspace,
-      mutateRuntimeSessionId(runtimeSessionId),
+      buildMissingRuntimeSessionId(runtimeSessionId),
     )
     if (
       invalidAttempt.status !== 'failed' ||
@@ -187,11 +187,16 @@ export async function runCloseScenario(options: {
   }
 }
 
-function mutateRuntimeSessionId(runtimeSessionId: string): string {
+export function buildMissingRuntimeSessionId(runtimeSessionId: string): string {
   if (!runtimeSessionId) throw new Error('Runtime session id is empty')
   const hex = createHash('sha256')
     .update(`beecodeai-invalid-resume:${runtimeSessionId}`)
     .digest('hex')
-    .slice(0, 32)
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  if (/^\d{8}_\d+$/.test(runtimeSessionId)) {
+    return `20991231_${Number.parseInt(hex.slice(0, 8), 16)}`
+  }
+  if (runtimeSessionId.startsWith('ses_')) return `ses_${hex.slice(0, runtimeSessionId.length - 4)}`
+  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+  if (runtimeSessionId.startsWith('session_')) return `session_${uuid}`
+  return uuid
 }

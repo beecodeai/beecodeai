@@ -8,6 +8,7 @@ import {
   runSteerActiveTurnScenario,
   runToolCallScenario,
 } from '../../../src/runtime/verification/scenarios'
+import { buildMissingRuntimeSessionId } from '../../../src/runtime/verification/scenarios-resume-close'
 import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
 import type { SessionMessage } from '../../../src/session/message-store/types'
 
@@ -345,6 +346,16 @@ describe('runtime verification scenarios', () => {
     expect(evidence.cleanupSessions).toEqual([firstSession, resumedSession])
     expect(firstSession.close).toHaveBeenCalledOnce()
     expect(resumedSession.close).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['20260903_12', /^20991231_\d+$/],
+    ['ses_f9c8e4435ffeNuzPgICu1llsls', /^ses_[0-9a-f]{26}$/],
+    ['session_8c30ceae-dec9-40cf-ad83-9108b08b30a2', /^session_[0-9a-f-]{36}$/],
+  ])('uses a format-compatible invalid resume id for %s', (runtimeSessionId, pattern) => {
+    const missingId = buildMissingRuntimeSessionId(runtimeSessionId)
+    expect(missingId).toMatch(pattern)
+    expect(missingId).not.toBe(runtimeSessionId)
   })
 
   it('fails resume when closing the resumed Worker fails', async () => {
