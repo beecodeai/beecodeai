@@ -2,6 +2,7 @@ import { waitForProductFact } from '../product-facts.mjs'
 import {
   completedTurn,
   createCaseTask,
+  deadTerminal,
   openSessionObserver,
   postPrompt,
   waitForAgentComment,
@@ -36,6 +37,7 @@ export async function run(context, prompts) {
     }
     observer.close()
     observer = await openSessionObserver(context, state.sessionId)
+    await waitForSessionEvent(observer, state.sessionId, deadTerminal, 'Worker termination')
 
     const recoveryFromIndex = observer.frames.length
     await postPrompt(context, state, prompts.workerAfter)
