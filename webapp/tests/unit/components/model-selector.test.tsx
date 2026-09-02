@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ModelSelectField } from '@/components/model-selector'
 import { getClient } from '@/services/agent-client'
 import { openLinkInBrowser } from '@/utils/open-link'
@@ -10,17 +10,57 @@ vi.mock('@/utils/open-link', () => ({ openLinkInBrowser: vi.fn() }))
 
 const mockGetClient = vi.mocked(getClient)
 const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
+const drawerExitStyleId = 'model-selector-test-drawer-exit'
+const drawerExitAnimationName = 'model-selector-drawer-exit'
+const closingDrawerSelector =
+  '[data-state="closed"][data-vaul-drawer], [data-state="closed"][data-vaul-overlay]'
+let drawerComputedStyleSpy: { mockRestore(): void } | null = null
+
+function installDrawerExitAnimation() {
+  const style = document.createElement('style')
+  style.id = drawerExitStyleId
+  style.textContent = `
+    ${closingDrawerSelector} {
+      animation-name: ${drawerExitAnimationName} !important;
+      animation-duration: 1s !important;
+    }
+  `
+  document.head.append(style)
+
+  const nativeGetComputedStyle = globalThis.getComputedStyle.bind(globalThis)
+  drawerComputedStyleSpy = vi
+    .spyOn(globalThis, 'getComputedStyle')
+    .mockImplementation((element) => {
+      const styles = nativeGetComputedStyle(element)
+      if (
+        !(element instanceof HTMLElement) ||
+        !element.matches('[data-vaul-drawer], [data-vaul-overlay]')
+      ) {
+        return styles
+      }
+
+      // Browser CSSStyleDeclaration values are live; JSDOM snapshots them when Radix stores the node.
+      return new Proxy(styles, {
+        get(target, property, receiver) {
+          if (property === 'animationName') {
+            return nativeGetComputedStyle(element).animationName || 'none'
+          }
+          return Reflect.get(target, property, receiver)
+        },
+      })
+    })
+}
 
 function finishDrawerExitAnimation() {
-  const closingNodes = document.querySelectorAll<HTMLElement>(
-    '[data-state="closed"][data-vaul-drawer], [data-state="closed"][data-vaul-overlay]',
-  )
+  const closingNodes = document.querySelectorAll<HTMLElement>(closingDrawerSelector)
 
   for (const node of closingNodes) {
     const animationName = getComputedStyle(node).animationName.split(',')[0]?.trim()
     if (!animationName) continue
 
-    fireEvent.animationEnd(node, { animationName })
+    const event = new Event('animationend', { bubbles: true })
+    Object.defineProperty(event, 'animationName', { value: animationName })
+    fireEvent(node, event)
   }
 }
 
@@ -54,6 +94,12 @@ beforeEach(() => {
   } as never)
 })
 
+afterEach(() => {
+  drawerComputedStyleSpy?.mockRestore()
+  drawerComputedStyleSpy = null
+  document.getElementById(drawerExitStyleId)?.remove()
+})
+
 it('shows the official model name with its concrete model ID and no synthetic default', () => {
   render(
     <MemoryRouter>
@@ -82,6 +128,7 @@ it('shows the official model name with its concrete model ID and no synthetic de
 
 it('refreshes builtin models every time the model drawer is reopened', async () => {
   const refresh = vi.fn().mockResolvedValue(undefined)
+  installDrawerExitAnimation()
   render(
     <MemoryRouter>
       <ModelSelectField
@@ -105,6 +152,12 @@ it('refreshes builtin models every time the model drawer is reopened', async () 
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
   fireEvent.click(screen.getByRole('button', { name: '内置模型' }))
   fireEvent.click(screen.getByRole('button', { name: 'glm-5.3' }))
+
+  const closingNodes = document.querySelectorAll<HTMLElement>(closingDrawerSelector)
+  expect(closingNodes).toHaveLength(2)
+  for (const node of closingNodes) {
+    expect(getComputedStyle(node).animationName).toBe(drawerExitAnimationName)
+  }
 
   // JSDOM does not run CSS animations, so complete the browser's real exit lifecycle.
   await waitFor(() => {
