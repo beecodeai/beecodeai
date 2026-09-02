@@ -61,6 +61,39 @@ async function createGitRepo(name = 'Repo', extra: Record<string, unknown> = {})
 }
 
 describe('legacy center API behavior', () => {
+  it('requires concrete Provider models and Agent model IDs', async () => {
+    expect(
+      (
+        await rpc('modelProvider/create', {
+          name: 'Empty provider',
+          apiKey: 'secret',
+          openaiUrl: 'https://provider.example.test/v1',
+          models: [],
+        })
+      ).body.code,
+    ).toBe('InvalidParams')
+
+    const provider = await rpc('modelProvider/create', {
+      name: 'Concrete provider',
+      apiKey: 'secret',
+      openaiUrl: 'https://provider.example.test/v1',
+      models: [{ id: 'model-a' }],
+    })
+    const computer = await rpc('computer/create', { name: 'Concrete model computer' })
+    expect(
+      (
+        await rpc('agent/create', {
+          name: 'Missing model agent',
+          computerId: computer.body.computerId,
+          runtimeType: 'claude',
+          providerId: provider.body.id,
+          modelApi: 'openai.chat',
+          modelId: null,
+        })
+      ).body.code,
+    ).toBe('InvalidParams')
+  })
+
   it('returns provider model choices while keeping the API key out of list responses', async () => {
     const created = await rpc('modelProvider/create', {
       name: 'Fixture provider provider',
@@ -72,11 +105,11 @@ describe('legacy center API behavior', () => {
     })
     expect(created.response.status).toBe(200)
     expect(created.body).toMatchObject({
+      apiKey: 'secret',
       hasApiKey: true,
       models: [{ id: 'model-a[1m]' }],
       modelApis: ['openai.chat', 'openai.responses'],
     })
-    expect(created.body).not.toHaveProperty('apiKey')
 
     const list = await rpc('modelProvider/list')
     expect(list.body).toEqual({
@@ -99,7 +132,8 @@ describe('legacy center API behavior', () => {
       models: [{ id: 'model-b' }],
     })
     expect(updated.body).toMatchObject({ hasApiKey: true, models: [{ id: 'model-b' }] })
-    expect(updated.body).not.toHaveProperty('apiKey')
+    expect(updated.body.apiKey).toBe('next')
+    expect((await rpc('modelProvider/get', { id: 1 })).body.apiKey).toBe('next')
   })
 
   it('uses legacy Credential Summary/Detail shapes and createdAt-desc ordering', async () => {

@@ -61,7 +61,7 @@ it('creates named product objects with Server-generated numeric IDs', async () =
     name: '供应商',
     apiKey: 'test-key',
     anthropicUrl: 'https://anthropic.test',
-    models: [],
+    models: [{ id: 'model-a' }],
   })
   const credential = await rpc('credential/create', { id: 'ignored', name: '凭证' })
   const agent = await rpc('agent/create', {
@@ -70,7 +70,7 @@ it('creates named product objects with Server-generated numeric IDs', async () =
     computerId: 1,
     providerId: 1,
     runtimeType: 'claude',
-    modelId: null,
+    modelId: 'model-a',
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
   })

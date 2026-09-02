@@ -28,12 +28,6 @@ export function Models() {
     return unsub
   }, [])
 
-  useEffect(() => {
-    if (connected) {
-      fetchProviders()
-    }
-  }, [connected, fetchProviders])
-
   // Disconnected state
   if (!connected) {
     return (
@@ -141,9 +135,7 @@ export function Models() {
                       )}
                     </div>
                     <div className="text-xs text-muted-foreground truncate">
-                      {provider.models.length > 0
-                        ? `${provider.models.length} 个模型`
-                        : '使用默认模型'}
+                      {provider.models.length} 个模型
                     </div>
                   </div>
                   <ChevronRight size={18} className="text-muted-foreground shrink-0" />

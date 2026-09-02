@@ -26,6 +26,20 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
     expect(apiRequests).toContain(`${serverUrl}/api/${path}`)
   }
   expect(apiRequests.every((url) => url.startsWith(serverUrl))).toBe(true)
+
+  const providerRequestsBeforeModels = apiRequests.filter((url) =>
+    url.endsWith('/api/modelProvider/list'),
+  ).length
+  await page.getByRole('button', { name: '我的', exact: true }).click()
+  await page.getByRole('button', { name: '模型', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '模型' })).toBeVisible()
+  await expect
+    .poll(
+      () =>
+        apiRequests.filter((url) => url.endsWith('/api/modelProvider/list')).length -
+        providerRequestsBeforeModels,
+    )
+    .toBe(0)
   await expect
     .poll(async () =>
       (await page.request.get(`${serverUrl}/__test/ws`)).json().then((body) => body.connections),

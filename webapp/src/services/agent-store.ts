@@ -218,8 +218,9 @@ export function getAgentStatus(
   if (!agent.providerId) return '模型未配置'
   if (!providers) return '未连接'
   const provider = providers.find((item) => item.id === agent.providerId)
-  if (!provider) return '模型供应商不存在'
-  return agent.modelId === null || provider.models.some((model) => model.id === agent.modelId)
+  if (!provider)
+    return `自配模型配置不可用 · Provider #${agent.providerId} · ${agent.modelId ?? '未指定模型 ID'}`
+  return agent.modelId !== null && provider.models.some((model) => model.id === agent.modelId)
     ? '可用'
-    : '模型不可用'
+    : `自配模型配置不可用 · ${provider.name} · ${agent.modelId ?? '未指定模型 ID'}`
 }

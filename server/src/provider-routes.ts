@@ -1,7 +1,6 @@
-import { and, asc, eq, isNull } from 'drizzle-orm'
+import { and, asc, sql as dbSql, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import {
-  getRow as get,
   IdSchema,
   NameSchema,
   objectNotFound as nf,
@@ -10,7 +9,7 @@ import {
   sql,
   stamp,
 } from './business-shared.js'
-import { agents, modelProviders } from './db/schema.js'
+import { modelProviders } from './db/schema.js'
 import { providerModelApis } from './model-config.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -25,6 +24,7 @@ const NullableUrlSchema = z.union([UrlSchema, z.literal('').transform(() => null
 
 const ModelsSchema = z
   .array(z.object({ id: z.string().trim().min(1) }).strict())
+  .min(1)
   .transform((models) =>
     models.filter((model, index) => models.findIndex((m) => m.id === model.id) === index),
   )
@@ -72,12 +72,17 @@ function detailRow(provider: typeof modelProviders.$inferSelect) {
     anthropicUrl: provider.anthropicUrl,
     openaiUrl: provider.openaiUrl,
     isSupportResponsesApi: provider.isSupportResponsesApi,
+    apiKey: provider.apiKey,
     hasApiKey: provider.apiKey.length > 0,
   }
 }
 
 async function providerDetail(db: ReturnType<typeof sql>, id: number) {
-  const provider = await get(db, 'modelProviders', id)
+  const [provider] = await db
+    .select()
+    .from(modelProviders)
+    .where(and(eq(modelProviders.id, id), isNull(modelProviders.deletedAt)))
+    .limit(1)
   if (!provider) nf('modelProvider', id)
   return provider as typeof modelProviders.$inferSelect
 }
@@ -114,6 +119,7 @@ const providerList: RpcHandler = async (ctx, raw) => {
       await sql(ctx)
         .select()
         .from(modelProviders)
+        .where(isNull(modelProviders.deletedAt))
         .orderBy(
           isNull(modelProviders.order),
           asc(modelProviders.order),
@@ -181,7 +187,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
         ...(p.order !== undefined ? { order: p.order } : {}),
         updatedAt: stamp(),
       })
-      .where(eq(modelProviders.id, p.id))
+      .where(and(eq(modelProviders.id, p.id), isNull(modelProviders.deletedAt)))
       .returning()
     return updated ? detailRow(updated) : nf('modelProvider', p.id)
   } catch (error) {
@@ -192,16 +198,17 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
 const providerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const db = sql(ctx)
-  if (!(await get(db, 'modelProviders', p.id))) nf('modelProvider', p.id)
-  const used = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.providerId, p.id), isNull(agents.deletedAt)))
-  if (used.length > 0)
-    throw new RpcError('ObjectInUse', 'Provider is in use', {
-      agentIds: used.map((agent) => agent.id),
+  const time = stamp()
+  const [deleted] = await db
+    .update(modelProviders)
+    .set({
+      name: dbSql`${modelProviders.name} || ' #' || ${modelProviders.id}::text`,
+      deletedAt: time,
+      updatedAt: time,
     })
-  await db.delete(modelProviders).where(eq(modelProviders.id, p.id))
+    .where(and(eq(modelProviders.id, p.id), isNull(modelProviders.deletedAt)))
+    .returning({ id: modelProviders.id })
+  if (!deleted) nf('modelProvider', p.id)
   return { deleted: true }
 }
 

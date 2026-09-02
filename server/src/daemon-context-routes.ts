@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, lte } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, lte } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   IdSchema,
@@ -207,7 +207,7 @@ const provider: RpcHandler = async (ctx, raw) => {
   const [provider] = await db
     .select()
     .from(modelProviders)
-    .where(eq(modelProviders.id, p.providerId))
+    .where(and(eq(modelProviders.id, p.providerId), isNull(modelProviders.deletedAt)))
   if (!provider) throw new RpcError('ObjectNotFound', 'Provider not found')
   const modelApi = authority.agent.modelApi
   if (

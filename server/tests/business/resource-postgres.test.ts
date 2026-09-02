@@ -60,12 +60,12 @@ describe('resource routes on PostgreSQL', () => {
       models: [{ id: 'model-a[1m]' }],
     })
     expect(provider).toMatchObject({
+      apiKey: 'secret',
       hasApiKey: true,
       anthropicUrl: 'https://provider.example.test',
       modelApis: ['anthropic.messages'],
       models: [{ id: 'model-a[1m]' }],
     })
-    expect(provider).not.toHaveProperty('apiKey')
 
     const credential = await rpc('credential/create', {
       name: 'Resource credential',

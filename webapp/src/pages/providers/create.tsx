@@ -6,6 +6,7 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, Checkbox, FormField, Input, Textarea } from '@/components/ui'
+import { PasswordInput } from '@/components/ui/password-input'
 import { useProviderStore } from '@/services/provider-store'
 
 function parseModels(value: string): Array<{ id: string }> {
@@ -42,6 +43,7 @@ export function ProviderCreate() {
     if (nameDuplicate) return setError('该名称已存在')
     if (!apiKey.trim()) return setError('请输入 API Key')
     if (!anthropicUrl.trim() && !openaiUrl.trim()) return setError('请至少填写一个 API 地址')
+    if (parseModels(modelsText).length === 0) return setError('请至少填写一个模型 ID')
 
     setError('')
     setSaving(true)
@@ -55,7 +57,7 @@ export function ProviderCreate() {
         models: parseModels(modelsText),
         order: order.trim() ? Number(order) : null,
       })
-      toast.success('模型供应商已创建')
+      toast.success('自配模型已创建')
       navigate(`/models/${provider.id}/edit`, { replace: true })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '创建失败')
@@ -66,7 +68,7 @@ export function ProviderCreate() {
 
   return (
     <PageLayout>
-      <PageHeader title="创建模型供应商" backButton />
+      <PageHeader title="创建自配模型" backButton />
       <div className="flex-1 overflow-auto pb-4">
         <div className="mt-2 divide-y divide-border">
           <FormField label="名称" required>
@@ -77,14 +79,14 @@ export function ProviderCreate() {
               error={nameDuplicate ? '该名称已存在' : undefined}
             />
           </FormField>
-          <FormField label="API Key" required>
-            <Input
-              type="password"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              autoComplete="new-password"
-            />
-          </FormField>
+          <PasswordInput
+            id="provider-api-key"
+            label="API Key"
+            value={apiKey}
+            onChange={setApiKey}
+            className="px-4 py-3"
+            required
+          />
           <FormField label="Anthropic API 地址">
             <Input
               value={anthropicUrl}
@@ -115,7 +117,7 @@ export function ProviderCreate() {
               支持 OpenAI Responses API
             </label>
           </FormField>
-          <FormField label="模型 ID">
+          <FormField label="模型 ID" required>
             <Textarea
               value={modelsText}
               onChange={(event) => setModelsText(event.target.value)}
@@ -123,7 +125,7 @@ export function ProviderCreate() {
               autoCapitalize="none"
             />
             <p className="text-xs text-muted-foreground">
-              留空表示使用供应商默认模型；上下文窗口可写在模型 ID 后，如 [1m]。
+              每行填写一个具体模型 ID；上下文窗口可写在模型 ID 后，如 [1m]。
             </p>
           </FormField>
           <FormField label="排序">

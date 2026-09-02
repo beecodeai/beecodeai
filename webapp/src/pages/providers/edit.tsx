@@ -18,6 +18,7 @@ import {
   Input,
   Textarea,
 } from '@/components/ui'
+import { PasswordInput } from '@/components/ui/password-input'
 import type { ProviderDetailResponse } from '@/lib/schemas/provider-api'
 import type { ProviderSelfTestResult } from '@/lib/sdk/modules/provider'
 import { getClient } from '@/services/agent-client'
@@ -67,6 +68,7 @@ export function ProviderEdit() {
       .then((provider) => {
         setDetail(provider)
         setName(provider.name)
+        setApiKey(provider.apiKey)
         setAnthropicUrl(provider.anthropicUrl ?? '')
         setOpenaiUrl(provider.openaiUrl ?? '')
         setIsSupportResponsesApi(provider.isSupportResponsesApi)
@@ -80,20 +82,22 @@ export function ProviderEdit() {
   async function handleSave() {
     if (!id) return
     if (!name.trim()) return setError('请输入名称')
+    if (!apiKey.trim()) return setError('请输入 API Key')
     if (!anthropicUrl.trim() && !openaiUrl.trim()) return setError('请至少填写一个 API 地址')
+    if (parseModels(modelsText).length === 0) return setError('请至少填写一个模型 ID')
     setSaving(true)
     setError('')
     try {
       await updateProvider(id, {
         name: name.trim(),
-        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        apiKey: apiKey.trim(),
         anthropicUrl: anthropicUrl.trim() || null,
         openaiUrl: openaiUrl.trim() || null,
         isSupportResponsesApi: openaiUrl.trim() ? isSupportResponsesApi : false,
         models: parseModels(modelsText),
         order: order.trim() ? Number(order) : null,
       })
-      toast.success('模型供应商已更新')
+      toast.success('自配模型已更新')
       navigate(-1)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '更新失败')
@@ -126,7 +130,7 @@ export function ProviderEdit() {
     setDeleting(true)
     try {
       await removeProvider(id)
-      toast.success('模型供应商已删除')
+      toast.success('自配模型已删除')
       navigate('/models', { replace: true })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '删除失败')
@@ -137,7 +141,7 @@ export function ProviderEdit() {
   if (loading)
     return (
       <PageLayout>
-        <PageHeader title="编辑模型供应商" backButton />
+        <PageHeader title="编辑自配模型" backButton />
         <div className="flex flex-1 items-center justify-center text-muted-foreground">
           加载中...
         </div>
@@ -146,7 +150,7 @@ export function ProviderEdit() {
   if (!id || (!detail && error))
     return (
       <PageLayout>
-        <PageHeader title="编辑模型供应商" backButton />
+        <PageHeader title="编辑自配模型" backButton />
         <div className="flex flex-1 items-center justify-center px-6 text-center text-muted-foreground">
           {error || 'Provider ID 无效'}
         </div>
@@ -155,21 +159,20 @@ export function ProviderEdit() {
 
   return (
     <PageLayout>
-      <PageHeader title={`编辑 ${detail?.name ?? '模型供应商'}`} backButton />
+      <PageHeader title={`编辑 ${detail?.name ?? '自配模型'}`} backButton />
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
           <FormField label="名称" required>
             <Input value={name} onChange={(event) => setName(event.target.value)} />
           </FormField>
-          <FormField label="API Key">
-            <Input
-              type="password"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              placeholder={detail?.hasApiKey ? '留空表示不修改' : '请输入 API Key'}
-              autoComplete="new-password"
-            />
-          </FormField>
+          <PasswordInput
+            id="provider-api-key"
+            label="API Key"
+            value={apiKey}
+            onChange={setApiKey}
+            className="px-4 py-3"
+            required
+          />
           <FormField label="Anthropic API 地址">
             <Input
               value={anthropicUrl}
@@ -198,11 +201,11 @@ export function ProviderEdit() {
               支持 OpenAI Responses API
             </label>
           </FormField>
-          <FormField label="模型 ID">
+          <FormField label="模型 ID" required>
             <Textarea
               value={modelsText}
               onChange={(event) => setModelsText(event.target.value)}
-              placeholder="每行一个；留空使用默认模型"
+              placeholder="每行一个具体模型 ID"
               autoCapitalize="none"
             />
             <p className="text-xs text-muted-foreground">上下文窗口可写在模型 ID 后，如 [1m]。</p>
@@ -264,7 +267,7 @@ export function ProviderEdit() {
           disabled={saving || deleting || testing}
         >
           <Trash2 size={16} className="mr-1.5" />
-          删除模型供应商
+          删除自配模型
         </Button>
       </PageFooter>
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
@@ -272,7 +275,7 @@ export function ProviderEdit() {
           <DialogHeader>
             <DialogTitle>确认删除</DialogTitle>
             <DialogDescription>
-              确定要删除模型供应商“{detail?.name}”吗？正在使用它的 Agent 会阻止删除。
+              确定要删除自配模型“{detail?.name}”吗？引用它的 Agent 会保留原配置，并显示为不可用。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

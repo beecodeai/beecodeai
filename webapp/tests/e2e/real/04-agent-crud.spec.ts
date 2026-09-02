@@ -1,29 +1,5 @@
-import { readFile } from 'node:fs/promises'
 import type { APIResponse } from '@playwright/test'
 import { anchorComputer, expect, expectMutation, rpc, runPrefix, serverUrl, test } from './fixtures'
-
-async function anthropicProvider() {
-  const envFile = process.env.ST5_ACCEPTANCE_ENV_FILE
-  if (!envFile) throw new Error('ST5_ACCEPTANCE_ENV_FILE is required')
-  const values = new Map<string, string>()
-  for (const line of (await readFile(envFile, 'utf8')).split(/\r?\n/u)) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const separator = trimmed.indexOf('=')
-    if (separator < 1) throw new Error('Invalid acceptance env line')
-    values.set(trimmed.slice(0, separator).trim(), trimmed.slice(separator + 1).trim())
-  }
-  const required = (name: string) => {
-    const value = values.get(name)
-    if (!value) throw new Error(`Missing acceptance configuration: ${name}`)
-    return value
-  }
-  return {
-    apiKey: required('ACCEPTANCE_ANTHROPIC_API_KEY'),
-    anthropicUrl: required('ACCEPTANCE_ANTHROPIC_BASE_URL'),
-    modelId: required('ACCEPTANCE_ANTHROPIC_MODEL'),
-  }
-}
 
 interface AgentWireBody {
   id: number
@@ -50,6 +26,7 @@ async function expectAgentResponse(
     computerId: number
     name: string
     providerId: number
+    modelId: string
     description: string
     order: number | null
   },
@@ -59,7 +36,7 @@ async function expectAgentResponse(
   expect(body).toEqual({
     ...expected,
     builtinModel: '',
-    modelId: null,
+    modelId: expected.modelId,
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
     memoryPoolId: expect.any(Number),
@@ -76,7 +53,11 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   request,
 }, testInfo) => {
   const computer = await anchorComputer(request)
-  const providerConfig = await anthropicProvider()
+  const providerConfig = {
+    apiKey: `${runPrefix}-agent-provider-key`,
+    anthropicUrl: 'http://127.0.0.1:31001',
+    modelId: 'st5-agent-model',
+  }
   const name = `${runPrefix} Agent`
   const provider = await rpc<{ id: number }>(request, 'modelProvider/create', {
     name: `${runPrefix} Agent Provider`,
@@ -128,10 +109,25 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   })
 
   await page.getByRole('button', { name: '选择模型' }).click()
-  await page
+  const providerModelOption = page
     .getByRole('button', { name: new RegExp(`${runPrefix} Agent Provider`) })
     .first()
-    .click()
+  await expect(providerModelOption).toBeVisible()
+  await providerModelOption.scrollIntoViewIfNeeded()
+  await testInfo.attach('agent-provider-model-picker', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await providerModelOption.click()
+  await expect(page.getByText('选择模型', { exact: true })).toHaveCount(0)
+  const readonlyModelApi = page.getByText('Anthropic Messages', { exact: true }).first()
+  await expect(readonlyModelApi).toBeVisible()
+  expect(await readonlyModelApi.evaluate((element) => element.tagName)).toBe('DIV')
+  await readonlyModelApi.scrollIntoViewIfNeeded()
+  await testInfo.attach('agent-single-model-api-readonly', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
 
   const createResponse = await expectMutation(page, 'agent/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
@@ -141,7 +137,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     computerId: computer.id,
     providerId,
     builtinModel: '',
-    modelId: null,
+    modelId: providerConfig.modelId,
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
     description: initialDescription,
@@ -155,6 +151,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     computerId: computer.id,
     name,
     providerId,
+    modelId: providerConfig.modelId,
     description: initialDescription,
     order: null,
   })
@@ -177,6 +174,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     computerId: computer.id,
     name,
     providerId,
+    modelId: providerConfig.modelId,
     description: initialDescription,
     order: null,
   })
@@ -188,20 +186,14 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   })
   expect(updateResponse.request().postDataJSON()).toEqual({
     id,
-    name,
-    providerId,
-    builtinModel: '',
-    modelId: null,
-    modelApi: 'anthropic.messages',
-    reasoningEffort: null,
     description: updatedDescription,
-    order: null,
   })
   const updateBody = await expectAgentResponse(updateResponse, {
     id,
     computerId: computer.id,
     name,
     providerId,
+    modelId: providerConfig.modelId,
     description: updatedDescription,
     order: null,
   })
@@ -223,6 +215,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     computerId: computer.id,
     name,
     providerId,
+    modelId: providerConfig.modelId,
     description: updatedDescription,
     order: null,
   })

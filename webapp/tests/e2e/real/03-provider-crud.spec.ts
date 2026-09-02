@@ -1,5 +1,5 @@
 import type { APIResponse, Page } from '@playwright/test'
-import { expect, runPrefix, serverUrl, test } from './fixtures'
+import { anchorComputer, expect, rpc, runPrefix, serverUrl, test } from './fixtures'
 
 type ModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses'
 
@@ -17,6 +17,7 @@ interface ProviderDetailRow extends ProviderListRow {
   anthropicUrl: string | null
   openaiUrl: string | null
   isSupportResponsesApi: boolean
+  apiKey: string
   hasApiKey: boolean
 }
 
@@ -102,6 +103,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    apiKey,
     hasApiKey: true,
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),
@@ -120,8 +122,24 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    apiKey,
     hasApiKey: true,
   })
+
+  const keyInput = page.getByRole('textbox', { name: 'API Key*', exact: true })
+  await expect(keyInput).toHaveAttribute('type', 'password')
+  await expect(keyInput).toHaveValue(apiKey)
+  await testInfo.attach('provider-api-key-masked', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.getByRole('button', { name: '显示API Key' }).click()
+  await expect(keyInput).toHaveAttribute('type', 'text')
+  await testInfo.attach('provider-api-key-visible', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.getByRole('button', { name: '隐藏API Key' }).click()
 
   const createdListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
@@ -144,6 +162,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
   await expect(page.getByRole('button', { name: `打开模型 ${name}`, exact: true })).toBeVisible()
   await expect(page.getByText('2 个模型', { exact: true })).toBeVisible()
+  await expect(page.locator('.animate-page-enter')).toHaveCSS('opacity', '1')
   await testInfo.attach('provider-models-page', {
     body: await page.screenshot(),
     contentType: 'image/png',
@@ -159,7 +178,11 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     name: '模型',
     exact: true,
   })
-  await expect(profileModelsButton.getByText('2', { exact: true })).toBeVisible()
+  await expect(profileModelsButton.getByText('1', { exact: true })).toBeVisible()
+  await testInfo.attach('profile-provider-count', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
 
   const agentSelectorListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
@@ -171,13 +194,14 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await page.goto('/models')
   await page.getByRole('button', { name: `打开模型 ${name}`, exact: true }).click()
   await field(page, '排序').getByRole('spinbutton').fill('7')
-  await field(page, '模型 ID').getByRole('textbox').fill(models[0]!.id)
+  await page.getByPlaceholder('每行一个具体模型 ID').fill(models[0]!.id)
   const updateResponse = await captureMutation(page, 'modelProvider/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
   expect(updateResponse.request().postDataJSON()).toEqual({
     id,
     name,
+    apiKey,
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
@@ -197,6 +221,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    apiKey,
     hasApiKey: true,
   })
 
@@ -221,13 +246,51 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
 
   await page.getByRole('button', { name: `打开模型 ${name}`, exact: true }).click()
-  await page.getByRole('button', { name: '删除模型供应商' }).click()
+  const computer = await anchorComputer(request)
+  const brokenAgent = await rpc<{ id: number }>(request, 'agent/create', {
+    name: `${runPrefix} Broken Provider Agent`,
+    computerId: computer.id,
+    runtimeType: 'claude',
+    providerId: id,
+    modelId: models[0]!.id,
+    modelApi: 'anthropic.messages',
+  })
+  await page.getByRole('button', { name: '删除自配模型' }).click()
   const deleteResponse = await captureMutation(page, 'modelProvider/delete', async () => {
     await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
   })
   expect(deleteResponse.request().postDataJSON()).toEqual({ id })
   await expect(page).toHaveURL(/\/models$/)
   await expect(page.getByText('暂无模型配置')).toBeVisible()
+
+  await page.goto(`/agents/${brokenAgent.id}`)
+  await expect(
+    page.getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`),
+  ).toBeVisible()
+  await page.getByPlaceholder('可选，Agent 的描述信息').fill('坏引用仍可编辑非模型字段')
+  const brokenAgentUpdate = await captureMutation(page, 'agent/update', async () => {
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+  })
+  expect(brokenAgentUpdate.request().postDataJSON()).toEqual({
+    id: brokenAgent.id,
+    description: '坏引用仍可编辑非模型字段',
+  })
+  await expect(page).toHaveURL(/\/models$/)
+  await page.goto(`/agents/${brokenAgent.id}`)
+  await expect(
+    page.getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`),
+  ).toBeVisible()
+  await expect(page.getByPlaceholder('可选，Agent 的描述信息')).toHaveValue(
+    '坏引用仍可编辑非模型字段',
+  )
+  await page
+    .getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`)
+    .scrollIntoViewIfNeeded()
+  await testInfo.attach('broken-provider-agent', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await rpc(request, 'agent/delete', { id: brokenAgent.id })
 
   await testInfo.attach('provider-wire-evidence', {
     body: Buffer.from(

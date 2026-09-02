@@ -68,7 +68,6 @@ export function SessionDetail() {
   const providers = useProviderStore((s) => s.providers)
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
-  const fetchProviders = useProviderStore((s) => s.fetchProviders)
 
   const task = taskById[taskId ?? '']
   const repoName = useRepoStore((state) => (task ? state.getRepo(task.repoId)?.name : null))
@@ -108,18 +107,9 @@ export function SessionDetail() {
   useEffect(() => {
     if (taskId) void refreshTaskMetadata(taskId)
     fetchAgents()
-    fetchProviders()
     if (computers.length === 0) void fetchComputers()
     if (taskId) fetchSessions(taskId)
-  }, [
-    computers.length,
-    taskId,
-    refreshTaskMetadata,
-    fetchSessions,
-    fetchAgents,
-    fetchProviders,
-    fetchComputers,
-  ])
+  }, [computers.length, taskId, refreshTaskMetadata, fetchSessions, fetchAgents, fetchComputers])
 
   // ─── Callback handlers (no-ops for read-only mode) ────────────────
 

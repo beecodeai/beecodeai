@@ -54,6 +54,7 @@ import { Profile } from '@/pages/profile'
 import { TaskList } from '@/pages/tasks/list'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
+import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 
@@ -91,6 +92,7 @@ beforeEach(() => {
     errorDetail: null,
   })
   useCollectionStore.setState({ collections: [], loading: false, error: null })
+  useProviderStore.setState({ providers: [], loading: false, error: null })
 })
 
 describe('Home pages consume App-owned global data', () => {
@@ -105,6 +107,38 @@ describe('Home pages consume App-owned global data', () => {
     expect(mocks.listAgents).not.toHaveBeenCalled()
     expect(mocks.listRepos).not.toHaveBeenCalled()
     expect(mocks.listCollections).not.toHaveBeenCalled()
+  })
+
+  it('counts active self-configured Providers instead of their model IDs', () => {
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 1,
+          name: 'One',
+          modelApis: ['openai.chat'],
+          models: [{ id: 'a' }, { id: 'b' }],
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 2,
+          name: 'Two',
+          modelApis: ['anthropic.messages'],
+          models: [{ id: 'c' }],
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    render(
+      <MemoryRouter>
+        <Profile />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('button', { name: '模型' })).toHaveTextContent('2')
   })
 
   it('does not reload Tasks when TaskList mounts', async () => {
