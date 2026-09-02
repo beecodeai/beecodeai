@@ -150,7 +150,21 @@ Simulator 产物位于：
 ios/App/build/Build/Products/Debug-iphonesimulator/App.app
 ```
 
-真机、TestFlight、App Store 和 Apple Silicon Mac 的 “My Mac（Designed for iPad/iPhone）”目标都需要在 Xcode 的 Signing & Capabilities 中选择有效的 Apple Development Team。签名身份、证书和 provisioning profile 不提交到仓库。选择 Team 后，在 Xcode 使用 Product → Archive 生成发布归档。
+### 免费安装到 Apple Silicon Mac
+
+在自己的 Apple Silicon Mac 上开发运行不需要购买 Apple Developer Program。使用普通 Apple Account 登录 Xcode 后，Xcode 会提供免费的 Personal Team，用于个人设备测试：
+
+1. 执行 `npm run ios:sync` 和 `npm run ios:open`。
+2. 在 Xcode → Settings → Accounts 添加自己的 Apple Account。
+3. 选择项目的 App target → Signing & Capabilities，保持 Automatically manage signing 开启，并把 Team 选择为自己的 Personal Team。
+4. 如果 Xcode 提示 Bundle Identifier 已被占用，将 `com.beecodeai.app.v6` 改成自己账号下唯一的标识；该本地签名值不应提交到仓库。
+5. 在运行目标中选择 `My Mac（Designed for iPad/iPhone）`，然后执行 Product → Run。Xcode 会为当前电脑创建开发签名、安装并启动 App。
+
+仓库不保存任何开发者的 Team ID、证书或 provisioning profile，因此其他开发者可以各自选择自己的 Personal Team。免费 Personal Team 的 provisioning profile 有效期为 7 天；到期后需要重新用 Xcode 构建和安装。它适合个人开发使用，不提供 App Store、TestFlight 或对其他用户分发能力。
+
+未登录 Apple Account 时，单纯的 ad-hoc 签名不能替代这条流程：iOS App on Mac 仍要求 provisioning profile。原始 `iphoneos/App.app` 也不能作为普通 macOS App 直接复制到 `/Applications` 后启动。
+
+付费 Apple Developer Program 只在 TestFlight、App Store 或向其他用户分发时需要。使用付费或组织账号发布时，在 Signing & Capabilities 选择相应 Apple Development Team，并通过 Product → Archive 生成发布归档。签名身份、证书和 provisioning profile 均不提交到仓库。
 
 iOS 保持与 Android/Web 相同的用户自托管 Server 合同，支持 HTTP/HTTPS 和 WS/WSS。`Info.plist` 的 ATS 与本地网络用途说明覆盖 WKWebView 和原生附件下载。
 
