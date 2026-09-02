@@ -98,6 +98,8 @@ describe('buildSystemPrompt', () => {
     expect(result).not.toContain('`propose`')
     expect(result).toContain('方向明确后，Executor 整理推荐方案')
     expect(result).toContain('TL;DR')
+    expect(result).toContain('提案必须详细周全')
+    expect(result).toContain('最小有效/KISS 约束的是方案设计，不是提案文档的内容完整度')
     expect(result).toContain('提案文档以附件交付')
     expect(result).toContain('Boss 执行 `approve-proposal` 后进入 developing')
     expect(result).toContain('此前不得进行实现性改动')
