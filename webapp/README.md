@@ -127,6 +127,55 @@ adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
 adb uninstall com.beecodeai.app.dev
 ```
 
+## iOS 打包与运行
+
+iOS 工程位于 `webapp/ios`，最低系统版本为 iOS 15。开发机需要完整 Xcode（不能只有 Command Line Tools），并先完成 Xcode License、首次启动组件和 iOS Simulator Runtime 安装。
+
+```bash
+cd webapp
+
+# 构建 Web、同步 Capacitor，并生成无签名 Simulator App
+npm run ios:build:simulator
+
+# 只同步 Web 和原生插件
+npm run ios:sync
+
+# 用 Xcode 打开工程
+npm run ios:open
+```
+
+Simulator 产物位于：
+
+```text
+ios/App/build/Build/Products/Debug-iphonesimulator/App.app
+```
+
+### 免费安装到自己的 Mac 或 iPhone
+
+在自己的 Apple Silicon Mac 或 iPhone 上开发运行不需要购买 Apple Developer Program。使用普通 Apple Account 登录 Xcode 后，Xcode 会提供免费的 Personal Team，用于个人设备测试：
+
+1. 执行 `npm run ios:sync` 和 `npm run ios:open`。
+2. 在 Xcode → Settings → Accounts 添加自己的 Apple Account。
+3. 选择项目的 App target → Signing & Capabilities，保持 Automatically manage signing 开启，并把 Team 选择为自己的 Personal Team。
+4. 如果 Xcode 提示 Bundle Identifier 已被占用，将 `com.beecodeai.app.v6` 改成自己账号下唯一的标识；该本地签名值不应提交到仓库。
+5. 在运行目标中选择 `My Mac（Designed for iPad/iPhone）`，或者通过 USB/Wi-Fi 连接并选择已启用开发者模式的 iPhone，然后执行 Product → Run。Xcode 会为所选设备创建开发签名、安装并启动 App。
+
+仓库不保存任何开发者的 Team ID、证书或 provisioning profile，因此其他开发者可以各自选择自己的 Personal Team。免费 Personal Team 的 provisioning profile 在 Mac 和 iPhone 上都只有 7 天有效期；到期后需要重新用 Xcode 构建和安装，不能作为一次安装后长期使用的分发方案。Apple 还将免费账号限制为同时注册 10 个 App ID，以及每个平台 3 台测试设备。它适合个人开发使用，不提供 App Store、TestFlight 或对其他用户分发能力。
+
+未登录 Apple Account 时，单纯的 ad-hoc 签名不能替代这条流程：iOS App on Mac 仍要求 provisioning profile。原始 `iphoneos/App.app` 也不能作为普通 macOS App 直接复制到 `/Applications` 后启动。
+
+付费 Apple Developer Program 只在 TestFlight、App Store 或向其他用户分发时需要。使用付费或组织账号发布时，在 Signing & Capabilities 选择相应 Apple Development Team，并通过 Product → Archive 生成发布归档。签名身份、证书和 provisioning profile 均不提交到仓库。
+
+iOS 保持与 Android/Web 相同的用户自托管 Server 合同，支持 HTTP/HTTPS 和 WS/WSS。`Info.plist` 的 ATS 与本地网络用途说明覆盖 WKWebView 和原生附件下载。
+
+附件下载在 iOS 使用 File Transfer 保存到 App Documents，并通过 Files 暴露：
+
+```text
+文件 → 在我的 iPhone/iPad 上 → 艺爪编程 V6
+```
+
+其他 App 使用系统文件选择器上传时可以选中这些附件。同名下载生成 `文件名 (1).ext`，不覆盖已有用户文件；Android 继续保存到公共「下载」目录。
+
 ## 真机调试
 
 前置条件：手机开启 USB 调试（设置 → 开发者选项 → USB 调试）。
@@ -204,6 +253,9 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | 同步 Android | `npx cap sync android` |
 | 构建正式包 | `cd android && ./gradlew assembleProdDebug` |
 | 构建测试包 | `cd android && ./gradlew assembleDevDebug` |
+| 同步 iOS | `npm run ios:sync` |
+| 构建 iOS Simulator App | `npm run ios:build:simulator` |
+| Xcode 打开 iOS 工程 | `npm run ios:open` |
 
 ### 本地手工验收环境
 

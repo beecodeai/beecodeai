@@ -12,6 +12,8 @@ dependencies {
     implementation project(':capacitor-community-safe-area')
     implementation project(':capacitor-app')
     implementation project(':capacitor-clipboard')
+    implementation project(':capacitor-file-transfer')
+    implementation project(':capacitor-filesystem')
     implementation project(':capacitor-inappbrowser')
     implementation project(':capacitor-network')
     implementation project(':capacitor-preferences')
