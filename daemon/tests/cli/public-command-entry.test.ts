@@ -19,4 +19,20 @@ describe('public command entry', () => {
       expect(result.requests).toEqual([])
     },
   )
+
+  it('explains when to use request-changes instead of rediscuss', async () => {
+    const result = await runCli({
+      argv: ['comment', 'create', '--help'],
+      env: {},
+      fetch: async () => {
+        throw new Error('command help must not fetch')
+      },
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('request-changes')
+    expect(result.stdout).toContain('rediscuss')
+    expect(result.stdout).toContain('方案或需求需重议')
+    expect(result.requests).toEqual([])
+  })
 })
