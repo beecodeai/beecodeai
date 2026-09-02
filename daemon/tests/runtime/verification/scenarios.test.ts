@@ -131,7 +131,9 @@ describe('runtime verification scenarios', () => {
 
     expect(waitStarted).toHaveBeenCalledOnce()
     expect(evidence.activeInputDisposition).toBe('steered-turn')
-    expect(prompt.mock.calls[0][0].text).toBe('Run sleep 30.')
+    expect(prompt.mock.calls[0][0].text).toBe(
+      'Run the command `sleep 30` and wait for it to finish.',
+    )
     expect(prompt.mock.calls[1][0].text).toBe('Remember the number 1003. Reply with 1003 only.')
     expect(prompt.mock.calls[2][0].text).toBe(
       'What number did I ask you to remember? Reply with that number plus 1 only.',
@@ -205,7 +207,9 @@ describe('runtime verification scenarios', () => {
     })
 
     expect(interrupt).toHaveBeenCalledOnce()
-    expect(prompt.mock.calls[0][0].text).toBe('Run sleep 30.')
+    expect(prompt.mock.calls[0][0].text).toBe(
+      'Run the command `sleep 30` and wait for it to finish.',
+    )
     expect(prompt.mock.calls[1][0].text).toBe('Reply briefly to confirm this session can continue.')
     expect(waitStopped).toHaveBeenCalledWith([20, 21], 100)
     expect(evidence).toEqual({

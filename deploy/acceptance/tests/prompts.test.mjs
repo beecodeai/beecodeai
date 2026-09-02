@@ -13,7 +13,7 @@ test('builds simple Runtime-neutral prompts for each product scenario', () => {
   )
   assert.equal(
     prompts.interrupt,
-    '[@12](mention://agent/12) Remember the number 1234. Run sleep 30, then reply with 1234.',
+    '[@12](mention://agent/12) Remember the number 1234. Run the command `sleep 30`, then reply with 1234.',
   )
   assert.equal(
     prompts.interruptContinue,

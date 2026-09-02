@@ -65,7 +65,7 @@ export async function runSteerActiveTurnScenario(
   await acceptedPrompt(
     options,
     {
-      text: 'Run sleep 30.',
+      text: 'Run the command `sleep 30` and wait for it to finish.',
     },
     'active turn prompt',
   )
