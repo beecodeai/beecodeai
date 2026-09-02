@@ -1,5 +1,34 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { enqueueDownload, extractFilename } from '@/plugins/file-download'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  platform: 'web',
+  registerPlugin: vi.fn(),
+  readdir: vi.fn(),
+  getUri: vi.fn(),
+  downloadFile: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}))
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { getPlatform: () => mocks.platform },
+  registerPlugin: mocks.registerPlugin,
+}))
+
+vi.mock('@capacitor/filesystem', () => ({
+  Directory: { Documents: 'DOCUMENTS' },
+  Filesystem: { readdir: mocks.readdir, getUri: mocks.getUri },
+}))
+
+vi.mock('@capacitor/file-transfer', () => ({
+  FileTransfer: { downloadFile: mocks.downloadFile },
+}))
+
+vi.mock('sonner', () => ({
+  toast: { success: mocks.toastSuccess, error: mocks.toastError },
+}))
+
+import { enqueueDownload, extractFilename, sanitizeFilename } from '@/plugins/file-download'
 
 describe('extractFilename', () => {
   it('从 ?name= 提取展示名（优先）', () => {
@@ -27,13 +56,36 @@ describe('extractFilename', () => {
   })
 })
 
-describe('enqueueDownload web fallback', () => {
+describe('sanitizeFilename', () => {
+  it('removes path traversal and invalid path-component characters', () => {
+    expect(sanitizeFilename('../folder\\bad:name\u0000.pdf')).toBe('_folder_bad_name_.pdf')
+    expect(sanitizeFilename('..')).toBe('download')
+  })
+
+  it('keeps the extension while limiting the UTF-8 path-component size', () => {
+    const result = sanitizeFilename(`${'附件'.repeat(200)}.pdf`)
+    expect(result).toMatch(/\.pdf$/)
+    expect(new TextEncoder().encode(result).length).toBeLessThanOrEqual(240)
+  })
+})
+
+describe('enqueueDownload', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.platform = 'web'
+    delete (window as unknown as { Capacitor?: unknown }).Capacitor
+    mocks.readdir.mockResolvedValue({ files: [] })
+    mocks.getUri.mockImplementation(({ path }: { path: string }) =>
+      Promise.resolve({ uri: `file:///Documents/${path}` }),
+    )
+    mocks.downloadFile.mockImplementation(({ path }: { path: string }) => Promise.resolve({ path }))
+  })
+
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
-  it('opens a canonical Attachment GET URL without adding query parameters', async () => {
-    delete (window as unknown as { Capacitor?: unknown }).Capacitor
+  it('opens a canonical Attachment GET URL on web without adding query parameters', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const url =
       'https://server.test/api/attachment/20260814/0198a123-4567-7890-abcd-ef0123456789.bin'
@@ -41,5 +93,130 @@ describe('enqueueDownload web fallback', () => {
     await enqueueDownload({ url })
 
     expect(open).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer')
+  })
+
+  it('keeps Android on the existing native DownloadManager plugin', async () => {
+    const nativeDownload = vi.fn().mockResolvedValue({ downloadId: 42, status: 'enqueued' })
+    mocks.platform = 'android'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    mocks.registerPlugin.mockReturnValue({ enqueueDownload: nativeDownload })
+
+    const result = await enqueueDownload({ url: 'http://server.test/file', filename: 'file.zip' })
+
+    expect(result).toEqual({ downloadId: 42, status: 'enqueued' })
+    expect(nativeDownload).toHaveBeenCalledWith({
+      url: 'http://server.test/file',
+      filename: 'file.zip',
+    })
+    expect(mocks.readdir).not.toHaveBeenCalled()
+  })
+
+  it('downloads iOS files to Documents and avoids case-insensitive filename collisions', async () => {
+    mocks.platform = 'ios'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    mocks.readdir.mockResolvedValue({ files: [{ name: 'REPORT.PDF' }] })
+
+    const result = await enqueueDownload({
+      url: 'http://server.test/file?download=1',
+      filename: 'report.pdf',
+    })
+
+    expect(mocks.getUri).toHaveBeenCalledWith({
+      directory: 'DOCUMENTS',
+      path: 'report (1).pdf',
+    })
+    expect(mocks.downloadFile).toHaveBeenCalledWith({
+      url: 'http://server.test/file?download=1',
+      path: 'file:///Documents/report (1).pdf',
+      progress: true,
+    })
+    expect(result).toEqual({
+      downloadId: -1,
+      status: 'success',
+      localUri: 'file:///Documents/report (1).pdf',
+    })
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      '已保存到 文件 > 在我的 iPhone/iPad 上 > 艺爪编程 V6',
+      { description: 'report (1).pdf' },
+    )
+  })
+
+  it('reserves filenames across concurrent iOS downloads', async () => {
+    mocks.platform = 'ios'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    let finishFirst: (() => void) | undefined
+    mocks.downloadFile
+      .mockImplementationOnce(
+        ({ path }: { path: string }) =>
+          new Promise((resolve) => {
+            finishFirst = () => resolve({ path })
+          }),
+      )
+      .mockImplementationOnce(({ path }: { path: string }) => Promise.resolve({ path }))
+
+    const first = enqueueDownload({ url: 'http://server.test/one', filename: 'same.zip' })
+    await vi.waitFor(() => expect(mocks.downloadFile).toHaveBeenCalledTimes(1))
+    const second = enqueueDownload({ url: 'http://server.test/two', filename: 'same.zip' })
+    await expect(second).resolves.toMatchObject({ status: 'success' })
+    finishFirst?.()
+    await expect(first).resolves.toMatchObject({ status: 'success' })
+
+    expect(mocks.getUri).toHaveBeenNthCalledWith(1, {
+      directory: 'DOCUMENTS',
+      path: 'same.zip',
+    })
+    expect(mocks.getUri).toHaveBeenNthCalledWith(2, {
+      directory: 'DOCUMENTS',
+      path: 'same (1).zip',
+    })
+  })
+
+  it('does not release another download reservation when setup fails', async () => {
+    mocks.platform = 'ios'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    let finishFirst: (() => void) | undefined
+    mocks.downloadFile.mockImplementationOnce(
+      ({ path }: { path: string }) =>
+        new Promise((resolve) => {
+          finishFirst = () => resolve({ path })
+        }),
+    )
+
+    const first = enqueueDownload({ url: 'http://server.test/one', filename: 'same.zip' })
+    await vi.waitFor(() => expect(mocks.downloadFile).toHaveBeenCalledTimes(1))
+    mocks.readdir.mockRejectedValueOnce(new Error('filesystem unavailable'))
+
+    await expect(
+      enqueueDownload({ url: 'http://server.test/two', filename: 'same.zip' }),
+    ).resolves.toMatchObject({ status: 'failed' })
+    await expect(
+      enqueueDownload({ url: 'http://server.test/three', filename: 'same.zip' }),
+    ).resolves.toMatchObject({ status: 'success' })
+    finishFirst?.()
+    await expect(first).resolves.toMatchObject({ status: 'success' })
+
+    expect(mocks.getUri).toHaveBeenLastCalledWith({
+      directory: 'DOCUMENTS',
+      path: 'same (1).zip',
+    })
+  })
+
+  it('shows an explicit iOS failure instead of falling back to a browser', async () => {
+    mocks.platform = 'ios'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const failure = new Error('network down')
+    mocks.downloadFile.mockRejectedValue(failure)
+
+    const result = await enqueueDownload({
+      url: 'http://server.test/file',
+      filename: 'file.zip',
+    })
+
+    expect(result).toEqual({ downloadId: -1, status: 'failed' })
+    expect(mocks.toastError).toHaveBeenCalledWith('下载失败', { description: 'file.zip' })
+    expect(consoleError).toHaveBeenCalledWith(failure, '[file-download] iOS download failed')
+    expect(open).not.toHaveBeenCalled()
   })
 })

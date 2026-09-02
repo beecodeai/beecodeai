@@ -1,13 +1,16 @@
 /**
- * FileDownload Capacitor plugin — Android DownloadManager bridge
+ * Cross-platform attachment download entry point.
  *
  * Provides reliable download for binary files (Office, zip, apk, etc.)
  * via Android's system DownloadManager, with notification bar progress,
  * resume support, and a saved-location message on completion.
  *
- * Web environment: falls back to window.open().
+ * - Android: native DownloadManager bridge, saved to the public Download folder.
+ * - iOS: Capacitor FileTransfer, saved to the app Documents folder exposed in Files.
+ * - Web: browser download via window.open().
  */
 
+import { toast } from 'sonner'
 import { isCapacitor } from '@/utils/platform'
 
 export interface EnqueueDownloadOptions {
@@ -31,13 +34,114 @@ export interface FileDownloadPlugin {
   enqueueDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult>
 }
 
+const IOS_DOWNLOAD_LOCATION = '文件 > 在我的 iPhone/iPad 上 > 艺爪编程 V6'
+const MAX_IOS_FILENAME_BYTES = 240
+const pendingIosFilenames = new Set<string>()
+
+function utf8Length(value: string): number {
+  return new TextEncoder().encode(value).length
+}
+
+function truncateUtf8(value: string, maxBytes: number): string {
+  let result = ''
+  for (const character of value) {
+    if (utf8Length(result + character) > maxBytes) break
+    result += character
+  }
+  return result
+}
+
+function splitFilename(filename: string): { stem: string; extension: string } {
+  const lastDot = filename.lastIndexOf('.')
+  if (lastDot <= 0) return { stem: filename, extension: '' }
+  return { stem: filename.slice(0, lastDot), extension: filename.slice(lastDot) }
+}
+
+/** Make an untrusted display name safe as one iOS Documents path component. */
+export function sanitizeFilename(filename: string | undefined): string {
+  const normalized = (filename ?? '').normalize('NFC')
+  const cleaned = Array.from(normalized, (character) => {
+    const codePoint = character.codePointAt(0) ?? 0
+    return character === '/' ||
+      character === '\\' ||
+      character === ':' ||
+      codePoint <= 31 ||
+      codePoint === 127
+      ? '_'
+      : character
+  })
+    .join('')
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+  const safeName = cleaned === '' || cleaned === '.' || cleaned === '..' ? 'download' : cleaned
+  if (utf8Length(safeName) <= MAX_IOS_FILENAME_BYTES) return safeName
+
+  const { stem, extension } = splitFilename(safeName)
+  const safeExtension =
+    utf8Length(extension) < MAX_IOS_FILENAME_BYTES / 2 ? extension : truncateUtf8(extension, 32)
+  const maxStemBytes = Math.max(1, MAX_IOS_FILENAME_BYTES - utf8Length(safeExtension))
+  return `${truncateUtf8(stem, maxStemBytes)}${safeExtension}`
+}
+
+function filenameWithCounter(filename: string, counter: number): string {
+  if (counter === 0) return filename
+  const { stem, extension } = splitFilename(filename)
+  const suffix = ` (${counter})`
+  const maxStemBytes = Math.max(
+    1,
+    MAX_IOS_FILENAME_BYTES - utf8Length(extension) - utf8Length(suffix),
+  )
+  return `${truncateUtf8(stem, maxStemBytes)}${suffix}${extension}`
+}
+
+async function enqueueIosDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult> {
+  const requestedFilename = sanitizeFilename(opts.filename ?? extractFilename(opts.url))
+  let filename = requestedFilename
+  let reservedFilename: string | undefined
+  try {
+    const [{ FileTransfer }, { Directory, Filesystem }] = await Promise.all([
+      import('@capacitor/file-transfer'),
+      import('@capacitor/filesystem'),
+    ])
+    const existing = await Filesystem.readdir({ directory: Directory.Documents, path: '' })
+    const occupiedNames = new Set(existing.files.map((file) => file.name.toLocaleLowerCase()))
+    for (const pending of pendingIosFilenames) occupiedNames.add(pending.toLocaleLowerCase())
+
+    let counter = 0
+    while (occupiedNames.has(filename.toLocaleLowerCase())) {
+      counter += 1
+      filename = filenameWithCounter(requestedFilename, counter)
+    }
+    pendingIosFilenames.add(filename)
+    reservedFilename = filename
+
+    const destination = await Filesystem.getUri({
+      directory: Directory.Documents,
+      path: filename,
+    })
+    const result = await FileTransfer.downloadFile({
+      url: opts.url,
+      path: destination.uri,
+      progress: true,
+    })
+    toast.success(`已保存到 ${IOS_DOWNLOAD_LOCATION}`, { description: filename })
+    return { downloadId: -1, status: 'success', localUri: result.path }
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause))
+    console.error(error, '[file-download] iOS download failed')
+    toast.error('下载失败', { description: filename })
+    return { downloadId: -1, status: 'failed' }
+  } finally {
+    if (reservedFilename !== undefined) pendingIosFilenames.delete(reservedFilename)
+  }
+}
+
 /**
- * Enqueue a file for download via Android DownloadManager.
- * On non-Capacitor (web) environments, falls back to window.open().
+ * Download using the canonical implementation for the current platform.
  */
 export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult> {
   if (isCapacitor()) {
-    const { registerPlugin } = await import('@capacitor/core')
+    const { Capacitor, registerPlugin } = await import('@capacitor/core')
+    if (Capacitor.getPlatform() === 'ios') return enqueueIosDownload(opts)
     const FileDownloadNative = registerPlugin<FileDownloadPlugin>('FileDownload')
     return await FileDownloadNative.enqueueDownload(opts)
   }

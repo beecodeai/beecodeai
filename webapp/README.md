@@ -127,6 +127,41 @@ adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
 adb uninstall com.beecodeai.app.dev
 ```
 
+## iOS 打包与运行
+
+iOS 工程位于 `webapp/ios`，最低系统版本为 iOS 15。开发机需要完整 Xcode（不能只有 Command Line Tools），并先完成 Xcode License、首次启动组件和 iOS Simulator Runtime 安装。
+
+```bash
+cd webapp
+
+# 构建 Web、同步 Capacitor，并生成无签名 Simulator App
+npm run ios:build:simulator
+
+# 只同步 Web 和原生插件
+npm run ios:sync
+
+# 用 Xcode 打开工程
+npm run ios:open
+```
+
+Simulator 产物位于：
+
+```text
+ios/App/build/Build/Products/Debug-iphonesimulator/App.app
+```
+
+真机、TestFlight、App Store 和 Apple Silicon Mac 的 “My Mac（Designed for iPad/iPhone）”目标都需要在 Xcode 的 Signing & Capabilities 中选择有效的 Apple Development Team。签名身份、证书和 provisioning profile 不提交到仓库。选择 Team 后，在 Xcode 使用 Product → Archive 生成发布归档。
+
+iOS 保持与 Android/Web 相同的用户自托管 Server 合同，支持 HTTP/HTTPS 和 WS/WSS。`Info.plist` 的 ATS 与本地网络用途说明覆盖 WKWebView 和原生附件下载。
+
+附件下载在 iOS 使用 File Transfer 保存到 App Documents，并通过 Files 暴露：
+
+```text
+文件 → 在我的 iPhone/iPad 上 → 艺爪编程 V6
+```
+
+其他 App 使用系统文件选择器上传时可以选中这些附件。同名下载生成 `文件名 (1).ext`，不覆盖已有用户文件；Android 继续保存到公共「下载」目录。
+
 ## 真机调试
 
 前置条件：手机开启 USB 调试（设置 → 开发者选项 → USB 调试）。
@@ -204,6 +239,9 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | 同步 Android | `npx cap sync android` |
 | 构建正式包 | `cd android && ./gradlew assembleProdDebug` |
 | 构建测试包 | `cd android && ./gradlew assembleDevDebug` |
+| 同步 iOS | `npm run ios:sync` |
+| 构建 iOS Simulator App | `npm run ios:build:simulator` |
+| Xcode 打开 iOS 工程 | `npm run ios:open` |
 
 ### 本地手工验收环境
 
