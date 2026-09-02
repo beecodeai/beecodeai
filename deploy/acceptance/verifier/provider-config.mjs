@@ -90,6 +90,19 @@ function buildProviderConfig(values, runtimeType) {
   return {
     profile,
     name: `Runtime test ${runtimeType} provider`,
+    apiKey: values[definition.source[0]],
+    ...(profile === 'anthropic'
+      ? { anthropicUrl: values.ACCEPTANCE_ANTHROPIC_BASE_URL }
+      : profile === 'openai' || profile === 'openaiResponses'
+        ? { openaiUrl: values[profile === 'openai' ? 'ACCEPTANCE_OPENAI_BASE_URL' : 'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL'] }
+        : {}),
+    modelId: values[definition.source[2]],
+    modelApi:
+      profile === 'anthropic'
+        ? 'anthropic.messages'
+        : profile === 'openaiResponses'
+          ? 'openai.responses'
+          : 'openai.chat',
     env: definition.build(values),
   }
 }
@@ -111,6 +124,8 @@ export async function generateRuntimeProviderConfigs({ envFile, outputDir }) {
     const config = {
       label: `acceptance-${runtimeType}`,
       model: provider.env[definition.modelKey],
+      modelId: provider.modelId,
+      modelApi: provider.modelApi,
       ...(runtimesRequiringModelProviderId.has(runtimeType)
         ? { modelProviderId: acceptanceModelProviderId }
         : {}),

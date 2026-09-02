@@ -56,13 +56,19 @@ export async function seedManualAcceptance({
 }) {
   const provider = await client.createProvider({
     name: '人工验收 Provider (claude)',
-    env: providerConfig.env,
+    apiKey: providerConfig.apiKey,
+    anthropicUrl: providerConfig.anthropicUrl,
+    openaiUrl: providerConfig.openaiUrl,
+    isSupportResponsesApi: providerConfig.modelApi === 'openai.responses',
+    models: [{ id: providerConfig.modelId }],
   })
   const executor = await client.createAgent({
     name: '验收执行者',
     computerId,
     runtimeType: 'claude',
     providerId: provider.id,
+    modelId: providerConfig.modelId,
+    modelApi: providerConfig.modelApi,
   })
   const reviewer = await client.createAgent({
     name: '验收审查者',

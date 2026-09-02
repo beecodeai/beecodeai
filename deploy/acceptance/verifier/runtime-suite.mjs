@@ -58,7 +58,11 @@ async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType,
   const suffix = `${Date.now()}-${generateValidationNumber()}`
   const provider = await client.createProvider({
     name: `Runtime test provider ${suffix}`,
-    env: providerConfig.env,
+    apiKey: providerConfig.apiKey,
+    anthropicUrl: providerConfig.anthropicUrl,
+    openaiUrl: providerConfig.openaiUrl,
+    isSupportResponsesApi: providerConfig.modelApi === 'openai.responses',
+    models: [{ id: providerConfig.modelId }],
   })
   if (!Number.isSafeInteger(provider.id)) throw new Error('Provider has no canonical id')
   const agent = await client.createAgent({
@@ -66,6 +70,8 @@ async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType,
     computerId,
     runtimeType,
     providerId: provider.id,
+    modelId: providerConfig.modelId,
+    modelApi: providerConfig.modelApi,
   })
   if (!Number.isSafeInteger(agent.id)) throw new Error('Agent has no canonical id')
   const repo = await client.createRepo({

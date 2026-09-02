@@ -34,6 +34,10 @@ ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
   assert.deepEqual(await loadProviderConfig(envFile, 'codex'), {
     profile: 'openaiResponses',
     name: 'Runtime test codex provider',
+    apiKey: 'response-secret',
+    openaiUrl: 'https://response.invalid',
+    modelId: 'response-model',
+    modelApi: 'openai.responses',
     env: {
       OPENAI_API_KEY: 'response-secret',
       OPENAI_BASE_URL: 'https://response.invalid',
@@ -83,6 +87,8 @@ ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
   assert.deepEqual(JSON.parse(await readFile(paths.codex, 'utf8')), {
     label: 'acceptance-codex',
     model: 'response-model',
+    modelId: 'response-model',
+    modelApi: 'openai.responses',
     modelProviderId: 1,
     env: {
       OPENAI_API_KEY: 'response-secret',
@@ -93,6 +99,8 @@ ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
   assert.deepEqual(JSON.parse(await readFile(paths.opencode, 'utf8')), {
     label: 'acceptance-opencode',
     model: 'openai-model',
+    modelId: 'openai-model',
+    modelApi: 'openai.chat',
     modelProviderId: 1,
     env: {
       OPENAI_API_KEY: 'openai-secret',
