@@ -330,7 +330,10 @@ describe('runtime verification scenarios', () => {
     expect(resumedPrompt.mock.calls[0][0].text).toBe(
       'What number did I ask you to remember? Reply with that number plus 1 only.',
     )
-    expect(openSessionAttempt.mock.calls[0][1]).toBe('runtime-history-0')
+    expect(openSessionAttempt.mock.calls[0][1]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    )
+    expect(openSessionAttempt.mock.calls[0][1]).not.toBe('runtime-history-9')
     expect(evidence.valid).toEqual({
       sessionId: 11,
       runtimeSessionId: 'runtime-history-9',

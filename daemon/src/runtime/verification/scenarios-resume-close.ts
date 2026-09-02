@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { RuntimeWorkerResumeInvalidError } from '../worker/worker-protocol'
 import type {
   RuntimeVerificationCaseWorkspace,
@@ -187,7 +188,10 @@ export async function runCloseScenario(options: {
 }
 
 function mutateRuntimeSessionId(runtimeSessionId: string): string {
-  const last = runtimeSessionId.at(-1)
-  if (!last) throw new Error('Runtime session id is empty')
-  return `${runtimeSessionId.slice(0, -1)}${last === '0' ? '1' : '0'}`
+  if (!runtimeSessionId) throw new Error('Runtime session id is empty')
+  const hex = createHash('sha256')
+    .update(`beecodeai-invalid-resume:${runtimeSessionId}`)
+    .digest('hex')
+    .slice(0, 32)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
