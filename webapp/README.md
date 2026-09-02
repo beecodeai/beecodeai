@@ -150,17 +150,17 @@ Simulator 产物位于：
 ios/App/build/Build/Products/Debug-iphonesimulator/App.app
 ```
 
-### 免费安装到 Apple Silicon Mac
+### 免费安装到自己的 Mac 或 iPhone
 
-在自己的 Apple Silicon Mac 上开发运行不需要购买 Apple Developer Program。使用普通 Apple Account 登录 Xcode 后，Xcode 会提供免费的 Personal Team，用于个人设备测试：
+在自己的 Apple Silicon Mac 或 iPhone 上开发运行不需要购买 Apple Developer Program。使用普通 Apple Account 登录 Xcode 后，Xcode 会提供免费的 Personal Team，用于个人设备测试：
 
 1. 执行 `npm run ios:sync` 和 `npm run ios:open`。
 2. 在 Xcode → Settings → Accounts 添加自己的 Apple Account。
 3. 选择项目的 App target → Signing & Capabilities，保持 Automatically manage signing 开启，并把 Team 选择为自己的 Personal Team。
 4. 如果 Xcode 提示 Bundle Identifier 已被占用，将 `com.beecodeai.app.v6` 改成自己账号下唯一的标识；该本地签名值不应提交到仓库。
-5. 在运行目标中选择 `My Mac（Designed for iPad/iPhone）`，然后执行 Product → Run。Xcode 会为当前电脑创建开发签名、安装并启动 App。
+5. 在运行目标中选择 `My Mac（Designed for iPad/iPhone）`，或者通过 USB/Wi-Fi 连接并选择已启用开发者模式的 iPhone，然后执行 Product → Run。Xcode 会为所选设备创建开发签名、安装并启动 App。
 
-仓库不保存任何开发者的 Team ID、证书或 provisioning profile，因此其他开发者可以各自选择自己的 Personal Team。免费 Personal Team 的 provisioning profile 有效期为 7 天；到期后需要重新用 Xcode 构建和安装。它适合个人开发使用，不提供 App Store、TestFlight 或对其他用户分发能力。
+仓库不保存任何开发者的 Team ID、证书或 provisioning profile，因此其他开发者可以各自选择自己的 Personal Team。免费 Personal Team 的 provisioning profile 在 Mac 和 iPhone 上都只有 7 天有效期；到期后需要重新用 Xcode 构建和安装，不能作为一次安装后长期使用的分发方案。Apple 还将免费账号限制为同时注册 10 个 App ID，以及每个平台 3 台测试设备。它适合个人开发使用，不提供 App Store、TestFlight 或对其他用户分发能力。
 
 未登录 Apple Account 时，单纯的 ad-hoc 签名不能替代这条流程：iOS App on Mac 仍要求 provisioning profile。原始 `iphoneos/App.app` 也不能作为普通 macOS App 直接复制到 `/Applications` 后启动。
 
