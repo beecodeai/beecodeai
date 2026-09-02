@@ -51,6 +51,15 @@ const profileFields = Object.freeze({
       OPENAI_MODEL: values.ACCEPTANCE_OPENAI_RESPONSE_MODEL,
     }),
   },
+  deepseek: {
+    source: ['dskey', 'dsurl', 'dsmodel'],
+    modelKey: 'OPENAI_MODEL',
+    build: (values) => ({
+      OPENAI_API_KEY: values.dskey,
+      OPENAI_BASE_URL: openAiBaseUrl(values.dsurl),
+      OPENAI_MODEL: values.dsmodel,
+    }),
+  },
 })
 
 const claudeFields = Object.freeze({
@@ -120,6 +129,8 @@ function buildProviderConfig(values, runtimeType) {
         ? { anthropicUrl: values[definition.source[1]] }
       : profile === 'openai' || profile === 'openaiResponses'
         ? { openaiUrl: values[profile === 'openai' ? 'ACCEPTANCE_OPENAI_BASE_URL' : 'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL'] }
+        : profile === 'deepseek'
+          ? { openaiUrl: openAiBaseUrl(values.dsurl) }
         : {}),
     modelId: values[definition.source[2]],
     modelApi:

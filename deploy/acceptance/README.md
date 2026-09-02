@@ -19,8 +19,9 @@ beecodeai daemon verify-runtime \
   --provider-config /secure/runtime-provider-configs/codex.json
 ```
 
-生成器自动为 Codex、OpenCode 和 MiMo 写入固定的非敏感验收 `modelProviderId`；密钥值只写入
-0600 配置文件，不输出到日志。
+生成器自动为 Codex、OpenCode 和 MiMo 写入固定的非敏感验收 `modelProviderId`；MiMo 使用
+env 模板中的 `dsurl`、`dskey`、`dsmodel` DeepSeek 配置，其他 Runtime 使用各自的标准
+Anthropic/OpenAI 配置。密钥值只写入 0600 配置文件，不输出到日志。
 
 ## 本地源码模式
 

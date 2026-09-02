@@ -143,7 +143,18 @@ dsmodel=deepseek-model
       OPENAI_MODEL: 'openai-model',
     },
   })
-  assert.equal(JSON.parse(await readFile(paths.mimocode, 'utf8')).modelProviderId, 1)
+  assert.deepEqual(JSON.parse(await readFile(paths.mimocode, 'utf8')), {
+    label: 'acceptance-mimocode',
+    model: 'deepseek-model',
+    modelId: 'deepseek-model',
+    modelApi: 'openai.chat',
+    modelProviderId: 1,
+    env: {
+      OPENAI_API_KEY: 'deepseek-secret',
+      OPENAI_BASE_URL: 'https://deepseek.invalid',
+      OPENAI_MODEL: 'deepseek-model',
+    },
+  })
   assert.equal(JSON.parse(await readFile(paths.pi, 'utf8')).modelProviderId, undefined)
   assert.equal((await stat(outputDir)).mode & 0o077, 0)
   assert.equal((await stat(paths.mimocode)).mode & 0o077, 0)
