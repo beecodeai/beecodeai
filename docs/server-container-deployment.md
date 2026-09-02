@@ -39,7 +39,7 @@ docker build \
 
 ## 部署
 
-Model Provider 迁移必须在停机窗口由运维先执行 `deploy/model-provider-migration.sql`，再启动新版 Server。该 SQL 复用 `server/drizzle/0014_model-provider-config.sql` 并登记 Drizzle 台账；不要让新版 Server 首次启动承担生产迁移。运维使用受保护的数据库连接环境执行 `psql --single-transaction --file deploy/model-provider-migration.sql`，不把连接串或密钥写入命令、日志或评论。
+Model Provider 迁移必须在停机窗口由运维先执行 `deploy/model-provider-migration.sql`，再启动新版 Server。该 SQL 复用 `server/drizzle/0014_model-provider-config.sql` 并登记 Drizzle 台账；不要让新版 Server 首次启动承担生产迁移。运维使用受保护的数据库连接环境执行 `psql --file deploy/model-provider-migration.sql`（SQL 文件自带事务），不把连接串或密钥写入命令、日志或评论。
 
 准备只含 Server 运行配置的 env 文件，其中必须提供外部 PostgreSQL 17 和 Meilisearch 连接信息：
 
