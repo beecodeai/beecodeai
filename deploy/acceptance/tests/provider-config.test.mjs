@@ -111,8 +111,6 @@ dsmodel=deepseek-model
   assert.deepEqual(JSON.parse(await readFile(paths.codex, 'utf8')), {
     label: 'acceptance-codex',
     model: 'response-model',
-    modelId: 'response-model',
-    modelApi: 'openai.responses',
     modelProviderId: 1,
     env: {
       OPENAI_API_KEY: 'response-secret',
@@ -123,8 +121,6 @@ dsmodel=deepseek-model
   assert.deepEqual(JSON.parse(await readFile(paths.opencode, 'utf8')), {
     label: 'acceptance-opencode',
     model: 'openai-model',
-    modelId: 'openai-model',
-    modelApi: 'openai.chat',
     modelProviderId: 1,
     env: {
       OPENAI_API_KEY: 'openai-secret',
@@ -135,8 +131,6 @@ dsmodel=deepseek-model
   assert.deepEqual(JSON.parse(await readFile(paths.codebuddy, 'utf8')), {
     label: 'acceptance-codebuddy',
     model: 'openai-model',
-    modelId: 'openai-model',
-    modelApi: 'openai.chat',
     env: {
       OPENAI_API_KEY: 'openai-secret',
       OPENAI_BASE_URL: 'https://openai.invalid',
@@ -146,8 +140,6 @@ dsmodel=deepseek-model
   assert.deepEqual(JSON.parse(await readFile(paths.mimocode, 'utf8')), {
     label: 'acceptance-mimocode',
     model: 'deepseek-model',
-    modelId: 'deepseek-model',
-    modelApi: 'openai.chat',
     modelProviderId: 1,
     env: {
       OPENAI_API_KEY: 'deepseek-secret',
