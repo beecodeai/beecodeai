@@ -10,6 +10,7 @@ import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 
 import { Button, FormField, Input, Textarea } from '@/components/ui'
+import { formatModelApi } from '@/lib/model-api-labels'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
@@ -31,7 +32,7 @@ export function AgentDetail() {
   const { agents, copyAgent, updateAgent, removeAgent, fetchAgents } = useAgentStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
-  const { providers, fetchProviders } = useProviderStore()
+  const providers = useProviderStore((state) => state.providers)
   const itemsByComputerId = useRuntimeInfoStore((state) => state.itemsByComputerId)
   const loadingByComputerId = useRuntimeInfoStore((state) => state.loadingByComputerId)
   const errorByComputerId = useRuntimeInfoStore((state) => state.errorByComputerId)
@@ -91,7 +92,6 @@ export function AgentDetail() {
   useEffect(() => {
     fetchAgents()
     if (computers.length === 0) void fetchComputers()
-    if (providers.length === 0) fetchProviders()
     if (pools.length === 0) void fetchPools()
     if (agent?.computerId) void fetchRuntimeInfos(agent.computerId)
   }, [
@@ -99,10 +99,8 @@ export function AgentDetail() {
     computers.length,
     fetchAgents,
     fetchComputers,
-    fetchProviders,
     fetchPools,
     fetchRuntimeInfos,
-    providers.length,
     pools.length,
   ])
 
@@ -188,19 +186,33 @@ export function AgentDetail() {
 
   async function handleSave() {
     if (!agent) return
+    if (
+      modelSelectionChanged &&
+      modelValue.type === 'provider' &&
+      (modelValue.providerId === null || modelValue.modelId === null || modelApi === null)
+    ) {
+      setError('请选择可用的自配模型和接口协议')
+      return
+    }
     setSaving(true)
     setError('')
     try {
       const orderValue = order.trim() ? Number(order) : null
       await updateAgent(agent.id, {
-        name: name.trim(),
-        description,
-        providerId: modelValue.type === 'provider' ? modelValue.providerId : null,
-        builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
-        modelId: modelValue.type === 'provider' ? modelValue.modelId : null,
-        modelApi: modelValue.type === 'provider' ? modelApi : null,
-        reasoningEffort,
-        order: orderValue,
+        ...(name.trim() !== agent.name ? { name: name.trim() } : {}),
+        ...(description !== agent.description ? { description } : {}),
+        ...(order !== (agent.order != null ? String(agent.order) : '')
+          ? { order: orderValue }
+          : {}),
+        ...(modelSelectionChanged
+          ? {
+              providerId: modelValue.type === 'provider' ? modelValue.providerId : null,
+              builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
+              modelId: modelValue.type === 'provider' ? modelValue.modelId : null,
+              modelApi: modelValue.type === 'provider' ? modelApi : null,
+              reasoningEffort,
+            }
+          : {}),
       })
       toast.success('保存成功')
       navigate(-1)
@@ -262,6 +274,16 @@ export function AgentDetail() {
     modelApi !== agent.modelApi ||
     reasoningEffort !== agent.reasoningEffort ||
     order !== (agent.order != null ? String(agent.order) : '')
+  const modelSelectionChanged =
+    providerId !== agent.providerId ||
+    builtinModel !== (agent.builtinModel ?? '') ||
+    modelId !== agent.modelId ||
+    modelApi !== agent.modelApi ||
+    reasoningEffort !== agent.reasoningEffort
+  const canSave =
+    !modelSelectionChanged ||
+    modelValue.type === 'builtin' ||
+    (modelValue.providerId !== null && modelValue.modelId !== null && modelApi !== null)
 
   const runtimeMetadataReady = runtimeInfos !== undefined && !runtimeLoading && !runtimeError
   const canTest =
@@ -408,27 +430,24 @@ export function AgentDetail() {
             />
           </FormField>
           <FormField label="接口协议" required>
-            <button
-              type="button"
-              className="flex w-full items-center justify-between py-2.5 text-sm"
-              disabled={modelValue.type === 'builtin' || availableModelApis.length <= 1}
-              onClick={() => setModelApiPickerOpen(true)}
-            >
-              <span>
+            {modelValue.type === 'builtin' || availableModelApis.length <= 1 ? (
+              <div className="py-2.5 text-sm">
                 {modelValue.type === 'builtin'
                   ? 'Runtime 内置'
-                  : modelApi
-                    ? (
-                        {
-                          'anthropic.messages': 'Anthropic Messages',
-                          'openai.chat': 'OpenAI 兼容',
-                          'openai.responses': 'OpenAI Responses',
-                        } as const
-                      )[modelApi]
-                    : '选择接口协议'}
-              </span>
-              <span aria-hidden="true">›</span>
-            </button>
+                  : availableModelApis[0]
+                    ? formatModelApi(availableModelApis[0])
+                    : '无兼容接口协议'}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="flex w-full items-center justify-between py-2.5 text-sm"
+                onClick={() => setModelApiPickerOpen(true)}
+              >
+                <span>{modelApi ? formatModelApi(modelApi) : '选择接口协议'}</span>
+                <span aria-hidden="true">›</span>
+              </button>
+            )}
           </FormField>
           <FormField label="推理强度">
             <button
@@ -482,13 +501,7 @@ export function AgentDetail() {
         title="选择接口协议"
         items={availableModelApis.map((api) => ({
           id: api,
-          label: (
-            {
-              'anthropic.messages': 'Anthropic Messages',
-              'openai.chat': 'OpenAI 兼容',
-              'openai.responses': 'OpenAI Responses',
-            } as const
-          )[api],
+          label: formatModelApi(api),
         }))}
         selectedId={modelApi}
         onSelect={(item) => {
@@ -552,7 +565,7 @@ export function AgentDetail() {
         saving={saving}
         deleting={deleting}
         testing={testing}
-        hasChanges={hasChanges}
+        hasChanges={hasChanges && canSave}
         canTest={canTest}
         onSave={handleSave}
         onTest={handleTest}

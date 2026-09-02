@@ -15,7 +15,7 @@ import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 export function AgentsList() {
   const navigate = useNavigate()
   const { agents, loading, error, fetchAgents } = useAgentStore()
-  const { providers, fetchProviders } = useProviderStore()
+  const providers = useProviderStore((state) => state.providers)
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const itemsByComputerId = useRuntimeInfoStore((state) => state.itemsByComputerId)
@@ -27,8 +27,7 @@ export function AgentsList() {
   useEffect(() => {
     fetchAgents()
     if (computers.length === 0) void fetchComputers()
-    if (providers.length === 0) fetchProviders()
-  }, [computers.length, fetchAgents, fetchComputers, providers.length, fetchProviders])
+  }, [computers.length, fetchAgents, fetchComputers])
 
   useEffect(() => {
     for (const computerId of computerIds) void fetchRuntimeInfos(computerId)

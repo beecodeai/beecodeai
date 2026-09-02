@@ -40,13 +40,11 @@ function RadioIndicator({ checked }: { checked: boolean }) {
 
 function OptionRow({
   selected,
-  title,
-  subtitle,
+  label,
   onClick,
 }: {
   selected: boolean
-  title: string
-  subtitle?: string
+  label: string
   onClick: () => void
 }) {
   return (
@@ -60,14 +58,7 @@ function OptionRow({
     >
       <div className="flex min-h-[56px] items-center gap-3 border-b border-border py-3">
         <RadioIndicator checked={selected} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[17px] text-foreground">{title}</div>
-          {subtitle && (
-            <div className="mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground">
-              {subtitle}
-            </div>
-          )}
-        </div>
+        <div className="min-w-0 flex-1 truncate text-[17px] text-foreground">{label}</div>
         {selected && (
           <span className="ml-2 shrink-0 text-[13px] font-medium text-primary">已选</span>
         )}
@@ -96,9 +87,11 @@ export function ModelSelectField({
   const displayText =
     value.type === 'builtin'
       ? (builtin?.displayName ?? (value.builtinModel || '默认'))
-      : provider
-        ? `${provider.name} · ${value.modelId ?? '默认'}`
-        : ''
+      : provider && value.modelId && provider.models.some((model) => model.id === value.modelId)
+        ? `${provider.name} · ${value.modelId}`
+        : value.providerId
+          ? `自配模型配置不可用 · Provider #${value.providerId} · ${value.modelId ?? '未指定模型 ID'}`
+          : ''
 
   return (
     <>
@@ -123,7 +116,7 @@ export function ModelSelectField({
         ) : displayText ? (
           <>
             <Badge className="shrink-0 px-2 py-0.5 text-[11px] font-medium">
-              {value.type === 'builtin' ? '内置' : '供应商'}
+              {value.type === 'builtin' ? '内置' : '自配'}
             </Badge>
             <span className="min-w-0 flex-1 truncate text-left">{displayText}</span>
           </>
@@ -152,7 +145,7 @@ export function ModelSelectField({
                     : 'text-muted-foreground',
                 )}
               >
-                供应商
+                自配模型
               </button>
               <button
                 type="button"
@@ -173,7 +166,7 @@ export function ModelSelectField({
               providers.length === 0 ? (
                 <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
                   <Plus size={24} className="mb-3 text-muted-foreground" />
-                  <p className="text-[15px] text-muted-foreground">暂无兼容的模型供应商</p>
+                  <p className="text-[15px] text-muted-foreground">暂无兼容的自配模型</p>
                   <Button
                     variant="outline"
                     size="sm"
@@ -188,21 +181,20 @@ export function ModelSelectField({
                 </div>
               ) : (
                 providers.flatMap((provider) =>
-                  [null, ...provider.models.map((model) => model.id)].map((modelId) => (
+                  provider.models.map((model) => (
                     <OptionRow
-                      key={`${provider.id}:${modelId ?? ''}`}
+                      key={`${provider.id}:${model.id}`}
                       selected={
                         value.type === 'provider' &&
                         value.providerId === provider.id &&
-                        value.modelId === modelId
+                        value.modelId === model.id
                       }
-                      title={modelId ?? '默认'}
-                      subtitle={provider.name}
+                      label={`${provider.name} · ${model.id}`}
                       onClick={() => {
                         onChange({
                           type: 'provider',
                           providerId: provider.id,
-                          modelId,
+                          modelId: model.id,
                           builtinModel: '',
                         })
                         setOpen(false)
@@ -216,8 +208,7 @@ export function ModelSelectField({
                 <OptionRow
                   key={item.value}
                   selected={value.type === 'builtin' && value.builtinModel === item.value}
-                  title={item.displayName}
-                  subtitle={item.description || undefined}
+                  label={item.displayName}
                   onClick={() => {
                     onChange({
                       type: 'builtin',

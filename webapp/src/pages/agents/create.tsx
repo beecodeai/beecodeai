@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input } from '@/components/ui'
+import { formatModelApi } from '@/lib/model-api-labels'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
@@ -30,7 +31,7 @@ export function AgentCreate() {
   const navigate = useNavigate()
   const addAgent = useAgentStore((s) => s.addAgent)
   const agents = useAgentStore((s) => s.agents)
-  const { providers, fetchProviders } = useProviderStore()
+  const providers = useProviderStore((state) => state.providers)
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
@@ -70,11 +71,8 @@ export function AgentCreate() {
 
   useEffect(() => {
     if (computers.length === 0) void fetchComputers()
-    if (providers.length === 0) {
-      fetchProviders()
-    }
     if (pools.length === 0) void fetchPools()
-  }, [computers.length, fetchComputers, fetchPools, pools.length, providers.length, fetchProviders])
+  }, [computers.length, fetchComputers, fetchPools, pools.length])
 
   const fetchRuntimeInfo = useCallback(async (targetComputerId: number) => {
     const generation = ++runtimeRequestGeneration.current
@@ -181,7 +179,11 @@ export function AgentCreate() {
 
   async function handleSave() {
     if (!normalizedName || nameDuplicate || computerId === null) return
-    if (modelValue.type === 'provider' && modelValue.providerId === null) return
+    if (
+      modelValue.type === 'provider' &&
+      (modelValue.providerId === null || modelValue.modelId === null || modelApi === null)
+    )
+      return
     setSaving(true)
     try {
       const agent = await addAgent({
@@ -211,7 +213,9 @@ export function AgentCreate() {
     normalizedName.length > 0 &&
     !nameDuplicate &&
     !!runtimeType &&
-    (modelValue.type === 'provider' ? modelValue.providerId !== null && modelApi !== null : true) &&
+    (modelValue.type === 'provider'
+      ? modelValue.providerId !== null && modelValue.modelId !== null && modelApi !== null
+      : true) &&
     !saving
 
   return (
@@ -289,27 +293,24 @@ export function AgentCreate() {
             />
           </FormField>
           <FormField label="接口协议" required>
-            <button
-              type="button"
-              className="flex w-full items-center justify-between py-2.5 text-sm"
-              disabled={modelValue.type === 'builtin' || availableModelApis.length <= 1}
-              onClick={() => setShowModelApiPicker(true)}
-            >
-              <span>
+            {modelValue.type === 'builtin' || availableModelApis.length <= 1 ? (
+              <div className="py-2.5 text-sm">
                 {modelValue.type === 'builtin'
                   ? 'Runtime 内置'
-                  : modelApi
-                    ? (
-                        {
-                          'anthropic.messages': 'Anthropic Messages',
-                          'openai.chat': 'OpenAI 兼容',
-                          'openai.responses': 'OpenAI Responses',
-                        } as const
-                      )[modelApi]
-                    : '选择接口协议'}
-              </span>
-              <span aria-hidden="true">›</span>
-            </button>
+                  : availableModelApis[0]
+                    ? formatModelApi(availableModelApis[0])
+                    : '无兼容接口协议'}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="flex w-full items-center justify-between py-2.5 text-sm"
+                onClick={() => setShowModelApiPicker(true)}
+              >
+                <span>{modelApi ? formatModelApi(modelApi) : '选择接口协议'}</span>
+                <span aria-hidden="true">›</span>
+              </button>
+            )}
           </FormField>
           <FormField label="推理强度">
             <button
@@ -343,13 +344,7 @@ export function AgentCreate() {
         title="选择接口协议"
         items={availableModelApis.map((api) => ({
           id: api,
-          label: (
-            {
-              'anthropic.messages': 'Anthropic Messages',
-              'openai.chat': 'OpenAI 兼容',
-              'openai.responses': 'OpenAI Responses',
-            } as const
-          )[api],
+          label: formatModelApi(api),
         }))}
         selectedId={modelApi}
         onSelect={(item) => {

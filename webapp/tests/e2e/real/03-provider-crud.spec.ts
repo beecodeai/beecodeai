@@ -17,6 +17,7 @@ interface ProviderDetailRow extends ProviderListRow {
   anthropicUrl: string | null
   openaiUrl: string | null
   isSupportResponsesApi: boolean
+  apiKey: string
   hasApiKey: boolean
 }
 
@@ -102,6 +103,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    apiKey,
     hasApiKey: true,
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),
@@ -120,8 +122,16 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    apiKey,
     hasApiKey: true,
   })
+
+  const keyInput = page.getByLabel('API Key')
+  await expect(keyInput).toHaveAttribute('type', 'password')
+  await expect(keyInput).toHaveValue(apiKey)
+  await page.getByRole('button', { name: '显示API Key' }).click()
+  await expect(keyInput).toHaveAttribute('type', 'text')
+  await page.getByRole('button', { name: '隐藏API Key' }).click()
 
   const createdListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
@@ -159,7 +169,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     name: '模型',
     exact: true,
   })
-  await expect(profileModelsButton.getByText('2', { exact: true })).toBeVisible()
+  await expect(profileModelsButton.getByText('1', { exact: true })).toBeVisible()
 
   const agentSelectorListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
@@ -178,6 +188,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   expect(updateResponse.request().postDataJSON()).toEqual({
     id,
     name,
+    apiKey,
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
@@ -197,6 +208,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    apiKey,
     hasApiKey: true,
   })
 
@@ -221,7 +233,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
 
   await page.getByRole('button', { name: `打开模型 ${name}`, exact: true }).click()
-  await page.getByRole('button', { name: '删除模型供应商' }).click()
+  await page.getByRole('button', { name: '删除自配模型' }).click()
   const deleteResponse = await captureMutation(page, 'modelProvider/delete', async () => {
     await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
   })

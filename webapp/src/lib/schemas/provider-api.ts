@@ -18,6 +18,7 @@ export interface ProviderDetailResponse extends ProviderResponse {
   anthropicUrl: string | null
   openaiUrl: string | null
   isSupportResponsesApi: boolean
+  apiKey: string
   hasApiKey: boolean
 }
 

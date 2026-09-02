@@ -11,6 +11,7 @@ interface PasswordInputProps {
   error?: string
   disabled?: boolean
   className?: string
+  required?: boolean
 }
 
 export function PasswordInput({
@@ -22,14 +23,16 @@ export function PasswordInput({
   error,
   disabled,
   className,
+  required,
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false)
   return (
     <div className={className}>
-      <label className="block text-sm font-medium" htmlFor={id}>
+      <label className="mb-2 block text-xs text-muted-foreground" htmlFor={id}>
         {label}
+        {required && <span className="ml-0.5 text-destructive">*</span>}
       </label>
-      <div className="relative mt-2">
+      <div className="relative">
         <Input
           id={id}
           className="pr-12"

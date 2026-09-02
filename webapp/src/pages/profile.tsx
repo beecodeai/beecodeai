@@ -40,10 +40,7 @@ export function Profile() {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [serverUrl] = useState(() => getServerUrl())
 
-  const modelCount = providers.reduce(
-    (count, provider) => count + Math.max(provider.models.length, 1),
-    0,
-  )
+  const modelCount = providers.length
 
   useEffect(() => {
     const unsub = onStatus((status: ConnectionStatus) => {

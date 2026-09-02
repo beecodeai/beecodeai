@@ -50,6 +50,7 @@ async function expectAgentResponse(
     computerId: number
     name: string
     providerId: number
+    modelId: string
     description: string
     order: number | null
   },
@@ -59,7 +60,7 @@ async function expectAgentResponse(
   expect(body).toEqual({
     ...expected,
     builtinModel: '',
-    modelId: null,
+    modelId: expected.modelId,
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
     memoryPoolId: expect.any(Number),
@@ -141,7 +142,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     computerId: computer.id,
     providerId,
     builtinModel: '',
-    modelId: null,
+    modelId: providerConfig.modelId,
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
     description: initialDescription,
@@ -155,6 +156,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     computerId: computer.id,
     name,
     providerId,
+    modelId: providerConfig.modelId,
     description: initialDescription,
     order: null,
   })
@@ -177,6 +179,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     computerId: computer.id,
     name,
     providerId,
+    modelId: providerConfig.modelId,
     description: initialDescription,
     order: null,
   })
@@ -188,20 +191,14 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   })
   expect(updateResponse.request().postDataJSON()).toEqual({
     id,
-    name,
-    providerId,
-    builtinModel: '',
-    modelId: null,
-    modelApi: 'anthropic.messages',
-    reasoningEffort: null,
     description: updatedDescription,
-    order: null,
   })
   const updateBody = await expectAgentResponse(updateResponse, {
     id,
     computerId: computer.id,
     name,
     providerId,
+    modelId: providerConfig.modelId,
     description: updatedDescription,
     order: null,
   })
@@ -223,6 +220,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     computerId: computer.id,
     name,
     providerId,
+    modelId: providerConfig.modelId,
     description: updatedDescription,
     order: null,
   })

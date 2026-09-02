@@ -82,7 +82,7 @@ export function registerModelProviderCommands(
     .option('--anthropic-url <url>', 'Anthropic 兼容 API 地址')
     .option('--openai-url <url>', 'OpenAI 兼容 API 地址')
     .option('--support-responses-api', '支持 OpenAI Responses API')
-    .option('--models <json>', '模型 ID 的 JSON 字符串数组', '[]')
+    .requiredOption('--models <json>', '模型 ID 的 JSON 字符串数组')
     .option('--order <n>', '排序序号')
     .action(
       withErrorHandling(
