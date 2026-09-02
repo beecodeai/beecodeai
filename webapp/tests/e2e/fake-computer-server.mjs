@@ -1433,7 +1433,7 @@ const server = http
     }
     if (req.url === '/api/codebuddy/authStart') {
       return send(res, 200, {
-        attemptId: '33333333-3333-4333-8333-333333333333',
+        attemptId: params.attemptId,
         authUrl: `http://${req.headers.host}/__test/codebuddy-login`,
         expiresAt: Date.now() + 300_000,
       })

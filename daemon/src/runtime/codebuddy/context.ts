@@ -13,6 +13,7 @@ const CODEBUDDY_IDENTITY_KEYS = [
   'ACC_PRODUCT_CONFIG_PATH',
   'CODEBUDDY_INTERNET_ENVIRONMENT',
   'CODEBUDDY_INTERNET_ENVIROMENT',
+  'CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT',
   'ENV_PRODUCT_CLI_ACCOUNT_TYPE',
 ] as const
 
@@ -35,7 +36,10 @@ export async function resolveCodeBuddyIdentity(
   const environment = stripCodeBuddyProviderEnv({
     ...(await (options.getEnvironment ?? getLoginEnvironment)(cwd)),
   })
-  const product = await resolveExternalProduct('codebuddy', { cwd, resolvedEnv: environment })
+  const product = await resolveExternalProduct('codebuddy', {
+    cwd,
+    resolvedEnv: environment,
+  })
   if (!product) return undefined
   return {
     executable: product.executable,

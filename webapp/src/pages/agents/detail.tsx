@@ -1,5 +1,5 @@
 import { Brain, Copy } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { AgentDetailActions } from '@/components/agents/agent-detail-actions'
@@ -72,7 +72,12 @@ export function AgentDetail() {
 
   const [modelValue, setModelValue] = useState<ModelSelectValue>(() =>
     agent?.providerId
-      ? { type: 'provider', providerId: agent.providerId, modelId: agent.modelId, builtinModel: '' }
+      ? {
+          type: 'provider',
+          providerId: agent.providerId,
+          modelId: agent.modelId,
+          builtinModel: '',
+        }
       : {
           type: 'builtin',
           providerId: null,
@@ -83,6 +88,7 @@ export function AgentDetail() {
 
   const [modelOptions, setModelOptions] = useState<AgentModelOptions | null>(null)
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
+  const modelRequestGeneration = useRef(0)
   const [modelApiPickerOpen, setModelApiPickerOpen] = useState(false)
   const [reasoningPickerOpen, setReasoningPickerOpen] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -106,8 +112,10 @@ export function AgentDetail() {
 
   const fetchBuiltinModels = useCallback(
     async (rt: string) => {
+      const generation = ++modelRequestGeneration.current
       if (!agent || runtimeInfo?.registered !== true || runtimeInfo.availability !== 'available') {
         setModelOptions(null)
+        setLoadingBuiltinModels(false)
         return
       }
       setLoadingBuiltinModels(true)
@@ -118,11 +126,13 @@ export function AgentDetail() {
           computerId: agent.computerId,
           runtimeType: rt,
         })
+        if (generation !== modelRequestGeneration.current) return
         setModelOptions(info)
       } catch {
+        if (generation !== modelRequestGeneration.current) return
         setModelOptions(null)
       } finally {
-        setLoadingBuiltinModels(false)
+        if (generation === modelRequestGeneration.current) setLoadingBuiltinModels(false)
       }
     },
     [agent, runtimeInfo?.availability, runtimeInfo?.registered],

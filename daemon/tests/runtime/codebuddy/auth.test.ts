@@ -17,6 +17,8 @@ const identity = {
   environment: { PATH: '/computer/bin', HOME: '/computer/home' },
   identityEnvironment: { HOME: '/computer/home' },
 }
+const firstAttemptId = '11111111-1111-4111-8111-111111111111'
+const secondAttemptId = '22222222-2222-4222-8222-222222222222'
 
 function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
@@ -30,7 +32,9 @@ describe('CodeBuddyAuthManager', () => {
     'publishes the official %s login URL using the shared identity',
     async (environment, url) => {
       mocks.resolveIdentity.mockResolvedValue(identity)
-      mocks.createLaunch.mockReturnValue({ path: '/managed/auth/codebuddy.exe' })
+      mocks.createLaunch.mockReturnValue({
+        path: '/managed/auth/codebuddy.exe',
+      })
       const calls: string[] = []
       let complete!: () => void
       const authenticate = vi.fn((options: { onAuthUrl(value: { authUrl: string }): void }) => {
@@ -43,11 +47,14 @@ describe('CodeBuddyAuthManager', () => {
       const logout = vi.fn(async () => {
         calls.push('logout')
       })
-      const manager = new CodeBuddyAuthManager(async () => ({ authenticate, logout }))
+      const manager = new CodeBuddyAuthManager(async () => ({
+        authenticate,
+        logout,
+      }))
 
-      const result = await manager.start(environment)
+      const result = await manager.start(firstAttemptId, environment)
 
-      expect(result).toMatchObject({ attemptId: expect.any(String), authUrl: url })
+      expect(result).toMatchObject({ attemptId: firstAttemptId, authUrl: url })
       expect(calls).toEqual(['logout', 'authenticate'])
       expect(authenticate).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -83,7 +90,7 @@ describe('CodeBuddyAuthManager', () => {
       authenticate,
       logout: vi.fn().mockResolvedValue(undefined),
     }))
-    const result = await manager.start('internal')
+    const result = await manager.start(firstAttemptId, 'internal')
 
     expect(manager.cancel(result.attemptId)).toBe(true)
     expect(observedSignal?.aborted).toBe(true)
@@ -104,7 +111,7 @@ describe('CodeBuddyAuthManager', () => {
       authenticate,
       logout: vi.fn().mockResolvedValue(undefined),
     }))
-    const result = await manager.start('external')
+    const result = await manager.start(firstAttemptId, 'external')
 
     rejectAuth({ type: 'timeout', message: 'Authentication timed out' })
     await flush()
@@ -122,7 +129,9 @@ describe('CodeBuddyAuthManager', () => {
     const authenticate = vi.fn(
       (options: { signal?: AbortSignal; onAuthUrl(value: { authUrl: string }): void }) => {
         if (options.signal) signals.push(options.signal)
-        options.onAuthUrl({ authUrl: `https://auth.example.test/${signals.length}` })
+        options.onAuthUrl({
+          authUrl: `https://auth.example.test/${signals.length}`,
+        })
         return new Promise((_resolve, reject) => {
           options.signal?.addEventListener('abort', () => reject({ type: 'cancelled' }))
         })
@@ -133,8 +142,8 @@ describe('CodeBuddyAuthManager', () => {
       logout: vi.fn().mockResolvedValue(undefined),
     }))
 
-    const first = await manager.start('internal')
-    const second = await manager.start('external')
+    const first = await manager.start(firstAttemptId, 'internal')
+    const second = await manager.start(secondAttemptId, 'external')
 
     expect(signals[0]?.aborted).toBe(true)
     expect(manager.status(first.attemptId)).toBeUndefined()
@@ -159,14 +168,61 @@ describe('CodeBuddyAuthManager', () => {
       logout: vi.fn().mockResolvedValue(undefined),
     }))
 
-    const first = manager.start('internal')
+    const first = manager.start(firstAttemptId, 'internal')
     const firstResult = expect(first).rejects.toThrow('CodeBuddy 登录已取消')
     await vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(1))
-    const second = await manager.start('external')
+    const second = await manager.start(secondAttemptId, 'external')
 
     await firstResult
     expect(authenticate).toHaveBeenCalledTimes(2)
     expect(second.authUrl).toBe('https://auth.example.test/second')
     manager.cancel(second.attemptId)
+  })
+
+  it('cancels an attempt while identity resolution is still pending', async () => {
+    let resolveIdentity!: (value: typeof identity) => void
+    mocks.resolveIdentity.mockReturnValue(
+      new Promise((resolve) => {
+        resolveIdentity = resolve
+      }),
+    )
+    const authenticate = vi.fn()
+    const manager = new CodeBuddyAuthManager(async () => ({
+      authenticate,
+      logout: vi.fn(),
+    }))
+
+    const start = manager.start(firstAttemptId, 'internal')
+    const result = expect(start).rejects.toThrow('CodeBuddy 登录已取消')
+    expect(manager.cancel(firstAttemptId)).toBe(true)
+    resolveIdentity(identity)
+
+    await result
+    expect(authenticate).not.toHaveBeenCalled()
+  })
+
+  it('rejects a duplicate attempt ID without cancelling the existing attempt', async () => {
+    mocks.resolveIdentity.mockResolvedValue(identity)
+    let observedSignal: AbortSignal | undefined
+    const authenticate = vi.fn(
+      (options: { signal?: AbortSignal; onAuthUrl(value: { authUrl: string }): void }) => {
+        observedSignal = options.signal
+        options.onAuthUrl({ authUrl: 'https://auth.example.test/existing' })
+        return new Promise(() => undefined)
+      },
+    )
+    const manager = new CodeBuddyAuthManager(async () => ({
+      authenticate,
+      logout: vi.fn().mockResolvedValue(undefined),
+    }))
+
+    const existing = await manager.start(firstAttemptId, 'internal')
+
+    await expect(manager.start(firstAttemptId, 'external')).rejects.toThrow(
+      'CodeBuddy 登录请求 ID 已存在',
+    )
+    expect(observedSignal?.aborted).toBe(false)
+    expect(manager.status(existing.attemptId)).toEqual({ status: 'pending' })
+    manager.cancel(existing.attemptId)
   })
 })

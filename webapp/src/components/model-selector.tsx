@@ -16,7 +16,12 @@ import type { ProviderConfig } from '@/services/provider-store'
 import { openLinkInBrowser } from '@/utils/open-link'
 
 export type ModelSelectValue =
-  | { type: 'provider'; providerId: number | null; modelId: string | null; builtinModel: '' }
+  | {
+      type: 'provider'
+      providerId: number | null
+      modelId: string | null
+      builtinModel: ''
+    }
   | { type: 'builtin'; providerId: null; modelId: null; builtinModel: string }
 
 interface ModelSelectFieldProps {
@@ -133,6 +138,7 @@ export function ModelSelectField({
     const attemptId = authAttemptRef.current
     authAttemptRef.current = null
     setAuthAttemptId(null)
+    setAuthLoading(false)
     if (!attemptId || computerId == null) return
     const client = getClient()
     if (!client) return
@@ -156,7 +162,10 @@ export function ModelSelectField({
       try {
         const client = getClient()
         if (!client) throw new Error('未连接 Server')
-        const result = await client.codebuddy.authStatus({ computerId, attemptId: authAttemptId })
+        const result = await client.codebuddy.authStatus({
+          computerId,
+          attemptId: authAttemptId,
+        })
         if (stopped) return
         if (result.status === 'succeeded') {
           authAttemptRef.current = null
@@ -191,21 +200,29 @@ export function ModelSelectField({
 
   async function startCodeBuddyAuth(environment: 'internal' | 'external') {
     if (computerId == null) return
+    const attemptId = crypto.randomUUID()
+    authAttemptRef.current = attemptId
     setAuthError('')
     setAuthLoading(true)
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const result = await client.codebuddy.authStart({ computerId, environment })
-      authAttemptRef.current = result.attemptId
+      const result = await client.codebuddy.authStart({
+        computerId,
+        attemptId,
+        environment,
+      })
+      if (authAttemptRef.current !== attemptId) return
       setAuthAttemptId(result.attemptId)
       setAuthUrl(result.authUrl)
       setAuthExpiresAt(result.expiresAt)
       await openLinkInBrowser(result.authUrl)
     } catch (cause) {
+      if (authAttemptRef.current !== attemptId) return
+      cancelCodeBuddyAuth()
       setAuthError(cause instanceof Error ? cause.message : 'CodeBuddy 登录启动失败')
     } finally {
-      setAuthLoading(false)
+      if (authAttemptRef.current === attemptId) setAuthLoading(false)
     }
   }
 

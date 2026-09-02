@@ -14,6 +14,7 @@ export class CodeBuddyModule {
 
   authStart(params: {
     computerId: number
+    attemptId: string
     environment: CodeBuddyAuthEnvironment
   }): Promise<CodeBuddyAuthStartResult> {
     return this.#http.post('codebuddy/authStart', params, 25_000)

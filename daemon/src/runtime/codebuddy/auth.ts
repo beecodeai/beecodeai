@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { AuthEnvironment, AuthenticateOptions } from '@tencent-ai/agent-sdk'
 import { getBeecodeaiDir } from '../../env-config'
@@ -39,7 +38,6 @@ const TERMINAL_RETENTION_MS = 60 * 1000
 export class CodeBuddyAuthManager {
   readonly #attempts = new Map<string, AuthAttempt>()
   #activeAttemptId: string | undefined
-  #startGeneration = 0
 
   constructor(
     private readonly loadSdk: () => Promise<CodeBuddyAuthSdk> = async () => {
@@ -51,21 +49,13 @@ export class CodeBuddyAuthManager {
     },
   ) {}
 
-  async start(environment: CodeBuddyAuthEnvironment): Promise<CodeBuddyAuthStartResult> {
-    const generation = ++this.#startGeneration
+  async start(
+    attemptId: string,
+    environment: CodeBuddyAuthEnvironment,
+  ): Promise<CodeBuddyAuthStartResult> {
+    if (this.#attempts.has(attemptId)) throw new Error('CodeBuddy 登录请求 ID 已存在')
     if (this.#activeAttemptId) this.cancel(this.#activeAttemptId)
 
-    const identity = await resolveCodeBuddyIdentity()
-    if (generation !== this.#startGeneration) throw new Error('CodeBuddy 登录已取消')
-    if (!identity) throw new Error('CodeBuddy 未安装或无法启动')
-
-    const attemptId = randomUUID()
-    const launch = createCodeBuddySdkLaunch(
-      identity,
-      join(getBeecodeaiDir(), 'codebuddy-executables', `auth-${attemptId}`),
-    )
-    const sdk = await this.loadSdk()
-    if (generation !== this.#startGeneration) throw new Error('CodeBuddy 登录已取消')
     const controller = new AbortController()
     const expiresAt = Date.now() + AUTH_TIMEOUT_MS
     let resolveUrl!: (url: string) => void
@@ -75,6 +65,7 @@ export class CodeBuddyAuthManager {
       resolveUrl = resolve
       rejectUrl = reject
     })
+    void urlReady.catch(() => undefined)
     const attempt: AuthAttempt = {
       controller,
       rejectUrl,
@@ -84,40 +75,52 @@ export class CodeBuddyAuthManager {
     this.#attempts.set(attemptId, attempt)
     this.#activeAttemptId = attemptId
 
-    const common = {
-      environment,
-      pathToCodebuddyCode: launch.path,
-      ...(launch.executable ? { executable: launch.executable } : {}),
-      env: identity.environment,
-    }
-
-    void (async () => {
-      await sdk.logout({ ...common, timeout: LOGOUT_TIMEOUT_MS })
-      await sdk.authenticate({
-        ...common,
-        timeout: AUTH_TIMEOUT_MS,
-        signal: controller.signal,
-        onAuthUrl: ({ authUrl }) => {
-          urlPublished = true
-          resolveUrl(authUrl)
-        },
-      })
-    })().then(
-      () => {
-        if (!urlPublished) rejectUrl(new Error('CodeBuddy 未生成登录链接'))
-        this.#settle(attemptId, 'succeeded')
-      },
-      (error) => {
-        const type = readAuthenticationErrorType(error)
-        if (type === 'cancelled') return
-        const status = type === 'timeout' ? 'expired' : 'failed'
-        const message = readAuthenticationErrorMessage(error)
-        rejectUrl(error)
-        this.#settle(attemptId, status, message)
-      },
-    )
-
     try {
+      const identity = await resolveCodeBuddyIdentity()
+      if (this.#attempts.get(attemptId) !== attempt) throw new Error('CodeBuddy 登录已取消')
+      if (!identity) throw new Error('CodeBuddy 未安装或无法启动')
+
+      const launch = createCodeBuddySdkLaunch(
+        identity,
+        join(getBeecodeaiDir(), 'codebuddy-executables', `auth-${attemptId}`),
+      )
+      const sdk = await this.loadSdk()
+      if (this.#attempts.get(attemptId) !== attempt) throw new Error('CodeBuddy 登录已取消')
+      const common = {
+        environment,
+        pathToCodebuddyCode: launch.path,
+        ...(launch.executable ? { executable: launch.executable } : {}),
+        env: identity.environment,
+      }
+
+      void (async () => {
+        await sdk.logout({ ...common, timeout: LOGOUT_TIMEOUT_MS })
+        if (this.#attempts.get(attemptId) !== attempt) return
+        await sdk.authenticate({
+          ...common,
+          timeout: AUTH_TIMEOUT_MS,
+          signal: controller.signal,
+          onAuthUrl: ({ authUrl }) => {
+            if (this.#attempts.get(attemptId) !== attempt) return
+            urlPublished = true
+            resolveUrl(authUrl)
+          },
+        })
+      })().then(
+        () => {
+          if (!urlPublished) rejectUrl(new Error('CodeBuddy 未生成登录链接'))
+          this.#settle(attemptId, 'succeeded')
+        },
+        (error) => {
+          const type = readAuthenticationErrorType(error)
+          if (type === 'cancelled') return
+          const status = type === 'timeout' ? 'expired' : 'failed'
+          const message = readAuthenticationErrorMessage(error)
+          rejectUrl(error)
+          this.#settle(attemptId, status, message)
+        },
+      )
+
       const authUrl = await urlReady
       return { attemptId, authUrl, expiresAt }
     } catch (error) {

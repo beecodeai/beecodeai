@@ -27,6 +27,7 @@ const config: WorkerStartConfig = {
     CODEBUDDY_CONFIG_DIR: `${sessionRoot}/config`,
     CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
     CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+    CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT: 'internal',
     ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
   },
   runtimeEnv: {
@@ -35,6 +36,7 @@ const config: WorkerStartConfig = {
     CODEBUDDY_CONFIG_DIR: '/wrong/workdir/config',
     CODEBUDDY_INTERNET_ENVIRONMENT: 'ioa',
     CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-ioa',
+    CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT: 'ioa',
     ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'enterprise',
   },
   providerEnv: {
@@ -79,7 +81,10 @@ describe('createCodeBuddyWorkerSession', () => {
 
   it('requires the Daemon-resolved CodeBuddy identity environment', async () => {
     await expect(
-      createCodeBuddyWorkerSession({ ...config, codebuddyIdentityEnv: undefined }),
+      createCodeBuddyWorkerSession({
+        ...config,
+        codebuddyIdentityEnv: undefined,
+      }),
     ).rejects.toThrow('CodeBuddy Worker start config is missing codebuddyIdentityEnv')
   })
 
@@ -185,6 +190,7 @@ describe('createCodeBuddyWorkerSession', () => {
       CUSTOM_MODEL_CONFIG: 'tool-model-config',
       CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
       CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+      CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT: 'internal',
       ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
     })
     expect(options.env.CODEBUDDY_AUTH_TOKEN).toBeUndefined()

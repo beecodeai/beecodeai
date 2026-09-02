@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ModelSelectField } from '@/components/model-selector'
@@ -16,7 +16,11 @@ const builtinModels = {
   loggedIn: true,
   account: null,
   items: [
-    { value: 'hy4-preview', displayName: 'CodeBuddy Auto', description: '自动选择模型' },
+    {
+      value: 'hy4-preview',
+      displayName: 'CodeBuddy Auto',
+      description: '自动选择模型',
+    },
     { value: 'glm-5.3', displayName: 'glm-5.3', description: '' },
   ],
   emptyMessage: '',
@@ -41,7 +45,12 @@ it('shows the official model name with its concrete model ID and no synthetic de
   render(
     <MemoryRouter>
       <ModelSelectField
-        value={{ type: 'builtin', providerId: null, modelId: null, builtinModel: 'hy4-preview' }}
+        value={{
+          type: 'builtin',
+          providerId: null,
+          modelId: null,
+          builtinModel: 'hy4-preview',
+        }}
         onChange={vi.fn()}
         providers={[]}
         builtinModels={builtinModels}
@@ -63,7 +72,12 @@ it('refreshes builtin models every time the model drawer is reopened', async () 
   render(
     <MemoryRouter>
       <ModelSelectField
-        value={{ type: 'provider', providerId: null, modelId: null, builtinModel: '' }}
+        value={{
+          type: 'provider',
+          providerId: null,
+          modelId: null,
+          builtinModel: '',
+        }}
         onChange={vi.fn()}
         providers={[]}
         builtinModels={builtinModels}
@@ -78,7 +92,8 @@ it('refreshes builtin models every time the model drawer is reopened', async () 
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
   fireEvent.click(screen.getByRole('button', { name: '内置模型' }))
   fireEvent.click(screen.getByRole('button', { name: 'glm-5.3' }))
-  fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+  const trigger = await waitFor(() => screen.getByRole('button', { name: '选择模型' }))
+  fireEvent.click(trigger)
 
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
 })
@@ -87,7 +102,12 @@ it('offers only domestic and international CodeBuddy login and opens the officia
   render(
     <MemoryRouter>
       <ModelSelectField
-        value={{ type: 'provider', providerId: null, modelId: null, builtinModel: '' }}
+        value={{
+          type: 'provider',
+          providerId: null,
+          modelId: null,
+          builtinModel: '',
+        }}
         onChange={vi.fn()}
         providers={[]}
         builtinModels={builtinModels}
@@ -111,15 +131,116 @@ it('offers only domestic and international CodeBuddy login and opens the officia
   )
   expect(mockGetClient()?.codebuddy.authStart).toHaveBeenCalledWith({
     computerId: 8,
+    attemptId: expect.any(String),
     environment: 'internal',
   })
+})
+
+it('cancels a pending login start when the drawer closes and ignores its late URL', async () => {
+  let resolveStart!: (value: { attemptId: string; authUrl: string; expiresAt: number }) => void
+  const authStart = vi.fn(
+    () =>
+      new Promise<{
+        attemptId: string
+        authUrl: string
+        expiresAt: number
+      }>((resolve) => {
+        resolveStart = resolve
+      }),
+  )
+  const authCancel = vi.fn().mockResolvedValue({ cancelled: true })
+  mockGetClient.mockReturnValue({
+    codebuddy: {
+      authStart,
+      authStatus: vi.fn(),
+      authCancel,
+    },
+  } as never)
+
+  render(
+    <MemoryRouter>
+      <ModelSelectField
+        value={{
+          type: 'provider',
+          providerId: null,
+          modelId: null,
+          builtinModel: '',
+        }}
+        onChange={vi.fn()}
+        providers={[]}
+        builtinModels={builtinModels}
+        runtimeType="codebuddy"
+        computerId={8}
+      />
+    </MemoryRouter>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+  fireEvent.click(screen.getByRole('button', { name: '内置模型' }))
+  fireEvent.click(screen.getByRole('button', { name: /登录\/切换 CodeBuddy/ }))
+  fireEvent.click(screen.getByRole('button', { name: /国内站/ }))
+  await waitFor(() => expect(authStart).toHaveBeenCalledTimes(1))
+  const attemptId = authStart.mock.calls[0]?.[0].attemptId
+
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(authCancel).toHaveBeenCalledWith({ computerId: 8, attemptId }))
+
+  await act(async () => {
+    resolveStart({
+      attemptId,
+      authUrl: 'https://auth.example.test/late',
+      expiresAt: Date.now() + 300_000,
+    })
+    await Promise.resolve()
+  })
+  expect(mockOpenLinkInBrowser).not.toHaveBeenCalled()
+  expect(mockGetClient()?.codebuddy.authStatus).not.toHaveBeenCalled()
+})
+
+it('cancels the daemon attempt when starting login fails before a URL is returned', async () => {
+  const authStart = vi.fn().mockRejectedValue(new Error('请求超时'))
+  const authCancel = vi.fn().mockResolvedValue({ cancelled: true })
+  mockGetClient.mockReturnValue({
+    codebuddy: {
+      authStart,
+      authStatus: vi.fn(),
+      authCancel,
+    },
+  } as never)
+
+  render(
+    <MemoryRouter>
+      <ModelSelectField
+        value={{ type: 'provider', providerId: null, modelId: null, builtinModel: '' }}
+        onChange={vi.fn()}
+        providers={[]}
+        builtinModels={builtinModels}
+        runtimeType="codebuddy"
+        computerId={8}
+      />
+    </MemoryRouter>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+  fireEvent.click(screen.getByRole('button', { name: '内置模型' }))
+  fireEvent.click(screen.getByRole('button', { name: /登录\/切换 CodeBuddy/ }))
+  fireEvent.click(screen.getByRole('button', { name: /国内站/ }))
+
+  await waitFor(() => expect(screen.getByText('请求超时')).toBeInTheDocument())
+  const attemptId = authStart.mock.calls[0]?.[0].attemptId
+  expect(authCancel).toHaveBeenCalledWith({ computerId: 8, attemptId })
 })
 
 it('does not show the CodeBuddy login action for another Runtime', () => {
   render(
     <MemoryRouter>
       <ModelSelectField
-        value={{ type: 'provider', providerId: null, modelId: null, builtinModel: '' }}
+        value={{
+          type: 'provider',
+          providerId: null,
+          modelId: null,
+          builtinModel: '',
+        }}
         onChange={vi.fn()}
         providers={[]}
         builtinModels={builtinModels}
@@ -139,7 +260,12 @@ it('lists only concrete self-configured models on one Provider-first line', () =
   render(
     <MemoryRouter>
       <ModelSelectField
-        value={{ type: 'provider', providerId: null, modelId: null, builtinModel: '' }}
+        value={{
+          type: 'provider',
+          providerId: null,
+          modelId: null,
+          builtinModel: '',
+        }}
         onChange={onChange}
         providers={[
           {
@@ -173,7 +299,12 @@ it('keeps a broken Provider reference visible instead of falling back', () => {
   render(
     <MemoryRouter>
       <ModelSelectField
-        value={{ type: 'provider', providerId: 99, modelId: 'missing-model', builtinModel: '' }}
+        value={{
+          type: 'provider',
+          providerId: 99,
+          modelId: 'missing-model',
+          builtinModel: '',
+        }}
         onChange={vi.fn()}
         providers={[]}
         builtinModels={null}

@@ -30,21 +30,17 @@ describe('CodeBuddy auth handlers', () => {
       expiresAt: 10,
     })
 
-    await expect(handleCodeBuddyAuthStart(ctx, { environment: 'internal' })).resolves.toMatchObject(
-      {
-        attemptId,
-      },
-    )
-    await expect(handleCodeBuddyAuthStart(ctx, { environment: 'external' })).resolves.toMatchObject(
-      {
-        attemptId,
-      },
-    )
     await expect(
-      handleCodeBuddyAuthStart(ctx, { environment: 'enterprise' }),
+      handleCodeBuddyAuthStart(ctx, { attemptId, environment: 'internal' }),
+    ).resolves.toMatchObject({ attemptId })
+    await expect(
+      handleCodeBuddyAuthStart(ctx, { attemptId, environment: 'external' }),
+    ).resolves.toMatchObject({ attemptId })
+    await expect(
+      handleCodeBuddyAuthStart(ctx, { attemptId, environment: 'enterprise' }),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
-    expect(manager.start).toHaveBeenNthCalledWith(1, 'internal')
-    expect(manager.start).toHaveBeenNthCalledWith(2, 'external')
+    expect(manager.start).toHaveBeenNthCalledWith(1, attemptId, 'internal')
+    expect(manager.start).toHaveBeenNthCalledWith(2, attemptId, 'external')
   })
 
   it('returns status and cancellation without exposing SDK authentication data', async () => {

@@ -22,7 +22,7 @@ export const handleCodeBuddyAuthStart: RpcHandler<
     rawParams,
   )
   try {
-    return await getCodeBuddyAuthManager().start(params.environment)
+    return await getCodeBuddyAuthManager().start(params.attemptId, params.environment)
   } catch (error) {
     throw new RpcError('InvalidParams', error instanceof Error ? error.message : String(error))
   }

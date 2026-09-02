@@ -122,6 +122,7 @@ test('CodeBuddy login offers two sites and refreshes official model IDs', async 
   ).json()) as Array<{ path: string; body: Record<string, unknown> }>
   expect(recorded.find((request) => request.path === '/api/codebuddy/authStart')?.body).toEqual({
     computerId: 1,
+    attemptId: expect.any(String),
     environment: 'internal',
   })
   expect(

@@ -26,7 +26,11 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   {
     method: 'pullRequest/merge',
     validRequest: { ...session, url: 'https://github.com/a/b/pull/1' },
-    invalidRequest: { ...session, url: 'https://github.com/a/b/pull/1', privileged: true },
+    invalidRequest: {
+      ...session,
+      url: 'https://github.com/a/b/pull/1',
+      privileged: true,
+    },
     validResponse: {},
     invalidResponse: null,
   },
@@ -49,14 +53,21 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   },
   {
     method: 'codebuddy/authStart',
-    validRequest: { environment: 'internal' },
+    validRequest: {
+      attemptId: '11111111-1111-4111-8111-111111111111',
+      environment: 'internal',
+    },
     invalidRequest: { environment: 'enterprise' },
     validResponse: {
       attemptId: '11111111-1111-4111-8111-111111111111',
       authUrl: 'https://auth.example.test/login',
       expiresAt: 1,
     },
-    invalidResponse: { attemptId: 'invalid', authUrl: 'not-a-url', expiresAt: 0 },
+    invalidResponse: {
+      attemptId: 'invalid',
+      authUrl: 'not-a-url',
+      expiresAt: 0,
+    },
   },
   {
     method: 'codebuddy/authStatus',
@@ -195,7 +206,10 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     method: 'workfile/validate',
     validRequest: { sessionId: 'session_a', candidatePath: './report.md' },
     invalidRequest: { sessionId: 'session_a' },
-    validResponse: { canonicalPath: '/work/task/report.md', filename: 'report.md' },
+    validResponse: {
+      canonicalPath: '/work/task/report.md',
+      filename: 'report.md',
+    },
     invalidResponse: { filename: 'report.md' },
   },
 ]

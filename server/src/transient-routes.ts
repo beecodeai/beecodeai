@@ -36,7 +36,9 @@ type Target = { endpoint: string; computerId: number; instanceId?: string }
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
   if (!row.daemonEndpoint)
-    throw new RpcError('ComputerOffline', 'Computer is offline', { computerId: computerId })
+    throw new RpcError('ComputerOffline', 'Computer is offline', {
+      computerId: computerId,
+    })
   return {
     endpoint: String(row.daemonEndpoint),
     computerId,
@@ -55,9 +57,13 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
     .where(eq(sessions.id, sessionId))
   if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
   if (row.deletedAt !== null)
-    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: row.computerId })
+    throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+      computerId: row.computerId,
+    })
   if (!row.daemonEndpoint)
-    throw new RpcError('ComputerOffline', 'Computer is offline', { computerId: row.computerId })
+    throw new RpcError('ComputerOffline', 'Computer is offline', {
+      computerId: row.computerId,
+    })
   return { endpoint: row.daemonEndpoint, computerId: row.computerId }
 }
 
@@ -211,14 +217,20 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
 }
 const codeBuddyAuthStart: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z.object({ computerId: IdSchema, environment: z.enum(['internal', 'external']) }).strict(),
+    z
+      .object({
+        computerId: IdSchema,
+        attemptId: z.string().uuid(),
+        environment: z.enum(['internal', 'external']),
+      })
+      .strict(),
     raw,
   )
   return call(
     ctx,
     await computerTarget(ctx, p.computerId),
     'codebuddy/authStart',
-    { environment: p.environment },
+    { attemptId: p.attemptId, environment: p.environment },
     codeBuddyAuthStartResponse,
     20_000,
   )
