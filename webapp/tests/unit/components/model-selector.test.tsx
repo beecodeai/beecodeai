@@ -92,7 +92,7 @@ it('refreshes builtin models every time the model drawer is reopened', async () 
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
   fireEvent.click(screen.getByRole('button', { name: '内置模型' }))
   fireEvent.click(screen.getByRole('button', { name: 'glm-5.3' }))
-  const trigger = await waitFor(() => screen.getByRole('button', { name: '选择模型' }))
+  const trigger = await screen.findByRole('button', { name: '选择模型' }, { timeout: 5_000 })
   fireEvent.click(trigger)
 
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))

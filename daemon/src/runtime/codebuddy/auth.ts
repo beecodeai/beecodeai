@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import type { AuthEnvironment, AuthenticateOptions } from '@tencent-ai/agent-sdk'
+import type { AuthEnvironment, AuthenticateOptions, LogoutOptions } from '@tencent-ai/agent-sdk'
 import { getBeecodeaiDir } from '../../env-config'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from './context'
 
@@ -28,7 +28,7 @@ interface AuthAttempt {
 
 interface CodeBuddyAuthSdk {
   authenticate(options: AuthenticateOptions): Promise<unknown>
-  logout(options: Omit<AuthenticateOptions, 'onAuthUrl' | 'signal'>): Promise<void>
+  logout(options: LogoutOptions): Promise<void>
 }
 
 const AUTH_TIMEOUT_MS = 5 * 60 * 1000
@@ -94,7 +94,7 @@ export class CodeBuddyAuthManager {
       }
 
       void (async () => {
-        await sdk.logout({ ...common, timeout: LOGOUT_TIMEOUT_MS })
+        await sdk.logout({ ...common, timeout: LOGOUT_TIMEOUT_MS, signal: controller.signal })
         if (this.#attempts.get(attemptId) !== attempt) return
         await sdk.authenticate({
           ...common,

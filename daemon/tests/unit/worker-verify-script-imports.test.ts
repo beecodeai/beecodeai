@@ -39,6 +39,9 @@ describe('Runtime Worker verification scripts', () => {
     expect(auth).toContain("AuthenticationError('cancelled'")
     expect(authTypes).toContain('signal?: AbortSignal;')
     expect(authTypes).toContain('timeout?: number;')
+    expect(auth).toContain('rejectLogoutAbort')
+    expect(auth).toContain("signal?.removeEventListener('abort', onLogoutAbort)")
+    expect(authTypes).toContain('Cancels logout and closes the CLI transport.')
   })
 
   it('keeps legacy generic runtime verifier commands aligned for runtimes not migrated to L2', () => {

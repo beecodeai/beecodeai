@@ -8,9 +8,10 @@ import { fileURLToPath } from 'node:url'
  * The public authenticate API declares a five-minute timeout, but the published
  * implementation does not pass it to the process transport. It also exposes no
  * cancellation signal, so callers cannot close the official CLI after a user
- * cancels an OAuth attempt. Keep exact-version and source-anchor checks
- * fail-closed; remove this patch after the official SDK supports both behaviors
- * and the real OAuth regression passes without it.
+ * cancels an OAuth attempt. Logout has the same cancellation gap. Keep
+ * exact-version and source-anchor checks fail-closed; remove this patch after
+ * the official SDK supports these behaviors and the real OAuth regression
+ * passes without it.
  */
 const EXPECTED_VERSION = '0.3.250'
 const DESTRUCTURE_ANCHOR = `const { environment, endpoint, methodId = 'external', onAuthUrl, timeout = 300000, pathToCodebuddyCode, env, executable, executableArgs, } = options;`
@@ -89,7 +90,7 @@ const HANDLER_REPLACEMENT = `        const onAbort = () => {
         // Set up callback handlers
         authUrlCallback = async (authState) => {`
 const LOGOUT_DESTRUCTURE_ANCHOR = `const { environment, endpoint, pathToCodebuddyCode, env, executable, executableArgs } = options;`
-const LOGOUT_DESTRUCTURE_REPLACEMENT = `const { environment, endpoint, pathToCodebuddyCode, env, executable, executableArgs, timeout = 15000 } = options;`
+const LOGOUT_DESTRUCTURE_REPLACEMENT = `const { environment, endpoint, pathToCodebuddyCode, env, executable, executableArgs, timeout = 15000, signal } = options;`
 const LOGOUT_TRANSPORT_ANCHOR = `${LOGOUT_DESTRUCTURE_REPLACEMENT}
     const transport = (0, transport_1.createTransport)({
         executablePath: pathToCodebuddyCode,
@@ -105,6 +106,45 @@ const LOGOUT_TRANSPORT_REPLACEMENT = `${LOGOUT_DESTRUCTURE_REPLACEMENT}
         env,
         requestTimeoutMs: timeout,
     });`
+const LOGOUT_REQUEST_ANCHOR = `    transport.start();
+    try {
+        await transport.sendControlRequest({
+            subtype: 'logout',
+            environment,
+            endpoint,
+        });
+    }
+    finally {
+        transport.close();
+    }`
+const LOGOUT_REQUEST_REPLACEMENT = `    transport.start();
+    if (signal?.aborted) {
+        transport.close();
+        throw new errors_1.AuthenticationError('cancelled', 'Authentication cancelled');
+    }
+    let rejectLogoutAbort;
+    const logoutAbort = new Promise((_, reject) => {
+        rejectLogoutAbort = reject;
+    });
+    const onLogoutAbort = () => {
+        transport.close();
+        rejectLogoutAbort(new errors_1.AuthenticationError('cancelled', 'Authentication cancelled'));
+    };
+    signal?.addEventListener('abort', onLogoutAbort, { once: true });
+    try {
+        await Promise.race([
+            transport.sendControlRequest({
+                subtype: 'logout',
+                environment,
+                endpoint,
+            }),
+            logoutAbort,
+        ]);
+    }
+    finally {
+        signal?.removeEventListener('abort', onLogoutAbort);
+        transport.close();
+    }`
 const TYPES_ANCHOR = `export interface AuthenticateOptions extends AuthenticateParams {
     /** Path to codebuddy-code executable */
     pathToCodebuddyCode?: string;
@@ -150,6 +190,8 @@ const LOGOUT_TYPES_REPLACEMENT = `export interface LogoutOptions {
     executableArgs?: string[];
     /** Maximum time to wait for the logout control request. */
     timeout?: number;
+    /** Cancels logout and closes the CLI transport. */
+    signal?: AbortSignal;
 }`
 
 const daemonDir = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -190,6 +232,12 @@ authSource = replaceOnce(
   LOGOUT_TRANSPORT_ANCHOR,
   LOGOUT_TRANSPORT_REPLACEMENT,
   'logout transport timeout',
+)
+authSource = replaceOnce(
+  authSource,
+  LOGOUT_REQUEST_ANCHOR,
+  LOGOUT_REQUEST_REPLACEMENT,
+  'logout cancellation',
 )
 await writeFile(authPath, authSource)
 

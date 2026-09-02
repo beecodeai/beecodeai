@@ -201,6 +201,31 @@ describe('CodeBuddyAuthManager', () => {
     expect(authenticate).not.toHaveBeenCalled()
   })
 
+  it('cancels the official logout transport before authentication starts', async () => {
+    mocks.resolveIdentity.mockResolvedValue(identity)
+    let logoutSignal: AbortSignal | undefined
+    const logout = vi.fn(
+      (options: { signal?: AbortSignal }) =>
+        new Promise<void>((_resolve, reject) => {
+          logoutSignal = options.signal
+          options.signal?.addEventListener('abort', () => reject({ type: 'cancelled' }), {
+            once: true,
+          })
+        }),
+    )
+    const authenticate = vi.fn()
+    const manager = new CodeBuddyAuthManager(async () => ({ authenticate, logout }))
+
+    const start = manager.start(firstAttemptId, 'internal')
+    const result = expect(start).rejects.toThrow('CodeBuddy 登录已取消')
+    await vi.waitFor(() => expect(logout).toHaveBeenCalledTimes(1))
+
+    expect(manager.cancel(firstAttemptId)).toBe(true)
+    await result
+    expect(logoutSignal?.aborted).toBe(true)
+    expect(authenticate).not.toHaveBeenCalled()
+  })
+
   it('rejects a duplicate attempt ID without cancelling the existing attempt', async () => {
     mocks.resolveIdentity.mockResolvedValue(identity)
     let observedSignal: AbortSignal | undefined
