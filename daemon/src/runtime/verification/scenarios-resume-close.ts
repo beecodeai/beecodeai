@@ -196,7 +196,7 @@ export function buildMissingRuntimeSessionId(runtimeSessionId: string): string {
     return `20991231_${Number.parseInt(hex.slice(0, 8), 16)}`
   }
   if (runtimeSessionId.startsWith('ses_')) return `ses_${hex.slice(0, runtimeSessionId.length - 4)}`
-  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
   if (runtimeSessionId.startsWith('session_')) return `session_${uuid}`
   return uuid
 }

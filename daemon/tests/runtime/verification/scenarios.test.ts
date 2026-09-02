@@ -332,7 +332,7 @@ describe('runtime verification scenarios', () => {
       'What number did I ask you to remember? Reply with that number plus 1 only.',
     )
     expect(openSessionAttempt.mock.calls[0][1]).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
     )
     expect(openSessionAttempt.mock.calls[0][1]).not.toBe('runtime-history-9')
     expect(evidence.valid).toEqual({
@@ -351,7 +351,10 @@ describe('runtime verification scenarios', () => {
   it.each([
     ['20260903_12', /^20991231_\d+$/],
     ['ses_f9c8e4435ffeNuzPgICu1llsls', /^ses_[0-9a-f]{26}$/],
-    ['session_8c30ceae-dec9-40cf-ad83-9108b08b30a2', /^session_[0-9a-f-]{36}$/],
+    [
+      'session_8c30ceae-dec9-40cf-ad83-9108b08b30a2',
+      /^session_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
+    ],
   ])('uses a format-compatible invalid resume id for %s', (runtimeSessionId, pattern) => {
     const missingId = buildMissingRuntimeSessionId(runtimeSessionId)
     expect(missingId).toMatch(pattern)
