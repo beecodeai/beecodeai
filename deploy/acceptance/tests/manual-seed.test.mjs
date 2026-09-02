@@ -20,13 +20,15 @@ const providerValues = {
     ACCEPTANCE_OPENAI_RESPONSE_API_KEY: 'responses-key',
     ACCEPTANCE_OPENAI_RESPONSE_BASE_URL: 'responses-url',
     ACCEPTANCE_OPENAI_RESPONSE_MODEL: 'responses-model',
+    dskey: 'deepseek-key',
+    dsurl: 'deepseek-url',
+    dsmodel: 'deepseek-model',
 }
 
-test('buildProviderEnvValues extracts the nine Provider keys and rejects missing ones', () => {
+test('buildProviderEnvValues extracts the accepted Provider keys and rejects missing ones', () => {
   const values = buildProviderEnvValues({
     ...providerValues,
-    dskey: 'ignored',
-    dsurl: 'ignored',
+    ignored: 'value',
   })
   assert.deepEqual(values, providerValues)
 
@@ -39,11 +41,12 @@ test('buildProviderEnvValues extracts the nine Provider keys and rejects missing
 test('writeProviderEnv writes a 0600 file with only accepted Provider keys', async () => {
   const root = mkdtempSync(join(tmpdir(), 'manual-seed-'))
   try {
-    const path = await writeProviderEnv(root, { ...providerValues, dskey: 'must-not-leak' })
+    const path = await writeProviderEnv(root, { ...providerValues, ignored: 'must-not-leak' })
     const contents = readFileSync(path, 'utf8')
     assert.match(contents, /ACCEPTANCE_ANTHROPIC_API_KEY=sentinel-key/)
     assert.match(contents, /ACCEPTANCE_OPENAI_API_KEY=openai-key/)
-    assert.doesNotMatch(contents, /dskey|dsurl|must-not-leak/)
+    assert.match(contents, /dskey=deepseek-key/)
+    assert.doesNotMatch(contents, /ignored|must-not-leak/)
     assert.equal(statSync(path).mode & 0o077, 0, 'provider env file must not be group/other readable')
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -107,6 +110,10 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     assert.equal(body.computerId, 3)
     assert.ok([5, 6, 7].includes(body.providerId))
   }
+  const codeBuddy = agentCalls.find(([, body]) => body.runtimeType === 'codebuddy')[1]
+  assert.equal(codeBuddy.providerId, 6)
+  assert.equal(codeBuddy.modelId, 'o-model')
+  assert.equal(codeBuddy.modelApi, 'openai.chat')
   assert.deepEqual(calls.find(([pathname]) => pathname.endsWith('/repo/create'))[1], {
     name: '验收代码库',
     repoType: 'local_path',

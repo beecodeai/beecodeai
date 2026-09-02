@@ -53,7 +53,23 @@ const profileFields = Object.freeze({
   },
 })
 
-const knownFields = new Set(Object.values(profileFields).flatMap(({ source }) => source))
+const claudeFields = Object.freeze({
+  source: ['dskey', 'dsurl', 'dsmodel'],
+  modelKey: 'ANTHROPIC_MODEL',
+  build: (values) => ({
+    ANTHROPIC_AUTH_TOKEN: values.dskey,
+    ANTHROPIC_BASE_URL: values.dsurl,
+    ANTHROPIC_MODEL: values.dsmodel,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: values.dsmodel,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: values.dsmodel,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: values.dsmodel,
+  }),
+})
+
+const knownFields = new Set([
+  ...Object.values(profileFields).flatMap(({ source }) => source),
+  ...claudeFields.source,
+])
 
 function parseEnv(contents) {
   const values = Object.create(null)
@@ -72,6 +88,10 @@ function parseEnv(contents) {
   return values
 }
 
+function openAiBaseUrl(anthropicUrl) {
+  return anthropicUrl.replace(/\/+$/u, '').replace(/\/anthropic$/u, '')
+}
+
 async function loadProviderValues(path) {
   const file = await stat(path)
   if ((file.mode & 0o077) !== 0) {
@@ -83,7 +103,7 @@ async function loadProviderValues(path) {
 function buildProviderConfig(values, runtimeType) {
   assertRuntimeType(runtimeType)
   const profile = runtimeProviderProfiles[runtimeType]
-  const definition = profileFields[profile]
+  const definition = runtimeType === 'claude' ? claudeFields : profileFields[profile]
   for (const name of definition.source) {
     if (!Object.hasOwn(values, name)) throw new Error(`Missing acceptance env key: ${name}`)
   }
@@ -91,8 +111,13 @@ function buildProviderConfig(values, runtimeType) {
     profile,
     name: `Runtime test ${runtimeType} provider`,
     apiKey: values[definition.source[0]],
-    ...(profile === 'anthropic'
-      ? { anthropicUrl: values.ACCEPTANCE_ANTHROPIC_BASE_URL }
+    ...(runtimeType === 'claude'
+      ? {
+          anthropicUrl: values[definition.source[1]],
+          openaiUrl: openAiBaseUrl(values[definition.source[1]]),
+        }
+      : profile === 'anthropic'
+        ? { anthropicUrl: values[definition.source[1]] }
       : profile === 'openai' || profile === 'openaiResponses'
         ? { openaiUrl: values[profile === 'openai' ? 'ACCEPTANCE_OPENAI_BASE_URL' : 'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL'] }
         : {}),

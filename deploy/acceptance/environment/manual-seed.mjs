@@ -18,6 +18,9 @@ const acceptanceEnvKeys = Object.freeze([
   'ACCEPTANCE_OPENAI_RESPONSE_API_KEY',
   'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL',
   'ACCEPTANCE_OPENAI_RESPONSE_MODEL',
+  'dskey',
+  'dsurl',
+  'dsmodel',
 ])
 
 /** 从人工验收 env 提取 Provider 所需键；未知键忽略，缺键报错。 */

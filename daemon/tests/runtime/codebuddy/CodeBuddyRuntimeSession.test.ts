@@ -4,7 +4,7 @@
  * 覆盖场景（基于 TurnOrientedSession 的每轮 query 模型）：
  * - launchTurn 每轮创建 V1 query，Worker cgroup 从根进程自然继承
  * - 多轮：两个 prompt 创建两个独立 query
- * - mid-turn 注入：running 状态 prompt → steer 推入活跃 query 的 inbox
+ * - 忙时输入：running 状态 prompt 在当前 query 清理后串行 resume
  *
  * SDK 的 query / Query 全部 mock，不启动真实 CLI。
  */
@@ -26,12 +26,12 @@ interface MockQueryConfig {
   messages?: Array<Record<string, unknown>>
   /** connect 是否 reject（模拟 resume 失败） */
   connectRejects?: boolean
-  /** streamInput 是否 reject（模拟 mid-turn 通道断裂） */
-  streamInputRejects?: boolean
   /** 迭代器在未产出 result 时直接抛错（非 interrupt，模拟 CLI 运行期异常） */
   iteratorThrows?: string
   /** 私有 cleanup 失败时，close 必须向 Worker 控制面暴露该错误。 */
   cleanupRejects?: boolean
+  /** result yield 后暂停 iterator 退出，用于模拟 SDK finally 尚未释放 session lock。 */
+  iteratorExitGate?: Promise<void>
 }
 
 let mockConfig: MockQueryConfig = {}
@@ -81,9 +81,7 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
       }
       return Promise.resolve(undefined)
     }),
-    streamInput: cfg.streamInputRejects
-      ? vi.fn().mockRejectedValue(new Error('streamInput EPIPE'))
-      : vi.fn().mockResolvedValue(undefined),
+    streamInput: vi.fn().mockResolvedValue(undefined),
     interrupt: vi.fn().mockImplementation(function (this: FakeQuery) {
       this._interrupted = true
       interruptResolve?.()
@@ -107,7 +105,10 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
       yield m
       if ((m as { type: string }).type === 'result') ended = true
     }
-    if (ended) return
+    if (ended) {
+      await cfg.iteratorExitGate
+      return
+    }
     // running（无 result）：默认挂起直到 interrupt 信号；被中断后 throw，
     // 等价 CLI 收到 interrupt 后以 ExecutionError 形式抛错（不 yield error result）
     if (cfg.iteratorThrows) throw new Error(cfg.iteratorThrows)
@@ -159,7 +160,7 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms))
 
 // ═══ 测试用例 ═══════════════════════════════════════════════════
 
-describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
+describe('CodeBuddyRuntimeSession V1 — 多轮与忙时输入', () => {
   it('两个 prompt 创建两个 query，并让第二轮 resume 首轮的 session id', async () => {
     mockConfig = {}
     const session = makeSession({})
@@ -189,14 +190,20 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
       [
         {
           type: 'assistant',
-          message: { role: 'assistant', content: [{ type: 'text', text: 'turn1-out' }] },
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'turn1-out' }],
+          },
         },
         { type: 'result', subtype: 'success', result: 'r1', is_error: false },
       ],
       [
         {
           type: 'assistant',
-          message: { role: 'assistant', content: [{ type: 'text', text: 'turn2-out' }] },
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'turn2-out' }],
+          },
         },
         { type: 'result', subtype: 'success', result: 'r2', is_error: false },
       ],
@@ -228,6 +235,46 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
     expect(texts).toEqual(['turn1-out', 'turn2-out'])
   })
 
+  it('SDK iterator 释放 session lock 后才串行 resume 忙时输入', async () => {
+    let releaseIterator: (() => void) | undefined
+    const iteratorExitGate = new Promise<void>((resolve) => {
+      releaseIterator = resolve
+    })
+    mockConfig = { iteratorExitGate }
+    const session = makeSession({})
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    await session.prompt({ text: 'turn 1' })
+    const resultBeforeCleanup = iterator.next()
+    await tick()
+
+    // 原生 iterator 仍停在 result 之后、SDK cleanup 之前：终态尚不可见，
+    // 后续输入只记入当前 logical turn，不能创建会争抢同一 session lock 的 query。
+    let resultVisible = false
+    void resultBeforeCleanup.then(() => {
+      resultVisible = true
+    })
+    await tick()
+    expect(resultVisible).toBe(false)
+    const whileLocked = await session.prompt({ text: 'too early' })
+    expect(whileLocked.disposition).toBe('steered-turn')
+    expect(mockQuery).toHaveBeenCalledTimes(1)
+
+    releaseIterator?.()
+    const intermediateResult = await resultBeforeCleanup
+    expect(intermediateResult.value?.normalized).toEqual([])
+    await tick()
+    expect(mockQuery).toHaveBeenCalledTimes(2)
+    expect(mockQuery.mock.calls[1][0].prompt).toBe('too early')
+
+    const finalResult = await iterator.next()
+    expect(finalResult.value?.normalized[0]).toEqual(expect.objectContaining({ type: 'result' }))
+    const afterCleanup = await session.prompt({ text: 'turn 2' })
+    expect(afterCleanup.disposition).toBe('started-turn')
+    expect(mockQuery).toHaveBeenCalledTimes(3)
+    await session.close()
+  })
+
   it('同 id assistant 增量补全时只规范化最终完整版', async () => {
     perTurnMessages = [
       [
@@ -246,7 +293,12 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
             role: 'assistant',
             content: [
               { type: 'text', text: 'working' },
-              { type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'true' } },
+              {
+                type: 'tool_use',
+                id: 'tool-1',
+                name: 'Bash',
+                input: { command: 'true' },
+              },
             ],
           },
         },
@@ -255,7 +307,12 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
           message: {
             role: 'user',
             content: [
-              { type: 'tool_result', tool_use_id: 'tool-1', content: 'ok', is_error: false },
+              {
+                type: 'tool_result',
+                tool_use_id: 'tool-1',
+                content: 'ok',
+                is_error: false,
+              },
             ],
           },
         },
@@ -293,7 +350,10 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
       messages: [
         {
           type: 'assistant',
-          message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'hi' }],
+          },
         },
       ],
     }
@@ -340,13 +400,16 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
     ).toBe(false)
   })
 
-  it('mid-turn 注入：running 状态 prompt 走 steer 推入 inbox', async () => {
+  it('忙时输入不使用 CodeBuddy 会丢失竞态末尾消息的 streamInput', async () => {
     // 不产出 result → turn 保持 running，模拟 agent 执行中
     mockConfig = {
       messages: [
         {
           type: 'assistant',
-          message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'hi' }],
+          },
         },
       ],
     }
@@ -359,38 +422,11 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
     // 模拟 agent 仍 running（未产出 result）→ 注入第二条消息应走 steer
     const result = await session.prompt({ text: 'injected mid-turn' })
     expect(result.disposition).toBe('steered-turn')
+    const activeQuery = mockQuery.mock.results[0].value as FakeQuery
+    expect(activeQuery.streamInput).not.toHaveBeenCalled()
 
-    session.close()
+    await session.close()
     await drained
-  })
-
-  it('streamInput 通道断裂：reject 时产出 error 并 markDead，session 进入终态', async () => {
-    mockConfig = { streamInputRejects: true }
-    const session = makeSession({})
-
-    const drained = drainMessages(session)
-    await session.prompt({ text: 'turn 1' })
-    await tick(60) // 等待后台 streamInput reject 的 .catch 处理
-
-    const out = await drained
-    // 通道断裂 → 产出 error result（明确终态），且不残留 running。
-    // toSDKMessage 将 status:'error' 映射为 SDKMessage 的 subtype:'error_during_execution' + is_error:true
-    expect(
-      out.some(
-        (m) =>
-          (m as { type: string }).type === 'result' &&
-          (m as { subtype?: string }).subtype === 'error_during_execution' &&
-          (m as { is_error?: boolean }).is_error === true,
-      ),
-    ).toBe(true)
-    // 异常路径同样必须真正关闭 CLI（而非仅 interrupt 留着泄漏）
-    const brokenQ = mockQuery.mock.results[0].value as FakeQuery
-    expect(brokenQ.transport.close).toHaveBeenCalled()
-
-    // session 已 dead，后续 prompt 被 dropped（不再假装 running）
-    const after = await session.prompt({ text: 'x' })
-    expect(after.disposition).toBe('dropped')
-    expect(after.reason).toBe('session-dead')
   })
 
   it('session.close() 释放 active query 资源（closeQuery → transport.close）', async () => {
@@ -409,7 +445,9 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
   })
 
   it('does not interrupt the active query twice after graceful turn interruption', async () => {
-    mockConfig = { messages: [{ type: 'assistant', message: { role: 'assistant', content: [] } }] }
+    mockConfig = {
+      messages: [{ type: 'assistant', message: { role: 'assistant', content: [] } }],
+    }
     const session = makeSession({})
     const drained = drainMessages(session)
     await session.prompt({ text: 'turn 1' })
