@@ -87,7 +87,7 @@ SERVER_ENV_FILE=/secure/beecodeai-server.env \
 ./deploy/server-container.sh
 ```
 
-回滚只替换 Server 容器，不覆盖 PostgreSQL 或附件。数据库 migration 不自动降级；回滚前必须确认旧 Server 可读取当前 schema。脚本不做双容器切流或数据库运维。
+本次 Model Provider 迁移只新增结构化字段并保留旧的 `modelProviders.env`，因此旧 Server 可以继续读取旧配置；回滚只替换 Server 容器，不覆盖 PostgreSQL 或附件。数据库 migration 不自动降级，旧 Server 不会使用新增字段。脚本不做双容器切流或数据库运维。
 
 ## 网络与核验
 

@@ -90,6 +90,31 @@ describe('Model Provider configuration migration', () => {
         },
       ])
 
+      const legacyEnv = await client.query<{ id: number; env: unknown }>(`
+        SELECT "id", "env"
+        FROM "modelProviders"
+        ORDER BY "id"
+      `)
+      expect(legacyEnv.rows).toEqual([
+        {
+          id: 1,
+          env: {
+            ANTHROPIC_AUTH_TOKEN: 'anth-key',
+            ANTHROPIC_BASE_URL: 'https://anthropic.test',
+            ANTHROPIC_MODEL: 'claude[1m]',
+          },
+        },
+        {
+          id: 2,
+          env: {
+            OPENAI_API_KEY: 'open-key',
+            OPENAI_BASE_URL: 'https://openai.test/v1',
+            OPENAI_MODEL: 'gpt-test',
+            OPENAI_MODEL_REASONING_EFFORT: 'high',
+          },
+        },
+      ])
+
       const agents = await client.query(`
         SELECT "id", "builtinModel", "modelId", "modelApi", "reasoningEffort"
         FROM "agents"

@@ -91,5 +91,3 @@ ALTER TABLE "agents" ADD CONSTRAINT "agents_modelSource"
     OR
     ("providerId" IS NOT NULL AND "builtinModel" = '' AND "modelApi" IS NOT NULL)
   );
-
-ALTER TABLE "modelProviders" DROP COLUMN "env";
