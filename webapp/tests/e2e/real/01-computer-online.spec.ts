@@ -12,14 +12,14 @@ test('the phase 1 Computer is online through one explicit refresh after full rea
   const initialRuntimePromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
   )
-  await page.goto(`/computers/${computerId}`)
+  await page.goto(`/resources/${computerId}`)
   const [initialResource, initialRuntime] = await Promise.all([
     initialResourcePromise,
     initialRuntimePromise,
   ])
   expect(initialResource.status()).toBe(200)
   expect(initialRuntime.status()).toBe(200)
-  await expect(page.getByText(computerId, { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/resources/${computerId}$`))
 
   const refreshedResourcePromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/computer/resource`,
@@ -27,15 +27,15 @@ test('the phase 1 Computer is online through one explicit refresh after full rea
   const refreshedRuntimePromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
   )
-  await page.getByRole('button', { name: '刷新实时状态' }).click()
+  await page.getByRole('button', { name: '刷新实时资源' }).click()
   const [refreshedResource, refreshedRuntime] = await Promise.all([
     refreshedResourcePromise,
     refreshedRuntimePromise,
   ])
   expect(refreshedResource.status()).toBe(200)
   expect(refreshedRuntime.status()).toBe(200)
-  await expect(page.getByText('在线')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Runtime 信息' })).toBeVisible()
+  await expect(page.getByText('运行正常', { exact: true })).toBeVisible()
+  await expect(page.getByText('资源明细', { exact: true })).toBeVisible()
 
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
@@ -46,8 +46,8 @@ test('the phase 1 Computer is online through one explicit refresh after full rea
     }
   })
   await page.reload()
-  await expect(page.getByText(computerId, { exact: true })).toBeVisible()
-  await expect(page.getByText('在线')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/resources/${computerId}$`))
+  await expect(page.getByText('运行正常', { exact: true })).toBeVisible()
   expect(deepLinkAssets.length).toBeGreaterThan(0)
   expect(
     deepLinkAssets.every(

@@ -1,24 +1,29 @@
 /**
  * 人工验收环境的自动播种逻辑。
  *
- * 播种对象与 Runtime 类型取自本轮实测可完成真实 Session 的组合：
- * Claude Provider（ANTHROPIC 兼容验收配置）+ 两个 claude Agent（执行者/审查者）。
+ * 播种三种 Model API Provider 与全部 Runtime Agent，页面打开即可直接选择使用。
  * Provider 值只从验收 env 读取并写入环境私有文件，不进日志或返回值。
  */
 import { chmod, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { loadProviderConfig } from '../verifier/provider-config.mjs'
 
-const anthropicEnvKeys = Object.freeze([
+const acceptanceEnvKeys = Object.freeze([
   'ACCEPTANCE_ANTHROPIC_API_KEY',
   'ACCEPTANCE_ANTHROPIC_BASE_URL',
   'ACCEPTANCE_ANTHROPIC_MODEL',
+  'ACCEPTANCE_OPENAI_API_KEY',
+  'ACCEPTANCE_OPENAI_BASE_URL',
+  'ACCEPTANCE_OPENAI_MODEL',
+  'ACCEPTANCE_OPENAI_RESPONSE_API_KEY',
+  'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL',
+  'ACCEPTANCE_OPENAI_RESPONSE_MODEL',
 ])
 
-/** 从人工验收 env 提取 Claude Provider 所需键；未知键忽略，缺键报错。 */
-export function buildClaudeEnvValues(values) {
+/** 从人工验收 env 提取 Provider 所需键；未知键忽略，缺键报错。 */
+export function buildProviderEnvValues(values) {
   const result = {}
-  for (const key of anthropicEnvKeys) {
+  for (const key of acceptanceEnvKeys) {
     const value = values[key]
     if (!value) throw new Error(`Acceptance env is missing key: ${key}`)
     result[key] = value
@@ -26,13 +31,13 @@ export function buildClaudeEnvValues(values) {
   return result
 }
 
-/** 把 Claude Provider 键写入环境私有 0600 文件，返回该文件路径。 */
-export async function writeClaudeProviderEnv(environmentRoot, values) {
+/** 把 Provider 键写入环境私有 0600 文件，返回该文件路径。 */
+export async function writeProviderEnv(environmentRoot, values) {
   const path = resolve(environmentRoot, 'acceptance-provider.env')
-  const claudeValues = buildClaudeEnvValues(values)
+  const providerValues = buildProviderEnvValues(values)
   await writeFile(
     path,
-    `${anthropicEnvKeys.map((key) => `${key}=${claudeValues[key]}`).join('\n')}\n`,
+    `${acceptanceEnvKeys.map((key) => `${key}=${providerValues[key]}`).join('\n')}\n`,
     { mode: 0o600 },
   )
   await chmod(path, 0o600)
@@ -51,31 +56,47 @@ export async function seedManualAcceptance({
   client,
   computerId,
   fixtureRepoRoot,
-  providerConfig,
+  providerConfigs,
   taskTitle = '验收：智能体分配原子操作',
 }) {
-  const provider = await client.createProvider({
-    name: '人工验收 Provider (claude)',
-    apiKey: providerConfig.apiKey,
-    anthropicUrl: providerConfig.anthropicUrl,
-    openaiUrl: providerConfig.openaiUrl,
-    isSupportResponsesApi: providerConfig.modelApi === 'openai.responses',
-    models: [{ id: providerConfig.modelId }],
-  })
-  const executor = await client.createAgent({
-    name: '验收执行者',
-    computerId,
-    runtimeType: 'claude',
-    providerId: provider.id,
-    modelId: providerConfig.modelId,
-    modelApi: providerConfig.modelApi,
-  })
-  const reviewer = await client.createAgent({
-    name: '验收审查者',
-    computerId,
-    runtimeType: 'claude',
-    providerId: provider.id,
-  })
+  const providerByApi = new Map()
+  for (const config of providerConfigs) {
+    const provider = await client.createProvider({
+      name: `人工验收 Provider (${config.modelApi})`,
+      apiKey: config.apiKey,
+      anthropicUrl: config.anthropicUrl,
+      openaiUrl: config.openaiUrl,
+      isSupportResponsesApi: config.modelApi === 'openai.responses',
+      models: [{ id: config.modelId }],
+    })
+    providerByApi.set(config.modelApi, { id: provider.id, config })
+  }
+  const agentDefinitions = [
+    ['验收执行者', 'claude', 'anthropic.messages'],
+    ['验收审查者', 'claude', 'anthropic.messages'],
+    ['验收 Codex', 'codex', 'openai.responses'],
+    ['验收 OpenCode', 'opencode', 'openai.chat'],
+    ['验收 CodeBuddy', 'codebuddy', 'openai.chat'],
+    ['验收 Goose', 'goose', 'anthropic.messages'],
+    ['验收 MiMo Code', 'mimocode', 'openai.chat'],
+    ['验收 Qwen Code', 'qwencode', 'anthropic.messages'],
+    ['验收 Kimi Code', 'kimicode', 'anthropic.messages'],
+    ['验收 Pi', 'pi', 'openai.chat'],
+  ]
+  const createdAgents = []
+  for (const [name, runtimeType, modelApi] of agentDefinitions) {
+    const selected = providerByApi.get(modelApi)
+    const agent = await client.createAgent({
+      name,
+      computerId,
+      runtimeType,
+      providerId: selected.id,
+      modelId: selected.config.modelId,
+      modelApi,
+    })
+    createdAgents.push(agent)
+  }
+  const [executor, reviewer] = createdAgents
   const repo = await client.createRepo({
     name: '验收代码库',
     computerId,
@@ -86,10 +107,25 @@ export async function seedManualAcceptance({
     taskId: task.id,
     content: `验收示例任务：成员为 ${mention(executor.id)}（执行者）与 ${mention(reviewer.id)}（审查者）。`,
   })
-  return { providerId: provider.id, executorAgentId: executor.id, reviewerAgentId: reviewer.id, repoId: repo.id, taskId: task.id }
+  return {
+    providerIds: Object.fromEntries(
+      [...providerByApi].map(([modelApi, provider]) => [modelApi, provider.id]),
+    ),
+    agentIds: Object.fromEntries(
+      agentDefinitions.map(([, runtimeType], index) => [runtimeType, createdAgents[index].id]),
+    ),
+    executorAgentId: executor.id,
+    reviewerAgentId: reviewer.id,
+    repoId: repo.id,
+    taskId: task.id,
+  }
 }
 
-/** 读取环境私有文件并构造 Claude Provider 配置。 */
-export async function loadClaudeProviderConfig(providerEnvPath) {
-  return loadProviderConfig(providerEnvPath, 'claude')
+/** 读取环境私有文件并构造三种 Model API Provider 配置。 */
+export async function loadManualProviderConfigs(providerEnvPath) {
+  return await Promise.all(
+    ['claude', 'opencode', 'codex'].map((runtimeType) =>
+      loadProviderConfig(providerEnvPath, runtimeType),
+    ),
+  )
 }

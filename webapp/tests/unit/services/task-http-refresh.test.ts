@@ -6,7 +6,9 @@ vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ task: { get, getEventsPage } }),
 }))
 vi.mock('@/services/agent-store', () => ({ useAgentStore: { getState: () => ({ agents: [] }) } }))
-vi.mock('@/services/repo-store', () => ({ useRepoStore: { getState: () => ({ repos: [] }) } }))
+vi.mock('@/services/repo-store', () => ({
+  useRepoStore: { getState: () => ({ repos: [{ id: 1 }] }) },
+}))
 
 import { useTaskStore } from '@/services/task-store'
 

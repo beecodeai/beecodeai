@@ -13,9 +13,9 @@ import { readFile, stat } from 'node:fs/promises'
 import process from 'node:process'
 import { startLocalAcceptanceEnvironment } from '../environment/local-environment.mjs'
 import {
-  loadClaudeProviderConfig,
+  loadManualProviderConfigs,
   seedManualAcceptance,
-  writeClaudeProviderEnv,
+  writeProviderEnv,
 } from '../environment/manual-seed.mjs'
 import { ProductClient } from '../verifier/product-client.mjs'
 
@@ -60,14 +60,14 @@ const acceptanceValues = await readAcceptanceValues(options.envFile)
 
 const environment = await startLocalAcceptanceEnvironment(options)
 try {
-  const providerEnvPath = await writeClaudeProviderEnv(environment.root, acceptanceValues)
-  const providerConfig = await loadClaudeProviderConfig(providerEnvPath)
+  const providerEnvPath = await writeProviderEnv(environment.root, acceptanceValues)
+  const providerConfigs = await loadManualProviderConfigs(providerEnvPath)
   const client = new ProductClient({ serverUrl: environment.network.serverUrl })
   const seeded = await seedManualAcceptance({
     client,
     computerId: environment.computerId,
     fixtureRepoRoot: environment.fixtureRepoRoot,
-    providerConfig,
+    providerConfigs,
   })
 
   const runtimeInfo = await client.runtimeInfo(environment.computerId)

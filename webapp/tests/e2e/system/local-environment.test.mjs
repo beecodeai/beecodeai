@@ -5,7 +5,6 @@ import { WebSocketServer } from 'ws'
 import {
   assertDaemonStatus,
   assertServerHealth,
-  buildAcceptanceLoginProfile,
   buildDaemonRuntimeConfiguration,
   buildNetworkMarker,
   buildReadyMarker,
@@ -67,13 +66,6 @@ test('resolveAcceptanceNetwork retries a random port that collides with another 
   )
 })
 
-test('acceptance login profile preserves the host PATH for external runtimes', () => {
-  assert.equal(
-    buildAcceptanceLoginProfile("/home/ubuntu/.local/bin:/path/with'quote"),
-    "export PATH=\"$PATH\":'/home/ubuntu/.local/bin:/path/with'\"'\"'quote'\n",
-  )
-})
-
 test('runtime configuration and ready marker use one network value set', () => {
   const network = {
     publicHost: '127.0.0.1',
@@ -126,7 +118,6 @@ test('runtime configuration and ready marker use one network value set', () => {
     env: {
       BEECODEAI_ENV: 'acceptance',
       BEECODEAI_DIR: '/tmp/acceptance/daemon',
-      HOME: '/tmp/acceptance/home',
       HOST: '127.0.0.1',
       PORT: '20002',
       BEECODEAI_PORT: '20002',
