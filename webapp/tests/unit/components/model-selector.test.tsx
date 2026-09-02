@@ -11,6 +11,19 @@ vi.mock('@/utils/open-link', () => ({ openLinkInBrowser: vi.fn() }))
 const mockGetClient = vi.mocked(getClient)
 const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
 
+function finishDrawerExitAnimation() {
+  const closingNodes = document.querySelectorAll<HTMLElement>(
+    '[data-state="closed"][data-vaul-drawer], [data-state="closed"][data-vaul-overlay]',
+  )
+
+  for (const node of closingNodes) {
+    const animationName = getComputedStyle(node).animationName.split(',')[0]?.trim()
+    if (!animationName) continue
+
+    fireEvent.animationEnd(node, { animationName })
+  }
+}
+
 const builtinModels = {
   supported: true,
   loggedIn: true,
@@ -92,8 +105,13 @@ it('refreshes builtin models every time the model drawer is reopened', async () 
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
   fireEvent.click(screen.getByRole('button', { name: '内置模型' }))
   fireEvent.click(screen.getByRole('button', { name: 'glm-5.3' }))
-  const trigger = await screen.findByRole('button', { name: '选择模型' }, { timeout: 5_000 })
-  fireEvent.click(trigger)
+
+  // JSDOM does not run CSS animations, so complete the browser's real exit lifecycle.
+  await waitFor(() => {
+    finishDrawerExitAnimation()
+    expect(document.querySelector('[role="dialog"]')).not.toBeInTheDocument()
+  })
+  fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
 
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
 })
