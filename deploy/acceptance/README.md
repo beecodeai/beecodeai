@@ -116,7 +116,7 @@ manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildI
 - `follow-up-and-tool`：第一轮验证正常回复；第二轮创建指定相对路径文件并交付唯一 Workfile 引用，Verifier 经 Server 下载并检查文件包含指定数字。
 - `interrupt-and-continue`：Agent 记住数字并执行 `sleep 30`；活跃 turn 被中断后产生 canonical aborted 终态，随后仍能在同一 Session 回忆该数字。
 - `close-and-resume`：Agent 记住数字；Session 确实关闭并重新激活后复用同一 Session，且能回忆关闭前的数字。
-- `worker-crash-recovery`：Agent 记住数字并执行 `sleep 30`；Verifier 后台终止 current Worker，恢复后同一 Session 能回忆该数字。
+- `worker-crash-recovery`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 30`；Verifier 后台终止 current Worker，恢复后同一 Session 能回忆该数字。
 - `daemon-crash-and-resume`：Agent 记住数字并执行 `sleep 30`；Verifier 后台终止 Daemon，Computer 换代恢复后同一 Session 能回忆该数字。
 
 `quick` 运行前四题，`full` 运行全部六题。每题使用 `1000`–`9999` 的随机数字；需要回忆的后续
