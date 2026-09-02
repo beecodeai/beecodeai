@@ -27,7 +27,7 @@ const promptKeysByScenario = Object.freeze({
   'interrupt-and-continue': ['interrupt', 'interruptContinue'],
   'close-and-resume': ['closeBefore', 'closeAfter'],
   'worker-crash-recovery': ['workerRemember', 'workerActive', 'workerAfter'],
-  'daemon-crash-and-resume': ['daemonBefore', 'daemonAfter'],
+  'daemon-crash-and-resume': ['daemonRemember', 'daemonActive', 'daemonAfter'],
 })
 
 export function selectScenarioNames(profile) {

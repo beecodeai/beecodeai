@@ -30,7 +30,8 @@ test('builds simple Runtime-neutral prompts for each product scenario', () => {
     '[@12](mention://agent/12) Run the command `sleep 30`.',
   )
   assert.equal(prompts.workerAfter, prompts.interruptContinue)
-  assert.equal(prompts.daemonBefore, prompts.interrupt)
+  assert.equal(prompts.daemonRemember, prompts.closeBefore)
+  assert.equal(prompts.daemonActive, prompts.workerActive)
   assert.equal(prompts.daemonAfter, prompts.interruptContinue)
 
   for (const prompt of Object.values(prompts)) {

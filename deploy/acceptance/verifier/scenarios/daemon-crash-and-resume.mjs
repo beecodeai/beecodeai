@@ -13,10 +13,19 @@ export const name = 'daemon-crash-and-resume'
 
 export async function run(context, prompts) {
   const state = await createCaseTask(context, name)
-  await postPrompt(context, state, prompts.daemonBefore)
+  await postPrompt(context, state, prompts.daemonRemember)
   await waitForSession(context, state)
   let observer = await openSessionObserver(context, state.sessionId)
   try {
+    await waitForAgentComment(
+      context,
+      state,
+      (content) => content.includes(String(context.first)),
+      'Daemon recovery memory comment',
+    )
+    await waitForSessionEvent(observer, state.sessionId, completedTurn, 'Daemon recovery memory turn')
+
+    await postPrompt(context, state, prompts.daemonActive)
     await waitForProductFact(
       async () =>
         (await context.client.sessionStatus(state.sessionId)).lastStatus === 'turn_running'
