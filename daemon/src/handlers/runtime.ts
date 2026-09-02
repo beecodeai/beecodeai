@@ -1,7 +1,7 @@
 /**
  * RPC Handlers — Runtime 管理
  *
- * runtime/listModels：列出指定 Runtime 的内置模型
+ * agent/modelOptions：返回 Agent 配置页所需的 Runtime 模型能力
  *
  * CodeBuddy 内置模型查询需要启动 CLI 进程（~1.4s），通过 TTL 缓存将后续请求降到 <1ms。
  */
@@ -15,13 +15,14 @@ import { resolveCodeBuddyLaunch } from '../runtime/codebuddy/launch'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import {
+  AgentModelOptionsParamsSchema,
   RuntimeInfoParamsSchema,
   RuntimeInstallParamsSchema,
-  RuntimeListModelsParamsSchema,
 } from '../schemas/wire-inbound/runtime'
 import { RuntimeInfoSchema } from '../schemas/wire-outbound/daemon'
 import type {
-  RuntimeListModelsResponse,
+  AgentModelOptionsResponse,
+  BuiltinModels,
   ToolInstallResponse,
 } from '../schemas/wire-outbound/runtime'
 import { getToolInstaller, isInstallableRuntimeType } from '../services/tool-installer'
@@ -30,7 +31,7 @@ import { getToolInstaller, isInstallableRuntimeType } from '../services/tool-ins
 const MODEL_LIST_CACHE_TTL_MS = 10 * 60 * 1000
 
 /** 不支持内置模型时的统一响应 */
-const NOT_SUPPORTED: RuntimeListModelsResponse = {
+const NOT_SUPPORTED: BuiltinModels = {
   supported: false,
   loggedIn: false,
   account: null,
@@ -39,7 +40,7 @@ const NOT_SUPPORTED: RuntimeListModelsResponse = {
 }
 
 /** 未登录时的统一响应 */
-const NOT_LOGGED_IN: RuntimeListModelsResponse = {
+const NOT_LOGGED_IN: BuiltinModels = {
   supported: true,
   loggedIn: false,
   account: null,
@@ -50,29 +51,58 @@ const NOT_LOGGED_IN: RuntimeListModelsResponse = {
 /**
  * 内置模型列表 TTL 缓存。
  *
- * 按 runtimeType 缓存 RuntimeListModelsResponse。内置模型列表极少变化
+ * 按 runtimeType 缓存内置模型列表。内置模型列表极少变化
  * （只在 CLI 升级或订阅变更时），10 分钟 TTL 足够覆盖用户单次使用 session。
  */
-const modelListCache = new LRUCache<string, RuntimeListModelsResponse>({
+const modelListCache = new LRUCache<string, BuiltinModels>({
   max: 10,
   ttl: MODEL_LIST_CACHE_TTL_MS,
 })
 
-export const handleRuntimeListModels: RpcHandler<
+const MODEL_APIS = {
+  claude: ['anthropic.messages'],
+  codex: ['openai.responses'],
+  opencode: ['anthropic.messages', 'openai.chat'],
+  codebuddy: ['openai.chat'],
+  goose: ['anthropic.messages', 'openai.chat'],
+  mimocode: ['anthropic.messages', 'openai.chat'],
+  qwencode: ['anthropic.messages', 'openai.chat'],
+  kimicode: ['anthropic.messages', 'openai.chat'],
+  pi: ['anthropic.messages', 'openai.chat'],
+} as const
+
+const REASONING_EFFORTS = {
+  claude: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
+  codex: [null, 'minimal', 'low', 'medium', 'high', 'xhigh'],
+  opencode: [null],
+  codebuddy: [null],
+  goose: [null],
+  mimocode: [null],
+  qwencode: [null],
+  kimicode: [null],
+  pi: [null],
+} as const
+
+export const handleAgentModelOptions: RpcHandler<
   Record<string, unknown>,
-  RuntimeListModelsResponse
+  AgentModelOptionsResponse
 > = async (_ctx, rawParams) => {
-  const params = parseInbound('daemon/runtime/models', RuntimeListModelsParamsSchema, rawParams)
+  const params = parseInbound('daemon/agent/modelOptions', AgentModelOptionsParamsSchema, rawParams)
+
+  const base = {
+    modelApis: [...MODEL_APIS[params.runtimeType]],
+    reasoningEfforts: [...REASONING_EFFORTS[params.runtimeType]],
+  }
 
   // 不支持的 runtime → 直接返回
   if (!BUILTIN_MODEL_RUNTIME_TYPES.has(params.runtimeType)) {
-    return NOT_SUPPORTED
+    return { ...base, builtinModels: NOT_SUPPORTED }
   }
 
   // TTL 缓存命中 → 直接返回
   const cached = modelListCache.get(params.runtimeType)
   if (cached) {
-    return cached
+    return { ...base, builtinModels: cached }
   }
 
   // ── CodeBuddy 路径 ──────────────────────────────────────────
@@ -80,11 +110,14 @@ export const handleRuntimeListModels: RpcHandler<
     const runtimeProduct = await resolveExternalProduct('codebuddy')
     if (!runtimeProduct) {
       return {
-        supported: true,
-        loggedIn: false,
-        account: null,
-        items: [],
-        emptyMessage: 'CodeBuddy 未安装或无法启动',
+        ...base,
+        builtinModels: {
+          supported: true,
+          loggedIn: false,
+          account: null,
+          items: [],
+          emptyMessage: 'CodeBuddy 未安装或无法启动',
+        },
       }
     }
     const launch = resolveCodeBuddyLaunch(
@@ -141,7 +174,7 @@ export const handleRuntimeListModels: RpcHandler<
         })),
       ]
 
-      const result: RuntimeListModelsResponse = {
+      const result: BuiltinModels = {
         supported: true,
         loggedIn: true,
         account: null, // getAvailableModels 不返回账号信息
@@ -152,7 +185,7 @@ export const handleRuntimeListModels: RpcHandler<
       // 成功结果写入缓存
       modelListCache.set(params.runtimeType, result)
 
-      return result
+      return { ...base, builtinModels: result }
     } finally {
       try {
         session.close()
@@ -166,14 +199,17 @@ export const handleRuntimeListModels: RpcHandler<
     const msg = err instanceof Error ? err.message : String(err)
     const lower = msg.toLowerCase()
     if (lower.includes('auth') || lower.includes('login') || lower.includes('unauthorized')) {
-      return NOT_LOGGED_IN
+      return { ...base, builtinModels: NOT_LOGGED_IN }
     }
     return {
-      supported: true,
-      loggedIn: false,
-      account: null,
-      items: [],
-      emptyMessage: `获取模型列表失败：${msg}`,
+      ...base,
+      builtinModels: {
+        supported: true,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: `获取模型列表失败：${msg}`,
+      },
     }
   }
 }

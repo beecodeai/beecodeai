@@ -28,6 +28,9 @@ function validContext(dir: string) {
       providerId: 462068,
       runtimeType: 'claude',
       builtinModel: '',
+      modelId: 'test-model',
+      modelApi: 'anthropic.messages',
+      reasoningEffort: null,
       order: null,
       createdAt: 1,
       updatedAt: 2,
@@ -99,7 +102,14 @@ function strictCompositionFetch(context: ReturnType<typeof validContext>) {
             files: [],
           }
         : path.endsWith('provider/materialize')
-          ? { providerId: 462068, env: { MODEL_TOKEN: 'value' } }
+          ? {
+              providerId: 462068,
+              apiKey: 'value',
+              baseUrl: 'https://api.example.test',
+              modelId: 'test-model',
+              modelApi: 'anthropic.messages',
+              reasoningEffort: null,
+            }
           : { status: 'acknowledged', sessionId: 335153, observedStatus: 'idle' }
     return new Response(JSON.stringify(body), {
       status: 200,
@@ -435,7 +445,14 @@ describe('Session composition accepted checkpoint boundary', () => {
           files: [],
         }
       else if (path.endsWith('provider/materialize'))
-        body = { providerId: 462068, env: { MODEL_TOKEN: 'value' } }
+        body = {
+          providerId: 462068,
+          apiKey: 'value',
+          baseUrl: 'https://api.example.test',
+          modelId: 'test-model',
+          modelApi: 'anthropic.messages',
+          reasoningEffort: null,
+        }
       else if (path.endsWith('taskEventsCatchUp')) {
         const request = JSON.parse(String(init?.body)) as { afterEventId: number }
         requestedAfter.push(request.afterEventId)

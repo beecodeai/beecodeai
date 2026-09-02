@@ -1,23 +1,5 @@
 /**
- * Runtime 模块 — runtime/listModels
- *
- * POST /api/runtime/listModels
+ * Runtime 模块
  */
 
-import type { RuntimeListModelsResponse } from '../../schemas/index.js'
-import type { HttpClient } from '../http-transport.js'
-
-export class RuntimeModule {
-  readonly #http: HttpClient
-
-  constructor(http: HttpClient) {
-    this.#http = http
-  }
-
-  listModels(params: {
-    computerId: number
-    runtimeType: string
-  }): Promise<RuntimeListModelsResponse> {
-    return this.#http.post('runtime/listModels', { ...params })
-  }
-}
+export class RuntimeModule {}

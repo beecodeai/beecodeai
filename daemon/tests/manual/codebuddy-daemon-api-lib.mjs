@@ -25,7 +25,7 @@ export function buildConfig(env = process.env) {
   return {
     daemonUrl,
     wsUrl: `${daemonUrl.replace(/^http/, 'ws')}/ws/stream`,
-    providerId: env.PROVIDER_ID || 'cb-e2e',
+    providerName: env.PROVIDER_NAME || 'cb-e2e',
     runId: env.E2E_RUN_ID || `e2e-cb-${Date.now()}`,
   }
 }
@@ -78,32 +78,12 @@ export function findLatestSession(sessions, agentId) {
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0]
 }
 
-export function providerEnvFromProcess(env = process.env) {
-  const keys = [
-    'CODEBUDDY_API_KEY',
-    'CODEBUDDY_BASE_URL',
-    'CODEBUDDY_MODEL',
-    'CODEBUDDY_INTERNET_ENVIRONMENT',
-  ]
-  const providerEnv = {}
-  for (const key of keys) {
-    if (env[key]) providerEnv[key] = env[key]
+export function providerConfigFromProcess(env = process.env) {
+  return {
+    apiKey: env.CODEBUDDY_API_KEY || '',
+    openaiUrl: env.CODEBUDDY_BASE_URL || '',
+    models: env.CODEBUDDY_MODEL ? [{ id: env.CODEBUDDY_MODEL }] : [],
   }
-  return providerEnv
-}
-
-export function maskProviderEnv(providerEnv) {
-  const masked = {}
-  for (const [key, value] of Object.entries(providerEnv)) {
-    masked[key] = /KEY|TOKEN|SECRET/i.test(key) ? maskSecret(value) : value
-  }
-  return masked
-}
-
-export function maskSecret(value) {
-  if (!value) return ''
-  if (value.length <= 8) return '***'
-  return `${value.slice(0, 4)}***${value.slice(-4)}`
 }
 
 export async function ensureLocalWorkdir(runId) {

@@ -34,14 +34,18 @@ beforeEach(async () => {
           buildId: '20260816051456-6a335a4155d9',
         },
       }
-    if (path === '/api/daemon/runtime/models')
+    if (path === '/api/daemon/agent/modelOptions')
       return {
         body: {
-          supported: true,
-          loggedIn: true,
-          account: { email: 'a@example.test' },
-          items: [{ value: '', displayName: 'Default', description: 'Default model' }],
-          emptyMessage: '',
+          modelApis: ['anthropic.messages'],
+          reasoningEfforts: [null, 'high'],
+          builtinModels: {
+            supported: true,
+            loggedIn: true,
+            account: { email: 'a@example.test' },
+            items: [{ value: '', displayName: 'Default', description: 'Default model' }],
+            emptyMessage: '',
+          },
         },
       }
     if (path === '/api/daemon/runtime/install') return { body: { installing: true } }
@@ -129,10 +133,10 @@ beforeEach(async () => {
     [daemonBase, INSTANCE_ID],
   )
   await target.client.query(
-    `INSERT INTO "modelProviders" ("id","name","createdAt","updatedAt") VALUES (1,'Provider 1',1,1)`,
+    `INSERT INTO "modelProviders" ("id","name","apiKey","anthropicUrl","models","createdAt","updatedAt") VALUES (1,'Provider 1','key','https://provider.test','[]'::jsonb,1,1)`,
   )
   await target.client.query(
-    `INSERT INTO "agents" ("id","name","computerId","memoryPoolId","providerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,1,'claude',1,1)`,
+    `INSERT INTO "agents" ("id","name","computerId","memoryPoolId","providerId","runtimeType","modelApi","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,1,'claude','anthropic.messages',1,1)`,
   )
   await target.client.query(
     `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1)`,
@@ -187,9 +191,9 @@ it('validates canonical relations then routes transient calls with exact bodies 
   const cases = [
     ['computer/status', { computerId: 1 }, '/api/daemon/status', {}],
     [
-      'runtime/listModels',
+      'agent/modelOptions',
       { computerId: 1, runtimeType: 'claude' },
-      '/api/daemon/runtime/models',
+      '/api/daemon/agent/modelOptions',
       { runtimeType: 'claude' },
     ],
     [
@@ -249,7 +253,7 @@ it('forwards a canonical Daemon buildId and omits a malformed optional value', a
 it('strips unknown session input while rejecting missing relations and offline computers before calls', async () => {
   expect((await rpc('session/gitStatus', { sessionId: 999 })).body.code).toBe('SessionNotFound')
   expect(
-    (await rpc('runtime/listModels', { computerId: 2, runtimeType: 'claude' })).body.code,
+    (await rpc('agent/modelOptions', { computerId: 2, runtimeType: 'claude' })).body.code,
   ).toBe('ComputerOffline')
   expect((await rpc('agent/selfTest', { agentId: 999 })).body.code).toBe('ObjectNotFound')
   expect((await rpc('session/interrupt', { sessionId: 1, computerId: 2 })).response.status).toBe(
@@ -344,7 +348,7 @@ it('rejects Session status responses that do not identify one valid target runti
 
 it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without retry', async () => {
   daemonHandler = () => ({ body: { supported: true, unexpected: true } })
-  const malformed = await rpc('runtime/listModels', { computerId: 1, runtimeType: 'claude' })
+  const malformed = await rpc('agent/modelOptions', { computerId: 1, runtimeType: 'claude' })
   expect(malformed.response.status).toBe(502)
   expect(malformed.body.code).toBe('InvalidDaemonResponse')
   expect(calls).toHaveLength(1)
@@ -353,10 +357,20 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
     const until = Date.now() + 600
     while (Date.now() < until) {}
     return {
-      body: { supported: false, loggedIn: false, account: null, items: [], emptyMessage: '' },
+      body: {
+        modelApis: ['anthropic.messages'],
+        reasoningEfforts: [null],
+        builtinModels: {
+          supported: false,
+          loggedIn: false,
+          account: null,
+          items: [],
+          emptyMessage: '',
+        },
+      },
     }
   }
-  const timeout = await rpc('runtime/listModels', { computerId: 1, runtimeType: 'claude' })
+  const timeout = await rpc('agent/modelOptions', { computerId: 1, runtimeType: 'claude' })
   expect(timeout.response.status).toBe(504)
   expect(timeout.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(2)

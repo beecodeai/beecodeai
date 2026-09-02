@@ -113,6 +113,10 @@ const context: RpcHandler = async (ctx, raw) => {
       providerId: authority.agent.providerId === null ? null : Number(authority.agent.providerId),
       runtimeType: String(authority.agent.runtimeType),
       builtinModel: String(authority.agent.builtinModel),
+      modelId: authority.agent.modelId === null ? null : String(authority.agent.modelId),
+      modelApi: authority.agent.modelApi === null ? null : String(authority.agent.modelApi),
+      reasoningEffort:
+        authority.agent.reasoningEffort === null ? null : String(authority.agent.reasoningEffort),
       order: authority.agent.order === null ? null : Number(authority.agent.order),
       createdAt: Number(authority.agent.createdAt),
       updatedAt: Number(authority.agent.updatedAt),
@@ -197,13 +201,31 @@ const credential: RpcHandler = async (ctx, raw) => {
 const provider: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema, providerId: IdSchema }), raw)
   const db = sql(ctx)
-  await sessionAuthority(db, p.sessionId)
+  const authority = await sessionAuthority(db, p.sessionId)
+  if (Number(authority.agent.providerId) !== p.providerId)
+    throw new RpcError('PermissionDenied', 'Provider does not belong to the Session Agent')
   const [provider] = await db
-    .select({ id: modelProviders.id, env: modelProviders.env })
+    .select()
     .from(modelProviders)
     .where(eq(modelProviders.id, p.providerId))
   if (!provider) throw new RpcError('ObjectNotFound', 'Provider not found')
-  return { providerId: provider.id, env: provider.env }
+  const modelApi = authority.agent.modelApi
+  if (
+    modelApi !== 'anthropic.messages' &&
+    modelApi !== 'openai.chat' &&
+    modelApi !== 'openai.responses'
+  )
+    throw new RpcError('InternalError', 'Agent model API is invalid')
+  const baseUrl = modelApi === 'anthropic.messages' ? provider.anthropicUrl : provider.openaiUrl
+  if (!baseUrl) throw new RpcError('InternalError', 'Selected Provider URL is missing')
+  return {
+    providerId: provider.id,
+    apiKey: provider.apiKey,
+    baseUrl,
+    modelId: authority.agent.modelId,
+    modelApi,
+    reasoningEffort: authority.agent.reasoningEffort,
+  }
 }
 
 export function registerDaemonContextRoutes(register: Register) {

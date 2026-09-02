@@ -12,6 +12,9 @@ const validContext = {
     providerId: 462068,
     runtimeType: 'claude',
     builtinModel: '',
+    modelId: 'claude-sonnet-4-5',
+    modelApi: 'anthropic.messages',
+    reasoningEffort: null,
     order: null,
     createdAt: 1,
     updatedAt: 2,
@@ -403,7 +406,15 @@ describe('SessionServerClient', () => {
         }),
       )
       .mockResolvedValueOnce(
-        json({ providerId: 462068, env: { API_KEY: 'secret' }, futureExtension: true }),
+        json({
+          providerId: 462068,
+          apiKey: 'secret',
+          baseUrl: 'https://api.example.test',
+          modelId: 'test-model',
+          modelApi: 'openai.chat',
+          reasoningEffort: null,
+          futureExtension: true,
+        }),
       )
     vi.stubGlobal('fetch', fetch)
     const client = new SessionServerClient({
@@ -420,29 +431,33 @@ describe('SessionServerClient', () => {
     })
     await expect(client.materializeProvider(335153, 462068)).resolves.toEqual({
       providerId: 462068,
-      env: { API_KEY: 'secret' },
+      apiKey: 'secret',
+      baseUrl: 'https://api.example.test',
+      modelId: 'test-model',
+      modelApi: 'openai.chat',
+      reasoningEffort: null,
     })
   })
 
   it.each([
-    [
-      'too many entries',
-      Object.fromEntries(Array.from({ length: 129 }, (_, index) => [`KEY_${index}`, 'x'])),
-    ],
-    ['oversized value', { API_KEY: 'x'.repeat(100 * 1024 + 1) }],
-    [
-      'oversized total',
-      Object.fromEntries(
-        Array.from({ length: 11 }, (_, index) => [`KEY_${index}`, 'x'.repeat(100 * 1024)]),
-      ),
-    ],
-    ['dangerous __proto__ key', JSON.parse('{"__proto__":"x"}')],
-    ['dangerous prototype key', { prototype: 'x' }],
-    ['dangerous constructor key', { constructor: 'x' }],
-  ])('rejects invalid provider env: %s', async (_name, env) => {
+    ['empty key', { apiKey: '' }],
+    ['oversized key', { apiKey: 'x'.repeat(100 * 1024 + 1) }],
+    ['invalid URL', { baseUrl: 'not-a-url' }],
+    ['unknown API', { modelApi: 'unknown' }],
+  ])('rejects invalid provider materialization: %s', async (_name, override) => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => json({ providerId: 462068, env })),
+      vi.fn(async () =>
+        json({
+          providerId: 462068,
+          apiKey: 'secret',
+          baseUrl: 'https://api.example.test',
+          modelId: null,
+          modelApi: 'openai.chat',
+          reasoningEffort: null,
+          ...override,
+        }),
+      ),
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
@@ -482,9 +497,16 @@ describe('SessionServerClient', () => {
   })
 
   it('validates provider IDs exactly', async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(json({ providerId: 462068, env: { API_KEY: 'secret' } }))
+    const fetch = vi.fn().mockResolvedValueOnce(
+      json({
+        providerId: 462068,
+        apiKey: 'secret',
+        baseUrl: 'https://api.example.test',
+        modelId: null,
+        modelApi: 'openai.chat',
+        reasoningEffort: null,
+      }),
+    )
     vi.stubGlobal('fetch', fetch)
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
@@ -492,7 +514,11 @@ describe('SessionServerClient', () => {
     })
     await expect(client.materializeProvider(335153, 462068)).resolves.toEqual({
       providerId: 462068,
-      env: { API_KEY: 'secret' },
+      apiKey: 'secret',
+      baseUrl: 'https://api.example.test',
+      modelId: null,
+      modelApi: 'openai.chat',
+      reasoningEffort: null,
     })
   })
 

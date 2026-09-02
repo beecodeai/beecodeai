@@ -169,7 +169,7 @@ vi.mock('@/services/session-status-store', () => ({
       refreshSessionStatus: mocks.refreshSessionStatus,
     }),
 }))
-vi.mock('@/services/provider-manager', () => ({ getProviderModel: vi.fn() }))
+vi.mock('@/services/provider-manager', () => ({ cleanModelName: (value?: string) => value }))
 
 import { SessionDetail } from '@/pages/tasks/session-detail'
 

@@ -29,17 +29,42 @@ ACCEPTANCE_OPENAI_MODEL=openai-model
 ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-secret
 ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://response.invalid
 ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
+dskey=deepseek-secret
+dsurl=https://deepseek.invalid/anthropic
+dsmodel=deepseek-model
 `)
 
   assert.deepEqual(await loadProviderConfig(envFile, 'codex'), {
     profile: 'openaiResponses',
     name: 'Runtime test codex provider',
+    apiKey: 'response-secret',
+    openaiUrl: 'https://response.invalid',
+    modelId: 'response-model',
+    modelApi: 'openai.responses',
     env: {
       OPENAI_API_KEY: 'response-secret',
       OPENAI_BASE_URL: 'https://response.invalid',
       OPENAI_MODEL: 'response-model',
     },
   })
+  assert.deepEqual(await loadProviderConfig(envFile, 'claude'), {
+    profile: 'anthropic',
+    name: 'Runtime test claude provider',
+    apiKey: 'deepseek-secret',
+    anthropicUrl: 'https://deepseek.invalid/anthropic',
+    openaiUrl: 'https://deepseek.invalid',
+    modelId: 'deepseek-model',
+    modelApi: 'anthropic.messages',
+    env: {
+      ANTHROPIC_AUTH_TOKEN: 'deepseek-secret',
+      ANTHROPIC_BASE_URL: 'https://deepseek.invalid/anthropic',
+      ANTHROPIC_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-model',
+    },
+  })
+  assert.equal((await loadProviderConfig(envFile, 'codebuddy')).modelApi, 'openai.chat')
 })
 
 test('requires selected provider fields and private file permissions', async () => {
@@ -64,6 +89,9 @@ ACCEPTANCE_OPENAI_MODEL=openai-model
 ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-secret
 ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://response.invalid
 ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
+dskey=deepseek-secret
+dsurl=https://deepseek.invalid/anthropic
+dsmodel=deepseek-model
 `)
   const outputDir = resolve(root, 'generated')
 
@@ -83,6 +111,8 @@ ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
   assert.deepEqual(JSON.parse(await readFile(paths.codex, 'utf8')), {
     label: 'acceptance-codex',
     model: 'response-model',
+    modelId: 'response-model',
+    modelApi: 'openai.responses',
     modelProviderId: 1,
     env: {
       OPENAI_API_KEY: 'response-secret',
@@ -93,7 +123,20 @@ ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
   assert.deepEqual(JSON.parse(await readFile(paths.opencode, 'utf8')), {
     label: 'acceptance-opencode',
     model: 'openai-model',
+    modelId: 'openai-model',
+    modelApi: 'openai.chat',
     modelProviderId: 1,
+    env: {
+      OPENAI_API_KEY: 'openai-secret',
+      OPENAI_BASE_URL: 'https://openai.invalid',
+      OPENAI_MODEL: 'openai-model',
+    },
+  })
+  assert.deepEqual(JSON.parse(await readFile(paths.codebuddy, 'utf8')), {
+    label: 'acceptance-codebuddy',
+    model: 'openai-model',
+    modelId: 'openai-model',
+    modelApi: 'openai.chat',
     env: {
       OPENAI_API_KEY: 'openai-secret',
       OPENAI_BASE_URL: 'https://openai.invalid',

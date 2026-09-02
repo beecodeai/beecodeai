@@ -22,15 +22,14 @@ import {
   hasInterruptedResult,
   hasSdkMessage,
   log,
-  maskProviderEnv,
-  providerEnvFromProcess,
+  providerConfigFromProcess,
   sleep,
   uuid,
   wsSend,
 } from './codebuddy-daemon-api-lib.mjs'
 
 const config = buildConfig()
-const { daemonUrl: DAEMON, wsUrl: WS_URL, providerId: PROVIDER_ID, runId: RUN_ID } = config
+const { daemonUrl: DAEMON, wsUrl: WS_URL, providerName: PROVIDER_NAME, runId: RUN_ID } = config
 const { api, getStatus } = createApiClient(DAEMON)
 
 const state = {
@@ -42,19 +41,24 @@ const state = {
 }
 
 async function ensureProvider() {
-  const providers = await api('modelProvider/list')
-  const provider = providers.find((p) => p.id === PROVIDER_ID)
+  const { items: providers } = await api('modelProvider/list')
+  const provider = providers.find((p) => p.name === PROVIDER_NAME)
   if (provider) {
     log(`provider: ${provider.id} (existing)`)
     return provider
   }
 
-  const env = providerEnvFromProcess()
-  if (!env.CODEBUDDY_API_KEY) {
-    fail(`Provider "${PROVIDER_ID}" 不存在，且未提供 CODEBUDDY_API_KEY`)
+  const providerConfig = providerConfigFromProcess()
+  if (!providerConfig.apiKey || !providerConfig.openaiUrl) {
+    fail(`Provider "${PROVIDER_NAME}" 不存在，且未提供完整的 CodeBuddy API 配置`)
   }
-  const created = await api('modelProvider/create', { id: PROVIDER_ID, env })
-  log(`provider: ${created.id} created env=${JSON.stringify(maskProviderEnv(env))}`)
+  const created = await api('modelProvider/create', {
+    name: PROVIDER_NAME,
+    ...providerConfig,
+    anthropicUrl: null,
+    isSupportResponsesApi: false,
+  })
+  log(`provider: ${created.id} created`)
   return created
 }
 
@@ -153,7 +157,7 @@ async function main() {
   log(`daemon env=${status.env} activeQueries=${status.activeQueries}`)
 
   log('\n=== Step 1: provider ===')
-  await ensureProvider()
+  const provider = await ensureProvider()
 
   log('\n=== Step 2: repo / agent / task ===')
   const workdir = await ensureLocalWorkdir(RUN_ID)
@@ -171,8 +175,12 @@ async function main() {
   const agent = await api('agent/create', {
     id: state.agentId,
     displayName: 'CB E2E',
-    providerId: PROVIDER_ID,
+    providerId: provider.id,
     runtimeType: 'codebuddy',
+    builtinModel: '',
+    modelId: provider.models[0]?.id ?? null,
+    modelApi: 'openai.chat',
+    reasoningEffort: null,
   })
   if (agent.runtimeType !== 'codebuddy') fail('runtimeType mismatch')
   log(`agent: ${agent.id} rt=${agent.runtimeType}`)

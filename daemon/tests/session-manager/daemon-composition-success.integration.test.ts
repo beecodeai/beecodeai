@@ -109,6 +109,9 @@ describe('successful production Daemon Session composition', () => {
         providerId: 462068,
         runtimeType: 'claude',
         builtinModel: '',
+        modelId: null,
+        modelApi: null,
+        reasoningEffort: null,
         order: null,
         createdAt: 1,
         updatedAt: 2,
@@ -242,7 +245,16 @@ describe('successful production Daemon Session composition', () => {
             ),
           )
         if (request.url === '/api/daemon/provider/materialize')
-          return response.end('{"providerId":462068,"env":{"MODEL_TOKEN":"PROVIDER_CANARY"}}')
+          return response.end(
+            JSON.stringify({
+              providerId: 462068,
+              apiKey: 'PROVIDER_CANARY',
+              baseUrl: 'https://provider.example',
+              modelId: 'fixture-model',
+              modelApi: 'anthropic.messages',
+              reasoningEffort: null,
+            }),
+          )
         if (request.url === '/api/daemon/session/taskEventsCatchUp') {
           const body = JSON.parse(raw) as { afterEventId: number }
           return response.end(
@@ -326,7 +338,11 @@ describe('successful production Daemon Session composition', () => {
         providerEnv: object
         runtimeSessionId?: string
       }) => {
-        expect(options.providerEnv).toEqual({ MODEL_TOKEN: 'PROVIDER_CANARY' })
+        expect(options.providerEnv).toEqual({
+          ANTHROPIC_AUTH_TOKEN: 'PROVIDER_CANARY',
+          ANTHROPIC_BASE_URL: 'https://provider.example',
+          ANTHROPIC_MODEL: 'fixture-model',
+        })
         expect(options.runtimeSessionId).toBeUndefined()
         failWorker = (error) =>
           options.registry.failWorkerSession(options.sessionId, error, 'test-worker-instance')

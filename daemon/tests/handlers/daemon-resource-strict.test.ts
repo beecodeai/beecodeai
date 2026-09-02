@@ -33,9 +33,7 @@ describe('daemon/runtime/resource inbound contract', () => {
   })
 
   it('passes real sampled PSI pressure levels through unchanged', async () => {
-    setResourceMonitor(
-      fakeMonitor({ memory: 'ok', io: 'critical' }) as never,
-    )
+    setResourceMonitor(fakeMonitor({ memory: 'ok', io: 'critical' }) as never)
     try {
       const result = await handleDaemonResource(ctx, {})
       expect(result.guard.psi).toEqual({ memory: 'ok', io: 'critical' })

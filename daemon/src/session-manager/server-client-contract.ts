@@ -29,6 +29,9 @@ const agentSchema = z.object({
   providerId: nullableId,
   runtimeType: z.enum(MANAGED_RUNTIME_TYPES),
   builtinModel: z.string().max(1_000),
+  modelId: z.string().max(1_000).nullable(),
+  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
+  reasoningEffort: z.string().max(100).nullable(),
   order: z.number().int().nullable(),
   createdAt: timestamp,
   updatedAt: timestamp,
@@ -139,32 +142,23 @@ export const credentialSchema = z
     if (new Set(names).size !== names.length)
       ctx.addIssue({ code: 'custom', path: ['files'], message: 'duplicate file name' })
   })
-const dangerousEnvKeys = new Set(['__proto__', 'prototype', 'constructor'])
-const providerEnvSchema = z
-  .unknown()
-  .superRefine((value, ctx) => {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      ctx.addIssue({ code: 'custom', message: 'environment must be an object' })
-      return
+export const providerSchema = z.object({
+  providerId: id,
+  apiKey: z
+    .string()
+    .min(1)
+    .max(100 * 1024),
+  baseUrl: z.url().refine((value) => {
+    try {
+      return ['http:', 'https:'].includes(new URL(value).protocol)
+    } catch {
+      return false
     }
-    const entries = Object.entries(value)
-    if (entries.length > 128)
-      ctx.addIssue({ code: 'custom', message: 'too many environment entries' })
-    for (const [key, entryValue] of entries) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key))
-        ctx.addIssue({ code: 'custom', path: [key], message: 'invalid environment key' })
-      if (dangerousEnvKeys.has(key))
-        ctx.addIssue({ code: 'custom', path: [key], message: 'dangerous environment key' })
-      if (typeof entryValue !== 'string')
-        ctx.addIssue({ code: 'custom', path: [key], message: 'environment value must be a string' })
-      else if (Buffer.byteLength(entryValue, 'utf8') > 100 * 1024)
-        ctx.addIssue({ code: 'custom', path: [key], message: 'environment value too large' })
-    }
-    if (Buffer.byteLength(JSON.stringify(value), 'utf8') > 1024 * 1024)
-      ctx.addIssue({ code: 'custom', message: 'environment payload too large' })
-  })
-  .transform((value) => value as Record<string, string>)
-export const providerSchema = z.object({ providerId: id, env: providerEnvSchema })
+  }),
+  modelId: z.string().max(1_000).nullable(),
+  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
+  reasoningEffort: z.string().max(100).nullable(),
+})
 export const reportAcknowledgementSchema = z.object({
   status: z.literal('acknowledged'),
   reportSeq: z.number().int().positive().safe(),

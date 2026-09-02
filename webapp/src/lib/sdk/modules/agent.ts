@@ -4,7 +4,12 @@
  * POST /api/agent/{action}
  */
 
-import type { AgentResponse, CreateAgentParams, UpdateAgentParams } from '../../schemas/index.js'
+import type {
+  AgentModelOptions,
+  AgentResponse,
+  CreateAgentParams,
+  UpdateAgentParams,
+} from '../../schemas/index.js'
 import type { HttpClient } from '../http-transport.js'
 
 // ---------------------------------------------------------------------------
@@ -68,6 +73,10 @@ export class AgentModule {
 
   delete(params: { id: number }): Promise<{ deleted: true }> {
     return this.#http.post('agent/delete', { ...params })
+  }
+
+  modelOptions(params: { computerId: number; runtimeType: string }): Promise<AgentModelOptions> {
+    return this.#http.post('agent/modelOptions', { ...params })
   }
 
   /** 发送一条测试消息给 Agent，验证其能否正常工作 */

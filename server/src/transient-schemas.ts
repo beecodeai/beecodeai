@@ -4,12 +4,17 @@ import { MANAGED_RUNTIME_TYPES } from './schemas/runtime-types.js'
 const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict()
 const nonnegative = z.number().nonnegative()
 
-export const runtimeListModelsResponse = strict({
+const builtinModelsResponse = strict({
   supported: z.boolean(),
   loggedIn: z.boolean(),
   account: strict({ email: z.string().optional(), organization: z.string().optional() }).nullable(),
   items: z.array(strict({ value: z.string(), displayName: z.string(), description: z.string() })),
   emptyMessage: z.string(),
+})
+export const agentModelOptionsResponse = strict({
+  modelApis: z.array(z.enum(['anthropic.messages', 'openai.chat', 'openai.responses'])),
+  builtinModels: builtinModelsResponse,
+  reasoningEfforts: z.array(z.string().nullable()),
 })
 export const interruptResponse = strict({ interrupted: z.literal(true) })
 

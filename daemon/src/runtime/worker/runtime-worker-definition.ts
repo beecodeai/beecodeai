@@ -54,6 +54,7 @@ function baseConfig(
     workdir: options.workdir,
     messageStorePath,
     providerEnv: options.providerEnv,
+    ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
     ...extra,

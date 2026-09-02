@@ -49,7 +49,14 @@ describe('createSessionPrepare', () => {
     const materializeProvider = vi
       .fn()
       .mockRejectedValueOnce(new Error('temporary disconnect'))
-      .mockResolvedValueOnce({ providerId: 462068, env: {} })
+      .mockResolvedValueOnce({
+        providerId: 462068,
+        apiKey: 'key',
+        baseUrl: 'https://provider.test',
+        modelId: null,
+        modelApi: 'anthropic.messages',
+        reasoningEffort: null,
+      })
     const openRuntime = vi.fn(async () => ({ close: vi.fn(), status: () => 'idle' as const }))
     const prepare = createSessionPrepare({
       server: {
@@ -96,7 +103,14 @@ describe('createSessionPrepare', () => {
         }),
         materializeProvider: vi.fn(async () => {
           calls.push('provider')
-          return { providerId: 462068, env: {} }
+          return {
+            providerId: 462068,
+            apiKey: 'key',
+            baseUrl: 'https://provider.test',
+            modelId: null,
+            modelApi: 'anthropic.messages',
+            reasoningEffort: null,
+          }
         }),
       },
       rollback: vi.fn(async () => undefined),
@@ -241,7 +255,14 @@ describe('createSessionPrepare', () => {
           envText: 'CANARY',
           files: [],
         }),
-        materializeProvider: async () => ({ providerId: 462068, env: {} }),
+        materializeProvider: async () => ({
+          providerId: 462068,
+          apiKey: 'key',
+          baseUrl: 'https://provider.test',
+          modelId: null,
+          modelApi: 'anthropic.messages',
+          reasoningEffort: null,
+        }),
       },
       materialize: vi.fn(async () => undefined),
       rollback,

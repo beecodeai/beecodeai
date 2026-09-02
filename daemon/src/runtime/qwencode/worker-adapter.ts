@@ -26,8 +26,8 @@ function resolveQwenSdkExecutable(executable: string): string {
 
 function assertCompleteProtocolConfig(env: Record<string, string>): void {
   const protocols = [
-    ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL'],
-    ['OPENAI_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_MODEL'],
+    ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'],
+    ['OPENAI_BASE_URL', 'OPENAI_API_KEY'],
   ] as const
   for (const keys of protocols) {
     const values = keys.map((key) => env[key])
@@ -50,7 +50,7 @@ export async function createQwenWorkerSession(
   if (!product) {
     throw new Error('Qwen Code is unavailable: qwen is not installed or could not be started')
   }
-  const authType = info?.format === 'anthropic' ? 'anthropic' : 'openai'
+  const authType = providerEnv.ANTHROPIC_AUTH_TOKEN ? 'anthropic' : 'openai'
   const env = {
     ...config.runtimeEnv,
     ...providerEnv,

@@ -9,6 +9,9 @@ export interface AgentResponse {
   name: string
   providerId: number | null
   builtinModel: string | null
+  modelId: string | null
+  modelApi: import('./provider-api').ModelApi | null
+  reasoningEffort: string | null
   description: string
   runtimeType: string
   order: number | null
@@ -20,9 +23,12 @@ export interface CreateAgentParams {
   name: string
   computerId: number
   memoryPoolId?: number
-  providerId?: number
+  providerId?: number | null
   /** Runtime 内置模型名称，与 providerId 互斥 */
   builtinModel?: string
+  modelId?: string | null
+  modelApi?: import('./provider-api').ModelApi | null
+  reasoningEffort?: string | null
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtimeType?: string
@@ -31,9 +37,12 @@ export interface CreateAgentParams {
 
 export interface UpdateAgentParams {
   name?: string
-  providerId?: number
+  providerId?: number | null
   /** Runtime 内置模型名称，与 providerId 互斥 */
   builtinModel?: string
+  modelId?: string | null
+  modelApi?: import('./provider-api').ModelApi | null
+  reasoningEffort?: string | null
   description?: string
   order?: number | null
 }

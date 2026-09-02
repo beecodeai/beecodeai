@@ -171,9 +171,11 @@ describe('two-scope Memory contract', () => {
     })
     const defaultId = (defaultWrite.body.affectedMemoryIds as number[])[0]
     expect(
-      (await target.one<{ repoId: number }>('SELECT "repoId" FROM "memories" WHERE "id"=$1', [
-        defaultId,
-      ]))?.repoId,
+      (
+        await target.one<{ repoId: number }>('SELECT "repoId" FROM "memories" WHERE "id"=$1', [
+          defaultId,
+        ])
+      )?.repoId,
     ).toBe(1)
 
     // 记忆池 → 其他仓库移动（edit + repoId）
@@ -194,21 +196,21 @@ describe('two-scope Memory contract', () => {
     ).toEqual({ scope: 'repo', memoryPoolId: null, repoId: 2 })
 
     // repo 层内跨仓库移动（不带 scope，仅 repoId）
-    expectReceipt(
-      (await rpc('memory/edit', { ...agentActor(), id: defaultId, repoId: 2 })).body,
-      [defaultId],
-    )
+    expectReceipt((await rpc('memory/edit', { ...agentActor(), id: defaultId, repoId: 2 })).body, [
+      defaultId,
+    ])
     expect(
-      (await target.one<{ repoId: number }>('SELECT "repoId" FROM "memories" WHERE "id"=$1', [
-        defaultId,
-      ]))?.repoId,
+      (
+        await target.one<{ repoId: number }>('SELECT "repoId" FROM "memories" WHERE "id"=$1', [
+          defaultId,
+        ])
+      )?.repoId,
     ).toBe(2)
 
     // 跨仓 Memory 可在本任务 reinforce
     expect(
-      (
-        await rpc('memory/reinforce', { ...agentActor(), id: explicitId, note: '跨仓读取后使用' })
-      ).body,
+      (await rpc('memory/reinforce', { ...agentActor(), id: explicitId, note: '跨仓读取后使用' }))
+        .body,
     ).toMatchObject({ memoryId: explicitId, taskId, agentId: 1 })
 
     // repoId 参数错配仍然拒绝
@@ -223,9 +225,8 @@ describe('two-scope Memory contract', () => {
       ).response.status,
     ).toBe(400)
     expect(
-      (
-        await rpc('memory/edit', { ...agentActor(), id: poolId, scope: 'agent', repoId: 2 })
-      ).response.status,
+      (await rpc('memory/edit', { ...agentActor(), id: poolId, scope: 'agent', repoId: 2 }))
+        .response.status,
     ).toBe(400)
     // Agent 显式指定任意记忆池：他人的池也合法；不存在的池报 ObjectNotFound
     expect(
@@ -288,10 +289,9 @@ describe('two-scope Memory contract', () => {
       await rpc('agent/create', { name: 'Unbound agent', computerId: 1, runtimeType: 'claude' })
     ).body.memoryPoolId as number
     const unboundAgentId = (
-      await target.one<{ id: number }>(
-        'SELECT "id" FROM "agents" WHERE "memoryPoolId"=$1',
-        [unboundPoolId],
-      )
+      await target.one<{ id: number }>('SELECT "id" FROM "agents" WHERE "memoryPoolId"=$1', [
+        unboundPoolId,
+      ])
     )?.id as number
     await target.client.query('UPDATE "agents" SET "memoryPoolId"=NULL WHERE "id"=$1', [
       unboundAgentId,
@@ -300,13 +300,16 @@ describe('two-scope Memory contract', () => {
       JSON.stringify([1, unboundAgentId]),
       taskId,
     ])
-    const unboundActor = { authorType: 'agent' as const, authorId: unboundAgentId, authorTaskId: taskId }
+    const unboundActor = {
+      authorType: 'agent' as const,
+      authorId: unboundAgentId,
+      authorTaskId: taskId,
+    }
 
     // 未绑池且未显式指定：拒绝（避免写出 owner 全空的非法行）
     expect(
-      (
-        await rpc('memory/add', { ...unboundActor, name: '无池无指向', contents: ['x'] })
-      ).response.status,
+      (await rpc('memory/add', { ...unboundActor, name: '无池无指向', contents: ['x'] })).response
+        .status,
     ).toBe(400)
 
     // 显式指定池：合法写入与移入
@@ -421,10 +424,9 @@ describe('two-scope Memory contract', () => {
       [repoRowId],
     )
     expect(
-      await target.one(
-        'SELECT "scope","memoryPoolId","repoId" FROM "memories" WHERE "id"=$1',
-        [repoRowId],
-      ),
+      await target.one('SELECT "scope","memoryPoolId","repoId" FROM "memories" WHERE "id"=$1', [
+        repoRowId,
+      ]),
     ).toEqual({ scope: 'agent', memoryPoolId: firstMemoryPoolId, repoId: null })
 
     // Human repo 层内跨仓移动也走显式 repoId
@@ -439,9 +441,11 @@ describe('two-scope Memory contract', () => {
       [poolRowId],
     )
     expect(
-      (await target.one<{ repoId: number }>('SELECT "repoId" FROM "memories" WHERE "id"=$1', [
-        poolRowId,
-      ]))?.repoId,
+      (
+        await target.one<{ repoId: number }>('SELECT "repoId" FROM "memories" WHERE "id"=$1', [
+          poolRowId,
+        ])
+      )?.repoId,
     ).toBe(1)
   })
 

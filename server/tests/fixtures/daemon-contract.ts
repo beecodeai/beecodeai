@@ -31,10 +31,20 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
-    method: 'runtime/models',
-    validRequest: {},
+    method: 'agent/modelOptions',
+    validRequest: { runtimeType: 'claude' },
     invalidRequest: { computerId: 'client-selected' },
-    validResponse: {},
+    validResponse: {
+      modelApis: ['anthropic.messages'],
+      reasoningEfforts: [null],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '',
+      },
+    },
     invalidResponse: null,
   },
   {

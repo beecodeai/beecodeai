@@ -79,7 +79,7 @@ test('Agent Runtime models stay scoped to the selected Computer', async ({ page 
   ).toEqual([1, 2, 1])
   expect(
     recorded
-      .filter((request) => request.path === '/api/runtime/listModels')
+      .filter((request) => request.path === '/api/agent/modelOptions')
       .map((request) => request.body),
   ).toEqual([{ computerId: 1, runtimeType: 'claude' }])
 })

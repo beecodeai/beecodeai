@@ -4,51 +4,62 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  buildClaudeEnvValues,
+  buildProviderEnvValues,
   seedManualAcceptance,
-  writeClaudeProviderEnv,
+  writeProviderEnv,
 } from '../environment/manual-seed.mjs'
 import { ProductClient } from '../verifier/product-client.mjs'
 
-test('buildClaudeEnvValues extracts only the three Anthropic keys and rejects missing ones', () => {
-  const values = buildClaudeEnvValues({
+const providerValues = {
     ACCEPTANCE_ANTHROPIC_API_KEY: 'sentinel-key',
     ACCEPTANCE_ANTHROPIC_BASE_URL: 'sentinel-url',
     ACCEPTANCE_ANTHROPIC_MODEL: 'sentinel-model',
-    dskey: 'ignored',
-    dsurl: 'ignored',
+    ACCEPTANCE_OPENAI_API_KEY: 'openai-key',
+    ACCEPTANCE_OPENAI_BASE_URL: 'openai-url',
+    ACCEPTANCE_OPENAI_MODEL: 'openai-model',
+    ACCEPTANCE_OPENAI_RESPONSE_API_KEY: 'responses-key',
+    ACCEPTANCE_OPENAI_RESPONSE_BASE_URL: 'responses-url',
+    ACCEPTANCE_OPENAI_RESPONSE_MODEL: 'responses-model',
+    dskey: 'deepseek-key',
+    dsurl: 'deepseek-url',
+    dsmodel: 'deepseek-model',
+}
+
+test('buildProviderEnvValues extracts the accepted Provider keys and rejects missing ones', () => {
+  const values = buildProviderEnvValues({
+    ...providerValues,
+    ignored: 'value',
   })
-  assert.deepEqual(values, {
-    ACCEPTANCE_ANTHROPIC_API_KEY: 'sentinel-key',
-    ACCEPTANCE_ANTHROPIC_BASE_URL: 'sentinel-url',
-    ACCEPTANCE_ANTHROPIC_MODEL: 'sentinel-model',
-  })
+  assert.deepEqual(values, providerValues)
 
   assert.throws(
-    () => buildClaudeEnvValues({ ACCEPTANCE_ANTHROPIC_API_KEY: 'k' }),
+    () => buildProviderEnvValues({ ACCEPTANCE_ANTHROPIC_API_KEY: 'k' }),
     /ACCEPTANCE_ANTHROPIC_BASE_URL/,
   )
 })
 
-test('writeClaudeProviderEnv writes a 0600 file with only Anthropic keys', async () => {
+test('writeProviderEnv writes a 0600 file with only accepted Provider keys', async () => {
   const root = mkdtempSync(join(tmpdir(), 'manual-seed-'))
   try {
-    const path = await writeClaudeProviderEnv(root, {
-      ACCEPTANCE_ANTHROPIC_API_KEY: 'sentinel-key',
-      ACCEPTANCE_ANTHROPIC_BASE_URL: 'sentinel-url',
-      ACCEPTANCE_ANTHROPIC_MODEL: 'sentinel-model',
-      ACCEPTANCE_OPENAI_API_KEY: 'must-not-leak',
-    })
+    const path = await writeProviderEnv(root, { ...providerValues, ignored: 'must-not-leak' })
     const contents = readFileSync(path, 'utf8')
     assert.match(contents, /ACCEPTANCE_ANTHROPIC_API_KEY=sentinel-key/)
-    assert.doesNotMatch(contents, /OPENAI|dskey|dsurl/)
+    assert.match(contents, /ACCEPTANCE_OPENAI_API_KEY=openai-key/)
+    assert.match(contents, /dskey=deepseek-key/)
+    assert.doesNotMatch(contents, /ignored|must-not-leak/)
     assert.equal(statSync(path).mode & 0o077, 0, 'provider env file must not be group/other readable')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('seedManualAcceptance creates provider, two claude agents, repo, task and member comment', async () => {
+const providerConfigs = [
+  { apiKey: 'a', anthropicUrl: 'https://a.invalid', modelId: 'a-model', modelApi: 'anthropic.messages' },
+  { apiKey: 'o', openaiUrl: 'https://o.invalid', modelId: 'o-model', modelApi: 'openai.chat' },
+  { apiKey: 'r', openaiUrl: 'https://r.invalid', modelId: 'r-model', modelApi: 'openai.responses' },
+]
+
+test('seedManualAcceptance creates all Providers and Runtime Agents plus the example Task', async () => {
   const calls = []
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41002',
@@ -57,7 +68,7 @@ test('seedManualAcceptance creates provider, two claude agents, repo, task and m
       const body = JSON.parse(init.body)
       calls.push([pathname, body])
       if (pathname.endsWith('/modelProvider/create'))
-        return Response.json({ id: 5, name: body.name })
+        return Response.json({ id: 4 + calls.filter(([p]) => p.endsWith('/modelProvider/create')).length, name: body.name })
       if (pathname.endsWith('/agent/create'))
         return Response.json({ id: calls.filter(([p]) => p.endsWith('/agent/create')).length, ...body })
       if (pathname.endsWith('/repo/create')) return Response.json({ id: 9, ...body })
@@ -71,12 +82,13 @@ test('seedManualAcceptance creates provider, two claude agents, repo, task and m
     client,
     computerId: 3,
     fixtureRepoRoot: '/fixture/repo',
-    providerConfig: { env: { OPENAI_API_KEY: 'irrelevant' } },
+    providerConfigs,
     taskTitle: '验收：智能体分配原子操作',
   })
 
   assert.deepEqual(seeded, {
-    providerId: 5,
+    providerIds: { 'anthropic.messages': 5, 'openai.chat': 6, 'openai.responses': 7 },
+    agentIds: { claude: 2, codex: 3, opencode: 4, codebuddy: 5, goose: 6, mimocode: 7, qwencode: 8, kimicode: 9, pi: 10 },
     executorAgentId: 1,
     reviewerAgentId: 2,
     repoId: 9,
@@ -85,19 +97,23 @@ test('seedManualAcceptance creates provider, two claude agents, repo, task and m
 
   const methods = calls.map(([pathname]) => pathname.split('/api/')[1])
   assert.deepEqual(methods, [
-    'modelProvider/create',
-    'agent/create',
-    'agent/create',
+    'modelProvider/create', 'modelProvider/create', 'modelProvider/create',
+    'agent/create', 'agent/create', 'agent/create', 'agent/create', 'agent/create',
+    'agent/create', 'agent/create', 'agent/create', 'agent/create', 'agent/create',
     'repo/create',
     'task/create',
     'comment/create',
   ])
   const agentCalls = calls.filter(([pathname]) => pathname.endsWith('/agent/create'))
+  assert.equal(agentCalls.length, 10)
   for (const [, body] of agentCalls) {
-    assert.equal(body.runtimeType, 'claude')
     assert.equal(body.computerId, 3)
-    assert.equal(body.providerId, 5)
+    assert.ok([5, 6, 7].includes(body.providerId))
   }
+  const codeBuddy = agentCalls.find(([, body]) => body.runtimeType === 'codebuddy')[1]
+  assert.equal(codeBuddy.providerId, 6)
+  assert.equal(codeBuddy.modelId, 'o-model')
+  assert.equal(codeBuddy.modelApi, 'openai.chat')
   assert.deepEqual(calls.find(([pathname]) => pathname.endsWith('/repo/create'))[1], {
     name: '验收代码库',
     repoType: 'local_path',
@@ -132,7 +148,7 @@ test('seedManualAcceptance output never contains provider values', async () => {
     client,
     computerId: 3,
     fixtureRepoRoot: '/fixture/repo',
-    providerConfig: { env: { ANTHROPIC_AUTH_TOKEN: sentinelSecret, ANTHROPIC_MODEL: 'sentinel-model' } },
+    providerConfigs: providerConfigs.map((config) => ({ ...config, apiKey: sentinelSecret })),
   })
   calls.push(JSON.stringify(seeded))
   for (const call of calls) {

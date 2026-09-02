@@ -11,10 +11,11 @@ import {
   sql,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
-import { agents, computers, sessions, tasks } from './db/schema.js'
+import { agents, computers, modelProviders, sessions, tasks } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
+  agentModelOptionsResponse,
   agentSelfTestResponse,
   ccusageStatusResponse,
   contextUsageResponse,
@@ -23,7 +24,6 @@ import {
   providerSelfTestResponse,
   resourceResponse,
   runtimeInfoResponse,
-  runtimeListModelsResponse,
   sessionStatusResponse,
   toolInstallResponse,
   usageResponse,
@@ -193,14 +193,14 @@ function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
     )
   }
 }
-const runtimeListModels: RpcHandler = async (ctx, raw) => {
+export const agentModelOptions: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
   return call(
     ctx,
     await computerTarget(ctx, p.computerId),
-    'runtime/models',
+    'agent/modelOptions',
     { runtimeType: p.runtimeType },
-    runtimeListModelsResponse,
+    agentModelOptionsResponse,
   )
 }
 const usage: RpcHandler = async (ctx, raw) => {
@@ -263,9 +263,33 @@ const ccusageInstall: RpcHandler = async (ctx, raw) => {
     toolInstallResponse,
   )
 }
-const providerSelfTest: RpcHandler = async (_ctx, raw) => {
-  const p = parse(z.object({ env: z.record(z.string(), z.string()) }), raw)
-  return providerSelfTestResponse.parse(await selfTestModelProvider(p.env))
+const providerSelfTest: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  const [provider] = await sql(ctx)
+    .select()
+    .from(modelProviders)
+    .where(eq(modelProviders.id, p.id))
+    .limit(1)
+  if (!provider) objectNotFound('modelProvider', p.id)
+  const model = provider.models[0]?.id ?? ''
+  return providerSelfTestResponse.parse(
+    await selfTestModelProvider({
+      ...(provider.anthropicUrl
+        ? {
+            ANTHROPIC_AUTH_TOKEN: provider.apiKey,
+            ANTHROPIC_BASE_URL: provider.anthropicUrl,
+            ANTHROPIC_MODEL: model,
+          }
+        : {}),
+      ...(provider.openaiUrl
+        ? {
+            OPENAI_API_KEY: provider.apiKey,
+            OPENAI_BASE_URL: provider.openaiUrl,
+            OPENAI_MODEL: model,
+          }
+        : {}),
+    }),
+  )
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ agentId: IdSchema }).strict(), raw)
@@ -287,7 +311,7 @@ export function registerTransientRoutes(register: Register) {
     'session/interrupt': sessionRoute('session/interrupt', interruptResponse),
     'session/gitStatus': sessionRoute('session/gitStatus', gitStatusResponse),
     'session/contextUsage': sessionRoute('session/contextUsage', contextUsageResponse),
-    'runtime/listModels': runtimeListModels,
+    'agent/modelOptions': agentModelOptions,
     'usage/generate': usage,
     'usage/ccusageStatus': ccusageStatus,
     'usage/ccusageInstall': ccusageInstall,

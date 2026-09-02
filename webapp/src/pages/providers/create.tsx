@@ -1,205 +1,155 @@
-/**
- * Provider Create Page — 创建模型配置
- *
- * 表单页风格：Header + 表单区域 + 底部保存按钮。
- * ID + 排序 + env key-value 编辑器（6 个预设 key + 自定义）。
- */
-
 import { Loader2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { EnvKvEditor, filterEmpty } from '@/components/env-kv-editor'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button, FormField, Input } from '@/components/ui'
-import { PROVIDER_PRESET_GROUPS } from '@/services/model-presets'
+import { Button, Checkbox, FormField, Input, Textarea } from '@/components/ui'
 import { useProviderStore } from '@/services/provider-store'
-import { parsePositiveIdParam } from '@/utils/task-id'
+
+function parseModels(value: string): Array<{ id: string }> {
+  return [
+    ...new Set(
+      value
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  ].map((id) => ({ id }))
+}
 
 export function ProviderCreate() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const { addProvider, providers, fetchProviders } = useProviderStore()
-
-  const fromId = parsePositiveIdParam(searchParams.get('from') ?? undefined)
-  const isCopyMode = !!fromId
-  const prefilledRef = useRef(false)
-
+  const { addProvider, providers } = useProviderStore()
   const [name, setName] = useState('')
-  const [env, setEnv] = useState<Record<string, string>>({})
-  const [order, setOrder] = useState<string>('')
+  const [apiKey, setApiKey] = useState('')
+  const [anthropicUrl, setAnthropicUrl] = useState('')
+  const [openaiUrl, setOpenaiUrl] = useState('')
+  const [isSupportResponsesApi, setIsSupportResponsesApi] = useState(false)
+  const [modelsText, setModelsText] = useState('')
+  const [order, setOrder] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [copyLoading, setCopyLoading] = useState(isCopyMode)
-  const [copyError, setCopyError] = useState('')
 
   const normalizedName = name.trim()
   const nameDuplicate = providers.some(
     (provider) => provider.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
   )
 
-  // copy 模式：串行加载来源 provider 并预填配置
-  // 请求完成 → 基于该次请求结果解析来源 → 一次性预填或显示错误
-  useEffect(() => {
-    if (!isCopyMode || prefilledRef.current) return
-    prefilledRef.current = true
-
-    async function loadSource() {
-      try {
-        // 清除 store 中可能残留的旧错误
-        useProviderStore.getState().clearError()
-        await fetchProviders()
-      } catch {
-        // fetchProviders 内部已捕获错误并写入 store.error
-      }
-
-      const { providers: latest, error: storeErr } = useProviderStore.getState()
-
-      if (storeErr) {
-        setCopyError(storeErr)
-        setCopyLoading(false)
-        return
-      }
-
-      const source = latest.find((p) => p.id === fromId)
-      if (!source) {
-        setCopyError('来源模型不存在')
-        setCopyLoading(false)
-        return
-      }
-
-      setEnv(source.env)
-      if (source.order != null) setOrder(String(source.order))
-      setCopyLoading(false)
-    }
-
-    loadSource()
-  }, [isCopyMode, fromId, fetchProviders])
-
   async function handleSave() {
-    if (!normalizedName) {
-      setError('请输入名称')
-      return
-    }
-    if (nameDuplicate) {
-      setError('该名称已存在')
-      return
-    }
+    if (!normalizedName) return setError('请输入名称')
+    if (nameDuplicate) return setError('该名称已存在')
+    if (!apiKey.trim()) return setError('请输入 API Key')
+    if (!anthropicUrl.trim() && !openaiUrl.trim()) return setError('请至少填写一个 API 地址')
+
     setError('')
     setSaving(true)
     try {
-      // 过滤空值后保存
-      const filtered = filterEmpty(env)
-      const orderValue = order.trim() ? Number(order) : null
       const provider = await addProvider({
         name: normalizedName,
-        env: Object.keys(filtered).length > 0 ? filtered : undefined,
-        order: orderValue,
+        apiKey: apiKey.trim(),
+        anthropicUrl: anthropicUrl.trim() || null,
+        openaiUrl: openaiUrl.trim() || null,
+        isSupportResponsesApi: openaiUrl.trim() ? isSupportResponsesApi : false,
+        models: parseModels(modelsText),
+        order: order.trim() ? Number(order) : null,
       })
-      if (isCopyMode) {
-        toast.success('已创建模型副本')
-        navigate(`/models/${provider.id}/edit`)
-      } else {
-        toast.success('模型配置已创建')
-        navigate(-1)
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '创建失败')
+      toast.success('模型供应商已创建')
+      navigate(`/models/${provider.id}/edit`, { replace: true })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '创建失败')
     } finally {
       setSaving(false)
     }
   }
 
-  const canSave = normalizedName && !nameDuplicate && !saving && !copyLoading && !copyError
-
-  // copy 模式加载中
-  if (isCopyMode && copyLoading && !copyError) {
-    return (
-      <PageLayout>
-        <PageHeader title="创建模型" backButton />
-        <div className="flex-1 flex items-center justify-center text-muted-foreground">
-          加载中...
-        </div>
-      </PageLayout>
-    )
-  }
-
-  // copy 模式来源不存在
-  if (isCopyMode && copyError) {
-    return (
-      <PageLayout>
-        <PageHeader title="创建模型" backButton />
-        <div className="flex-1 flex items-center justify-center text-muted-foreground">
-          {copyError}
-        </div>
-      </PageLayout>
-    )
-  }
-
   return (
     <PageLayout>
-      <PageHeader title="创建模型" backButton />
-
-      {/* Form */}
+      <PageHeader title="创建模型供应商" backButton />
       <div className="flex-1 overflow-auto pb-4">
         <div className="mt-2 divide-y divide-border">
           <FormField label="名称" required>
             <Input
-              type="text"
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="例如：Claude 主模型"
-              autoComplete="off"
+              onChange={(event) => setName(event.target.value)}
+              placeholder="例如：OpenRouter"
               error={nameDuplicate ? '该名称已存在' : undefined}
             />
-            <p className="text-xs text-muted-foreground mt-1">英文标识，如 glm51、ds、claude</p>
           </FormField>
-
+          <FormField label="API Key" required>
+            <Input
+              type="password"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              autoComplete="new-password"
+            />
+          </FormField>
+          <FormField label="Anthropic API 地址">
+            <Input
+              value={anthropicUrl}
+              onChange={(event) => setAnthropicUrl(event.target.value)}
+              placeholder="https://..."
+              autoCapitalize="none"
+            />
+          </FormField>
+          <FormField label="OpenAI 兼容 API 地址">
+            <Input
+              value={openaiUrl}
+              onChange={(event) => setOpenaiUrl(event.target.value)}
+              placeholder="https://..."
+              autoCapitalize="none"
+            />
+          </FormField>
+          <FormField label="Responses API">
+            <label
+              htmlFor="provider-responses-api"
+              className="flex items-center gap-3 py-2 text-sm"
+            >
+              <Checkbox
+                id="provider-responses-api"
+                checked={isSupportResponsesApi}
+                onCheckedChange={(checked) => setIsSupportResponsesApi(checked === true)}
+                disabled={!openaiUrl.trim()}
+              />
+              支持 OpenAI Responses API
+            </label>
+          </FormField>
+          <FormField label="模型 ID">
+            <Textarea
+              value={modelsText}
+              onChange={(event) => setModelsText(event.target.value)}
+              placeholder={'每行一个模型，例如：\nclaude-sonnet-4-5\ngpt-5.2[1m]'}
+              autoCapitalize="none"
+            />
+            <p className="text-xs text-muted-foreground">
+              留空表示使用供应商默认模型；上下文窗口可写在模型 ID 后，如 [1m]。
+            </p>
+          </FormField>
           <FormField label="排序">
             <Input
               type="number"
               step="1"
               value={order}
-              onChange={(e) => setOrder(e.target.value)}
+              onChange={(event) => setOrder(event.target.value)}
               placeholder="留空则使用默认排序"
-              disabled={saving}
             />
-            <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
           </FormField>
         </div>
-
-        {/* 环境变量区：按 AI 协议分组，作为页面视觉重点 */}
-        <section className="mt-6">
-          <div className="px-4 mb-2 flex items-baseline gap-2">
-            <h2 className="text-[13px] font-semibold text-foreground">环境变量</h2>
-            <span className="text-xs text-muted-foreground">配置 AI 协议与凭证</span>
-          </div>
-          <EnvKvEditor
-            value={env}
-            onChange={setEnv}
-            disabled={saving}
-            presetGroups={PROVIDER_PRESET_GROUPS}
-          />
-        </section>
       </div>
-
       <PageFooter>
         {error && (
-          <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-destructive/10 text-destructive text-sm mb-3">
-            <span className="shrink-0 mt-0.5">⚠</span>
-            <span>{error}</span>
+          <div className="mb-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+            {error}
           </div>
         )}
         <Button
-          variant="primary"
-          size="lg"
           className="w-full"
+          size="lg"
           onClick={handleSave}
-          disabled={!canSave}
+          disabled={saving || !normalizedName || nameDuplicate}
         >
-          {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
+          {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}
           创建
         </Button>
       </PageFooter>

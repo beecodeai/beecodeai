@@ -11,6 +11,7 @@ const SRC = join(HERE, '../src')
 const FINAL_ROUTE_MANIFEST = `
 daemon/acceptance/terminateSelf
 daemon/acceptance/terminateWorker
+daemon/agent/modelOptions
 daemon/heavy/list
 daemon/heavy/start
 daemon/heavy/stop
@@ -18,7 +19,6 @@ daemon/pullRequest/merge
 daemon/pullRequest/status
 daemon/pullRequest/view
 daemon/runtime/install
-daemon/runtime/models
 daemon/runtime/resource
 daemon/runtime/runtimeInfo
 daemon/runtime/usage

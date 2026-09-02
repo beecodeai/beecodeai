@@ -24,7 +24,7 @@ export async function createClaudeWorkerSession(
     config.workdir,
     !!config.runtimeSessionId,
     undefined,
-    { env: providerEnv },
+    { env: providerEnv, ...(config.reasoningEffort ? { effort: config.reasoningEffort } : {}) },
     runtimeSessionId,
     config.agentId,
     config.taskId,
@@ -111,7 +111,7 @@ function assertCompleteProtocolConfig(env: Record<string, string>): void {
   if (Object.keys(env).some((key) => key.startsWith('OPENAI_'))) {
     throw new Error('Claude Runtime does not support OpenAI-compatible provider config')
   }
-  const keys = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL'] as const
+  const keys = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'] as const
   const missingKey = keys.find((key) => !env[key]?.trim())
   if (missingKey) throw new Error(`${missingKey} is required for configured provider`)
 }

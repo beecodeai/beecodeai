@@ -20,6 +20,9 @@ const agents = [
     name: 'Gamma',
     providerId: 23,
     builtinModel: '',
+    modelId: null,
+    modelApi: 'anthropic.messages' as const,
+    reasoningEffort: null,
     description: '',
     runtimeType: '',
     order: null,
@@ -32,6 +35,9 @@ const agents = [
     name: 'Beta',
     providerId: 22,
     builtinModel: '',
+    modelId: null,
+    modelApi: 'anthropic.messages' as const,
+    reasoningEffort: null,
     description: '',
     runtimeType: '',
     order: null,
@@ -44,6 +50,9 @@ const agents = [
     name: 'Alpha',
     providerId: 21,
     builtinModel: '',
+    modelId: 'claude-sonnet-4[1m]',
+    modelApi: 'anthropic.messages' as const,
+    reasoningEffort: null,
     description: '',
     runtimeType: '',
     order: null,
@@ -95,7 +104,8 @@ describe('TaskAgentSheet', () => {
         {
           id: 21,
           name: 'team-models',
-          env: { ANTHROPIC_MODEL: 'claude-sonnet-4 [1m]' },
+          modelApis: ['anthropic.messages'],
+          models: [{ id: 'claude-sonnet-4[1m]' }],
           order: null,
           createdAt: 1,
           updatedAt: 1,
@@ -117,7 +127,13 @@ describe('TaskAgentSheet', () => {
       builtinModel: 'sonnet',
     }
     const missingProviderAgent = { ...agents[1], id: 5, name: 'Missing Provider', providerId: 999 }
-    const missingModelAgent = { ...agents[2], id: 6, name: 'Missing Model', providerId: 23 }
+    const defaultModelAgent = {
+      ...agents[2],
+      id: 6,
+      name: 'Default Model',
+      providerId: 23,
+      modelId: null,
+    }
     useComputerStore.setState({
       computers: [
         {
@@ -136,18 +152,19 @@ describe('TaskAgentSheet', () => {
         {
           id: 23,
           name: 'empty-models',
-          env: {},
+          modelApis: ['anthropic.messages'],
+          models: [],
           order: null,
           createdAt: 1,
           updatedAt: 1,
         },
       ],
     })
-    renderSheet({ agents: [builtinAgent, missingProviderAgent, missingModelAgent] })
+    renderSheet({ agents: [builtinAgent, missingProviderAgent, defaultModelAgent] })
 
     expect(screen.getByText('工作电脑 · 内置模型 · sonnet')).toBeInTheDocument()
-    expect(screen.getAllByText('工作电脑 · 模型配置不存在').length).toBeGreaterThan(0)
-    expect(screen.getByText('工作电脑 · empty-models · 模型未配置')).toBeInTheDocument()
+    expect(screen.getByText('工作电脑 · 模型配置不存在')).toBeInTheDocument()
+    expect(screen.getByText('工作电脑 · empty-models · 默认')).toBeInTheDocument()
   })
 
   it('limits the sheet to a 30–70vh viewport and scrolls only the agent list', () => {

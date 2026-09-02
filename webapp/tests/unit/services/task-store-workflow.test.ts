@@ -8,6 +8,9 @@ const getEventsPage = vi.fn()
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({ comment: { create: createComment }, task: { get: taskGet, getEventsPage } }),
 }))
+vi.mock('@/services/repo-store.js', () => ({
+  useRepoStore: { getState: () => ({ repos: [{ id: 'repo' }] }) },
+}))
 
 import { useTaskStore } from '@/services/task-store.js'
 

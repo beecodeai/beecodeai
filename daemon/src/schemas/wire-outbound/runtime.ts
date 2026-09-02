@@ -14,8 +14,10 @@ export const RuntimeModelInfoSchema = z.object({
 })
 export type RuntimeModelInfo = z.infer<typeof RuntimeModelInfoSchema>
 
-/** runtime/listModels 响应 */
-export const RuntimeListModelsResponseSchema = z.object({
+export const ModelApiSchema = z.enum(['anthropic.messages', 'openai.chat', 'openai.responses'])
+
+/** agent/modelOptions 响应中的内置模型部分 */
+export const BuiltinModelsSchema = z.object({
   /** 该 Runtime 是否支持内置模型 */
   supported: z.boolean(),
   /** 用户是否已登录（仅 supported=true 时有意义） */
@@ -32,7 +34,14 @@ export const RuntimeListModelsResponseSchema = z.object({
   /** 空态提示文案（supported=false / 未登录 / 获取失败时由后端填充） */
   emptyMessage: z.string(),
 })
-export type RuntimeListModelsResponse = z.infer<typeof RuntimeListModelsResponseSchema>
+export type BuiltinModels = z.infer<typeof BuiltinModelsSchema>
+
+export const AgentModelOptionsResponseSchema = z.object({
+  modelApis: z.array(ModelApiSchema),
+  builtinModels: BuiltinModelsSchema,
+  reasoningEfforts: z.array(z.string().nullable()),
+})
+export type AgentModelOptionsResponse = z.infer<typeof AgentModelOptionsResponseSchema>
 
 export const ToolInstallResponseSchema = z.object({ installing: z.boolean() }).strict()
 export type ToolInstallResponse = z.infer<typeof ToolInstallResponseSchema>

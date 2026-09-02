@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
@@ -12,11 +13,33 @@ const PROVIDER_LIST_COLUMNS = [
 const PROVIDER_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
   ['name', '名称'],
-  ['env', '环境变量'],
+  ['anthropicUrl', 'Anthropic URL'],
+  ['openaiUrl', 'OpenAI URL'],
+  ['isSupportResponsesApi', '支持 Responses API'],
+  ['models', '模型'],
+  ['hasApiKey', 'API Key 已配置'],
   ['order', '排序'],
   ['createdAt', '创建时间'],
   ['updatedAt', '更新时间'],
 ]
+
+function parseModels(value: string): Array<{ id: string }> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    throw new Error('--models 参数必须是有效的 JSON 字符串数组')
+  }
+  if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string'))
+    throw new Error('--models 参数必须是 JSON 字符串数组')
+  return parsed.map((id) => ({ id }))
+}
+
+async function readApiKey(path: string): Promise<string> {
+  const value = (await readFile(path, 'utf8')).trim()
+  if (!value) throw new Error('API Key 文件不能为空')
+  return value
+}
 
 export function registerModelProviderCommands(
   program: Command,
@@ -55,24 +78,38 @@ export function registerModelProviderCommands(
   mp.command('create')
     .description('创建 Provider')
     .requiredOption('--name <name>', 'Provider 名称')
-    .option('--env <json>', '环境变量（JSON 对象，如 \'{"OPENAI_API_KEY":"sk-..."}\'）')
+    .requiredOption('--api-key-file <path>', '从文件读取 API Key')
+    .option('--anthropic-url <url>', 'Anthropic 兼容 API 地址')
+    .option('--openai-url <url>', 'OpenAI 兼容 API 地址')
+    .option('--support-responses-api', '支持 OpenAI Responses API')
+    .option('--models <json>', '模型 ID 的 JSON 字符串数组', '[]')
     .option('--order <n>', '排序序号')
     .action(
-      withErrorHandling(async (opts: { name: string; env?: string; order?: string }) => {
-        const params: Record<string, unknown> = { name: opts.name }
-        if (opts.env) {
-          try {
-            params.env = JSON.parse(opts.env)
-          } catch {
-            throw new Error('--env 参数必须是有效的 JSON 对象')
+      withErrorHandling(
+        async (opts: {
+          name: string
+          apiKeyFile: string
+          anthropicUrl?: string
+          openaiUrl?: string
+          supportResponsesApi?: boolean
+          models: string
+          order?: string
+        }) => {
+          const params: Record<string, unknown> = {
+            name: opts.name,
+            apiKey: await readApiKey(opts.apiKeyFile),
+            anthropicUrl: opts.anthropicUrl,
+            openaiUrl: opts.openaiUrl,
+            isSupportResponsesApi: opts.supportResponsesApi ?? false,
+            models: parseModels(opts.models),
           }
-        }
-        if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
-        const result = await serverApiCall('modelProvider/create', params)
-        output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS, write)
-        })
-      }),
+          if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
+          const result = await serverApiCall('modelProvider/create', params)
+          output(result, (data) => {
+            formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS, write)
+          })
+        },
+      ),
     )
 
   // model-provider update
@@ -80,18 +117,35 @@ export function registerModelProviderCommands(
     .description('更新 Provider')
     .requiredOption('--id <id>', 'Provider ID', parsePositiveId)
     .option('--name <name>', 'Provider 名称')
-    .requiredOption('--env <json>', '环境变量（JSON 对象，完整替换）')
+    .option('--api-key-file <path>', '从文件读取 API Key')
+    .option('--anthropic-url <url>', 'Anthropic 兼容 API 地址')
+    .option('--openai-url <url>', 'OpenAI 兼容 API 地址')
+    .option('--support-responses-api <boolean>', '是否支持 OpenAI Responses API')
+    .option('--models <json>', '模型 ID 的 JSON 字符串数组（完整替换）')
     .option('--order <n>', '排序序号')
     .action(
       withErrorHandling(
-        async (opts: { id: number; name?: string; env: string; order?: string }) => {
+        async (opts: {
+          id: number
+          name?: string
+          apiKeyFile?: string
+          anthropicUrl?: string
+          openaiUrl?: string
+          supportResponsesApi?: string
+          models?: string
+          order?: string
+        }) => {
           const params: Record<string, unknown> = { id: opts.id }
           if (opts.name !== undefined) params.name = opts.name
-          try {
-            params.env = JSON.parse(opts.env)
-          } catch {
-            throw new Error('--env 参数必须是有效的 JSON 对象')
+          if (opts.apiKeyFile !== undefined) params.apiKey = await readApiKey(opts.apiKeyFile)
+          if (opts.anthropicUrl !== undefined) params.anthropicUrl = opts.anthropicUrl
+          if (opts.openaiUrl !== undefined) params.openaiUrl = opts.openaiUrl
+          if (opts.supportResponsesApi !== undefined) {
+            if (!['true', 'false'].includes(opts.supportResponsesApi))
+              throw new Error('--support-responses-api 只能是 true 或 false')
+            params.isSupportResponsesApi = opts.supportResponsesApi === 'true'
           }
+          if (opts.models !== undefined) params.models = parseModels(opts.models)
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('modelProvider/update', params)
           output(result, (data) => {

@@ -29,7 +29,10 @@ let agents = acceptance
         description: '中心 Agent 验收数据',
         runtimeType: 'claude',
         providerId: null,
-        builtinModel: null,
+        builtinModel: '',
+        modelId: null,
+        modelApi: null,
+        reasoningEffort: null,
         order: 1,
         createdAt: 1,
         updatedAt: 1,
@@ -673,6 +676,9 @@ const server = http
             : `Visual Agent ${index + 1}`,
         providerId: null,
         builtinModel: '',
+        modelId: null,
+        modelApi: null,
+        reasoningEffort: null,
         description: '',
         runtimeType: 'claude',
         order: index + 1,
@@ -1296,7 +1302,10 @@ const server = http
         memoryPoolId: null,
         name: params.name,
         providerId: params.providerId ?? null,
-        builtinModel: params.builtinModel ?? null,
+        builtinModel: params.builtinModel ?? '',
+        modelId: params.modelId ?? null,
+        modelApi: params.modelApi ?? null,
+        reasoningEffort: params.reasoningEffort ?? null,
         description: params.description ?? '',
         runtimeType: params.runtimeType ?? 'claude',
         order: params.order ?? null,
@@ -1367,16 +1376,22 @@ const server = http
       }
       return send(res, 200, runtimeInfo)
     }
-    if (req.url === '/api/runtime/listModels') {
+    if (req.url === '/api/agent/modelOptions') {
       if (offline || (ownership && params.computerId === 2)) {
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       }
       return send(res, 200, {
-        supported: true,
-        loggedIn: true,
-        account: { email: 'test@example.com' },
-        items: [{ value: '', displayName: 'Claude Default', description: 'Runtime default model' }],
-        emptyMessage: '',
+        modelApis: ['anthropic.messages'],
+        reasoningEfforts: [null, 'high'],
+        builtinModels: {
+          supported: true,
+          loggedIn: true,
+          account: { email: 'test@example.com' },
+          items: [
+            { value: '', displayName: 'Claude Default', description: 'Runtime default model' },
+          ],
+          emptyMessage: '',
+        },
       })
     }
     return send(res, 500, {

@@ -4,6 +4,7 @@ export const SERVER_METHODS = [
   'agent/delete',
   'agent/get',
   'agent/list',
+  'agent/modelOptions',
   'agent/selfTest',
   'agent/update',
   'attachment/delete',
@@ -65,7 +66,6 @@ export const SERVER_METHODS = [
   'repo/get',
   'repo/list',
   'repo/update',
-  'runtime/listModels',
   'search/rebuild',
   'search/status',
   'server/health',
@@ -97,9 +97,9 @@ export const SERVER_METHODS = [
   'workfile/create',
 ] as const
 export const DAEMON_EXECUTION_METHODS = [
+  'agent/modelOptions',
   'pullRequest/merge',
   'pullRequest/view',
-  'runtime/models',
   'runtime/install',
   'runtime/resource',
   'runtime/runtimeInfo',

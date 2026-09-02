@@ -154,15 +154,10 @@ describe('createQwenWorkerSession', () => {
   it.each([
     ['OPENAI_BASE_URL', { OPENAI_API_KEY: 'key', OPENAI_MODEL: 'model' }],
     ['OPENAI_API_KEY', { OPENAI_BASE_URL: 'https://provider.test/v1', OPENAI_MODEL: 'model' }],
-    ['OPENAI_MODEL', { OPENAI_BASE_URL: 'https://provider.test/v1', OPENAI_API_KEY: 'key' }],
     ['ANTHROPIC_BASE_URL', { ANTHROPIC_AUTH_TOKEN: 'token', ANTHROPIC_MODEL: 'model' }],
     [
       'ANTHROPIC_AUTH_TOKEN',
       { ANTHROPIC_BASE_URL: 'https://provider.test', ANTHROPIC_MODEL: 'model' },
-    ],
-    [
-      'ANTHROPIC_MODEL',
-      { ANTHROPIC_BASE_URL: 'https://provider.test', ANTHROPIC_AUTH_TOKEN: 'token' },
     ],
   ])('rejects an incomplete provider missing %s', async (missingKey, providerEnv) => {
     await expect(createQwenWorkerSession({ ...config, providerEnv })).rejects.toThrow(
@@ -170,6 +165,23 @@ describe('createQwenWorkerSession', () => {
     )
     expect(mockQuery).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['openai', { OPENAI_BASE_URL: 'https://provider.test/v1', OPENAI_API_KEY: 'key' }],
+    ['anthropic', { ANTHROPIC_BASE_URL: 'https://provider.test', ANTHROPIC_AUTH_TOKEN: 'token' }],
+  ])(
+    'uses the Runtime default model for %s when the Provider model is omitted',
+    async (authType, providerEnv) => {
+      mockQuery.mockReturnValue(queryStub())
+
+      await createQwenWorkerSession({ ...config, providerEnv })
+
+      expect(mockQuery).toHaveBeenCalledWith({
+        prompt: expect.anything(),
+        options: expect.objectContaining({ authType, model: undefined }),
+      })
+    },
+  )
 
   it('uses the SDK resume option and maps only the exact missing-session startup signal', async () => {
     const missingId = '11111111-1111-4111-8111-111111111111'

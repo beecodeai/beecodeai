@@ -1,5 +1,5 @@
 /**
- * Runtime RPC API 类型 — runtime/listModels
+ * Agent 模型选项 API 类型
  */
 
 /** 单个内置模型条目 */
@@ -12,8 +12,8 @@ export interface RuntimeModelInfo {
   description: string
 }
 
-/** runtime/listModels 响应 */
-export interface RuntimeListModelsResponse {
+/** Runtime 内置模型选项 */
+export interface BuiltinModels {
   /** 该 Runtime 是否支持内置模型 */
   supported: boolean
   /** 用户是否已登录（仅 supported=true 时有意义） */
@@ -24,4 +24,10 @@ export interface RuntimeListModelsResponse {
   items: RuntimeModelInfo[]
   /** 空态提示文案（supported=false / 未登录 / 获取失败时由后端填充） */
   emptyMessage: string
+}
+
+export interface AgentModelOptions {
+  modelApis: import('./provider-api').ModelApi[]
+  builtinModels: BuiltinModels
+  reasoningEfforts: Array<string | null>
 }

@@ -158,7 +158,7 @@ test("publishes Windows as one Setup executable with daemon and desktop audit re
 
 test("builds the Windows Desktop from the Daemon subproject", () => {
 	const source = readFileSync(resolve("deploy/build-products.mjs"), "utf8");
-	assert.match(source, /const args = \[\s*"--cwd",\s*"daemon",\s*"run",\s*"build:production"/);
+	assert.match(source, /const args = \[\s*"run",\s*"--cwd",\s*"daemon",\s*"build:production"/);
 	assert.match(source, /run\("bun", args/);
 	assert.doesNotMatch(source, /"--prefix",\s*"daemon"/);
 	assert.match(source, /daemon\/desktop\/scripts\/build-windows\.mjs/);
