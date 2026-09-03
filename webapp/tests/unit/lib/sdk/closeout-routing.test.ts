@@ -16,14 +16,21 @@ describe('multi-Computer transient routing contracts', () => {
     ])
   })
 
-  it('routes Provider self-test and usage to an explicit Computer', async () => {
+  it('routes transient Provider self-test and usage requests', async () => {
     const post = vi.fn().mockResolvedValue({ results: [] })
     const provider = new ModelProviderModule({ post } as never)
     const usage = new UsageModule({ post } as never)
-    await provider.selfTest({ env: { OPENAI_MODEL: 'm' } })
+    const selfTest = {
+      apiKey: 'key',
+      anthropicUrl: null,
+      openaiUrl: 'https://api.example.test/v1',
+      isSupportResponsesApi: false,
+      modelId: 'm',
+    }
+    await provider.selfTest(selfTest)
     await usage.generate({ computerId: 'c-1', days: 14 })
     expect(post.mock.calls).toEqual([
-      ['modelProvider/selfTest', { env: { OPENAI_MODEL: 'm' } }, 30_000],
+      ['modelProvider/selfTest', selfTest, 30_000],
       ['usage/generate', { computerId: 'c-1', days: 14 }, 70_000],
     ])
   })

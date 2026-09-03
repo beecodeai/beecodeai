@@ -13,12 +13,26 @@ import type {
 } from '../../schemas/provider-api.js'
 
 export interface ProviderSelfTestResult {
-  protocol: 'anthropic' | 'openai'
-  model: string | null
-  status: 'success' | 'failed' | 'skipped'
+  modelApi: import('../../schemas/provider-api.js').ModelApi
+  modelId: string
+  status: 'success' | 'failed'
   latencyMs: number
   reply?: string
-  error?: { code: string; message: string; httpStatus?: number }
+  error?: {
+    code: string
+    message: string
+    stack?: string
+    httpStatus?: number
+    rawResponse?: string
+  }
+}
+
+export interface ProviderSelfTestParams {
+  apiKey: string
+  anthropicUrl: string | null
+  openaiUrl: string | null
+  isSupportResponsesApi: boolean
+  modelId: string
 }
 
 export interface ProviderSelfTestResponse {
@@ -56,7 +70,7 @@ export class ModelProviderModule {
     return this.#http.post('modelProvider/delete', { ...params })
   }
 
-  selfTest(params: { id: number }): Promise<ProviderSelfTestResponse> {
+  selfTest(params: ProviderSelfTestParams): Promise<ProviderSelfTestResponse> {
     return this.#http.post('modelProvider/selfTest', { ...params }, 30_000)
   }
 }

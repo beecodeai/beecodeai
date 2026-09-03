@@ -11,7 +11,7 @@ import {
   sql,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
-import { agents, computers, modelProviders, sessions, tasks } from './db/schema.js'
+import { agents, computers, sessions, tasks } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
@@ -263,33 +263,43 @@ const ccusageInstall: RpcHandler = async (ctx, raw) => {
     toolInstallResponse,
   )
 }
-const providerSelfTest: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }).strict(), raw)
-  const [provider] = await sql(ctx)
-    .select()
-    .from(modelProviders)
-    .where(and(eq(modelProviders.id, p.id), isNull(modelProviders.deletedAt)))
-    .limit(1)
-  if (!provider) objectNotFound('modelProvider', p.id)
-  const model = provider.models[0]?.id ?? ''
-  return providerSelfTestResponse.parse(
-    await selfTestModelProvider({
-      ...(provider.anthropicUrl
-        ? {
-            ANTHROPIC_AUTH_TOKEN: provider.apiKey,
-            ANTHROPIC_BASE_URL: provider.anthropicUrl,
-            ANTHROPIC_MODEL: model,
-          }
-        : {}),
-      ...(provider.openaiUrl
-        ? {
-            OPENAI_API_KEY: provider.apiKey,
-            OPENAI_BASE_URL: provider.openaiUrl,
-            OPENAI_MODEL: model,
-          }
-        : {}),
-    }),
+const providerSelfTest: RpcHandler = async (_ctx, raw) => {
+  const nullableUrl = z.union([
+    z
+      .string()
+      .trim()
+      .url()
+      .refine((value) => ['http:', 'https:'].includes(new URL(value).protocol)),
+    z.literal('').transform(() => null),
+    z.null(),
+  ])
+  const p = parse(
+    z
+      .object({
+        apiKey: z.string().trim().min(1),
+        anthropicUrl: nullableUrl,
+        openaiUrl: nullableUrl,
+        isSupportResponsesApi: z.boolean(),
+        modelId: z.string().trim().min(1),
+      })
+      .strict()
+      .superRefine((value, issue) => {
+        if (!value.anthropicUrl && !value.openaiUrl)
+          issue.addIssue({
+            code: 'custom',
+            path: ['anthropicUrl'],
+            message: 'At least one URL is required',
+          })
+        if (value.isSupportResponsesApi && !value.openaiUrl)
+          issue.addIssue({
+            code: 'custom',
+            path: ['isSupportResponsesApi'],
+            message: 'OpenAI URL is required for Responses API',
+          })
+      }),
+    raw,
   )
+  return providerSelfTestResponse.parse(await selfTestModelProvider(p))
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ agentId: IdSchema }).strict(), raw)

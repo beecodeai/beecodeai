@@ -71,13 +71,13 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await expect(page.getByText('暂无模型配置')).toBeVisible()
   await page.getByRole('button', { name: '创建模型配置' }).click()
 
-  await page.getByPlaceholder('例如：OpenRouter').fill(name)
+  await page.getByRole('textbox', { name: '名称*', exact: true }).fill(name)
   await page.locator('input[type="password"]').fill(apiKey)
   await field(page, 'Anthropic API 地址').getByRole('textbox').fill(anthropicUrl)
-  await field(page, 'OpenAI 兼容 API 地址').getByRole('textbox').fill(openaiUrl)
+  await field(page, 'OpenAI API 地址').getByRole('textbox').fill(openaiUrl)
   await page.getByText('支持 OpenAI Responses API', { exact: true }).click()
   await page.getByPlaceholder(/每行一个模型/).fill(models.map((m) => m.id).join('\n'))
-  await page.getByPlaceholder('留空则使用默认排序').fill('11')
+  await page.getByRole('spinbutton', { name: '排序' }).fill('11')
 
   const createResponse = await captureMutation(page, 'modelProvider/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
@@ -194,7 +194,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await page.goto('/models')
   await page.getByRole('button', { name: `打开模型 ${name}`, exact: true }).click()
   await field(page, '排序').getByRole('spinbutton').fill('7')
-  await page.getByPlaceholder('每行一个具体模型 ID').fill(models[0]!.id)
+  await page.getByPlaceholder(/每行一个模型/).fill(models[0]!.id)
   const updateResponse = await captureMutation(page, 'modelProvider/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
@@ -255,7 +255,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     modelId: models[0]!.id,
     modelApi: 'anthropic.messages',
   })
-  await page.getByRole('button', { name: '删除自配模型' }).click()
+  await page.getByRole('button', { name: '删除', exact: true }).click()
   const deleteResponse = await captureMutation(page, 'modelProvider/delete', async () => {
     await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
   })

@@ -15,32 +15,52 @@ let responder: (
 
 beforeEach(async () => {
   calls = []
-  responder = (path) =>
-    path === '/v1/messages'
-      ? {
-          body: {
-            id: 'm',
-            type: 'message',
-            role: 'assistant',
-            model: 'a',
-            stop_reason: 'end_turn',
-            stop_sequence: null,
-            usage: { input_tokens: 1, output_tokens: 1 },
-            content: [{ type: 'text', text: '收到' }],
-          },
-        }
-      : {
-          body: {
-            id: 'c',
-            object: 'chat.completion',
-            created: 1,
-            model: 'o',
-            choices: [
-              { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '收到' } },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          },
-        }
+  responder = (path) => {
+    if (path === '/v1/messages')
+      return {
+        body: {
+          id: 'm',
+          type: 'message',
+          role: 'assistant',
+          model: 'a',
+          stop_reason: 'end_turn',
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+          content: [{ type: 'text', text: '收到' }],
+        },
+      }
+    if (path === '/v1/responses')
+      return {
+        body: {
+          id: 'r',
+          object: 'response',
+          created_at: 1,
+          status: 'completed',
+          model: 'o',
+          output: [
+            {
+              id: 'rm',
+              type: 'message',
+              status: 'completed',
+              role: 'assistant',
+              content: [{ type: 'output_text', text: '收到', annotations: [] }],
+            },
+          ],
+        },
+      }
+    return {
+      body: {
+        id: 'c',
+        object: 'chat.completion',
+        created: 1,
+        model: 'o',
+        choices: [
+          { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '收到' } },
+        ],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      },
+    }
+  }
   upstream = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const chunk of req) chunks.push(Buffer.from(chunk))
@@ -63,35 +83,55 @@ afterEach(async () => new Promise<void>((resolve) => upstream.close(() => resolv
 describe('Server-owned Provider self-test', () => {
   it('uses official SDK request contracts, fixed prompt, no retries, and semantic replies', async () => {
     const result = await selfTestModelProvider({
-      ANTHROPIC_BASE_URL: baseUrl,
-      ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
-      ANTHROPIC_MODEL: 'claude-test[200k]',
-      OPENAI_BASE_URL: `${baseUrl}/v1`,
-      OPENAI_API_KEY: 'openai-secret',
-      OPENAI_MODEL: 'gpt-test',
+      apiKey: 'shared-secret',
+      anthropicUrl: baseUrl,
+      openaiUrl: `${baseUrl}/v1`,
+      isSupportResponsesApi: true,
+      modelId: 'selected-model[200k]',
     })
     expect(
-      result.results.map(({ protocol, model, status, reply }) => ({
-        protocol,
-        model,
+      result.results.map(({ modelApi, modelId, status, reply }) => ({
+        modelApi,
+        modelId,
         status,
         reply,
       })),
     ).toEqual([
-      { protocol: 'anthropic', model: 'claude-test', status: 'success', reply: '收到' },
-      { protocol: 'openai', model: 'gpt-test', status: 'success', reply: '收到' },
+      {
+        modelApi: 'anthropic.messages',
+        modelId: 'selected-model',
+        status: 'success',
+        reply: '收到',
+      },
+      {
+        modelApi: 'openai.chat',
+        modelId: 'selected-model',
+        status: 'success',
+        reply: '收到',
+      },
+      {
+        modelApi: 'openai.responses',
+        modelId: 'selected-model',
+        status: 'success',
+        reply: '收到',
+      },
     ])
-    expect(calls.map(({ path }) => path)).toEqual(['/v1/messages', '/v1/chat/completions'])
+    expect(calls.map(({ path }) => path)).toEqual([
+      '/v1/messages',
+      '/v1/chat/completions',
+      '/v1/responses',
+    ])
     expect(calls[0].body).toMatchObject({
-      model: 'claude-test',
+      model: 'selected-model',
       messages: [{ role: 'user', content: '请只回复：收到' }],
     })
     expect(calls[1].body).toMatchObject({
-      model: 'gpt-test',
+      model: 'selected-model',
       messages: [{ role: 'user', content: '请只回复：收到' }],
     })
-    expect(calls[0].headers['x-api-key']).toBe('anthropic-secret')
-    expect(calls[1].headers.authorization).toBe('Bearer openai-secret')
+    expect(calls[2].body).toMatchObject({ model: 'selected-model', input: '请只回复：收到' })
+    expect(calls[0].headers['x-api-key']).toBe('shared-secret')
+    expect(calls[1].headers.authorization).toBe('Bearer shared-secret')
   })
 
   it('applies one total deadline and performs no SDK retry', async () => {
@@ -101,10 +141,17 @@ describe('Server-owned Provider self-test', () => {
       return { status: 500, body: { error: { message: 'retry-me' } } }
     }
     const failed = await selfTestModelProvider(
-      { OPENAI_BASE_URL: `${baseUrl}/v1`, OPENAI_API_KEY: 'secret', OPENAI_MODEL: 'o' },
+      {
+        apiKey: 'secret',
+        anthropicUrl: null,
+        openaiUrl: `${baseUrl}/v1`,
+        isSupportResponsesApi: false,
+        modelId: 'o',
+      },
       { timeoutMs: 500 },
     )
-    expect(failed.results[0].error?.code).toBe('UpstreamError')
+    expect(failed.results[0].error?.httpStatus).toBe(500)
+    expect(failed.results[0].error?.rawResponse).toBe('{"error":{"message":"retry-me"}}')
     expect(requests).toBe(1)
 
     responder = async () => {
@@ -112,29 +159,36 @@ describe('Server-owned Provider self-test', () => {
       return { body: {} }
     }
     const timed = await selfTestModelProvider(
-      { OPENAI_BASE_URL: `${baseUrl}/v1`, OPENAI_API_KEY: 'secret', OPENAI_MODEL: 'o' },
+      {
+        apiKey: 'secret',
+        anthropicUrl: null,
+        openaiUrl: `${baseUrl}/v1`,
+        isSupportResponsesApi: false,
+        modelId: 'o',
+      },
       { timeoutMs: 10 },
     )
-    expect(timed.results[0].error?.code).toBe('Timeout')
+    expect(timed.results[0].error?.message).toMatch(/timed out|aborted/i)
   })
 
-  it('classifies malformed and upstream responses without exposing secrets or raw bodies', async () => {
+  it('returns detailed raw upstream responses while removing the configured API key', async () => {
     responder = (path) =>
       path === '/v1/messages'
         ? { body: { content: null, leaked: 'anthropic-secret' } }
         : { status: 400, body: { error: { message: 'openai-secret upstream-private-body' } } }
     const result = await selfTestModelProvider({
-      ANTHROPIC_BASE_URL: baseUrl,
-      ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
-      ANTHROPIC_MODEL: 'a',
-      OPENAI_BASE_URL: `${baseUrl}/v1`,
-      OPENAI_API_KEY: 'openai-secret',
-      OPENAI_MODEL: 'o',
+      apiKey: 'shared-secret',
+      anthropicUrl: baseUrl,
+      openaiUrl: `${baseUrl}/v1`,
+      isSupportResponsesApi: false,
+      modelId: 'selected',
     })
-    expect(result.results[0].error?.code).toBe('InvalidResponse')
-    expect(result.results[1].error?.code).toBe('UpstreamError')
-    expect(JSON.stringify(result)).not.toContain('anthropic-secret')
-    expect(JSON.stringify(result)).not.toContain('openai-secret')
-    expect(JSON.stringify(result)).not.toContain('upstream-private-body')
+    expect(result.results[0].error?.rawResponse).toContain('anthropic-secret')
+    expect(result.results[1].error).toMatchObject({
+      httpStatus: 400,
+      rawResponse: '{"error":{"message":"openai-secret upstream-private-body"}}',
+    })
+    expect(result.results[1].error?.message).toContain('upstream-private-body')
+    expect(JSON.stringify(result)).not.toContain('shared-secret')
   })
 })

@@ -88,15 +88,17 @@ export const contextUsageResponse = z.discriminatedUnion('status', [
   }),
 ])
 const providerSelfTestResult = strict({
-  protocol: z.enum(['anthropic', 'openai']),
-  model: z.string().nullable(),
-  status: z.enum(['success', 'failed', 'skipped']),
+  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
+  modelId: z.string(),
+  status: z.enum(['success', 'failed']),
   latencyMs: nonnegative,
   reply: z.string().optional(),
   error: strict({
     code: z.string(),
     message: z.string(),
+    stack: z.string().optional(),
     httpStatus: z.number().int().optional(),
+    rawResponse: z.string().optional(),
   }).optional(),
 })
 export const providerSelfTestResponse = strict({ results: z.array(providerSelfTestResult) })
