@@ -162,7 +162,7 @@ export async function runResumeScenario(options: {
 }
 
 export async function runCloseScenario(options: {
-  readonly session: Pick<RuntimeVerificationSession, 'handle' | 'readMessages' | 'close'>
+  readonly session: Pick<RuntimeVerificationSession, 'handle' | 'prompt' | 'readMessages' | 'close'>
   readonly num: number
   readonly timeoutMs: number
 }): Promise<{

@@ -53,7 +53,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
 
   private activeQuery: Query | null = null
   private pendingInputs: string[] = []
-  private _interrupted = false
+  private interruptedQuery: Query | null = null
   private activeQueryInterrupted = false
   private initYielded = false
 
@@ -108,11 +108,13 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   // ─── 原语 3: doInterrupt ─────────────────────────────────────────
 
   protected async doInterrupt(): Promise<void> {
-    this._interrupted = true
+    const query = this.activeQuery
+    if (!query || this.interruptedQuery === query) return
+    this.interruptedQuery = query
     this.activeQueryInterrupted = true
     this.pendingInputs = []
     try {
-      await this.activeQuery?.interrupt()
+      await query.interrupt()
     } catch {
       // SDK 端 interrupt 抛错时忽略
     }
@@ -158,6 +160,17 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       if (!pendingAssistant) return
       emitNormalized(pendingAssistant)
       pendingAssistant = null
+    }
+    const isInterrupted = (): boolean => this.interruptedQuery === query
+    const emitInterrupted = (): void => {
+      if (!isInterrupted()) return
+      this.pushOutput({
+        raw: { type: 'interrupted' },
+        normalized: [toSDKMessage({ type: 'interrupted' })],
+        rawContentType: 'sdk_message',
+      })
+      this.interruptedQuery = null
+      this.markTurnEnded()
     }
     try {
       for await (const msg of query) {
@@ -206,10 +219,27 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         flushPendingAssistant()
 
         if (m.type === 'result') {
+          if (isInterrupted()) {
+            this.pushOutput({
+              raw: msg,
+              normalized: [],
+              rawContentType: 'sdk_message',
+            })
+            continue
+          }
           // Query 在 yield result 后才进入 SDK iterator finally，并在其中释放同一
           // native session 的锁。先对外发布 result 会让下一轮立刻 resume，与旧锁
           // 重叠后丢失输入。暂存终态，等 for-await 完整退出（cleanup 已完成）再发布。
           pendingResult = msg
+          continue
+        }
+
+        if (m.type === 'error' && isInterrupted()) {
+          this.pushOutput({
+            raw: msg,
+            normalized: [],
+            rawContentType: 'sdk_message',
+          })
           continue
         }
 
@@ -232,7 +262,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       flushPendingAssistant()
       if (pendingResult) {
         const nextInput = this.pendingInputs.shift()
-        if (nextInput !== undefined && !this._interrupted) {
+        if (nextInput !== undefined && !isInterrupted()) {
           this.pushOutput({
             raw: pendingResult,
             normalized: [],
@@ -241,29 +271,31 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
           await this.launchTurn(nextInput)
           return
         }
-        emitNormalized(pendingResult)
-        if (this._interrupted) {
+        if (isInterrupted()) {
           this.pushOutput({
-            raw: { type: 'interrupted' },
-            normalized: [toSDKMessage({ type: 'interrupted' })],
+            raw: pendingResult,
+            normalized: [],
             rawContentType: 'sdk_message',
           })
-          this._interrupted = false
+          emitInterrupted()
+        } else {
+          emitNormalized(pendingResult)
+          this.markTurnEnded()
         }
-        this.markTurnEnded()
+      } else {
+        emitInterrupted()
       }
     } catch (err) {
       flushPendingAssistant()
-      if (this._interrupted) {
+      if (isInterrupted()) {
         // 用户 interrupt 触发 CLI 产出 error result（SDK 抛 ExecutionError，不 yield 该 result）
-        // → 视为正常中断：产出 interrupted 并回到可用状态，而非把 session 打死。
+        // → 原始异常仅作诊断，随后产出 interrupted 并回到可用状态，而非把 session 打死。
         this.pushOutput({
-          raw: { type: 'interrupted' },
-          normalized: [toSDKMessage({ type: 'interrupted' })],
-          rawContentType: 'sdk_message',
+          raw: err,
+          normalized: [],
+          rawContentType: 'error',
         })
-        this._interrupted = false
-        this.markTurnEnded()
+        emitInterrupted()
       } else {
         const errMsg = err instanceof Error ? err.message : String(err)
         this.pushOutput({
@@ -273,6 +305,8 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         })
         this.markDead(errMsg)
       }
+    } finally {
+      if (this.activeQuery === query) this.activeQuery = null
     }
   }
 

@@ -6,8 +6,12 @@ import { join } from 'node:path'
 import type { RuntimeResourceScope } from '../../resources/interface'
 import { NoopResourceScope } from '../../resources/noop-scope'
 import { getResourceGuard } from '../../resources/resource-guard-singleton'
+import type { TaskEvent } from '../../schemas/task-events'
+import { buildFirstPrompt } from '../../services/event-first-prompt'
+import { formatBatch } from '../../services/event-formatter'
 import { SessionMessageReader } from '../../session/message-store/sqlite-store'
 import { SessionRegistry } from '../../session/registry'
+import type { PromptResult, RuntimeInput } from '../interface'
 import type { ManagedRuntimeType } from '../managed-runtime-manifest'
 import {
   createRuntimeWorkerSession,
@@ -76,6 +80,7 @@ export interface RuntimeVerificationSession {
   readonly scope: RuntimeResourceScope
   readonly workerPid: number | null
   readonly warnings: readonly string[]
+  prompt(input: RuntimeInput): Promise<PromptResult>
   readMessages(): ReturnType<SessionMessageReader['listAfter']>
   readNormalized(): ReturnType<SessionMessageReader['listNormalizedAfter']>
   close(): Promise<void>
@@ -102,6 +107,10 @@ export type RuntimeVerificationOpenAttempt =
 
 export class RuntimeVerificationHost {
   private readonly activeSessions = new Map<number, string>()
+  private readonly deliveryStates = new Map<
+    number,
+    { firstBatchDelivered: boolean; nextEventId: number }
+  >()
 
   constructor(
     private readonly options: {
@@ -303,16 +312,22 @@ export class RuntimeVerificationHost {
       scope,
       workerPid: this.options.workerPidFor?.(sessionId) ?? null,
       warnings: worker.warnings,
+      prompt: (input) =>
+        worker.handle.prompt({
+          text: this.formatInput(sessionId, agentId, workspace, input.text),
+        }),
       readMessages: () => read((reader) => reader.listAfter(0, reader.maxSeq())),
       readNormalized: () => read((reader) => reader.listNormalizedAfter(0)),
       close: async () => {
         if (this.activeSessions.get(sessionId) !== worker.workerInstanceId) return
         this.activeSessions.delete(sessionId)
+        this.deliveryStates.delete(sessionId)
         await this.options.registry.close(sessionId)
       },
       abort: async () => {
         if (this.activeSessions.get(sessionId) !== worker.workerInstanceId) return
         this.activeSessions.delete(sessionId)
+        this.deliveryStates.delete(sessionId)
         await worker.abort(true)
         this.options.registry.discardWorker(sessionId)
         this.options.unregisterScope(sessionId)
@@ -330,6 +345,48 @@ export class RuntimeVerificationHost {
         }
       },
     }
+  }
+
+  private formatInput(
+    sessionId: number,
+    agentId: number,
+    workspace: RuntimeVerificationCaseWorkspace,
+    text: string,
+  ): string {
+    const state = this.deliveryStates.get(sessionId) ?? {
+      firstBatchDelivered: false,
+      nextEventId: 1,
+    }
+    this.deliveryStates.set(sessionId, state)
+    const event: TaskEvent = {
+      id: state.nextEventId++,
+      taskId: workspace.taskId,
+      authorId: null,
+      authorType: 'human',
+      authorTaskId: null,
+      createdAt: Date.now(),
+      type: 'comment',
+      content: `[@Runtime verification agent](mention://agent/${agentId}) ${text}`,
+    }
+    if (state.firstBatchDelivered) {
+      return formatBatch([event], agentId, true)
+    }
+    state.firstBatchDelivered = true
+    return buildFirstPrompt(
+      [event],
+      agentId,
+      {
+        task: {
+          id: workspace.taskId,
+          title: `Runtime standard test: ${workspace.name}`,
+          workflowStage: 'discussing',
+          privilegedMode: false,
+          isRecurring: false,
+          agentIds: [agentId],
+        },
+      },
+      true,
+    )
   }
 }
 

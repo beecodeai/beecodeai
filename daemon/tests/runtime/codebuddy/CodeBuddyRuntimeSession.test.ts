@@ -28,6 +28,8 @@ interface MockQueryConfig {
   connectRejects?: boolean
   /** 迭代器在未产出 result 时直接抛错（非 interrupt，模拟 CLI 运行期异常） */
   iteratorThrows?: string
+  /** interrupt 后由 SDK 产出的 startup-cancel 消息。 */
+  interruptMessages?: Array<Record<string, unknown>>
   /** 私有 cleanup 失败时，close 必须向 Worker 控制面暴露该错误。 */
   cleanupRejects?: boolean
   /** result yield 后暂停 iterator 退出，用于模拟 SDK finally 尚未释放 session lock。 */
@@ -97,23 +99,32 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
     _interruptResolve: interruptResolve,
   }
   q[Symbol.asyncIterator] = async function* (this: FakeQuery) {
-    // 多轮测试按创建顺序取各自消息；单轮测试回退到 mockConfig.messages
-    const msgs = perTurnMessages[queryIndex++] ??
-      cfg.messages ?? [{ type: 'result', subtype: 'success', result: 'ok', is_error: false }]
-    let ended = false
-    for (const m of msgs) {
-      yield m
-      if ((m as { type: string }).type === 'result') ended = true
+    try {
+      // 多轮测试按创建顺序取各自消息；单轮测试回退到 mockConfig.messages
+      const msgs = perTurnMessages[queryIndex++] ??
+        cfg.messages ?? [{ type: 'result', subtype: 'success', result: 'ok', is_error: false }]
+      let ended = false
+      for (const m of msgs) {
+        yield m
+        if ((m as { type: string }).type === 'result') ended = true
+      }
+      if (ended) {
+        await cfg.iteratorExitGate
+        return
+      }
+      // running（无 result）：默认挂起直到 interrupt 信号；被中断后可产出
+      // startup-cancel error/result，或像旧路径一样直接抛 ExecutionError。
+      if (cfg.iteratorThrows) throw new Error(cfg.iteratorThrows)
+      await this._interruptPromise
+      if (cfg.interruptMessages) {
+        for (const message of cfg.interruptMessages) yield message
+        await cfg.iteratorExitGate
+        return
+      }
+      throw new Error('ExecutionError: session interrupted')
+    } finally {
+      await this.cleanup()
     }
-    if (ended) {
-      await cfg.iteratorExitGate
-      return
-    }
-    // running（无 result）：默认挂起直到 interrupt 信号；被中断后 throw，
-    // 等价 CLI 收到 interrupt 后以 ExecutionError 形式抛错（不 yield error result）
-    if (cfg.iteratorThrows) throw new Error(cfg.iteratorThrows)
-    await this._interruptPromise
-    throw new Error('ExecutionError: session interrupted')
   }.bind(q)
   return q
 }
@@ -398,6 +409,130 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与忙时输入', () => {
           (m as { subtype?: string }).subtype === 'error_during_execution',
       ),
     ).toBe(false)
+  })
+
+  it.each([
+    [
+      'error message',
+      {
+        type: 'error',
+        error: 'Agent run startup was cancelled',
+      },
+    ],
+    [
+      'error result',
+      {
+        type: 'result',
+        subtype: 'error_during_execution',
+        is_error: true,
+        errors: ['Agent run startup was cancelled'],
+      },
+    ],
+  ])(
+    'startup-cancel %s：保留 raw、只发布一次 aborted，并沿同一 session 继续',
+    async (_name, startupCancelMessage) => {
+      perTurnMessages = [
+        [
+          {
+            type: 'assistant',
+            message: {
+              role: 'assistant',
+              content: [{ type: 'text', text: 'starting' }],
+            },
+          },
+        ],
+        [{ type: 'result', subtype: 'success', result: 'continued', is_error: false }],
+      ]
+      mockConfig = { interruptMessages: [startupCancelMessage] }
+      const session = makeSession({})
+      const drained = drainOutputs(session)
+
+      await session.prompt({ text: 'turn 1' })
+      await tick()
+      await session.interrupt()
+      await tick()
+
+      const continued = await session.prompt({ text: 'turn 2' })
+      expect(continued.disposition).toBe('started-turn')
+      await tick()
+      await session.close()
+      const outputs = (await drained) as Array<{
+        raw: Record<string, unknown>
+        normalized: Array<{ type?: string; subtype?: string; terminal_reason?: string }>
+      }>
+      const normalized = outputs.flatMap((output) => output.normalized)
+
+      expect(outputs.some((output) => output.raw === startupCancelMessage)).toBe(true)
+      expect(
+        normalized.filter(
+          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+        ),
+      ).toHaveLength(1)
+      expect(
+        normalized.some(
+          (message) => message.type === 'result' && message.subtype === 'error_during_execution',
+        ),
+      ).toBe(false)
+      expect(mockQuery).toHaveBeenCalledTimes(2)
+      expect(mockQuery.mock.calls[1][0].options.resume).toBe('cb-sess-1')
+      const interruptedQuery = mockQuery.mock.results[0].value as FakeQuery
+      expect(interruptedQuery.interrupt).toHaveBeenCalledOnce()
+      expect(interruptedQuery.cleanup).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('startup-cancel waits for iterator cleanup before publishing the aborted terminal', async () => {
+    let releaseIterator: (() => void) | undefined
+    const iteratorExitGate = new Promise<void>((resolve) => {
+      releaseIterator = resolve
+    })
+    perTurnMessages = [
+      [
+        {
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'starting' }] },
+        },
+      ],
+    ]
+    mockConfig = {
+      iteratorExitGate,
+      interruptMessages: [
+        {
+          type: 'result',
+          subtype: 'error_during_execution',
+          is_error: true,
+          errors: ['Agent run startup was cancelled'],
+        },
+      ],
+    }
+    const session = makeSession({})
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    await session.prompt({ text: 'turn 1' })
+    await iterator.next()
+    await session.interrupt()
+    const rawCancel = await iterator.next()
+    expect(rawCancel.value?.normalized).toEqual([])
+
+    let terminalVisible = false
+    const terminal = iterator.next().then((value) => {
+      terminalVisible = true
+      return value
+    })
+    await tick()
+    expect(terminalVisible).toBe(false)
+
+    releaseIterator?.()
+    await expect(terminal).resolves.toEqual(
+      expect.objectContaining({
+        value: expect.objectContaining({
+          normalized: [
+            expect.objectContaining({ type: 'result', terminal_reason: 'aborted_streaming' }),
+          ],
+        }),
+      }),
+    )
+    await session.close()
   })
 
   it('忙时输入不使用 CodeBuddy 会丢失竞态末尾消息的 streamInput', async () => {
