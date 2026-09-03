@@ -371,12 +371,15 @@ export function AgentCreate() {
           <FormField label="记忆池">
             <button
               type="button"
-              className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
+              className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-left text-sm"
               onClick={() => setShowMemoryPoolPicker(true)}
             >
-              {memoryPoolId === null
-                ? '新建独立池（默认）'
-                : (pools.find((pool) => pool.id === memoryPoolId)?.name ?? '选择记忆池')}
+              <span className="truncate">
+                {memoryPoolId === null
+                  ? '新建独立池（默认）'
+                  : (pools.find((pool) => pool.id === memoryPoolId)?.name ?? '选择记忆池')}
+              </span>
+              <span aria-hidden="true">›</span>
             </button>
             <p className="text-xs text-muted-foreground">选择已有池可继承其中的长期 Memory</p>
           </FormField>

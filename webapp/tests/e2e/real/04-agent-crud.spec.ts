@@ -234,6 +234,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   await page.getByRole('button', { name: `打开 Agent ${name}` }).click()
   await persistedDetailModelOptionsPromise
   await expect(page.getByRole('button', { name: '复制 Agent' })).toBeVisible()
+  await expect(page.getByText(`Agent ID：${id}`, { exact: true })).toBeVisible()
   await testInfo.attach('agent-edit-layout', {
     body: await page.screenshot(),
     contentType: 'image/png',

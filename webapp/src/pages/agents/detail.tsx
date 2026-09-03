@@ -379,7 +379,7 @@ export function AgentDetail() {
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
-              <p className="mt-1 text-xs text-muted-foreground">Agent ID {agent.id}</p>
+              <p className="mt-1 text-xs text-muted-foreground">Agent ID：{agent.id}</p>
             </label>
             <div className="w-32 shrink-0">
               <label htmlFor="agent-order" className="mb-2 block text-xs text-muted-foreground">
