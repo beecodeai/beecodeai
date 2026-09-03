@@ -4,7 +4,7 @@ export const runtimeProviderProfiles = Object.freeze({
   opencode: 'openai',
   codebuddy: 'openai',
   goose: 'anthropic',
-  mimocode: 'openai',
+  mimocode: 'deepseek',
   qwencode: 'anthropic',
   kimicode: 'anthropic',
   pi: 'openai',

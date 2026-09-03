@@ -92,7 +92,10 @@ export function inspectRuntimeVerificationMessages(
       }
     }
     if (row.kind !== 'normalized' || row.contentType !== 'sdk_message') continue
-    if (value.type === 'result' && value.terminal_reason === 'aborted_streaming') {
+    if (
+      value.type === 'result' &&
+      (value.terminal_reason === 'aborted_streaming' || value.terminal_reason === 'aborted_tools')
+    ) {
       interruptedResultSeqs.push(row.seq)
     }
 

@@ -49,8 +49,14 @@ describe('runtime verification message observer', () => {
         is_error: false,
         terminal_reason: 'aborted_streaming',
       }),
-      message(5, 'raw', 'control_fact', { type: 'turn-ended', outcome: 'completed' }),
-      message(6, 'raw', 'control_fact', {
+      message(5, 'normalized', 'sdk_message', {
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        terminal_reason: 'aborted_tools',
+      }),
+      message(6, 'raw', 'control_fact', { type: 'turn-ended', outcome: 'completed' }),
+      message(7, 'raw', 'control_fact', {
         type: 'session-terminal',
         reason: 'dead',
         workerInstanceId: 'worker-1',
@@ -61,9 +67,9 @@ describe('runtime verification message observer', () => {
     expect(snapshot.assistantMessages).toEqual([{ id: 'assistant-1', seq: 2, text: 'done' }])
     expect(snapshot.toolUses).toEqual([{ id: 'tool-1', seq: 2 }])
     expect(snapshot.toolResults).toEqual([{ toolUseId: 'tool-1', seq: 3, isError: false }])
-    expect(snapshot.interruptedResultSeqs).toEqual([4])
-    expect(snapshot.turnEnded).toEqual([{ seq: 5, outcome: 'completed' }])
-    expect(snapshot.terminals).toEqual([{ seq: 6, reason: 'dead', workerInstanceId: 'worker-1' }])
+    expect(snapshot.interruptedResultSeqs).toEqual([4, 5])
+    expect(snapshot.turnEnded).toEqual([{ seq: 6, outcome: 'completed' }])
+    expect(snapshot.terminals).toEqual([{ seq: 7, reason: 'dead', workerInstanceId: 'worker-1' }])
     expect(snapshot.invariantViolations).toEqual([])
   })
 

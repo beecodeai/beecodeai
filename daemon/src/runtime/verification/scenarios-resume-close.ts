@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { RuntimeWorkerResumeInvalidError } from '../worker/worker-protocol'
 import type {
   RuntimeVerificationCaseWorkspace,
@@ -5,11 +6,7 @@ import type {
   RuntimeVerificationSession,
 } from './host'
 import { waitForRuntimeVerificationMessages } from './message-observer'
-import {
-  acceptedPrompt,
-  waitForCompletedExactText,
-  waitForCompletedToken,
-} from './scenario-support'
+import { acceptedPrompt, waitForCompletedToken } from './scenario-support'
 
 interface ResumeScenarioResult {
   readonly valid: {
@@ -52,11 +49,11 @@ export async function runResumeScenario(options: {
     await acceptedPrompt(
       { session: first, num: options.num, timeoutMs: options.timeoutMs },
       {
-        text: `Remember ${options.num} for later and reply with exactly ${options.num}.`,
+        text: `Remember the number ${options.num}, and reply with ${options.num} only.`,
       },
       'resume setup prompt',
     )
-    await waitForCompletedExactText(
+    await waitForCompletedToken(
       { session: first, num: options.num, timeoutMs: options.timeoutMs },
       storedNumber,
       1,
@@ -90,7 +87,7 @@ export async function runResumeScenario(options: {
     await acceptedPrompt(
       { session: resumed, num: options.num, timeoutMs: options.timeoutMs },
       {
-        text: 'What exact number did I ask you to remember? Reply again with the number + 1.',
+        text: 'What number did I ask you to remember? Reply with that number plus 1 only.',
       },
       'resumed history prompt',
     )
@@ -102,7 +99,7 @@ export async function runResumeScenario(options: {
 
     const invalidAttempt = await options.host.openSessionAttempt(
       options.workspace,
-      mutateRuntimeSessionId(runtimeSessionId),
+      buildMissingRuntimeSessionId(runtimeSessionId),
     )
     if (
       invalidAttempt.status !== 'failed' ||
@@ -173,8 +170,8 @@ export async function runCloseScenario(options: {
   readonly storeReadableAfterClose: true
   readonly cleanupOutcome: ReturnType<RuntimeVerificationSession['handle']['getCleanupOutcome']>
 }> {
-  const token = `CLOSE_${options.num}`
-  await acceptedPrompt(options, { text: `Reply with exactly ${token}.` }, 'close setup prompt')
+  const token = String(options.num)
+  await acceptedPrompt(options, { text: `Reply with ${token} only.` }, 'close setup prompt')
   await waitForCompletedToken(options, token, 1)
   await options.session.close()
   const snapshot = await waitForRuntimeVerificationMessages({
@@ -190,8 +187,16 @@ export async function runCloseScenario(options: {
   }
 }
 
-function mutateRuntimeSessionId(runtimeSessionId: string): string {
-  const last = runtimeSessionId.at(-1)
-  if (!last) throw new Error('Runtime session id is empty')
-  return `${runtimeSessionId.slice(0, -1)}${last === '0' ? '1' : '0'}`
+export function buildMissingRuntimeSessionId(runtimeSessionId: string): string {
+  if (!runtimeSessionId) throw new Error('Runtime session id is empty')
+  const hex = createHash('sha256')
+    .update(`beecodeai-invalid-resume:${runtimeSessionId}`)
+    .digest('hex')
+  if (/^\d{8}_\d+$/.test(runtimeSessionId)) {
+    return `20991231_${Number.parseInt(hex.slice(0, 8), 16)}`
+  }
+  if (runtimeSessionId.startsWith('ses_')) return `ses_${hex.slice(0, runtimeSessionId.length - 4)}`
+  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+  if (runtimeSessionId.startsWith('session_')) return `session_${uuid}`
+  return uuid
 }

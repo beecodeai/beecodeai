@@ -6,7 +6,7 @@ import type {
 import { RuntimeVerificationScenarioFailure } from './curriculum'
 import type { RuntimeVerificationSession } from './host'
 import { inspectRuntimeVerificationMessages } from './message-observer'
-import { createRuntimeVerificationProbe } from './process-probe'
+import { createRuntimeVerificationProcessObserver } from './process-probe'
 import type { RuntimeVerificationCleanupEvidence } from './report'
 import {
   RuntimeVerificationResumeScenarioFailure,
@@ -43,26 +43,21 @@ export const executeRuntimeVerificationScenario: RuntimeVerificationScenarioExec
     } else if (options.name === 'tool-call-contract') {
       evidence = await runToolCallScenario({ ...options, session })
     } else if (options.name === 'steer-active-turn') {
-      const probe = createRuntimeVerificationProbe({
-        workdir: options.workspace.workdir,
-        num: options.num,
-        durationSeconds: 8,
+      const processObserver = createRuntimeVerificationProcessObserver({
+        rootPid: requiredWorkerPid(session),
       })
       evidence = await runSteerActiveTurnScenario({
         ...options,
         session,
-        activeCommand: probe.command,
         waitStarted: async () => {
-          await probe.waitStarted(options.timeoutMs)
+          await processObserver.waitForNewDescendants(options.timeoutMs)
         },
       })
     } else if (options.name === 'interrupt-contract') {
-      const probe = createRuntimeVerificationProbe({
-        workdir: options.workspace.workdir,
-        num: options.num,
-        durationSeconds: 30,
+      const processObserver = createRuntimeVerificationProcessObserver({
+        rootPid: requiredWorkerPid(session),
       })
-      evidence = await runInterruptScenario({ ...options, session, probe })
+      evidence = await runInterruptScenario({ ...options, session, processObserver })
     } else {
       evidence = await runCloseScenario({ ...options, session })
     }
@@ -86,6 +81,11 @@ export const executeRuntimeVerificationScenario: RuntimeVerificationScenarioExec
   if (scenarioError) throw new RuntimeVerificationScenarioFailure(scenarioError, execution)
   if (closeError) throw new RuntimeVerificationScenarioFailure(closeError, execution)
   return execution
+}
+
+function requiredWorkerPid(session: RuntimeVerificationSession): number {
+  if (session.workerPid === null) throw new Error('Runtime Worker PID is unavailable')
+  return session.workerPid
 }
 
 async function resumeExecution(

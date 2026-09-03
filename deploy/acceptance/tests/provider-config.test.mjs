@@ -111,8 +111,6 @@ dsmodel=deepseek-model
   assert.deepEqual(JSON.parse(await readFile(paths.codex, 'utf8')), {
     label: 'acceptance-codex',
     model: 'response-model',
-    modelId: 'response-model',
-    modelApi: 'openai.responses',
     modelProviderId: 1,
     env: {
       OPENAI_API_KEY: 'response-secret',
@@ -123,8 +121,6 @@ dsmodel=deepseek-model
   assert.deepEqual(JSON.parse(await readFile(paths.opencode, 'utf8')), {
     label: 'acceptance-opencode',
     model: 'openai-model',
-    modelId: 'openai-model',
-    modelApi: 'openai.chat',
     modelProviderId: 1,
     env: {
       OPENAI_API_KEY: 'openai-secret',
@@ -135,15 +131,22 @@ dsmodel=deepseek-model
   assert.deepEqual(JSON.parse(await readFile(paths.codebuddy, 'utf8')), {
     label: 'acceptance-codebuddy',
     model: 'openai-model',
-    modelId: 'openai-model',
-    modelApi: 'openai.chat',
     env: {
       OPENAI_API_KEY: 'openai-secret',
       OPENAI_BASE_URL: 'https://openai.invalid',
       OPENAI_MODEL: 'openai-model',
     },
   })
-  assert.equal(JSON.parse(await readFile(paths.mimocode, 'utf8')).modelProviderId, 1)
+  assert.deepEqual(JSON.parse(await readFile(paths.mimocode, 'utf8')), {
+    label: 'acceptance-mimocode',
+    model: 'deepseek-model',
+    modelProviderId: 1,
+    env: {
+      OPENAI_API_KEY: 'deepseek-secret',
+      OPENAI_BASE_URL: 'https://deepseek.invalid',
+      OPENAI_MODEL: 'deepseek-model',
+    },
+  })
   assert.equal(JSON.parse(await readFile(paths.pi, 'utf8')).modelProviderId, undefined)
   assert.equal((await stat(outputDir)).mode & 0o077, 0)
   assert.equal((await stat(paths.mimocode)).mode & 0o077, 0)

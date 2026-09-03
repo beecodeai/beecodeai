@@ -16,11 +16,11 @@ export async function runOpenFirstTurnScenario(options: ScenarioOptions): Promis
   readonly turnEnded: number
   readonly assistantTokens: readonly string[]
 }> {
-  const firstToken = `FIRST_${options.num}`
-  const secondToken = `SECOND_${options.num}`
-  await acceptedPrompt(options, { text: `Reply with exactly ${firstToken}.` }, 'first prompt')
+  const firstToken = String(options.num)
+  const secondToken = String(options.num + 1)
+  await acceptedPrompt(options, { text: `Reply with ${firstToken} only.` }, 'first prompt')
   await waitForCompletedToken(options, firstToken, 1)
-  await acceptedPrompt(options, { text: `Reply with exactly ${secondToken}.` }, 'second prompt')
+  await acceptedPrompt(options, { text: `Reply with ${secondToken} only.` }, 'second prompt')
   const snapshot = await waitForCompletedToken(options, secondToken, 2)
   return {
     turnEnded: snapshot.turnEnded.filter((fact) => fact.outcome === 'completed').length,
@@ -31,12 +31,12 @@ export async function runOpenFirstTurnScenario(options: ScenarioOptions): Promis
 export async function runToolCallScenario(options: ScenarioOptions): Promise<{
   readonly pairs: ReadonlyArray<{ readonly toolUseId: string; readonly resultSeq: number }>
 }> {
-  const token = `TOOL_${options.num}`
+  const token = String(options.num)
   const filename = `verification-${options.num}.txt`
   await acceptedPrompt(
     options,
     {
-      text: `Create the relative file ./${filename} containing exactly ${options.num}, read it back, then reply with exactly ${token}. Do not use an absolute path.`,
+      text: `Create a file ./${filename} containing ${options.num}. Read the file back and reply with ${token} only.`,
     },
     'tool contract prompt',
   )
@@ -54,7 +54,6 @@ export async function runToolCallScenario(options: ScenarioOptions): Promise<{
 
 export async function runSteerActiveTurnScenario(
   options: ScenarioOptions & {
-    readonly activeCommand: string
     readonly waitStarted: () => Promise<void>
   },
 ): Promise<{
@@ -66,7 +65,7 @@ export async function runSteerActiveTurnScenario(
   await acceptedPrompt(
     options,
     {
-      text: `Execute this verification command exactly and wait for it to finish before replying. If an additional instruction arrives while it runs, remember it and follow that instruction after the command finishes: ${options.activeCommand}`,
+      text: 'Run the command `sleep 30` and wait for it to finish.',
     },
     'active turn prompt',
   )
@@ -75,7 +74,7 @@ export async function runSteerActiveTurnScenario(
   const activeInputResult = await acceptedPrompt(
     options,
     {
-      text: `Reply with exactly ${options.num}.`,
+      text: `Remember the number ${options.num}. Reply with ${options.num} only.`,
     },
     'active-turn input',
   )
@@ -84,7 +83,7 @@ export async function runSteerActiveTurnScenario(
   await acceptedPrompt(
     options,
     {
-      text: 'What exact number did I ask you to reply? Reply again with the number + 1.',
+      text: 'What number did I ask you to remember? Reply with that number plus 1 only.',
     },
     'post-steer prompt',
   )

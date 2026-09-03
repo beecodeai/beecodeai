@@ -108,14 +108,7 @@ export async function executeDaemonVerifyRuntime(
         ...curriculum,
         summary,
       }
-      const redacted = redactProviderEnvValues(
-        unredacted,
-        providerConfig.env,
-      ) as RuntimeVerificationReport
-      report = {
-        ...redacted,
-        target: { ...redacted.target, provider: providerIdentity(providerConfig) },
-      }
+      report = redactProviderEnvValues(unredacted, providerConfig.env) as RuntimeVerificationReport
     } finally {
       await host.dispose()
     }

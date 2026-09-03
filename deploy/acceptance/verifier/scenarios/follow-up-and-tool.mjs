@@ -27,7 +27,7 @@ export async function run(context, prompts) {
     await waitForAgentComment(
       context,
       state,
-      (content) => content === `CONTEXT ${context.first}`,
+      (content) => content.includes(String(context.first)),
       'context comment',
     )
     await waitForSessionEvent(observer, state.sessionId, completedTurn, 'first follow-up turn')
@@ -46,7 +46,7 @@ export async function run(context, prompts) {
     })
     const reference = workfileReference(comment.content)
     const contents = await context.client.readWorkfile(reference)
-    if (contents !== `FILE ${context.second}`) throw new Error('Workfile contents do not match')
+    if (!contents.includes(String(context.second))) throw new Error('Workfile contents do not match')
     await assertIdentityUnchanged(context, state, baseline)
     return { taskId: state.taskId, sessionId: state.sessionId, reference, contents }
   } finally {

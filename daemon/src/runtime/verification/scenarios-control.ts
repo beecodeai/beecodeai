@@ -5,30 +5,26 @@ import {
   waitForDeliveredInputCompletion,
 } from './scenario-support'
 
-interface InterruptProbe {
-  readonly command: string
-  waitStarted(timeoutMs: number): Promise<number>
-  captureTree(): number[]
+interface InterruptProcessObserver {
+  waitForNewDescendants(timeoutMs: number): Promise<number[]>
   waitStopped(pids: readonly number[], timeoutMs: number): Promise<boolean>
 }
 
 export async function runInterruptScenario(
-  options: ScenarioOptions & { readonly probe: InterruptProbe },
+  options: ScenarioOptions & { readonly processObserver: InterruptProcessObserver },
 ): Promise<{
-  readonly probeRootPid: number
-  readonly probePids: readonly number[]
+  readonly commandPids: readonly number[]
   readonly interruptedResult: true
   readonly workerContinued: true
 }> {
   await acceptedPrompt(
     options,
     {
-      text: `Execute this verification command exactly and do not finish before it completes: ${options.probe.command}`,
+      text: 'Run the command `sleep 30` and wait for it to finish.',
     },
     'interrupt probe prompt',
   )
-  const probeRootPid = await options.probe.waitStarted(options.timeoutMs)
-  const probePids = options.probe.captureTree()
+  const commandPids = await options.processObserver.waitForNewDescendants(options.timeoutMs)
   await options.session.handle.interrupt()
   await waitForRuntimeVerificationMessages({
     read: options.session.readMessages,
@@ -37,8 +33,8 @@ export async function runInterruptScenario(
     timeoutMs: options.timeoutMs,
     description: 'interrupted terminal and durable turn end',
   })
-  if (!(await options.probe.waitStopped(probePids, options.timeoutMs))) {
-    throw new Error(`verification probe subtree remained after interrupt: ${probePids.join(',')}`)
+  if (!(await options.processObserver.waitStopped(commandPids, options.timeoutMs))) {
+    throw new Error(`Runtime command processes remained after interrupt: ${commandPids.join(',')}`)
   }
 
   await acceptedPrompt(
@@ -47,5 +43,5 @@ export async function runInterruptScenario(
     'post-interrupt prompt',
   )
   await waitForDeliveredInputCompletion(options, 2)
-  return { probeRootPid, probePids, interruptedResult: true, workerContinued: true }
+  return { commandPids, interruptedResult: true, workerContinued: true }
 }

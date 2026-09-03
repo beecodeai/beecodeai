@@ -8,6 +8,7 @@ import {
   runSteerActiveTurnScenario,
   runToolCallScenario,
 } from '../../../src/runtime/verification/scenarios'
+import { buildMissingRuntimeSessionId } from '../../../src/runtime/verification/scenarios-resume-close'
 import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
 import type { SessionMessage } from '../../../src/session/message-store/types'
 
@@ -44,9 +45,7 @@ describe('runtime verification scenarios', () => {
     const messages: SessionMessage[] = []
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
-      messages.push(
-        assistant(messages.length + 1, text.includes('FIRST') ? 'FIRST_1001' : 'SECOND_1001'),
-      )
+      messages.push(assistant(messages.length + 1, text.includes('1001') ? '1001' : '1002'))
       messages.push(completed(messages.length + 1))
       return { disposition: 'started-turn' as const }
     })
@@ -59,7 +58,11 @@ describe('runtime verification scenarios', () => {
 
     expect(prompt).toHaveBeenCalledTimes(2)
     expect(evidence.turnEnded).toBe(2)
-    expect(evidence.assistantTokens).toEqual(['FIRST_1001', 'SECOND_1001'])
+    expect(prompt.mock.calls.map(([input]) => input.text)).toEqual([
+      'Reply with 1001 only.',
+      'Reply with 1002 only.',
+    ])
+    expect(evidence.assistantTokens).toEqual(['1001', '1002'])
   })
 
   it('requires a successful canonical tool_use and tool_result pair', async () => {
@@ -80,7 +83,7 @@ describe('runtime verification scenarios', () => {
             content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }],
           },
         }),
-        assistant(4, 'TOOL_1002'),
+        assistant(4, '1002'),
         completed(5),
       )
       return { disposition: 'started-turn' as const }
@@ -93,7 +96,7 @@ describe('runtime verification scenarios', () => {
     })
 
     expect(prompt.mock.calls[0][0].text).toContain('./verification-1002.txt')
-    expect(prompt.mock.calls[0][0].text).toContain('Do not use an absolute path')
+    expect(prompt.mock.calls[0][0].text).toContain('Read the file back')
     expect(prompt.mock.calls[0][0].text).not.toMatch(/bash|shell|tool name/i)
     expect(evidence.pairs).toEqual([{ toolUseId: 'tool-1', resultSeq: 3 }])
   })
@@ -124,15 +127,17 @@ describe('runtime verification scenarios', () => {
       session: { handle: { prompt }, readMessages: () => messages } as never,
       num: 1003,
       timeoutMs: 100,
-      activeCommand: './probe-1003',
       waitStarted,
     })
 
     expect(waitStarted).toHaveBeenCalledOnce()
     expect(evidence.activeInputDisposition).toBe('steered-turn')
-    expect(prompt.mock.calls[1][0].text).toBe('Reply with exactly 1003.')
+    expect(prompt.mock.calls[0][0].text).toBe(
+      'Run the command `sleep 30` and wait for it to finish.',
+    )
+    expect(prompt.mock.calls[1][0].text).toBe('Remember the number 1003. Reply with 1003 only.')
     expect(prompt.mock.calls[2][0].text).toBe(
-      'What exact number did I ask you to reply? Reply again with the number + 1.',
+      'What number did I ask you to remember? Reply with that number plus 1 only.',
     )
     expect(evidence.contextNumberRemembered).toBe(true)
     expect(evidence.userPromptCount).toBe(3)
@@ -164,13 +169,12 @@ describe('runtime verification scenarios', () => {
         session: { handle: { prompt }, readMessages: () => messages } as never,
         num: 1003,
         timeoutMs: 10,
-        activeCommand: './probe-1003',
         waitStarted: async () => undefined,
       }),
     ).rejects.toThrow('completed turn containing 1004')
   })
 
-  it('interrupts the numbered probe subtree and proves the Worker still handles a turn', async () => {
+  it('interrupts the command processes and proves the Worker still handles a turn', async () => {
     const messages: SessionMessage[] = []
     const prompt = vi.fn(async ({ text }: { text: string }) => {
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
@@ -197,20 +201,20 @@ describe('runtime verification scenarios', () => {
       session: { handle: { prompt, interrupt }, readMessages: () => messages } as never,
       num: 1004,
       timeoutMs: 100,
-      probe: {
-        command: './probe-1004',
-        waitStarted: async () => 20,
-        captureTree: () => [20, 21],
+      processObserver: {
+        waitForNewDescendants: async () => [20, 21],
         waitStopped,
       },
     })
 
     expect(interrupt).toHaveBeenCalledOnce()
+    expect(prompt.mock.calls[0][0].text).toBe(
+      'Run the command `sleep 30` and wait for it to finish.',
+    )
     expect(prompt.mock.calls[1][0].text).toBe('Reply briefly to confirm this session can continue.')
     expect(waitStopped).toHaveBeenCalledWith([20, 21], 100)
     expect(evidence).toEqual({
-      probeRootPid: 20,
-      probePids: [20, 21],
+      commandPids: [20, 21],
       interruptedResult: true,
       workerContinued: true,
     })
@@ -322,12 +326,15 @@ describe('runtime verification scenarios', () => {
 
     expect(restartSession).toHaveBeenCalledWith(firstSession)
     expect(firstPrompt.mock.calls[0][0].text).toBe(
-      'Remember 1005 for later and reply with exactly 1005.',
+      'Remember the number 1005, and reply with 1005 only.',
     )
     expect(resumedPrompt.mock.calls[0][0].text).toBe(
-      'What exact number did I ask you to remember? Reply again with the number + 1.',
+      'What number did I ask you to remember? Reply with that number plus 1 only.',
     )
-    expect(openSessionAttempt.mock.calls[0][1]).toBe('runtime-history-0')
+    expect(openSessionAttempt.mock.calls[0][1]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
+    )
+    expect(openSessionAttempt.mock.calls[0][1]).not.toBe('runtime-history-9')
     expect(evidence.valid).toEqual({
       sessionId: 11,
       runtimeSessionId: 'runtime-history-9',
@@ -339,6 +346,19 @@ describe('runtime verification scenarios', () => {
     expect(evidence.cleanupSessions).toEqual([firstSession, resumedSession])
     expect(firstSession.close).toHaveBeenCalledOnce()
     expect(resumedSession.close).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['20260903_12', /^20991231_\d+$/],
+    ['ses_f9c8e4435ffeNuzPgICu1llsls', /^ses_[0-9a-f]{26}$/],
+    [
+      'session_8c30ceae-dec9-40cf-ad83-9108b08b30a2',
+      /^session_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
+    ],
+  ])('uses a format-compatible invalid resume id for %s', (runtimeSessionId, pattern) => {
+    const missingId = buildMissingRuntimeSessionId(runtimeSessionId)
+    expect(missingId).toMatch(pattern)
+    expect(missingId).not.toBe(runtimeSessionId)
   })
 
   it('fails resume when closing the resumed Worker fails', async () => {
@@ -442,7 +462,7 @@ describe('runtime verification scenarios', () => {
     const session = {
       handle: {
         prompt: async () => {
-          messages.push(assistant(1, 'CLOSE_1006'), completed(2))
+          messages.push(assistant(1, '1006'), completed(2))
           return { disposition: 'started-turn' as const }
         },
         getCleanupOutcome: () => 'drained',
@@ -458,6 +478,12 @@ describe('runtime verification scenarios', () => {
       num: 1006,
       timeoutMs: 100,
     })
+
+    expect(messages[0].content).toEqual(
+      expect.objectContaining({
+        message: expect.objectContaining({ content: [{ type: 'text', text: '1006' }] }),
+      }),
+    )
 
     expect(evidence).toEqual({
       terminalReason: 'closed',
