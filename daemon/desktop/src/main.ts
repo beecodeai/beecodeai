@@ -21,8 +21,11 @@ app.innerHTML = `
     </section>
     <section class="panel">
       <div class="section-title"><span class="section-kicker">配置</span></div>
-      <label>Server URL<input id="server" autocomplete="url" placeholder="例如：http://127.0.0.1:9630" /></label>
-      <label>Computer ID<input id="computer" inputmode="numeric" placeholder="请输入 Computer ID" /></label>
+      <div id="current-config" hidden>
+        <label>当前 Server URL<output id="server"></output></label>
+        <label>当前 Computer ID<output id="computer"></output></label>
+      </div>
+      <label>安装配置<input id="install-config" autocomplete="off" spellcheck="false" placeholder="粘贴 beecodeai_ 开头的安装配置" /></label>
     </section>
     <section class="feedback" id="feedback" hidden aria-live="polite"></section>
     <details class="error-details" id="error-details" hidden><summary>查看详细错误</summary><pre id="error"></pre></details>
@@ -40,10 +43,10 @@ const errorDetails = byId<HTMLDetailsElement>('error-details')
 const feedback = byId<HTMLElement>('feedback')
 const statusText = byId<HTMLElement>('status')
 const serverStatus = byId<HTMLElement>('server-status')
-const serverInput = byId<HTMLInputElement>('server')
-const computerInput = byId<HTMLInputElement>('computer')
-
-let configLoaded = false
+const currentConfig = byId<HTMLElement>('current-config')
+const serverOutput = byId<HTMLOutputElement>('server')
+const computerOutput = byId<HTMLOutputElement>('computer')
+const installConfigInput = byId<HTMLInputElement>('install-config')
 
 function clearErrorDetails() {
   errorBox.textContent = ''
@@ -73,7 +76,7 @@ function showFeedback(message: string, kind: 'success' | 'info' = 'success') {
   feedback.hidden = false
 }
 
-async function refresh(syncConfig = false) {
+async function refresh() {
   try {
     const value = await invoke<UiStatus>('status')
     const daemon = value.output
@@ -89,11 +92,9 @@ async function refresh(syncConfig = false) {
         ? 'Server 已连接'
         : 'Server 未连接，Daemon 会自动重试。'
     serverStatus.className = value.register_state === 'registered' ? 'connected' : 'retrying'
-    if (!configLoaded || syncConfig) {
-      serverInput.value = value.server_url ?? ''
-      computerInput.value = value.computer_id ? String(value.computer_id) : ''
-      configLoaded = true
-    }
+    currentConfig.hidden = !value.configured
+    serverOutput.value = value.server_url ?? ''
+    computerOutput.value = value.computer_id ? String(value.computer_id) : ''
     if (value.startup_error) showError(value.startup_error)
   } catch (error) {
     showError(error)
@@ -117,10 +118,10 @@ async function withBusy(progress: string, action: () => Promise<void>) {
 byId<HTMLButtonElement>('save').onclick = () => withBusy('正在保存并重启…', async () => {
   try {
     await invoke('save_config', {
-      serverUrl: serverInput.value,
-      computerId: computerInput.value,
+      daemonInstallConfig: installConfigInput.value.trim(),
     })
-    await refresh(true)
+    installConfigInput.value = ''
+    await refresh()
     showFeedback('配置已保存，Daemon 已重启。')
   } catch (error) { showError(error) }
 })

@@ -18,12 +18,12 @@ export const CreateComputerResultSchema = z.object({
 })
 export type CreateComputerResult = z.infer<typeof CreateComputerResultSchema>
 
-export const InstallCommandResultSchema = z.object({
+export const InstallConfigResultSchema = z.object({
   computerId: z.number().int().positive().safe(),
   serverUrl: z.string().min(1),
-  posixCommand: z.string().min(1),
+  daemonInstallConfig: z.string().regex(/^beecodeai_[A-Za-z0-9_-]+$/),
 })
-export type InstallCommandResult = z.infer<typeof InstallCommandResultSchema>
+export type InstallConfigResult = z.infer<typeof InstallConfigResultSchema>
 
 export const DeleteComputerResultSchema = z.object({ deleted: z.literal(true) })
 export type DeleteComputerResult = z.infer<typeof DeleteComputerResultSchema>

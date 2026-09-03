@@ -17,9 +17,13 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await page.getByRole('button', { name: '创建', exact: true }).click()
 
   // 创建成功后 replace 到详情页，安装指引默认展开
-  const posixCommand = `./install.sh --server-url '${serverUrl}' --computer-id '1'`
+  const daemonInstallConfig = `beecodeai_${Buffer.from(
+    JSON.stringify({ serverUrl, computerId: 1 }),
+  ).toString('base64url')}`
+  const posixCommand = `./install.sh --config ${daemonInstallConfig}`
   await expect(page.getByText(posixCommand)).toBeVisible()
   await expect(page.getByRole('button', { name: '复制安装命令' })).toBeVisible()
+  await expect(page.getByLabel('安装配置')).toHaveText(daemonInstallConfig)
   await expect(page.getByText(/BeeCodeAI-Setup\.exe/).first()).toBeVisible()
   await expect(page.getByLabel('Server 地址')).toHaveText(serverUrl)
   await expect(page.getByLabel('电脑 ID', { exact: true })).toHaveText('1')
@@ -88,7 +92,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
     body: Record<string, unknown>
   }>
   for (const path of [
-    '/api/computer/installCommand',
+    '/api/computer/installConfig',
     '/api/computer/get',
     '/api/computer/resource',
     '/api/computer/runtimeInfo',
@@ -102,7 +106,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   }
   expect(
     businessRequests.every((url) =>
-      /\/api\/(server\/health|computer\/(create|installCommand|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list)$/.test(
+      /\/api\/(server\/health|computer\/(create|installConfig|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list)$/.test(
         new URL(url).pathname,
       ),
     ),

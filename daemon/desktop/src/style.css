@@ -23,6 +23,9 @@ button, input { font: inherit; }
 label { display: block; margin-top: 10px; color: #4c5b68; font-size: 12px; font-weight: 600; }
 input { display: block; width: 100%; margin-top: 5px; padding: 9px 10px; border: 1px solid #cbd5dd; border-radius: 8px; outline: 0; color: #18212b; background: #fbfcfd; transition: border-color .15s, box-shadow .15s; }
 input:focus { border-color: #2167d5; box-shadow: 0 0 0 3px #2167d51c; background: #fff; }
+#current-config { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+#current-config[hidden] { display: none; }
+output { display: block; margin-top: 4px; overflow: hidden; color: #18212b; font: 12px/1.4 ui-monospace, monospace; text-overflow: ellipsis; white-space: nowrap; }
 .hint { margin: 17px 0 0; }
 .feedback { margin-top: 10px; padding: 9px 12px; border-radius: 9px; font-size: 12px; font-weight: 600; }
 .feedback.info { color: #72500e; background: #fff5da; }

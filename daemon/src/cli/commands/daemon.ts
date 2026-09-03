@@ -2,7 +2,7 @@
  * daemon 子命令组 — 管理 daemon 服务
  *
  * beecodeai daemon run [--port PORT]
- * beecodeai daemon install [--port PORT]
+ * beecodeai daemon install --config <config>
  * beecodeai daemon uninstall
  * beecodeai daemon start
  * beecodeai daemon stop
@@ -16,7 +16,10 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Command } from 'commander'
-import { writeComputerConfigAtomic as writeCanonicalComputerConfig } from '../../../install-support/config-contract.mjs'
+import {
+  parseDaemonInstallConfig,
+  writeComputerConfigAtomic as writeCanonicalComputerConfig,
+} from '../../../install-support/config-contract.mjs'
 import { type ComputerConfigRead, readComputerConfig } from '../../computer/config'
 import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnvSuffixFor } from '../../env-config'
 import { resolveSelfInvocation } from '../../services/self-invocation'
@@ -45,14 +48,6 @@ function launchAgentDomain(uid: number): string {
 
 function runLaunchctl(args: string[]): string {
   return execFileSync('launchctl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
-}
-
-function parseComputerId(value: string): number {
-  const computerId = Number(value)
-  if (!Number.isSafeInteger(computerId) || computerId <= 0) {
-    throw new Error('Computer ID 必须是正安全整数')
-  }
-  return computerId
 }
 
 function installConfigPath(
@@ -190,9 +185,9 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
   daemon
     .command('install')
     .description('安装并重启 daemon')
-    .requiredOption('--computer-id <id>', 'Computer ID', parseComputerId)
-    .requiredOption('--server-url <url>', 'Server URL')
-    .action(async (options: { computerId: number; serverUrl: string }) => {
+    .requiredOption('--config <config>', 'Daemon 安装配置')
+    .action(async (options: { config: string }) => {
+      const config = parseDaemonInstallConfig(options.config)
       const self = resolveSelfInvocation()
       let service: { install(): Promise<unknown> }
       let writeConfig: (config: { computerId: number; serverUrl: string }) => Promise<void>
@@ -226,7 +221,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           writeCanonicalComputerConfig(installConfigPath(home, runtime.env), config)
       }
       let result: unknown
-      await installDaemon(options, {
+      await installDaemon(config, {
         writeConfig,
         installService: async () => {
           result = await service.install()

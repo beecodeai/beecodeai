@@ -23,7 +23,7 @@ export const SERVER_METHODS = [
   'computer/create',
   'computer/delete',
   'computer/get',
-  'computer/installCommand',
+  'computer/installConfig',
   'computer/list',
   'computer/rename',
   'computer/resource',

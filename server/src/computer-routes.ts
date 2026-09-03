@@ -12,16 +12,10 @@ import {
 } from './business-shared.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonRegistrationSchema, registerDaemon } from './computer-registration.js'
+import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { agents, computers } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-
-function shellQuote(value: string) {
-  return `'${value.replaceAll("'", `'"'"'`)}'`
-}
-function posixInstallCommand(internalUrl: string, computerId: number): string {
-  return `./install.sh --server-url ${shellQuote(internalUrl)} --computer-id ${shellQuote(String(computerId))}`
-}
 
 function computerResponse(row: typeof computers.$inferSelect) {
   return {
@@ -87,11 +81,7 @@ const computerRename: RpcHandler = async (ctx, raw) => {
 const computerInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   await assertComputer(db(ctx), p.id)
-  return {
-    computerId: p.id,
-    serverUrl: ctx.deps.internalUrl,
-    posixCommand: posixInstallCommand(ctx.deps.internalUrl, p.id),
-  }
+  return encodeDaemonInstallConfig({ serverUrl: ctx.deps.internalUrl, computerId: p.id })
 }
 
 const computerRegister: RpcHandler = async (ctx, raw) => {
@@ -146,7 +136,7 @@ export function registerComputerRoutes(register: Register) {
     'computer/list': computerList,
     'computer/get': computerGet,
     'computer/rename': computerRename,
-    'computer/installCommand': computerInstall,
+    'computer/installConfig': computerInstall,
     'daemon/computer/register': computerRegister,
     'computer/delete': computerDelete,
   }))

@@ -857,13 +857,16 @@ const server = http
       }
       return send(res, 200, { computerId: 1 })
     }
-    if (req.url === '/api/computer/installCommand') {
+    if (req.url === '/api/computer/installConfig') {
       const id = String(params.id ?? 1)
       const base = `http://${req.headers.host || `${host}:${port}`}`
+      const daemonInstallConfig = `beecodeai_${Buffer.from(
+        JSON.stringify({ serverUrl: base, computerId: Number(id) }),
+      ).toString('base64url')}`
       return send(res, 200, {
         computerId: Number(id),
         serverUrl: base,
-        posixCommand: `./install.sh --server-url '${base}' --computer-id '${id}'`,
+        daemonInstallConfig,
       })
     }
     if (req.url === '/api/computer/get') {

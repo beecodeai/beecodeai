@@ -1,5 +1,6 @@
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 !ifndef DAEMON_EXE
   !error "DAEMON_EXE is required"
@@ -26,6 +27,9 @@ RequestExecutionLevel admin
 Unicode True
 Var installFailure
 Var snapshotReady
+Var installParameters
+Var installConfig
+Var installConfigProvided
 VIProductVersion "0.1.0.0"
 VIFileVersion "0.1.0.0"
 VIAddVersionKey "ProductName" "BeeCodeAI"
@@ -39,6 +43,21 @@ VIAddVersionKey "LegalCopyright" "BeeCodeAI"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_LANGUAGE "SimpChinese"
+
+Function .onInit
+  StrCpy $installConfig ""
+  StrCpy $installConfigProvided 0
+  ${GetParameters} $installParameters
+  ClearErrors
+  ${GetOptions} $installParameters "--config " $installConfig
+  ${IfNot} ${Errors}
+    StrCpy $installConfigProvided 1
+    ${If} $installConfig == ""
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
 
 Function RunTransaction
   Exch $0
@@ -75,6 +94,16 @@ Function RunCommittedCleanup
   Pop $0
   ${If} $0 != 0
     DetailPrint "post-commit cleanup failed: phase cleanup exited with code $0"
+  ${EndIf}
+FunctionEnd
+
+Function RunConfigure
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase configure -Root "$INSTDIR" -BuildId "${BUILD_ID}" -DaemonInstallConfig "$installConfig"'
+  Pop $0
+  ${If} $0 != 0
+    StrCpy $installFailure "daemon configuration failed with code $0"
+    DetailPrint "$installFailure"
+    Abort
   ${EndIf}
 FunctionEnd
 
@@ -123,6 +152,9 @@ files_written:
 uninstaller_written:
   Push "register"
   Call RunTransaction
+  ${If} $installConfigProvided == 1
+    Call RunConfigure
+  ${EndIf}
   ClearErrors
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI" '"$INSTDIR\beecodeai-desktop.exe"'
   IfErrors 0 run_registered
@@ -146,8 +178,15 @@ arp_registered:
     StrCpy $installFailure "CreateShortCut failed"
     Abort
 shortcut_written:
+  IfSilent silent_launch interactive_launch
+interactive_launch:
   Push "launch"
   Call RunTransaction
+  Goto launch_complete
+silent_launch:
+  Push "launch-silent"
+  Call RunTransaction
+launch_complete:
   Call RunCommittedCleanup
 SectionEnd
 

@@ -2,8 +2,10 @@ export interface CanonicalComputerConfig {
   computerId: number
   serverUrl: string
 }
+export const DAEMON_INSTALL_CONFIG_PREFIX: 'beecodeai_'
 export function parseComputerConfig(value: unknown): CanonicalComputerConfig
 export function parseComputerConfigText(text: string): CanonicalComputerConfig
+export function parseDaemonInstallConfig(text: string): CanonicalComputerConfig
 export function assertInstallPreflight(input: {
   path: string
   expected: CanonicalComputerConfig
