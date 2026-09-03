@@ -518,6 +518,39 @@ describe('Memory Pool lifecycle', () => {
     ).toEqual({ createdAgentId: agent.id })
   })
 
+  it('keeps a recurring Task scheduled when another recurring Agent remains', async () => {
+    const deletedAgent = await createAgent('Deleted recurring agent')
+    const remainingAgent = await createAgent('Remaining recurring agent')
+    await rpc('repo/create', {
+      name: 'Partial recurring delete repo',
+      repoType: 'git',
+      gitUrl: 'git@example/partial-recurring-delete.git',
+    })
+    const repoId = (await target.one<{ id: number }>('SELECT max("id")::int AS "id" FROM "repos"'))
+      .id
+    const taskId = (
+      await rpc('task/create', {
+        repoId,
+        title: 'Partial recurring delete',
+        isRecurring: true,
+        recurrenceRule: 'FREQ=DAILY',
+        dtstart: 1,
+        recurringAgentIds: [deletedAgent.id, remainingAgent.id],
+      })
+    ).body.id as number
+    const before = await target.one<{ nextRunAt: string }>(
+      'SELECT "nextRunAt" FROM "tasks" WHERE "id"=$1',
+      [taskId],
+    )
+
+    expect((await rpc('agent/delete', { id: deletedAgent.id })).response.status).toBe(200)
+    expect((await rpc('task/get', { id: taskId })).body).toMatchObject({
+      isRecurring: true,
+      recurringAgentIds: [remainingAgent.id],
+      nextRunAt: Number(before.nextRunAt),
+    })
+  })
+
   it('soft-deletes a pool, unbinds its agents and keeps Memory rows for audit', async () => {
     const agent = await createAgent('Doomed pool agent')
     const poolId = agent.memoryPoolId

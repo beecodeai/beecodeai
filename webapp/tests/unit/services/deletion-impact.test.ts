@@ -102,7 +102,16 @@ describe('deletion impact projections', () => {
         { id: 2, name: 'Agent 2' },
       ],
       repos: [{ id: 30, name: 'Repo 30' }],
-      tasks: [{ id: 50, name: 'Task 50' }],
+      tasks: [{ id: 50, name: 'Task 50', note: '删除后停止重复运行' }],
     })
+  })
+
+  it('only marks a Computer task when every recurring Agent will be deleted', () => {
+    const agents = [agent(), agent({ id: 2, name: 'Other computer Agent', computerId: 11 })]
+    const tasks = [task({ recurringAgentIds: [1, 2] })]
+
+    expect(computerImpact(10, agents, [], tasks).tasks).toEqual([
+      { id: 50, name: 'Task 50', note: undefined },
+    ])
   })
 })

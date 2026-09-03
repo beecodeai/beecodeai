@@ -1923,6 +1923,46 @@ describe('error mapping and boundary guards', () => {
     ).toEqual({ desiredState: 'ended', desiredReason: 'task_lifecycle' })
   })
 
+  it('filters an active Agent whose Computer was deleted before reopening a Task', async () => {
+    const computer = (await rpc('computer/create', { name: 'Reopen deleted computer' })).body
+      .computerId as number
+    const agent = (
+      await rpc('agent/create', {
+        name: 'Reopen deleted computer agent',
+        computerId: computer,
+        runtimeType: 'claude',
+      })
+    ).body
+    const repo = (
+      await rpc('repo/create', {
+        name: 'Reopen deleted computer repo',
+        repoType: 'git',
+        gitUrl: 'git@example/reopen-deleted-computer.git',
+      })
+    ).body
+    const task = (await rpc('task/create', { repoId: repo.id, title: 'Reopen computer Task' })).body
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    })
+    await rpc('task/close', { id: task.id, permanent: true })
+    await target.client.query(
+      'UPDATE "computers" SET "deletedAt"=$1,"updatedAt"=$1 WHERE "id"=$2',
+      [Date.now(), computer],
+    )
+
+    expect((await rpc('task/reopen', { id: task.id })).body).toMatchObject({
+      status: 'open',
+      agentIds: [],
+      pausedAgentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+    })
+    expect(await target.one('SELECT "deletedAt" FROM "agents" WHERE "id"=$1', [agent.id])).toEqual({
+      deletedAt: null,
+    })
+  })
+
   it('allocates globally unique numeric Task IDs under concurrent HTTP creates', async () => {
     await rpc('repo/create', {
       name: 'Fixture repo repo',

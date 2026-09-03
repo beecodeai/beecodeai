@@ -66,6 +66,10 @@ export function computerImpact(
     (repo) => repo.deletedAt === null && repo.computerId === computerId,
   )
   const repoIds = new Set(affectedRepos.map((repo) => repo.id))
+  const recurringStops = (task: TaskConfig) =>
+    task.isRecurring &&
+    task.recurringAgentIds.length > 0 &&
+    task.recurringAgentIds.every((agentId) => agentIds.has(agentId))
   return {
     agents: affectedAgents.map((agent) => ({ id: agent.id, name: agent.name })),
     repos: affectedRepos.map((repo) => ({ id: repo.id, name: repo.name })),
@@ -75,6 +79,10 @@ export function computerImpact(
           repoIds.has(task.repoId) ||
           [...agentIds].some((agentId) => taskReferencesAgent(task, agentId)),
       )
-      .map((task) => ({ id: task.id, name: task.title })),
+      .map((task) => ({
+        id: task.id,
+        name: task.title,
+        note: recurringStops(task) ? '删除后停止重复运行' : undefined,
+      })),
   }
 }
