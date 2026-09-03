@@ -350,6 +350,78 @@ describe('WorkerSession', () => {
     expect(notifyCommitted.mock.calls.map(([watermark]) => watermark)).toEqual([2, 3])
   })
 
+  it.each(['aborted_streaming', 'aborted_tools'])(
+    'marks a Pi %s result as an interrupted durable turn',
+    async (terminalReason) => {
+      async function* messages() {
+        yield {
+          raw: { type: 'agent_settled' },
+          rawContentType: 'durable_event' as const,
+          normalized: [
+            {
+              type: 'result',
+              subtype: 'success',
+              is_error: false,
+              terminal_reason: terminalReason,
+            },
+          ],
+        }
+      }
+      const writer = {
+        append: vi.fn().mockReturnValue({ committedThrough: 1 }),
+        close: vi.fn(),
+      }
+      const worker = new WorkerSession({
+        session: { runtimeSessionId: 'pi-1', messages } as never,
+        runtimeType: 'pi',
+        writer: writer as never,
+        notifyCommitted: vi.fn().mockResolvedValue(undefined),
+      })
+
+      await worker.startOutputConsumer()
+
+      expect(JSON.parse(writer.append.mock.calls[1][0].content)).toEqual({
+        type: 'turn-ended',
+        outcome: 'completed',
+        interrupted: true,
+      })
+    },
+  )
+
+  it('does not add the Pi-only interrupted fact to another Runtime', async () => {
+    async function* messages() {
+      yield {
+        raw: { type: 'turn/interrupted' },
+        rawContentType: 'durable_event' as const,
+        normalized: [
+          {
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            terminal_reason: 'aborted_streaming',
+          },
+        ],
+      }
+    }
+    const writer = {
+      append: vi.fn().mockReturnValue({ committedThrough: 1 }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'opencode-1', messages } as never,
+      runtimeType: 'opencode',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await worker.startOutputConsumer()
+
+    expect(JSON.parse(writer.append.mock.calls[1][0].content)).toEqual({
+      type: 'turn-ended',
+      outcome: 'completed',
+    })
+  })
+
   it('writes Kimi successful results as completed turns through the shared normalizer', async () => {
     async function* messages() {
       yield {

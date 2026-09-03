@@ -5,7 +5,7 @@
  * 无 store 时直接拒绝——store 是 history/realtime 同源的基础设施。
  */
 
-import { buildReplyReminder } from '../services/reply-reminder'
+import { buildReplyReminder, schedulePiInterruptedReplyReminder } from '../services/reply-reminder'
 import {
   MessageProjector,
   type ProjectionEffects,
@@ -92,6 +92,11 @@ function applyTurnEnded(
     } catch {
       // turnQueue raced with close; the consumed continuation is intentionally not retried.
     }
+  }
+
+  if (entry.runtimeType === 'pi' && fact.interrupted === true) {
+    schedulePiInterruptedReplyReminder(entry)
+    return
   }
 
   if (entry.replyReminderSent) {

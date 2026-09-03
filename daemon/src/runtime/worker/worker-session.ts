@@ -296,6 +296,7 @@ export class WorkerSession {
         type?: string
         subtype?: string
         is_error?: boolean
+        terminal_reason?: string
         result?: unknown
         errors?: unknown
       }
@@ -304,6 +305,13 @@ export class WorkerSession {
       const fact: Record<string, unknown> = {
         type: 'turn-ended',
         outcome: failed ? 'turn-error' : 'completed',
+      }
+      if (
+        this.runtimeType === 'pi' &&
+        (resultMessage.terminal_reason === 'aborted_streaming' ||
+          resultMessage.terminal_reason === 'aborted_tools')
+      ) {
+        fact.interrupted = true
       }
       if (failed) {
         const errorMessage = this.resultErrorMessage(resultMessage)
