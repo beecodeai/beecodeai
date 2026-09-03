@@ -1,5 +1,77 @@
+import { createServer, type Server } from 'node:http'
 import type { APIResponse, Page } from '@playwright/test'
 import { anchorComputer, expect, rpc, runPrefix, serverUrl, test } from './fixtures'
+
+let upstream: Server
+let upstreamUrl: string
+let upstreamMode: 'success' | 'failure' = 'success'
+
+test.beforeAll(async () => {
+  upstream = createServer(async (req, res) => {
+    for await (const _chunk of req) {
+      // Consume the request body before replying.
+    }
+    if (upstreamMode === 'failure') {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'original provider error detail' } }))
+      return
+    }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    if (req.url === '/v1/messages') {
+      res.end(
+        JSON.stringify({
+          id: 'message-1',
+          type: 'message',
+          role: 'assistant',
+          model: 'self-test-model',
+          stop_reason: 'end_turn',
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+          content: [{ type: 'text', text: '收到' }],
+        }),
+      )
+      return
+    }
+    if (req.url === '/v1/responses') {
+      res.end(
+        JSON.stringify({
+          id: 'response-1',
+          object: 'response',
+          created_at: 1,
+          status: 'completed',
+          model: 'self-test-model',
+          output: [
+            {
+              id: 'output-1',
+              type: 'message',
+              status: 'completed',
+              role: 'assistant',
+              content: [{ type: 'output_text', text: '收到', annotations: [] }],
+            },
+          ],
+        }),
+      )
+      return
+    }
+    res.end(
+      JSON.stringify({
+        id: 'chat-1',
+        object: 'chat.completion',
+        created: 1,
+        model: 'self-test-model',
+        choices: [
+          { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '收到' } },
+        ],
+      }),
+    )
+  })
+  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+  const address = upstream.address()
+  if (!address || typeof address === 'string') throw new Error('Provider upstream address missing')
+  upstreamUrl = `http://127.0.0.1:${address.port}`
+})
+
+test.afterAll(async () => new Promise<void>((resolve) => upstream.close(() => resolve())))
 
 type ModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses'
 
@@ -55,8 +127,8 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
 }, testInfo) => {
   const name = `${runPrefix} Provider`
   const apiKey = `${runPrefix}-provider-key`
-  const anthropicUrl = 'http://127.0.0.1:31001'
-  const openaiUrl = 'http://127.0.0.1:31002'
+  const anthropicUrl = upstreamUrl
+  const openaiUrl = `${upstreamUrl}/v1`
   const models = [{ id: 'st5-real-model[128k]' }, { id: 'st5-secondary-model' }]
   const modelApis: ModelApi[] = ['anthropic.messages', 'openai.chat', 'openai.responses']
 
@@ -78,6 +150,74 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await page.getByText('支持 OpenAI Responses API', { exact: true }).click()
   await page.getByPlaceholder(/每行一个模型/).fill(models.map((m) => m.id).join('\n'))
   await page.getByRole('spinbutton', { name: '排序' }).fill('11')
+
+  await page.setViewportSize({ width: 360, height: 800 })
+  await testInfo.attach('provider-create-mobile', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+
+  await page.getByRole('button', { name: '自检', exact: true }).click()
+  await page.getByLabel('自检模型 ID').selectOption(models[1]!.id)
+  const successfulSelfTest = await captureMutation(page, 'modelProvider/selfTest', async () => {
+    await page.getByRole('button', { name: '开始自检' }).click()
+  })
+  expect(successfulSelfTest.request().postDataJSON()).toEqual({
+    apiKey,
+    anthropicUrl,
+    openaiUrl,
+    isSupportResponsesApi: true,
+    modelId: models[1]!.id,
+  })
+  expect(await successfulSelfTest.json()).toMatchObject({
+    results: [
+      { modelApi: 'anthropic.messages', modelId: models[1]!.id, status: 'success' },
+      { modelApi: 'openai.chat', modelId: models[1]!.id, status: 'success' },
+      { modelApi: 'openai.responses', modelId: models[1]!.id, status: 'success' },
+    ],
+  })
+  await expect(page.getByText('OpenAI Responses', { exact: true })).toBeVisible()
+  await testInfo.attach('provider-unsaved-self-test-success', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await testInfo.attach('provider-unsaved-self-test-success-mobile', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+
+  upstreamMode = 'failure'
+  const failedSelfTest = await captureMutation(page, 'modelProvider/selfTest', async () => {
+    await page.getByRole('button', { name: '重新自检' }).click()
+  })
+  expect(await failedSelfTest.json()).toMatchObject({
+    results: [
+      {
+        modelApi: 'anthropic.messages',
+        status: 'failed',
+        error: { httpStatus: 400 },
+      },
+      { modelApi: 'openai.chat', status: 'failed', error: { httpStatus: 400 } },
+      { modelApi: 'openai.responses', status: 'failed', error: { httpStatus: 400 } },
+    ],
+  })
+  await expect(page.getByText(/original provider error detail/).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: '复制全部' })).toBeVisible()
+  await testInfo.attach('provider-unsaved-self-test-failure', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await testInfo.attach('provider-unsaved-self-test-failure-mobile', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  upstreamMode = 'success'
+  await page.keyboard.press('Escape')
 
   const createResponse = await captureMutation(page, 'modelProvider/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
