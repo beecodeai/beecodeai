@@ -1,5 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import rrule from 'rrule'
+import { assertActiveAgentIds } from './active-agents.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { sessions, tasks } from './db/schema.js'
 import { RpcError } from './rpc.js'
@@ -126,6 +127,7 @@ export async function triggerRecurringTask(
   if (task.status !== 'open') throw new RpcError('InvalidParams', 'Task is closed')
   if (task.recurringAgentIds.length === 0)
     throw new RpcError('InvalidParams', 'Recurring Task requires an Agent')
+  await assertActiveAgentIds(tx, task.recurringAgentIds)
   if ((task.recurrenceRule === null) !== (task.dtstart === null))
     throw new RpcError(
       'InvalidParams',

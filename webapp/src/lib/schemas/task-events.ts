@@ -95,6 +95,7 @@ export interface TaskConfig {
   dtstart: number | null
   lastTriggeredAt: number | null
   recurringAgentIds: number[]
+  credentialIds?: number[]
   nextRunAt: number | null
   autoFollowUpEnabled: boolean
   autoFollowUpLastActivityAt: number | null

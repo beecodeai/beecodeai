@@ -74,12 +74,15 @@ export const credentials = pgTable(
     description: text('description').notNull().default(''),
     instructions: text('instructions').notNull().default(''),
     envText: text('envText').notNull().default(''),
+    deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('credentials_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    caseInsensitiveName('idx_credentials_name', table.name),
+    uniqueIndex('idx_credentials_active_name')
+      .on(sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} IS NULL`),
   ],
 )
 

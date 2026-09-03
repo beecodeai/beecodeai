@@ -154,6 +154,7 @@ export function fromApi(r: TaskResponse): TaskConfig {
     nextRunAt: r.nextRunAt ?? null,
     lastTriggeredAt: r.lastTriggeredAt ?? null,
     recurringAgentIds: r.recurringAgentIds ?? [],
+    credentialIds: r.credentialIds ?? [],
     autoFollowUpEnabled: r.autoFollowUpEnabled ?? false,
     autoFollowUpLastActivityAt: r.autoFollowUpLastActivityAt ?? null,
   }

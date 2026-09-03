@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -16,6 +17,8 @@ import {
 } from '@/components/ui'
 import type { ProviderDetailResponse } from '@/lib/schemas/provider-api'
 import { getClient } from '@/services/agent-client'
+import { useAgentStore } from '@/services/agent-store'
+import { agentsAffectedByProvider } from '@/services/deletion-impact'
 import { useProviderStore } from '@/services/provider-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import {
@@ -51,6 +54,8 @@ export function ProviderEdit() {
   const id = parsePositiveIdParam(useParams<{ id: string }>().id)
   const navigate = useNavigate()
   const { updateProvider, removeProvider } = useProviderStore()
+  const agents = useAgentStore((state) => state.agents)
+  const fetchAgents = useAgentStore((state) => state.fetchAgents)
   const [detail, setDetail] = useState<ProviderDetailResponse | null>(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [loading, setLoading] = useState(true)
@@ -58,6 +63,8 @@ export function ProviderEdit() {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
+  const [impactLoading, setImpactLoading] = useState(false)
+  const [impactError, setImpactError] = useState('')
   const [testOpen, setTestOpen] = useState(false)
 
   useEffect(() => {
@@ -122,6 +129,19 @@ export function ProviderEdit() {
     }
   }
 
+  async function openDeleteSheet() {
+    setDeleteSheetOpen(true)
+    setImpactLoading(true)
+    setImpactError('')
+    try {
+      await fetchAgents({ throwOnError: true })
+    } catch (cause) {
+      setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
+    } finally {
+      setImpactLoading(false)
+    }
+  }
+
   if (loading)
     return (
       <PageLayout>
@@ -161,7 +181,7 @@ export function ProviderEdit() {
             variant="outline"
             size="lg"
             className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-            onClick={() => setDeleteSheetOpen(true)}
+            onClick={() => void openDeleteSheet()}
             disabled={saving || deleting}
           >
             删除
@@ -197,11 +217,29 @@ export function ProviderEdit() {
           <DrawerHeader className="text-left">
             <DrawerTitle>删除「{detail?.name}」</DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
-              删除后，此模型配置不再显示。引用它的 Agent 会保留原配置，并显示为不可用。
+              删除后，此模型配置不再显示，API Key 会被清空；引用它的 Agent
+              会保留原配置，并在下次启动时失败。
             </DrawerDescription>
           </DrawerHeader>
+          <div className="px-4">
+            <DeletionImpactList
+              loading={impactLoading}
+              error={impactError}
+              sections={[
+                {
+                  title: '引用此模型的 Agent',
+                  items: id ? agentsAffectedByProvider(id, agents) : [],
+                },
+              ]}
+            />
+          </div>
           <DrawerFooter>
-            <Button variant="destructive" size="lg" onClick={handleDelete} disabled={deleting}>
+            <Button
+              variant="destructive"
+              size="lg"
+              onClick={handleDelete}
+              disabled={deleting || impactLoading || Boolean(impactError)}
+            >
               {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {deleting ? '删除中…' : '删除'}
             </Button>

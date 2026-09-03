@@ -8,6 +8,7 @@ import {
   IdSchema,
   NameSchema,
   stamp as now,
+  numberArray,
   objectNotFound,
   parse,
   type Register,
@@ -34,7 +35,7 @@ async function credentialIds(orm: ReturnType<typeof db>, input: number[]) {
   const existing = await orm
     .select({ id: credentials.id })
     .from(credentials)
-    .where(inArray(credentials.id, ids))
+    .where(and(inArray(credentials.id, ids), isNull(credentials.deletedAt)))
   const found = new Set(existing.map((row) => row.id))
   for (const id of ids) if (!found.has(id)) objectNotFound('credential', id)
   return ids
@@ -177,8 +178,13 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     }
   }
   if (targetComputerId !== null) await assertComputer(orm, targetComputerId)
-  const validatedCredentialIds =
-    p.credentialIds === undefined ? undefined : await credentialIds(orm, p.credentialIds)
+  let validatedCredentialIds: number[] | undefined
+  if (p.credentialIds !== undefined) {
+    const currentCredentialIds = new Set(numberArray(current.credentialIds))
+    const addedCredentialIds = p.credentialIds.filter((id) => !currentCredentialIds.has(id))
+    await credentialIds(orm, addedCredentialIds)
+    validatedCredentialIds = [...new Set(p.credentialIds)]
+  }
   const [updated] = await orm
     .update(repos)
     .set({

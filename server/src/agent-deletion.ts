@@ -1,9 +1,5 @@
 import { and, arrayContains, eq, inArray, isNull, or } from 'drizzle-orm'
-import {
-  type CommittedChangeSet,
-  recordSessionChange,
-  recordTaskChange,
-} from './committed-changes.js'
+import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { agents, sessions, tasks } from './db/schema.js'
 import type { EndReason } from './session-planner.js'
 import type { AppliedTaskAgentChange } from './task-agent-changes.js'
@@ -34,10 +30,6 @@ export async function softDeleteAgents(
   if (activeAgents.length === 0) return { agentIds: [], sessionIds: [], taskIds: [] }
 
   const deletedIds = new Set(activeAgents.map((agent) => agent.id))
-  const activeSessions = await tx
-    .select({ id: sessions.id })
-    .from(sessions)
-    .where(and(inArray(sessions.agentId, [...deletedIds]), eq(sessions.desiredState, 'active')))
   const references = activeAgents.flatMap((agent) => [
     arrayContains(tasks.agentIds, [agent.id]),
     arrayContains(tasks.pausedAgentIds, [agent.id]),
@@ -52,6 +44,7 @@ export async function softDeleteAgents(
     .orderBy(tasks.id)
     .for('update')
   const taskIds: number[] = []
+  const sessionIds: number[] = []
 
   for (const task of currentTasks) {
     const nextActive = task.agentIds.filter((id) => !deletedIds.has(id))
@@ -92,13 +85,30 @@ export async function softDeleteAgents(
     if (recurringChanged) {
       const [updated] = await tx
         .update(tasks)
-        .set({ recurringAgentIds: nextRecurring, updatedAt: at })
+        .set({
+          recurringAgentIds: nextRecurring,
+          ...(task.isRecurring && nextRecurring.length === 0
+            ? { isRecurring: false, nextRunAt: null }
+            : {}),
+          updatedAt: at,
+        })
         .where(eq(tasks.id, task.id))
         .returning()
       if (!updated) throw new Error('TaskNotFound')
       if (applied.length === 0) recordTaskChange(changes, 'updated', updated)
     }
-    if (applied.length > 0)
+    if (applied.length > 0) {
+      const activeSessions = await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.taskId, task.id),
+            inArray(sessions.agentId, [...deletedIds]),
+            eq(sessions.desiredState, 'active'),
+          ),
+        )
+      sessionIds.push(...activeSessions.map((session) => session.id))
       await recordTaskEvent(
         tx,
         {
@@ -117,20 +127,9 @@ export async function softDeleteAgents(
         },
         changes,
       )
+    }
     taskIds.push(task.id)
   }
-
-  const ended = await tx
-    .update(sessions)
-    .set({
-      desiredState: 'ended',
-      desiredReason: endReason,
-      desiredEndedAt: at,
-      updatedAt: at,
-    })
-    .where(and(inArray(sessions.agentId, [...deletedIds]), eq(sessions.desiredState, 'active')))
-    .returning()
-  for (const session of ended) recordSessionChange(changes, 'updated', session)
 
   for (const agent of activeAgents)
     await tx
@@ -140,7 +139,7 @@ export async function softDeleteAgents(
 
   return {
     agentIds: [...deletedIds],
-    sessionIds: activeSessions.map((session) => session.id),
+    sessionIds: [...new Set(sessionIds)],
     taskIds,
   }
 }

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { CommittedChangePublisher } from '../../src/committed-changes.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { GlobalEventPublisher } from '../../src/global-events.js'
+import { triggerRecurringTask } from '../../src/recurring-task.js'
 import { Scheduler } from '../../src/scheduler.js'
 import { TaskEventPublisher } from '../../src/task-event-publisher.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -92,6 +93,22 @@ it('triggers a due recurring Task once with canonical applied membership and rol
     desiredState: 'active',
   })
   expect(wakes).toEqual([1])
+})
+
+it('rejects a stale recurring Agent that has been soft deleted', async () => {
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","isRecurring","recurringAgentIds","createdAt","updatedAt") VALUES (1,1,'T','open',true,'[1]'::jsonb,1,1)`,
+  )
+  await target.client.query('UPDATE "agents" SET "deletedAt"=2 WHERE "id"=1')
+  await expect(
+    committedChanges.transaction(db.orm, (tx, changes) =>
+      triggerRecurringTask(tx, changes, 1, now, {
+        type: 'human',
+        id: null,
+        taskId: null,
+      }),
+    ),
+  ).rejects.toMatchObject({ code: 'ObjectNotFound' })
 })
 
 it('skips a busy recurring occurrence and advances without emitting an Event', async () => {

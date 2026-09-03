@@ -173,7 +173,10 @@ const credential: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema, credentialId: IdSchema }), raw)
   const db = sql(ctx)
   await sessionAuthority(db, p.sessionId)
-  const [credential] = await db.select().from(credentials).where(eq(credentials.id, p.credentialId))
+  const [credential] = await db
+    .select()
+    .from(credentials)
+    .where(and(eq(credentials.id, p.credentialId), isNull(credentials.deletedAt)))
   if (!credential) throw new RpcError('ObjectNotFound', 'Credential not found')
   const files = await db
     .select({

@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { AgentDetailActions } from '@/components/agents/agent-detail-actions'
 import { AgentTestResultDrawer } from '@/components/agents/agent-test-result-drawer'
+import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { ModelSelectField, type ModelSelectValue } from '@/components/model-selector'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -30,10 +31,12 @@ import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
+import { tasksAffectedByAgent } from '@/services/deletion-impact'
 import { useMemoryPoolStore } from '@/services/memory-pool-store'
 
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
+import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 
 export function AgentDetail() {
@@ -51,6 +54,8 @@ export function AgentDetail() {
   const pools = useMemoryPoolStore((state) => state.pools)
   const fetchPools = useMemoryPoolStore((state) => state.fetchPools)
   const bindAgent = useMemoryPoolStore((state) => state.bindAgent)
+  const taskById = useTaskStore((state) => state.taskById)
+  const refreshTaskLists = useTaskStore((state) => state.refreshTaskLists)
 
   const agent = agents.find((a) => a.id === id)
   const runtimeInfos = agent ? itemsByComputerId[agent.computerId] : undefined
@@ -77,6 +82,8 @@ export function AgentDetail() {
   const [error, setError] = useState('')
   const [memoryPoolPickerOpen, setMemoryPoolPickerOpen] = useState(false)
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
+  const [impactLoading, setImpactLoading] = useState(false)
+  const [impactError, setImpactError] = useState('')
 
   const [modelValue, setModelValue] = useState<ModelSelectValue>(() =>
     agent?.providerId
@@ -253,6 +260,19 @@ export function AgentDetail() {
       setError(e instanceof Error ? e.message : '删除失败')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  async function openDeleteSheet() {
+    setDeleteSheetOpen(true)
+    setImpactLoading(true)
+    setImpactError('')
+    try {
+      await refreshTaskLists(undefined, { throwOnError: true })
+    } catch (cause) {
+      setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
+    } finally {
+      setImpactLoading(false)
     }
   }
 
@@ -572,7 +592,7 @@ export function AgentDetail() {
         canTest={canTest}
         onSave={handleSave}
         onTest={handleTest}
-        onDelete={() => setDeleteSheetOpen(true)}
+        onDelete={() => void openDeleteSheet()}
       />
 
       <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
@@ -583,8 +603,25 @@ export function AgentDetail() {
               删除后无法恢复；历史任务、事件和 Session 仍会保留。
             </DrawerDescription>
           </DrawerHeader>
+          <div className="px-4">
+            <DeletionImpactList
+              loading={impactLoading}
+              error={impactError}
+              sections={[
+                {
+                  title: '受影响的开放任务',
+                  items: tasksAffectedByAgent(agent.id, Object.values(taskById)),
+                },
+              ]}
+            />
+          </div>
           <DrawerFooter>
-            <Button variant="destructive" size="lg" onClick={handleDelete} disabled={deleting}>
+            <Button
+              variant="destructive"
+              size="lg"
+              onClick={handleDelete}
+              disabled={deleting || impactLoading || Boolean(impactError)}
+            >
               {deleting ? '删除中…' : '删除'}
             </Button>
           </DrawerFooter>

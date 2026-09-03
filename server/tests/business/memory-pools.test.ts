@@ -442,6 +442,10 @@ describe('Memory Pool lifecycle', () => {
       [historicalTaskId, agent.id],
     )
     await rpc('task/close', { id: historicalTaskId, permanent: true })
+    await target.client.query(
+      'UPDATE "sessions" SET "desiredState"=\'active\',"desiredReason"=NULL,"desiredEndedAt"=NULL WHERE "id"=$1',
+      [historicalSession.id],
+    )
 
     const currentTaskId = (
       await rpc('task/create', {
@@ -478,6 +482,8 @@ describe('Memory Pool lifecycle', () => {
       executorAgentId: null,
       reviewerAgentId: null,
       recurringAgentIds: [],
+      isRecurring: false,
+      nextRunAt: null,
     })
     expect((await rpc('task/get', { id: historicalTaskId })).body).toMatchObject({
       status: 'closed',
@@ -490,6 +496,18 @@ describe('Memory Pool lifecycle', () => {
         currentSession.id,
       ]),
     ).toEqual({ desiredState: 'ended', desiredReason: 'abandon' })
+    expect(
+      await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
+        historicalSession.id,
+      ]),
+    ).toEqual({ desiredState: 'active', desiredReason: null })
+    expect((await rpc('task/reopen', { id: historicalTaskId })).body).toMatchObject({
+      status: 'open',
+      agentIds: [],
+      pausedAgentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+    })
     expect(
       await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
         historicalSession.id,

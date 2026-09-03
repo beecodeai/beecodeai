@@ -98,10 +98,12 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   })
   await expect(page.getByText(`${runPrefix} repository updated`, { exact: true })).toBeVisible()
 
-  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: '删除代码库' }).click()
+  const deleteSheet = page.getByRole('dialog')
+  await expect(deleteSheet.getByText(`删除「${repoName}」`)).toBeVisible()
   const deletedRepoPageListPromise = waitForPageRpc('repo/list')
   const repoDeleteResponse = await expectMutation(page, 'repo/delete', async () => {
-    await page.getByRole('button', { name: '删除代码库' }).click()
+    await deleteSheet.getByRole('button', { name: '删除', exact: true }).click()
   })
   expect(repoDeleteResponse.request().postDataJSON()).toEqual({ id: repoId })
   const deletedRepos = await deletedRepoPageListPromise

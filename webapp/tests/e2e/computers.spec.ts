@@ -68,13 +68,11 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Renamed' }).first()).toBeVisible()
   await expect(page.getByText('暂不可获取')).toBeVisible()
-  page.on('dialog', async (dialog) => {
-    expect(dialog.message()).toBe(
-      '删除这台电脑？将结束未完成 Session，并删除这台电脑上的 1 个 Agent。历史记录和记忆池会保留；如需保留 Agent 配置，请先复制到其他电脑。',
-    )
-    await dialog.accept()
-  })
   await page.getByRole('button', { name: '删除电脑' }).click()
+  const deleteSheet = page.getByRole('dialog')
+  await expect(deleteSheet.getByText('删除「Renamed」')).toBeVisible()
+  await expect(deleteSheet.getByText('Delete impact Agent', { exact: true })).toBeVisible()
+  await deleteSheet.getByRole('button', { name: '删除', exact: true }).click()
   // 删除提交成功后 replace 回电脑列表，Back 不再进入已删除详情
   await page.waitForURL(/\/computers$/)
   await expect(page.getByRole('heading', { name: '电脑', exact: true })).toBeVisible()

@@ -1,9 +1,9 @@
-import { asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import type { CommittedChangeSet } from './committed-changes.js'
 import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
-import { repos, taskEvents, tasks } from './db/schema.js'
+import { agents, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
@@ -164,11 +164,51 @@ export async function recordTaskEvent(
     updates.closedAt = at
     updates.privilegedMode = false
   } else if (input.type === 'task_reopened') {
+    const referencedAgentIds = [
+      ...new Set([
+        ...task.agentIds,
+        ...task.pausedAgentIds,
+        ...task.recurringAgentIds,
+        ...(task.executorAgentId === null ? [] : [task.executorAgentId]),
+        ...(task.reviewerAgentId === null ? [] : [task.reviewerAgentId]),
+      ]),
+    ]
+    const validAgents =
+      referencedAgentIds.length === 0
+        ? []
+        : await tx
+            .select({ id: agents.id })
+            .from(agents)
+            .innerJoin(computers, eq(computers.id, agents.computerId))
+            .where(
+              and(
+                inArray(agents.id, referencedAgentIds),
+                isNull(agents.deletedAt),
+                isNull(computers.deletedAt),
+              ),
+            )
+    const validAgentIds = new Set(validAgents.map((agent) => agent.id))
+    const recurringAgentIds = task.recurringAgentIds.filter((id) => validAgentIds.has(id))
     updates.status = 'open'
     updates.closedAt = null
     updates.privilegedMode = false
     updates.agentIds = []
-    updates.pausedAgentIds = [...new Set([...task.pausedAgentIds, ...task.agentIds])]
+    updates.pausedAgentIds = [...new Set([...task.pausedAgentIds, ...task.agentIds])].filter((id) =>
+      validAgentIds.has(id),
+    )
+    updates.executorAgentId =
+      task.executorAgentId !== null && validAgentIds.has(task.executorAgentId)
+        ? task.executorAgentId
+        : null
+    updates.reviewerAgentId =
+      task.reviewerAgentId !== null && validAgentIds.has(task.reviewerAgentId)
+        ? task.reviewerAgentId
+        : null
+    updates.recurringAgentIds = recurringAgentIds
+    if (task.isRecurring && recurringAgentIds.length === 0) {
+      updates.isRecurring = false
+      updates.nextRunAt = null
+    }
   } else if (input.type === 'tasks_linked') {
     updates.relatedIds = task.relatedIds.includes(input.relatedTaskId)
       ? task.relatedIds
