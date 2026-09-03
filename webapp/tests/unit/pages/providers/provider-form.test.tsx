@@ -67,8 +67,8 @@ describe('Provider form', () => {
     )
 
     expect(screen.getByText('选择自检模型')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('自检模型 ID'), { target: { value: 'model-b' } })
-    fireEvent.click(screen.getByRole('button', { name: '开始自检' }))
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: 'model-b' }))
 
     await waitFor(() =>
       expect(selfTest).toHaveBeenCalledWith({
@@ -80,6 +80,31 @@ describe('Provider form', () => {
       }),
     )
     expect(await screen.findByText(/original detail/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '更换模型' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制全部' })).toBeInTheDocument()
+  })
+
+  it('starts immediately when there is only one model', async () => {
+    const selfTest = vi.fn().mockResolvedValue({ results: [] })
+    vi.mocked(getClient).mockReturnValue({ modelProvider: { selfTest } } as never)
+
+    render(
+      <ProviderSelfTestSheet
+        open
+        onOpenChange={vi.fn()}
+        config={{
+          apiKey: 'draft-key',
+          anthropicUrl: null,
+          openaiUrl: 'https://draft.example.test/v1',
+          isSupportResponsesApi: false,
+        }}
+        modelIds={['only-model']}
+      />,
+    )
+
+    await waitFor(() =>
+      expect(selfTest).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'only-model' })),
+    )
+    expect(screen.queryByText('选择自检模型')).not.toBeInTheDocument()
   })
 })

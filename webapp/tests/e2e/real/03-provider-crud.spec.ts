@@ -103,6 +103,14 @@ async function captureMutation(page: Page, method: string, operation: () => Prom
   return response
 }
 
+async function expectDrawerSettled(page: Page) {
+  const drawer = page.locator('[data-vaul-drawer][data-state="open"]')
+  await expect(drawer).toBeVisible()
+  await expect
+    .poll(async () => (await drawer.boundingBox())?.y ?? Number.POSITIVE_INFINITY)
+    .toBeLessThan(650)
+}
+
 async function expectProviderDetail(
   response: APIResponse,
   expected: Omit<ProviderDetailRow, 'createdAt' | 'updatedAt'>,
@@ -158,10 +166,17 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
   await page.setViewportSize({ width: 1280, height: 720 })
 
+  await page.setViewportSize({ width: 360, height: 800 })
   await page.getByRole('button', { name: '自检', exact: true }).click()
-  await page.getByLabel('自检模型 ID').selectOption(models[1]!.id)
+  await expect(page.getByRole('option', { name: models[1]!.id, exact: true })).toBeVisible()
+  await expectDrawerSettled(page)
+  await testInfo.attach('provider-self-test-model-selection-mobile', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
   const successfulSelfTest = await captureMutation(page, 'modelProvider/selfTest', async () => {
-    await page.getByRole('button', { name: '开始自检' }).click()
+    await page.getByRole('option', { name: models[1]!.id, exact: true }).click()
   })
   expect(successfulSelfTest.request().postDataJSON()).toEqual({
     apiKey,
@@ -348,6 +363,14 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     models: [models[0]],
     order: 7,
   })
+  await expect(page).toHaveURL(new RegExp(`/models/${id}/edit$`))
+  await expect(page.getByText('保存成功')).toBeVisible()
+  await page.setViewportSize({ width: 360, height: 800 })
+  await testInfo.attach('provider-save-stays-on-edit-mobile', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
 
   const updatedGetResponse = await request.post(`${serverUrl}/api/modelProvider/get`, {
     data: { id },
@@ -365,6 +388,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     hasApiKey: true,
   })
 
+  await page.getByRole('button', { name: '返回' }).click()
   await expect(page).toHaveURL(/\/models$/)
   const persistedListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
@@ -395,9 +419,17 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     modelId: models[0]!.id,
     modelApi: 'anthropic.messages',
   })
+  await page.setViewportSize({ width: 360, height: 800 })
   await page.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(page.getByText(`删除「${name}」`)).toBeVisible()
+  await expectDrawerSettled(page)
+  await testInfo.attach('provider-delete-sheet-mobile', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
   const deleteResponse = await captureMutation(page, 'modelProvider/delete', async () => {
-    await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
+    await page.getByRole('button', { name: '删除', exact: true }).last().click()
   })
   expect(deleteResponse.request().postDataJSON()).toEqual({ id })
   await expect(page).toHaveURL(/\/models$/)

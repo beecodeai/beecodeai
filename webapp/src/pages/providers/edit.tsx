@@ -7,12 +7,12 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
 } from '@/components/ui'
 import type { ProviderDetailResponse } from '@/lib/schemas/provider-api'
 import { getClient } from '@/services/agent-client'
@@ -35,6 +35,18 @@ const EMPTY_FORM: ProviderFormValues = {
   order: '',
 }
 
+function formValues(provider: ProviderDetailResponse): ProviderFormValues {
+  return {
+    name: provider.name,
+    apiKey: provider.apiKey,
+    anthropicUrl: provider.anthropicUrl ?? '',
+    openaiUrl: provider.openaiUrl ?? '',
+    isSupportResponsesApi: provider.isSupportResponsesApi,
+    modelsText: provider.models.map((model) => model.id).join('\n'),
+    order: provider.order === null ? '' : String(provider.order),
+  }
+}
+
 export function ProviderEdit() {
   const id = parsePositiveIdParam(useParams<{ id: string }>().id)
   const navigate = useNavigate()
@@ -45,7 +57,7 @@ export function ProviderEdit() {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
   const [testOpen, setTestOpen] = useState(false)
 
   useEffect(() => {
@@ -59,15 +71,7 @@ export function ProviderEdit() {
       .get({ id })
       .then((provider) => {
         setDetail(provider)
-        setForm({
-          name: provider.name,
-          apiKey: provider.apiKey,
-          anthropicUrl: provider.anthropicUrl ?? '',
-          openaiUrl: provider.openaiUrl ?? '',
-          isSupportResponsesApi: provider.isSupportResponsesApi,
-          modelsText: provider.models.map((model) => model.id).join('\n'),
-          order: provider.order === null ? '' : String(provider.order),
-        })
+        setForm(formValues(provider))
       })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '加载失败'))
       .finally(() => setLoading(false))
@@ -85,7 +89,7 @@ export function ProviderEdit() {
     setSaving(true)
     setError('')
     try {
-      await updateProvider(id, {
+      const provider = await updateProvider(id, {
         name: form.name.trim(),
         apiKey: form.apiKey.trim(),
         anthropicUrl: form.anthropicUrl.trim() || null,
@@ -94,8 +98,9 @@ export function ProviderEdit() {
         models,
         order: form.order.trim() ? Number(form.order) : null,
       })
-      toast.success('自配模型已更新')
-      navigate(-1)
+      setDetail(provider)
+      setForm(formValues(provider))
+      toast.success('保存成功')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '更新失败')
     } finally {
@@ -112,6 +117,7 @@ export function ProviderEdit() {
       navigate('/models', { replace: true })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '删除失败')
+    } finally {
       setDeleting(false)
     }
   }
@@ -155,7 +161,7 @@ export function ProviderEdit() {
             variant="outline"
             size="lg"
             className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-            onClick={() => setDeleteDialogOpen(true)}
+            onClick={() => setDeleteSheetOpen(true)}
             disabled={saving || deleting}
           >
             删除
@@ -186,29 +192,22 @@ export function ProviderEdit() {
         }}
         modelIds={models.map((model) => model.id)}
       />
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>确认删除</DialogTitle>
-            <DialogDescription>
-              确定要删除自配模型“{detail?.name}”吗？引用它的 Agent 会保留原配置，并显示为不可用。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setDeleteDialogOpen(false)}>
-              取消
-            </Button>
-            <Button
-              className="bg-destructive hover:bg-destructive/90"
-              onClick={handleDelete}
-              disabled={deleting}
-            >
+      <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>删除「{detail?.name}」</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              删除后，此模型配置不再显示。引用它的 Agent 会保留原配置，并显示为不可用。
+            </DrawerDescription>
+          </DrawerHeader>
+          <DrawerFooter>
+            <Button variant="destructive" size="lg" onClick={handleDelete} disabled={deleting}>
               {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-              删除
+              {deleting ? '删除中…' : '删除'}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
     </PageLayout>
   )
 }

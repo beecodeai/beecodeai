@@ -62,7 +62,7 @@ export class ModelProviderModule {
     return this.#http.post('modelProvider/create', { ...params })
   }
 
-  update(params: UpdateProviderParams): Promise<ProviderResponse> {
+  update(params: UpdateProviderParams): Promise<ProviderDetailResponse> {
     return this.#http.post('modelProvider/update', { ...params })
   }
 

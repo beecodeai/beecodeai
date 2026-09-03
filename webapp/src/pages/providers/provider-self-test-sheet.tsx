@@ -1,9 +1,10 @@
-import { Check, Copy, Loader2, XCircle } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Check, ChevronRight, Copy, Loader2, XCircle } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Button,
   Drawer,
   DrawerContent,
+  DrawerDescription,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
@@ -48,35 +49,63 @@ export function ProviderSelfTestSheet({
   const [testing, setTesting] = useState(false)
   const [results, setResults] = useState<ProviderSelfTestResult[]>([])
   const [error, setError] = useState('')
+  const openedRef = useRef(false)
   const { copy, copied } = useClipboard()
+  const { apiKey, anthropicUrl, openaiUrl, isSupportResponsesApi } = config
+
+  const missingFor = useCallback(
+    (modelId: string) => {
+      if (!modelId) return '请先填写模型 ID'
+      if (!apiKey.trim()) return '请先填写 API Key'
+      if (!anthropicUrl?.trim() && !openaiUrl?.trim()) return '请先填写 API 地址'
+      return ''
+    },
+    [anthropicUrl, apiKey, openaiUrl],
+  )
+
+  const runTest = useCallback(
+    async (modelId: string) => {
+      const missing = missingFor(modelId)
+      setSelectedModelId(modelId)
+      if (missing) return setError(missing)
+      const client = getClient()
+      if (!client) return setError('未连接 Server')
+      setTesting(true)
+      setError('')
+      setResults([])
+      try {
+        const response = await client.modelProvider.selfTest({
+          apiKey,
+          anthropicUrl,
+          openaiUrl,
+          isSupportResponsesApi,
+          modelId,
+        })
+        setResults(response.results)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : '自检失败')
+      } finally {
+        setTesting(false)
+      }
+    },
+    [anthropicUrl, apiKey, isSupportResponsesApi, missingFor, openaiUrl],
+  )
 
   useEffect(() => {
-    if (!modelIds.includes(selectedModelId)) setSelectedModelId(modelIds[0] ?? '')
-  }, [modelIds, selectedModelId])
-
-  const missing = useMemo(() => {
-    if (!selectedModelId) return '请先填写模型 ID'
-    if (!config.apiKey.trim()) return '请先填写 API Key'
-    if (!config.anthropicUrl?.trim() && !config.openaiUrl?.trim()) return '请先填写 API 地址'
-    return ''
-  }, [config.anthropicUrl, config.apiKey, config.openaiUrl, selectedModelId])
-
-  async function runTest() {
-    if (missing) return setError(missing)
-    const client = getClient()
-    if (!client) return setError('未连接 Server')
-    setTesting(true)
-    setError('')
-    setResults([])
-    try {
-      const response = await client.modelProvider.selfTest({ ...config, modelId: selectedModelId })
-      setResults(response.results)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '自检失败')
-    } finally {
-      setTesting(false)
+    if (!open) {
+      openedRef.current = false
+      return
     }
-  }
+    if (openedRef.current) return
+    openedRef.current = true
+    setSelectedModelId('')
+    setResults([])
+    setError('')
+    if (modelIds.length === 1) void runTest(modelIds[0]!)
+  }, [open, modelIds, runTest])
+
+  const formMissing = missingFor(modelIds[0] ?? '')
+  const choosing = !selectedModelId && !formMissing
 
   const copyText = [
     `模型自检\n模型 ID：${selectedModelId}`,
@@ -88,33 +117,60 @@ export function ProviderSelfTestSheet({
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent className="max-h-[85vh]">
         <DrawerHeader className="text-left">
-          <DrawerTitle>模型自检</DrawerTitle>
+          <DrawerTitle>{choosing ? '选择自检模型' : '模型自检'}</DrawerTitle>
+          {choosing && (
+            <DrawerDescription className="mt-2">使用当前尚未保存的配置进行自检</DrawerDescription>
+          )}
         </DrawerHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 pb-2">
-          <label className="block">
-            <span className="mb-2 block text-xs text-muted-foreground">选择自检模型</span>
-            <select
-              aria-label="自检模型 ID"
-              value={selectedModelId}
-              onChange={(event) => {
-                setSelectedModelId(event.target.value)
-                setResults([])
-                setError('')
-              }}
-              className="h-10 w-full rounded-[var(--radius)] border border-input bg-background px-3 text-base"
-            >
-              {modelIds.length === 0 && <option value="">暂无模型 ID</option>}
+          {choosing && (
+            <div className="divide-y divide-border" role="listbox" aria-label="自检模型">
               {modelIds.map((modelId) => (
-                <option key={modelId} value={modelId}>
-                  {modelId}
-                </option>
+                <button
+                  key={modelId}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  className="flex min-h-12 w-full items-center gap-3 py-3 text-left active:bg-muted/50"
+                  onClick={() => void runTest(modelId)}
+                >
+                  <span className="min-w-0 flex-1 break-words text-base">{modelId}</span>
+                  <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+                </button>
               ))}
-            </select>
-          </label>
+            </div>
+          )}
 
-          {missing && !error && (
+          {formMissing && !error && (
             <div className="rounded-lg bg-muted px-3 py-2.5 text-sm text-muted-foreground">
-              {missing}
+              {formMissing}
+            </div>
+          )}
+
+          {selectedModelId && (
+            <div className="flex items-center justify-between gap-3">
+              <p className="min-w-0 break-words text-sm text-muted-foreground">{selectedModelId}</p>
+              {modelIds.length > 1 && !testing && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0 text-primary"
+                  onClick={() => {
+                    setSelectedModelId('')
+                    setResults([])
+                    setError('')
+                  }}
+                >
+                  更换模型
+                </Button>
+              )}
+            </div>
+          )}
+
+          {testing && (
+            <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-3 text-sm text-muted-foreground">
+              <Loader2 size={16} className="animate-spin" />
+              正在自检 {selectedModelId}…
             </div>
           )}
 
@@ -143,22 +199,17 @@ export function ProviderSelfTestSheet({
             </section>
           ))}
         </div>
-        <DrawerFooter className="flex-row">
-          {(results.length > 0 || error) && (
+        {selectedModelId && !testing && (results.length > 0 || error) && (
+          <DrawerFooter className="flex-row">
             <Button variant="outline" onClick={() => void copy(copyText)}>
               <Copy size={16} className="mr-1.5" />
               {copied ? '已复制' : '复制全部'}
             </Button>
-          )}
-          <Button
-            className="ml-auto"
-            onClick={() => void runTest()}
-            disabled={testing || !!missing}
-          >
-            {testing && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-            {results.length > 0 ? '重新自检' : '开始自检'}
-          </Button>
-        </DrawerFooter>
+            <Button className="ml-auto" onClick={() => void runTest(selectedModelId)}>
+              重新自检
+            </Button>
+          </DrawerFooter>
+        )}
       </DrawerContent>
     </Drawer>
   )

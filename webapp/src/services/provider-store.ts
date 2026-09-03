@@ -8,6 +8,7 @@ import { create } from 'zustand'
 import type {
   CreateProviderParams,
   ModelApi,
+  ProviderDetailResponse,
   ProviderResponse,
   UpdateProviderParams,
 } from '@/lib/schemas/provider-api.js'
@@ -44,7 +45,10 @@ interface ProviderActions {
     models: CreateProviderParams['models']
     order?: CreateProviderParams['order']
   }) => Promise<ProviderConfig>
-  updateProvider: (id: number, updates: Omit<UpdateProviderParams, 'id'>) => Promise<void>
+  updateProvider: (
+    id: number,
+    updates: Omit<UpdateProviderParams, 'id'>,
+  ) => Promise<ProviderDetailResponse>
   removeProvider: (id: number) => Promise<void>
   getProvider: (id: number) => ProviderConfig | undefined
   clearError: () => void
@@ -125,6 +129,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
     set((state) => ({
       providers: state.providers.map((p) => (p.id === id ? config : p)),
     }))
+    return result
   },
 
   removeProvider: async (id) => {
