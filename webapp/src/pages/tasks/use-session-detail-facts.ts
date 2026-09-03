@@ -24,7 +24,6 @@ export function useSessionDetailFacts(
   const [gitInfo, setGitInfo] = useState<Extract<GitStatusResult, { status: 'git' }> | null>(null)
   const [gitStatusMessage, setGitStatusMessage] = useState<string | null>(null)
   const [runtimeInfo, setRuntimeInfo] = useState<SessionRuntimeInfoResponse | null>(null)
-  const [runtimeInfoMessage, setRuntimeInfoMessage] = useState<string | null>(null)
   const [workdirSnapshot, setWorkdirSnapshot] = useState<{
     sessionId: number
     fact: ReturnType<typeof deriveWorkdirFact>
@@ -63,11 +62,9 @@ export function useSessionDetailFacts(
         const result = await client.session.runtimeInfo({ sessionId })
         if (!isCurrent()) return
         setRuntimeInfo(result)
-        setRuntimeInfoMessage(null)
       } catch (error) {
         if (!isCurrent()) return
         console.error('[SessionDetail] Failed to load runtime info:', error)
-        setRuntimeInfoMessage(error instanceof Error ? error.message : 'Runtime 信息读取失败')
       }
     })()
 
@@ -119,7 +116,6 @@ export function useSessionDetailFacts(
     gitInfo,
     gitStatusMessage,
     runtimeInfo,
-    runtimeInfoMessage,
     workdirFact,
     resourceFact,
     retryWorkdir,

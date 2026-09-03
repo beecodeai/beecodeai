@@ -39,7 +39,6 @@ interface SessionInfoSheetProps {
   computerId?: number
   reachability?: ComputerReachability
   runtimeInfo?: SessionRuntimeInfoResponse | null
-  runtimeInfoMessage?: string | null
   workdirFact?: WorkdirFact
   resourceFact?: ResourceFact
   onRetryWorkdir?: () => void
@@ -63,7 +62,6 @@ export function SessionInfoSheet({
   computerId,
   reachability,
   runtimeInfo,
-  runtimeInfoMessage,
   workdirFact,
   resourceFact,
   onRetryWorkdir,
@@ -126,9 +124,6 @@ export function SessionInfoSheet({
             <LabeledValue label="Runtime" value={runtimeInfo?.runtime ?? '暂无'} />
             <LabeledValue label="实际模型" value={factValue(runtimeInfo?.model)} />
             <LabeledValue label="实际推理强度" value={factValue(runtimeInfo?.reasoningEffort)} />
-            {!runtimeInfo && runtimeInfoMessage && (
-              <p className="col-span-3 text-xs text-muted-foreground">{runtimeInfoMessage}</p>
-            )}
           </div>
 
           <ContextUsageSection
@@ -141,11 +136,6 @@ export function SessionInfoSheet({
                     percent: context.usagePercent,
                   }
                 : null
-            }
-            message={
-              runtimeInfo?.context.status === 'unavailable'
-                ? runtimeInfo.context.message
-                : runtimeInfoMessage
             }
           />
           <ResourceFactSection fact={resourceFact} onRetry={onRetryResource} />
@@ -169,7 +159,7 @@ function formatReachability(value: ComputerReachability | undefined): string {
 }
 
 function formatDesiredState(value: SessionDesiredState | undefined): string {
-  if (value === 'active') return '保持运行'
+  if (value === 'active') return '活跃'
   if (value === 'ended') return '结束'
   return '暂无'
 }

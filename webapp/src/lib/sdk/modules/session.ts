@@ -172,6 +172,7 @@ export class SessionModule {
     return this.#http.post('session/gitStatus', { ...params })
   }
 
+  /** @deprecated Compatibility for older callers; new UI reads runtimeInfo().context. */
   getContextUsage(params: { sessionId: number }): Promise<ContextUsageResponse> {
     return this.#http.post('session/contextUsage', { ...params })
   }

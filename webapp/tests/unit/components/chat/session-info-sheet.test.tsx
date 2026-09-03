@@ -27,10 +27,10 @@ describe('SessionInfoSheet', () => {
           context: {
             status: 'available',
             value: {
-              contextWindow: 200_000,
-              tokensUsed: 52_000,
-              tokensLeft: 148_000,
-              usagePercent: 26,
+              contextWindow: 256_000,
+              tokensUsed: 156_876,
+              tokensLeft: 99_124,
+              usagePercent: 61.28,
             },
             source: 'claude.sdk.getContextUsage',
             observedAt: 1,
@@ -52,12 +52,14 @@ describe('SessionInfoSheet', () => {
     expect(screen.getByText('Session 3344')).toBeInTheDocument()
     expect(screen.getByText('电脑状态')).toBeInTheDocument()
     expect(screen.getByText('期望状态')).toBeInTheDocument()
+    expect(screen.getByText('活跃')).toBeInTheDocument()
     expect(screen.getByText('观测状态')).toBeInTheDocument()
     expect(screen.getByText('claude')).toBeInTheDocument()
     expect(screen.getByText('claude-opus-4-1')).toBeInTheDocument()
-    expect(screen.getByText('52k / 200k')).toBeInTheDocument()
-    expect(screen.getByText('26%')).toBeInTheDocument()
-    expect(screen.getByText('剩余 148k')).toBeInTheDocument()
+    expect(screen.getByText('156k / 256k')).toBeInTheDocument()
+    expect(screen.getByText('61%')).toBeInTheDocument()
+    expect(screen.getByText('已使用 156k')).toBeInTheDocument()
+    expect(screen.getByText('剩余 99k')).toBeInTheDocument()
     expect(screen.queryByText(/记录于|观测时间|仅统计/)).not.toBeInTheDocument()
   })
 
@@ -85,6 +87,9 @@ describe('SessionInfoSheet', () => {
     )
 
     expect(screen.getAllByText('暂无').length).toBeGreaterThanOrEqual(3)
+    expect(screen.queryByText('暂无上下文')).not.toBeInTheDocument()
+    expect(screen.queryByText('暂无模型')).not.toBeInTheDocument()
+    expect(screen.queryByText('暂无强度')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '复制会话引用' }))
     expect(copy).toHaveBeenCalledWith(
       [
@@ -110,7 +115,7 @@ describe('SessionInfoSheet', () => {
     expect(screen.getByText('当前会话内存')).toBeInTheDocument()
     expect(screen.getByText('1.0 MB')).toBeInTheDocument()
     expect(screen.getByText('当前会话进程')).toBeInTheDocument()
-    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.getByText('2 个')).toBeInTheDocument()
     const workdir = screen.getByText('/tmp/精确 path', { exact: true })
     expect(workdir.textContent).toBe('/tmp/精确 path ')
     fireEvent.click(screen.getByRole('button', { name: '复制工作目录' }))
@@ -136,7 +141,7 @@ describe('SessionInfoSheet', () => {
     )
 
     expect(screen.getByText('main')).toBeInTheDocument()
-    expect(screen.getByText('3')).toBeInTheDocument()
+    expect(screen.getByText('· 3 个改动文件')).toBeInTheDocument()
     expect(screen.getByText('M.')).toBeInTheDocument()
     expect(screen.getByText('modified.ts')).toBeInTheDocument()
     expect(screen.getByText('??')).toBeInTheDocument()

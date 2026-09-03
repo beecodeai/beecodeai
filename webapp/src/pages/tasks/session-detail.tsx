@@ -91,7 +91,6 @@ export function SessionDetail() {
     gitInfo,
     gitStatusMessage,
     runtimeInfo,
-    runtimeInfoMessage,
     workdirFact,
     resourceFact,
     retryWorkdir,
@@ -245,7 +244,6 @@ export function SessionDetail() {
         computerId={session?.computerId}
         reachability={reachability}
         runtimeInfo={runtimeInfo}
-        runtimeInfoMessage={runtimeInfoMessage}
         workdirFact={workdirFact}
         resourceFact={resourceFact}
         onRetryWorkdir={retryWorkdir}

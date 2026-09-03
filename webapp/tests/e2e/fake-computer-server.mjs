@@ -1297,8 +1297,16 @@ const server = http
             ? {
                 status: 'git',
                 branch: { kind: 'branch', name: 'feature/session-state-visual-layout' },
-                isClean: true,
-                changes: [],
+                isClean: false,
+                changes: [
+                  { code: 'M.', path: 'webapp/src/components/chat/session-info-sheet.tsx' },
+                  { code: '??', path: 'webapp/tests/e2e/session-runtime-info.spec.ts' },
+                  {
+                    code: 'R.',
+                    oldPath: 'webapp/src/pages/tasks/session-info.tsx',
+                    path: 'webapp/src/pages/tasks/session-detail.tsx',
+                  },
+                ],
               }
             : { status: 'not_git' }
           : req.url.endsWith('runtimeInfo')
@@ -1426,7 +1434,43 @@ const server = http
     if (req.url === '/api/computer/resource') {
       return offline
         ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
-        : send(res, 200, resource)
+        : send(
+            res,
+            200,
+            sessionVisuals
+              ? {
+                  ...resource,
+                  activeSessionCount: 1,
+                  sessions: [
+                    {
+                      sessionId: 202,
+                      taskId: 81,
+                      agentId: 102,
+                      runtimeType: 'claude',
+                      taskTitle: 'Session 状态视觉验收',
+                      agentName: 'Visual Agent 2',
+                      isolation: 'cgroup',
+                      cpu: { cores: 0.2, quotaCores: 4, throttleRatio: 0 },
+                      memory: {
+                        currentBytes: 134_217_728,
+                        peakBytes: 201_326_592,
+                        maxBytes: 8_589_934_592,
+                        oomKilled: false,
+                      },
+                      io: { readBps: 1024, writeBps: 2048 },
+                      pids: { current: 7, max: 512 },
+                      breaker: { state: 'normal', dimension: null, since: null },
+                      activity: {
+                        status: 'idle',
+                        runtimeOutputAgeMs: null,
+                        turnAgeMs: null,
+                        idleDeadlineMs: null,
+                      },
+                    },
+                  ],
+                }
+              : resource,
+          )
     }
     if (req.url === '/api/computer/runtimeInfo') {
       if (offline || (ownership && params.computerId === 2)) {

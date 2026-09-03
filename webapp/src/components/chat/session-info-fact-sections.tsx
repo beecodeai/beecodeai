@@ -47,10 +47,8 @@ export function ResourceFactSection({
 
 export function ContextUsageSection({
   usage,
-  message,
 }: {
   usage: { used: number; total: number; left?: number; percent?: number } | null
-  message?: string | null
 }) {
   const valid = usage && usage.total > 0
   const percent = valid
@@ -73,10 +71,12 @@ export function ContextUsageSection({
           style={{ width: `${percent}%` }}
         />
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        剩余 {valid ? formatTokens(usage.left ?? Math.max(usage.total - usage.used, 0)) : '暂无'}
+      <p className="mt-2 flex justify-between gap-3 text-xs text-muted-foreground">
+        <span>已使用 {valid ? formatTokens(usage.used) : '暂无'}</span>
+        <span>
+          剩余 {valid ? formatTokens(usage.left ?? Math.max(usage.total - usage.used, 0)) : '暂无'}
+        </span>
       </p>
-      {!valid && message && <FactMessage>{message}</FactMessage>}
     </FactBlock>
   )
 }
@@ -137,19 +137,11 @@ export function GitStatusSection({
 }) {
   return (
     <FactBlock>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <span className="text-xs text-muted-foreground">Git 分支</span>
-          <div className="mt-1 flex items-center gap-1.5 text-sm font-medium text-foreground">
-            <GitBranch size={14} />
-            {info ? getGitBranchLabel(info.branch) : '暂无'}
-          </div>
-        </div>
-        <LabeledValue
-          label="改动文件"
-          value={info ? (info.isClean ? '0' : String(info.changes.length)) : '暂无'}
-          align="right"
-        />
+      <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+        <GitBranch size={14} className="shrink-0" />
+        <span className="shrink-0 text-xs font-normal text-muted-foreground">Git 分支</span>
+        <span className="min-w-0 truncate">{info ? getGitBranchLabel(info.branch) : '暂无'}</span>
+        {info && <span className="shrink-0">· {info.changes.length} 个改动文件</span>}
       </div>
       {info && info.changes.length > 0 && (
         <div className="mt-3 space-y-1.5">
@@ -166,7 +158,7 @@ export function GitStatusSection({
           ))}
         </div>
       )}
-      {info?.isClean && <FactMessage>工作目录干净</FactMessage>}
+      {info?.isClean && <FactMessage>工作区干净</FactMessage>}
       {message && <FactMessage>Git 状态读取失败：{message}</FactMessage>}
     </FactBlock>
   )
@@ -224,12 +216,12 @@ function resourceValues(fact: ResourceFact): {
   message?: string
 } {
   if (fact.status === 'available') {
-    return { memory: formatBytes(fact.currentBytes), processes: String(fact.processCount) }
+    return { memory: formatBytes(fact.currentBytes), processes: `${fact.processCount} 个` }
   }
   if (fact.status === 'stale') {
     return {
       memory: formatBytes(fact.currentBytes),
-      processes: String(fact.processCount),
+      processes: `${fact.processCount} 个`,
       message: fact.message,
     }
   }
@@ -245,5 +237,5 @@ function formatBytes(bytes: number): string {
 }
 
 function formatTokens(tokens: number): string {
-  return tokens >= 1000 ? `${Math.round(tokens / 1000)}k` : String(tokens)
+  return tokens >= 1000 ? `${Math.floor(tokens / 1000)}k` : String(tokens)
 }
