@@ -346,7 +346,11 @@ export function AgentCreate() {
                 className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-left text-sm disabled:opacity-50"
               >
                 <span className="truncate">
-                  {loadingRuntimes ? '加载中...' : runtimeType || '选择 Runtime'}
+                  {loadingRuntimes
+                    ? '加载中...'
+                    : (runtimeInfos.find((runtime) => runtime.type === runtimeType)?.name ??
+                        runtimeType) ||
+                      '选择 Runtime'}
                 </span>
                 <span aria-hidden="true">›</span>
               </button>
