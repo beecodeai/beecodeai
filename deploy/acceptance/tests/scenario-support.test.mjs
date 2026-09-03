@@ -17,17 +17,15 @@ test('accepts both canonical interrupted Runtime terminal reasons', () => {
 })
 
 test('matches the real Pi sleep tool use and its aborted result', () => {
-  const toolUse = {
+  const toolUse = (command) => ({
     type: 'SDKMessage',
     data: {
       type: 'assistant',
       message: {
-        content: [
-          { type: 'tool_use', id: 'sleep-1', name: 'bash', input: { command: 'sleep 30' } },
-        ],
+        content: [{ type: 'tool_use', id: 'sleep-1', name: 'bash', input: { command } }],
       },
     },
-  }
+  })
   const toolResult = {
     type: 'SDKMessage',
     data: {
@@ -45,7 +43,13 @@ test('matches the real Pi sleep tool use and its aborted result', () => {
     },
   }
 
-  assert.equal(scenarioSupport.bashSleep30ToolUseId(toolUse), 'sleep-1')
+  assert.equal(scenarioSupport.bashSleep30ToolUseId(toolUse('sleep 30')), 'sleep-1')
+  assert.equal(
+    scenarioSupport.bashSleep30ToolUseId(toolUse('sleep 30 && echo "done"')),
+    'sleep-1',
+  )
+  assert.equal(scenarioSupport.bashSleep30ToolUseId(toolUse('echo sleep 30')), null)
+  assert.equal(scenarioSupport.bashSleep30ToolUseId(toolUse('sleep 300')), null)
   assert.equal(scenarioSupport.isAbortedToolResult(toolResult, 'sleep-1'), true)
   assert.equal(scenarioSupport.isAbortedToolResult(toolResult, 'other'), false)
 })

@@ -151,7 +151,8 @@ export function bashSleep30ToolUseId(event) {
       block.name === 'bash' &&
       typeof block.id === 'string' &&
       isRecord(block.input) &&
-      block.input.command === 'sleep 30'
+      typeof block.input.command === 'string' &&
+      /^\s*sleep\s+30(?=\s*(?:$|&&|\|\||;))/u.test(block.input.command)
     ) {
       return block.id
     }
