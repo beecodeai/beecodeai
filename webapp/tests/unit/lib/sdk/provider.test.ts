@@ -6,12 +6,15 @@ describe('ModelProviderModule.selfTest', () => {
     const post = vi.fn().mockResolvedValue({ results: [] })
     const provider = new ModelProviderModule({ post } as never)
 
-    await provider.selfTest({ env: { OPENAI_MODEL: 'reasoning-model' } })
+    const params = {
+      apiKey: 'key',
+      anthropicUrl: null,
+      openaiUrl: 'https://api.example.test/v1',
+      isSupportResponsesApi: true,
+      modelId: 'reasoning-model',
+    }
+    await provider.selfTest(params)
 
-    expect(post).toHaveBeenCalledWith(
-      'modelProvider/selfTest',
-      { env: { OPENAI_MODEL: 'reasoning-model' } },
-      30_000,
-    )
+    expect(post).toHaveBeenCalledWith('modelProvider/selfTest', params, 30_000)
   })
 })
