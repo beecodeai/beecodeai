@@ -92,7 +92,7 @@ export function ProviderSelfTestSheet({
         </DrawerHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 pb-2">
           <label className="block">
-            <span className="mb-2 block text-xs text-muted-foreground">模型 ID</span>
+            <span className="mb-2 block text-xs text-muted-foreground">选择自检模型</span>
             <select
               aria-label="自检模型 ID"
               value={selectedModelId}

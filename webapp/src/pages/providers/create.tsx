@@ -84,11 +84,18 @@ export function ProviderCreate() {
           </div>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="outline" size="lg" onClick={() => setTestOpen(true)} disabled={saving}>
+          <Button
+            variant="outline"
+            size="lg"
+            className="w-24"
+            onClick={() => setTestOpen(true)}
+            disabled={saving}
+          >
             自检
           </Button>
           <Button
             size="lg"
+            className="w-24"
             onClick={handleSave}
             disabled={saving || !normalizedName || nameDuplicate}
           >

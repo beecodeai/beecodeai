@@ -18,13 +18,19 @@ const values: ProviderFormValues = {
 
 describe('Provider form', () => {
   it('keeps the name placeholder empty and gives model IDs a taller input', () => {
-    render(<ProviderFormFields values={values} onChange={vi.fn()} />)
+    const onChange = vi.fn()
+    render(<ProviderFormFields values={values} onChange={onChange} />)
 
     expect(screen.getByLabelText(/名称/)).not.toHaveAttribute('placeholder')
-    expect(screen.getByLabelText('排序')).toBeInTheDocument()
+    expect(screen.getByRole('spinbutton', { name: '排序', exact: true })).toBeInTheDocument()
     expect(screen.getByText('OpenAI API 地址')).toBeInTheDocument()
     expect(screen.queryByText('Responses API', { exact: true })).not.toBeInTheDocument()
     expect(screen.getByLabelText(/模型 ID/)).toHaveClass('min-h-40')
+
+    fireEvent.click(screen.getByRole('button', { name: '排序加一' }))
+    expect(onChange).toHaveBeenCalledWith('order', '1')
+    fireEvent.click(screen.getByRole('button', { name: '排序减一' }))
+    expect(onChange).toHaveBeenCalledWith('order', '-1')
   })
 
   it('self-tests a selected unsaved model and shows the raw response', async () => {
@@ -60,6 +66,7 @@ describe('Provider form', () => {
       />,
     )
 
+    expect(screen.getByText('选择自检模型')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('自检模型 ID'), { target: { value: 'model-b' } })
     fireEvent.click(screen.getByRole('button', { name: '开始自检' }))
 

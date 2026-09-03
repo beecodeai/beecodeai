@@ -152,9 +152,9 @@ export function ProviderEdit() {
         )}
         <div className="flex items-center gap-2">
           <Button
-            variant="ghost"
+            variant="outline"
             size="lg"
-            className="text-destructive hover:text-destructive"
+            className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
             onClick={() => setDeleteDialogOpen(true)}
             disabled={saving || deleting}
           >

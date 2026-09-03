@@ -1,3 +1,4 @@
+import { Minus, Plus } from 'lucide-react'
 import { Checkbox, Input, Textarea } from '@/components/ui'
 import { PasswordInput } from '@/components/ui/password-input'
 
@@ -29,6 +30,11 @@ export function parseProviderModels(value: string): Array<{ id: string }> {
 }
 
 export function ProviderFormFields({ values, onChange, nameError }: ProviderFormFieldsProps) {
+  function stepOrder(delta: number) {
+    const current = values.order.trim() === '' ? 0 : Number(values.order)
+    onChange('order', String((Number.isFinite(current) ? current : 0) + delta))
+  }
+
   return (
     <div className="mt-2 divide-y divide-border">
       <div className="flex gap-3 px-4 py-3">
@@ -43,17 +49,38 @@ export function ProviderFormFields({ values, onChange, nameError }: ProviderForm
             error={nameError}
           />
         </label>
-        <label htmlFor="provider-order" className="w-24 shrink-0">
-          <span className="mb-2 block text-xs text-muted-foreground">排序</span>
-          <Input
-            id="provider-order"
-            type="number"
-            step="1"
-            value={values.order}
-            onChange={(event) => onChange('order', event.target.value)}
-            aria-label="排序"
-          />
-        </label>
+        <div className="w-32 shrink-0">
+          <label htmlFor="provider-order" className="mb-2 block text-xs text-muted-foreground">
+            排序
+          </label>
+          <span className="flex h-11 overflow-hidden rounded-[var(--radius)] border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
+            <button
+              type="button"
+              aria-label="排序减一"
+              className="flex w-10 shrink-0 items-center justify-center border-r border-input text-muted-foreground active:bg-muted"
+              onClick={() => stepOrder(-1)}
+            >
+              <Minus size={16} />
+            </button>
+            <input
+              id="provider-order"
+              type="number"
+              step="1"
+              value={values.order}
+              onChange={(event) => onChange('order', event.target.value)}
+              aria-label="排序"
+              className="min-w-0 flex-1 bg-transparent px-1 text-center text-base outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            />
+            <button
+              type="button"
+              aria-label="排序加一"
+              className="flex w-10 shrink-0 items-center justify-center border-l border-input text-muted-foreground active:bg-muted"
+              onClick={() => stepOrder(1)}
+            >
+              <Plus size={16} />
+            </button>
+          </span>
+        </div>
       </div>
       <PasswordInput
         id="provider-api-key"
