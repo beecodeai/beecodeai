@@ -8,11 +8,10 @@ import type { WorkerLoadResult } from './worker-entry-adapter'
 import {
   EmptyWorkerControlSchema,
   RUNTIME_INTERRUPT_FAILED_MESSAGE,
+  RuntimeInterruptFailedError,
   RuntimeWorkerResumeInvalidError,
   WorkerCloseSchema,
-  WorkerInterruptFailureSchema,
   WorkerInputSchema,
-  RuntimeInterruptFailedError,
   type WorkerStartConfig,
   WorkerStartConfigSchema,
 } from './worker-protocol'
@@ -102,7 +101,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           await sendJsonAndWait(response, 500, {
             code: 'RuntimeInterruptFailed',
             message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
-          } satisfies z.infer<typeof WorkerInterruptFailureSchema>)
+          })
           server.close()
         }
       }

@@ -289,9 +289,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
         const terminatedMsg = toSDKMessage({ type: 'terminated', reason: 'process_died' })
         yield { raw: terminatedMsg, normalized: [terminatedMsg], rawContentType: 'error' }
         if (!this.closeRequested) {
-          throw (
-            this.interruptFailure ?? new Error('Goose ACP process terminated unexpectedly')
-          )
+          throw this.interruptFailure ?? new Error('Goose ACP process terminated unexpectedly')
         }
       }
     } finally {

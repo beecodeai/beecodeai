@@ -46,4 +46,8 @@ describe('errorCodeToHttpStatus — task-driven mappings', () => {
   it('TaskExists → 409', () => {
     expect(errorCodeToHttpStatus('TaskExists')).toBe(409)
   })
+
+  it('RuntimeInterruptFailed → 500', () => {
+    expect(errorCodeToHttpStatus('RuntimeInterruptFailed')).toBe(500)
+  })
 })

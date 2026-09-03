@@ -7,6 +7,10 @@ import {
   GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS,
 } from '../../../src/runtime/goose/process-cleanup'
 import type { RuntimeOutput } from '../../../src/runtime/interface'
+import {
+  RUNTIME_INTERRUPT_FAILED_MESSAGE,
+  RuntimeInterruptFailedError,
+} from '../../../src/runtime/worker/worker-protocol'
 
 function makeSession(
   overrides: {
@@ -424,7 +428,10 @@ describe('GooseRuntimeSession close', () => {
       await session.prompt({ text: 'long-running turn' })
       await vi.advanceTimersByTimeAsync(0)
       const interrupting = session.interrupt()
-      const interruptFailure = expect(interrupting).rejects.toThrow('session/cancel timed out')
+      const interruptFailure = expect(interrupting).rejects.toMatchObject({
+        name: 'RuntimeInterruptFailedError',
+        message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+      })
       await vi.advanceTimersByTimeAsync(GOOSE_ACP_REQUEST_TIMEOUT_MS)
       await interruptFailure
       expect(proc.kill).toHaveBeenCalledOnce()
@@ -468,8 +475,8 @@ describe('GooseRuntimeSession close', () => {
       await session.prompt({ text: 'long-running turn' })
       await vi.advanceTimersByTimeAsync(0)
       const interrupting = session.interrupt()
-      const interruptFailure = expect(interrupting).rejects.toThrow(
-        'session/prompt cancellation timed out',
+      const interruptFailure = expect(interrupting).rejects.toBeInstanceOf(
+        RuntimeInterruptFailedError,
       )
       await vi.advanceTimersByTimeAsync(0)
       await session.prompt({ text: 'must not overlap the cancelled turn' })
@@ -493,6 +500,44 @@ describe('GooseRuntimeSession close', () => {
       const terminatedIndex = normalized.findIndex((message) => message.status === 'process_died')
       expect(interruptedIndex).toBeGreaterThanOrEqual(0)
       expect(terminatedIndex).toBeGreaterThan(interruptedIndex)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('fails closed without fabricating an aborted turn when the killed prompt never settles', async () => {
+    vi.useFakeTimers()
+    try {
+      const outputs: RuntimeOutput[] = []
+      const { session, proc } = makeSession({
+        prompt: vi.fn(() => new Promise(() => undefined)),
+      })
+      const consumerFailure = (async () => {
+        for await (const output of session.messages()) outputs.push(output)
+      })().catch((error) => error)
+
+      await session.prompt({ text: 'long-running turn' })
+      await vi.advanceTimersByTimeAsync(0)
+      const interrupting = session.interrupt().catch((error) => error)
+      await vi.advanceTimersByTimeAsync(GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS)
+      await expect(interrupting).resolves.toMatchObject({
+        name: 'RuntimeInterruptFailedError',
+        message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+      })
+      await vi.advanceTimersByTimeAsync(GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS)
+      await expect(consumerFailure).resolves.toMatchObject({
+        name: 'RuntimeInterruptFailedError',
+        message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+      })
+
+      expect(proc.kill).toHaveBeenCalledOnce()
+      expect(outputs.flatMap((output) => output.normalized)).toEqual([
+        expect.objectContaining({ status: 'process_died' }),
+      ])
+      await expect(session.prompt({ text: 'must be rejected' })).resolves.toEqual({
+        disposition: 'dropped',
+        reason: 'session-dead',
+      })
     } finally {
       vi.useRealTimers()
     }

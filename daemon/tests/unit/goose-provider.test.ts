@@ -70,6 +70,23 @@ describe('mapProviderEnv', () => {
     expect(result.env.OPENAI_HOST).toBe('https://api.openai.com')
   })
 
+  it('removes only a terminal standard /v1 path from OPENAI_HOST', () => {
+    expect(
+      mapProviderEnv({
+        OPENAI_API_KEY: 'key',
+        OPENAI_MODEL: 'model',
+        OPENAI_BASE_URL: 'https://provider.test/v1/',
+      }).env.OPENAI_HOST,
+    ).toBe('https://provider.test')
+    expect(
+      mapProviderEnv({
+        OPENAI_API_KEY: 'key',
+        OPENAI_MODEL: 'model',
+        OPENAI_BASE_URL: 'https://provider.test/custom/v1-compatible',
+      }).env.OPENAI_HOST,
+    ).toBe('https://provider.test/custom/v1-compatible')
+  })
+
   it('throws when OPENAI_MODEL is missing', () => {
     expect(() => mapProviderEnv({ OPENAI_API_KEY: 'sk-openai-key' })).toThrow(
       'OPENAI_MODEL is required',

@@ -560,6 +560,33 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
   expect(calls).toHaveLength(2)
 })
 
+it('preserves the stable Runtime interrupt failure while unknown Daemon codes remain fail-closed', async () => {
+  daemonHandler = () => ({
+    status: 500,
+    body: {
+      code: 'RuntimeInterruptFailed',
+      message: 'Runtime 未能停止当前任务，该 Session 已终止。请重新启动 Session 后重试。',
+    },
+  })
+  const known = await rpc('session/interrupt', { sessionId: 1 })
+  expect(known.response.status).toBe(500)
+  expect(known.body).toEqual({
+    code: 'RuntimeInterruptFailed',
+    message: 'Runtime 未能停止当前任务，该 Session 已终止。请重新启动 Session 后重试。',
+  })
+
+  daemonHandler = () => ({
+    status: 500,
+    body: { code: 'GooseInternalCanary', message: 'raw internal cause' },
+  })
+  const unknown = await rpc('session/interrupt', { sessionId: 1 })
+  expect(unknown.response.status).toBe(502)
+  expect(unknown.body).toEqual({
+    code: 'InvalidDaemonResponse',
+    message: 'Daemon returned an unknown error code',
+  })
+})
+
 it('preserves the two installer concurrency and platform errors', async () => {
   for (const code of ['ToolBusy', 'ToolUnsupported']) {
     daemonHandler = () => ({

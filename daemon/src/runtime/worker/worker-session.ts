@@ -8,10 +8,7 @@ import type {
   RuntimeSessionCloseContext,
 } from '../interface'
 import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
-import {
-  RUNTIME_INTERRUPT_FAILED_MESSAGE,
-  RuntimeInterruptFailedError,
-} from './worker-protocol'
+import { RUNTIME_INTERRUPT_FAILED_MESSAGE, RuntimeInterruptFailedError } from './worker-protocol'
 
 export interface WorkerSessionOptions {
   session: IRuntimeSession
