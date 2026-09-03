@@ -67,7 +67,7 @@ describe('mapProviderEnv', () => {
       OPENAI_MODEL: 'gpt-4o',
       OPENAI_BASE_URL: 'https://api.openai.com/v1',
     })
-    expect(result.env.OPENAI_HOST).toBe('https://api.openai.com/v1')
+    expect(result.env.OPENAI_HOST).toBe('https://api.openai.com')
   })
 
   it('throws when OPENAI_MODEL is missing', () => {

@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { RpcError } from '../../rpc'
+import { WorkerInterruptFailureSchema } from './worker-protocol'
 
 const PromptResultSchema = z.discriminatedUnion('disposition', [
   z.object({ disposition: z.literal('started-turn') }).strict(),
@@ -121,7 +123,17 @@ export class WorkerHttpClient {
       signal,
     })
     const text = await response.text()
-    if (!response.ok) throw new Error(`worker ${path} failed with HTTP ${response.status}: ${text}`)
+    if (!response.ok) {
+      if (path === '/api/worker/interrupt') {
+        try {
+          const failure = WorkerInterruptFailureSchema.parse(JSON.parse(text))
+          throw new RpcError(failure.code, failure.message)
+        } catch (error) {
+          if (error instanceof RpcError) throw error
+        }
+      }
+      throw new Error(`worker ${path} failed with HTTP ${response.status}: ${text}`)
+    }
     let parsed: unknown
     try {
       parsed = text === '' ? null : JSON.parse(text)

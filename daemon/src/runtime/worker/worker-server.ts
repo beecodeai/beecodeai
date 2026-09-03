@@ -7,9 +7,12 @@ import { CommittedWatermarkNotifier } from './committed-watermark-notifier'
 import type { WorkerLoadResult } from './worker-entry-adapter'
 import {
   EmptyWorkerControlSchema,
+  RUNTIME_INTERRUPT_FAILED_MESSAGE,
   RuntimeWorkerResumeInvalidError,
   WorkerCloseSchema,
+  WorkerInterruptFailureSchema,
   WorkerInputSchema,
+  RuntimeInterruptFailedError,
   type WorkerStartConfig,
   WorkerStartConfigSchema,
 } from './worker-protocol'
@@ -88,8 +91,21 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
     }
     if (path === '/api/worker/interrupt') {
       EmptyWorkerControlSchema.parse(await readJson(request))
-      await active.session.interrupt()
-      sendJson(response, 200, null)
+      try {
+        await active.session.interrupt()
+        sendJson(response, 200, null)
+      } catch (error) {
+        if (!(error instanceof RuntimeInterruptFailedError)) throw error
+        try {
+          await active.session.fail(error)
+        } finally {
+          await sendJsonAndWait(response, 500, {
+            code: 'RuntimeInterruptFailed',
+            message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+          } satisfies z.infer<typeof WorkerInterruptFailureSchema>)
+          server.close()
+        }
+      }
       return
     }
     if (path === '/api/worker/contextUsage') {

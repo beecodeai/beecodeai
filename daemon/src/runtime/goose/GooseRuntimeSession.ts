@@ -13,6 +13,7 @@ import type { RawContentType } from '../../session/message-store/types'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
 import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
+import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
 import { ChunkAggregator } from './chunk-aggregator'
 import type { SessionUpdateHandler } from './client-connection'
 import {
@@ -52,6 +53,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private closeRequested = false
   private closePromise: Promise<void> | undefined
   private cleanupPromise: Promise<void> | undefined
+  private interruptFailure: RuntimeInterruptFailedError | undefined
 
   constructor(init: GooseSessionInit) {
     this.sessionId = init.sessionId
@@ -287,7 +289,9 @@ export class GooseRuntimeSession implements IRuntimeSession {
         const terminatedMsg = toSDKMessage({ type: 'terminated', reason: 'process_died' })
         yield { raw: terminatedMsg, normalized: [terminatedMsg], rawContentType: 'error' }
         if (!this.closeRequested) {
-          throw new Error('Goose ACP process terminated unexpectedly')
+          throw (
+            this.interruptFailure ?? new Error('Goose ACP process terminated unexpectedly')
+          )
         }
       }
     } finally {
@@ -306,14 +310,18 @@ export class GooseRuntimeSession implements IRuntimeSession {
     } catch (error) {
       activeTurn.interruptRequested = false
       if (!(error instanceof GooseRequestTimeoutError)) throw error
+      const failure = new RuntimeInterruptFailedError(error)
+      this.interruptFailure = failure
       // Cancel timeout is fail-closed: terminate the session so pending requests
       // drain via process death, and the output consumer enters fatal cleanup.
       try {
         await this._cleanup()
       } catch (cleanupError) {
-        throw new AggregateError([error, cleanupError], 'Goose cancel timed out and cleanup failed')
+        throw new RuntimeInterruptFailedError(
+          new AggregateError([error, cleanupError], 'Goose cancel timed out and cleanup failed'),
+        )
       }
-      throw error
+      throw failure
     }
 
     // session/cancel is an ACP notification: successful completion only proves
@@ -327,17 +335,21 @@ export class GooseRuntimeSession implements IRuntimeSession {
       )
     } catch (error) {
       if (!(error instanceof GooseRequestTimeoutError)) throw error
+      const failure = new RuntimeInterruptFailedError(error)
+      this.interruptFailure = failure
       // Keep interruptRequested set: terminating Goose rejects the pending ACP
       // prompt, whose existing catch branch emits the one interrupted terminal.
       try {
         await this._cleanup()
       } catch (cleanupError) {
-        throw new AggregateError(
-          [error, cleanupError],
-          'Goose prompt cancellation timed out and cleanup failed',
+        throw new RuntimeInterruptFailedError(
+          new AggregateError(
+            [error, cleanupError],
+            'Goose prompt cancellation timed out and cleanup failed',
+          ),
         )
       }
-      throw error
+      throw failure
     }
   }
 
