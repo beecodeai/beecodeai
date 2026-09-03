@@ -52,13 +52,16 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   page,
   request,
 }, testInfo) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 390, height: 844 })
   const computer = await anchorComputer(request)
   const providerConfig = {
     apiKey: `${runPrefix}-agent-provider-key`,
     anthropicUrl: 'http://127.0.0.1:31001',
     modelId: 'st5-agent-model',
   }
-  const name = `${runPrefix} Agent`
+  const name = '代码助手'
+  const copiedName = '代码审查助手'
   const provider = await rpc<{ id: number }>(request, 'modelProvider/create', {
     name: `${runPrefix} Agent Provider`,
     apiKey: providerConfig.apiKey,
@@ -142,6 +145,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     reasoningEffort: null,
     description: initialDescription,
     runtimeType: 'claude',
+    order: null,
   })
   const created = (await createResponse.json()) as AgentWireBody
   const id = created.id
@@ -179,7 +183,11 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     order: null,
   })
 
+  const detailModelOptionsPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
+  )
   await page.getByRole('button', { name: `打开 Agent ${name}` }).click()
+  await detailModelOptionsPromise
   await page.getByPlaceholder('可选，Agent 的描述信息').fill(updatedDescription)
   const updateResponse = await expectMutation(page, 'agent/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
@@ -220,10 +228,78 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     order: null,
   })
 
+  const persistedDetailModelOptionsPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
+  )
   await page.getByRole('button', { name: `打开 Agent ${name}` }).click()
-  page.once('dialog', (dialog) => dialog.accept())
+  await persistedDetailModelOptionsPromise
+  await expect(page.getByRole('button', { name: '复制 Agent' })).toBeVisible()
+  await expect(page.getByText(`Agent ID：${id}`, { exact: true })).toBeVisible()
+  await testInfo.attach('agent-edit-layout', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+
+  const copiedModelOptionsPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
+  )
+  await page.getByRole('button', { name: '复制 Agent' }).click()
+  await expect(page).toHaveURL(/\/agents\/create$/)
+  const copiedModelOptionsResponse = await copiedModelOptionsPromise
+  expect(copiedModelOptionsResponse.status()).toBe(200)
+  expect(copiedModelOptionsResponse.request().postDataJSON()).toEqual({
+    computerId: computer.id,
+    runtimeType: 'claude',
+  })
+
+  const copiedNameInput = page.getByPlaceholder('例如：代码助手')
+  await expect(copiedNameInput).toBeFocused()
+  await expect(copiedNameInput).toHaveValue('')
+  await expect(page.getByPlaceholder('可选，Agent 的描述信息')).toHaveValue(updatedDescription)
+  await expect(page.getByRole('spinbutton', { name: '排序' })).toHaveValue('')
+  await expect(page.getByRole('button', { name: computer.name, exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Claude Code', exact: true })).toBeVisible()
+  await expect(page.getByText(new RegExp(providerConfig.modelId))).toBeVisible()
+  await testInfo.attach('agent-copy-create-layout', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+
+  await copiedNameInput.fill(copiedName)
+  const copyCreateResponse = await expectMutation(page, 'agent/create', async () => {
+    await page.getByRole('button', { name: '创建', exact: true }).click()
+  })
+  expect(copyCreateResponse.request().postDataJSON()).toEqual({
+    name: copiedName,
+    computerId: computer.id,
+    memoryPoolId: createBody.memoryPoolId,
+    providerId,
+    builtinModel: '',
+    modelId: providerConfig.modelId,
+    modelApi: 'anthropic.messages',
+    reasoningEffort: null,
+    description: updatedDescription,
+    runtimeType: 'claude',
+    order: null,
+  })
+  const copied = (await copyCreateResponse.json()) as AgentWireBody
+  expect(Number.isSafeInteger(copied.id) && copied.id > id).toBe(true)
+  await expect(page).toHaveURL(new RegExp(`/agents/${copied.id}$`))
+  await expect(page.getByRole('heading', { name: copiedName })).toBeVisible()
+
+  await page.getByRole('button', { name: '删除', exact: true }).click()
+  const copyDeleteResponse = await expectMutation(page, 'agent/delete', async () => {
+    await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
+  })
+  expect(copyDeleteResponse.request().postDataJSON()).toEqual({ id: copied.id })
+  expect(await copyDeleteResponse.json()).toEqual({ deleted: true })
+
+  await expect(page).toHaveURL(/\/agents$/)
+  await expect(page.getByRole('button', { name: `打开 Agent ${name}` })).toBeVisible()
+  await page.getByRole('button', { name: `打开 Agent ${name}` }).click()
+  await page.getByRole('button', { name: '删除', exact: true }).click()
   const deleteResponse = await expectMutation(page, 'agent/delete', async () => {
-    await page.getByRole('button', { name: '删除 Agent' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
   })
   expect(deleteResponse.request().postDataJSON()).toEqual({ id })
   expect(await deleteResponse.json()).toEqual({ deleted: true })
@@ -281,6 +357,15 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
             url: persistedGetResponse.url(),
             httpStatus: persistedGetResponse.status(),
             body: persistedGetBody,
+          },
+          copyCreate: {
+            url: copyCreateResponse.url(),
+            httpStatus: copyCreateResponse.status(),
+            body: copied,
+          },
+          copyDelete: {
+            url: copyDeleteResponse.url(),
+            httpStatus: copyDeleteResponse.status(),
           },
           delete: { url: deleteResponse.url(), httpStatus: deleteResponse.status() },
           deletedList: {
