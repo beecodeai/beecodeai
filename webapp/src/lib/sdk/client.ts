@@ -11,6 +11,7 @@ import type { Logger } from './logger.js'
 import { ConsoleLogger } from './logger.js'
 import { AgentModule } from './modules/agent.js'
 import { AttachmentModule } from './modules/attachment.js'
+import { CodeBuddyModule } from './modules/codebuddy.js'
 import { CollectionModule } from './modules/collection.js'
 import { CommentModule } from './modules/comment.js'
 import { ComputerModule } from './modules/computer.js'
@@ -65,6 +66,7 @@ export class SdkClient {
 
   readonly server: ServerModule
   readonly computer: ComputerModule
+  readonly codebuddy: CodeBuddyModule
   readonly agent: AgentModule
   readonly attachment: AttachmentModule
   readonly modelProvider: ModelProviderModule
@@ -103,6 +105,7 @@ export class SdkClient {
 
     this.server = new ServerModule(http)
     this.computer = new ComputerModule(http)
+    this.codebuddy = new CodeBuddyModule(http)
     this.agent = new AgentModule(http)
     this.attachment = new AttachmentModule(http)
     this.modelProvider = new ModelProviderModule(http)

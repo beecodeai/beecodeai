@@ -1,5 +1,4 @@
 import { existsSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { HookCallbackMatcher, Options } from '@tencent-ai/agent-sdk'
 import { v7 } from 'uuid'
@@ -9,6 +8,7 @@ import {
   RuntimeWorkerResumeInvalidError,
 } from '../worker/worker-protocol'
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
+import { applyCodeBuddyIdentityEnvironment } from './context'
 import { resolveCodeBuddyLaunch } from './launch'
 import { resolveCodeBuddyEnv, stripCodeBuddyProviderEnv } from './shared'
 
@@ -37,9 +37,12 @@ export async function createCodeBuddyWorkerSession(
   if (!providerEnv) throw new Error('CodeBuddy Worker start config is missing providerEnv')
   const { apiKey, baseUrl, cleanModel } = resolveCodeBuddyEnv(providerEnv)
   const isBuiltin = !apiKey && !baseUrl
-  const runtimeEnv = {
-    ...stripCodeBuddyProviderEnv(config.runtimeEnv),
-  }
+  if (!config.codebuddyIdentityEnv)
+    throw new Error('CodeBuddy Worker start config is missing codebuddyIdentityEnv')
+  const runtimeEnv = applyCodeBuddyIdentityEnvironment(
+    stripCodeBuddyProviderEnv(config.runtimeEnv),
+    config.codebuddyIdentityEnv,
+  )
   if (!config.runtimeExecutable)
     throw new Error('CodeBuddy Worker start config is missing runtimeExecutable')
   if (!config.sessionDir) throw new Error('CodeBuddy Worker start config is missing sessionDir')
@@ -79,7 +82,7 @@ export async function createCodeBuddyWorkerSession(
     },
   }
   if (config.runtimeSessionId) {
-    requirePersistedSession(config, config.runtimeSessionId)
+    requirePersistedSession(config, runtimeEnv, config.runtimeSessionId)
   }
   const runtimeSessionId = config.runtimeSessionId ?? v7()
   return new CodeBuddyRuntimeSession({
@@ -91,9 +94,27 @@ export async function createCodeBuddyWorkerSession(
 }
 
 /** Rejects a missing CodeBuddy transcript before the SDK's resume path can hang. */
-function requirePersistedSession(config: ResolvedWorkerConfig, runtimeSessionId: string): void {
-  const configuredHome = config.runtimeEnv.CODEBUDDY_CONFIG_DIR?.trim()
-  const codebuddyHome = configuredHome || join(homedir(), '.codebuddy')
+function requirePersistedSession(
+  config: ResolvedWorkerConfig,
+  runtimeEnv: Readonly<Record<string, string>>,
+  runtimeSessionId: string,
+): void {
+  const configuredHome = runtimeEnv.CODEBUDDY_CONFIG_DIR?.trim()
+  const identityHome = (
+    process.platform === 'win32'
+      ? runtimeEnv.USERPROFILE ||
+        (runtimeEnv.HOMEDRIVE && runtimeEnv.HOMEPATH
+          ? `${runtimeEnv.HOMEDRIVE}${runtimeEnv.HOMEPATH}`
+          : runtimeEnv.HOME)
+      : runtimeEnv.HOME || runtimeEnv.USERPROFILE
+  )?.trim()
+  if (!configuredHome && !identityHome) {
+    throw new RuntimeWorkerResumeInvalidError(
+      'not_found',
+      'CodeBuddy identity config directory was not found',
+    )
+  }
+  const codebuddyHome = configuredHome || join(identityHome!, '.codebuddy')
   const projectDir = realpathSync(config.workdir)
     .replace(/[/\\:]/g, '-')
     .replace(/^-+/, '')

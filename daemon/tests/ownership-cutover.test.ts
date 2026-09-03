@@ -12,6 +12,9 @@ const FINAL_ROUTE_MANIFEST = `
 daemon/acceptance/terminateSelf
 daemon/acceptance/terminateWorker
 daemon/agent/modelOptions
+daemon/codebuddy/authCancel
+daemon/codebuddy/authStart
+daemon/codebuddy/authStatus
 daemon/heavy/list
 daemon/heavy/start
 daemon/heavy/stop

@@ -289,6 +289,11 @@ export function AgentCreate() {
               onChange={handleModelChange}
               providers={compatibleProviders}
               builtinModels={modelOptions?.builtinModels ?? null}
+              runtimeType={runtimeType}
+              computerId={computerId}
+              onBuiltinModelsRefresh={() =>
+                computerId === null ? undefined : fetchBuiltinModels(computerId, runtimeType)
+              }
               loading={loadingBuiltinModels}
             />
           </FormField>

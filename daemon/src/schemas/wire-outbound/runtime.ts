@@ -45,3 +45,23 @@ export type AgentModelOptionsResponse = z.infer<typeof AgentModelOptionsResponse
 
 export const ToolInstallResponseSchema = z.object({ installing: z.boolean() }).strict()
 export type ToolInstallResponse = z.infer<typeof ToolInstallResponseSchema>
+
+export const CodeBuddyAuthStartResponseSchema = z
+  .object({
+    attemptId: z.string().uuid(),
+    authUrl: z.url(),
+    expiresAt: z.number().int().positive(),
+  })
+  .strict()
+export type CodeBuddyAuthStartResponse = z.infer<typeof CodeBuddyAuthStartResponseSchema>
+
+export const CodeBuddyAuthStatusResponseSchema = z
+  .object({
+    status: z.enum(['pending', 'succeeded', 'failed', 'expired']),
+    error: z.string().optional(),
+  })
+  .strict()
+export type CodeBuddyAuthStatusResponse = z.infer<typeof CodeBuddyAuthStatusResponseSchema>
+
+export const CodeBuddyAuthCancelResponseSchema = z.object({ cancelled: z.boolean() }).strict()
+export type CodeBuddyAuthCancelResponse = z.infer<typeof CodeBuddyAuthCancelResponseSchema>

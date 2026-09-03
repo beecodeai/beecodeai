@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import { taskSessionsDir } from '../../services/task-paths'
-import { resolveExternalProduct } from '../external-product'
+import { resolveCodeBuddyIdentity } from '../codebuddy/context'
 import type { IRuntimeSession } from '../interface'
 import type { ManagedRuntimeType } from '../managed-runtime-manifest'
 import { resolvePiModel } from '../pi/config'
@@ -156,15 +156,13 @@ async function buildCodeBuddy(
   path: string,
   context: WorkerDefinitionContext,
 ): Promise<WorkerStartConfig> {
-  const runtimeProduct = await resolveExternalProduct('codebuddy', {
-    cwd: options.workdir,
-    resolvedEnv: context.resolvedEnv,
-  })
-  if (!runtimeProduct)
+  const identity = await resolveCodeBuddyIdentity()
+  if (!identity)
     throw new Error('CodeBuddy is unavailable: codebuddy is not installed or could not be started')
   return baseConfig('codebuddy', options, path, context, {
     sessionDir: join(getBeecodeaiDir(), 'codebuddy-executables', String(options.sessionId)),
-    runtimeExecutable: runtimeProduct.executable,
+    runtimeExecutable: identity.executable,
+    codebuddyIdentityEnv: identity.identityEnvironment,
   })
 }
 function buildClaude(

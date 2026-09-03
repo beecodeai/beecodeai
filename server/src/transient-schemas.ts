@@ -16,6 +16,16 @@ export const agentModelOptionsResponse = strict({
   builtinModels: builtinModelsResponse,
   reasoningEfforts: z.array(z.string().nullable()),
 })
+export const codeBuddyAuthStartResponse = strict({
+  attemptId: z.string().uuid(),
+  authUrl: z.url(),
+  expiresAt: z.number().int().positive(),
+})
+export const codeBuddyAuthStatusResponse = strict({
+  status: z.enum(['pending', 'succeeded', 'failed', 'expired']),
+  error: z.string().optional(),
+})
+export const codeBuddyAuthCancelResponse = strict({ cancelled: z.boolean() })
 export const interruptResponse = strict({ interrupted: z.literal(true) })
 
 const sessionCheckpointResponse = strict({

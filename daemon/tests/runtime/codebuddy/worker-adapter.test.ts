@@ -22,9 +22,22 @@ const config: WorkerStartConfig = {
   messageStorePath: '/messages/a.sqlite',
   sessionDir: `${sessionRoot}/138811`,
   runtimeExecutable: '/home/user/.local/bin/codebuddy',
+  codebuddyIdentityEnv: {
+    HOME: `${sessionRoot}/home`,
+    CODEBUDDY_CONFIG_DIR: `${sessionRoot}/config`,
+    CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+    CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+    CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT: 'internal',
+    ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
+  },
   runtimeEnv: {
     PATH: '/managed/bin',
-    CODEBUDDY_CONFIG_DIR: `${sessionRoot}/config`,
+    HOME: '/wrong/workdir/home',
+    CODEBUDDY_CONFIG_DIR: '/wrong/workdir/config',
+    CODEBUDDY_INTERNET_ENVIRONMENT: 'ioa',
+    CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-ioa',
+    CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT: 'ioa',
+    ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'enterprise',
   },
   providerEnv: {
     CODEBUDDY_API_KEY: 'key-a',
@@ -64,6 +77,15 @@ describe('createCodeBuddyWorkerSession', () => {
     await expect(
       createCodeBuddyWorkerSession({ ...config, runtimeExecutable: undefined }),
     ).rejects.toThrow('CodeBuddy Worker start config is missing runtimeExecutable')
+  })
+
+  it('requires the Daemon-resolved CodeBuddy identity environment', async () => {
+    await expect(
+      createCodeBuddyWorkerSession({
+        ...config,
+        codebuddyIdentityEnv: undefined,
+      }),
+    ).rejects.toThrow('CodeBuddy Worker start config is missing codebuddyIdentityEnv')
   })
 
   it('runs the official Windows npm package through Node', async () => {
@@ -139,7 +161,7 @@ describe('createCodeBuddyWorkerSession', () => {
         MCP_SERVER_API_KEY: 'mcp-tool-key',
         INTERNAL_TOOL_ENDPOINT: 'http://tool.internal',
         CUSTOM_MODEL_CONFIG: 'tool-model-config',
-        CODEBUDDY_INTERNET_ENVIRONMENT: 'intranet',
+        CODEBUDDY_INTERNET_ENVIRONMENT: 'ioa',
       },
       providerEnv: { CODEBUDDY_MODEL: 'builtin-model' },
     })
@@ -161,11 +183,17 @@ describe('createCodeBuddyWorkerSession', () => {
       expect(options.env).not.toHaveProperty(key)
     }
     expect(options.env).toMatchObject({
+      HOME: `${sessionRoot}/home`,
+      CODEBUDDY_CONFIG_DIR: `${sessionRoot}/config`,
       MCP_SERVER_API_KEY: 'mcp-tool-key',
       INTERNAL_TOOL_ENDPOINT: 'http://tool.internal',
       CUSTOM_MODEL_CONFIG: 'tool-model-config',
-      CODEBUDDY_INTERNET_ENVIRONMENT: 'intranet',
+      CODEBUDDY_INTERNET_ENVIRONMENT: 'internal',
+      CODEBUDDY_INTERNET_ENVIROMENT: 'legacy-internal',
+      CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT: 'internal',
+      ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
     })
+    expect(options.env.CODEBUDDY_AUTH_TOKEN).toBeUndefined()
     await session.close()
   })
 
@@ -235,6 +263,25 @@ describe('createCodeBuddyWorkerSession', () => {
       }),
     )
     expect(session.runtimeSessionId).toBe('codebuddy-native-id')
+    await session.close()
+  })
+
+  it('finds a persisted session under the shared identity HOME without a config override', async () => {
+    mockQuery.mockReturnValue(queryStub())
+    const runtimeSessionId = 'identity-home-native-id'
+    const compressedWorkdir = defaultWorkdir.replace(/[/\\:]/g, '-').replace(/^-+|-+$/g, '')
+    const transcriptDir = `${sessionRoot}/identity-home/.codebuddy/projects/${compressedWorkdir}`
+    mkdirSync(transcriptDir, { recursive: true })
+    writeFileSync(`${transcriptDir}/${runtimeSessionId}.jsonl`, '{}\n')
+
+    const session = await createCodeBuddyWorkerSession({
+      ...config,
+      codebuddyIdentityEnv: { HOME: `${sessionRoot}/identity-home` },
+      runtimeSessionId,
+    })
+    await session.prompt({ text: 'resume identity home hello' })
+
+    expect(session.runtimeSessionId).toBe(runtimeSessionId)
     await session.close()
   })
 

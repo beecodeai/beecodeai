@@ -43,11 +43,27 @@ beforeEach(async () => {
             supported: true,
             loggedIn: true,
             account: { email: 'a@example.test' },
-            items: [{ value: '', displayName: 'Default', description: 'Default model' }],
+            items: [
+              {
+                value: '',
+                displayName: 'Default',
+                description: 'Default model',
+              },
+            ],
             emptyMessage: '',
           },
         },
       }
+    if (path === '/api/daemon/codebuddy/authStart')
+      return {
+        body: {
+          attemptId: '22222222-2222-4222-8222-222222222222',
+          authUrl: 'https://auth.example.test/login',
+          expiresAt: Date.now() + 300_000,
+        },
+      }
+    if (path === '/api/daemon/codebuddy/authStatus') return { body: { status: 'pending' } }
+    if (path === '/api/daemon/codebuddy/authCancel') return { body: { cancelled: true } }
     if (path === '/api/daemon/runtime/install') return { body: { installing: true } }
     if (path === '/api/daemon/usage/ccusageInstall') return { body: { installing: true } }
     if (path === '/api/daemon/usage/ccusageStatus')
@@ -110,13 +126,20 @@ beforeEach(async () => {
           },
         },
       }
-    return { status: 404, body: { code: 'MethodNotFound', message: 'missing' } }
+    return {
+      status: 404,
+      body: { code: 'MethodNotFound', message: 'missing' },
+    }
   }
   daemon = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const chunk of req) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}')
-    calls.push({ path: req.url ?? '', body, requestId: req.headers['x-request-id'] as string })
+    calls.push({
+      path: req.url ?? '',
+      body,
+      requestId: req.headers['x-request-id'] as string,
+    })
     const result = daemonHandler(req.url ?? '', body)
     res.writeHead(result.status ?? 200, { 'content-type': 'application/json' })
     res.end(JSON.stringify(result.body))
@@ -197,6 +220,31 @@ it('validates canonical relations then routes transient calls with exact bodies 
       { runtimeType: 'claude' },
     ],
     [
+      'codebuddy/authStart',
+      {
+        computerId: 1,
+        attemptId: '22222222-2222-4222-8222-222222222222',
+        environment: 'internal',
+      },
+      '/api/daemon/codebuddy/authStart',
+      {
+        attemptId: '22222222-2222-4222-8222-222222222222',
+        environment: 'internal',
+      },
+    ],
+    [
+      'codebuddy/authStatus',
+      { computerId: 1, attemptId: '22222222-2222-4222-8222-222222222222' },
+      '/api/daemon/codebuddy/authStatus',
+      { attemptId: '22222222-2222-4222-8222-222222222222' },
+    ],
+    [
+      'codebuddy/authCancel',
+      { computerId: 1, attemptId: '22222222-2222-4222-8222-222222222222' },
+      '/api/daemon/codebuddy/authCancel',
+      { attemptId: '22222222-2222-4222-8222-222222222222' },
+    ],
+    [
       'computer/runtimeInstall',
       { computerId: 1, runtimeType: 'claude' },
       '/api/daemon/runtime/install',
@@ -218,7 +266,11 @@ it('validates canonical relations then routes transient calls with exact bodies 
   for (const [method, params, path, body] of cases) {
     const result = await rpc(method, params)
     expect(result.response.status, method).toBe(200)
-    expect(calls.at(-1), method).toMatchObject({ path, body, requestId: 'request-1' })
+    expect(calls.at(-1), method).toMatchObject({
+      path,
+      body,
+      requestId: 'request-1',
+    })
   }
   expect(await snapshotDatabase()).toStrictEqual(before)
 })
@@ -267,6 +319,53 @@ it('strips unknown session input while rejecting missing relations and offline c
   ])
 })
 
+it('accepts only the two product login sites and routes by the selected computer', async () => {
+  calls.length = 0
+  const international = await rpc('codebuddy/authStart', {
+    computerId: 1,
+    attemptId: '22222222-2222-4222-8222-222222222222',
+    environment: 'external',
+  })
+  expect(international.response.status).toBe(200)
+  expect(calls).toEqual([
+    expect.objectContaining({
+      path: '/api/daemon/codebuddy/authStart',
+      body: {
+        attemptId: '22222222-2222-4222-8222-222222222222',
+        environment: 'external',
+      },
+    }),
+  ])
+
+  calls.length = 0
+  for (const params of [
+    {
+      computerId: 1,
+      attemptId: '22222222-2222-4222-8222-222222222222',
+      environment: 'enterprise',
+    },
+    {
+      computerId: 1,
+      attemptId: '22222222-2222-4222-8222-222222222222',
+      environment: 'internal',
+      endpoint: 'https://custom.example.test',
+    },
+  ]) {
+    const invalid = await rpc('codebuddy/authStart', params)
+    expect(invalid.response.status).toBe(400)
+    expect(invalid.body.code).toBe('InvalidParams')
+  }
+  expect(calls).toEqual([])
+
+  const offline = await rpc('codebuddy/authStart', {
+    computerId: 2,
+    attemptId: '22222222-2222-4222-8222-222222222222',
+    environment: 'internal',
+  })
+  expect(offline.body.code).toBe('ComputerOffline')
+  expect(calls).toEqual([])
+})
+
 it('returns exact active Session status and rejects caller-selected Computer routing', async () => {
   const active = await rpc('session/status', { sessionId: 1 })
   expect(active.response.status).toBe(200)
@@ -298,7 +397,14 @@ it('returns exact active Session status and rejects caller-selected Computer rou
 it('returns inactive status without workdir and exposes central routing failures', async () => {
   daemonHandler = () => ({
     body: {
-      sessions: [{ sessionId: 1, runtimePresent: false, lastStatus: 'ended', checkpoint: null }],
+      sessions: [
+        {
+          sessionId: 1,
+          runtimePresent: false,
+          lastStatus: 'ended',
+          checkpoint: null,
+        },
+      ],
     },
   })
   expect((await rpc('session/status', { sessionId: 1 })).body).toEqual({
@@ -322,7 +428,9 @@ it('maps a Session status Daemon timeout without retrying', async () => {
     const until = Date.now() + 600
     while (Date.now() < until) {}
     return {
-      body: { sessions: [{ sessionId: 1, runtimePresent: false, lastStatus: 'ended' }] },
+      body: {
+        sessions: [{ sessionId: 1, runtimePresent: false, lastStatus: 'ended' }],
+      },
     }
   }
   const result = await rpc('session/status', { sessionId: 1 })
@@ -335,7 +443,14 @@ it('rejects Session status responses that do not identify one valid target runti
   for (const body of [
     { sessions: [] },
     {
-      sessions: [{ sessionId: 2, runtimePresent: true, lastStatus: 'idle', workdir: '/wrong' }],
+      sessions: [
+        {
+          sessionId: 2,
+          runtimePresent: true,
+          lastStatus: 'idle',
+          workdir: '/wrong',
+        },
+      ],
     },
     { sessions: [{ sessionId: 1, runtimePresent: true, lastStatus: 'idle' }] },
   ]) {
@@ -348,7 +463,10 @@ it('rejects Session status responses that do not identify one valid target runti
 
 it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without retry', async () => {
   daemonHandler = () => ({ body: { supported: true, unexpected: true } })
-  const malformed = await rpc('agent/modelOptions', { computerId: 1, runtimeType: 'claude' })
+  const malformed = await rpc('agent/modelOptions', {
+    computerId: 1,
+    runtimeType: 'claude',
+  })
   expect(malformed.response.status).toBe(502)
   expect(malformed.body.code).toBe('InvalidDaemonResponse')
   expect(calls).toHaveLength(1)
@@ -370,7 +488,10 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
       },
     }
   }
-  const timeout = await rpc('agent/modelOptions', { computerId: 1, runtimeType: 'claude' })
+  const timeout = await rpc('agent/modelOptions', {
+    computerId: 1,
+    runtimeType: 'claude',
+  })
   expect(timeout.response.status).toBe(504)
   expect(timeout.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(2)
@@ -430,7 +551,10 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
           heavyWorkloads: [],
         },
       }
-    return { status: 404, body: { code: 'MethodNotFound', message: 'missing' } }
+    return {
+      status: 404,
+      body: { code: 'MethodNotFound', message: 'missing' },
+    }
   }
 
   const runtimeInfo = await rpc('computer/runtimeInfo', { computerId: 1 })

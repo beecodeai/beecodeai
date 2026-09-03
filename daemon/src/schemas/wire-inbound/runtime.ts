@@ -16,4 +16,12 @@ export const RuntimeInstallParamsSchema = z
     runtimeType: z.enum(RUNTIME_TYPES),
   })
   .strict()
+export const CodeBuddyAuthStartParamsSchema = z
+  .object({
+    attemptId: z.string().uuid(),
+    environment: z.enum(['internal', 'external']),
+  })
+  .strict()
+export const CodeBuddyAuthStatusParamsSchema = z.object({ attemptId: z.string().uuid() }).strict()
+export const CodeBuddyAuthCancelParamsSchema = CodeBuddyAuthStatusParamsSchema
 export type AgentModelOptionsParams = z.infer<typeof AgentModelOptionsParamsSchema>

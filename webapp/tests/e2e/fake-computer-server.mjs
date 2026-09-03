@@ -67,6 +67,7 @@ let searchRebuildFailed = false
 let sessionVisuals = false
 let pinnedVisualTaskIds = new Set([81, 82, 85])
 let gooseMessages = false
+let codeBuddyAuthenticated = false
 let taskEventVersion = 1
 const requests = []
 let wsConnections = 0
@@ -111,6 +112,19 @@ const runtimeInfo = {
       installable: true,
       installing: false,
       version: 'test',
+    },
+    {
+      type: 'codebuddy',
+      name: 'CodeBuddy',
+      supportsBuiltinModels: true,
+      included: false,
+      execution: 'externalProduct',
+      deliveryLevel: 'bestEffort',
+      registered: true,
+      availability: 'available',
+      installable: true,
+      installing: false,
+      version: '2.143.0',
     },
   ],
 }
@@ -492,6 +506,7 @@ const server = http
       sessionVisuals = false
       pinnedVisualTaskIds = new Set([81, 82, 85])
       gooseMessages = false
+      codeBuddyAuthenticated = false
       taskEventVersion = 1
       requests.length = 0
       wsConnections = 0
@@ -1380,6 +1395,28 @@ const server = http
       if (offline || (ownership && params.computerId === 2)) {
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       }
+      if (params.runtimeType === 'codebuddy') {
+        return send(res, 200, {
+          modelApis: ['openai.chat'],
+          reasoningEfforts: [null],
+          builtinModels: {
+            supported: true,
+            loggedIn: codeBuddyAuthenticated,
+            account: null,
+            items: codeBuddyAuthenticated
+              ? [
+                  {
+                    value: 'hy4-preview',
+                    displayName: 'CodeBuddy Auto',
+                    description: '自动选择模型',
+                  },
+                  { value: 'glm-5.3', displayName: 'GLM 5.3', description: '' },
+                ]
+              : [],
+            emptyMessage: codeBuddyAuthenticated ? '' : '请登录 CodeBuddy',
+          },
+        })
+      }
       return send(res, 200, {
         modelApis: ['anthropic.messages'],
         reasoningEfforts: [null, 'high'],
@@ -1393,6 +1430,22 @@ const server = http
           emptyMessage: '',
         },
       })
+    }
+    if (req.url === '/api/codebuddy/authStart') {
+      return send(res, 200, {
+        attemptId: params.attemptId,
+        authUrl: `http://${req.headers.host}/__test/codebuddy-login`,
+        expiresAt: Date.now() + 300_000,
+      })
+    }
+    if (req.url === '/api/codebuddy/authStatus') {
+      codeBuddyAuthenticated = true
+      return send(res, 200, { status: 'succeeded' })
+    }
+    if (req.url === '/api/codebuddy/authCancel') return send(res, 200, { cancelled: true })
+    if (requestUrl.pathname === '/__test/codebuddy-login') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      return res.end('<!doctype html><title>CodeBuddy Login</title><p>Login complete</p>')
     }
     return send(res, 500, {
       code: 'UnexpectedRoute',

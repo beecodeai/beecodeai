@@ -18,6 +18,9 @@ import {
   agentModelOptionsResponse,
   agentSelfTestResponse,
   ccusageStatusResponse,
+  codeBuddyAuthCancelResponse,
+  codeBuddyAuthStartResponse,
+  codeBuddyAuthStatusResponse,
   contextUsageResponse,
   gitStatusResponse,
   interruptResponse,
@@ -33,7 +36,9 @@ type Target = { endpoint: string; computerId: number; instanceId?: string }
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
   if (!row.daemonEndpoint)
-    throw new RpcError('ComputerOffline', 'Computer is offline', { computerId: computerId })
+    throw new RpcError('ComputerOffline', 'Computer is offline', {
+      computerId: computerId,
+    })
   return {
     endpoint: String(row.daemonEndpoint),
     computerId,
@@ -52,9 +57,13 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
     .where(eq(sessions.id, sessionId))
   if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
   if (row.deletedAt !== null)
-    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: row.computerId })
+    throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+      computerId: row.computerId,
+    })
   if (!row.daemonEndpoint)
-    throw new RpcError('ComputerOffline', 'Computer is offline', { computerId: row.computerId })
+    throw new RpcError('ComputerOffline', 'Computer is offline', {
+      computerId: row.computerId,
+    })
   return { endpoint: row.daemonEndpoint, computerId: row.computerId }
 }
 
@@ -64,6 +73,7 @@ async function call<T>(
   action: string,
   body: unknown,
   schema: z.ZodType<T>,
+  timeoutMs?: number,
 ) {
   try {
     return await ctx.deps.daemonClient.transient(
@@ -72,6 +82,8 @@ async function call<T>(
       body,
       schema,
       ctx.requestId,
+      undefined,
+      timeoutMs,
     )
   } catch (error) {
     rethrowDaemonError(error)
@@ -203,6 +215,46 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
     agentModelOptionsResponse,
   )
 }
+const codeBuddyAuthStart: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z
+      .object({
+        computerId: IdSchema,
+        attemptId: z.string().uuid(),
+        environment: z.enum(['internal', 'external']),
+      })
+      .strict(),
+    raw,
+  )
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'codebuddy/authStart',
+    { attemptId: p.attemptId, environment: p.environment },
+    codeBuddyAuthStartResponse,
+    20_000,
+  )
+}
+const codeBuddyAuthStatus: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }).strict(), raw)
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'codebuddy/authStatus',
+    { attemptId: p.attemptId },
+    codeBuddyAuthStatusResponse,
+  )
+}
+const codeBuddyAuthCancel: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }).strict(), raw)
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'codebuddy/authCancel',
+    { attemptId: p.attemptId },
+    codeBuddyAuthCancelResponse,
+  )
+}
 const usage: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -322,6 +374,9 @@ export function registerTransientRoutes(register: Register) {
     'session/gitStatus': sessionRoute('session/gitStatus', gitStatusResponse),
     'session/contextUsage': sessionRoute('session/contextUsage', contextUsageResponse),
     'agent/modelOptions': agentModelOptions,
+    'codebuddy/authStart': codeBuddyAuthStart,
+    'codebuddy/authStatus': codeBuddyAuthStatus,
+    'codebuddy/authCancel': codeBuddyAuthCancel,
     'usage/generate': usage,
     'usage/ccusageStatus': ccusageStatus,
     'usage/ccusageInstall': ccusageInstall,

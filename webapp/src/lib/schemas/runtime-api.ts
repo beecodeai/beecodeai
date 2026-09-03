@@ -4,7 +4,7 @@
 
 /** 单个内置模型条目 */
 export interface RuntimeModelInfo {
-  /** 模型标识（value），空字符串表示默认模型 */
+  /** Runtime 官方模型标识 */
   value: string
   /** 显示名称 */
   displayName: string
@@ -20,10 +20,24 @@ export interface BuiltinModels {
   loggedIn: boolean
   /** 登录账号信息 */
   account: { email?: string; organization?: string } | null
-  /** 可用模型列表，第一项为默认模型（value=""） */
+  /** 当前登录账号可用的官方模型列表 */
   items: RuntimeModelInfo[]
   /** 空态提示文案（supported=false / 未登录 / 获取失败时由后端填充） */
   emptyMessage: string
+}
+
+export type CodeBuddyAuthEnvironment = 'internal' | 'external'
+export type CodeBuddyAuthStatus = 'pending' | 'succeeded' | 'failed' | 'expired'
+
+export interface CodeBuddyAuthStartResult {
+  attemptId: string
+  authUrl: string
+  expiresAt: number
+}
+
+export interface CodeBuddyAuthStatusResult {
+  status: CodeBuddyAuthStatus
+  error?: string
 }
 
 export interface AgentModelOptions {

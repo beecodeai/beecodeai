@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   unregister: vi.fn(),
   spawn: vi.fn(() => ({ pid: 12345, kill: vi.fn(() => true) })),
-  resolveExternalProduct: vi.fn(),
+  resolveCodeBuddyIdentity: vi.fn(),
   loginEnvironment: {
     PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
   },
@@ -17,8 +17,8 @@ vi.mock('node:child_process', async (importOriginal) => ({
   spawn: mocks.spawn,
 }))
 vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
-vi.mock('../../../src/runtime/external-product', () => ({
-  resolveExternalProduct: mocks.resolveExternalProduct,
+vi.mock('../../../src/runtime/codebuddy/context', () => ({
+  resolveCodeBuddyIdentity: mocks.resolveCodeBuddyIdentity,
 }))
 vi.mock('../../../src/services/login-shell', () => ({
   getAgentWorkdirLoginEnvironment: vi.fn(async () => mocks.loginEnvironment),
@@ -88,9 +88,17 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
     process.env.BEECODEAI_SELF_EXECUTABLE = process.execPath
     setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
     mocks.request.mockResolvedValue(null)
-    mocks.resolveExternalProduct.mockResolvedValue({
+    mocks.resolveCodeBuddyIdentity.mockResolvedValue({
       executable: '/managed/bin/codebuddy',
-      version: '2.137.1',
+      environment: {
+        PATH: '/computer/bin',
+        HOME: '/computer/home',
+        CODEBUDDY_CONFIG_DIR: '/computer/codebuddy',
+      },
+      identityEnvironment: {
+        HOME: '/computer/home',
+        CODEBUDDY_CONFIG_DIR: '/computer/codebuddy',
+      },
     })
   })
 
@@ -138,6 +146,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       const startConfig = (mocks.supervisorOptions as { startConfig: unknown }).startConfig as {
         runtimeEnv?: Record<string, string>
         runtimeExecutable?: string
+        codebuddyIdentityEnv?: Record<string, string>
         providerEnv: Record<string, string>
       }
       expect(startConfig.providerEnv).toEqual({
@@ -147,12 +156,11 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       })
       expect(startConfig.runtimeEnv).toBeUndefined()
       expect(startConfig.runtimeExecutable).toBe('/managed/bin/codebuddy')
-      expect(mocks.resolveExternalProduct).toHaveBeenCalledWith('codebuddy', {
-        cwd: '/workspace/a',
-        resolvedEnv: expect.objectContaining({
-          PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-        }),
+      expect(startConfig.codebuddyIdentityEnv).toEqual({
+        HOME: '/computer/home',
+        CODEBUDDY_CONFIG_DIR: '/computer/codebuddy',
       })
+      expect(mocks.resolveCodeBuddyIdentity).toHaveBeenCalledWith()
 
       const supervisorOptions = mocks.supervisorOptions as { spawn(): unknown }
       supervisorOptions.spawn()
@@ -179,9 +187,6 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       expect(spawnOptions.env.PATH).toBe(
         '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
       )
-      expect(mocks.resolveExternalProduct.mock.calls[0]?.[1]?.resolvedEnv).toBe(
-        mocks.loginEnvironment,
-      )
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_AGENT_ID')
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_TASK_ID')
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_ENV')
@@ -201,8 +206,8 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
     }
   })
 
-  it('fails before spawning a Worker when CodeBuddy is absent from the AgentWorkdir', async () => {
-    mocks.resolveExternalProduct.mockResolvedValue(undefined)
+  it('fails before spawning a Worker when CodeBuddy is absent from the computer identity', async () => {
+    mocks.resolveCodeBuddyIdentity.mockResolvedValue(undefined)
 
     await expect(
       createRuntimeWorkerSession({

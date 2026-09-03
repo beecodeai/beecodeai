@@ -83,3 +83,56 @@ test('Agent Runtime models stay scoped to the selected Computer', async ({ page 
       .map((request) => request.body),
   ).toEqual([{ computerId: 1, runtimeType: 'claude' }])
 })
+
+test('CodeBuddy login offers two sites and refreshes official model IDs', async ({ page }) => {
+  const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
+  await page.request.post(`${serverUrl}/__test/reset`)
+  await page.request.post(`${serverUrl}/__test/ownership`)
+
+  await page.goto('/agents')
+  await page.getByRole('button', { name: '创建 Agent' }).click()
+  await page.getByRole('button', { name: '选择 Computer' }).click()
+  await page.getByRole('button', { name: 'Alpha' }).click()
+  await page.getByRole('button', { name: '选择 Runtime' }).click()
+  await page.getByText('CodeBuddy', { exact: true }).click()
+  await page.getByRole('button', { name: '选择模型' }).click()
+  await page.getByRole('button', { name: '内置模型' }).click()
+  await page.getByRole('button', { name: '登录/切换 CodeBuddy' }).click()
+
+  await expect(page.getByText('国内站', { exact: true })).toBeVisible()
+  await expect(page.getByText('国际站', { exact: true })).toBeVisible()
+  await expect(page.getByText(/企业|iOA|自托管/)).toHaveCount(0)
+
+  const popupPromise = page.waitForEvent('popup')
+  await page.getByText('国内站', { exact: true }).click()
+  const popup = await popupPromise
+  await popup.close()
+
+  await expect(page.getByText('CodeBuddy Auto', { exact: true })).toBeVisible()
+  await expect(page.getByText('hy4-preview · 自动选择模型', { exact: true })).toBeVisible()
+  await expect(page.getByText('GLM 5.3', { exact: true })).toBeVisible()
+  await expect(page.getByText('glm-5.3', { exact: true })).toBeVisible()
+  await expect(page.getByText('默认模型', { exact: true })).toHaveCount(0)
+
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '选择模型' }).click()
+
+  const recorded = (await (
+    await page.request.get(`${serverUrl}/__test/requests`)
+  ).json()) as Array<{ path: string; body: Record<string, unknown> }>
+  expect(recorded.find((request) => request.path === '/api/codebuddy/authStart')?.body).toEqual({
+    computerId: 1,
+    attemptId: expect.any(String),
+    environment: 'internal',
+  })
+  expect(
+    recorded
+      .filter((request) => request.path === '/api/agent/modelOptions')
+      .map((request) => request.body),
+  ).toEqual([
+    { computerId: 1, runtimeType: 'codebuddy' },
+    { computerId: 1, runtimeType: 'codebuddy' },
+    { computerId: 1, runtimeType: 'codebuddy' },
+    { computerId: 1, runtimeType: 'codebuddy' },
+  ])
+})
