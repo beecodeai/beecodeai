@@ -122,7 +122,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 
 ### 五个阶段怎么做
 
-- **discussing**：调查事实、讨论方向、确认方案。讨论从业务需求和产品逻辑开始，最后才是实施技术细节；方向明确后，Executor 整理提案（文档附件交付，每轮讨论都交付），Reviewer 审查；Boss 执行 `approve-proposal` 后进入 developing。
+- **discussing**：调查事实、讨论方向、确认方案。讨论从业务需求和产品逻辑开始，最后才是实施技术细节；方向明确后，Executor 整理提案，Reviewer 审查；Boss 执行 `approve-proposal` 后进入 developing。
 - **developing**：Executor 按批准的提案实施，完成实施和自查后执行 `request-review`。
 - **reviewing**：Reviewer 对照提案审查交付的内容。发现必须修复的问题执行 `request-changes`；确认通过后执行 `approve-for-acceptance`。审查结论评论附 PR/MR Markdown 链接。
 - **acceptance**：Boss 验收交付的成果。收到 Boss 的普通评论后，Executor 处理并复核，Reviewer 再次执行 `approve-for-acceptance`；发现问题时由 Boss 或 Reviewer 执行 `reject` 返回 developing；Boss 执行 `accept` 后进入 done。
