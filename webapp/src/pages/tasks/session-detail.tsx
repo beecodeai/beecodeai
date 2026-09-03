@@ -15,8 +15,6 @@ import { SessionDetailHeader } from '@/components/tasks/session-detail-header'
 import { useAgentStore } from '@/services/agent-store'
 import { getKnownComputerReachability } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
-import { cleanModelName } from '@/services/provider-manager'
-import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { deriveSessionPresentation } from '@/services/session-presentation'
 import { useSessionStore } from '@/services/session-store'
@@ -65,7 +63,6 @@ export function SessionDetail() {
   )
   const agents = useAgentStore((s) => s.agents)
   const fetchAgents = useAgentStore((s) => s.fetchAgents)
-  const providers = useProviderStore((s) => s.providers)
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
 
@@ -93,13 +90,13 @@ export function SessionDetail() {
   const {
     gitInfo,
     gitStatusMessage,
-    contextUsage,
-    contextUsageMessage,
+    runtimeInfo,
+    runtimeInfoMessage,
     workdirFact,
     resourceFact,
     retryWorkdir,
     retryResource,
-  } = useSessionDetailFacts(sessionId, session)
+  } = useSessionDetailFacts(sessionId, session, showSessionInfo)
   const lifecycle = useSessionLifecycleActions(sessionId, session?.computerId)
 
   // ─── 初始化 ───────────────────────────────────────────────────────
@@ -156,10 +153,13 @@ export function SessionDetail() {
     reachability,
   })
   const agentConfig = session?.agentId ? agents.find((a) => a.id === session.agentId) : undefined
-  const model =
-    agentConfig?.providerId !== null && agentConfig !== undefined && providers.length > 0
-      ? (cleanModelName(agentConfig.modelId ?? undefined) ?? '默认')
-      : undefined
+  const contextUsage =
+    runtimeInfo?.context.status === 'available'
+      ? {
+          used: runtimeInfo.context.value.tokensUsed,
+          total: runtimeInfo.context.value.contextWindow,
+        }
+      : null
 
   return (
     <PageLayout className="bg-muted/30">
@@ -235,11 +235,8 @@ export function SessionDetail() {
         repoName={repoName}
         agentId={session?.agentId}
         agentName={agentConfig?.name}
-        taskStatus={task?.status}
         desiredState={session?.desiredState}
-        desiredReason={session?.desiredReason}
         lastStatus={session?.lastStatus}
-        lastStatusAt={session?.lastStatusAt}
         computerName={
           session?.computerId
             ? computers.find((computer) => computer.id === session.computerId)?.name
@@ -247,13 +244,12 @@ export function SessionDetail() {
         }
         computerId={session?.computerId}
         reachability={reachability}
-        model={model}
+        runtimeInfo={runtimeInfo}
+        runtimeInfoMessage={runtimeInfoMessage}
         workdirFact={workdirFact}
         resourceFact={resourceFact}
         onRetryWorkdir={retryWorkdir}
         onRetryResource={retryResource}
-        contextUsage={contextUsage}
-        contextUsageMessage={contextUsageMessage}
         gitInfo={gitInfo}
         gitStatusMessage={gitStatusMessage}
       />

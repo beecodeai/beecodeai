@@ -1447,7 +1447,6 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         maxTokens: 258400,
         rawMaxTokens: 258400,
         percentage: (92559 / 258400) * 100,
-        model: 'gpt-5-codex',
         source: 'codex.thread/tokenUsage/updated',
       },
     })

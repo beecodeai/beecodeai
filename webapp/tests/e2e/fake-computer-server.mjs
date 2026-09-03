@@ -1285,7 +1285,9 @@ const server = http
       return send(res, 503, { code: 'OutcomeUnknown', message: 'unknown' })
     if (
       (taskSession || sessionVisuals) &&
-      (req.url === '/api/session/gitStatus' || req.url === '/api/session/contextUsage')
+      (req.url === '/api/session/gitStatus' ||
+        req.url === '/api/session/contextUsage' ||
+        req.url === '/api/session/runtimeInfo')
     )
       return send(
         res,
@@ -1299,13 +1301,57 @@ const server = http
                 changes: [],
               }
             : { status: 'not_git' }
-          : sessionVisuals
-            ? {
-                status: 'available',
-                runtime: 'claude',
-                usage: { totalTokens: 32000, maxTokens: 200000, percentage: 16 },
-              }
-            : { status: 'unavailable', runtime: 'claude', reason: 'not_running' },
+          : req.url.endsWith('runtimeInfo')
+            ? sessionVisuals
+              ? {
+                  runtime: 'claude',
+                  context: {
+                    status: 'available',
+                    value: {
+                      contextWindow: 200000,
+                      tokensUsed: 32000,
+                      tokensLeft: 168000,
+                      usagePercent: 16,
+                    },
+                    source: 'claude.sdk.getContextUsage',
+                    observedAt: Date.now(),
+                  },
+                  model: {
+                    status: 'available',
+                    value: 'claude-opus-4-1',
+                    source: 'claude.sdk.getContextUsage',
+                    observedAt: Date.now(),
+                  },
+                  reasoningEffort: {
+                    status: 'unavailable',
+                    reason: 'no_data',
+                    message: '暂无',
+                  },
+                }
+              : {
+                  runtime: 'claude',
+                  context: { status: 'unavailable', reason: 'no_data', message: '暂无' },
+                  model: { status: 'unavailable', reason: 'no_data', message: '暂无' },
+                  reasoningEffort: { status: 'unavailable', reason: 'no_data', message: '暂无' },
+                }
+            : sessionVisuals
+              ? {
+                  status: 'available',
+                  runtime: 'claude',
+                  level: 'full',
+                  usage: {
+                    contextWindow: 200000,
+                    tokensUsed: 32000,
+                    tokensLeft: 168000,
+                    usagePercent: 16,
+                  },
+                }
+              : {
+                  status: 'unavailable',
+                  runtime: 'claude',
+                  reason: 'no_data',
+                  message: '暂无',
+                },
       )
     if (req.url === '/api/modelProvider/list') return send(res, 200, { items: [] })
     if (req.url === '/api/credential/list') return send(res, 200, { items: [] })

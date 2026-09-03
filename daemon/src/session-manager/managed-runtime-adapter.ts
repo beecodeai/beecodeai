@@ -199,6 +199,7 @@ export async function openManagedRuntime(
 
   return {
     workdir: options.workdir,
+    runtimeType: options.materialization.context.agent.runtimeType,
     status: () => {
       const status = registry.get(sessionId)?.status
       if (status === 'turn-running') return 'turn_running'
@@ -220,6 +221,13 @@ export async function openManagedRuntime(
           message: 'Runtime does not support context usage',
         }
       return entry.session.getContextUsage()
+    },
+    getRuntimeInfo: async () => {
+      const entry = registry.get(sessionId)
+      if (!entry) throw new Error(`managed Runtime ${sessionId} is unavailable`)
+      if (!entry.session.getRuntimeInfo)
+        throw new Error(`managed Runtime ${sessionId} does not support runtime info`)
+      return entry.session.getRuntimeInfo()
     },
     close: async (reason) => {
       try {

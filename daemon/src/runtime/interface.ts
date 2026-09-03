@@ -90,6 +90,43 @@ export type RuntimeContextUsageResult =
   | RuntimeContextUsageAvailable
   | RuntimeContextUsageUnavailable
 
+export type RuntimeFact<T> =
+  | { status: 'available'; value: T; source: string; observedAt: number }
+  | {
+      status: 'unavailable'
+      reason: 'sdk_not_supported' | 'no_data'
+      message: string
+    }
+
+export interface RuntimeContextInfo {
+  contextWindow: number
+  tokensUsed: number
+  tokensLeft: number
+  usagePercent: number
+}
+
+export interface SessionRuntimeInfo {
+  runtime: string
+  context: RuntimeFact<RuntimeContextInfo>
+  model: RuntimeFact<string>
+  reasoningEffort: RuntimeFact<string>
+}
+
+export type SessionContextUsage =
+  | {
+      status: 'available'
+      level: 'full' | 'basic'
+      usage: RuntimeContextInfo & { model?: string; source?: string }
+      runtime: string
+    }
+  | {
+      status: 'unavailable'
+      reason: 'sdk_not_supported' | 'no_data'
+      message: string
+      detail?: string
+      runtime: string
+    }
+
 // ─── RuntimeOutput ──────────────────────────────────────────────
 
 /**
@@ -150,6 +187,7 @@ export interface RuntimeSessionHandle {
   /** cgroup cleanup outcome, when this runtime is resource-scoped. */
   getCleanupOutcome?(): ScopeCleanupOutcome | undefined
   getContextUsage?(): Promise<RuntimeContextUsageResult>
+  getRuntimeInfo?(): Promise<SessionRuntimeInfo>
 }
 
 // ─── IRuntimeSession ────────────────────────────────────────────
@@ -193,10 +231,11 @@ export interface IRuntimeSession {
    * 各 Runtime 负责把 SDK 原始数据适配为统一的 RuntimeContextUsageResult：
    * - Claude/QwenCode: 返回 SDK 原生 getContextUsage() 数据，level='full'
    * - Codex: 缓存 app-server 的 thread/tokenUsage/updated，level='full'
-   * - KimiCode: 映射 getStatus()，level='basic'
+   * - KimiCode: 映射 ACP usage_update，level='basic'
    * - 其他 Runtime: 不实现此方法即可（LongLivedSession 鸭子兜底返回 unavailable）
    */
   getContextUsage?(): Promise<RuntimeContextUsageResult>
+  getRuntimeInfo?(): Promise<SessionRuntimeInfo>
 }
 
 export interface RuntimeSessionOptions {

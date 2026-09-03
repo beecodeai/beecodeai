@@ -5,6 +5,7 @@ import type {
   RuntimeInput,
   RuntimeSessionCloseContext,
   RuntimeSessionHandle,
+  SessionRuntimeInfo,
 } from '../interface'
 import type { WorkerControlPath } from './worker-http-client'
 
@@ -28,6 +29,10 @@ export class WorkerRuntimeSessionHandle implements RuntimeSessionHandle {
 
   async getContextUsage(): Promise<RuntimeContextUsageResult> {
     return (await this.request('/api/worker/contextUsage')) as RuntimeContextUsageResult
+  }
+
+  async getRuntimeInfo(): Promise<SessionRuntimeInfo> {
+    return (await this.request('/api/worker/runtimeInfo')) as SessionRuntimeInfo
   }
 
   async close(context?: RuntimeSessionCloseContext): Promise<void> {

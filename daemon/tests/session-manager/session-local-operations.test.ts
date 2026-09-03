@@ -152,6 +152,14 @@ describe('daemon Session local operations HTTP', () => {
       status: 200,
       body: { status: 'unavailable', reason: 'sdk_not_supported' },
     })
+    await expect(post(unsupported.port, 'daemon/session/runtimeInfo')).resolves.toMatchObject({
+      status: 200,
+      body: {
+        context: { status: 'unavailable', reason: 'sdk_not_supported' },
+        model: { status: 'unavailable', reason: 'sdk_not_supported' },
+        reasoningEffort: { status: 'unavailable', reason: 'sdk_not_supported' },
+      },
+    })
     const failed = await start({
       status: () => 'idle',
       close: async () => undefined,

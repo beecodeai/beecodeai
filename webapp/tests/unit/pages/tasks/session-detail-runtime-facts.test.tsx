@@ -3,6 +3,13 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  runtimeInfo: vi.fn().mockResolvedValue({
+    runtime: 'claude',
+    context: { status: 'unavailable', reason: 'no_data', message: '暂无' },
+    model: { status: 'unavailable', reason: 'no_data', message: '暂无' },
+    reasoningEffort: { status: 'unavailable', reason: 'no_data', message: '暂无' },
+  }),
+  gitStatus: vi.fn().mockResolvedValue({ status: 'not_git' }),
   refreshSessionStatus: vi.fn().mockResolvedValue(undefined),
   refreshComputerHealth: vi.fn().mockResolvedValue(undefined),
   statusBySessionId: {
@@ -89,12 +96,14 @@ vi.mock('@/components/tasks/session-detail-header', () => ({
 }))
 vi.mock('@/components/chat/session-info-sheet', () => ({
   SessionInfoSheet: (props: {
+    open: boolean
+    onClose: () => void
     workdirFact?: { status: string; value?: string }
     resourceFact?: { status: string; currentBytes?: number; processCount?: number }
     onRetryWorkdir?: () => void
     onRetryResource?: () => void
   }) => (
-    <div>
+    <div data-testid="sheet" data-open={String(props.open)}>
       <span data-testid="workdir-fact">{JSON.stringify(props.workdirFact)}</span>
       <span data-testid="resource-fact">{JSON.stringify(props.resourceFact)}</span>
       <button type="button" onClick={props.onRetryWorkdir}>
@@ -103,6 +112,11 @@ vi.mock('@/components/chat/session-info-sheet', () => ({
       <button type="button" onClick={props.onRetryResource}>
         retry resource
       </button>
+      {props.open && (
+        <button type="button" onClick={props.onClose}>
+          关闭详情
+        </button>
+      )}
     </div>
   ),
 }))
@@ -117,7 +131,9 @@ vi.mock('@/pages/tasks/use-session-subscription', () => ({
     retryLoad: vi.fn(),
   }),
 }))
-vi.mock('@/services/agent-client', () => ({ getClient: () => null }))
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({ session: { runtimeInfo: mocks.runtimeInfo, gitStatus: mocks.gitStatus } }),
+}))
 vi.mock('@/services/task-store', () => ({
   useTaskStore: (selector: (state: unknown) => unknown) =>
     selector({
@@ -145,10 +161,6 @@ vi.mock('@/services/agent-store', () => ({
   useAgentStore: (selector: (state: unknown) => unknown) =>
     selector({ agents: [], fetchAgents: vi.fn() }),
 }))
-vi.mock('@/services/provider-store', () => ({
-  useProviderStore: (selector: (state: unknown) => unknown) =>
-    selector({ providers: [], fetchProviders: vi.fn() }),
-}))
 vi.mock('@/services/computer-store', () => ({
   useComputerStore: (selector: (state: unknown) => unknown) =>
     selector({
@@ -169,7 +181,6 @@ vi.mock('@/services/session-status-store', () => ({
       refreshSessionStatus: mocks.refreshSessionStatus,
     }),
 }))
-vi.mock('@/services/provider-manager', () => ({ cleanModelName: (value?: string) => value }))
 
 import { SessionDetail } from '@/pages/tasks/session-detail'
 
@@ -206,12 +217,19 @@ function MissingSessionSubject() {
 describe('SessionDetail runtime facts', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('loads by central IDs, projects exact entries, and retries only the routed Session', async () => {
+  it('refreshes runtime facts only when opened and retries only the routed Session', async () => {
     render(<Subject />)
 
+    expect(mocks.refreshSessionStatus).not.toHaveBeenCalled()
+    expect(mocks.refreshComputerHealth).not.toHaveBeenCalled()
+    expect(mocks.runtimeInfo).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByText('打开详情'))
     await waitFor(() => {
       expect(mocks.refreshSessionStatus).toHaveBeenCalledWith(1)
       expect(mocks.refreshComputerHealth).toHaveBeenCalledWith(11)
+      expect(mocks.runtimeInfo).toHaveBeenCalledWith({ sessionId: 1 })
+      expect(mocks.gitStatus).toHaveBeenCalledWith({ sessionId: 1, computerId: 11 })
     })
     expect(screen.getByTestId('workdir-fact')).toHaveTextContent(
       JSON.stringify({ status: 'available', value: '/runtime/a ' }),
@@ -220,10 +238,21 @@ describe('SessionDetail runtime facts', () => {
       JSON.stringify({ status: 'available', currentBytes: 123, processCount: 4 }),
     )
 
+    fireEvent.click(screen.getByText('关闭详情'))
+    expect(mocks.runtimeInfo).toHaveBeenCalledTimes(1)
+    expect(mocks.gitStatus).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText('打开详情'))
+    await waitFor(() => {
+      expect(mocks.runtimeInfo).toHaveBeenCalledTimes(2)
+      expect(mocks.gitStatus).toHaveBeenCalledTimes(2)
+    })
+
     fireEvent.click(screen.getByText('Session B'))
+    expect(screen.getByTestId('sheet')).toHaveAttribute('data-open', 'true')
     await waitFor(() => {
       expect(mocks.refreshSessionStatus).toHaveBeenCalledWith(2)
       expect(mocks.refreshComputerHealth).toHaveBeenCalledWith(12)
+      expect(mocks.runtimeInfo).toHaveBeenCalledWith({ sessionId: 2 })
     })
     expect(screen.getByTestId('workdir-fact')).toHaveTextContent(
       JSON.stringify({ status: 'unavailable', reason: 'ended' }),

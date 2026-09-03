@@ -106,6 +106,34 @@ beforeEach(async () => {
           runtime: 'claude',
         },
       }
+    if (path === '/api/daemon/session/runtimeInfo')
+      return {
+        body: {
+          runtime: 'claude',
+          context: {
+            status: 'available',
+            value: {
+              contextWindow: 200000,
+              tokensUsed: 50000,
+              tokensLeft: 150000,
+              usagePercent: 25,
+            },
+            source: 'claude.sdk.getContextUsage',
+            observedAt: 1,
+          },
+          model: {
+            status: 'available',
+            value: 'claude-opus-4-1',
+            source: 'claude.sdk.getContextUsage',
+            observedAt: 1,
+          },
+          reasoningEffort: {
+            status: 'unavailable',
+            reason: 'no_data',
+            message: 'Runtime 尚未报告实际推理强度。',
+          },
+        },
+      }
     if (path === '/api/daemon/runtime/usage')
       return {
         body: {
@@ -259,6 +287,7 @@ it('validates canonical relations then routes transient calls with exact bodies 
       '/api/daemon/session/contextUsage',
       { sessionId: 1 },
     ],
+    ['session/runtimeInfo', { sessionId: 1 }, '/api/daemon/session/runtimeInfo', { sessionId: 1 }],
     ['usage/generate', { computerId: 1, days: 7 }, '/api/daemon/runtime/usage', { days: 7 }],
     ['usage/ccusageStatus', { computerId: 1 }, '/api/daemon/usage/ccusageStatus', {}],
     ['usage/ccusageInstall', { computerId: 1 }, '/api/daemon/usage/ccusageInstall', {}],

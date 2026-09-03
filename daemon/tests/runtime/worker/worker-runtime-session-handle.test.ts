@@ -22,11 +22,13 @@ describe('WorkerRuntimeSessionHandle', () => {
 
     await handle.interrupt()
     await handle.getContextUsage()
+    await handle.getRuntimeInfo()
     await handle.close()
 
     expect(request.mock.calls.map(([path]) => path)).toEqual([
       '/api/worker/interrupt',
       '/api/worker/contextUsage',
+      '/api/worker/runtimeInfo',
       '/api/worker/close',
     ])
   })

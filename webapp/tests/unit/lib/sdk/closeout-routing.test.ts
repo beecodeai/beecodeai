@@ -5,14 +5,26 @@ import { SessionModule } from '@/lib/sdk/modules/session.js'
 import { UsageModule } from '@/lib/sdk/modules/usage.js'
 
 describe('multi-Computer transient routing contracts', () => {
-  it('routes Session facts with matching Session and Computer identities', async () => {
-    const post = vi.fn().mockResolvedValue({})
+  it('routes Session facts while Server owns Session-to-Computer resolution', async () => {
+    const post = vi.fn().mockImplementation(async (method: string) =>
+      method === 'session/runtimeInfo'
+        ? {
+            runtime: 'codex',
+            context: { status: 'unavailable', reason: 'no_data', message: 'none' },
+            model: { status: 'unavailable', reason: 'no_data', message: 'none' },
+            reasoningEffort: { status: 'unavailable', reason: 'no_data', message: 'none' },
+            additiveFieldFromNewServer: true,
+          }
+        : {},
+    )
     const session = new SessionModule({ post } as never)
-    await session.gitStatus({ sessionId: 's-1', computerId: 'c-1' })
-    await session.getContextUsage({ sessionId: 's-1', computerId: 'c-1' })
+    await session.gitStatus({ sessionId: 1, computerId: 2 })
+    await session.getContextUsage({ sessionId: 1 })
+    await session.runtimeInfo({ sessionId: 1 })
     expect(post.mock.calls).toEqual([
-      ['session/gitStatus', { sessionId: 's-1', computerId: 'c-1' }],
-      ['session/contextUsage', { sessionId: 's-1', computerId: 'c-1' }],
+      ['session/gitStatus', { sessionId: 1, computerId: 2 }],
+      ['session/contextUsage', { sessionId: 1 }],
+      ['session/runtimeInfo', { sessionId: 1 }],
     ])
   })
 

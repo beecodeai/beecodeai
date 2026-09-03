@@ -30,6 +30,7 @@ export const Methods = {
     abandon: 'daemon/session/abandon',
     gitStatus: 'daemon/session/gitStatus',
     contextUsage: 'daemon/session/contextUsage',
+    runtimeInfo: 'daemon/session/runtimeInfo',
   },
   heavy: {
     start: 'daemon/heavy/start',

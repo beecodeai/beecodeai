@@ -147,6 +147,13 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
+    method: 'session/runtimeInfo',
+    validRequest: session,
+    invalidRequest: {},
+    validResponse: {},
+    invalidResponse: null,
+  },
+  {
     method: 'session/ensure',
     validRequest: { ...session, taskId: 't', agentId: 'a' },
     invalidRequest: session,

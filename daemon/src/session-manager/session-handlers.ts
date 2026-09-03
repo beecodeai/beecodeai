@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { parseInbound } from '../api-helpers'
 import type { RpcHandler } from '../rpc'
+import {
+  SessionContextUsageResponseSchema,
+  SessionRuntimeInfoResponseSchema,
+} from '../schemas/wire-outbound/sessions'
 import type { SessionManager } from './session-manager'
 
 const id = z.number().int().positive().safe()
@@ -41,6 +45,7 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
   abandon: RpcHandler
   gitStatus: RpcHandler
   contextUsage: RpcHandler
+  runtimeInfo: RpcHandler
 } {
   return {
     ensure: async (_ctx, raw) =>
@@ -73,8 +78,16 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
         parseInbound('daemon/session/gitStatus', localOperationSchema, raw).sessionId,
       ),
     contextUsage: async (_ctx, raw) =>
-      manager.contextUsage(
-        parseInbound('daemon/session/contextUsage', localOperationSchema, raw).sessionId,
+      SessionContextUsageResponseSchema.parse(
+        await manager.contextUsage(
+          parseInbound('daemon/session/contextUsage', localOperationSchema, raw).sessionId,
+        ),
+      ),
+    runtimeInfo: async (_ctx, raw) =>
+      SessionRuntimeInfoResponseSchema.parse(
+        await manager.runtimeInfo(
+          parseInbound('daemon/session/runtimeInfo', localOperationSchema, raw).sessionId,
+        ),
       ),
     eventsAvailable: async (_ctx, raw) =>
       manager.eventsAvailable(

@@ -82,6 +82,33 @@ const contextPayload = strict({
   model: z.string().optional(),
   source: z.string().optional(),
 })
+const runtimeFact = <T extends z.ZodType>(value: T) =>
+  z.discriminatedUnion('status', [
+    strict({
+      status: z.literal('available'),
+      value,
+      source: z.string(),
+      observedAt: z.number(),
+    }),
+    strict({
+      status: z.literal('unavailable'),
+      reason: z.enum(['sdk_not_supported', 'no_data']),
+      message: z.string(),
+    }),
+  ])
+export const sessionRuntimeInfoResponse = strict({
+  runtime: z.string(),
+  context: runtimeFact(
+    strict({
+      contextWindow: nonnegative,
+      tokensUsed: nonnegative,
+      usagePercent: z.number().min(0).max(100),
+      tokensLeft: nonnegative,
+    }),
+  ),
+  model: runtimeFact(z.string()),
+  reasoningEffort: runtimeFact(z.string()),
+})
 export const contextUsageResponse = z.discriminatedUnion('status', [
   strict({
     status: z.literal('available'),
