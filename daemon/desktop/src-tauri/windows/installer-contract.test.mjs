@@ -19,7 +19,8 @@ test('installer owns an explicit inbound allow rule for the daemon callback', ()
 })
 
 test('silent Setup accepts one opaque install config without opening Desktop', () => {
-  assert.match(installer, /GetOptions[^\n]+"--config "/)
+  assert.match(installer, /StrCpy \$installParameters " \$installParameters"/)
+  assert.match(installer, /GetOptions[^\n]+" --config "/)
   assert.match(installer, /-Phase configure[^\n]+-DaemonInstallConfig "\$installConfig"/)
   assert.match(installer, /IfSilent silent_launch interactive_launch/)
   assert.match(script, /'launch-silent' \{\s+Start-ScheduledTask/)

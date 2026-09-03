@@ -48,8 +48,9 @@ Function .onInit
   StrCpy $installConfig ""
   StrCpy $installConfigProvided 0
   ${GetParameters} $installParameters
+  StrCpy $installParameters " $installParameters"
   ClearErrors
-  ${GetOptions} $installParameters "--config " $installConfig
+  ${GetOptions} $installParameters " --config " $installConfig
   ${IfNot} ${Errors}
     StrCpy $installConfigProvided 1
     ${If} $installConfig == ""
