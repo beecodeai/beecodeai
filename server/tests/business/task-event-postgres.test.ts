@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { CommittedChangePublisher } from '../../src/committed-changes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
-import { repos, sessions, taskEvents, tasks } from '../../src/db/schema.js'
+import { agents, computers, repos, sessions, taskEvents, tasks } from '../../src/db/schema.js'
 import { type GlobalEvent, GlobalEventPublisher } from '../../src/global-events.js'
 import { triggerRecurringTask } from '../../src/recurring-task.js'
 import { type PublishedTaskEvent, TaskEventPublisher } from '../../src/task-event-publisher.js'
@@ -27,6 +27,17 @@ async function database() {
     name: 'Repo 1',
     repoType: 'git',
     gitUrl: 'https://example.test/r.git',
+    createdAt: 1,
+    updatedAt: 1,
+  })
+  await database.orm
+    .insert(computers)
+    .values({ id: 1, name: 'Computer 1', createdAt: 1, updatedAt: 1 })
+  await database.orm.insert(agents).values({
+    id: 1,
+    computerId: 1,
+    name: 'Agent 1',
+    runtimeType: 'claude',
     createdAt: 1,
     updatedAt: 1,
   })
