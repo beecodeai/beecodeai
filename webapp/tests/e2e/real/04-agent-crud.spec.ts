@@ -221,9 +221,9 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   })
 
   await page.getByRole('button', { name: `打开 Agent ${name}` }).click()
-  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: '删除', exact: true }).click()
   const deleteResponse = await expectMutation(page, 'agent/delete', async () => {
-    await page.getByRole('button', { name: '删除 Agent' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
   })
   expect(deleteResponse.request().postDataJSON()).toEqual({ id })
   expect(await deleteResponse.json()).toEqual({ deleted: true })

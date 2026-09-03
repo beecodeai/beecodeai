@@ -1,4 +1,4 @@
-import { Brain, Copy } from 'lucide-react'
+import { Brain, Copy, Minus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -7,9 +7,20 @@ import { AgentTestResultDrawer } from '@/components/agents/agent-test-result-dra
 import { ModelSelectField, type ModelSelectValue } from '@/components/model-selector'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { type PickerItem, PickerModal } from '@/components/picker-modal'
+import { PickerModal } from '@/components/picker-modal'
 
-import { Button, FormField, Input, Textarea } from '@/components/ui'
+import {
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  FormField,
+  Input,
+  Textarea,
+} from '@/components/ui'
 import { formatModelApi } from '@/lib/model-api-labels'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { ModelApi } from '@/lib/schemas/provider-api'
@@ -29,7 +40,7 @@ export function AgentDetail() {
   const { id: idParam } = useParams<{ id: string }>()
   const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
-  const { agents, copyAgent, updateAgent, removeAgent, fetchAgents } = useAgentStore()
+  const { agents, updateAgent, removeAgent, fetchAgents } = useAgentStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const providers = useProviderStore((state) => state.providers)
@@ -64,11 +75,8 @@ export function AgentDetail() {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
-  const [copyOpen, setCopyOpen] = useState(false)
-  const [copyName, setCopyName] = useState('')
-  const [copyComputerId, setCopyComputerId] = useState<number | null>(null)
-  const [computerPickerOpen, setComputerPickerOpen] = useState(false)
   const [memoryPoolPickerOpen, setMemoryPoolPickerOpen] = useState(false)
+  const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
 
   const [modelValue, setModelValue] = useState<ModelSelectValue>(() =>
     agent?.providerId
@@ -235,8 +243,6 @@ export function AgentDetail() {
 
   async function handleDelete() {
     if (!agent) return
-    const confirmed = window.confirm(`确定删除 Agent“${agent.name}”吗？此操作不可撤销。`)
-    if (!confirmed) return
     setDeleting(true)
     setError('')
     try {
@@ -315,7 +321,21 @@ export function AgentDetail() {
 
   return (
     <PageLayout>
-      <PageHeader title={agent.name} backButton="/agents" />
+      <PageHeader
+        title={agent.name}
+        backButton="/agents"
+        rightAction={
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label="复制 Agent"
+            onClick={() => navigate('/agents/create', { state: { copyFrom: agent } })}
+          >
+            <Copy size={16} className="mr-1" />
+            复制
+          </Button>
+        }
+      />
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
           <section
@@ -349,85 +369,101 @@ export function AgentDetail() {
             </div>
           </section>
 
-          <div className="flex items-center justify-between gap-4 px-4 py-4">
-            <div>
-              <p className="text-sm font-medium">复制 Agent</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                选择目标 Computer，并为副本填写名称
-              </p>
+          <div className="flex gap-3 px-4 py-3">
+            <label htmlFor="agent-name" className="min-w-0 flex-1">
+              <span className="mb-2 block text-xs text-muted-foreground">
+                名称<span className="ml-0.5 text-destructive">*</span>
+              </span>
+              <Input
+                id="agent-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">Agent ID {agent.id}</p>
+            </label>
+            <div className="w-32 shrink-0">
+              <label htmlFor="agent-order" className="mb-2 block text-xs text-muted-foreground">
+                排序
+              </label>
+              <span className="flex h-11 overflow-hidden rounded-[var(--radius)] border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
+                <button
+                  type="button"
+                  aria-label="排序减一"
+                  className="flex w-10 shrink-0 items-center justify-center border-r border-input text-muted-foreground active:bg-muted"
+                  onClick={() => setOrder(String((Number(order) || 0) - 1))}
+                  disabled={saving || deleting}
+                >
+                  <Minus size={16} />
+                </button>
+                <input
+                  id="agent-order"
+                  type="number"
+                  step="1"
+                  value={order}
+                  onChange={(event) => setOrder(event.target.value)}
+                  aria-label="排序"
+                  disabled={saving || deleting}
+                  className="min-w-0 flex-1 bg-transparent px-1 text-center text-base outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                />
+                <button
+                  type="button"
+                  aria-label="排序加一"
+                  className="flex w-10 shrink-0 items-center justify-center border-l border-input text-muted-foreground active:bg-muted"
+                  onClick={() => setOrder(String((Number(order) || 0) + 1))}
+                  disabled={saving || deleting}
+                >
+                  <Plus size={16} />
+                </button>
+              </span>
             </div>
-            <Button variant="outline" size="sm" onClick={() => setCopyOpen(true)}>
-              <Copy size={16} className="mr-1" />
-              复制
-            </Button>
           </div>
 
-          <FormField label="名称" required>
-            <Input value={name} onChange={(event) => setName(event.target.value)} />
-          </FormField>
-
-          <FormField label="Computer">
-            <Input
-              type="text"
-              value={getComputerLabel(agent.computerId, computers)}
-              readOnly
-              className="bg-muted/30"
-            />
-          </FormField>
-
-          <FormField label="ID">
-            <Input type="text" value={String(agent.id)} readOnly className="bg-muted/30" />
-          </FormField>
-
-          <FormField label="Runtime">
-            <Input
-              type="text"
-              value={getRuntimeLabel(agent.runtimeType, runtimeInfos)}
-              readOnly
-              className="bg-muted/30"
-            />
-            {runtimeLoading && <p className="text-xs text-muted-foreground">Runtime 信息加载中</p>}
-            {runtimeInfo?.registered === false && runtimeInfo.availability !== 'unavailable' && (
-              <p className="text-xs text-destructive">Runtime 未注册</p>
-            )}
-            {runtimeInfo?.availability === 'unavailable' && (
-              <p className="text-xs text-destructive">
-                {runtimeInfo.unavailableReason ?? 'Runtime 不可用'}
-              </p>
-            )}
-            {runtimeError && (
-              <div className="flex items-center justify-between gap-3 text-xs text-destructive">
-                <span>{runtimeError}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void fetchRuntimeInfos(agent.computerId, { force: true })}
-                >
-                  重试
-                </Button>
+          <div className="flex gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <span className="mb-2 block text-xs text-muted-foreground">Computer</span>
+              <div className="flex h-11 items-center truncate rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
+                {getComputerLabel(agent.computerId, computers)}
               </div>
-            )}
-          </FormField>
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="mb-2 block text-xs text-muted-foreground">Runtime</span>
+              <div className="flex h-11 items-center truncate rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
+                {getRuntimeLabel(agent.runtimeType, runtimeInfos)}
+              </div>
+              {runtimeLoading && (
+                <p className="mt-1 text-xs text-muted-foreground">Runtime 信息加载中</p>
+              )}
+              {runtimeInfo?.registered === false && runtimeInfo.availability !== 'unavailable' && (
+                <p className="mt-1 text-xs text-destructive">Runtime 未注册</p>
+              )}
+              {runtimeInfo?.availability === 'unavailable' && (
+                <p className="mt-1 text-xs text-destructive">
+                  {runtimeInfo.unavailableReason ?? 'Runtime 不可用'}
+                </p>
+              )}
+              {runtimeError && (
+                <div className="mt-1 flex items-center justify-between gap-2 text-xs text-destructive">
+                  <span>{runtimeError}</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void fetchRuntimeInfos(agent.computerId, { force: true })}
+                  >
+                    重试
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
 
           <FormField label="描述">
             <Textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="可选，Agent 的描述信息"
+              className="min-h-[120px]"
               autoHeight
             />
-          </FormField>
-
-          <FormField label="排序">
-            <Input
-              type="number"
-              step="1"
-              value={order}
-              onChange={(e) => setOrder(e.target.value)}
-              placeholder="留空则使用默认排序"
-              disabled={saving || deleting}
-            />
-            <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
           </FormField>
 
           <FormField label="模型">
@@ -442,73 +478,47 @@ export function AgentDetail() {
               loading={loadingBuiltinModels}
             />
           </FormField>
-          <FormField label="接口协议" required>
-            {modelValue.type === 'builtin' || availableModelApis.length <= 1 ? (
-              <div className="py-2.5 text-sm">
-                {modelValue.type === 'builtin'
-                  ? 'Runtime 内置'
-                  : availableModelApis[0]
-                    ? formatModelApi(availableModelApis[0])
-                    : '无兼容接口协议'}
-              </div>
-            ) : (
+          <div className="flex gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <span className="mb-2 block text-xs text-muted-foreground">
+                接口协议<span className="ml-0.5 text-destructive">*</span>
+              </span>
+              {modelValue.type === 'builtin' || availableModelApis.length <= 1 ? (
+                <div className="flex h-11 items-center rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
+                  {modelValue.type === 'builtin'
+                    ? 'Runtime 内置'
+                    : availableModelApis[0]
+                      ? formatModelApi(availableModelApis[0])
+                      : '无兼容接口协议'}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm"
+                  onClick={() => setModelApiPickerOpen(true)}
+                >
+                  <span className="truncate">
+                    {modelApi ? formatModelApi(modelApi) : '选择接口协议'}
+                  </span>
+                  <span aria-hidden="true">›</span>
+                </button>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="mb-2 block text-xs text-muted-foreground">推理强度</span>
               <button
                 type="button"
-                className="flex w-full items-center justify-between py-2.5 text-sm"
-                onClick={() => setModelApiPickerOpen(true)}
+                className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm disabled:opacity-50"
+                disabled={!modelOptions}
+                onClick={() => setReasoningPickerOpen(true)}
               >
-                <span>{modelApi ? formatModelApi(modelApi) : '选择接口协议'}</span>
+                <span className="truncate">{reasoningEffort ?? '默认'}</span>
                 <span aria-hidden="true">›</span>
               </button>
-            )}
-          </FormField>
-          <FormField label="推理强度">
-            <button
-              type="button"
-              className="flex w-full items-center justify-between py-2.5 text-sm"
-              disabled={!modelOptions}
-              onClick={() => setReasoningPickerOpen(true)}
-            >
-              <span>{reasoningEffort ?? '默认'}</span>
-              <span aria-hidden="true">›</span>
-            </button>
-          </FormField>
+            </div>
+          </div>
         </div>
       </div>
-
-      {copyOpen && (
-        <div className="border-t border-border p-4 space-y-3">
-          <FormField label="新 Agent 名称">
-            <Input value={copyName} onChange={(event) => setCopyName(event.target.value)} />
-          </FormField>
-          <FormField label="目标 Computer">
-            <button
-              type="button"
-              className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
-              onClick={() => setComputerPickerOpen(true)}
-            >
-              {copyComputerId !== null
-                ? getComputerLabel(copyComputerId, computers)
-                : '选择 Computer'}
-            </button>
-          </FormField>
-          <Button
-            className="w-full"
-            disabled={!copyName.trim() || copyComputerId === null}
-            onClick={async () => {
-              try {
-                const copied = await copyAgent(agent.id, copyName.trim(), copyComputerId!)
-                toast.success('Agent 已复制')
-                navigate(`/agents/${copied.id}`)
-              } catch (e) {
-                setError(e instanceof Error ? e.message : '复制失败')
-              }
-            }}
-          >
-            确认复制
-          </Button>
-        </div>
-      )}
       <PickerModal
         visible={modelApiPickerOpen}
         title="选择接口协议"
@@ -553,26 +563,6 @@ export function AgentDetail() {
         onClose={() => setMemoryPoolPickerOpen(false)}
       />
 
-      <PickerModal
-        visible={computerPickerOpen}
-        title="选择目标 Computer"
-        items={computers
-          .filter((computer) => computer.deletedAt === null)
-          .map(
-            (computer) =>
-              ({
-                id: computer.id,
-                label: computer.name,
-                subtitle: undefined,
-              }) satisfies PickerItem,
-          )}
-        selectedId={copyComputerId}
-        onSelect={(item) => {
-          if (typeof item.id === 'number') setCopyComputerId(item.id)
-        }}
-        onClose={() => setComputerPickerOpen(false)}
-      />
-
       <AgentDetailActions
         error={error}
         saving={saving}
@@ -582,8 +572,24 @@ export function AgentDetail() {
         canTest={canTest}
         onSave={handleSave}
         onTest={handleTest}
-        onDelete={handleDelete}
+        onDelete={() => setDeleteSheetOpen(true)}
       />
+
+      <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>删除「{agent.name}」</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              删除后无法恢复；历史任务、事件和 Session 仍会保留。
+            </DrawerDescription>
+          </DrawerHeader>
+          <DrawerFooter>
+            <Button variant="destructive" size="lg" onClick={handleDelete} disabled={deleting}>
+              {deleting ? '删除中…' : '删除'}
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
 
       <AgentTestResultDrawer
         open={testDrawerOpen}

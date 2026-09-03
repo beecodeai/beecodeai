@@ -1,20 +1,20 @@
-import { Loader2 } from 'lucide-react'
+import { Loader2, Minus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ModelSelectField, type ModelSelectValue } from '@/components/model-selector'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
-import { Button, FormField, Input } from '@/components/ui'
+import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { formatModelApi } from '@/lib/model-api-labels'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
 import { isSdkError } from '@/lib/sdk/errors'
 import { getClient } from '@/services/agent-client'
-import { useAgentStore } from '@/services/agent-store'
+import { type AgentConfig, useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useMemoryPoolStore } from '@/services/memory-pool-store'
 import { useProviderStore } from '@/services/provider-store'
@@ -29,6 +29,8 @@ function getRuntimeErrorMessage(cause: unknown): string {
 
 export function AgentCreate() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const copySource = (location.state as { copyFrom?: AgentConfig } | null)?.copyFrom
   const addAgent = useAgentStore((s) => s.addAgent)
   const agents = useAgentStore((s) => s.agents)
   const providers = useProviderStore((state) => state.providers)
@@ -37,14 +39,17 @@ export function AgentCreate() {
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
   const pools = useMemoryPoolStore((state) => state.pools)
   const fetchPools = useMemoryPoolStore((state) => state.fetchPools)
-  const [computerId, setComputerId] = useState<number | null>(null)
+  const [computerId, setComputerId] = useState<number | null>(copySource?.computerId ?? null)
   const [showComputerPicker, setShowComputerPicker] = useState(false)
-  const [memoryPoolId, setMemoryPoolId] = useState<number | null>(null)
+  const [memoryPoolId, setMemoryPoolId] = useState<number | null>(copySource?.memoryPoolId ?? null)
   const [showMemoryPoolPicker, setShowMemoryPoolPicker] = useState(false)
 
   const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [runtimeType, setRuntimeType] = useState('')
+  const [description, setDescription] = useState(copySource?.description ?? '')
+  const [runtimeType, setRuntimeType] = useState(copySource?.runtimeType ?? '')
+  const [order, setOrder] = useState(
+    copySource?.order === null || copySource?.order === undefined ? '' : String(copySource.order),
+  )
   const [saving, setSaving] = useState(false)
 
   const [showRuntimePicker, setShowRuntimePicker] = useState(false)
@@ -55,17 +60,28 @@ export function AgentCreate() {
   const modelRequestGeneration = useRef(0)
 
   // 模型选择值（type 决定当前选中的是内置还是自配）
-  const [modelValue, setModelValue] = useState<ModelSelectValue>({
-    type: 'provider',
-    providerId: null,
-    modelId: null,
-    builtinModel: '',
-  })
+  const [modelValue, setModelValue] = useState<ModelSelectValue>(() =>
+    copySource?.providerId
+      ? {
+          type: 'provider',
+          providerId: copySource.providerId,
+          modelId: copySource.modelId,
+          builtinModel: '',
+        }
+      : {
+          type: 'builtin',
+          providerId: null,
+          modelId: null,
+          builtinModel: copySource?.builtinModel ?? '',
+        },
+  )
 
   const [modelOptions, setModelOptions] = useState<AgentModelOptions | null>(null)
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
-  const [modelApi, setModelApi] = useState<ModelApi | null>(null)
-  const [reasoningEffort, setReasoningEffort] = useState<string | null>(null)
+  const [modelApi, setModelApi] = useState<ModelApi | null>(copySource?.modelApi ?? null)
+  const [reasoningEffort, setReasoningEffort] = useState<string | null>(
+    copySource?.reasoningEffort ?? null,
+  )
   const [showModelApiPicker, setShowModelApiPicker] = useState(false)
   const [showReasoningPicker, setShowReasoningPicker] = useState(false)
 
@@ -74,60 +90,85 @@ export function AgentCreate() {
     if (pools.length === 0) void fetchPools()
   }, [computers.length, fetchComputers, fetchPools, pools.length])
 
-  const fetchRuntimeInfo = useCallback(async (targetComputerId: number) => {
-    const generation = ++runtimeRequestGeneration.current
-    ++modelRequestGeneration.current
-    setRuntimeInfos([])
-    setRuntimeType('')
-    setRuntimeError('')
-    setModelOptions(null)
-    setModelApi(null)
-    setReasoningEffort(null)
-    setLoadingBuiltinModels(false)
-    setModelValue((current) =>
-      current.type === 'builtin'
-        ? { type: 'provider', providerId: null, modelId: null, builtinModel: '' }
-        : current,
-    )
-    setLoadingRuntimes(true)
-    try {
-      const client = getClient()
-      if (!client) throw new Error('未连接 Server')
-      const info = await client.computer.runtimeInfo({ computerId: targetComputerId })
-      if (generation !== runtimeRequestGeneration.current) return
-      setRuntimeInfos(
-        info.items.filter((runtime) => runtime.registered && runtime.availability === 'available'),
-      )
-    } catch (cause) {
-      if (generation !== runtimeRequestGeneration.current) return
-      setRuntimeError(getRuntimeErrorMessage(cause))
-    } finally {
-      if (generation === runtimeRequestGeneration.current) setLoadingRuntimes(false)
-    }
-  }, [])
+  const fetchRuntimeInfo = useCallback(
+    async (targetComputerId: number, preserveSelection = false): Promise<RuntimeInfo[] | null> => {
+      const generation = ++runtimeRequestGeneration.current
+      ++modelRequestGeneration.current
+      setRuntimeInfos([])
+      setRuntimeError('')
+      setModelOptions(null)
+      setLoadingBuiltinModels(false)
+      if (!preserveSelection) {
+        setRuntimeType('')
+        setModelApi(null)
+        setReasoningEffort(null)
+        setModelValue((current) =>
+          current.type === 'builtin'
+            ? { type: 'provider', providerId: null, modelId: null, builtinModel: '' }
+            : current,
+        )
+      }
+      setLoadingRuntimes(true)
+      try {
+        const client = getClient()
+        if (!client) throw new Error('未连接 Server')
+        const info = await client.computer.runtimeInfo({ computerId: targetComputerId })
+        if (generation !== runtimeRequestGeneration.current) return null
+        const available = info.items.filter(
+          (runtime) => runtime.registered && runtime.availability === 'available',
+        )
+        setRuntimeInfos(available)
+        return available
+      } catch (cause) {
+        if (generation !== runtimeRequestGeneration.current) return null
+        setRuntimeError(getRuntimeErrorMessage(cause))
+        return null
+      } finally {
+        if (generation === runtimeRequestGeneration.current) setLoadingRuntimes(false)
+      }
+    },
+    [],
+  )
 
-  const fetchBuiltinModels = useCallback(async (targetComputerId: number, rt: string) => {
-    const generation = ++modelRequestGeneration.current
-    setModelOptions(null)
-    setRuntimeError('')
-    setLoadingBuiltinModels(true)
-    try {
-      const client = getClient()
-      if (!client) throw new Error('未连接 Server')
-      const info = await client.agent.modelOptions({
-        computerId: targetComputerId,
-        runtimeType: rt,
-      })
-      if (generation !== modelRequestGeneration.current) return
-      setModelOptions(info)
-      setReasoningEffort(info.reasoningEfforts[0] ?? null)
-    } catch (cause) {
-      if (generation !== modelRequestGeneration.current) return
-      setRuntimeError(getRuntimeErrorMessage(cause))
-    } finally {
-      if (generation === modelRequestGeneration.current) setLoadingBuiltinModels(false)
-    }
-  }, [])
+  const fetchBuiltinModels = useCallback(
+    async (targetComputerId: number, rt: string, preserveSelection = false) => {
+      const generation = ++modelRequestGeneration.current
+      setModelOptions(null)
+      setRuntimeError('')
+      setLoadingBuiltinModels(true)
+      try {
+        const client = getClient()
+        if (!client) throw new Error('未连接 Server')
+        const info = await client.agent.modelOptions({
+          computerId: targetComputerId,
+          runtimeType: rt,
+        })
+        if (generation !== modelRequestGeneration.current) return
+        setModelOptions(info)
+        if (!preserveSelection) setReasoningEffort(info.reasoningEfforts[0] ?? null)
+      } catch (cause) {
+        if (generation !== modelRequestGeneration.current) return
+        setRuntimeError(getRuntimeErrorMessage(cause))
+      } finally {
+        if (generation === modelRequestGeneration.current) setLoadingBuiltinModels(false)
+      }
+    },
+    [],
+  )
+
+  const copyInitialized = useRef(false)
+  useEffect(() => {
+    if (!copySource || copyInitialized.current) return
+    copyInitialized.current = true
+    void fetchRuntimeInfo(copySource.computerId, true).then((available) => {
+      if (!available) return
+      if (!available.some((runtime) => runtime.type === copySource.runtimeType)) {
+        setRuntimeError('源 Agent 的 Runtime 当前不可用，请重新选择 Runtime')
+        return
+      }
+      void fetchBuiltinModels(copySource.computerId, copySource.runtimeType, true)
+    })
+  }, [copySource, fetchBuiltinModels, fetchRuntimeInfo])
 
   function handleComputerChange(targetComputerId: number) {
     setComputerId(targetComputerId)
@@ -198,6 +239,7 @@ export function AgentCreate() {
         modelApi: modelValue.type === 'provider' ? modelApi : null,
         reasoningEffort,
         runtimeType,
+        order: order.trim() ? Number(order) : null,
       })
       toast.success('Agent 已创建')
       navigate(`/agents/${agent.id}`, { replace: true })
@@ -213,6 +255,7 @@ export function AgentCreate() {
     normalizedName.length > 0 &&
     !nameDuplicate &&
     !!runtimeType &&
+    runtimeInfos.some((runtime) => runtime.type === runtimeType) &&
     (modelValue.type === 'provider'
       ? modelValue.providerId !== null && modelValue.modelId !== null && modelApi !== null
       : true) &&
@@ -225,25 +268,99 @@ export function AgentCreate() {
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
-          <FormField label="Computer" required>
-            <button
-              type="button"
-              className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
-              onClick={() => setShowComputerPicker(true)}
-            >
-              {availableComputers.find((computer) => computer.id === computerId)?.name ||
-                '选择 Computer'}
-            </button>
-          </FormField>
+          <div className="flex gap-3 px-4 py-3">
+            <label htmlFor="agent-name" className="min-w-0 flex-1">
+              <span className="mb-2 block text-xs text-muted-foreground">
+                名称<span className="ml-0.5 text-destructive">*</span>
+              </span>
+              <Input
+                id="agent-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="例如：代码助手"
+                autoComplete="off"
+                autoFocus={Boolean(copySource)}
+                error={nameDuplicate ? '该名称已存在' : undefined}
+              />
+            </label>
+            <div className="w-32 shrink-0">
+              <label htmlFor="agent-order" className="mb-2 block text-xs text-muted-foreground">
+                排序
+              </label>
+              <span className="flex h-11 overflow-hidden rounded-[var(--radius)] border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
+                <button
+                  type="button"
+                  aria-label="排序减一"
+                  className="flex w-10 shrink-0 items-center justify-center border-r border-input text-muted-foreground active:bg-muted"
+                  onClick={() => setOrder(String((Number(order) || 0) - 1))}
+                >
+                  <Minus size={16} />
+                </button>
+                <input
+                  id="agent-order"
+                  type="number"
+                  step="1"
+                  value={order}
+                  onChange={(event) => setOrder(event.target.value)}
+                  aria-label="排序"
+                  className="min-w-0 flex-1 bg-transparent px-1 text-center text-base outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                />
+                <button
+                  type="button"
+                  aria-label="排序加一"
+                  className="flex w-10 shrink-0 items-center justify-center border-l border-input text-muted-foreground active:bg-muted"
+                  onClick={() => setOrder(String((Number(order) || 0) + 1))}
+                >
+                  <Plus size={16} />
+                </button>
+              </span>
+            </div>
+          </div>
 
-          <FormField label="名称" required>
-            <Input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="例如：代码助手"
-              autoComplete="off"
-              error={nameDuplicate ? '该名称已存在' : undefined}
+          <div className="flex gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <span className="mb-2 block text-xs text-muted-foreground">
+                Computer<span className="ml-0.5 text-destructive">*</span>
+              </span>
+              <button
+                type="button"
+                className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-left text-sm"
+                onClick={() => setShowComputerPicker(true)}
+              >
+                <span className="truncate">
+                  {availableComputers.find((computer) => computer.id === computerId)?.name ||
+                    '选择 Computer'}
+                </span>
+                <span aria-hidden="true">›</span>
+              </button>
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="mb-2 block text-xs text-muted-foreground">
+                Runtime<span className="ml-0.5 text-destructive">*</span>
+              </span>
+              <button
+                type="button"
+                disabled={!computerId || loadingRuntimes}
+                onClick={() => setShowRuntimePicker(true)}
+                className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-left text-sm disabled:opacity-50"
+              >
+                <span className="truncate">
+                  {loadingRuntimes ? '加载中...' : runtimeType || '选择 Runtime'}
+                </span>
+                <span aria-hidden="true">›</span>
+              </button>
+            </div>
+          </div>
+          {runtimeError && <p className="px-4 pb-3 text-xs text-destructive">{runtimeError}</p>}
+
+          <FormField label="描述">
+            <Textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="可选，Agent 的描述信息"
+              className="min-h-[120px]"
+              autoHeight
             />
           </FormField>
 
@@ -258,28 +375,6 @@ export function AgentCreate() {
                 : (pools.find((pool) => pool.id === memoryPoolId)?.name ?? '选择记忆池')}
             </button>
             <p className="text-xs text-muted-foreground">选择已有池可继承其中的长期 Memory</p>
-          </FormField>
-
-          <FormField label="描述">
-            <Input
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="可选，Agent 的描述信息"
-            />
-          </FormField>
-
-          <FormField label="Runtime" required>
-            <button
-              type="button"
-              disabled={!computerId || loadingRuntimes}
-              onClick={() => setShowRuntimePicker(true)}
-              className="w-full flex items-center justify-between py-2.5 text-sm"
-            >
-              <span>{loadingRuntimes ? '加载 Runtime...' : runtimeType || '选择 Runtime'}</span>
-              <span aria-hidden="true">›</span>
-            </button>
-            {runtimeError && <p className="mt-1 text-xs text-destructive">{runtimeError}</p>}
           </FormField>
 
           {/* ── 模型选择 ── */}
@@ -297,37 +392,45 @@ export function AgentCreate() {
               loading={loadingBuiltinModels}
             />
           </FormField>
-          <FormField label="接口协议" required>
-            {modelValue.type === 'builtin' || availableModelApis.length <= 1 ? (
-              <div className="py-2.5 text-sm">
-                {modelValue.type === 'builtin'
-                  ? 'Runtime 内置'
-                  : availableModelApis[0]
-                    ? formatModelApi(availableModelApis[0])
-                    : '无兼容接口协议'}
-              </div>
-            ) : (
+          <div className="flex gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <span className="mb-2 block text-xs text-muted-foreground">
+                接口协议<span className="ml-0.5 text-destructive">*</span>
+              </span>
+              {modelValue.type === 'builtin' || availableModelApis.length <= 1 ? (
+                <div className="flex h-11 items-center rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
+                  {modelValue.type === 'builtin'
+                    ? 'Runtime 内置'
+                    : availableModelApis[0]
+                      ? formatModelApi(availableModelApis[0])
+                      : '无兼容接口协议'}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm"
+                  onClick={() => setShowModelApiPicker(true)}
+                >
+                  <span className="truncate">
+                    {modelApi ? formatModelApi(modelApi) : '选择接口协议'}
+                  </span>
+                  <span aria-hidden="true">›</span>
+                </button>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="mb-2 block text-xs text-muted-foreground">推理强度</span>
               <button
                 type="button"
-                className="flex w-full items-center justify-between py-2.5 text-sm"
-                onClick={() => setShowModelApiPicker(true)}
+                className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm disabled:opacity-50"
+                onClick={() => setShowReasoningPicker(true)}
+                disabled={!modelOptions}
               >
-                <span>{modelApi ? formatModelApi(modelApi) : '选择接口协议'}</span>
+                <span className="truncate">{reasoningEffort ?? '默认'}</span>
                 <span aria-hidden="true">›</span>
               </button>
-            )}
-          </FormField>
-          <FormField label="推理强度">
-            <button
-              type="button"
-              className="flex w-full items-center justify-between py-2.5 text-sm"
-              onClick={() => setShowReasoningPicker(true)}
-              disabled={!modelOptions}
-            >
-              <span>{reasoningEffort ?? '默认'}</span>
-              <span aria-hidden="true">›</span>
-            </button>
-          </FormField>
+            </div>
+          </div>
         </div>
       </div>
 

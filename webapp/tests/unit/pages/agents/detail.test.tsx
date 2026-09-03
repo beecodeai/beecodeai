@@ -304,7 +304,7 @@ describe('AgentDetail Memory entry', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByDisplayValue('Claude Runtime')).toBeInTheDocument()
+    expect(screen.getByText('Claude Runtime')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '自检' })).toBeEnabled()
   })
 
