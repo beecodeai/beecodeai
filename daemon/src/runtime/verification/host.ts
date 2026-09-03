@@ -366,7 +366,7 @@ export class RuntimeVerificationHost {
       authorTaskId: null,
       createdAt: Date.now(),
       type: 'comment',
-      content: `[@Runtime verification agent](mention://agent/${agentId}) ${text}`,
+      content: `[@${agentId}](mention://agent/${agentId}) ${text}`,
     }
     if (state.firstBatchDelivered) {
       return formatBatch([event], agentId, true)

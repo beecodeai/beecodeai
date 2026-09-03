@@ -115,14 +115,10 @@ describe('Runtime verification host', () => {
     const resumedPrompt = workerPrompts[1].mock.calls[0][0].text
     expect(firstPrompt).toContain('## 当前任务')
     expect(firstPrompt).toContain('Runtime standard test: resume-contract')
-    expect(firstPrompt).toContain(
-      '[@Runtime verification agent](mention://agent/103) Remember 1001.',
-    )
+    expect(firstPrompt).toContain('[@103](mention://agent/103) Remember 1001.')
     expect(firstPrompt).toContain('<boss-comment id="1"')
     expect(resumedPrompt).not.toContain('## 当前任务')
-    expect(resumedPrompt).toContain(
-      '[@Runtime verification agent](mention://agent/103) What did I ask you to remember?',
-    )
+    expect(resumedPrompt).toContain('[@103](mention://agent/103) What did I ask you to remember?')
     expect(resumedPrompt).toContain('<boss-comment id="2"')
 
     await firstSession.forceKill()
