@@ -34,4 +34,20 @@ describe('iOS application configuration', () => {
     expect(packageJson.dependencies['@capacitor/filesystem']).toBeDefined()
     expect(packageJson.dependencies['@capacitor/share']).toBeUndefined()
   })
+
+  it('registers the Human Session Keychain plugin on the application bridge', () => {
+    const bridgeController = read('ios/App/App/BridgeViewController.swift')
+    const storyboard = read('ios/App/App/Base.lproj/Main.storyboard')
+    const project = read('ios/App/App.xcodeproj/project.pbxproj')
+
+    expect(bridgeController).toContain('final class BridgeViewController: CAPBridgeViewController')
+    expect(bridgeController).toContain('super.capacitorDidLoad()')
+    expect(bridgeController).toContain(
+      'bridge?.registerPluginInstance(HumanSessionKeychainPlugin())',
+    )
+    expect(storyboard).toMatch(
+      /customClass="BridgeViewController" customModule="App" customModuleProvider="target"/,
+    )
+    expect(project).toContain('BridgeViewController.swift in Sources')
+  })
 })
