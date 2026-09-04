@@ -94,6 +94,8 @@ function applyTurnEnded(
     }
   }
 
+  if (fact.interrupted === true) return
+
   if (entry.replyReminderSent) {
     entry.replyReminderSent = false
   } else if (!entry.turnQueue.isClosed()) {

@@ -16,6 +16,7 @@ const TurnEndedFactSchema = z
   .object({
     type: z.literal('turn-ended'),
     outcome: z.enum(['completed', 'turn-error']),
+    interrupted: z.boolean().optional(),
     errorMessage: z.string().optional(),
     continuationPrompt: z.string().optional(),
   })

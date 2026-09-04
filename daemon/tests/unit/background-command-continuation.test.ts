@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RuntimeOutput } from '../../src/runtime/interface'
+import type { TaskEvent } from '../../src/schemas/task-events'
+import { observeReplyReminderEvents } from '../../src/services/reply-reminder'
 import { createBufferSink } from '../../src/session/sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 import type { SessionEntry } from '../../src/session/types'
@@ -87,6 +89,120 @@ const outputWithContinuation: RuntimeOutput = {
 }
 
 describe('background command continuation queue', () => {
+  it('skips reply reminders for an interrupted turn without consuming reminder state', () => {
+    const entry = makeEntry()
+    entry.runtimeType = 'pi'
+    entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
+    entry.replyReminderSent = true
+    const store = makeStore()
+    entry.messageWriter = store.writer as never
+    entry.messageReader = store.reader as never
+    createBufferSink(entry, makeCleanup())
+
+    const interrupted = store.writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed', interrupted: true }),
+      },
+      [],
+    )
+    entry.projector!.projectThrough(interrupted.committedThrough)
+
+    expect(entry.status).toBe('idle')
+    expect(entry.turnQueue).toMatchObject({ queue: [] })
+    expect(entry.replyReminder).toEqual({ agentIds: [282554], strong: 1, soft: 0 })
+    expect(entry.replyReminderSent).toBe(true)
+  })
+
+  it('does not issue a duplicate reminder after a continuation receives a real Agent reply', () => {
+    const entry = makeEntry()
+    entry.runtimeType = 'pi'
+    entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
+    const store = makeStore()
+    entry.messageWriter = store.writer as never
+    entry.messageReader = store.reader as never
+    createBufferSink(entry, makeCleanup())
+
+    const interrupted = store.writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed', interrupted: true }),
+      },
+      [],
+    )
+    entry.projector!.projectThrough(interrupted.committedThrough)
+
+    observeReplyReminderEvents(entry, [
+      {
+        id: 2,
+        taskId: entry.taskId,
+        authorId: null,
+        authorType: 'human',
+        authorTaskId: null,
+        createdAt: 2,
+        type: 'comment',
+        content: 'What number did I ask you to remember?',
+      } as TaskEvent,
+      {
+        id: 3,
+        taskId: entry.taskId,
+        authorId: entry.agentId,
+        authorType: 'agent',
+        authorTaskId: entry.taskId,
+        createdAt: 3,
+        type: 'comment',
+        content: '5540',
+      } as TaskEvent,
+    ])
+    expect(entry.replyReminder).toEqual({ agentIds: [282554], strong: 0, soft: 0 })
+
+    entry.status = 'turn-running'
+    const continued = store.writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+      },
+      [],
+    )
+    entry.projector!.projectThrough(continued.committedThrough)
+
+    expect(entry.turnQueue).toMatchObject({ queue: [] })
+  })
+
+  it('keeps the existing immediate reminder behavior for a normal completed turn', async () => {
+    const entry = makeEntry()
+    entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
+    const store = makeStore()
+    entry.messageWriter = store.writer as never
+    entry.messageReader = store.reader as never
+    createBufferSink(entry, makeCleanup())
+
+    const completed = store.writer.append(
+      {
+        runtimeType: 'codex',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+      },
+      [],
+    )
+    entry.projector!.projectThrough(completed.committedThrough)
+
+    await expect(entry.turnQueue.drainAll()).resolves.toEqual([
+      expect.objectContaining({ kind: 'synthetic-prompt', source: 'reply-reminder' }),
+    ])
+  })
+
   it('injects a reply reminder only into the target Session and suppresses the next turn-end loop', async () => {
     const target = makeEntry()
     const other = makeEntry()

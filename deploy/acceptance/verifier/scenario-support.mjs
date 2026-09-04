@@ -136,6 +136,55 @@ export function abortedResult(event) {
   )
 }
 
+function sdkContentBlocks(event) {
+  if (event.type !== 'SDKMessage' || !isRecord(event.data) || !isRecord(event.data.message)) {
+    return []
+  }
+  return Array.isArray(event.data.message.content) ? event.data.message.content : []
+}
+
+export function bashSleep30ToolUseId(event) {
+  for (const block of sdkContentBlocks(event)) {
+    if (
+      isRecord(block) &&
+      block.type === 'tool_use' &&
+      block.name === 'bash' &&
+      typeof block.id === 'string' &&
+      isRecord(block.input) &&
+      typeof block.input.command === 'string' &&
+      /^\s*sleep\s+30(?=\s*(?:$|&&|\|\||;))/u.test(block.input.command)
+    ) {
+      return block.id
+    }
+  }
+  return null
+}
+
+export function isAbortedToolResult(event, toolUseId) {
+  return sdkContentBlocks(event).some(
+    (block) =>
+      isRecord(block) &&
+      block.type === 'tool_result' &&
+      block.tool_use_id === toolUseId &&
+      block.is_error === true &&
+      typeof block.content === 'string' &&
+      /aborted/iu.test(block.content),
+  )
+}
+
+export function isUserPromptContaining(event, expected) {
+  return (
+    event.type === 'UserPrompt' &&
+    isRecord(event.data) &&
+    typeof event.data.text === 'string' &&
+    event.data.text.includes(expected)
+  )
+}
+
+export function interruptedTurn(event) {
+  return completedTurn(event) && event.data.interrupted === true
+}
+
 export function deadTerminal(event) {
   return event.type === 'session-terminal' && isRecord(event.data) && event.data.reason === 'dead'
 }
