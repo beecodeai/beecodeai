@@ -59,6 +59,10 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         : createSdkSession({ ...options, sessionId: init.codebuddySessionId })
   }
 
+  async connect(): Promise<void> {
+    await this.nativeSession.connect()
+  }
+
   protected async launchTurn(text: string): Promise<void> {
     const turn = ++this.activeTurn
     this.interruptedTurn = null

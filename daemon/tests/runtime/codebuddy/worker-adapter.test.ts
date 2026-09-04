@@ -53,8 +53,11 @@ const config: WorkerStartConfig = {
   systemPrompt: 'system-a',
 }
 
-function sessionStub() {
+function sessionStub(options: { connectError?: Error } = {}) {
   return {
+    connect: options.connectError
+      ? vi.fn().mockRejectedValue(options.connectError)
+      : vi.fn().mockResolvedValue(undefined),
     send: vi.fn().mockResolvedValue(undefined),
     stream: vi.fn(async function* () {
       yield { type: 'result', subtype: 'success', result: 'ok', is_error: false }
@@ -93,6 +96,15 @@ describe('createCodeBuddyWorkerSession', () => {
         codebuddyIdentityEnv: undefined,
       }),
     ).rejects.toThrow('CodeBuddy Worker start config is missing codebuddyIdentityEnv')
+  })
+
+  it('closes a partially started native session when preconnect fails', async () => {
+    const nativeSession = sessionStub({ connectError: new Error('connect failed') })
+    mockCreateSession.mockReturnValueOnce(nativeSession)
+
+    await expect(createCodeBuddyWorkerSession(config)).rejects.toThrow('connect failed')
+
+    expect(nativeSession.close).toHaveBeenCalledOnce()
   })
 
   it('runs the official Windows npm package through Node', async () => {
@@ -143,6 +155,7 @@ describe('createCodeBuddyWorkerSession', () => {
       CODEBUDDY_BASE_URL: 'https://provider-a.test/v1',
       PATH: '/managed/bin',
     })
+    expect(mockCreateSession.mock.results[0]?.value.connect).toHaveBeenCalledOnce()
     await session.close()
   })
 

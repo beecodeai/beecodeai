@@ -23,6 +23,7 @@ interface MockSessionConfig {
 
 interface FakeSession {
   sessionId: string
+  connect: ReturnType<typeof vi.fn>
   send: ReturnType<typeof vi.fn>
   stream: ReturnType<typeof vi.fn>
   interrupt: ReturnType<typeof vi.fn>
@@ -41,6 +42,7 @@ function makeFakeSession(sessionId: string): FakeSession {
   })
   const session: FakeSession = {
     sessionId,
+    connect: vi.fn().mockResolvedValue(undefined),
     sent: [],
     send: vi.fn(async (text: string) => {
       session.sent.push(text)
@@ -114,6 +116,15 @@ async function drainOutputs(session: CodeBuddyRuntimeSession): Promise<unknown[]
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe('CodeBuddyRuntimeSession continuous Session API', () => {
+  it('preconnects the long-lived native session on request', async () => {
+    const session = makeSession()
+
+    await session.connect()
+
+    expect(fake.connect).toHaveBeenCalledOnce()
+    await session.close()
+  })
+
   it('creates one native session and reuses it for multiple turns', async () => {
     config.turns = [
       [{ type: 'result', subtype: 'success', result: 'one', is_error: false }],

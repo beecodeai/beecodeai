@@ -85,12 +85,22 @@ export async function createCodeBuddyWorkerSession(
     requirePersistedSession(config, runtimeEnv, config.runtimeSessionId)
   }
   const runtimeSessionId = config.runtimeSessionId ?? v7()
-  return new CodeBuddyRuntimeSession({
+  const session = new CodeBuddyRuntimeSession({
     sessionId: config.sessionId,
     baseOptions,
     codebuddySessionId: runtimeSessionId,
     initialMode: config.runtimeSessionId ? 'resume' : 'new',
   })
+  // Keep the long-lived CodeBuddy CLI inside the Worker's startup lifecycle. Besides
+  // surfacing launch failures before the first prompt is accepted, this makes command
+  // descendants distinguishable from the persistent Runtime process during interrupt.
+  try {
+    await session.connect()
+  } catch (error) {
+    await session.close().catch(() => undefined)
+    throw error
+  }
+  return session
 }
 
 /** Rejects a missing CodeBuddy transcript before the SDK's resume path can hang. */
