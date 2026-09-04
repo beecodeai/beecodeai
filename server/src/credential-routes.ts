@@ -1,4 +1,4 @@
-import { arrayContains, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, sql as dbSql, desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   getRow as get,
@@ -11,7 +11,7 @@ import {
   stamp,
 } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
-import { credentialFiles, credentials, repos, tasks } from './db/schema.js'
+import { credentialFiles, credentials } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -90,7 +90,7 @@ async function fileMeta(db: ServerOrm | Transaction, credentialId: number) {
 
 async function credentialSummary(db: ServerOrm, id: number) {
   const credential = await get(db, 'credentials', id)
-  if (!credential) nf('credential', id)
+  if (!credential || credential.deletedAt !== null) nf('credential', id)
   return {
     id: Number(credential.id),
     name: String(credential.name),
@@ -105,7 +105,7 @@ async function credentialSummary(db: ServerOrm, id: number) {
 
 async function credentialDetail(db: ServerOrm, id: number) {
   const credential = await get(db, 'credentials', id)
-  if (!credential) nf('credential', id)
+  if (!credential || credential.deletedAt !== null) nf('credential', id)
   const files = await db
     .select({
       id: credentialFiles.id,
@@ -198,6 +198,7 @@ const credentialList: RpcHandler = async (ctx, raw) => {
   const rows = await db
     .select({ id: credentials.id })
     .from(credentials)
+    .where(isNull(credentials.deletedAt))
     .orderBy(desc(credentials.createdAt))
   return { items: await Promise.all(rows.map((row) => credentialSummary(db, row.id))) }
 }
@@ -220,11 +221,12 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   validateEnvText(p.envText)
   const files = fileWrites(p.files)
   const db = sql(ctx)
-  if (!(await get(db, 'credentials', p.id))) nf('credential', p.id)
+  const current = await get(db, 'credentials', p.id)
+  if (!current || current.deletedAt !== null) nf('credential', p.id)
   const time = stamp()
   try {
     await db.transaction(async (tx) => {
-      await tx
+      const [updated] = await tx
         .update(credentials)
         .set({
           ...(p.name !== undefined ? { name: p.name } : {}),
@@ -233,7 +235,9 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
           ...(p.envText !== undefined ? { envText: p.envText } : {}),
           updatedAt: time,
         })
-        .where(eq(credentials.id, p.id))
+        .where(and(eq(credentials.id, p.id), isNull(credentials.deletedAt)))
+        .returning({ id: credentials.id })
+      if (!updated) nf('credential', p.id)
       if (files !== undefined) await replaceFiles(tx, p.id, files, time)
     })
   } catch (error) {
@@ -245,24 +249,26 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
 const credentialDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const db = sql(ctx)
-  if (!(await get(db, 'credentials', p.id))) nf('credential', p.id)
-  const [repoUse, taskUse] = await Promise.all([
-    db
-      .select({ id: repos.id })
-      .from(repos)
-      .where(arrayContains(repos.credentialIds, [p.id]))
-      .limit(1),
-    db
-      .select({ id: tasks.id })
-      .from(tasks)
-      .where(arrayContains(tasks.credentialIds, [p.id]))
-      .limit(1),
-  ])
-  if (repoUse.length || taskUse.length) throw new RpcError('ObjectInUse', 'Credential is in use')
-  await db.transaction(async (tx) => {
-    await tx.delete(credentialFiles).where(eq(credentialFiles.credentialId, p.id))
-    await tx.delete(credentials).where(eq(credentials.id, p.id))
+  const time = stamp()
+  const deleted = await db.transaction(async (tx) => {
+    const [credential] = await tx
+      .update(credentials)
+      .set({
+        name: dbSql`${credentials.name} || ' #' || ${credentials.id}::text`,
+        envText: '',
+        deletedAt: time,
+        updatedAt: time,
+      })
+      .where(and(eq(credentials.id, p.id), isNull(credentials.deletedAt)))
+      .returning({ id: credentials.id })
+    if (!credential) return null
+    await tx
+      .update(credentialFiles)
+      .set({ content: '', sizeBytes: 0, updatedAt: time })
+      .where(eq(credentialFiles.credentialId, p.id))
+    return credential
   })
+  if (!deleted) nf('credential', p.id)
   return { deleted: true }
 }
 

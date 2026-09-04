@@ -11,12 +11,27 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { CredentialFilesEditor } from '@/components/credentials/credential-files-editor'
+import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button, FormField, Input, Textarea } from '@/components/ui'
+import {
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  FormField,
+  Input,
+  Textarea,
+} from '@/components/ui'
 import type { CredentialDetail } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
+import { credentialImpact } from '@/services/deletion-impact'
+import { useRepoStore } from '@/services/repo-store'
+import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { useCredentialFiles } from './use-credential-files'
 
@@ -27,6 +42,10 @@ export function CredentialCreate() {
   const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
   const isEdit = !!id
+  const repos = useRepoStore((state) => state.repos)
+  const fetchRepos = useRepoStore((state) => state.fetchRepos)
+  const taskById = useTaskStore((state) => state.taskById)
+  const refreshTaskLists = useTaskStore((state) => state.refreshTaskLists)
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -35,6 +54,9 @@ export function CredentialCreate() {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
+  const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
+  const [impactLoading, setImpactLoading] = useState(false)
+  const [impactError, setImpactError] = useState('')
   const {
     files,
     setFiles,
@@ -120,9 +142,6 @@ export function CredentialCreate() {
     const client = getClient()
     if (!client) return
 
-    const confirmed = window.confirm(`确定要删除凭证 "${name || 'Credential'}" 吗？`)
-    if (!confirmed) return
-
     setDeleting(true)
     try {
       await client.credential.delete({ id })
@@ -131,6 +150,22 @@ export function CredentialCreate() {
     } catch (e) {
       setError(e instanceof Error ? e.message : '删除失败')
       setDeleting(false)
+    }
+  }
+
+  async function openDeleteSheet() {
+    setDeleteSheetOpen(true)
+    setImpactLoading(true)
+    setImpactError('')
+    try {
+      await Promise.all([
+        fetchRepos({ throwOnError: true }),
+        refreshTaskLists(undefined, { throwOnError: true }),
+      ])
+    } catch (cause) {
+      setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
+    } finally {
+      setImpactLoading(false)
     }
   }
 
@@ -239,7 +274,7 @@ export function CredentialCreate() {
             variant="ghost"
             size="lg"
             className="w-full mt-2 text-destructive hover:text-destructive"
-            onClick={handleDelete}
+            onClick={() => void openDeleteSheet()}
             disabled={saving || deleting}
           >
             {deleting ? (
@@ -251,6 +286,42 @@ export function CredentialCreate() {
           </Button>
         )}
       </PageFooter>
+      <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>删除「{name || 'Credential'}」</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              删除后无法恢复，环境变量和凭证文件内容会被清空；现有引用会保留，并在下次使用时失败。
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="px-4">
+            <DeletionImpactList
+              loading={impactLoading}
+              error={impactError}
+              sections={(() => {
+                const impact = id
+                  ? credentialImpact(id, repos, Object.values(taskById))
+                  : { repos: [], tasks: [] }
+                return [
+                  { title: '关联此凭证的代码库', items: impact.repos },
+                  { title: '直接引用此凭证的开放任务', items: impact.tasks },
+                ]
+              })()}
+            />
+          </div>
+          <DrawerFooter>
+            <Button
+              variant="destructive"
+              size="lg"
+              onClick={handleDelete}
+              disabled={deleting || impactLoading || Boolean(impactError)}
+            >
+              {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+              {deleting ? '删除中…' : '删除'}
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
     </PageLayout>
   )
 }

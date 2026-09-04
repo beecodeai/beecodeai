@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Navigate, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkError } from '@/lib/sdk/errors'
@@ -59,6 +59,8 @@ import { ComputersList } from '@/pages/computers/list'
 import { ComputerResourcesPage } from '@/pages/computers/resources'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
+import { useRepoStore } from '@/services/repo-store'
+import { useTaskStore } from '@/services/task-store'
 
 let navigateRef: ((to: string, options?: { replace?: boolean }) => void) | null = null
 
@@ -81,6 +83,14 @@ function renderAt(initialEntry: string) {
       </Routes>
     </MemoryRouter>,
   )
+}
+
+async function openComputerDeleteSheet() {
+  fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
+  const sheet = await screen.findByRole('dialog')
+  const submit = within(sheet).getByRole('button', { name: '删除', exact: true })
+  await waitFor(() => expect(submit).toBeEnabled())
+  return { sheet, submit }
 }
 
 describe('Computer pages', () => {
@@ -117,6 +127,20 @@ describe('Computer pages', () => {
       ],
       loading: false,
       error: null,
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useRepoStore.setState({
+      repos: [],
+      historicalRepos: {},
+      loading: false,
+      error: null,
+      fetchRepos: vi.fn().mockResolvedValue(undefined),
+    })
+    useTaskStore.setState({
+      taskById: {},
+      openTaskIds: [],
+      closedPageIds: [],
+      refreshTaskLists: vi.fn().mockResolvedValue(undefined),
     })
     useComputerStore.getState().reset()
     useComputerStore.setState({ computers: [computer] })
@@ -164,14 +188,13 @@ describe('Computer pages', () => {
   })
 
   it('keeps the detail page with an error when deletion fails, and returns to the list once the Server confirms it', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     api.delete.mockRejectedValueOnce(new Error('delete failed'))
     renderAt('/computers/1')
     await screen.findByText('安装 / 重新安装')
-    fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
-    expect(confirm).toHaveBeenCalledWith(
-      '删除这台电脑？将结束未完成 Session，并删除这台电脑上的 2 个 Agent。历史记录和记忆池会保留；如需保留 Agent 配置，请先复制到其他电脑。',
-    )
+    const { sheet, submit } = await openComputerDeleteSheet()
+    expect(within(sheet).getByText('Agent A')).toBeInTheDocument()
+    expect(within(sheet).getByText('Agent B')).toBeInTheDocument()
+    fireEvent.click(submit)
     // 未知异常只显示上下文中文兜底，原始英文错误不上主界面
     expect(await screen.findByText('删除失败')).toBeInTheDocument()
     expect(screen.queryByText(/delete failed/)).not.toBeInTheDocument()
@@ -181,21 +204,21 @@ describe('Computer pages', () => {
     expect(screen.queryByText('Computers list destination')).not.toBeInTheDocument()
 
     api.delete.mockResolvedValueOnce({ deleted: true })
-    fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
+    fireEvent.click(submit)
     // Server 明确确认成功后 replace 回电脑列表
     await screen.findByText('Computers list destination')
     expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()
   })
 
   it('returns to the list after an unknown deletion outcome is confirmed by re-reading the central fact', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     api.delete.mockRejectedValueOnce(new SdkError('outcome unknown', 0, 'OutcomeUnknown'))
     api.get.mockResolvedValueOnce(computer) // 首次加载：正常电脑
     api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // store 层未知结果回读
     api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // 数据层确认回读
     renderAt('/computers/1')
     await screen.findByText('安装 / 重新安装')
-    fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
+    const { submit } = await openComputerDeleteSheet()
+    fireEvent.click(submit)
     // 回读中心事实确认 deletedAt !== null 后走同一 committed 跳转
     await screen.findByText('Computers list destination')
   })
@@ -214,14 +237,14 @@ describe('Computer pages', () => {
   ])(
     'stays on the detail page without a committed toast when the unknown-outcome re-read $name',
     async ({ thirdRead, expectedError }) => {
-      vi.spyOn(window, 'confirm').mockReturnValue(true)
       api.delete.mockRejectedValueOnce(new SdkError('outcome unknown', 0, 'OutcomeUnknown'))
       api.get.mockResolvedValueOnce(computer) // 首次加载：正常电脑
       api.get.mockResolvedValueOnce(computer) // store 层未知结果回读：未删除
       api.get.mockImplementationOnce(thirdRead) // 数据层确认回读：无事实证明
       renderAt('/computers/1')
       await screen.findByText('安装 / 重新安装')
-      fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
+      const { submit } = await openComputerDeleteSheet()
+      fireEvent.click(submit)
       // 回读拿不到"已删除"的中心事实证明时，必须留在详情页并保留可读错误
       expect(await screen.findByText(expectedError)).toBeInTheDocument()
       expect(screen.getByText('安装 / 重新安装')).toBeInTheDocument()

@@ -1840,6 +1840,129 @@ describe('error mapping and boundary guards', () => {
     ).toBe('ComputerDeleted')
   })
 
+  it('keeps closed Task history when deleting a Computer and cleans it on reopen', async () => {
+    const computer = (await rpc('computer/create', { name: 'Historical computer' })).body
+      .computerId as number
+    const agent = (
+      await rpc('agent/create', {
+        name: 'Historical computer agent',
+        computerId: computer,
+        runtimeType: 'claude',
+      })
+    ).body
+    const repo = (
+      await rpc('repo/create', {
+        name: 'Historical computer repo',
+        repoType: 'git',
+        gitUrl: 'git@example/historical-computer.git',
+      })
+    ).body
+    const historicalTask = (
+      await rpc('task/create', { repoId: repo.id, title: 'Historical computer Task' })
+    ).body
+    await rpc('task/updateAgents', {
+      id: historicalTask.id,
+      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    })
+    const historicalSession = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',
+      [historicalTask.id, agent.id],
+    )
+    await rpc('task/close', { id: historicalTask.id, permanent: true })
+    await target.client.query(
+      'UPDATE "sessions" SET "desiredState"=\'active\',"desiredReason"=NULL,"desiredEndedAt"=NULL WHERE "id"=$1',
+      [historicalSession.id],
+    )
+
+    const currentTask = (
+      await rpc('task/create', { repoId: repo.id, title: 'Current computer Task' })
+    ).body
+    await rpc('task/updateAgents', {
+      id: currentTask.id,
+      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    })
+    const currentSession = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',
+      [currentTask.id, agent.id],
+    )
+
+    expect((await rpc('computer/delete', { id: computer })).response.status).toBe(200)
+    expect((await rpc('task/get', { id: currentTask.id })).body).toMatchObject({
+      agentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+    })
+    expect((await rpc('task/get', { id: historicalTask.id })).body).toMatchObject({
+      status: 'closed',
+      agentIds: [agent.id],
+      executorAgentId: agent.id,
+      reviewerAgentId: agent.id,
+    })
+    expect(
+      await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
+        currentSession.id,
+      ]),
+    ).toEqual({ desiredState: 'ended', desiredReason: 'computer_deleted' })
+    expect(
+      await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
+        historicalSession.id,
+      ]),
+    ).toEqual({ desiredState: 'active', desiredReason: null })
+
+    expect((await rpc('task/reopen', { id: historicalTask.id })).body).toMatchObject({
+      status: 'open',
+      agentIds: [],
+      pausedAgentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+    })
+    expect(
+      await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
+        historicalSession.id,
+      ]),
+    ).toEqual({ desiredState: 'ended', desiredReason: 'task_lifecycle' })
+  })
+
+  it('filters an active Agent whose Computer was deleted before reopening a Task', async () => {
+    const computer = (await rpc('computer/create', { name: 'Reopen deleted computer' })).body
+      .computerId as number
+    const agent = (
+      await rpc('agent/create', {
+        name: 'Reopen deleted computer agent',
+        computerId: computer,
+        runtimeType: 'claude',
+      })
+    ).body
+    const repo = (
+      await rpc('repo/create', {
+        name: 'Reopen deleted computer repo',
+        repoType: 'git',
+        gitUrl: 'git@example/reopen-deleted-computer.git',
+      })
+    ).body
+    const task = (await rpc('task/create', { repoId: repo.id, title: 'Reopen computer Task' })).body
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    })
+    await rpc('task/close', { id: task.id, permanent: true })
+    await target.client.query(
+      'UPDATE "computers" SET "deletedAt"=$1,"updatedAt"=$1 WHERE "id"=$2',
+      [Date.now(), computer],
+    )
+
+    expect((await rpc('task/reopen', { id: task.id })).body).toMatchObject({
+      status: 'open',
+      agentIds: [],
+      pausedAgentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+    })
+    expect(await target.one('SELECT "deletedAt" FROM "agents" WHERE "id"=$1', [agent.id])).toEqual({
+      deletedAt: null,
+    })
+  })
+
   it('allocates globally unique numeric Task IDs under concurrent HTTP creates', async () => {
     await rpc('repo/create', {
       name: 'Fixture repo repo',
@@ -1879,6 +2002,16 @@ describe('CRUD completeness and Task copy protection', () => {
       modelApi: 'anthropic.messages',
     })
     expect((await rpc('modelProvider/delete', { id: 1 })).body.deleted).toBe(true)
+    expect(
+      await target.one(
+        'SELECT "apiKey","anthropicUrl","models","deletedAt" FROM "modelProviders" WHERE "id"=1',
+      ),
+    ).toEqual({
+      apiKey: '',
+      anthropicUrl: 'https://provider.example.test',
+      models: [{ id: 'model-a' }],
+      deletedAt: expect.any(String),
+    })
     expect((await rpc('modelProvider/list')).body.items).toEqual([])
     expect((await rpc('modelProvider/get', { id: 1 })).body.code).toBe('ObjectNotFound')
     expect((await rpc('modelProvider/update', { id: 1, name: 'Nope' })).body.code).toBe(
@@ -1912,7 +2045,13 @@ describe('CRUD completeness and Task copy protection', () => {
         })
       ).response.status,
     ).toBe(200)
-    await rpc('credential/create', { name: 'Fixture credential c', envText: 'A=B' })
+    await rpc('credential/create', {
+      name: 'Fixture credential c',
+      description: 'kept description',
+      instructions: 'kept instructions',
+      envText: 'A=B',
+      files: [{ name: 'token.txt', content: 'secret', contentEncoding: 'utf8' }],
+    })
     await rpc('repo/create', {
       name: 'Fixture repo r',
 
@@ -1920,7 +2059,68 @@ describe('CRUD completeness and Task copy protection', () => {
       gitUrl: 'git@example/r.git',
       credentialIds: [1],
     })
-    expect((await rpc('credential/delete', { id: 1 })).body.code).toBe('ObjectInUse')
+    const taskUsingCredential = (await rpc('task/create', { repoId: 1, title: 'Uses credential' }))
+      .body
+    await target.client.query('UPDATE "tasks" SET "credentialIds"=\'[1]\'::jsonb WHERE "id"=$1', [
+      taskUsingCredential.id,
+    ])
+    expect((await rpc('credential/delete', { id: 1 })).body).toEqual({ deleted: true })
+    expect((await rpc('credential/list')).body).toEqual({ items: [] })
+    expect((await rpc('credential/get', { id: 1 })).body.code).toBe('ObjectNotFound')
+    expect((await rpc('credential/update', { id: 1, description: 'nope' })).body.code).toBe(
+      'ObjectNotFound',
+    )
+    expect(
+      await target.one(
+        'SELECT "name","description","instructions","envText","deletedAt" FROM "credentials" WHERE "id"=1',
+      ),
+    ).toEqual({
+      name: 'Fixture credential c #1',
+      description: 'kept description',
+      instructions: 'kept instructions',
+      envText: '',
+      deletedAt: expect.any(String),
+    })
+    expect(
+      await target.one(
+        'SELECT "name","content","contentEncoding","sizeBytes"::int AS "sizeBytes" FROM "credentialFiles" WHERE "credentialId"=1',
+      ),
+    ).toEqual({ name: 'token.txt', content: '', contentEncoding: 'utf8', sizeBytes: 0 })
+    expect(await target.one('SELECT "credentialIds" FROM "repos" WHERE "id"=1')).toEqual({
+      credentialIds: [1],
+    })
+    expect(
+      await target.one('SELECT "credentialIds" FROM "tasks" WHERE "id"=$1', [
+        taskUsingCredential.id,
+      ]),
+    ).toEqual({ credentialIds: [1] })
+    expect(
+      (
+        await rpc('repo/update', {
+          id: 1,
+          description: 'still editable',
+          credentialIds: [1],
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(
+      (
+        await rpc('repo/create', {
+          name: 'Deleted credential rejected',
+          repoType: 'git',
+          gitUrl: 'git@example/deleted-credential.git',
+          credentialIds: [1],
+        })
+      ).body.code,
+    ).toBe('ObjectNotFound')
+    expect(
+      (
+        await rpc('credential/create', {
+          name: 'Fixture credential c',
+          envText: 'NEW=VALUE',
+        })
+      ).response.status,
+    ).toBe(200)
     const human = {
       memoryPoolId: agent.body.memoryPoolId as number,
       authorType: 'human' as const,

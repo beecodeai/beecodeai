@@ -112,9 +112,11 @@ test('Credential create, update, persistence, and delete use the real Server', a
     description: updatedDescription,
   })
 
-  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: '删除凭证' }).click()
+  const deleteSheet = page.getByRole('dialog')
+  await expect(deleteSheet.getByText(`删除「${updatedName}」`)).toBeVisible()
   const deleteResponse = await expectMutation(page, 'credential/delete', async () => {
-    await page.getByRole('button', { name: '删除凭证' }).click()
+    await deleteSheet.getByRole('button', { name: '删除', exact: true }).click()
   })
   expect(deleteResponse.request().postDataJSON()).toEqual({ id })
   expect(await deleteResponse.json()).toEqual({ deleted: true })

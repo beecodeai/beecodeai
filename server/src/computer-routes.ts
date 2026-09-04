@@ -10,10 +10,9 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
-import { recordSessionChange } from './committed-changes.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonRegistrationSchema, registerDaemon } from './computer-registration.js'
-import { agents, computers, sessions } from './db/schema.js'
+import { agents, computers } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -125,25 +124,12 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       changes,
       'computer_deleted',
     )
-    const ended = await tx
-      .update(sessions)
-      .set({
-        desiredState: 'ended',
-        desiredReason: 'computer_deleted',
-        desiredEndedAt: at,
-        updatedAt: at,
-      })
-      .where(and(eq(sessions.computerId, p.id), eq(sessions.desiredState, 'active')))
-      .returning()
-    for (const session of ended) recordSessionChange(changes, 'updated', session)
     await tx
       .update(computers)
       .set({ name: `${computer.name} #${computer.id}`, deletedAt: at, updatedAt: at })
       .where(eq(computers.id, p.id))
     return {
-      sessionIds: [
-        ...new Set([...deletedAgents.sessionIds, ...ended.map((session) => session.id)]),
-      ],
+      sessionIds: deletedAgents.sessionIds,
       taskIds: deletedAgents.taskIds,
       endpoint: computer.daemonEndpoint,
     }

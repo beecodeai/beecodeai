@@ -132,6 +132,15 @@ describe('daemon ingress', () => {
       envKeys: ['TOKEN'],
       envText: 'TOKEN=credential-canary',
     })
+    await target.client.query('UPDATE "credentials" SET "deletedAt"=2,"envText"=\'\' WHERE "id"=1')
+    expect(
+      (
+        await rpc('daemon/credential/materialize', {
+          sessionId: 1,
+          credentialId: 1,
+        })
+      ).body,
+    ).toMatchObject({ code: 'ObjectNotFound' })
     expect(
       (
         await rpc('daemon/provider/materialize', {

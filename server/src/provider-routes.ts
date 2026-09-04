@@ -203,6 +203,7 @@ const providerDelete: RpcHandler = async (ctx, raw) => {
     .update(modelProviders)
     .set({
       name: dbSql`${modelProviders.name} || ' #' || ${modelProviders.id}::text`,
+      apiKey: '',
       deletedAt: time,
       updatedAt: time,
     })

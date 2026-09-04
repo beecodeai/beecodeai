@@ -9,14 +9,28 @@ import { Brain, FolderOpen, GitBranch, Loader2, Save, Trash2 } from 'lucide-reac
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
-import { Button, FormField, Input, Textarea } from '@/components/ui'
+import {
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  FormField,
+  Input,
+  Textarea,
+} from '@/components/ui'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
+import { tasksAffectedByRepo } from '@/services/deletion-impact'
 import { useRepoStore } from '@/services/repo-store'
+import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { RepoCredentialField } from './repo-credential-field'
 import { RepoSetupField } from './repo-setup-fields'
@@ -29,6 +43,8 @@ export function RepoDetail() {
   const { repos, updateRepo, removeRepo, fetchRepo } = useRepoStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
+  const taskById = useTaskStore((state) => state.taskById)
+  const refreshTaskLists = useTaskStore((state) => state.refreshTaskLists)
   const repo = repos.find((r) => r.id === id)
 
   const [name, setName] = useState(() => repo?.name ?? '')
@@ -51,6 +67,9 @@ export function RepoDetail() {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
+  const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
+  const [impactLoading, setImpactLoading] = useState(false)
+  const [impactError, setImpactError] = useState('')
   const hydratedRepoId = useRef<number | null>(null)
 
   // 关联凭证（加载列表 / 多选 / 移除逻辑在 hook 内复用）
@@ -145,8 +164,6 @@ export function RepoDetail() {
 
   function handleDelete() {
     if (!repo) return
-    const confirmed = window.confirm(`确定删除代码库“${repo.name}”吗？此操作不可撤销。`)
-    if (!confirmed) return
     setDeleting(true)
     setError('')
     removeRepo(repo.id)
@@ -160,6 +177,19 @@ export function RepoDetail() {
       .finally(() => {
         setDeleting(false)
       })
+  }
+
+  async function openDeleteSheet() {
+    setDeleteSheetOpen(true)
+    setImpactLoading(true)
+    setImpactError('')
+    try {
+      await refreshTaskLists(undefined, { throwOnError: true })
+    } catch (cause) {
+      setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
+    } finally {
+      setImpactLoading(false)
+    }
   }
 
   const hasChanges = isLocalPath
@@ -398,7 +428,7 @@ export function RepoDetail() {
           variant="outline"
           size="lg"
           className="w-full border-destructive/30 text-destructive"
-          onClick={handleDelete}
+          onClick={() => void openDeleteSheet()}
           disabled={deleting}
         >
           {deleting && <Loader2 size={16} className="animate-spin mr-1.5" />}
@@ -406,6 +436,39 @@ export function RepoDetail() {
           删除代码库
         </Button>
       </PageFooter>
+      <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>删除「{repo.name}」</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              删除后无法恢复，以下开放任务会一并关闭；历史记录仍会保留。
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="px-4">
+            <DeletionImpactList
+              loading={impactLoading}
+              error={impactError}
+              sections={[
+                {
+                  title: '将关闭的开放任务',
+                  items: tasksAffectedByRepo(repo.id, Object.values(taskById)),
+                },
+              ]}
+            />
+          </div>
+          <DrawerFooter>
+            <Button
+              variant="destructive"
+              size="lg"
+              onClick={handleDelete}
+              disabled={deleting || impactLoading || Boolean(impactError)}
+            >
+              {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+              {deleting ? '删除中…' : '删除'}
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
     </PageLayout>
   )
 }
