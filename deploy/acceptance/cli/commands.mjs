@@ -100,14 +100,14 @@ export function assertFormalTargetComputer(manifest, { computer, health, status 
   }
 }
 
-async function runVerifier(options, manifest) {
+async function runVerifier(options, manifest, runtimeClient) {
   const providerConfig = await loadProviderConfig(options.envFile, options.runtimeType)
-  const client = manifest.humanToken
-    ? new ProductClient({ serverUrl: manifest.serverUrl, token: manifest.humanToken })
-    : await createAuthenticatedClient({
+  const client =
+    runtimeClient ??
+    (await createAuthenticatedClient({
       serverUrl: manifest.serverUrl,
       humanEnvFile: options.humanEnvFile,
-    })
+    }))
   if (typeof client.token !== 'string' || client.token.length === 0) {
     throw new Error('auth/login returned no Human Session token')
   }
@@ -142,14 +142,20 @@ export async function runLocalCommand(options) {
   )
   try {
     return await Promise.race([
-      runVerifier(options, {
-        serverUrl: environment.network.serverUrl,
-        reportRoot: environment.reportRoot,
-        fixtureRepoRoot: environment.fixtureRepoRoot,
-        computerId: environment.computerId,
-        humanToken: environment.humanToken,
-        target: { mode: 'local-source', targetId: environment.environmentId },
-      }),
+      runVerifier(
+        options,
+        {
+          serverUrl: environment.network.serverUrl,
+          reportRoot: environment.reportRoot,
+          fixtureRepoRoot: environment.fixtureRepoRoot,
+          computerId: environment.computerId,
+          target: { mode: 'local-source', targetId: environment.environmentId },
+        },
+        new ProductClient({
+          serverUrl: environment.network.serverUrl,
+          token: environment.humanToken,
+        }),
+      ),
       environment.unexpectedExit,
     ])
   } finally {

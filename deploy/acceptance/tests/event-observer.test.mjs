@@ -75,7 +75,9 @@ test('subscribes from explicit task and session cursors and waits for matching e
 })
 
 test('times out when no matching product fact arrives', async () => {
-  const { serverUrl } = await fixture(() => {})
+  const { serverUrl } = await fixture(() => {
+    // Intentionally publish no matching event.
+  })
   const observer = new EventObserver({ serverUrl, token: 'session-token' })
   await observer.connect()
   try {

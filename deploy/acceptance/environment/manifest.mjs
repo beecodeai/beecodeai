@@ -24,6 +24,9 @@ export function assertEnvironmentManifest(value) {
     throw new Error('Environment manifest must be an object')
   }
   if (value.schemaVersion !== 1) throw new Error('Unsupported manifest schemaVersion')
+  if (Object.hasOwn(value, 'humanToken')) {
+    throw new Error('Environment manifest must not contain a Human Session token')
+  }
   for (const field of requiredStringFields) {
     if (typeof value[field] !== 'string' || value[field].length === 0) {
       throw new Error(`Manifest ${field} must be a non-empty string`)

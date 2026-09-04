@@ -76,11 +76,17 @@ const doctorManifest = {
 }
 function doctorDeps(overrides = {}) {
   return {
-    loadProvider: async () => {},
+    loadProvider: async () => {
+      // Provider loading is outside these doctor-focused tests.
+    },
     loadCredentials: async () => ({ email: 'human@example.test', password: 'password' }),
     readManifest: async () => doctorManifest,
-    access: async () => {},
-    waitForWs: async () => {},
+    access: async () => {
+      // The default fixture treats the manifest paths as readable.
+    },
+    waitForWs: async () => {
+      // The default fixture treats the authenticated WebSocket as ready.
+    },
     Client: class {
       constructor(options) {
         this.options = options

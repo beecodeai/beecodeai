@@ -7,7 +7,6 @@ test('uses the canonical Server RPC endpoint and returns JSON', async () => {
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
     token: 'session-token',
-    token: 'session-token',
     fetchImpl: async (url, init) => {
       calls.push([url, init])
       return Response.json({ id: 7 })
@@ -25,7 +24,6 @@ test('keeps public Server health free of implicit Bearer authentication', async 
   let headers
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
-    token: 'session-token',
     token: 'session-token',
     fetchImpl: async (_url, init) => {
       headers = init.headers
@@ -116,7 +114,9 @@ test('downloads a canonical Workfile through a Session-scoped access URL', async
     fetchImpl: async (url, init) => {
       calls.push([url, init])
       if (url.endsWith('/api/file/createAccessUrl')) {
-        return Response.json({ accessPath: '/api/file/access/test-access-token' })
+        return Response.json({
+          accessPath: '/api/workfile/4/9.txt?accessToken=4.test-access-token',
+        })
       }
       return new Response('FILE 4321', {
         headers: { 'content-type': 'text/plain' },
@@ -128,7 +128,10 @@ test('downloads a canonical Workfile through a Session-scoped access URL', async
   assert.equal(calls[0][0], 'http://127.0.0.1:41001/api/file/createAccessUrl')
   assert.equal(calls[0][1].headers.authorization, 'Bearer session-token')
   assert.deepEqual(JSON.parse(calls[0][1].body), { ref: 'mention://workfile/4/9.txt' })
-  assert.equal(calls[1][0], 'http://127.0.0.1:41001/api/file/access/test-access-token')
+  assert.equal(
+    calls[1][0],
+    'http://127.0.0.1:41001/api/workfile/4/9.txt?accessToken=4.test-access-token',
+  )
   assert.equal(calls[1][1], undefined)
   await assert.rejects(client.readWorkfile('file:///tmp/result.txt'), /Workfile reference/)
   for (const accessPath of ['https://other.invalid/file', '//other.invalid/file', 'api/file']) {
@@ -138,6 +141,22 @@ test('downloads a canonical Workfile through a Session-scoped access URL', async
       fetchImpl: async () => Response.json({ accessPath }),
     })
     await assert.rejects(invalid.readWorkfile('mention://workfile/4/9.txt'), /accessPath/)
+  }
+  for (const accessPath of [
+    '/api/file/access/test-access-token',
+    '/api/attachment/20260905/file.txt?accessToken=4.test-access-token',
+    '/api/workfile/4/10.txt?accessToken=4.test-access-token',
+    '/api/workfile/4/9.txt%2Fother?accessToken=4.test-access-token',
+  ]) {
+    const wrongWorkfile = new ProductClient({
+      serverUrl: 'http://127.0.0.1:41001',
+      token: 'session-token',
+      fetchImpl: async () => Response.json({ accessPath }),
+    })
+    await assert.rejects(
+      wrongWorkfile.readWorkfile('mention://workfile/4/9.txt'),
+      /different Workfile/,
+    )
   }
 })
 

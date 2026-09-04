@@ -130,6 +130,7 @@ export class ProductClient {
     if (!/^mention:\/\/workfile\/\d+\/\d+\.[a-z0-9]+$/u.test(reference)) {
       throw new Error('Workfile reference is not canonical')
     }
+    const expectedPathname = `/api/workfile/${reference.slice('mention://workfile/'.length)}`
     const access = await this.rpc('file/createAccessUrl', { ref: reference })
     if (
       typeof access?.accessPath !== 'string' ||
@@ -141,6 +142,11 @@ export class ProductClient {
     const url = new URL(access.accessPath, `${this.serverUrl}/`)
     if (url.origin !== new URL(this.serverUrl).origin) {
       throw new AcceptanceInvalidError('file/createAccessUrl returned a cross-origin accessPath')
+    }
+    if (url.pathname !== expectedPathname) {
+      throw new AcceptanceInvalidError(
+        'file/createAccessUrl returned an accessPath for a different Workfile',
+      )
     }
     const response = await this.fetchImpl(url.toString())
     if (!response.ok) throw new Error(`Workfile download failed with HTTP ${response.status}`)

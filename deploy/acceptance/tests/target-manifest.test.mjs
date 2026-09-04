@@ -57,6 +57,12 @@ test('fails closed when formal artifact identity is incomplete', async () => {
   await assert.rejects(readVerificationManifest(path), /artifact/)
 })
 
+test('rejects a Human Session token in a formal manifest', async () => {
+  await mkdir(root, { recursive: true })
+  await writeFile(path, `${JSON.stringify({ ...formalManifest(), humanToken: 'secret' })}\n`)
+  await assert.rejects(readVerificationManifest(path), /must not contain a Human Session token/)
+})
+
 test('rejects non-canonical formal target platform values', async () => {
   await mkdir(root, { recursive: true })
   const manifest = formalManifest()
