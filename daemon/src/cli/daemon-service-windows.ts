@@ -66,7 +66,7 @@ Register-ScheduledTask -TaskName ${taskName} -InputObject $task -Force | Out-Nul
 }
 
 export function generateWindowsTaskStateScript(taskName: string): string {
-  return `$task = Get-ScheduledTask -TaskName ${quotePowerShell(taskName)} -ErrorAction SilentlyContinue; if ($task) { $task.State } else { 'Absent' }`
+  return `$task = Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskName -eq ${quotePowerShell(taskName)} }; if ($task) { $task.State } else { 'Absent' }`
 }
 
 function defaultPowerShell(): (script: string) => Promise<string> {

@@ -41,8 +41,10 @@ describe('Windows daemon scheduled task service', () => {
   it('detects an absent task without matching localized PowerShell error text', () => {
     const script = generateWindowsTaskStateScript(WINDOWS_TASK_NAME)
 
-    expect(script).toContain('-ErrorAction SilentlyContinue')
+    expect(script).toContain('Get-ScheduledTask -ErrorAction Stop')
+    expect(script).toContain(`Where-Object { $_.TaskName -eq '${WINDOWS_TASK_NAME}' }`)
     expect(script).toContain("if ($task) { $task.State } else { 'Absent' }")
+    expect(script).not.toContain('SilentlyContinue')
     expect(script).not.toContain('Exception.Message')
   })
 
