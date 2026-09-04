@@ -68,6 +68,39 @@ test('does not swallow a mismatch outside the exact terminated generation', asyn
   )
 })
 
+test('does not retry a mismatch with an empty actual instance identity', async () => {
+  const context = {
+    computerId: 7,
+    client: {
+      computerStatus: async () => {
+        throw mismatch('old', '')
+      },
+    },
+  }
+  await assert.rejects(
+    waitForNewDaemonGeneration(context, 'old', {
+      waitFor: async (read) => await read(),
+    }),
+    /identity mismatch/,
+  )
+})
+
+test('rejects a successful status with an empty new instance identity', async () => {
+  const context = {
+    computerId: 7,
+    client: {
+      computerStatus: async () => ({ computerId: 7, instanceId: '' }),
+    },
+  }
+  await assert.rejects(
+    waitForNewDaemonGeneration(context, 'old', {
+      waitFor: async (read) => await read(),
+    }),
+    (error) =>
+      error.acceptanceStatus === 'invalid' && /invalid Computer identity/.test(error.message),
+  )
+})
+
 test('keeps recovery offline when the registration window is no longer the final observation', async () => {
   let calls = 0
   const context = {

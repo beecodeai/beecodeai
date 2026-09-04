@@ -12,12 +12,16 @@ import {
 
 export const name = 'daemon-crash-and-resume'
 
+function nonempty(value) {
+  return typeof value === 'string' && value.length > 0
+}
+
 function isExpectedRegistrationWindow(error, oldInstanceId) {
   return (
     error?.code === 'InvalidDaemonResponse' &&
     error?.data?.reason === 'endpoint_identity_mismatch' &&
     error.data.expectedInstanceId === oldInstanceId &&
-    typeof error.data.actualInstanceId === 'string' &&
+    nonempty(error.data.actualInstanceId) &&
     error.data.actualInstanceId !== oldInstanceId
   )
 }
@@ -37,7 +41,7 @@ export async function waitForNewDaemonGeneration(
       async () => {
         try {
           const status = await context.client.computerStatus(context.computerId)
-          if (status?.computerId !== context.computerId || typeof status.instanceId !== 'string') {
+          if (status?.computerId !== context.computerId || !nonempty(status.instanceId)) {
             throw new AcceptanceInvalidError('New Daemon registered an invalid Computer identity')
           }
           return status.instanceId !== oldInstanceId ? status : undefined
@@ -94,8 +98,7 @@ export async function run(context, prompts) {
       { label: 'active turn before Daemon crash' },
     )
     const oldDaemon = await context.client.computerStatus(context.computerId)
-    if (typeof oldDaemon.instanceId !== 'string')
-      throw new Error('Daemon generation is unavailable')
+    if (!nonempty(oldDaemon.instanceId)) throw new Error('Daemon generation is unavailable')
     const fault = await context.client.terminateDaemon({
       computerId: context.computerId,
       daemonInstanceId: oldDaemon.instanceId,
