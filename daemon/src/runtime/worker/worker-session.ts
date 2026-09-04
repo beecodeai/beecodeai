@@ -307,7 +307,7 @@ export class WorkerSession {
         outcome: failed ? 'turn-error' : 'completed',
       }
       if (
-        this.runtimeType === 'pi' &&
+        (this.runtimeType === 'pi' || this.runtimeType === 'codebuddy') &&
         (resultMessage.terminal_reason === 'aborted_streaming' ||
           resultMessage.terminal_reason === 'aborted_tools')
       ) {
