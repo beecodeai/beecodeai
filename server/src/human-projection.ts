@@ -3,17 +3,20 @@ import type { Nodes } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { users } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
-import { createFileAccessPaths, type HumanFileSigner } from './human-file-access.js'
+import {
+  createFileAccessPaths,
+  type HumanFileSigner,
+  tryCanonicalFileRef,
+} from './human-file-access.js'
 
 function contentRefs(content: unknown): string[] {
   if (typeof content !== 'string' || content.length === 0) return []
   const refs = new Set<string>()
   const visit = (node: Nodes): void => {
-    if (
-      (node.type === 'link' || node.type === 'image') &&
-      (node.url.startsWith('mention://attachment/') || node.url.startsWith('mention://workfile/'))
-    )
-      refs.add(node.url)
+    if (node.type === 'link' || node.type === 'image') {
+      const ref = tryCanonicalFileRef(node.url)
+      if (ref) refs.add(ref)
+    }
     if ('children' in node) for (const child of node.children) visit(child)
   }
   visit(fromMarkdown(content))

@@ -358,7 +358,7 @@ describe('Human transport authentication and projections', () => {
       {
         repoId: repo.body.id,
         title: 'T',
-        description: `[file](${attachment.attachmentRef}) ![duplicate](${attachment.attachmentRef})`,
+        description: `[file](${attachment.attachmentRef}) ![duplicate](${attachment.attachmentRef}) [ordinary](mention://workfile/not-canonical)`,
       },
       { token: ownerToken },
     )
@@ -376,7 +376,10 @@ describe('Human transport authentication and projections', () => {
     expect(Object.keys(updated.body.fileAccessPaths)).toEqual([attachment.attachmentRef])
     const comment = await rpc(
       'comment/create',
-      { taskId: task.body.id, content: `![file](${attachment.attachmentRef})` },
+      {
+        taskId: task.body.id,
+        content: `![file](${attachment.attachmentRef}) [ordinary](mention://workfile/not-canonical)`,
+      },
       { token: ownerToken },
     )
     expect(comment.body).toMatchObject({
@@ -408,6 +411,116 @@ describe('Human transport authentication and projections', () => {
       comment.body.fileAccessPaths[attachment.attachmentRef],
     )
     expect(events.response.headers.get('cache-control')).toBe('private, no-store')
+  })
+
+  it('keeps non-canonical file-like Markdown URLs as ordinary Human content', async () => {
+    const invalidWorkfile = 'mention://workfile/not-a-canonical-ref'
+    const invalidAttachment = 'mention://attachment/not-a-canonical-ref'
+    const repo = await rpc(
+      'repo/create',
+      { name: 'Ordinary links', repoType: 'git', gitUrl: 'git@example.test:ordinary-links.git' },
+      { token: ownerToken },
+    )
+    const explicit = await rpc(
+      'file/createAccessUrl',
+      { ref: invalidWorkfile },
+      { token: ownerToken },
+    )
+    expect(explicit.response.status).toBe(400)
+    expect(explicit.body.code).toBe('InvalidParams')
+    const task = await rpc(
+      'task/create',
+      {
+        repoId: repo.body.id,
+        title: 'Ordinary links',
+        description: `![ordinary image](${invalidWorkfile})`,
+      },
+      { token: ownerToken },
+    )
+    expect(task.response.status).toBe(200)
+    expect(task.body.fileAccessPaths).toEqual({})
+    expect((await rpc('task/get', { id: task.body.id }, { token: ownerToken })).body).toMatchObject(
+      {
+        description: `![ordinary image](${invalidWorkfile})`,
+        fileAccessPaths: {},
+      },
+    )
+
+    const updated = await rpc(
+      'task/update',
+      { id: task.body.id, description: `[ordinary link](${invalidWorkfile})` },
+      { token: ownerToken },
+    )
+    expect(updated.response.status).toBe(200)
+    expect(updated.body.fileAccessPaths).toEqual({})
+    expect((await rpc('task/get', { id: task.body.id }, { token: ownerToken })).body).toMatchObject(
+      {
+        description: `[ordinary link](${invalidWorkfile})`,
+        fileAccessPaths: {},
+      },
+    )
+
+    const historicalContent = `[historical link](${invalidAttachment})`
+    await target.client.query(
+      `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","authorTaskId","createdAt","content")
+       VALUES ($1,'comment',NULL,'human',NULL,$2,$3)`,
+      [task.body.id, Date.now(), historicalContent],
+    )
+
+    const ws = await connect(ownerToken)
+    const frames: Record<string, any>[] = []
+    ws.on('message', (value) => frames.push(JSON.parse(String(value))))
+    ws.send(
+      JSON.stringify({
+        type: 'subscribe-task',
+        requestId: 'ordinary-links',
+        taskId: task.body.id,
+        lastEventId: updated.body.lastEventId,
+      }),
+    )
+    await waitFor(() => frames.some((frame) => frame.type === 'subscribe-task-response'))
+    expect(
+      frames.find(
+        (frame) => frame.type === 'task-event' && frame.event.content === historicalContent,
+      )?.event.fileAccessPaths,
+    ).toEqual({})
+
+    const content = `[ordinary link](${invalidWorkfile})`
+    const comment = await rpc(
+      'comment/create',
+      { taskId: task.body.id, content },
+      { token: ownerToken },
+    )
+    expect(comment.response.status).toBe(200)
+    expect(comment.body).toMatchObject({ content, fileAccessPaths: {} })
+    const listed = await rpc('comment/list', { taskId: task.body.id }, { token: ownerToken })
+    expect(
+      listed.body.items.find((event: Record<string, unknown>) => event.content === content),
+    ).toMatchObject({
+      content,
+      fileAccessPaths: {},
+    })
+    const events = await rpc('task/getEvents', { taskId: task.body.id }, { token: ownerToken })
+    expect(
+      events.body.items.find((event: Record<string, unknown>) => event.content === content),
+    ).toMatchObject({
+      content,
+      fileAccessPaths: {},
+    })
+    expect(
+      events.body.items.find(
+        (event: Record<string, unknown>) => event.content === historicalContent,
+      ),
+    ).toMatchObject({ content: historicalContent, fileAccessPaths: {} })
+    await waitFor(() =>
+      frames.some(
+        (frame) =>
+          frame.type === 'task-event' &&
+          frame.event.content === content &&
+          Object.keys(frame.event.fileAccessPaths).length === 0,
+      ),
+    )
+    ws.close()
   })
 
   it('keeps disabled Human names and legacy null Human authors in history', async () => {

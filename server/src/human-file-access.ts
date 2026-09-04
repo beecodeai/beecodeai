@@ -33,6 +33,17 @@ function canonicalResource(ref: string): { ref: string; accessPath: string } {
   throw new RpcError('InvalidParams', 'Unsupported file reference')
 }
 
+export function tryCanonicalFileRef(ref: string): string | undefined {
+  if (!ref.startsWith('mention://attachment/') && !ref.startsWith('mention://workfile/'))
+    return undefined
+  try {
+    return canonicalResource(ref).ref
+  } catch (error) {
+    if (error instanceof RpcError && error.code === 'InvalidParams') return undefined
+    throw error
+  }
+}
+
 async function activeSession(
   deps: ServerDependencies,
   authSessionId: number,
