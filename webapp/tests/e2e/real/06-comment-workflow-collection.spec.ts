@@ -1,4 +1,4 @@
-import { anchorComputer, expect, expectMutation, runPrefix, serverUrl, test } from './fixtures'
+import { anchorComputer, expect, expectMutation, postRpc, runPrefix, serverUrl, test } from './fixtures'
 
 test('Comment, Workflow and Collection UI mutations read back from the real Server', async ({
   page,
@@ -159,9 +159,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await expect(page.getByText(taskTitle, { exact: true })).toBeVisible()
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
 
-  const workflowComments = await request.post(`${serverUrl}/api/comment/list`, {
-    data: { taskId },
-  })
+  const workflowComments = await postRpc(request, 'comment/list', { taskId })
   expect(workflowComments.status()).toBe(200)
   expect((await workflowComments.json()).items).toEqual(
     expect.arrayContaining([
@@ -169,9 +167,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
       expect.objectContaining({ taskId, content: workflowContent }),
     ]),
   )
-  const workflowTasks = await request.post(`${serverUrl}/api/task/list`, {
-    data: { repoId },
-  })
+  const workflowTasks = await postRpc(request, 'task/list', { repoId })
   expect(workflowTasks.status()).toBe(200)
   expect((await workflowTasks.json()).items).toEqual(
     expect.arrayContaining([

@@ -3,13 +3,28 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
-import { buildProducts, daemonRoot, repositoryRoot, serverRoot, startProduct, webappRoot } from './commands.mjs'
+import {
+  buildProducts,
+  daemonRoot,
+  repositoryRoot,
+  serverRoot,
+  startProduct,
+  webappRoot,
+} from './commands.mjs'
 import { prepareComputerIdentity } from './computer-identity.mjs'
-import { acceptanceDatabaseUrl, buildDatabaseName, provisionAcceptanceDatabase } from './database.mjs'
+import {
+  acceptanceDatabaseUrl,
+  buildDatabaseName,
+  provisionAcceptanceDatabase,
+} from './database.mjs'
 import { cleanupEnvironment } from './environment-cleanup.mjs'
 import { createEnvironmentLayout } from './layout.mjs'
 import { writeEnvironmentManifest } from './manifest.mjs'
-import { assertPortAvailable, parseEnvironmentArguments, resolveAcceptanceNetwork } from './network.mjs'
+import {
+  assertPortAvailable,
+  parseEnvironmentArguments,
+  resolveAcceptanceNetwork,
+} from './network.mjs'
 import { createDaemonSupervisor } from './process-supervisor.mjs'
 import {
   buildDaemonRuntimeConfiguration,
@@ -17,7 +32,14 @@ import {
   buildServerRuntimeConfiguration,
   daemonConfigPath,
 } from './product-config.mjs'
-import { postRpc, waitForComputer, waitForDaemon, waitForServer, waitForWebapp, waitForWebSocketReady } from './readiness.mjs'
+import {
+  postRpc,
+  waitForComputer,
+  waitForDaemon,
+  waitForServer,
+  waitForWebapp,
+  waitForWebSocketReady,
+} from './readiness.mjs'
 
 function createEnvironmentId() {
   return `run-${Date.now()}-${process.pid}-${randomInt(1000, 10_000)}`
@@ -107,16 +129,27 @@ export async function startLocalAcceptanceEnvironment(
     })
     const webappFailure = childFailure('Webapp', webapp, () => stopping)
     await waitForWebapp(network)
-    await waitForWebSocketReady(network.webSocketUrl, network.webappUrl)
     await onWebSetupReady?.({ network, root: layout.environmentRoot })
 
+    let humanToken
+    const authenticatedRpc = async (method, params) => {
+      if (!humanToken) {
+        const email = process.env.BEECODEAI_ACCEPTANCE_HUMAN_EMAIL
+        const password = process.env.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD
+        if (!email || !password) throw new Error('Acceptance Human credentials are required')
+        const session = await postRpc(network.daemonServerUrl, 'auth/login', { email, password })
+        humanToken = session.token
+      }
+      return postRpc(network.daemonServerUrl, method, params, humanToken)
+    }
     const computerId = await prepareComputerIdentity({
       deferComputer: options.deferComputer,
       input: process.stdin,
       createComputer: () =>
-        postRpc(network.daemonServerUrl, 'computer/create', { name: 'Local runtime test computer' }),
-      getComputer: (id) => postRpc(network.daemonServerUrl, 'computer/get', { id }),
+        authenticatedRpc('computer/create', { name: 'Local runtime test computer' }),
+      getComputer: (id) => authenticatedRpc('computer/get', { id }),
     })
+    await waitForWebSocketReady(network.webSocketUrl, network.webappUrl, { token: humanToken })
     const daemonRuntime = buildDaemonRuntimeConfiguration(network, layout, computerId)
     await writeFile(daemonConfigPath(layout), `${JSON.stringify(daemonRuntime.config)}\n`, {
       mode: 0o600,
@@ -159,13 +192,9 @@ export async function startLocalAcceptanceEnvironment(
     daemonSupervisor.start()
     await daemonSupervisor.whenReady()
     await waitForDaemon(network)
-    await waitForComputer(network, computerId)
+    await waitForComputer(network, computerId, humanToken)
 
-    const unexpectedExit = Promise.race([
-      serverFailure,
-      webappFailure,
-      daemonSupervisor.failure,
-    ])
+    const unexpectedExit = Promise.race([serverFailure, webappFailure, daemonSupervisor.failure])
     return {
       environmentId,
       network,

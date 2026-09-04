@@ -45,16 +45,19 @@ export function assertServerHealth(value) {
     !value ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    !['ready,search,service', 'buildId,ready,search,service'].includes(
+    !['initialized,ready,search,service', 'buildId,initialized,ready,search,service'].includes(
       Object.keys(value).sort().join(','),
     ) ||
     value.service !== 'beecodeai-server' ||
     value.ready !== true ||
+    typeof value.initialized !== 'boolean' ||
     (value.buildId !== undefined && !isCanonicalBuildId(value.buildId)) ||
     !value.search ||
     typeof value.search !== 'object' ||
     Array.isArray(value.search) ||
-    !['oldestPendingAt,pendingDocuments,state'].includes(Object.keys(value.search).sort().join(',')) ||
+    !['oldestPendingAt,pendingDocuments,state'].includes(
+      Object.keys(value.search).sort().join(','),
+    ) ||
     !['normal', 'degraded', 'rebuilding', 'unavailable'].includes(value.search.state) ||
     !Number.isSafeInteger(value.search.pendingDocuments) ||
     value.search.pendingDocuments < 0 ||
@@ -66,10 +69,13 @@ export function assertServerHealth(value) {
   return value
 }
 
-export async function postRpc(baseUrl, method, params) {
+export async function postRpc(baseUrl, method, params, token) {
   const response = await fetch(`${baseUrl}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
     body: JSON.stringify(params),
   })
   let body
@@ -116,9 +122,9 @@ export function waitForDaemon(network) {
   })
 }
 
-export function waitForComputer(network, computerId) {
+export function waitForComputer(network, computerId, token) {
   return waitUntil('Daemon register/online', async () => {
-    const status = await postRpc(network.daemonServerUrl, 'computer/status', { computerId })
+    const status = await postRpc(network.daemonServerUrl, 'computer/status', { computerId }, token)
     if (status?.ok !== true || status.computerId !== computerId) {
       throw new Error('computer/status response does not match the created Computer')
     }
@@ -135,9 +141,13 @@ export function waitForWebapp(network) {
   })
 }
 
-export function waitForWebSocketReady(url, origin, { timeoutMs = readinessTimeoutMs } = {}) {
+export function waitForWebSocketReady(url, origin, { timeoutMs = readinessTimeoutMs, token } = {}) {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url, { origin })
+    const socket = new WebSocket(
+      url,
+      token ? ['beecodeai.session', `beecodeai.token.${token}`] : [],
+      { origin },
+    )
     const timer = setTimeout(() => {
       socket.terminate()
       reject(new Error('WebSocket readiness deadline exceeded'))

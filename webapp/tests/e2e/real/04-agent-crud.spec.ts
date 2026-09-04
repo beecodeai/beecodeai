@@ -1,5 +1,5 @@
 import type { APIResponse } from '@playwright/test'
-import { anchorComputer, expect, expectMutation, rpc, runPrefix, serverUrl, test } from './fixtures'
+import { anchorComputer, expect, expectMutation, postRpc, rpc, runPrefix, serverUrl, test } from './fixtures'
 
 interface AgentWireBody {
   id: number
@@ -172,7 +172,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(createdListBody).toEqual({ items: [createBody] })
   await expect(page.getByRole('button', { name: `打开 Agent ${name}` })).toBeVisible()
 
-  const getResponse = await request.post(`${serverUrl}/api/agent/get`, { data: { id } })
+  const getResponse = await postRpc(request, 'agent/get', { id })
   const getBody = await expectAgentResponse(getResponse, {
     id,
     computerId: computer.id,
@@ -217,7 +217,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(persistedListBody).toEqual({ items: [updateBody] })
   await expect(page.getByRole('button', { name: `打开 Agent ${name}` })).toBeVisible()
 
-  const persistedGetResponse = await request.post(`${serverUrl}/api/agent/get`, { data: { id } })
+  const persistedGetResponse = await postRpc(request, 'agent/get', { id })
   const persistedGetBody = await expectAgentResponse(persistedGetResponse, {
     id,
     computerId: computer.id,

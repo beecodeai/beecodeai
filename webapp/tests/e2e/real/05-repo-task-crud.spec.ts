@@ -1,4 +1,4 @@
-import { anchorComputer, expect, expectMutation, runPrefix, serverUrl, test } from './fixtures'
+import { anchorComputer, expect, expectMutation, postRpc, runPrefix, serverUrl, test } from './fixtures'
 
 test('Repo and Task UI mutations read back from the real Server', async ({ page, request }) => {
   const computer = await anchorComputer(request)
@@ -63,9 +63,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   expect(Number.isSafeInteger(repoId) && repoId > 0).toBe(true)
   await expect(page).toHaveURL(/\/repos$/)
 
-  const repoList = await request.post(`${serverUrl}/api/repo/list`, {
-    data: {},
-  })
+  const repoList = await postRpc(request, 'repo/list')
   expect(repoList.status()).toBe(200)
   expect((await repoList.json()).items).toEqual(
     expect.arrayContaining([expect.objectContaining({ id: repoId })]),
@@ -163,9 +161,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     title: taskTitle,
   })
 
-  const taskList = await request.post(`${serverUrl}/api/task/list`, {
-    data: { repoId: taskRepoId },
-  })
+  const taskList = await postRpc(request, 'task/list', { repoId: taskRepoId })
   expect(taskList.status()).toBe(200)
   expect((await taskList.json()).items).toEqual(
     expect.arrayContaining([expect.objectContaining({ id: task.id })]),

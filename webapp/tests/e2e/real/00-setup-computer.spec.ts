@@ -4,7 +4,10 @@ import { STORAGE_KEYS } from '@/constants/config'
 const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
 const webappUrl = process.env.PLAYWRIGHT_BASE_URL
 const runPrefix = process.env.ST5_RUN_PREFIX
-if (!serverUrl || !webappUrl || !runPrefix) {
+const bootstrapCode = process.env.ST5_HUMAN_BOOTSTRAP_CODE
+const humanEmail = process.env.ST5_HUMAN_EMAIL
+const humanPassword = process.env.ST5_HUMAN_PASSWORD
+if (!serverUrl || !webappUrl || !runPrefix || !bootstrapCode || !humanEmail || !humanPassword) {
   throw new Error('real E2E environment variables are required')
 }
 const sameOriginWebSocketUrl = new URL('/api/ws/stream', webappUrl)
@@ -16,18 +19,26 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   const sameOriginHealthPromise = page.waitForResponse(
     (response) => response.url() === `${webappUrl}/api/server/health`,
   )
-  const sameOriginWebSocketPromise = page.waitForEvent(
-    'websocket',
-    (socket) => socket.url() === sameOriginWebSocketUrl.href,
-  )
   await page.goto('/')
   const sameOriginHealth = await sameOriginHealthPromise
   expect(sameOriginHealth.status()).toBe(200)
   await expect(sameOriginHealth.json()).resolves.toEqual({
     service: 'beecodeai-server',
     ready: true,
+    initialized: false,
     search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
+  await expect(page.getByRole('heading', { name: '创建首位账号' })).toBeVisible()
+  await page.getByPlaceholder('8位 Bootstrap Code').fill(bootstrapCode)
+  await page.getByPlaceholder('邮箱').fill(humanEmail)
+  await page.getByPlaceholder('显示名称').fill('ST5 Admin')
+  await page.getByPlaceholder('新密码', { exact: true }).fill(humanPassword)
+  await page.getByPlaceholder('再次输入新密码', { exact: true }).fill(humanPassword)
+  const sameOriginWebSocketPromise = page.waitForEvent(
+    'websocket',
+    (socket) => socket.url() === sameOriginWebSocketUrl.href,
+  )
+  await page.getByRole('button', { name: '创建首位账号' }).click()
   await sameOriginWebSocketPromise
   await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
   expect(
@@ -48,8 +59,13 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   await expect(healthResponse.json()).resolves.toEqual({
     service: 'beecodeai-server',
     ready: true,
+    initialized: true,
     search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
+  await expect(page.getByRole('heading', { name: '登录 BeeCodeAI' })).toBeVisible()
+  await page.getByPlaceholder('邮箱').fill(humanEmail)
+  await page.getByPlaceholder('密码').fill(humanPassword)
+  await page.getByRole('button', { name: '登录 BeeCodeAI' }).click()
   await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
   expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL)).toBe(
     serverUrl,
