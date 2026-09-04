@@ -97,7 +97,15 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     ])
     if (timeout) clearTimeout(timeout)
     if (this.activeTurn !== turn || this.interruptedTurn !== turn) return
-    await this.nativeSession.interrupt()
+    // The SDK waits for a control-response ACK after it has already written the
+    // interrupt request. That ACK can lag behind the turn's terminal stream
+    // events, so awaiting it here can make the Daemon report OutcomeUnknown even
+    // though the canonical aborted result and durable turn end are already ready.
+    // WorkerSession remains the terminal barrier: it does not acknowledge the
+    // user interrupt until drainTurn() publishes the interrupted Runtime result.
+    void this.nativeSession.interrupt().catch(() => {
+      // The SDK already treats interrupt control failures as best-effort.
+    })
   }
 
   protected override propagateCloseErrors(): boolean {

@@ -17,6 +17,7 @@ interface MockSessionConfig {
   secondMessageGate?: Promise<void>
   interruptMessages?: Array<Record<string, unknown>>
   interruptThrows?: Error
+  interruptAckGate?: Promise<void>
   streamThrows?: Error
   closeThrows?: Error
 }
@@ -74,6 +75,7 @@ function makeFakeSession(sessionId: string): FakeSession {
     }),
     interrupt: vi.fn(async () => {
       interruptResolve?.()
+      await config.interruptAckGate
     }),
     close: config.closeThrows
       ? vi.fn(() => {
@@ -358,6 +360,47 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
     await tick()
     await session.close()
     await drained
+  })
+
+  it('does not wait for the SDK control ACK after dispatching interrupt', async () => {
+    let releaseAck!: () => void
+    config.interruptAckGate = new Promise<void>((resolve) => {
+      releaseAck = resolve
+    })
+    config.turns = [
+      [
+        {
+          type: 'assistant',
+          message: {
+            id: 'a1',
+            role: 'assistant',
+            content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: {} }],
+          },
+        },
+      ],
+    ]
+    config.interruptMessages = [{ type: 'error', error: 'Agent run startup was cancelled' }]
+    const session = makeSession()
+    const drained = drainOutputs(session)
+
+    await session.prompt({ text: 'long tool' })
+    await tick()
+    await session.interrupt()
+    expect(fake.interrupt).toHaveBeenCalledOnce()
+
+    await tick()
+    releaseAck()
+    await session.close()
+    const outputs = (await drained) as Array<{
+      normalized: Array<{ type?: string; terminal_reason?: string }>
+    }>
+    expect(
+      outputs
+        .flatMap((output) => output.normalized)
+        .filter(
+          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+        ),
+    ).toHaveLength(1)
   })
 
   it('closes the native session exactly once and propagates close failure', async () => {
