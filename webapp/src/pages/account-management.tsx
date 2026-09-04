@@ -34,6 +34,7 @@ export function AccountManagement() {
   const [inviteEmail, setInviteEmail] = useState('')
   const [result, setResult] = useState<Result | null>(null)
   const [confirmation, setConfirmation] = useState<Confirmation>(null)
+  const [revokingActionId, setRevokingActionId] = useState<number | null>(null)
   const [error, setError] = useState('')
 
   const load = useCallback(async () => {
@@ -102,6 +103,22 @@ export function AccountManagement() {
       await load()
     } catch (cause) {
       setError(friendlyError(cause))
+    }
+  }
+
+  async function revokeAccountAction(action: AccountAction) {
+    const client = getClient()
+    if (!client || revokingActionId !== null) return
+    setError('')
+    setRevokingActionId(action.id)
+    try {
+      await client.user.revokeAccountAction(action.id)
+      toast.success(action.actionType === 'invite' ? '邀请码已撤销' : '重置码已撤销')
+      await load()
+    } catch (cause) {
+      setError(friendlyError(cause))
+    } finally {
+      setRevokingActionId(null)
     }
   }
 
@@ -196,7 +213,19 @@ export function AccountManagement() {
             <span>
               {action.actionType === 'invite' ? '邀请' : '密码重置'} · {action.email}
             </span>
-            <span className="text-muted-foreground">{statusLabel(action.status)}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-muted-foreground">{statusLabel(action.status)}</span>
+              {action.status === 'pending' && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={revokingActionId !== null}
+                  onClick={() => void revokeAccountAction(action)}
+                >
+                  {revokingActionId === action.id ? '撤销中…' : '撤销'}
+                </Button>
+              )}
+            </div>
           </div>
         ))}
       </section>
@@ -295,6 +324,7 @@ function friendlyError(cause: unknown): string {
   if (code === 'AccountAlreadyExists') return '该邮箱已有账号，请直接登录'
   if (code === 'AccountDisabled') return '该账号已停用，请先恢复后再操作'
   if (code === 'CannotDisableSelf') return '不能停用当前登录账号'
+  if (code === 'ActionAlreadyUsed') return '该 Code 已使用，不能撤销'
   return cause instanceof Error ? cause.message : '操作失败'
 }
 

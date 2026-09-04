@@ -20,4 +20,33 @@ describe('CommentModule attachment references', () => {
       attachmentRefs: [FILE, IMAGE],
     })
   })
+
+  it('preserves the Human display name and resolves response file access paths', async () => {
+    const ref = `mention://attachment/${FILE}`
+    const post = vi.fn().mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          taskId: 2,
+          repoId: 3,
+          authorId: 4,
+          authorType: 'human',
+          authorDisplayName: '李华',
+          content: `[报告](${ref})`,
+          createdAt: 5,
+          fileAccessPaths: { [ref]: '/api/attachment/access' },
+        },
+      ],
+    })
+    const resolveFileAccessPaths = vi.fn(() => ({
+      [ref]: 'https://server.test/api/attachment/access',
+    }))
+    const comment = new CommentModule({ post, resolveFileAccessPaths } as never)
+
+    const [result] = await comment.list({ taskId: 2 })
+
+    expect(result.authorDisplayName).toBe('李华')
+    expect(result.fileAccessPaths?.[ref]).toBe('https://server.test/api/attachment/access')
+    expect(resolveFileAccessPaths).toHaveBeenCalledWith({ [ref]: '/api/attachment/access' })
+  })
 })

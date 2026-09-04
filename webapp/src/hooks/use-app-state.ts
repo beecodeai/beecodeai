@@ -180,12 +180,21 @@ export function useAppState(): AppState {
     return operation
   }, [])
 
-  useEffect(() => onUnauthorized((sdkError) => void expireSession(sdkError.code)), [expireSession])
+  useEffect(
+    () =>
+      onUnauthorized(({ error: sdkError, client, credential }) => {
+        if (client !== getClient() || credential !== tokenRef.current) return
+        void expireSession(sdkError.code)
+      }),
+    [expireSession],
+  )
 
   const establishSession = useCallback(
     async (result: HumanSessionResult) => {
       const url = getServerUrl()
       if (!url) throw new Error('Server 地址不存在')
+      if (exitInFlightRef.current) await exitInFlightRef.current.catch(() => undefined)
+      if (!getClient()) initClient(url)
       await humanSessionStore.set(url, result.token)
       tokenRef.current = result.token
       setUser(result.user)
@@ -206,19 +215,30 @@ export function useAppState(): AppState {
   )
 
   const logout = useCallback(async () => {
+    if (exitInFlightRef.current) return exitInFlightRef.current
     const url = getServerUrl()
     const client = getClient()
     const token = tokenRef.current
-    tokenRef.current = null
-    ++generationRef.current
-    clearAppData()
-    setUser(null)
-    setError(null)
-    setAuthMessage(null)
-    setStatus('login')
-    void disconnect().catch(() => undefined)
-    if (url) void humanSessionStore.remove(url).catch(() => undefined)
-    if (client && token) void client.auth.logout(token).catch(() => undefined)
+    const operation = (async () => {
+      tokenRef.current = null
+      ++generationRef.current
+      clearAppData()
+      setUser(null)
+      setError(null)
+      setAuthMessage(null)
+      setStatus('login')
+      await Promise.allSettled([
+        disconnect(),
+        url ? humanSessionStore.remove(url) : Promise.resolve(),
+        client && token ? client.auth.logout(token) : Promise.resolve(),
+      ])
+    })()
+    exitInFlightRef.current = operation
+    const clear = () => {
+      if (exitInFlightRef.current === operation) exitInFlightRef.current = null
+    }
+    void operation.then(clear, clear)
+    return operation
   }, [])
 
   const switchServer = useCallback(() => {

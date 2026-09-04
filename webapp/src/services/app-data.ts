@@ -6,7 +6,7 @@ import { useRepoStore } from '@/services/repo-store.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 
-let refreshPromise: Promise<void> | null = null
+let refreshOperation: { generation: number; promise: Promise<void> } | null = null
 let dataGeneration = 0
 
 function resetStores(): void {
@@ -55,14 +55,20 @@ async function refresh(): Promise<void> {
 }
 
 export function refreshAppData(): Promise<void> {
-  if (refreshPromise) return refreshPromise
   const generation = dataGeneration
-  const current = refresh().finally(() => {
+  if (refreshOperation?.generation === generation) return refreshOperation.promise
+  const previous = refreshOperation?.promise
+  const run = async () => {
+    if (dataGeneration !== generation) return
+    await refresh()
+  }
+  const operation = previous ? previous.catch(() => undefined).then(run) : run()
+  const current = operation.finally(() => {
     if (dataGeneration !== generation) resetStores()
   })
-  refreshPromise = current
+  refreshOperation = { generation, promise: current }
   const clear = () => {
-    if (refreshPromise === current) refreshPromise = null
+    if (refreshOperation?.promise === current) refreshOperation = null
   }
   void current.then(clear, clear)
   return current
@@ -70,6 +76,5 @@ export function refreshAppData(): Promise<void> {
 
 export function clearAppData(): void {
   dataGeneration += 1
-  refreshPromise = null
   resetStores()
 }

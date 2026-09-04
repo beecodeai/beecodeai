@@ -11,6 +11,7 @@ import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkBreaks from 'remark-breaks'
 import remarkMath from 'remark-math'
+import { toast } from 'sonner'
 import type {
   AttachmentPreviewRequestHandler,
   TextAttachmentInfo,
@@ -238,8 +239,9 @@ export const MarkdownContent = memo(function MarkdownContent({
             })
             return
           }
-          void getFileResourceUrl(href, { filename }, fileAccessPaths).then((resolvedUrl) =>
-            onAttachmentClick?.(resolvedUrl),
+          void getFileResourceUrl(href, { filename }, fileAccessPaths).then(
+            (resolvedUrl) => onAttachmentClick?.(resolvedUrl),
+            () => toast.error('文件链接获取失败，请稍后重试'),
           )
         }
         return (

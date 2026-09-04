@@ -102,6 +102,7 @@ describe('HttpClient upload progress transport', () => {
     await expect(client.post('computer/list')).rejects.toMatchObject({ status: 401 })
     expect(onUnauthorized).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'AccountDisabled', status: 401 }),
+      'current-session',
     )
 
     onUnauthorized.mockClear()

@@ -18,9 +18,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
-const { mockCreateAccessUrl } = vi.hoisted(() => ({
+const { mockCreateAccessUrl, mockToastError } = vi.hoisted(() => ({
   mockCreateAccessUrl: vi.fn(),
+  mockToastError: vi.fn(),
 }))
+vi.mock('sonner', () => ({ toast: { error: mockToastError } }))
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: { createAccessUrl: mockCreateAccessUrl },
@@ -47,6 +49,7 @@ describe('MarkdownRenderer', () => {
     mockOpenLink.mockClear()
     mockOpenAttachment.mockClear()
     mockCreateAccessUrl.mockReset()
+    mockToastError.mockReset()
     mockCreateAccessUrl.mockImplementation(async (ref: string) => ({
       accessPath: `/api/file/access/${encodeURIComponent(ref)}`,
     }))
@@ -397,6 +400,20 @@ describe('MarkdownRenderer', () => {
         'href',
         expect.stringContaining('attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.json'),
       )
+    })
+
+    it('文件 access URL 获取失败时显示明确错误', async () => {
+      mockCreateAccessUrl.mockRejectedValueOnce(new Error('offline'))
+      render(
+        <MarkdownRenderer content="[下载文件](mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.bin)" />,
+      )
+
+      fireEvent.click(screen.getByText('下载文件'))
+
+      await waitFor(() =>
+        expect(mockToastError).toHaveBeenCalledWith('文件链接获取失败，请稍后重试'),
+      )
+      expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
     it('同时处理图片和文件链接', async () => {

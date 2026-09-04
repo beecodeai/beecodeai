@@ -19,7 +19,7 @@ export interface HttpClientConfig {
   logger: Logger
   timeoutMs?: number
   credentialProvider?: () => Promise<string | null>
-  onUnauthorized?: (error: SdkError) => void
+  onUnauthorized?: (error: SdkError, credential: string) => void
 }
 
 export interface RequestAuthOptions {
@@ -38,7 +38,7 @@ export class HttpClient {
   readonly #logger: Logger
   readonly #timeoutMs: number
   readonly #credentialProvider: () => Promise<string | null>
-  readonly #onUnauthorized?: (error: SdkError) => void
+  readonly #onUnauthorized?: (error: SdkError, credential: string) => void
 
   constructor(config: HttpClientConfig) {
     this.#baseUrl = config.baseUrl
@@ -77,17 +77,17 @@ export class HttpClient {
 
   async #authHeaders(
     options?: RequestAuthOptions,
-  ): Promise<{ headers: Record<string, string>; sessionCredential: boolean }> {
+  ): Promise<{ headers: Record<string, string>; sessionCredential: string | null }> {
     const fromProvider = !(options && 'token' in options)
     const token = options && 'token' in options ? options.token : await this.#credentialProvider()
     return {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
-      sessionCredential: fromProvider && Boolean(token),
+      sessionCredential: fromProvider ? (token ?? null) : null,
     }
   }
 
-  #handleUnauthorized(error: SdkError, sessionCredential: boolean): void {
-    if (error.status === 401 && sessionCredential) this.#onUnauthorized?.(error)
+  #handleUnauthorized(error: SdkError, sessionCredential: string | null): void {
+    if (error.status === 401 && sessionCredential) this.#onUnauthorized?.(error, sessionCredential)
   }
 
   url(method: string, query?: URLSearchParams): string {

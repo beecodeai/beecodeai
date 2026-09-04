@@ -17,7 +17,9 @@ const mocks = vi.hoisted(() => ({
   removeSession: vi.fn(),
   clearServerUrl: vi.fn(),
   clearAppData: vi.fn(),
-  unauthorizedListener: null as null | ((error: { code: string }) => void),
+  unauthorizedListener: null as
+    | null
+    | ((context: { error: { code: string }; client: unknown; credential: string }) => void),
   fetchComputers: vi.fn(),
   fetchAgents: vi.fn(),
   fetchRepos: vi.fn(),
@@ -245,9 +247,14 @@ describe('useAppState Server bootstrap', () => {
   it('leaves product and clears local state when an authenticated RPC returns 401', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
+    const client = mocks.getClient()
 
     await act(async () => {
-      mocks.unauthorizedListener?.({ code: 'AccountDisabled' })
+      mocks.unauthorizedListener?.({
+        error: { code: 'AccountDisabled' },
+        client,
+        credential: 'human-token',
+      })
     })
 
     await waitFor(() => expect(result.current.status).toBe('login'))
@@ -255,6 +262,100 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.removeSession).toHaveBeenCalledWith('http://server.test')
     expect(mocks.clearAppData).toHaveBeenCalledOnce()
     expect(result.current.authMessage).toBe('账号已停用，请联系其他用户恢复')
+  })
+
+  it('ignores a late 401 from an older Server client', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      mocks.unauthorizedListener?.({
+        error: { code: 'Unauthorized' },
+        client: { server: 'old' },
+        credential: 'human-token',
+      })
+    })
+
+    expect(result.current.status).toBe('ready')
+    expect(mocks.clearAppData).not.toHaveBeenCalled()
+    expect(mocks.removeSession).not.toHaveBeenCalled()
+  })
+
+  it('ignores a late 401 from the previous Session on the same Server', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    const client = mocks.getClient()
+
+    await act(async () => {
+      await result.current.establishSession({
+        token: 'new-token',
+        user: {
+          id: 2,
+          email: 'next@example.test',
+          displayName: 'Next',
+          status: 'active',
+          createdAt: 2,
+          updatedAt: 2,
+        },
+        authSession: { id: 2, createdAt: 2 },
+      })
+      mocks.unauthorizedListener?.({
+        error: { code: 'Unauthorized' },
+        client,
+        credential: 'human-token',
+      })
+    })
+
+    expect(result.current.status).toBe('ready')
+    expect(result.current.user?.id).toBe(2)
+    expect(mocks.removeSession).not.toHaveBeenCalled()
+  })
+
+  it('finishes an old native token removal before saving a newly logged-in Session', async () => {
+    let finishRemove: () => void = () => undefined
+    mocks.removeSession.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishRemove = resolve
+      }),
+    )
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    const client = mocks.getClient()
+
+    act(() => {
+      mocks.unauthorizedListener?.({
+        error: { code: 'Unauthorized' },
+        client,
+        credential: 'human-token',
+      })
+    })
+    await waitFor(() => expect(result.current.status).toBe('login'))
+
+    let establishPromise: Promise<void> | undefined
+    act(() => {
+      establishPromise = result.current.establishSession({
+        token: 'new-token',
+        user: {
+          id: 2,
+          email: 'next@example.test',
+          displayName: 'Next',
+          status: 'active',
+          createdAt: 2,
+          updatedAt: 2,
+        },
+        authSession: { id: 2, createdAt: 2 },
+      })
+    })
+    expect(mocks.setSession).not.toHaveBeenCalled()
+
+    await act(async () => finishRemove())
+    await act(async () => establishPromise)
+
+    expect(mocks.removeSession.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.setSession.mock.invocationCallOrder[0],
+    )
+    expect(mocks.setSession).toHaveBeenCalledWith('http://server.test', 'new-token')
+    expect(result.current.status).toBe('ready')
   })
 
   it('makes local logout immediate even when native token cleanup and disconnect fail', async () => {

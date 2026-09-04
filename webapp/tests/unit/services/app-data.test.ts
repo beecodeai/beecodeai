@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   openTaskIds: [1, 2],
   eventLogs: {} as Record<string, unknown[]>,
   resetStore: vi.fn(),
+  visibleData: 'empty',
 }))
 
 vi.mock('@/services/computer-store.js', () => ({
@@ -79,6 +80,10 @@ import { clearAppData, refreshAppData } from '@/services/app-data'
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.eventLogs = {}
+  mocks.visibleData = 'empty'
+  mocks.resetStore.mockImplementation(() => {
+    mocks.visibleData = 'empty'
+  })
   for (const mock of Object.values(mocks).filter(
     (value): value is ReturnType<typeof vi.fn> =>
       typeof value === 'function' && 'mockResolvedValue' in value,
@@ -118,20 +123,34 @@ describe('global App data refresh', () => {
     expect(mocks.loadTask).toHaveBeenCalledWith(7, { throwOnError: true })
   })
 
-  it('clears stores again after an older in-flight refresh finishes', async () => {
+  it('drains and clears an older refresh before a new generation can write data', async () => {
     let finishComputers: () => void = () => undefined
-    mocks.fetchComputers.mockReturnValue(
-      new Promise<void>((resolve) => {
-        finishComputers = resolve
-      }),
-    )
-    const refresh = refreshAppData()
+    mocks.fetchComputers
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishComputers = () => {
+              mocks.visibleData = 'old-account'
+              resolve()
+            }
+          }),
+      )
+      .mockImplementationOnce(async () => {
+        mocks.visibleData = 'new-account'
+      })
+    const oldRefresh = refreshAppData()
 
     clearAppData()
     expect(mocks.resetStore).toHaveBeenCalledTimes(7)
+    const newRefresh = refreshAppData()
+    expect(mocks.fetchComputers).toHaveBeenCalledOnce()
+
     finishComputers()
-    await refresh
+    await oldRefresh
+    await newRefresh
 
     expect(mocks.resetStore).toHaveBeenCalledTimes(14)
+    expect(mocks.fetchComputers).toHaveBeenCalledTimes(2)
+    expect(mocks.visibleData).toBe('new-account')
   })
 })

@@ -40,7 +40,7 @@ import { WsTransport } from './ws-transport.js'
 export interface SdkClientConfig {
   url: string
   credentialProvider?: () => Promise<string | null>
-  onUnauthorized?: (error: SdkError) => void
+  onUnauthorized?: (error: SdkError, credential: string) => void
   onWsHandshakeRejected?: () => void
   logger?: Logger
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }

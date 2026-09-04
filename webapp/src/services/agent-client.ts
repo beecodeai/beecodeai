@@ -33,7 +33,13 @@ let _client: SdkClient | null = null
 let _currentUrl: string | null = null
 let _lifecycleInitialized = false
 const _globalListeners = new Set<(status: ConnectionStatus) => void>()
-const _unauthorizedListeners = new Set<(error: SdkError) => void>()
+export interface UnauthorizedContext {
+  error: SdkError
+  client: SdkClient
+  credential: string
+}
+
+const _unauthorizedListeners = new Set<(context: UnauthorizedContext) => void>()
 
 export function getClient(): SdkClient | null {
   return _client
@@ -93,18 +99,19 @@ export function initClient(url: string): void {
     _client = null
   }
 
-  _client = createClient({
+  let client: SdkClient
+  client = createClient({
     url,
     credentialProvider: () => humanSessionStore.get(url),
-    onUnauthorized: (error) => {
-      for (const listener of _unauthorizedListeners) listener(error)
+    onUnauthorized: (error, credential) => {
+      for (const listener of _unauthorizedListeners) listener({ error, client, credential })
     },
     onWsHandshakeRejected: () => {
-      const client = _client
-      if (!client) return
+      if (_client !== client) return
       void client.auth.me().catch(() => undefined)
     },
   })
+  _client = client
   _client.onStatus(_forwarder)
   initGlobalEvents(_client)
   initSessionEvents(_client)
@@ -158,7 +165,7 @@ export function onStatus(cb: (status: ConnectionStatus) => void): () => void {
   }
 }
 
-export function onUnauthorized(cb: (error: SdkError) => void): () => void {
+export function onUnauthorized(cb: (context: UnauthorizedContext) => void): () => void {
   _unauthorizedListeners.add(cb)
   return () => {
     _unauthorizedListeners.delete(cb)

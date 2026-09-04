@@ -80,6 +80,54 @@ describe('TaskModule central event cursor', () => {
       limit: 50,
     })
   })
+
+  it('preserves Human display names and resolves event file access paths', async () => {
+    const ref = 'mention://workfile/2/901.md'
+    const post = vi.fn().mockResolvedValue({
+      items: [
+        {
+          id: 9,
+          taskId: 1,
+          type: 'comment',
+          authorId: 7,
+          authorType: 'human',
+          authorDisplayName: '王芳',
+          content: `[报告](${ref})`,
+          createdAt: 10,
+          fileAccessPaths: { [ref]: '/api/workfile/2/901.md?accessToken=value' },
+        },
+      ],
+    })
+    const resolveFileAccessPaths = vi.fn(() => ({
+      [ref]: 'https://server.test/api/workfile/2/901.md?accessToken=value',
+    }))
+    const task = new TaskModule({ post, resolveFileAccessPaths } as never)
+
+    const [event] = await task.getEvents({ taskId: 1 })
+
+    expect(event.authorDisplayName).toBe('王芳')
+    expect(event.fileAccessPaths?.[ref]).toContain('https://server.test/api/workfile/')
+  })
+})
+
+describe('TaskModule Human file access paths', () => {
+  it('resolves Task description mappings through the configured Server base URL', async () => {
+    const ref = 'mention://attachment/20260814/0198a123-4567-7890-abcd-ef0123456789.txt'
+    const post = vi.fn().mockResolvedValue({
+      id: 1,
+      description: `[附件](${ref})`,
+      fileAccessPaths: { [ref]: '/api/attachment/access' },
+    })
+    const resolveFileAccessPaths = vi.fn(() => ({
+      [ref]: 'https://server.test/api/attachment/access',
+    }))
+    const task = new TaskModule({ post, resolveFileAccessPaths } as never)
+
+    const result = await task.get({ id: 1 })
+
+    expect(result.fileAccessPaths?.[ref]).toBe('https://server.test/api/attachment/access')
+    expect(resolveFileAccessPaths).toHaveBeenCalledWith({ [ref]: '/api/attachment/access' })
+  })
 })
 
 describe('TaskModule bounded lists', () => {

@@ -179,8 +179,34 @@ describe('AgentClient — 网络恢复', () => {
     const config = vi.mocked(createClient).mock.calls.at(-1)?.[0]
     const error = { code: 'AccountDisabled', status: 401 }
 
-    config?.onUnauthorized?.(error as never)
+    config?.onUnauthorized?.(error as never, 'session-token')
 
-    expect(listener).toHaveBeenCalledWith(error)
+    expect(listener).toHaveBeenCalledWith({
+      error,
+      client: expect.any(Object),
+      credential: 'session-token',
+    })
+  })
+
+  it('preserves the client identity that produced a late unauthorized response', async () => {
+    const { createClient } = await import('@/lib/sdk/client.js')
+    const { initClient, onUnauthorized } = await import('@/services/agent-client.js')
+    const listener = vi.fn()
+    onUnauthorized(listener)
+    initClient('http://server-a.test')
+    const firstConfig = vi.mocked(createClient).mock.calls.at(-1)?.[0]
+    const firstClient = vi.mocked(createClient).mock.results.at(-1)?.value
+    initClient('http://server-b.test')
+
+    firstConfig?.onUnauthorized?.(
+      { code: 'Unauthorized', status: 401 } as never,
+      'old-session-token',
+    )
+
+    expect(listener).toHaveBeenCalledWith({
+      error: { code: 'Unauthorized', status: 401 },
+      client: firstClient,
+      credential: 'old-session-token',
+    })
   })
 })
