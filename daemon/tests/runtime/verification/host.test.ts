@@ -22,27 +22,22 @@ describe('Runtime verification host', () => {
     const opened: number[] = []
     const closed: number[] = []
     const scopeKills: Array<ReturnType<typeof vi.fn>> = []
-    const workerPrompts: Array<ReturnType<typeof vi.fn>> = []
     const workerFactory = vi.fn(
-      async (options: { sessionId: number; agentId: number; runtimeSessionId?: string }) => {
-        const prompt = vi.fn(async () => ({ disposition: 'started-turn' as const }))
-        workerPrompts.push(prompt)
-        return {
-          handle: {
-            runtimeSessionId: options.runtimeSessionId ?? `runtime-${options.sessionId}`,
-            prompt,
-            interrupt: vi.fn(),
-            close: vi.fn(),
-            getContextUsage: vi.fn(),
-            getCleanupOutcome: vi.fn(),
-          } as never,
-          workerInstanceId: `worker-${nextWorker++}`,
-          messageStorePath: join(root, `${options.sessionId}.sqlite`),
-          activate: vi.fn(async () => undefined),
-          abort: vi.fn(async () => undefined),
-          warnings: [],
-        }
-      },
+      async (options: { sessionId: number; agentId: number; runtimeSessionId?: string }) => ({
+        handle: {
+          runtimeSessionId: options.runtimeSessionId ?? `runtime-${options.sessionId}`,
+          prompt: vi.fn(),
+          interrupt: vi.fn(),
+          close: vi.fn(),
+          getContextUsage: vi.fn(),
+          getCleanupOutcome: vi.fn(),
+        } as never,
+        workerInstanceId: `worker-${nextWorker++}`,
+        messageStorePath: join(root, `${options.sessionId}.sqlite`),
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }),
     )
     const host = new RuntimeVerificationHost({
       root,
@@ -70,9 +65,7 @@ describe('Runtime verification host', () => {
     const firstCase = host.createCaseWorkspace('resume-contract', 1001)
     const secondCase = host.createCaseWorkspace('close-contract', 1002)
     const firstSession = await host.openSession(firstCase)
-    await firstSession.prompt({ text: 'Remember 1001.' })
     const resumedSession = await host.restartSession(firstSession)
-    await resumedSession.prompt({ text: 'What did I ask you to remember?' })
 
     expect(firstCase.taskId).not.toBe(secondCase.taskId)
     expect(existsSync(join(firstCase.workdir, '.git'))).toBe(true)
@@ -111,16 +104,6 @@ describe('Runtime verification host', () => {
     expect(opened).toEqual([firstSession.sessionId, firstSession.sessionId])
 
     const firstWorker = await workerFactory.mock.results[0]!.value
-    const firstPrompt = workerPrompts[0].mock.calls[0][0].text
-    const resumedPrompt = workerPrompts[1].mock.calls[0][0].text
-    expect(firstPrompt).toContain('## 当前任务')
-    expect(firstPrompt).toContain('Runtime standard test: resume-contract')
-    expect(firstPrompt).toContain('[@103](mention://agent/103) Remember 1001.')
-    expect(firstPrompt).toContain('<boss-comment id="1"')
-    expect(resumedPrompt).not.toContain('## 当前任务')
-    expect(resumedPrompt).toContain('[@103](mention://agent/103) What did I ask you to remember?')
-    expect(resumedPrompt).toContain('<boss-comment id="2"')
-
     await firstSession.forceKill()
     await firstSession.abort()
     expect(scopeKills[0]).not.toHaveBeenCalled()

@@ -6,7 +6,7 @@ import {
 } from './message-observer'
 
 export interface ScenarioOptions {
-  readonly session: Pick<RuntimeVerificationSession, 'handle' | 'prompt' | 'readMessages'>
+  readonly session: Pick<RuntimeVerificationSession, 'handle' | 'readMessages'>
   readonly num: number
   readonly timeoutMs: number
 }
@@ -21,7 +21,7 @@ export async function acceptedPrompt(
   input: RuntimeInput,
   description: string,
 ): Promise<AcceptedPromptResult> {
-  const result = await options.session.prompt(input)
+  const result = await options.session.handle.prompt(input)
   if (result.disposition !== 'started-turn' && result.disposition !== 'steered-turn') {
     throw new Error(`${description} was not accepted: ${JSON.stringify(result)}`)
   }

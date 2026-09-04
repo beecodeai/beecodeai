@@ -51,7 +51,7 @@ describe('runtime verification scenarios', () => {
     })
 
     const evidence = await runOpenFirstTurnScenario({
-      session: { prompt, handle: { prompt }, readMessages: () => messages } as never,
+      session: { handle: { prompt }, readMessages: () => messages } as never,
       num: 1001,
       timeoutMs: 100,
     })
@@ -90,7 +90,7 @@ describe('runtime verification scenarios', () => {
     })
 
     const evidence = await runToolCallScenario({
-      session: { prompt, handle: { prompt }, readMessages: () => messages } as never,
+      session: { handle: { prompt }, readMessages: () => messages } as never,
       num: 1002,
       timeoutMs: 100,
     })
@@ -124,7 +124,7 @@ describe('runtime verification scenarios', () => {
     const waitStarted = vi.fn(async () => undefined)
 
     const evidence = await runSteerActiveTurnScenario({
-      session: { prompt, handle: { prompt }, readMessages: () => messages } as never,
+      session: { handle: { prompt }, readMessages: () => messages } as never,
       num: 1003,
       timeoutMs: 100,
       waitStarted,
@@ -166,7 +166,7 @@ describe('runtime verification scenarios', () => {
 
     await expect(
       runSteerActiveTurnScenario({
-        session: { prompt, handle: { prompt }, readMessages: () => messages } as never,
+        session: { handle: { prompt }, readMessages: () => messages } as never,
         num: 1003,
         timeoutMs: 10,
         waitStarted: async () => undefined,
@@ -198,7 +198,7 @@ describe('runtime verification scenarios', () => {
     const waitStopped = vi.fn(async () => true)
 
     const evidence = await runInterruptScenario({
-      session: { prompt, handle: { prompt, interrupt }, readMessages: () => messages } as never,
+      session: { handle: { prompt, interrupt }, readMessages: () => messages } as never,
       num: 1004,
       timeoutMs: 100,
       processObserver: {
@@ -244,7 +244,6 @@ describe('runtime verification scenarios', () => {
       messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
       workerInstanceId: 'worker-1',
-      prompt: firstPrompt,
       handle: {
         runtimeSessionId: 'runtime-history-9',
         prompt: firstPrompt,
@@ -284,7 +283,6 @@ describe('runtime verification scenarios', () => {
       messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
       workerInstanceId: 'worker-2',
-      prompt: resumedPrompt,
       handle: {
         runtimeSessionId: 'runtime-history-9',
         prompt: resumedPrompt,
@@ -374,7 +372,6 @@ describe('runtime verification scenarios', () => {
       messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
       workerInstanceId: 'worker-1',
-      prompt: async () => ({ disposition: 'started-turn' as const }),
       handle: {
         prompt: async () => ({ disposition: 'started-turn' as const }),
       },
@@ -398,7 +395,6 @@ describe('runtime verification scenarios', () => {
       messageStorePath: '/case/store.sqlite',
       runtimeSessionId: 'runtime-history-9',
       workerInstanceId: 'worker-2',
-      prompt: async () => ({ disposition: 'started-turn' as const }),
       handle: {
         prompt: async () => ({ disposition: 'started-turn' as const }),
       },
@@ -464,10 +460,6 @@ describe('runtime verification scenarios', () => {
   it('closes after a real turn and reads the closed terminal from the retained store', async () => {
     const messages: SessionMessage[] = []
     const session = {
-      prompt: async () => {
-        messages.push(assistant(1, '1006'), completed(2))
-        return { disposition: 'started-turn' as const }
-      },
       handle: {
         prompt: async () => {
           messages.push(assistant(1, '1006'), completed(2))
