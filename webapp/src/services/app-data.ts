@@ -53,3 +53,14 @@ export function refreshAppData(): Promise<void> {
   void current.then(clear, clear)
   return current
 }
+
+export function clearAppData(): void {
+  refreshPromise = null
+  useComputerStore.setState(useComputerStore.getInitialState(), true)
+  useAgentStore.setState(useAgentStore.getInitialState(), true)
+  useRepoStore.setState(useRepoStore.getInitialState(), true)
+  useCollectionStore.setState(useCollectionStore.getInitialState(), true)
+  useProviderStore.setState(useProviderStore.getInitialState(), true)
+  useTaskStore.setState(useTaskStore.getInitialState(), true)
+  useSessionStore.setState(useSessionStore.getInitialState(), true)
+}

@@ -14,6 +14,7 @@ import { createClient } from '@/lib/sdk/client.js'
 import type { ConnectionStatus } from '@/lib/sdk/index.js'
 import { initAppLifecycle } from '@/services/app-lifecycle.js'
 import { initGlobalEvents } from '@/services/global-events.js'
+import { humanSessionStore } from '@/services/human-session.js'
 import { initReconnectHandler } from '@/services/reconnect-handler.js'
 import { initSessionEvents } from '@/services/session-events.js'
 
@@ -90,7 +91,7 @@ export function initClient(url: string): void {
     _client = null
   }
 
-  _client = createClient({ url })
+  _client = createClient({ url, credentialProvider: () => humanSessionStore.get(url) })
   _client.onStatus(_forwarder)
   initGlobalEvents(_client)
   initSessionEvents(_client)

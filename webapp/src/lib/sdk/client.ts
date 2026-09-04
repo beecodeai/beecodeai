@@ -11,11 +11,13 @@ import type { Logger } from './logger.js'
 import { ConsoleLogger } from './logger.js'
 import { AgentModule } from './modules/agent.js'
 import { AttachmentModule } from './modules/attachment.js'
+import { AuthModule } from './modules/auth.js'
 import { CodeBuddyModule } from './modules/codebuddy.js'
 import { CollectionModule } from './modules/collection.js'
 import { CommentModule } from './modules/comment.js'
 import { ComputerModule } from './modules/computer.js'
 import { CredentialModule } from './modules/credential.js'
+import { FileModule } from './modules/file.js'
 import { MemoryModule } from './modules/memory.js'
 import { MemoryPoolModule } from './modules/memory-pool.js'
 import { ModelProviderModule } from './modules/provider.js'
@@ -27,6 +29,7 @@ import { ServerModule } from './modules/server.js'
 import { SessionModule } from './modules/session.js'
 import { TaskModule } from './modules/task.js'
 import { UsageModule } from './modules/usage.js'
+import { UserModule } from './modules/user.js'
 import { WorkfileModule } from './modules/workfile.js'
 import type { ReconnectReason } from './ws-transport.js'
 import { WsTransport } from './ws-transport.js'
@@ -35,6 +38,7 @@ import { WsTransport } from './ws-transport.js'
 
 export interface SdkClientConfig {
   url: string
+  credentialProvider?: () => Promise<string | null>
   logger?: Logger
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
   heartbeat?: { intervalMs?: number }
@@ -65,6 +69,9 @@ export class SdkClient {
   readonly #ws: WsTransport
 
   readonly server: ServerModule
+  readonly auth: AuthModule
+  readonly user: UserModule
+  readonly file: FileModule
   readonly computer: ComputerModule
   readonly codebuddy: CodeBuddyModule
   readonly agent: AgentModule
@@ -92,6 +99,7 @@ export class SdkClient {
       baseUrl,
       logger: this.#logger,
       timeoutMs: config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+      credentialProvider: config.credentialProvider,
     })
 
     const wsUrl = config.url.startsWith('http') ? httpToWs(config.url) : config.url
@@ -101,9 +109,13 @@ export class SdkClient {
       reconnect: config.reconnect,
       heartbeat: config.heartbeat,
       connectTimeoutMs: config.connectTimeoutMs,
+      credentialProvider: config.credentialProvider,
     })
 
     this.server = new ServerModule(http)
+    this.auth = new AuthModule(http)
+    this.user = new UserModule(http)
+    this.file = new FileModule(http)
     this.computer = new ComputerModule(http)
     this.codebuddy = new CodeBuddyModule(http)
     this.agent = new AgentModule(http)

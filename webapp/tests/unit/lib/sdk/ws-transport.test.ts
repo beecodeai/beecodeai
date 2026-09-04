@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectionStatus, StreamEvent } from '@/lib/schemas/index.js'
 import type { Logger } from '@/lib/sdk/logger.js'
 import type { SubscribeResult } from '@/lib/sdk/ws-transport.js'
-import { WsTransport } from '@/lib/sdk/ws-transport.js'
+import { WsTransport as RealWsTransport } from '@/lib/sdk/ws-transport.js'
 
 // ─── MockWebSocket ────────────────────────────────────────────────────
 
@@ -41,6 +41,7 @@ class MockWebSocket {
   static CLOSED = READY_CLOSED
 
   url: string
+  protocols: string[]
   readyState = READY_CONNECTING
   sent: string[] = []
   onopen: ((ev?: Event) => void) | null = null
@@ -49,13 +50,14 @@ class MockWebSocket {
   onclose: ((ev: CloseEvent) => void) | null = null
   closeCalls: { code?: number; reason?: string }[] = []
 
-  constructor(url: string) {
+  constructor(url: string, protocols: string[] = []) {
     if (MockWebSocket.constructError) {
       const error = MockWebSocket.constructError
       MockWebSocket.constructError = null
       throw error
     }
     this.url = url
+    this.protocols = protocols
     MockWebSocket.instances.push(this)
   }
 
@@ -128,6 +130,26 @@ afterEach(() => {
 
 const URL = 'ws://localhost:9999/ws'
 
+const immediateCredentialProvider =
+  (token = 'test-token'): (() => Promise<string | null>) =>
+  () =>
+    ({
+      // biome-ignore lint/suspicious/noThenProperty: intentional synchronous PromiseLike for legacy lifecycle assertions.
+      then: (resolve: (value: string) => unknown) => {
+        try {
+          return Promise.resolve(resolve(token))
+        } catch (cause) {
+          return Promise.reject(cause)
+        }
+      },
+    }) as Promise<string | null>
+
+class WsTransport extends RealWsTransport {
+  constructor(config: ConstructorParameters<typeof RealWsTransport>[0]) {
+    super({ credentialProvider: immediateCredentialProvider(), ...config })
+  }
+}
+
 // 建立一个已连接的 transport + 其底层 ws
 async function connected(
   cfg?: Partial<ConstructorParameters<typeof WsTransport>[0]>,
@@ -155,6 +177,7 @@ describe('WsTransport — 连接生命周期', () => {
     expect(t.status).toBe('connecting')
 
     const ws = MockWebSocket.instances[0]
+    expect(ws.protocols).toEqual(['beecodeai.session', 'beecodeai.token.test-token'])
     ws.open()
     await p
 
@@ -184,6 +207,28 @@ describe('WsTransport — 连接生命周期', () => {
     const { t } = await connected()
     await t.connect()
     expect(MockWebSocket.instances).toHaveLength(1)
+  })
+
+  it('重连 generation 会重新读取 token 并使用新的认证 subprotocol', async () => {
+    let token = 'token-one'
+    const t = new WsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: false },
+      credentialProvider: () => immediateCredentialProvider(token)() as Promise<string>,
+    })
+    const first = t.connect()
+    MockWebSocket.instances[0].open()
+    await first
+
+    token = 'token-two'
+    const second = t.reconnectNow('foreground')
+    expect(MockWebSocket.instances[1].protocols).toEqual([
+      'beecodeai.session',
+      'beecodeai.token.token-two',
+    ])
+    MockWebSocket.instances[1].open()
+    await second
   })
 
   it('握手超过 connectTimeoutMs 后结束本次 attempt 并进入自动重连', async () => {

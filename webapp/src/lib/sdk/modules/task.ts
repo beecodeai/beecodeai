@@ -81,7 +81,9 @@ export class TaskModule {
   }
 
   get(params: { id: number }): Promise<TaskResponse> {
-    return this.#http.post('task/get', { ...params })
+    return this.#http
+      .post<TaskResponse>('task/get', { ...params })
+      .then((task) => this.resolveTask(task))
   }
 
   search(params: TaskSearchRequest): Promise<TaskSearchResponse> {
@@ -89,11 +91,15 @@ export class TaskModule {
   }
 
   create(params: CreateTaskParams): Promise<TaskResponse> {
-    return this.#http.post('task/create', { ...params })
+    return this.#http
+      .post<TaskResponse>('task/create', { ...params })
+      .then((task) => this.resolveTask(task))
   }
 
   update(params: UpdateTaskParams): Promise<TaskResponse> {
-    return this.#http.post('task/update', { ...params })
+    return this.#http
+      .post<TaskResponse>('task/update', { ...params })
+      .then((task) => this.resolveTask(task))
   }
 
   updateAutoFollowUp(params: { id: number; enabled: boolean }): Promise<TaskResponse> {
@@ -123,7 +129,9 @@ export class TaskModule {
   }): Promise<TaskEvent[]> {
     return this.#http
       .post('task/getEvents', { ...params })
-      .then((response) => (response as { items: TaskEvent[] }).items)
+      .then((response) =>
+        (response as { items: TaskEvent[] }).items.map((event) => this.resolveEvent(event)),
+      )
   }
 
   getEventsPage(params: {
@@ -132,7 +140,9 @@ export class TaskModule {
     throughEventId: number
     limit?: number
   }): Promise<TaskEventPage> {
-    return this.#http.post('task/getEvents', { ...params, limit: params.limit ?? 50 })
+    return this.#http
+      .post<TaskEventPage>('task/getEvents', { ...params, limit: params.limit ?? 50 })
+      .then((page) => ({ ...page, items: page.items.map((event) => this.resolveEvent(event)) }))
   }
 
   trigger(params: { id: number }): Promise<TaskResponse> {
@@ -145,5 +155,13 @@ export class TaskModule {
     confirmReset?: boolean
   }): Promise<{ task: TaskResponse; resetRequired: boolean }> {
     return this.#http.post('task/changeRepo', { ...params })
+  }
+
+  private resolveTask(task: TaskResponse): TaskResponse {
+    return { ...task, fileAccessPaths: this.#http.resolveFileAccessPaths(task.fileAccessPaths) }
+  }
+
+  private resolveEvent(event: TaskEvent): TaskEvent {
+    return { ...event, fileAccessPaths: this.#http.resolveFileAccessPaths(event.fileAccessPaths) }
   }
 }

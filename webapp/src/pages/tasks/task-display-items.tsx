@@ -11,12 +11,13 @@ interface TaskDescriptionItem {
   id: string
   description: string
   createdAt: number
+  fileAccessPaths?: Record<string, string>
 }
 
 export type TaskDisplayItem = TaskEvent | TaskDescriptionItem
 
 export function buildTaskDisplayItems(
-  task: Pick<TaskConfig, 'id' | 'description' | 'createdAt'> | undefined,
+  task: Pick<TaskConfig, 'id' | 'description' | 'createdAt' | 'fileAccessPaths'> | undefined,
   events: TaskEvent[],
 ): TaskDisplayItem[] {
   const visibleEvents = events.filter((event) => event.type !== 'task_created')
@@ -27,6 +28,7 @@ export function buildTaskDisplayItems(
       id: `${task.id}__description`,
       description: task.description,
       createdAt: task.createdAt,
+      fileAccessPaths: task.fileAccessPaths,
     },
     ...visibleEvents,
   ]
@@ -82,6 +84,7 @@ export function TaskDisplayItemContent({
             enableImagePreview
             onMentionClick={onMentionClick}
             onPreviewRequest={onPreviewRequest}
+            fileAccessPaths={item.fileAccessPaths}
           />
         </div>
       </div>

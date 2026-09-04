@@ -28,6 +28,8 @@ interface BaseEvent {
   taskId: number
   authorId: number | null
   authorType: 'human' | 'agent' | 'system'
+  authorDisplayName?: string | null
+  fileAccessPaths?: Record<string, string>
   authorTaskId?: number | null
   createdAt: number
 }
@@ -99,4 +101,5 @@ export interface TaskConfig {
   nextRunAt: number | null
   autoFollowUpEnabled: boolean
   autoFollowUpLastActivityAt: number | null
+  fileAccessPaths?: Record<string, string>
 }

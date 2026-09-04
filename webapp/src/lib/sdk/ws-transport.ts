@@ -29,6 +29,7 @@ import { WsRpc } from './ws-rpc.js'
 export interface WsTransportConfig {
   url: string
   logger: Logger
+  credentialProvider?: () => Promise<string | null>
   connectTimeoutMs?: number
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
   heartbeat?: { intervalMs?: number; pongTimeoutMs?: number }
@@ -111,10 +112,12 @@ export class WsTransport {
   private readonly pongTimeoutMs: number
   private readonly url: string
   private readonly logger: Logger
+  private readonly credentialProvider: () => Promise<string | null>
 
   constructor(config: WsTransportConfig) {
     this.url = config.url
     this.logger = config.logger
+    this.credentialProvider = config.credentialProvider ?? (async () => null)
     this.reconnectCfg = {
       enabled: config.reconnect?.enabled ?? true,
       baseDelayMs: config.reconnect?.baseDelayMs ?? DEFAULT_BASE_DELAY_MS,
@@ -233,9 +236,9 @@ export class WsTransport {
     return Promise.resolve()
   }
 
-  private startGeneration(origin: ConnectionOrigin): ConnectionGeneration {
+  private startGeneration(origin: ConnectionOrigin, token: string): ConnectionGeneration {
     const id = ++this.nextGenerationId
-    const ws = new WebSocket(this.url)
+    const ws = new WebSocket(this.url, ['beecodeai.session', `beecodeai.token.${token}`])
     let resolvePromise!: () => void
     let rejectPromise!: (error: Error) => void
     const promise = new Promise<void>((resolve, reject) => {
@@ -332,22 +335,35 @@ export class WsTransport {
   }
 
   private startGenerationSafely(origin: ConnectionOrigin): Promise<void> {
-    try {
-      return this.startGeneration(origin).promise
-    } catch (cause) {
-      const error = new SdkError(
-        `Failed to create WebSocket: ${cause instanceof Error ? cause.message : String(cause)}`,
-        0,
-        'NetworkError',
-      )
+    const failCreation = (cause: unknown): never => {
+      const error =
+        cause instanceof SdkError
+          ? cause
+          : new SdkError(
+              `Failed to create WebSocket: ${cause instanceof Error ? cause.message : String(cause)}`,
+              0,
+              'NetworkError',
+            )
       this.logger.warn('WS attempt creation failed', { origin, error: error.message })
-      if (this.reconnectCfg.enabled) {
-        this.scheduleReconnect()
-      } else {
-        this.setStatus('disconnected')
-      }
-      return Promise.reject(error)
+      if (this.reconnectCfg.enabled) this.scheduleReconnect()
+      else this.setStatus('disconnected')
+      throw error
     }
+
+    return this.credentialProvider().then((token) => {
+      if (!token) {
+        return failCreation(
+          new SdkError('Human authentication is required', 401, 'AuthenticationRequired'),
+        )
+      }
+      try {
+        // Only credential lookup and WebSocket construction are creation failures.
+        // The generation promise must preserve timeout, disconnect, and superseded errors.
+        return this.startGeneration(origin, token).promise
+      } catch (cause) {
+        return failCreation(cause)
+      }
+    }, failCreation)
   }
 
   private followSuperseded(promise: Promise<void>): Promise<void> {

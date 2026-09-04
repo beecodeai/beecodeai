@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildFileResourceUrl,
+  getFileResourceUrl,
   isFileResourceUrl,
   resolveFileResourceSrc,
   withExtensionFallback,
@@ -8,40 +9,49 @@ import {
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    attachment: {
-      downloadUrl: (ref: string) =>
-        `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
-    },
-    workfile: {
-      downloadUrl: (ref: string) =>
-        `https://server.test/api/workfile/${ref.slice('mention://workfile/'.length)}`,
+    file: {
+      createAccessUrl: (ref: string) => ({
+        accessPath: ref.startsWith('mention://workfile/')
+          ? 'https://server.test/api/workfile/12/345.png?accessToken=session.signature'
+          : 'https://server.test/api/attachment/20260815/file.bin?accessToken=session.signature',
+      }),
     },
   }),
 }))
 
 describe('file resource URLs', () => {
-  it('routes Workfile references through the Server live relay', () => {
+  it('uses a response access URL and preserves its token while adding display options', () => {
     const ref = 'mention://workfile/12/345.png'
+    const paths = {
+      [ref]: 'https://server.test/api/workfile/12/345.png?accessToken=session.signature',
+    }
     expect(isFileResourceUrl(ref)).toBe(true)
-    expect(buildFileResourceUrl(ref)).toBe('https://server.test/api/workfile/12/345.png')
-    expect(resolveFileResourceSrc(ref)).toBe('https://server.test/api/workfile/12/345.png')
-    expect(buildFileResourceUrl(ref, { filename: '截图.png' })).toBe(
-      'https://server.test/api/workfile/12/345.png?name=%E6%88%AA%E5%9B%BE.png',
+    expect(buildFileResourceUrl(ref)).toBe(ref)
+    expect(resolveFileResourceSrc(ref)).toBe(ref)
+    expect(buildFileResourceUrl(ref, { filename: '截图.png' }, paths)).toBe(
+      'https://server.test/api/workfile/12/345.png?accessToken=session.signature&name=%E6%88%AA%E5%9B%BE.png',
     )
-    expect(buildFileResourceUrl(ref, { filename: '截图.png', download: true })).toBe(
-      'https://server.test/api/workfile/12/345.png?name=%E6%88%AA%E5%9B%BE.png&download=1',
+    expect(buildFileResourceUrl(ref, { filename: '截图.png', download: true }, paths)).toBe(
+      'https://server.test/api/workfile/12/345.png?accessToken=session.signature&name=%E6%88%AA%E5%9B%BE.png&download=1',
     )
-    expect(buildFileResourceUrl(ref, { download: true })).toBe(
-      'https://server.test/api/workfile/12/345.png?download=1',
+    expect(buildFileResourceUrl(ref, { download: true }, paths)).toBe(
+      'https://server.test/api/workfile/12/345.png?accessToken=session.signature&download=1',
     )
   })
 
-  it('keeps Attachment routing and rejects arbitrary URLs', () => {
+  it('keeps canonical refs unresolved and leaves ordinary URLs unchanged', () => {
     const attachment = 'mention://attachment/20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin'
-    expect(buildFileResourceUrl(attachment)).toContain('/api/attachment/')
+    expect(buildFileResourceUrl(attachment)).toBe(attachment)
     expect(isFileResourceUrl('https://files.example.test/a')).toBe(false)
     expect(buildFileResourceUrl('https://files.example.test/a')).toBe(
       'https://files.example.test/a',
+    )
+  })
+
+  it('requests a fresh access URL when the response has no mapping', async () => {
+    const ref = 'mention://workfile/12/345.png'
+    await expect(getFileResourceUrl(ref, { filename: '截图.png', download: true })).resolves.toBe(
+      'https://server.test/api/workfile/12/345.png?accessToken=session.signature&name=%E6%88%AA%E5%9B%BE.png&download=1',
     )
   })
 

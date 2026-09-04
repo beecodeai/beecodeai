@@ -18,6 +18,12 @@ export interface HttpClientConfig {
   baseUrl: string
   logger: Logger
   timeoutMs?: number
+  credentialProvider?: () => Promise<string | null>
+}
+
+export interface RequestAuthOptions {
+  /** undefined uses the configured provider; null deliberately sends no Bearer. */
+  token?: string | null
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -30,11 +36,45 @@ export class HttpClient {
   readonly #baseUrl: string
   readonly #logger: Logger
   readonly #timeoutMs: number
+  readonly #credentialProvider: () => Promise<string | null>
 
   constructor(config: HttpClientConfig) {
     this.#baseUrl = config.baseUrl
     this.#logger = config.logger
     this.#timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    this.#credentialProvider = config.credentialProvider ?? (async () => null)
+  }
+
+  resolveAccessPath(accessPath: string): string {
+    if (!accessPath.startsWith('/api/attachment/') && !accessPath.startsWith('/api/workfile/')) {
+      throw new SdkError('Invalid Server file access path', 0, 'InvalidFileAccessPath')
+    }
+    const resolved = new URL(accessPath, `${this.#baseUrl}/`)
+    if (resolved.origin !== new URL(this.#baseUrl).origin) {
+      throw new SdkError('Cross-origin file access path rejected', 0, 'InvalidFileAccessPath')
+    }
+    return resolved.toString()
+  }
+
+  resolveFileAccessPaths(paths: Record<string, string> | undefined): Record<string, string> {
+    return Object.fromEntries(
+      Object.entries(paths ?? {}).map(([ref, path]) => [ref, this.resolveAccessPath(path)]),
+    )
+  }
+
+  async requestAbsolute(url: string, signal?: AbortSignal): Promise<Response> {
+    const resolved = new URL(url)
+    if (resolved.origin !== new URL(this.#baseUrl).origin) {
+      throw new SdkError('Cross-origin file URL rejected', 0, 'InvalidFileAccessPath')
+    }
+    const response = await fetch(resolved, { method: 'GET', signal })
+    if (!response.ok) throw new SdkError(`HTTP ${response.status}`, response.status, 'HttpError')
+    return response
+  }
+
+  async #authHeaders(options?: RequestAuthOptions): Promise<Record<string, string>> {
+    const token = options && 'token' in options ? options.token : await this.#credentialProvider()
+    return token ? { Authorization: `Bearer ${token}` } : {}
   }
 
   url(method: string, query?: URLSearchParams): string {
@@ -42,10 +82,15 @@ export class HttpClient {
     return `${this.#baseUrl}/api/${method}${suffix}`
   }
 
-  async request(method: string, query: URLSearchParams, signal?: AbortSignal): Promise<Response> {
+  async request(
+    method: string,
+    query: URLSearchParams,
+    signal?: AbortSignal,
+    auth?: RequestAuthOptions,
+  ): Promise<Response> {
     const response = await fetch(this.url(method, query), {
       method: 'GET',
-      headers: { 'X-Request-Id': generateRequestId() },
+      headers: { 'X-Request-Id': generateRequestId(), ...(await this.#authHeaders(auth)) },
       signal,
     })
     if (!response.ok) throw new SdkError(`HTTP ${response.status}`, response.status, 'HttpError')
@@ -56,6 +101,7 @@ export class HttpClient {
     method: string,
     params: Record<string, unknown> = {},
     timeoutMs?: number,
+    auth?: RequestAuthOptions,
   ): Promise<T> {
     const url = `${this.#baseUrl}/api/${method}`
     const effectiveTimeout = timeoutMs ?? this.#timeoutMs
@@ -72,6 +118,7 @@ export class HttpClient {
         headers: {
           'Content-Type': 'application/json',
           'X-Request-Id': requestId,
+          ...(await this.#authHeaders(auth)),
         },
         body: JSON.stringify(params),
         signal: controller.signal,
@@ -127,6 +174,7 @@ export class HttpClient {
     formData: FormData,
     timeoutMs?: number,
     signal?: AbortSignal,
+    auth?: RequestAuthOptions,
   ): Promise<T> {
     const url = `${this.#baseUrl}/api/${method}`
     const effectiveTimeout = timeoutMs ?? this.#timeoutMs
@@ -143,7 +191,7 @@ export class HttpClient {
     try {
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'X-Request-Id': requestId },
+        headers: { 'X-Request-Id': requestId, ...(await this.#authHeaders(auth)) },
         body: formData,
         signal: controller.signal,
       })
@@ -193,14 +241,17 @@ export class HttpClient {
     formData: FormData,
     onProgress: (loaded: number, total: number) => void,
     signal?: AbortSignal,
+    auth?: RequestAuthOptions,
   ): Promise<T> {
     const url = `${this.#baseUrl}/api/${method}`
     const requestId = generateRequestId()
+    const authHeaders = await this.#authHeaders(auth)
     return new Promise<T>((resolve, reject) => {
       const xhr = new XMLHttpRequest()
       xhr.open('POST', url)
       xhr.timeout = 600_000
       xhr.setRequestHeader('X-Request-Id', requestId)
+      for (const [name, value] of Object.entries(authHeaders)) xhr.setRequestHeader(name, value)
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) onProgress(event.loaded, event.total)
       }

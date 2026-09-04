@@ -10,6 +10,8 @@ export interface CommentResponse {
   authorType: 'agent' | 'human' | 'system'
   content: string
   createdAt: number
+  authorDisplayName?: string | null
+  fileAccessPaths?: Record<string, string>
   workflowAction?: import('../task-workflow.js').WorkflowAction
   oldStage?: import('../task-workflow.js').WorkflowStage | string | null
   newStage?: import('../task-workflow.js').WorkflowStage | string | null

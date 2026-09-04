@@ -34,6 +34,7 @@ export interface TaskResponse {
   credentialIds?: number[]
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
   referencedRepoIds?: number[]
+  fileAccessPaths?: Record<string, string>
 }
 
 export interface CreateTaskParams {

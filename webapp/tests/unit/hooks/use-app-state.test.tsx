@@ -7,7 +7,12 @@ const mocks = vi.hoisted(() => ({
   getClient: vi.fn(),
   initClient: vi.fn(),
   ensureConnected: vi.fn(),
+  disconnect: vi.fn(),
   health: vi.fn(),
+  authMe: vi.fn(),
+  getSession: vi.fn(),
+  setSession: vi.fn(),
+  removeSession: vi.fn(),
   fetchComputers: vi.fn(),
   fetchAgents: vi.fn(),
   fetchRepos: vi.fn(),
@@ -24,6 +29,14 @@ vi.mock('@/services/agent-client', () => ({
   getClient: mocks.getClient,
   initClient: mocks.initClient,
   ensureConnected: mocks.ensureConnected,
+  disconnect: mocks.disconnect,
+}))
+vi.mock('@/services/human-session', () => ({
+  humanSessionStore: {
+    get: mocks.getSession,
+    set: mocks.setSession,
+    remove: mocks.removeSession,
+  },
 }))
 vi.mock('@/services/computer-store', () => ({
   useComputerStore: { getState: () => ({ fetchComputers: mocks.fetchComputers }) },
@@ -67,9 +80,25 @@ describe('useAppState Server bootstrap', () => {
     vi.clearAllMocks()
     mocks.openTaskIds = [101]
     mocks.getServerUrl.mockReturnValue('http://server.test')
-    mocks.getClient.mockReturnValue({ server: { health: mocks.health } })
-    mocks.health.mockResolvedValue({ ok: true, buildId: 'server-build-1' })
+    mocks.getClient.mockReturnValue({
+      server: { health: mocks.health },
+      auth: { me: mocks.authMe },
+    })
+    mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'server-build-1' })
+    mocks.getSession.mockResolvedValue('human-token')
+    mocks.authMe.mockResolvedValue({
+      user: {
+        id: 1,
+        email: 'human@example.test',
+        displayName: 'Human',
+        status: 'active',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      authSession: { id: 1, createdAt: 1 },
+    })
     mocks.ensureConnected.mockResolvedValue(undefined)
+    mocks.disconnect.mockResolvedValue(undefined)
     for (const mock of [
       mocks.fetchComputers,
       mocks.fetchAgents,
@@ -106,7 +135,7 @@ describe('useAppState Server bootstrap', () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
     vi.clearAllMocks()
-    mocks.health.mockResolvedValue({ ok: true, buildId: 'server-build-2' })
+    mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'server-build-2' })
 
     await act(async () => result.current.refreshServerInfo())
 
@@ -121,7 +150,7 @@ describe('useAppState Server bootstrap', () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
     const refreshServerInfo = result.current.refreshServerInfo
-    mocks.health.mockResolvedValue({ ok: true, buildId: 'server-build-2' })
+    mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'server-build-2' })
 
     await act(async () => result.current.refreshServerInfo())
 
@@ -140,9 +169,10 @@ describe('useAppState Server bootstrap', () => {
   })
 
   it('shares one in-flight Server health request between bootstrap and version refresh', async () => {
-    let finishHealth: (value: { ok: true; buildId: string }) => void = () => undefined
+    let finishHealth: (value: { ok: true; initialized: true; buildId: string }) => void = () =>
+      undefined
     mocks.health.mockReturnValue(
-      new Promise<{ ok: true; buildId: string }>((resolve) => {
+      new Promise<{ ok: true; initialized: true; buildId: string }>((resolve) => {
         finishHealth = resolve
       }),
     )
@@ -155,7 +185,9 @@ describe('useAppState Server bootstrap', () => {
     })
 
     expect(mocks.health).toHaveBeenCalledOnce()
-    await act(async () => finishHealth({ ok: true, buildId: 'server-build-shared' }))
+    await act(async () =>
+      finishHealth({ ok: true, initialized: true, buildId: 'server-build-shared' }),
+    )
     await refreshPromise
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(result.current.serverBuild).toEqual({

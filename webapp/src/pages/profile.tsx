@@ -14,14 +14,18 @@ import {
   GitBranch,
   Info,
   Key,
+  LockKeyhole,
+  LogOut,
   RefreshCw,
   SearchCheck,
   Server,
   User,
+  Users,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { useAppRuntime } from '@/app/app-controller'
 import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { clearServerUrl, disconnect, getServerUrl, onStatus } from '@/services/agent-client'
@@ -31,6 +35,7 @@ import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 
 export function Profile() {
+  const runtime = useAppRuntime()
   const navigate = useNavigate()
   const agents = useAgentStore((s) => s.agents)
   const repos = useRepoStore((s) => s.repos)
@@ -72,7 +77,12 @@ export function Profile() {
           <User size={28} className="text-muted-foreground/50" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-lg font-bold text-foreground">我的</div>
+          <div className="text-lg font-bold text-foreground">
+            {runtime.user?.displayName ?? '我的'}
+          </div>
+          {runtime.user && (
+            <div className="text-sm text-muted-foreground">{runtime.user.email}</div>
+          )}
           <div className="flex items-center gap-1.5 mt-1 overflow-x-auto">
             <ConnectionDot status={connectionStatus} />
             <span className="text-sm text-muted-foreground shrink-0">
@@ -91,6 +101,18 @@ export function Profile() {
       </div>
 
       {/* 分隔间隙 */}
+      <div className="h-2 bg-muted" />
+
+      <div className="divide-y divide-border">
+        <ListItem icon={Users} label="账号管理" onClick={() => navigate('/account')} />
+        <ListItem
+          icon={LockKeyhole}
+          label="修改密码"
+          onClick={() => navigate('/account/change-password')}
+        />
+        <ListItem icon={LogOut} label="退出登录" onClick={() => void runtime.logout()} />
+      </div>
+
       <div className="h-2 bg-muted" />
 
       {/* 管理分组 */}

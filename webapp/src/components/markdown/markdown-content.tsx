@@ -51,6 +51,7 @@ interface MarkdownContentProps {
   onLinkClick?: (url: string) => void
   pullRequestLinks?: PullRequestLink[]
   onPullRequestClick?: (link: PullRequestLink) => void
+  fileAccessPaths?: Record<string, string>
 }
 
 function MarkdownImage({
@@ -116,6 +117,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   onLinkClick,
   pullRequestLinks = [],
   onPullRequestClick,
+  fileAccessPaths,
 }: MarkdownContentProps) {
   const displayContent = isStreaming ? repairMarkdown(content) : content
 
@@ -175,7 +177,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         const linkText = markdownLinkText(props.children)
         const filename = withExtensionFallback(linkText, href)
         const typeFilename = extractStoredFilename(href)
-        const url = buildFileResourceUrl(href, { filename })
+        const url = buildFileResourceUrl(href, { filename }, fileAccessPaths)
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
           if (isTextPreviewable(typeFilename) && onPreviewRequest) {
@@ -281,9 +283,9 @@ export const MarkdownContent = memo(function MarkdownContent({
         ? withExtensionFallback(props.alt ?? '', props.src)
         : undefined
       const src = isFileResourceUrl(props.src)
-        ? buildFileResourceUrl(props.src, { filename })
+        ? buildFileResourceUrl(props.src, { filename }, fileAccessPaths)
         : props.src
-      const previewSrc = resolveFileResourceSrc(props.src, filename) ?? props.src
+      const previewSrc = resolveFileResourceSrc(props.src, filename, fileAccessPaths) ?? props.src
       const image = (
         <MarkdownImage
           src={src}
