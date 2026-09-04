@@ -102,7 +102,7 @@ describe('daemon verify-runtime CLI', () => {
       dependencies,
     )
 
-    expect(report.summary).toEqual({ passed: 0, failed: 1, total: 1 })
+    expect(report.summary).toEqual({ passed: 0, failed: 1, unavailable: 0, total: 1 })
     expect(report.target).toEqual(
       expect.objectContaining({
         daemon: { kind: 'build', buildId: 'build-1', gitSha: 'git-sha' },

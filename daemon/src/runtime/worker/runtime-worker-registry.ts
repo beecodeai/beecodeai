@@ -44,9 +44,15 @@ export class RuntimeWorkerRegistry {
     return entry && { sessionId, instanceId: entry.instanceId }
   }
 
-  async terminateForAcceptance(sessionId: number): Promise<RuntimeWorkerOwnership> {
+  async terminateForAcceptance(
+    sessionId: number,
+    expectedInstanceId?: string,
+  ): Promise<RuntimeWorkerOwnership> {
     const entry = this.workers.get(sessionId)
     if (!entry) throw new Error(`runtime worker not found for session ${sessionId}`)
+    if (expectedInstanceId !== undefined && entry.instanceId !== expectedInstanceId) {
+      throw new Error(`runtime worker instance changed for session ${sessionId}`)
+    }
     await entry.supervisor.terminateForAcceptance()
     return { sessionId, instanceId: entry.instanceId }
   }

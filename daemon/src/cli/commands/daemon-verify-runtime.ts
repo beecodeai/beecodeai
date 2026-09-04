@@ -17,6 +17,7 @@ import {
   type RuntimeVerificationDaemonIdentity,
   type RuntimeVerificationReport,
   redactProviderEnvValues,
+  summarizeScenarios,
 } from '../../runtime/verification/report'
 import {
   resolveRuntimeVerificationDaemonIdentity,
@@ -88,11 +89,7 @@ export async function executeDaemonVerifyRuntime(
     let report: RuntimeVerificationReport
     try {
       const curriculum = await dependencies.runCurriculum({ host })
-      const summary = {
-        passed: curriculum.scenarios.filter((scenario) => scenario.status === 'passed').length,
-        failed: curriculum.scenarios.filter((scenario) => scenario.status === 'failed').length,
-        total: curriculum.scenarios.length,
-      }
+      const summary = summarizeScenarios(curriculum.scenarios)
       const unredacted: RuntimeVerificationReport = {
         target: {
           daemon: dependencies.resolveDaemonIdentity(),
@@ -116,10 +113,11 @@ export async function executeDaemonVerifyRuntime(
       await writeFile(options.jsonPath, `${JSON.stringify(report, null, 2)}\n`)
     }
     options.write(
-      `Runtime ${runtimeType}: ${report.summary.passed}/${report.summary.total} scenarios passed; cleanup=${report.cleanupEvidence.verdict}`,
+      `Runtime ${runtimeType}: ${report.summary.passed} passed, ${report.summary.failed} failed, ${report.summary.unavailable} unavailable; cleanup=${report.cleanupEvidence.verdict}`,
     )
     if (
       report.summary.failed > 0 ||
+      report.summary.unavailable > 0 ||
       report.invariantViolations.length > 0 ||
       report.cleanupEvidence.verdict !== 'clean'
     ) {

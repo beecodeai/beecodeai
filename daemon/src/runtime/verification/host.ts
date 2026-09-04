@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RuntimeResourceScope } from '../../resources/interface'
-import { NoopResourceScope } from '../../resources/noop-scope'
 import { getResourceGuard } from '../../resources/resource-guard-singleton'
 import { SessionMessageReader } from '../../session/message-store/sqlite-store'
 import { SessionRegistry } from '../../session/registry'
@@ -33,6 +32,13 @@ interface RegistryPort {
   close(sessionId: number): Promise<void>
   discardOpening(sessionId: number): void
   discardWorker(sessionId: number): void
+}
+
+export class RuntimeVerificationFaultInjectionUnavailableError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = 'RuntimeVerificationFaultInjectionUnavailableError'
+  }
 }
 
 interface CreatedWorker {
@@ -117,6 +123,7 @@ export class RuntimeVerificationHost {
       readonly hasWorkerOwnership?: (sessionId: number) => boolean
       readonly hasScope?: (sessionId: number) => boolean
       readonly workerPidFor?: (sessionId: number) => number | undefined
+      readonly faultInjector?: (sessionId: number, workerInstanceId: string) => Promise<void>
       readonly dispose?: () => Promise<void>
     },
   ) {}
@@ -319,14 +326,29 @@ export class RuntimeVerificationHost {
       },
       forceKill: async () => {
         if (this.activeSessions.get(sessionId) !== worker.workerInstanceId) return
-        if (scope instanceof NoopResourceScope) {
-          throw new Error(
-            `Runtime fault injection unavailable: resource scope degraded (${scope.fallbackReason})`,
+        try {
+          if (this.options.faultInjector) {
+            await this.options.faultInjector(sessionId, worker.workerInstanceId)
+          } else {
+            // Compatibility for injected test hosts; production always supplies the
+            // acceptance-only Worker fault injector above the resource scope layer.
+            const fallback = scope as RuntimeResourceScope & { fallbackReason?: string }
+            if (fallback.fallbackReason)
+              throw new Error(
+                `Runtime fault injection unavailable: resource scope degraded (${fallback.fallbackReason})`,
+              )
+            await scope.kill()
+            if (!(await scope.waitUntilEmpty(10_000)))
+              throw new Error(`Runtime process scope did not empty for session ${sessionId}`)
+          }
+        } catch (cause) {
+          const detail = cause instanceof Error ? cause.message : String(cause)
+          throw new RuntimeVerificationFaultInjectionUnavailableError(
+            detail.startsWith('Runtime fault injection unavailable')
+              ? detail
+              : `Runtime fault injection unavailable for session ${sessionId}: ${detail}`,
+            { cause },
           )
-        }
-        await scope.kill()
-        if (!(await scope.waitUntilEmpty(10_000))) {
-          throw new Error(`Runtime process scope did not empty for session ${sessionId}`)
         }
       },
     }
@@ -380,6 +402,9 @@ export async function startRuntimeVerificationHost(options: {
     hasWorkerOwnership: (sessionId) => runtimeWorkerRegistry.ownership(sessionId) !== undefined,
     hasScope: (sessionId) => guard.getScope(sessionId) !== undefined,
     workerPidFor: (sessionId) => workerPids.get(sessionId),
+    faultInjector: async (sessionId, workerInstanceId) => {
+      await runtimeWorkerRegistry.terminateForAcceptance(sessionId, workerInstanceId)
+    },
     workerFactory: (workerOptions) =>
       createRuntimeWorkerSession({
         ...workerOptions,

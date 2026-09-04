@@ -29,7 +29,7 @@ export interface RuntimeVerificationTarget {
 
 export interface RuntimeVerificationScenarioResult {
   readonly name: RuntimeVerificationScenarioName
-  readonly status: 'passed' | 'failed'
+  readonly status: 'passed' | 'failed' | 'unavailable'
   readonly durationMs: number
   readonly num: number
   readonly evidence: unknown
@@ -55,14 +55,17 @@ export interface RuntimeVerificationReport {
 export interface RuntimeVerificationSummary {
   readonly passed: number
   readonly failed: number
+  readonly unavailable: number
   readonly total: number
 }
 
 export function summarizeScenarios(
-  scenarios: ReadonlyArray<{ readonly status: 'passed' | 'failed' }>,
+  scenarios: ReadonlyArray<{ readonly status: 'passed' | 'failed' | 'unavailable' }>,
 ): RuntimeVerificationSummary {
   const passed = scenarios.filter((scenario) => scenario.status === 'passed').length
-  return { passed, failed: scenarios.length - passed, total: scenarios.length }
+  const failed = scenarios.filter((scenario) => scenario.status === 'failed').length
+  const unavailable = scenarios.filter((scenario) => scenario.status === 'unavailable').length
+  return { passed, failed, unavailable, total: scenarios.length }
 }
 
 function replaceSecrets(value: string, secrets: readonly string[]): string {
