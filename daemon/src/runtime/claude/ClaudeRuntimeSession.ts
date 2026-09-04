@@ -32,6 +32,49 @@ export interface ClaudeSessionInit {
   recreateQuery?: () => Promise<ClaudeQueryBinding>
 }
 
+type AssistantMessage = SDKMessage & {
+  type: 'assistant'
+  message: {
+    id?: string
+    content?: unknown[]
+    [key: string]: unknown
+  }
+}
+
+function blockIdentityMatches(left: unknown, right: unknown): boolean {
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  const leftBlock = left as { type?: unknown; id?: unknown }
+  const rightBlock = right as { type?: unknown; id?: unknown }
+  if (leftBlock.type !== rightBlock.type) return false
+  if (leftBlock.type === 'tool_use') return leftBlock.id === rightBlock.id
+  return true
+}
+
+/**
+ * Claude SDK may reuse one assistant message id for either cumulative snapshots or
+ * consecutive content blocks. Keep the newest snapshot when it covers the prior
+ * blocks; otherwise append the newly delivered blocks in their original order.
+ */
+function mergeAssistantMessage(previous: SDKMessage, next: SDKMessage): SDKMessage {
+  const previousAssistant = previous as AssistantMessage
+  const nextAssistant = next as AssistantMessage
+  const previousContent = previousAssistant.message.content ?? []
+  const nextContent = nextAssistant.message.content ?? []
+
+  const nextCoversPrevious =
+    nextContent.length >= previousContent.length &&
+    previousContent.every((block, index) => blockIdentityMatches(block, nextContent[index]))
+  if (nextCoversPrevious) return next
+
+  return {
+    ...nextAssistant,
+    message: {
+      ...nextAssistant.message,
+      content: [...previousContent, ...nextContent],
+    },
+  } as SDKMessage
+}
+
 export class ClaudeRuntimeSession implements IRuntimeSession {
   readonly sessionId: number
   readonly runtimeSessionId: string
@@ -108,6 +151,17 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
       let interrupted = false
       let interruptionRaw: unknown = { type: 'interrupted' }
       let pendingAssistant: SDKMessage | undefined
+      let pendingAssistantRaw: SDKMessage | undefined
+      const flushPendingAssistant = ():
+        | import('../../runtime/interface').RuntimeOutput
+        | undefined => {
+        if (!pendingAssistant || !pendingAssistantRaw) return undefined
+        const output = normalizeClaudeMessage(pendingAssistant)
+        pendingAssistant = undefined
+        const raw = pendingAssistantRaw
+        pendingAssistantRaw = undefined
+        return { ...output, raw }
+      }
       try {
         for await (const msg of activeQuery) {
           const m = msg as { type: string; subtype?: string; message?: { id?: string } }
@@ -119,15 +173,20 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
             if (pendingAssistant) {
               if (pendingId === assistantId) {
                 yield {
-                  raw: pendingAssistant,
+                  raw: pendingAssistantRaw,
                   normalized: [],
                   rawContentType: 'delta_chunk',
                 }
+                pendingAssistant = mergeAssistantMessage(pendingAssistant, msg)
               } else {
-                yield normalizeClaudeMessage(pendingAssistant)
+                const output = flushPendingAssistant()
+                if (output) yield output
+                pendingAssistant = msg
               }
+            } else {
+              pendingAssistant = msg
             }
-            pendingAssistant = msg
+            pendingAssistantRaw = msg
             continue
           }
           if (pendingAssistant && m.type === 'system' && m.subtype === 'status') {
@@ -135,8 +194,8 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
             continue
           }
           if (pendingAssistant) {
-            yield normalizeClaudeMessage(pendingAssistant)
-            pendingAssistant = undefined
+            const output = flushPendingAssistant()
+            if (output) yield output
           }
           if (this._interrupting && m.type === 'result') {
             interrupted = true
@@ -158,14 +217,14 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
           }
         }
         if (pendingAssistant) {
-          yield normalizeClaudeMessage(pendingAssistant)
-          pendingAssistant = undefined
+          const output = flushPendingAssistant()
+          if (output) yield output
         }
         interrupted = this._interrupting
       } catch (error) {
         if (pendingAssistant) {
-          yield normalizeClaudeMessage(pendingAssistant)
-          pendingAssistant = undefined
+          const output = flushPendingAssistant()
+          if (output) yield output
         }
         if (receivedCloseResult && isDuplicateResultExitError(error)) return
         if (this._interrupting && isDuplicateResultExitError(error)) {
