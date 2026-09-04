@@ -94,7 +94,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
-      const status = errorCodeToHttpStatus(rpcError.code)
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
       const result = jsonResult(body, status, requestId)
       logHttpOut(
         requestId,
@@ -130,7 +130,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
-      const status = errorCodeToHttpStatus(rpcError.code)
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
       const result = jsonResult(body, status, requestId)
       logHttpOut(
         requestId,
@@ -207,6 +207,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
           ready: true,
           ...(buildId ? { buildId } : {}),
           search: deps.search.health(),
+          initialized: await deps.humanAuth.isInitialized(),
         }
       if (isBinaryResult(result)) {
         logHttpOut(

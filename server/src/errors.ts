@@ -38,6 +38,21 @@ export const ErrorCode = {
   SearchUnavailable: 'SearchUnavailable',
   ToolBusy: 'ToolBusy',
   ToolUnsupported: 'ToolUnsupported',
+  AuthenticationRequired: 'AuthenticationRequired',
+  HumanSessionInvalid: 'HumanSessionInvalid',
+  BootstrapCodeInvalid: 'BootstrapCodeInvalid',
+  SystemAlreadyInitialized: 'SystemAlreadyInitialized',
+  AccountNotFound: 'AccountNotFound',
+  AccountAlreadyExists: 'AccountAlreadyExists',
+  AccountDisabled: 'AccountDisabled',
+  PasswordIncorrect: 'PasswordIncorrect',
+  CurrentPasswordIncorrect: 'CurrentPasswordIncorrect',
+  ActionCodeInvalid: 'ActionCodeInvalid',
+  ActionEmailMismatch: 'ActionEmailMismatch',
+  ActionAlreadyUsed: 'ActionAlreadyUsed',
+  ActionRevoked: 'ActionRevoked',
+  ActionExpired: 'ActionExpired',
+  CannotDisableSelf: 'CannotDisableSelf',
 } as const
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export class RpcError extends Error {
@@ -45,6 +60,7 @@ export class RpcError extends Error {
     public readonly code: ErrorCodeValue,
     message: string,
     public readonly data?: unknown,
+    public readonly httpStatus?: number,
   ) {
     super(message)
   }
@@ -90,5 +106,20 @@ export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
     SearchUnavailable: 503,
     ToolBusy: 409,
     ToolUnsupported: 400,
+    AuthenticationRequired: 401,
+    HumanSessionInvalid: 401,
+    BootstrapCodeInvalid: 400,
+    SystemAlreadyInitialized: 409,
+    AccountNotFound: 401,
+    AccountAlreadyExists: 409,
+    AccountDisabled: 409,
+    PasswordIncorrect: 401,
+    CurrentPasswordIncorrect: 401,
+    ActionCodeInvalid: 400,
+    ActionEmailMismatch: 409,
+    ActionAlreadyUsed: 409,
+    ActionRevoked: 409,
+    ActionExpired: 410,
+    CannotDisableSelf: 409,
   }[code]
 }

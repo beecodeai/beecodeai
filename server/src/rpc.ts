@@ -5,6 +5,13 @@ export interface HandlerCtx {
   readonly deps: ServerDependencies
   readonly requestId: string
   readonly sessionContext?: string
+  readonly humanPrincipal?: HumanPrincipal
+  readonly rawHumanToken?: string
+}
+export interface HumanPrincipal {
+  readonly audience: 'human'
+  readonly userId: number
+  readonly authSessionId: number
 }
 export type RpcHandler<P = Record<string, unknown>, R = unknown> = (
   ctx: HandlerCtx,
@@ -14,10 +21,13 @@ export function makeHandlerCtx(
   deps: ServerDependencies,
   requestId: string,
   sessionContext?: string,
+  human?: { principal?: HumanPrincipal; rawToken?: string },
 ): HandlerCtx {
   return {
     deps,
     requestId,
     ...(sessionContext ? { sessionContext } : {}),
+    ...(human?.principal ? { humanPrincipal: human.principal } : {}),
+    ...(human?.rawToken ? { rawHumanToken: human.rawToken } : {}),
   }
 }

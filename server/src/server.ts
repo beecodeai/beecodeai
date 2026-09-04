@@ -92,6 +92,7 @@ export class BeeCodeAIServer {
     })
     this.dependencies = dependencies
     try {
+      await dependencies.humanAuth.initializeBootstrap()
       await dependencies.computerReachability.start()
     } catch (error) {
       this.dependencies = null

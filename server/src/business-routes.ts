@@ -9,6 +9,7 @@ import { registerDaemonContextRoutes } from './daemon-context-routes.js'
 import { registerDaemonStatusRoutes } from './daemon-status-routes.js'
 import { registerMemoryPoolRoutes } from './memory-pool-routes.js'
 import { registerMemoryRoutes } from './memory-routes.js'
+import { registerHumanAuthRoutes } from './human-auth-routes.js'
 import { registerProviderRoutes } from './provider-routes.js'
 import { registerPullRequestRoutes } from './pull-request-routes.js'
 import { registerRepoRoutes } from './repo-routes.js'
@@ -23,6 +24,7 @@ import { registerWorkflowRoutes } from './workflow-routes.js'
 export function registerBusinessRoutes(register: (method: string, handler: RpcHandler) => void) {
   for (const add of [
     registerComputerRoutes,
+    registerHumanAuthRoutes,
     registerDaemonContextRoutes,
     registerDaemonStatusRoutes,
     registerAgentRoutes,
