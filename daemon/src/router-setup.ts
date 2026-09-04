@@ -69,6 +69,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
         abandon: unavailable('session abandon'),
         gitStatus: unavailable('session git status'),
         contextUsage: unavailable('session context usage'),
+        runtimeInfo: unavailable('session runtime info'),
       }
   router.register(Methods.session.ensure, session.ensure)
   router.register(Methods.session.stop, session.stop)
@@ -82,6 +83,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.session.abandon, session.abandon)
   router.register(Methods.session.gitStatus, session.gitStatus)
   router.register(Methods.session.contextUsage, session.contextUsage)
+  router.register(Methods.session.runtimeInfo, session.runtimeInfo)
 
   const pullRequest = options.pullRequestOperations
     ? createPullRequestExecutionHandlers(options.pullRequestOperations)

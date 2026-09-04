@@ -26,3 +26,51 @@ export const GitStatusResponseSchema = z.discriminatedUnion('status', [
   }),
 ])
 export type GitStatusResponseOut = z.infer<typeof GitStatusResponseSchema>
+
+const RuntimeFactSchema = <T extends z.ZodType>(value: T) =>
+  z.discriminatedUnion('status', [
+    z.object({
+      status: z.literal('available'),
+      value,
+      source: z.string(),
+      observedAt: z.number(),
+    }),
+    z.object({
+      status: z.literal('unavailable'),
+      reason: z.enum(['sdk_not_supported', 'no_data']),
+      message: z.string(),
+    }),
+  ])
+
+const RuntimeContextInfoSchema = z.object({
+  contextWindow: z.number().nonnegative(),
+  tokensUsed: z.number().nonnegative(),
+  tokensLeft: z.number().nonnegative(),
+  usagePercent: z.number().min(0).max(100),
+})
+
+export const SessionRuntimeInfoResponseSchema = z.object({
+  runtime: z.string(),
+  context: RuntimeFactSchema(RuntimeContextInfoSchema),
+  model: RuntimeFactSchema(z.string()),
+  reasoningEffort: RuntimeFactSchema(z.string()),
+})
+
+export const SessionContextUsageResponseSchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('available'),
+    level: z.enum(['full', 'basic']),
+    usage: RuntimeContextInfoSchema.extend({
+      model: z.string().optional(),
+      source: z.string().optional(),
+    }),
+    runtime: z.string(),
+  }),
+  z.object({
+    status: z.literal('unavailable'),
+    reason: z.enum(['sdk_not_supported', 'no_data']),
+    message: z.string(),
+    detail: z.string().optional(),
+    runtime: z.string(),
+  }),
+])

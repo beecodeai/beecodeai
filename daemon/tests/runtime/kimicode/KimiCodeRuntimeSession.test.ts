@@ -164,6 +164,17 @@ describe('KimiCodeRuntimeSession', () => {
     )
     expect(usageIndex).toBeGreaterThanOrEqual(0)
     expect(resultIndex).toBeGreaterThan(usageIndex)
+    await expect(fixture.session.getContextUsage()).resolves.toEqual({
+      status: 'available',
+      level: 'basic',
+      usage: {
+        totalTokens: 321,
+        maxTokens: 1_000,
+        rawMaxTokens: 1_000,
+        percentage: 32.1,
+        source: 'kimicode.acp.usage_update',
+      },
+    })
     await fixture.session.close()
     await consumer
   })

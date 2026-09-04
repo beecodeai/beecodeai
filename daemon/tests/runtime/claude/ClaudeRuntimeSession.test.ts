@@ -430,6 +430,7 @@ describe('ClaudeRuntimeSession', () => {
         categories: [{ name: 'System prompt', tokens: 42, color: 'promptBorder' }],
         gridRows: [],
         model: 'claude-sonnet-4-20250514',
+        source: 'claude.sdk.getContextUsage',
       },
     })
   })

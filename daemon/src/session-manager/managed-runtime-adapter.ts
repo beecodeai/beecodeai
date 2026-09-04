@@ -1,6 +1,7 @@
 import type { RuntimeResourceScope } from '../resources/interface'
 import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
+import { runtimeInfoFromContextUsage } from '../runtime/runtime-info'
 import type { AgentContext } from '../services/system-prompt'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
@@ -199,6 +200,7 @@ export async function openManagedRuntime(
 
   return {
     workdir: options.workdir,
+    runtimeType: options.materialization.context.agent.runtimeType,
     status: () => {
       const status = registry.get(sessionId)?.status
       if (status === 'turn-running') return 'turn_running'
@@ -220,6 +222,19 @@ export async function openManagedRuntime(
           message: 'Runtime does not support context usage',
         }
       return entry.session.getContextUsage()
+    },
+    getRuntimeInfo: async () => {
+      const entry = registry.get(sessionId)
+      if (!entry) throw new Error(`managed Runtime ${sessionId} is unavailable`)
+      if (entry.session.getRuntimeInfo) return entry.session.getRuntimeInfo()
+      const usage = entry.session.getContextUsage
+        ? await entry.session.getContextUsage()
+        : {
+            status: 'unavailable' as const,
+            reason: 'sdk_not_supported' as const,
+            message: 'Runtime does not support session runtime info',
+          }
+      return runtimeInfoFromContextUsage(options.materialization.context.agent.runtimeType, usage)
     },
     close: async (reason) => {
       try {

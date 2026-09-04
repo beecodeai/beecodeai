@@ -193,6 +193,13 @@ describe('managed Runtime Worker HTTP server', () => {
 
     const usageResponse = await fetch(`${baseUrl}/api/worker/contextUsage`, { method: 'POST' })
     await expect(usageResponse.json()).resolves.toMatchObject({ status: 'unavailable' })
+    const runtimeInfoResponse = await fetch(`${baseUrl}/api/worker/runtimeInfo`, { method: 'POST' })
+    await expect(runtimeInfoResponse.json()).resolves.toEqual({
+      runtime: 'pi',
+      context: { status: 'unavailable', reason: 'no_data', message: 'none' },
+      model: { status: 'unavailable', reason: 'no_data', message: 'none' },
+      reasoningEffort: { status: 'unavailable', reason: 'no_data', message: 'none' },
+    })
     const invalidInterruptResponse = await fetch(`${baseUrl}/api/worker/interrupt`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

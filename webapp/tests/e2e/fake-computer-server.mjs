@@ -1285,7 +1285,9 @@ const server = http
       return send(res, 503, { code: 'OutcomeUnknown', message: 'unknown' })
     if (
       (taskSession || sessionVisuals) &&
-      (req.url === '/api/session/gitStatus' || req.url === '/api/session/contextUsage')
+      (req.url === '/api/session/gitStatus' ||
+        req.url === '/api/session/contextUsage' ||
+        req.url === '/api/session/runtimeInfo')
     )
       return send(
         res,
@@ -1295,17 +1297,69 @@ const server = http
             ? {
                 status: 'git',
                 branch: { kind: 'branch', name: 'feature/session-state-visual-layout' },
-                isClean: true,
-                changes: [],
+                isClean: false,
+                changes: [
+                  { code: 'M.', path: 'webapp/src/components/chat/session-info-sheet.tsx' },
+                  { code: '??', path: 'webapp/tests/e2e/session-runtime-info.spec.ts' },
+                  {
+                    code: 'R.',
+                    oldPath: 'webapp/src/pages/tasks/session-info.tsx',
+                    path: 'webapp/src/pages/tasks/session-detail.tsx',
+                  },
+                ],
               }
             : { status: 'not_git' }
-          : sessionVisuals
-            ? {
-                status: 'available',
-                runtime: 'claude',
-                usage: { totalTokens: 32000, maxTokens: 200000, percentage: 16 },
-              }
-            : { status: 'unavailable', runtime: 'claude', reason: 'not_running' },
+          : req.url.endsWith('runtimeInfo')
+            ? sessionVisuals
+              ? {
+                  runtime: 'claude',
+                  context: {
+                    status: 'available',
+                    value: {
+                      contextWindow: 200000,
+                      tokensUsed: 32000,
+                      tokensLeft: 168000,
+                      usagePercent: 16,
+                    },
+                    source: 'claude.sdk.getContextUsage',
+                    observedAt: Date.now(),
+                  },
+                  model: {
+                    status: 'available',
+                    value: 'claude-opus-4-1',
+                    source: 'claude.sdk.getContextUsage',
+                    observedAt: Date.now(),
+                  },
+                  reasoningEffort: {
+                    status: 'unavailable',
+                    reason: 'no_data',
+                    message: '暂无',
+                  },
+                }
+              : {
+                  runtime: 'claude',
+                  context: { status: 'unavailable', reason: 'no_data', message: '暂无' },
+                  model: { status: 'unavailable', reason: 'no_data', message: '暂无' },
+                  reasoningEffort: { status: 'unavailable', reason: 'no_data', message: '暂无' },
+                }
+            : sessionVisuals
+              ? {
+                  status: 'available',
+                  runtime: 'claude',
+                  level: 'full',
+                  usage: {
+                    contextWindow: 200000,
+                    tokensUsed: 32000,
+                    tokensLeft: 168000,
+                    usagePercent: 16,
+                  },
+                }
+              : {
+                  status: 'unavailable',
+                  runtime: 'claude',
+                  reason: 'no_data',
+                  message: '暂无',
+                },
       )
     if (req.url === '/api/modelProvider/list') return send(res, 200, { items: [] })
     if (req.url === '/api/credential/list') return send(res, 200, { items: [] })
@@ -1380,7 +1434,43 @@ const server = http
     if (req.url === '/api/computer/resource') {
       return offline
         ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
-        : send(res, 200, resource)
+        : send(
+            res,
+            200,
+            sessionVisuals
+              ? {
+                  ...resource,
+                  activeSessionCount: 1,
+                  sessions: [
+                    {
+                      sessionId: 202,
+                      taskId: 81,
+                      agentId: 102,
+                      runtimeType: 'claude',
+                      taskTitle: 'Session 状态视觉验收',
+                      agentName: 'Visual Agent 2',
+                      isolation: 'cgroup',
+                      cpu: { cores: 0.2, quotaCores: 4, throttleRatio: 0 },
+                      memory: {
+                        currentBytes: 134_217_728,
+                        peakBytes: 201_326_592,
+                        maxBytes: 8_589_934_592,
+                        oomKilled: false,
+                      },
+                      io: { readBps: 1024, writeBps: 2048 },
+                      pids: { current: 7, max: 512 },
+                      breaker: { state: 'normal', dimension: null, since: null },
+                      activity: {
+                        status: 'idle',
+                        runtimeOutputAgeMs: null,
+                        turnAgeMs: null,
+                        idleDeadlineMs: null,
+                      },
+                    },
+                  ],
+                }
+              : resource,
+          )
     }
     if (req.url === '/api/computer/runtimeInfo') {
       if (offline || (ownership && params.computerId === 2)) {

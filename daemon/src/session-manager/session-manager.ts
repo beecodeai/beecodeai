@@ -2,7 +2,12 @@ import { existsSync } from 'node:fs'
 
 import type { SessionCheckpoint } from '../db/session-checkpoints'
 import { RpcError } from '../errors'
-import type { RuntimeContextUsageResult } from '../runtime/interface'
+import type {
+  RuntimeContextUsageResult,
+  SessionContextUsage,
+  SessionRuntimeInfo,
+} from '../runtime/interface'
+import { contextUsageFromRuntimeUsage, runtimeInfoFromContextUsage } from '../runtime/runtime-info'
 import { cleanupTaskStorage } from '../services/task-cleanup'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import type { SessionMessageEvent } from '../session/message-event'
@@ -26,9 +31,11 @@ type SessionStatusCheckpoint = Omit<SessionCheckpoint, 'sessionId'> | null
 
 export interface PreparedRuntime {
   workdir: string
+  runtimeType?: string
   close(reason: string): Promise<void>
   interrupt?(): Promise<void>
   getContextUsage?(): Promise<RuntimeContextUsageResult>
+  getRuntimeInfo?(): Promise<SessionRuntimeInfo>
   status(): 'idle' | 'turn_running' | 'turn_error'
 }
 
@@ -216,20 +223,43 @@ export class SessionManager {
     return this.withOutcomeDeadline(operation, `${reason} for Session ${sessionId}`)
   }
 
-  contextUsage(sessionId: number): Promise<RuntimeContextUsageResult> {
+  contextUsage(sessionId: number): Promise<SessionContextUsage> {
     const operation = this.runInOperationLane(sessionId, async () => {
       const entry = this.entries.get(sessionId)
       if (entry?.state !== 'active' || !entry.runtime)
         throw new RpcError('SessionUnavailable', `Session ${sessionId} is not active`)
-      if (!entry.runtime.getContextUsage)
-        return {
-          status: 'unavailable' as const,
-          reason: 'sdk_not_supported' as const,
-          message: 'Runtime does not support context usage',
-        }
-      return entry.runtime.getContextUsage()
+      const usage: RuntimeContextUsageResult = entry.runtime.getContextUsage
+        ? await entry.runtime.getContextUsage()
+        : {
+            status: 'unavailable' as const,
+            reason: 'sdk_not_supported' as const,
+            message: 'Runtime does not support context usage',
+          }
+      const runtime =
+        entry.runtime.runtimeType ?? this.resolveCheckpoint(sessionId)?.runtimeType ?? 'unknown'
+      return contextUsageFromRuntimeUsage(runtime, usage, this.now())
     })
     return this.withOutcomeDeadline(operation, `Context usage for Session ${sessionId}`)
+  }
+
+  runtimeInfo(sessionId: number): Promise<SessionRuntimeInfo> {
+    const operation = this.runInOperationLane(sessionId, async () => {
+      const entry = this.entries.get(sessionId)
+      if (entry?.state !== 'active' || !entry.runtime)
+        throw new RpcError('SessionUnavailable', `Session ${sessionId} is not active`)
+      if (entry.runtime.getRuntimeInfo) return entry.runtime.getRuntimeInfo()
+      const runtime =
+        entry.runtime.runtimeType ?? this.resolveCheckpoint(sessionId)?.runtimeType ?? 'unknown'
+      const usage = entry.runtime.getContextUsage
+        ? await entry.runtime.getContextUsage()
+        : {
+            status: 'unavailable' as const,
+            reason: 'sdk_not_supported' as const,
+            message: 'Runtime does not support session runtime info',
+          }
+      return runtimeInfoFromContextUsage(runtime, usage, this.now())
+    })
+    return this.withOutcomeDeadline(operation, `Runtime info for Session ${sessionId}`)
   }
 
   workdir(sessionId: number): Promise<string> {

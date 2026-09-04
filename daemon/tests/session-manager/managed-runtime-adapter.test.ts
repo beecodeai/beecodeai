@@ -127,6 +127,24 @@ describe('openManagedRuntime', () => {
     expect(runtime.workdir).toBe('/tmp/workdir')
     reg.get.mockReturnValue({ status: 'turn-error' })
     expect(runtime.status()).toBe('turn_error')
+    reg.get.mockReturnValue({
+      status: 'idle',
+      session: {
+        getContextUsage: vi.fn(async () => ({
+          status: 'available',
+          level: 'full',
+          usage: { totalTokens: 2_000, maxTokens: 8_000, source: 'managed.context' },
+        })),
+      },
+    } as never)
+    await expect(runtime.getRuntimeInfo?.()).resolves.toMatchObject({
+      runtime: 'claude',
+      context: {
+        status: 'available',
+        value: { contextWindow: 8_000, tokensUsed: 2_000, tokensLeft: 6_000 },
+        source: 'managed.context',
+      },
+    })
     await runtime.close('stop')
     expect(reg.close).toHaveBeenCalledWith(335153, { closeCause: 'stop' })
   })

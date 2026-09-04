@@ -2,7 +2,6 @@ import { Check, Copy, GitBranch } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-api'
-import { cn } from '@/lib/utils'
 
 export type WorkdirFact =
   | { status: 'loading' }
@@ -31,70 +30,54 @@ export function ResourceFactSection({
   onRetry?: () => void
 }) {
   if (!fact) return null
-  const canRetry =
-    fact.status === 'empty' ||
-    fact.status === 'offline' ||
-    fact.status === 'deleted' ||
-    fact.status === 'error' ||
-    fact.status === 'stale'
+  const values = resourceValues(fact)
   return (
-    <FactSection title="内存与进程">
-      {fact.status === 'loading' && <FactMessage>正在加载资源…</FactMessage>}
-      {fact.status === 'available' && (
-        <FactMessage>{formatResource(fact.currentBytes, fact.processCount)}</FactMessage>
+    <FactBlock>
+      <div className="grid grid-cols-2 gap-3">
+        <LabeledValue label="当前会话内存" value={values.memory} />
+        <LabeledValue label="当前会话进程" value={values.processes} />
+      </div>
+      {values.message && <FactMessage>{values.message}</FactMessage>}
+      {fact.status !== 'loading' && fact.status !== 'available' && onRetry && (
+        <RetryButton onClick={onRetry} />
       )}
-      {fact.status === 'empty' && <FactMessage>无当前活跃资源记录</FactMessage>}
-      {fact.status === 'stale' && (
-        <>
-          <FactMessage>
-            上次数据（{new Date(fact.fetchedAt).toLocaleString()}）：
-            {formatResource(fact.currentBytes, fact.processCount)}
-          </FactMessage>
-          <FactMessage>{fact.message}</FactMessage>
-        </>
-      )}
-      {(fact.status === 'offline' || fact.status === 'deleted' || fact.status === 'error') && (
-        <FactMessage>{fact.message}</FactMessage>
-      )}
-      {canRetry && onRetry && <RetryButton onClick={onRetry} />}
-    </FactSection>
+    </FactBlock>
   )
 }
 
 export function ContextUsageSection({
   usage,
-  message,
 }: {
-  usage: { used: number; total: number } | null
-  message?: string | null
+  usage: { used: number; total: number; left?: number; percent?: number } | null
 }) {
-  if (!usage || usage.total <= 0) {
-    return message ? (
-      <div className="mt-4 px-4 py-3 bg-muted/30 rounded-lg">
-        <span className="text-sm font-medium text-foreground">上下文用量</span>
-        <p className="mt-1 text-xs text-muted-foreground leading-relaxed">{message}</p>
-      </div>
-    ) : null
-  }
-  const ratio = usage.used / usage.total
+  const valid = usage && usage.total > 0
+  const percent = valid
+    ? Math.min(100, Math.max(0, usage.percent ?? (usage.used / usage.total) * 100))
+    : 0
   return (
-    <div className="mt-4 px-4 py-3 bg-muted/30 rounded-lg">
-      <div className="flex items-center justify-between mb-1.5">
-        <span className="text-sm font-medium text-foreground">上下文用量</span>
-        <span className="text-xs text-muted-foreground">
-          {Math.round(usage.used / 1000)}k/{Math.round(usage.total / 1000)}k
+    <FactBlock>
+      <div className="flex items-end justify-between gap-3">
+        <LabeledValue
+          label="上下文用量"
+          value={valid ? `${formatTokens(usage.used)} / ${formatTokens(usage.total)}` : '暂无'}
+        />
+        <span className="text-sm font-medium tabular-nums text-foreground">
+          {valid ? `${Math.round(percent)}%` : '暂无'}
         </span>
       </div>
-      <div className="h-2 bg-muted rounded-full overflow-hidden">
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
         <div
-          className={cn(
-            'h-full rounded-full transition-all',
-            ratio > 0.8 ? 'bg-destructive' : ratio > 0.5 ? 'bg-yellow-500' : 'bg-primary',
-          )}
-          style={{ width: `${Math.min(100, ratio * 100)}%` }}
+          className="h-full rounded-full bg-primary transition-[width]"
+          style={{ width: `${percent}%` }}
         />
       </div>
-    </div>
+      <p className="mt-2 flex justify-between gap-3 text-xs text-muted-foreground">
+        <span>已使用 {valid ? formatTokens(usage.used) : '暂无'}</span>
+        <span>
+          剩余 {valid ? formatTokens(usage.left ?? Math.max(usage.total - usage.used, 0)) : '暂无'}
+        </span>
+      </p>
+    </FactBlock>
   )
 }
 
@@ -107,36 +90,41 @@ export function WorkdirFactSection({
 }) {
   const { copy, copied } = useClipboard()
   if (!fact) return null
+  const message = fact.status === 'unavailable' ? workdirUnavailableMessage(fact.reason) : null
   return (
-    <FactSection title="工作目录">
-      {fact.status === 'loading' && <FactMessage>正在加载工作目录…</FactMessage>}
-      {fact.status === 'unavailable' && (
-        <FactMessage>{workdirUnavailableMessage(fact.reason)}</FactMessage>
-      )}
+    <FactBlock>
+      <div className="flex items-start justify-between gap-3">
+        <LabeledValue
+          label="工作目录"
+          value={
+            fact.status === 'available'
+              ? fact.value
+              : fact.status === 'loading'
+                ? '加载中…'
+                : '暂无'
+          }
+          mono={fact.status === 'available'}
+        />
+        {fact.status === 'available' && (
+          <button
+            type="button"
+            aria-label="复制工作目录"
+            onClick={() => copy(fact.value)}
+            className="mt-5 inline-flex shrink-0 items-center gap-1 text-xs text-primary"
+          >
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+            {copied ? '已复制' : '复制'}
+          </button>
+        )}
+      </div>
+      {message && <FactMessage>{message}</FactMessage>}
       {(fact.status === 'offline' || fact.status === 'deleted' || fact.status === 'error') && (
         <FactMessage>{fact.message}</FactMessage>
-      )}
-      {fact.status === 'available' && (
-        <>
-          <div className="flex justify-end mb-1">
-            <button
-              type="button"
-              onClick={() => copy(fact.value)}
-              className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 active:scale-95 transition-all"
-            >
-              {copied ? <Check size={12} /> : <Copy size={12} />}
-              {copied ? '已复制' : '复制'}
-            </button>
-          </div>
-          <p className="text-sm text-foreground font-mono break-all whitespace-pre-wrap">
-            {fact.value}
-          </p>
-        </>
       )}
       {fact.status !== 'loading' && fact.status !== 'available' && onRetry && (
         <RetryButton onClick={onRetry} />
       )}
-    </FactSection>
+    </FactBlock>
   )
 }
 
@@ -147,55 +135,62 @@ export function GitStatusSection({
   info?: Extract<GitStatusResult, { status: 'git' }> | null
   message?: string | null
 }) {
-  const changes = info?.changes
-    .map(
-      (change) => `${change.code} ${change.oldPath ? `${change.oldPath} -> ` : ''}${change.path}`,
-    )
-    .join('\n')
   return (
-    <>
-      {message && (
-        <div className="mt-4 px-4 py-3 bg-muted/30 rounded-lg">
-          <p className="text-xs text-muted-foreground">Git 状态读取失败：{message}</p>
-        </div>
-      )}
-      {info && (
-        <div className="mt-4 px-4 py-3 bg-muted/30 rounded-lg">
-          <div className="flex items-center gap-2 mb-1">
-            <GitBranch size={14} className="text-muted-foreground" />
-            <span
-              className={cn(
-                'text-sm font-medium',
-                info.isClean ? 'text-green-600' : 'text-yellow-600',
-              )}
+    <FactBlock>
+      <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+        <GitBranch size={14} className="shrink-0" />
+        <span className="shrink-0 text-xs font-normal text-muted-foreground">Git 分支</span>
+        <span className="min-w-0 truncate">{info ? getGitBranchLabel(info.branch) : '暂无'}</span>
+        {info && <span className="shrink-0">· {info.changes.length} 个改动文件</span>}
+      </div>
+      {info && info.changes.length > 0 && (
+        <div className="mt-3 space-y-1.5">
+          {info.changes.map((change) => (
+            <div
+              key={`${change.code}-${change.oldPath ?? ''}-${change.path}`}
+              className="flex gap-2 font-mono text-xs leading-relaxed text-muted-foreground"
             >
-              {getGitBranchLabel(info.branch)}
-            </span>
-          </div>
-          {changes ? (
-            <pre className="mt-2 text-xs text-muted-foreground whitespace-pre overflow-x-auto font-mono leading-relaxed">
-              {changes}
-            </pre>
-          ) : (
-            <p className="text-xs text-muted-foreground">工作目录干净</p>
-          )}
+              <span className="w-5 shrink-0 text-foreground">{change.code}</span>
+              <span className="min-w-0 break-all">
+                {change.oldPath ? `${change.oldPath} → ${change.path}` : change.path}
+              </span>
+            </div>
+          ))}
         </div>
       )}
-    </>
+      {info?.isClean && <FactMessage>工作区干净</FactMessage>}
+      {message && <FactMessage>Git 状态读取失败：{message}</FactMessage>}
+    </FactBlock>
   )
 }
 
-function FactSection({ title, children }: { title: string; children: React.ReactNode }) {
+export function LabeledValue({
+  label,
+  value,
+  mono = false,
+  align = 'left',
+}: {
+  label: string
+  value: string
+  mono?: boolean
+  align?: 'left' | 'right'
+}) {
   return (
-    <div className="mt-4 px-4 py-3 bg-muted/30 rounded-lg">
-      <div className="text-sm font-medium text-foreground mb-1">{title}</div>
-      {children}
+    <div className={align === 'right' ? 'text-right' : undefined}>
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className={`mt-1 break-all text-sm text-foreground ${mono ? 'font-mono' : ''}`}>
+        {value}
+      </div>
     </div>
   )
 }
 
+function FactBlock({ children }: { children: React.ReactNode }) {
+  return <div className="border-t border-border px-4 py-4">{children}</div>
+}
+
 function FactMessage({ children }: { children: React.ReactNode }) {
-  return <p className="text-xs text-muted-foreground leading-relaxed">{children}</p>
+  return <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{children}</p>
 }
 
 function RetryButton({ onClick }: { onClick: () => void }) {
@@ -215,12 +210,32 @@ function workdirUnavailableMessage(
   return '无当前运行中的 Runtime，工作目录不可用'
 }
 
-function formatResource(bytes: number, processCount: number): string {
-  const memory =
-    bytes === 0
-      ? '0 B'
-      : bytes >= 1024 * 1024 * 1024
-        ? `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
-        : `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${memory} · ${processCount} 个进程`
+function resourceValues(fact: ResourceFact): {
+  memory: string
+  processes: string
+  message?: string
+} {
+  if (fact.status === 'available') {
+    return { memory: formatBytes(fact.currentBytes), processes: `${fact.processCount} 个` }
+  }
+  if (fact.status === 'stale') {
+    return {
+      memory: formatBytes(fact.currentBytes),
+      processes: `${fact.processCount} 个`,
+      message: fact.message,
+    }
+  }
+  if (fact.status === 'loading') return { memory: '加载中…', processes: '加载中…' }
+  if (fact.status === 'empty') return { memory: '暂无', processes: '暂无' }
+  return { memory: '暂无', processes: '暂无', message: fact.message }
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return '0 B'
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function formatTokens(tokens: number): string {
+  return tokens >= 1000 ? `${Math.floor(tokens / 1000)}k` : String(tokens)
 }

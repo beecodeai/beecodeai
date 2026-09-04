@@ -249,6 +249,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
           categories: usage.categories,
           gridRows: usage.gridRows,
           model: usage.model,
+          source: 'claude.sdk.getContextUsage',
         },
       }
     } catch {

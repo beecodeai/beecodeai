@@ -32,18 +32,57 @@ const ContextUsageSchema = z.discriminatedUnion('status', [
     .strict(),
 ])
 
+const RuntimeFactSchema = <T extends z.ZodType>(value: T) =>
+  z.discriminatedUnion('status', [
+    z
+      .object({
+        status: z.literal('available'),
+        value,
+        source: z.string(),
+        observedAt: z.number(),
+      })
+      .strict(),
+    z
+      .object({
+        status: z.literal('unavailable'),
+        reason: z.enum(['sdk_not_supported', 'no_data']),
+        message: z.string(),
+      })
+      .strict(),
+  ])
+
+const RuntimeInfoSchema = z
+  .object({
+    runtime: z.string(),
+    context: RuntimeFactSchema(
+      z
+        .object({
+          contextWindow: z.number().nonnegative(),
+          tokensUsed: z.number().nonnegative(),
+          tokensLeft: z.number().nonnegative(),
+          usagePercent: z.number().min(0).max(100),
+        })
+        .strict(),
+    ),
+    model: RuntimeFactSchema(z.string()),
+    reasoningEffort: RuntimeFactSchema(z.string()),
+  })
+  .strict()
+
 const CloseResultSchema = z.object({ committedThrough: z.number().int().nonnegative() }).strict()
 
 export type WorkerControlPath =
   | '/api/worker/input'
   | '/api/worker/interrupt'
   | '/api/worker/contextUsage'
+  | '/api/worker/runtimeInfo'
   | '/api/worker/close'
 
 const WORKER_CONTROL_PATHS: ReadonlySet<string> = new Set<WorkerControlPath>([
   '/api/worker/input',
   '/api/worker/interrupt',
   '/api/worker/contextUsage',
+  '/api/worker/runtimeInfo',
   '/api/worker/close',
 ])
 
@@ -92,6 +131,7 @@ export class WorkerHttpClient {
     try {
       if (path === '/api/worker/input') return PromptResultSchema.parse(parsed)
       if (path === '/api/worker/contextUsage') return ContextUsageSchema.parse(parsed)
+      if (path === '/api/worker/runtimeInfo') return RuntimeInfoSchema.parse(parsed)
       if (path === '/api/worker/interrupt') return z.null().parse(parsed)
       if (path === '/api/worker/close') return CloseResultSchema.parse(parsed)
       const exhaustive: never = path

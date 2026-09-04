@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { type ZodType, z } from 'zod'
 import type { IRuntimeSession } from '../interface'
+import { runtimeInfoFromContextUsage } from '../runtime-info'
 import { CommittedWatermarkNotifier } from './committed-watermark-notifier'
 import type { WorkerLoadResult } from './worker-entry-adapter'
 import {
@@ -31,6 +32,7 @@ export interface WorkerServerHandle {
 
 interface ActiveWorkerSession {
   runtime: IRuntimeSession
+  runtimeType: string
   session: import('./worker-session').WorkerSession
 }
 
@@ -98,6 +100,16 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
         message: '当前 Runtime 暂不支持上下文窗口用量查询。',
       }
       sendJson(response, 200, usage)
+      return
+    }
+    if (path === '/api/worker/runtimeInfo') {
+      EmptyWorkerControlSchema.parse(await readJson(request))
+      const usage = (await active.runtime.getContextUsage?.()) ?? {
+        status: 'unavailable' as const,
+        reason: 'sdk_not_supported' as const,
+        message: '当前 Runtime 暂不支持会话信息查询。',
+      }
+      sendJson(response, 200, runtimeInfoFromContextUsage(active.runtimeType, usage))
       return
     }
     if (path === '/api/worker/close') {
@@ -233,7 +245,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           workerInstanceId: options.workerInstanceId,
           notifyCommitted: (committedThrough) => notifier.notify(committedThrough),
         })
-        active = { runtime, session }
+        active = { runtime, runtimeType: config.runtimeType, session }
         void session.startOutputConsumer().catch(async (error) => {
           fatalError = error
           try {

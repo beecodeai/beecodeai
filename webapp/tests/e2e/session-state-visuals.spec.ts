@@ -110,58 +110,68 @@ test('renders eight icon-only Session states and keeps long names inside narrow 
       name: /超长中英文混合 Agent Alpha Engineering Assistant：启动中/,
     })
     .click()
-  const headerIndicator = page
-    .getByRole('button', {
-      name: /超长中英文混合 Agent Alpha Engineering Assistant：启动中.*feature\/session-state-visual-layout/,
-    })
-    .locator('.agent-status-row')
-  await expect(headerIndicator).toBeVisible()
+  const longHeaderInfoButton = page.getByRole('button', {
+    name: /超长中英文混合 Agent Alpha Engineering Assistant.*Session 状态视觉验收/,
+  })
+  await expect(longHeaderInfoButton).toBeVisible()
+  await expect(longHeaderInfoButton).not.toContainText('启动中')
   expect(
-    await headerIndicator
-      .locator('.agent-status-name')
+    await longHeaderInfoButton
+      .getByText('超长中英文混合 Agent Alpha Engineering Assistant')
       .evaluate((element) => element.scrollWidth > element.clientWidth),
   ).toBe(true)
   await expect(page.getByLabel('返回')).toBeVisible()
-  await expect(page.getByText('feature/session-state-visual-layout')).toBeVisible()
-  await expect(page.getByLabel(/上下文用量/)).toBeVisible()
+  await expect(page.getByText('feature/session-state-visual-layout')).toHaveCount(0)
+  await expect(page.getByLabel(/上下文用量/)).toHaveCount(0)
 
-  const headerScreenshot = testInfo.outputPath('session-state-header-360.png')
-  await page.screenshot({ path: headerScreenshot, fullPage: true })
-  await testInfo.attach('session-state-header-360', {
-    path: headerScreenshot,
-    contentType: 'image/png',
+  await page.getByLabel('返回').click()
+  await page.getByRole('button', { name: /Visual Agent 2：空闲/ }).click()
+  const headerInfoButton = page.getByRole('button', {
+    name: /Visual Agent 2.*Session 状态视觉验收/,
   })
-
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  expect(
-    await headerIndicator
-      .locator('.agent-status-icon')
-      .evaluate((element) => getComputedStyle(element).animationName),
-  ).toBe('none')
-  // 名称扫光覆盖层在 reduced-motion 下同样禁用
-  expect(
-    await headerIndicator.locator('.agent-status-name').evaluate((element) => {
-      const shimmer = getComputedStyle(element, '::after')
-      return `${shimmer.animationName}/${shimmer.display}`
-    }),
-  ).toMatch(/^none\/none$|^none\/(block|inline-block)$/)
-
-  await page
-    .getByRole('button', {
-      name: /超长中英文混合 Agent Alpha Engineering Assistant：启动中.*feature\/session-state-visual-layout/,
-    })
-    .click()
-  const sessionInfoDialog = page.getByRole('dialog', { name: '会话详情' })
+  await headerInfoButton.click()
+  const sessionInfoDialog = page.getByRole('dialog', { name: 'Session 状态视觉验收' })
   await expect(sessionInfoDialog).toBeVisible()
+  await expect(sessionInfoDialog.getByText('feature/session-state-visual-layout')).toBeVisible()
+  await expect(page.getByLabel(/上下文用量/)).toBeVisible()
   await expect(page.getByText('期望状态')).toBeVisible()
-  await expect(page.getByText('最后观测')).toBeVisible()
-  await expect(page.getByText('可达性')).toBeVisible()
+  await expect(page.getByText('观测状态')).toBeVisible()
+  await expect(page.getByText('电脑状态')).toBeVisible()
+  await expect(page.getByText('实际模型')).toBeVisible()
+  await expect(page.getByText('实际推理强度')).toBeVisible()
+  await expect(sessionInfoDialog.getByText('128.0 MB')).toBeVisible()
+  await expect(sessionInfoDialog.getByRole('button', { name: '复制工作目录' })).toBeVisible()
+  await expect(sessionInfoDialog.getByText('改动文件')).toBeVisible()
+  await expect(
+    sessionInfoDialog.getByText('webapp/src/components/chat/session-info-sheet.tsx'),
+  ).toBeVisible()
+  await expect(page.getByText('最后观测')).toHaveCount(0)
+  await expect(page.getByText('观测时间')).toHaveCount(0)
   await expect(page.getByText('展示状态')).toHaveCount(0)
 
   const sheetScreenshot = testInfo.outputPath('session-info-sheet-360.png')
   await sessionInfoDialog.screenshot({ path: sheetScreenshot })
   await testInfo.attach('session-info-sheet-360', {
     path: sheetScreenshot,
+    contentType: 'image/png',
+  })
+
+  await sessionInfoDialog.locator('.overflow-auto').evaluate((element) => {
+    element.scrollTop = element.scrollHeight
+  })
+  const sheetBottomScreenshot = testInfo.outputPath('session-info-sheet-bottom-360.png')
+  await sessionInfoDialog.screenshot({ path: sheetBottomScreenshot })
+  await testInfo.attach('session-info-sheet-bottom-360', {
+    path: sheetBottomScreenshot,
+    contentType: 'image/png',
+  })
+
+  await page.keyboard.press('Escape')
+  await expect(sessionInfoDialog).toBeHidden()
+  const headerScreenshot = testInfo.outputPath('session-state-header-360.png')
+  await page.screenshot({ path: headerScreenshot, fullPage: true })
+  await testInfo.attach('session-state-header-360', {
+    path: headerScreenshot,
     contentType: 'image/png',
   })
 })

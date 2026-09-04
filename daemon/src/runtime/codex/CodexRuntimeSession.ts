@@ -162,7 +162,6 @@ export class CodexRuntimeSession extends TurnOrientedSession {
         maxTokens,
         rawMaxTokens: maxTokens,
         percentage: (usage.last.totalTokens / maxTokens) * 100,
-        model: this.#model,
         source: 'codex.thread/tokenUsage/updated',
       },
     }
