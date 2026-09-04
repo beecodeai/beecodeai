@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   index,
   integer,
   jsonb,
@@ -15,9 +16,76 @@ import { AGENT_RUNTIME_TYPES } from '../schemas/runtime-types.js'
 
 const id = (name = 'id') => integer(name).primaryKey().generatedByDefaultAsIdentity()
 const timestamp = (name: string) => bigint(name, { mode: 'number' })
+const bytes = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
 const runtimeTypesSql = sql.raw(AGENT_RUNTIME_TYPES.map((value) => `'${value}'`).join(','))
 const caseInsensitiveName = (name: string, column: { getSQL(): unknown }) =>
   uniqueIndex(name).on(sql`lower(${column})`)
+
+export const users = pgTable(
+  'users',
+  {
+    id: id(),
+    email: text('email').notNull(),
+    displayName: text('displayName').notNull(),
+    status: text('status').notNull(),
+    passwordHash: text('passwordHash').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+  },
+  (table) => [
+    check('users_email_canonical', sql`${table.email} = lower(trim(${table.email}))`),
+    check('users_email_length', sql`char_length(${table.email}) BETWEEN 3 AND 254`),
+    check(
+      'users_displayName_nonempty',
+      sql`char_length(trim(${table.displayName})) BETWEEN 1 AND 80`,
+    ),
+    check('users_status', sql`${table.status} IN ('active', 'disabled')`),
+    uniqueIndex('idx_users_email').on(table.email),
+  ],
+)
+
+export const authSessions = pgTable(
+  'authSessions',
+  {
+    id: id(),
+    userId: integer('userId').notNull(),
+    tokenHash: bytes('tokenHash').notNull(),
+    revokedAt: timestamp('revokedAt'),
+    createdAt: timestamp('createdAt').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_authSessions_tokenHash').on(table.tokenHash),
+    index('idx_authSessions_userId_revokedAt').on(table.userId, table.revokedAt),
+  ],
+)
+
+export const accountActions = pgTable(
+  'accountActions',
+  {
+    id: id(),
+    actionType: text('actionType').notNull(),
+    email: text('email').notNull(),
+    userId: integer('userId'),
+    codeHash: bytes('codeHash').notNull(),
+    expiresAt: timestamp('expiresAt').notNull(),
+    consumedAt: timestamp('consumedAt'),
+    revokedAt: timestamp('revokedAt'),
+    createdByUserId: integer('createdByUserId').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+  },
+  (table) => [
+    check('accountActions_actionType', sql`${table.actionType} IN ('invite', 'password_reset')`),
+    check('accountActions_email_canonical', sql`${table.email} = lower(trim(${table.email}))`),
+    check(
+      'accountActions_target',
+      sql`(${table.actionType} = 'invite' AND ${table.userId} IS NULL) OR (${table.actionType} = 'password_reset' AND ${table.userId} IS NOT NULL)`,
+    ),
+    uniqueIndex('idx_accountActions_codeHash').on(table.codeHash),
+    index('idx_accountActions_email_type').on(table.email, table.actionType),
+    index('idx_accountActions_userId_type').on(table.userId, table.actionType),
+    index('idx_accountActions_createdAt_id').on(table.createdAt, table.id),
+  ],
+)
 
 export const computers = pgTable(
   'computers',

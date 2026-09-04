@@ -6,6 +6,8 @@ import { ComputerReachabilityService } from './computer-reachability.js'
 import { DaemonClient } from './daemon-client.js'
 import type { ServerDatabase } from './db/database.js'
 import { GlobalEventPublisher } from './global-events.js'
+import { HumanAuthService } from './human-auth.js'
+import { HumanSessionRevocations } from './human-session-revocations.js'
 import { Scheduler } from './scheduler.js'
 import { SearchService, type SearchSystem } from './search/search-service.js'
 import { SessionCoordinator } from './session-coordinator.js'
@@ -45,6 +47,8 @@ export interface ServerDependencies {
   readonly committedChanges: CommittedChangePublisher
   readonly cleaner: Cleaner
   readonly search: SearchSystem
+  readonly humanAuth: HumanAuthService
+  readonly humanSessionRevocations: HumanSessionRevocations
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -66,6 +70,14 @@ export function createServerDependencies(
   const attachmentDir = options.attachmentDir ?? join(process.cwd(), 'data', 'attachments')
   mkdirSync(attachmentDir, { recursive: true })
   const globalEvents = new GlobalEventPublisher()
+  const humanSessionRevocations = new HumanSessionRevocations()
+  const humanAuth = new HumanAuthService(db.orm, {
+    publicUrl,
+    ...(process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE === undefined
+      ? {}
+      : { bootstrapCode: process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE }),
+    sessionRevocations: humanSessionRevocations,
+  })
   const computerReachability = new ComputerReachabilityService(db.orm, {
     publish: (event) => globalEvents.publish(event),
   })
@@ -134,5 +146,7 @@ export function createServerDependencies(
     committedChanges,
     cleaner,
     search,
+    humanAuth,
+    humanSessionRevocations,
   }
 }

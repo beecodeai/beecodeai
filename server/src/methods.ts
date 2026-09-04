@@ -1,4 +1,11 @@
 export const SERVER_METHODS = [
+  'auth/bootstrap',
+  'auth/changePassword',
+  'auth/completeInvite',
+  'auth/completePasswordReset',
+  'auth/login',
+  'auth/logout',
+  'auth/me',
   'agent/copy',
   'agent/create',
   'agent/delete',
@@ -98,6 +105,13 @@ export const SERVER_METHODS = [
   'usage/generate',
   'usage/ccusageInstall',
   'usage/ccusageStatus',
+  'user/createInvite',
+  'user/createPasswordReset',
+  'user/disable',
+  'user/list',
+  'user/listAccountActions',
+  'user/revokeAccountAction',
+  'user/revokeSessions',
   'workfile/create',
 ] as const
 export const DAEMON_EXECUTION_METHODS = [
