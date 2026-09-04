@@ -75,7 +75,7 @@ describe('generateServiceFile', () => {
   it('保留关键 systemd 进程管理配置', () => {
     const content = generateServiceFile()
     expect(content).toMatch(/^Restart=always$/m)
-    expect(content).toMatch(/^KillMode=control-group$/m)
+    expect(content).toMatch(/^KillMode=mixed$/m)
     expect(content).toMatch(/^KillSignal=SIGTERM$/m)
     expect(content).toMatch(/^Type=simple$/m)
   })

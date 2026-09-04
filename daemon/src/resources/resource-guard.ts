@@ -277,7 +277,7 @@ export class ResourceGuard {
    * 清理残留的空 session cgroup 目录。
    *
    * 残留成因：daemon 崩溃 / 未走正常 close() 时，session cgroup 目录未被 rmdir，
-   * 进程虽已随重启（KillMode=control-group）清空，但空目录长期堆积。
+   * 进程虽已随重启（KillMode=mixed）清空，但空目录长期堆积。
    *
    * 边界保护（只删「确定安全」的）：
    * - sessions/ 下只处理 session 叶子；delegated root 下只兼容清理旧 `session-*` 目录；
