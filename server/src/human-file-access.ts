@@ -1,12 +1,20 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { and, eq, isNull } from 'drizzle-orm'
 import { attachmentRelativePath, parseAttachmentRef } from './attachment-ref.js'
-import type { ServerDependencies } from './dependencies.js'
 import { authSessions, users } from './db/schema.js'
-import { RpcError, type HumanPrincipal } from './rpc.js'
+import type { ServerDependencies } from './dependencies.js'
+import { type HumanPrincipal, RpcError } from './rpc.js'
 import { createWorkfileRef, parseWorkfileRef } from './workfile-ref.js'
 
 type SessionSecret = { id: number; userId: number; tokenHash: Buffer }
+export type HumanFileSigner = Pick<SessionSecret, 'id' | 'tokenHash'>
+
+export function humanFileSigner(principal: HumanPrincipal, rawToken: string): HumanFileSigner {
+  return {
+    id: principal.authSessionId,
+    tokenHash: createHash('sha256').update(rawToken, 'utf8').digest(),
+  }
+}
 
 function canonicalResource(ref: string): { ref: string; accessPath: string } {
   if (ref.startsWith('mention://attachment/')) {
@@ -40,29 +48,25 @@ async function activeSession(
     .innerJoin(users, eq(users.id, authSessions.userId))
     .where(and(eq(authSessions.id, authSessionId), isNull(authSessions.revokedAt)))
     .limit(1)
-  if (!row || row.userStatus !== 'active')
+  if (row?.userStatus !== 'active')
     throw new RpcError('HumanSessionInvalid', 'Human session is invalid', undefined, 401)
   return { id: row.id, userId: row.userId, tokenHash: row.tokenHash }
 }
 
-function signature(secret: SessionSecret, canonicalRef: string): string {
+function signature(secret: Pick<SessionSecret, 'tokenHash'>, canonicalRef: string): string {
   return createHmac('sha256', secret.tokenHash).update(canonicalRef, 'utf8').digest('base64url')
 }
 
-export async function createFileAccessPaths(
-  deps: ServerDependencies,
-  principal: HumanPrincipal,
+export function createFileAccessPaths(
+  signer: HumanFileSigner,
   refs: readonly string[],
-): Promise<Record<string, string>> {
+): Record<string, string> {
   if (refs.length === 0) return {}
-  const secret = await activeSession(deps, principal.authSessionId)
-  if (secret.userId !== principal.userId)
-    throw new RpcError('HumanSessionInvalid', 'Human session is invalid', undefined, 401)
   const result: Record<string, string> = {}
   for (const input of new Set(refs)) {
     const resource = canonicalResource(input)
     result[resource.ref] =
-      `${resource.accessPath}?accessToken=${secret.id}.${signature(secret, resource.ref)}`
+      `${resource.accessPath}?accessToken=${signer.id}.${signature(signer, resource.ref)}`
   }
   return result
 }

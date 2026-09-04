@@ -10,6 +10,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -18,11 +19,13 @@ let server: Server
 let base: string
 let deps: ServerDependencies
 let target: OpenTestDatabase
+let humanToken: string
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'restriction-rollback-'))
   target = await openTestDatabase('restriction_rollback')
   db = target.database
+  humanToken = await seedHumanSession(db, 'restriction-rollback')
   deps = createServerDependencies(db, {
     publicUrl: 'https://center.example.test',
     attachmentDir: join(root, 'attachments'),
@@ -44,7 +47,7 @@ afterEach(async () => {
 async function rpc(method: string, params: unknown = {}) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
@@ -331,7 +334,11 @@ describe('attachment upload limit', () => {
       const form = new FormData()
       form.set('taskId', String(task.id))
       form.set('file', new File([new Uint8Array(size)], 'large.bin'))
-      return fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+      return fetch(`${base}/api/attachment/upload`, {
+        method: 'POST',
+        headers: humanHeaders(humanToken),
+        body: form,
+      })
     }
     const accepted = await upload(maxBytes)
     expect(accepted.status).toBe(200)
@@ -350,7 +357,13 @@ describe('attachment upload limit', () => {
       invalid.set('file', new File([new Uint8Array([1])], 'valid.bin'))
       invalid.set(field, value)
       expect(
-        (await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: invalid })).status,
+        (
+          await fetch(`${base}/api/attachment/upload`, {
+            method: 'POST',
+            headers: humanHeaders(humanToken),
+            body: invalid,
+          })
+        ).status,
         field,
       ).toBe(400)
     }
@@ -365,7 +378,7 @@ describe('attachment upload limit', () => {
 
     const json = await fetch(`${base}/api/task/get`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
       body: JSON.stringify({ id: task.id, padding: 'x'.repeat(10 * 1024 * 1024) }),
     })
     expect(json.status).toBe(413)
@@ -374,7 +387,7 @@ describe('attachment upload limit', () => {
   it('rejects non-multipart attachment uploads without buffering their body', async () => {
     const response = await fetch(`${base}/api/attachment/upload`, {
       method: 'POST',
-      headers: { 'content-type': 'application/octet-stream' },
+      headers: { 'content-type': 'application/octet-stream', ...humanHeaders(humanToken) },
       body: new Uint8Array(10 * 1024 * 1024 + 1),
     })
 

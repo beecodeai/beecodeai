@@ -5,8 +5,9 @@ import { z } from 'zod'
 import { IdSchema } from './business-shared.js'
 import { computers, sessions, taskEvents, tasks as taskTable } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
-import { taskEventRow } from './task-events.js'
+import { type HumanFileSigner, humanFileSigner } from './human-file-access.js'
 import { projectHumanEvents } from './human-projection.js'
+import { taskEventRow } from './task-events.js'
 import { logRelayError, openRelay, RelayTransportError } from './ws-relay.js'
 
 const inbound = z.discriminatedUnion('type', [
@@ -74,10 +75,16 @@ class SendLane {
     private readonly ws: WebSocket,
     private readonly sender: (ws: WebSocket, value: unknown) => Promise<void> = send,
   ) {}
-  send(value: unknown) {
-    const next = this.tail.then(() => this.sender(this.ws, value))
+  private run(job: () => Promise<void>) {
+    const next = this.tail.then(job)
     this.tail = next.catch(() => {})
     return next
+  }
+  send(value: unknown) {
+    return this.run(() => this.sender(this.ws, value))
+  }
+  sendComputed(compute: () => Promise<unknown>) {
+    return this.run(async () => this.sender(this.ws, await compute()))
   }
 }
 const wireTaskEvent = taskEventRow
@@ -86,21 +93,29 @@ const SESSION_PROTOCOL = 'beecodeai.session'
 export function attachStreamWebSocket(
   server: Server,
   deps: ServerDependencies,
-  options: { send?: (ws: WebSocket, value: unknown) => Promise<void> } = {},
+  options: {
+    send?: (ws: WebSocket, value: unknown) => Promise<void>
+    projectEvents?: typeof projectHumanEvents
+  } = {},
 ) {
   const wss = new WebSocketServer({
     noServer: true,
     handleProtocols: (protocols) => (protocols.has(SESSION_PROTOCOL) ? SESSION_PROTOCOL : false),
   })
-  const principals = new WeakMap<
+  const connections = new WeakMap<
     WebSocket,
-    Awaited<ReturnType<typeof deps.humanAuth.authenticateHumanToken>>
+    {
+      principal: Awaited<ReturnType<typeof deps.humanAuth.authenticateHumanToken>>
+      signer: HumanFileSigner
+    }
   >()
+  const revokedAuthSessionIds = new Set<number>()
   const unsubscribeRevocations = deps.humanSessionRevocations.subscribe((authSessionIds) => {
-    const revoked = new Set(authSessionIds)
+    for (const id of authSessionIds) revokedAuthSessionIds.add(id)
     for (const ws of wss.clients) {
-      const principal = principals.get(ws)
-      if (principal && revoked.has(principal.authSessionId)) ws.close(4001, 'Human session revoked')
+      const connection = connections.get(ws)
+      if (connection && revokedAuthSessionIds.has(connection.principal.authSessionId))
+        ws.close(4001, 'Human session revoked')
     }
   })
   server.on('upgrade', (req, socket, head) => {
@@ -128,9 +143,17 @@ export function attachStreamWebSocket(
     void deps.humanAuth
       .authenticateHumanToken(rawToken)
       .then((principal) => {
-        if (socket.destroyed) return
+        if (socket.destroyed || revokedAuthSessionIds.has(principal.authSessionId)) {
+          socket.destroy()
+          return
+        }
+        const signer = humanFileSigner(principal, rawToken)
         wss.handleUpgrade(req, socket, head, (ws) => {
-          principals.set(ws, principal)
+          connections.set(ws, { principal, signer })
+          if (revokedAuthSessionIds.has(principal.authSessionId)) {
+            ws.terminate()
+            return
+          }
           wss.emit('connection', ws, req)
         })
       })
@@ -143,11 +166,13 @@ export function attachStreamWebSocket(
     const subscriptions = new Map<number, Subscription>(),
       tasks = new Map<number, TaskSubscription>(),
       lane = new SendLane(ws, options.send),
-      principal = principals.get(ws)
-    if (!principal) {
+      connection = connections.get(ws)
+    if (!connection) {
       ws.terminate()
       return
     }
+    const { signer } = connection
+    const projectEvents = options.projectEvents ?? projectHumanEvents
     const cancelGlobal = deps.globalEvents.subscribe((event) => {
       void lane.send({ type: 'global-event', event }).catch(() => ws.terminate())
     })
@@ -262,10 +287,12 @@ export function attachStreamWebSocket(
         const cancel = deps.taskEvents.subscribe(msg.taskId, (event) => {
           if (replaying) buffered.push(event)
           else {
-            void (async () => {
-              const [projected] = await projectHumanEvents(deps, principal, [wireTaskEvent(event)])
-              await lane.send({ type: 'task-event', event: projected })
-            })().catch(() => ws.terminate())
+            void lane
+              .sendComputed(async () => {
+                const [projected] = await projectEvents(deps, signer, [wireTaskEvent(event)])
+                return { type: 'task-event', event: projected }
+              })
+              .catch(() => ws.terminate())
           }
         })
         tasks.set(msg.taskId, { cancel, generation })
@@ -288,18 +315,26 @@ export function attachStreamWebSocket(
           })
           if (tasks.get(msg.taskId)?.generation !== generation) return
           const ids = new Set(rows.map((x) => Number(x.id)))
-          for (const row of rows)
+          const projectedRows = await projectEvents(deps, signer, rows.map(wireTaskEvent))
+          for (const event of projectedRows)
             await lane.send({
               type: 'task-event',
-              event: (await projectHumanEvents(deps, principal, [wireTaskEvent(row)]))[0],
+              event,
             })
-          for (const row of buffered)
-            if (!ids.has(Number(row.id)))
+          while (true) {
+            const pending = buffered.splice(0).filter((row) => !ids.has(Number(row.id)))
+            if (pending.length === 0) {
+              replaying = false
+              break
+            }
+            for (const row of pending) ids.add(Number(row.id))
+            const projected = await projectEvents(deps, signer, pending.map(wireTaskEvent))
+            for (const event of projected)
               await lane.send({
                 type: 'task-event',
-                event: (await projectHumanEvents(deps, principal, [wireTaskEvent(row)]))[0],
+                event,
               })
-          replaying = false
+          }
         })().catch(() => ws.terminate())
       })().catch(() => ws.terminate())
     })

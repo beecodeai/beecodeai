@@ -5,9 +5,6 @@ import { readAttachmentBinary } from './attachment-binary.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus } from './errors.js'
-import { authorizeFileAccess } from './human-file-access.js'
-import { projectHumanRpcResult } from './human-projection.js'
-import { authenticateRpcRequest } from './human-request-auth.js'
 import {
   JsonRequestParseError,
   jsonResult,
@@ -15,6 +12,9 @@ import {
   readJsonRequest,
   requestBytes,
 } from './http-observability.js'
+import { authorizeFileAccess } from './human-file-access.js'
+import { projectHumanRpcResult } from './human-projection.js'
+import { authenticateRpcRequest } from './human-request-auth.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import type { Router } from './router.js'
 import { makeHandlerCtx } from './rpc.js'
@@ -24,6 +24,7 @@ export interface AppDeps {
   router: Router
   buildId?: string
   webRoot?: string
+  projectHumanResult?: typeof projectHumanRpcResult
 }
 
 function safeDownloadFilename(raw: string): string {
@@ -49,7 +50,13 @@ export function contentDisposition(raw: string, download = false): string {
   return `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encoded}`
 }
 
-export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
+export function buildApp({
+  deps,
+  router,
+  buildId,
+  webRoot,
+  projectHumanResult = projectHumanRpcResult,
+}: AppDeps): Hono {
   const app = new Hono()
   app.use(
     '/api/*',
@@ -110,7 +117,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
       const status = errorCodeToHttpStatus(rpcError.code)
-      const result = jsonResult(body, status, requestId)
+      const result = jsonResult(body, status, requestId, { 'referrer-policy': 'no-referrer' })
       logHttpOut(
         requestId,
         ctx.req.method,
@@ -157,7 +164,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
       const status = errorCodeToHttpStatus(rpcError.code)
-      const result = jsonResult(body, status, requestId)
+      const result = jsonResult(body, status, requestId, { 'referrer-policy': 'no-referrer' })
       logHttpOut(
         requestId,
         ctx.req.method,
@@ -260,6 +267,9 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
           ...(requestAuth.humanPrincipal === undefined
             ? {}
             : { principal: requestAuth.humanPrincipal }),
+          ...(requestAuth.humanFileSigner === undefined
+            ? {}
+            : { fileSigner: requestAuth.humanFileSigner }),
           ...(requestAuth.rawHumanToken === undefined
             ? {}
             : { rawToken: requestAuth.rawHumanToken }),
@@ -286,8 +296,8 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         )
         return binaryResponse(result, requestId)
       }
-      if (requestAuth.humanPrincipal)
-        result = await projectHumanRpcResult(deps, requestAuth.humanPrincipal, method, result)
+      if (requestAuth.humanFileSigner)
+        result = await projectHumanResult(deps, requestAuth.humanFileSigner, method, result)
       const response = jsonResult(
         result,
         200,

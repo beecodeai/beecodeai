@@ -1,3 +1,4 @@
+import { createHash, createHmac } from 'node:crypto'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -8,6 +9,8 @@ import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
+import type { HumanFileSigner } from '../../src/human-file-access.js'
+import { projectHumanEvents, projectHumanRpcResult } from '../../src/human-projection.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -23,6 +26,9 @@ describe('Human transport authentication and projections', () => {
   let root: string
   let closeWebSocket: () => Promise<void>
   let ownerToken: string
+  let projectResultHook: typeof projectHumanRpcResult
+  let projectEventsHook: typeof projectHumanEvents
+  const peers: Server[] = []
 
   async function rpc(
     method: string,
@@ -57,8 +63,21 @@ describe('Human transport authentication and projections', () => {
       else process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE = previous
     }
     await deps.humanAuth.initializeBootstrap()
-    server = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
-    closeWebSocket = attachStreamWebSocket(server, deps).close
+    projectResultHook = projectHumanRpcResult
+    projectEventsHook = projectHumanEvents
+    server = createServer(
+      toNodeHandler(
+        buildApp({
+          deps,
+          router: createRouter(),
+          projectHumanResult: (...args) => projectResultHook(...args),
+        }),
+        deps,
+      ),
+    )
+    closeWebSocket = attachStreamWebSocket(server, deps, {
+      projectEvents: (...args) => projectEventsHook(...args),
+    }).close
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('missing server address')
@@ -76,10 +95,48 @@ describe('Human transport authentication and projections', () => {
   afterEach(async () => {
     await closeWebSocket()
     await new Promise<void>((resolve) => server.close(() => resolve()))
+    await Promise.all(
+      peers.splice(0).map((peer) => new Promise<void>((r) => peer.close(() => r()))),
+    )
     await deps.coordinator.stop()
     await target.cleanup()
     rmSync(root, { recursive: true, force: true })
   })
+
+  async function seedHuman(email: string, displayName: string, byte: number) {
+    const token = Buffer.alloc(32, byte).toString('base64url')
+    const tokenHash = createHash('sha256').update(token, 'utf8').digest()
+    const now = Date.now()
+    const user = await target.one<{ id: number }>(
+      `INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt")
+       VALUES ($1,$2,'active','test-only',$3,$3) RETURNING "id"`,
+      [email, displayName, now],
+    )
+    const authSession = await target.one<{ id: number }>(
+      `INSERT INTO "authSessions" ("userId","tokenHash","createdAt") VALUES ($1,$2,$3) RETURNING "id"`,
+      [user?.id, tokenHash, now],
+    )
+    if (!user || !authSession) throw new Error('failed to seed Human session')
+    return { token, userId: user.id, authSessionId: authSession.id }
+  }
+
+  const connect = (token: string, protocols?: string[]) =>
+    new Promise<WebSocket>((resolve, reject) => {
+      const ws = new WebSocket(
+        `${base.replace('http:', 'ws:')}/api/ws/stream`,
+        protocols ?? ['beecodeai.session', `beecodeai.token.${token}`],
+      )
+      ws.once('open', () => resolve(ws))
+      ws.once('error', reject)
+    })
+
+  async function waitFor(check: () => boolean, timeoutMs = 1_000) {
+    const deadline = Date.now() + timeoutMs
+    while (!check()) {
+      if (Date.now() >= deadline) throw new Error('condition timeout')
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+  }
 
   it('enforces public, Agent Context, Human Bearer, and daemon ordering', async () => {
     expect((await rpc('server/health')).response.status).toBe(200)
@@ -128,6 +185,17 @@ describe('Human transport authentication and projections', () => {
     expect(created.body.accessPath).toMatch(
       /^\/api\/attachment\/.+\?accessToken=[1-9]\d*\.[A-Za-z0-9_-]{43}$/,
     )
+    const canonicalRef = attachment.attachmentRef
+    const authSessionId = Number(created.body.accessPath.match(/accessToken=(\d+)\./)?.[1])
+    const tokenHash = createHash('sha256').update(ownerToken, 'utf8').digest()
+    const stored = await target.one<{ tokenHash: Buffer }>(
+      `SELECT "tokenHash" FROM "authSessions" WHERE "id"=$1`,
+      [authSessionId],
+    )
+    expect(stored?.tokenHash).toEqual(tokenHash)
+    expect(new URL(`${base}${created.body.accessPath}`).searchParams.get('accessToken')).toBe(
+      `${authSessionId}.${createHmac('sha256', tokenHash).update(canonicalRef).digest('base64url')}`,
+    )
 
     expect((await fetch(`${base}${created.body.accessPath}`)).status).toBe(200)
     const named = await fetch(
@@ -139,7 +207,9 @@ describe('Human transport authentication and projections', () => {
 
     const token = new URL(`${base}${created.body.accessPath}`).searchParams.get('accessToken')
     const wrongPath = created.body.accessPath.replace(/\.txt\?/, '.bin?')
-    expect((await fetch(`${base}${wrongPath}`)).status).toBe(401)
+    const wrongRef = await fetch(`${base}${wrongPath}`)
+    expect(wrongRef.status).toBe(401)
+    expect(wrongRef.headers.get('referrer-policy')).toBe('no-referrer')
     expect(
       (
         await fetch(
@@ -155,8 +225,91 @@ describe('Human transport authentication and projections', () => {
       ).status,
     ).toBe(401)
 
+    for (const malformed of [
+      '',
+      `${authSessionId}`,
+      `${authSessionId}.x.y`,
+      `0.${'A'.repeat(43)}`,
+      `01.${'A'.repeat(43)}`,
+      `9007199254740992.${'A'.repeat(43)}`,
+      `${authSessionId}.${'A'.repeat(42)}`,
+      `${authSessionId}.${'A'.repeat(44)}`,
+      `${authSessionId}.${'!'.repeat(43)}`,
+    ]) {
+      const response = await fetch(
+        `${base}${created.body.accessPath.split('?')[0]}?accessToken=${encodeURIComponent(malformed)}`,
+      )
+      expect(response.status).toBe(401)
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+    }
+
+    await rpc(
+      'auth/changePassword',
+      { currentPassword: 'password', newPassword: 'new-password' },
+      { token: ownerToken },
+    )
+    expect((await fetch(`${base}${created.body.accessPath}`)).status).toBe(200)
+
     await rpc('auth/logout', {}, { token: ownerToken })
     expect((await fetch(`${base}${created.body.accessPath}`)).status).toBe(401)
+  })
+
+  it('serves Workfiles through the same ref-bound token without cross-resource reuse', async () => {
+    const peer = createServer((_req, response) => {
+      response.writeHead(200, { 'content-type': 'text/plain', 'content-length': '8' })
+      response.end('workfile')
+    })
+    peers.push(peer)
+    await new Promise<void>((resolve) => peer.listen(0, '127.0.0.1', resolve))
+    const address = peer.address()
+    if (!address || typeof address === 'string') throw new Error('missing daemon address')
+    await target.client.query(
+      `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt")
+       VALUES (91,'Workfile computer',$1,1,1)`,
+      [`http://127.0.0.1:${address.port}`],
+    )
+    await target.client.query(
+      `INSERT INTO "workfiles" ("id","computerId","sourceTaskId","sourceAgentId","canonicalPath","filename","extension","createdAt")
+       VALUES (92,91,1,1,'/runtime/report.md','report.md','md',1)`,
+    )
+    const workfileRef = 'mention://workfile/91/92.md'
+    const workfile = await rpc('file/createAccessUrl', { ref: workfileRef }, { token: ownerToken })
+    expect(workfile.response.status).toBe(200)
+    const read = await fetch(`${base}${workfile.body.accessPath}&name=renamed.md&download=1`)
+    expect(read.status).toBe(200)
+    expect(read.headers.get('content-disposition')).toContain('attachment')
+    expect(read.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(await read.text()).toBe('workfile')
+
+    const form = new FormData()
+    form.set('file', new Blob(['attachment']), 'attachment.txt')
+    const upload = await fetch(`${base}/api/attachment/upload`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: form,
+    })
+    const attachment = (await upload.json()) as { attachmentRef: string }
+    const attachmentAccess = await rpc(
+      'file/createAccessUrl',
+      { ref: attachment.attachmentRef },
+      { token: ownerToken },
+    )
+    const workToken = new URL(`${base}${workfile.body.accessPath}`).searchParams.get('accessToken')
+    const attachmentToken = new URL(`${base}${attachmentAccess.body.accessPath}`).searchParams.get(
+      'accessToken',
+    )
+    expect(
+      (
+        await fetch(
+          `${base}${attachmentAccess.body.accessPath.split('?')[0]}?accessToken=${workToken}`,
+        )
+      ).status,
+    ).toBe(401)
+    const crossRead = await fetch(
+      `${base}${workfile.body.accessPath.split('?')[0]}?accessToken=${attachmentToken}`,
+    )
+    expect(crossRead.status).toBe(401)
+    expect(crossRead.headers.get('referrer-policy')).toBe('no-referrer')
   })
 
   it('writes Human userId and projects author names plus per-Session file paths', async () => {
@@ -175,10 +328,25 @@ describe('Human transport authentication and projections', () => {
     )
     const task = await rpc(
       'task/create',
-      { repoId: repo.body.id, title: 'T', description: `[file](${attachment.attachmentRef})` },
+      {
+        repoId: repo.body.id,
+        title: 'T',
+        description: `[file](${attachment.attachmentRef}) ![duplicate](${attachment.attachmentRef})`,
+      },
       { token: ownerToken },
     )
     expect(Object.keys(task.body.fileAccessPaths)).toEqual([attachment.attachmentRef])
+    expect(
+      Object.keys(
+        (await rpc('task/get', { id: task.body.id }, { token: ownerToken })).body.fileAccessPaths,
+      ),
+    ).toEqual([attachment.attachmentRef])
+    const updated = await rpc(
+      'task/update',
+      { id: task.body.id, description: `![updated](${attachment.attachmentRef})` },
+      { token: ownerToken },
+    )
+    expect(Object.keys(updated.body.fileAccessPaths)).toEqual([attachment.attachmentRef])
     const comment = await rpc(
       'comment/create',
       { taskId: task.body.id, content: `![file](${attachment.attachmentRef})` },
@@ -190,6 +358,11 @@ describe('Human transport authentication and projections', () => {
     })
     expect(comment.body.authorId).toBeGreaterThan(0)
     expect(Object.keys(comment.body.fileAccessPaths)).toEqual([attachment.attachmentRef])
+    const listed = await rpc('comment/list', { taskId: task.body.id }, { token: ownerToken })
+    expect(listed.body.items.at(-1)).toMatchObject({
+      authorDisplayName: 'Owner',
+      fileAccessPaths: comment.body.fileAccessPaths,
+    })
 
     const second = await rpc('auth/login', {
       email: 'owner@example.test',
@@ -207,6 +380,51 @@ describe('Human transport authentication and projections', () => {
     expect(projectedComment.fileAccessPaths[attachment.attachmentRef]).not.toBe(
       comment.body.fileAccessPaths[attachment.attachmentRef],
     )
+    expect(events.response.headers.get('cache-control')).toBe('private, no-store')
+  })
+
+  it('keeps disabled Human names and legacy null Human authors in history', async () => {
+    const repo = await rpc(
+      'repo/create',
+      { name: 'History', repoType: 'git', gitUrl: 'git@example.test:history.git' },
+      { token: ownerToken },
+    )
+    const task = await rpc(
+      'task/create',
+      { repoId: repo.body.id, title: 'History' },
+      { token: ownerToken },
+    )
+    const comment = await rpc(
+      'comment/create',
+      { taskId: task.body.id, content: 'owned' },
+      { token: ownerToken },
+    )
+    await target.client.query(
+      `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","authorTaskId","createdAt","content")
+       VALUES ($1,'comment',NULL,'human',NULL,$2,'legacy')`,
+      [task.body.id, Date.now() + 1],
+    )
+    await target.client.query(`UPDATE "users" SET "status"='disabled' WHERE "id"=$1`, [
+      comment.body.authorId,
+    ])
+    const reader = await seedHuman('reader@example.test', 'Reader', 7)
+    const events = await rpc('task/getEvents', { taskId: task.body.id }, { token: reader.token })
+    const owned = events.body.items.find(
+      (event: Record<string, unknown>) => event.content === 'owned',
+    )
+    const legacy = events.body.items.find(
+      (event: Record<string, unknown>) => event.content === 'legacy',
+    )
+    expect(owned).toMatchObject({
+      authorType: 'human',
+      authorId: comment.body.authorId,
+      authorDisplayName: 'Owner',
+    })
+    expect(legacy).toMatchObject({
+      authorType: 'human',
+      authorId: null,
+      authorDisplayName: null,
+    })
   })
 
   it('authenticates WS before upgrade, selects only the constant protocol, and closes revoked Sessions', async () => {
@@ -214,15 +432,6 @@ describe('Human transport authentication and projections', () => {
       email: 'owner@example.test',
       password: 'password',
     })
-    const connect = (token: string) =>
-      new Promise<WebSocket>((resolve, reject) => {
-        const ws = new WebSocket(`${base.replace('http:', 'ws:')}/api/ws/stream`, [
-          'beecodeai.session',
-          `beecodeai.token.${token}`,
-        ])
-        ws.once('open', () => resolve(ws))
-        ws.once('error', reject)
-      })
     const firstWs = await connect(ownerToken)
     const secondWs = await connect(second.body.token)
     expect(firstWs.protocol).toBe('beecodeai.session')
@@ -240,5 +449,181 @@ describe('Human transport authentication and projections', () => {
     )
     expect(secondWs.readyState).toBe(WebSocket.OPEN)
     secondWs.close()
+  })
+
+  it('rejects invalid WS protocols before OPEN and never returns the token protocol', async () => {
+    await expect(connect(ownerToken, ['beecodeai.session'])).rejects.toThrow()
+    await expect(
+      connect(ownerToken, [
+        'beecodeai.session',
+        `beecodeai.token.${ownerToken}`,
+        'beecodeai.extra',
+      ]),
+    ).rejects.toThrow()
+    await expect(
+      connect('A'.repeat(43), ['beecodeai.session', `beecodeai.token.${'A'.repeat(43)}`]),
+    ).rejects.toThrow()
+
+    const ws = await connect(ownerToken)
+    expect(ws.protocol).toBe('beecodeai.session')
+    expect(ws.url).not.toContain(ownerToken)
+    const frame = new Promise<string>((resolve) =>
+      ws.once('message', (value) => resolve(String(value))),
+    )
+    ws.send(JSON.stringify({ type: 'ping' }))
+    expect(await frame).toBe('{"type":"pong"}')
+    expect(await frame).not.toContain(ownerToken)
+    ws.close()
+  })
+
+  it('does not let a revoked Session cross the pending WS upgrade window', async () => {
+    const second = await rpc('auth/login', {
+      email: 'owner@example.test',
+      password: 'password',
+    })
+    const original = deps.humanAuth.authenticateHumanToken.bind(deps.humanAuth)
+    let authenticated!: () => void
+    const reached = new Promise<void>((resolve) => {
+      authenticated = resolve
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    deps.humanAuth.authenticateHumanToken = async (rawToken) => {
+      const principal = await original(rawToken)
+      if (rawToken === second.body.token) {
+        authenticated()
+        await gate
+      }
+      return principal
+    }
+
+    const outcome = connect(second.body.token).then(
+      (ws) => {
+        ws.terminate()
+        return 'opened'
+      },
+      () => 'rejected',
+    )
+    await reached
+    await deps.humanAuth.logout(second.body.token)
+    release()
+    expect(await outcome).toBe('rejected')
+  })
+
+  it('queues Human WS live projection before sending so event IDs stay ordered', async () => {
+    const repo = await rpc(
+      'repo/create',
+      { name: 'WS order', repoType: 'git', gitUrl: 'git@example.test:ws-order.git' },
+      { token: ownerToken },
+    )
+    const task = await rpc(
+      'task/create',
+      { repoId: repo.body.id, title: 'WS order' },
+      { token: ownerToken },
+    )
+    const ws = await connect(ownerToken)
+    const received: Record<string, any>[] = []
+    ws.on('message', (value) => received.push(JSON.parse(String(value))))
+    ws.send(
+      JSON.stringify({
+        type: 'subscribe-task',
+        requestId: 'ordered',
+        taskId: task.body.id,
+        lastEventId: task.body.lastEventId,
+      }),
+    )
+    await waitFor(() => received.some((frame) => frame.type === 'subscribe-task-response'))
+
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let delayed = false
+    projectEventsHook = async (projectDeps, signer, rows) => {
+      if (rows.some((row) => row.content === 'first')) {
+        delayed = true
+        await gate
+      }
+      return projectHumanEvents(projectDeps, signer, rows)
+    }
+    const first = await rpc(
+      'comment/create',
+      { taskId: task.body.id, content: 'first' },
+      { token: ownerToken },
+    )
+    await waitFor(() => delayed)
+    const second = await rpc(
+      'comment/create',
+      { taskId: task.body.id, content: 'second' },
+      { token: ownerToken },
+    )
+    release()
+    await waitFor(() => received.filter((frame) => frame.type === 'task-event').length === 2)
+    expect(
+      received.filter((frame) => frame.type === 'task-event').map((frame) => frame.event.id),
+    ).toEqual([first.body.id, second.body.id])
+    ws.close()
+  })
+
+  it('keeps an authorized write successful when its Session is revoked before projection', async () => {
+    const form = new FormData()
+    form.set('file', new Blob(['race']), 'race.txt')
+    const upload = await fetch(`${base}/api/attachment/upload`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: form,
+    })
+    const attachment = (await upload.json()) as { attachmentRef: string }
+    const repo = await rpc(
+      'repo/create',
+      { name: 'Projection race', repoType: 'git', gitUrl: 'git@example.test:race.git' },
+      { token: ownerToken },
+    )
+    const task = await rpc(
+      'task/create',
+      { repoId: repo.body.id, title: 'Projection race' },
+      { token: ownerToken },
+    )
+    let entered!: () => void
+    const reached = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    projectResultHook = async (
+      projectDeps: ServerDependencies,
+      signer: HumanFileSigner,
+      method: string,
+      value: unknown,
+    ) => {
+      if (method === 'comment/create') {
+        entered()
+        await gate
+      }
+      return projectHumanRpcResult(projectDeps, signer, method, value)
+    }
+    const writing = rpc(
+      'comment/create',
+      { taskId: task.body.id, content: `[race](${attachment.attachmentRef})` },
+      { token: ownerToken },
+    )
+    await reached
+    await deps.humanAuth.logout(ownerToken)
+    release()
+    const written = await writing
+    expect(written.response.status).toBe(200)
+    expect(written.body.fileAccessPaths[attachment.attachmentRef]).toMatch(/^\/api\/attachment\//)
+    expect(
+      (await fetch(`${base}${written.body.fileAccessPaths[attachment.attachmentRef]}`)).status,
+    ).toBe(401)
+    const count = await target.one<{ count: number }>(
+      `SELECT COUNT(*)::int AS count FROM "taskEvents" WHERE "taskId"=$1 AND "content" LIKE '[race]%'`,
+      [task.body.id],
+    )
+    expect(count?.count).toBe(1)
   })
 })

@@ -1,4 +1,5 @@
 import type { ServerDependencies } from './dependencies.js'
+import { humanFileSigner } from './human-file-access.js'
 import { RpcError } from './rpc.js'
 
 const PUBLIC_METHODS = new Set([
@@ -37,8 +38,6 @@ export async function authenticateRpcRequest(
   const rawHumanToken = bearerToken(headers.authorization)
   if (!rawHumanToken)
     throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
-  return {
-    rawHumanToken,
-    humanPrincipal: await deps.humanAuth.authenticateHumanToken(rawHumanToken),
-  }
+  const humanPrincipal = await deps.humanAuth.authenticateHumanToken(rawHumanToken)
+  return { humanPrincipal, humanFileSigner: humanFileSigner(humanPrincipal, rawHumanToken) }
 }

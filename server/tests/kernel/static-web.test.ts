@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
+import { openDatabase } from '../../src/db/database.js'
 import { BeeCodeAIServer } from '../../src/server.js'
+import { seedHumanSession } from '../fixtures/human-session.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 const root = mkdtempSync(join(tmpdir(), 'beecodeai-static-web-'))
@@ -12,6 +14,7 @@ const assetBytes = Buffer.from('console.log("static-exact-bytes")\n')
 let server: BeeCodeAIServer
 let base = ''
 let target: TestDatabase
+let humanToken = ''
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -33,6 +36,12 @@ beforeAll(async () => {
   })
   const address = await server.start()
   base = `http://127.0.0.1:${address.port}`
+  const database = await openDatabase(target.appUrl)
+  try {
+    humanToken = await seedHumanSession(database, 'static-web')
+  } finally {
+    await database.close()
+  }
 })
 
 afterAll(async () => {
@@ -108,7 +117,10 @@ describe('Server Web static listener', () => {
   })
 
   it('keeps WebSocket upgrade on the same listener', async () => {
-    const ws = new WebSocket(`${base.replace('http:', 'ws:')}/api/ws/stream`)
+    const ws = new WebSocket(`${base.replace('http:', 'ws:')}/api/ws/stream`, [
+      'beecodeai.session',
+      `beecodeai.token.${humanToken}`,
+    ])
     const frame = new Promise<unknown>((resolve, reject) => {
       ws.once('open', () => ws.send(JSON.stringify({ type: 'ping' })))
       ws.once('message', (raw) => resolve(JSON.parse(raw.toString())))

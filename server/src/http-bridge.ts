@@ -5,12 +5,12 @@ import { pipeline } from 'node:stream/promises'
 import type { Hono } from 'hono'
 import { handleAttachmentStreamUpload } from './attachment-stream-upload.js'
 import type { ServerDependencies } from './dependencies.js'
+import { errorCodeToHttpStatus } from './errors.js'
+import { publicRpcError } from './http-observability.js'
+import { authenticateRpcRequest } from './human-request-auth.js'
 import { serializeJson } from './json-response.js'
 import { emitRequestFact } from './request-fact.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
-import { authenticateRpcRequest } from './human-request-auth.js'
-import { publicRpcError } from './http-observability.js'
-import { errorCodeToHttpStatus } from './errors.js'
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
 function writeError(
   res: ServerResponse,

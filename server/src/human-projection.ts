@@ -1,10 +1,9 @@
 import { inArray } from 'drizzle-orm'
 import type { Nodes } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
-import type { ServerDependencies } from './dependencies.js'
 import { users } from './db/schema.js'
-import { createFileAccessPaths } from './human-file-access.js'
-import type { HumanPrincipal } from './rpc.js'
+import type { ServerDependencies } from './dependencies.js'
+import { createFileAccessPaths, type HumanFileSigner } from './human-file-access.js'
 
 function contentRefs(content: unknown): string[] {
   if (typeof content !== 'string' || content.length === 0) return []
@@ -39,7 +38,7 @@ async function authorNames(deps: ServerDependencies, rows: readonly Record<strin
 
 export async function projectHumanEvents(
   deps: ServerDependencies,
-  principal: HumanPrincipal,
+  signer: HumanFileSigner,
   rows: readonly Record<string, unknown>[],
 ): Promise<Record<string, unknown>[]> {
   const names = await authorNames(deps, rows)
@@ -50,41 +49,35 @@ export async function projectHumanEvents(
         row.authorType === 'human' && Number.isInteger(row.authorId)
           ? (names.get(Number(row.authorId)) ?? null)
           : null,
-      fileAccessPaths: await createFileAccessPaths(deps, principal, contentRefs(row.content)),
+      fileAccessPaths: createFileAccessPaths(signer, contentRefs(row.content)),
     })),
   )
 }
 
-export async function projectHumanTask(
-  deps: ServerDependencies,
-  principal: HumanPrincipal,
-  row: Record<string, unknown>,
-) {
+export async function projectHumanTask(signer: HumanFileSigner, row: Record<string, unknown>) {
   return {
     ...row,
-    fileAccessPaths: await createFileAccessPaths(deps, principal, contentRefs(row.description)),
+    fileAccessPaths: createFileAccessPaths(signer, contentRefs(row.description)),
   }
 }
 
 export async function projectHumanRpcResult(
   deps: ServerDependencies,
-  principal: HumanPrincipal,
+  signer: HumanFileSigner,
   method: string,
   value: unknown,
 ): Promise<unknown> {
   if (!value || typeof value !== 'object') return value
   const result = value as Record<string, unknown>
   if (method === 'comment/create')
-    return 'authorType' in result
-      ? (await projectHumanEvents(deps, principal, [result]))[0]
-      : result
+    return 'authorType' in result ? (await projectHumanEvents(deps, signer, [result]))[0] : result
   if (method === 'comment/list' || method === 'task/getEvents') {
     const items = Array.isArray(result.items)
-      ? await projectHumanEvents(deps, principal, result.items as Record<string, unknown>[])
+      ? await projectHumanEvents(deps, signer, result.items as Record<string, unknown>[])
       : []
     return { ...result, items }
   }
   if (method === 'task/get' || method === 'task/create' || method === 'task/update')
-    return projectHumanTask(deps, principal, result)
+    return projectHumanTask(signer, result)
   return value
 }

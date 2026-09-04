@@ -8,6 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -15,6 +16,7 @@ let db: ServerDatabase
 let target: OpenTestDatabase
 let server: Server
 let base: string
+let humanToken: string
 let taskId: number
 let otherTaskId: number
 let firstMemoryPoolId: number
@@ -23,6 +25,7 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'memory-scopes-'))
   target = await openTestDatabase('memory_scopes')
   db = target.database
+  humanToken = await seedHumanSession(db, 'agent-memory-scopes')
   const deps = createServerDependencies(db, {
     publicUrl: 'https://center.example.test',
     attachmentDir: join(root, 'attachments'),
@@ -63,7 +66,7 @@ afterEach(async () => {
 async function rpc(method: string, params: unknown = {}) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }

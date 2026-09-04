@@ -8,11 +8,13 @@ import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import type { SearchSystem } from '../../src/search/search-service.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let server: Server
 let base: string
 let target: OpenTestDatabase
+let humanToken: string
 const attachmentDir = join(process.cwd(), '..', 'tmp', 'search-routes-attachments')
 
 let searched: Parameters<SearchSystem['search']>[0] | undefined
@@ -77,6 +79,7 @@ beforeEach(async () => {
   rebuildRequested = false
   mkdirSync(attachmentDir, { recursive: true })
   target = await openTestDatabase('search_routes')
+  humanToken = await seedHumanSession(target.database, 'search-routes')
   await target.database.orm.insert(repos).values([
     {
       id: 1,
@@ -128,7 +131,9 @@ async function rpc(method: string, params: unknown = {}, sessionContext?: string
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(sessionContext ? { 'x-beecodeai-session-context': sessionContext } : {}),
+      ...(sessionContext
+        ? { 'x-beecodeai-session-context': sessionContext }
+        : humanHeaders(humanToken)),
     },
     body: JSON.stringify(params),
   })
