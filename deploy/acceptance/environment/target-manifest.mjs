@@ -90,8 +90,8 @@ export async function generateFormalTargetManifest({
   architecture,
   read = readFile,
 } = {}) {
-  if (!isAbsolute(reportRoot) || !isAbsolute(fixtureRepoRoot))
-    throw new Error('reportRoot and fixtureRepoRoot must be absolute paths')
+  if (!isAbsolute(reportRoot)) throw new Error('reportRoot must be an absolute controller path')
+  if (!nonempty(fixtureRepoRoot)) throw new Error('fixtureRepoRoot is required')
   const root = resolve(distRoot)
   const [buildInfo, verifierAudit, daemonManifest, daemonAudit, serverArchive] = await Promise.all([
     read(join(root, 'build-info.json'), 'utf8').then(JSON.parse),
