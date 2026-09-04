@@ -26,6 +26,7 @@ vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
 }))
 
 vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
+  RuntimeWorkerFaultInjectionUnavailableError: class extends Error {},
   RuntimeWorkerSupervisor: class {
     readonly controlSignal = new AbortController().signal
 

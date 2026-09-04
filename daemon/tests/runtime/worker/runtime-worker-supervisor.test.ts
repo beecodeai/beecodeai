@@ -1,6 +1,9 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
-import { RuntimeWorkerSupervisor } from '../../../src/runtime/worker/runtime-worker-supervisor'
+import {
+  RuntimeWorkerFaultInjectionUnavailableError,
+  RuntimeWorkerSupervisor,
+} from '../../../src/runtime/worker/runtime-worker-supervisor'
 import type {
   WorkerStartConfig,
   WorkerStartupResult,
@@ -346,6 +349,33 @@ describe('RuntimeWorkerSupervisor', () => {
     finishUnexpectedExit()
     await termination
     expect(terminated).toBe(true)
+  })
+
+  it('preserves a typed acceptance termination precondition failure', async () => {
+    const unavailable = new RuntimeWorkerFaultInjectionUnavailableError('ownership unavailable')
+    const { child, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      onAcceptanceTerminationStarted: vi.fn().mockRejectedValue(unavailable),
+    })
+    await completeStartup(supervisor)
+    await supervisor.activate()
+
+    await expect(supervisor.terminateForAcceptance()).rejects.toBe(unavailable)
+    expect(child.kill).not.toHaveBeenCalled()
+  })
+
+  it('preserves a generic acceptance termination callback failure', async () => {
+    const callbackError = new Error('session status publication failed')
+    const { child, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      onAcceptanceTerminationStarted: vi.fn().mockRejectedValue(callbackError),
+    })
+    await completeStartup(supervisor)
+    await supervisor.activate()
+
+    const error = await supervisor.terminateForAcceptance().catch((cause: unknown) => cause)
+
+    expect(error).toBe(callbackError)
+    expect(error).not.toBeInstanceOf(RuntimeWorkerFaultInjectionUnavailableError)
+    expect(child.kill).not.toHaveBeenCalled()
   })
 
   it('rejects acceptance termination when unexpected-exit reconciliation fails', async () => {

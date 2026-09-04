@@ -28,6 +28,7 @@ vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
 }))
 
 vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
+  RuntimeWorkerFaultInjectionUnavailableError: class extends Error {},
   RuntimeWorkerSupervisor: class {
     readonly controlSignal = new AbortController().signal
     constructor(options: unknown) {
@@ -60,6 +61,7 @@ import {
   resolveWorkerStartupTimeoutMs,
   setRuntimeWorkerDaemonBaseUrl,
 } from '../../../src/runtime/worker/runtime-worker-factory'
+import { RuntimeWorkerFaultInjectionUnavailableError } from '../../../src/runtime/worker/runtime-worker-supervisor'
 
 const dirs: string[] = []
 
@@ -118,6 +120,52 @@ describe('resolveWorkerStartupTimeoutMs', () => {
 
   it('adds the full repository initialization budget before Runtime startup', () => {
     expect(resolveWorkerStartupTimeoutMs(true)).toBe(165_000)
+  })
+})
+
+describe('acceptance termination precondition', () => {
+  it('uses the closed unavailable error only when beginClose rejects the transition', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'worker-acceptance-termination-'))
+    dirs.push(dataDir)
+    const previousDir = process.env.BEECODEAI_DIR
+    process.env.BEECODEAI_DIR = dataDir
+    setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
+
+    try {
+      await createRuntimeWorkerSession({
+        registry: {
+          beginClose: vi.fn(() => false),
+          failWorkerSession: vi.fn(),
+          projectWorkerMessages: vi.fn(),
+        } as never,
+        scope: {
+          sessionId: 586789,
+          attachPid: vi.fn(),
+          waitUntilEmpty: vi.fn(),
+          kill: vi.fn(),
+          close: vi.fn(),
+        },
+        serverUrl: 'https://server.example.test',
+        sessionId: 586789,
+        taskId: 1019,
+        agentId: 529838,
+        workdir: dataDir,
+        context: undefined,
+        providerEnv: {},
+        runtimeSessionId: undefined,
+        runtimeType: 'goose',
+      })
+
+      const options = workerMocks.supervisorOptions as {
+        onAcceptanceTerminationStarted(): void
+      }
+      expect(() => options.onAcceptanceTerminationStarted()).toThrow(
+        RuntimeWorkerFaultInjectionUnavailableError,
+      )
+    } finally {
+      if (previousDir === undefined) delete process.env.BEECODEAI_DIR
+      else process.env.BEECODEAI_DIR = previousDir
+    }
   })
 })
 

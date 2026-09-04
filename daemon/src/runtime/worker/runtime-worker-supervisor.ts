@@ -199,14 +199,7 @@ export class RuntimeWorkerSupervisor {
         `runtime Worker is not active for session ${this.options.scope.sessionId}`,
       )
     }
-    try {
-      await this.options.onAcceptanceTerminationStarted?.()
-    } catch (cause) {
-      throw new RuntimeWorkerFaultInjectionUnavailableError(
-        `runtime Worker could not enter acceptance termination for session ${this.options.scope.sessionId}`,
-        { cause },
-      )
-    }
+    await this.options.onAcceptanceTerminationStarted?.()
     let delivered: boolean
     try {
       delivered = this.child.kill('SIGKILL')
