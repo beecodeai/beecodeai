@@ -2,7 +2,13 @@ import { execFile } from 'node:child_process'
 import { mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { anchorComputer, expect, rpc, runPrefix, test } from './fixtures'
+import { EventObserver } from '../../../../deploy/acceptance/verifier/event-observer.mjs'
+import {
+  completedTurn,
+  isUserPromptContaining,
+  waitForSessionEvent,
+} from '../../../../deploy/acceptance/verifier/scenario-support.mjs'
+import { anchorComputer, currentHumanToken, expect, rpc, runPrefix, test } from './fixtures'
 
 const execFileAsync = promisify(execFile)
 
@@ -13,6 +19,70 @@ interface SessionRow {
   desiredState: 'active' | 'ended'
   desiredReason: string | null
   lastStatus: string | null
+}
+
+interface ActiveSessionStatus {
+  sessionId: number
+  runtimePresent: true
+  lastStatus: 'idle' | 'turn_running' | 'turn_error'
+  workdir: string
+  checkpoint: {
+    runtimeType: string | null
+    runtimeSessionId: string | null
+    lastConsumedEventId: number
+    taskId: number | null
+    agentId: number | null
+  } | null
+}
+
+function sdkContentBlocks(event: unknown): unknown[] {
+  if (!event || typeof event !== 'object') return []
+  const value = event as { type?: unknown; data?: unknown }
+  if (value.type !== 'SDKMessage' || !value.data || typeof value.data !== 'object') return []
+  const message = (value.data as { message?: unknown }).message
+  if (!message || typeof message !== 'object') return []
+  const content = (message as { content?: unknown }).content
+  return Array.isArray(content) ? content : []
+}
+
+function bashSleepToolUseId(event: unknown, seconds: number): string | null {
+  for (const block of sdkContentBlocks(event)) {
+    if (!block || typeof block !== 'object') continue
+    const value = block as {
+      type?: unknown
+      name?: unknown
+      id?: unknown
+      input?: { command?: unknown }
+    }
+    if (
+      value.type === 'tool_use' &&
+      value.name === 'Bash' &&
+      typeof value.id === 'string' &&
+      typeof value.input?.command === 'string' &&
+      new RegExp(`^\\s*sleep\\s+${seconds}(?=\\s*(?:$|&&|\\|\\||;))`, 'u').test(value.input.command)
+    ) {
+      return value.id
+    }
+  }
+  return null
+}
+
+function successfulToolResult(event: unknown, toolUseId: string): boolean {
+  return sdkContentBlocks(event).some((block) => {
+    if (!block || typeof block !== 'object') return false
+    const value = block as { type?: unknown; tool_use_id?: unknown; is_error?: unknown }
+    return (
+      value.type === 'tool_result' && value.tool_use_id === toolUseId && value.is_error !== true
+    )
+  })
+}
+
+function assistantTextContains(event: unknown, expected: string): boolean {
+  return sdkContentBlocks(event).some((block) => {
+    if (!block || typeof block !== 'object') return false
+    const value = block as { type?: unknown; text?: unknown }
+    return value.type === 'text' && typeof value.text === 'string' && value.text.includes(expected)
+  })
 }
 
 function acceptanceProvider(content: string) {
@@ -111,6 +181,7 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
   const recoveredReply = `${runPrefix}-recovered-reply`
 
   await initializeRepository(repositoryPath)
+  let observer: EventObserver | undefined
   try {
     const providerConfig = acceptanceProvider(await readFile(envFile, 'utf8'))
     const provider = await rpc<{ id: number }>(request, 'modelProvider/create', {
@@ -155,7 +226,7 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
       )
     }
 
-    await rpc(request, 'comment/create', {
+    const firstPromptEvent = await rpc<{ id: number }>(request, 'comment/create', {
       taskId: task.id,
       content: `[@${agentName}](mention://agent/${agent.id}) 请先使用 Bash 执行 sleep 8，然后通过任务评论回复 ${firstReply}。`,
       attachmentRefs: [],
@@ -165,6 +236,12 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
       .toBe('turn_running')
     const firstSession = (await sessions()).items[0]
     expect(firstSession).toBeTruthy()
+    observer = new EventObserver({
+      serverUrl: process.env.PLAYWRIGHT_SERVER_URL!,
+      token: currentHumanToken(),
+    })
+    await observer.connect()
+    await observer.subscribeSession(firstSession.id)
     await page.goto(`/home/tasks/${task.id}`)
     await expect(
       page.locator('[data-state="running"]').filter({ hasText: agentName }).last(),
@@ -173,10 +250,73 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
     await page.screenshot({ path: runningScreenshot, fullPage: true })
     await testInfo.attach('session-running', { path: runningScreenshot, contentType: 'image/png' })
 
+    const inputEvent = await waitForSessionEvent(
+      observer,
+      firstSession.id,
+      (event: unknown) => isUserPromptContaining(event, 'sleep 8'),
+      'first Human input',
+    )
+    let firstToolUseId: string | null = null
+    const toolUseEvent = await waitForSessionEvent(
+      observer,
+      firstSession.id,
+      (event: unknown) => {
+        firstToolUseId = bashSleepToolUseId(event, 8)
+        return firstToolUseId !== null
+      },
+      'sleep 8 tool call',
+    )
+    const toolResultEvent = await waitForSessionEvent(
+      observer,
+      firstSession.id,
+      (event: unknown) => successfulToolResult(event, firstToolUseId!),
+      'sleep 8 tool result',
+    )
+    const outputEvent = await waitForSessionEvent(
+      observer,
+      firstSession.id,
+      (event: unknown) => assistantTextContains(event, firstReply),
+      'first assistant output',
+    )
+    const completedEvent = await waitForSessionEvent(
+      observer,
+      firstSession.id,
+      completedTurn,
+      'first completed turn',
+    )
     await expect.poll(() => commentsContain(firstReply), { timeout: 120_000 }).toBe(true)
     await expect
       .poll(async () => (await sessions()).items[0]?.lastStatus, { timeout: 30_000 })
       .toBe('idle')
+    const completedStatus = await rpc<ActiveSessionStatus>(request, 'session/status', {
+      sessionId: firstSession.id,
+    })
+    expect(completedStatus.runtimePresent).toBe(true)
+    expect(completedStatus.checkpoint).toMatchObject({
+      taskId: task.id,
+      agentId: agent.id,
+      runtimeType: 'claude',
+      runtimeSessionId: expect.any(String),
+    })
+    expect(completedStatus.checkpoint!.lastConsumedEventId).toBeGreaterThanOrEqual(
+      firstPromptEvent.id,
+    )
+    await testInfo.attach('human-event-runtime-evidence', {
+      body: Buffer.from(
+        JSON.stringify({
+          promptEventId: firstPromptEvent.id,
+          checkpoint: completedStatus.checkpoint,
+          sessionEventTypes: [
+            (inputEvent as { type: string }).type,
+            (toolUseEvent as { type: string }).type,
+            (toolResultEvent as { type: string }).type,
+            (outputEvent as { type: string }).type,
+            (completedEvent as { type: string }).type,
+          ],
+        }),
+      ),
+      contentType: 'application/json',
+    })
 
     await rpc(request, 'session/close', { sessionId: firstSession.id })
     await expect
@@ -196,7 +336,11 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
     await expect
       .poll(async () => (await sessions()).items[0]?.lastStatus, { timeout: 60_000 })
       .toBe('turn_running')
-    process.kill(await findRuntimeWorkerPid(firstSession.id, repositoryPath), 'SIGKILL')
+    const runningStatus = await rpc<ActiveSessionStatus>(request, 'session/status', {
+      sessionId: firstSession.id,
+    })
+    expect(runningStatus.runtimePresent).toBe(true)
+    process.kill(await findRuntimeWorkerPid(firstSession.id, runningStatus.workdir), 'SIGKILL')
     await expect
       .poll(async () => (await sessions()).items[0]?.lastStatus, { timeout: 30_000 })
       .toBe('failed')
@@ -341,6 +485,7 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
       .toEqual({ count: 2, oldReason: 'abandon', newId: expect.any(Number) })
     await rpc(request, 'task/close', { id: task.id })
   } finally {
+    observer?.close()
     await rm(repositoryPath, { recursive: true, force: true })
   }
 })

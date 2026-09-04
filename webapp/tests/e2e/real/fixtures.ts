@@ -35,6 +35,11 @@ export const test = base.extend({
 
 export { expect, runPrefix, serverUrl }
 
+export function currentHumanToken() {
+  if (!humanToken) throw new Error('Human Session has not been established')
+  return humanToken
+}
+
 export function postRpc(request: APIRequestContext, method: string, body = {}) {
   return request.post(`${serverUrl}/api/${method}`, {
     data: body,
