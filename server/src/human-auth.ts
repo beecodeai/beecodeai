@@ -1,17 +1,17 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import {
   argon2id,
   hash as hashPasswordWithArgon2,
   verify as verifyPasswordWithArgon2,
 } from 'argon2'
+import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { ServerOrm } from './db/database.js'
 import { accountActions, authSessions, users } from './db/schema.js'
 import type { HumanSessionRevocations } from './human-session-revocations.js'
 import { decodePageCursor, encodePageCursor } from './page-cursor.js'
 import { mapPostgresError } from './postgres-errors.js'
-import { RpcError, type HumanPrincipal } from './rpc.js'
+import { type HumanPrincipal, RpcError } from './rpc.js'
 
 const PASSWORD_OPTIONS = {
   type: argon2id,
@@ -97,8 +97,25 @@ function randomCode(length: number): string {
   return Array.from({ length }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
 }
 
-function sha256(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('base64url')
+function sha256(value: string): Buffer {
+  return createHash('sha256').update(value, 'utf8').digest()
+}
+
+function postgresErrorFact(error: unknown): { code: string; constraint?: string } | null {
+  let current = error
+  const seen = new Set<unknown>()
+  while (typeof current === 'object' && current !== null && !seen.has(current)) {
+    seen.add(current)
+    if ('code' in current && typeof current.code === 'string')
+      return {
+        code: current.code,
+        ...('constraint' in current && typeof current.constraint === 'string'
+          ? { constraint: current.constraint }
+          : {}),
+      }
+    current = 'cause' in current ? current.cause : undefined
+  }
+  return null
 }
 
 export async function hashHumanPassword(password: string): Promise<string> {
@@ -151,7 +168,7 @@ export class HumanAuthService {
     private readonly options: HumanAuthOptions,
   ) {
     const configured = options.bootstrapCode
-    if (configured === undefined || configured === '') this.bootstrapCode = null
+    if (configured === undefined) this.bootstrapCode = null
     else {
       const parsed = BootstrapCodeSchema.safeParse(configured)
       if (!parsed.success)
@@ -189,6 +206,8 @@ export class HumanAuthService {
     password: string
   }): Promise<SessionResult> {
     await this.initializeBootstrap()
+    if (await this.isInitialized())
+      throw new RpcError('SystemAlreadyInitialized', 'System is already initialized')
     if (input.bootstrapCode !== this.bootstrapCode)
       throw new RpcError('BootstrapCodeInvalid', 'Bootstrap code is invalid')
     const passwordHash = await hashHumanPassword(input.password)
@@ -388,6 +407,16 @@ export class HumanAuthService {
         return { token, user: publicUser(user), authSession: { id: session.id, createdAt: now } }
       })
     } catch (error) {
+      const fact = postgresErrorFact(error)
+      if (fact?.code === '23505' && fact.constraint === 'idx_users_email') {
+        const [existing] = await this.db
+          .select({ status: users.status })
+          .from(users)
+          .where(eq(users.email, input.email))
+          .limit(1)
+        if (existing?.status === 'disabled') accountDisabled()
+        throw new RpcError('AccountAlreadyExists', 'Account already exists')
+      }
       throw mapPostgresError(error)
     }
   }

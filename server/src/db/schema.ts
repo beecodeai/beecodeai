@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   index,
   integer,
   jsonb,
@@ -15,6 +16,7 @@ import { AGENT_RUNTIME_TYPES } from '../schemas/runtime-types.js'
 
 const id = (name = 'id') => integer(name).primaryKey().generatedByDefaultAsIdentity()
 const timestamp = (name: string) => bigint(name, { mode: 'number' })
+const bytes = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
 const runtimeTypesSql = sql.raw(AGENT_RUNTIME_TYPES.map((value) => `'${value}'`).join(','))
 const caseInsensitiveName = (name: string, column: { getSQL(): unknown }) =>
   uniqueIndex(name).on(sql`lower(${column})`)
@@ -47,7 +49,7 @@ export const authSessions = pgTable(
   {
     id: id(),
     userId: integer('userId').notNull(),
-    tokenHash: text('tokenHash').notNull(),
+    tokenHash: bytes('tokenHash').notNull(),
     revokedAt: timestamp('revokedAt'),
     createdAt: timestamp('createdAt').notNull(),
   },
@@ -64,7 +66,7 @@ export const accountActions = pgTable(
     actionType: text('actionType').notNull(),
     email: text('email').notNull(),
     userId: integer('userId'),
-    codeHash: text('codeHash').notNull(),
+    codeHash: bytes('codeHash').notNull(),
     expiresAt: timestamp('expiresAt').notNull(),
     consumedAt: timestamp('consumedAt'),
     revokedAt: timestamp('revokedAt'),

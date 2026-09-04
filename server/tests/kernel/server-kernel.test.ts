@@ -98,6 +98,7 @@ describe('minimal HTTP kernel', () => {
       ready: true,
       buildId: '20260816051456-6a335a4155d9',
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
+      initialized: false,
     })
     for (const method of ['daemon/ping', 'daemon/info', 'runtimeWorker/attach']) {
       const response = await fetch(`${base}/api/${method}`, { method: 'POST', body: '{}' })
@@ -125,6 +126,7 @@ describe('minimal HTTP kernel', () => {
       service: 'beecodeai-server',
       ready: true,
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
+      initialized: false,
     })
   })
 

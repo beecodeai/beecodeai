@@ -94,7 +94,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
-      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
+      const status = errorCodeToHttpStatus(rpcError.code)
       const result = jsonResult(body, status, requestId)
       logHttpOut(
         requestId,
@@ -130,7 +130,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
-      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
+      const status = errorCodeToHttpStatus(rpcError.code)
       const result = jsonResult(body, status, requestId)
       logHttpOut(
         requestId,
@@ -229,7 +229,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
-      const status = errorCodeToHttpStatus(rpcError.code)
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
       const response = jsonResult(body, status, requestId)
       logHttpOut(
         requestId,

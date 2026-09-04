@@ -8,7 +8,7 @@ import {
   PasswordSchema,
 } from './human-auth.js'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './page-cursor.js'
-import { RpcError, type HandlerCtx, type HumanPrincipal, type RpcHandler } from './rpc.js'
+import { type HandlerCtx, type HumanPrincipal, RpcError, type RpcHandler } from './rpc.js'
 
 const EmptySchema = z.object({}).strict()
 const PageSchema = {
