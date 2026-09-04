@@ -19,6 +19,7 @@ export interface HttpClientConfig {
   logger: Logger
   timeoutMs?: number
   credentialProvider?: () => Promise<string | null>
+  onUnauthorized?: (error: SdkError) => void
 }
 
 export interface RequestAuthOptions {
@@ -37,12 +38,14 @@ export class HttpClient {
   readonly #logger: Logger
   readonly #timeoutMs: number
   readonly #credentialProvider: () => Promise<string | null>
+  readonly #onUnauthorized?: (error: SdkError) => void
 
   constructor(config: HttpClientConfig) {
     this.#baseUrl = config.baseUrl
     this.#logger = config.logger
     this.#timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.#credentialProvider = config.credentialProvider ?? (async () => null)
+    this.#onUnauthorized = config.onUnauthorized
   }
 
   resolveAccessPath(accessPath: string): string {
@@ -72,9 +75,19 @@ export class HttpClient {
     return response
   }
 
-  async #authHeaders(options?: RequestAuthOptions): Promise<Record<string, string>> {
+  async #authHeaders(
+    options?: RequestAuthOptions,
+  ): Promise<{ headers: Record<string, string>; sessionCredential: boolean }> {
+    const fromProvider = !(options && 'token' in options)
     const token = options && 'token' in options ? options.token : await this.#credentialProvider()
-    return token ? { Authorization: `Bearer ${token}` } : {}
+    return {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      sessionCredential: fromProvider && Boolean(token),
+    }
+  }
+
+  #handleUnauthorized(error: SdkError, sessionCredential: boolean): void {
+    if (error.status === 401 && sessionCredential) this.#onUnauthorized?.(error)
   }
 
   url(method: string, query?: URLSearchParams): string {
@@ -88,12 +101,17 @@ export class HttpClient {
     signal?: AbortSignal,
     auth?: RequestAuthOptions,
   ): Promise<Response> {
+    const authContext = await this.#authHeaders(auth)
     const response = await fetch(this.url(method, query), {
       method: 'GET',
-      headers: { 'X-Request-Id': generateRequestId(), ...(await this.#authHeaders(auth)) },
+      headers: { 'X-Request-Id': generateRequestId(), ...authContext.headers },
       signal,
     })
-    if (!response.ok) throw new SdkError(`HTTP ${response.status}`, response.status, 'HttpError')
+    if (!response.ok) {
+      const error = new SdkError(`HTTP ${response.status}`, response.status, 'HttpError')
+      this.#handleUnauthorized(error, authContext.sessionCredential)
+      throw error
+    }
     return response
   }
 
@@ -113,12 +131,13 @@ export class HttpClient {
     const timer = setTimeout(() => controller.abort(), effectiveTimeout)
 
     try {
+      const authContext = await this.#authHeaders(auth)
       const response = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-Request-Id': requestId,
-          ...(await this.#authHeaders(auth)),
+          ...authContext.headers,
         },
         body: JSON.stringify(params),
         signal: controller.signal,
@@ -141,7 +160,9 @@ export class HttpClient {
           message = errorBody || `HTTP ${response.status}`
           data = undefined
         }
-        throw new SdkError(message, response.status, code, data)
+        const error = new SdkError(message, response.status, code, data)
+        this.#handleUnauthorized(error, authContext.sessionCredential)
+        throw error
       }
 
       if (response.status === 204) return undefined as T
@@ -189,9 +210,10 @@ export class HttpClient {
     const timer = setTimeout(() => controller.abort(), effectiveTimeout)
 
     try {
+      const authContext = await this.#authHeaders(auth)
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'X-Request-Id': requestId, ...(await this.#authHeaders(auth)) },
+        headers: { 'X-Request-Id': requestId, ...authContext.headers },
         body: formData,
         signal: controller.signal,
       })
@@ -213,7 +235,9 @@ export class HttpClient {
           message = errorBody || `HTTP ${response.status}`
           data = undefined
         }
-        throw new SdkError(message, response.status, code, data)
+        const error = new SdkError(message, response.status, code, data)
+        this.#handleUnauthorized(error, authContext.sessionCredential)
+        throw error
       }
 
       const data = await response.json()
@@ -245,13 +269,14 @@ export class HttpClient {
   ): Promise<T> {
     const url = `${this.#baseUrl}/api/${method}`
     const requestId = generateRequestId()
-    const authHeaders = await this.#authHeaders(auth)
+    const authContext = await this.#authHeaders(auth)
     return new Promise<T>((resolve, reject) => {
       const xhr = new XMLHttpRequest()
       xhr.open('POST', url)
       xhr.timeout = 600_000
       xhr.setRequestHeader('X-Request-Id', requestId)
-      for (const [name, value] of Object.entries(authHeaders)) xhr.setRequestHeader(name, value)
+      for (const [name, value] of Object.entries(authContext.headers))
+        xhr.setRequestHeader(name, value)
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) onProgress(event.loaded, event.total)
       }
@@ -280,13 +305,13 @@ export class HttpClient {
         }
         if (xhr.status < 200 || xhr.status >= 300) {
           const error = body as { code?: string; message?: string }
-          reject(
-            new SdkError(
-              error.message ?? `HTTP ${xhr.status}`,
-              xhr.status,
-              error.code ?? 'HttpError',
-            ),
+          const sdkError = new SdkError(
+            error.message ?? `HTTP ${xhr.status}`,
+            xhr.status,
+            error.code ?? 'HttpError',
           )
+          this.#handleUnauthorized(sdkError, authContext.sessionCredential)
+          reject(sdkError)
           return
         }
         resolve(body as T)

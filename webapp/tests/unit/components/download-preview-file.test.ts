@@ -5,7 +5,11 @@ import { enqueueDownload } from '@/plugins/file-download'
 vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
 const downloadUrl = vi.fn()
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { downloadUrl } }),
+  getClient: () => ({
+    file: {
+      createAccessUrl: async (ref: string) => ({ accessPath: downloadUrl(ref) }),
+    },
+  }),
 }))
 
 const mockEnqueueDownload = vi.mocked(enqueueDownload)

@@ -13,17 +13,19 @@
  * 9) 链接点击处理（openLink）
  */
 
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
-const downloadUrl = vi.fn(
-  (ref: string) =>
-    `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
-)
+const { mockCreateAccessUrl } = vi.hoisted(() => ({
+  mockCreateAccessUrl: vi.fn(),
+}))
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { downloadUrl, read: vi.fn() } }),
+  getClient: () => ({
+    file: { createAccessUrl: mockCreateAccessUrl },
+    attachment: { read: vi.fn() },
+  }),
 }))
 
 // Mock openLink / openAttachment
@@ -44,6 +46,10 @@ describe('MarkdownRenderer', () => {
   beforeEach(() => {
     mockOpenLink.mockClear()
     mockOpenAttachment.mockClear()
+    mockCreateAccessUrl.mockReset()
+    mockCreateAccessUrl.mockImplementation(async (ref: string) => ({
+      accessPath: `/api/file/access/${encodeURIComponent(ref)}`,
+    }))
     mockRenderMermaid.mockReset()
     mockRenderMermaid.mockResolvedValue('<svg data-testid="mermaid-diagram"></svg>')
   })
@@ -287,7 +293,7 @@ describe('MarkdownRenderer', () => {
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('标题后缀不能把 canonical PDF ref 误判为文本预览', () => {
+    it('标题后缀不能把 canonical PDF ref 误判为文本预览', async () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
@@ -299,14 +305,11 @@ describe('MarkdownRenderer', () => {
       fireEvent.click(screen.getByText('笔记.md'))
 
       expect(onPreviewRequest).not.toHaveBeenCalled()
-      expect(mockOpenAttachment).toHaveBeenCalledWith(
-        expect.stringContaining(
-          '/api/attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf',
-        ),
-      )
+      await waitFor(() => expect(mockOpenAttachment).toHaveBeenCalledOnce())
+      expect(mockOpenAttachment).toHaveBeenCalledWith(expect.stringContaining('/api/file/access/'))
     })
 
-    it('does not infer previewability for a binary Attachment extension', () => {
+    it('does not infer previewability for a binary Attachment extension', async () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
@@ -318,23 +321,70 @@ describe('MarkdownRenderer', () => {
       fireEvent.click(screen.getByText('二进制附件'))
 
       expect(onPreviewRequest).not.toHaveBeenCalled()
-      expect(mockOpenAttachment).toHaveBeenCalledWith(
-        expect.stringContaining(
-          '/api/attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin',
-        ),
-      )
+      await waitFor(() => expect(mockOpenAttachment).toHaveBeenCalledOnce())
+      expect(mockOpenAttachment).toHaveBeenCalledWith(expect.stringContaining('/api/file/access/'))
     })
   })
 
   describe('mention://attachment/ 协议', () => {
-    it('解析图片 mention://attachment/ 链接', () => {
+    it('缺少批量映射时为图片按需换取 access URL', async () => {
       const content =
         '![图片](mention://attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png)'
       render(<MarkdownRenderer content={content} />)
-      const img = screen.getByRole('img', { name: '图片' })
-      expect(img).toHaveAttribute(
+      const img = await screen.findByRole('img', { name: '图片' })
+      expect(img).toHaveAttribute('src', expect.stringContaining('/api/file/access/'))
+      expect(mockCreateAccessUrl).toHaveBeenCalledWith(
+        'mention://attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png',
+      )
+    })
+
+    it('已有批量映射时图片直接消费映射且不逐图请求', () => {
+      const ref = 'mention://attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png'
+      render(
+        <MarkdownRenderer
+          content={`![图片](${ref})`}
+          fileAccessPaths={{ [ref]: '/api/file/access/mapped-image' }}
+        />,
+      )
+
+      expect(screen.getByRole('img', { name: '图片' })).toHaveAttribute(
         'src',
-        expect.stringContaining('attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png'),
+        expect.stringContaining('/api/file/access/mapped-image'),
+      )
+      expect(mockCreateAccessUrl).not.toHaveBeenCalled()
+    })
+
+    it('图片 ref 变化后忽略旧 access URL 的迟到结果', async () => {
+      let resolveA: ((value: { accessPath: string }) => void) | undefined
+      let resolveB: ((value: { accessPath: string }) => void) | undefined
+      mockCreateAccessUrl.mockImplementation(
+        (ref: string) =>
+          new Promise((resolve) => {
+            if (ref.includes('11111111-1111-4111-8111-111111111111')) resolveA = resolve
+            else resolveB = resolve
+          }),
+      )
+      const { rerender } = render(
+        <MarkdownRenderer content="![图片](mention://attachment/20260815/11111111-1111-4111-8111-111111111111.png)" />,
+      )
+      rerender(
+        <MarkdownRenderer content="![图片](mention://attachment/20260815/22222222-2222-4222-8222-222222222222.png)" />,
+      )
+      await waitFor(() => expect(mockCreateAccessUrl).toHaveBeenCalledTimes(2))
+
+      resolveB?.({ accessPath: '/api/file/access/b' })
+      await waitFor(() =>
+        expect(screen.getByRole('img', { name: '图片' })).toHaveAttribute(
+          'src',
+          expect.stringContaining('/api/file/access/b'),
+        ),
+      )
+      resolveA?.({ accessPath: '/api/file/access/a' })
+      await waitFor(() =>
+        expect(screen.getByRole('img', { name: '图片' })).toHaveAttribute(
+          'src',
+          expect.stringContaining('/api/file/access/b'),
+        ),
       )
     })
 
@@ -349,15 +399,12 @@ describe('MarkdownRenderer', () => {
       )
     })
 
-    it('同时处理图片和文件链接', () => {
+    it('同时处理图片和文件链接', async () => {
       const content =
         '![截图](mention://attachment/20260815/c2b53482-7519-47f6-a59c-0c1d3f839b01.png)  [报告](mention://attachment/20260815/a8e13856-abe0-43f2-a190-a2a3aeb5a430.md)'
       render(<MarkdownRenderer content={content} />)
-      const img = screen.getByAltText('截图')
-      expect(img).toHaveAttribute(
-        'src',
-        expect.stringContaining('attachment/20260815/c2b53482-7519-47f6-a59c-0c1d3f839b01.png'),
-      )
+      const img = await screen.findByAltText('截图')
+      expect(img).toHaveAttribute('src', expect.stringContaining('/api/file/access/'))
       const link = screen.getByText('报告')
       expect(link).toHaveAttribute(
         'href',
@@ -375,15 +422,15 @@ describe('MarkdownRenderer', () => {
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('存储 .pdf 不可预览，点击调用 openAttachment', () => {
+    it('存储 .pdf 不可预览，点击只把换取后的 access URL 交给 openAttachment', async () => {
       const content =
         '[报告.pdf](mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('报告.pdf')
       fireEvent.click(link)
-      expect(mockOpenAttachment).toHaveBeenCalled()
+      await waitFor(() => expect(mockOpenAttachment).toHaveBeenCalledOnce())
       const calledUrl = mockOpenAttachment.mock.calls[0][0]
-      expect(calledUrl).toContain('/api/attachment/20260815/')
+      expect(calledUrl).toContain('/api/file/access/')
     })
   })
 

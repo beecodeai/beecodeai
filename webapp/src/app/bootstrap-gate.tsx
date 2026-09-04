@@ -3,7 +3,6 @@ import { ErrorScreen } from '@/components/error-screen'
 import { LoadingScreen } from '@/components/loading-screen'
 import { HumanAuthScreen } from '@/pages/human-auth'
 import { SetupScreen } from '@/pages/setup'
-import { clearServerUrl } from '@/services/server-url'
 
 interface BootstrapGateProps {
   children: React.ReactNode
@@ -20,10 +19,7 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
       <ErrorScreen
         error={error || '未知错误'}
         onRetry={retry}
-        onReconfigure={() => {
-          clearServerUrl()
-          window.location.reload()
-        }}
+        onReconfigure={runtime.switchServer}
       />
     )
   }

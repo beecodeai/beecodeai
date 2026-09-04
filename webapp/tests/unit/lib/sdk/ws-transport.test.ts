@@ -115,6 +115,20 @@ function sentJson(ws: MockWebSocket): Array<Record<string, unknown>> {
   return ws.sent.map((s) => JSON.parse(s) as Record<string, unknown>)
 }
 
+function deferred<T>(): {
+  promise: Promise<T>
+  resolve: (value: T) => void
+  reject: (error: Error) => void
+} {
+  let resolve!: (value: T) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
+
 // ─── Setup / Teardown ─────────────────────────────────────────────────
 
 beforeEach(() => {
@@ -195,11 +209,18 @@ describe('WsTransport — 连接生命周期', () => {
   })
 
   it('连接失败（onclose 在 connect 之前）promise reject 为 NetworkError', async () => {
-    const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: false } })
+    const onHandshakeRejected = vi.fn()
+    const t = new WsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: false },
+      onHandshakeRejected,
+    })
     const p = t.connect()
     const ws = MockWebSocket.instances[0]
     ws.closeEvent(1006, 'failed')
     await expect(p).rejects.toMatchObject({ code: 'NetworkError', status: 0 })
+    expect(onHandshakeRejected).toHaveBeenCalledOnce()
     expect(t.status).toBe('disconnected')
   })
 
@@ -273,6 +294,82 @@ describe('WsTransport — 连接生命周期', () => {
 
     await vi.advanceTimersByTimeAsync(100)
     expect(MockWebSocket.instances).toHaveLength(2)
+  })
+})
+
+describe('WsTransport — async credential generation ownership', () => {
+  it('deduplicates concurrent connect calls while credential lookup is pending', async () => {
+    const credential = deferred<string | null>()
+    const provider = vi.fn(() => credential.promise)
+    const t = new RealWsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: false },
+      credentialProvider: provider,
+    })
+
+    const first = t.connect()
+    const second = t.connect()
+    expect(provider).toHaveBeenCalledOnce()
+    expect(MockWebSocket.instances).toHaveLength(0)
+
+    credential.resolve('async-token')
+    await flushMicrotasks()
+    expect(MockWebSocket.instances).toHaveLength(1)
+    expect(MockWebSocket.instances[0].protocols).toEqual([
+      'beecodeai.session',
+      'beecodeai.token.async-token',
+    ])
+    MockWebSocket.instances[0].open()
+    await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined])
+  })
+
+  it('disconnect during credential lookup prevents a late socket from being created', async () => {
+    const credential = deferred<string | null>()
+    const t = new RealWsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: false },
+      credentialProvider: () => credential.promise,
+    })
+    const connection = t.connect()
+    const rejection = expect(connection).rejects.toMatchObject({ code: 'NetworkError' })
+
+    await t.disconnect()
+    credential.resolve('late-token')
+    await flushMicrotasks()
+
+    await rejection
+    expect(MockWebSocket.instances).toHaveLength(0)
+    expect(t.status).toBe('disconnected')
+  })
+
+  it('reconnect supersedes the old lookup and only the replacement token can create a socket', async () => {
+    const firstCredential = deferred<string | null>()
+    const secondCredential = deferred<string | null>()
+    const provider = vi
+      .fn<() => Promise<string | null>>()
+      .mockReturnValueOnce(firstCredential.promise)
+      .mockReturnValueOnce(secondCredential.promise)
+    const t = new RealWsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: false },
+      credentialProvider: provider,
+    })
+
+    const original = t.connect()
+    const replacement = t.reconnectNow('foreground')
+    firstCredential.resolve('stale-token')
+    await flushMicrotasks()
+    expect(MockWebSocket.instances).toHaveLength(0)
+
+    secondCredential.resolve('fresh-token')
+    await flushMicrotasks()
+    expect(MockWebSocket.instances).toHaveLength(1)
+    expect(MockWebSocket.instances[0].protocols[1]).toBe('beecodeai.token.fresh-token')
+    MockWebSocket.instances[0].open()
+    await expect(Promise.all([original, replacement])).resolves.toEqual([undefined, undefined])
   })
 })
 

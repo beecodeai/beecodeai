@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
 import { enqueueDownload } from '@/plugins/file-download'
@@ -17,7 +17,12 @@ vi.mock('@/hooks/use-clipboard', () => ({
 const read = vi.fn()
 const downloadUrl = vi.fn()
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { read, downloadUrl } }),
+  getClient: () => ({
+    file: {
+      read,
+      createAccessUrl: async (ref: string) => ({ accessPath: downloadUrl(ref) }),
+    },
+  }),
 }))
 
 const mockEnqueueDownload = vi.mocked(enqueueDownload)
@@ -101,10 +106,12 @@ describe('TaskAttachmentPreview', () => {
     expect(downloadUrl).toHaveBeenCalledWith(
       'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
     )
-    expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: `${SERVER_URL}?name=note.txt&download=1`,
-      filename: 'note.txt',
-    })
+    await waitFor(() =>
+      expect(mockEnqueueDownload).toHaveBeenCalledWith({
+        url: `${SERVER_URL}?name=note.txt&download=1`,
+        filename: 'note.txt',
+      }),
+    )
 
     downloadUrl.mockReturnValue(
       'https://server.test/api/attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
@@ -125,10 +132,12 @@ describe('TaskAttachmentPreview', () => {
     expect(downloadUrl).toHaveBeenCalledWith(
       'mention://attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
     )
-    expect(mockEnqueueDownload).toHaveBeenLastCalledWith({
-      url: 'https://server.test/api/attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin?name=photo.bin&download=1',
-      filename: 'photo.bin',
-    })
+    await waitFor(() =>
+      expect(mockEnqueueDownload).toHaveBeenLastCalledWith({
+        url: 'https://server.test/api/attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin?name=photo.bin&download=1',
+        filename: 'photo.bin',
+      }),
+    )
   })
 
   it('does not offer central download for non-Attachment images', () => {
@@ -167,8 +176,10 @@ describe('TaskAttachmentPreview', () => {
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
     fireEvent.click(screen.getByRole('button', { name: '用浏览器打开' }))
     expect(onClose).toHaveBeenCalledOnce()
-    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/20260815/a6a4bd57-2c98-4a55-ab58-5fc4d9487cde.bin?name=large.txt',
+    await waitFor(() =>
+      expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
+        'https://server.test/api/attachment/20260815/a6a4bd57-2c98-4a55-ab58-5fc4d9487cde.bin?name=large.txt',
+      ),
     )
   })
 

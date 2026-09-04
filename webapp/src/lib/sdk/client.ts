@@ -6,6 +6,7 @@
  */
 
 import type { ConnectionStatus, GlobalStreamEvent } from '../schemas/index.js'
+import type { SdkError } from './errors.js'
 import { HttpClient } from './http-transport.js'
 import type { Logger } from './logger.js'
 import { ConsoleLogger } from './logger.js'
@@ -39,6 +40,8 @@ import { WsTransport } from './ws-transport.js'
 export interface SdkClientConfig {
   url: string
   credentialProvider?: () => Promise<string | null>
+  onUnauthorized?: (error: SdkError) => void
+  onWsHandshakeRejected?: () => void
   logger?: Logger
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
   heartbeat?: { intervalMs?: number }
@@ -100,6 +103,7 @@ export class SdkClient {
       logger: this.#logger,
       timeoutMs: config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
       credentialProvider: config.credentialProvider,
+      onUnauthorized: config.onUnauthorized,
     })
 
     const wsUrl = config.url.startsWith('http') ? httpToWs(config.url) : config.url
@@ -110,6 +114,7 @@ export class SdkClient {
       heartbeat: config.heartbeat,
       connectTimeoutMs: config.connectTimeoutMs,
       credentialProvider: config.credentialProvider,
+      onHandshakeRejected: config.onWsHandshakeRejected,
     })
 
     this.server = new ServerModule(http)

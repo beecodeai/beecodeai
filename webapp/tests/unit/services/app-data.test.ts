@@ -11,16 +11,29 @@ const mocks = vi.hoisted(() => ({
   loadTask: vi.fn(),
   openTaskIds: [1, 2],
   eventLogs: {} as Record<string, unknown[]>,
+  resetStore: vi.fn(),
 }))
 
 vi.mock('@/services/computer-store.js', () => ({
-  useComputerStore: { getState: () => ({ fetchComputers: mocks.fetchComputers }) },
+  useComputerStore: {
+    getState: () => ({ fetchComputers: mocks.fetchComputers }),
+    getInitialState: () => ({ store: 'computer' }),
+    setState: mocks.resetStore,
+  },
 }))
 vi.mock('@/services/agent-store.js', () => ({
-  useAgentStore: { getState: () => ({ fetchAgents: mocks.fetchAgents }) },
+  useAgentStore: {
+    getState: () => ({ fetchAgents: mocks.fetchAgents }),
+    getInitialState: () => ({ store: 'agent' }),
+    setState: mocks.resetStore,
+  },
 }))
 vi.mock('@/services/repo-store.js', () => ({
-  useRepoStore: { getState: () => ({ fetchRepos: mocks.fetchRepos }) },
+  useRepoStore: {
+    getState: () => ({ fetchRepos: mocks.fetchRepos }),
+    getInitialState: () => ({ store: 'repo' }),
+    setState: mocks.resetStore,
+  },
 }))
 vi.mock('@/services/collection-store.js', () => ({
   DEFAULT_COLLECTION_ID: 1,
@@ -30,14 +43,22 @@ vi.mock('@/services/collection-store.js', () => ({
       activeCollectionId: 1,
       fetchCollections: mocks.fetchCollections,
     }),
+    getInitialState: () => ({ store: 'collection' }),
+    setState: mocks.resetStore,
   },
 }))
 vi.mock('@/services/provider-store.js', () => ({
-  useProviderStore: { getState: () => ({ fetchProviders: mocks.fetchProviders }) },
+  useProviderStore: {
+    getState: () => ({ fetchProviders: mocks.fetchProviders }),
+    getInitialState: () => ({ store: 'provider' }),
+    setState: mocks.resetStore,
+  },
 }))
 vi.mock('@/services/session-store.js', () => ({
   useSessionStore: {
     getState: () => ({ fetchLatestSessionSummaries: mocks.fetchLatestSessionSummaries }),
+    getInitialState: () => ({ store: 'session' }),
+    setState: mocks.resetStore,
   },
 }))
 vi.mock('@/services/task-store.js', () => ({
@@ -48,10 +69,12 @@ vi.mock('@/services/task-store.js', () => ({
       refreshTaskLists: mocks.refreshTaskLists,
       loadTask: mocks.loadTask,
     }),
+    getInitialState: () => ({ store: 'task' }),
+    setState: mocks.resetStore,
   },
 }))
 
-import { refreshAppData } from '@/services/app-data'
+import { clearAppData, refreshAppData } from '@/services/app-data'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -93,5 +116,22 @@ describe('global App data refresh', () => {
     await refreshAppData()
     expect(mocks.loadTask).toHaveBeenCalledOnce()
     expect(mocks.loadTask).toHaveBeenCalledWith(7, { throwOnError: true })
+  })
+
+  it('clears stores again after an older in-flight refresh finishes', async () => {
+    let finishComputers: () => void = () => undefined
+    mocks.fetchComputers.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finishComputers = resolve
+      }),
+    )
+    const refresh = refreshAppData()
+
+    clearAppData()
+    expect(mocks.resetStore).toHaveBeenCalledTimes(7)
+    finishComputers()
+    await refresh
+
+    expect(mocks.resetStore).toHaveBeenCalledTimes(14)
   })
 })

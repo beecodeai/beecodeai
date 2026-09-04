@@ -13,7 +13,12 @@ const downloadUrl = vi.fn(
   () => 'https://server.test/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt',
 )
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { read: readAttachment, downloadUrl } }),
+  getClient: () => ({
+    file: {
+      read: readAttachment,
+      createAccessUrl: async (ref: string) => ({ accessPath: downloadUrl(ref) }),
+    },
+  }),
 }))
 
 vi.mock('@/utils/platform', () => ({ isCapacitor: () => true }))

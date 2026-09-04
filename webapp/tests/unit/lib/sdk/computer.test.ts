@@ -27,6 +27,7 @@ describe('Computer SDK HTTP contract', () => {
       jsonResponse({
         service: 'beecodeai-server',
         ready: true,
+        initialized: true,
         buildId: '20260816051456-6a335a4155d9',
         search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
       }),
@@ -36,6 +37,7 @@ describe('Computer SDK HTTP contract', () => {
     await expect(client.server.health()).resolves.toEqual({
       service: 'beecodeai-server',
       ready: true,
+      initialized: true,
       buildId: '20260816051456-6a335a4155d9',
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     })
@@ -47,12 +49,13 @@ describe('Computer SDK HTTP contract', () => {
 
   it('accepts a development Server health response without buildId', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      jsonResponse({ service: 'beecodeai-server', ready: true }),
+      jsonResponse({ service: 'beecodeai-server', ready: true, initialized: true }),
     )
     const client = createClient({ url: 'http://server.test:9630' })
     await expect(client.server.health()).resolves.toEqual({
       service: 'beecodeai-server',
       ready: true,
+      initialized: true,
     })
   })
 
@@ -61,6 +64,7 @@ describe('Computer SDK HTTP contract', () => {
       jsonResponse({
         service: 'beecodeai-server',
         ready: true,
+        initialized: true,
         futureTopLevel: 'additive',
         search: {
           state: 'normal',
@@ -74,6 +78,7 @@ describe('Computer SDK HTTP contract', () => {
     await expect(client.server.health()).resolves.toEqual({
       service: 'beecodeai-server',
       ready: true,
+      initialized: true,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     })
   })
@@ -82,7 +87,7 @@ describe('Computer SDK HTTP contract', () => {
     'rejects non-canonical Server buildId %s',
     async (buildId) => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        jsonResponse({ service: 'beecodeai-server', ready: true, buildId }),
+        jsonResponse({ service: 'beecodeai-server', ready: true, initialized: true, buildId }),
       )
       const client = createClient({ url: 'http://server.test:9630' })
       await expect(client.server.health()).rejects.toThrow()

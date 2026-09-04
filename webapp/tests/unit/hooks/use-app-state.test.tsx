@@ -8,11 +8,16 @@ const mocks = vi.hoisted(() => ({
   initClient: vi.fn(),
   ensureConnected: vi.fn(),
   disconnect: vi.fn(),
+  onUnauthorized: vi.fn(),
   health: vi.fn(),
   authMe: vi.fn(),
+  authLogout: vi.fn(),
   getSession: vi.fn(),
   setSession: vi.fn(),
   removeSession: vi.fn(),
+  clearServerUrl: vi.fn(),
+  clearAppData: vi.fn(),
+  unauthorizedListener: null as null | ((error: { code: string }) => void),
   fetchComputers: vi.fn(),
   fetchAgents: vi.fn(),
   fetchRepos: vi.fn(),
@@ -24,12 +29,30 @@ const mocks = vi.hoisted(() => ({
   openTaskIds: [] as number[],
 }))
 
-vi.mock('@/services/server-url', () => ({ getServerUrl: mocks.getServerUrl }))
+vi.mock('@/services/server-url', () => ({
+  getServerUrl: mocks.getServerUrl,
+  clearServerUrl: mocks.clearServerUrl,
+}))
 vi.mock('@/services/agent-client', () => ({
   getClient: mocks.getClient,
   initClient: mocks.initClient,
   ensureConnected: mocks.ensureConnected,
   disconnect: mocks.disconnect,
+  onUnauthorized: mocks.onUnauthorized,
+}))
+vi.mock('@/services/app-data', () => ({
+  refreshAppData: vi.fn(async () => {
+    await Promise.all([
+      mocks.fetchComputers(),
+      mocks.fetchAgents(),
+      mocks.fetchRepos(),
+      mocks.fetchCollections(),
+      mocks.fetchProviders(),
+    ])
+    await mocks.refreshTaskLists()
+    await mocks.fetchLatestSessionSummaries(mocks.openTaskIds, { throwOnError: true })
+  }),
+  clearAppData: mocks.clearAppData,
 }))
 vi.mock('@/services/human-session', () => ({
   humanSessionStore: {
@@ -82,7 +105,7 @@ describe('useAppState Server bootstrap', () => {
     mocks.getServerUrl.mockReturnValue('http://server.test')
     mocks.getClient.mockReturnValue({
       server: { health: mocks.health },
-      auth: { me: mocks.authMe },
+      auth: { me: mocks.authMe, logout: mocks.authLogout },
     })
     mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'server-build-1' })
     mocks.getSession.mockResolvedValue('human-token')
@@ -99,6 +122,14 @@ describe('useAppState Server bootstrap', () => {
     })
     mocks.ensureConnected.mockResolvedValue(undefined)
     mocks.disconnect.mockResolvedValue(undefined)
+    mocks.authLogout.mockResolvedValue({ success: true })
+    mocks.unauthorizedListener = null
+    mocks.onUnauthorized.mockImplementation((listener) => {
+      mocks.unauthorizedListener = listener
+      return () => {
+        if (mocks.unauthorizedListener === listener) mocks.unauthorizedListener = null
+      }
+    })
     for (const mock of [
       mocks.fetchComputers,
       mocks.fetchAgents,
@@ -209,6 +240,73 @@ describe('useAppState Server bootstrap', () => {
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(result.current.error).toBeNull()
+  })
+
+  it('leaves product and clears local state when an authenticated RPC returns 401', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      mocks.unauthorizedListener?.({ code: 'AccountDisabled' })
+    })
+
+    await waitFor(() => expect(result.current.status).toBe('login'))
+    expect(mocks.disconnect).toHaveBeenCalledOnce()
+    expect(mocks.removeSession).toHaveBeenCalledWith('http://server.test')
+    expect(mocks.clearAppData).toHaveBeenCalledOnce()
+    expect(result.current.authMessage).toBe('账号已停用，请联系其他用户恢复')
+  })
+
+  it('makes local logout immediate even when native token cleanup and disconnect fail', async () => {
+    mocks.disconnect.mockRejectedValue(new Error('native close failed'))
+    mocks.removeSession.mockRejectedValue(new Error('keychain remove failed'))
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => result.current.logout())
+
+    expect(result.current.status).toBe('login')
+    expect(mocks.clearAppData).toHaveBeenCalledOnce()
+    expect(mocks.authLogout).toHaveBeenCalledWith('human-token')
+  })
+
+  it('keeps the saved session and exposes retry when product bootstrap after login fails', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    mocks.fetchProviders.mockRejectedValueOnce(new Error('snapshot unavailable'))
+
+    await act(async () => {
+      await expect(
+        result.current.establishSession({
+          token: 'new-token',
+          user: {
+            id: 2,
+            email: 'next@example.test',
+            displayName: 'Next',
+            status: 'active',
+            createdAt: 2,
+            updatedAt: 2,
+          },
+          authSession: { id: 2, createdAt: 2 },
+        }),
+      ).rejects.toThrow('snapshot unavailable')
+    })
+
+    expect(result.current.status).toBe('error')
+    expect(result.current.error).toBe('snapshot unavailable')
+    expect(mocks.removeSession).not.toHaveBeenCalled()
+  })
+
+  it('switches Server through the central cleanup path without deleting the origin token', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    act(() => result.current.switchServer())
+
+    expect(result.current.status).toBe('setup')
+    expect(mocks.clearAppData).toHaveBeenCalledOnce()
+    expect(mocks.clearServerUrl).toHaveBeenCalledOnce()
+    expect(mocks.removeSession).not.toHaveBeenCalled()
   })
 
   it('shows an initialization error when any shared snapshot cannot be loaded', async () => {

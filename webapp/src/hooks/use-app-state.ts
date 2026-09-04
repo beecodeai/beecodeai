@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SdkError } from '@/lib/sdk/errors'
 import type { HumanSessionResult, HumanUser } from '@/lib/sdk/modules/auth'
-import { disconnect, ensureConnected, getClient, initClient } from '@/services/agent-client'
-import { refreshAppData } from '@/services/app-data'
+import {
+  disconnect,
+  ensureConnected,
+  getClient,
+  initClient,
+  onUnauthorized,
+} from '@/services/agent-client'
+import { clearAppData, refreshAppData } from '@/services/app-data'
 import { humanSessionStore } from '@/services/human-session'
-import { getServerUrl } from '@/services/server-url'
+import { clearServerUrl, getServerUrl } from '@/services/server-url'
 
 export type AppStatus = 'init' | 'loading' | 'setup' | 'bootstrap' | 'login' | 'ready' | 'error'
 export type ServerBuildState =
@@ -27,6 +33,7 @@ export interface AppState {
   handleSetupComplete(): void
   establishSession(result: HumanSessionResult): Promise<void>
   logout(): Promise<void>
+  switchServer(): void
   refreshServerInfo(): Promise<void>
 }
 
@@ -40,39 +47,55 @@ export function useAppState(): AppState {
   const [authMessage, setAuthMessage] = useState<string | null>(null)
   const [user, setUser] = useState<HumanUser | null>(null)
   const [serverBuild, setServerBuild] = useState<ServerBuildState>({ state: 'loading' })
-  const refreshInFlightRef = useRef<Promise<ServerHealth | null> | null>(null)
+  const refreshInFlightRef = useRef<{
+    generation: number
+    promise: Promise<ServerHealth | null>
+  } | null>(null)
   const generationRef = useRef(0)
+  const exitInFlightRef = useRef<Promise<void> | null>(null)
+  const tokenRef = useRef<string | null>(null)
 
-  const probeServerInfo = useCallback((): Promise<ServerHealth | null> => {
-    if (refreshInFlightRef.current) return refreshInFlightRef.current
-    const operation = (async () => {
-      const url = getServerUrl()
-      if (!url) {
-        setServerBuild({ state: 'unavailable' })
-        return null
+  const probeServerInfo = useCallback(
+    (expectedGeneration: number): Promise<ServerHealth | null> => {
+      if (refreshInFlightRef.current?.generation === expectedGeneration) {
+        return refreshInFlightRef.current.promise
       }
-      if (!getClient()) initClient(url)
-      const client = getClient()
-      if (!client) throw new Error('Server client 初始化失败')
-      setServerBuild({ state: 'loading' })
-      try {
-        const health = await client.server.health()
-        setServerBuild(
-          health.buildId ? { state: 'ready', buildId: health.buildId } : { state: 'ready' },
-        )
-        return health
-      } catch (cause) {
-        setServerBuild({ state: 'unavailable' })
-        throw cause
+      const operation = (async () => {
+        const url = getServerUrl()
+        if (!url) {
+          if (generationRef.current === expectedGeneration) {
+            setServerBuild({ state: 'unavailable' })
+          }
+          return null
+        }
+        if (!getClient()) initClient(url)
+        const client = getClient()
+        if (!client) throw new Error('Server client 初始化失败')
+        if (generationRef.current === expectedGeneration) setServerBuild({ state: 'loading' })
+        try {
+          const health = await client.server.health()
+          if (generationRef.current === expectedGeneration) {
+            setServerBuild(
+              health.buildId ? { state: 'ready', buildId: health.buildId } : { state: 'ready' },
+            )
+          }
+          return health
+        } catch (cause) {
+          if (generationRef.current === expectedGeneration) {
+            setServerBuild({ state: 'unavailable' })
+          }
+          throw cause
+        }
+      })()
+      refreshInFlightRef.current = { generation: expectedGeneration, promise: operation }
+      const clear = () => {
+        if (refreshInFlightRef.current?.promise === operation) refreshInFlightRef.current = null
       }
-    })()
-    refreshInFlightRef.current = operation
-    const clear = () => {
-      if (refreshInFlightRef.current === operation) refreshInFlightRef.current = null
-    }
-    void operation.then(clear, clear)
-    return operation
-  }, [])
+      void operation.then(clear, clear)
+      return operation
+    },
+    [],
+  )
 
   const enterProduct = useCallback(async (expectedGeneration: number) => {
     await Promise.all([ensureConnected().catch(() => undefined), refreshAppData()])
@@ -92,7 +115,7 @@ export function useAppState(): AppState {
     setAuthMessage(null)
     setUser(null)
     try {
-      const health = await probeServerInfo()
+      const health = await probeServerInfo(generation)
       if (generationRef.current !== generation || !health) return
       const client = getClient()
       if (!client) throw new Error('Server client 初始化失败')
@@ -103,9 +126,11 @@ export function useAppState(): AppState {
       const token = await humanSessionStore.get(url)
       if (generationRef.current !== generation) return
       if (!token) {
+        tokenRef.current = null
         setStatus('login')
         return
       }
+      tokenRef.current = token
       try {
         const me = await client.auth.me()
         if (generationRef.current !== generation) return
@@ -113,10 +138,8 @@ export function useAppState(): AppState {
         await enterProduct(generation)
       } catch (cause) {
         if (cause instanceof SdkError && cause.status === 401) {
-          await humanSessionStore.remove(url)
-          if (generationRef.current !== generation) return
-          setAuthMessage(invalidSessionMessage(cause.code))
-          setStatus('login')
+          // The authenticated transport has already entered the central
+          // invalidation path. Avoid a second token/store cleanup here.
           return
         }
         throw cause
@@ -135,16 +158,49 @@ export function useAppState(): AppState {
     }
   }, [init])
 
+  const expireSession = useCallback((code: string): Promise<void> => {
+    if (exitInFlightRef.current) return exitInFlightRef.current
+    const operation = (async () => {
+      const url = getServerUrl()
+      ++generationRef.current
+      tokenRef.current = null
+      clearAppData()
+      setUser(null)
+      setError(null)
+      setAuthMessage(invalidSessionMessage(code))
+      setStatus('login')
+      await disconnect().catch(() => undefined)
+      if (url) await humanSessionStore.remove(url).catch(() => undefined)
+    })()
+    exitInFlightRef.current = operation
+    const clear = () => {
+      if (exitInFlightRef.current === operation) exitInFlightRef.current = null
+    }
+    void operation.then(clear, clear)
+    return operation
+  }, [])
+
+  useEffect(() => onUnauthorized((sdkError) => void expireSession(sdkError.code)), [expireSession])
+
   const establishSession = useCallback(
     async (result: HumanSessionResult) => {
       const url = getServerUrl()
       if (!url) throw new Error('Server 地址不存在')
       await humanSessionStore.set(url, result.token)
+      tokenRef.current = result.token
       setUser(result.user)
       setAuthMessage(null)
       const generation = ++generationRef.current
       setStatus('loading')
-      await enterProduct(generation)
+      try {
+        await enterProduct(generation)
+      } catch (cause) {
+        if (generationRef.current === generation) {
+          setError(cause instanceof Error ? cause.message : '初始化失败')
+          setStatus('error')
+        }
+        throw cause
+      }
     },
     [enterProduct],
   )
@@ -152,19 +208,35 @@ export function useAppState(): AppState {
   const logout = useCallback(async () => {
     const url = getServerUrl()
     const client = getClient()
-    const token = url ? await humanSessionStore.get(url) : null
+    const token = tokenRef.current
+    tokenRef.current = null
     ++generationRef.current
-    await disconnect().catch(() => undefined)
-    if (url) await humanSessionStore.remove(url)
+    clearAppData()
     setUser(null)
+    setError(null)
     setAuthMessage(null)
     setStatus('login')
+    void disconnect().catch(() => undefined)
+    if (url) void humanSessionStore.remove(url).catch(() => undefined)
     if (client && token) void client.auth.logout(token).catch(() => undefined)
+  }, [])
+
+  const switchServer = useCallback(() => {
+    tokenRef.current = null
+    ++generationRef.current
+    clearAppData()
+    clearServerUrl()
+    setUser(null)
+    setError(null)
+    setAuthMessage(null)
+    setServerBuild({ state: 'unavailable' })
+    setStatus('setup')
+    void disconnect().catch(() => undefined)
   }, [])
 
   const refreshServerInfo = useCallback(async () => {
     try {
-      await probeServerInfo()
+      await probeServerInfo(generationRef.current)
     } catch {
       // Version diagnostics must not downgrade an already-ready product.
     }
@@ -180,6 +252,7 @@ export function useAppState(): AppState {
     handleSetupComplete: () => void init(),
     establishSession,
     logout,
+    switchServer,
     refreshServerInfo,
   }
 }

@@ -6,18 +6,37 @@ import { getClient } from '@/services/agent-client'
 
 type AuthMode = 'bootstrap' | 'login' | 'invite' | 'reset'
 
-const ERROR_MESSAGES: Record<string, string> = {
+const COMMON_ERROR_MESSAGES: Record<string, string> = {
   AccountNotFound: '账号不存在',
   PasswordIncorrect: '密码错误',
   AccountDisabled: '账号已停用，请联系其他用户恢复',
   BootstrapCodeInvalid: 'Bootstrap Code 不正确',
-  SystemAlreadyInitialized: '系统已完成初始化，请直接登录',
-  ActionCodeInvalid: '邀请码或重置码不存在或格式错误',
-  ActionEmailMismatch: '邮箱与邀请码或重置码不匹配，请检查邮箱和 Code',
-  ActionAlreadyUsed: 'Code 已使用，请联系管理员重新生成',
-  ActionRevoked: 'Code 已撤销，请联系管理员重新生成',
-  ActionExpired: 'Code 已过期，请联系管理员重新生成',
   AccountAlreadyExists: '该邮箱已有账号，请直接登录',
+}
+
+function actionErrorMessage(mode: AuthMode, code: string): string | undefined {
+  if (mode !== 'invite' && mode !== 'reset') return COMMON_ERROR_MESSAGES[code]
+  const messages =
+    mode === 'invite'
+      ? {
+          ...COMMON_ERROR_MESSAGES,
+          ActionCodeInvalid: '邀请码不存在或格式错误',
+          ActionEmailMismatch: '邮箱与邀请码不匹配，请确认邀请发送给哪个邮箱',
+          ActionAlreadyUsed: '邀请码已使用，请联系邀请人重新生成',
+          ActionRevoked: '邀请码已撤销，请联系邀请人重新生成',
+          ActionExpired: '邀请码已过期，请联系邀请人重新生成',
+          AccountDisabled: '该账号已停用，请先在账号管理中恢复',
+        }
+      : {
+          ...COMMON_ERROR_MESSAGES,
+          ActionCodeInvalid: '重置码不存在或格式错误',
+          ActionEmailMismatch: '邮箱与重置码不匹配，请检查邮箱或重置码',
+          ActionAlreadyUsed: '重置码已使用',
+          ActionRevoked: '重置码已撤销',
+          ActionExpired: '重置码已过期',
+          AccountDisabled: '账号已停用，请先由其他用户恢复',
+        }
+  return messages[code as keyof typeof messages]
 }
 
 function fragmentMode(): { mode: AuthMode | null; code: string } {
@@ -44,6 +63,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(runtime.authMessage ?? '')
 
@@ -56,7 +76,13 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
     if (requiresCode) {
       const expected = mode === 'bootstrap' ? 8 : 12
       if (codePointLength(code.trim()) !== expected) {
-        setError(mode === 'bootstrap' ? '请输入完整的8位 Bootstrap Code' : '请输入完整的12位 Code')
+        setError(
+          mode === 'bootstrap'
+            ? '请输入完整的8位 Bootstrap Code'
+            : mode === 'invite'
+              ? '请输入完整的12位邀请码'
+              : '请输入完整的12位重置码',
+        )
         return
       }
     }
@@ -88,7 +114,14 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
     } catch (cause) {
       const codeValue =
         cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : ''
-      setError(ERROR_MESSAGES[codeValue] ?? (cause instanceof Error ? cause.message : '操作失败'))
+      if (codeValue === 'SystemAlreadyInitialized') {
+        runtime.retry()
+        return
+      }
+      setError(
+        actionErrorMessage(mode, codeValue) ??
+          (cause instanceof Error ? cause.message : '操作失败'),
+      )
     } finally {
       setSubmitting(false)
     }
@@ -162,7 +195,15 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
             />
             <button
               type="button"
-              aria-label={showPassword ? '隐藏密码' : '显示密码'}
+              aria-label={
+                showPassword
+                  ? mode === 'login'
+                    ? '隐藏密码'
+                    : '隐藏新密码'
+                  : mode === 'login'
+                    ? '显示密码'
+                    : '显示新密码'
+              }
               onClick={() => setShowPassword((value) => !value)}
               className="absolute right-3 top-3 text-muted-foreground"
             >
@@ -170,12 +211,23 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
             </button>
           </div>
           {requiresConfirmation && (
-            <Input
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-              placeholder="再次输入新密码"
-              type={showPassword ? 'text' : 'password'}
-            />
+            <div className="relative">
+              <Input
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                placeholder="再次输入新密码"
+                type={showConfirmPassword ? 'text' : 'password'}
+                className="pr-12"
+              />
+              <button
+                type="button"
+                aria-label={showConfirmPassword ? '隐藏确认密码' : '显示确认密码'}
+                onClick={() => setShowConfirmPassword((value) => !value)}
+                className="absolute right-3 top-3 text-muted-foreground"
+              >
+                {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive">

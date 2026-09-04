@@ -10,7 +10,8 @@ export function ChangePassword() {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [visible, setVisible] = useState(false)
+  const [newPasswordVisible, setNewPasswordVisible] = useState(false)
+  const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -50,14 +51,14 @@ export function ChangePassword() {
       </header>
       <div className="space-y-4 bg-background p-5">
         <Input
-          type={visible ? 'text' : 'password'}
+          type="password"
           value={currentPassword}
           onChange={(event) => setCurrentPassword(event.target.value)}
           placeholder="当前密码"
         />
         <div className="relative">
           <Input
-            type={visible ? 'text' : 'password'}
+            type={newPasswordVisible ? 'text' : 'password'}
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
             placeholder="新密码"
@@ -65,19 +66,30 @@ export function ChangePassword() {
           />
           <button
             type="button"
-            aria-label={visible ? '隐藏密码' : '显示密码'}
+            aria-label={newPasswordVisible ? '隐藏新密码' : '显示新密码'}
             className="absolute right-3 top-3 text-muted-foreground"
-            onClick={() => setVisible((value) => !value)}
+            onClick={() => setNewPasswordVisible((value) => !value)}
           >
-            {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+            {newPasswordVisible ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
         </div>
-        <Input
-          type={visible ? 'text' : 'password'}
-          value={confirmPassword}
-          onChange={(event) => setConfirmPassword(event.target.value)}
-          placeholder="再次输入新密码"
-        />
+        <div className="relative">
+          <Input
+            type={confirmPasswordVisible ? 'text' : 'password'}
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+            placeholder="再次输入新密码"
+            className="pr-12"
+          />
+          <button
+            type="button"
+            aria-label={confirmPasswordVisible ? '隐藏确认密码' : '显示确认密码'}
+            className="absolute right-3 top-3 text-muted-foreground"
+            onClick={() => setConfirmPasswordVisible((value) => !value)}
+          >
+            {confirmPasswordVisible ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
+        </div>
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}

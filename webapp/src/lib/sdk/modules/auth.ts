@@ -41,12 +41,14 @@ export class AuthModule {
     password: string
   }): Promise<HumanSessionResult> {
     return this.http
-      .post('auth/bootstrap', params)
+      .post('auth/bootstrap', params, undefined, { token: null })
       .then((value) => SessionResultSchema.parse(value))
   }
 
   login(params: { email: string; password: string }): Promise<HumanSessionResult> {
-    return this.http.post('auth/login', params).then((value) => SessionResultSchema.parse(value))
+    return this.http
+      .post('auth/login', params, undefined, { token: null })
+      .then((value) => SessionResultSchema.parse(value))
   }
 
   me(): Promise<HumanMeResult> {
@@ -71,7 +73,7 @@ export class AuthModule {
     password: string
   }): Promise<HumanSessionResult> {
     return this.http
-      .post('auth/completeInvite', params)
+      .post('auth/completeInvite', params, undefined, { token: null })
       .then((value) => SessionResultSchema.parse(value))
   }
 
@@ -81,7 +83,7 @@ export class AuthModule {
     password: string
   }): Promise<HumanSessionResult> {
     return this.http
-      .post('auth/completePasswordReset', params)
+      .post('auth/completePasswordReset', params, undefined, { token: null })
       .then((value) => SessionResultSchema.parse(value))
   }
 }

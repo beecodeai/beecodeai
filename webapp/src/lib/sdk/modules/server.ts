@@ -23,6 +23,8 @@ export class ServerModule {
     this.http = http
   }
   async health(): Promise<ServerHealth> {
-    return ServerHealthSchema.parse(await this.http.post('server/health'))
+    return ServerHealthSchema.parse(
+      await this.http.post('server/health', {}, undefined, { token: null }),
+    )
   }
 }

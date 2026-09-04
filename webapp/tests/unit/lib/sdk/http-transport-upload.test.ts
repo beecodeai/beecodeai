@@ -83,4 +83,33 @@ describe('HttpClient upload progress transport', () => {
     xhr.onload?.()
     await expect(progress).resolves.toEqual({ ok: true })
   })
+
+  it('reports 401 only when the rejected request used the current session credential', async () => {
+    const onUnauthorized = vi.fn()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ code: 'AccountDisabled', message: 'disabled' }), {
+          status: 401,
+        }),
+    )
+    const client = new HttpClient({
+      baseUrl: 'https://server.test',
+      logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} },
+      credentialProvider: async () => 'current-session',
+      onUnauthorized,
+    })
+
+    await expect(client.post('computer/list')).rejects.toMatchObject({ status: 401 })
+    expect(onUnauthorized).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'AccountDisabled', status: 401 }),
+    )
+
+    onUnauthorized.mockClear()
+    await expect(
+      client.post('auth/logout', {}, undefined, { token: 'captured-session' }),
+    ).rejects.toMatchObject({
+      status: 401,
+    })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
 })

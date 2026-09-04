@@ -7,6 +7,17 @@ import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 
 let refreshPromise: Promise<void> | null = null
+let dataGeneration = 0
+
+function resetStores(): void {
+  useComputerStore.setState(useComputerStore.getInitialState(), true)
+  useAgentStore.setState(useAgentStore.getInitialState(), true)
+  useRepoStore.setState(useRepoStore.getInitialState(), true)
+  useCollectionStore.setState(useCollectionStore.getInitialState(), true)
+  useProviderStore.setState(useProviderStore.getInitialState(), true)
+  useTaskStore.setState(useTaskStore.getInitialState(), true)
+  useSessionStore.setState(useSessionStore.getInitialState(), true)
+}
 
 async function settleAll(promises: Promise<unknown>[]): Promise<void> {
   const results = await Promise.allSettled(promises)
@@ -45,7 +56,10 @@ async function refresh(): Promise<void> {
 
 export function refreshAppData(): Promise<void> {
   if (refreshPromise) return refreshPromise
-  const current = refresh()
+  const generation = dataGeneration
+  const current = refresh().finally(() => {
+    if (dataGeneration !== generation) resetStores()
+  })
   refreshPromise = current
   const clear = () => {
     if (refreshPromise === current) refreshPromise = null
@@ -55,12 +69,7 @@ export function refreshAppData(): Promise<void> {
 }
 
 export function clearAppData(): void {
+  dataGeneration += 1
   refreshPromise = null
-  useComputerStore.setState(useComputerStore.getInitialState(), true)
-  useAgentStore.setState(useAgentStore.getInitialState(), true)
-  useRepoStore.setState(useRepoStore.getInitialState(), true)
-  useCollectionStore.setState(useCollectionStore.getInitialState(), true)
-  useProviderStore.setState(useProviderStore.getInitialState(), true)
-  useTaskStore.setState(useTaskStore.getInitialState(), true)
-  useSessionStore.setState(useSessionStore.getInitialState(), true)
+  resetStores()
 }

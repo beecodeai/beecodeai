@@ -28,7 +28,7 @@ import { toast } from 'sonner'
 import { useAppRuntime } from '@/app/app-controller'
 import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
-import { clearServerUrl, disconnect, getServerUrl, onStatus } from '@/services/agent-client'
+import { getServerUrl, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
 import { useProviderStore } from '@/services/provider-store'
@@ -57,16 +57,8 @@ export function Profile() {
   function handleSwitchDevice() {
     const confirmed = window.confirm('确定要更换 Server吗？将断开当前连接。')
     if (!confirmed) return
-    clearServerUrl()
-    disconnect()
-      .catch((e) => {
-        console.warn('[Profile] disconnect failed:', e)
-      })
-      .finally(() => {
-        toast.success('已断开连接')
-        // 清除配置后刷新页面，App 会重新进入 setup 状态
-        window.location.reload()
-      })
+    runtime.switchServer()
+    toast.success('已断开连接')
   }
 
   return (
