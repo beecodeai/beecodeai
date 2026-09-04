@@ -1,8 +1,9 @@
 param(
-[Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'register', 'validate', 'launch', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
+[Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'register', 'configure', 'validate', 'launch', 'launch-silent', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Root,
   [string]$TaskName = 'BeeCodeAI Daemon v6',
-  [string]$BuildId = ''
+  [string]$BuildId = '',
+  [string]$DaemonInstallConfig = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,12 +25,15 @@ $firewallCreated = Join-Path $previous 'firewall-created.txt'
 $shortcutState = Join-Path $previous 'shortcut.lnk'
 $uninstallerState = Join-Path $previous 'uninstall.exe'
 $transactionState = Join-Path $previous 'installer-transaction.ps1'
+$computerConfigState = Join-Path $previous 'daemon-config.json'
+$computerConfigPresent = Join-Path $previous 'daemon-config-present.txt'
 $daemon = Join-Path $Root 'beecodeai.exe'
 $desktop = Join-Path $Root 'beecodeai-desktop.exe'
 $uninstaller = Join-Path $Root 'uninstall.exe'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'BeeCodeAI.lnk'
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $arpPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI'
+$computerConfig = Join-Path $env:USERPROFILE '.beecodeai-v6\daemon-config.json'
 
 function Get-BeeCodeAiFirewallRules {
   $daemonPath = [IO.Path]::GetFullPath($daemon)
@@ -209,6 +213,12 @@ function Restore-InstallationState {
   else { Remove-Item -LiteralPath (Join-Path $Root 'installer-transaction.ps1') -Force -ErrorAction SilentlyContinue }
   if (Test-Path -LiteralPath $shortcutState -PathType Leaf) { Copy-Item -LiteralPath $shortcutState -Destination $shortcut -Force }
   else { Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue }
+  if ((Get-Content -Raw -LiteralPath $computerConfigPresent -ErrorAction SilentlyContinue).Trim() -eq 'True') {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $computerConfig) | Out-Null
+    Copy-Item -LiteralPath $computerConfigState -Destination $computerConfig -Force
+  } else {
+    Remove-Item -LiteralPath $computerConfig -Force -ErrorAction SilentlyContinue
+  }
   Restore-RegistryState
   $oldTask = Test-Path -LiteralPath $taskXml -PathType Leaf
   if ($oldTask) {
@@ -247,6 +257,9 @@ switch ($Phase) {
     if (Test-Path -LiteralPath $uninstaller -PathType Leaf) { Copy-Item -LiteralPath $uninstaller -Destination (Join-Path $staging 'uninstall.exe') -Force }
     if (Test-Path -LiteralPath $shortcut -PathType Leaf) { Copy-Item -LiteralPath $shortcut -Destination (Join-Path $staging 'shortcut.lnk') -Force }
     if (Test-Path -LiteralPath (Join-Path $Root 'installer-transaction.ps1') -PathType Leaf) { Copy-Item -LiteralPath (Join-Path $Root 'installer-transaction.ps1') -Destination (Join-Path $staging 'installer-transaction.ps1') -Force }
+    $hadComputerConfig = Test-Path -LiteralPath $computerConfig -PathType Leaf
+    [string]$hadComputerConfig | Set-Content -LiteralPath (Join-Path $staging 'daemon-config-present.txt') -Encoding ASCII
+    if ($hadComputerConfig) { Copy-Item -LiteralPath $computerConfig -Destination (Join-Path $staging 'daemon-config.json') -Force }
     $hadInstallation = (Test-Path -LiteralPath $daemon -PathType Leaf) -or
       (Test-Path -LiteralPath $desktop -PathType Leaf) -or
       ($null -ne $task) -or
@@ -277,6 +290,25 @@ switch ($Phase) {
   'register' {
     Register-TaskIfMissing
     Configure-Firewall
+  }
+  'configure' {
+    if (-not $DaemonInstallConfig) { throw 'Daemon install config is required' }
+    $previousEnvironment = $env:BEECODEAI_ENV
+    try {
+      $env:BEECODEAI_ENV = 'v6'
+      & $daemon daemon install --config $DaemonInstallConfig
+      if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon configuration exited with code $LASTEXITCODE" }
+    } finally {
+      if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
+      else { $env:BEECODEAI_ENV = $previousEnvironment }
+    }
+    for ($i = 0; $i -lt 120; $i++) {
+      $health = $false
+      try { $health = (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:9690/api/daemon/status' -TimeoutSec 1).StatusCode -eq 200 } catch {}
+      if ($health) { break }
+      Start-Sleep -Milliseconds 250
+      if ($i -eq 119) { throw 'Configured BeeCodeAI daemon did not become healthy within 30 seconds' }
+    }
   }
   'validate' {
     if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { throw 'Installed daemon executable is missing' }
@@ -319,6 +351,9 @@ switch ($Phase) {
   'launch' {
     Start-Process -FilePath $desktop -WorkingDirectory $Root | Out-Null
     Start-Sleep -Seconds 1
+    Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+  }
+  'launch-silent' {
     Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
   }
   'cleanup' {

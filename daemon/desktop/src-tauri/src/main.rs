@@ -157,21 +157,15 @@ fn status() -> Result<UiStatus, String> {
 }
 
 #[tauri::command]
-fn save_config(server_url: String, computer_id: String) -> Result<String, String> {
+fn save_config(daemon_install_config: String) -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
-    if server_url.trim().is_empty() || computer_id.trim().is_empty() {
-        return Err("Server URL 和 Computer ID 不能为空".to_owned());
+    let daemon_install_config = daemon_install_config.trim();
+    if daemon_install_config.is_empty() {
+        return Err("安装配置不能为空".to_owned());
     }
-    let result = run_daemon_cli(&[
-        "daemon",
-        "install",
-        "--server-url",
-        server_url.trim(),
-        "--computer-id",
-        computer_id.trim(),
-    ])?;
+    let result = run_daemon_cli(&["daemon", "install", "--config", daemon_install_config])?;
     wait_for_health()?;
     if let Ok(mut error) = startup_error().lock() {
         *error = None;

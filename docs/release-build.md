@@ -2,6 +2,14 @@
 
 ## 构建入口
 
+全新 checkout 先按 lock file hydrate 三个独立依赖目录；构建过程不会代替安装依赖：
+
+```bash
+npm --prefix webapp ci
+(cd daemon && bun install --frozen-lockfile)
+npm --prefix deploy/acceptance ci
+```
+
 全量构建入口无参数，一次生成同一个 Build ID：
 
 ```bash
@@ -57,14 +65,20 @@ Linux/macOS 解压对应平台压缩包后执行；Windows 直接运行唯一的
 Linux/macOS：
 
 ```bash
-./install.sh \
-  --server-url 'http://server.tailnet-name.ts.net:9630' \
-  --computer-id '<Server 分配的 computer_id>'
+./install.sh --config 'beecodeai_<Server 生成的配置码>'
 ```
 
 Linux 会通过 sudo 安装到 `/usr/local/bin/beecodeai` 并管理 systemd；macOS 以当前 GUI 用户安装到 `~/.local/bin/beecodeai`，在目标机执行本地 ad-hoc 签名后管理 LaunchAgent。压缩包不做 Developer ID 签名或公证；ad-hoc 签名只用于让交叉构建的 Mach-O 通过本机 launchd 校验。两者升级和同版重装都直接覆盖固定文件。
 
-Windows：双击 `BeeCodeAI-Setup.exe`，安装完成后直接进入 BeeCodeAI 主界面；Server URL、Computer ID 和 Daemon 重启均在主界面操作。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
+Windows 图形安装：双击 `BeeCodeAI-Setup.exe`，安装完成后在 BeeCodeAI 主界面粘贴同一个 `beecodeai_...` 配置码并保存。
+
+Windows 无人值守安装：
+
+```powershell
+.\BeeCodeAI-Setup.exe /S --config 'beecodeai_<Server 生成的配置码>'
+```
+
+`/S --config` 完成安装、配置和后台 Daemon 启动，不打开 Desktop 界面。仅使用 `/S` 时保留已有配置；全新机器保持未配置状态。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
 
 Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI`，由当前用户 Scheduled Task 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中的 BeeCodeAI 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-v6`。
 

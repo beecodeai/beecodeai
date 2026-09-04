@@ -153,20 +153,24 @@ describe('central business HTTP API', () => {
     }
   })
 
-  it('creates computers and serves a contract-correct install command by id', async () => {
+  it('creates computers and serves a contract-correct daemon install config by id', async () => {
     const { response, body } = await rpc('computer/create', {
       name: "Boss's laptop",
     })
     expect(response.status).toBe(200)
     expect(body.computerId).toEqual(expect.any(Number))
-    expect(body.installCommand).toBeUndefined()
-    const expected = `./install.sh --server-url 'http://server.tailnet.test:9630' --computer-id '${body.computerId}'`
-    const installed = await rpc('computer/installCommand', { id: body.computerId })
+    expect(body.daemonInstallConfig).toBeUndefined()
+    const installed = await rpc('computer/installConfig', { id: body.computerId })
     expect(installed.response.status).toBe(200)
     expect(installed.body).toEqual({
       computerId: body.computerId,
       serverUrl: 'http://server.tailnet.test:9630',
-      posixCommand: expected,
+      daemonInstallConfig: expect.stringMatching(/^beecodeai_[A-Za-z0-9_-]+$/),
+    })
+    const payload = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
+    expect(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))).toEqual({
+      serverUrl: installed.body.serverUrl,
+      computerId: installed.body.computerId,
     })
     expect((await rpc('computer/list')).body).toMatchObject({
       items: [

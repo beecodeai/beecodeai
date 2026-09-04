@@ -15,7 +15,7 @@ FROM node:24-bookworm-slim AS server-build
 ARG BEECODEAI_BUILD_ID
 WORKDIR /build/server
 COPY server/package.json server/package-lock.json ./
-RUN --mount=type=cache,id=beecodeai-server-npm,target=/root/.npm,sharing=locked npm ci
+RUN --mount=type=cache,id=beecodeai-server-npm,target=/root/.npm,sharing=locked npm ci --ignore-scripts
 COPY server/tsconfig.json ./
 COPY server/src ./src
 COPY server/scripts/build-production.mjs ./scripts/build-production.mjs

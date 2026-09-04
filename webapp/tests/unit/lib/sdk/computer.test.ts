@@ -94,13 +94,12 @@ describe('Computer SDK HTTP contract', () => {
     ['list', {}, { items: [computer] }],
     ['get', { id: 31 }, computer],
     [
-      'installCommand',
+      'installConfig',
       { id: 31 },
       {
         computerId: 31,
         serverUrl: 'http://server.tailnet.test:9630',
-        posixCommand:
-          "./install.sh --server-url 'http://server.tailnet.test:9630' --computer-id '31'",
+        daemonInstallConfig: 'beecodeai_eyJjb21wdXRlcklkIjozMX0',
       },
     ],
     ['rename', { id: 31, name: 'Renamed' }, { ...computer, name: 'Renamed' }],

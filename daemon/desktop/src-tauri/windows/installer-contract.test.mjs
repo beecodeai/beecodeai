@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 const script = await readFile(new URL('./installer-transaction.ps1', import.meta.url), 'utf8')
+const installer = await readFile(new URL('./installer.nsi', import.meta.url), 'utf8')
 
 test('stop phase force-stops the exact installed Desktop process tree', () => {
   assert.match(script, /taskkill\.exe"\s+\/PID/)
@@ -15,4 +16,19 @@ test('installer owns an explicit inbound allow rule for the daemon callback', ()
   assert.match(script, /Set-NetFirewallRule[\s\S]*-Action Allow/)
   assert.match(script, /Get-NetFirewallApplicationFilter[\s\S]*GetFullPath\(\[string\]\$filter\.Program\)/)
   assert.match(script, /Remove-NetFirewallRule[\s\S]*Get-BeeCodeAiFirewallRules/)
+})
+
+test('silent Setup accepts one opaque install config without opening Desktop', () => {
+  assert.match(installer, /StrCpy \$installParameters " \$installParameters"/)
+  assert.match(installer, /GetOptions[^\n]+" --config "/)
+  assert.match(installer, /-Phase configure[^\n]+-DaemonInstallConfig "\$installConfig"/)
+  assert.match(installer, /IfSilent silent_launch interactive_launch/)
+  assert.match(script, /'launch-silent' \{\s+Start-ScheduledTask/)
+})
+
+test('rollback restores the daemon config file together with the installed binaries', () => {
+  assert.match(script, /\.beecodeai-v6\\daemon-config\.json/)
+  assert.match(script, /daemon-config-present\.txt/)
+  assert.match(script, /Copy-Item -LiteralPath \$computerConfigState -Destination \$computerConfig -Force/)
+  assert.match(script, /Remove-Item -LiteralPath \$computerConfig -Force/)
 })

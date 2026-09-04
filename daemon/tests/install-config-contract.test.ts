@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   assertInstallPreflight,
   parseComputerConfig,
+  parseDaemonInstallConfig,
   prepareComputerConfigWrite,
   shouldSyncConfigDirectory,
   writeComputerConfigAtomic,
@@ -28,6 +29,22 @@ describe('dependency-free install config contract', () => {
       parseComputerConfig({ ...identity, serverUrl: 'https://server.example.com/path' }),
     ).toThrow(/HTTP\(S\) origin/)
     expect(() => parseComputerConfig({ ...identity, computerId: 0 })).toThrow(/computerId/)
+  })
+
+  it('decodes the canonical daemon install config string', () => {
+    const payload = Buffer.from(JSON.stringify(identity)).toString('base64url')
+    expect(parseDaemonInstallConfig(`beecodeai_${payload}`)).toEqual(identity)
+  })
+
+  it.each([
+    'other_abc',
+    'beecodeai_',
+    'beecodeai_abc=',
+    'beecodeai_abc+',
+    `beecodeai_${Buffer.from('{bad json').toString('base64url')}`,
+    `beecodeai_${Buffer.from(JSON.stringify({ ...identity, extra: true })).toString('base64url')}`,
+  ])('rejects invalid daemon install config %s', (value) => {
+    expect(() => parseDaemonInstallConfig(value)).toThrow()
   })
 
   it('permits a missing config and an exact private owned identity', async () => {

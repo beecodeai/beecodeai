@@ -3,6 +3,7 @@ import { chmod, chown, lstat, mkdir, open, readFile, rename, unlink } from 'node
 import { dirname, join } from 'node:path'
 
 const FIELD_NAMES = new Set(['computerId', 'serverUrl'])
+export const DAEMON_INSTALL_CONFIG_PREFIX = 'beecodeai_'
 
 function fail(message) {
   throw new Error(message)
@@ -49,6 +50,32 @@ export function parseComputerConfigText(text) {
     fail(`invalid JSON: ${error instanceof Error ? error.message : String(error)}`)
   }
   return parseComputerConfig(value)
+}
+
+export function parseDaemonInstallConfig(text) {
+  if (typeof text !== 'string' || !text.startsWith(DAEMON_INSTALL_CONFIG_PREFIX)) {
+    fail(`install config must start with ${DAEMON_INSTALL_CONFIG_PREFIX}`)
+  }
+  const payload = text.slice(DAEMON_INSTALL_CONFIG_PREFIX.length)
+  if (!payload || !/^[A-Za-z0-9_-]+$/u.test(payload)) {
+    fail('install config payload must be unpadded Base64URL')
+  }
+  let bytes
+  try {
+    bytes = Buffer.from(payload, 'base64url')
+  } catch {
+    fail('install config payload must be unpadded Base64URL')
+  }
+  if (bytes.toString('base64url') !== payload) {
+    fail('install config payload must be canonical unpadded Base64URL')
+  }
+  let json
+  try {
+    json = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    fail('install config payload must contain UTF-8 JSON')
+  }
+  return parseComputerConfigText(json)
 }
 
 export async function assertInstallPreflight({ path, expected, uid, gid }) {

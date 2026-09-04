@@ -71,7 +71,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     (response) => response.url() === `${serverUrl}/api/computer/create`,
   )
   const installResponsePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/computer/installCommand`,
+    (response) => response.url() === `${serverUrl}/api/computer/installConfig`,
   )
   await page.getByRole('button', { name: '创建', exact: true }).click()
   const createResponse = await createResponsePromise
@@ -83,19 +83,25 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   const installed = (await installResponse.json()) as {
     computerId: number
     serverUrl: string
-    posixCommand: string
+    daemonInstallConfig: string
   }
+  const expectedInstallConfig = `beecodeai_${Buffer.from(
+    JSON.stringify({ serverUrl, computerId: created.computerId }),
+  ).toString('base64url')}`
   expect(installed).toEqual({
     computerId: created.computerId,
     serverUrl,
-    posixCommand: `./install.sh --server-url '${serverUrl}' --computer-id '${created.computerId}'`,
+    daemonInstallConfig: expectedInstallConfig,
   })
 
   await expect(page.getByRole('heading', { name: '1. 下载安装包' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '2. Linux / macOS：执行安装命令' })).toBeVisible()
-  await expect(page.getByText(installed.posixCommand, { exact: true })).toBeVisible()
+  await expect(
+    page.getByText(`./install.sh --config ${installed.daemonInstallConfig}`, { exact: true }),
+  ).toBeVisible()
+  await expect(page.getByLabel('安装配置')).toHaveText(installed.daemonInstallConfig)
   await expect(page.getByRole('heading', { name: '4. 等待上线' })).toBeVisible()
-  expect(installed.posixCommand).not.toMatch(/curl|--listen-port|--data-dir/)
+  expect(installed.daemonInstallConfig).not.toMatch(/curl|--listen-port|--data-dir/)
 
   process.stdout.write(
     `ST5_COMPUTER_CREATED ${JSON.stringify({ computerId: created.computerId })}\n`,

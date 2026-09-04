@@ -11,8 +11,8 @@ import {
   type CreateComputerResult,
   CreateComputerResultSchema,
   DeleteComputerResultSchema,
-  type InstallCommandResult,
-  InstallCommandResultSchema,
+  type InstallConfigResult,
+  InstallConfigResultSchema,
 } from '../../schemas/computers-api'
 import type { HttpClient } from '../http-transport'
 
@@ -24,8 +24,8 @@ export class ComputerModule {
   async create(params: { name: string }): Promise<CreateComputerResult> {
     return CreateComputerResultSchema.parse(await this.http.post('computer/create', params))
   }
-  async installCommand(params: { id: number }): Promise<InstallCommandResult> {
-    return InstallCommandResultSchema.parse(await this.http.post('computer/installCommand', params))
+  async installConfig(params: { id: number }): Promise<InstallConfigResult> {
+    return InstallConfigResultSchema.parse(await this.http.post('computer/installConfig', params))
   }
   async list(_params: Record<string, never> = {}): Promise<Computer[]> {
     return z.object({ items: ComputerSchema.array() }).parse(await this.http.post('computer/list'))

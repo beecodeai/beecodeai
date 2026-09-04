@@ -78,12 +78,10 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 正式安装只消费 `dist/daemon/` 下对应平台压缩包，目标机不需要 Node.js、Bun、源码或 `node_modules`。解压后运行：
 
 ```bash
-./install.sh \
-  --server-url 'http://server.tailnet-name.ts.net:9630' \
-  --computer-id '<Server 分配的 computer_id>'
+./install.sh --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-Linux/macOS 安装包安装并重启各自的用户服务；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成直接打开主界面。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
+配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux/macOS 安装包安装并重启各自的用户服务；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成后在主界面粘贴配置码，也可用 `BeeCodeAI-Setup.exe /S --config <配置码>` 自动完成安装和配置。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
 
 Windows Desktop 控制面、native host 和 NSIS 安装器是此 Daemon 的独立子工程，源码位于 [`desktop/`](./desktop/)。它不构成仓库的第四个产品，也不与 Daemon 主工程的 Bun 工具链合并。
 
