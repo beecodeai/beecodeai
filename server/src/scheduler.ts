@@ -1,12 +1,16 @@
 import { and, eq, isNotNull, lte, ne } from 'drizzle-orm'
 import type { CommittedChangePublisher } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
-import { sessions, tasks } from './db/schema.js'
+import { agents, sessions, tasks } from './db/schema.js'
 import { triggerRecurringTask } from './recurring-task.js'
 import { recordTaskEvent } from './task-events.js'
 
 export const AUTO_FOLLOW_UP_PROMPT =
-  '[@{executor}](mention://agent/{executor}) 请回顾任务目标、最近进展和未完成事项，继续推进任务，及时评论汇报进度。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。不要只汇报现状后结束，有阻塞请处理或明确上报。若已无任何 Agent 可执行的事项，只剩 Boss 处理，请说明工作已完成；reviewer 可以在核验后执行关闭自动跟进。'
+  '[@{executorName}](mention://agent/{executorId}) 请回顾任务目标、最近进展和未完成事项，继续推进任务，及时评论汇报进度。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。不要只汇报现状后结束，有阻塞请处理或明确上报。若已无任何 Agent 可执行的事项，只剩 Boss 处理，请说明工作已完成；reviewer 可以在核验后执行关闭自动跟进。'
+
+function markdownLinkText(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]')
+}
 
 export interface SchedulerOptions {
   now?: () => number
@@ -144,12 +148,32 @@ export class Scheduler {
             )
             .limit(1)
           if (!active) return false
+          const [executor] = await tx
+            .select({ name: agents.name })
+            .from(agents)
+            .where(eq(agents.id, task.executorAgentId))
+            .limit(1)
+          const executorName = executor?.name ?? `未知 Agent（ID: ${task.executorAgentId}）`
+          if (!executor) {
+            console.warn(
+              JSON.stringify({
+                level: 'warn',
+                component: 'scheduler',
+                kind: 'auto-follow-up-agent-name-missing',
+                taskId: id,
+                agentId: task.executorAgentId,
+              }),
+            )
+          }
           await recordTaskEvent(
             tx,
             {
               taskId: id,
               type: 'auto_follow_up',
-              content: AUTO_FOLLOW_UP_PROMPT.replaceAll('{executor}', String(task.executorAgentId)),
+              content: AUTO_FOLLOW_UP_PROMPT.replaceAll(
+                '{executorName}',
+                markdownLinkText(executorName),
+              ).replaceAll('{executorId}', String(task.executorAgentId)),
               at: now,
             },
             changes,

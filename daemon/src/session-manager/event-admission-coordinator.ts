@@ -13,7 +13,12 @@ interface FetchRequest extends EnsureSessionRequest {
 
 export interface EventAdmissionCoordinatorOptions {
   persistedCursor(sessionId: number): number
-  fetchPage(request: FetchRequest): Promise<CatchUpPage<TaskEvent> & { agentIds: number[] }>
+  fetchPage(request: FetchRequest): Promise<
+    CatchUpPage<TaskEvent> & {
+      agentIds: number[]
+      agentIdentities?: Array<{ id: number; name: string }>
+    }
+  >
   materializeDeliveryContext?(request: EnsureSessionRequest, events: TaskEvent[]): Promise<void>
   materialize(
     taskId: number,
@@ -26,6 +31,7 @@ export interface EventAdmissionCoordinatorOptions {
   onError?(sessionId: number, error: unknown): void
   onAdmitted?(sessionId: number, events: TaskEvent[]): void
   onAgentIds?(sessionId: number, agentIds: number[]): void
+  onAgentIdentities?(sessionId: number, identities: Array<{ id: number; name: string }>): void
 }
 
 function attachmentRefs(events: TaskEvent[]): string[] {
@@ -107,11 +113,26 @@ export class EventAdmissionCoordinator {
           this.options.onAdmitted?.(request.sessionId, events)
         },
         sleep: this.options.sleep,
-        onPage: (page) =>
+        onPage: (page) => {
           this.options.onAgentIds?.(
             request.sessionId,
-            (page as CatchUpPage<TaskEvent> & { agentIds: number[] }).agentIds,
-          ),
+            (
+              page as CatchUpPage<TaskEvent> & {
+                agentIds: number[]
+                agentIdentities?: Array<{ id: number; name: string }>
+              }
+            ).agentIds,
+          )
+          this.options.onAgentIdentities?.(
+            request.sessionId,
+            (
+              page as CatchUpPage<TaskEvent> & {
+                agentIds: number[]
+                agentIdentities: Array<{ id: number; name: string }>
+              }
+            ).agentIdentities ?? [],
+          )
+        },
         onError: (error) => this.options.onError?.(request.sessionId, error),
       })
       this.lanes.set(request.sessionId, lane)

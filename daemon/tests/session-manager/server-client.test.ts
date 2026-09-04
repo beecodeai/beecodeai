@@ -557,6 +557,7 @@ describe('SessionServerClient task event catch-up', () => {
     const request = vi.fn(async () =>
       json({
         agentIds: [603396],
+        agentIdentities: [{ id: 603396, name: 'example' }],
         items: [{ ...event, futureExtension: true }],
         readThroughEventId: 7,
         hasMore: false,
@@ -571,6 +572,7 @@ describe('SessionServerClient task event catch-up', () => {
 
     await expect(client.catchUpTaskEvents(335153, 5, 100)).resolves.toEqual({
       agentIds: [603396],
+      agentIdentities: [{ id: 603396, name: 'example' }],
       items: [event],
       readThroughEventId: 7,
       hasMore: false,
@@ -601,6 +603,7 @@ describe('SessionServerClient task event catch-up', () => {
     })
     await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toEqual({
       agentIds: [603396],
+      agentIdentities: [],
       items: [
         {
           ...canonical,
@@ -630,6 +633,7 @@ describe('SessionServerClient task event catch-up', () => {
     })
     await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toEqual({
       agentIds: [603396],
+      agentIdentities: [],
       items: [
         {
           ...canonical,

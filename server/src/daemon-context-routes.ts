@@ -11,6 +11,7 @@ import {
 } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import {
+  agents,
   computers,
   credentialFiles,
   credentials,
@@ -20,9 +21,22 @@ import {
   taskEvents,
   tasks,
 } from './db/schema.js'
+import { extractMentions } from './markdown-mentions.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { listAgentMemoryState, renderEffectiveAgentMemory } from './services/agent-memory.js'
 import { taskEventRow } from './task-events.js'
+
+function collectAgentIdsFromChanges(value: unknown, into: Set<number>): void {
+  if (!Array.isArray(value)) return
+  for (const change of value) {
+    if (!change || typeof change !== 'object') continue
+    const row = change as Record<string, unknown>
+    for (const key of ['agentId', 'fromAgentId', 'toAgentId']) {
+      const id = row[key]
+      if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) into.add(id)
+    }
+  }
+}
 
 const catchUp: RpcHandler = async (ctx, raw) => {
   const p = parse(
@@ -38,7 +52,13 @@ const catchUp: RpcHandler = async (ctx, raw) => {
   const taskId = Number(authority.task.id)
   return db.transaction(async (tx) => {
     const [task] = await tx
-      .select({ lastEventId: tasks.lastEventId, agentIds: tasks.agentIds })
+      .select({
+        lastEventId: tasks.lastEventId,
+        agentIds: tasks.agentIds,
+        pausedAgentIds: tasks.pausedAgentIds,
+        executorAgentId: tasks.executorAgentId,
+        reviewerAgentId: tasks.reviewerAgentId,
+      })
       .from(tasks)
       .where(eq(tasks.id, taskId))
     if (!task) throw new RpcError('InternalError', 'Canonical session relationship is broken')
@@ -55,9 +75,44 @@ const catchUp: RpcHandler = async (ctx, raw) => {
       )
       .orderBy(asc(taskEvents.id))
       .limit(p.limit + 1)
+    const items = rows.slice(0, p.limit).map(taskEventRow)
+    const agentIds = new Set<number>([...task.agentIds, ...task.pausedAgentIds])
+    if (task.executorAgentId !== null) agentIds.add(task.executorAgentId)
+    if (task.reviewerAgentId !== null) agentIds.add(task.reviewerAgentId)
+    for (const item of items) {
+      if (item.authorType === 'agent' && typeof item.authorId === 'number')
+        agentIds.add(item.authorId)
+      collectAgentIdsFromChanges(item.changes ?? item.agentChanges, agentIds)
+      if (typeof item.content === 'string') {
+        for (const agentId of extractMentions(item.content).agentIds) agentIds.add(agentId)
+      }
+    }
+    const identities =
+      agentIds.size === 0
+        ? []
+        : await tx
+            .select({ id: agents.id, name: agents.name })
+            .from(agents)
+            .where(inArray(agents.id, [...agentIds]))
+    const foundIds = new Set(identities.map((identity) => identity.id))
+    const missingIds = [...agentIds].filter((agentId) => !foundIds.has(agentId))
+    if (missingIds.length > 0) {
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          component: 'daemon-context',
+          kind: 'task-event-agent-name-missing',
+          taskId,
+          sessionId: p.sessionId,
+          missingCount: missingIds.length,
+          agentIds: missingIds.slice(0, 20),
+        }),
+      )
+    }
     return {
-      items: rows.slice(0, p.limit).map(taskEventRow),
+      items,
       agentIds: task.agentIds,
+      agentIdentities: identities,
       readThroughEventId: watermark,
       hasMore: rows.length > p.limit,
     }

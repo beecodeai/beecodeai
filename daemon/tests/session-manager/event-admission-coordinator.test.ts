@@ -25,6 +25,30 @@ function comment(id: number, content: string): TaskEvent {
 }
 
 describe('EventAdmissionCoordinator', () => {
+  it('forwards canonical Agent identities from each catch-up page', async () => {
+    const queue = new TurnQueue<QueuedTaskEvent>()
+    const onAgentIdentities = vi.fn()
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: () => 0,
+      fetchPage: async (request) => ({
+        agentIds: [603396],
+        agentIdentities: [{ id: 603396, name: 'example' }],
+        items: [],
+        readThroughEventId: request.afterEventId,
+        hasMore: false,
+      }),
+      materialize: async () => [],
+      uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
+      queueForSession: () => queue,
+      onAgentIdentities,
+    })
+
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
+
+    expect(onAgentIdentities).toHaveBeenCalledWith(335153, [{ id: 603396, name: 'example' }])
+  })
+
   it('marks events after the opening watermark as live without changing the catch-up path', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
     const coordinator = new EventAdmissionCoordinator({

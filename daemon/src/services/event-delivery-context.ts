@@ -17,6 +17,7 @@ export interface ReferencedRepoPromptMetadata {
 }
 
 export interface EventDeliveryContext {
+  agentNames?: ReadonlyMap<number, string>
   credentials: ReadonlyMap<number, string>
   referencedRepos: ReadonlyMap<number, string>
   repoCredentials?: ReadonlyMap<number, readonly number[]>

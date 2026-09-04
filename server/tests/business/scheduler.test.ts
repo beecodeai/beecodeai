@@ -137,7 +137,7 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
     {
       type: 'auto_follow_up',
       content:
-        '[@1](mention://agent/1) 请回顾任务目标、最近进展和未完成事项，继续推进任务，及时评论汇报进度。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。不要只汇报现状后结束，有阻塞请处理或明确上报。若已无任何 Agent 可执行的事项，只剩 Boss 处理，请说明工作已完成；reviewer 可以在核验后执行关闭自动跟进。',
+        '[@Agent 1](mention://agent/1) 请回顾任务目标、最近进展和未完成事项，继续推进任务，及时评论汇报进度。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。不要只汇报现状后结束，有阻塞请处理或明确上报。若已无任何 Agent 可执行的事项，只剩 Boss 处理，请说明工作已完成；reviewer 可以在核验后执行关闭自动跟进。',
     },
   ])
   expect(rows[0]?.content).toContain('reviewer 可以在核验后执行关闭自动跟进')
@@ -155,6 +155,22 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
   )
   expect(rows).toHaveLength(2)
   expect(wakes).toEqual([1, 1])
+})
+
+it('escapes the executor name in the auto-follow-up Markdown link', async () => {
+  await task(true)
+  await target.client.query(`UPDATE "agents" SET "name"='Agent [A] \\ test' WHERE "id"=1`)
+  await target.client.query('UPDATE "tasks" SET "autoFollowUpLastActivityAt"=$1 WHERE "id"=1', [
+    now - 101,
+  ])
+
+  await scheduler().tick()
+
+  expect(
+    await target.one(`SELECT "content" FROM "taskEvents" WHERE "type"='auto_follow_up'`),
+  ).toMatchObject({
+    content: expect.stringContaining('[@Agent \\[A\\] \\\\ test](mention://agent/1)'),
+  })
 })
 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {

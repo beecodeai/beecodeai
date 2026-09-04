@@ -673,6 +673,32 @@ describe('central business HTTP API', () => {
     })
   })
 
+  it('records a comment that mentions a missing Agent without changing membership', async () => {
+    await rpc('repo/create', {
+      name: 'Fixture repo missing mention',
+      repoType: 'git',
+      gitUrl: 'git@example/missing-mention.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Missing mention' })).body
+
+    const comment = await rpc('comment/create', {
+      taskId: task.id,
+      content: 'please check [@Missing](mention://agent/999999)',
+    })
+
+    expect(comment.response.status).toBe(200)
+    expect(comment.body).toMatchObject({
+      taskId: task.id,
+      content: 'please check [@Missing](mention://agent/999999)',
+    })
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: [],
+      pausedAgentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+    })
+  })
+
   it('handles pure agent-op submissions as one inline comment event and no-op success', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
