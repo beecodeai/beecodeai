@@ -101,8 +101,6 @@ export interface SessionEntry {
   lastActiveAt: number
   /** reply-reminder 安全阀：已推送过提醒 → 下次 turn 完成时跳过检查（等价 stop_hook_active） */
   replyReminderSent?: boolean
-  /** Pi interrupted turn 等待真实 continuation 的有界延迟提醒。 */
-  delayedReplyReminder?: ReturnType<typeof setTimeout>
   replyReminder?: ReplyReminderState
 }
 

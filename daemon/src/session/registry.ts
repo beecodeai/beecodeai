@@ -9,7 +9,6 @@ import { join } from 'node:path'
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { ScopeCleanupOutcome } from '../resources/interface'
-import { cancelDelayedReplyReminder } from '../services/reply-reminder'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
@@ -1045,7 +1044,6 @@ export class SessionRegistry {
   /** Stops all reader-side activity before closing the only writer and releasing its lease. */
   private releaseMessageResources(entry: SessionEntry): void {
     const errors: unknown[] = []
-    cancelDelayedReplyReminder(entry)
     entry.projector = undefined
     try {
       entry.messageReader?.close()

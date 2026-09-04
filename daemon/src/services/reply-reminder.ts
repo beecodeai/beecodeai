@@ -7,7 +7,6 @@ export interface ReplyReminderState {
   strong: number
   soft: number
 }
-export const PI_INTERRUPTED_REPLY_REMINDER_DELAY_MS = 1_000
 export const STRONG_REMINDER =
   '⚠️ 你有 N 条评论未回复。终端输出的文字别人看不到。请用 beecodeai comment create 按系统提示词「事事有回应」的要求，根据评论内容给出对应的实质回应（不是"收到"）。若评论要求固定回复内容或格式，严格原样回复，不要追加说明。'
 export const SOFT_REMINDER =
@@ -17,40 +16,10 @@ function state(entry: SessionEntry): ReplyReminderState {
   if (!entry.replyReminder) entry.replyReminder = { agentIds: [], strong: 0, soft: 0 }
   return entry.replyReminder
 }
-export function cancelDelayedReplyReminder(entry: SessionEntry): void {
-  if (!entry.delayedReplyReminder) return
-  clearTimeout(entry.delayedReplyReminder)
-  entry.delayedReplyReminder = undefined
-}
-export function schedulePiInterruptedReplyReminder(entry: SessionEntry): void {
-  cancelDelayedReplyReminder(entry)
-  const timer = setTimeout(() => {
-    if (entry.delayedReplyReminder !== timer) return
-    entry.delayedReplyReminder = undefined
-    if (entry.turnQueue.isClosed()) return
-    const reminder = buildReplyReminder(entry)
-    if (!reminder) return
-    entry.replyReminderSent = true
-    try {
-      entry.turnQueue.push({ kind: 'synthetic-prompt', text: reminder, source: 'reply-reminder' })
-    } catch {
-      // turnQueue raced with close; the delayed reminder is no longer deliverable.
-    }
-  }, PI_INTERRUPTED_REPLY_REMINDER_DELAY_MS)
-  timer.unref?.()
-  entry.delayedReplyReminder = timer
-}
 export function updateReplyReminderMembers(entry: SessionEntry, agentIds: number[]): void {
   state(entry).agentIds = [...agentIds]
 }
 export function observeReplyReminderEvents(entry: SessionEntry, events: TaskEvent[]): void {
-  if (
-    events.some(
-      (event) => 'content' in event && typeof event.content === 'string' && event.content.trim(),
-    )
-  ) {
-    cancelDelayedReplyReminder(entry)
-  }
   const current = state(entry)
   for (const event of events) {
     const content =
