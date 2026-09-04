@@ -115,6 +115,35 @@ describe('runtime verification curriculum', () => {
     expect(executeScenario).toHaveBeenCalledTimes(6)
   })
 
+  it('keeps a post-injection cleanup error as failed', async () => {
+    const executeScenario = vi.fn(async ({ name }: { name: string }) => {
+      if (name === 'resume-contract') {
+        throw new RuntimeVerificationScenarioFailure(
+          new Error('reap failed after SIGKILL was delivered'),
+          { evidence: undefined, invariantViolations: [], cleanup: [] },
+        )
+      }
+      return { evidence: { name }, invariantViolations: [], cleanup: [] }
+    })
+
+    const result = await runRuntimeVerificationCurriculum({
+      host: {
+        createCaseWorkspace: (name: string, num: number) => ({
+          taskId: 1,
+          workdir: `/case/${name}`,
+          name,
+          num,
+        }),
+      } as never,
+      createNum: () => 1234,
+      executeScenario,
+    })
+
+    expect(result.scenarios.find((scenario) => scenario.name === 'resume-contract')?.status).toBe(
+      'failed',
+    )
+  })
+
   it('uses a four-digit number for every independent case', async () => {
     const nums: number[] = []
     await runRuntimeVerificationCurriculum({

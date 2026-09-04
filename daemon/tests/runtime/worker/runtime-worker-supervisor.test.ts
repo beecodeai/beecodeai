@@ -348,6 +348,43 @@ describe('RuntimeWorkerSupervisor', () => {
     expect(terminated).toBe(true)
   })
 
+  it('rejects acceptance termination when unexpected-exit reconciliation fails', async () => {
+    const reconciliationError = new Error('durable dead terminal failed')
+    const onUnexpectedExit = vi.fn().mockRejectedValue(reconciliationError)
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      onUnexpectedExit,
+    })
+    await completeStartup(supervisor)
+    await supervisor.activate()
+
+    await expect(supervisor.terminateForAcceptance()).rejects.toBe(reconciliationError)
+
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL')
+    expect(scope.close).toHaveBeenCalledOnce()
+    expect(onUnexpectedExit).toHaveBeenCalledOnce()
+    expect(consoleError).toHaveBeenCalledOnce()
+    consoleError.mockRestore()
+  })
+
+  it('rejects acceptance termination when scope cleanup fails', async () => {
+    const scopeCleanupError = new Error('writer lease cleanup failed')
+    const onUnexpectedExit = vi.fn().mockResolvedValue(undefined)
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const scope = makeScope({ close: vi.fn().mockRejectedValue(scopeCleanupError) })
+    const { child, supervisor } = makeSupervisor(new FakeChild(), scope, { onUnexpectedExit })
+    await completeStartup(supervisor)
+    await supervisor.activate()
+
+    await expect(supervisor.terminateForAcceptance()).rejects.toBe(scopeCleanupError)
+
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL')
+    expect(scope.close).toHaveBeenCalledOnce()
+    expect(onUnexpectedExit).toHaveBeenCalledOnce()
+    expect(consoleError).toHaveBeenCalledOnce()
+    consoleError.mockRestore()
+  })
+
   it('treats a child process error as an exit and cleans the scope', async () => {
     const { child, scope, supervisor } = makeSupervisor()
     const opening = supervisor.start()

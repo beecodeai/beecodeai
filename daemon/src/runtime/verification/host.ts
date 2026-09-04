@@ -13,6 +13,7 @@ import {
   setRuntimeWorkerDaemonBaseUrl,
 } from '../worker/runtime-worker-factory'
 import { runtimeWorkerRegistry } from '../worker/runtime-worker-registry'
+import { RuntimeWorkerFaultInjectionUnavailableError } from '../worker/runtime-worker-supervisor'
 import type { WorkerRuntimeSessionHandle } from '../worker/worker-runtime-session-handle'
 import { startRuntimeVerificationCallbackServer } from './loopback-callback-server'
 import type { RuntimeVerificationProviderConfig } from './provider-config'
@@ -326,31 +327,35 @@ export class RuntimeVerificationHost {
         this.options.unregisterScope(sessionId)
       },
       forceKill: async () => {
-        if (this.activeSessions.get(sessionId) !== worker.workerInstanceId) return
-        try {
-          if (this.options.faultInjector) {
-            await this.options.faultInjector(sessionId, worker.workerInstanceId)
-          } else {
-            // Compatibility for injected test hosts; production always supplies the
-            // acceptance-only Worker fault injector above the resource scope layer.
-            const fallback = scope as RuntimeResourceScope & { fallbackReason?: string }
-            if (fallback.fallbackReason)
-              throw new Error(
-                `Runtime fault injection unavailable: resource scope degraded (${fallback.fallbackReason})`,
-              )
-            await scope.kill()
-            if (!(await scope.waitUntilEmpty(10_000)))
-              throw new Error(`Runtime process scope did not empty for session ${sessionId}`)
-          }
-        } catch (cause) {
-          const detail = cause instanceof Error ? cause.message : String(cause)
+        if (this.activeSessions.get(sessionId) !== worker.workerInstanceId) {
           throw new RuntimeVerificationFaultInjectionUnavailableError(
-            detail.startsWith('Runtime fault injection unavailable')
-              ? detail
-              : `Runtime fault injection unavailable for session ${sessionId}: ${detail}`,
-            { cause },
+            `Runtime fault injection unavailable for session ${sessionId}: Worker ownership changed`,
           )
         }
+        if (this.options.faultInjector) {
+          try {
+            await this.options.faultInjector(sessionId, worker.workerInstanceId)
+          } catch (cause) {
+            if (!(cause instanceof RuntimeWorkerFaultInjectionUnavailableError)) throw cause
+            throw new RuntimeVerificationFaultInjectionUnavailableError(
+              `Runtime fault injection unavailable for session ${sessionId}: ${cause.message}`,
+              { cause },
+            )
+          }
+          return
+        }
+
+        // Compatibility for injected test hosts; production always supplies the
+        // acceptance-only Worker fault injector above the resource scope layer.
+        const fallback = scope as RuntimeResourceScope & { fallbackReason?: string }
+        if (fallback.fallbackReason) {
+          throw new RuntimeVerificationFaultInjectionUnavailableError(
+            `Runtime fault injection unavailable: resource scope degraded (${fallback.fallbackReason})`,
+          )
+        }
+        await scope.kill()
+        if (!(await scope.waitUntilEmpty(10_000)))
+          throw new Error(`Runtime process scope did not empty for session ${sessionId}`)
       },
     }
   }
