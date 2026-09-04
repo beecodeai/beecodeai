@@ -126,6 +126,30 @@ test('uses only closed acceptance errors for unavailable or invalid case results
   }
 })
 
+test('keeps cleanup failure as Runtime failed after an acceptance classification', async () => {
+  for (const scenarioError of [
+    new AcceptanceUnavailableError('fault ownership unavailable'),
+    new AcceptanceInvalidError('registration generation invalid'),
+  ]) {
+    const result = await runtimeSuite.runScenarioCase({
+      scenario: {
+        name: 'kickoff',
+        run: async () => {
+          throw scenarioError
+        },
+      },
+      context: {},
+      prompts: { kickoff: 'prompt' },
+      closeSessions: async () => {
+        throw new Error('worker cleanup deadline exceeded')
+      },
+    })
+    assert.equal(result.result.status, 'failed')
+    assert.match(result.result.error, new RegExp(scenarioError.message))
+    assert.match(result.result.error, /Session cleanup failed: worker cleanup deadline exceeded/)
+  }
+})
+
 test('orders mixed report states without counting infrastructure as Runtime failed', () => {
   assert.equal(runtimeSuite.aggregateStatus(['passed', 'failed']), 'failed')
   assert.equal(runtimeSuite.aggregateStatus(['failed', 'unavailable']), 'unavailable')
@@ -161,6 +185,35 @@ test('writes a setup-only unavailable report without Runtime failed cases', asyn
     })
     assert.deepEqual(result.report.cases, [])
     assert.match(await readFile(result.paths.markdown, 'utf8'), /Setup: \*\*UNAVAILABLE\*\*/)
+  } finally {
+    await rm(reportRoot, { recursive: true, force: true })
+  }
+})
+
+test('writes a generic setup error as failed', async () => {
+  const reportRoot = await mkdtemp(join(tmpdir(), 'runtime-suite-setup-failed-'))
+  try {
+    const result = await runtimeSuite.runRuntimeSuite({
+      client: {
+        runtimeInfo: async () => {
+          throw new Error('Provider API returned HTTP 500')
+        },
+      },
+      computerId: 7,
+      fixtureRepoRoot: '/fixture',
+      runtimeType: 'claude',
+      providerConfig: { env: {} },
+      profile: 'quick',
+      verifierRevision: 'abc123',
+      target: { mode: 'local-source', targetId: 'test' },
+      reportRoot,
+    })
+
+    assert.equal(result.report.status, 'failed')
+    assert.equal(result.report.setup.status, 'failed')
+    assert.match(result.report.setup.error, /Provider API returned HTTP 500/)
+    assert.deepEqual(result.report.cases, [])
+    assert.match(await readFile(result.paths.markdown, 'utf8'), /Setup: \*\*FAILED\*\*/)
   } finally {
     await rm(reportRoot, { recursive: true, force: true })
   }

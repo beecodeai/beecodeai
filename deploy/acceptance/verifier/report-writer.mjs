@@ -17,7 +17,7 @@ function assertReport(report) {
     !report.target.targetId ||
     !['passed', 'failed', 'unavailable', 'invalid'].includes(report.status) ||
     !report.setup ||
-    !['passed', 'unavailable', 'invalid'].includes(report.setup.status) ||
+    !['passed', 'failed', 'unavailable', 'invalid'].includes(report.setup.status) ||
     (report.setup.error !== undefined && typeof report.setup.error !== 'string') ||
     !report.summary ||
     !['passed', 'failed', 'unavailable', 'invalid', 'total'].every(

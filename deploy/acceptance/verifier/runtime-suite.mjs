@@ -114,6 +114,7 @@ export async function runScenarioCase({
 }) {
   let facts
   const failures = []
+  let cleanupFailed = false
   const executionState = {
     promptSubmitted: false,
     runtimeControlEntered: false,
@@ -130,6 +131,7 @@ export async function runScenarioCase({
   try {
     await closeSessions(caseContext)
   } catch (error) {
+    cleanupFailed = true
     failures.push({
       status: 'failed',
       message: `Session cleanup failed: ${safeError(error)}`,
@@ -137,7 +139,9 @@ export async function runScenarioCase({
   }
 
   const endedAt = now()
-  const status = aggregateStatus(failures.map((failure) => failure.status))
+  const status = cleanupFailed
+    ? 'failed'
+    : aggregateStatus(failures.map((failure) => failure.status))
   const evidence = {
     schemaVersion: 2,
     name: scenario.name,
@@ -198,7 +202,7 @@ export async function runRuntimeSuite(options) {
     target = await prepareTarget(options)
   } catch (error) {
     setup = {
-      status: acceptanceStatus(error, 'invalid'),
+      status: acceptanceStatus(error),
       error: safeError(error),
     }
   }
