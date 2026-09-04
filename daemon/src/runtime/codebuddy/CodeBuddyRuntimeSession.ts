@@ -1,209 +1,161 @@
 /**
- * CodeBuddyRuntimeSession — IRuntimeSession 的 CodeBuddy V1 Query API 实现
+ * CodeBuddyRuntimeSession — CodeBuddy continuous Session API adapter.
  *
- * 关键事实：CodeBuddy 的 V1 `query()` 是「单轮」的——CLI 每轮产出一条
- * `result` 消息，SDK 的 createIterator 在首个 `result` 处无条件 break
- * （lib/query.js）。这与 Claude SDK 的 V1 `query()`（跨轮持续产出）不同构。
- * 因此本类基于 TurnOrientedSession：每个 turn 用一次独立的 V1 `query()`，
- * 后续轮通过 `options.resume` 复用同一 session（prompt 传本轮首条文本 →
- * hasPrompt=true → CLI 不重放历史）。忙时到达的输入在当前 query 清理后
- * 立即用同一 session resume；CodeBuddy V1 的 streamInput 可接收但不保证处理竞态末尾的输入。
- *
- * 对比 ClaudeRuntimeSession（单持久 query + prompt=inbox）：
- * - 相同点：忙时输入均作为当前 logical turn 的一部分处理。
- * - 不同点：CodeBuddy 每轮新建 query（新 CLI 进程），故 system/init 每轮
- *   都会产出，需要 dedup；Worker 根进程已在 session cgroup 内，CLI 与工具
- *   后代在创建时自然继承该 scope，无需读取私有 PID 或逐轮 attach。
+ * The V1 query API starts a new CLI for every turn and resumes from the on-disk
+ * transcript. CodeBuddy intentionally filters cancelled/incomplete turns while
+ * rebuilding that history, so a continuation cannot see the user input that was
+ * interrupted. The continuous Session API keeps the same native session and CLI
+ * alive across turns; CodeBuddy then preserves the interrupted input in its live
+ * conversation while still stopping the active tool process.
  */
 
-import type { Message, Options, Query } from '@tencent-ai/agent-sdk'
-import { query as sdkQuery } from '@tencent-ai/agent-sdk'
+import type { Message, Options, Session } from '@tencent-ai/agent-sdk'
+import {
+  unstable_v2_createSession as createSdkSession,
+  unstable_v2_resumeSession as resumeSdkSession,
+} from '@tencent-ai/agent-sdk'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
 import { convertCodeBuddyMessage } from './converter'
 
-/** CodeBuddyRuntimeSession 初始化参数 */
 export interface CodeBuddySessionInit {
-  /** daemon 预生成的 session ID（持久化用） */
   sessionId: number
-  /** 每轮 query 共享的基础 Options（不含 sessionId/resume，由本类按轮填充） */
   baseOptions: Options
-  /**
-   * 复用/恢复的 CodeBuddy 服务端 session ID（持久化到 runtimeSessionId）。
-   * 恢复场景 = runtimeSessionId；新建场景 = sessionId。
-   */
   codebuddySessionId: string
-  /** 首轮模式：resume（恢复已有 session）/ new（新建） */
   initialMode: 'resume' | 'new'
-  /** 仅供测试缩短等待；生产默认必须在 Daemon 5 秒控制超时内收口。 */
-  interruptAckTimeoutMs?: number
+  /** Test-only override for the bounded agent-run readiness wait. */
+  interruptReadyTimeoutMs?: number
 }
-
-type TurnMode = 'new' | 'resume'
 
 export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   readonly sessionId: number
+  readonly codebuddySessionId: string
+  private readonly nativeSession: Session
+  private readonly interruptReadyTimeoutMs: number
+
+  private pendingInputs: string[] = []
+  private activeTurn = 0
+  private interruptedTurn: number | null = null
+  private interruptReady: Promise<void> | null = null
+  private markInterruptReady: (() => void) | null = null
+  private initYielded = false
+
   get runtimeSessionId(): string {
     return this.codebuddySessionId
   }
-  /** CodeBuddy 服务端 session ID，由 Worker startupResult 同步交给 Daemon 持久化。 */
-  codebuddySessionId: string
-  private readonly baseOptions: Options
-  private readonly interruptAckTimeoutMs: number
-
-  private currentMode: TurnMode
-  private resumeId: string
-
-  private activeQuery: Query | null = null
-  private pendingInputs: string[] = []
-  private interruptedQuery: Query | null = null
-  private interruptFallbackTimer: ReturnType<typeof setTimeout> | null = null
-  private activeQueryInterrupted = false
-  private initYielded = false
 
   constructor(init: CodeBuddySessionInit) {
     super()
     this.sessionId = init.sessionId
-    this.baseOptions = init.baseOptions
-    this.interruptAckTimeoutMs = init.interruptAckTimeoutMs ?? 3_000
     this.codebuddySessionId = init.codebuddySessionId
-    this.currentMode = init.initialMode
-    this.resumeId = init.codebuddySessionId
-  }
+    this.interruptReadyTimeoutMs = init.interruptReadyTimeoutMs ?? 8_000
 
-  // ─── 原语 1: launchTurn（起一个新轮）─────────────────────────────
+    const options = { ...init.baseOptions }
+    delete (options as Record<string, unknown>).resume
+    delete (options as Record<string, unknown>).sessionId
+    this.nativeSession =
+      init.initialMode === 'resume'
+        ? resumeSdkSession(init.codebuddySessionId, options)
+        : createSdkSession({ ...options, sessionId: init.codebuddySessionId })
+  }
 
   protected async launchTurn(text: string): Promise<void> {
-    const query = this.createQuery(text)
-    this.activeQuery = query
-    this.activeQueryInterrupted = false
-
-    await query.connect()
-
-    // Worker startup 已完成 resume preflight；每轮沿同一真实 ID resume。
-    const activeId = this.resumeId
-    this.resumeId = activeId
-    this.codebuddySessionId = activeId
-    this.currentMode = 'resume'
-
-    void this.drainQuery(query)
+    const turn = ++this.activeTurn
+    this.interruptedTurn = null
+    this.prepareInterruptBarrier()
+    await this.nativeSession.send(text)
+    void this.drainTurn(turn)
   }
-
-  /** 按当前模式构造一轮 query：首条文本作为 prompt（hasPrompt=true → 不重放历史） */
-  private createQuery(text: string): Query {
-    const options: Options = { ...this.baseOptions }
-    if (this.currentMode === 'resume') {
-      delete (options as Record<string, unknown>).sessionId
-      options.resume = this.resumeId
-    } else {
-      delete (options as Record<string, unknown>).resume
-      options.sessionId = this.codebuddySessionId
-    }
-    return sdkQuery({ prompt: text, options })
-  }
-
-  // ─── 原语 2: steer（忙时输入串行续入当前 logical turn）──────────
 
   protected async steer(text: string): Promise<boolean> {
-    if (!this.activeQuery) return false
+    if (this.activeTurn === 0) return false
     this.pendingInputs.push(text)
     return true
   }
 
-  // ─── 原语 3: doInterrupt ─────────────────────────────────────────
-
   protected async doInterrupt(): Promise<void> {
-    const query = this.activeQuery
-    if (!query || this.interruptedQuery === query) return
-    this.interruptedQuery = query
-    this.activeQueryInterrupted = true
+    const turn = this.activeTurn
+    if (turn === 0 || this.interruptedTurn === turn) return
+    this.interruptedTurn = turn
     this.pendingInputs = []
-    // 先让 SDK/CLI 自己完成取消并更新原生 Session。CodeBuddy 2.143 实测会回复
-    // control ACK，却不结束 iterator；ACK 不能作为业务终态。仅当 3 秒内仍未由
-    // drainQuery 产生 canonical aborted，才关闭 transport 迫使 iterator cleanup，
-    // 从而在 Daemon 5 秒控制期限内收口。正常终态会清掉 timer，不提前切断。
-    this.interruptFallbackTimer = setTimeout(() => {
-      if (this.interruptedQuery !== query) return
-      void (
-        query as unknown as {
-          transport?: { close?: () => void | Promise<void> }
-        }
-      ).transport?.close?.()
-    }, this.interruptAckTimeoutMs)
-    void query.interrupt().catch(() => {
-      // iterator/fallback 仍决定最终收口。
-    })
+
+    // send() only proves that the CLI accepted stdin. CodeBuddy first emits an empty
+    // assistant shell while the agent run is still starting; interrupting at that point
+    // can be rejected and the SDK intentionally swallows the control error. Wait for
+    // actual assistant content or a tool call, while keeping the Worker control request
+    // bounded if the provider never starts producing a response.
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      this.interruptReady,
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, this.interruptReadyTimeoutMs)
+      }),
+    ])
+    if (timeout) clearTimeout(timeout)
+    if (this.activeTurn !== turn || this.interruptedTurn !== turn) return
+    await this.nativeSession.interrupt()
   }
 
   protected override propagateCloseErrors(): boolean {
     return true
   }
 
-  // ─── 原语 4: doClose ────────────────────────────────────────────
-
   protected async doClose(): Promise<void> {
     this.pendingInputs = []
-    if (this.interruptFallbackTimer) clearTimeout(this.interruptFallbackTimer)
-    this.interruptFallbackTimer = null
-    // 真正关闭 active query（return + 私有 cleanup 释放 lock / 关闭 transport）。
-    // 关闭失败必须返回给 Worker /api/worker/close，不能把 session lock 泄漏伪装成成功关闭。
-    await this.closeQuery(this.activeQuery)
+    this.markInterruptReady?.()
+    this.nativeSession.close()
   }
 
-  // ─── 输出消费循环 ───────────────────────────────────────────────
+  private prepareInterruptBarrier(): void {
+    this.markInterruptReady?.()
+    this.interruptReady = new Promise<void>((resolve) => {
+      this.markInterruptReady = resolve
+    })
+  }
 
-  private async drainQuery(query: Query): Promise<void> {
-    // CodeBuddy CLI 在流式输出过程中会增量重发同一 assistant message
-    //（message.id 不变，content 逐步补全）。去重：同一 turn 内同 id 只保留最后一次。
+  private async drainTurn(turn: number): Promise<void> {
     let pendingAssistant: Message | null = null
     let pendingResult: Message | null = null
+    let terminalError: string | null = null
+    const isInterrupted = (): boolean => this.interruptedTurn === turn
+
     const emitNormalized = (message: Message): void => {
-      const sdk = convertCodeBuddyMessage(message)
-      if (sdk) {
-        this.pushOutput({
-          raw: message,
-          normalized: [sdk],
-          rawContentType: 'sdk_message',
-        })
-      } else {
-        this.pushOutput({
-          raw: message,
-          normalized: [],
-          rawContentType: 'durable_event',
-        })
-      }
+      const normalized = convertCodeBuddyMessage(message)
+      this.pushOutput({
+        raw: message,
+        normalized: normalized ? [normalized] : [],
+        rawContentType: normalized ? 'sdk_message' : 'durable_event',
+      })
     }
     const flushPendingAssistant = (): void => {
       if (!pendingAssistant) return
       emitNormalized(pendingAssistant)
       pendingAssistant = null
     }
-    const isInterrupted = (): boolean => this.interruptedQuery === query
     const emitInterrupted = (): void => {
       if (!isInterrupted()) return
-      if (this.interruptFallbackTimer) clearTimeout(this.interruptFallbackTimer)
-      this.interruptFallbackTimer = null
       this.pushOutput({
         raw: { type: 'interrupted' },
         normalized: [toSDKMessage({ type: 'interrupted' })],
         rawContentType: 'sdk_message',
       })
-      this.interruptedQuery = null
-      this.markTurnEnded()
+      this.interruptedTurn = null
+      this.finishTurn(turn)
     }
+
     try {
-      for await (const msg of query) {
-        const m = msg as {
+      for await (const message of this.nativeSession.stream()) {
+        const meta = message as {
           type: string
           subtype?: string
           message?: { id?: string }
         }
+        if (this.isActionableAssistant(message)) this.markInterruptReady?.()
 
-        // system/init 仅首轮产出 normalized，后续轮 raw-only
-        if (m.type === 'system' && m.subtype === 'init') {
+        if (meta.type === 'system' && meta.subtype === 'init') {
           if (this.initYielded) {
             this.pushOutput({
-              raw: msg,
+              raw: message,
               normalized: [],
               rawContentType: 'durable_event',
             })
@@ -212,171 +164,108 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
           this.initYielded = true
         }
 
-        // assistant message 同 turn 去重：中间版本 raw-only，最后完整版 raw+normalized
-        if (m.type === 'assistant') {
-          const msgId = m.message?.id
-          if (msgId) {
-            const pendingId = (
-              pendingAssistant as unknown as {
-                message?: { id?: string }
-              } | null
-            )?.message?.id
-            if (pendingAssistant && pendingId === msgId) {
-              this.pushOutput({
-                raw: pendingAssistant,
-                normalized: [],
-                rawContentType: 'delta_chunk',
-              })
-            } else {
-              flushPendingAssistant()
-            }
-            pendingAssistant = msg
-            continue
+        if (meta.type === 'assistant' && meta.message?.id) {
+          const pendingId = (pendingAssistant as unknown as { message?: { id?: string } } | null)
+            ?.message?.id
+          if (pendingAssistant && pendingId === meta.message.id) {
+            this.pushOutput({
+              raw: pendingAssistant,
+              normalized: [],
+              rawContentType: 'delta_chunk',
+            })
+          } else {
+            flushPendingAssistant()
           }
+          pendingAssistant = message
+          continue
         }
 
         flushPendingAssistant()
-
-        if (m.type === 'result') {
+        if (meta.type === 'result') {
           if (isInterrupted()) {
-            this.pushOutput({
-              raw: msg,
-              normalized: [],
-              rawContentType: 'sdk_message',
-            })
-            continue
+            this.pushOutput({ raw: message, normalized: [], rawContentType: 'sdk_message' })
+          } else {
+            pendingResult = message
           }
-          // Query 在 yield result 后才进入 SDK iterator finally，并在其中释放同一
-          // native session 的锁。先对外发布 result 会让下一轮立刻 resume，与旧锁
-          // 重叠后丢失输入。暂存终态，等 for-await 完整退出（cleanup 已完成）再发布。
-          pendingResult = msg
           continue
         }
-
-        if (m.type === 'error' && isInterrupted()) {
-          this.pushOutput({
-            raw: msg,
-            normalized: [],
-            rawContentType: 'sdk_message',
-          })
+        if (meta.type === 'error' && isInterrupted()) {
+          this.pushOutput({ raw: message, normalized: [], rawContentType: 'sdk_message' })
           continue
         }
+        emitNormalized(message)
+        if (meta.type === 'error') {
+          terminalError = String(
+            (message as unknown as { error?: unknown }).error ?? 'Unknown error',
+          )
+        }
+      }
 
-        const sdk = convertCodeBuddyMessage(msg)
-        if (sdk) {
-          this.pushOutput({
-            raw: msg,
-            normalized: [sdk],
-            rawContentType: 'sdk_message',
-          })
-        } else {
-          // converter 返回 null（task_started/progress/未知消息类型）→ raw-only 保留
-          this.pushOutput({
-            raw: msg,
-            normalized: [],
-            rawContentType: 'durable_event',
-          })
-        }
-      }
-      flushPendingAssistant()
-      if (pendingResult) {
-        const nextInput = this.pendingInputs.shift()
-        if (nextInput !== undefined && !isInterrupted()) {
-          this.pushOutput({
-            raw: pendingResult,
-            normalized: [],
-            rawContentType: 'durable_event',
-          })
-          await this.launchTurn(nextInput)
-          return
-        }
-        if (isInterrupted()) {
-          this.pushOutput({
-            raw: pendingResult,
-            normalized: [],
-            rawContentType: 'sdk_message',
-          })
-          emitInterrupted()
-        } else {
-          emitNormalized(pendingResult)
-          this.markTurnEnded()
-        }
-      } else {
-        emitInterrupted()
-      }
-    } catch (err) {
       flushPendingAssistant()
       if (isInterrupted()) {
-        // 用户 interrupt 触发 CLI 产出 error result（SDK 抛 ExecutionError，不 yield 该 result）
-        // → 原始异常仅作诊断，随后产出 interrupted 并回到可用状态，而非把 session 打死。
-        this.pushOutput({
-          raw: err,
-          normalized: [],
-          rawContentType: 'error',
-        })
         emitInterrupted()
-      } else {
-        const errMsg = err instanceof Error ? err.message : String(err)
-        this.pushOutput({
-          raw: { status: 'error', text: errMsg },
-          normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
-          rawContentType: 'error',
-        })
-        this.markDead(errMsg)
+        return
       }
-    } finally {
-      if (this.activeQuery === query) this.activeQuery = null
+
+      if (terminalError) {
+        this.activeTurn = 0
+        this.markDead(terminalError)
+        return
+      }
+
+      if (!pendingResult) {
+        throw new Error('CodeBuddy turn ended without a result')
+      }
+      const nextInput = this.pendingInputs.shift()
+      if (nextInput !== undefined) {
+        this.pushOutput({
+          raw: pendingResult,
+          normalized: [],
+          rawContentType: 'durable_event',
+        })
+        this.prepareInterruptBarrier()
+        await this.nativeSession.send(nextInput)
+        void this.drainTurn(turn)
+        return
+      }
+
+      emitNormalized(pendingResult)
+      this.finishTurn(turn)
+    } catch (error) {
+      flushPendingAssistant()
+      if (isInterrupted()) {
+        this.pushOutput({ raw: error, normalized: [], rawContentType: 'error' })
+        emitInterrupted()
+        return
+      }
+      const message = error instanceof Error ? error.message : String(error)
+      this.pushOutput({
+        raw: { status: 'error', text: message },
+        normalized: [toSDKMessage({ type: 'result', status: 'error', text: message })],
+        rawContentType: 'error',
+      })
+      this.activeTurn = 0
+      this.markDead(message)
     }
   }
 
-  // ─── 辅助 ───────────────────────────────────────────────────────
+  private finishTurn(turn: number): void {
+    if (this.activeTurn === turn) this.activeTurn = 0
+    this.interruptReady = null
+    this.markInterruptReady = null
+    this.markTurnEnded()
+  }
 
-  /**
-   * 真正关闭一个 CodeBuddy V1 Query / CLI 子进程。
-   *
-   * 关键事实（来自 `@tencent-ai/agent-sdk/lib/query.js`）：
-   * - `query.return()` 仅调用 `interrupt()`，**不会** close transport / 释放 session lock。
-   * - 真正释放 lock + 关闭 transport 的私有 `cleanup()` 只会在 `createIterator()` 的
-   *   `finally` 中触发。**若迭代未自然走到 finally**（resume 失败 fallback、attach
-   *   失败、PID 缺失、session.close 或迭代异常），`query.return()` 不足以
-   *   释放资源 → CLI 子进程与 session lock 泄漏。
-   *
-   * 因此这里：先 `return()`（best-effort 优雅中断），再调用私有 `cleanup()`（释放
-   * lock + 关闭 transport）；SDK 无 cleanup 时退化为直接 `transport.close()`。
-   */
-  private async closeQuery(query: Query | null): Promise<void> {
-    if (!query) return
-    const q = query as unknown as {
-      return?: () => Promise<unknown>
-      cleanup?: () => void | Promise<void>
-      transport?: { close?: () => void | Promise<void> }
+  private isActionableAssistant(message: Message): boolean {
+    const meta = message as unknown as {
+      type?: string
+      message?: { content?: Array<{ type?: string; text?: unknown }> }
     }
-    const errors: unknown[] = []
-    // 1) 优雅中断
-    if (!this.activeQueryInterrupted) {
-      try {
-        await q.return?.()
-      } catch (error) {
-        errors.push(error)
-      }
-    }
-    // 2) 真正释放资源：优先私有 cleanup()（同时释放 session lock + 关闭 transport）
-    try {
-      if (typeof q.cleanup === 'function') {
-        await q.cleanup()
-      } else {
-        await q.transport?.close?.()
-      }
-    } catch (error) {
-      errors.push(error)
-      // 兜底：cleanup 抛错时仍尝试直接关闭 transport
-      try {
-        await q.transport?.close?.()
-      } catch (transportError) {
-        errors.push(transportError)
-      }
-    }
-    if (errors.length === 1) throw errors[0]
-    if (errors.length > 1) throw new AggregateError(errors, 'CodeBuddy Query cleanup failed')
+    if (meta.type !== 'assistant' || !Array.isArray(meta.message?.content)) return false
+    return meta.message.content.some(
+      (block) =>
+        block.type === 'tool_use' ||
+        (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0),
+    )
   }
 }
