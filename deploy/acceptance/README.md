@@ -133,7 +133,7 @@ Runtime inventory 持续无法读取、精确故障 ownership 不可用、Daemon
 验收框架问题分别记为 `unavailable` 或 `invalid`，不计入 Runtime failed，但整份报告不可作为正式
 full 结论。
 
-`computer/runtimeInfo` 在 Server 侧使用独立 15 秒读预算；Verifier 只对该请求的
+Server→Daemon 单次请求共享 30 秒默认预算；Verifier 只对 `computer/runtimeInfo` 的
 `OutcomeUnknown` 在 45 秒内重读。Daemon crash 场景只在成功终止已记录旧 instance 后，对结构化
 `endpoint_identity_mismatch` 等待现有注册自愈；其他 `InvalidDaemonResponse` 立即失败。
 

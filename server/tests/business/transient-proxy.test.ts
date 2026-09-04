@@ -19,7 +19,10 @@ let base: string
 let daemonBase: string
 const calls: Array<{ path: string; body: unknown; requestId?: string }> = []
 const INSTANCE_ID = '11111111-1111-4111-8111-111111111111'
-let daemonHandler: (path: string, body: unknown) => { status?: number; body: unknown }
+let daemonHandler: (
+  path: string,
+  body: unknown,
+) => { status?: number; body: unknown } | Promise<{ status?: number; body: unknown }>
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'transient-proxy-'))
@@ -168,7 +171,7 @@ beforeEach(async () => {
       body,
       requestId: req.headers['x-request-id'] as string,
     })
-    const result = daemonHandler(req.url ?? '', body)
+    const result = await daemonHandler(req.url ?? '', body)
     res.writeHead(result.status ?? 200, { 'content-type': 'application/json' })
     res.end(JSON.stringify(result.body))
   })
@@ -468,15 +471,12 @@ it('maps a Session status Daemon timeout without retrying', async () => {
   expect(calls).toHaveLength(1)
 })
 
-it('gives runtimeInfo its dedicated slow-read budget', async () => {
-  daemonHandler = () => {
-    const until = Date.now() + 600
-    while (Date.now() < until) {}
-    return { body: { items: [] } }
-  }
+it('uses the shared Daemon timeout for runtimeInfo without a route override', async () => {
+  daemonHandler = () =>
+    new Promise((resolve) => setTimeout(() => resolve({ body: { items: [] } }), 600))
   const result = await rpc('computer/runtimeInfo', { computerId: 1 })
-  expect(result.response.status).toBe(200)
-  expect(result.body).toEqual({ items: [] })
+  expect(result.response.status).toBe(504)
+  expect(result.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(1)
 })
 

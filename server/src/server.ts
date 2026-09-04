@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { buildApp } from './app-builder.js'
 import { buildId } from './build-id.js'
+import { DEFAULT_DAEMON_TIMEOUT_MS } from './daemon-client.js'
 import { openDatabase, type ServerDatabase } from './db/database.js'
 import { createServerDependencies, type ServerDependencies } from './dependencies.js'
 import { toNodeHandler } from './http-bridge.js'
@@ -58,7 +59,8 @@ export class BeeCodeAIServer {
         return attachmentDir ? { attachmentDir } : {}
       })(),
       daemonTimeoutMs:
-        this.config.daemonTimeoutMs ?? integerEnv('BEECODEAI_SERVER_DAEMON_TIMEOUT_MS', 5000),
+        this.config.daemonTimeoutMs ??
+        integerEnv('BEECODEAI_SERVER_DAEMON_TIMEOUT_MS', DEFAULT_DAEMON_TIMEOUT_MS),
       schedulerIntervalMs:
         this.config.schedulerIntervalMs ??
         integerEnv('BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS', 30000),

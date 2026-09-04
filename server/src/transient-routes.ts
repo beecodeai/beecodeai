@@ -34,7 +34,6 @@ import {
 } from './transient-schemas.js'
 
 type Target = { endpoint: string; computerId: number; instanceId?: string }
-const RUNTIME_INFO_TIMEOUT_MS = 15_000
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
   if (!row.daemonEndpoint)
@@ -173,7 +172,6 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     'runtime/runtimeInfo',
     {},
     runtimeInfoResponse,
-    RUNTIME_INFO_TIMEOUT_MS,
   )
 }
 const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
