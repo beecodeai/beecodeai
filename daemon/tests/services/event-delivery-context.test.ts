@@ -7,6 +7,18 @@ import { buildFirstPrompt } from '../../src/services/event-first-prompt'
 import { formatBatch } from '../../src/services/event-formatter'
 
 describe('event delivery context', () => {
+  it('describes an empty referenced repository without inventing a readable path', () => {
+    const prompt = formatReferencedRepoContext({
+      repo: { id: 29, gitUrl: null, branch: null, description: 'Temporary workspace' },
+      instructions: '此代码库没有可物化的代码来源，仅作为任务背景参考。',
+    })
+
+    expect(prompt).not.toContain('<path>')
+    expect(prompt).toContain('<description><![CDATA[Temporary workspace]]></description>')
+    expect(prompt).toContain('没有可物化的代码来源')
+    expect(prompt).not.toContain('使用 Read 工具')
+  })
+
   it('renders public credential metadata with its session materialization paths', () => {
     const prompt = formatCredentialContext({
       credential: {

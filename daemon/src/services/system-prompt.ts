@@ -41,24 +41,27 @@ export function buildRepoContext(repo: AgentContext['repo'], preparationWarning?
   const preparationWarningLine = preparationWarning ? `- **准备状态**: ${preparationWarning}` : ''
   if (repo.repoType === 'local_path') {
     return `- **Repo ID**: ${repo.id}
-- **Repo 类型**: 固定路径
-- **工作目录**: ${repo.localPath || '(未配置)'}
+- **代码来源**: 本地路径
+- **本地路径**: ${repo.localPath || '(未配置)'}
+- **工作方式**: Runtime 从当前 Task/Agent 工作目录启动；需要操作上述代码时，请自行切换到该路径。该路径不由 BeeCodeAI 创建或清理。
 ${repoDescLine}
 ${preparationWarningLine}`
   }
-  if (repo.repoType === 'test') {
+  if (repo.repoType === 'empty' || repo.repoType === 'systemTest') {
     return `- **Repo ID**: ${repo.id}
-- **Repo 类型**: 系统自检
-- **工作目录**: 自检空工作目录（自动创建，跳过 clone/init）
+- **代码来源**: 无（临时目录）
+- **工作方式**: 当前 Task/Agent 工作目录是临时工作区，没有自动克隆的代码库；请直接在当前目录工作。
 ${repoDescLine}
 ${preparationWarningLine}`
   }
   const subdirLine = repo.subdirectory
-    ? `- **工作子目录**: ${repo.subdirectory}\n- **主工作目录已自动设为**: 仓库根目录下的 \`${repo.subdirectory}/\` 子目录\n`
+    ? `- **建议工作子目录**: ${repo.subdirectory}\n- **进入方式**: 如本次任务涉及该子目录，请自行进入。\n`
     : ''
   return `- **Repo ID**: ${repo.id}
+- **代码来源**: Git 仓库
 - **Git URL**: ${repo.gitUrl || '(未配置)'}
 - **默认分支**: ${repo.branch}
+- **工作方式**: 代码已准备在当前 Task/Agent 工作目录，Runtime 从仓库根目录启动。
 ${repoDescLine}
 ${subdirLine}${preparationWarningLine ? `${preparationWarningLine}\n` : ''}`
 }

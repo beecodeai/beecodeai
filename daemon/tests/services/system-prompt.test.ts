@@ -64,7 +64,7 @@ describe('buildSystemPrompt', () => {
     expect(result).toContain('- **准备状态**: 代码库准备失败，当前目录可能不是最新内容。')
   })
 
-  it('keeps repo-specific context for local and test repositories', () => {
+  it('keeps local path as an instruction while Runtime starts from the Task/Agent workdir', () => {
     const localResult = buildSystemPrompt({
       ...baseContext,
       repo: {
@@ -74,20 +74,42 @@ describe('buildSystemPrompt', () => {
         localPath: '/work/repo',
       },
     })
-    expect(localResult).toContain('固定路径')
-    expect(localResult).toContain('/work/repo')
+    expect(localResult).toContain('代码来源**: 本地路径')
+    expect(localResult).toContain('本地路径**: /work/repo')
+    expect(localResult).toContain('Runtime 从当前 Task/Agent 工作目录启动')
+    expect(localResult).toContain('请自行切换到该路径')
+    expect(localResult).not.toContain('工作目录**: /work/repo')
     expect(localResult).not.toContain('git@github.com:user/myrepo.git')
+  })
 
-    const testResult = buildSystemPrompt({
+  it('renders empty and systemTest repositories identically without exposing self-test details', () => {
+    const emptyResult = buildSystemPrompt({
+      ...baseContext,
+      repo: { ...baseContext.repo, repoType: 'empty', gitUrl: null },
+    })
+    const systemTestResult = buildSystemPrompt({
       ...baseContext,
       repo: {
         ...baseContext.repo,
-        repoType: 'test',
+        repoType: 'systemTest',
         gitUrl: null,
       },
     })
-    expect(testResult).toContain('系统自检')
-    expect(testResult).toContain('跳过 clone/init')
+    expect(systemTestResult).toBe(emptyResult)
+    expect(systemTestResult).toContain('代码来源**: 无（临时目录）')
+    expect(systemTestResult).toContain('请直接在当前目录工作')
+    expect(systemTestResult).not.toContain('系统自检')
+  })
+
+  it('keeps Git URL and branch while subdirectory is only an instruction', () => {
+    const result = buildRepoContext({ ...baseContext.repo, subdirectory: 'daemon/' })
+    expect(result).toContain('代码来源**: Git 仓库')
+    expect(result).toContain('Git URL**: git@github.com:user/myrepo.git')
+    expect(result).toContain('默认分支**: main')
+    expect(result).toContain('建议工作子目录**: daemon/')
+    expect(result).toContain('Runtime 从仓库根目录启动')
+    expect(result).toContain('请自行进入')
+    expect(result).not.toContain('主工作目录已自动设为')
   })
 
   it('describes proposal collaboration inside the five-stage workflow', () => {

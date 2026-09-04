@@ -29,15 +29,7 @@ import {
   taskUploadsDir,
   taskWorkdir,
 } from '../services/task-paths'
-import {
-  cloneRepo,
-  expandTilde,
-  prepareLocalPath,
-  prepareWorkdir,
-  prepareWorkdirForAgent,
-  resolveExistingSubdir,
-  resolveSubdir,
-} from '../services/workdir'
+import { cloneRepo, prepareWorkdir, prepareWorkdirForAgent } from '../services/workdir'
 import type { SessionRegistry } from '../session/registry'
 import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { SessionAttachmentMaterializer } from './attachment-materializer'
@@ -79,27 +71,17 @@ function configuredClient(options: SessionCompositionOptions): SessionServerClie
   return new SessionServerClient({ serverUrl: config.serverUrl, computerId: config.computerId })
 }
 
-function assertWithin(root: string, target: string): void {
-  if (target !== root && !target.startsWith(`${root}/`))
-    throw new Error(`Execution workdir escapes managed root: ${target}`)
-}
-
-function resolveCleanupWorkdirBinding(
-  context: Awaited<ReturnType<SessionServerClient['getExecutionContext']>>,
-): { referencePath: string; managedRoot?: string } {
-  if (context.repo.repoType === 'local_path') {
-    if (!context.repo.localPath) throw new Error('Local repository path is unavailable')
-    const root = realpathSync(context.repo.localPath)
-    const referencePath = realpathSync(resolveSubdir(root, context.repo.subdirectory))
-    return { referencePath }
-  }
-  const textualRoot = taskWorkdir(context.task.id, context.agent.id)
+function resolveManagedWorkdirBinding(
+  taskId: number,
+  agentId: number,
+): {
+  referencePath: string
+  managedRoot?: string
+} {
+  const textualRoot = taskWorkdir(taskId, agentId)
   if (!existsSync(textualRoot)) return { referencePath: textualRoot, managedRoot: textualRoot }
   const managedRoot = realpathSync(textualRoot)
-  const candidate = resolveSubdir(managedRoot, context.repo.subdirectory)
-  const referencePath = realpathSync(candidate)
-  assertWithin(managedRoot, referencePath)
-  return { referencePath, managedRoot }
+  return { referencePath: managedRoot, managedRoot }
 }
 
 export async function prepareExecutionWorkdir(
@@ -107,22 +89,10 @@ export async function prepareExecutionWorkdir(
   prepareManagedRoot: typeof prepareWorkdir = prepareWorkdir,
   prepareRepository: typeof prepareWorkdirForAgent = prepareWorkdirForAgent,
 ): Promise<{ path: string; warning?: string }> {
-  if (context.repo.repoType === 'local_path') {
-    if (context.repo.localPath) {
-      const prepared = prepareLocalPath(context.repo.localPath)
-      if (!prepared.error)
-        return { path: resolveExistingSubdir(prepared.workdir, context.repo.subdirectory).cwd }
-    }
-    const fallback = await prepareManagedRoot(context.agent.id, context.task.id)
-    return {
-      path: fallback,
-      warning: '代码库本次没有准备好，当前工作目录可能是已有旧内容或空白目录。',
-    }
-  }
   const expectedRoot = taskWorkdir(context.task.id, context.agent.id)
   const preparedRoot = await prepareManagedRoot(context.agent.id, context.task.id)
   if (preparedRoot !== expectedRoot) throw new Error('Managed workdir root mismatch')
-  if (context.repo.repoType === 'systemTest') return { path: preparedRoot }
+  if (context.repo.repoType !== 'git') return { path: preparedRoot }
   if (!context.repo.gitUrl || !context.repo.branch)
     return {
       path: preparedRoot,
@@ -147,9 +117,7 @@ export async function prepareExecutionWorkdir(
       warning: '代码库本次没有准备好，当前工作目录可能是已有旧内容或空白目录。',
     }
   }
-  const managedRoot = realpathSync(preparedRoot)
-  const resolved = resolveExistingSubdir(managedRoot, context.repo.subdirectory)
-  return { path: resolved.cwd, warning: resolved.warning ?? undefined }
+  return { path: preparedRoot }
 }
 
 function resumableRuntimeId(options: SessionCompositionOptions, sessionId: number) {
@@ -174,12 +142,13 @@ function formatRepoNode(repo: ReferencedRepo, path: string): string {
 async function materializeReferencedRepoNode(context: ExecutionContext, repo: ReferencedRepo) {
   if (repo.repoType === 'local_path') {
     if (!repo.localPath) throw new ResourceMaterializationError('invalid_config', false)
-    if (!existsSync(expandTilde(repo.localPath)))
-      throw new ResourceMaterializationError('not_found', false)
-    const prepared = prepareLocalPath(repo.localPath)
-    if (prepared.error) throw new ResourceMaterializationError('invalid_config', false)
-    return formatRepoNode(repo, prepared.workdir)
+    return formatRepoNode(repo, repo.localPath)
   }
+  if (repo.repoType === 'empty' || repo.repoType === 'systemTest')
+    return formatReferencedRepoContext({
+      repo: { id: repo.id, gitUrl: null, branch: null, description: repo.description },
+      instructions: '此代码库没有可物化的代码来源，仅作为任务背景参考。',
+    })
   if (repo.repoType !== 'git' || !repo.gitUrl || !repo.branch)
     throw new ResourceMaterializationError('invalid_config', false)
   const target = taskReferencedRepoDir(context.task.id, repo.id)
@@ -545,16 +514,14 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     operationDeadlineMs: options.operationDeadlineMs,
     messageStoreBusyTimeoutMs: options.messageStoreBusyTimeoutMs,
     resolveWorkdir: async (sessionId, activeRelationship) => {
-      const context = await configuredClient(options).getExecutionContext(
-        activeRelationship ?? { sessionId: sessionId },
-      )
+      const binding = await configuredClient(options).getSessionBinding(sessionId)
       if (
         activeRelationship &&
-        (context.session.taskId !== activeRelationship.taskId ||
-          context.session.agentId !== activeRelationship.agentId)
+        (binding.taskId !== activeRelationship.taskId ||
+          binding.agentId !== activeRelationship.agentId)
       )
-        throw new Error(`execution context relationship mismatch for session ${sessionId}`)
-      return resolveCleanupWorkdirBinding(context).referencePath
+        throw new Error(`Session binding relationship mismatch for session ${sessionId}`)
+      return resolveManagedWorkdirBinding(binding.taskId, binding.agentId).referencePath
     },
     resolveGitStatus: async (sessionId, activeRelationship) => {
       const context = await configuredClient(options).getExecutionContext(
@@ -566,7 +533,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           context.session.agentId !== activeRelationship.agentId)
       )
         throw new Error(`execution context relationship mismatch for session ${sessionId}`)
-      const binding = resolveCleanupWorkdirBinding(context)
+      const binding = resolveManagedWorkdirBinding(context.task.id, context.agent.id)
       if (!binding.managedRoot)
         throw new Error('Git status is only available for Daemon-managed workdirs')
       const rel = relative(resolve(binding.managedRoot), resolve(binding.referencePath))

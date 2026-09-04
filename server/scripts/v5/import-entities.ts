@@ -133,7 +133,9 @@ function buildRepos(ctx: ImportContext, rows: ImportRows, stubRepos: string[]): 
     .prepare('SELECT * FROM repos ORDER BY created_at,id')
     .iterate() as Iterable<SourceRow>) {
     const id = stringValue(row.id)
-    const repoType = mapRepoType(stringValue(row.repo_type))
+    const mappedRepoType = mapRepoType(stringValue(row.repo_type))
+    const gitUrl = nullableString(row.git_url)
+    const repoType = mappedRepoType === 'git' && !gitUrl?.trim() ? 'empty' : mappedRepoType
     const credentialIds = rewriteIdArray(
       stringValue(row.credential_ids ?? '[]'),
       ctx.maps.credentials,
@@ -144,15 +146,17 @@ function buildRepos(ctx: ImportContext, rows: ImportRows, stubRepos: string[]): 
       name: ctx.names.repos.get(id) as string,
       repoType,
       computerId: repoType === 'local_path' ? ctx.computerId : null,
-      gitUrl: nullableString(row.git_url),
+      gitUrl: repoType === 'empty' ? null : gitUrl,
       branch: nullableString(row.branch),
-      localPath: nullableString(row.local_path),
+      localPath: repoType === 'local_path' ? nullableString(row.local_path) : null,
       description: nullableString(row.description),
-      subdirectory: nullableString(row.subdirectory),
-      allowInitScript: numberValue(row.allow_init_script ?? 0) !== 0,
-      initSh: nullableString(row.init_sh),
+      subdirectory: repoType === 'git' ? nullableString(row.subdirectory) : null,
+      allowInitScript: repoType === 'git' ? numberValue(row.allow_init_script ?? 0) !== 0 : false,
+      initSh: repoType === 'git' ? nullableString(row.init_sh) : null,
       workdirCacheJson:
-        row.workdir_cache_json === null || row.workdir_cache_json === undefined
+        repoType !== 'git' ||
+        row.workdir_cache_json === null ||
+        row.workdir_cache_json === undefined
           ? null
           : validatedJsonText(row.workdir_cache_json),
       credentialIds: parseJson<number[]>(credentialIds.json),
@@ -169,7 +173,7 @@ function buildRepos(ctx: ImportContext, rows: ImportRows, stubRepos: string[]): 
     rows.repos.push({
       id: ctx.maps.repos.get(repoId),
       name: ctx.names.repos.get(repoId) as string,
-      repoType: 'git',
+      repoType: 'empty',
       computerId: null,
       gitUrl: null,
       branch: null,

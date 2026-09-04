@@ -28,7 +28,7 @@ test('two Computers preserve Agent and localPath ownership without Daemon routin
   await page.goto('/repos')
   await expect(page.getByRole('heading', { name: '代码库' })).toBeVisible()
   await page.getByRole('button', { name: '创建代码库' }).click()
-  await page.getByRole('button', { name: '固定路径' }).click()
+  await page.getByRole('button', { name: '本地路径' }).click()
   await page.getByRole('button', { name: '选择 Computer' }).click()
   await page.getByRole('button', { name: 'Beta Offline' }).click()
   await page.getByPlaceholder('例如：官方网站').fill('Local Repo')

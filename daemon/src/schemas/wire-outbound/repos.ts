@@ -15,9 +15,9 @@ export const RepoRowSchema = z.object({
   gitUrl: z.string().nullable(),
   branch: z.string(),
   description: z.string().nullable(),
-  /** 工作子目录（相对路径），用于 Monorepo 支持；null 表示使用仓库根目录 */
+  /** 建议 Agent 关注的工作子目录；不改变 Runtime cwd */
   subdirectory: z.string().nullable(),
-  /** 固定本地路径（仅 repoType='local_path' 时使用） */
+  /** 提示 Agent 自行进入的本地路径（仅 repoType='local_path' 时使用） */
   localPath: z.string().nullable(),
   /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
   allowInitScript: z.boolean(),

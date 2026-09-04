@@ -34,4 +34,36 @@ describe('V5 entity import', () => {
 
     expect(rows.repos[0]?.workdirCacheJson).toBe(raw)
   })
+
+  it('imports a Git Repo without a URL as an empty temporary workspace', () => {
+    source = new Database(':memory:')
+    source.exec(V5_SCHEMA)
+    source
+      .prepare(
+        `INSERT INTO repos(
+          id,repo_type,git_url,branch,description,created_at,updated_at,subdirectory,
+          local_path,allow_init_script,credential_ids,init_sh,workdir_cache_json
+        ) VALUES ('repo','git',NULL,'main','',1,1,'daemon','stale-path',1,'[]','echo init','{}')`,
+      )
+      .run()
+
+    const { context, stubRepos } = createImportContext({
+      source,
+      computerId: 1,
+      now: 1,
+      computerName: 'Computer',
+    })
+    const rows = emptyRows()
+    buildEntityRows(context, rows, { computerName: 'Computer', stubRepos })
+
+    expect(rows.repos[0]).toMatchObject({
+      repoType: 'empty',
+      gitUrl: null,
+      localPath: null,
+      subdirectory: null,
+      allowInitScript: false,
+      initSh: null,
+      workdirCacheJson: null,
+    })
+  })
 })

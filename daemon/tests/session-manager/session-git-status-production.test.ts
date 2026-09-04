@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { execFile } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -80,7 +80,7 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
       branch: repoType === 'git' ? 'main' : null,
       localPath: repoType === 'local_path' ? join(root, 'external') : null,
       description: null,
-      subdirectory: 'src',
+      subdirectory: repoType === 'git' ? 'src' : null,
       allowInitScript: false,
       initSh: null,
       workdirCacheJson: null,
@@ -147,7 +147,7 @@ async function post(port: number) {
 }
 
 describe('production daemon Session gitStatus', () => {
-  it('reads a real managed Git subdirectory and sends the full active relationship', async () => {
+  it('reads Git status from the managed repository root and sends the full active relationship', async () => {
     const root = await mkdtemp(join(tmpdir(), 'session-git-production-'))
     dirs.push(root)
     const repo = join(root, 'tasks/1013/workdirs/603396')
@@ -166,7 +166,7 @@ describe('production daemon Session gitStatus', () => {
     expect(requests).toEqual([{ sessionId: 335153, taskId: 1013, agentId: 603396 }])
   })
 
-  it('rejects localPath without executing Git in the external directory', async () => {
+  it('reports the managed temporary workdir instead of executing Git in localPath', async () => {
     const root = await mkdtemp(join(tmpdir(), 'session-git-local-'))
     dirs.push(root)
     const external = join(root, 'external')
@@ -174,10 +174,8 @@ describe('production daemon Session gitStatus', () => {
     await exec('git', ['init'], { cwd: external })
     await writeFile(join(external, 'src', 'canary'), 'keep')
     const { port } = await start(root, context(root, 'local_path'))
-    await expect(post(port)).resolves.toMatchObject({
-      status: 500,
-      body: { code: 'InternalError' },
-    })
+    await expect(post(port)).resolves.toMatchObject({ status: 200, body: { status: 'not_git' } })
+    await expect(readFile(join(external, 'src', 'canary'), 'utf8')).resolves.toBe('keep')
   })
 
   it('maps execution-context timeout to OutcomeUnknown', async () => {

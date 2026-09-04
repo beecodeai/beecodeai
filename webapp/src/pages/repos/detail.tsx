@@ -117,6 +117,7 @@ export function RepoDetail() {
   }
 
   const isLocalPath = repo.repoType === 'local_path'
+  const isGit = repo.repoType === 'git'
 
   function handleSave() {
     if (!repo) return
@@ -126,7 +127,11 @@ export function RepoDetail() {
       return
     }
     if (isLocalPath && !localPath.trim()) {
-      setError('请输入固定路径')
+      setError('请输入本地路径')
+      return
+    }
+    if (isGit && !gitUrl.trim()) {
+      setError('请输入 Git 仓库地址')
       return
     }
 
@@ -139,16 +144,18 @@ export function RepoDetail() {
       repo.id,
       isLocalPath
         ? { ...base, localPath: localPath || null, credentialIds: dsPicker.credentialIds }
-        : {
-            ...base,
-            gitUrl: gitUrl || undefined,
-            branch: branch || undefined,
-            subdirectory: subdirectory || null,
-            allowInitScript,
-            initSh: initSource === 'database' ? initSh : null,
-            workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
-            credentialIds: dsPicker.credentialIds,
-          },
+        : isGit
+          ? {
+              ...base,
+              gitUrl: gitUrl || undefined,
+              branch: branch || undefined,
+              subdirectory: subdirectory || null,
+              allowInitScript,
+              initSh: initSource === 'database' ? initSh : null,
+              workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
+              credentialIds: dsPicker.credentialIds,
+            }
+          : { ...base, credentialIds: dsPicker.credentialIds },
     )
       .then(() => {
         toast.success('保存成功')
@@ -198,18 +205,23 @@ export function RepoDetail() {
       localPath !== (repo.localPath ?? '') ||
       description !== (repo.description ?? '') ||
       !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
-    : name.trim() !== repo.name ||
-      computerId !== repo.computerId ||
-      description !== (repo.description ?? '') ||
-      gitUrl !== (repo.gitUrl ?? '') ||
-      branch !== repo.branch ||
-      subdirectory !== (repo.subdirectory ?? '') ||
-      allowInitScript !== (repo.allowInitScript ?? false) ||
-      initSource !== repo.initSource ||
-      (initSource === 'database' && initSh !== (repo.initSh ?? '')) ||
-      workdirCacheSource !== repo.workdirCacheSource ||
-      (workdirCacheSource === 'database' && workdirCacheJson !== (repo.workdirCacheJson ?? '')) ||
-      !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
+    : isGit
+      ? name.trim() !== repo.name ||
+        computerId !== repo.computerId ||
+        description !== (repo.description ?? '') ||
+        gitUrl !== (repo.gitUrl ?? '') ||
+        branch !== repo.branch ||
+        subdirectory !== (repo.subdirectory ?? '') ||
+        allowInitScript !== (repo.allowInitScript ?? false) ||
+        initSource !== repo.initSource ||
+        (initSource === 'database' && initSh !== (repo.initSh ?? '')) ||
+        workdirCacheSource !== repo.workdirCacheSource ||
+        (workdirCacheSource === 'database' && workdirCacheJson !== (repo.workdirCacheJson ?? '')) ||
+        !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
+      : name.trim() !== repo.name ||
+        computerId !== repo.computerId ||
+        description !== (repo.description ?? '') ||
+        !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
 
   return (
     <PageLayout>
@@ -252,12 +264,17 @@ export function RepoDetail() {
               {isLocalPath ? (
                 <>
                   <FolderOpen size={16} />
-                  固定路径
+                  本地路径
                 </>
-              ) : (
+              ) : isGit ? (
                 <>
                   <GitBranch size={16} />
                   Git 仓库
+                </>
+              ) : (
+                <>
+                  <FolderOpen size={16} />
+                  临时目录
                 </>
               )}
             </div>
@@ -273,19 +290,19 @@ export function RepoDetail() {
           </FormField>
 
           {isLocalPath ? (
-            <FormField label="固定路径">
+            <FormField label="本地路径">
               <div className="flex items-center gap-2">
                 <FolderOpen size={16} className="text-muted-foreground shrink-0" />
                 <Input
                   type="text"
                   value={localPath}
                   onChange={(e) => setLocalPath(e.target.value)}
-                  placeholder="~/my-project 或 /home/user/my-project"
+                  placeholder="例如 C:\\work\\project 或 ~/my-project"
                   className="flex-1"
                 />
               </div>
             </FormField>
-          ) : (
+          ) : isGit ? (
             <>
               <FormField label="Git 仓库地址">
                 <div className="flex items-center gap-2">
@@ -318,8 +335,7 @@ export function RepoDetail() {
                     placeholder="留空表示仓库根目录"
                   />
                   <p className="text-xs text-muted-foreground">
-                    子目录必须在 clone/cache
-                    完成后已存在；初始化脚本不能创建它。无效时会回退仓库根目录并报告 warning。
+                    作为 Agent 的建议工作范围；Runtime 仍从仓库根目录启动。
                   </p>
                 </div>
               </FormField>
@@ -368,18 +384,22 @@ export function RepoDetail() {
                 onValueChange={setWorkdirCacheJson}
               />
             </>
-          )}
+          ) : null}
 
           <RepoCredentialField picker={dsPicker} />
         </div>
 
         {isLocalPath ? (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            固定路径类型不使用 Git，Agent 直接在该目录下工作。目录不存在时自动创建。
+            Agent 从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
+          </p>
+        ) : isGit ? (
+          <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
+            Agent 会把代码克隆到固定工作目录，并从仓库根目录启动。
           </p>
         ) : (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            配置 Git 仓库后，Agent 自动克隆代码并在工作子目录下执行（Monorepo 支持）
+            不准备代码库，Agent 直接在当前任务的临时工作目录中工作。
           </p>
         )}
       </div>
