@@ -281,8 +281,15 @@ describe('WorkerSession', () => {
       await interrupted
       yield {
         raw: { type: 'turn/interrupted' },
-        rawContentType: 'control_fact' as const,
-        normalized: [{ type: 'result', subtype: 'success', is_error: false }],
+        rawContentType: 'sdk_message' as const,
+        normalized: [
+          {
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            terminal_reason: 'aborted_streaming',
+          },
+        ],
       }
     }
     let seq = 0
@@ -290,6 +297,13 @@ describe('WorkerSession', () => {
       append: vi.fn(() => ({ committedThrough: ++seq })),
       close: vi.fn(),
     }
+    let releaseTurnEndedCommit!: () => void
+    const turnEndedCommit = new Promise<void>((resolve) => {
+      releaseTurnEndedCommit = resolve
+    })
+    const notifyCommitted = vi.fn(async (committedThrough: number) => {
+      if (committedThrough === 3) await turnEndedCommit
+    })
     const session = {
       runtimeSessionId: 'opencode-1',
       messages,
@@ -298,20 +312,40 @@ describe('WorkerSession', () => {
     }
     const worker = new WorkerSession({
       session: session as never,
-      runtimeType: 'opencode',
+      runtimeType: 'codebuddy',
       writer: writer as never,
-      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+      notifyCommitted,
     })
     worker.startOutputConsumer()
     await worker.input({ text: 'long turn' })
 
-    await (worker as unknown as { interrupt(): Promise<void> }).interrupt()
+    let interruptResolved = false
+    const interrupting = (worker as unknown as { interrupt(): Promise<void> })
+      .interrupt()
+      .then(() => {
+        interruptResolved = true
+      })
+    await vi.waitFor(() => expect(writer.append).toHaveBeenCalledTimes(3))
+    expect(interruptResolved).toBe(false)
+    releaseTurnEndedCommit()
+    await interrupting
 
     expect(writer.append.mock.calls.map(([raw]) => raw.contentType)).toEqual([
       'user_prompt',
-      'control_fact',
+      'sdk_message',
       'control_fact',
     ])
+    expect(
+      writer.append.mock.calls.filter(
+        ([raw]) =>
+          raw.contentType === 'control_fact' && JSON.parse(raw.content).type === 'turn-ended',
+      ),
+    ).toHaveLength(1)
+    expect(JSON.parse(writer.append.mock.calls[2][0].content)).toEqual({
+      type: 'turn-ended',
+      outcome: 'completed',
+      interrupted: true,
+    })
   })
 
   it('writes a durable turn-ended control fact after a Runtime result message', async () => {
@@ -350,9 +384,14 @@ describe('WorkerSession', () => {
     expect(notifyCommitted.mock.calls.map(([watermark]) => watermark)).toEqual([2, 3])
   })
 
-  it.each(['aborted_streaming', 'aborted_tools'])(
-    'marks a Pi %s result as an interrupted durable turn',
-    async (terminalReason) => {
+  it.each([
+    ['pi', 'aborted_streaming'],
+    ['pi', 'aborted_tools'],
+    ['codebuddy', 'aborted_streaming'],
+    ['codebuddy', 'aborted_tools'],
+  ] as const)(
+    'marks a %s %s result as an interrupted durable turn',
+    async (runtimeType, terminalReason) => {
       async function* messages() {
         yield {
           raw: { type: 'agent_settled' },
@@ -372,8 +411,8 @@ describe('WorkerSession', () => {
         close: vi.fn(),
       }
       const worker = new WorkerSession({
-        session: { runtimeSessionId: 'pi-1', messages } as never,
-        runtimeType: 'pi',
+        session: { runtimeSessionId: `${runtimeType}-1`, messages } as never,
+        runtimeType,
         writer: writer as never,
         notifyCommitted: vi.fn().mockResolvedValue(undefined),
       })
@@ -388,7 +427,7 @@ describe('WorkerSession', () => {
     },
   )
 
-  it('does not add the Pi-only interrupted fact to another Runtime', async () => {
+  it('does not add the Pi-and-CodeBuddy-only interrupted fact to another Runtime', async () => {
     async function* messages() {
       yield {
         raw: { type: 'turn/interrupted' },

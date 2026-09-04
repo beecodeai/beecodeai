@@ -1,287 +1,243 @@
-/**
- * CodeBuddyRuntimeSession — V1 Query API 单元测试
- *
- * 覆盖场景（基于 TurnOrientedSession 的每轮 query 模型）：
- * - launchTurn 每轮创建 V1 query，Worker cgroup 从根进程自然继承
- * - 多轮：两个 prompt 创建两个独立 query
- * - 忙时输入：running 状态 prompt 在当前 query 清理后串行 resume
- *
- * SDK 的 query / Query 全部 mock，不启动真实 CLI。
- */
+/** CodeBuddy continuous Session adapter unit tests. */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// mock @tencent-ai/agent-sdk：query 工厂返回可控的 Query 对象
-const mockQuery = vi.fn()
+const mockCreateSession = vi.fn()
+const mockResumeSession = vi.fn()
 vi.mock('@tencent-ai/agent-sdk', () => ({
-  query: (...args: unknown[]) => mockQuery(...args),
+  unstable_v2_createSession: (...args: unknown[]) => mockCreateSession(...args),
+  unstable_v2_resumeSession: (...args: unknown[]) => mockResumeSession(...args),
 }))
 
 import { CodeBuddyRuntimeSession } from '../../../src/runtime/codebuddy/CodeBuddyRuntimeSession'
 
-// ─── mock 配置（测试前设置）─────────────────────────────────────
-
-interface MockQueryConfig {
-  /** query 迭代产出的消息序列（默认一条 success result） */
-  messages?: Array<Record<string, unknown>>
-  /** connect 是否 reject（模拟 resume 失败） */
-  connectRejects?: boolean
-  /** 迭代器在未产出 result 时直接抛错（非 interrupt，模拟 CLI 运行期异常） */
-  iteratorThrows?: string
-  /** 私有 cleanup 失败时，close 必须向 Worker 控制面暴露该错误。 */
-  cleanupRejects?: boolean
-  /** result yield 后暂停 iterator 退出，用于模拟 SDK finally 尚未释放 session lock。 */
-  iteratorExitGate?: Promise<void>
+interface MockSessionConfig {
+  turns?: Array<Array<Record<string, unknown>>>
+  firstMessageGate?: Promise<void>
+  secondMessageGate?: Promise<void>
+  interruptMessages?: Array<Record<string, unknown>>
+  interruptThrows?: Error
+  interruptAckGate?: Promise<void>
+  streamThrows?: Error
+  closeThrows?: Error
 }
 
-let mockConfig: MockQueryConfig = {}
-let connectCount = 0
-/** 每个 query 的消息序列（按创建顺序）；为空时回退到 mockConfig.messages */
-let perTurnMessages: Array<Array<Record<string, unknown>>> = []
-let queryIndex = 0
-
-beforeEach(() => {
-  mockQuery.mockClear()
-  mockQuery.mockImplementation((params: { prompt?: string }) => makeFakeQuery(params))
-  connectCount = 0
-  perTurnMessages = []
-  queryIndex = 0
-})
-
-interface FakeQuery {
-  prompt?: string
-  transport: { close: ReturnType<typeof vi.fn> }
+interface FakeSession {
+  sessionId: string
   connect: ReturnType<typeof vi.fn>
-  streamInput: ReturnType<typeof vi.fn>
+  send: ReturnType<typeof vi.fn>
+  stream: ReturnType<typeof vi.fn>
   interrupt: ReturnType<typeof vi.fn>
-  return: ReturnType<typeof vi.fn>
-  /** 真实 SDK 的私有 cleanup()：释放 session lock + 关闭 transport。
-   *  这里模拟为调用 transport.close()，用于断言资源是否被真正释放。 */
-  cleanup: ReturnType<typeof vi.fn>
-  /** interrupt() 置位并放行挂起的迭代器，使其 throw，模拟 SDK 中断抛 ExecutionError */
-  _interrupted?: boolean
-  _interruptPromise?: Promise<void>
-  _interruptResolve?: () => void
-  [Symbol.asyncIterator]: () => AsyncGenerator<Record<string, unknown>>
+  close: ReturnType<typeof vi.fn>
+  sent: string[]
 }
 
-function makeFakeQuery(params: { prompt?: string }): FakeQuery {
-  const cfg = mockConfig
+let config: MockSessionConfig = {}
+let fake: FakeSession
+
+function makeFakeSession(sessionId: string): FakeSession {
+  let streamIndex = 0
   let interruptResolve: (() => void) | undefined
-  const interruptPromise = new Promise<void>((resolve) => {
+  let interruptPromise = new Promise<void>((resolve) => {
     interruptResolve = resolve
   })
-  const transport: FakeQuery['transport'] = { close: vi.fn() }
-  const q: FakeQuery = {
-    prompt: params.prompt,
-    transport,
-    connect: vi.fn().mockImplementation(() => {
-      if (cfg.connectRejects && connectCount++ === 0) {
-        return Promise.reject(new Error('resume session not found'))
-      }
-      return Promise.resolve(undefined)
+  const session: FakeSession = {
+    sessionId,
+    connect: vi.fn().mockResolvedValue(undefined),
+    sent: [],
+    send: vi.fn(async (text: string) => {
+      session.sent.push(text)
+      interruptPromise = new Promise<void>((resolve) => {
+        interruptResolve = resolve
+      })
     }),
-    streamInput: vi.fn().mockResolvedValue(undefined),
-    interrupt: vi.fn().mockImplementation(function (this: FakeQuery) {
-      this._interrupted = true
+    stream: vi.fn(() => {
+      const index = streamIndex++
+      return (async function* () {
+        const messages =
+          config.turns?.[index] ??
+          ([{ type: 'result', subtype: 'success', result: 'ok', is_error: false }] as Array<
+            Record<string, unknown>
+          >)
+        await config.firstMessageGate
+        let ended = false
+        for (const [messageIndex, message] of messages.entries()) {
+          if (messageIndex === 1) await config.secondMessageGate
+          yield message
+          if (message.type === 'result') ended = true
+        }
+        if (config.streamThrows) throw config.streamThrows
+        if (ended) return
+        await interruptPromise
+        if (config.interruptThrows) throw config.interruptThrows
+        for (const message of config.interruptMessages ?? []) yield message
+      })()
+    }),
+    interrupt: vi.fn(async () => {
       interruptResolve?.()
-      return Promise.resolve(undefined)
+      await config.interruptAckGate
     }),
-    return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
-    cleanup: cfg.cleanupRejects
-      ? vi.fn().mockRejectedValue(new Error('session lock cleanup failed'))
-      : vi.fn().mockImplementation(function (this: FakeQuery) {
-          this.transport.close()
-        }),
-    _interruptPromise: interruptPromise,
-    _interruptResolve: interruptResolve,
+    close: config.closeThrows
+      ? vi.fn(() => {
+          throw config.closeThrows
+        })
+      : vi.fn(),
   }
-  q[Symbol.asyncIterator] = async function* (this: FakeQuery) {
-    // 多轮测试按创建顺序取各自消息；单轮测试回退到 mockConfig.messages
-    const msgs = perTurnMessages[queryIndex++] ??
-      cfg.messages ?? [{ type: 'result', subtype: 'success', result: 'ok', is_error: false }]
-    let ended = false
-    for (const m of msgs) {
-      yield m
-      if ((m as { type: string }).type === 'result') ended = true
-    }
-    if (ended) {
-      await cfg.iteratorExitGate
-      return
-    }
-    // running（无 result）：默认挂起直到 interrupt 信号；被中断后 throw，
-    // 等价 CLI 收到 interrupt 后以 ExecutionError 形式抛错（不 yield error result）
-    if (cfg.iteratorThrows) throw new Error(cfg.iteratorThrows)
-    await this._interruptPromise
-    throw new Error('ExecutionError: session interrupted')
-  }.bind(q)
-  return q
+  return session
 }
 
-// ─── 辅助 ──────────────────────────────────────────────────────
+beforeEach(() => {
+  config = {}
+  fake = makeFakeSession('cb-sess-1')
+  mockCreateSession.mockReset().mockReturnValue(fake)
+  mockResumeSession.mockReset().mockReturnValue(fake)
+})
 
-function makeSession(opts: {
-  initialMode?: 'new' | 'resume'
-  codebuddySessionId?: string
-}): CodeBuddyRuntimeSession {
+function makeSession(
+  options: { initialMode?: 'new' | 'resume'; interruptReadyTimeoutMs?: number } = {},
+): CodeBuddyRuntimeSession {
   return new CodeBuddyRuntimeSession({
     sessionId: 754848,
     baseOptions: { cwd: '/tmp', permissionMode: 'bypassPermissions' } as never,
-    codebuddySessionId: opts.codebuddySessionId ?? 'cb-sess-1',
-    initialMode: opts.initialMode ?? 'new',
+    codebuddySessionId: 'cb-sess-1',
+    initialMode: options.initialMode ?? 'new',
+    interruptReadyTimeoutMs: options.interruptReadyTimeoutMs,
   })
-}
-
-/** 后台消费 messages() 到结束 */
-async function drainMessages(session: CodeBuddyRuntimeSession): Promise<unknown[]> {
-  const out: unknown[] = []
-  try {
-    for await (const output of session.messages()) {
-      const m = output.normalized[0]
-      if (m) out.push(m)
-    }
-  } catch {
-    /* ignore */
-  }
-  return out
 }
 
 async function drainOutputs(session: CodeBuddyRuntimeSession): Promise<unknown[]> {
-  const out: unknown[] = []
+  const outputs: unknown[] = []
   try {
-    for await (const output of session.messages()) out.push(output)
+    for await (const output of session.messages()) outputs.push(output)
   } catch {
-    /* ignore */
+    // Error-path tests assert normalized output before the stream closes.
   }
-  return out
+  return outputs
 }
 
-const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms))
+const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// ═══ 测试用例 ═══════════════════════════════════════════════════
+describe('CodeBuddyRuntimeSession continuous Session API', () => {
+  it('preconnects the long-lived native session on request', async () => {
+    const session = makeSession()
 
-describe('CodeBuddyRuntimeSession V1 — 多轮与忙时输入', () => {
-  it('两个 prompt 创建两个 query，并让第二轮 resume 首轮的 session id', async () => {
-    mockConfig = {}
-    const session = makeSession({})
+    await session.connect()
 
-    const drained = drainMessages(session)
-    // 轮 1
-    await session.prompt({ text: 'turn 1' })
-    await tick()
-    // 轮 2（在轮 1 结束后）
-    await session.prompt({ text: 'turn 2' })
-    await tick()
-    session.close()
-    await drained
-
-    expect(mockQuery).toHaveBeenCalledTimes(2)
-    // 第二轮应 resume 真实生效的 session id。首轮为 new 模式（options.sessionId=sess-1），
-    // launchTurn 后将 resumeId 修正为 sess-1，故第二轮 resume 的是 sess-1 而非初始 ext id。
-    const secondOptions = mockQuery.mock.calls[1][0].options as Record<string, unknown>
-    expect(secondOptions.resume).toBe('cb-sess-1')
-  })
-
-  it('生命周期：首个 result 后 query 结束，第二轮新建 query 的输出仍到达同一 messages() consumer', async () => {
-    // 关键验收点（codex 红线）：一个 CodeBuddy V1 Query 在首个 result 后
-    // SDK cleanup 关闭 transport；本实现每轮独立 query，故 consumer 不应随
-    // 首轮结束而终止。这里实测两轮输出按序到达同一持久 messages() 流。
-    perTurnMessages = [
-      [
-        {
-          type: 'assistant',
-          message: {
-            role: 'assistant',
-            content: [{ type: 'text', text: 'turn1-out' }],
-          },
-        },
-        { type: 'result', subtype: 'success', result: 'r1', is_error: false },
-      ],
-      [
-        {
-          type: 'assistant',
-          message: {
-            role: 'assistant',
-            content: [{ type: 'text', text: 'turn2-out' }],
-          },
-        },
-        { type: 'result', subtype: 'success', result: 'r2', is_error: false },
-      ],
-    ]
-    mockConfig = {}
-    const session = makeSession({})
-
-    const drained = drainMessages(session)
-    // 轮 1
-    const r1 = await session.prompt({ text: 'turn 1' })
-    expect(r1.disposition).toBe('started-turn')
-    await tick()
-    // 轮 1 已结束（result）→ 状态回到 idle，验证 consumer 仍存活
-    // 轮 2：必须创建新 query 且输出到达同一 consumer
-    const r2 = await session.prompt({ text: 'turn 2' })
-    expect(r2.disposition).toBe('started-turn')
-    await tick()
-    session.close()
-    const out = await drained
-
-    // 两个 query 各自独立
-    expect(mockQuery).toHaveBeenCalledTimes(2)
-    // 两轮输出都到达 consumer，且顺序正确（证明首轮 result 未终止 consumer）
-    const texts = out
-      .filter((m) => (m as { type: string }).type === 'assistant')
-      .map(
-        (m) => (m as { message: { content: Array<{ text?: string }> } }).message.content[0]?.text,
-      )
-    expect(texts).toEqual(['turn1-out', 'turn2-out'])
-  })
-
-  it('SDK iterator 释放 session lock 后才串行 resume 忙时输入', async () => {
-    let releaseIterator: (() => void) | undefined
-    const iteratorExitGate = new Promise<void>((resolve) => {
-      releaseIterator = resolve
-    })
-    mockConfig = { iteratorExitGate }
-    const session = makeSession({})
-    const iterator = session.messages()[Symbol.asyncIterator]()
-
-    await session.prompt({ text: 'turn 1' })
-    const resultBeforeCleanup = iterator.next()
-    await tick()
-
-    // 原生 iterator 仍停在 result 之后、SDK cleanup 之前：终态尚不可见，
-    // 后续输入只记入当前 logical turn，不能创建会争抢同一 session lock 的 query。
-    let resultVisible = false
-    void resultBeforeCleanup.then(() => {
-      resultVisible = true
-    })
-    await tick()
-    expect(resultVisible).toBe(false)
-    const whileLocked = await session.prompt({ text: 'too early' })
-    expect(whileLocked.disposition).toBe('steered-turn')
-    expect(mockQuery).toHaveBeenCalledTimes(1)
-
-    releaseIterator?.()
-    const intermediateResult = await resultBeforeCleanup
-    expect(intermediateResult.value?.normalized).toEqual([])
-    await tick()
-    expect(mockQuery).toHaveBeenCalledTimes(2)
-    expect(mockQuery.mock.calls[1][0].prompt).toBe('too early')
-
-    const finalResult = await iterator.next()
-    expect(finalResult.value?.normalized[0]).toEqual(expect.objectContaining({ type: 'result' }))
-    const afterCleanup = await session.prompt({ text: 'turn 2' })
-    expect(afterCleanup.disposition).toBe('started-turn')
-    expect(mockQuery).toHaveBeenCalledTimes(3)
+    expect(fake.connect).toHaveBeenCalledOnce()
     await session.close()
   })
 
-  it('同 id assistant 增量补全时只规范化最终完整版', async () => {
-    perTurnMessages = [
+  it('creates one native session and reuses it for multiple turns', async () => {
+    config.turns = [
+      [{ type: 'result', subtype: 'success', result: 'one', is_error: false }],
+      [{ type: 'result', subtype: 'success', result: 'two', is_error: false }],
+    ]
+    const session = makeSession()
+    const drained = drainOutputs(session)
+
+    await session.prompt({ text: 'turn 1' })
+    await tick()
+    await session.prompt({ text: 'turn 2' })
+    await tick()
+    await session.close()
+    await drained
+
+    expect(mockCreateSession).toHaveBeenCalledOnce()
+    expect(mockResumeSession).not.toHaveBeenCalled()
+    expect(fake.sent).toEqual(['turn 1', 'turn 2'])
+    expect(fake.stream).toHaveBeenCalledTimes(2)
+    expect(fake.close).toHaveBeenCalledOnce()
+  })
+
+  it('resumes the persisted native session once, then keeps the same live session', async () => {
+    const session = makeSession({ initialMode: 'resume' })
+    const drained = drainOutputs(session)
+    await session.prompt({ text: 'continued input' })
+    await tick()
+    await session.close()
+    await drained
+
+    expect(mockResumeSession).toHaveBeenCalledWith(
+      'cb-sess-1',
+      expect.objectContaining({ cwd: '/tmp' }),
+    )
+    expect(mockCreateSession).not.toHaveBeenCalled()
+  })
+
+  it('keeps one messages consumer alive across native turns', async () => {
+    config.turns = [
+      [
+        {
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'first' }] },
+        },
+        { type: 'result', subtype: 'success', result: 'one', is_error: false },
+      ],
+      [
+        {
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'second' }] },
+        },
+        { type: 'result', subtype: 'success', result: 'two', is_error: false },
+      ],
+    ]
+    const session = makeSession()
+    const drained = drainOutputs(session)
+    await session.prompt({ text: 'one' })
+    await tick()
+    await session.prompt({ text: 'two' })
+    await tick()
+    await session.close()
+    const outputs = (await drained) as Array<{ normalized: Array<Record<string, unknown>> }>
+
+    const texts = outputs
+      .flatMap((output) => output.normalized)
+      .filter((message) => message.type === 'assistant')
+      .map((message) => (message.message as { content: Array<{ text?: string }> }).content[0]?.text)
+    expect(texts).toEqual(['first', 'second'])
+  })
+
+  it('serializes busy input after the active native turn without replaying its result', async () => {
+    let releaseResult!: () => void
+    const resultGate = new Promise<void>((resolve) => {
+      releaseResult = resolve
+    })
+    config.turns = [
+      [
+        { type: 'assistant', message: { role: 'assistant', content: [] } },
+        { type: 'result', subtype: 'success', result: 'intermediate', is_error: false },
+      ],
+      [{ type: 'result', subtype: 'success', result: 'final', is_error: false }],
+    ]
+    fake.stream.mockImplementationOnce(() =>
+      (async function* () {
+        yield config.turns![0][0]
+        await resultGate
+        yield config.turns![0][1]
+      })(),
+    )
+    const session = makeSession()
+    const drained = drainOutputs(session)
+
+    await session.prompt({ text: 'first' })
+    await tick()
+    expect(await session.prompt({ text: 'steered' })).toEqual({ disposition: 'steered-turn' })
+    expect(fake.sent).toEqual(['first'])
+    releaseResult()
+    await tick()
+    expect(fake.sent).toEqual(['first', 'steered'])
+    await session.close()
+    const outputs = (await drained) as Array<{ raw: { result?: string }; normalized: unknown[] }>
+    expect(outputs.find((output) => output.raw.result === 'intermediate')?.normalized).toEqual([])
+  })
+
+  it('normalizes only the final copy of an incrementally repeated assistant id', async () => {
+    config.turns = [
       [
         {
           type: 'assistant',
           message: {
-            id: 'assistant-1',
+            id: 'a1',
             role: 'assistant',
             content: [{ type: 'text', text: 'working' }],
           },
@@ -289,246 +245,206 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与忙时输入', () => {
         {
           type: 'assistant',
           message: {
-            id: 'assistant-1',
+            id: 'a1',
             role: 'assistant',
             content: [
               { type: 'text', text: 'working' },
-              {
-                type: 'tool_use',
-                id: 'tool-1',
-                name: 'Bash',
-                input: { command: 'true' },
-              },
-            ],
-          },
-        },
-        {
-          type: 'user',
-          message: {
-            role: 'user',
-            content: [
-              {
-                type: 'tool_result',
-                tool_use_id: 'tool-1',
-                content: 'ok',
-                is_error: false,
-              },
+              { type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'true' } },
             ],
           },
         },
         { type: 'result', subtype: 'success', result: 'ok', is_error: false },
       ],
     ]
-    mockConfig = {}
-    const session = makeSession({})
-
+    const session = makeSession()
     const drained = drainOutputs(session)
-    await session.prompt({ text: 'run the tool' })
+    await session.prompt({ text: 'tool' })
     await tick()
+    await session.close()
+    const outputs = (await drained) as Array<{ raw: { type?: string }; normalized: unknown[] }>
+
+    expect(outputs.filter((output) => output.raw.type === 'assistant')).toHaveLength(2)
+    expect(
+      outputs
+        .flatMap((output) => output.normalized)
+        .filter((message) => (message as { type?: string }).type === 'assistant'),
+    ).toHaveLength(1)
+  })
+
+  it.each([
+    ['error message', { type: 'error', error: 'Agent run startup was cancelled' }, undefined],
+    ['SDK ExecutionError', undefined, new Error('Agent run startup was cancelled')],
+  ])(
+    'startup-cancel %s becomes exactly one canonical aborted result and can continue',
+    async (_name, interruptMessage, interruptError) => {
+      config.turns = [
+        [
+          {
+            type: 'assistant',
+            message: { role: 'assistant', content: [{ type: 'text', text: 'starting' }] },
+          },
+        ],
+        [{ type: 'result', subtype: 'success', result: 'continued', is_error: false }],
+      ]
+      config.interruptMessages = interruptMessage ? [interruptMessage] : undefined
+      config.interruptThrows = interruptError
+      const session = makeSession()
+      const drained = drainOutputs(session)
+
+      await session.prompt({ text: 'Remember 7209 and run a long tool' })
+      await tick()
+      await session.interrupt()
+      await tick()
+      expect(await session.prompt({ text: 'What number?' })).toEqual({
+        disposition: 'started-turn',
+      })
+      await tick()
+      await session.close()
+      const outputs = (await drained) as Array<{
+        raw: unknown
+        normalized: Array<{ type?: string; subtype?: string; terminal_reason?: string }>
+      }>
+      const normalized = outputs.flatMap((output) => output.normalized)
+
+      expect(
+        normalized.filter(
+          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+        ),
+      ).toHaveLength(1)
+      expect(
+        normalized.some(
+          (message) => message.type === 'result' && message.subtype === 'error_during_execution',
+        ),
+      ).toBe(false)
+      expect(outputs.some((output) => output.raw === (interruptMessage ?? interruptError))).toBe(
+        true,
+      )
+      expect(fake.sent).toEqual(['Remember 7209 and run a long tool', 'What number?'])
+      expect(mockCreateSession).toHaveBeenCalledOnce()
+      expect(fake.interrupt).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('waits for actionable assistant content before sending interrupt control', async () => {
+    let releaseActionableMessage!: () => void
+    config.secondMessageGate = new Promise<void>((resolve) => {
+      releaseActionableMessage = resolve
+    })
+    config.turns = [
+      [
+        {
+          type: 'assistant',
+          message: { id: 'a1', role: 'assistant', content: [] },
+        },
+        {
+          type: 'assistant',
+          message: {
+            id: 'a1',
+            role: 'assistant',
+            content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: {} }],
+          },
+        },
+      ],
+    ]
+    config.interruptMessages = [{ type: 'error', error: 'Agent run startup was cancelled' }]
+    const session = makeSession()
+    const drained = drainOutputs(session)
+    await session.prompt({ text: 'long tool' })
+
+    const interrupting = session.interrupt()
+    await tick()
+    expect(fake.interrupt).not.toHaveBeenCalled()
+    releaseActionableMessage()
+    await interrupting
+    expect(fake.interrupt).toHaveBeenCalledOnce()
+    await tick()
+    await session.close()
+    await drained
+  })
+
+  it('does not wait for the SDK control ACK after dispatching interrupt', async () => {
+    let releaseAck!: () => void
+    config.interruptAckGate = new Promise<void>((resolve) => {
+      releaseAck = resolve
+    })
+    config.turns = [
+      [
+        {
+          type: 'assistant',
+          message: {
+            id: 'a1',
+            role: 'assistant',
+            content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: {} }],
+          },
+        },
+      ],
+    ]
+    config.interruptMessages = [{ type: 'error', error: 'Agent run startup was cancelled' }]
+    const session = makeSession()
+    const drained = drainOutputs(session)
+
+    await session.prompt({ text: 'long tool' })
+    await tick()
+    await session.interrupt()
+    expect(fake.interrupt).toHaveBeenCalledOnce()
+
+    await tick()
+    releaseAck()
     await session.close()
     const outputs = (await drained) as Array<{
-      raw: { type?: string }
-      normalized: unknown[]
+      normalized: Array<{ type?: string; terminal_reason?: string }>
     }>
-    const out = outputs.flatMap((output) => output.normalized)
-
-    const assistants = out.filter((message) => (message as { type: string }).type === 'assistant')
-    expect(assistants).toHaveLength(1)
     expect(
-      (
-        assistants[0] as {
-          message: { content: Array<{ type: string; id?: string }> }
-        }
-      ).message.content,
-    ).toContainEqual(expect.objectContaining({ type: 'tool_use', id: 'tool-1' }))
-    expect(outputs.filter((output) => output.raw.type === 'assistant')).toHaveLength(2)
+      outputs
+        .flatMap((output) => output.normalized)
+        .filter(
+          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+        ),
+    ).toHaveLength(1)
   })
 
-  it('interrupt：active query interrupt 后 iterator throw，产出 interrupted 且仍可接受下一轮', async () => {
-    // 不产出 result → turn 保持 running，模拟 agent 执行中可被中断
-    mockConfig = {
-      messages: [
+  it('closes the native session exactly once and propagates close failure', async () => {
+    config.closeThrows = new Error('native close failed')
+    fake = makeFakeSession('cb-sess-1')
+    mockCreateSession.mockReturnValue(fake)
+    const session = makeSession()
+
+    await expect(session.close()).rejects.toThrow('native close failed')
+    expect(fake.close).toHaveBeenCalledOnce()
+  })
+
+  it('non-interrupt stream failure marks the session dead and closes the native process', async () => {
+    config.turns = [
+      [
         {
           type: 'assistant',
           message: {
+            id: 'before-error',
             role: 'assistant',
-            content: [{ type: 'text', text: 'hi' }],
+            content: [{ type: 'text', text: 'before error' }],
           },
         },
       ],
-    }
-    const session = makeSession({})
+    ]
+    config.streamThrows = new Error('CLI crashed: ECONNRESET')
+    const session = makeSession()
+    const drained = drainOutputs(session)
+    await session.prompt({ text: 'turn' })
+    await tick(60)
+    const outputs = (await drained) as Array<{
+      normalized: Array<{ type?: string; subtype?: string; terminal_reason?: string }>
+    }>
 
-    const drained = drainMessages(session)
-    const r1 = await session.prompt({ text: 'turn 1' })
-    expect(r1.disposition).toBe('started-turn')
-    await tick()
-
-    // 中断：active query.interrupt() 被触发，SDK 在中断后以 ExecutionError 形式 throw
-    // （不 yield error result）。drainQuery catch 应产出 interrupted 而非打死 session。
-    await session.interrupt()
-    await tick()
-
-    const activeQuery = mockQuery.mock.results[0].value as FakeQuery
-    expect(activeQuery.interrupt).toHaveBeenCalledOnce()
-
-    // 中断后 session 回到可用状态，下一轮 prompt 应被接受（started-turn）
-    const r2 = await session.prompt({ text: 'turn 2' })
-    expect(r2.disposition).toBe('started-turn')
-    await tick()
-    session.close()
-    const out = await drained
-
-    // 两个独立 query（turn1 因 interrupt 终止 + turn2）
-    expect(mockQuery).toHaveBeenCalledTimes(2)
-    // turn1 被中断 → 产出 interrupted（而非 session dead 的 error）。
-    // toSDKMessage 将内部 interrupted 映射为 SDKMessage: type:'result' + terminal_reason:'aborted_streaming'
     expect(
-      out.some(
-        (m) =>
-          (m as { type: string }).type === 'result' &&
-          (m as { terminal_reason?: string }).terminal_reason === 'aborted_streaming',
-      ),
+      outputs
+        .flatMap((output) => output.normalized)
+        .some((message) => message.subtype === 'error_during_execution'),
     ).toBe(true)
-    // 绝不是 error_during_execution（那代表 session 被打死）
     expect(
-      out.some(
-        (m) =>
-          (m as { type: string }).type === 'result' &&
-          (m as { subtype?: string }).subtype === 'error_during_execution',
-      ),
+      outputs
+        .flatMap((output) => output.normalized)
+        .some((message) => message.terminal_reason === 'aborted_streaming'),
     ).toBe(false)
-  })
-
-  it('忙时输入不使用 CodeBuddy 会丢失竞态末尾消息的 streamInput', async () => {
-    // 不产出 result → turn 保持 running，模拟 agent 执行中
-    mockConfig = {
-      messages: [
-        {
-          type: 'assistant',
-          message: {
-            role: 'assistant',
-            content: [{ type: 'text', text: 'hi' }],
-          },
-        },
-      ],
-    }
-    const session = makeSession({})
-
-    const drained = drainMessages(session)
-    await session.prompt({ text: 'turn 1' })
-    await tick()
-
-    // 模拟 agent 仍 running（未产出 result）→ 注入第二条消息应走 steer
-    const result = await session.prompt({ text: 'injected mid-turn' })
-    expect(result.disposition).toBe('steered-turn')
-    const activeQuery = mockQuery.mock.results[0].value as FakeQuery
-    expect(activeQuery.streamInput).not.toHaveBeenCalled()
-
-    await session.close()
-    await drained
-  })
-
-  it('session.close() 释放 active query 资源（closeQuery → transport.close）', async () => {
-    mockConfig = {}
-    const session = makeSession({})
-
-    const drained = drainMessages(session)
-    await session.prompt({ text: 'turn 1' })
-    await tick()
-    // 显式关闭 session → doClose 必须真正关闭 CLI（而非仅 interrupt 留泄漏）
-    await session.close()
-    await drained
-
-    const activeQ = mockQuery.mock.results[0].value as FakeQuery
-    expect(activeQ.transport.close).toHaveBeenCalled()
-  })
-
-  it('does not interrupt the active query twice after graceful turn interruption', async () => {
-    mockConfig = {
-      messages: [{ type: 'assistant', message: { role: 'assistant', content: [] } }],
-    }
-    const session = makeSession({})
-    const drained = drainMessages(session)
-    await session.prompt({ text: 'turn 1' })
-    await tick()
-
-    await session.interrupt()
-    await tick()
-    await session.close()
-    await drained
-
-    const activeQ = mockQuery.mock.results[0].value as FakeQuery
-    expect(activeQ.interrupt).toHaveBeenCalledOnce()
-    expect(activeQ.return).not.toHaveBeenCalled()
-    expect(activeQ.cleanup).toHaveBeenCalledOnce()
-  })
-
-  it('session.close() exposes cleanup failure so the Worker can fail the close lifecycle', async () => {
-    mockConfig = {
-      messages: [{ type: 'assistant', message: { role: 'assistant', content: [] } }],
-      cleanupRejects: true,
-    }
-    const session = makeSession({})
-
-    await session.prompt({ text: 'turn 1' })
-    await tick()
-
-    await expect(session.close()).rejects.toThrow('session lock cleanup failed')
-    const activeQ = mockQuery.mock.results[0].value as FakeQuery
-    expect(activeQ.return).toHaveBeenCalledOnce()
-    expect(activeQ.cleanup).toHaveBeenCalledOnce()
-    expect(activeQ.transport.close).toHaveBeenCalledOnce()
-  })
-
-  it('query 迭代抛非中断错误 → markDead 且真正关闭 CLI（transport.close）', async () => {
-    // 不产出 result（只给 assistant），且迭代器直接抛运行期异常（非用户 interrupt）。
-    // 注意：必须提供 messages 且不含 result，否则会落到默认 success result 直接正常结束。
-    mockConfig = {
-      messages: [
-        {
-          type: 'assistant',
-          message: {
-            id: 'assistant-before-error',
-            role: 'assistant',
-            content: [{ type: 'text', text: 'hi' }],
-          },
-        },
-      ],
-      iteratorThrows: 'CLI crashed: ECONNRESET',
-    }
-    const session = makeSession({})
-
-    const drained = drainMessages(session)
-    await session.prompt({ text: 'turn 1' })
-    await tick(60) // 等待后台迭代器抛错 → catch → markDead + closeQuery
-
-    const out = await drained
-    expect(
-      out.some(
-        (m) =>
-          (m as { type: string }).type === 'assistant' &&
-          (m as { message?: { content?: Array<{ text?: string }> } }).message?.content?.[0]
-            ?.text === 'hi',
-      ),
-    ).toBe(true)
-    // 运行期异常 → error_during_execution（非 interrupted）
-    expect(
-      out.some(
-        (m) =>
-          (m as { type: string }).type === 'result' &&
-          (m as { subtype?: string }).subtype === 'error_during_execution',
-      ),
-    ).toBe(true)
-    expect(
-      out.some(
-        (m) =>
-          (m as { type: string }).type === 'result' &&
-          (m as { terminal_reason?: string }).terminal_reason === 'aborted_streaming',
-      ),
-    ).toBe(false)
-    // 异常路径必须真正关闭 CLI
-    const erroredQ = mockQuery.mock.results[0].value as FakeQuery
-    expect(erroredQ.transport.close).toHaveBeenCalled()
+    await vi.waitFor(() => expect(fake.close).toHaveBeenCalledOnce())
   })
 })

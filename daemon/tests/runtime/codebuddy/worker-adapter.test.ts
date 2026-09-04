@@ -5,9 +5,15 @@ import {
   type WorkerStartConfig,
 } from '../../../src/runtime/worker/worker-protocol'
 
-const { mockQuery } = vi.hoisted(() => ({ mockQuery: vi.fn() }))
+const { mockCreateSession, mockResumeSession } = vi.hoisted(() => ({
+  mockCreateSession: vi.fn(),
+  mockResumeSession: vi.fn(),
+}))
 
-vi.mock('@tencent-ai/agent-sdk', () => ({ query: mockQuery }))
+vi.mock('@tencent-ai/agent-sdk', () => ({
+  unstable_v2_createSession: mockCreateSession,
+  unstable_v2_resumeSession: mockResumeSession,
+}))
 
 import { createCodeBuddyWorkerSession } from '../../../src/runtime/codebuddy/worker-adapter'
 
@@ -47,15 +53,17 @@ const config: WorkerStartConfig = {
   systemPrompt: 'system-a',
 }
 
-function queryStub() {
-  const iterator = vi.fn(async function* () {})
+function sessionStub(options: { connectError?: Error } = {}) {
   return {
-    connect: vi.fn().mockResolvedValue(undefined),
-    streamInput: vi.fn().mockResolvedValue(undefined),
+    connect: options.connectError
+      ? vi.fn().mockRejectedValue(options.connectError)
+      : vi.fn().mockResolvedValue(undefined),
+    send: vi.fn().mockResolvedValue(undefined),
+    stream: vi.fn(async function* () {
+      yield { type: 'result', subtype: 'success', result: 'ok', is_error: false }
+    }),
     interrupt: vi.fn().mockResolvedValue(undefined),
-    return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
-    cleanup: vi.fn().mockResolvedValue(undefined),
-    [Symbol.asyncIterator]: iterator,
+    close: vi.fn(),
   }
 }
 
@@ -69,6 +77,8 @@ function persistTranscript(runtimeSessionId: string): void {
 describe('createCodeBuddyWorkerSession', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockCreateSession.mockImplementation(() => sessionStub())
+    mockResumeSession.mockImplementation(() => sessionStub())
     mkdirSync(defaultWorkdir, { recursive: true })
   })
   afterEach(() => rmSync(sessionRoot, { recursive: true, force: true }))
@@ -88,35 +98,38 @@ describe('createCodeBuddyWorkerSession', () => {
     ).rejects.toThrow('CodeBuddy Worker start config is missing codebuddyIdentityEnv')
   })
 
-  it('runs the official Windows npm package through Node', async () => {
-    mockQuery.mockReturnValue(queryStub())
+  it('closes a partially started native session when preconnect fails', async () => {
+    const nativeSession = sessionStub({ connectError: new Error('connect failed') })
+    mockCreateSession.mockReturnValueOnce(nativeSession)
 
+    await expect(createCodeBuddyWorkerSession(config)).rejects.toThrow('connect failed')
+
+    expect(nativeSession.close).toHaveBeenCalledOnce()
+  })
+
+  it('runs the official Windows npm package through Node', async () => {
     const session = await createCodeBuddyWorkerSession({
       ...config,
       runtimeExecutable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\codebuddy.cmd',
     })
     await session.prompt({ text: 'windows hello' })
 
-    expect(mockQuery).toHaveBeenCalledWith({
-      prompt: 'windows hello',
-      options: expect.objectContaining({
+    expect(mockCreateSession).toHaveBeenCalledWith(
+      expect.objectContaining({
         executable: 'node',
         pathToCodebuddyCode:
           'C:\\Users\\tester\\AppData\\Roaming\\npm\\node_modules\\@tencent-ai\\codebuddy-code\\bin\\codebuddy',
       }),
-    })
+    )
     await session.close()
   })
 
   it('keeps self-configured provider credentials inside the Worker Query options', async () => {
-    mockQuery.mockReturnValue(queryStub())
-
     const session = await createCodeBuddyWorkerSession(config)
     await session.prompt({ text: 'hello' })
 
-    expect(mockQuery).toHaveBeenCalledWith({
-      prompt: 'hello',
-      options: expect.objectContaining({
+    expect(mockCreateSession).toHaveBeenCalledWith(
+      expect.objectContaining({
         cwd: defaultWorkdir,
         pathToCodebuddyCode: `${process.cwd()}/tmp/codebuddy-test/138811/codebuddy.exe`,
         model: 'model-a',
@@ -132,8 +145,8 @@ describe('createCodeBuddyWorkerSession', () => {
           settings: expect.stringContaining('CODEBUDDY_API_KEY'),
         }),
       }),
-    })
-    const options = mockQuery.mock.calls[0][0].options as {
+    )
+    const options = mockCreateSession.mock.calls[0][0] as {
       extraArgs: { settings: string }
       env: Record<string, string>
     }
@@ -142,12 +155,11 @@ describe('createCodeBuddyWorkerSession', () => {
       CODEBUDDY_BASE_URL: 'https://provider-a.test/v1',
       PATH: '/managed/bin',
     })
+    expect(mockCreateSession.mock.results[0]?.value.connect).toHaveBeenCalledOnce()
     await session.close()
   })
 
   it('keeps builtin login sessions free of provider settings and credentials', async () => {
-    mockQuery.mockReturnValue(queryStub())
-
     const session = await createCodeBuddyWorkerSession({
       ...config,
       runtimeEnv: {
@@ -167,7 +179,7 @@ describe('createCodeBuddyWorkerSession', () => {
     })
     await session.prompt({ text: 'builtin hello' })
 
-    const options = mockQuery.mock.calls[0][0].options as {
+    const options = mockCreateSession.mock.calls[0][0] as {
       extraArgs?: unknown
       env: Record<string, string>
     }
@@ -198,7 +210,6 @@ describe('createCodeBuddyWorkerSession', () => {
   })
 
   it('does not leak PATH or provider settings between Worker sessions', async () => {
-    mockQuery.mockReturnValue(queryStub())
     const sessionA = await createCodeBuddyWorkerSession(config)
     await sessionA.prompt({ text: 'a' })
     const sessionB = await createCodeBuddyWorkerSession({
@@ -219,11 +230,11 @@ describe('createCodeBuddyWorkerSession', () => {
     })
     await sessionB.prompt({ text: 'b' })
 
-    const optionsA = mockQuery.mock.calls[0][0].options as {
+    const optionsA = mockCreateSession.mock.calls[0][0] as {
       env: Record<string, string>
       extraArgs: { settings: string }
     }
-    const optionsB = mockQuery.mock.calls[1][0].options as {
+    const optionsB = mockCreateSession.mock.calls[1][0] as {
       env: Record<string, string>
       extraArgs: { settings: string }
     }
@@ -248,7 +259,6 @@ describe('createCodeBuddyWorkerSession', () => {
   })
 
   it('uses the persisted runtime session ID for the first resumed turn', async () => {
-    mockQuery.mockReturnValue(queryStub())
     persistTranscript('codebuddy-native-id')
 
     const session = await createCodeBuddyWorkerSession({
@@ -257,17 +267,16 @@ describe('createCodeBuddyWorkerSession', () => {
     })
     await session.prompt({ text: 'resume hello' })
 
-    expect(mockQuery).toHaveBeenCalledWith(
-      expect.objectContaining({
-        options: expect.objectContaining({ resume: 'codebuddy-native-id' }),
-      }),
+    expect(mockResumeSession).toHaveBeenCalledWith(
+      'codebuddy-native-id',
+      expect.objectContaining({ cwd: defaultWorkdir }),
     )
+    expect(mockCreateSession).not.toHaveBeenCalled()
     expect(session.runtimeSessionId).toBe('codebuddy-native-id')
     await session.close()
   })
 
   it('finds a persisted session under the shared identity HOME without a config override', async () => {
-    mockQuery.mockReturnValue(queryStub())
     const runtimeSessionId = 'identity-home-native-id'
     const compressedWorkdir = defaultWorkdir.replace(/[/\\:]/g, '-').replace(/^-+|-+$/g, '')
     const transcriptDir = `${sessionRoot}/identity-home/.codebuddy/projects/${compressedWorkdir}`
@@ -286,7 +295,6 @@ describe('createCodeBuddyWorkerSession', () => {
   })
 
   it('finds a persisted session under the canonical workdir used by CodeBuddy', async () => {
-    mockQuery.mockReturnValue(queryStub())
     const canonicalWorkdir = `${sessionRoot}/private/var/workspace-a`
     const linkedRoot = `${sessionRoot}/var`
     const linkedWorkdir = `${linkedRoot}/workspace-a`
@@ -309,8 +317,6 @@ describe('createCodeBuddyWorkerSession', () => {
   })
 
   it('returns resume-invalid when the persisted transcript does not exist', async () => {
-    mockQuery.mockReturnValue(queryStub())
-
     const error = await createCodeBuddyWorkerSession({
       ...config,
       runtimeSessionId: 'missing-native-id',
@@ -318,6 +324,7 @@ describe('createCodeBuddyWorkerSession', () => {
 
     expect(error).toBeInstanceOf(RuntimeWorkerResumeInvalidError)
     expect((error as RuntimeWorkerResumeInvalidError).reason).toBe('not_found')
-    expect(mockQuery).not.toHaveBeenCalled()
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(mockResumeSession).not.toHaveBeenCalled()
   })
 })
