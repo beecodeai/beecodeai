@@ -35,6 +35,8 @@ export interface CodeBuddySessionInit {
   codebuddySessionId: string
   /** 首轮模式：resume（恢复已有 session）/ new（新建） */
   initialMode: 'resume' | 'new'
+  /** 仅供测试缩短等待；生产默认必须在 Daemon 5 秒控制超时内收口。 */
+  interruptAckTimeoutMs?: number
 }
 
 type TurnMode = 'new' | 'resume'
@@ -47,6 +49,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   /** CodeBuddy 服务端 session ID，由 Worker startupResult 同步交给 Daemon 持久化。 */
   codebuddySessionId: string
   private readonly baseOptions: Options
+  private readonly interruptAckTimeoutMs: number
 
   private currentMode: TurnMode
   private resumeId: string
@@ -54,6 +57,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   private activeQuery: Query | null = null
   private pendingInputs: string[] = []
   private interruptedQuery: Query | null = null
+  private interruptFallbackTimer: ReturnType<typeof setTimeout> | null = null
   private activeQueryInterrupted = false
   private initYielded = false
 
@@ -61,6 +65,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     super()
     this.sessionId = init.sessionId
     this.baseOptions = init.baseOptions
+    this.interruptAckTimeoutMs = init.interruptAckTimeoutMs ?? 3_000
     this.codebuddySessionId = init.codebuddySessionId
     this.currentMode = init.initialMode
     this.resumeId = init.codebuddySessionId
@@ -113,14 +118,21 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     this.interruptedQuery = query
     this.activeQueryInterrupted = true
     this.pendingInputs = []
-    try {
-      // 让 SDK/CLI 完整处理取消并更新原生 Session。提前关闭 transport 虽能迫使
-      // iterator 退出，却会让下一轮 resume 仍把已中断的用户指令视为待完成任务。
-      // canonical aborted 仍只由 drainQuery 在 iterator cleanup 后发布。
-      await query.interrupt()
-    } catch {
-      // SDK 端 interrupt 抛错时忽略；iterator/cleanup 仍决定最终收口。
-    }
+    // 先让 SDK/CLI 自己完成取消并更新原生 Session。CodeBuddy 2.143 实测会回复
+    // control ACK，却不结束 iterator；ACK 不能作为业务终态。仅当 3 秒内仍未由
+    // drainQuery 产生 canonical aborted，才关闭 transport 迫使 iterator cleanup，
+    // 从而在 Daemon 5 秒控制期限内收口。正常终态会清掉 timer，不提前切断。
+    this.interruptFallbackTimer = setTimeout(() => {
+      if (this.interruptedQuery !== query) return
+      void (
+        query as unknown as {
+          transport?: { close?: () => void | Promise<void> }
+        }
+      ).transport?.close?.()
+    }, this.interruptAckTimeoutMs)
+    void query.interrupt().catch(() => {
+      // iterator/fallback 仍决定最终收口。
+    })
   }
 
   protected override propagateCloseErrors(): boolean {
@@ -131,6 +143,8 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
 
   protected async doClose(): Promise<void> {
     this.pendingInputs = []
+    if (this.interruptFallbackTimer) clearTimeout(this.interruptFallbackTimer)
+    this.interruptFallbackTimer = null
     // 真正关闭 active query（return + 私有 cleanup 释放 lock / 关闭 transport）。
     // 关闭失败必须返回给 Worker /api/worker/close，不能把 session lock 泄漏伪装成成功关闭。
     await this.closeQuery(this.activeQuery)
@@ -167,6 +181,8 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     const isInterrupted = (): boolean => this.interruptedQuery === query
     const emitInterrupted = (): void => {
       if (!isInterrupted()) return
+      if (this.interruptFallbackTimer) clearTimeout(this.interruptFallbackTimer)
+      this.interruptFallbackTimer = null
       this.pushOutput({
         raw: { type: 'interrupted' },
         normalized: [toSDKMessage({ type: 'interrupted' })],

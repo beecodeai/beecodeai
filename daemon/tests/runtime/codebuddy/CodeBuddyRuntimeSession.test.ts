@@ -32,6 +32,8 @@ interface MockQueryConfig {
   interruptMessages?: Array<Record<string, unknown>>
   /** interrupt control ACK gate，用于证明 Adapter 不会提前切断 transport。 */
   interruptAckGate?: Promise<void>
+  /** control ACK 与 iterator 均挂起，直到 Adapter 关闭 transport。 */
+  interruptWaitsForTransportClose?: boolean
   /** 私有 cleanup 失败时，close 必须向 Worker 控制面暴露该错误。 */
   cleanupRejects?: boolean
   /** result yield 后暂停 iterator 退出，用于模拟 SDK finally 尚未释放 session lock。 */
@@ -75,8 +77,12 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
   const interruptPromise = new Promise<void>((resolve) => {
     interruptResolve = resolve
   })
+  let transportCloseResolve: (() => void) | undefined
+  const transportClosePromise = new Promise<void>((resolve) => {
+    transportCloseResolve = resolve
+  })
   const transport: FakeQuery['transport'] = {
-    close: vi.fn(),
+    close: vi.fn().mockImplementation(() => transportCloseResolve?.()),
   }
   const q: FakeQuery = {
     prompt: params.prompt,
@@ -120,6 +126,10 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
       // startup-cancel error/result，或像旧路径一样直接抛 ExecutionError。
       if (cfg.iteratorThrows) throw new Error(cfg.iteratorThrows)
       await this._interruptPromise
+      if (cfg.interruptWaitsForTransportClose) {
+        await transportClosePromise
+        throw new Error('ExecutionError: transport closed after interrupt timeout')
+      }
       if (cfg.interruptMessages) {
         for (const message of cfg.interruptMessages) yield message
         await cfg.iteratorExitGate
@@ -138,12 +148,14 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
 function makeSession(opts: {
   initialMode?: 'new' | 'resume'
   codebuddySessionId?: string
+  interruptAckTimeoutMs?: number
 }): CodeBuddyRuntimeSession {
   return new CodeBuddyRuntimeSession({
     sessionId: 754848,
     baseOptions: { cwd: '/tmp', permissionMode: 'bypassPermissions' } as never,
     codebuddySessionId: opts.codebuddySessionId ?? 'cb-sess-1',
     initialMode: opts.initialMode ?? 'new',
+    interruptAckTimeoutMs: opts.interruptAckTimeoutMs,
   })
 }
 
@@ -539,13 +551,13 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与忙时输入', () => {
     await session.close()
   })
 
-  it('startup-cancel waits for the SDK cancel ACK and does not close transport prematurely', async () => {
-    let releaseInterruptAck: (() => void) | undefined
-    const interruptAckGate = new Promise<void>((resolve) => {
-      releaseInterruptAck = resolve
+  it('startup-cancel terminal cancels the fallback without closing transport prematurely', async () => {
+    let releaseIterator: (() => void) | undefined
+    const iteratorExitGate = new Promise<void>((resolve) => {
+      releaseIterator = resolve
     })
     mockConfig = {
-      interruptAckGate,
+      iteratorExitGate,
       messages: [
         {
           type: 'assistant',
@@ -561,22 +573,23 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与忙时输入', () => {
         },
       ],
     }
-    const session = makeSession({})
+    const session = makeSession({ interruptAckTimeoutMs: 100 })
     const iterator = session.messages()[Symbol.asyncIterator]()
 
     await session.prompt({ text: 'turn 1' })
     await iterator.next()
-    let interruptResolved = false
-    const interrupting = session.interrupt().then(() => {
-      interruptResolved = true
-    })
+    await session.interrupt()
     const interruptedQuery = mockQuery.mock.results[0].value as FakeQuery
     expect(interruptedQuery.interrupt).toHaveBeenCalledOnce()
     expect(interruptedQuery.transport.close).not.toHaveBeenCalled()
     await expect(iterator.next()).resolves.toEqual(
       expect.objectContaining({ value: expect.objectContaining({ normalized: [] }) }),
     )
-    await expect(iterator.next()).resolves.toEqual(
+    const terminal = iterator.next()
+    await tick()
+    expect(interruptedQuery.transport.close).not.toHaveBeenCalled()
+    releaseIterator?.()
+    await expect(terminal).resolves.toEqual(
       expect.objectContaining({
         value: expect.objectContaining({
           normalized: [
@@ -585,12 +598,53 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与忙时输入', () => {
         }),
       }),
     )
-    expect(interruptResolved).toBe(false)
-    releaseInterruptAck?.()
-    await interrupting
     expect(interruptedQuery.cleanup).toHaveBeenCalledOnce()
     expect(interruptedQuery.transport.close).toHaveBeenCalledOnce()
+    await tick(120)
+    expect(interruptedQuery.transport.close).toHaveBeenCalledOnce()
     await session.close()
+  })
+
+  it('startup-cancel closes a transport whose cancel ACK never arrives, then continues', async () => {
+    const interruptAckGate = new Promise<void>(() => {})
+    perTurnMessages = [
+      [
+        {
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'starting' }] },
+        },
+      ],
+      [{ type: 'result', subtype: 'success', result: 'continued', is_error: false }],
+    ]
+    mockConfig = {
+      interruptAckGate,
+      interruptWaitsForTransportClose: true,
+    }
+    const session = makeSession({ interruptAckTimeoutMs: 20 })
+    const drained = drainOutputs(session)
+
+    await session.prompt({ text: 'turn 1' })
+    await tick()
+    await session.interrupt()
+    const interruptedQuery = mockQuery.mock.results[0].value as FakeQuery
+    await tick()
+    expect(interruptedQuery.transport.close).toHaveBeenCalled()
+
+    const continued = await session.prompt({ text: 'turn 2' })
+    expect(continued.disposition).toBe('started-turn')
+    await tick()
+    await session.close()
+    const outputs = (await drained) as Array<{
+      normalized: Array<{ type?: string; terminal_reason?: string }>
+    }>
+    expect(
+      outputs
+        .flatMap((output) => output.normalized)
+        .filter(
+          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+        ),
+    ).toHaveLength(1)
+    expect(mockQuery).toHaveBeenCalledTimes(2)
   })
 
   it('忙时输入不使用 CodeBuddy 会丢失竞态末尾消息的 streamInput', async () => {
