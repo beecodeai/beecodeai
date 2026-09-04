@@ -75,7 +75,7 @@ export const UsagePage: FC = () => {
       <UsageHeader onRefresh={() => void refresh()} />
 
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
-        {computerId &&
+        {computerId !== 0 &&
           ((ccusageLoading && !ccusageStatus) ||
             (ccusageStatus?.available && !report && !error && loading)) && <FirstLoadSkeleton />}
 
@@ -97,13 +97,13 @@ export const UsagePage: FC = () => {
           </div>
         )}
 
-        {computerId && ccusageError && (
+        {computerId !== 0 && ccusageError && (
           <div className="mx-4 mt-3 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
             {ccusageError}
           </div>
         )}
 
-        {computerId && ccusageStatus && !ccusageStatus.available && (
+        {computerId !== 0 && ccusageStatus && !ccusageStatus.available && (
           <div className="mx-4 mt-5 rounded-xl border border-border bg-background p-6 text-center shadow-sm">
             {ccusageStatus.installing ? (
               <>
