@@ -85,6 +85,7 @@ describe('daemon ingress', () => {
     })
     expect(first.response.status).toBe(200)
     expect(first.body).toMatchObject({ hasMore: true, readThroughEventId: 3 })
+    expect(first.body.agentIdentities).toEqual([{ id: 1, name: 'Agent' }])
     expect(JSON.stringify(first.body)).not.toContain('SECRET OTHER')
     const events = first.body.items as Array<{ id: number; taskId: number }>
     expect(events).toHaveLength(1)
@@ -96,6 +97,23 @@ describe('daemon ingress', () => {
     })
     expect(second.body).toMatchObject({ hasMore: false })
     expect(second.body.items).toHaveLength(1)
+  })
+
+  it('keeps catch-up available when a comment mentions a missing Agent', async () => {
+    await fixture()
+    await target.client.query(
+      `UPDATE "taskEvents" SET "content"='[@Missing](mention://agent/999999) help' WHERE "id"=1`,
+    )
+
+    const result = await rpc('daemon/session/taskEventsCatchUp', {
+      sessionId: 1,
+      afterEventId: 0,
+      limit: 1,
+    })
+
+    expect(result.response.status).toBe(200)
+    expect(result.body.agentIdentities).toEqual([{ id: 1, name: 'Agent' }])
+    expect(result.body.items).toHaveLength(1)
   })
   it('separates context from scoped materialized secrets', async () => {
     await fixture()

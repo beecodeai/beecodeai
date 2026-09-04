@@ -60,25 +60,44 @@ export function escapeAttr(s: string): string {
  * 格式化 author 属性值。
  *
  * - authorId 为 null 时：按 authorType 兜底为 "boss" 或 "system"
- * - authorId 非 null 时：保留真实 id；若等于 selfAgentId 则追加 "(你)" 后缀
+ * - authorId 非 null 时：显示名称和真实 id；若等于 selfAgentId 则追加 "(你)" 后缀
  */
-function formatAuthor(event: TaskEvent, selfAgentId: number): string {
+function formatAgentIdentity(
+  agentId: number,
+  selfAgentId: number,
+  agentNames?: ReadonlyMap<number, string>,
+): string {
+  const suffix = agentId === selfAgentId ? '(你)' : ''
+  return `${agentNames?.get(agentId) ?? '未知 Agent'}（ID: ${agentId}）${suffix}`
+}
+
+function formatAuthor(
+  event: TaskEvent,
+  selfAgentId: number,
+  agentNames?: ReadonlyMap<number, string>,
+): string {
   if (event.authorId) {
-    const suffix = event.authorId === selfAgentId ? '(你)' : ''
-    return escapeAttr(`${event.authorId}${suffix}`)
+    return escapeAttr(formatAgentIdentity(event.authorId, selfAgentId, agentNames))
   }
   return event.authorType === 'system' ? 'system' : 'boss'
 }
 
 /**
- * 格式化 agent id 数组为 XML 属性值（逗号分隔）。
- * 保留真实 id；若等于 selfAgentId 则追加 "(你)" 后缀。
+ * 格式化 Agent 身份数组为 XML 属性值（逗号分隔）。
  */
-function formatAgentIds(ids: number[], selfAgentId: number): string {
-  return escapeAttr(ids.map((id) => (id === selfAgentId ? `${id}(你)` : id)).join(', '))
+function formatAgentIds(
+  ids: number[],
+  selfAgentId: number,
+  agentNames?: ReadonlyMap<number, string>,
+): string {
+  return escapeAttr(ids.map((id) => formatAgentIdentity(id, selfAgentId, agentNames)).join(', '))
 }
 
-function formatAgentChangeAttrs(changes: AppliedTaskAgentChange[], selfAgentId: number): string[] {
+function formatAgentChangeAttrs(
+  changes: AppliedTaskAgentChange[],
+  selfAgentId: number,
+  agentNames?: ReadonlyMap<number, string>,
+): string[] {
   const attrs: string[] = []
   const added: number[] = []
   const paused: number[] = []
@@ -91,24 +110,27 @@ function formatAgentChangeAttrs(changes: AppliedTaskAgentChange[], selfAgentId: 
     else if (change.action === 'remove_agent') removed.push(change.agentId)
     else {
       attrs.push(
-        `${change.role}-from="${escapeAttr(String(change.fromAgentId ?? ''))}"`,
-        `${change.role}-to="${escapeAttr(String(change.toAgentId ?? ''))}"`,
+        `${change.role}-from="${change.fromAgentId === null ? '' : escapeAttr(formatAgentIdentity(change.fromAgentId, selfAgentId, agentNames))}"`,
+        `${change.role}-to="${change.toAgentId === null ? '' : escapeAttr(formatAgentIdentity(change.toAgentId, selfAgentId, agentNames))}"`,
       )
     }
   }
-  if (added.length > 0) attrs.push(`added="${formatAgentIds(added, selfAgentId)}"`)
-  if (paused.length > 0) attrs.push(`paused="${formatAgentIds(paused, selfAgentId)}"`)
-  if (resumed.length > 0) attrs.push(`resumed="${formatAgentIds(resumed, selfAgentId)}"`)
-  if (removed.length > 0) attrs.push(`removed="${formatAgentIds(removed, selfAgentId)}"`)
+  if (added.length > 0) attrs.push(`added="${formatAgentIds(added, selfAgentId, agentNames)}"`)
+  if (paused.length > 0) attrs.push(`paused="${formatAgentIds(paused, selfAgentId, agentNames)}"`)
+  if (resumed.length > 0)
+    attrs.push(`resumed="${formatAgentIds(resumed, selfAgentId, agentNames)}"`)
+  if (removed.length > 0)
+    attrs.push(`removed="${formatAgentIds(removed, selfAgentId, agentNames)}"`)
   return attrs
 }
 
 function formatInlineAgentChanges(
   changes: AppliedTaskAgentChange[] | undefined,
   selfAgentId: number,
+  agentNames?: ReadonlyMap<number, string>,
 ): string {
   if (!changes || changes.length === 0) return ''
-  return `<agent-changes ${formatAgentChangeAttrs(changes, selfAgentId).join(' ')} />`
+  return `<agent-changes ${formatAgentChangeAttrs(changes, selfAgentId, agentNames).join(' ')} />`
 }
 
 /**
@@ -170,15 +192,16 @@ function buildMentionTargetsNode(
   content: string,
   selfAgentId: number,
   isSoleAgent = false,
+  agentNames?: ReadonlyMap<number, string>,
 ): string {
   const ids = extractMentionedAgentIds(content)
   if (ids.length === 0) {
     if (isSoleAgent) {
-      return `\n<mention-targets>${escapeAttr(String(selfAgentId))}(你)</mention-targets>`
+      return `\n<mention-targets>${escapeAttr(formatAgentIdentity(selfAgentId, selfAgentId, agentNames))}</mention-targets>`
     }
     return '\n<mention-targets>未 @ 任何人</mention-targets>'
   }
-  return `\n<mention-targets>${formatAgentIds(ids, selfAgentId)}</mention-targets>`
+  return `\n<mention-targets>${formatAgentIds(ids, selfAgentId, agentNames)}</mention-targets>`
 }
 
 /**
@@ -204,9 +227,10 @@ export function formatTaskEvent(
   selfAgentId: number,
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
+  agentNames?: ReadonlyMap<number, string>,
 ): string {
   const time = formatTime(event.createdAt)
-  const author = formatAuthor(event, selfAgentId)
+  const author = formatAuthor(event, selfAgentId, agentNames)
   const id = escapeAttr(String(event.id))
 
   switch (event.type) {
@@ -218,7 +242,7 @@ export function formatTaskEvent(
       const attrs: string[] = [
         `id="${id}"`,
         `author="${author}"`,
-        ...formatAgentChangeAttrs(event.changes, selfAgentId),
+        ...formatAgentChangeAttrs(event.changes, selfAgentId, agentNames),
       ]
       attrs.push(`time="${escapeAttr(time)}"`)
       return `<agents-updated ${attrs.join(' ')} />`
@@ -227,10 +251,15 @@ export function formatTaskEvent(
     case 'comment': {
       const content = event.content || ''
       const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
-      const mentionTargetsNode = buildMentionTargetsNode(content, selfAgentId, isSoleAgent)
+      const mentionTargetsNode = buildMentionTargetsNode(
+        content,
+        selfAgentId,
+        isSoleAgent,
+        agentNames,
+      )
       const authorTaskAttr = formatAuthorTaskAttr(event)
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
-      const body = `<content>${cdata(content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId)}`
+      const body = `<content>${cdata(content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, agentNames)}`
       const tag =
         event.authorType === 'human'
           ? 'boss-comment'
@@ -244,7 +273,12 @@ export function formatTaskEvent(
     case 'pull_request_merged': {
       const content = event.content || ''
       const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
-      const mentionTargetsNode = buildMentionTargetsNode(content, selfAgentId, isSoleAgent)
+      const mentionTargetsNode = buildMentionTargetsNode(
+        content,
+        selfAgentId,
+        isSoleAgent,
+        agentNames,
+      )
       const authorTaskAttr = formatAuthorTaskAttr(event)
       // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
@@ -272,10 +306,10 @@ export function formatTaskEvent(
         `time="${escapeAttr(time)}"`,
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
-      const body = `<content>${cdata(event.content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId)}`
+      const body = `<content>${cdata(event.content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, agentNames)}`
       const formatted =
         event.content || event.agentChanges?.length
-          ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
+          ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, agentNames)}`
           : `<workflow-action ${attrs.join(' ')} />`
       if (event.newStage !== 'done') return formatted
       const maintenance = `任务已进入 done。先回顾本次 Boss 的全部反馈评论，再进行一次 Memory 维护：
@@ -304,7 +338,13 @@ export function formatBatch(
 ): string {
   return events
     .map((event) => {
-      const formatted = formatTaskEvent(event, selfAgentId, isSoleAgent, attachmentPaths)
+      const formatted = formatTaskEvent(
+        event,
+        selfAgentId,
+        isSoleAgent,
+        attachmentPaths,
+        deliveryContext?.agentNames,
+      )
       const content = 'content' in event ? event.content : ''
       const extra = formatMentionedDeliveryContext(content, deliveryContext)
       return extra ? `${formatted}\n${extra}` : formatted

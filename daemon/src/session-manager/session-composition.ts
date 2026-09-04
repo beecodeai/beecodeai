@@ -202,6 +202,7 @@ async function materializeReferencedRepoNodes(
 }
 
 interface MutableDeliveryContext {
+  agentNames: Map<number, string>
   credentials: Map<number, string>
   referencedRepos: Map<number, string>
   repoCredentials: Map<number, readonly number[]>
@@ -384,6 +385,11 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       const entry = options.registry.get(sessionId)
       if (entry) updateReplyReminderMembers(entry, agentIds)
     },
+    onAgentIdentities: (sessionId, identities) => {
+      const active = deliveryContexts.get(sessionId)
+      if (!active) return
+      for (const identity of identities) active.context.agentNames.set(identity.id, identity.name)
+    },
     onAdmitted: (sessionId, events) => {
       const entry = options.registry.get(sessionId)
       if (entry) observeReplyReminderEvents(entry, events)
@@ -426,6 +432,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           startEventDriver: (sessionId, turnQueue, session) => {
             const context = materialization.context
             const deliveryContext = {
+              agentNames: new Map([[context.agent.id, context.agent.name]]),
               credentials: new Map(
                 materialization.credentials.map((credential) => [
                   credential.credentialId,

@@ -584,7 +584,9 @@ describe('consumeEvents', () => {
       1,
     )
 
-    expect(batches[0].text).toContain('<mention-targets>529838(你)</mention-targets>')
+    expect(batches[0].text).toContain(
+      '<mention-targets>未知 Agent（ID: 529838）(你)</mention-targets>',
+    )
   })
 
   it('多 Agent 上下文：mention-targets 含“未 @ 任何人”', async () => {

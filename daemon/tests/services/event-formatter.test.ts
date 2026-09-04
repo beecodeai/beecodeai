@@ -143,7 +143,9 @@ describe('formatTaskEvent — XML 格式化', () => {
           { action: 'assign_agent', agentId: 344656 },
         ],
       })
-      expect(formatTaskEvent(event, 999999)).toContain('added="155908, 338682, 344656"')
+      expect(formatTaskEvent(event, 999999)).toContain(
+        'added="未知 Agent（ID: 155908）, 未知 Agent（ID: 338682）, 未知 Agent（ID: 344656）"',
+      )
     })
 
     it('输出 <agents-updated> 自闭合标签 + added 属性', () => {
@@ -154,7 +156,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<agents-updated id="1" author="boss" added="346360" time="${BASE_TIME_STR}" />`,
+        `<agents-updated id="1" author="boss" added="未知 Agent（ID: 346360）" time="${BASE_TIME_STR}" />`,
       )
     })
 
@@ -165,7 +167,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         changes: [{ action: 'assign_agent', agentId: 529838 }],
       })
       const out = formatTaskEvent(event, 529838)
-      expect(out).toContain('added="529838(你)"')
+      expect(out).toContain('added="未知 Agent（ID: 529838）(你)"')
     })
 
     it('added 和 removed 都有 → 两个属性', () => {
@@ -178,8 +180,8 @@ describe('formatTaskEvent — XML 格式化', () => {
         ],
       })
       const out = formatTaskEvent(event, 529838)
-      expect(out).toContain('added="529838(你)"')
-      expect(out).toContain('removed="346360"')
+      expect(out).toContain('added="未知 Agent（ID: 529838）(你)"')
+      expect(out).toContain('removed="未知 Agent（ID: 346360）"')
     })
 
     it('多个 agent 加入 → 逗号分隔', () => {
@@ -193,7 +195,9 @@ describe('formatTaskEvent — XML 格式化', () => {
         ],
       })
       const out = formatTaskEvent(event, 529838)
-      expect(out).toContain('added="529838(你), 346360, 397474"')
+      expect(out).toContain(
+        'added="未知 Agent（ID: 529838）(你), 未知 Agent（ID: 346360）, 未知 Agent（ID: 397474）"',
+      )
     })
 
     it('agent id 含双引号 → escape', () => {
@@ -204,7 +208,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       // agent id 本身不含双引号，但 escape 逻辑仍生效
       const out = formatTaskEvent(event, 529838)
-      expect(out).toContain('added="346360"')
+      expect(out).toContain('added="未知 Agent（ID: 346360）"')
     })
   })
 
@@ -259,7 +263,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<agent-comment id="1" author="346360" time="${BASE_TIME_STR}"><content><![CDATA[我处理一下]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="未知 Agent（ID: 346360）" time="${BASE_TIME_STR}"><content><![CDATA[我处理一下]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -272,8 +276,25 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<agent-comment id="1" author="529838(你)" time="${BASE_TIME_STR}"><content><![CDATA[我来处理]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="未知 Agent（ID: 529838）(你)" time="${BASE_TIME_STR}"><content><![CDATA[我来处理]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
+    })
+
+    it('uses the canonical Agent name and escapes it in XML attributes', () => {
+      const event = makeEvent({
+        type: 'comment',
+        authorId: 529838,
+        authorType: 'agent',
+        content: '我来处理',
+      })
+      const out = formatTaskEvent(
+        event,
+        529838,
+        false,
+        undefined,
+        new Map([[529838, 'Agent <主力> & "A"']]),
+      )
+      expect(out).toContain('author="Agent &lt;主力&gt; &amp; &quot;A&quot;（ID: 529838）(你)"')
     })
 
     it('content 多行 → CDATA 内部保留原样', () => {
@@ -335,7 +356,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         ],
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<boss-comment id="1" author="boss" time="${BASE_TIME_STR}"><content><![CDATA[交接说明]]></content><agent-changes executor-from="1" executor-to="2" paused="1" /></boss-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<boss-comment id="1" author="boss" time="${BASE_TIME_STR}"><content><![CDATA[交接说明]]></content><agent-changes executor-from="未知 Agent（ID: 1）" executor-to="未知 Agent（ID: 2）" paused="未知 Agent（ID: 1）" /></boss-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
   })
@@ -354,7 +375,7 @@ describe('formatTaskEvent — XML 格式化', () => {
     })
     const out = formatTaskEvent(event, 529838)
     expect(out).toContain('<agents-updated ')
-    expect(out).toContain('paused="263662, 96636"')
+    expect(out).toContain('paused="未知 Agent（ID: 263662）, 未知 Agent（ID: 96636）"')
     expect(out).toContain('author="boss"')
   })
 
@@ -367,7 +388,7 @@ describe('formatTaskEvent — XML 格式化', () => {
     })
     const out = formatTaskEvent(event, 529838)
     expect(out).toContain('<agents-updated ')
-    expect(out).toContain('added="263662"')
+    expect(out).toContain('added="未知 Agent（ID: 263662）"')
   })
 
   it('agents_updated 自己是暂停对象 → 保留 id + "(你)" 后缀', () => {
@@ -380,7 +401,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       ],
     })
     const out = formatTaskEvent(event, 529838)
-    expect(out).toContain('paused="529838(你)"')
+    expect(out).toContain('paused="未知 Agent（ID: 529838）(你)"')
   })
 
   it('agents_updated 自己是被移除对象 → 保留 id + "(你)" 后缀', () => {
@@ -391,7 +412,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       changes: [{ action: 'remove_agent', agentId: 529838, fromStatus: 'active' }],
     })
     const out = formatTaskEvent(event, 529838)
-    expect(out).toContain('removed="529838(你)"')
+    expect(out).toContain('removed="未知 Agent（ID: 529838）(你)"')
   })
 
   // ─── task_triggered ───────────────────────────────
@@ -601,7 +622,9 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '[@529838](mention://agent/529838) [@346360](mention://agent/346360) 先分析',
       })
       const out = formatTaskEvent(event, 529838)
-      expect(out).toContain('<mention-targets>529838(你), 346360</mention-targets>')
+      expect(out).toContain(
+        '<mention-targets>未知 Agent（ID: 529838）(你), 未知 Agent（ID: 346360）</mention-targets>',
+      )
       // CDATA 原文保持不动（不做 markdown 改写）
       expect(out).toContain('[@529838](mention://agent/529838)')
       expect(out).toContain('[@346360](mention://agent/346360)')
@@ -615,7 +638,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '[@529838](mention://agent/529838) 你来做',
       })
       const out = formatTaskEvent(event, 346360)
-      expect(out).toContain('<mention-targets>529838</mention-targets>')
+      expect(out).toContain('<mention-targets>未知 Agent（ID: 529838）</mention-targets>')
       expect(out).not.toContain('(你)')
     })
 
@@ -638,7 +661,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '开始分析这个任务',
       })
       const out = formatTaskEvent(event, '529838', true)
-      expect(out).toContain('<mention-targets>529838(你)</mention-targets>')
+      expect(out).toContain('<mention-targets>未知 Agent（ID: 529838）(你)</mention-targets>')
       expect(out).not.toContain('未 @ 任何人')
     })
 
@@ -650,8 +673,8 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '[@346360](mention://agent/346360) 你来加入这个任务',
       })
       const out = formatTaskEvent(event, '529838', true)
-      expect(out).toContain('<mention-targets>346360</mention-targets>')
-      expect(out).not.toContain('529838(你)')
+      expect(out).toContain('<mention-targets>未知 Agent（ID: 346360）</mention-targets>')
+      expect(out).not.toContain('未知 Agent（ID: 529838）(你)')
       expect(out).not.toContain('未 @ 任何人')
     })
 
@@ -663,7 +686,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '[@boss](mention://agent/boss) [@529838](mention://agent/529838) 帮看下',
       })
       const out = formatTaskEvent(event, 529838)
-      expect(out).toContain('<mention-targets>529838(你)</mention-targets>')
+      expect(out).toContain('<mention-targets>未知 Agent（ID: 529838）(你)</mention-targets>')
       const node = out.slice(out.indexOf('<mention-targets>'))
       expect(node).not.toContain('boss')
     })
@@ -677,7 +700,7 @@ describe('formatTaskEvent — XML 格式化', () => {
           '示例：\n```ts\nconst x = "[@346360](mention://agent/346360)"\n```\n真实：[@529838](mention://agent/529838)',
       })
       const out = formatTaskEvent(event, 529838)
-      expect(out).toContain('<mention-targets>529838(你)</mention-targets>')
+      expect(out).toContain('<mention-targets>未知 Agent（ID: 529838）(你)</mention-targets>')
       const node = out.slice(out.indexOf('<mention-targets>'))
       expect(node).not.toContain('346360')
     })
@@ -692,7 +715,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '[@529838](mention://agent/529838) 开始实施',
       })
       const out = formatTaskEvent(event, 529838)
-      expect(out).toContain('<mention-targets>529838(你)</mention-targets>')
+      expect(out).toContain('<mention-targets>未知 Agent（ID: 529838）(你)</mention-targets>')
     })
 
     it('workflow_action 无 content → 不加 mention-targets', () => {
@@ -723,7 +746,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         attachmentPaths('mention://attachment/20260617/uuid.png'),
       )
       expect(out).toContain('<attachment-paths>')
-      expect(out).toContain('<mention-targets>529838(你)</mention-targets>')
+      expect(out).toContain('<mention-targets>未知 Agent（ID: 529838）(你)</mention-targets>')
     })
   })
 
@@ -755,7 +778,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '成果与证据',
       })
       expect(formatTaskEvent(event, 346360)).toBe(
-        `<workflow-action id="1" author="529838" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="1012"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<workflow-action id="1" author="未知 Agent（ID: 529838）" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="1012"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -771,7 +794,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         ],
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<workflow-action id="1" author="boss" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}"><content><![CDATA[提交审查]]></content><agent-changes resumed="529838(你)" /></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<workflow-action id="1" author="boss" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}"><content><![CDATA[提交审查]]></content><agent-changes resumed="未知 Agent（ID: 529838）(你)" /></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -850,6 +873,29 @@ describe('formatBatch', () => {
     const out = formatBatch([], 529838)
     expect(out).toBe('')
   })
+
+  it('uses Agent names from the delivery context', () => {
+    const out = formatBatch(
+      [
+        makeEvent({
+          type: 'comment',
+          authorId: 529838,
+          authorType: 'agent',
+          content: 'done',
+        }),
+      ],
+      529838,
+      false,
+      undefined,
+      {
+        agentNames: new Map([[529838, 'example']]),
+        credentials: new Map(),
+        referencedRepos: new Map(),
+      },
+    )
+
+    expect(out).toContain('author="example（ID: 529838）(你)"')
+  })
 })
 
 describe('buildFirstPrompt — 头部 Markdown', () => {
@@ -861,9 +907,19 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
         executorAgentId: 529838,
         reviewerAgentId: 346360,
       },
+      deliveryContext: {
+        agentNames: new Map([
+          [529838, 'Executor'],
+          [346360, 'Reviewer'],
+        ]),
+        credentials: new Map(),
+        referencedRepos: new Map(),
+      },
     })
 
-    expect(out).toContain('**当前任务职责**：executor=529838；reviewer=346360。')
+    expect(out).toContain(
+      '**当前任务职责**：executor=Executor（ID: 529838）；reviewer=Reviewer（ID: 346360）。',
+    )
     expect(out).toContain('**你当前担任**：审查者。')
   })
 

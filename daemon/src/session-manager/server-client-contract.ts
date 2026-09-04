@@ -171,6 +171,7 @@ const taskEventBaseSchema = z.object({
   authorTaskId: taskId.nullable(),
   createdAt: timestamp,
 })
+const agentIdentitySchema = z.object({ id, name: z.string().min(1).max(10_000) })
 const pullRequestLinkSchema = z
   .object({
     href: z.string(),
@@ -267,6 +268,7 @@ const taskEventSchema = z
   })
 export const catchUpPageSchema = z.object({
   agentIds: z.array(id),
+  agentIdentities: z.array(agentIdentitySchema).optional().default([]),
   items: z.array(taskEventSchema),
   readThroughEventId: z.number().int().nonnegative().safe(),
   hasMore: z.boolean(),

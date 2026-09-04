@@ -48,6 +48,14 @@ function formatStageLabel(stage: string, labels: Record<string, string>): string
   return label ? `${stage}（${label}）` : stage
 }
 
+function formatAgentIdentity(
+  agentId: number | null | undefined,
+  agentNames?: ReadonlyMap<number, string>,
+): string {
+  if (agentId === null || agentId === undefined) return '未分配'
+  return `${agentNames?.get(agentId) ?? '未知 Agent'}（ID: ${agentId}）`
+}
+
 interface StageHint {
   /** 重复/定时任务显示；普通任务为 null（不输出任务类型行） */
   taskType: string | null
@@ -122,7 +130,7 @@ export function buildFirstPrompt(
   }
   if (task.executorAgentId || task.reviewerAgentId) {
     lines.push(
-      `- **当前任务职责**：executor=${task.executorAgentId ?? '未分配'}；reviewer=${task.reviewerAgentId ?? '未分配'}。`,
+      `- **当前任务职责**：executor=${formatAgentIdentity(task.executorAgentId, ctx.deliveryContext?.agentNames)}；reviewer=${formatAgentIdentity(task.reviewerAgentId, ctx.deliveryContext?.agentNames)}。`,
     )
     const roles = [
       task.executorAgentId === selfAgentId ? '执行者' : null,
