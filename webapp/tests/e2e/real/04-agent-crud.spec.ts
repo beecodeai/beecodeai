@@ -216,13 +216,40 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   })
 
   await expect(page).toHaveURL(/\/agents$/)
-  const persistedListPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/agent/list`,
+  type PersistedListResult = {
+    url: string
+    status: number
+    body: { items: AgentWireBody[] }
+  }
+  let resolvePersistedList: (result: PersistedListResult) => void = () => undefined
+  let rejectPersistedList: (error: unknown) => void = () => undefined
+  const persistedListPromise = new Promise<PersistedListResult>((resolve, reject) => {
+    resolvePersistedList = resolve
+    rejectPersistedList = reject
+  })
+  await page.route(
+    `${serverUrl}/api/agent/list`,
+    async (route) => {
+      try {
+        const upstream = await route.fetch()
+        const text = await upstream.text()
+        await route.fulfill({ response: upstream, body: text })
+        resolvePersistedList({
+          url: upstream.url(),
+          status: upstream.status(),
+          body: JSON.parse(text) as { items: AgentWireBody[] },
+        })
+      } catch (error) {
+        rejectPersistedList(error)
+        await route.abort()
+      }
+    },
+    { times: 1 },
   )
   await page.reload()
   const persistedListResponse = await persistedListPromise
-  expect(persistedListResponse.status()).toBe(200)
-  const persistedListBody = await persistedListResponse.json()
+  expect(persistedListResponse.status).toBe(200)
+  const persistedListBody = persistedListResponse.body
   expect(persistedListBody).toEqual({ items: [updateBody] })
   await expect(page.getByRole('button', { name: `打开 Agent ${name}` })).toBeVisible()
 
@@ -358,8 +385,8 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
             body: updateBody,
           },
           persistedList: {
-            url: persistedListResponse.url(),
-            httpStatus: persistedListResponse.status(),
+            url: persistedListResponse.url,
+            httpStatus: persistedListResponse.status,
             body: persistedListBody,
           },
           persistedGet: {
