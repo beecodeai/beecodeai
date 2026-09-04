@@ -1,6 +1,6 @@
 # Agent Memory
 
-BeeCodeAI 的长期记忆分为两层：
+BeeCodeAI 的长期记忆分为两种：
 
 - **Agent Memory**：属于一个记忆池。每个 Agent 绑定一个池，多个 Agent 可以共用并共同维护同一池。
 - **Repo Memory**：绑定一个代码库，由该代码库任务中的所有 Agent 共享。
@@ -22,7 +22,7 @@ updated_at
 
 每个 Agent 的 `memoryPoolId` 指向当前记忆池。池可以暂时没有 Agent；删除最后一个 Agent 不会删除池或池内 Memory。软删除只由合并产生，软删除池不能再绑定。
 
-两层 Memory 共用 `memories` 表。每条记录包含：
+两种 Memory 共用 `memories` 表。每条记录包含：
 
 ```text
 id                    自增整数
@@ -48,7 +48,7 @@ Agent scope 必须且只能有 `memory_pool_id`，Repo scope 必须且只能有 
 
 历史记录不回填或迁移 name；`name = NULL` 保持合法。Webapp 会显示“未命名 Memory #ID”，Runtime 注入则省略 name 属性。
 
-`maintained_by` 由调用通道决定：Agent CLI 写入为 `agent`，Webapp 写入或编辑为 `human`。Agent Memory 中的 Agent-managed 记录可由绑定同池的所有 Agent 维护；Repo Memory 中的 Agent-managed 记录可由当前代码库任务成员维护；Agent 不能编辑或忘记 Human-managed 记录。
+`maintained_by` 由调用通道决定：Agent CLI 写入为 `agent`，Webapp 写入或编辑为 `human`。Agent 可维护任意 Agent-managed 记录（显式指定 `--pool`/`--repo` 时可跨池、跨仓库）；Agent 不能编辑或忘记 Human-managed 记录。
 
 每次强化记录保存在 `memoryReinforces` 表：
 
@@ -73,14 +73,14 @@ created_at
 
 Memory 记录生命周期：
 
-- `add`：新增记录并刷新活跃时间，name 必填。CLI 默认写 Agent Memory；写 Repo Memory 必须显式指定 `--scope repo`。
-- `reinforce`：本任务确实使用且有代码、测试、结果或 Human 反馈支持时，为单条 Memory 提交一句非空 Note，刷新活跃时间并把 `used_task_count` 增加一次。Note 使用共享近似估算器硬校验，最多 15 tokens。`memoryReinforces(memoryId, taskId)` 保证每个 Task 对每条 Memory 最多一条记录。相同 Note 重试幂等返回原记录；不同 Note 或命中 Note 为空的历史记录时返回 `ObjectAlreadyExists`，不改写原记录。计数不是评分，也不参与排序。
-- `edit`：可单独修改 name、替换完整正文，也可用 `--scope` 在 Agent/Repo 两层之间移动；移动保持 ID、计数和时间戳。修改 name 或正文会刷新活跃时间，并清空 `last_used_task_id`；历史 reinforce 明细和计数保留。
+- `add`：新增记录并刷新活跃时间，name 与 scope 必填；scope 必须显式选择 `agent` 或 `repo`，缺失直接拒绝。
+- `reinforce`：本任务确实使用且有代码、测试、结果或 Human 反馈支持时，为单条 Memory 提交一句非空 Note，刷新活跃时间并把 `used_task_count` 增加一次。Note 使用共享近似估算器硬校验，最多 20 tokens。`memoryReinforces(memoryId, taskId)` 保证每个 Task 对每条 Memory 最多一条记录。相同 Note 重试幂等返回原记录；不同 Note 或命中 Note 为空的历史记录时返回 `ObjectAlreadyExists`，不改写原记录。计数不是评分，也不参与排序。
+- `edit`：可单独修改 name、替换完整正文，也可用 `--scope` 在 Agent Memory 与 Repo Memory 之间移动；移动保持 ID、计数和时间戳。修改 name 或正文会刷新活跃时间，并清空 `last_used_task_id`；历史 reinforce 明细和计数保留。
 - `forget`：设置 `deleted_at`，停止排序和注入，Human 可恢复。
 - `restore`：恢复记录并刷新活跃时间。
 - `purge`：Human 永久删除已忘记的记录，同时删除其 reinforce 明细。
 
-执行中遇到明确的新认知、错误认知或 Human 的“记住”要求时应立即维护。任务进入 `done` 时，workflow 事件会提示 Agent 查看 Agent/Repo 两层列表、reinforce 本任务实际使用的记录，并补充必要的 add/edit/forget。
+执行中遇到明确的新认知、错误认知或 Human 的“记住”要求时应立即维护。任务进入 `done` 时，workflow 事件会提示 Agent 查看 Agent Memory 与 Repo Memory 列表、reinforce 本任务实际使用的记录，并补充必要的 add/edit/forget。
 
 ## 容量、排序与 Runtime 注入
 
@@ -91,21 +91,21 @@ Memory 记录生命周期：
 3. 不截断单条正文或 Note。
 4. active 集合按 `id ASC` 渲染，减少 reinforce 对 LLM prompt cache 前缀的影响。
 
-Runtime 注入分为两个稳定 XML 块；某一层无 active 条目时省略该块：
+Runtime 注入分为两个稳定 XML 块；某一种无 active 条目时省略该块：
 
 ```xml
-<agent_memory scope="agent">
+<memory_scope scope="agent">
   <memory id="12" name="PS5.1 用 taskkill.exe /PID /T /F 回收进程树" maintained_by="agent">
     ...
-    <reinforce>查配置层级后再选择入口</reinforce>
+    <reinforce task="43088">查配置层级后再选择入口</reinforce>
   </memory>
-</agent_memory>
-<agent_memory scope="repo">
+</memory_scope>
+<memory_scope scope="repo">
   <memory id="28" maintained_by="agent">...</memory>
-</agent_memory>
+</memory_scope>
 ```
 
-Runtime 中的 Note 只包含 Note 正文，不包含 Agent ID、Task 或时间。`usedTaskCount`、rank、status、活跃时间和容量只在维护列表中展示，不注入 Runtime。Memory 顺序和使用计数均不表示可信度或规则优先级；系统规则、当前任务指令和代码事实始终优先。
+Runtime 中的 Note 渲染为 `<reinforce task="…">正文</reinforce>`，不包含 Agent ID 或时间。`usedTaskCount`、rank、status、活跃时间和容量只在维护列表中展示，不注入 Runtime。Memory 顺序和使用计数均不表示可信度或规则优先级；系统规则、当前任务指令和代码事实始终优先。
 
 已有运行中的 Runtime 不热更新；新 Session 启动时按 Agent 当前绑定池和当前代码库读取 Effective Memory。旧 Session 不做额外的池快照、恢复或兼容处理。所有 Runtime 通过统一的 `buildSystemPrompt` 路径消费同一份上下文。
 
@@ -118,9 +118,12 @@ beecodeai memory list
 beecodeai memory list --scope agent
 beecodeai memory list --scope repo
 beecodeai memory list --repo 42
-beecodeai memory add --name "主张式短句" --content "..."
+beecodeai memory list --pool 7
+beecodeai memory add --scope agent --name "主张式短句" --content "..."
 beecodeai memory add --scope repo --name "主张式短句" --content "..."
-beecodeai memory add --name "主张式短句" --content-file ./memory.txt
+beecodeai memory add --scope repo --repo 42 --name "主张式短句" --content "..."
+beecodeai memory add --scope agent --pool 7 --name "主张式短句" --content "..."
+beecodeai memory add --scope agent --name "主张式短句" --content-file ./memory.txt
 beecodeai memory reinforce --id 12 --note "查配置层级后再选择入口"
 beecodeai memory edit --id 12 --content "完整的新正文"
 beecodeai memory edit --id 12 --name "修订后的主张式短句"
@@ -128,9 +131,9 @@ beecodeai memory edit --id 12 --scope repo
 beecodeai memory forget --id 12,27
 ```
 
-无参 `list` 返回当前 Agent 绑定池的 Agent Memory 加当前任务的 Repo Memory；客户端不能指定其他记忆池。无 Task 上下文时只返回 Agent Memory。`--repo <id>` 可读取任意代码库的 Repo Memory，但写 Repo Memory 的 owner 始终由 Server 从当前 Task 推导，客户端不能指定其他代码库。
+无参 `list` 返回当前 Agent 绑定池的 Agent Memory 加当前任务的 Repo Memory；无 Task 上下文时只返回 Agent Memory。`--pool <id>` / `--repo <id>` 可显式指定记忆池或代码库，`add` / `edit` 同样支持显式 owner。显式维护其他 owner 不改变 Runtime 自动注入范围，新 Session 仍只注入当前绑定池与当前任务仓库的 active Memory。
 
-`add` 的 `--name` 必填；一个命令中的多条正文共用该 name，不同 name 分开新增。`reinforce` 一次只接受一个 ID，`--note` 必填。`forget` 的多 ID 可用逗号分隔或重复 `--id`；所有值 flatten 后统一校验。`edit` 只接受一个 ID，`--name`、`--content` 与 `--scope` 至少提供一个。默认输出 XML，`--json` 输出 wire 数据。Agent 的 list 不返回已忘记记录。
+`add` 的 `--name` 与 `--scope` 必填；一个命令中的多条正文共用该 name，不同 name 分开新增。`reinforce` 一次只接受一个 ID，`--note` 必填。`forget` 的多 ID 可用逗号分隔或重复 `--id`；所有值 flatten 后统一校验。`edit` 只接受一个 ID，`--name`、`--content`、`--scope`、`--repo`、`--pool` 至少提供一个。默认输出 XML，`--json` 输出 wire 数据。Agent 的 list 不返回已忘记记录。
 
 ## HTTP RPC
 
@@ -139,9 +142,9 @@ beecodeai memory forget --id 12,27
 | Method | 主要参数 | 权限 |
 | --- | --- | --- |
 | `memory/list` | actor, `scopes?`, `memoryPoolId?`, `repoId?`, `includeForgotten?` | 读 |
-| `memory/add` | actor, `scope?`, `memoryPoolId?`, `repoId?`, `name`, `contents[]` | Agent / Human |
+| `memory/add` | actor, `scope`, `memoryPoolId?`, `repoId?`, `name`, `contents[]` | Agent / Human |
 | `memory/reinforce` | Agent actor, `id`, `note` | Agent |
-| `memory/edit` | actor, `id`, `name?`, `content?`, `scope?` | Agent / Human |
+| `memory/edit` | actor, `id`, `name?`, `content?`, `scope?`, `memoryPoolId?`, `repoId?` | Agent / Human |
 | `memory/forget` | actor, `ids[]` | Agent / Human |
 | `memory/restore` | Human actor, `ids[]` | Human |
 | `memory/purge` | Human actor, `ids[]` | Human |

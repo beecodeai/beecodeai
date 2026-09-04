@@ -108,7 +108,18 @@ describe('memory CLI', () => {
       { authorType: 'agent', authorId: 529838, authorTaskId: 1019, id: 2, scope: 'repo' },
     ],
     [
-      ['memory', 'add', '--repo', '7', '--name', '跨仓共享稳定认知', '--content', '共享'],
+      [
+        'memory',
+        'add',
+        '--scope',
+        'repo',
+        '--repo',
+        '7',
+        '--name',
+        '跨仓共享稳定认知',
+        '--content',
+        '共享',
+      ],
       'memory/add',
       {
         authorType: 'agent',
@@ -121,7 +132,18 @@ describe('memory CLI', () => {
       },
     ],
     [
-      ['memory', 'add', '--pool', '7', '--name', '显式其他池', '--content', '共享'],
+      [
+        'memory',
+        'add',
+        '--scope',
+        'agent',
+        '--pool',
+        '7',
+        '--name',
+        '显式其他池',
+        '--content',
+        '共享',
+      ],
       'memory/add',
       {
         authorType: 'agent',
@@ -177,9 +199,12 @@ describe('memory CLI', () => {
 
   it.each([
     ['memory', 'add', '--content', '缺少 name'],
+    ['memory', 'add', '--name', '缺少 scope', '--content', '内容'],
+    ['memory', 'add', '--repo', '7', '--name', '有 owner 缺 scope', '--content', '内容'],
+    ['memory', 'add', '--pool', '7', '--name', '有 owner 缺 scope', '--content', '内容'],
     ['memory', 'reinforce', '--id', '1'],
     ['memory', 'reinforce', '--id', '1,2', '--note', '实际用于定位配置'],
-  ])('rejects invalid single reinforce arguments: %j', async (...argv) => {
+  ])('rejects missing required options locally without any HTTP request: %j', async (...argv) => {
     const { result, requests } = await runWithJsonResponse(argv, {})
 
     expect(result.exitCode).toBe(1)

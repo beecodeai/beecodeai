@@ -2131,6 +2131,7 @@ describe('CRUD completeness and Task copy protection', () => {
     }
     const added = (
       await rpc('memory/add', {
+        scope: 'agent',
         ...human,
         name: '中心 API 维护 Memory',
         contents: ['remember'],

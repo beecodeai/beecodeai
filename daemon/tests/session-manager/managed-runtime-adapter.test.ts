@@ -61,16 +61,16 @@ describe('openManagedRuntime', () => {
             subdirectory: null,
             localPath: null,
           },
-          agentMemory: `<agent_memory scope="agent">
+          agentMemory: `<memory_scope scope="agent">
   <memory id="3" maintained_by="human">
     personal &lt;rule&gt;
   </memory>
-</agent_memory>
-<agent_memory scope="repo">
+</memory_scope>
+<memory_scope scope="repo">
   <memory id="9" maintained_by="agent">
     repo &amp; shared
   </memory>
-</agent_memory>`,
+</memory_scope>`,
           memories: [
             { id: 3, scope: 'agent', content: 'personal <rule>', maintainedBy: 'human' },
             { id: 9, scope: 'repo', content: 'repo & shared', maintainedBy: 'agent' },
@@ -107,16 +107,16 @@ describe('openManagedRuntime', () => {
     expect(createWorker).toHaveBeenCalledWith(
       expect.objectContaining({
         context: expect.objectContaining({
-          agentMemory: `<agent_memory scope="agent">
+          agentMemory: `<memory_scope scope="agent">
   <memory id="3" maintained_by="human">
     personal &lt;rule&gt;
   </memory>
-</agent_memory>
-<agent_memory scope="repo">
+</memory_scope>
+<memory_scope scope="repo">
   <memory id="9" maintained_by="agent">
     repo &amp; shared
   </memory>
-</agent_memory>`,
+</memory_scope>`,
         }),
       }),
     )

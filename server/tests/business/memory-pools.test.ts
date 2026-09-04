@@ -151,6 +151,7 @@ describe('Memory Pool lifecycle', () => {
   it('lists the current Memory count without forgotten records', async () => {
     const agent = await createAgent('Counted pool')
     const added = await rpc('memory/add', {
+      scope: 'agent',
       ...human,
       memoryPoolId: agent.memoryPoolId,
       name: 'Counted memory',
@@ -181,6 +182,7 @@ describe('Memory Pool lifecycle', () => {
     })
 
     const added = await rpc('memory/add', {
+      scope: 'agent',
       ...actor(first.id),
       name: '同池 Agent 共享维护记忆',
       contents: ['shared lesson'],
@@ -206,6 +208,7 @@ describe('Memory Pool lifecycle', () => {
     ).toBe(200)
 
     const humanMemory = await rpc('memory/add', {
+      scope: 'agent',
       ...human,
       memoryPoolId: first.memoryPoolId,
       name: 'Human 记忆不由 Agent 修改',
@@ -228,12 +231,14 @@ describe('Memory Pool lifecycle', () => {
     const sourcePeer = await createAgent('Merge source peer', sourceAgent.memoryPoolId)
     const targetAgent = await createAgent('Merge target')
     const sourceActive = await rpc('memory/add', {
+      scope: 'agent',
       ...human,
       memoryPoolId: sourceAgent.memoryPoolId,
       name: '池合并迁移活跃记忆',
       contents: ['short source memory'],
     })
     const sourceForgotten = await rpc('memory/add', {
+      scope: 'agent',
       ...human,
       memoryPoolId: sourceAgent.memoryPoolId,
       name: '池合并迁移已忘记记忆',
@@ -242,6 +247,7 @@ describe('Memory Pool lifecycle', () => {
     const forgottenId = (sourceForgotten.body.affectedMemoryIds as number[])[0]
     await rpc('memory/forget', { ...human, ids: [forgottenId] })
     await rpc('memory/add', {
+      scope: 'agent',
       ...human,
       memoryPoolId: targetAgent.memoryPoolId,
       name: '池合并后重新计算容量',
@@ -311,6 +317,7 @@ describe('Memory Pool lifecycle', () => {
     expect(
       (
         await rpc('memory/add', {
+          scope: 'agent',
           ...human,
           memoryPoolId: sourceAgent.memoryPoolId,
           name: '合并并发写入不可遗失',
@@ -334,6 +341,7 @@ describe('Memory Pool lifecycle', () => {
     const source = await createAgent('Rollback source')
     const targetAgent = await createAgent('Rollback target')
     const added = await rpc('memory/add', {
+      scope: 'agent',
       ...human,
       memoryPoolId: source.memoryPoolId,
       name: '合并失败必须完整回滚',
@@ -388,6 +396,7 @@ describe('Memory Pool lifecycle', () => {
   it('keeps the pool and its Memory after the last Agent is deleted', async () => {
     const agent = await createAgent('Disposable agent')
     const added = await rpc('memory/add', {
+      scope: 'agent',
       ...human,
       memoryPoolId: agent.memoryPoolId,
       name: '删除最后成员保留记忆池',
@@ -464,6 +473,7 @@ describe('Memory Pool lifecycle', () => {
       [currentTaskId, agent.id],
     )
     const memory = await rpc('memory/add', {
+      scope: 'agent',
       ...human,
       memoryPoolId: agent.memoryPoolId,
       name: 'Agent deletion history',
@@ -555,6 +565,7 @@ describe('Memory Pool lifecycle', () => {
     const agent = await createAgent('Doomed pool agent')
     const poolId = agent.memoryPoolId
     const added = await rpc('memory/add', {
+      scope: 'agent',
       ...human,
       memoryPoolId: poolId,
       name: '删除池保留审计',
@@ -597,6 +608,7 @@ describe('Memory Pool lifecycle', () => {
     expect(listed.body.items).toEqual([])
 
     const added = await rpc('memory/add', {
+      scope: 'agent',
       ...actor,
       name: '无池写入',
       contents: ['should fail'],

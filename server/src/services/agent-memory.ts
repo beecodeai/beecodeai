@@ -629,7 +629,7 @@ async function authorizeRows(
 export async function addAgentMemories(
   db: ServerOrm,
   input: MutationInput & {
-    scope?: MemoryScope
+    scope: MemoryScope
     name: string
     contents: string[]
   },
@@ -638,7 +638,7 @@ export async function addAgentMemories(
   validateName(input.name)
   for (const content of input.contents) validateContent(content)
   return db.transaction(async (tx) => {
-    const scope = input.scope ?? 'agent'
+    const scope = input.scope
     const owner = await mutationOwner(tx, input, scope)
     if (owner.memoryPoolId !== null) await assertExists(tx, 'memoryPools', owner.memoryPoolId, true)
     await validateMemoryReferences(tx, [input.name, ...input.contents])
@@ -921,7 +921,7 @@ export function renderEffectiveAgentMemory(memories: readonly AgentMemoryView[])
       const name = memory.name === null ? '' : ` name="${escapeXml(memory.name)}"`
       return `  <memory id="${memory.id}"${name} maintained_by="${memory.maintained_by}">\n${content}\n  </memory>`
     })
-    blocks.push(`<agent_memory scope="${scope}">\n${rendered.join('\n')}\n</agent_memory>`)
+    blocks.push(`<memory_scope scope="${scope}">\n${rendered.join('\n')}\n</memory_scope>`)
   }
   return blocks.join('\n')
 }

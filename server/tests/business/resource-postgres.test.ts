@@ -180,6 +180,7 @@ it('persists and projects Agent Memory through PostgreSQL transactions', async (
     author_task_id: task!.id,
   }
   const added = await memory.addAgentMemories(database.orm, {
+    scope: 'agent',
     actor,
     name: 'PostgreSQL 原生资源可持久化记忆',
     contents: ['remember native PostgreSQL'],

@@ -272,7 +272,7 @@ describe('daemon ingress', () => {
       (context.body.memories as Array<{ id: number }>).map((memory) => memory.id),
     ).not.toContain(overflowId)
     expect(JSON.stringify(context.body.memories)).not.toContain('forgotten')
-    expect(context.body.agentMemory).toBe(`<agent_memory scope="agent">
+    expect(context.body.agentMemory).toBe(`<memory_scope scope="agent">
   <memory id="${oldActiveId}" maintained_by="human">
     old active
   </memory>
@@ -280,12 +280,12 @@ describe('daemon ingress', () => {
     new active
     <reinforce task="1">用于新上下文验证</reinforce>
   </memory>
-</agent_memory>
-<agent_memory scope="repo">
+</memory_scope>
+<memory_scope scope="repo">
   <memory id="${repoActiveId}" name="仓库记忆使用稳定入口" maintained_by="human">
     repo active
   </memory>
-</agent_memory>`)
+</memory_scope>`)
   })
   it('uploads and downloads exact session-task bytes', async () => {
     await fixture()
