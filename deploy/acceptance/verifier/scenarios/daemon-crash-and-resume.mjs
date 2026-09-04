@@ -1,3 +1,4 @@
+import { AcceptanceInvalidError } from '../acceptance-errors.mjs'
 import { waitForProductFact } from '../product-facts.mjs'
 import {
   completedTurn,
@@ -11,6 +12,60 @@ import {
 
 export const name = 'daemon-crash-and-resume'
 
+function isExpectedRegistrationWindow(error, oldInstanceId) {
+  return (
+    error?.code === 'InvalidDaemonResponse' &&
+    error?.data?.reason === 'endpoint_identity_mismatch' &&
+    error.data.expectedInstanceId === oldInstanceId &&
+    typeof error.data.actualInstanceId === 'string' &&
+    error.data.actualInstanceId !== oldInstanceId
+  )
+}
+
+function isOfflineWindow(error) {
+  return error?.code === 'ComputerOffline' || /fetch failed|ECONNREFUSED/u.test(String(error))
+}
+
+export async function waitForNewDaemonGeneration(
+  context,
+  oldInstanceId,
+  { waitFor = waitForProductFact } = {},
+) {
+  let lastObservation
+  try {
+    return await waitFor(
+      async () => {
+        try {
+          const status = await context.client.computerStatus(context.computerId)
+          if (status?.computerId !== context.computerId || typeof status.instanceId !== 'string') {
+            throw new AcceptanceInvalidError('New Daemon registered an invalid Computer identity')
+          }
+          return status.instanceId !== oldInstanceId ? status : undefined
+        } catch (error) {
+          if (isExpectedRegistrationWindow(error, oldInstanceId)) {
+            lastObservation = 'registration-window'
+            return undefined
+          }
+          if (isOfflineWindow(error)) {
+            lastObservation = 'offline'
+            return undefined
+          }
+          throw error
+        }
+      },
+      { label: 'new Daemon generation' },
+    )
+  } catch (error) {
+    if (lastObservation === 'registration-window' && /deadline exceeded/u.test(String(error))) {
+      throw new AcceptanceInvalidError(
+        'New Daemon is listening but Server registration did not converge',
+        { cause: error },
+      )
+    }
+    throw error
+  }
+}
+
 export async function run(context, prompts) {
   const state = await createCaseTask(context, name)
   await postPrompt(context, state, prompts.daemonRemember)
@@ -23,7 +78,12 @@ export async function run(context, prompts) {
       (content) => content.includes(String(context.first)),
       'Daemon recovery memory comment',
     )
-    await waitForSessionEvent(observer, state.sessionId, completedTurn, 'Daemon recovery memory turn')
+    await waitForSessionEvent(
+      observer,
+      state.sessionId,
+      completedTurn,
+      'Daemon recovery memory turn',
+    )
 
     await postPrompt(context, state, prompts.daemonActive)
     await waitForProductFact(
@@ -34,7 +94,8 @@ export async function run(context, prompts) {
       { label: 'active turn before Daemon crash' },
     )
     const oldDaemon = await context.client.computerStatus(context.computerId)
-    if (typeof oldDaemon.instanceId !== 'string') throw new Error('Daemon generation is unavailable')
+    if (typeof oldDaemon.instanceId !== 'string')
+      throw new Error('Daemon generation is unavailable')
     const fault = await context.client.terminateDaemon({
       computerId: context.computerId,
       daemonInstanceId: oldDaemon.instanceId,
@@ -42,21 +103,7 @@ export async function run(context, prompts) {
     if (fault.status !== 'scheduled') throw new Error('Daemon termination was not scheduled')
     observer.close()
 
-    const newDaemon = await waitForProductFact(
-      async () => {
-        try {
-          const status = await context.client.computerStatus(context.computerId)
-          return status.instanceId !== oldDaemon.instanceId ? status : undefined
-        } catch (error) {
-          if (/ComputerOffline|fetch failed|ECONNREFUSED/u.test(String(error))) return undefined
-          throw error
-        }
-      },
-      { label: 'new Daemon generation' },
-    )
-    if (newDaemon.computerId !== context.computerId || typeof newDaemon.instanceId !== 'string') {
-      throw new Error('New Daemon registered an invalid Computer identity')
-    }
+    const newDaemon = await waitForNewDaemonGeneration(context, oldDaemon.instanceId)
     observer = await openSessionObserver(context, state.sessionId)
 
     const recoveryFromIndex = observer.frames.length

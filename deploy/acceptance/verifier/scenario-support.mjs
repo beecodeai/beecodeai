@@ -16,9 +16,13 @@ export async function createCaseTask(context, name) {
 }
 
 export async function postPrompt(context, state, prompt) {
-  const event = await context.client.createComment({ taskId: state.taskId, content: prompt })
+  const event = await context.client.createComment({
+    taskId: state.taskId,
+    content: prompt,
+  })
   if (!Number.isSafeInteger(event.id)) throw new Error('comment/create returned no event id')
   state.lastEventId = Math.max(state.lastEventId, event.id)
+  if (context.executionState) context.executionState.promptSubmitted = true
   return event
 }
 
@@ -53,12 +57,15 @@ export async function waitForSession(context, state, waitOptions = {}) {
         return undefined
       }
       if (status?.runtimePresent !== true || !isRecord(status.checkpoint)) {
-        throw new Error(`Runtime Session became unavailable before readiness: ${status?.lastStatus}`)
+        throw new Error(
+          `Runtime Session became unavailable before readiness: ${status?.lastStatus}`,
+        )
       }
       return status
     },
     { label: 'Runtime Session readiness', ...waitOptions },
   )
+  if (context.executionState) context.executionState.runtimeControlEntered = true
   return row
 }
 
@@ -75,7 +82,8 @@ export async function waitForAgentComment(context, state, predicate, label) {
       const response = await context.client.taskEvents(state.taskId, state.lastEventId)
       if (!Array.isArray(response.items)) throw new Error('task/getEvents returned invalid items')
       for (const event of response.items) {
-        if (Number.isSafeInteger(event.id)) state.lastEventId = Math.max(state.lastEventId, event.id)
+        if (Number.isSafeInteger(event.id))
+          state.lastEventId = Math.max(state.lastEventId, event.id)
         if (
           event.type === 'comment' &&
           event.authorType === 'agent' &&

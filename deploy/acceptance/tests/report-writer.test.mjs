@@ -9,18 +9,33 @@ afterEach(() => rm(reportRoot, { recursive: true, force: true }))
 
 test('atomically writes matching structured and readable final reports', async () => {
   const report = {
-    schemaVersion: 1,
-    suiteVersion: '1',
+    schemaVersion: 2,
+    suiteVersion: '2',
     verifierRevision: 'abc123',
     target: { mode: 'local-source', targetId: 'run-1000' },
     status: 'failed',
+    setup: { status: 'passed' },
+    summary: { passed: 1, failed: 1, unavailable: 0, invalid: 0, total: 2 },
     runtimeType: 'claude',
     profile: 'quick',
     startedAt: '2026-08-25T00:00:00.000Z',
     endedAt: '2026-08-25T00:01:00.000Z',
     cases: [
-      { name: 'kickoff', status: 'passed', durationMs: 1000 },
-      { name: 'follow-up-and-tool', status: 'failed', durationMs: 2000, error: 'missing file' },
+      {
+        name: 'kickoff',
+        status: 'passed',
+        promptSubmitted: true,
+        runtimeControlEntered: true,
+        durationMs: 1000,
+      },
+      {
+        name: 'follow-up-and-tool',
+        status: 'failed',
+        promptSubmitted: true,
+        runtimeControlEntered: false,
+        durationMs: 2000,
+        error: 'missing file',
+      },
     ],
   }
 
@@ -33,28 +48,65 @@ test('atomically writes matching structured and readable final reports', async (
       `- Runtime: \`claude\`\n` +
       `- Profile: \`quick\`\n` +
       `- Target: \`run-1000\` (local-source)\n` +
-      `- Verifier revision: \`abc123\`\n\n` +
-      `| Case | Result | Duration |\n` +
-      `|---|---:|---:|\n` +
-      `| kickoff | passed | 1.0s |\n` +
-      `| follow-up-and-tool | failed — missing file | 2.0s |\n`,
+      `- Verifier revision: \`abc123\`\n` +
+      `- Setup: **PASSED**\n` +
+      `- Summary: 1 passed, 1 failed, 0 unavailable, 0 invalid\n\n` +
+      `| Case | Result | Prompt submitted | Runtime control entered | Duration |\n` +
+      `|---|---:|---:|---:|---:|\n` +
+      `| kickoff | passed | yes | yes | 1.0s |\n` +
+      `| follow-up-and-tool | failed — missing file | yes | no | 2.0s |\n`,
   )
 })
 
 test('rejects an incomplete report instead of writing ambiguous output', async () => {
   await assert.rejects(
-    writeFinalReport(reportRoot, { schemaVersion: 1, status: 'passed', cases: [] }),
+    writeFinalReport(reportRoot, {
+      schemaVersion: 2,
+      status: 'passed',
+      cases: [],
+    }),
     /report/i,
+  )
+})
+
+test('rejects summary counts that do not match the case results', async () => {
+  await assert.rejects(
+    writeFinalReport(reportRoot, {
+      schemaVersion: 2,
+      suiteVersion: '2',
+      verifierRevision: 'abc123',
+      target: { mode: 'local-source', targetId: 'run-1000' },
+      status: 'failed',
+      setup: { status: 'passed' },
+      summary: { passed: 1, failed: 0, unavailable: 0, invalid: 0, total: 1 },
+      runtimeType: 'claude',
+      profile: 'quick',
+      startedAt: '2026-08-25T00:00:00.000Z',
+      endedAt: '2026-08-25T00:01:00.000Z',
+      cases: [
+        {
+          name: 'kickoff',
+          status: 'failed',
+          promptSubmitted: true,
+          runtimeControlEntered: false,
+          durationMs: 1000,
+          error: 'startup failed',
+        },
+      ],
+    }),
+    /summary/i,
   )
 })
 
 test('redacts provider values embedded in report error text', async () => {
   const report = {
-    schemaVersion: 1,
-    suiteVersion: '1',
+    schemaVersion: 2,
+    suiteVersion: '2',
     verifierRevision: 'abc123',
     target: { mode: 'local-source', targetId: 'run-1000' },
     status: 'failed',
+    setup: { status: 'passed' },
+    summary: { passed: 0, failed: 1, unavailable: 0, invalid: 0, total: 1 },
     runtimeType: 'claude',
     profile: 'quick',
     startedAt: '2026-08-25T00:00:00.000Z',
@@ -63,6 +115,8 @@ test('redacts provider values embedded in report error text', async () => {
       {
         name: 'kickoff',
         status: 'failed',
+        promptSubmitted: true,
+        runtimeControlEntered: true,
         durationMs: 1000,
         error: 'https://provider.invalid returned private-model',
       },

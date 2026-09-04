@@ -26,7 +26,9 @@ export async function executeCli(
     const result = await handler(parsed.options)
     if (result?.paths) writeOutput(`Report: ${result.paths.markdown}`)
     if (result?.status === 'ready') writeOutput('Runtime standard test doctor: ready')
-    return result?.report?.status === 'failed' ? 1 : 0
+    if (result?.report?.status === 'failed') return 1
+    if (result?.report?.status === 'unavailable' || result?.report?.status === 'invalid') return 3
+    return 0
   } catch (error) {
     writeError(message(error))
     return 3

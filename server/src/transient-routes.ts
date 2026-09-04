@@ -34,6 +34,7 @@ import {
 } from './transient-schemas.js'
 
 type Target = { endpoint: string; computerId: number; instanceId?: string }
+const RUNTIME_INFO_TIMEOUT_MS = 15_000
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
   if (!row.daemonEndpoint)
@@ -139,7 +140,11 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
     rethrowDaemonError(error)
   }
   if (result.computerId !== p.computerId || result.instanceId !== target.instanceId)
-    throw new RpcError('InvalidDaemonResponse', 'Daemon endpoint identity does not match')
+    throw new RpcError('InvalidDaemonResponse', 'Daemon endpoint identity does not match', {
+      reason: 'endpoint_identity_mismatch',
+      expectedInstanceId: target.instanceId,
+      actualInstanceId: typeof result.instanceId === 'string' ? result.instanceId : null,
+    })
   ctx.deps.daemonClient.recordSuccess(target.endpoint)
   return {
     ok: true,
@@ -168,6 +173,7 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     'runtime/runtimeInfo',
     {},
     runtimeInfoResponse,
+    RUNTIME_INFO_TIMEOUT_MS,
   )
 }
 const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {

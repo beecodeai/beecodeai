@@ -123,3 +123,19 @@ manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildI
 轮次不会再次给出答案。回复只检查是否包含正确数字，不要求固定业务前缀；文件题仍要求恰好一个
 canonical Workfile 引用。同一题对所有 Runtime 使用相同的 Runtime-neutral 题面。一次运行只允许
 一个 target、一个 Computer 和一个 profile，不跨 SHA、制品或考卷拼接结果。
+
+## 报告与判分
+
+Verifier 使用四种互斥结果：`passed`、`failed`、`unavailable`、`invalid`。只有题目 Task 已创建且
+首条 prompt 已成功提交后，Runtime 启动、readiness、题目断言和清理等普通失败才记为
+`failed`；Runtime readiness 是否已经完成只作为诊断事实，不改变默认归因。平台或制品事实矛盾、
+Runtime inventory 持续无法读取、精确故障 ownership 不可用、Daemon 注册代次永久不收敛等封闭的
+验收框架问题分别记为 `unavailable` 或 `invalid`，不计入 Runtime failed，但整份报告不可作为正式
+full 结论。
+
+`computer/runtimeInfo` 在 Server 侧使用独立 15 秒读预算；Verifier 只对该请求的
+`OutcomeUnknown` 在 45 秒内重读。Daemon crash 场景只在成功终止已记录旧 instance 后，对结构化
+`endpoint_identity_mismatch` 等待现有注册自愈；其他 `InvalidDaemonResponse` 立即失败。
+
+JSON/Markdown 报告分别列出四态 summary、setup 状态以及每题的 `promptSubmitted`、
+`runtimeControlEntered` 诊断字段。全通过退出 0，Runtime failed 退出 1，unavailable/invalid 退出 3。

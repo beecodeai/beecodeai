@@ -5,7 +5,7 @@ function assertReport(report) {
   if (
     !report ||
     typeof report !== 'object' ||
-    report.schemaVersion !== 1 ||
+    report.schemaVersion !== 2 ||
     typeof report.suiteVersion !== 'string' ||
     !report.suiteVersion ||
     typeof report.verifierRevision !== 'string' ||
@@ -15,26 +15,45 @@ function assertReport(report) {
     typeof report.target.mode !== 'string' ||
     typeof report.target.targetId !== 'string' ||
     !report.target.targetId ||
-    !['passed', 'failed'].includes(report.status) ||
+    !['passed', 'failed', 'unavailable', 'invalid'].includes(report.status) ||
+    !report.setup ||
+    !['passed', 'unavailable', 'invalid'].includes(report.setup.status) ||
+    (report.setup.error !== undefined && typeof report.setup.error !== 'string') ||
+    !report.summary ||
+    !['passed', 'failed', 'unavailable', 'invalid', 'total'].every(
+      (key) => Number.isSafeInteger(report.summary[key]) && report.summary[key] >= 0,
+    ) ||
     typeof report.runtimeType !== 'string' ||
     !['quick', 'full'].includes(report.profile) ||
     typeof report.startedAt !== 'string' ||
     typeof report.endedAt !== 'string' ||
     !Array.isArray(report.cases)
   ) {
-    throw new Error('Final report does not match schema version 1')
+    throw new Error('Final report does not match schema version 2')
   }
   for (const result of report.cases) {
     if (
       !result ||
       typeof result.name !== 'string' ||
-      !['passed', 'failed'].includes(result.status) ||
+      !['passed', 'failed', 'unavailable', 'invalid'].includes(result.status) ||
+      typeof result.promptSubmitted !== 'boolean' ||
+      typeof result.runtimeControlEntered !== 'boolean' ||
       !Number.isFinite(result.durationMs) ||
       result.durationMs < 0 ||
       (result.error !== undefined && typeof result.error !== 'string')
     ) {
       throw new Error('Final report contains an invalid case result')
     }
+  }
+  const actualSummary = { passed: 0, failed: 0, unavailable: 0, invalid: 0 }
+  for (const result of report.cases) actualSummary[result.status] += 1
+  if (
+    report.summary.total !== report.cases.length ||
+    !['passed', 'failed', 'unavailable', 'invalid'].every(
+      (status) => report.summary[status] === actualSummary[status],
+    )
+  ) {
+    throw new Error('Final report summary does not match case results')
   }
 }
 
@@ -51,15 +70,19 @@ function renderMarkdown(report) {
     `- Profile: \`${report.profile}\``,
     `- Target: \`${report.target.targetId}\` (${report.target.mode})`,
     `- Verifier revision: \`${report.verifierRevision}\``,
+    `- Setup: **${report.setup.status.toUpperCase()}**${report.setup.error ? ` — ${markdownCell(report.setup.error)}` : ''}`,
+    `- Summary: ${report.summary.passed} passed, ${report.summary.failed} failed, ${report.summary.unavailable} unavailable, ${report.summary.invalid} invalid`,
     '',
-    '| Case | Result | Duration |',
-    '|---|---:|---:|',
+    '| Case | Result | Prompt submitted | Runtime control entered | Duration |',
+    '|---|---:|---:|---:|---:|',
   ]
   for (const result of report.cases) {
     const outcome = result.error
       ? `${result.status} — ${markdownCell(result.error)}`
       : result.status
-    lines.push(`| ${result.name} | ${outcome} | ${(result.durationMs / 1000).toFixed(1)}s |`)
+    lines.push(
+      `| ${result.name} | ${outcome} | ${result.promptSubmitted ? 'yes' : 'no'} | ${result.runtimeControlEntered ? 'yes' : 'no'} | ${(result.durationMs / 1000).toFixed(1)}s |`,
+    )
   }
   return `${lines.join('\n')}\n`
 }

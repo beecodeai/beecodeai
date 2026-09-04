@@ -468,6 +468,40 @@ it('maps a Session status Daemon timeout without retrying', async () => {
   expect(calls).toHaveLength(1)
 })
 
+it('gives runtimeInfo its dedicated slow-read budget', async () => {
+  daemonHandler = () => {
+    const until = Date.now() + 600
+    while (Date.now() < until) {}
+    return { body: { items: [] } }
+  }
+  const result = await rpc('computer/runtimeInfo', { computerId: 1 })
+  expect(result.response.status).toBe(200)
+  expect(result.body).toEqual({ items: [] })
+  expect(calls).toHaveLength(1)
+})
+
+it('returns structured endpoint identity mismatch facts', async () => {
+  const newInstanceId = '22222222-2222-4222-8222-222222222222'
+  daemonHandler = () => ({
+    body: {
+      status: 'ok',
+      computerId: 1,
+      instanceId: newInstanceId,
+      buildId: '20260816051456-6a335a4155d9',
+    },
+  })
+  const result = await rpc('computer/status', { computerId: 1 })
+  expect(result.response.status).toBe(502)
+  expect(result.body).toMatchObject({
+    code: 'InvalidDaemonResponse',
+    data: {
+      reason: 'endpoint_identity_mismatch',
+      expectedInstanceId: INSTANCE_ID,
+      actualInstanceId: newInstanceId,
+    },
+  })
+})
+
 it('rejects Session status responses that do not identify one valid target runtime', async () => {
   for (const body of [
     { sessions: [] },

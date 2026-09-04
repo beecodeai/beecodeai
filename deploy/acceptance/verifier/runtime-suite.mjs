@@ -1,16 +1,22 @@
 import { resolve } from 'node:path'
+import {
+  AcceptanceInvalidError,
+  AcceptanceUnavailableError,
+  acceptanceStatus,
+} from './acceptance-errors.mjs'
 import { writeJsonAtomic } from './evidence-writer.mjs'
+import { waitForProductFact } from './product-facts.mjs'
 import { buildPrompts } from './prompts.mjs'
 import { writeFinalReport } from './report-writer.mjs'
-import { generateValidationNumber } from './validation-number.mjs'
-import { waitForProductFact } from './product-facts.mjs'
+import { readRuntimeInfoWithConvergence } from './runtime-info.mjs'
 import { closeActiveSuiteSessions } from './scenario-support.mjs'
-import * as kickoff from './scenarios/kickoff.mjs'
+import * as closeResume from './scenarios/close-and-resume.mjs'
+import * as daemonCrash from './scenarios/daemon-crash-and-resume.mjs'
 import * as followUp from './scenarios/follow-up-and-tool.mjs'
 import * as interrupt from './scenarios/interrupt-and-continue.mjs'
-import * as closeResume from './scenarios/close-and-resume.mjs'
+import * as kickoff from './scenarios/kickoff.mjs'
 import * as workerCrash from './scenarios/worker-crash-recovery.mjs'
-import * as daemonCrash from './scenarios/daemon-crash-and-resume.mjs'
+import { generateValidationNumber } from './validation-number.mjs'
 
 const scenarios = Object.freeze([
   kickoff,
@@ -45,11 +51,15 @@ export function selectCasePrompts(name, prompts) {
 async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType, providerConfig }) {
   const runtime = await waitForProductFact(
     async () => {
-      const response = await client.runtimeInfo(computerId)
+      const response = await readRuntimeInfoWithConvergence(client, computerId)
       const item = response.items?.find((candidate) => candidate.type === runtimeType)
-      if (!item) throw new Error(`Target Runtime is not registered: ${runtimeType}`)
+      if (!item) {
+        throw new AcceptanceUnavailableError(`Target Runtime is not registered: ${runtimeType}`)
+      }
       if (item.availability === 'unavailable') {
-        throw new Error(item.unavailableReason ?? `Target Runtime is unavailable: ${runtimeType}`)
+        throw new AcceptanceUnavailableError(
+          item.unavailableReason ?? `Target Runtime is unavailable: ${runtimeType}`,
+        )
       }
       return item.availability === 'available' ? item : undefined
     },
@@ -64,7 +74,9 @@ async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType,
     isSupportResponsesApi: providerConfig.modelApi === 'openai.responses',
     models: [{ id: providerConfig.modelId }],
   })
-  if (!Number.isSafeInteger(provider.id)) throw new Error('Provider has no canonical id')
+  if (!Number.isSafeInteger(provider.id)) {
+    throw new AcceptanceInvalidError('Provider has no canonical id')
+  }
   const agent = await client.createAgent({
     name: `Runtime test agent ${suffix}`,
     computerId,
@@ -73,14 +85,19 @@ async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType,
     modelId: providerConfig.modelId,
     modelApi: providerConfig.modelApi,
   })
-  if (!Number.isSafeInteger(agent.id)) throw new Error('Agent has no canonical id')
+  if (!Number.isSafeInteger(agent.id)) throw new AcceptanceInvalidError('Agent has no canonical id')
   const repo = await client.createRepo({
     name: `Runtime test repo ${suffix}`,
     computerId,
     localPath: fixtureRepoRoot,
   })
-  if (!Number.isSafeInteger(repo.id)) throw new Error('Repo has no canonical id')
-  return { runtime, providerId: provider.id, agentId: agent.id, repoId: repo.id }
+  if (!Number.isSafeInteger(repo.id)) throw new AcceptanceInvalidError('Repo has no canonical id')
+  return {
+    runtime,
+    providerId: provider.id,
+    agentId: agent.id,
+    repoId: repo.id,
+  }
 }
 
 function safeError(error) {
@@ -96,29 +113,43 @@ export async function runScenarioCase({
   closeSessions = closeActiveSuiteSessions,
 }) {
   let facts
-  const errors = []
+  const failures = []
+  const executionState = {
+    promptSubmitted: false,
+    runtimeControlEntered: false,
+  }
+  const caseContext = { ...context, executionState }
   try {
-    facts = await scenario.run(context, prompts)
+    facts = await scenario.run(caseContext, prompts)
   } catch (error) {
-    errors.push(safeError(error))
+    failures.push({
+      status: acceptanceStatus(error),
+      message: safeError(error),
+    })
   }
   try {
-    await closeSessions(context)
+    await closeSessions(caseContext)
   } catch (error) {
-    errors.push(`Session cleanup failed: ${safeError(error)}`)
+    failures.push({
+      status: 'failed',
+      message: `Session cleanup failed: ${safeError(error)}`,
+    })
   }
 
   const endedAt = now()
-  const status = errors.length === 0 ? 'passed' : 'failed'
+  const status = aggregateStatus(failures.map((failure) => failure.status))
   const evidence = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     name: scenario.name,
     status,
+    ...executionState,
     startedAt: new Date(caseStarted).toISOString(),
     endedAt: new Date(endedAt).toISOString(),
     validationNumbers: [context.first, context.second].filter(Number.isSafeInteger),
     prompts: selectCasePrompts(scenario.name, prompts),
-    ...(status === 'passed' ? { facts } : { error: errors.join('; ') }),
+    ...(status === 'passed'
+      ? { facts }
+      : { error: failures.map((failure) => failure.message).join('; ') }),
   }
   return {
     evidence,
@@ -126,15 +157,71 @@ export async function runScenarioCase({
       name: scenario.name,
       status,
       durationMs: endedAt - caseStarted,
-      ...(status === 'failed' ? { error: evidence.error } : {}),
+      ...executionState,
+      ...(status !== 'passed' ? { error: evidence.error } : {}),
     },
   }
+}
+
+const STATUS_PRIORITY = Object.freeze({
+  passed: 0,
+  failed: 1,
+  unavailable: 2,
+  invalid: 3,
+})
+
+export function aggregateStatus(statuses) {
+  return statuses.reduce(
+    (current, status) => (STATUS_PRIORITY[status] > STATUS_PRIORITY[current] ? status : current),
+    'passed',
+  )
+}
+
+function summarize(results) {
+  const summary = {
+    passed: 0,
+    failed: 0,
+    unavailable: 0,
+    invalid: 0,
+    total: results.length,
+  }
+  for (const result of results) summary[result.status] += 1
+  return summary
 }
 
 export async function runRuntimeSuite(options) {
   const startedAt = new Date().toISOString()
   const sensitiveValues = Object.values(options.providerConfig.env)
-  const target = await prepareTarget(options)
+  let target
+  let setup = { status: 'passed' }
+  try {
+    target = await prepareTarget(options)
+  } catch (error) {
+    setup = {
+      status: acceptanceStatus(error, 'invalid'),
+      error: safeError(error),
+    }
+  }
+  if (!target) {
+    const report = {
+      schemaVersion: 2,
+      suiteVersion: '2',
+      verifierRevision: options.verifierRevision,
+      target: options.target,
+      status: setup.status,
+      setup,
+      summary: summarize([]),
+      runtimeType: options.runtimeType,
+      profile: options.profile,
+      startedAt,
+      endedAt: new Date().toISOString(),
+      cases: [],
+    }
+    const paths = await writeFinalReport(options.reportRoot, report, {
+      sensitiveValues,
+    })
+    return { report, paths }
+  }
   const context = { ...options, ...target }
   const selectedNames = new Set(selectScenarioNames(options.profile))
   const selected = scenarios.filter(({ name }) => selectedNames.has(name))
@@ -154,24 +241,32 @@ export async function runRuntimeSuite(options) {
     })
     results.push(result)
     await writeJsonAtomic(
-      resolve(options.reportRoot, 'cases', `${String(index + 1).padStart(2, '0')}-${scenario.name}.json`),
+      resolve(
+        options.reportRoot,
+        'cases',
+        `${String(index + 1).padStart(2, '0')}-${scenario.name}.json`,
+      ),
       evidence,
       { sensitiveValues },
     )
   }
 
   const report = {
-    schemaVersion: 1,
-    suiteVersion: '1',
+    schemaVersion: 2,
+    suiteVersion: '2',
     verifierRevision: options.verifierRevision,
     target: options.target,
-    status: results.every((result) => result.status === 'passed') ? 'passed' : 'failed',
+    status: aggregateStatus(results.map((result) => result.status)),
+    setup,
+    summary: summarize(results),
     runtimeType: options.runtimeType,
     profile: options.profile,
     startedAt,
     endedAt: new Date().toISOString(),
     cases: results,
   }
-  const paths = await writeFinalReport(options.reportRoot, report, { sensitiveValues })
+  const paths = await writeFinalReport(options.reportRoot, report, {
+    sensitiveValues,
+  })
   return { report, paths }
 }

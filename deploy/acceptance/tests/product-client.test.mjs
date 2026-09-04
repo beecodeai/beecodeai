@@ -29,7 +29,10 @@ test('never retries a dangerous acceptance control call', async () => {
   })
 
   await assert.rejects(
-    client.terminateDaemon({ computerId: 1, daemonInstanceId: 'old-generation' }),
+    client.terminateDaemon({
+      computerId: 1,
+      daemonInstanceId: 'old-generation',
+    }),
     /OutcomeUnknown/,
   )
   assert.equal(calls, 1)
@@ -51,12 +54,45 @@ test('preserves the canonical RPC error code for readiness decisions', async () 
   assert.match(error.message, /Message Store not found/)
 })
 
+test('preserves structured RPC error data for bounded registration convergence', async () => {
+  const data = {
+    reason: 'endpoint_identity_mismatch',
+    expectedInstanceId: 'old',
+    actualInstanceId: 'new',
+  }
+  const client = new ProductClient({
+    serverUrl: 'http://127.0.0.1:41001',
+    fetchImpl: async () =>
+      Response.json(
+        { code: 'InvalidDaemonResponse', message: 'identity mismatch', data },
+        { status: 502 },
+      ),
+  })
+
+  const error = await client.computerStatus(9).catch((caught) => caught)
+  assert.equal(error.code, 'InvalidDaemonResponse')
+  assert.equal(error.acceptanceStatus, 'invalid')
+  assert.deepEqual(error.data, data)
+})
+
+test('marks non-JSON Server responses as acceptance invalid', async () => {
+  const client = new ProductClient({
+    serverUrl: 'http://127.0.0.1:41001',
+    fetchImpl: async () => new Response('<html>proxy error</html>', { status: 502 }),
+  })
+
+  const error = await client.computerStatus(9).catch((caught) => caught)
+  assert.equal(error.acceptanceStatus, 'invalid')
+})
+
 test('downloads a canonical Workfile reference through Server', async () => {
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
     fetchImpl: async (url) => {
       assert.equal(url, 'http://127.0.0.1:41001/api/workfile/4/9.txt')
-      return new Response('FILE 4321', { headers: { 'content-type': 'text/plain' } })
+      return new Response('FILE 4321', {
+        headers: { 'content-type': 'text/plain' },
+      })
     },
   })
 
@@ -75,7 +111,12 @@ test('exposes the canonical product operations used by the Runtime suite', async
   })
 
   await client.createProvider({ name: 'p', env: { TOKEN: 'secret' } })
-  await client.createAgent({ name: 'a', computerId: 2, runtimeType: 'claude', providerId: 3 })
+  await client.createAgent({
+    name: 'a',
+    computerId: 2,
+    runtimeType: 'claude',
+    providerId: 3,
+  })
   await client.createRepo({ name: 'r', computerId: 2, localPath: '/repo' })
   await client.createTask({ repoId: 4, title: 't' })
   await client.createComment({ taskId: 5, content: 'prompt' })
@@ -94,13 +135,15 @@ test('exposes the canonical product operations used by the Runtime suite', async
     calls.map(([url, body]) => [url.split('/api/')[1], body]),
     [
       ['modelProvider/create', { name: 'p', env: { TOKEN: 'secret' } }],
-      [
-        'agent/create',
-        { name: 'a', computerId: 2, runtimeType: 'claude', providerId: 3 },
-      ],
+      ['agent/create', { name: 'a', computerId: 2, runtimeType: 'claude', providerId: 3 }],
       [
         'repo/create',
-        { name: 'r', repoType: 'local_path', computerId: 2, localPath: '/repo' },
+        {
+          name: 'r',
+          repoType: 'local_path',
+          computerId: 2,
+          localPath: '/repo',
+        },
       ],
       ['task/create', { repoId: 4, title: 't' }],
       ['comment/create', { taskId: 5, content: 'prompt' }],
