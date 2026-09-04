@@ -93,7 +93,9 @@ describe('buildSystemPrompt', () => {
   it('describes proposal collaboration inside the five-stage workflow', () => {
     const result = buildSystemPrompt(baseContext)
 
-    expect(result).toContain('discussing → developing → reviewing → acceptance → done')
+    expect(result).toContain(
+      'discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(验收) → done(完成)',
+    )
     expect(result).not.toContain('discussing → proposed')
     expect(result).not.toContain('`propose`')
     expect(result).toContain('方向明确后，Executor 整理推荐方案')
