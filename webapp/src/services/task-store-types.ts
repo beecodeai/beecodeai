@@ -6,6 +6,7 @@
 import type { PullRequestLink, TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
 import type { TaskResponse } from '@/lib/schemas/tasks-api.js'
 import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
+import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
 // ---------------------------------------------------------------------------
 // 乐观更新 ID 计数器（负数，避免与服务端 ID 冲突）
@@ -49,10 +50,10 @@ export interface TaskState {
 }
 
 export interface TaskActions {
-  refreshTaskLists: (repoIds?: number[], options?: { throwOnError?: boolean }) => Promise<void>
+  refreshTaskLists: (repoIds?: number[], options?: StoreRefreshOptions) => Promise<void>
   loadMoreClosedTasks: () => Promise<void>
-  refreshTaskMetadata: (taskId: number, options?: { throwOnError?: boolean }) => Promise<void>
-  loadTask: (taskId: number, options?: { throwOnError?: boolean }) => Promise<void>
+  refreshTaskMetadata: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
+  loadTask: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
   applyEvent: (event: TaskEvent) => void
   addTask: (data: {
     repoId: number

@@ -1,6 +1,8 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AppState } from '@/hooks/use-app-state'
 import { useAppState } from '@/hooks/use-app-state'
+import { HumanAuthScreen } from '@/pages/human-auth'
 
 const mocks = vi.hoisted(() => ({
   getServerUrl: vi.fn(),
@@ -8,9 +10,11 @@ const mocks = vi.hoisted(() => ({
   initClient: vi.fn(),
   ensureConnected: vi.fn(),
   disconnect: vi.fn(),
+  disconnectRealtime: vi.fn(),
   onUnauthorized: vi.fn(),
   health: vi.fn(),
   authMe: vi.fn(),
+  authLogin: vi.fn(),
   authLogout: vi.fn(),
   getSession: vi.fn(),
   setSession: vi.fn(),
@@ -40,6 +44,7 @@ vi.mock('@/services/agent-client', () => ({
   initClient: mocks.initClient,
   ensureConnected: mocks.ensureConnected,
   disconnect: mocks.disconnect,
+  disconnectRealtime: mocks.disconnectRealtime,
   onUnauthorized: mocks.onUnauthorized,
 }))
 vi.mock('@/services/app-data', () => ({
@@ -107,10 +112,12 @@ describe('useAppState Server bootstrap', () => {
     mocks.getServerUrl.mockReturnValue('http://server.test')
     mocks.getClient.mockReturnValue({
       server: { health: mocks.health },
-      auth: { me: mocks.authMe, logout: mocks.authLogout },
+      auth: { me: mocks.authMe, login: mocks.authLogin, logout: mocks.authLogout },
     })
     mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'server-build-1' })
     mocks.getSession.mockResolvedValue('human-token')
+    mocks.setSession.mockResolvedValue(undefined)
+    mocks.removeSession.mockResolvedValue(undefined)
     mocks.authMe.mockResolvedValue({
       user: {
         id: 1,
@@ -122,8 +129,21 @@ describe('useAppState Server bootstrap', () => {
       },
       authSession: { id: 1, createdAt: 1 },
     })
+    mocks.authLogin.mockResolvedValue({
+      token: 'new-token',
+      user: {
+        id: 2,
+        email: 'next@example.test',
+        displayName: 'Next',
+        status: 'active',
+        createdAt: 2,
+        updatedAt: 2,
+      },
+      authSession: { id: 2, createdAt: 2 },
+    })
     mocks.ensureConnected.mockResolvedValue(undefined)
     mocks.disconnect.mockResolvedValue(undefined)
+    mocks.disconnectRealtime.mockResolvedValue(undefined)
     mocks.authLogout.mockResolvedValue({ success: true })
     mocks.unauthorizedListener = null
     mocks.onUnauthorized.mockImplementation((listener) => {
@@ -258,7 +278,7 @@ describe('useAppState Server bootstrap', () => {
     })
 
     await waitFor(() => expect(result.current.status).toBe('login'))
-    expect(mocks.disconnect).toHaveBeenCalledOnce()
+    expect(mocks.disconnectRealtime).toHaveBeenCalledOnce()
     expect(mocks.removeSession).toHaveBeenCalledWith('http://server.test')
     expect(mocks.clearAppData).toHaveBeenCalledOnce()
     expect(result.current.authMessage).toBe('账号已停用，请联系其他用户恢复')
@@ -311,55 +331,49 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.removeSession).not.toHaveBeenCalled()
   })
 
-  it('finishes an old native token removal before saving a newly logged-in Session', async () => {
-    let finishRemove: () => void = () => undefined
-    mocks.removeSession.mockReturnValueOnce(
-      new Promise<void>((resolve) => {
-        finishRemove = resolve
+  it('submits public login and enters product while old remote logout remains pending', async () => {
+    let finishRemoteLogout: () => void = () => undefined
+    mocks.authLogout.mockReturnValueOnce(
+      new Promise<{ success: true }>((resolve) => {
+        finishRemoteLogout = () => resolve({ success: true })
       }),
     )
-    const { result } = renderHook(() => useAppState())
-    await waitFor(() => expect(result.current.status).toBe('ready'))
-    const client = mocks.getClient()
+    let currentRuntime: AppState | null = null
+    function Harness() {
+      const runtime = useAppState()
+      currentRuntime = runtime
+      return runtime.status === 'login' ? (
+        <HumanAuthScreen runtime={runtime} />
+      ) : (
+        <div>{runtime.status}</div>
+      )
+    }
+    render(<Harness />)
+    await screen.findByText('ready')
 
-    act(() => {
-      mocks.unauthorizedListener?.({
-        error: { code: 'Unauthorized' },
-        client,
-        credential: 'human-token',
-      })
+    await act(async () => currentRuntime?.logout())
+    await screen.findByRole('heading', { name: '登录 BeeCodeAI' })
+    fireEvent.change(screen.getByPlaceholderText('邮箱'), {
+      target: { value: 'next@example.test' },
     })
-    await waitFor(() => expect(result.current.status).toBe('login'))
-
-    let establishPromise: Promise<void> | undefined
-    act(() => {
-      establishPromise = result.current.establishSession({
-        token: 'new-token',
-        user: {
-          id: 2,
-          email: 'next@example.test',
-          displayName: 'Next',
-          status: 'active',
-          createdAt: 2,
-          updatedAt: 2,
-        },
-        authSession: { id: 2, createdAt: 2 },
-      })
+    fireEvent.change(screen.getByPlaceholderText('密码'), {
+      target: { value: 'password1' },
     })
-    expect(mocks.setSession).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '登录 BeeCodeAI' }))
 
-    await act(async () => finishRemove())
-    await act(async () => establishPromise)
-
-    expect(mocks.removeSession.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.setSession.mock.invocationCallOrder[0],
-    )
+    await screen.findByText('ready')
+    expect(mocks.authLogin).toHaveBeenCalledWith({
+      email: 'next@example.test',
+      password: 'password1',
+    })
     expect(mocks.setSession).toHaveBeenCalledWith('http://server.test', 'new-token')
-    expect(result.current.status).toBe('ready')
+    expect(mocks.disconnect).not.toHaveBeenCalled()
+
+    finishRemoteLogout()
   })
 
   it('makes local logout immediate even when native token cleanup and disconnect fail', async () => {
-    mocks.disconnect.mockRejectedValue(new Error('native close failed'))
+    mocks.disconnectRealtime.mockRejectedValue(new Error('native close failed'))
     mocks.removeSession.mockRejectedValue(new Error('keychain remove failed'))
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))

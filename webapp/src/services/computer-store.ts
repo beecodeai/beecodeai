@@ -4,6 +4,7 @@ import { isSdkError } from '@/lib/sdk'
 import type { HealthStatus } from '@/pages/computers/resource-format'
 import { deriveHealth } from '@/pages/computers/resource-format'
 import { getClient } from '@/services/agent-client'
+import type { StoreRefreshOptions } from '@/services/store-refresh-options'
 
 export interface ComputerHealthEntry {
   reachability: 'unknown' | 'loading' | 'online' | 'offline' | 'error'
@@ -20,7 +21,7 @@ interface ComputerState {
   loading: boolean
   error: string | null
   healthByComputerId: Record<number, ComputerHealthEntry>
-  fetchComputers(): Promise<void>
+  fetchComputers(options?: StoreRefreshOptions): Promise<void>
   refreshComputer(computerId: number): Promise<void>
   createComputer(name: string): Promise<Computer>
   renameComputer(id: number, name: string): Promise<void>
@@ -60,14 +61,16 @@ const initialState = {
 
 export const useComputerStore = create<ComputerState>()((set) => ({
   ...initialState,
-  async fetchComputers() {
+  async fetchComputers(options) {
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
-    set({ loading: true, error: null })
+    if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
-      set({ computers: await client.computer.list(), loading: false })
+      const computers = await client.computer.list()
+      if (options?.shouldCommit?.() !== false) set({ computers, loading: false })
     } catch (error) {
-      set({ loading: false, error: error instanceof Error ? error.message : '加载电脑失败' })
+      if (options?.shouldCommit?.() !== false)
+        set({ loading: false, error: error instanceof Error ? error.message : '加载电脑失败' })
       throw error
     }
   },

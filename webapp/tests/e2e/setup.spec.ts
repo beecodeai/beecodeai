@@ -8,7 +8,13 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
   page.on('request', (request) => {
     if (request.url().includes('/api/')) apiRequests.push(request.url())
   })
-  await page.addInitScript((key) => localStorage.setItem(key, 'invalid'), STORAGE_KEYS.SERVER_URL)
+  await page.addInitScript(
+    ({ key, host }) => {
+      localStorage.setItem(key, 'invalid')
+      localStorage.setItem(`beecodeai.humanSession:${new URL(host).origin}`, 'fake-session')
+    },
+    { key: STORAGE_KEYS.SERVER_URL, host: serverUrl },
+  )
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '连接 BeeCodeAI Server' })).toBeVisible()
   await page.getByLabel('Server 地址').fill(serverUrl)

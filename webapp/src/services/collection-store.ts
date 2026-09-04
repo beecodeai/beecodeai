@@ -9,6 +9,7 @@ import { create } from 'zustand'
 import { ENTITY_ID_STORAGE_VERSION, KEY_SUFFIX } from '@/constants/config.js'
 import type { CollectionResponse } from '@/lib/schemas/collections-api.js'
 import { getClient } from '@/services/agent-client.js'
+import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
 // ---------------------------------------------------------------------------
 // 类型定义
@@ -31,7 +32,7 @@ interface CollectionState {
 }
 
 interface CollectionActions {
-  fetchCollections: (options?: { throwOnError?: boolean }) => Promise<void>
+  fetchCollections: (options?: StoreRefreshOptions) => Promise<void>
   addCollection: (data: { name: string; repoIds?: number[] }) => Promise<CollectionConfig>
   updateCollection: (
     id: number,
@@ -130,7 +131,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
       if (options?.throwOnError) throw new Error('未连接 Server')
       return
     }
-    set({ loading: true, error: null })
+    if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
       const list = await client.collection.list()
       const collections = list.map(fromApi)
@@ -150,6 +151,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
       const currentActiveId = currentState.activeCollectionId
       const hasCollection = sortedCollections.some((c) => c.id === currentActiveId)
 
+      if (options?.shouldCommit?.() === false) return
       if (!hasCollection) {
         set({
           collections: sortedCollections,
@@ -161,7 +163,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
       }
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
-      set({ error: message, loading: false })
+      if (options?.shouldCommit?.() !== false) set({ error: message, loading: false })
       if (options?.throwOnError) throw e
     }
   },

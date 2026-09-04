@@ -76,4 +76,47 @@ describe('humanSessionStore', () => {
     expect(mocks.keychain.remove).toHaveBeenCalledWith({ account: storageKey })
     expect(mocks.preferences.get).not.toHaveBeenCalled()
   })
+
+  it('orders remove before a new set for the same Server origin', async () => {
+    mocks.isNativePlatform.mockReturnValue(true)
+    mocks.getPlatform.mockReturnValue('ios')
+    let finishRemove: () => void = () => undefined
+    mocks.keychain.remove.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishRemove = resolve
+      }),
+    )
+
+    const removing = humanSessionStore.remove(origin)
+    const saving = humanSessionStore.set(origin, 'new-token')
+    await Promise.resolve()
+    expect(mocks.keychain.set).not.toHaveBeenCalled()
+
+    finishRemove()
+    await Promise.all([removing, saving])
+    expect(mocks.keychain.remove.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.keychain.set.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('does not block another Server origin behind token cleanup', async () => {
+    mocks.isNativePlatform.mockReturnValue(true)
+    mocks.getPlatform.mockReturnValue('android')
+    let finishRemove: () => void = () => undefined
+    mocks.preferences.remove.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishRemove = resolve
+      }),
+    )
+
+    const removing = humanSessionStore.remove(origin)
+    await humanSessionStore.set('https://other.example', 'other-token')
+
+    expect(mocks.preferences.set).toHaveBeenCalledWith({
+      key: 'beecodeai.humanSession:https://other.example',
+      value: 'other-token',
+    })
+    finishRemove()
+    await removing
+  })
 })

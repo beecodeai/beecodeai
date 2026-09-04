@@ -27,14 +27,19 @@ async function settleAll(promises: Promise<unknown>[]): Promise<void> {
   if (failure) throw failure.reason
 }
 
-async function refresh(): Promise<void> {
+async function refresh(generation: number): Promise<void> {
+  const options = {
+    throwOnError: true,
+    shouldCommit: () => dataGeneration === generation,
+  }
   await settleAll([
-    useComputerStore.getState().fetchComputers(),
-    useAgentStore.getState().fetchAgents({ throwOnError: true }),
-    useRepoStore.getState().fetchRepos({ throwOnError: true }),
-    useCollectionStore.getState().fetchCollections({ throwOnError: true }),
-    useProviderStore.getState().fetchProviders({ throwOnError: true }),
+    useComputerStore.getState().fetchComputers(options),
+    useAgentStore.getState().fetchAgents(options),
+    useRepoStore.getState().fetchRepos(options),
+    useCollectionStore.getState().fetchCollections(options),
+    useProviderStore.getState().fetchProviders(options),
   ])
+  if (!options.shouldCommit()) return
   const collectionState = useCollectionStore.getState()
   const activeCollection = collectionState.collections.find(
     (collection) => collection.id === collectionState.activeCollectionId,
@@ -43,13 +48,15 @@ async function refresh(): Promise<void> {
     activeCollection && activeCollection.id !== DEFAULT_COLLECTION_ID
       ? activeCollection.repoIds
       : undefined
-  await useTaskStore.getState().refreshTaskLists(repoIds, { throwOnError: true })
+  await useTaskStore.getState().refreshTaskLists(repoIds, options)
+  if (!options.shouldCommit()) return
   await useSessionStore
     .getState()
-    .fetchLatestSessionSummaries(useTaskStore.getState().openTaskIds, { throwOnError: true })
+    .fetchLatestSessionSummaries(useTaskStore.getState().openTaskIds, options)
+  if (!options.shouldCommit()) return
   await settleAll(
     Object.keys(useTaskStore.getState().eventLogs).map((taskId) =>
-      useTaskStore.getState().loadTask(Number(taskId), { throwOnError: true }),
+      useTaskStore.getState().loadTask(Number(taskId), options),
     ),
   )
 }
@@ -57,15 +64,7 @@ async function refresh(): Promise<void> {
 export function refreshAppData(): Promise<void> {
   const generation = dataGeneration
   if (refreshOperation?.generation === generation) return refreshOperation.promise
-  const previous = refreshOperation?.promise
-  const run = async () => {
-    if (dataGeneration !== generation) return
-    await refresh()
-  }
-  const operation = previous ? previous.catch(() => undefined).then(run) : run()
-  const current = operation.finally(() => {
-    if (dataGeneration !== generation) resetStores()
-  })
+  const current = refresh(generation)
   refreshOperation = { generation, promise: current }
   const clear = () => {
     if (refreshOperation?.promise === current) refreshOperation = null

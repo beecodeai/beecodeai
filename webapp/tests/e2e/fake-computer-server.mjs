@@ -69,6 +69,33 @@ let pinnedVisualTaskIds = new Set([81, 82, 85])
 let gooseMessages = false
 let codeBuddyAuthenticated = false
 let taskEventVersion = 1
+let humanInitialized = true
+let rejectNextAuthenticated = false
+let humanUsers = [
+  {
+    id: 1,
+    email: 'human@example.test',
+    displayName: 'Human Tester',
+    status: 'active',
+    createdAt: 1,
+    updatedAt: 1,
+  },
+]
+let accountActions = [
+  {
+    id: 1,
+    actionType: 'invite',
+    status: 'pending',
+    email: 'invitee@example.test',
+    userId: null,
+    expiresAt: Date.now() + 604_800_000,
+    consumedAt: null,
+    revokedAt: null,
+    createdByUserId: 1,
+    createdAt: 1,
+  },
+]
+let nextActionId = 2
 const requests = []
 let wsConnections = 0
 
@@ -420,7 +447,7 @@ function send(res, status, value) {
   res.writeHead(status, {
     'content-type': 'application/json',
     'access-control-allow-origin': '*',
-    'access-control-allow-headers': 'content-type,x-request-id',
+    'access-control-allow-headers': 'authorization,content-type,x-request-id',
   })
   res.end(JSON.stringify(value))
 }
@@ -482,7 +509,7 @@ const server = http
       res.writeHead(204, {
         'access-control-allow-origin': '*',
         'access-control-allow-methods': 'GET,POST,OPTIONS',
-        'access-control-allow-headers': 'content-type,x-request-id',
+        'access-control-allow-headers': 'authorization,content-type,x-request-id',
       })
       return res.end()
     }
@@ -508,8 +535,43 @@ const server = http
       gooseMessages = false
       codeBuddyAuthenticated = false
       taskEventVersion = 1
+      humanInitialized = true
+      rejectNextAuthenticated = false
+      humanUsers = [
+        {
+          id: 1,
+          email: 'human@example.test',
+          displayName: 'Human Tester',
+          status: 'active',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]
+      accountActions = [
+        {
+          id: 1,
+          actionType: 'invite',
+          status: 'pending',
+          email: 'invitee@example.test',
+          userId: null,
+          expiresAt: Date.now() + 604_800_000,
+          consumedAt: null,
+          revokedAt: null,
+          createdByUserId: 1,
+          createdAt: 1,
+        },
+      ]
+      nextActionId = 2
       requests.length = 0
       wsConnections = 0
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/human-auth') {
+      humanInitialized = params.initialized !== false
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/reject-next-authenticated') {
+      rejectNextAuthenticated = true
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/ownership') {
@@ -763,8 +825,142 @@ const server = http
       return send(res, 200, {
         service: 'beecodeai-server',
         ready: true,
+        initialized: humanInitialized,
         search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
       })
+    }
+    if (req.url === '/api/file/createAccessUrl') {
+      const match = /^mention:\/\/workfile\/(\d+)\/(\d+\.[A-Za-z0-9]+)$/.exec(String(params.ref))
+      if (!match)
+        return send(res, 400, { code: 'ValidationError', message: 'Unsupported file ref' })
+      return send(res, 200, { accessPath: `/api/workfile/${match[1]}/${match[2]}` })
+    }
+    if (req.url === '/api/auth/bootstrap') {
+      if (humanInitialized)
+        return send(res, 409, {
+          code: 'SystemAlreadyInitialized',
+          message: 'System is already initialized',
+        })
+      if (params.bootstrapCode !== 'Boot1234')
+        return send(res, 401, { code: 'BootstrapCodeInvalid', message: 'Invalid Bootstrap Code' })
+      humanInitialized = true
+      const user = {
+        id: 1,
+        email: String(params.email).trim().toLowerCase(),
+        displayName: String(params.displayName).trim(),
+        status: 'active',
+        createdAt: 1,
+        updatedAt: 1,
+      }
+      humanUsers = [user]
+      return send(res, 200, {
+        token: 'bootstrap-session',
+        user,
+        authSession: { id: 1, createdAt: 1 },
+      })
+    }
+    if (req.url === '/api/auth/login') {
+      const user = humanUsers.find(
+        (item) => item.email === String(params.email).trim().toLowerCase(),
+      )
+      if (!user) return send(res, 404, { code: 'AccountNotFound', message: 'Account not found' })
+      if (params.password !== 'password123')
+        return send(res, 401, { code: 'PasswordIncorrect', message: 'Password incorrect' })
+      return send(res, 200, {
+        token: `login-session-${Date.now()}`,
+        user,
+        authSession: { id: Date.now(), createdAt: Date.now() },
+      })
+    }
+    if (req.url === '/api/auth/completeInvite') {
+      if (params.inviteCode !== 'INVITE123456')
+        return send(res, 400, { code: 'ActionCodeInvalid', message: 'Invalid invite code' })
+      const user = {
+        id: humanUsers.length + 1,
+        email: String(params.email).trim().toLowerCase(),
+        displayName: String(params.displayName).trim(),
+        status: 'active',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }
+      humanUsers.push(user)
+      return send(res, 200, {
+        token: 'invite-session',
+        user,
+        authSession: { id: 2, createdAt: Date.now() },
+      })
+    }
+    if (req.url === '/api/auth/completePasswordReset') {
+      if (params.resetCode !== 'RESET1234567')
+        return send(res, 400, { code: 'ActionCodeInvalid', message: 'Invalid reset code' })
+      const user = humanUsers[0]
+      return send(res, 200, {
+        token: 'reset-session',
+        user,
+        authSession: { id: 3, createdAt: Date.now() },
+      })
+    }
+    if (req.url === '/api/auth/me') {
+      const authorization = req.headers.authorization
+      if (!authorization?.startsWith('Bearer '))
+        return send(res, 401, { code: 'Unauthorized', message: 'Authentication required' })
+      return send(res, 200, {
+        user: humanUsers[0],
+        authSession: { id: 1, createdAt: 1 },
+      })
+    }
+    if (req.url === '/api/auth/logout') return send(res, 200, { success: true })
+    if (rejectNextAuthenticated && req.headers.authorization) {
+      rejectNextAuthenticated = false
+      return send(res, 401, { code: 'Unauthorized', message: 'Session revoked' })
+    }
+    if (req.url === '/api/user/list') return send(res, 200, { items: humanUsers })
+    if (req.url === '/api/user/listAccountActions')
+      return send(res, 200, { items: accountActions, nextCursor: null })
+    if (req.url === '/api/user/revokeAccountAction') {
+      const action = accountActions.find((item) => item.id === params.id)
+      if (action) {
+        action.status = 'revoked'
+        action.revokedAt = Date.now()
+      }
+      return send(res, 200, { revoked: true })
+    }
+    if (req.url === '/api/user/createInvite') {
+      const actionId = nextActionId++
+      accountActions.unshift({
+        id: actionId,
+        actionType: 'invite',
+        status: 'pending',
+        email: String(params.email).trim().toLowerCase(),
+        userId: null,
+        expiresAt: Date.now() + 604_800_000,
+        consumedAt: null,
+        revokedAt: null,
+        createdByUserId: 1,
+        createdAt: Date.now(),
+      })
+      return send(res, 200, {
+        actionId,
+        inviteCode: 'INVITE123456',
+        inviteUrl: `http://${req.headers.host}/#/invite?code=INVITE123456`,
+        expiresAt: Date.now() + 604_800_000,
+      })
+    }
+    if (req.url === '/api/user/createPasswordReset') {
+      const actionId = nextActionId++
+      return send(res, 200, {
+        actionId,
+        resetCode: 'RESET1234567',
+        resetUrl: `http://${req.headers.host}/#/password-reset?code=RESET1234567`,
+        expiresAt: Date.now() + 604_800_000,
+      })
+    }
+    if (req.url === '/api/user/revokeSessions') return send(res, 200, { revokedCount: 1 })
+    if (req.url === '/api/user/disable') {
+      const user = humanUsers.find((item) => item.id === params.id)
+      if (!user) return send(res, 404, { code: 'AccountNotFound', message: 'Account not found' })
+      user.status = params.disabled ? 'disabled' : 'active'
+      return send(res, 200, user)
     }
     if (acceptance && req.url === '/api/collection/list')
       return send(res, 200, {

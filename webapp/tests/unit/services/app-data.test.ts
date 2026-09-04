@@ -105,10 +105,14 @@ describe('global App data refresh', () => {
     expect(mocks.fetchComputers).toHaveBeenCalledOnce()
     finishComputers()
     await first
-    expect(mocks.refreshTaskLists).toHaveBeenCalledWith(undefined, { throwOnError: true })
-    expect(mocks.fetchLatestSessionSummaries).toHaveBeenCalledWith([1, 2], {
-      throwOnError: true,
-    })
+    expect(mocks.refreshTaskLists).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ throwOnError: true }),
+    )
+    expect(mocks.fetchLatestSessionSummaries).toHaveBeenCalledWith(
+      [1, 2],
+      expect.objectContaining({ throwOnError: true }),
+    )
   })
 
   it('does not load open Task events during startup', async () => {
@@ -120,36 +124,37 @@ describe('global App data refresh', () => {
     mocks.eventLogs = { 7: [] }
     await refreshAppData()
     expect(mocks.loadTask).toHaveBeenCalledOnce()
-    expect(mocks.loadTask).toHaveBeenCalledWith(7, { throwOnError: true })
+    expect(mocks.loadTask).toHaveBeenCalledWith(7, expect.objectContaining({ throwOnError: true }))
   })
 
-  it('drains and clears an older refresh before a new generation can write data', async () => {
+  it('starts a new generation immediately and rejects late writes from the old refresh', async () => {
     let finishComputers: () => void = () => undefined
     mocks.fetchComputers
       .mockImplementationOnce(
-        () =>
+        (options: { shouldCommit(): boolean }) =>
           new Promise<void>((resolve) => {
             finishComputers = () => {
-              mocks.visibleData = 'old-account'
+              if (options.shouldCommit()) mocks.visibleData = 'old-account'
               resolve()
             }
           }),
       )
-      .mockImplementationOnce(async () => {
-        mocks.visibleData = 'new-account'
+      .mockImplementationOnce(async (options: { shouldCommit(): boolean }) => {
+        if (options.shouldCommit()) mocks.visibleData = 'new-account'
       })
     const oldRefresh = refreshAppData()
 
     clearAppData()
     expect(mocks.resetStore).toHaveBeenCalledTimes(7)
     const newRefresh = refreshAppData()
-    expect(mocks.fetchComputers).toHaveBeenCalledOnce()
+    expect(mocks.fetchComputers).toHaveBeenCalledTimes(2)
+    await newRefresh
+    expect(mocks.visibleData).toBe('new-account')
 
     finishComputers()
     await oldRefresh
-    await newRefresh
 
-    expect(mocks.resetStore).toHaveBeenCalledTimes(14)
+    expect(mocks.resetStore).toHaveBeenCalledTimes(7)
     expect(mocks.fetchComputers).toHaveBeenCalledTimes(2)
     expect(mocks.visibleData).toBe('new-account')
   })

@@ -136,6 +136,10 @@ export async function ensureConnected(): Promise<void> {
   await _client.connect()
 }
 
+export async function disconnectRealtime(): Promise<void> {
+  if (_client) await _client.close()
+}
+
 // ---------------------------------------------------------------------------
 // disconnect() — 完全断开
 // ---------------------------------------------------------------------------

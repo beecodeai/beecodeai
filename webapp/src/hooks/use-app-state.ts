@@ -3,6 +3,7 @@ import { SdkError } from '@/lib/sdk/errors'
 import type { HumanSessionResult, HumanUser } from '@/lib/sdk/modules/auth'
 import {
   disconnect,
+  disconnectRealtime,
   ensureConnected,
   getClient,
   initClient,
@@ -52,7 +53,6 @@ export function useAppState(): AppState {
     promise: Promise<ServerHealth | null>
   } | null>(null)
   const generationRef = useRef(0)
-  const exitInFlightRef = useRef<Promise<void> | null>(null)
   const tokenRef = useRef<string | null>(null)
 
   const probeServerInfo = useCallback(
@@ -158,33 +158,24 @@ export function useAppState(): AppState {
     }
   }, [init])
 
-  const expireSession = useCallback((code: string): Promise<void> => {
-    if (exitInFlightRef.current) return exitInFlightRef.current
-    const operation = (async () => {
-      const url = getServerUrl()
-      ++generationRef.current
-      tokenRef.current = null
-      clearAppData()
-      setUser(null)
-      setError(null)
-      setAuthMessage(invalidSessionMessage(code))
-      setStatus('login')
-      await disconnect().catch(() => undefined)
-      if (url) await humanSessionStore.remove(url).catch(() => undefined)
-    })()
-    exitInFlightRef.current = operation
-    const clear = () => {
-      if (exitInFlightRef.current === operation) exitInFlightRef.current = null
-    }
-    void operation.then(clear, clear)
-    return operation
+  const expireSession = useCallback((code: string): void => {
+    const url = getServerUrl()
+    ++generationRef.current
+    tokenRef.current = null
+    clearAppData()
+    setUser(null)
+    setError(null)
+    setAuthMessage(invalidSessionMessage(code))
+    setStatus('login')
+    void disconnectRealtime().catch(() => undefined)
+    if (url) void humanSessionStore.remove(url).catch(() => undefined)
   }, [])
 
   useEffect(
     () =>
       onUnauthorized(({ error: sdkError, client, credential }) => {
         if (client !== getClient() || credential !== tokenRef.current) return
-        void expireSession(sdkError.code)
+        expireSession(sdkError.code)
       }),
     [expireSession],
   )
@@ -193,7 +184,6 @@ export function useAppState(): AppState {
     async (result: HumanSessionResult) => {
       const url = getServerUrl()
       if (!url) throw new Error('Server 地址不存在')
-      if (exitInFlightRef.current) await exitInFlightRef.current.catch(() => undefined)
       if (!getClient()) initClient(url)
       await humanSessionStore.set(url, result.token)
       tokenRef.current = result.token
@@ -215,30 +205,19 @@ export function useAppState(): AppState {
   )
 
   const logout = useCallback(async () => {
-    if (exitInFlightRef.current) return exitInFlightRef.current
     const url = getServerUrl()
     const client = getClient()
     const token = tokenRef.current
-    const operation = (async () => {
-      tokenRef.current = null
-      ++generationRef.current
-      clearAppData()
-      setUser(null)
-      setError(null)
-      setAuthMessage(null)
-      setStatus('login')
-      await Promise.allSettled([
-        disconnect(),
-        url ? humanSessionStore.remove(url) : Promise.resolve(),
-        client && token ? client.auth.logout(token) : Promise.resolve(),
-      ])
-    })()
-    exitInFlightRef.current = operation
-    const clear = () => {
-      if (exitInFlightRef.current === operation) exitInFlightRef.current = null
-    }
-    void operation.then(clear, clear)
-    return operation
+    tokenRef.current = null
+    ++generationRef.current
+    clearAppData()
+    setUser(null)
+    setError(null)
+    setAuthMessage(null)
+    setStatus('login')
+    void disconnectRealtime().catch(() => undefined)
+    if (client && token) void client.auth.logout(token).catch(() => undefined)
+    if (url) await humanSessionStore.remove(url).catch(() => undefined)
   }, [])
 
   const switchServer = useCallback(() => {

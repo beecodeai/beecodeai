@@ -144,6 +144,17 @@ describe('AgentClient — 网络恢复', () => {
     expect(mockConnect).not.toHaveBeenCalled()
   })
 
+  it('disconnectRealtime closes WS without discarding the HTTP client', async () => {
+    const { disconnectRealtime, getClient, initClient } = await import('@/services/agent-client.js')
+    initClient('http://server.test')
+    const client = getClient()
+
+    await disconnectRealtime()
+
+    expect(mockClose).toHaveBeenCalledOnce()
+    expect(getClient()).toBe(client)
+  })
+
   it('生命周期监听首次注册失败后再次 initClient 会重试', async () => {
     mockInitAppLifecycle
       .mockRejectedValueOnce(new Error('plugin unavailable'))
