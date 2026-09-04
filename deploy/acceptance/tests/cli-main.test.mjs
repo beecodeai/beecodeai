@@ -29,7 +29,10 @@ test('dispatches a canonical command and maps a failed report to exit code 1', a
 test('maps invalid arguments to exit code 2 and infrastructure failures to 3', async () => {
   const errors = []
   assert.equal(
-    await executeCli([], { handlers: {}, writeError: (message) => errors.push(message) }),
+    await executeCli([], {
+      handlers: {},
+      writeError: (message) => errors.push(message),
+    }),
     2,
   )
   assert.equal(
@@ -43,4 +46,25 @@ test('maps invalid arguments to exit code 2 and infrastructure failures to 3', a
     'Usage: beecodeai-runtime-test environment start | verify | run --local | doctor',
     'offline',
   ])
+})
+
+test('maps unavailable and invalid reports to infrastructure exit code 3', async () => {
+  for (const status of ['unavailable', 'invalid']) {
+    assert.equal(
+      await executeCli(
+        [
+          'verify',
+          '--manifest=/workspace/environment.json',
+          '--runtime=claude',
+          '--profile=quick',
+          '--env-file=/workspace/provider.env',
+        ],
+        {
+          handlers: { verify: async () => ({ report: { status } }) },
+          writeError: () => assert.fail('unexpected error output'),
+        },
+      ),
+      3,
+    )
+  }
 })

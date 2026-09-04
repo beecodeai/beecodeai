@@ -79,6 +79,50 @@ test("packages a daemon target with only the binary and installer in the archive
 	assert.equal(manifest.targets[0].bundle.sha256, sha256(archive));
 	assert.equal(manifest.targets[0].binary.file, "beecodeai");
 	assert.equal(manifest.targets[0].binary.sha256, sha256(binary));
+	const packagedAudit = JSON.parse(readFileSync(join(outputDir, "audit.json"), "utf8"));
+	assert.equal(packagedAudit.targets[0].platform, "linux");
+	assert.equal(packagedAudit.targets[0].architecture, "x64");
+});
+
+test("publishes canonical macOS facts while preserving the raw build audit only at source", () => {
+	rmSync(testRoot, { recursive: true, force: true });
+	const rawDir = join(testRoot, "raw");
+	const outputDir = join(testRoot, "dist", "daemon");
+	const releaseDir = join(testRoot, "release");
+	mkdirSync(rawDir, { recursive: true });
+	mkdirSync(releaseDir, { recursive: true });
+	const binary = join(rawDir, "beecodeai-darwin-arm64");
+	writeFileSync(binary, "mac daemon\n", { mode: 0o755 });
+	writeFileSync(join(rawDir, "beecodeai-darwin-arm64.metafile.json"), '{"inputs":{}}\n');
+	writeFileSync(
+		join(rawDir, "beecodeai-darwin-arm64.audit.json"),
+		`${JSON.stringify({
+			buildId: "20260818000000-123456789abc",
+			gitSha: "123456789abcdef0123456789abcdef012345678",
+			bunVersion: "1.4.0",
+			platform: "darwin",
+			architecture: "arm64",
+			file: "beecodeai-darwin-arm64",
+			fileSize: statSync(binary).size,
+			sha256: sha256(binary),
+		})}\n`,
+	);
+	writeFileSync(join(releaseDir, "install.sh"), "#!/bin/sh\n", { mode: 0o755 });
+
+	packageDaemonArtifacts({
+		buildId: "20260818000000-123456789abc",
+		gitSha: "123456789abcdef0123456789abcdef012345678",
+		rawDir,
+		outputDir,
+		releaseDir,
+		targets: ["macos-arm64"],
+		runtimeManifest: { claude: { deliveryLevel: "required" } },
+	});
+
+	const audit = JSON.parse(readFileSync(join(outputDir, "audit.json"), "utf8"));
+	assert.equal(audit.targets[0].target, "macos-arm64");
+	assert.equal(audit.targets[0].platform, "macos");
+	assert.equal(audit.targets[0].architecture, "arm64");
 });
 
 test("publishes Windows as one Setup executable with daemon and desktop audit records", () => {

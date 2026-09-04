@@ -266,11 +266,12 @@ it('reports OutcomeUnknown when the merge result does not confirm the merged sta
   ])
 })
 
-it('allows a real merge to exceed the short read deadline', async () => {
+it('uses the shared Daemon timeout for merge without a route override', async () => {
   mergeDelayMs = 100
   const result = await rpc('pullRequest/merge', { taskId: 1, url })
-  expect(result.response.status).toBe(200)
-  expect(result.body.outcome).toBe('merged')
+  expect(result.response.status).toBe(504)
+  expect(result.body.code).toBe('OutcomeUnknown')
+  await new Promise((resolve) => setTimeout(resolve, 75))
 })
 
 it('writes exactly one system success comment for concurrent confirmed merges', async () => {

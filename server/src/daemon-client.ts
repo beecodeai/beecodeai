@@ -5,6 +5,7 @@ export type DaemonClientErrorCode =
   | 'ComputerOffline'
   | 'InvalidDaemonResponse'
   | 'DaemonRpcError'
+export const DEFAULT_DAEMON_TIMEOUT_MS = 30_000
 export class DaemonClientError extends Error {
   constructor(
     public readonly code: DaemonClientErrorCode,
@@ -40,7 +41,7 @@ export class DaemonClient {
       onSuccess?: (endpoint: string) => void
     } = {},
   ) {
-    this.timeoutMs = options.timeoutMs ?? 5000
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_DAEMON_TIMEOUT_MS
     this.fetcher = options.fetch ?? fetch
     this.onSuccess = options.onSuccess
   }

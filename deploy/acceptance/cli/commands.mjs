@@ -1,19 +1,24 @@
 import { execFile } from 'node:child_process'
-import { access as fsAccess, readFile } from 'node:fs/promises'
 import { constants } from 'node:fs'
+import { access as fsAccess, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { parseEnvironmentArguments } from '../environment/network.mjs'
+import { promisify } from 'node:util'
 import {
   runLocalAcceptance,
   startLocalAcceptanceEnvironment,
 } from '../environment/local-environment.mjs'
+import { parseEnvironmentArguments } from '../environment/network.mjs'
+import { waitForWebSocketReady } from '../environment/readiness.mjs'
 import { readVerificationManifest } from '../environment/target-manifest.mjs'
+import {
+  AcceptanceInvalidError,
+  AcceptanceUnavailableError,
+} from '../verifier/acceptance-errors.mjs'
 import { ProductClient } from '../verifier/product-client.mjs'
 import { loadProviderConfig } from '../verifier/provider-config.mjs'
+import { readRuntimeInfoWithConvergence } from '../verifier/runtime-info.mjs'
 import { runRuntimeSuite } from '../verifier/runtime-suite.mjs'
-import { waitForWebSocketReady } from '../environment/readiness.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -59,20 +64,24 @@ export function assertTargetRevision(target, revision) {
 }
 
 export function assertFormalTargetComputer(manifest, { computer, health, status }) {
-  if (
-    computer.id !== manifest.computerId ||
-    status.computerId !== manifest.computerId
-  ) {
-    throw new Error('Formal target Computer identity does not match Server facts')
+  if (computer.id !== manifest.computerId || status.computerId !== manifest.computerId) {
+    throw new AcceptanceInvalidError('Formal target Computer identity does not match Server facts')
+  }
+  if (!computer.platform || !computer.arch) {
+    throw new AcceptanceUnavailableError(
+      'Formal target Computer platform or architecture is unavailable',
+    )
   }
   if (computer.platform !== manifest.platform || computer.arch !== manifest.architecture) {
-    throw new Error('Formal target platform or architecture does not match Computer facts')
+    throw new AcceptanceInvalidError(
+      'Formal target platform or architecture does not match Computer facts',
+    )
   }
   if (status.buildId !== manifest.artifact.buildId) {
-    throw new Error('Formal target Daemon Build ID does not match Computer status')
+    throw new AcceptanceInvalidError('Formal target Daemon Build ID does not match Computer status')
   }
   if (health.buildId !== manifest.artifact.buildId) {
-    throw new Error('Formal target Server Build ID does not match Server health')
+    throw new AcceptanceInvalidError('Formal target Server Build ID does not match Server health')
   }
 }
 
@@ -156,14 +165,16 @@ export async function doctorCommand(
     client.serverHealth(),
     client.computerStatus(manifest.computerId),
     client.computer(manifest.computerId),
-    client.runtimeInfo(manifest.computerId),
+    readRuntimeInfoWithConvergence(client, manifest.computerId),
   ])
   if (manifest.manifestType === 'formal-target') {
     assertFormalTargetComputer(manifest, { computer, health, status })
   }
   const runtime = runtimes.items?.find((item) => item.type === options.runtimeType)
-  if (!runtime || runtime.availability !== 'available') {
-    throw new Error(runtime?.unavailableReason ?? 'Target Runtime is unavailable')
+  if (runtime?.availability !== 'available') {
+    throw new AcceptanceUnavailableError(
+      runtime?.unavailableReason ?? 'Target Runtime is unavailable',
+    )
   }
   return {
     status: 'ready',

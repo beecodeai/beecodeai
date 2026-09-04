@@ -1,7 +1,11 @@
 import { createServer, type Server } from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { DaemonClient, DaemonClientError } from '../../src/daemon-client.js'
+import {
+  DaemonClient,
+  DaemonClientError,
+  DEFAULT_DAEMON_TIMEOUT_MS,
+} from '../../src/daemon-client.js'
 import type { ServerOrm } from '../../src/db/database.js'
 import { SessionCoordinator } from '../../src/session-coordinator.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -28,6 +32,43 @@ async function fake(handler: Parameters<typeof createServer>[0]) {
 }
 
 describe('typed daemon client', () => {
+  it('uses the shared 30 second request timeout by default', async () => {
+    vi.useFakeTimers()
+    try {
+      const request = new DaemonClient({
+        fetch: ((_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+              once: true,
+            })
+          })) as typeof fetch,
+      }).transient(
+        'http://daemon.test',
+        'runtime/runtimeInfo',
+        {},
+        z.object({ items: z.array(z.unknown()) }).strict(),
+        'rid',
+      )
+      let settled = false
+      void request.then(
+        () => {
+          settled = true
+        },
+        () => {
+          settled = true
+        },
+      )
+
+      expect(DEFAULT_DAEMON_TIMEOUT_MS).toBe(30_000)
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await expect(request).rejects.toMatchObject({ code: 'DaemonTimeout' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('sends the fixed ensure path/body and validates the response', async () => {
     const seen: { url?: string; body?: unknown } = {}
     const endpoint = await fake(async (req, res) => {

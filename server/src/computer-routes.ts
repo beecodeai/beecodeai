@@ -10,6 +10,7 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
+import { canonicalComputerPlatform } from './computer-platform.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonRegistrationSchema, registerDaemon } from './computer-registration.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
@@ -21,6 +22,8 @@ function computerResponse(row: typeof computers.$inferSelect) {
   return {
     id: row.id,
     name: row.name,
+    platform: canonicalComputerPlatform(row.platform),
+    arch: row.arch,
     reachability: deriveComputerReachability(row.lastSeenAt),
     lastSeenAt: row.lastSeenAt,
     deletedAt: row.deletedAt,

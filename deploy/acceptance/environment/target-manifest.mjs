@@ -1,7 +1,8 @@
-import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { assertEnvironmentManifest } from './manifest.mjs'
+import { canonicalPlatform, isCanonicalPlatform } from './platform.mjs'
 
 function nonempty(value) {
   return typeof value === 'string' && value.length > 0
@@ -27,6 +28,9 @@ function assertFormalManifest(value) {
     'architecture',
   ]) {
     if (!nonempty(value[field])) throw new Error(`Formal target ${field} is required`)
+  }
+  if (!isCanonicalPlatform(value.platform)) {
+    throw new Error('Formal target platform must be linux, macos, or windows')
   }
   const serverUrl = new URL(value.serverUrl)
   if (!['http:', 'https:'].includes(serverUrl.protocol)) {
@@ -86,8 +90,8 @@ export async function generateFormalTargetManifest({
   architecture,
   read = readFile,
 } = {}) {
-  if (!isAbsolute(reportRoot) || !isAbsolute(fixtureRepoRoot))
-    throw new Error('reportRoot and fixtureRepoRoot must be absolute paths')
+  if (!isAbsolute(reportRoot)) throw new Error('reportRoot must be an absolute controller path')
+  if (!nonempty(fixtureRepoRoot)) throw new Error('fixtureRepoRoot is required')
   const root = resolve(distRoot)
   const [buildInfo, verifierAudit, daemonManifest, daemonAudit, serverArchive] = await Promise.all([
     read(join(root, 'build-info.json'), 'utf8').then(JSON.parse),
@@ -109,10 +113,16 @@ export async function generateFormalTargetManifest({
   const target = daemonManifest.targets?.find(
     (item) => item.platform === platform && item.architecture === architecture,
   )
-  const auditTarget = daemonAudit.targets?.find(
-    (item) => item.platform === platform && item.architecture === architecture,
-  )
+  const auditTarget = target
+    ? daemonAudit.targets?.find((item) => item.target === target.target)
+    : undefined
   if (!target || !auditTarget) throw new Error('Daemon target platform/architecture not found')
+  if (
+    canonicalPlatform(auditTarget.platform) !== platform ||
+    auditTarget.architecture !== architecture
+  ) {
+    throw new Error('Daemon target audit platform/architecture does not match manifest')
+  }
   const daemonSha256 = target.bundle?.sha256 ?? target.binary?.sha256
   if (!daemonSha256) throw new Error('Daemon target has no packaged SHA-256')
   const manifest = {

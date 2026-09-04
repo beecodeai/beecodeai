@@ -14,8 +14,6 @@ import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordTaskEvent } from './task-events.js'
 
-const PR_MERGE_DAEMON_TIMEOUT_MS = 25_000
-
 async function repoTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
   const [row] = await ctx.deps.db.orm
     .select({
@@ -77,18 +75,9 @@ async function daemonCall<T>(
   action: string,
   body: unknown,
   schema: z.ZodType<T>,
-  timeoutMs?: number,
 ): Promise<T> {
   try {
-    return await ctx.deps.daemonClient.transient(
-      endpoint,
-      action,
-      body,
-      schema,
-      ctx.requestId,
-      undefined,
-      timeoutMs,
-    )
+    return await ctx.deps.daemonClient.transient(endpoint, action, body, schema, ctx.requestId)
   } catch (error) {
     if (error instanceof DaemonClientError) {
       if (error.code === 'ComputerOffline') throw new RpcError('ComputerOffline', error.message)
@@ -273,7 +262,6 @@ const merge: RpcHandler = async (ctx, raw) => {
       url: ref.canonicalUrl,
     },
     mergeResult,
-    PR_MERGE_DAEMON_TIMEOUT_MS,
   )
   const stored = await upsert(ctx, ref, executed.snapshot)
   if (executed.snapshot.state !== 'merged')

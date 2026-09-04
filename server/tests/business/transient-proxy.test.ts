@@ -19,7 +19,10 @@ let base: string
 let daemonBase: string
 const calls: Array<{ path: string; body: unknown; requestId?: string }> = []
 const INSTANCE_ID = '11111111-1111-4111-8111-111111111111'
-let daemonHandler: (path: string, body: unknown) => { status?: number; body: unknown }
+let daemonHandler: (
+  path: string,
+  body: unknown,
+) => { status?: number; body: unknown } | Promise<{ status?: number; body: unknown }>
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'transient-proxy-'))
@@ -168,7 +171,7 @@ beforeEach(async () => {
       body,
       requestId: req.headers['x-request-id'] as string,
     })
-    const result = daemonHandler(req.url ?? '', body)
+    const result = await daemonHandler(req.url ?? '', body)
     res.writeHead(result.status ?? 200, { 'content-type': 'application/json' })
     res.end(JSON.stringify(result.body))
   })
@@ -466,6 +469,37 @@ it('maps a Session status Daemon timeout without retrying', async () => {
   expect(result.response.status).toBe(504)
   expect(result.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(1)
+})
+
+it('uses the shared Daemon timeout for runtimeInfo without a route override', async () => {
+  daemonHandler = () =>
+    new Promise((resolve) => setTimeout(() => resolve({ body: { items: [] } }), 600))
+  const result = await rpc('computer/runtimeInfo', { computerId: 1 })
+  expect(result.response.status).toBe(504)
+  expect(result.body.code).toBe('OutcomeUnknown')
+  expect(calls).toHaveLength(1)
+})
+
+it('returns structured endpoint identity mismatch facts', async () => {
+  const newInstanceId = '22222222-2222-4222-8222-222222222222'
+  daemonHandler = () => ({
+    body: {
+      status: 'ok',
+      computerId: 1,
+      instanceId: newInstanceId,
+      buildId: '20260816051456-6a335a4155d9',
+    },
+  })
+  const result = await rpc('computer/status', { computerId: 1 })
+  expect(result.response.status).toBe(502)
+  expect(result.body).toMatchObject({
+    code: 'InvalidDaemonResponse',
+    data: {
+      reason: 'endpoint_identity_mismatch',
+      expectedInstanceId: INSTANCE_ID,
+      actualInstanceId: newInstanceId,
+    },
+  })
 })
 
 it('rejects Session status responses that do not identify one valid target runtime', async () => {

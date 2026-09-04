@@ -1,3 +1,5 @@
+import { AcceptanceInvalidError } from './acceptance-errors.mjs'
+
 export class ProductClient {
   constructor({ serverUrl, fetchImpl = fetch }) {
     this.serverUrl = serverUrl.replace(/\/+$/, '')
@@ -13,22 +15,30 @@ export class ProductClient {
         body: JSON.stringify(params),
       })
     } catch (error) {
-      if (dangerous) throw new Error(`OutcomeUnknown: ${method} transport failed`, { cause: error })
+      if (dangerous)
+        throw new Error(`OutcomeUnknown: ${method} transport failed`, {
+          cause: error,
+        })
       throw error
     }
     let body
     try {
       body = await response.json()
     } catch (error) {
-      throw new Error(`${method} returned a non-JSON response (${response.status})`, {
-        cause: error,
-      })
+      throw new AcceptanceInvalidError(
+        `${method} returned a non-JSON response (${response.status})`,
+        { cause: error },
+      )
     }
     if (!response.ok) {
       const code = typeof body?.code === 'string' ? body.code : 'HttpError'
       const message = typeof body?.message === 'string' ? body.message : `HTTP ${response.status}`
-      const error = new Error(`${code}: ${message}`)
+      const error =
+        code === 'InvalidDaemonResponse' || code === 'HttpError'
+          ? new AcceptanceInvalidError(`${code}: ${message}`)
+          : new Error(`${code}: ${message}`)
       error.code = code
+      if (body?.data !== undefined) error.data = body.data
       throw error
     }
     return body

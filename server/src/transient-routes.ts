@@ -139,7 +139,11 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
     rethrowDaemonError(error)
   }
   if (result.computerId !== p.computerId || result.instanceId !== target.instanceId)
-    throw new RpcError('InvalidDaemonResponse', 'Daemon endpoint identity does not match')
+    throw new RpcError('InvalidDaemonResponse', 'Daemon endpoint identity does not match', {
+      reason: 'endpoint_identity_mismatch',
+      expectedInstanceId: target.instanceId,
+      actualInstanceId: typeof result.instanceId === 'string' ? result.instanceId : null,
+    })
   ctx.deps.daemonClient.recordSuccess(target.endpoint)
   return {
     ok: true,

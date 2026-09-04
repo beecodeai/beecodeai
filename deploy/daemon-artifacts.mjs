@@ -172,7 +172,13 @@ function packageTarget({
 		}
 		: undefined;
 	return {
-			audit: { ...audit, target, ...(desktopAudit ? { desktop: desktopAudit } : {}) },
+		audit: {
+			...audit,
+			target,
+			platform: definition.platform,
+			architecture: definition.architecture,
+			...(desktopAudit ? { desktop: desktopAudit } : {}),
+		},
 		manifest: {
 			target,
 			platform: definition.platform,

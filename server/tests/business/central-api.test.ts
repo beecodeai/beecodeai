@@ -206,6 +206,30 @@ describe('central business HTTP API', () => {
     })
   })
 
+  it('projects registered Computer platform and architecture canonically', async () => {
+    const computerId = (await rpc('computer/create', { name: 'Platform projection' })).body
+      .computerId as number
+    await target.client.query('UPDATE "computers" SET "platform"=$1,"arch"=$2 WHERE id=$3', [
+      'darwin',
+      'arm64',
+      computerId,
+    ])
+
+    expect((await rpc('computer/get', { id: computerId })).body).toMatchObject({
+      platform: 'macos',
+      arch: 'arm64',
+    })
+    expect((await rpc('computer/list')).body.items).toContainEqual(
+      expect.objectContaining({ id: computerId, platform: 'macos', arch: 'arm64' }),
+    )
+    expect(
+      (await rpc('computer/rename', { id: computerId, name: 'Renamed platform' })).body,
+    ).toMatchObject({
+      platform: 'macos',
+      arch: 'arm64',
+    })
+  })
+
   it('rejects external runtime and ignores legacy script without storing or returning it', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const external = await rpc('agent/create', {
