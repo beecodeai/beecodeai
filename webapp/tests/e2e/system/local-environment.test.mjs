@@ -95,6 +95,7 @@ test('runtime configuration and ready marker use one network value set', () => {
         BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@127.0.0.1:5417/beecodeai_test_rabc',
         BEECODEAI_SERVER_DATABASE_POOL_MAX: '2',
         BEECODEAI_SERVER_ATTACHMENT_DIR: '/tmp/acceptance/attachments',
+        BEECODEAI_SERVER_BOOTSTRAP_CODE: 'accept01',
       },
       viteEnv: {
         BEECODEAI_ACCEPTANCE_SERVER_URL: 'http://127.0.0.1:20001',

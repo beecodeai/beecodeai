@@ -48,7 +48,10 @@ describe('production acceptance fake Server', () => {
     const post = async (path: string, body: object = {}) => {
       const response = await fetch(`${base}/api/${path}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          authorization: 'Bearer fake-session',
+          'content-type': 'application/json',
+        },
         body: JSON.stringify(body),
       })
       expect(response.status, path).toBe(200)
@@ -65,7 +68,10 @@ describe('production acceptance fake Server', () => {
     )
     const wrongUsage = await fetch(`${base}/api/usage/generate`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        authorization: 'Bearer fake-session',
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ computerId: 999, days: 7 }),
     })
     expect(wrongUsage.status).toBe(400)
@@ -87,8 +93,17 @@ describe('production acceptance fake Server', () => {
       }),
     )
 
-    const attachment = await fetch(
-      `${base}/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt`,
+    const attachmentRef = 'mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
+    const canonicalAttachmentUrl = `${base}/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt`
+    const canonicalAttachment = await fetch(canonicalAttachmentUrl, {
+      headers: { authorization: 'Bearer fake-session' },
+    })
+    expect(canonicalAttachment.status).toBe(401)
+
+    const { accessPath } = await post('file/createAccessUrl', { ref: attachmentRef })
+    const attachment = await fetch(new URL(accessPath, base))
+    expect(new URL(accessPath, base).pathname).toBe(
+      '/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt',
     )
     expect(attachment.status).toBe(200)
     expect(attachment.headers.get('content-type')).toBe('text/plain')

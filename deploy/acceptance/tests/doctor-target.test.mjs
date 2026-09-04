@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assertFormalTargetComputer, doctorCommand } from '../cli/commands.mjs'
+import {
+  assertFormalTargetComputer,
+  createAuthenticatedClient,
+  doctorCommand,
+} from '../cli/commands.mjs'
 
 const manifest = {
   computerId: 42,
@@ -55,40 +59,149 @@ test('doctor binds a formal manifest to canonical Computer and Daemon facts', ()
   )
 })
 
-const doctorOptions = { envFile: '/controller/provider.env', runtimeType: 'claude', manifestPath: '/controller/target.json' }
+const doctorOptions = {
+  envFile: '/controller/provider.env',
+  humanEnvFile: '/controller/human.env',
+  runtimeType: 'claude',
+  manifestPath: '/controller/target.json',
+}
 const doctorManifest = {
-  manifestType: 'formal-target', reportRoot: '/controller/reports', serverUrl: 'http://server.example',
-  computerId: 42, platform: 'linux', architecture: 'x64', artifact: { buildId: '20260825000000-123456789abc' },
+  manifestType: 'formal-target',
+  reportRoot: '/controller/reports',
+  serverUrl: 'http://server.example',
+  computerId: 42,
+  platform: 'linux',
+  architecture: 'x64',
+  artifact: { buildId: '20260825000000-123456789abc' },
 }
 function doctorDeps(overrides = {}) {
   return {
     loadProvider: async () => {},
+    loadCredentials: async () => ({ email: 'human@example.test', password: 'password' }),
     readManifest: async () => doctorManifest,
     access: async () => {},
     waitForWs: async () => {},
-    Client: class { serverHealth() { return Promise.resolve({ buildId: doctorManifest.artifact.buildId }) }
-      computerStatus() { return Promise.resolve({ computerId: 42, buildId: doctorManifest.artifact.buildId }) }
-      computer() { return Promise.resolve({ id: 42, platform: 'linux', arch: 'x64' }) }
-      runtimeInfo() { return Promise.resolve({ items: [{ type: 'claude', availability: 'available' }] }) } },
+    Client: class {
+      constructor(options) {
+        this.options = options
+        this.token = options.token
+      }
+      login() {
+        return Promise.resolve({ token: 'session-token' })
+      }
+      serverHealth() {
+        return Promise.resolve({ buildId: doctorManifest.artifact.buildId })
+      }
+      computerStatus() {
+        return Promise.resolve({ computerId: 42, buildId: doctorManifest.artifact.buildId })
+      }
+      computer() {
+        return Promise.resolve({ id: 42, platform: 'linux', arch: 'x64' })
+      }
+      runtimeInfo() {
+        return Promise.resolve({
+          items: [{ type: 'claude', availability: 'available' }],
+        })
+      }
+    },
     ...overrides,
   }
 }
 
 test('doctor preflights report root, bundle, and WebSocket before target facts', async () => {
   const calls = []
-  await assert.doesNotReject(() => doctorCommand(doctorOptions, doctorDeps({ access: async (path) => calls.push(path) })))
+  let wsArguments
+  const result = await doctorCommand(
+    doctorOptions,
+    doctorDeps({
+      access: async (path) => calls.push(path),
+      waitForWs: async (...args) => {
+        wsArguments = args
+      },
+    }),
+  )
   assert.equal(calls.length, 3)
+  assert.deepEqual(wsArguments, [
+    'ws://server.example/api/ws/stream',
+    'http://server.example',
+    { token: 'session-token' },
+  ])
+  assert.deepEqual(result, {
+    status: 'ready',
+    mode: 'manifest',
+    runtimeType: 'claude',
+    computerId: 42,
+  })
+  assert.doesNotMatch(JSON.stringify(result), /session-token|password/u)
+})
+
+test('formal consumers login from the separate Human env input and keep token in memory', async () => {
+  const constructions = []
+  class Client {
+    constructor(options) {
+      this.token = options.token
+      constructions.push(options)
+    }
+    login(credentials) {
+      assert.deepEqual(credentials, { email: 'human@example.test', password: 'password' })
+      return Promise.resolve({ token: 'session-token' })
+    }
+  }
+  const client = await createAuthenticatedClient({
+    serverUrl: 'http://server.example',
+    humanEnvFile: '/controller/human.env',
+    Client,
+    loadCredentials: async (path) => {
+      assert.equal(path, '/controller/human.env')
+      return { email: 'human@example.test', password: 'password' }
+    },
+  })
+  assert.equal(client.token, 'session-token')
+  assert.deepEqual(constructions, [
+    { serverUrl: 'http://server.example' },
+    { serverUrl: 'http://server.example', token: 'session-token' },
+  ])
 })
 
 test('doctor fails fast when report root is not writable', async () => {
-  await assert.rejects(doctorCommand(doctorOptions, doctorDeps({ access: async () => { throw new Error('report denied') } })), /report denied/)
+  await assert.rejects(
+    doctorCommand(
+      doctorOptions,
+      doctorDeps({
+        access: async () => {
+          throw new Error('report denied')
+        },
+      }),
+    ),
+    /report denied/,
+  )
 })
 
 test('doctor fails fast when bundle file is missing', async () => {
   let count = 0
-  await assert.rejects(doctorCommand(doctorOptions, doctorDeps({ access: async () => { if (++count === 2) throw new Error('bundle missing') } })), /bundle missing/)
+  await assert.rejects(
+    doctorCommand(
+      doctorOptions,
+      doctorDeps({
+        access: async () => {
+          if (++count === 2) throw new Error('bundle missing')
+        },
+      }),
+    ),
+    /bundle missing/,
+  )
 })
 
 test('doctor fails fast when WebSocket is unavailable', async () => {
-  await assert.rejects(doctorCommand(doctorOptions, doctorDeps({ waitForWs: async () => { throw new Error('ws offline') } })), /ws offline/)
+  await assert.rejects(
+    doctorCommand(
+      doctorOptions,
+      doctorDeps({
+        waitForWs: async () => {
+          throw new Error('ws offline')
+        },
+      }),
+    ),
+    /ws offline/,
+  )
 })

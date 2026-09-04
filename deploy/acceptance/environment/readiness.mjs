@@ -141,13 +141,16 @@ export function waitForWebapp(network) {
   })
 }
 
+export function humanWebSocketProtocols(token) {
+  if (typeof token !== 'string' || token.length === 0) {
+    throw new Error('Human Session token is required for WebSocket')
+  }
+  return ['beecodeai.session', `beecodeai.token.${token}`]
+}
+
 export function waitForWebSocketReady(url, origin, { timeoutMs = readinessTimeoutMs, token } = {}) {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(
-      url,
-      token ? ['beecodeai.session', `beecodeai.token.${token}`] : [],
-      { origin },
-    )
+    const socket = new WebSocket(url, humanWebSocketProtocols(token), { origin })
     const timer = setTimeout(() => {
       socket.terminate()
       reject(new Error('WebSocket readiness deadline exceeded'))

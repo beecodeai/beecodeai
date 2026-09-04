@@ -67,6 +67,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await page.getByRole('button', { name: '返回' }).click()
   await page.getByRole('button', { name: '查看详情 Renamed' }).click()
   await page.request.post(`${serverUrl}/api/agent/create`, {
+    headers: { Authorization: 'Bearer fake-session' },
     data: { name: 'Delete impact Agent', computerId: 1, runtimeType: 'claude' },
   })
   await page.reload()

@@ -16,6 +16,7 @@ import {
   AcceptanceUnavailableError,
 } from '../verifier/acceptance-errors.mjs'
 import { ProductClient } from '../verifier/product-client.mjs'
+import { loadHumanCredentials } from '../verifier/human-credentials.mjs'
 import { loadProviderConfig } from '../verifier/provider-config.mjs'
 import { readRuntimeInfoWithConvergence } from '../verifier/runtime-info.mjs'
 import { runRuntimeSuite } from '../verifier/runtime-suite.mjs'
@@ -57,6 +58,20 @@ async function verifierRevision() {
   return await resolveVerifierRevision()
 }
 
+export async function createAuthenticatedClient({
+  serverUrl,
+  humanEnvFile,
+  Client = ProductClient,
+  loadCredentials = loadHumanCredentials,
+}) {
+  const publicClient = new Client({ serverUrl })
+  const session = await publicClient.login(await loadCredentials(humanEnvFile))
+  if (typeof session?.token !== 'string' || session.token.length === 0) {
+    throw new Error('auth/login returned no Human Session token')
+  }
+  return new Client({ serverUrl, token: session.token })
+}
+
 export function assertTargetRevision(target, revision) {
   if (target?.mode === 'formal-artifact' && target.artifact?.gitSha !== revision) {
     throw new Error('Verifier and formal target use different Git revisions')
@@ -87,7 +102,15 @@ export function assertFormalTargetComputer(manifest, { computer, health, status 
 
 async function runVerifier(options, manifest) {
   const providerConfig = await loadProviderConfig(options.envFile, options.runtimeType)
-  const client = new ProductClient({ serverUrl: manifest.serverUrl })
+  const client = manifest.humanToken
+    ? new ProductClient({ serverUrl: manifest.serverUrl, token: manifest.humanToken })
+    : await createAuthenticatedClient({
+      serverUrl: manifest.serverUrl,
+      humanEnvFile: options.humanEnvFile,
+    })
+  if (typeof client.token !== 'string' || client.token.length === 0) {
+    throw new Error('auth/login returned no Human Session token')
+  }
   const revision = await verifierRevision()
   assertTargetRevision(manifest.target, revision)
   return await runRuntimeSuite({
@@ -124,6 +147,7 @@ export async function runLocalCommand(options) {
         reportRoot: environment.reportRoot,
         fixtureRepoRoot: environment.fixtureRepoRoot,
         computerId: environment.computerId,
+        humanToken: environment.humanToken,
         target: { mode: 'local-source', targetId: environment.environmentId },
       }),
       environment.unexpectedExit,
@@ -138,6 +162,7 @@ export async function doctorCommand(
   {
     access = fsAccess,
     loadProvider = loadProviderConfig,
+    loadCredentials = loadHumanCredentials,
     waitForWs = waitForWebSocketReady,
     readManifest = readVerificationManifest,
     Client = ProductClient,
@@ -159,8 +184,13 @@ export async function doctorCommand(
   }
   const serverUrl = new URL(manifest.serverUrl)
   const wsUrl = `${serverUrl.protocol === 'https:' ? 'wss:' : 'ws:'}//${serverUrl.host}/api/ws/stream`
-  await waitForWs(wsUrl, manifest.serverUrl)
-  const client = new Client({ serverUrl: manifest.serverUrl })
+  const client = await createAuthenticatedClient({
+    serverUrl: manifest.serverUrl,
+    humanEnvFile: options.humanEnvFile,
+    Client,
+    loadCredentials,
+  })
+  await waitForWs(wsUrl, manifest.serverUrl, { token: client.token })
   const [health, status, computer, runtimes] = await Promise.all([
     client.serverHealth(),
     client.computerStatus(manifest.computerId),

@@ -62,7 +62,10 @@ const environment = await startLocalAcceptanceEnvironment(options)
 try {
   const providerEnvPath = await writeProviderEnv(environment.root, acceptanceValues)
   const providerConfigs = await loadManualProviderConfigs(providerEnvPath)
-  const client = new ProductClient({ serverUrl: environment.network.serverUrl })
+  const client = new ProductClient({
+    serverUrl: environment.network.serverUrl,
+    token: environment.humanToken,
+  })
   const seeded = await seedManualAcceptance({
     client,
     computerId: environment.computerId,

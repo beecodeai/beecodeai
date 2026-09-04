@@ -132,14 +132,27 @@ export async function startLocalAcceptanceEnvironment(
     await onWebSetupReady?.({ network, root: layout.environmentRoot })
 
     let humanToken
-    const authenticatedRpc = async (method, params) => {
+    const ensureHumanSession = async () => {
       if (!humanToken) {
-        const email = process.env.BEECODEAI_ACCEPTANCE_HUMAN_EMAIL
-        const password = process.env.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD
-        if (!email || !password) throw new Error('Acceptance Human credentials are required')
+        const email =
+          process.env.BEECODEAI_ACCEPTANCE_HUMAN_EMAIL ?? 'acceptance-admin@example.test'
+        const password = process.env.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD ?? 'acceptance-password'
+        const health = await postRpc(network.daemonServerUrl, 'server/health', {})
+        if (!health.initialized) {
+          await postRpc(network.daemonServerUrl, 'auth/bootstrap', {
+              bootstrapCode: serverRuntime.env.BEECODEAI_SERVER_BOOTSTRAP_CODE,
+              email,
+              displayName: 'Acceptance Admin',
+              password,
+            })
+        }
         const session = await postRpc(network.daemonServerUrl, 'auth/login', { email, password })
         humanToken = session.token
       }
+      return humanToken
+    }
+    const authenticatedRpc = async (method, params) => {
+      await ensureHumanSession()
       return postRpc(network.daemonServerUrl, method, params, humanToken)
     }
     const computerId = await prepareComputerIdentity({
@@ -149,6 +162,7 @@ export async function startLocalAcceptanceEnvironment(
         authenticatedRpc('computer/create', { name: 'Local runtime test computer' }),
       getComputer: (id) => authenticatedRpc('computer/get', { id }),
     })
+    await ensureHumanSession()
     await waitForWebSocketReady(network.webSocketUrl, network.webappUrl, { token: humanToken })
     const daemonRuntime = buildDaemonRuntimeConfiguration(network, layout, computerId)
     await writeFile(daemonConfigPath(layout), `${JSON.stringify(daemonRuntime.config)}\n`, {
@@ -199,6 +213,7 @@ export async function startLocalAcceptanceEnvironment(
       environmentId,
       network,
       computerId,
+      humanToken,
       root: layout.environmentRoot,
       reportRoot: layout.reportRoot,
       fixtureRepoRoot: layout.fixtureRepoRoot,

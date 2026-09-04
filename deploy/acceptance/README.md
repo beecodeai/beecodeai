@@ -83,18 +83,23 @@ HTTP/WS 完成；SSH/WinRM 不参与逐题控制。
 ./bin/beecodeai-runtime-test.mjs doctor \
   --manifest=/controller/run/target.json \
   --runtime=claude \
-  --env-file=/secure/provider.env
+  --env-file=/secure/provider.env \
+  --human-env-file=/controller/run/human.env
 
 ./bin/beecodeai-runtime-test.mjs verify \
   --manifest=/controller/run/target.json \
   --runtime=claude \
   --profile=full \
-  --env-file=/secure/provider.env
+  --env-file=/secure/provider.env \
+  --human-env-file=/controller/run/human.env
 ```
 
 `formal-target` manifest 必须绑定 target、Computer、平台/架构、Server URL、控制机报告目录、目标
 fixture Repo 路径，以及同一轮 Server、Daemon、Verifier 的制品 SHA。Provider credential 只留在
-控制机；日志、evidence 和报告不得包含 key、Base URL 或 Model 值。
+控制机；Human 登录凭据由部署控制器为本轮已 Bootstrap 的验收账号写入独立 0600 `human.env`，
+只包含 `BEECODEAI_ACCEPTANCE_HUMAN_EMAIL/PASSWORD`，doctor/verify 完成后删除。两个凭据文件不得
+合并或复制，Session token 只保留在 Verifier 进程内存；日志、manifest、evidence 和报告不得包含
+password、token、Provider key、Base URL 或 Model 值。
 
 manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildId 或 SHA：
 

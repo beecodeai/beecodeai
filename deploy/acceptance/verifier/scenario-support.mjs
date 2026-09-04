@@ -70,7 +70,7 @@ export async function waitForSession(context, state, waitOptions = {}) {
 }
 
 export async function openSessionObserver(context, sessionId, lastSeq = 0) {
-  const observer = new EventObserver({ serverUrl: context.serverUrl })
+  const observer = new EventObserver({ serverUrl: context.serverUrl, token: context.client.token })
   await observer.connect()
   await observer.subscribeSession(sessionId, lastSeq)
   return observer

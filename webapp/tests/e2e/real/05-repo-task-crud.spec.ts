@@ -1,4 +1,12 @@
-import { anchorComputer, expect, expectMutation, postRpc, runPrefix, serverUrl, test } from './fixtures'
+import {
+  anchorComputer,
+  expect,
+  expectMutation,
+  postRpc,
+  runPrefix,
+  serverUrl,
+  test,
+} from './fixtures'
 
 test('Repo and Task UI mutations read back from the real Server', async ({ page, request }) => {
   const computer = await anchorComputer(request)
@@ -46,7 +54,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   const chooseComputer = page.getByRole('button', { name: '选择 Computer' })
   await chooseComputer.click()
   await page.getByRole('button', { name: computer.name, exact: true }).click()
-  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(repoPath)
+  await page.getByPlaceholder('例如 C:\\work\\project 或 ~/my-project').fill(repoPath)
   const repoCreateResponse = await expectMutation(page, 'repo/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
@@ -71,7 +79,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
 
   await page.goto(`/repos/${repoId}`)
   const updatedLocalPath = `${repoPath}-updated`
-  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(updatedLocalPath)
+  await page.getByPlaceholder('例如 C:\\work\\project 或 ~/my-project').fill(updatedLocalPath)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository updated`)
   const repoUpdateResponse = await expectMutation(page, 'repo/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
@@ -118,7 +126,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} task repository`)
   await page.getByRole('button', { name: '选择 Computer' }).click()
   await page.getByRole('button', { name: computer.name, exact: true }).click()
-  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(taskRepoPath)
+  await page.getByPlaceholder('例如 C:\\work\\project 或 ~/my-project').fill(taskRepoPath)
   const taskRepoCreateResponse = await expectMutation(page, 'repo/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })

@@ -1,17 +1,22 @@
 import { AcceptanceInvalidError } from './acceptance-errors.mjs'
 
 export class ProductClient {
-  constructor({ serverUrl, fetchImpl = fetch }) {
+  constructor({ serverUrl, token, fetchImpl = fetch }) {
     this.serverUrl = serverUrl.replace(/\/+$/, '')
+    this.token = token
     this.fetchImpl = fetchImpl
   }
 
-  async rpc(method, params, { dangerous = false } = {}) {
+  async rpc(method, params, { dangerous = false, public: isPublic = false } = {}) {
+    if (!isPublic && !this.token) throw new Error(`Human Session token is required for ${method}`)
     let response
     try {
       response = await this.fetchImpl(`${this.serverUrl}/api/${method}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(!isPublic ? { authorization: `Bearer ${this.token}` } : {}),
+        },
         body: JSON.stringify(params),
       })
     } catch (error) {
@@ -106,7 +111,11 @@ export class ProductClient {
   }
 
   serverHealth() {
-    return this.rpc('server/health', {})
+    return this.rpc('server/health', {}, { public: true })
+  }
+
+  login(credentials) {
+    return this.rpc('auth/login', credentials, { public: true })
   }
 
   computer(computerId) {
@@ -118,9 +127,22 @@ export class ProductClient {
   }
 
   async readWorkfile(reference) {
-    const match = /^mention:\/\/workfile\/(\d+)\/(\d+\.[a-z0-9]+)$/.exec(reference)
-    if (!match) throw new Error('Workfile reference is not canonical')
-    const response = await this.fetchImpl(`${this.serverUrl}/api/workfile/${match[1]}/${match[2]}`)
+    if (!/^mention:\/\/workfile\/\d+\/\d+\.[a-z0-9]+$/u.test(reference)) {
+      throw new Error('Workfile reference is not canonical')
+    }
+    const access = await this.rpc('file/createAccessUrl', { ref: reference })
+    if (
+      typeof access?.accessPath !== 'string' ||
+      !access.accessPath.startsWith('/') ||
+      access.accessPath.startsWith('//')
+    ) {
+      throw new AcceptanceInvalidError('file/createAccessUrl returned an invalid accessPath')
+    }
+    const url = new URL(access.accessPath, `${this.serverUrl}/`)
+    if (url.origin !== new URL(this.serverUrl).origin) {
+      throw new AcceptanceInvalidError('file/createAccessUrl returned a cross-origin accessPath')
+    }
+    const response = await this.fetchImpl(url.toString())
     if (!response.ok) throw new Error(`Workfile download failed with HTTP ${response.status}`)
     return await response.text()
   }

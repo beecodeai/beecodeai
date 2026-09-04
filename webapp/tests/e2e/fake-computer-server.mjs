@@ -96,8 +96,23 @@ let accountActions = [
   },
 ]
 let nextActionId = 2
+let validHumanSessions = new Set(['fake-session'])
+let nextHumanSessionId = 1
+let nextFileAccessId = 1
+let fileAccessRefs = new Map()
+let wsSocketsByToken = new Map()
 const requests = []
 let wsConnections = 0
+
+function canonicalFilePath(ref) {
+  if (ref.startsWith('mention://attachment/')) {
+    return `/api/attachment/${ref.slice('mention://attachment/'.length)}`
+  }
+  if (ref.startsWith('mention://workfile/')) {
+    return `/api/workfile/${ref.slice('mention://workfile/'.length)}`
+  }
+  return null
+}
 
 const resource = {
   isolation: 'cgroup',
@@ -562,6 +577,14 @@ const server = http
         },
       ]
       nextActionId = 2
+      validHumanSessions = new Set(['fake-session'])
+      nextHumanSessionId = 1
+      nextFileAccessId = 1
+      fileAccessRefs = new Map()
+      for (const sockets of wsSocketsByToken.values()) {
+        for (const socket of sockets) socket.close(1008, 'Session reset')
+      }
+      wsSocketsByToken = new Map()
       requests.length = 0
       wsConnections = 0
       return send(res, 200, { ok: true })
@@ -791,35 +814,62 @@ const server = http
     }
     if (req.url === '/__test/requests') return send(res, 200, requests)
     if (req.url === '/__test/ws') return send(res, 200, { connections: wsConnections })
-    if (
-      acceptance &&
-      req.method === 'GET' &&
-      requestUrl.pathname === '/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
-    ) {
-      return sendAttachment(res)
-    }
-    if (taskSession && req.method === 'GET' && requestUrl.pathname === '/api/workfile/2/901.md') {
-      return sendBinary(
-        res,
-        'text/markdown; charset=utf-8',
-        Buffer.from(taskEventVersion > 1 ? '# 实时报告\n\n第二版内容' : '# 实时报告\n\n第一版内容'),
-      )
-    }
-    if (taskSession && req.method === 'GET' && requestUrl.pathname === '/api/workfile/2/902.png') {
-      return sendBinary(
-        res,
-        'image/png',
-        Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-          'base64',
-        ),
-      )
-    }
-    if (taskSession && req.method === 'GET' && requestUrl.pathname === '/api/workfile/2/903.png') {
+    const accessToken = requestUrl.searchParams.get('accessToken')
+    if (req.method === 'GET' && accessToken) {
+      const access = fileAccessRefs.get(accessToken)
+      if (
+        !access ||
+        !validHumanSessions.has(access.sessionToken) ||
+        canonicalFilePath(access.ref) !== requestUrl.pathname
+      ) {
+        return send(res, 401, { code: 'Unauthorized', message: 'File access denied' })
+      }
+      const { ref } = access
+      if (
+        acceptance &&
+        ref === 'mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
+      ) {
+        return sendAttachment(res)
+      }
+      if (taskSession && ref === 'mention://workfile/2/901.md') {
+        return sendBinary(
+          res,
+          'text/markdown; charset=utf-8',
+          Buffer.from(
+            taskEventVersion > 1 ? '# 实时报告\n\n第二版内容' : '# 实时报告\n\n第一版内容',
+          ),
+        )
+      }
+      if (taskSession && ref === 'mention://workfile/2/902.png') {
+        return sendBinary(
+          res,
+          'image/png',
+          Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            'base64',
+          ),
+        )
+      }
       return send(res, 404, { code: 'WorkfileUnavailable', message: 'Workfile is unavailable' })
+    }
+    if (req.method === 'GET' && requestUrl.pathname.startsWith('/api/')) {
+      return send(res, 401, { code: 'Unauthorized', message: 'Canonical files are not readable' })
     }
     if (req.method !== 'POST') {
       return send(res, 405, { code: 'MethodNotAllowed', message: 'POST only' })
+    }
+    const publicRpcPaths = new Set([
+      '/api/server/health',
+      '/api/auth/bootstrap',
+      '/api/auth/login',
+      '/api/auth/completeInvite',
+      '/api/auth/completePasswordReset',
+      '/api/auth/logout',
+    ])
+    const authorization = req.headers.authorization
+    const bearerToken = authorization?.startsWith('Bearer ') ? authorization.slice(7) : undefined
+    if (!publicRpcPaths.has(requestUrl.pathname) && !validHumanSessions.has(bearerToken)) {
+      return send(res, 401, { code: 'Unauthorized', message: 'Authentication required' })
     }
     if (req.url === '/api/server/health') {
       return send(res, 200, {
@@ -830,10 +880,19 @@ const server = http
       })
     }
     if (req.url === '/api/file/createAccessUrl') {
-      const match = /^mention:\/\/workfile\/(\d+)\/(\d+\.[A-Za-z0-9]+)$/.exec(String(params.ref))
-      if (!match)
+      const ref = String(params.ref)
+      if (
+        !/^mention:\/\/(workfile\/\d+\/\d+\.[A-Za-z0-9]+|attachment\/\d{8}\/[0-9a-f-]+\.[A-Za-z0-9]+)$/u.test(
+          ref,
+        )
+      )
         return send(res, 400, { code: 'ValidationError', message: 'Unsupported file ref' })
-      return send(res, 200, { accessPath: `/api/workfile/${match[1]}/${match[2]}` })
+      const path = canonicalFilePath(ref)
+      const accessToken = `fake-file-access-${nextFileAccessId++}`
+      fileAccessRefs.set(accessToken, { ref, sessionToken: bearerToken })
+      return send(res, 200, {
+        accessPath: `${path}?accessToken=${encodeURIComponent(accessToken)}`,
+      })
     }
     if (req.url === '/api/auth/bootstrap') {
       if (humanInitialized)
@@ -853,6 +912,7 @@ const server = http
         updatedAt: 1,
       }
       humanUsers = [user]
+      validHumanSessions.add('bootstrap-session')
       return send(res, 200, {
         token: 'bootstrap-session',
         user,
@@ -866,8 +926,10 @@ const server = http
       if (!user) return send(res, 404, { code: 'AccountNotFound', message: 'Account not found' })
       if (params.password !== 'password123')
         return send(res, 401, { code: 'PasswordIncorrect', message: 'Password incorrect' })
+      const token = `login-session-${nextHumanSessionId++}`
+      validHumanSessions.add(token)
       return send(res, 200, {
-        token: `login-session-${Date.now()}`,
+        token,
         user,
         authSession: { id: Date.now(), createdAt: Date.now() },
       })
@@ -884,6 +946,7 @@ const server = http
         updatedAt: Date.now(),
       }
       humanUsers.push(user)
+      validHumanSessions.add('invite-session')
       return send(res, 200, {
         token: 'invite-session',
         user,
@@ -894,6 +957,7 @@ const server = http
       if (params.resetCode !== 'RESET1234567')
         return send(res, 400, { code: 'ActionCodeInvalid', message: 'Invalid reset code' })
       const user = humanUsers[0]
+      validHumanSessions.add('reset-session')
       return send(res, 200, {
         token: 'reset-session',
         user,
@@ -901,15 +965,21 @@ const server = http
       })
     }
     if (req.url === '/api/auth/me') {
-      const authorization = req.headers.authorization
-      if (!authorization?.startsWith('Bearer '))
-        return send(res, 401, { code: 'Unauthorized', message: 'Authentication required' })
       return send(res, 200, {
         user: humanUsers[0],
         authSession: { id: 1, createdAt: 1 },
       })
     }
-    if (req.url === '/api/auth/logout') return send(res, 200, { success: true })
+    if (req.url === '/api/auth/logout') {
+      if (bearerToken) {
+        validHumanSessions.delete(bearerToken)
+        for (const socket of wsSocketsByToken.get(bearerToken) ?? []) {
+          socket.close(1008, 'Session revoked')
+        }
+        wsSocketsByToken.delete(bearerToken)
+      }
+      return send(res, 200, { success: true })
+    }
     if (rejectNextAuthenticated && req.headers.authorization) {
       rejectNextAuthenticated = false
       return send(res, 401, { code: 'Unauthorized', message: 'Session revoked' })
@@ -1744,9 +1814,43 @@ const server = http
   })
   .listen(port, host, () => console.log(`fake computer server ${host}:${port}`))
 
-const wsServer = new WebSocketServer({ server, path: '/api/ws/stream' })
-wsServer.on('connection', (socket) => {
+const wsServer = new WebSocketServer({
+  server,
+  path: '/api/ws/stream',
+  verifyClient({ req }, done) {
+    const protocols = String(req.headers['sec-websocket-protocol'] ?? '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean)
+    const tokenProtocol = protocols[1]
+    const token = tokenProtocol?.startsWith('beecodeai.token.')
+      ? tokenProtocol.slice('beecodeai.token.'.length)
+      : undefined
+    const accepted =
+      protocols.length === 2 &&
+      protocols[0] === 'beecodeai.session' &&
+      Boolean(token) &&
+      validHumanSessions.has(token)
+    done(accepted, accepted ? undefined : 401, accepted ? undefined : 'Authentication required')
+  },
+  handleProtocols(protocols) {
+    return protocols.has('beecodeai.session') ? 'beecodeai.session' : false
+  },
+})
+wsServer.on('connection', (socket, request) => {
   wsConnections += 1
+  const tokenProtocol = String(request.headers['sec-websocket-protocol'] ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .find((value) => value.startsWith('beecodeai.token.'))
+  const token = tokenProtocol.slice('beecodeai.token.'.length)
+  const sockets = wsSocketsByToken.get(token) ?? new Set()
+  sockets.add(socket)
+  wsSocketsByToken.set(token, sockets)
+  socket.once('close', () => {
+    sockets.delete(socket)
+    if (sockets.size === 0) wsSocketsByToken.delete(token)
+  })
   socket.on('message', (raw) => {
     const frame = JSON.parse(String(raw))
     if (frame.type === 'ping') {
