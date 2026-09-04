@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
@@ -25,10 +25,12 @@ describe('Human transport authentication and projections', () => {
   let base: string
   let root: string
   let closeWebSocket: () => Promise<void>
+  let revocationBarrierSize: () => number
   let ownerToken: string
   let projectResultHook: typeof projectHumanRpcResult
   let projectEventsHook: typeof projectHumanEvents
   const peers: Server[] = []
+  const extraDeps: ServerDependencies[] = []
 
   async function rpc(
     method: string,
@@ -75,9 +77,11 @@ describe('Human transport authentication and projections', () => {
         deps,
       ),
     )
-    closeWebSocket = attachStreamWebSocket(server, deps, {
+    const relay = attachStreamWebSocket(server, deps, {
       projectEvents: (...args) => projectEventsHook(...args),
-    }).close
+    })
+    closeWebSocket = relay.close
+    revocationBarrierSize = relay.revocationBarrierSize
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('missing server address')
@@ -98,6 +102,7 @@ describe('Human transport authentication and projections', () => {
     await Promise.all(
       peers.splice(0).map((peer) => new Promise<void>((r) => peer.close(() => r()))),
     )
+    await Promise.all(extraDeps.splice(0).map((value) => value.coordinator.stop()))
     await deps.coordinator.stop()
     await target.cleanup()
     rmSync(root, { recursive: true, force: true })
@@ -197,6 +202,23 @@ describe('Human transport authentication and projections', () => {
       `${authSessionId}.${createHmac('sha256', tokenHash).update(canonicalRef).digest('base64url')}`,
     )
 
+    const restartedDeps = createServerDependencies(db, {
+      publicUrl: 'http://center.test',
+      attachmentDir: join(root, 'attachments'),
+    })
+    extraDeps.push(restartedDeps)
+    const restarted = createServer(
+      toNodeHandler(buildApp({ deps: restartedDeps, router: createRouter() }), restartedDeps),
+    )
+    peers.push(restarted)
+    await new Promise<void>((resolve) => restarted.listen(0, '127.0.0.1', resolve))
+    const restartedAddress = restarted.address()
+    if (!restartedAddress || typeof restartedAddress === 'string')
+      throw new Error('missing restarted server address')
+    expect(
+      (await fetch(`http://127.0.0.1:${restartedAddress.port}${created.body.accessPath}`)).status,
+    ).toBe(200)
+
     expect((await fetch(`${base}${created.body.accessPath}`)).status).toBe(200)
     const named = await fetch(
       `${base}${created.body.accessPath}&name=${encodeURIComponent('新名.txt')}`,
@@ -206,10 +228,15 @@ describe('Human transport authentication and projections', () => {
     expect(await named.text()).toBe('hello')
 
     const token = new URL(`${base}${created.body.accessPath}`).searchParams.get('accessToken')
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const wrongPath = created.body.accessPath.replace(/\.txt\?/, '.bin?')
     const wrongRef = await fetch(`${base}${wrongPath}`)
     expect(wrongRef.status).toBe(401)
     expect(wrongRef.headers.get('referrer-policy')).toBe('no-referrer')
+    const emitted = log.mock.calls.flat().join('\n')
+    expect(emitted).not.toContain(token ?? '')
+    expect(emitted).not.toContain('accessToken')
+    log.mockRestore()
     expect(
       (
         await fetch(
@@ -451,6 +478,107 @@ describe('Human transport authentication and projections', () => {
     secondWs.close()
   })
 
+  it.each(['logout', 'revoke', 'disable', 'reset'] as const)(
+    'closes WS and invalidates file URLs after %s revokes a Session',
+    async (action) => {
+      const member = await seedHuman(`${action}@example.test`, action, action.length)
+      const ws = await connect(member.token)
+      const access = await rpc(
+        'file/createAccessUrl',
+        {
+          ref: `mention://attachment/20260905/00000000-0000-4000-8000-00000000000${action.length}.txt`,
+        },
+        { token: member.token },
+      )
+      const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()))
+      if (action === 'logout') await rpc('auth/logout', {}, { token: member.token })
+      else if (action === 'revoke')
+        await rpc('user/revokeSessions', { userId: member.userId }, { token: ownerToken })
+      else if (action === 'disable')
+        await rpc('user/disable', { id: member.userId, disabled: true }, { token: ownerToken })
+      else {
+        const owner = await deps.humanAuth.authenticateHumanToken(ownerToken)
+        const reset = await deps.humanAuth.createPasswordReset(member.userId, owner.userId)
+        await rpc('auth/completePasswordReset', {
+          email: `${action}@example.test`,
+          resetCode: reset.resetCode,
+          password: 'replacement password',
+        })
+      }
+      await closed
+      expect((await fetch(`${base}${access.body.accessPath}`)).status).toBe(401)
+    },
+  )
+
+  it('projects one live event independently for each Human WS connection', async () => {
+    const form = new FormData()
+    form.set('file', new Blob(['shared']), 'shared.txt')
+    const upload = await fetch(`${base}/api/attachment/upload`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: form,
+    })
+    const attachment = (await upload.json()) as { attachmentRef: string }
+    const repo = await rpc(
+      'repo/create',
+      { name: 'WS projection', repoType: 'git', gitUrl: 'git@example.test:ws-projection.git' },
+      { token: ownerToken },
+    )
+    const task = await rpc(
+      'task/create',
+      { repoId: repo.body.id, title: 'WS projection' },
+      { token: ownerToken },
+    )
+    const second = await rpc('auth/login', {
+      email: 'owner@example.test',
+      password: 'password',
+    })
+    const sockets = [await connect(ownerToken), await connect(second.body.token)]
+    const received = sockets.map(() => [] as Record<string, any>[])
+    sockets.forEach((ws, index) => {
+      ws.on('message', (value) => {
+        received[index]?.push(JSON.parse(String(value)))
+      })
+    })
+    sockets.forEach((ws, index) => {
+      ws.send(
+        JSON.stringify({
+          type: 'subscribe-task',
+          requestId: `projection-${index}`,
+          taskId: task.body.id,
+          lastEventId: task.body.lastEventId,
+        }),
+      )
+    })
+    await waitFor(() =>
+      received.every((frames) => frames.some((frame) => frame.type === 'subscribe-task-response')),
+    )
+    let sourceEvent: Record<string, unknown> | undefined
+    const cancel = deps.taskEvents.subscribe(task.body.id, (event) => {
+      if (event.content === `[shared](${attachment.attachmentRef})`) sourceEvent = event
+    })
+    await rpc(
+      'comment/create',
+      { taskId: task.body.id, content: `[shared](${attachment.attachmentRef})` },
+      { token: ownerToken },
+    )
+    await waitFor(() =>
+      received.every((frames) => frames.some((frame) => frame.type === 'task-event')),
+    )
+    const paths = received.map(
+      (frames) =>
+        frames.find((frame) => frame.type === 'task-event')?.event.fileAccessPaths[
+          attachment.attachmentRef
+        ],
+    )
+    expect(paths[0]).not.toBe(paths[1])
+    expect(sourceEvent).not.toHaveProperty('fileAccessPaths')
+    cancel()
+    sockets.forEach((ws) => {
+      ws.close()
+    })
+  })
+
   it('rejects invalid WS protocols before OPEN and never returns the token protocol', async () => {
     await expect(connect(ownerToken, ['beecodeai.session'])).rejects.toThrow()
     await expect(
@@ -510,6 +638,15 @@ describe('Human transport authentication and projections', () => {
     await deps.humanAuth.logout(second.body.token)
     release()
     expect(await outcome).toBe('rejected')
+    expect(revocationBarrierSize()).toBe(0)
+  })
+
+  it('releases sequential revocations when no WS upgrade is pending', async () => {
+    for (let index = 1; index <= 50; index++) {
+      const session = await seedHuman(`barrier-${index}@example.test`, `Barrier ${index}`, index)
+      await deps.humanAuth.logout(session.token)
+      expect(revocationBarrierSize()).toBe(0)
+    }
   })
 
   it('queues Human WS live projection before sending so event IDs stay ordered', async () => {

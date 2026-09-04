@@ -109,14 +109,35 @@ export function attachStreamWebSocket(
       signer: HumanFileSigner
     }
   >()
-  const revokedAuthSessionIds = new Set<number>()
+  let revocationGeneration = 0
+  let nextPendingUpgradeId = 0
+  const revocations: Array<{ generation: number; authSessionIds: Set<number> }> = []
+  const pendingUpgrades = new Map<
+    number,
+    { startGeneration: number; authSessionId?: number; revoked: boolean }
+  >()
+  const pruneRevocations = () => {
+    if (pendingUpgrades.size === 0) {
+      revocations.length = 0
+      return
+    }
+    const oldest = Math.min(...[...pendingUpgrades.values()].map((value) => value.startGeneration))
+    while (revocations[0] && revocations[0].generation <= oldest) revocations.shift()
+  }
   const unsubscribeRevocations = deps.humanSessionRevocations.subscribe((authSessionIds) => {
-    for (const id of authSessionIds) revokedAuthSessionIds.add(id)
+    if (authSessionIds.length === 0) return
+    const revoked = new Set(authSessionIds)
+    revocationGeneration += 1
+    revocations.push({ generation: revocationGeneration, authSessionIds: revoked })
+    for (const pending of pendingUpgrades.values())
+      if (pending.authSessionId !== undefined && revoked.has(pending.authSessionId))
+        pending.revoked = true
     for (const ws of wss.clients) {
       const connection = connections.get(ws)
-      if (connection && revokedAuthSessionIds.has(connection.principal.authSessionId))
+      if (connection && revoked.has(connection.principal.authSessionId))
         ws.close(4001, 'Human session revoked')
     }
+    pruneRevocations()
   })
   server.on('upgrade', (req, socket, head) => {
     const path = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`).pathname
@@ -140,24 +161,44 @@ export function attachStreamWebSocket(
       return
     }
     const rawToken = tokenProtocols[0]?.slice('beecodeai.token.'.length) ?? ''
+    const pendingUpgradeId = ++nextPendingUpgradeId
+    const pending: { startGeneration: number; authSessionId?: number; revoked: boolean } = {
+      startGeneration: revocationGeneration,
+      revoked: false,
+    }
+    pendingUpgrades.set(pendingUpgradeId, pending)
+    const finishPendingUpgrade = () => {
+      pendingUpgrades.delete(pendingUpgradeId)
+      pruneRevocations()
+    }
     void deps.humanAuth
       .authenticateHumanToken(rawToken)
       .then((principal) => {
-        if (socket.destroyed || revokedAuthSessionIds.has(principal.authSessionId)) {
+        pending.authSessionId = principal.authSessionId
+        pending.revoked ||= revocations.some(
+          (event) =>
+            event.generation > pending.startGeneration &&
+            event.authSessionIds.has(principal.authSessionId),
+        )
+        if (socket.destroyed || pending.revoked) {
+          finishPendingUpgrade()
           socket.destroy()
           return
         }
         const signer = humanFileSigner(principal, rawToken)
         wss.handleUpgrade(req, socket, head, (ws) => {
           connections.set(ws, { principal, signer })
-          if (revokedAuthSessionIds.has(principal.authSessionId)) {
+          if (pending.revoked) {
+            finishPendingUpgrade()
             ws.terminate()
             return
           }
+          finishPendingUpgrade()
           wss.emit('connection', ws, req)
         })
       })
       .catch(() => {
+        finishPendingUpgrade()
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
         socket.destroy()
       })
@@ -347,8 +388,11 @@ export function attachStreamWebSocket(
     })
   })
   return {
+    revocationBarrierSize: () => pendingUpgrades.size + revocations.length,
     close: async () => {
       unsubscribeRevocations()
+      pendingUpgrades.clear()
+      revocations.length = 0
       for (const ws of wss.clients) ws.terminate()
       await new Promise<void>((r) => wss.close(() => r()))
     },
