@@ -490,6 +490,65 @@ describe('ClaudeRuntimeSession', () => {
     ])
   })
 
+  it('combines separate thinking, text, and tool blocks that reuse one assistant message id', async () => {
+    const thinking = {
+      type: 'assistant',
+      message: {
+        id: 'assistant-1',
+        role: 'assistant',
+        content: [{ type: 'thinking', thinking: '先分析问题', signature: 'sig-1' }],
+      },
+    } as SDKMessage
+    const text = {
+      type: 'assistant',
+      message: {
+        id: 'assistant-1',
+        role: 'assistant',
+        content: [{ type: 'text', text: '开始执行' }],
+      },
+    } as SDKMessage
+    const tool = {
+      type: 'assistant',
+      message: {
+        id: 'assistant-1',
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'true' } }],
+      },
+    } as SDKMessage
+    mockMessages = [thinking, text, tool, makeResultMsg('success')]
+    const session = makeSession()
+
+    const outputs = []
+    for await (const output of session.messages()) outputs.push(output)
+
+    expect(outputs).toEqual([
+      { raw: thinking, normalized: [], rawContentType: 'delta_chunk' },
+      { raw: text, normalized: [], rawContentType: 'delta_chunk' },
+      {
+        raw: tool,
+        normalized: [
+          expect.objectContaining({
+            type: 'assistant',
+            message: expect.objectContaining({
+              id: 'assistant-1',
+              content: [
+                { type: 'thinking', thinking: '先分析问题', signature: 'sig-1' },
+                { type: 'text', text: '开始执行' },
+                { type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'true' } },
+              ],
+            }),
+          }),
+        ],
+        rawContentType: 'sdk_message',
+      },
+      {
+        raw: makeResultMsg('success'),
+        normalized: [makeResultMsg('success')],
+        rawContentType: 'sdk_message',
+      },
+    ])
+  })
+
   it('keeps repeated assistant snapshots pending across SDK status metadata', async () => {
     mockMessages = [
       makeAssistantSnapshot('assistant-1', 'partial'),
