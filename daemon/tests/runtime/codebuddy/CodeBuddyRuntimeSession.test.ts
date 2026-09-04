@@ -30,10 +30,8 @@ interface MockQueryConfig {
   iteratorThrows?: string
   /** interrupt 后由 SDK 产出的 startup-cancel 消息。 */
   interruptMessages?: Array<Record<string, unknown>>
-  /** 模拟真实 CLI 已处理 interrupt 但不回复 control request ACK。 */
-  interruptNeverSettles?: boolean
-  /** 模拟真实输出流只有 transport close 后才结束。 */
-  iteratorWaitsForTransportClose?: boolean
+  /** interrupt control ACK gate，用于证明 Adapter 不会提前切断 transport。 */
+  interruptAckGate?: Promise<void>
   /** 私有 cleanup 失败时，close 必须向 Worker 控制面暴露该错误。 */
   cleanupRejects?: boolean
   /** result yield 后暂停 iterator 退出，用于模拟 SDK finally 尚未释放 session lock。 */
@@ -77,12 +75,8 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
   const interruptPromise = new Promise<void>((resolve) => {
     interruptResolve = resolve
   })
-  let transportCloseResolve: (() => void) | undefined
-  const transportClosePromise = new Promise<void>((resolve) => {
-    transportCloseResolve = resolve
-  })
   const transport: FakeQuery['transport'] = {
-    close: vi.fn().mockImplementation(() => transportCloseResolve?.()),
+    close: vi.fn(),
   }
   const q: FakeQuery = {
     prompt: params.prompt,
@@ -97,7 +91,7 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
     interrupt: vi.fn().mockImplementation(function (this: FakeQuery) {
       this._interrupted = true
       interruptResolve?.()
-      return cfg.interruptNeverSettles ? new Promise<void>(() => undefined) : Promise.resolve()
+      return cfg.interruptAckGate ?? Promise.resolve()
     }),
     return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
     cleanup: cfg.cleanupRejects
@@ -126,7 +120,6 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
       // startup-cancel error/result，或像旧路径一样直接抛 ExecutionError。
       if (cfg.iteratorThrows) throw new Error(cfg.iteratorThrows)
       await this._interruptPromise
-      if (cfg.iteratorWaitsForTransportClose) await transportClosePromise
       if (cfg.interruptMessages) {
         for (const message of cfg.interruptMessages) yield message
         await cfg.iteratorExitGate
@@ -546,10 +539,13 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与忙时输入', () => {
     await session.close()
   })
 
-  it('startup-cancel closes a stuck transport without waiting for a missing control ACK', async () => {
+  it('startup-cancel waits for the SDK cancel ACK and does not close transport prematurely', async () => {
+    let releaseInterruptAck: (() => void) | undefined
+    const interruptAckGate = new Promise<void>((resolve) => {
+      releaseInterruptAck = resolve
+    })
     mockConfig = {
-      interruptNeverSettles: true,
-      iteratorWaitsForTransportClose: true,
+      interruptAckGate,
       messages: [
         {
           type: 'assistant',
@@ -570,11 +566,13 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与忙时输入', () => {
 
     await session.prompt({ text: 'turn 1' })
     await iterator.next()
-    await expect(session.interrupt()).resolves.toBeUndefined()
+    let interruptResolved = false
+    const interrupting = session.interrupt().then(() => {
+      interruptResolved = true
+    })
     const interruptedQuery = mockQuery.mock.results[0].value as FakeQuery
     expect(interruptedQuery.interrupt).toHaveBeenCalledOnce()
-    // Adapter 主动 close 一次；iterator finally 的 SDK cleanup 再幂等 close 一次。
-    expect(interruptedQuery.transport.close).toHaveBeenCalledTimes(2)
+    expect(interruptedQuery.transport.close).not.toHaveBeenCalled()
     await expect(iterator.next()).resolves.toEqual(
       expect.objectContaining({ value: expect.objectContaining({ normalized: [] }) }),
     )
@@ -587,7 +585,11 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与忙时输入', () => {
         }),
       }),
     )
+    expect(interruptResolved).toBe(false)
+    releaseInterruptAck?.()
+    await interrupting
     expect(interruptedQuery.cleanup).toHaveBeenCalledOnce()
+    expect(interruptedQuery.transport.close).toHaveBeenCalledOnce()
     await session.close()
   })
 

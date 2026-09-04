@@ -113,19 +113,14 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     this.interruptedQuery = query
     this.activeQueryInterrupted = true
     this.pendingInputs = []
-    // 用户中断一经本地接受就由 iterator 的 terminal 负责 durable 收口，不能再把
-    // 控制请求 ACK 当作前置条件。真实 CLI 在 startup/cancel 窗口可能结束 run 却不
-    // 回复 SDK control request；await 会让 Worker /interrupt 卡到外层 5s 超时，
-    // 即使 iterator 已经可以产出 startup-cancel 终态。
-    void query.interrupt().catch(() => {
+    try {
+      // 让 SDK/CLI 完整处理取消并更新原生 Session。提前关闭 transport 虽能迫使
+      // iterator 退出，却会让下一轮 resume 仍把已中断的用户指令视为待完成任务。
+      // canonical aborted 仍只由 drainQuery 在 iterator cleanup 后发布。
+      await query.interrupt()
+    } catch {
       // SDK 端 interrupt 抛错时忽略；iterator/cleanup 仍决定最终收口。
-    })
-    // Query.interrupt() 只发送 control request，不会关闭 transport。真实 CLI 在
-    // startup/cancel 窗口可能既不回复 ACK，也不结束输出流；此时 Worker 会一直等
-    // canonical terminal，最终把一次已接受的中断报成 OutcomeUnknown。关闭 transport
-    // 会停止本轮 CLI 并让 SDK iterator 进入 finally；session lock 仍由 SDK cleanup
-    // 在 finally 中释放，drainQuery 也只会在该 cleanup 完成后发布 aborted。
-    await this.closeInterruptedTransport(query)
+    }
   }
 
   protected override propagateCloseErrors(): boolean {
@@ -367,22 +362,5 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     }
     if (errors.length === 1) throw errors[0]
     if (errors.length > 1) throw new AggregateError(errors, 'CodeBuddy Query cleanup failed')
-  }
-
-  /**
-   * 中断当前 turn 时只主动关闭 transport，不直接调用 Query.cleanup()。
-   * transport close 让 iterator 退出；iterator 自己的 finally 再调用 cleanup()，从而
-   * 保持“释放 native session lock 后才发布 terminal”的既有顺序。
-   */
-  private async closeInterruptedTransport(query: Query): Promise<void> {
-    const q = query as unknown as {
-      cleanup?: () => void | Promise<void>
-      transport?: { close?: () => void | Promise<void> }
-    }
-    if (typeof q.transport?.close === 'function') {
-      await q.transport.close()
-      return
-    }
-    await q.cleanup?.()
   }
 }
