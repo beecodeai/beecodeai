@@ -6,6 +6,7 @@ import { IdSchema } from './business-shared.js'
 import { computers, sessions, taskEvents, tasks as taskTable } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { taskEventRow } from './task-events.js'
+import { projectHumanEvents } from './human-projection.js'
 import { logRelayError, openRelay, RelayTransportError } from './ws-relay.js'
 
 const inbound = z.discriminatedUnion('type', [
@@ -80,25 +81,73 @@ class SendLane {
   }
 }
 const wireTaskEvent = taskEventRow
+const SESSION_PROTOCOL = 'beecodeai.session'
 
 export function attachStreamWebSocket(
   server: Server,
   deps: ServerDependencies,
   options: { send?: (ws: WebSocket, value: unknown) => Promise<void> } = {},
 ) {
-  const wss = new WebSocketServer({ noServer: true })
+  const wss = new WebSocketServer({
+    noServer: true,
+    handleProtocols: (protocols) => (protocols.has(SESSION_PROTOCOL) ? SESSION_PROTOCOL : false),
+  })
+  const principals = new WeakMap<
+    WebSocket,
+    Awaited<ReturnType<typeof deps.humanAuth.authenticateHumanToken>>
+  >()
+  const unsubscribeRevocations = deps.humanSessionRevocations.subscribe((authSessionIds) => {
+    const revoked = new Set(authSessionIds)
+    for (const ws of wss.clients) {
+      const principal = principals.get(ws)
+      if (principal && revoked.has(principal.authSessionId)) ws.close(4001, 'Human session revoked')
+    }
+  })
   server.on('upgrade', (req, socket, head) => {
     const path = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`).pathname
     if (path !== '/api/ws/stream') {
       socket.destroy()
       return
     }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req))
+    const protocols = String(req.headers['sec-websocket-protocol'] ?? '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean)
+    const tokenProtocols = protocols.filter((value) => value.startsWith('beecodeai.token.'))
+    if (
+      protocols.length !== 2 ||
+      new Set(protocols).size !== 2 ||
+      !protocols.includes(SESSION_PROTOCOL) ||
+      tokenProtocols.length !== 1
+    ) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+      socket.destroy()
+      return
+    }
+    const rawToken = tokenProtocols[0]?.slice('beecodeai.token.'.length) ?? ''
+    void deps.humanAuth
+      .authenticateHumanToken(rawToken)
+      .then((principal) => {
+        if (socket.destroyed) return
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          principals.set(ws, principal)
+          wss.emit('connection', ws, req)
+        })
+      })
+      .catch(() => {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+        socket.destroy()
+      })
   })
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage) => {
     const subscriptions = new Map<number, Subscription>(),
       tasks = new Map<number, TaskSubscription>(),
-      lane = new SendLane(ws, options.send)
+      lane = new SendLane(ws, options.send),
+      principal = principals.get(ws)
+    if (!principal) {
+      ws.terminate()
+      return
+    }
     const cancelGlobal = deps.globalEvents.subscribe((event) => {
       void lane.send({ type: 'global-event', event }).catch(() => ws.terminate())
     })
@@ -212,10 +261,12 @@ export function attachStreamWebSocket(
         let replaying = true
         const cancel = deps.taskEvents.subscribe(msg.taskId, (event) => {
           if (replaying) buffered.push(event)
-          else
-            void lane
-              .send({ type: 'task-event', event: wireTaskEvent(event) })
-              .catch(() => ws.terminate())
+          else {
+            void (async () => {
+              const [projected] = await projectHumanEvents(deps, principal, [wireTaskEvent(event)])
+              await lane.send({ type: 'task-event', event: projected })
+            })().catch(() => ws.terminate())
+          }
         })
         tasks.set(msg.taskId, { cancel, generation })
         const rows = await deps.db.orm
@@ -237,10 +288,17 @@ export function attachStreamWebSocket(
           })
           if (tasks.get(msg.taskId)?.generation !== generation) return
           const ids = new Set(rows.map((x) => Number(x.id)))
-          for (const row of rows) await lane.send({ type: 'task-event', event: wireTaskEvent(row) })
+          for (const row of rows)
+            await lane.send({
+              type: 'task-event',
+              event: (await projectHumanEvents(deps, principal, [wireTaskEvent(row)]))[0],
+            })
           for (const row of buffered)
             if (!ids.has(Number(row.id)))
-              await lane.send({ type: 'task-event', event: wireTaskEvent(row) })
+              await lane.send({
+                type: 'task-event',
+                event: (await projectHumanEvents(deps, principal, [wireTaskEvent(row)]))[0],
+              })
           replaying = false
         })().catch(() => ws.terminate())
       })().catch(() => ws.terminate())
@@ -255,6 +313,7 @@ export function attachStreamWebSocket(
   })
   return {
     close: async () => {
+      unsubscribeRevocations()
       for (const ws of wss.clients) ws.terminate()
       await new Promise<void>((r) => wss.close(() => r()))
     },

@@ -8,6 +8,9 @@ import type { ServerDependencies } from './dependencies.js'
 import { serializeJson } from './json-response.js'
 import { emitRequestFact } from './request-fact.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
+import { authenticateRpcRequest } from './human-request-auth.js'
+import { publicRpcError } from './http-observability.js'
+import { errorCodeToHttpStatus } from './errors.js'
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
 function writeError(
   res: ServerResponse,
@@ -41,6 +44,47 @@ export function toNodeHandler(
     try {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
       if (req.method === 'POST' && url.pathname === '/api/attachment/upload') {
+        try {
+          await authenticateRpcRequest(deps, 'attachment/upload', {
+            ...('x-beecodeai-session-context' in req.headers
+              ? {
+                  sessionContext:
+                    (Array.isArray(req.headers['x-beecodeai-session-context'])
+                      ? req.headers['x-beecodeai-session-context'][0]
+                      : req.headers['x-beecodeai-session-context']) ?? '',
+                }
+              : {}),
+            ...(typeof req.headers.authorization === 'string'
+              ? { authorization: req.headers.authorization }
+              : {}),
+          })
+        } catch (error) {
+          req.resume()
+          const rpcError = publicRpcError(error, requestId, url.pathname)
+          const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
+          const reqBytes = Number(req.headers['content-length'])
+          const actualReqBytes = Number.isSafeInteger(reqBytes) && reqBytes >= 0 ? reqBytes : 0
+          logHttpIn(requestId, req.method, url.pathname, actualReqBytes)
+          const serialized = writeError(res, status, rpcError.code, rpcError.message, requestId)
+          logHttpOut(
+            requestId,
+            req.method,
+            url.pathname,
+            status,
+            Date.now() - start,
+            serialized.bytes,
+            serialized.text,
+          )
+          emitRequestFact({
+            endpointRole: 'server',
+            requestId,
+            method: req.method,
+            path: url.pathname,
+            status,
+            at: Date.now(),
+          })
+          return
+        }
         if (!req.headers['content-type']?.startsWith('multipart/form-data')) {
           req.resume()
           const status = 400

@@ -33,7 +33,8 @@ function parseContext(encoded: string): Context {
 }
 
 export async function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Promise<Author> {
-  if (!ctx.sessionContext) return { type: 'human', id: null, taskId: null }
+  if (ctx.sessionContext === undefined)
+    return { type: 'human', id: ctx.humanPrincipal?.userId ?? null, taskId: null }
   const context = parseContext(ctx.sessionContext)
   const [session] = await ctx.deps.db.orm
     .select({ taskId: sessions.taskId, agentId: sessions.agentId })

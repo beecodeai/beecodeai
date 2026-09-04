@@ -10,7 +10,8 @@ import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 
 export type Author =
-  | { type: 'human' | 'system'; id: null; taskId: null }
+  | { type: 'human'; id: number | null; taskId: null }
+  | { type: 'system'; id: null; taskId: null }
   | { type: 'agent'; id: number; taskId: number }
 
 type Base = { taskId: number; at?: number }
@@ -83,7 +84,15 @@ export function taskEventAuthor(row: Record<string, unknown>): Author {
       taskId: Number(row.authorTaskId),
     }
   }
-  if (authorType === 'human' || authorType === 'system') {
+  if (authorType === 'human') {
+    if (
+      row.authorTaskId !== null ||
+      (row.authorId !== null && (!Number.isInteger(row.authorId) || Number(row.authorId) <= 0))
+    )
+      throw new Error('Invalid human event author')
+    return { type: 'human', id: row.authorId === null ? null : Number(row.authorId), taskId: null }
+  }
+  if (authorType === 'system') {
     if (row.authorId !== null || row.authorTaskId !== null)
       throw new Error(`Invalid ${authorType} event author`)
     return { type: authorType, id: null, taskId: null }

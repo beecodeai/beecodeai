@@ -1,0 +1,87 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import { and, eq, isNull } from 'drizzle-orm'
+import { attachmentRelativePath, parseAttachmentRef } from './attachment-ref.js'
+import type { ServerDependencies } from './dependencies.js'
+import { authSessions, users } from './db/schema.js'
+import { RpcError, type HumanPrincipal } from './rpc.js'
+import { createWorkfileRef, parseWorkfileRef } from './workfile-ref.js'
+
+type SessionSecret = { id: number; userId: number; tokenHash: Buffer }
+
+function canonicalResource(ref: string): { ref: string; accessPath: string } {
+  if (ref.startsWith('mention://attachment/')) {
+    const location = parseAttachmentRef(ref)
+    const relative = attachmentRelativePath(location)
+    return { ref: `mention://attachment/${relative}`, accessPath: `/api/attachment/${relative}` }
+  }
+  if (ref.startsWith('mention://workfile/')) {
+    const location = parseWorkfileRef(ref)
+    const canonical = createWorkfileRef(location)
+    return {
+      ref: canonical,
+      accessPath: `/api/workfile/${canonical.slice('mention://workfile/'.length)}`,
+    }
+  }
+  throw new RpcError('InvalidParams', 'Unsupported file reference')
+}
+
+async function activeSession(
+  deps: ServerDependencies,
+  authSessionId: number,
+): Promise<SessionSecret> {
+  const [row] = await deps.db.orm
+    .select({
+      id: authSessions.id,
+      userId: authSessions.userId,
+      tokenHash: authSessions.tokenHash,
+      userStatus: users.status,
+    })
+    .from(authSessions)
+    .innerJoin(users, eq(users.id, authSessions.userId))
+    .where(and(eq(authSessions.id, authSessionId), isNull(authSessions.revokedAt)))
+    .limit(1)
+  if (!row || row.userStatus !== 'active')
+    throw new RpcError('HumanSessionInvalid', 'Human session is invalid', undefined, 401)
+  return { id: row.id, userId: row.userId, tokenHash: row.tokenHash }
+}
+
+function signature(secret: SessionSecret, canonicalRef: string): string {
+  return createHmac('sha256', secret.tokenHash).update(canonicalRef, 'utf8').digest('base64url')
+}
+
+export async function createFileAccessPaths(
+  deps: ServerDependencies,
+  principal: HumanPrincipal,
+  refs: readonly string[],
+): Promise<Record<string, string>> {
+  if (refs.length === 0) return {}
+  const secret = await activeSession(deps, principal.authSessionId)
+  if (secret.userId !== principal.userId)
+    throw new RpcError('HumanSessionInvalid', 'Human session is invalid', undefined, 401)
+  const result: Record<string, string> = {}
+  for (const input of new Set(refs)) {
+    const resource = canonicalResource(input)
+    result[resource.ref] =
+      `${resource.accessPath}?accessToken=${secret.id}.${signature(secret, resource.ref)}`
+  }
+  return result
+}
+
+export async function authorizeFileAccess(
+  deps: ServerDependencies,
+  accessToken: string | undefined,
+  canonicalRef: string,
+): Promise<void> {
+  const match = /^([1-9]\d*)\.([A-Za-z0-9_-]{43})$/.exec(accessToken ?? '')
+  const authSessionId = Number(match?.[1])
+  const actual = match?.[2]
+  if (!match || !Number.isSafeInteger(authSessionId) || !actual)
+    throw new RpcError('AuthenticationRequired', 'File authentication is required', undefined, 401)
+  const resource = canonicalResource(canonicalRef)
+  const secret = await activeSession(deps, authSessionId)
+  const expected = signature(secret, resource.ref)
+  const actualBytes = Buffer.from(actual, 'ascii')
+  const expectedBytes = Buffer.from(expected, 'ascii')
+  if (actualBytes.length !== expectedBytes.length || !timingSafeEqual(actualBytes, expectedBytes))
+    throw new RpcError('AuthenticationRequired', 'File authentication is required', undefined, 401)
+}

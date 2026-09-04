@@ -26,7 +26,7 @@ export function makeHandlerCtx(
   return {
     deps,
     requestId,
-    ...(sessionContext ? { sessionContext } : {}),
+    ...(sessionContext !== undefined ? { sessionContext } : {}),
     ...(human?.principal ? { humanPrincipal: human.principal } : {}),
     ...(human?.rawToken ? { rawHumanToken: human.rawToken } : {}),
   }
