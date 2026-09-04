@@ -41,9 +41,8 @@ describe('iOS application configuration', () => {
     const project = read('ios/App/App.xcodeproj/project.pbxproj')
 
     expect(bridgeController).toContain('final class BridgeViewController: CAPBridgeViewController')
-    expect(bridgeController).toContain('super.capacitorDidLoad()')
-    expect(bridgeController).toContain(
-      'bridge?.registerPluginInstance(HumanSessionKeychainPlugin())',
+    expect(bridgeController).toMatch(
+      /super\.capacitorDidLoad\(\)[\s\S]*bridge\?\.registerPluginInstance\(HumanSessionKeychainPlugin\(\)\)/,
     )
     expect(storyboard).toMatch(
       /customClass="BridgeViewController" customModule="App" customModuleProvider="target"/,
