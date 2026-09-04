@@ -310,4 +310,43 @@ describe('Runtime verification host', () => {
       },
     })
   })
+
+  it('does not report a Noop resource scope as invalid-resume residue', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'goose',
+      providerConfig: { label: 'test', model: 'model', env: {} },
+      allocateId: (() => {
+        let nextId = 500
+        return () => nextId++
+      })(),
+      registry: {
+        registerOpening: vi.fn(),
+        publishWorker: vi.fn(),
+        close: vi.fn(async () => undefined),
+        discardOpening: vi.fn(),
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(
+        async (sessionId) => new NoopResourceScope(sessionId, 'controllers-unavailable'),
+      ),
+      workerFactory: vi.fn(async () => {
+        throw new RuntimeWorkerResumeInvalidError('not_found', 'missing')
+      }),
+      unregisterScope: vi.fn(),
+      hasRegistrySession: () => false,
+      hasWorkerOwnership: () => false,
+      hasScope: () => false,
+    })
+
+    const attempt = await host.openSessionAttempt(
+      host.createCaseWorkspace('resume-contract', 1001),
+      'missing-runtime-session',
+    )
+
+    expect(attempt.status).toBe('failed')
+    if (attempt.status === 'failed') expect(attempt.residue.scopeAlive).toBe(false)
+  })
 })

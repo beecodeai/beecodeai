@@ -256,7 +256,8 @@ export class RuntimeVerificationHost {
           registryEntry: this.options.hasRegistrySession?.(sessionId) ?? false,
           workerOwnership: this.options.hasWorkerOwnership?.(sessionId) ?? false,
           registeredScope: this.options.hasScope?.(sessionId) ?? false,
-          scopeAlive: scope ? await scope.isAlive().catch(() => true) : false,
+          scopeAlive:
+            scope && !('fallbackReason' in scope) ? await scope.isAlive().catch(() => true) : false,
           writerLease: existsSync(`${messageStorePath}.writer-lease`),
         },
       }

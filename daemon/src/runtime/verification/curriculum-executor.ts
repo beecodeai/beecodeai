@@ -127,14 +127,17 @@ export async function collectRuntimeVerificationCleanupEvidence(
   if (platform === 'linux') {
     const workerClean = session.workerPid !== null && !isProcessAlive(session.workerPid)
     if ('fallbackReason' in session.scope) {
+      const processGroupClean =
+        session.workerPid !== null &&
+        !(options.isProcessGroupAlive ?? isProcessGroupAlive)(session.workerPid)
       return {
-        kind: 'none',
+        kind: 'pgid',
         queries: [
-          { what: `session ${session.sessionId} resource scope`, result: 'unavailable' },
+          { what: `session ${session.sessionId} process group exited`, result: processGroupClean },
           { what: `session ${session.sessionId} writer lease removed`, result: leaseClean },
           { what: `session ${session.sessionId} Worker exited`, result: workerClean },
         ],
-        verdict: 'n/a',
+        verdict: processGroupClean && leaseClean && workerClean ? 'clean' : 'residual',
       }
     }
     const scopeClean = !(await session.scope.isAlive())
