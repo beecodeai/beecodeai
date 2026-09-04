@@ -279,7 +279,7 @@ export function formatTaskEvent(
           : `<workflow-action ${attrs.join(' ')} />`
       if (event.newStage !== 'done') return formatted
       const maintenance = `任务已进入 done。先回顾本次 Boss 的全部反馈评论，再进行一次 Memory 维护：
-1. 运行 beecodeai memory list 查看两层（Agent / 仓库）及 overflow Memory。
+1. 运行 beecodeai memory list 查看 Agent Memory 与 Repo Memory 及 overflow 条目。
 2. 先整理后新增：修订过时表述、按 name 合并重复、忘记低价值；overflow 与低频长文三选一处理——简略改写、合并、删除。
 3. 对本任务实际影响过行动且有代码、测试、结果或反馈支持的 Memory 执行 reinforce（--note 必填，写这次任务用它做了什么）；确有新认知最后 add。不要复制任务事件、评论、Git 或测试原文。
 4. 完成后在任务评论中简要说明维护结果；无变化也要在任务评论中说明。处理完即可停止。`

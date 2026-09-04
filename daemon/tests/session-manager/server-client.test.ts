@@ -66,11 +66,11 @@ const validContext = {
     updatedAt: 2,
   },
   referencedRepos: [],
-  agentMemory: `<agent_memory scope="agent">
+  agentMemory: `<memory_scope scope="agent">
   <memory id="1" maintained_by="agent">
     memory
   </memory>
-</agent_memory>`,
+</memory_scope>`,
   memories: [
     {
       id: 1,

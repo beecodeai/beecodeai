@@ -48,13 +48,13 @@ describe('buildSystemPrompt', () => {
       ...baseContext,
       agent: { ...baseContext.agent, description: 'for <template> testing' },
       repoPreparationWarning: '代码库准备失败，当前目录可能不是最新内容。',
-      agentMemory: '<agent_memory><memory id="7">stable {{EXAMPLE}}</memory></agent_memory>',
+      agentMemory: '<memory_scope><memory id="7">stable {{EXAMPLE}}</memory></memory_scope>',
     })
 
     expect(result).toContain('Test Agent（ID: 529838），for <template> testing')
     expect(result).toContain('323794')
     expect(result).toContain(
-      '<agent_memory><memory id="7">stable {{EXAMPLE}}</memory></agent_memory>',
+      '<memory_scope><memory id="7">stable {{EXAMPLE}}</memory></memory_scope>',
     )
   })
 

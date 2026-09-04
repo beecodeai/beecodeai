@@ -80,8 +80,9 @@ function expectReceipt(body: Record<string, unknown>, ids?: number[]) {
 }
 
 describe('two-scope Memory contract', () => {
-  it('defaults add to Agent Memory and lists Agent plus current Repo as independent pools', async () => {
+  it('requires explicit scope on add and lists Agent plus current Repo as independent pools', async () => {
     const agentAdd = await rpc('memory/add', {
+      scope: 'agent',
       ...agentActor(),
       name: 'Agent Memory 属于当前池',
       contents: ['agent fact'],
@@ -129,6 +130,19 @@ describe('two-scope Memory contract', () => {
         }),
       ]),
     })
+  })
+
+  it('rejects add without explicit scope and writes nothing', async () => {
+    const rejected = await rpc('memory/add', {
+      ...agentActor(),
+      name: '缺少 scope 应拒绝',
+      contents: ['no scope'],
+    })
+    expect(rejected.response.status).toBe(400)
+    expect(rejected.body).toMatchObject({ code: 'InvalidParams' })
+    expect(
+      (await target.one<{ count: number }>('SELECT count(*)::int AS count FROM "memories"'))?.count,
+    ).toBe(0)
   })
 
   it('allows an Agent to read and write an explicitly selected Repo across repos', async () => {
@@ -180,6 +194,7 @@ describe('two-scope Memory contract', () => {
 
     // 记忆池 → 其他仓库移动（edit + repoId）
     const poolAdd = await rpc('memory/add', {
+      scope: 'agent',
       ...agentActor(),
       name: '待迁移',
       contents: ['move me across'],
@@ -217,6 +232,7 @@ describe('two-scope Memory contract', () => {
     expect(
       (
         await rpc('memory/add', {
+          scope: 'agent',
           ...agentActor(),
           repoId: 2,
           name: '参数错配',
@@ -232,6 +248,7 @@ describe('two-scope Memory contract', () => {
     expect(
       (
         await rpc('memory/add', {
+          scope: 'agent',
           ...agentActor(),
           memoryPoolId: firstMemoryPoolId + 1,
           name: '显式其他池',
@@ -308,12 +325,19 @@ describe('two-scope Memory contract', () => {
 
     // 未绑池且未显式指定：拒绝（避免写出 owner 全空的非法行）
     expect(
-      (await rpc('memory/add', { ...unboundActor, name: '无池无指向', contents: ['x'] })).response
-        .status,
+      (
+        await rpc('memory/add', {
+          ...unboundActor,
+          scope: 'agent',
+          name: '无池无指向',
+          contents: ['x'],
+        })
+      ).response.status,
     ).toBe(400)
 
     // 显式指定池：合法写入与移入
     const added = await rpc('memory/add', {
+      scope: 'agent',
       ...unboundActor,
       memoryPoolId: firstMemoryPoolId,
       name: '显式池写入',
@@ -361,6 +385,7 @@ describe('two-scope Memory contract', () => {
   it('lets Human move Memory across scopes and owners with explicit owner parameters', async () => {
     // Agent 层 → 指定仓库：Human 显式 owner 移动，同一条记录不丢 reinforce 历史
     const added = await rpc('memory/add', {
+      scope: 'agent',
       ...agentActor(),
       name: 'Human 可跨层移动',
       contents: ['human moves me'],
@@ -491,6 +516,7 @@ describe('two-scope Memory contract', () => {
 
   it('counts reinforce once per Task even across A-B-A and does not use count for ranking', async () => {
     const added = await rpc('memory/add', {
+      scope: 'agent',
       ...agentActor(),
       name: 'Reinforce 按任务去重',
       contents: ['used fact'],
@@ -542,6 +568,7 @@ describe('two-scope Memory contract', () => {
 
   it('moves Agent-managed Memory between scopes without changing ID or reinforce history', async () => {
     const added = await rpc('memory/add', {
+      scope: 'agent',
       ...agentActor(),
       name: 'Memory 可在两层移动',
       contents: ['move me'],

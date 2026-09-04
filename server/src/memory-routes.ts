@@ -162,7 +162,7 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
       .object({
         ...actorShape,
         ...ownerShape,
-        scope: scopeSchema.optional(),
+        scope: scopeSchema,
         name: z.string(),
         contents: z.array(memoryContent).min(1),
       })
@@ -175,7 +175,7 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
       actor: actor(p),
       ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
       ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
-      ...(p.scope === undefined ? {} : { scope: p.scope as MemoryScope }),
+      scope: p.scope as MemoryScope,
       name: p.name,
       contents: p.contents,
     }),

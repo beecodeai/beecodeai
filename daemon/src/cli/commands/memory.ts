@@ -141,7 +141,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
   memory
     .command('list')
     .description('列出 Agent Memory 与当前 Repo Memory，包括 active 和 overflow')
-    .option('--scope <scope>', '只查看 agent 或 repo 单层')
+    .option('--scope <scope>', '只查看 Agent Memory 或 Repo Memory')
     .option('--repo <repoId>', '查看指定仓库的 Repo Memory')
     .option('--pool <poolId>', '查看指定记忆池的 Agent Memory（可指定任意池）')
     .action(
@@ -166,10 +166,10 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
 
   memory
     .command('add')
-    .description('新增 Memory；默认写入 Agent Memory，Repo Memory 需显式 --scope repo')
-    .option('--scope <scope>', '写入 agent 或 repo 层', parseScope)
-    .option('--repo <repoId>', '写入指定仓库的 Repo Memory（隐含 repo 层）')
-    .option('--pool <poolId>', '写入指定记忆池的 Agent Memory（隐含 agent 层，可指定任意池）')
+    .description('新增 Memory；必须显式选择 Agent Memory 或 Repo Memory')
+    .requiredOption('--scope <scope>', '选择写入 Agent Memory 或 Repo Memory', parseScope)
+    .option('--repo <repoId>', '写入指定仓库的 Repo Memory（配合 --scope repo）')
+    .option('--pool <poolId>', '写入指定记忆池的 Agent Memory（配合 --scope agent）')
     .requiredOption('--name <name>', '主张式短句，最多 20 tokens')
     .option(
       '--content <text>',
@@ -181,7 +181,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .action(
       withErrorHandling(
         async (opts: {
-          scope?: MemoryScope
+          scope: MemoryScope
           repo?: string
           pool?: string
           name: string
@@ -197,11 +197,9 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
             throw new Error('--repo 不能与 --scope agent 同时使用')
           if (opts.pool !== undefined && opts.scope === 'repo')
             throw new Error('--pool 不能与 --scope repo 同时使用')
-          const scope =
-            opts.repo !== undefined ? 'repo' : opts.pool !== undefined ? 'agent' : opts.scope
           const result = await serverApiCall('memory/add', {
             ...agentMutationParams(services),
-            ...(scope === undefined ? {} : { scope }),
+            scope: opts.scope,
             ...(opts.repo === undefined ? {} : { repoId: parsePositiveId(opts.repo) }),
             ...(opts.pool === undefined ? {} : { memoryPoolId: parsePositiveId(opts.pool) }),
             name: opts.name,
@@ -234,7 +232,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .requiredOption('--id <id>', 'Memory ID')
     .option('--name <name>', '主张式短句，最多 20 tokens')
     .option('--content <text>', '修订后的完整正文；引用用 markdown 链接，如 [#1](mention://task/1)')
-    .option('--scope <scope>', '移动到 agent 或 repo 层', parseScope)
+    .option('--scope <scope>', '移动到 Agent Memory 或 Repo Memory', parseScope)
     .option('--repo <repoId>', '移动到指定仓库的 Repo Memory')
     .option('--pool <poolId>', '移动到指定记忆池的 Agent Memory（可指定任意池）')
     .action(

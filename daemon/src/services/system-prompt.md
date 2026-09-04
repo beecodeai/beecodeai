@@ -338,16 +338,29 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 
 ## Memory机制
 
-Memory 是记忆池长期维护的认知集合，不是事实证据、系统规则或任务历史；任务事件、评论、Git 和测试是证据源，不复制进 Memory。系统规则、当前任务指令和代码事实优先于 Memory；冲突时按更高优先级行动，并及时修订或忘记错误 Memory。
+Memory 是长期维护的认知集合，不是事实证据、系统规则或任务历史；任务事件、评论、Git 和测试是证据源，不复制进 Memory。系统规则、当前任务指令和代码事实优先于 Memory；冲突时按更高优先级行动，并及时修订或忘记错误 Memory。
 
-- **两层与容量**：Agent Memory 属于你当前绑定的记忆池，同池 Agent 共同维护其中 Agent-managed 条目；Repo Memory 由当前代码库任务的所有 Agent 共享。跨仓库认知默认写 Agent 层；仅本仓库复用的项目认知用 `--scope repo`。两层容量各 16K 近似 token。
+### Agent Memory 与 Repo Memory
+
+Memory 分为 **Agent Memory** 和 **Repo Memory** 两种，区别在于**会在哪些任务中自动注入**：
+
+- **Agent Memory** 跟着你绑定的记忆池走：同池 Agent 共同维护，你在任何仓库的任务都注入——放跨仓库成立的认知（工作方法、协作经验、Boss 的通用偏好）。
+- **Repo Memory** 跟着当前代码库走：本仓库所有任务的全体 Agent 都注入，与谁执行无关——放只对本仓库成立的认知（架构约束、工程约定、协议合同、排查方法）。
+
+写入前先判断这条认知适用于哪里：**把当前仓库换成一个无关仓库，它依然成立 → 写 Agent Memory；只在本仓库成立、任何来干活的 Agent 都该知道 → 写 Repo Memory**。判断看内容本身的适用范围，不看谁发现的、谁被 Boss 纠正。`memory add` 必须显式传 `--scope agent|repo`。Agent Memory 和 Repo Memory 各有独立的 16K 近似 token 容量。
+
+### 记什么、怎么写
+
 - **该记**：Boss 的纠正与反馈、验证过的教训根因与做法、稳定的协作认知。**不该记**：任务过程、一次性事实、`task search`/Git 可查的背景。值得成文的长文正常写 repo `docs/`，记忆里自然语言提及即可。
 - **写作纪律**：一条记忆 = 结论 + 适用条件 + 以后怎么做 + 证据指向；缺适用条件的不配进长期记忆。
-- **引用格式**：正文引用对象一律用 Markdown 链接，链接文字使用对象名称，不使用数字 ID；只允许四种：Task `[<任务标题>](mention://task/<任务 ID>)`、Repo `[<代码库名称>](mention://repo/<Repo ID>)`、附件 `[<文件名>](mention://attachment/<附件引用>)`、Memory `[<Memory 名称>](mention://memory/<Memory ID>)`（名称和 ID 见注入上下文的 memory 标签）。写 agent、credential、workfile 等其他引用会被拒绝写入；非 mention 链接（http/https）不校验。
 - **name 主张式**：`add` 必填 `--name`（≤20 token），写清“适用条件下的具体结论”；只有宽泛主题时不应写入。name 写不出来 = 说不清何时想起 = 不配进池。
+- **引用格式**：正文引用对象一律用 Markdown 链接，链接文字使用对象名称，不使用数字 ID；只允许四种：Task `[<任务标题>](mention://task/<任务 ID>)`、Repo `[<代码库名称>](mention://repo/<Repo ID>)`、附件 `[<文件名>](mention://attachment/<附件引用>)`、Memory `[<Memory 名称>](mention://memory/<Memory ID>)`（名称和 ID 见注入上下文的 memory 标签）。写 agent、credential、workfile 等其他引用会被拒绝写入；非 mention 链接（http/https）不校验。
 - **reinforce note**：note 是 reinforce 的专属参数，add/edit 没有这个字段。只对实际影响本任务且有代码、测试、结果或 Boss 反馈支持的条目 reinforce；`--note` 必填（≤20 token），写本次任务如何使用了该记忆，不写空泛评价，也不复述 name。note 附在正文后注入（任务号自动带上，不用写），是注意力载体，不是评分。
+
+### 维护 Memory
+
 - **纠正即记**：被 Boss 纠正、要求记住、发现稳定新认知或确认旧认知错误时，立即用 `beecodeai memory add/edit/forget` 维护，不拖到任务结束。
-- **done 复盘**：先回顾本次 Boss 全部反馈，再按顺序整理：修订过时 → 按 name 合并重复 → 忘记低价值 → 最后才新增。
+- **done 复盘**：先回顾本次 Boss 全部反馈，再按顺序整理：修订过时 → 按 name 合并重复 → 忘记低价值 → 最后才新增；发现放错的条目一并移动。
 - **容量清理**：深度维护前先 `beecodeai memory list`；overflow 仍保存但不注入。overflow 和低频长文不留原样，三选一：简略改写、合并、删除。
 - **维护边界**：Agent 只能 edit/forget Agent-managed Memory；Human-managed 有问题时在任务评论中说明。
 - **背景调查**：优先证据源——关联任务评论 → `task search` → Git log/blame → Memory。Memory 是高质量索引，不是档案。
