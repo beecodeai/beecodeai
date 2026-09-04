@@ -2,7 +2,7 @@
  * Repo Create Page — 创建代码库
  *
  * 表单页风格：Header + 类型选择 + 表单区域 + 底部保存按钮。
- * 支持两种类型：Git 仓库 和 固定路径。
+ * 支持 Git 仓库、本地路径和临时目录三种代码来源。
  */
 
 import { FolderOpen, GitBranch, Loader2 } from 'lucide-react'
@@ -14,19 +14,15 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
+import type { RepoType } from '@/lib/schemas/repos-api'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 import { RepoCredentialField } from './repo-credential-field'
 import { RepoSetupField } from './repo-setup-fields'
 import { useRepoCredentials } from './use-repo-credentials'
 
-/** 校验 localPath 格式：必须以 / 或 ~ 开头 */
 function validateLocalPathFormat(value: string): string | null {
-  if (!value.trim()) return '请输入固定路径'
-  if (!value.startsWith('/') && !value.startsWith('~')) {
-    return '固定路径必须以 / 或 ~ 开头'
-  }
-  return null
+  return value.trim() ? null : '请输入本地路径'
 }
 
 export function RepoCreate() {
@@ -38,7 +34,7 @@ export function RepoCreate() {
   const [computerId, setComputerId] = useState<number | null>(null)
   const [showComputerPicker, setShowComputerPicker] = useState(false)
 
-  const [repoType, setRepoType] = useState<'git' | 'local_path'>('git')
+  const [repoType, setRepoType] = useState<RepoType>('git')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [gitUrl, setGitUrl] = useState('')
@@ -67,13 +63,17 @@ export function RepoCreate() {
     (repo) => repo.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
   )
 
-  function handleTypeChange(type: 'git' | 'local_path') {
+  function handleTypeChange(type: RepoType) {
     setError('')
     setRepoType(type)
     if (type === 'git') {
       setLocalPath('')
+    } else if (type === 'local_path') {
+      setGitUrl('')
+      setSubdirectory('')
     } else {
       setGitUrl('')
+      setLocalPath('')
       setSubdirectory('')
     }
   }
@@ -99,6 +99,10 @@ export function RepoCreate() {
         return
       }
     }
+    if (repoType === 'git' && !gitUrl.trim()) {
+      setError('请输入 Git 仓库地址')
+      return
+    }
     setError('')
     setSaving(true)
 
@@ -121,11 +125,13 @@ export function RepoCreate() {
             initSh: initSource === 'database' ? initSh : null,
             workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
           }
-        : {
-            ...base,
-            computerId,
-            localPath,
-          },
+        : repoType === 'local_path'
+          ? {
+              ...base,
+              computerId,
+              localPath: localPath.trim(),
+            }
+          : base,
     )
       .then(() => {
         toast.success('代码库已创建')
@@ -143,7 +149,9 @@ export function RepoCreate() {
     normalizedName &&
     !nameDuplicate &&
     !saving &&
-    (repoType === 'git' || (computerId !== null && !validateLocalPathFormat(localPath)))
+    (repoType === 'empty' ||
+      (repoType === 'git' && Boolean(gitUrl.trim())) ||
+      (computerId !== null && !validateLocalPathFormat(localPath)))
 
   return (
     <PageLayout>
@@ -177,7 +185,19 @@ export function RepoCreate() {
                 }`}
               >
                 <FolderOpen size={15} />
-                固定路径
+                本地路径
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTypeChange('empty')}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
+                  repoType === 'empty'
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-card text-muted-foreground border-border hover:bg-accent'
+                }`}
+              >
+                <FolderOpen size={15} />
+                临时目录
               </button>
             </div>
           </FormField>
@@ -209,7 +229,7 @@ export function RepoCreate() {
               onClick={() => setShowComputerPicker(true)}
             >
               {availableComputers.find((computer) => computer.id === computerId)?.name ||
-                (repoType === 'git' ? '选择 PR 操作 Computer（可选）' : '选择 Computer')}
+                (repoType === 'local_path' ? '选择 Computer' : '选择 PR 操作 Computer（可选）')}
             </button>
           </FormField>
 
@@ -246,8 +266,7 @@ export function RepoCreate() {
                     placeholder="留空表示仓库根目录"
                   />
                   <p className="text-xs text-muted-foreground">
-                    子目录必须在 clone/cache
-                    完成后已存在；初始化脚本不能创建它。无效时会回退仓库根目录并报告 warning。
+                    作为 Agent 的建议工作范围；Runtime 仍从仓库根目录启动。
                   </p>
                 </div>
               </FormField>
@@ -296,8 +315,8 @@ export function RepoCreate() {
                 onValueChange={setWorkdirCacheJson}
               />
             </>
-          ) : (
-            <FormField label="固定路径" required>
+          ) : repoType === 'local_path' ? (
+            <FormField label="本地路径" required>
               <div className="flex items-center gap-2">
                 <FolderOpen size={16} className="text-muted-foreground shrink-0" />
                 <Input
@@ -307,7 +326,7 @@ export function RepoCreate() {
                     setLocalPath(e.target.value)
                     setError('')
                   }}
-                  placeholder="~/my-project 或 /home/user/my-project"
+                  placeholder="例如 C:\\work\\project 或 ~/my-project"
                   className="flex-1"
                   error={
                     localPath && validateLocalPathFormat(localPath)
@@ -317,19 +336,22 @@ export function RepoCreate() {
                 />
               </div>
             </FormField>
-          )}
+          ) : null}
 
           <RepoCredentialField picker={dsPicker} />
         </div>
 
         {repoType === 'git' ? (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            配置 Git 仓库后，Agent 自动克隆代码并在工作子目录下执行（Monorepo 支持）
+            Agent 会把代码克隆到固定工作目录，并从仓库根目录启动。
+          </p>
+        ) : repoType === 'local_path' ? (
+          <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
+            Agent 从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
           </p>
         ) : (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            固定路径类型不使用 Git，Agent 直接在该目录下工作。支持 ~ 表示用户目录。
-            目录不存在时自动创建。
+            不准备代码库，Agent 直接在当前任务的临时工作目录中工作。
           </p>
         )}
       </div>

@@ -73,9 +73,9 @@ describe('resource routes on PostgreSQL', () => {
     })
     const repo = await rpc('repo/create', {
       name: 'Resource repo',
-      repoType: 'local_path',
+      repoType: 'git',
       computerId,
-      localPath: '/workspace/repo',
+      gitUrl: 'https://example.test/resource-repo.git',
       allowInitScript: true,
       workdirCacheJson: '{"version":1,"entries":[]}',
       credentialIds: [credential.id, credential.id],

@@ -472,7 +472,7 @@ describe('legacy repo mutation and slug behavior', () => {
     ).toBe(400)
   })
 
-  it('updates repoType, localPath, and Git host computer atomically', async () => {
+  it('keeps repoType immutable while allowing Git host Computer updates', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await target.client.query(
       `INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","localPath","credentialIds","createdAt","updatedAt") VALUES (2,'Repo 2','git',$1,'https://example.test/x.git',NULL,'[]'::jsonb,1,1)`,
@@ -485,22 +485,8 @@ describe('legacy repo mutation and slug behavior', () => {
       localPath: '/workspace/repo',
       gitUrl: null,
     })
-    expect(local.response.status).toBe(200)
-    expect(local.body).toMatchObject({
-      repoType: 'local_path',
-      computerId: computer,
-      localPath: '/workspace/repo',
-      gitUrl: null,
-    })
-
-    const git = await rpc('repo/update', {
-      id: 2,
-      repoType: 'git',
-      localPath: null,
-      gitUrl: 'https://example.test/next.git',
-    })
-    expect(git.response.status).toBe(200)
-    expect(git.body).toMatchObject({ repoType: 'git', localPath: null })
+    expect(local.response.status).toBe(409)
+    expect(local.body.code).toBe('ImmutableField')
 
     const otherComputer = (await rpc('computer/create', { name: 'Other' })).body
       .computerId as number

@@ -43,7 +43,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   // The real UI creates one same-Computer Repo and Task as the three target blocks' fixture.
   await page.goto('/repos')
   await page.getByRole('button', { name: '创建代码库' }).click()
-  await page.getByRole('button', { name: '固定路径' }).click()
+  await page.getByRole('button', { name: '本地路径' }).click()
   await page.getByPlaceholder('例如：官方网站').fill(repoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} central repository`)
   await page.getByRole('button', { name: '选择 Computer' }).click()

@@ -30,6 +30,16 @@ describe('RepoModule Computer ownership contract', () => {
     })
   })
 
+  it('creates an empty Repo without a code source', async () => {
+    const post = vi.fn().mockResolvedValue({ id: 'empty-repo' })
+    const repo = new RepoModule({ post } as never)
+    await repo.create({ id: 'empty-repo', repoType: 'empty' })
+    expect(post).toHaveBeenCalledWith('repo/create', {
+      id: 'empty-repo',
+      repoType: 'empty',
+    })
+  })
+
   it('updates mutable Repo fields without placement or type', async () => {
     const post = vi.fn().mockResolvedValue({ id: 'local-repo' })
     const repo = new RepoModule({ post } as never)

@@ -2,7 +2,7 @@
  * Repo 类型 — 任务驱动 APP 的 Repo RPC API
  */
 
-export type RepoType = 'git' | 'local_path'
+export type RepoType = 'git' | 'local_path' | 'empty'
 
 interface RepoBase {
   id: number

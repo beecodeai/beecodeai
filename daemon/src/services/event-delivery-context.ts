@@ -100,16 +100,17 @@ export function formatCredentialError(credentialId: number, error: string): stri
 
 export function formatReferencedRepoContext(input: {
   repo: ReferencedRepoPromptMetadata
-  path: string
+  path?: string
+  instructions?: string
 }): string {
   const { repo } = input
   return [
     `<referenced-repo id="${repo.id}">`,
-    `<path>${escapeXml(input.path)}</path>`,
+    input.path ? `<path>${escapeXml(input.path)}</path>` : '',
     repo.gitUrl ? `<git-url>${escapeXml(repo.gitUrl)}</git-url>` : '',
     repo.branch ? `<branch>${escapeXml(repo.branch)}</branch>` : '',
     repo.description ? `<description>${cdata(repo.description)}</description>` : '',
-    `<instructions>${cdata('此代码库为只读引用，用于查看代码。使用 Read 工具读取文件。如需修改此代码库，请在对应代码库中创建独立任务跟进。')}</instructions>`,
+    `<instructions>${cdata(input.instructions ?? '此代码库为只读引用，用于查看代码。使用 Read 工具读取文件。如需修改此代码库，请在对应代码库中创建独立任务跟进。')}</instructions>`,
     '</referenced-repo>',
   ]
     .filter(Boolean)

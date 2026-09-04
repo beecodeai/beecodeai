@@ -40,7 +40,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
 
   await page.goto('/repos')
   await page.getByRole('button', { name: '创建代码库' }).click()
-  await page.getByRole('button', { name: '固定路径' }).click()
+  await page.getByRole('button', { name: '本地路径' }).click()
   await page.getByPlaceholder('例如：官方网站').fill(repoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository`)
   const chooseComputer = page.getByRole('button', { name: '选择 Computer' })
@@ -115,7 +115,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   const taskRepoName = `${runPrefix} Task Repo`
   const taskRepoPath = `/tmp/${runPrefix}-task-repo`
   await page.getByRole('button', { name: '创建代码库' }).click()
-  await page.getByRole('button', { name: '固定路径' }).click()
+  await page.getByRole('button', { name: '本地路径' }).click()
   await page.getByPlaceholder('例如：官方网站').fill(taskRepoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} task repository`)
   await page.getByRole('button', { name: '选择 Computer' }).click()

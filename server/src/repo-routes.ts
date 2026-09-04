@@ -1,4 +1,3 @@
-import { isAbsolute } from 'node:path'
 import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import {
@@ -45,7 +44,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
       name: NameSchema,
-      repoType: z.enum(['git', 'local_path']).optional().default('git'),
+      repoType: z.enum(['git', 'local_path', 'empty']).optional().default('git'),
       computerId: IdSchema.nullable().optional(),
       gitUrl: z.string().nullable().optional(),
       branch: z.string().nullable().optional(),
@@ -66,18 +65,35 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     const urlError = validateGitUrl(p.gitUrl)
     if (urlError) throw new RpcError('InvalidParams', urlError)
     if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
-  } else {
+  } else if (p.repoType === 'local_path') {
     if (
       !p.computerId ||
-      !p.localPath ||
-      (!isAbsolute(p.localPath) && !p.localPath.startsWith('~/')) ||
-      p.gitUrl
+      !p.localPath?.trim() ||
+      p.gitUrl ||
+      p.subdirectory ||
+      p.allowInitScript ||
+      p.initSh ||
+      p.workdirCacheJson
     )
       throw new RpcError(
         'InvalidParams',
-        'localPath repo requires computerId and absolute/~ path, and forbids gitUrl',
+        'localPath repo requires computerId and localPath, and forbids Git and setup configuration',
       )
     await assertComputer(orm, p.computerId)
+  } else {
+    if (
+      p.gitUrl ||
+      p.localPath ||
+      p.subdirectory ||
+      p.allowInitScript ||
+      p.initSh ||
+      p.workdirCacheJson
+    )
+      throw new RpcError(
+        'InvalidParams',
+        'Empty repo forbids Git, localPath, subdirectory, and setup configuration',
+      )
+    if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
   }
   const validatedCredentialIds = await credentialIds(orm, p.credentialIds ?? [])
   const time = now()
@@ -136,7 +152,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     z.object({
       id: IdSchema,
       name: NameSchema.optional(),
-      repoType: z.enum(['git', 'local_path']).optional(),
+      repoType: z.enum(['git', 'local_path', 'empty']).optional(),
       computerId: IdSchema.nullable().optional(),
       localPath: z.string().nullable().optional(),
       gitUrl: z.string().nullable().optional(),
@@ -153,29 +169,54 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const current = await getRow(orm, 'repos', p.id)
   if (!current || current.deletedAt !== null) objectNotFound('repo', p.id)
-  const targetType = p.repoType ?? String(current.repoType)
+  if (p.repoType !== undefined && p.repoType !== current.repoType)
+    throw new RpcError('ImmutableField', 'repoType cannot be changed')
+  const targetType = String(current.repoType)
   const targetLocalPath =
     p.localPath === undefined ? (current.localPath as string | null) : p.localPath
   const targetGitUrl = p.gitUrl === undefined ? (current.gitUrl as string | null) : p.gitUrl
   const targetComputerId =
     p.computerId === undefined ? (current.computerId as number | null) : p.computerId
+  const targetSubdirectory =
+    p.subdirectory === undefined ? (current.subdirectory as string | null) : p.subdirectory
+  const targetAllowInitScript =
+    p.allowInitScript === undefined ? current.allowInitScript === true : p.allowInitScript
+  const targetInitSh = p.initSh === undefined ? (current.initSh as string | null) : p.initSh
+  const targetWorkdirCacheJson =
+    p.workdirCacheJson === undefined
+      ? (current.workdirCacheJson as string | null)
+      : p.workdirCacheJson
   if (targetType === 'local_path') {
     if (
       !targetComputerId ||
-      !targetLocalPath ||
-      (!isAbsolute(targetLocalPath) && !targetLocalPath.startsWith('~/')) ||
-      targetGitUrl
+      !targetLocalPath?.trim() ||
+      targetGitUrl ||
+      targetSubdirectory ||
+      targetAllowInitScript ||
+      targetInitSh ||
+      targetWorkdirCacheJson
     )
       throw new RpcError(
         'InvalidParams',
-        'localPath repo requires computerId and absolute/~ path, and forbids gitUrl',
+        'localPath repo requires computerId and localPath, and forbids Git and setup configuration',
       )
-  } else {
-    if (targetLocalPath) throw new RpcError('InvalidParams', 'Git repo forbids localPath')
-    if (targetGitUrl) {
-      const urlError = validateGitUrl(targetGitUrl)
-      if (urlError) throw new RpcError('InvalidParams', urlError)
-    }
+  } else if (targetType === 'git') {
+    if (targetLocalPath || !targetGitUrl)
+      throw new RpcError('InvalidParams', 'Git repo requires gitUrl and forbids localPath')
+    const urlError = validateGitUrl(targetGitUrl)
+    if (urlError) throw new RpcError('InvalidParams', urlError)
+  } else if (
+    targetGitUrl ||
+    targetLocalPath ||
+    targetSubdirectory ||
+    targetAllowInitScript ||
+    targetInitSh ||
+    targetWorkdirCacheJson
+  ) {
+    throw new RpcError(
+      'InvalidParams',
+      'Empty repo forbids Git, localPath, subdirectory, and setup configuration',
+    )
   }
   if (targetComputerId !== null) await assertComputer(orm, targetComputerId)
   let validatedCredentialIds: number[] | undefined
@@ -189,7 +230,6 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     .update(repos)
     .set({
       ...(p.name !== undefined ? { name: p.name } : {}),
-      ...(p.repoType !== undefined ? { repoType: p.repoType } : {}),
       ...(p.localPath !== undefined ? { localPath: p.localPath } : {}),
       ...(p.gitUrl !== undefined ? { gitUrl: p.gitUrl } : {}),
       ...(p.computerId !== undefined ? { computerId: p.computerId } : {}),

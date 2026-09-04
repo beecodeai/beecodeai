@@ -47,6 +47,56 @@ async function post(port: number, method: string, body: object) {
 }
 
 describe('successful production Daemon Session composition', () => {
+  it('uses the fixed managed root for local_path and ignores subdirectory as cwd input', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'daemon-session-fixed-workdir-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const { taskWorkdir } = await import('../../src/services/task-paths')
+    const managedRoot = taskWorkdir(1013, 603396)
+    const prepareManagedRoot = vi.fn(async () => managedRoot)
+    const prepareRepository = vi.fn(async () => [])
+    const { prepareExecutionWorkdir } = await import(
+      '../../src/session-manager/session-composition'
+    )
+
+    const local = await prepareExecutionWorkdir(
+      {
+        agent: { id: 603396 },
+        task: { id: 1013 },
+        repo: {
+          repoType: 'local_path',
+          localPath: 'C:\\work\\repo',
+          subdirectory: null,
+        },
+      } as never,
+      prepareManagedRoot,
+      prepareRepository,
+    )
+    expect(local).toEqual({ path: managedRoot })
+    expect(prepareRepository).not.toHaveBeenCalled()
+
+    const git = await prepareExecutionWorkdir(
+      {
+        agent: { id: 603396 },
+        task: { id: 1013 },
+        repo: {
+          id: 323794,
+          repoType: 'git',
+          gitUrl: 'https://example.test/repo.git',
+          branch: 'main',
+          subdirectory: 'missing/subdirectory',
+          allowInitScript: false,
+          workdirCacheJson: null,
+        },
+      } as never,
+      prepareManagedRoot,
+      prepareRepository,
+    )
+    expect(git).toEqual({ path: managedRoot })
+    expect(prepareRepository).toHaveBeenCalledOnce()
+  })
+
   it('keeps existing managed workdir content when the main repository configuration is invalid', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'daemon-session-workdir-fallback-'))
     dirs.push(dir)
@@ -336,6 +386,7 @@ describe('successful production Daemon Session composition', () => {
         }
         sessionId: string
         providerEnv: object
+        workdir: string
         runtimeSessionId?: string
       }) => {
         expect(options.providerEnv).toEqual({
@@ -344,6 +395,7 @@ describe('successful production Daemon Session composition', () => {
           ANTHROPIC_MODEL: 'fixture-model',
         })
         expect(options.runtimeSessionId).toBeUndefined()
+        expect(options.workdir).toBe(join(dir, 'data', 'tasks', '1013', 'workdirs', '603396'))
         failWorker = (error) =>
           options.registry.failWorkerSession(options.sessionId, error, 'test-worker-instance')
         const { taskSessionsDir } = await import('../../src/services/task-paths')

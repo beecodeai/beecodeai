@@ -122,14 +122,17 @@ export function ReposList() {
                           <FolderOpen size={12} className="shrink-0" />
                           <span className="truncate">{repo.localPath || '未配置路径'}</span>
                         </>
-                      ) : repo.gitUrl ? (
+                      ) : repo.repoType === 'git' ? (
                         <>
                           <GitBranch size={12} className="shrink-0" />
-                          <span className="truncate">{repo.gitUrl}</span>
+                          <span className="truncate">{repo.gitUrl || '未配置 Git 地址'}</span>
                           <span className="shrink-0">· {repo.branch}</span>
                         </>
                       ) : (
-                        <span>{repo.description || '未配置仓库'}</span>
+                        <>
+                          <FolderOpen size={12} className="shrink-0" />
+                          <span>临时目录</span>
+                        </>
                       )}
                     </div>
                   </div>
