@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runCli } from '../../src/cli/run-cli'
+import { isCommanderError, runCli } from '../../src/cli/run-cli'
 import { encodeSessionContext } from '../../src/session-context'
 
 const context = encodeSessionContext({
@@ -88,5 +88,11 @@ describe('runCli', () => {
     expect(requests[0].url).toBe('https://server.example.test/api/pullRequest/view')
     expect(requests[0].headers.get('x-beecodeai-session-context')).toBe(context)
     expect(result.stdout).toContain('"title": "PR"')
+  })
+
+  it('does not classify a numeric process error code as a Commander error', () => {
+    expect(isCommanderError(Object.assign(new Error('connection refused'), { code: 10061 }))).toBe(
+      false,
+    )
   })
 })
