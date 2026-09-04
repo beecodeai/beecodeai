@@ -120,7 +120,7 @@ Environment=BEECODEAI_ENV=${DEPLOY_ENV}
 Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
 Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000
 ExecStart=${[resolved.executablePath, 'daemon', 'run'].map(quoteSystemdWord).join(' ')}
-KillMode=control-group
+KillMode=mixed
 KillSignal=SIGTERM
 Delegate=cpu io memory pids
 DelegateSubgroup=daemon

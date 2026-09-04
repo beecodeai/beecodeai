@@ -39,7 +39,7 @@ beecodeai heavy stop <name>           # 停止
 
 - **配额**：占 daemon 配额的 `BEECODEAI_HEAVY_QUOTA_PERCENT`%（默认 80%）
   - 例如 daemon CPU=80% physical, MemoryMax=80% physical → heavy CPU=64% physical, MemoryMax=64% physical
-- **生命周期**：跨 session 存活；**daemon restart 会清理 heavy 进程**（`KillMode=control-group`）
+- **生命周期**：跨 session 存活；**daemon restart 会清理 heavy 进程**（`KillMode=mixed`）
 - **所有权**：CLI 只调用 `/api/daemon/heavy/start|list|stop`，不直接读取或写入 cgroup；Daemon 只把启动出的 child PID 写入 workload，绝不迁移自身 PID
 
 ### Heavy 的执行目录与环境
