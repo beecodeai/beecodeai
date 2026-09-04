@@ -14,6 +14,7 @@ export interface RuntimeWorkerSupervisorOptions {
   startConfig: WorkerStartConfig
   spawn(): WorkerChild
   onUnexpectedExit?(error: Error): void | Promise<void>
+  onAcceptanceTerminationStarted?(): void | Promise<void>
   onMessageCommitted?(committedThrough: number): void
   onScopeCleanup?(sessionId: number): void | Promise<void>
   bootstrapTimeoutMs?: number
@@ -189,6 +190,7 @@ export class RuntimeWorkerSupervisor {
     if (!this.active || this.shutdownStarted || this.exited || !this.child || !this.exitPromise) {
       throw new Error(`runtime Worker is not active for session ${this.options.scope.sessionId}`)
     }
+    await this.options.onAcceptanceTerminationStarted?.()
     if (!this.child.kill('SIGKILL')) {
       throw new Error(
         `acceptance SIGKILL was not delivered for session ${this.options.scope.sessionId}`,
@@ -199,6 +201,7 @@ export class RuntimeWorkerSupervisor {
       this.reapTimeoutMs,
       `acceptance Worker reap timed out for session ${this.options.scope.sessionId}`,
     )
+    await this.handleUnexpectedExit(this.exitError!)
   }
 
   private async spawnGate(): Promise<WorkerChild> {

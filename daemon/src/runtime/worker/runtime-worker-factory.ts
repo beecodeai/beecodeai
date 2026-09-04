@@ -117,6 +117,13 @@ export async function createRuntimeWorkerSession(
       }
       // lease 清理统一在 onScopeCleanup（cleanupScope）做，覆盖此路径。
     },
+    onAcceptanceTerminationStarted: () => {
+      if (!options.registry.beginClose(options.sessionId)) {
+        throw new Error(
+          `runtime Worker session ${options.sessionId} could not enter acceptance termination`,
+        )
+      }
+    },
     onMessageCommitted: (committedThrough) =>
       options.registry.projectWorkerMessages(options.sessionId, committedThrough),
     spawn: () => {

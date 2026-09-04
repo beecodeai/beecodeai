@@ -317,19 +317,35 @@ describe('RuntimeWorkerSupervisor', () => {
   })
 
   it('injects an abnormal Worker exit without entering graceful shutdown', async () => {
-    const onUnexpectedExit = vi.fn().mockResolvedValue(undefined)
+    let finishUnexpectedExit!: () => void
+    const onUnexpectedExit = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishUnexpectedExit = resolve
+        }),
+    )
+    const onAcceptanceTerminationStarted = vi.fn()
     const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
       onUnexpectedExit,
+      onAcceptanceTerminationStarted,
     })
     await completeStartup(supervisor)
     await supervisor.activate()
 
-    await supervisor.terminateForAcceptance()
+    let terminated = false
+    const termination = supervisor.terminateForAcceptance().then(() => {
+      terminated = true
+    })
+    await vi.waitFor(() => expect(onUnexpectedExit).toHaveBeenCalledOnce())
 
+    expect(terminated).toBe(false)
+    expect(onAcceptanceTerminationStarted).toHaveBeenCalledOnce()
     expect(child.kill).toHaveBeenCalledOnce()
     expect(child.kill).toHaveBeenCalledWith('SIGKILL')
-    await vi.waitFor(() => expect(onUnexpectedExit).toHaveBeenCalledOnce())
     expect(scope.close).toHaveBeenCalledOnce()
+    finishUnexpectedExit()
+    await termination
+    expect(terminated).toBe(true)
   })
 
   it('treats a child process error as an exit and cleans the scope', async () => {
