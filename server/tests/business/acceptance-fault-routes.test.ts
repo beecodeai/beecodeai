@@ -7,6 +7,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 const OLD_ACCEPTANCE_METHODS = [
@@ -83,6 +84,7 @@ describe('Server acceptance fault forwarding', () => {
   let api: Server
   let baseUrl: string
   let daemonUrl: string
+  let humanToken: string
   let calls: Array<{ path: string; body: unknown }>
 
   beforeEach(async () => {
@@ -117,6 +119,7 @@ describe('Server acceptance fault forwarding', () => {
 
     target = await openTestDatabase('acceptance_fault_routes')
     database = target.database
+    humanToken = await seedHumanSession(database, 'acceptance-fault-routes')
     await target.client.query(
       `INSERT INTO "computers" ("id","name","daemonEndpoint","instanceId","createdAt","updatedAt") VALUES (1,'C1',$1,$2,1,1)`,
       [daemonUrl, instanceId],
@@ -143,7 +146,11 @@ describe('Server acceptance fault forwarding', () => {
   async function rpc(method: string, body: unknown) {
     const response = await fetch(`${baseUrl}/api/${method}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-request-id': 'request-1' },
+      headers: {
+        'content-type': 'application/json',
+        'x-request-id': 'request-1',
+        ...humanHeaders(humanToken),
+      },
       body: JSON.stringify(body),
     })
     return { response, body: await response.json() }

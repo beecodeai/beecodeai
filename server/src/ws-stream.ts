@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { IdSchema } from './business-shared.js'
 import { computers, sessions, taskEvents, tasks as taskTable } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
+import { type HumanFileSigner, humanFileSigner } from './human-file-access.js'
+import { projectHumanEvents } from './human-projection.js'
 import { taskEventRow } from './task-events.js'
 import { logRelayError, openRelay, RelayTransportError } from './ws-relay.js'
 
@@ -73,32 +75,145 @@ class SendLane {
     private readonly ws: WebSocket,
     private readonly sender: (ws: WebSocket, value: unknown) => Promise<void> = send,
   ) {}
-  send(value: unknown) {
-    const next = this.tail.then(() => this.sender(this.ws, value))
+  private run(job: () => Promise<void>) {
+    const next = this.tail.then(job)
     this.tail = next.catch(() => {})
     return next
   }
+  send(value: unknown) {
+    return this.run(() => this.sender(this.ws, value))
+  }
+  sendComputed(compute: () => Promise<unknown>) {
+    return this.run(async () => this.sender(this.ws, await compute()))
+  }
 }
 const wireTaskEvent = taskEventRow
+const SESSION_PROTOCOL = 'beecodeai.session'
 
 export function attachStreamWebSocket(
   server: Server,
   deps: ServerDependencies,
-  options: { send?: (ws: WebSocket, value: unknown) => Promise<void> } = {},
+  options: {
+    send?: (ws: WebSocket, value: unknown) => Promise<void>
+    projectEvents?: typeof projectHumanEvents
+  } = {},
 ) {
-  const wss = new WebSocketServer({ noServer: true })
+  const wss = new WebSocketServer({
+    noServer: true,
+    handleProtocols: (protocols) => (protocols.has(SESSION_PROTOCOL) ? SESSION_PROTOCOL : false),
+  })
+  const connections = new WeakMap<
+    WebSocket,
+    {
+      principal: Awaited<ReturnType<typeof deps.humanAuth.authenticateHumanToken>>
+      signer: HumanFileSigner
+    }
+  >()
+  let revocationGeneration = 0
+  let nextPendingUpgradeId = 0
+  const revocations: Array<{ generation: number; authSessionIds: Set<number> }> = []
+  const pendingUpgrades = new Map<
+    number,
+    { startGeneration: number; authSessionId?: number; revoked: boolean }
+  >()
+  const pruneRevocations = () => {
+    if (pendingUpgrades.size === 0) {
+      revocations.length = 0
+      return
+    }
+    const oldest = Math.min(...[...pendingUpgrades.values()].map((value) => value.startGeneration))
+    while (revocations[0] && revocations[0].generation <= oldest) revocations.shift()
+  }
+  const unsubscribeRevocations = deps.humanSessionRevocations.subscribe((authSessionIds) => {
+    if (authSessionIds.length === 0) return
+    const revoked = new Set(authSessionIds)
+    revocationGeneration += 1
+    revocations.push({ generation: revocationGeneration, authSessionIds: revoked })
+    for (const pending of pendingUpgrades.values())
+      if (pending.authSessionId !== undefined && revoked.has(pending.authSessionId))
+        pending.revoked = true
+    for (const ws of wss.clients) {
+      const connection = connections.get(ws)
+      if (connection && revoked.has(connection.principal.authSessionId))
+        ws.close(4001, 'Human session revoked')
+    }
+    pruneRevocations()
+  })
   server.on('upgrade', (req, socket, head) => {
     const path = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`).pathname
     if (path !== '/api/ws/stream') {
       socket.destroy()
       return
     }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req))
+    const protocols = String(req.headers['sec-websocket-protocol'] ?? '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean)
+    const tokenProtocols = protocols.filter((value) => value.startsWith('beecodeai.token.'))
+    if (
+      protocols.length !== 2 ||
+      new Set(protocols).size !== 2 ||
+      !protocols.includes(SESSION_PROTOCOL) ||
+      tokenProtocols.length !== 1
+    ) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+      socket.destroy()
+      return
+    }
+    const rawToken = tokenProtocols[0]?.slice('beecodeai.token.'.length) ?? ''
+    const pendingUpgradeId = ++nextPendingUpgradeId
+    const pending: { startGeneration: number; authSessionId?: number; revoked: boolean } = {
+      startGeneration: revocationGeneration,
+      revoked: false,
+    }
+    pendingUpgrades.set(pendingUpgradeId, pending)
+    const finishPendingUpgrade = () => {
+      pendingUpgrades.delete(pendingUpgradeId)
+      pruneRevocations()
+    }
+    void deps.humanAuth
+      .authenticateHumanToken(rawToken)
+      .then((principal) => {
+        pending.authSessionId = principal.authSessionId
+        pending.revoked ||= revocations.some(
+          (event) =>
+            event.generation > pending.startGeneration &&
+            event.authSessionIds.has(principal.authSessionId),
+        )
+        if (socket.destroyed || pending.revoked) {
+          finishPendingUpgrade()
+          socket.destroy()
+          return
+        }
+        const signer = humanFileSigner(principal, rawToken)
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          connections.set(ws, { principal, signer })
+          if (pending.revoked) {
+            finishPendingUpgrade()
+            ws.terminate()
+            return
+          }
+          finishPendingUpgrade()
+          wss.emit('connection', ws, req)
+        })
+      })
+      .catch(() => {
+        finishPendingUpgrade()
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+        socket.destroy()
+      })
   })
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage) => {
     const subscriptions = new Map<number, Subscription>(),
       tasks = new Map<number, TaskSubscription>(),
-      lane = new SendLane(ws, options.send)
+      lane = new SendLane(ws, options.send),
+      connection = connections.get(ws)
+    if (!connection) {
+      ws.terminate()
+      return
+    }
+    const { signer } = connection
+    const projectEvents = options.projectEvents ?? projectHumanEvents
     const cancelGlobal = deps.globalEvents.subscribe((event) => {
       void lane.send({ type: 'global-event', event }).catch(() => ws.terminate())
     })
@@ -212,10 +327,14 @@ export function attachStreamWebSocket(
         let replaying = true
         const cancel = deps.taskEvents.subscribe(msg.taskId, (event) => {
           if (replaying) buffered.push(event)
-          else
+          else {
             void lane
-              .send({ type: 'task-event', event: wireTaskEvent(event) })
+              .sendComputed(async () => {
+                const [projected] = await projectEvents(deps, signer, [wireTaskEvent(event)])
+                return { type: 'task-event', event: projected }
+              })
               .catch(() => ws.terminate())
+          }
         })
         tasks.set(msg.taskId, { cancel, generation })
         const rows = await deps.db.orm
@@ -237,11 +356,26 @@ export function attachStreamWebSocket(
           })
           if (tasks.get(msg.taskId)?.generation !== generation) return
           const ids = new Set(rows.map((x) => Number(x.id)))
-          for (const row of rows) await lane.send({ type: 'task-event', event: wireTaskEvent(row) })
-          for (const row of buffered)
-            if (!ids.has(Number(row.id)))
-              await lane.send({ type: 'task-event', event: wireTaskEvent(row) })
-          replaying = false
+          const projectedRows = await projectEvents(deps, signer, rows.map(wireTaskEvent))
+          for (const event of projectedRows)
+            await lane.send({
+              type: 'task-event',
+              event,
+            })
+          while (true) {
+            const pending = buffered.splice(0).filter((row) => !ids.has(Number(row.id)))
+            if (pending.length === 0) {
+              replaying = false
+              break
+            }
+            for (const row of pending) ids.add(Number(row.id))
+            const projected = await projectEvents(deps, signer, pending.map(wireTaskEvent))
+            for (const event of projected)
+              await lane.send({
+                type: 'task-event',
+                event,
+              })
+          }
         })().catch(() => ws.terminate())
       })().catch(() => ws.terminate())
     })
@@ -254,7 +388,11 @@ export function attachStreamWebSocket(
     })
   })
   return {
+    revocationBarrierSize: () => pendingUpgrades.size + revocations.length,
     close: async () => {
+      unsubscribeRevocations()
+      pendingUpgrades.clear()
+      revocations.length = 0
       for (const ws of wss.clients) ws.terminate()
       await new Promise<void>((r) => wss.close(() => r()))
     },

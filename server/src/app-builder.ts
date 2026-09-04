@@ -12,6 +12,9 @@ import {
   readJsonRequest,
   requestBytes,
 } from './http-observability.js'
+import { authorizeFileAccess } from './human-file-access.js'
+import { projectHumanRpcResult } from './human-projection.js'
+import { authenticateRpcRequest } from './human-request-auth.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import type { Router } from './router.js'
 import { makeHandlerCtx } from './rpc.js'
@@ -21,6 +24,7 @@ export interface AppDeps {
   router: Router
   buildId?: string
   webRoot?: string
+  projectHumanResult?: typeof projectHumanRpcResult
 }
 
 function safeDownloadFilename(raw: string): string {
@@ -46,14 +50,20 @@ export function contentDisposition(raw: string, download = false): string {
   return `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encoded}`
 }
 
-export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
+export function buildApp({
+  deps,
+  router,
+  buildId,
+  webRoot,
+  projectHumanResult = projectHumanRpcResult,
+}: AppDeps): Hono {
   const app = new Hono()
   app.use(
     '/api/*',
     cors({
       origin: '*',
       allowMethods: ['GET', 'POST', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'X-Request-Id'],
+      allowHeaders: ['Authorization', 'Content-Type', 'X-Request-Id'],
       exposeHeaders: ['Content-Length', 'Content-Disposition'],
     }),
   )
@@ -66,6 +76,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
       'content-type': result.mediaType,
       'x-request-id': requestId,
       'content-length': String(result.sizeBytes),
+      'referrer-policy': 'no-referrer',
     }
     if (disposition) {
       const filename = safeDownloadFilename(disposition.requestedFilename ?? '') || result.filename
@@ -82,6 +93,17 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
     const value = `${ctx.req.param('date')}/${ctx.req.param('file')}`
     logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
     try {
+      const sessionContext = ctx.req.raw.headers.has('x-beecodeai-session-context')
+        ? (ctx.req.header('x-beecodeai-session-context') ?? '')
+        : undefined
+      if (sessionContext === undefined) {
+        const tokens = new URL(ctx.req.url).searchParams.getAll('accessToken')
+        await authorizeFileAccess(
+          deps,
+          tokens.length === 1 ? tokens[0] : undefined,
+          `mention://attachment/${value}`,
+        )
+      }
       const result = await readAttachmentBinary(makeHandlerCtx(deps, requestId), value)
       logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.sizeBytes)
       return binaryResponse(result, requestId, {
@@ -95,7 +117,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
       const status = errorCodeToHttpStatus(rpcError.code)
-      const result = jsonResult(body, status, requestId)
+      const result = jsonResult(body, status, requestId, { 'referrer-policy': 'no-referrer' })
       logHttpOut(
         requestId,
         ctx.req.method,
@@ -114,6 +136,17 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
     const value = `${ctx.req.param('computerId')}/${ctx.req.param('file')}`
     logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
     try {
+      const sessionContext = ctx.req.raw.headers.has('x-beecodeai-session-context')
+        ? (ctx.req.header('x-beecodeai-session-context') ?? '')
+        : undefined
+      if (sessionContext === undefined) {
+        const tokens = new URL(ctx.req.url).searchParams.getAll('accessToken')
+        await authorizeFileAccess(
+          deps,
+          tokens.length === 1 ? tokens[0] : undefined,
+          `mention://workfile/${value}`,
+        )
+      }
       const result = await readWorkfileBinary(
         makeHandlerCtx(deps, requestId),
         value,
@@ -131,7 +164,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
       const status = errorCodeToHttpStatus(rpcError.code)
-      const result = jsonResult(body, status, requestId)
+      const result = jsonResult(body, status, requestId, { 'referrer-policy': 'no-referrer' })
       logHttpOut(
         requestId,
         ctx.req.method,
@@ -169,6 +202,39 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
     const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const method = ctx.req.path.slice('/api/'.length)
+    let requestAuth: Awaited<ReturnType<typeof authenticateRpcRequest>>
+    try {
+      const authorization = ctx.req.header('authorization')
+      requestAuth = router.methods().includes(method)
+        ? await authenticateRpcRequest(deps, method, {
+            ...(ctx.req.raw.headers.has('x-beecodeai-session-context')
+              ? { sessionContext: ctx.req.header('x-beecodeai-session-context') ?? '' }
+              : {}),
+            ...(authorization === undefined ? {} : { authorization }),
+          })
+        : {}
+    } catch (error) {
+      const rpcError = publicRpcError(error, requestId, ctx.req.path)
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
+      const response = jsonResult(
+        rpcError.data === undefined
+          ? { code: rpcError.code, message: rpcError.message }
+          : { code: rpcError.code, message: rpcError.message, data: rpcError.data },
+        status,
+        requestId,
+      )
+      logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
+      logHttpOut(
+        requestId,
+        ctx.req.method,
+        ctx.req.path,
+        status,
+        Date.now() - start,
+        response.bytes,
+        response.text,
+      )
+      return response.response
+    }
     let params: Record<string, unknown>
     let reqBytes = 0
     try {
@@ -197,7 +263,17 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
     logHttpIn(requestId, ctx.req.method, ctx.req.path, reqBytes)
     try {
       let result = await router.dispatch(
-        makeHandlerCtx(deps, requestId, ctx.req.header('x-beecodeai-session-context')),
+        makeHandlerCtx(deps, requestId, requestAuth.sessionContext, {
+          ...(requestAuth.humanPrincipal === undefined
+            ? {}
+            : { principal: requestAuth.humanPrincipal }),
+          ...(requestAuth.humanFileSigner === undefined
+            ? {}
+            : { fileSigner: requestAuth.humanFileSigner }),
+          ...(requestAuth.rawHumanToken === undefined
+            ? {}
+            : { rawToken: requestAuth.rawHumanToken }),
+        }),
         method,
         params,
       )
@@ -220,7 +296,14 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         )
         return binaryResponse(result, requestId)
       }
-      const response = jsonResult(result, 200, requestId)
+      if (requestAuth.humanFileSigner)
+        result = await projectHumanResult(deps, requestAuth.humanFileSigner, method, result)
+      const response = jsonResult(
+        result,
+        200,
+        requestId,
+        requestAuth.humanPrincipal ? { 'cache-control': 'private, no-store' } : undefined,
+      )
       logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, response.bytes)
       return response.response
     } catch (error) {

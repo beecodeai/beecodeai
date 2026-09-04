@@ -1,0 +1,30 @@
+import { createHash, randomBytes } from 'node:crypto'
+import type { ServerDatabase } from '../../src/db/database.js'
+import { authSessions, users } from '../../src/db/schema.js'
+
+export async function seedHumanSession(db: ServerDatabase, label: string): Promise<string> {
+  const token = randomBytes(32).toString('base64url')
+  const now = Date.now()
+  const [user] = await db.orm
+    .insert(users)
+    .values({
+      email: `${label}-${randomBytes(6).toString('hex')}@example.test`,
+      displayName: 'Test Human',
+      status: 'active',
+      passwordHash: 'test-only',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning({ id: users.id })
+  if (!user) throw new Error('Test Human insert returned no row')
+  await db.orm.insert(authSessions).values({
+    userId: user.id,
+    tokenHash: createHash('sha256').update(token, 'utf8').digest(),
+    createdAt: now,
+  })
+  return token
+}
+
+export function humanHeaders(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}` }
+}

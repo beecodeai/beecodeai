@@ -10,6 +10,7 @@ import { createServerDependencies, type ServerDependencies } from '../../src/dep
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -20,12 +21,14 @@ let server: Server
 let base: string
 let closeRelay: () => Promise<void>
 let sendHook: ((ws: WebSocket, value: unknown) => Promise<void>) | undefined
+let humanToken: string
 const peers: Server[] = [],
   sockets: WebSocket[] = []
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'relay-'))
   target = await openTestDatabase('message_relay')
   db = target.database
+  humanToken = await seedHumanSession(db, 'message-relay')
   deps = createServerDependencies(db, {
     publicUrl: 'http://center.test',
     attachmentDir: join(root, 'attachments'),
@@ -61,13 +64,16 @@ async function rpc(method: string, body: unknown) {
   return (
     await fetch(`${base}/api/${method}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
       body: JSON.stringify(body),
     })
   ).json() as Promise<Record<string, unknown>>
 }
 async function connect() {
-  const ws = new WebSocket(`${base.replace('http:', 'ws:')}/api/ws/stream`)
+  const ws = new WebSocket(`${base.replace('http:', 'ws:')}/api/ws/stream`, [
+    'beecodeai.session',
+    `beecodeai.token.${humanToken}`,
+  ])
   sockets.push(ws)
   await new Promise<void>((r, j) => {
     ws.once('open', r)

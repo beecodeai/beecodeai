@@ -17,6 +17,9 @@ let target: OpenTestDatabase
 let server: Server
 let base: string
 let deps: ServerDependencies
+const agentContext = Buffer.from(JSON.stringify({ sessionId: 1, agentId: 1, taskId: 1 })).toString(
+  'base64url',
+)
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'ingress-'))
   target = await openTestDatabase('daemon_ingress')
@@ -313,12 +316,14 @@ describe('daemon ingress', () => {
     form.set('file', new File([bytes], 'fixture.bin', { type: 'application/x-test' }))
     const u = await fetch(`${base}/api/attachment/upload`, {
       method: 'POST',
+      headers: { 'x-beecodeai-session-context': agentContext },
       body: form,
     })
     expect(u.status).toBe(200)
     const uploaded = (await u.json()) as Record<string, unknown>
     const d = await fetch(
       `${base}/api/attachment/${String(uploaded.attachmentRef).slice('mention://attachment/'.length)}`,
+      { headers: { 'x-beecodeai-session-context': agentContext } },
     )
     expect(d.status).toBe(200)
     expect(d.headers.get('content-type')).toBe('application/x-test')
@@ -337,11 +342,13 @@ describe('daemon ingress', () => {
     const uploaded = (await (
       await fetch(`${base}/api/attachment/upload`, {
         method: 'POST',
+        headers: { 'x-beecodeai-session-context': agentContext },
         body: form,
       })
     ).json()) as Record<string, unknown>
     const response = await fetch(
       `${base}/api/attachment/${String(uploaded.attachmentRef).slice('mention://attachment/'.length)}`,
+      { headers: { 'x-beecodeai-session-context': agentContext } },
     )
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('application/octet-stream')

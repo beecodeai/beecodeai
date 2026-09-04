@@ -8,11 +8,13 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string, base: string, daemonBase: string
 let db: ServerDatabase, api: Server, daemon: Server, deps: ServerDependencies
 let target: OpenTestDatabase
+let humanToken: string
 const calls: Array<{ path: string; body: unknown }> = []
 let baseLabel = 'feature/base'
 let mergeDelayMs = 0
@@ -85,6 +87,7 @@ beforeEach(async () => {
   daemonBase = `http://127.0.0.1:${da.port}`
   target = await openTestDatabase('pull_request')
   db = target.database
+  humanToken = await seedHumanSession(db, 'pull-request')
   await target.client.query(
     `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'C',$1,1,1)`,
     [daemonBase],
@@ -132,7 +135,7 @@ async function rpc(method: string, params: unknown, asAgent: boolean | number = 
       'content-type': 'application/json',
       ...(asAgent
         ? { 'x-beecodeai-session-context': context(typeof asAgent === 'number' ? asAgent : 1) }
-        : {}),
+        : humanHeaders(humanToken)),
     },
     body: JSON.stringify(params),
   })
