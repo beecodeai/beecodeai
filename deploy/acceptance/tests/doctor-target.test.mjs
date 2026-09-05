@@ -174,6 +174,7 @@ test('doctor accepts a registered installable Runtime for the verify installatio
     { ...doctorOptions, runtimeType: 'deepseekharness' },
     doctorDeps({
       Client: class {
+        login() { return Promise.resolve({ token: 'session-token' }) }
         serverHealth() { return Promise.resolve({ buildId: doctorManifest.artifact.buildId }) }
         computerStatus() { return Promise.resolve({ computerId: 42, buildId: doctorManifest.artifact.buildId }) }
         computer() { return Promise.resolve({ id: 42, platform: 'linux', arch: 'x64' }) }
@@ -202,6 +203,7 @@ test('doctor rejects an installable Runtime whose adapter is not registered', as
       { ...doctorOptions, runtimeType: 'deepseekharness' },
       doctorDeps({
         Client: class {
+          login() { return Promise.resolve({ token: 'session-token' }) }
           serverHealth() { return Promise.resolve({ buildId: doctorManifest.artifact.buildId }) }
           computerStatus() { return Promise.resolve({ computerId: 42, buildId: doctorManifest.artifact.buildId }) }
           computer() { return Promise.resolve({ id: 42, platform: 'linux', arch: 'x64' }) }
