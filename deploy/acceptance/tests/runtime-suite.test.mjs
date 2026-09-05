@@ -234,11 +234,12 @@ test('prepares a DeepSeek Harness Agent with the selected Model API', async () =
               runtimeReads === 1
                 ? {
                     type: 'deepseekharness',
+                    registered: true,
                     availability: 'unavailable',
                     installable: true,
                     installing: false,
                   }
-                : { type: 'deepseekharness', availability: 'available' },
+                : { type: 'deepseekharness', registered: true, availability: 'available' },
             ],
           }
         },
@@ -283,6 +284,46 @@ test('prepares a DeepSeek Harness Agent with the selected Model API', async () =
       modelId: 'anthropic-model',
       modelApi: 'anthropic.messages',
     })
+  } finally {
+    await rm(reportRoot, { recursive: true, force: true })
+  }
+})
+
+test('does not install a Runtime whose adapter is not registered', async () => {
+  const reportRoot = await mkdtemp(join(tmpdir(), 'runtime-suite-unregistered-'))
+  const installs = []
+  try {
+    const result = await runtimeSuite.runRuntimeSuite({
+      client: {
+        runtimeInfo: async () => ({
+          items: [
+            {
+              type: 'deepseekharness',
+              registered: false,
+              availability: 'unavailable',
+              installable: true,
+              unavailableReason: 'Runtime adapter failed to register',
+            },
+          ],
+        }),
+        installRuntime: async (computerId, runtimeType) => {
+          installs.push({ computerId, runtimeType })
+        },
+      },
+      computerId: 7,
+      fixtureRepoRoot: '/fixture',
+      runtimeType: 'deepseekharness',
+      providerConfig: { env: {} },
+      profile: 'quick',
+      verifierRevision: 'abc123',
+      target: { mode: 'local-source', targetId: 'test' },
+      reportRoot,
+    })
+
+    assert.equal(result.report.status, 'unavailable')
+    assert.equal(result.report.setup.status, 'unavailable')
+    assert.match(result.report.setup.error, /Runtime adapter failed to register/)
+    assert.deepEqual(installs, [])
   } finally {
     await rm(reportRoot, { recursive: true, force: true })
   }

@@ -57,6 +57,11 @@ async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType,
       if (!item) {
         throw new AcceptanceUnavailableError(`Target Runtime is not registered: ${runtimeType}`)
       }
+      if (item.registered !== true) {
+        throw new AcceptanceUnavailableError(
+          item.unavailableReason ?? `Target Runtime adapter is not registered: ${runtimeType}`,
+        )
+      }
       if (item.availability === 'unavailable') {
         if (item.installing) return undefined
         if (installRequested) {

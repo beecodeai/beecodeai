@@ -106,7 +106,7 @@ function doctorDeps(overrides = {}) {
       }
       runtimeInfo() {
         return Promise.resolve({
-          items: [{ type: 'claude', availability: 'available' }],
+          items: [{ type: 'claude', registered: true, availability: 'available' }],
         })
       }
     },
@@ -180,7 +180,12 @@ test('doctor accepts a registered installable Runtime for the verify installatio
         runtimeInfo() {
           return Promise.resolve({
             items: [
-              { type: 'deepseekharness', availability: 'unavailable', installable: true },
+              {
+                type: 'deepseekharness',
+                registered: true,
+                availability: 'unavailable',
+                installable: true,
+              },
             ],
           })
         }
@@ -189,6 +194,35 @@ test('doctor accepts a registered installable Runtime for the verify installatio
   )
 
   assert.equal(result.status, 'ready')
+})
+
+test('doctor rejects an installable Runtime whose adapter is not registered', async () => {
+  await assert.rejects(
+    doctorCommand(
+      { ...doctorOptions, runtimeType: 'deepseekharness' },
+      doctorDeps({
+        Client: class {
+          serverHealth() { return Promise.resolve({ buildId: doctorManifest.artifact.buildId }) }
+          computerStatus() { return Promise.resolve({ computerId: 42, buildId: doctorManifest.artifact.buildId }) }
+          computer() { return Promise.resolve({ id: 42, platform: 'linux', arch: 'x64' }) }
+          runtimeInfo() {
+            return Promise.resolve({
+              items: [
+                {
+                  type: 'deepseekharness',
+                  registered: false,
+                  availability: 'unavailable',
+                  installable: true,
+                  unavailableReason: 'Runtime adapter failed to register',
+                },
+              ],
+            })
+          }
+        },
+      }),
+    ),
+    /Runtime adapter failed to register/,
+  )
 })
 
 test('doctor fails fast when report root is not writable', async () => {

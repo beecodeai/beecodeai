@@ -210,6 +210,11 @@ export async function doctorCommand(
   if (!runtime) {
     throw new AcceptanceUnavailableError('Target Runtime is not registered')
   }
+  if (runtime.registered !== true) {
+    throw new AcceptanceUnavailableError(
+      runtime.unavailableReason ?? 'Target Runtime adapter is not registered',
+    )
+  }
   if (runtime.availability !== 'available' && !runtime.installable) {
     throw new AcceptanceUnavailableError(
       runtime.unavailableReason ?? 'Target Runtime is unavailable',
