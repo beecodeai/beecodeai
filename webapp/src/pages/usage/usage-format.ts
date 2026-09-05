@@ -11,6 +11,23 @@ export function formatPercent(value: number | null): string {
   return value == null ? '—' : `${(value * 100).toFixed(1)}%`
 }
 
+export function formatDuration(durationMs: number): string {
+  return durationMs < 1_000 ? `${durationMs}ms` : `${(durationMs / 1_000).toFixed(1)} 秒`
+}
+
+export function formatRelativeTime(timestamp: number, now = Date.now()): string {
+  const ageSeconds = Math.floor((now - timestamp) / 1_000)
+  if (ageSeconds < 1) return '刚刚'
+  if (ageSeconds < 60) return `${ageSeconds} 秒前`
+
+  const ageMinutes = Math.floor(ageSeconds / 60)
+  if (ageMinutes < 60) return `${ageMinutes} 分钟前`
+
+  const ageHours = Math.floor(ageMinutes / 60)
+  if (ageHours < 24) return `${ageHours} 小时前`
+  return '一天前'
+}
+
 export function combineDailyUsage(sources: UsageSourceReport[]): UsageDailyRow[] {
   const rows = new Map<string, Omit<UsageDailyRow, 'date' | 'cacheHitRate'>>()
   for (const source of sources) {

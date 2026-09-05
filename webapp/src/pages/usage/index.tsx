@@ -59,17 +59,6 @@ export const UsagePage: FC = () => {
       : [],
   )
 
-  const formatDuration = (durationMs: number): string =>
-    durationMs < 1_000 ? `${durationMs}ms` : `${(durationMs / 1_000).toFixed(1)} 秒`
-
-  const formatGeneratedAt = (timestamp: number): string =>
-    new Intl.DateTimeFormat('zh-CN', {
-      month: 'numeric',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(timestamp)
-
   return (
     <PageLayout className="bg-muted/30">
       <UsageHeader onRefresh={() => void refresh()} />
@@ -135,12 +124,6 @@ export const UsagePage: FC = () => {
 
         {report && (
           <div className="animate-page-enter space-y-6 pb-6 px-4">
-            <div className="text-xs text-muted-foreground">
-              {report.since} 至 {report.until} · 用时 {formatDuration(report.durationMs)} ·{' '}
-              {formatGeneratedAt(report.generatedAt)}
-              {loading && <span className="ml-2 text-foreground">正在刷新…</span>}
-            </div>
-
             <SectionHeader title="各 Runtime 用量" />
             <SourceOverview sources={report.sources} />
 
