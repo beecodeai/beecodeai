@@ -17,11 +17,12 @@ const EXPECTED_RUNTIME_TYPES = [
   'mimocode',
   'qwencode',
   'kimicode',
+  'deepseekharness',
   'pi',
 ] as const
 
 describe('managed runtime manifest', () => {
-  it('contains exactly the nine managed runtimes', () => {
+  it('contains exactly the ten managed runtimes', () => {
     expect(MANAGED_RUNTIME_TYPES).toEqual(EXPECTED_RUNTIME_TYPES)
     expect(Object.keys(MANAGED_RUNTIME_MANIFEST)).toEqual(EXPECTED_RUNTIME_TYPES)
   })
@@ -30,7 +31,7 @@ describe('managed runtime manifest', () => {
     expectTypeOf<(typeof MANAGED_RUNTIME_TYPES)[number]>().toEqualTypeOf<ManagedRuntimeType>()
   })
 
-  it('derives all nine required runtimes from the manifest delivery level', () => {
+  it('derives all ten required runtimes from the manifest delivery level', () => {
     expect(REQUIRED_MANAGED_RUNTIME_TYPES).toEqual(EXPECTED_RUNTIME_TYPES)
     expect(
       MANAGED_RUNTIME_TYPES.filter(
@@ -126,6 +127,15 @@ describe('managed runtime manifest', () => {
         compiledAdapter: 'runtime/kimicode/worker-adapter.js',
         providerProfile: 'anthropic',
       },
+      deepseekharness: {
+        probe: {
+          kind: 'executable',
+          command: 'dsh',
+          remediation: 'npm install -g @deepseek-ai/dsh@latest',
+        },
+        compiledAdapter: 'runtime/deepseekharness/worker-adapter.js',
+        providerProfile: 'anthropic',
+      },
       pi: {
         probe: {
           kind: 'executable',
@@ -202,6 +212,12 @@ describe('managed runtime manifest', () => {
         deliveryLevel: 'required',
         execution: 'externalProduct',
         command: 'kimi',
+      },
+      deepseekharness: {
+        included: true,
+        deliveryLevel: 'required',
+        execution: 'externalProduct',
+        command: 'dsh',
       },
       pi: {
         included: true,

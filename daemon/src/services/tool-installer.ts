@@ -19,6 +19,7 @@ export const INSTALLABLE_RUNTIME_TYPES = [
   'qwencode',
   'pi',
   'kimicode',
+  'deepseekharness',
 ] as const
 
 export type InstallableRuntimeType = (typeof INSTALLABLE_RUNTIME_TYPES)[number]
@@ -53,6 +54,7 @@ const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
     'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest',
   pi: 'curl -fsSL https://pi.dev/install.sh | sh',
   kimicode: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
+  deepseekharness: 'npm install -g @deepseek-ai/dsh@latest',
   ccusage: 'npm install -g ccusage@latest',
 }
 
@@ -73,6 +75,7 @@ const WINDOWS_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
   pi: 'npm install -g @earendil-works/pi-coding-agent@latest',
   kimicode:
     "$script=Join-Path $env:TEMP 'kimi-code-install.ps1'; Invoke-WebRequest https://code.kimi.com/kimi-code/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
+  deepseekharness: 'npm install -g @deepseek-ai/dsh@latest',
   ccusage: 'npm install -g ccusage@latest',
 }
 
@@ -141,8 +144,14 @@ export class ToolInstaller {
 
   private async performInstall(toolId: InstallableToolId): Promise<void> {
     let env = await this.dependencies.getEnvironment()
-    if (toolId === 'codebuddy' || toolId === 'ccusage') {
+    if (toolId === 'codebuddy' || toolId === 'ccusage' || toolId === 'deepseekharness') {
       env = await this.ensureNode(env)
+    }
+    if (toolId === 'deepseekharness') {
+      const nodeVersion = await this.dependencies.resolveVersion('node', env)
+      if (!nodeVersion || !isDeepSeekHarnessNodeVersionSupported(nodeVersion)) {
+        throw new UnsupportedDeepSeekHarnessNodeError(nodeVersion)
+      }
     }
     const command =
       this.dependencies.platform === 'win32'
@@ -195,6 +204,7 @@ function toolCommand(toolId: InstallableToolId): string {
 }
 
 function installErrorText(error: unknown): string {
+  if (error instanceof UnsupportedDeepSeekHarnessNodeError) return error.message
   if (error instanceof LoginShellCommandError) {
     if (error.kind === 'timeout') return '安装超时'
     if (error.kind === 'spawn') return '缺少系统依赖'
@@ -205,6 +215,25 @@ function installErrorText(error: unknown): string {
     return '安装完成，但未发现命令'
   }
   return '安装失败'
+}
+
+export class UnsupportedDeepSeekHarnessNodeError extends Error {
+  constructor(version: string | undefined) {
+    super(
+      version
+        ? `DeepSeek Harness 需要 Node.js ^22.19 或 >=24，当前版本为 ${version}，请先升级 Node.js`
+        : 'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，请先安装或升级 Node.js',
+    )
+    this.name = 'UnsupportedDeepSeekHarnessNodeError'
+  }
+}
+
+export function isDeepSeekHarnessNodeVersionSupported(value: string): boolean {
+  const match = /(?:^|\s)v?(\d+)\.(\d+)\.(\d+)/u.exec(value)
+  if (!match) return false
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  return major >= 24 || (major === 22 && minor >= 19)
 }
 
 function createDefaultToolInstaller(): ToolInstaller {

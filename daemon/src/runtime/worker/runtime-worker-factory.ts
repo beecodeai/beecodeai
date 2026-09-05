@@ -40,6 +40,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   workdir: string
   context: AgentContext | undefined
   providerEnv: Record<string, string>
+  modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
   modelProviderId?: number
   reasoningEffort?: string
   runtimeSessionId: string | undefined

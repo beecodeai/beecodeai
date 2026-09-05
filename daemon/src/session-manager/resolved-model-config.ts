@@ -2,6 +2,7 @@ import type { SessionMaterialization } from './session-prepare'
 
 export interface RuntimeModelConfig {
   providerEnv: Record<string, string>
+  modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
   modelProviderId?: number
   reasoningEffort?: string
 }
@@ -26,6 +27,7 @@ export function resolveRuntimeModelConfig(
         ANTHROPIC_BASE_URL: provider.baseUrl,
         ...(model ? { ANTHROPIC_MODEL: model } : {}),
       },
+      modelApi: provider.modelApi,
       modelProviderId: provider.providerId,
       reasoningEffort: provider.reasoningEffort ?? undefined,
     }
@@ -40,6 +42,7 @@ export function resolveRuntimeModelConfig(
         ? { OPENAI_MODEL_REASONING_EFFORT: provider.reasoningEffort }
         : {}),
     },
+    modelApi: provider.modelApi,
     modelProviderId: provider.providerId,
     reasoningEffort: provider.reasoningEffort ?? undefined,
   }

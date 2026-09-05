@@ -144,6 +144,23 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       compiledAdapter: 'runtime/kimicode/worker-adapter.js',
     },
   },
+  deepseekharness: {
+    deliveryLevel: 'required',
+    included: true,
+    execution: 'externalProduct',
+    command: 'dsh',
+    name: 'DeepSeek Harness',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: {
+        kind: 'executable',
+        command: 'dsh',
+        remediation: 'npm install -g @deepseek-ai/dsh@latest',
+      },
+      providerProfile: 'anthropic',
+      compiledAdapter: 'runtime/deepseekharness/worker-adapter.js',
+    },
+  },
   pi: {
     deliveryLevel: 'required',
     included: true,
