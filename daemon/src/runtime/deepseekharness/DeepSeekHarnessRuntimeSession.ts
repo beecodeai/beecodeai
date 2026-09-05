@@ -54,6 +54,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private closePromise: Promise<void> | undefined
   private cleanupPromise: Promise<void> | undefined
   private interruptFailure: RuntimeInterruptFailedError | undefined
+  private runtimeFailure: Error | undefined
   private usage: { used?: number; size?: number } | undefined
 
   constructor(init: DeepSeekHarnessSessionInit) {
@@ -141,7 +142,10 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
             for (const output of aggregator.flushAndDrain()) pending.push(output)
             const permissionFailure = this.takePermissionFailure()
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
-            if (
+            if (permissionFailure) {
+              pending.push(errorOutput(permissionFailure.message))
+              await this.failForPermissionRequest(permissionFailure, activeTurn.interruptRequested)
+            } else if (
               activeTurn.interruptRequested &&
               activeTurn.cancelConfirmed &&
               stopReason === 'cancelled'
@@ -152,8 +156,6 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
             } else if (activeTurn.interruptRequested) {
               // interrupt() owns the fail-closed terminal for rejected, timed out,
               // or non-cancelled prompt settlement.
-            } else if (permissionFailure) {
-              pending.push(errorOutput(permissionFailure.message))
             } else if (stopReason === 'end_turn' && aggregator.hasAssistantText()) {
               pending.push(
                 messageOutput(
@@ -175,14 +177,12 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
           .catch(async (error) => {
             if (activeTurn.interruptRequested) await activeTurn.cancelSettled
             for (const output of aggregator.flushAndDrain()) pending.push(output)
-            if (!activeTurn.interruptRequested) {
-              const permissionFailure = this.takePermissionFailure()
-              pending.push(
-                errorOutput(
-                  permissionFailure?.message ??
-                    (error instanceof Error ? error.message : String(error)),
-                ),
-              )
+            const permissionFailure = this.takePermissionFailure()
+            if (permissionFailure) {
+              pending.push(errorOutput(permissionFailure.message))
+              await this.failForPermissionRequest(permissionFailure, activeTurn.interruptRequested)
+            } else if (!activeTurn.interruptRequested) {
+              pending.push(errorOutput(error instanceof Error ? error.message : String(error)))
             }
             completed = true
           })
@@ -215,7 +215,9 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         const terminated = toSDKMessage({ type: 'terminated', reason: 'process_died' })
         yield { raw: terminated, normalized: [terminated], rawContentType: 'error' }
         throw (
-          this.interruptFailure ?? new Error('DeepSeek Harness ACP process terminated unexpectedly')
+          this.interruptFailure ??
+          this.runtimeFailure ??
+          new Error('DeepSeek Harness ACP process terminated unexpectedly')
         )
       }
     } finally {
@@ -249,7 +251,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       }
     } catch (error) {
       if (!cancelConfirmed) activeTurn.resolveCancelSettled()
-      const failure = new RuntimeInterruptFailedError(error)
+      const failure = this.interruptFailure ?? new RuntimeInterruptFailedError(error)
       this.interruptFailure = failure
       try {
         await this.cleanup()
@@ -318,6 +320,24 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private cleanup(): Promise<void> {
     if (!this.cleanupPromise) this.cleanupPromise = this.performCleanup()
     return this.cleanupPromise
+  }
+
+  private async failForPermissionRequest(
+    permissionFailure: Error,
+    interruptRequested: boolean,
+  ): Promise<void> {
+    this.runtimeFailure = permissionFailure
+    if (interruptRequested) {
+      this.interruptFailure ??= new RuntimeInterruptFailedError(permissionFailure)
+    }
+    try {
+      await this.cleanup()
+    } catch (cleanupError) {
+      this.runtimeFailure = new AggregateError(
+        [permissionFailure, cleanupError],
+        'DeepSeek Harness permission failure cleanup failed',
+      )
+    }
   }
 
   private async performCleanup(): Promise<void> {

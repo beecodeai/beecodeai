@@ -124,16 +124,22 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       }),
     })
     const outputs: RuntimeOutput[] = []
-    const consumer = (async () => {
+    const consumerFailure = (async () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
-    })()
+    })().catch((error) => error)
 
     await fixture.session.prompt({ text: 'write file' })
-    await vi.waitFor(() =>
-      expect(JSON.stringify(outputs)).toContain('unexpected permission request'),
+    await expect(consumerFailure).resolves.toMatchObject({
+      message: 'unexpected permission request',
+    })
+    expect(JSON.stringify(outputs)).toContain('unexpected permission request')
+    expect(outputs.flatMap((output) => output.normalized)).not.toContainEqual(
+      expect.objectContaining({ terminal_reason: 'aborted_streaming' }),
     )
-    await fixture.session.close()
-    await consumer
+    await expect(fixture.session.prompt({ text: 'must be rejected' })).resolves.toEqual({
+      disposition: 'dropped',
+      reason: 'session-dead',
+    })
   })
 
   it('waits for prompt cancellation and permits a later turn', async () => {
@@ -200,6 +206,44 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     expect(outputs.flatMap((output) => output.normalized)).toEqual([
       expect.objectContaining({ status: 'process_died' }),
     ])
+  })
+
+  it('fails closed when a permission request races with a confirmed cancellation', async () => {
+    let resolvePrompt!: (value: { stopReason: string }) => void
+    const fixture = makeSession({
+      prompt: vi.fn(
+        () =>
+          new Promise<{ stopReason: string }>((resolve) => {
+            resolvePrompt = resolve
+          }),
+      ),
+      cancel: vi.fn(async () => {
+        fixture.setPermissionFailure(new Error('unexpected permission request'))
+        resolvePrompt({ stopReason: 'cancelled' })
+      }),
+    })
+    const outputs: RuntimeOutput[] = []
+    const consumerFailure = (async () => {
+      for await (const output of fixture.session.messages()) outputs.push(output)
+    })().catch((error) => error)
+
+    await fixture.session.prompt({ text: 'long task' })
+    await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledOnce())
+    await expect(fixture.session.interrupt()).rejects.toBeInstanceOf(RuntimeInterruptFailedError)
+    await expect(consumerFailure).resolves.toBeInstanceOf(Error)
+
+    const normalized = outputs.flatMap((output) => output.normalized)
+    expect(JSON.stringify(normalized)).toContain('unexpected permission request')
+    expect(normalized).not.toContainEqual(
+      expect.objectContaining({ terminal_reason: 'aborted_streaming' }),
+    )
+    expect(normalized).not.toContainEqual(
+      expect.objectContaining({ subtype: 'success', result: 'Turn interrupted' }),
+    )
+    await expect(fixture.session.prompt({ text: 'must be rejected' })).resolves.toEqual({
+      disposition: 'dropped',
+      reason: 'session-dead',
+    })
   })
 
   it('fails closed when session/cancel rejects without fabricating interrupted output', async () => {
@@ -323,6 +367,56 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     await worker.fail(failure)
 
     const persisted = writer.append.mock.calls.flatMap(([raw, normalized]) => [raw, ...normalized])
+    expect(JSON.stringify(persisted)).not.toContain('aborted_streaming')
+    expect(JSON.stringify(persisted)).not.toContain('Turn interrupted')
+    expect(
+      persisted.filter(
+        (entry) =>
+          entry.contentType === 'control_fact' &&
+          JSON.parse(entry.content).type === 'session-terminal',
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        content: expect.stringContaining('RUNTIME_WORKER_INTERRUPT_FAILED'),
+      }),
+    ])
+  })
+
+  it('persists permission failure instead of interrupted when permission races with cancel', async () => {
+    let resolvePrompt!: (value: { stopReason: string }) => void
+    const fixture = makeSession({
+      prompt: vi.fn(
+        () =>
+          new Promise<{ stopReason: string }>((resolve) => {
+            resolvePrompt = resolve
+          }),
+      ),
+      cancel: vi.fn(async () => {
+        fixture.setPermissionFailure(new Error('unexpected permission request'))
+        resolvePrompt({ stopReason: 'cancelled' })
+      }),
+    })
+    let committedThrough = 0
+    const writer = {
+      append: vi.fn(() => ({ committedThrough: ++committedThrough })),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: fixture.session,
+      runtimeType: 'deepseekharness',
+      writer,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+    worker.startOutputConsumer().catch(() => undefined)
+
+    await worker.input({ text: 'long task' })
+    await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledOnce())
+    const failure = await worker.interrupt().catch((error) => error)
+    expect(failure).toBeInstanceOf(RuntimeInterruptFailedError)
+    await worker.fail(failure)
+
+    const persisted = writer.append.mock.calls.flatMap(([raw, normalized]) => [raw, ...normalized])
+    expect(JSON.stringify(persisted)).toContain('unexpected permission request')
     expect(JSON.stringify(persisted)).not.toContain('aborted_streaming')
     expect(JSON.stringify(persisted)).not.toContain('Turn interrupted')
     expect(
