@@ -3,7 +3,10 @@ import { spawn } from 'node:child_process'
 import { win32 } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
-import { terminateDeepSeekHarnessProcess, withDeepSeekHarnessTimeout } from './process-cleanup'
+import {
+  terminateDeepSeekHarnessProcess,
+  withDeepSeekHarnessInitializeTimeout,
+} from './process-cleanup'
 
 export type DeepSeekHarnessSessionUpdate = Record<string, unknown>
 export type DeepSeekHarnessSessionUpdateHandler = (update: DeepSeekHarnessSessionUpdate) => void
@@ -113,12 +116,11 @@ export async function createDeepSeekHarnessConnection(options: {
       }),
       stream,
     )
-    const initialized = await withDeepSeekHarnessTimeout(
+    const initialized = await withDeepSeekHarnessInitializeTimeout(
       Promise.race([
         conn.initialize({ protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} }),
         spawnFailure,
       ]),
-      'initialize',
     )
     const capabilities = initialized.agentCapabilities?.sessionCapabilities
     if (!capabilities?.resume || !capabilities.close) {

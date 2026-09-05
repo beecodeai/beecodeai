@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 
 export const DEEPSEEK_HARNESS_ACP_REQUEST_TIMEOUT_MS = 2_000
+export const DEEPSEEK_HARNESS_ACP_INITIALIZE_TIMEOUT_MS = 10_000
 export const DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS = 4_000
 export const DEEPSEEK_HARNESS_PROCESS_SIGNAL_GRACE_MS = 2_000
 
@@ -30,6 +31,14 @@ export async function withDeepSeekHarnessTimeout<T>(
   } finally {
     if (timer) clearTimeout(timer)
   }
+}
+
+export function withDeepSeekHarnessInitializeTimeout<T>(promise: Promise<T>): Promise<T> {
+  return withDeepSeekHarnessTimeout(
+    promise,
+    'initialize',
+    DEEPSEEK_HARNESS_ACP_INITIALIZE_TIMEOUT_MS,
+  )
 }
 
 export async function terminateDeepSeekHarnessProcess(
