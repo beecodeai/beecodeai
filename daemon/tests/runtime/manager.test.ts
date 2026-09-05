@@ -176,6 +176,23 @@ describe('RuntimeManager', () => {
     )
   })
 
+  it('exposes a managed Runtime compatibility error as its unavailable reason', async () => {
+    const mgr = new RuntimeManager()
+    mgr.registerManaged('deepseekharness', async () => {
+      throw new Error('DeepSeek Harness requires Node.js ^22.19 or >=24')
+    })
+
+    await expect(mgr.listRuntimeInfos()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'deepseekharness',
+          availability: 'unavailable',
+          unavailableReason: 'DeepSeek Harness requires Node.js ^22.19 or >=24',
+        }),
+      ]),
+    )
+  })
+
   it('distinguishes registration failure from an adapter excluded at build time', async () => {
     const mgr = new RuntimeManager()
 

@@ -1,5 +1,5 @@
-import { isDeepSeekHarnessNodeVersionSupported } from '../../services/tool-installer'
 import { type ExternalProduct, resolveExternalProduct } from '../external-product'
+import { isDeepSeekHarnessNodeVersionSupported } from './compatibility'
 
 const MINIMUM_DSH_VERSION = '0.1.2-rc.1'
 

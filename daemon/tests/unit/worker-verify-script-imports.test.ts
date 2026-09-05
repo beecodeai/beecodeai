@@ -217,6 +217,30 @@ describe('Runtime Worker verification scripts', () => {
     )
   })
 
+  it('provides DeepSeek Harness verification for all three Model APIs', () => {
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const runtime = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker.ts`, 'utf8')
+
+    expect(pkg.scripts['verify:deepseekharness-worker-runtime']).toContain(
+      'RUNTIME_WORKER_VERIFY_MODEL_API=openai.chat',
+    )
+    expect(pkg.scripts['verify:deepseekharness-anthropic']).toContain(
+      'RUNTIME_WORKER_VERIFY_MODEL_API=anthropic.messages',
+    )
+    expect(pkg.scripts['verify:deepseekharness-chat']).toContain(
+      'RUNTIME_WORKER_VERIFY_MODEL_API=openai.chat',
+    )
+    expect(pkg.scripts['verify:deepseekharness-responses']).toContain(
+      'RUNTIME_WORKER_VERIFY_MODEL_API=openai.responses',
+    )
+    expect(runtime).toContain('modelApi,')
+    const dedicated = readFileSync(`${daemonRoot}/scripts/verify-deepseekharness.ts`, 'utf8')
+    expect(dedicated).toContain('resumeSession')
+    expect(dedicated).toContain('{{EXAMPLE}}')
+  })
+
   it('keeps Claude multi-turn steering and context usage in the real runtime verifier', () => {
     const source = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker.ts`, 'utf8')
 

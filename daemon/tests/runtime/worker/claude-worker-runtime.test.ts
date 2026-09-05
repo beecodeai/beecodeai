@@ -32,6 +32,13 @@ vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   taskSessionsDir: () => '/sessions/task-a',
   taskSessionWrappersDir: () => '/sessions/task-a/wrappers',
 }))
+vi.mock('../../../src/runtime/deepseekharness/config.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/runtime/deepseekharness/config.js')>()),
+  materializeDeepSeekHarnessLaunch: vi.fn(async () => ({
+    directory: '/sessions/task-a/deepseekharness-worker',
+    patchPath: '/sessions/task-a/deepseekharness-worker/launch.yml',
+  })),
+}))
 vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
   runtimeWorkerRegistry: { register: mocks.register, unregister: mocks.unregister },
 }))
@@ -155,6 +162,7 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
         },
         runtimeSessionId: undefined,
         runtimeType,
+        ...(runtimeType === 'deepseekharness' ? { modelApi: 'openai.chat' as const } : {}),
       })
 
       expect((mocks.supervisorOptions as { startConfig: unknown }).startConfig).toEqual(

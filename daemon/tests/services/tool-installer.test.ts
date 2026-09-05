@@ -16,6 +16,7 @@ function createDependencies(
       if (command.includes('ccusage')) versions.set('ccusage', '20.0.0')
       if (command.includes('claude.ai')) versions.set('claude', '2.1.0')
       if (command.includes('code.kimi.com')) versions.set('kimi', '0.39.1')
+      if (command.includes('@deepseek-ai/dsh')) versions.set('dsh', '0.1.2-rc.1')
       if (command.includes('nvm install 24')) {
         versions.set('node', 'v24.0.0')
         versions.set('npm', '11.0.0')
@@ -30,7 +31,7 @@ function createDependencies(
 
 async function waitForInstall(
   installer: ToolInstaller,
-  toolId: 'claude' | 'codebuddy' | 'kimicode',
+  toolId: 'claude' | 'codebuddy' | 'kimicode' | 'deepseekharness',
 ): Promise<void> {
   await vi.waitFor(() => expect(installer.getState(toolId).installing).toBe(false))
 }
@@ -172,5 +173,41 @@ describe('ToolInstaller', () => {
       expect.any(Object),
       'kimicode install',
     )
+  })
+
+  it('installs DeepSeek Harness through npm and verifies dsh', async () => {
+    const dependencies = createDependencies()
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('deepseekharness')
+    await waitForInstall(installer, 'deepseekharness')
+
+    expect(installer.getState('deepseekharness')).toEqual({ installing: false })
+    expect(dependencies.run).toHaveBeenCalledWith(
+      'npm install -g @deepseek-ai/dsh@latest',
+      expect.any(Object),
+      'deepseekharness install',
+    )
+    expect(dependencies.resolveVersion).toHaveBeenCalledWith('dsh', { PATH: '/usr/bin' })
+  })
+
+  it('does not replace an existing unsupported Node for DeepSeek Harness', async () => {
+    const dependencies = createDependencies({
+      resolveVersion: vi.fn(async (command) => {
+        if (command === 'node') return 'v22.18.0'
+        if (command === 'npm') return '10.0.0'
+        return undefined
+      }),
+    })
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('deepseekharness')
+    await waitForInstall(installer, 'deepseekharness')
+
+    expect(dependencies.run).not.toHaveBeenCalled()
+    expect(installer.getState('deepseekharness')).toEqual({
+      installing: false,
+      error: 'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，当前版本为 v22.18.0，请先升级 Node.js',
+    })
   })
 })

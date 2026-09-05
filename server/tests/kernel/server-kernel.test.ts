@@ -233,6 +233,7 @@ it('keeps the Drizzle schema enum sourced from the canonical runtime types', asy
     'mimocode',
     'qwencode',
     'kimicode',
+    'deepseekharness',
     'pi',
   ])
 })

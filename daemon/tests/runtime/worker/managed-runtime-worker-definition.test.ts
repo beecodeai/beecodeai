@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { existsSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
 import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
 import {
   type ManagedRuntimeWorkerDefinition,
@@ -28,6 +29,7 @@ const definitionContext = {
   wrappersDir: '/wrappers',
   workerInstanceId: 'worker-1',
   codexCatalogDir: '/runtime-private/codex',
+  resolvedEnv: { HOME: '/home/user', PATH: '/usr/bin' },
 }
 
 describe('ManagedRuntimeWorkerDefinition registry', () => {
@@ -53,5 +55,34 @@ describe('ManagedRuntimeWorkerDefinition registry', () => {
     )
 
     expect(config).not.toHaveProperty('opencodeConfigDir')
+  })
+
+  it('materializes and cleans DeepSeek Harness Worker-private launch files', async () => {
+    vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-definition-${process.pid}-${Date.now()}`)
+    const definition = managedRuntimeWorkerDefinitions.deepseekharness
+    const config = await definition.buildStartConfig(
+      {
+        ...buildOptions,
+        runtimeType: 'deepseekharness',
+        modelApi: 'openai.chat',
+        providerEnv: {
+          OPENAI_API_KEY: 'secret-canary',
+          OPENAI_BASE_URL: 'https://provider.example/v1',
+          OPENAI_MODEL: 'model-a[128k]',
+        },
+      },
+      '/stores/session.sqlite',
+      definitionContext,
+    )
+
+    expect(config).toMatchObject({
+      runtimeType: 'deepseekharness',
+      modelApi: 'openai.chat',
+      deepseekHarnessDir: expect.any(String),
+      deepseekHarnessPatch: expect.any(String),
+    })
+    expect(existsSync(config.deepseekHarnessPatch!)).toBe(true)
+    await definition.cleanPrivateFiles?.(config)
+    expect(existsSync(config.deepseekHarnessDir!)).toBe(false)
   })
 })

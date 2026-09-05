@@ -14,6 +14,27 @@ export interface DeepSeekHarnessConnection {
   takePermissionFailure(): Error | undefined
 }
 
+export function buildDeepSeekHarnessSpawnOptions(options: {
+  env: Readonly<Record<string, string>>
+  workdir: string
+  patchPath: string
+  apiKey: string
+}): {
+  args: string[]
+  cwd: string
+  env: Record<string, string>
+} {
+  return {
+    args: ['--profile', 'acp', '--patch', options.patchPath],
+    cwd: options.workdir,
+    env: {
+      ...options.env,
+      DSH_BEECODEAI_API_KEY: options.apiKey,
+      DSH_TELEMETRY_DISABLED: '1',
+    },
+  }
+}
+
 export async function createDeepSeekHarnessConnection(options: {
   env: Readonly<Record<string, string>>
   workdir: string
@@ -21,14 +42,11 @@ export async function createDeepSeekHarnessConnection(options: {
   patchPath: string
   apiKey: string
 }): Promise<DeepSeekHarnessConnection> {
-  const proc = spawn(options.executable, ['--profile', 'acp', '--patch', options.patchPath], {
+  const spawnOptions = buildDeepSeekHarnessSpawnOptions(options)
+  const proc = spawn(options.executable, spawnOptions.args, {
     stdio: ['pipe', 'pipe', 'inherit'],
-    env: {
-      ...options.env,
-      DSH_BEECODEAI_API_KEY: options.apiKey,
-      DSH_TELEMETRY_DISABLED: '1',
-    },
-    cwd: options.workdir,
+    env: spawnOptions.env,
+    cwd: spawnOptions.cwd,
   })
   const spawnErrors: Error[] = []
   let rejectSpawnFailure!: (error: Error) => void

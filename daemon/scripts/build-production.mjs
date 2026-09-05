@@ -85,6 +85,7 @@ const requiredInputs = [
   'src/runtime/mimo/worker-adapter.ts',
   'src/runtime/qwencode/worker-adapter.ts',
   'src/runtime/kimicode/worker-adapter.ts',
+  'src/runtime/deepseekharness/worker-adapter.ts',
   'src/runtime/pi/worker-adapter.ts',
   'node_modules/@anthropic-ai/claude-agent-sdk/',
   'node_modules/codex-app-server-client/',

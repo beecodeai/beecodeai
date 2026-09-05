@@ -134,6 +134,13 @@
       "when": 1788543200000,
       "tag": "0018_human_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1788580200000,
+      "tag": "0019_deepseek-harness-runtime",
+      "breakpoints": true
     }
   ]
 }

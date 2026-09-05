@@ -1,4 +1,5 @@
 import { RpcError } from '../rpc'
+import { isDeepSeekHarnessNodeVersionSupported } from '../runtime/deepseekharness/compatibility'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import {
@@ -226,14 +227,6 @@ export class UnsupportedDeepSeekHarnessNodeError extends Error {
     )
     this.name = 'UnsupportedDeepSeekHarnessNodeError'
   }
-}
-
-export function isDeepSeekHarnessNodeVersionSupported(value: string): boolean {
-  const match = /(?:^|\s)v?(\d+)\.(\d+)\.(\d+)/u.exec(value)
-  if (!match) return false
-  const major = Number(match[1])
-  const minor = Number(match[2])
-  return major >= 24 || (major === 22 && minor >= 19)
 }
 
 function createDefaultToolInstaller(): ToolInstaller {

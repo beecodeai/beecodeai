@@ -203,6 +203,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     } finally {
       this.proc.off('exit', onProcessEnd)
       this.proc.off('error', onProcessEnd)
+      this.conn.signal.removeEventListener('abort', onProcessEnd)
       if (!this.closeRequested) await this.cleanup()
     }
   }
