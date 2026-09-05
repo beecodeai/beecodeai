@@ -67,6 +67,7 @@ export interface OpenManagedRuntimeOptions {
     workdir: string
     context: AgentContext
     providerEnv: Record<string, string>
+    modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
     modelProviderId?: number
     reasoningEffort?: string
     runtimeSessionId: string | undefined
@@ -141,6 +142,7 @@ export async function openManagedRuntime(
       workdir: options.workdir,
       context: toAgentContext(options.materialization),
       providerEnv: modelConfig.providerEnv,
+      modelApi: modelConfig.modelApi,
       modelProviderId: modelConfig.modelProviderId,
       reasoningEffort: modelConfig.reasoningEffort,
       runtimeSessionId: options.runtimeSessionId ?? undefined,

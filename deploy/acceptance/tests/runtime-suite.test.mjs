@@ -218,3 +218,113 @@ test('writes a generic setup error as failed', async () => {
     await rm(reportRoot, { recursive: true, force: true })
   }
 })
+
+test('prepares a DeepSeek Harness Agent with the selected Model API', async () => {
+  const reportRoot = await mkdtemp(join(tmpdir(), 'runtime-suite-deepseekharness-'))
+  const agentCreates = []
+  const installs = []
+  let runtimeReads = 0
+  try {
+    const result = await runtimeSuite.runRuntimeSuite({
+      client: {
+        runtimeInfo: async () => {
+          runtimeReads += 1
+          return {
+            items: [
+              runtimeReads === 1
+                ? {
+                    type: 'deepseekharness',
+                    registered: true,
+                    availability: 'unavailable',
+                    installable: true,
+                    installing: false,
+                  }
+                : { type: 'deepseekharness', registered: true, availability: 'available' },
+            ],
+          }
+        },
+        installRuntime: async (computerId, runtimeType) => {
+          installs.push({ computerId, runtimeType })
+          return { installing: true }
+        },
+        createProvider: async () => ({ id: 41 }),
+        createAgent: async (body) => {
+          agentCreates.push(body)
+          return { id: 42 }
+        },
+        createRepo: async () => {
+          throw new Error('stop after Agent preparation')
+        },
+      },
+      computerId: 7,
+      fixtureRepoRoot: '/fixture',
+      runtimeType: 'deepseekharness',
+      providerConfig: {
+        apiKey: 'secret',
+        anthropicUrl: 'https://anthropic.invalid',
+        modelId: 'anthropic-model',
+        modelApi: 'anthropic.messages',
+        env: { ANTHROPIC_AUTH_TOKEN: 'secret' },
+      },
+      profile: 'quick',
+      verifierRevision: 'abc123',
+      target: { mode: 'local-source', targetId: 'test' },
+      reportRoot,
+    })
+
+    assert.equal(result.report.setup.status, 'failed')
+    assert.deepEqual(installs, [{ computerId: 7, runtimeType: 'deepseekharness' }])
+    assert.equal(agentCreates.length, 1)
+    const [{ name, ...agentConfig }] = agentCreates
+    assert.equal(typeof name, 'string')
+    assert.deepEqual(agentConfig, {
+      computerId: 7,
+      runtimeType: 'deepseekharness',
+      providerId: 41,
+      modelId: 'anthropic-model',
+      modelApi: 'anthropic.messages',
+    })
+  } finally {
+    await rm(reportRoot, { recursive: true, force: true })
+  }
+})
+
+test('does not install a Runtime whose adapter is not registered', async () => {
+  const reportRoot = await mkdtemp(join(tmpdir(), 'runtime-suite-unregistered-'))
+  const installs = []
+  try {
+    const result = await runtimeSuite.runRuntimeSuite({
+      client: {
+        runtimeInfo: async () => ({
+          items: [
+            {
+              type: 'deepseekharness',
+              registered: false,
+              availability: 'unavailable',
+              installable: true,
+              unavailableReason: 'Runtime adapter failed to register',
+            },
+          ],
+        }),
+        installRuntime: async (computerId, runtimeType) => {
+          installs.push({ computerId, runtimeType })
+        },
+      },
+      computerId: 7,
+      fixtureRepoRoot: '/fixture',
+      runtimeType: 'deepseekharness',
+      providerConfig: { env: {} },
+      profile: 'quick',
+      verifierRevision: 'abc123',
+      target: { mode: 'local-source', targetId: 'test' },
+      reportRoot,
+    })
+
+    assert.equal(result.report.status, 'unavailable')
+    assert.equal(result.report.setup.status, 'unavailable')
+    assert.match(result.report.setup.error, /Runtime adapter failed to register/)
+    assert.deepEqual(installs, [])
+  } finally {
+    await rm(reportRoot, { recursive: true, force: true })
+  }
+})

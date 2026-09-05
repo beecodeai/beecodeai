@@ -10,6 +10,7 @@ import { encodeSessionContext } from '../../../src/session-context'
 const {
   mockPi,
   mockKimi,
+  mockDeepSeekHarness,
   mockOpenCode,
   mockMimo,
   mockGoose,
@@ -22,6 +23,7 @@ const {
 } = vi.hoisted(() => ({
   mockPi: vi.fn(),
   mockKimi: vi.fn(),
+  mockDeepSeekHarness: vi.fn(),
   mockOpenCode: vi.fn(),
   mockMimo: vi.fn(),
   mockGoose: vi.fn(),
@@ -46,6 +48,9 @@ vi.mock('../../../src/runtime/pi/worker-adapter.js', () => ({
 }))
 vi.mock('../../../src/runtime/kimicode/worker-adapter.js', () => ({
   createKimiWorkerSession: (...args: unknown[]) => mockKimi(...args),
+}))
+vi.mock('../../../src/runtime/deepseekharness/worker-adapter.js', () => ({
+  createDeepSeekHarnessWorkerSession: (...args: unknown[]) => mockDeepSeekHarness(...args),
 }))
 vi.mock('../../../src/runtime/opencode/worker-adapter.js', () => ({
   createOpenCodeWorkerSession: (...args: unknown[]) => mockOpenCode(...args),
@@ -272,6 +277,25 @@ describe('loadWorkerSession', () => {
     expect(mockOpenCode).not.toHaveBeenCalled()
   })
 
+  it('routes DeepSeek Harness exclusively to its Worker adapter', async () => {
+    const deepSeekConfig = {
+      ...config,
+      runtimeType: 'deepseekharness',
+      modelApi: 'openai.chat',
+      deepseekHarnessDir: '/private/dsh',
+      deepseekHarnessPatch: '/private/dsh/launch.yml',
+    } as WorkerStartConfig
+    const session = { runtimeSessionId: 'dsh-session-id' }
+    mockDeepSeekHarness.mockResolvedValue(session)
+
+    await expect(
+      loadWorkerSession(deepSeekConfig, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).resolves.toEqual({ runtime: session, warnings: [] })
+    expect(mockDeepSeekHarness).toHaveBeenCalledWith(expectedResolved(deepSeekConfig))
+    expect(mockGoose).not.toHaveBeenCalled()
+    expect(mockOpenCode).not.toHaveBeenCalled()
+  })
+
   it('preserves the finalized login environment before loading Kimi', async () => {
     const kimiConfig = {
       ...config,
@@ -334,5 +358,6 @@ describe('loadWorkerSession', () => {
     expect(mockCodeBuddy).not.toHaveBeenCalled()
     expect(mockClaude).not.toHaveBeenCalled()
     expect(mockCodex).not.toHaveBeenCalled()
+    expect(mockDeepSeekHarness).not.toHaveBeenCalled()
   })
 })

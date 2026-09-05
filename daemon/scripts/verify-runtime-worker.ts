@@ -39,7 +39,18 @@ assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
 const opencodeGitRemote = process.env.RUNTIME_WORKER_VERIFY_OPENCODE_GIT_REMOTE?.trim()
 assertManagedRuntimeType(runtimeType)
-if (runtimeType === 'codex') {
+const modelApi =
+  runtimeType === 'deepseekharness'
+    ? (process.env.RUNTIME_WORKER_VERIFY_MODEL_API ?? 'openai.chat')
+    : undefined
+assert(
+  modelApi === undefined ||
+    modelApi === 'anthropic.messages' ||
+    modelApi === 'openai.chat' ||
+    modelApi === 'openai.responses',
+  'RUNTIME_WORKER_VERIFY_MODEL_API must be a supported Model API',
+)
+if (runtimeType === 'codex' || modelApi === 'openai.responses') {
   if (process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY && !process.env.OPENAI_API_KEY) {
     assert(
       process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL,
@@ -53,7 +64,11 @@ if (runtimeType === 'codex') {
     process.env.OPENAI_BASE_URL = process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL
     process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL
   }
-} else if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
+} else if (
+  modelApi !== 'anthropic.messages' &&
+  process.env.ACCEPTANCE_OPENAI_API_KEY &&
+  !process.env.OPENAI_API_KEY
+) {
   assert(process.env.ACCEPTANCE_OPENAI_BASE_URL, 'ACCEPTANCE_OPENAI_BASE_URL is required')
   assert(process.env.ACCEPTANCE_OPENAI_MODEL, 'ACCEPTANCE_OPENAI_MODEL is required')
   process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
@@ -91,8 +106,11 @@ const providerEnv = Object.fromEntries(
       (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
   ),
 ) as Record<string, string>
-const openAiRuntimes = new Set(['codex', 'opencode', 'codebuddy', 'mimocode', 'kimicode', 'pi'])
-if (openAiRuntimes.has(runtimeType)) {
+const usesOpenAi =
+  new Set(['codex', 'opencode', 'codebuddy', 'mimocode', 'kimicode', 'pi']).has(runtimeType) ||
+  modelApi === 'openai.chat' ||
+  modelApi === 'openai.responses'
+if (usesOpenAi) {
   for (const key of Object.keys(providerEnv)) {
     if (key.startsWith('ANTHROPIC_')) delete providerEnv[key]
   }
@@ -255,6 +273,7 @@ try {
     workdir,
     context: undefined,
     providerEnv,
+    modelApi,
     modelProviderId:
       runtimeType === 'codex'
         ? 700_001

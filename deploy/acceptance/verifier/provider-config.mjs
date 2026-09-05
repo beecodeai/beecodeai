@@ -160,6 +160,7 @@ export async function generateRuntimeProviderConfigs({ envFile, outputDir }) {
     const config = {
       label: `acceptance-${runtimeType}`,
       model: provider.env[definition.modelKey],
+      ...(runtimeType === 'deepseekharness' ? { modelApi: provider.modelApi } : {}),
       ...(runtimesRequiringModelProviderId.has(runtimeType)
         ? { modelProviderId: acceptanceModelProviderId }
         : {}),

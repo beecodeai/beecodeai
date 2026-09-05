@@ -49,6 +49,7 @@ assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
 assertManagedRuntimeType(runtimeType)
+const modelApi = runtimeType === 'deepseekharness' ? ('openai.chat' as const) : undefined
 
 // 从 .env.acceptance 加载（如果还没加载）
 const envAcceptancePath = join(DAEMON_ROOT, '.env.acceptance')
@@ -468,6 +469,7 @@ async function scenarioStartSigkill(): Promise<void> {
       workdir,
       context: undefined,
       providerEnv,
+      modelApi,
       modelProviderId: runtimeType === 'codex' ? 700_001 : undefined,
       runtimeSessionId: undefined,
       onScopeCleanup: (id) => guard.unregisterScope(id),

@@ -43,6 +43,7 @@ const MODEL_APIS = {
   mimocode: ['anthropic.messages', 'openai.chat'],
   qwencode: ['anthropic.messages', 'openai.chat'],
   kimicode: ['anthropic.messages', 'openai.chat'],
+  deepseekharness: ['anthropic.messages', 'openai.chat', 'openai.responses'],
   pi: ['anthropic.messages', 'openai.chat'],
 } as const
 
@@ -55,6 +56,7 @@ const REASONING_EFFORTS = {
   mimocode: [null],
   qwencode: [null],
   kimicode: [null],
+  deepseekharness: [null],
   pi: [null],
 } as const
 

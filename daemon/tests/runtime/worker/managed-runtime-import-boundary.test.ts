@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 const forbiddenModules = [
   '../../../src/runtime/pi/worker-adapter.js',
   '../../../src/runtime/kimicode/worker-adapter.js',
+  '../../../src/runtime/deepseekharness/worker-adapter.js',
   '../../../src/runtime/opencode/worker-adapter.js',
   '../../../src/runtime/mimo/worker-adapter.js',
   '../../../src/runtime/goose/worker-adapter.js',

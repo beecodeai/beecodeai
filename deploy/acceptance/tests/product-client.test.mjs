@@ -191,6 +191,7 @@ test('exposes the canonical product operations used by the Runtime suite', async
   await client.computerStatus(2)
   await client.computer(2)
   await client.runtimeInfo(2)
+  await client.installRuntime(2, 'deepseekharness')
 
   assert.deepEqual(
     calls.map(([url, body]) => [url.split('/api/')[1], body]),
@@ -218,6 +219,7 @@ test('exposes the canonical product operations used by the Runtime suite', async
       ['computer/status', { computerId: 2 }],
       ['computer/get', { id: 2 }],
       ['computer/runtimeInfo', { computerId: 2 }],
+      ['computer/runtimeInstall', { computerId: 2, runtimeType: 'deepseekharness' }],
     ],
   )
 })

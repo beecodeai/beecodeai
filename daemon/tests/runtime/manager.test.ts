@@ -87,6 +87,7 @@ describe('RuntimeManager', () => {
       'mimocode',
       'qwencode',
       'kimicode',
+      'deepseekharness',
       'pi',
     ])
   })
@@ -170,6 +171,23 @@ describe('RuntimeManager', () => {
           execution: 'externalProduct',
           availability: 'unavailable',
           unavailableReason: 'claude is not installed or could not be started',
+        }),
+      ]),
+    )
+  })
+
+  it('exposes a managed Runtime compatibility error as its unavailable reason', async () => {
+    const mgr = new RuntimeManager()
+    mgr.registerManaged('deepseekharness', async () => {
+      throw new Error('DeepSeek Harness requires Node.js ^22.19 or >=24')
+    })
+
+    await expect(mgr.listRuntimeInfos()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'deepseekharness',
+          availability: 'unavailable',
+          unavailableReason: 'DeepSeek Harness requires Node.js ^22.19 or >=24',
         }),
       ]),
     )

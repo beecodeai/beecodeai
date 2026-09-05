@@ -1,6 +1,7 @@
 import { getClaudeVersion } from './claude/version'
 import { getCodeBuddyVersion } from './codebuddy/version'
 import { getCodexVersion } from './codex/version'
+import { getDeepSeekHarnessVersion } from './deepseekharness/version'
 import { getGooseVersion } from './goose/config'
 import { getKimiVersion } from './kimicode/version'
 import {
@@ -25,6 +26,7 @@ const MANAGED_RUNTIME_VERSION_LOADERS = {
   mimocode: getMimoVersion,
   qwencode: getQwenVersion,
   kimicode: getKimiVersion,
+  deepseekharness: getDeepSeekHarnessVersion,
   pi: getPiVersion,
 } satisfies Record<ManagedRuntimeType, VersionLoader>
 

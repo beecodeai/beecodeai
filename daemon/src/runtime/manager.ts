@@ -130,21 +130,25 @@ export class RuntimeManager {
       ),
       ...this.managedRuntimes.entries(),
     ]
-    const versions = new Map(
+    const versions = new Map<string, { version?: string; unavailableReason?: string }>(
       await Promise.all(
         versionLoaders.map(async ([type, getVersion]) => {
-          if (!getVersion) return [type, undefined] as const
+          if (!getVersion) return [type, {}] as const
           try {
-            return [type, await getVersion()] as const
-          } catch {
-            return [type, undefined] as const
+            return [type, { version: await getVersion() }] as const
+          } catch (error) {
+            return [
+              type,
+              { unavailableReason: error instanceof Error ? error.message : String(error) },
+            ] as const
           }
         }),
       ),
     )
     return Object.entries(MANAGED_RUNTIME_MANIFEST).map(([type, info]) => {
       const isRegistered = registered.has(type)
-      const version = versions.get(type)
+      const versionResult = versions.get(type)
+      const version = versionResult?.version
       const available = info.included && isRegistered && version !== undefined
       return {
         type,
@@ -161,9 +165,11 @@ export class RuntimeManager {
             ? 'Runtime adapter is not included in this build'
             : !isRegistered
               ? 'Runtime adapter failed to register'
-              : info.execution === 'externalProduct'
-                ? `${info.command} is not installed or could not be started`
-                : 'Runtime is unavailable',
+              : versionResult?.unavailableReason
+                ? versionResult.unavailableReason
+                : info.execution === 'externalProduct'
+                  ? `${info.command} is not installed or could not be started`
+                  : 'Runtime is unavailable',
         version,
       }
     })

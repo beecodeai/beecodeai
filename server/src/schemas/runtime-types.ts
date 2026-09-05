@@ -7,6 +7,7 @@ export const MANAGED_RUNTIME_TYPES = [
   'mimocode',
   'qwencode',
   'kimicode',
+  'deepseekharness',
   'pi',
 ] as const
 export type ManagedRuntimeType = (typeof MANAGED_RUNTIME_TYPES)[number]

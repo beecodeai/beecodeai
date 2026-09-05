@@ -39,6 +39,10 @@ fn child_exit_result(code: u32) -> Result<(), String> {
     }
 }
 
+fn should_restart_daemon_host(worker_host: bool, exit_code: u32, quit_requested: bool) -> bool {
+    !worker_host && exit_code != 0 && !quit_requested
+}
+
 fn parse_host_mode(args: &[&str]) -> HostMode {
     match args.get(1).copied() {
         Some("--daemon-host") => HostMode::Daemon,
@@ -95,6 +99,14 @@ fn hidden_command(program: &OsStr) -> Command {
     }
 }
 
+fn hosted_beecodeai_env(current: Option<&str>) -> &'static str {
+    if current == Some("acceptance") {
+        "acceptance"
+    } else {
+        "v6"
+    }
+}
+
 #[cfg(windows)]
 mod windows_host;
 #[cfg(not(windows))]
@@ -115,10 +127,14 @@ struct UiStatus {
 }
 
 fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
+    let beecodeai_env = env::var("BEECODEAI_ENV").ok();
     let output = hidden_command(adjacent_daemon().as_os_str())
         .args(arguments)
         .current_dir(app_root())
-        .env("BEECODEAI_ENV", "v6")
+        .env(
+            "BEECODEAI_ENV",
+            hosted_beecodeai_env(beecodeai_env.as_deref()),
+        )
         .output()
         .map_err(|error| error.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();

@@ -126,6 +126,10 @@ export class ProductClient {
     return this.rpc('computer/runtimeInfo', { computerId })
   }
 
+  installRuntime(computerId, runtimeType) {
+    return this.rpc('computer/runtimeInstall', { computerId, runtimeType })
+  }
+
   async readWorkfile(reference) {
     if (!/^mention:\/\/workfile\/\d+\/\d+\.[a-z0-9]+$/u.test(reference)) {
       throw new Error('Workfile reference is not canonical')

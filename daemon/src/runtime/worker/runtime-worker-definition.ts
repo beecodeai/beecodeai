@@ -4,6 +4,7 @@ import { getBeecodeaiDir } from '../../env-config'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import { taskSessionsDir } from '../../services/task-paths'
 import { resolveCodeBuddyIdentity } from '../codebuddy/context'
+import { materializeDeepSeekHarnessLaunch } from '../deepseekharness/config'
 import type { IRuntimeSession } from '../interface'
 import type { ManagedRuntimeType } from '../managed-runtime-manifest'
 import { resolvePiModel } from '../pi/config'
@@ -54,6 +55,7 @@ function baseConfig(
     workdir: options.workdir,
     messageStorePath,
     providerEnv: options.providerEnv,
+    ...(options.modelApi ? { modelApi: options.modelApi } : {}),
     ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
@@ -88,6 +90,10 @@ const loadKimi: WorkerAdapterLoader = async (config) => {
   const providerEnv = config.providerEnv
   if (!providerEnv) throw new Error('Kimi Worker start config is missing providerEnv')
   return createKimiWorkerSession({ ...config, providerEnv })
+}
+const loadDeepSeekHarness: WorkerAdapterLoader = async (config) => {
+  const { createDeepSeekHarnessWorkerSession } = await import('../deepseekharness/worker-adapter')
+  return createDeepSeekHarnessWorkerSession(config)
 }
 const loadMimo: WorkerAdapterLoader = async (config) => {
   const { createMimoWorkerSession } = await import('../mimo/worker-adapter')
@@ -136,6 +142,27 @@ function buildKimi(
   context: WorkerDefinitionContext,
 ) {
   return baseConfig('kimicode', options, path, context)
+}
+async function buildDeepSeekHarness(
+  options: CreateRuntimeWorkerSessionOptions,
+  path: string,
+  context: WorkerDefinitionContext,
+): Promise<WorkerStartConfig> {
+  const config = baseConfig('deepseekharness', options, path, context)
+  const launch = await materializeDeepSeekHarnessLaunch({
+    taskId: options.taskId,
+    sessionId: options.sessionId,
+    workerInstanceId: context.workerInstanceId,
+    workdir: options.workdir,
+    systemPrompt: config.systemPrompt ?? '',
+    providerEnv: options.providerEnv,
+    modelApi: options.modelApi,
+  })
+  return {
+    ...config,
+    deepseekHarnessDir: launch.directory,
+    deepseekHarnessPatch: launch.patchPath,
+  }
 }
 function buildGoose(
   options: CreateRuntimeWorkerSessionOptions,
@@ -242,6 +269,10 @@ export const managedRuntimeWorkerDefinitions = {
   kimicode: define('kimicode', buildKimi, loadKimi, {
     providerEnvLabel: 'Kimi',
     cleanPrivateFiles: noPrivateFileCleanup,
+  }),
+  deepseekharness: define('deepseekharness', buildDeepSeekHarness, loadDeepSeekHarness, {
+    providerEnvLabel: 'DeepSeek Harness',
+    cleanPrivateFiles: (config) => cleanDirectory(config, 'deepseekHarnessDir'),
   }),
   pi: define('pi', buildPi, loadPi, { cleanPrivateFiles: noPrivateFileCleanup }),
 } satisfies Record<ManagedRuntimeType, ManagedRuntimeWorkerDefinition>
