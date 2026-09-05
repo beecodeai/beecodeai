@@ -8,6 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -17,6 +18,7 @@ let api: Server
 let daemon: Server
 let base: string
 let daemonBase: string
+let humanToken: string
 const calls: Array<{ path: string; body: unknown; requestId?: string }> = []
 const INSTANCE_ID = '11111111-1111-4111-8111-111111111111'
 let daemonHandler: (
@@ -182,6 +184,7 @@ beforeEach(async () => {
 
   target = await openTestDatabase('transient_proxy')
   db = target.database
+  humanToken = await seedHumanSession(db, 'transient-proxy')
   await target.client.query(
     `INSERT INTO "computers" ("id","name","daemonEndpoint","instanceId","createdAt","updatedAt") VALUES (1,'C1',$1,$2,1,1),(2,'C2',NULL,NULL,1,1)`,
     [daemonBase, INSTANCE_ID],
@@ -234,7 +237,11 @@ async function snapshotDatabase() {
 async function rpc(method: string, params: unknown, requestId = 'request-1') {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-request-id': requestId },
+    headers: {
+      'content-type': 'application/json',
+      'x-request-id': requestId,
+      ...humanHeaders(humanToken),
+    },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }

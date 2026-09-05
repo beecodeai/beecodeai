@@ -8,6 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -16,6 +17,7 @@ let server: Server
 let base: string
 let target: OpenTestDatabase
 let deps: ServerDependencies
+let humanToken: string
 
 function rawAttachmentRef(value: unknown): string {
   const ref = String(value)
@@ -26,6 +28,7 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'central-api-'))
   target = await openTestDatabase('central_api')
   db = target.database
+  humanToken = await seedHumanSession(db, 'central-api')
   const router = createRouter()
   router.register('test/constraint', async (_ctx, params) => {
     const kind = (params as { kind?: string }).kind
@@ -72,10 +75,22 @@ afterEach(async () => {
 async function rpc(method: string, params: unknown = {}) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
+}
+function uploadAttachment(form: FormData) {
+  return fetch(`${base}/api/attachment/upload`, {
+    method: 'POST',
+    headers: humanHeaders(humanToken),
+    body: form,
+  })
+}
+function getAttachment(path: string) {
+  return fetch(`${base}/api/attachment/${path}`, {
+    headers: { 'x-beecodeai-session-context': 'test-agent-context' },
+  })
 }
 
 describe('central business HTTP API', () => {
@@ -1388,10 +1403,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     for (const source of sources) {
       const form = new FormData()
       form.set('file', new File([source.bytes], source.filename, { type: source.mediaType }))
-      const uploaded = await fetch(`${base}/api/attachment/upload`, {
-        method: 'POST',
-        body: form,
-      })
+      const uploaded = await uploadAttachment(form)
       expect(uploaded.status).toBe(200)
       attachments.push((await uploaded.json()) as Record<string, unknown>)
     }
@@ -1429,7 +1441,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [attachment?.id]),
       ).toEqual({ taskId: task.id })
       const path = String(attachment?.attachmentRef).slice('mention://attachment/'.length)
-      const downloaded = await fetch(`${base}/api/attachment/${path}`)
+      const downloaded = await getAttachment(path)
       expect(downloaded.headers.get('content-disposition')).toBe(
         `inline; filename*=UTF-8''${encodeURIComponent(source!.filename)}`,
       )
@@ -1441,8 +1453,8 @@ describe('center secrets, workflow, context, and attachments', () => {
       expect(downloaded.headers.get('content-length')).toBe(String(source?.bytes.length))
       expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(source?.bytes)
 
-      const namedDownload = await fetch(
-        `${base}/api/attachment/${path}?name=${encodeURIComponent(`附件 ${index + 1}.${String(source?.filename).split('.').pop()}`)}&download=1`,
+      const namedDownload = await getAttachment(
+        `${path}?name=${encodeURIComponent(`附件 ${index + 1}.${String(source?.filename).split('.').pop()}`)}&download=1`,
       )
       expect(namedDownload.headers.get('content-disposition')).toBe(
         `attachment; filename*=UTF-8''${encodeURIComponent(`附件 ${index + 1}.${String(source?.filename).split('.').pop()}`)}`,
@@ -1479,9 +1491,10 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
     const form = new FormData()
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'shared.png', { type: 'image/png' }))
-    const uploaded = (await (
-      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
-    ).json()) as { id: string; attachmentRef: string }
+    const uploaded = (await (await uploadAttachment(form)).json()) as {
+      id: string
+      attachmentRef: string
+    }
     const description = `[shared](${uploaded.attachmentRef})`
     const first = await rpc('task/create', { repoId: 1, title: 'First', description })
     expect(first.response.status).toBe(200)
@@ -1503,9 +1516,10 @@ describe('center secrets, workflow, context, and attachments', () => {
     const form = new FormData()
     form.set('file', new File([new Uint8Array([4, 5, 6])], 'owned.png', { type: 'image/png' }))
     form.set('taskId', String(owner.id))
-    const uploaded = (await (
-      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
-    ).json()) as { id: string; attachmentRef: string }
+    const uploaded = (await (await uploadAttachment(form)).json()) as {
+      id: string
+      attachmentRef: string
+    }
     expect(uploaded.id).toBeTruthy()
     const created = await rpc('task/create', {
       repoId: 1,
@@ -1522,9 +1536,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     const upload = async (filename: string) => {
       const form = new FormData()
       form.set('file', new File([new Uint8Array([1, 2, 3])], filename))
-      return (await (
-        await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
-      ).json()) as { id: string; attachmentRef: string }
+      return (await (await uploadAttachment(form)).json()) as { id: string; attachmentRef: string }
     }
 
     const deleted = await upload('deleted.bin')
@@ -1561,14 +1573,9 @@ describe('center secrets, workflow, context, and attachments', () => {
   it('downloads an empty attachment from the direct path', async () => {
     const form = new FormData()
     form.set('file', new File([], 'empty.bin', { type: 'application/octet-stream' }))
-    const attachment = (await (
-      await fetch(`${base}/api/attachment/upload`, {
-        method: 'POST',
-        body: form,
-      })
-    ).json()) as Record<string, unknown>
+    const attachment = (await (await uploadAttachment(form)).json()) as Record<string, unknown>
     const path = String(attachment.attachmentRef).slice('mention://attachment/'.length)
-    const response = await fetch(`${base}/api/attachment/${path}`)
+    const response = await getAttachment(path)
     expect(response.status).toBe(200)
     expect(response.headers.get('content-length')).toBe('0')
     expect((await response.arrayBuffer()).byteLength).toBe(0)
@@ -1577,13 +1584,11 @@ describe('center secrets, workflow, context, and attachments', () => {
   it('reports a missing stored attachment file as an internal read failure', async () => {
     const form = new FormData()
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'missing.bin'))
-    const attachment = (await (
-      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
-    ).json()) as { attachmentRef: string }
+    const attachment = (await (await uploadAttachment(form)).json()) as { attachmentRef: string }
     const path = rawAttachmentRef(attachment.attachmentRef)
     rmSync(join(root, 'attachments', path))
 
-    const response = await fetch(`${base}/api/attachment/${path}`)
+    const response = await getAttachment(path)
 
     expect(response.status).toBe(500)
     expect(await response.json()).toEqual({
@@ -1599,7 +1604,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       [id, 25 * 1024 * 1024 + 1, Date.UTC(2026, 7, 15)],
     )
 
-    const response = await fetch(`${base}/api/attachment/20260815/${id}.bin`)
+    const response = await getAttachment(`20260815/${id}.bin`)
 
     expect(response.status).toBe(413)
     expect(await response.json()).toEqual({
@@ -1612,13 +1617,11 @@ describe('center secrets, workflow, context, and attachments', () => {
   it('reports a stored attachment size mismatch before sending binary headers', async () => {
     const form = new FormData()
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'mismatch.bin'))
-    const attachment = (await (
-      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
-    ).json()) as { attachmentRef: string }
+    const attachment = (await (await uploadAttachment(form)).json()) as { attachmentRef: string }
     const path = rawAttachmentRef(attachment.attachmentRef)
     writeFileSync(join(root, 'attachments', path), new Uint8Array([1, 2]))
 
-    const response = await fetch(`${base}/api/attachment/${path}`)
+    const response = await getAttachment(path)
 
     expect(response.status).toBe(500)
     expect(response.headers.get('content-type')).toContain('application/json')
@@ -1645,12 +1648,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     const form = new FormData()
     form.set('taskId', String(task.id))
     form.set('file', new File([new Uint8Array([7, 8, 9])], 'a.bin'))
-    const attachment = (await (
-      await fetch(`${base}/api/attachment/upload`, {
-        method: 'POST',
-        body: form,
-      })
-    ).json()) as Record<string, unknown>
+    const attachment = (await (await uploadAttachment(form)).json()) as Record<string, unknown>
     const content = `[file](${attachment.attachmentRef}) and \`${attachment.attachmentRef}\``
     await rpc('comment/create', {
       taskId: task.id,
@@ -1687,9 +1685,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
     const form = new FormData()
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'a.bin'))
-    const attachment = (await (
-      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
-    ).json()) as Record<string, unknown>
+    const attachment = (await (await uploadAttachment(form)).json()) as Record<string, unknown>
     const content = `[file](${attachment.attachmentRef})`
     const result = await rpc('comment/create', {
       taskId: task.id,

@@ -13,6 +13,7 @@ import type {
   UpdateProviderParams,
 } from '@/lib/schemas/provider-api.js'
 import { getClient } from '@/services/agent-client.js'
+import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
 // ---------------------------------------------------------------------------
 // 类型定义
@@ -35,7 +36,7 @@ interface ProviderState {
 }
 
 interface ProviderActions {
-  fetchProviders: (options?: { throwOnError?: boolean }) => Promise<void>
+  fetchProviders: (options?: StoreRefreshOptions) => Promise<void>
   addProvider: (data: {
     name: CreateProviderParams['name']
     apiKey: CreateProviderParams['apiKey']
@@ -88,15 +89,17 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
       if (options?.throwOnError) throw new Error('未连接 Server')
       return
     }
-    set({ loading: true, error: null })
+    if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
       const list = await client.modelProvider.list()
-      set({ providers: list.map((api) => fromApi(api)), loading: false })
+      if (options?.shouldCommit?.() !== false)
+        set({ providers: list.map((api) => fromApi(api)), loading: false })
     } catch (e) {
-      set({
-        loading: false,
-        error: e instanceof Error ? e.message : '加载模型列表失败',
-      })
+      if (options?.shouldCommit?.() !== false)
+        set({
+          loading: false,
+          error: e instanceof Error ? e.message : '加载模型列表失败',
+        })
       if (options?.throwOnError) throw e
     }
   },

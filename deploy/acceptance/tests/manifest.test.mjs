@@ -30,7 +30,10 @@ test('atomically writes and reads a versioned environment manifest', async () =>
   await writeEnvironmentManifest(manifestPath, manifest)
 
   assert.deepEqual(await readEnvironmentManifest(manifestPath), manifest)
-  assert.equal((await readFile(manifestPath, 'utf8')).endsWith('\n'), true)
+  const contents = await readFile(manifestPath, 'utf8')
+  assert.equal(contents.endsWith('\n'), true)
+  assert.equal(contents.includes('humanToken'), false)
+  assert.equal(contents.includes('password'), false)
   assert.rejects(readFile(`${manifestPath}.tmp`, 'utf8'), /ENOENT/)
 })
 
@@ -48,4 +51,13 @@ test('rejects unknown schema versions and non-loopback local URLs', async () => 
   const { fixtureRepoRoot: _fixtureRepoRoot, ...missingFixture } = validManifest()
   await writeFile(manifestPath, `${JSON.stringify(missingFixture)}\n`)
   await assert.rejects(readEnvironmentManifest(manifestPath), /fixtureRepoRoot/)
+})
+
+test('rejects a persisted Human Session token', async () => {
+  await mkdir(root, { recursive: true })
+  await writeFile(
+    manifestPath,
+    `${JSON.stringify({ ...validManifest(), humanToken: 'secret' })}\n`,
+  )
+  await assert.rejects(readEnvironmentManifest(manifestPath), /must not contain a Human Session token/)
 })

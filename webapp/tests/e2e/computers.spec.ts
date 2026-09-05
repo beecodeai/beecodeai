@@ -67,6 +67,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await page.getByRole('button', { name: '返回' }).click()
   await page.getByRole('button', { name: '查看详情 Renamed' }).click()
   await page.request.post(`${serverUrl}/api/agent/create`, {
+    headers: { Authorization: 'Bearer fake-session' },
     data: { name: 'Delete impact Agent', computerId: 1, runtimeType: 'claude' },
   })
   await page.reload()
@@ -106,7 +107,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   }
   expect(
     businessRequests.every((url) =>
-      /\/api\/(server\/health|computer\/(create|installConfig|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list)$/.test(
+      /\/api\/(server\/health|auth\/me|computer\/(create|installConfig|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list)$/.test(
         new URL(url).pathname,
       ),
     ),

@@ -241,6 +241,21 @@ describe('formatTaskEvent — XML 格式化', () => {
       )
     })
 
+    it('human user ID remains a Boss projection instead of an Agent identity', () => {
+      const event = makeEvent({
+        type: 'comment',
+        authorId: 4017,
+        authorType: 'human',
+        content: '多人账号评论',
+      })
+      const out = formatTaskEvent(event, 4017, false, undefined, new Map([[4017, 'Agent同号']]))
+      expect(out).toBe(
+        `<boss-comment id="1" author="boss" time="${BASE_TIME_STR}"><content><![CDATA[多人账号评论]]></content></boss-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+      )
+      expect(out).not.toContain('Agent同号')
+      expect(out).not.toContain('未知 Agent')
+    })
+
     it('system author → <system-notification> 标签 + author 属性 + CDATA', () => {
       const event = makeEvent({
         type: 'comment',

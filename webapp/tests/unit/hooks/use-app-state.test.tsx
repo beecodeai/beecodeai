@@ -1,13 +1,29 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AppState } from '@/hooks/use-app-state'
 import { useAppState } from '@/hooks/use-app-state'
+import { HumanAuthScreen } from '@/pages/human-auth'
 
 const mocks = vi.hoisted(() => ({
   getServerUrl: vi.fn(),
   getClient: vi.fn(),
   initClient: vi.fn(),
   ensureConnected: vi.fn(),
+  disconnect: vi.fn(),
+  disconnectRealtime: vi.fn(),
+  onUnauthorized: vi.fn(),
   health: vi.fn(),
+  authMe: vi.fn(),
+  authLogin: vi.fn(),
+  authLogout: vi.fn(),
+  getSession: vi.fn(),
+  setSession: vi.fn(),
+  removeSession: vi.fn(),
+  clearServerUrl: vi.fn(),
+  clearAppData: vi.fn(),
+  unauthorizedListener: null as
+    | null
+    | ((context: { error: { code: string }; client: unknown; credential: string }) => void),
   fetchComputers: vi.fn(),
   fetchAgents: vi.fn(),
   fetchRepos: vi.fn(),
@@ -19,11 +35,38 @@ const mocks = vi.hoisted(() => ({
   openTaskIds: [] as number[],
 }))
 
-vi.mock('@/services/server-url', () => ({ getServerUrl: mocks.getServerUrl }))
+vi.mock('@/services/server-url', () => ({
+  getServerUrl: mocks.getServerUrl,
+  clearServerUrl: mocks.clearServerUrl,
+}))
 vi.mock('@/services/agent-client', () => ({
   getClient: mocks.getClient,
   initClient: mocks.initClient,
   ensureConnected: mocks.ensureConnected,
+  disconnect: mocks.disconnect,
+  disconnectRealtime: mocks.disconnectRealtime,
+  onUnauthorized: mocks.onUnauthorized,
+}))
+vi.mock('@/services/app-data', () => ({
+  refreshAppData: vi.fn(async () => {
+    await Promise.all([
+      mocks.fetchComputers(),
+      mocks.fetchAgents(),
+      mocks.fetchRepos(),
+      mocks.fetchCollections(),
+      mocks.fetchProviders(),
+    ])
+    await mocks.refreshTaskLists()
+    await mocks.fetchLatestSessionSummaries(mocks.openTaskIds, { throwOnError: true })
+  }),
+  clearAppData: mocks.clearAppData,
+}))
+vi.mock('@/services/human-session', () => ({
+  humanSessionStore: {
+    get: mocks.getSession,
+    set: mocks.setSession,
+    remove: mocks.removeSession,
+  },
 }))
 vi.mock('@/services/computer-store', () => ({
   useComputerStore: { getState: () => ({ fetchComputers: mocks.fetchComputers }) },
@@ -67,9 +110,48 @@ describe('useAppState Server bootstrap', () => {
     vi.clearAllMocks()
     mocks.openTaskIds = [101]
     mocks.getServerUrl.mockReturnValue('http://server.test')
-    mocks.getClient.mockReturnValue({ server: { health: mocks.health } })
-    mocks.health.mockResolvedValue({ ok: true, buildId: 'server-build-1' })
+    mocks.getClient.mockReturnValue({
+      server: { health: mocks.health },
+      auth: { me: mocks.authMe, login: mocks.authLogin, logout: mocks.authLogout },
+    })
+    mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'server-build-1' })
+    mocks.getSession.mockResolvedValue('human-token')
+    mocks.setSession.mockResolvedValue(undefined)
+    mocks.removeSession.mockResolvedValue(undefined)
+    mocks.authMe.mockResolvedValue({
+      user: {
+        id: 1,
+        email: 'human@example.test',
+        displayName: 'Human',
+        status: 'active',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      authSession: { id: 1, createdAt: 1 },
+    })
+    mocks.authLogin.mockResolvedValue({
+      token: 'new-token',
+      user: {
+        id: 2,
+        email: 'next@example.test',
+        displayName: 'Next',
+        status: 'active',
+        createdAt: 2,
+        updatedAt: 2,
+      },
+      authSession: { id: 2, createdAt: 2 },
+    })
     mocks.ensureConnected.mockResolvedValue(undefined)
+    mocks.disconnect.mockResolvedValue(undefined)
+    mocks.disconnectRealtime.mockResolvedValue(undefined)
+    mocks.authLogout.mockResolvedValue({ success: true })
+    mocks.unauthorizedListener = null
+    mocks.onUnauthorized.mockImplementation((listener) => {
+      mocks.unauthorizedListener = listener
+      return () => {
+        if (mocks.unauthorizedListener === listener) mocks.unauthorizedListener = null
+      }
+    })
     for (const mock of [
       mocks.fetchComputers,
       mocks.fetchAgents,
@@ -106,7 +188,7 @@ describe('useAppState Server bootstrap', () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
     vi.clearAllMocks()
-    mocks.health.mockResolvedValue({ ok: true, buildId: 'server-build-2' })
+    mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'server-build-2' })
 
     await act(async () => result.current.refreshServerInfo())
 
@@ -121,7 +203,7 @@ describe('useAppState Server bootstrap', () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
     const refreshServerInfo = result.current.refreshServerInfo
-    mocks.health.mockResolvedValue({ ok: true, buildId: 'server-build-2' })
+    mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'server-build-2' })
 
     await act(async () => result.current.refreshServerInfo())
 
@@ -140,9 +222,10 @@ describe('useAppState Server bootstrap', () => {
   })
 
   it('shares one in-flight Server health request between bootstrap and version refresh', async () => {
-    let finishHealth: (value: { ok: true; buildId: string }) => void = () => undefined
+    let finishHealth: (value: { ok: true; initialized: true; buildId: string }) => void = () =>
+      undefined
     mocks.health.mockReturnValue(
-      new Promise<{ ok: true; buildId: string }>((resolve) => {
+      new Promise<{ ok: true; initialized: true; buildId: string }>((resolve) => {
         finishHealth = resolve
       }),
     )
@@ -155,7 +238,9 @@ describe('useAppState Server bootstrap', () => {
     })
 
     expect(mocks.health).toHaveBeenCalledOnce()
-    await act(async () => finishHealth({ ok: true, buildId: 'server-build-shared' }))
+    await act(async () =>
+      finishHealth({ ok: true, initialized: true, buildId: 'server-build-shared' }),
+    )
     await refreshPromise
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(result.current.serverBuild).toEqual({
@@ -177,6 +262,166 @@ describe('useAppState Server bootstrap', () => {
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(result.current.error).toBeNull()
+  })
+
+  it('leaves product and clears local state when an authenticated RPC returns 401', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    const client = mocks.getClient()
+
+    await act(async () => {
+      mocks.unauthorizedListener?.({
+        error: { code: 'AccountDisabled' },
+        client,
+        credential: 'human-token',
+      })
+    })
+
+    await waitFor(() => expect(result.current.status).toBe('login'))
+    expect(mocks.disconnectRealtime).toHaveBeenCalledOnce()
+    expect(mocks.removeSession).toHaveBeenCalledWith('http://server.test')
+    expect(mocks.clearAppData).toHaveBeenCalledOnce()
+    expect(result.current.authMessage).toBe('账号已停用，请联系其他用户恢复')
+  })
+
+  it('ignores a late 401 from an older Server client', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      mocks.unauthorizedListener?.({
+        error: { code: 'Unauthorized' },
+        client: { server: 'old' },
+        credential: 'human-token',
+      })
+    })
+
+    expect(result.current.status).toBe('ready')
+    expect(mocks.clearAppData).not.toHaveBeenCalled()
+    expect(mocks.removeSession).not.toHaveBeenCalled()
+  })
+
+  it('ignores a late 401 from the previous Session on the same Server', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    const client = mocks.getClient()
+
+    await act(async () => {
+      await result.current.establishSession({
+        token: 'new-token',
+        user: {
+          id: 2,
+          email: 'next@example.test',
+          displayName: 'Next',
+          status: 'active',
+          createdAt: 2,
+          updatedAt: 2,
+        },
+        authSession: { id: 2, createdAt: 2 },
+      })
+      mocks.unauthorizedListener?.({
+        error: { code: 'Unauthorized' },
+        client,
+        credential: 'human-token',
+      })
+    })
+
+    expect(result.current.status).toBe('ready')
+    expect(result.current.user?.id).toBe(2)
+    expect(mocks.removeSession).not.toHaveBeenCalled()
+  })
+
+  it('submits public login and enters product while old remote logout remains pending', async () => {
+    let finishRemoteLogout: () => void = () => undefined
+    mocks.authLogout.mockReturnValueOnce(
+      new Promise<{ success: true }>((resolve) => {
+        finishRemoteLogout = () => resolve({ success: true })
+      }),
+    )
+    let currentRuntime: AppState | null = null
+    function Harness() {
+      const runtime = useAppState()
+      currentRuntime = runtime
+      return runtime.status === 'login' ? (
+        <HumanAuthScreen runtime={runtime} />
+      ) : (
+        <div>{runtime.status}</div>
+      )
+    }
+    render(<Harness />)
+    await screen.findByText('ready')
+
+    await act(async () => currentRuntime?.logout())
+    await screen.findByRole('heading', { name: '登录 BeeCodeAI' })
+    fireEvent.change(screen.getByPlaceholderText('邮箱'), {
+      target: { value: 'next@example.test' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('密码'), {
+      target: { value: 'password1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '登录 BeeCodeAI' }))
+
+    await screen.findByText('ready')
+    expect(mocks.authLogin).toHaveBeenCalledWith({
+      email: 'next@example.test',
+      password: 'password1',
+    })
+    expect(mocks.setSession).toHaveBeenCalledWith('http://server.test', 'new-token')
+    expect(mocks.disconnect).not.toHaveBeenCalled()
+
+    finishRemoteLogout()
+  })
+
+  it('makes local logout immediate even when native token cleanup and disconnect fail', async () => {
+    mocks.disconnectRealtime.mockRejectedValue(new Error('native close failed'))
+    mocks.removeSession.mockRejectedValue(new Error('keychain remove failed'))
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => result.current.logout())
+
+    expect(result.current.status).toBe('login')
+    expect(mocks.clearAppData).toHaveBeenCalledOnce()
+    expect(mocks.authLogout).toHaveBeenCalledWith('human-token')
+  })
+
+  it('keeps the saved session and exposes retry when product bootstrap after login fails', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    mocks.fetchProviders.mockRejectedValueOnce(new Error('snapshot unavailable'))
+
+    await act(async () => {
+      await expect(
+        result.current.establishSession({
+          token: 'new-token',
+          user: {
+            id: 2,
+            email: 'next@example.test',
+            displayName: 'Next',
+            status: 'active',
+            createdAt: 2,
+            updatedAt: 2,
+          },
+          authSession: { id: 2, createdAt: 2 },
+        }),
+      ).rejects.toThrow('snapshot unavailable')
+    })
+
+    expect(result.current.status).toBe('error')
+    expect(result.current.error).toBe('snapshot unavailable')
+    expect(mocks.removeSession).not.toHaveBeenCalled()
+  })
+
+  it('switches Server through the central cleanup path without deleting the origin token', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    act(() => result.current.switchServer())
+
+    expect(result.current.status).toBe('setup')
+    expect(mocks.clearAppData).toHaveBeenCalledOnce()
+    expect(mocks.clearServerUrl).toHaveBeenCalledOnce()
+    expect(mocks.removeSession).not.toHaveBeenCalled()
   })
 
   it('shows an initialization error when any shared snapshot cannot be loaded', async () => {

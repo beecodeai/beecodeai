@@ -28,11 +28,13 @@
     "v5:accept": "tsx scripts/accept-v5-import.ts",
     "search:accept": "tsx scripts/accept-search.ts",
     "search:benchmark": "tsx scripts/benchmark-search.ts",
-    "benchmark:http-logging": "tsx scripts/benchmark-http-logging.ts"
+    "benchmark:http-logging": "tsx scripts/benchmark-http-logging.ts",
+    "auth:recover": "node dist/auth-recovery.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.112.5",
     "@hono/node-server": "^1.19.17",
+    "argon2": "^0.44.0",
     "busboy": "^1.6.0",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.13.1",

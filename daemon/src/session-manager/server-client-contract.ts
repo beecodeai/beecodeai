@@ -260,10 +260,15 @@ const taskEventSchema = z
         ctx.addIssue({ code: 'custom', message: 'agent author requires authorId and authorTaskId' })
       return
     }
+    if (value.authorType === 'human') {
+      if (value.authorTaskId !== null)
+        ctx.addIssue({ code: 'custom', message: 'human author cannot identify an Agent Task' })
+      return
+    }
     if (value.authorId !== null || value.authorTaskId !== null)
       ctx.addIssue({
         code: 'custom',
-        message: `${value.authorType} author cannot identify an Agent`,
+        message: 'system author cannot identify an Agent',
       })
   })
 export const catchUpPageSchema = z.object({

@@ -11,6 +11,7 @@ test('dispatches a canonical command and maps a failed report to exit code 1', a
       '--runtime=claude',
       '--profile=quick',
       '--env-file=/workspace/provider.env',
+      '--human-env-file=/workspace/human.env',
     ],
     {
       handlers: {
@@ -58,6 +59,7 @@ test('maps unavailable and invalid reports to infrastructure exit code 3', async
           '--runtime=claude',
           '--profile=quick',
           '--env-file=/workspace/provider.env',
+          '--human-env-file=/workspace/human.env',
         ],
         {
           handlers: { verify: async () => ({ report: { status } }) },

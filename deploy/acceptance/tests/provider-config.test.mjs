@@ -6,6 +6,7 @@ import {
   generateRuntimeProviderConfigs,
   loadProviderConfig,
 } from '../verifier/provider-config.mjs'
+import { loadHumanCredentials } from '../verifier/human-credentials.mjs'
 
 const root = resolve('tmp/provider-config')
 const envFile = resolve(root, 'provider.env')
@@ -89,6 +90,31 @@ test('requires selected provider fields and private file permissions', async () 
     0o644,
   )
   await assert.rejects(loadProviderConfig(envFile, 'opencode'), /permissions/)
+})
+
+test('loads explicit Human credentials from the private acceptance env file', async () => {
+  await writeEnv(`
+BEECODEAI_ACCEPTANCE_HUMAN_EMAIL=admin@example.test
+BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD=acceptance-password
+`)
+  assert.deepEqual(await loadHumanCredentials(envFile), {
+    email: 'admin@example.test',
+    password: 'acceptance-password',
+  })
+
+  await writeEnv('BEECODEAI_ACCEPTANCE_HUMAN_EMAIL=admin@example.test\n')
+  await assert.rejects(loadHumanCredentials(envFile), /HUMAN_PASSWORD/)
+
+  await writeEnv(
+    'BEECODEAI_ACCEPTANCE_HUMAN_EMAIL=admin@example.test\nBEECODEAI_ACCEPTANCE_HUMAN_PASSWORD=password\n',
+    0o644,
+  )
+  await assert.rejects(loadHumanCredentials(envFile), /permissions/)
+
+  await writeEnv(
+    'BEECODEAI_ACCEPTANCE_HUMAN_EMAIL=admin@example.test\nBEECODEAI_ACCEPTANCE_HUMAN_PASSWORD=password\nUNEXPECTED=value\n',
+  )
+  await assert.rejects(loadHumanCredentials(envFile), /Unknown Human acceptance env key/)
 })
 
 test('generates private L2 configs from the single acceptance env template', async () => {

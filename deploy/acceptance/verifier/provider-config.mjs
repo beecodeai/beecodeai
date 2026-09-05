@@ -101,7 +101,7 @@ function openAiBaseUrl(anthropicUrl) {
   return anthropicUrl.replace(/\/+$/u, '').replace(/\/anthropic$/u, '')
 }
 
-async function loadProviderValues(path) {
+export async function loadAcceptanceEnvValues(path) {
   const file = await stat(path)
   if ((file.mode & 0o077) !== 0) {
     throw new Error('Acceptance env file permissions must be 0600 or stricter')
@@ -144,11 +144,11 @@ function buildProviderConfig(values, runtimeType) {
 }
 
 export async function loadProviderConfig(path, runtimeType) {
-  return buildProviderConfig(await loadProviderValues(path), runtimeType)
+  return buildProviderConfig(await loadAcceptanceEnvValues(path), runtimeType)
 }
 
 export async function generateRuntimeProviderConfigs({ envFile, outputDir }) {
-  const values = await loadProviderValues(envFile)
+  const values = await loadAcceptanceEnvValues(envFile)
   await mkdir(outputDir, { recursive: true, mode: 0o700 })
   await chmod(outputDir, 0o700)
   const paths = Object.create(null)

@@ -8,6 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -15,11 +16,13 @@ let database: ServerDatabase
 let server: Server
 let base: string
 let target: OpenTestDatabase
+let humanToken: string
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'legacy-behavior-'))
   target = await openTestDatabase('legacy_behavior')
   database = target.database
+  humanToken = await seedHumanSession(database, 'legacy-behavior')
   const app = buildApp({
     deps: createServerDependencies(database, {
       publicUrl: 'https://center.example.test',
@@ -43,7 +46,7 @@ afterEach(async () => {
 async function rpc(method: string, params: unknown = {}) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
@@ -326,10 +329,12 @@ describe('legacy center API behavior', () => {
           'repoId',
           'taskId',
           'authorId',
+          'authorDisplayName',
           'authorType',
           'content',
           'createdAt',
           'pullRequestLinks',
+          'fileAccessPaths',
         ].sort(),
       )
       expect(item.repoId).toBe(repo.id)
@@ -348,10 +353,12 @@ describe('legacy center API behavior', () => {
         'repoId',
         'taskId',
         'authorId',
+        'authorDisplayName',
         'authorType',
         'content',
         'createdAt',
         'pullRequestLinks',
+        'fileAccessPaths',
       ].sort(),
     )
     expect(created.body).toMatchObject({
@@ -376,10 +383,12 @@ describe('legacy center API behavior', () => {
         'repoId',
         'taskId',
         'authorId',
+        'authorDisplayName',
         'authorType',
         'content',
         'createdAt',
         'pullRequestLinks',
+        'fileAccessPaths',
         'workflowAction',
         'oldStage',
         'newStage',

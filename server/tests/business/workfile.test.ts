@@ -158,6 +158,7 @@ describe('Workfile routes', () => {
 
     const response = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}`,
+      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
     )
 
     expect(response.status).toBe(200)
@@ -174,6 +175,7 @@ describe('Workfile routes', () => {
 
     const named = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('实时报告.md')}`,
+      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
     )
     expect(named.headers.get('content-disposition')).toBe(
       "inline; filename*=UTF-8''%E5%AE%9E%E6%97%B6%E6%8A%A5%E5%91%8A.md",
@@ -181,6 +183,7 @@ describe('Workfile routes', () => {
 
     const download = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('实时报告.md')}&download=1`,
+      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
     )
     expect(download.headers.get('content-disposition')).toBe(
       "attachment; filename*=UTF-8''%E5%AE%9E%E6%97%B6%E6%8A%A5%E5%91%8A.md",
@@ -188,6 +191,7 @@ describe('Workfile routes', () => {
 
     const invalidName = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('/\\\r\n')}`,
+      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
     )
     expect(invalidName.headers.get('content-disposition')).toBe(
       "inline; filename*=UTF-8''report.md",

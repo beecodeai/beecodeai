@@ -59,8 +59,9 @@ export function escapeAttr(s: string): string {
 /**
  * 格式化 author 属性值。
  *
- * - authorId 为 null 时：按 authorType 兜底为 "boss" 或 "system"
- * - authorId 非 null 时：显示名称和真实 id；若等于 selfAgentId 则追加 "(你)" 后缀
+ * - Human 始终保持既有 "boss" 投影；authorId 是 User ID，不按 Agent 身份解析
+ * - System 始终显示 "system"
+ * - Agent 显示名称和真实 id；若等于 selfAgentId 则追加 "(你)" 后缀
  */
 function formatAgentIdentity(
   agentId: number,
@@ -76,10 +77,11 @@ function formatAuthor(
   selfAgentId: number,
   agentNames?: ReadonlyMap<number, string>,
 ): string {
-  if (event.authorId) {
+  if (event.authorType === 'human') return 'boss'
+  if (event.authorType === 'system') return 'system'
+  if (event.authorId !== null)
     return escapeAttr(formatAgentIdentity(event.authorId, selfAgentId, agentNames))
-  }
-  return event.authorType === 'system' ? 'system' : 'boss'
+  return '未知 Agent'
 }
 
 /**

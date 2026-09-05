@@ -50,7 +50,14 @@ const transportAllow = new Set([
   'tests/e2e/system/local-environment.concurrent.test.mjs',
   // Real E2E uses route.fetch/fulfill only for a pre-registered waiter on the page's original RPC,
   // so the Webapp consumes the exact real Server response while the test captures its body.
+  'tests/e2e/real/04-agent-crud.spec.ts',
   'tests/e2e/real/06-comment-workflow-collection.spec.ts',
+  // Human protocol acceptance opens explicit independent Sessions and authenticated sockets.
+  'tests/e2e/real/07-human-session-comments.spec.ts',
+  // Strict fake evidence replays the page's exact signed image response after asserting its bytes.
+  'tests/e2e/task-session.spec.ts',
+  // Strict protocol evidence directly probes anonymous and independent authenticated WebSocket handshakes.
+  'tests/e2e/strict-human-protocol.spec.ts',
   'tests/helpers/fake-relay-ws.ts',
   'tests/unit/lib/sdk/computer.test.ts',
   'tests/unit/lib/sdk/http-transport-upload.test.ts',

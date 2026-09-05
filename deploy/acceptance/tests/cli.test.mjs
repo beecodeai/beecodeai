@@ -14,6 +14,7 @@ test('parses the four canonical command forms', () => {
       '--runtime=claude',
       '--profile=quick',
       '--env-file=/workspace/provider.env',
+      '--human-env-file=/workspace/human.env',
     ]),
     {
       command: 'verify',
@@ -22,6 +23,7 @@ test('parses the four canonical command forms', () => {
         runtimeType: 'claude',
         profile: 'quick',
         envFile: '/workspace/provider.env',
+        humanEnvFile: '/workspace/human.env',
       },
     },
   )
@@ -65,10 +67,22 @@ test('rejects obsolete and incomplete command forms', () => {
     () =>
       parseCliArguments([
         'verify',
+        '--manifest=/workspace/environment.json',
+        '--runtime=claude',
+        '--profile=quick',
+        '--env-file=/workspace/provider.env',
+      ]),
+    /--human-env-file is required/,
+  )
+  assert.throws(
+    () =>
+      parseCliArguments([
+        'verify',
         '--manifest=relative.json',
         '--runtime=claude',
         '--profile=quick',
         '--env-file=/workspace/provider.env',
+        '--human-env-file=/workspace/human.env',
       ]),
     /absolute path/,
   )

@@ -8,6 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -16,6 +17,7 @@ let target: OpenTestDatabase
 let server: Server
 let base: string
 let deps: ServerDependencies
+let humanToken: string
 const daemons: Server[] = []
 const INSTANCE_ID = 'instance-current'
 const MACHINE = { platform: 'linux', arch: 'x64' } as const
@@ -23,6 +25,7 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'control-'))
   target = await openTestDatabase('server_control')
   db = target.database
+  humanToken = await seedHumanSession(db, 'server-control')
   deps = createServerDependencies(db, {
     publicUrl: 'http://center.test',
     attachmentDir: join(root, 'a'),
@@ -60,7 +63,7 @@ async function drainCoordinatorQueries(): Promise<void> {
 async function rpc(method: string, params: unknown = {}, headers: Record<string, string> = {}) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...headers },
+    headers: { 'content-type': 'application/json', ...humanHeaders(humanToken), ...headers },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }

@@ -89,7 +89,7 @@ export const CommentCard = memo(function CommentCard({
   const isAgent = comment.authorType === 'agent'
   const isSystem = comment.authorType === 'system'
   const authorName = isHuman
-    ? 'Boss'
+    ? (comment.authorDisplayName ?? 'Boss')
     : isSystem
       ? '系统'
       : (agentName ?? comment.authorId ?? 'Agent')
@@ -247,6 +247,7 @@ export const CommentCard = memo(function CommentCard({
                   pullRequestLinks={comment.pullRequestLinks}
                   pullRequestStates={pullRequestStates}
                   onPullRequestClick={onPullRequestClick}
+                  fileAccessPaths={comment.fileAccessPaths}
                 />
 
                 {/* 渐变遮罩（仅 Agent 长评论折叠态） */}

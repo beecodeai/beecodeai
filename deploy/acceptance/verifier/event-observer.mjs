@@ -1,12 +1,14 @@
 import { WebSocket } from 'ws'
+import { humanWebSocketProtocols } from '../environment/readiness.mjs'
 
 export class EventObserver {
-  constructor({ serverUrl, origin = serverUrl }) {
+  constructor({ serverUrl, token, origin = serverUrl }) {
     const url = new URL(serverUrl)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     url.pathname = '/api/ws/stream'
     this.url = url.toString()
     this.origin = origin
+    this.protocols = humanWebSocketProtocols(token)
     this.frames = []
     this.waiters = new Set()
     this.requestSequence = 0
@@ -15,7 +17,7 @@ export class EventObserver {
 
   connect() {
     return new Promise((resolve, reject) => {
-      this.socket = new WebSocket(this.url, { origin: this.origin })
+      this.socket = new WebSocket(this.url, this.protocols, { origin: this.origin })
       this.socket.once('open', resolve)
       this.socket.once('error', reject)
       this.socket.on('error', (error) => this.fail(error))

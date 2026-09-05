@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
 import {
+  databaseNameFromDataRoot,
   observeLines,
   parseComputerCreatedMarker,
   parseNetworkMarker,
@@ -14,6 +15,13 @@ import {
   runRealEnvironmentE2E,
   stopOwnedChild,
 } from './run-real-environment-e2e.mjs'
+
+test('databaseNameFromDataRoot uses the acceptance environment id', () => {
+  assert.equal(
+    databaseNameFromDataRoot('/tmp/runtime-test/environments/acceptance-1234-abcd5678'),
+    'beecodeai_test_rance1234abcd5678',
+  )
+})
 
 test('parseRunnerArguments requires one absolute acceptance env file', () => {
   assert.deepEqual(parseRunnerArguments(['--acceptance-env-file=/tmp/acceptance.env']), {

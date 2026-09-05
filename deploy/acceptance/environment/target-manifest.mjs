@@ -19,6 +19,9 @@ function assertFormalManifest(value) {
   if (value.schemaVersion !== 1 || value.manifestType !== 'formal-target') {
     throw new Error('Unsupported formal target manifest')
   }
+  if (Object.hasOwn(value, 'humanToken')) {
+    throw new Error('Formal target manifest must not contain a Human Session token')
+  }
   for (const field of [
     'targetId',
     'serverUrl',

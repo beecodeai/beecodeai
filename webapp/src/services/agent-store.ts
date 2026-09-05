@@ -10,6 +10,7 @@ import type { ModelApi } from '@/lib/schemas/provider-api.js'
 import { SdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
 import type { ProviderConfig } from '@/services/provider-store.js'
+import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
 // ---------------------------------------------------------------------------
 // 类型定义
@@ -39,7 +40,7 @@ interface AgentState {
 }
 
 interface AgentActions {
-  fetchAgents: (options?: { throwOnError?: boolean }) => Promise<void>
+  fetchAgents: (options?: StoreRefreshOptions) => Promise<void>
   addAgent: (data: {
     name: string
     computerId: number
@@ -113,15 +114,17 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       if (options?.throwOnError) throw new Error('未连接 Server')
       return
     }
-    set({ loading: true, error: null })
+    if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
       const list = await client.agent.list()
-      set({ agents: list.map((api) => fromApi(api)), loading: false })
+      if (options?.shouldCommit?.() !== false)
+        set({ agents: list.map((api) => fromApi(api)), loading: false })
     } catch (e) {
-      set({
-        loading: false,
-        error: e instanceof SdkError ? e.message : '加载 Agent 列表失败',
-      })
+      if (options?.shouldCommit?.() !== false)
+        set({
+          loading: false,
+          error: e instanceof SdkError ? e.message : '加载 Agent 列表失败',
+        })
       if (options?.throwOnError) throw e
     }
   },

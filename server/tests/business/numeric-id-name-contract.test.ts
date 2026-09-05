@@ -8,6 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -15,11 +16,13 @@ let database: ServerDatabase
 let target: OpenTestDatabase
 let server: Server
 let baseUrl: string
+let humanToken: string
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'numeric-id-contract-'))
   target = await openTestDatabase('numeric_id_contract')
   database = target.database
+  humanToken = await seedHumanSession(database, 'numeric-id-contract')
   const deps = createServerDependencies(database, {
     publicUrl: 'https://center.example.test',
     attachmentDir: join(root, 'attachments'),
@@ -42,7 +45,7 @@ afterEach(async () => {
 async function rpc(method: string, params: unknown = {}) {
   const response = await fetch(`${baseUrl}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }

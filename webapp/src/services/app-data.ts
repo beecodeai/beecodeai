@@ -6,7 +6,18 @@ import { useRepoStore } from '@/services/repo-store.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 
-let refreshPromise: Promise<void> | null = null
+let refreshOperation: { generation: number; promise: Promise<void> } | null = null
+let dataGeneration = 0
+
+function resetStores(): void {
+  useComputerStore.setState(useComputerStore.getInitialState(), true)
+  useAgentStore.setState(useAgentStore.getInitialState(), true)
+  useRepoStore.setState(useRepoStore.getInitialState(), true)
+  useCollectionStore.setState(useCollectionStore.getInitialState(), true)
+  useProviderStore.setState(useProviderStore.getInitialState(), true)
+  useTaskStore.setState(useTaskStore.getInitialState(), true)
+  useSessionStore.setState(useSessionStore.getInitialState(), true)
+}
 
 async function settleAll(promises: Promise<unknown>[]): Promise<void> {
   const results = await Promise.allSettled(promises)
@@ -16,14 +27,19 @@ async function settleAll(promises: Promise<unknown>[]): Promise<void> {
   if (failure) throw failure.reason
 }
 
-async function refresh(): Promise<void> {
+async function refresh(generation: number): Promise<void> {
+  const options = {
+    throwOnError: true,
+    shouldCommit: () => dataGeneration === generation,
+  }
   await settleAll([
-    useComputerStore.getState().fetchComputers(),
-    useAgentStore.getState().fetchAgents({ throwOnError: true }),
-    useRepoStore.getState().fetchRepos({ throwOnError: true }),
-    useCollectionStore.getState().fetchCollections({ throwOnError: true }),
-    useProviderStore.getState().fetchProviders({ throwOnError: true }),
+    useComputerStore.getState().fetchComputers(options),
+    useAgentStore.getState().fetchAgents(options),
+    useRepoStore.getState().fetchRepos(options),
+    useCollectionStore.getState().fetchCollections(options),
+    useProviderStore.getState().fetchProviders(options),
   ])
+  if (!options.shouldCommit()) return
   const collectionState = useCollectionStore.getState()
   const activeCollection = collectionState.collections.find(
     (collection) => collection.id === collectionState.activeCollectionId,
@@ -32,24 +48,32 @@ async function refresh(): Promise<void> {
     activeCollection && activeCollection.id !== DEFAULT_COLLECTION_ID
       ? activeCollection.repoIds
       : undefined
-  await useTaskStore.getState().refreshTaskLists(repoIds, { throwOnError: true })
+  await useTaskStore.getState().refreshTaskLists(repoIds, options)
+  if (!options.shouldCommit()) return
   await useSessionStore
     .getState()
-    .fetchLatestSessionSummaries(useTaskStore.getState().openTaskIds, { throwOnError: true })
+    .fetchLatestSessionSummaries(useTaskStore.getState().openTaskIds, options)
+  if (!options.shouldCommit()) return
   await settleAll(
     Object.keys(useTaskStore.getState().eventLogs).map((taskId) =>
-      useTaskStore.getState().loadTask(Number(taskId), { throwOnError: true }),
+      useTaskStore.getState().loadTask(Number(taskId), options),
     ),
   )
 }
 
 export function refreshAppData(): Promise<void> {
-  if (refreshPromise) return refreshPromise
-  const current = refresh()
-  refreshPromise = current
+  const generation = dataGeneration
+  if (refreshOperation?.generation === generation) return refreshOperation.promise
+  const current = refresh(generation)
+  refreshOperation = { generation, promise: current }
   const clear = () => {
-    if (refreshPromise === current) refreshPromise = null
+    if (refreshOperation?.promise === current) refreshOperation = null
   }
   void current.then(clear, clear)
   return current
+}
+
+export function clearAppData(): void {
+  dataGeneration += 1
+  resetStores()
 }

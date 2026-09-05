@@ -316,7 +316,7 @@ describe('successful production Daemon Session composition', () => {
                       {
                         id: 1,
                         taskId: 1013,
-                        authorId: null,
+                        authorId: 4017,
                         authorType: 'human',
                         authorTaskId: null,
                         createdAt: 1,
@@ -498,6 +498,8 @@ describe('successful production Daemon Session composition', () => {
       )
       expect(acceptedPrompts[0]).toContain('<attachment-paths>')
       expect(acceptedPrompts[0]).toContain(materializedPath)
+      expect(acceptedPrompts[0]).toContain('<boss-comment id="1" author="boss"')
+      expect(acceptedPrompts[0]).not.toContain('未知 Agent（ID: 4017）')
       expect(await readFile(materializedPath)).toEqual(attachmentBytes)
       context.task.credentialIds.push(649512)
       context.referencedRepos[0].credentialIds.push(649513)

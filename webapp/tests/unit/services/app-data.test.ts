@@ -11,16 +11,30 @@ const mocks = vi.hoisted(() => ({
   loadTask: vi.fn(),
   openTaskIds: [1, 2],
   eventLogs: {} as Record<string, unknown[]>,
+  resetStore: vi.fn(),
+  visibleData: 'empty',
 }))
 
 vi.mock('@/services/computer-store.js', () => ({
-  useComputerStore: { getState: () => ({ fetchComputers: mocks.fetchComputers }) },
+  useComputerStore: {
+    getState: () => ({ fetchComputers: mocks.fetchComputers }),
+    getInitialState: () => ({ store: 'computer' }),
+    setState: mocks.resetStore,
+  },
 }))
 vi.mock('@/services/agent-store.js', () => ({
-  useAgentStore: { getState: () => ({ fetchAgents: mocks.fetchAgents }) },
+  useAgentStore: {
+    getState: () => ({ fetchAgents: mocks.fetchAgents }),
+    getInitialState: () => ({ store: 'agent' }),
+    setState: mocks.resetStore,
+  },
 }))
 vi.mock('@/services/repo-store.js', () => ({
-  useRepoStore: { getState: () => ({ fetchRepos: mocks.fetchRepos }) },
+  useRepoStore: {
+    getState: () => ({ fetchRepos: mocks.fetchRepos }),
+    getInitialState: () => ({ store: 'repo' }),
+    setState: mocks.resetStore,
+  },
 }))
 vi.mock('@/services/collection-store.js', () => ({
   DEFAULT_COLLECTION_ID: 1,
@@ -30,14 +44,22 @@ vi.mock('@/services/collection-store.js', () => ({
       activeCollectionId: 1,
       fetchCollections: mocks.fetchCollections,
     }),
+    getInitialState: () => ({ store: 'collection' }),
+    setState: mocks.resetStore,
   },
 }))
 vi.mock('@/services/provider-store.js', () => ({
-  useProviderStore: { getState: () => ({ fetchProviders: mocks.fetchProviders }) },
+  useProviderStore: {
+    getState: () => ({ fetchProviders: mocks.fetchProviders }),
+    getInitialState: () => ({ store: 'provider' }),
+    setState: mocks.resetStore,
+  },
 }))
 vi.mock('@/services/session-store.js', () => ({
   useSessionStore: {
     getState: () => ({ fetchLatestSessionSummaries: mocks.fetchLatestSessionSummaries }),
+    getInitialState: () => ({ store: 'session' }),
+    setState: mocks.resetStore,
   },
 }))
 vi.mock('@/services/task-store.js', () => ({
@@ -48,14 +70,20 @@ vi.mock('@/services/task-store.js', () => ({
       refreshTaskLists: mocks.refreshTaskLists,
       loadTask: mocks.loadTask,
     }),
+    getInitialState: () => ({ store: 'task' }),
+    setState: mocks.resetStore,
   },
 }))
 
-import { refreshAppData } from '@/services/app-data'
+import { clearAppData, refreshAppData } from '@/services/app-data'
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.eventLogs = {}
+  mocks.visibleData = 'empty'
+  mocks.resetStore.mockImplementation(() => {
+    mocks.visibleData = 'empty'
+  })
   for (const mock of Object.values(mocks).filter(
     (value): value is ReturnType<typeof vi.fn> =>
       typeof value === 'function' && 'mockResolvedValue' in value,
@@ -77,10 +105,14 @@ describe('global App data refresh', () => {
     expect(mocks.fetchComputers).toHaveBeenCalledOnce()
     finishComputers()
     await first
-    expect(mocks.refreshTaskLists).toHaveBeenCalledWith(undefined, { throwOnError: true })
-    expect(mocks.fetchLatestSessionSummaries).toHaveBeenCalledWith([1, 2], {
-      throwOnError: true,
-    })
+    expect(mocks.refreshTaskLists).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ throwOnError: true }),
+    )
+    expect(mocks.fetchLatestSessionSummaries).toHaveBeenCalledWith(
+      [1, 2],
+      expect.objectContaining({ throwOnError: true }),
+    )
   })
 
   it('does not load open Task events during startup', async () => {
@@ -92,6 +124,38 @@ describe('global App data refresh', () => {
     mocks.eventLogs = { 7: [] }
     await refreshAppData()
     expect(mocks.loadTask).toHaveBeenCalledOnce()
-    expect(mocks.loadTask).toHaveBeenCalledWith(7, { throwOnError: true })
+    expect(mocks.loadTask).toHaveBeenCalledWith(7, expect.objectContaining({ throwOnError: true }))
+  })
+
+  it('starts a new generation immediately and rejects late writes from the old refresh', async () => {
+    let finishComputers: () => void = () => undefined
+    mocks.fetchComputers
+      .mockImplementationOnce(
+        (options: { shouldCommit(): boolean }) =>
+          new Promise<void>((resolve) => {
+            finishComputers = () => {
+              if (options.shouldCommit()) mocks.visibleData = 'old-account'
+              resolve()
+            }
+          }),
+      )
+      .mockImplementationOnce(async (options: { shouldCommit(): boolean }) => {
+        if (options.shouldCommit()) mocks.visibleData = 'new-account'
+      })
+    const oldRefresh = refreshAppData()
+
+    clearAppData()
+    expect(mocks.resetStore).toHaveBeenCalledTimes(7)
+    const newRefresh = refreshAppData()
+    expect(mocks.fetchComputers).toHaveBeenCalledTimes(2)
+    await newRefresh
+    expect(mocks.visibleData).toBe('new-account')
+
+    finishComputers()
+    await oldRefresh
+
+    expect(mocks.resetStore).toHaveBeenCalledTimes(7)
+    expect(mocks.fetchComputers).toHaveBeenCalledTimes(2)
+    expect(mocks.visibleData).toBe('new-account')
   })
 })

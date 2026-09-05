@@ -69,6 +69,7 @@ try {
       'test',
       'tests/e2e/setup.spec.ts',
       'tests/e2e/fixtures.spec.ts',
+      'tests/e2e/strict-human-protocol.spec.ts',
       'tests/e2e/computers.spec.ts',
       'tests/e2e/ownership.spec.ts',
       'tests/e2e/task-session.spec.ts',

@@ -168,7 +168,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       if (options?.throwOnError) throw new Error('未连接 Server')
       return
     }
-    set({ loading: true, error: null, errorDetail: null })
+    if (options?.shouldCommit?.() !== false) set({ loading: true, error: null, errorDetail: null })
     try {
       const previousOpenIds = get().openTaskIds
       const openIds: number[] = []
@@ -186,6 +186,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         ...(normalizedRepoIds ? { repoIds: normalizedRepoIds } : {}),
       })
       incoming.push(...closedPage.items.map(fromApi))
+      if (options?.shouldCommit?.() === false) return
       set((state) => {
         let taskById = state.taskById
         for (const task of incoming) {
@@ -209,8 +210,9 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         (repoId) => !knownRepoIds.has(repoId),
       )
       await Promise.all(
-        historicalRepoIds.map((repoId) => useRepoStore.getState().fetchRepo(repoId)),
+        historicalRepoIds.map((repoId) => useRepoStore.getState().fetchRepo(repoId, options)),
       )
+      if (options?.shouldCommit?.() === false) return
       const missingOpenIds = previousOpenIds.filter((id) => !openIds.includes(id))
       for (const id of missingOpenIds) {
         await get().refreshTaskMetadata(id, options)
@@ -218,7 +220,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       const detail = e instanceof Error ? e.stack || e.message : String(e)
-      set({ error: message, errorDetail: detail, loading: false })
+      if (options?.shouldCommit?.() !== false)
+        set({ error: message, errorDetail: detail, loading: false })
       if (options?.throwOnError) throw e
     }
   },
@@ -258,9 +261,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     }
     try {
       const response = await client.task.get({ id: taskId })
+      if (options?.shouldCommit?.() === false) return
       const config = fromApi(response)
       if (!useRepoStore.getState().repos.some((repo) => repo.id === config.repoId))
-        await useRepoStore.getState().fetchRepo(config.repoId)
+        await useRepoStore.getState().fetchRepo(config.repoId, options)
+      if (options?.shouldCommit?.() === false) return
       set((state) => mergeTaskState(state, config))
     } catch (error) {
       if (options?.throwOnError) throw error
@@ -276,9 +281,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
     try {
       const taskResponse = await client.task.get({ id: taskId })
+      if (options?.shouldCommit?.() === false) return
       const config = fromApi(taskResponse)
       if (!useRepoStore.getState().repos.some((repo) => repo.id === config.repoId))
-        await useRepoStore.getState().fetchRepo(config.repoId)
+        await useRepoStore.getState().fetchRepo(config.repoId, options)
+      if (options?.shouldCommit?.() === false) return
       const events: TaskEvent[] = []
       const currentEvents = get().eventLogs[taskId]
       let afterEventId = currentEvents
@@ -290,6 +297,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           afterEventId: afterEventId,
           throughEventId: config.lastEventId ?? 0,
         })
+        if (options?.shouldCommit?.() === false) return
         if (page.items.length === 0) {
           throw new Error(
             `Task Event snapshot stopped at ${afterEventId} before ${config.lastEventId ?? 0}`,
@@ -303,6 +311,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         afterEventId = nextEventId
       }
 
+      if (options?.shouldCommit?.() === false) return
       set((state) => {
         const currentEventId = state.taskById[taskId]?.lastEventId ?? -1
         const responseEventId = config.lastEventId ?? -1
@@ -320,7 +329,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       const detail = e instanceof Error ? e.stack || e.message : String(e)
-      set({ error: message, errorDetail: detail })
+      if (options?.shouldCommit?.() !== false) set({ error: message, errorDetail: detail })
       if (options?.throwOnError) throw e
     }
   },

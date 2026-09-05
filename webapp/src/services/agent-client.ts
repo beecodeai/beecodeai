@@ -11,9 +11,11 @@
 
 import type { SdkClient } from '@/lib/sdk/client.js'
 import { createClient } from '@/lib/sdk/client.js'
+import type { SdkError } from '@/lib/sdk/errors.js'
 import type { ConnectionStatus } from '@/lib/sdk/index.js'
 import { initAppLifecycle } from '@/services/app-lifecycle.js'
 import { initGlobalEvents } from '@/services/global-events.js'
+import { humanSessionStore } from '@/services/human-session.js'
 import { initReconnectHandler } from '@/services/reconnect-handler.js'
 import { initSessionEvents } from '@/services/session-events.js'
 
@@ -31,6 +33,13 @@ let _client: SdkClient | null = null
 let _currentUrl: string | null = null
 let _lifecycleInitialized = false
 const _globalListeners = new Set<(status: ConnectionStatus) => void>()
+export interface UnauthorizedContext {
+  error: SdkError
+  client: SdkClient
+  credential: string
+}
+
+const _unauthorizedListeners = new Set<(context: UnauthorizedContext) => void>()
 
 export function getClient(): SdkClient | null {
   return _client
@@ -90,7 +99,19 @@ export function initClient(url: string): void {
     _client = null
   }
 
-  _client = createClient({ url })
+  let client: SdkClient
+  client = createClient({
+    url,
+    credentialProvider: () => humanSessionStore.get(url),
+    onUnauthorized: (error, credential) => {
+      for (const listener of _unauthorizedListeners) listener({ error, client, credential })
+    },
+    onWsHandshakeRejected: () => {
+      if (_client !== client) return
+      void client.auth.me().catch(() => undefined)
+    },
+  })
+  _client = client
   _client.onStatus(_forwarder)
   initGlobalEvents(_client)
   initSessionEvents(_client)
@@ -113,6 +134,10 @@ export async function ensureConnected(): Promise<void> {
   if (!_client) throw new Error('未初始化，请先连接 Server')
   if (_client.status === 'connected') return
   await _client.connect()
+}
+
+export async function disconnectRealtime(): Promise<void> {
+  if (_client) await _client.close()
 }
 
 // ---------------------------------------------------------------------------
@@ -141,5 +166,12 @@ export function onStatus(cb: (status: ConnectionStatus) => void): () => void {
   }
   return () => {
     _globalListeners.delete(cb)
+  }
+}
+
+export function onUnauthorized(cb: (context: UnauthorizedContext) => void): () => void {
+  _unauthorizedListeners.add(cb)
+  return () => {
+    _unauthorizedListeners.delete(cb)
   }
 }

@@ -1,14 +1,11 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Check, Copy, Download, ExternalLink, FileWarning, MoreHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
-import {
-  buildFileResourceUrl,
-  fileResourceKind,
-  isFileResourceUrl,
-} from '@/utils/file-resource-url'
+import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
 import { getPreviewType } from '@/utils/file-type'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
@@ -22,14 +19,6 @@ interface TextAttachmentPreviewContentProps {
 }
 
 type PreviewMode = 'reading' | 'raw'
-
-function getAttachmentDownloadUrl(attachmentSrc: string, filename: string): string {
-  const kind = fileResourceKind(attachmentSrc)
-  if (!kind) throw new Error('不支持的文件引用')
-  const url = buildFileResourceUrl(attachmentSrc, { filename })
-  if (isFileResourceUrl(url)) throw new Error('未初始化，请先连接 Server')
-  return url
-}
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
@@ -108,7 +97,16 @@ function PreviewActions({
   const { copy: copyContent, copied: copiedContent } = useClipboard()
   const { copy: copyLink, copied: copiedLink } = useClipboard()
   const { copy: copyReference, copied: copiedReference } = useClipboard()
-  const browserUrl = getAttachmentDownloadUrl(target.attachmentSrc, target.filename)
+  const withAccessUrl = async (action: (url: string) => Promise<void>): Promise<void> => {
+    try {
+      const url = await getFileResourceUrl(target.attachmentSrc, { filename: target.filename })
+      await action(url)
+    } catch (cause) {
+      toast.error('文件链接不可用', {
+        description: cause instanceof Error ? cause.message : String(cause),
+      })
+    }
+  }
 
   return (
     <PopoverPrimitive.Root>
@@ -151,7 +149,7 @@ function PreviewActions({
         <MenuButton
           onClick={() => {
             onClose()
-            void openLinkInBrowser(browserUrl)
+            void withAccessUrl(openLinkInBrowser)
           }}
         >
           <ExternalLink size={16} className="shrink-0 text-slate-400" />
@@ -161,7 +159,7 @@ function PreviewActions({
           <Download size={16} className="shrink-0 text-slate-400" />
           <span>下载文件</span>
         </MenuButton>
-        <MenuButton onClick={() => copyLink(browserUrl)}>
+        <MenuButton onClick={() => void withAccessUrl(copyLink)}>
           {copiedLink ? <Check size={16} /> : <Copy size={16} />}
           <span>{copiedLink ? '已复制' : '复制链接'}</span>
         </MenuButton>

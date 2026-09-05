@@ -6,6 +6,7 @@ test('uses the canonical Server RPC endpoint and returns JSON', async () => {
   const calls = []
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
+    token: 'session-token',
     fetchImpl: async (url, init) => {
       calls.push([url, init])
       return Response.json({ id: 7 })
@@ -15,13 +16,30 @@ test('uses the canonical Server RPC endpoint and returns JSON', async () => {
   assert.deepEqual(await client.rpc('task/get', { id: 7 }), { id: 7 })
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], 'http://127.0.0.1:41001/api/task/get')
+  assert.equal(calls[0][1].headers.authorization, 'Bearer session-token')
   assert.deepEqual(JSON.parse(calls[0][1].body), { id: 7 })
+})
+
+test('keeps public Server health free of implicit Bearer authentication', async () => {
+  let headers
+  const client = new ProductClient({
+    serverUrl: 'http://127.0.0.1:41001',
+    token: 'session-token',
+    fetchImpl: async (_url, init) => {
+      headers = init.headers
+      return Response.json({ ready: true })
+    },
+  })
+
+  await client.serverHealth()
+  assert.equal(headers.authorization, undefined)
 })
 
 test('never retries a dangerous acceptance control call', async () => {
   let calls = 0
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
+    token: 'session-token',
     fetchImpl: async () => {
       calls += 1
       throw new TypeError('connection reset')
@@ -41,6 +59,7 @@ test('never retries a dangerous acceptance control call', async () => {
 test('preserves the canonical RPC error code for readiness decisions', async () => {
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
+    token: 'session-token',
     fetchImpl: async () =>
       Response.json(
         { code: 'MessageStoreNotFound', message: 'Message Store not found: 9' },
@@ -62,6 +81,7 @@ test('preserves structured RPC error data for bounded registration convergence',
   }
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
+    token: 'session-token',
     fetchImpl: async () =>
       Response.json(
         { code: 'InvalidDaemonResponse', message: 'identity mismatch', data },
@@ -78,6 +98,7 @@ test('preserves structured RPC error data for bounded registration convergence',
 test('marks non-JSON Server responses as acceptance invalid', async () => {
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
+    token: 'session-token',
     fetchImpl: async () => new Response('<html>proxy error</html>', { status: 502 }),
   })
 
@@ -85,11 +106,18 @@ test('marks non-JSON Server responses as acceptance invalid', async () => {
   assert.equal(error.acceptanceStatus, 'invalid')
 })
 
-test('downloads a canonical Workfile reference through Server', async () => {
+test('downloads a canonical Workfile through a Session-scoped access URL', async () => {
+  const calls = []
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
-    fetchImpl: async (url) => {
-      assert.equal(url, 'http://127.0.0.1:41001/api/workfile/4/9.txt')
+    token: 'session-token',
+    fetchImpl: async (url, init) => {
+      calls.push([url, init])
+      if (url.endsWith('/api/file/createAccessUrl')) {
+        return Response.json({
+          accessPath: '/api/workfile/4/9.txt?accessToken=4.test-access-token',
+        })
+      }
       return new Response('FILE 4321', {
         headers: { 'content-type': 'text/plain' },
       })
@@ -97,13 +125,46 @@ test('downloads a canonical Workfile reference through Server', async () => {
   })
 
   assert.equal(await client.readWorkfile('mention://workfile/4/9.txt'), 'FILE 4321')
+  assert.equal(calls[0][0], 'http://127.0.0.1:41001/api/file/createAccessUrl')
+  assert.equal(calls[0][1].headers.authorization, 'Bearer session-token')
+  assert.deepEqual(JSON.parse(calls[0][1].body), { ref: 'mention://workfile/4/9.txt' })
+  assert.equal(
+    calls[1][0],
+    'http://127.0.0.1:41001/api/workfile/4/9.txt?accessToken=4.test-access-token',
+  )
+  assert.equal(calls[1][1], undefined)
   await assert.rejects(client.readWorkfile('file:///tmp/result.txt'), /Workfile reference/)
+  for (const accessPath of ['https://other.invalid/file', '//other.invalid/file', 'api/file']) {
+    const invalid = new ProductClient({
+      serverUrl: 'http://127.0.0.1:41001',
+      token: 'session-token',
+      fetchImpl: async () => Response.json({ accessPath }),
+    })
+    await assert.rejects(invalid.readWorkfile('mention://workfile/4/9.txt'), /accessPath/)
+  }
+  for (const accessPath of [
+    '/api/file/access/test-access-token',
+    '/api/attachment/20260905/file.txt?accessToken=4.test-access-token',
+    '/api/workfile/4/10.txt?accessToken=4.test-access-token',
+    '/api/workfile/4/9.txt%2Fother?accessToken=4.test-access-token',
+  ]) {
+    const wrongWorkfile = new ProductClient({
+      serverUrl: 'http://127.0.0.1:41001',
+      token: 'session-token',
+      fetchImpl: async () => Response.json({ accessPath }),
+    })
+    await assert.rejects(
+      wrongWorkfile.readWorkfile('mention://workfile/4/9.txt'),
+      /different Workfile/,
+    )
+  }
 })
 
 test('exposes the canonical product operations used by the Runtime suite', async () => {
   const calls = []
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
+    token: 'session-token',
     fetchImpl: async (url, init) => {
       calls.push([url, JSON.parse(init.body)])
       return Response.json({ ok: true })

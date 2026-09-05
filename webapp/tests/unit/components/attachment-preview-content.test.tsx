@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ImagePreviewContent } from '@/components/attachment-preview/image-preview-content'
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
@@ -38,6 +38,15 @@ const downloadWorkfileUrl = vi.fn(
 )
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
+    file: {
+      read: (ref: string, signal: AbortSignal) =>
+        ref.startsWith('mention://workfile/') ? readWorkfile(ref, signal) : read(ref, signal),
+      createAccessUrl: async (ref: string) => ({
+        accessPath: ref.startsWith('mention://workfile/')
+          ? downloadWorkfileUrl(ref)
+          : downloadUrl(ref),
+      }),
+    },
     attachment: { read, downloadUrl },
     workfile: { read: readWorkfile, downloadUrl: downloadWorkfileUrl },
   }),
@@ -54,8 +63,16 @@ function response(content: string): Response {
 
 describe('MarkdownContent central Attachment links', () => {
   it('uses the SDK Server URL for canonical file and image refs', () => {
+    const fileRef = 'mention://attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin'
+    const imageRef = 'mention://attachment/20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin'
     render(
-      <MarkdownContent content="[报告.pdf](mention://attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin) ![图片.png](mention://attachment/20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin)" />,
+      <MarkdownContent
+        content={`[报告.pdf](${fileRef}) ![图片.png](${imageRef})`}
+        fileAccessPaths={{
+          [fileRef]: downloadUrl(fileRef),
+          [imageRef]: downloadUrl(imageRef),
+        }}
+      />,
     )
     expect(screen.getByText('报告.pdf')).toHaveAttribute(
       'href',
@@ -73,7 +90,13 @@ describe('MarkdownContent central Attachment links', () => {
   })
 
   it('uses the complete rendered Markdown link text as the filename', () => {
-    render(<MarkdownContent content="[**实时报告**](mention://workfile/12/345.md)" />)
+    const ref = 'mention://workfile/12/345.md'
+    render(
+      <MarkdownContent
+        content={`[**实时报告**](${ref})`}
+        fileAccessPaths={{ [ref]: downloadWorkfileUrl(ref) }}
+      />,
+    )
     expect(screen.getByText('实时报告').closest('a')).toHaveAttribute(
       'href',
       'https://server.test/api/workfile/12/345.md?name=%E5%AE%9E%E6%97%B6%E6%8A%A5%E5%91%8A.md',
@@ -99,11 +122,17 @@ describe('MarkdownContent central Attachment links', () => {
 
   it('uses the live Workfile relay for text and image references', () => {
     const onPreviewRequest = vi.fn()
+    const textRef = 'mention://workfile/12/345.md'
+    const imageRef = 'mention://workfile/12/346.png'
     render(
       <MarkdownContent
-        content="[方案](mention://workfile/12/345.md) ![截图](mention://workfile/12/346.png)"
+        content={`[方案](${textRef}) ![截图](${imageRef})`}
         enableImagePreview
         onPreviewRequest={onPreviewRequest}
+        fileAccessPaths={{
+          [textRef]: downloadWorkfileUrl(textRef),
+          [imageRef]: downloadWorkfileUrl(imageRef),
+        }}
       />,
     )
 
@@ -134,7 +163,13 @@ describe('MarkdownContent central Attachment links', () => {
   })
 
   it('shows a clear unavailable state when a Workfile image cannot be read', () => {
-    render(<MarkdownContent content="![截图](mention://workfile/12/346.png)" />)
+    const ref = 'mention://workfile/12/346.png'
+    render(
+      <MarkdownContent
+        content={`![截图](${ref})`}
+        fileAccessPaths={{ [ref]: downloadWorkfileUrl(ref) }}
+      />,
+    )
 
     fireEvent.error(screen.getByAltText('截图'))
 
@@ -178,8 +213,10 @@ describe('TextAttachmentPreviewContent central actions', () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('用浏览器打开'))
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
-    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt',
+    await waitFor(() =>
+      expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
+        'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt',
+      ),
     )
   })
 
@@ -187,8 +224,10 @@ describe('TextAttachmentPreviewContent central actions', () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('复制链接'))
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
-    expect(mockCopy).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt',
+    await waitFor(() =>
+      expect(mockCopy).toHaveBeenCalledWith(
+        'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt',
+      ),
     )
   })
 
@@ -196,10 +235,12 @@ describe('TextAttachmentPreviewContent central actions', () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('下载文件'))
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
-    expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt&download=1',
-      filename: 'test.txt',
-    })
+    await waitFor(() =>
+      expect(mockEnqueueDownload).toHaveBeenCalledWith({
+        url: 'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt&download=1',
+        filename: 'test.txt',
+      }),
+    )
   })
 
   it('copies the canonical reference instead of a transport URL', async () => {
@@ -271,10 +312,12 @@ describe('TextAttachmentPreviewContent central actions', () => {
     fireEvent.click(await screen.findByText('下载文件'))
 
     expect(downloadWorkfileUrl).toHaveBeenCalledWith('mention://workfile/12/345.md')
-    expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'https://server.test/api/workfile/12/345.md?name=live.md&download=1',
-      filename: 'live.md',
-    })
+    await waitFor(() =>
+      expect(mockEnqueueDownload).toHaveBeenCalledWith({
+        url: 'https://server.test/api/workfile/12/345.md?name=live.md&download=1',
+        filename: 'live.md',
+      }),
+    )
   })
 })
 

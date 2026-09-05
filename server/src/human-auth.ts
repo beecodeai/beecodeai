@@ -1,0 +1,780 @@
+import { createHash, randomBytes, randomInt } from 'node:crypto'
+import {
+  argon2id,
+  hash as hashPasswordWithArgon2,
+  verify as verifyPasswordWithArgon2,
+} from 'argon2'
+import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
+import { z } from 'zod'
+import type { ServerOrm } from './db/database.js'
+import { accountActions, authSessions, users } from './db/schema.js'
+import type { HumanSessionRevocations } from './human-session-revocations.js'
+import { decodePageCursor, encodePageCursor } from './page-cursor.js'
+import { mapPostgresError } from './postgres-errors.js'
+import { type HumanPrincipal, RpcError } from './rpc.js'
+
+const PASSWORD_OPTIONS = {
+  type: argon2id,
+  memoryCost: 19_456,
+  timeCost: 2,
+  parallelism: 1,
+  hashLength: 32,
+} as const
+const BOOTSTRAP_LOCK_ID = 43_162_001
+const ACTION_TTL_MS = 7 * 24 * 60 * 60 * 1000
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+
+const codePointLength = (value: string) => [...value].length
+
+export const EmailSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .email()
+  .transform((value) => value.toLowerCase())
+export const DisplayNameSchema = z
+  .string()
+  .trim()
+  .refine((value) => codePointLength(value) >= 1 && codePointLength(value) <= 80, {
+    message: 'Display name must contain 1 to 80 characters',
+  })
+export const PasswordSchema = z
+  .string()
+  .refine((value) => codePointLength(value) >= 8 && codePointLength(value) <= 128, {
+    message: 'Password must contain 8 to 128 characters',
+  })
+export const BootstrapCodeSchema = z
+  .string()
+  .trim()
+  .refine((value) => codePointLength(value) === 8, {
+    message: 'Bootstrap code must contain exactly 8 characters',
+  })
+export const ActionCodeSchema = z
+  .string()
+  .trim()
+  .refine((value) => codePointLength(value) === 12, {
+    message: 'Action code must contain exactly 12 characters',
+  })
+
+export type UserStatus = 'active' | 'disabled'
+export type AccountActionType = 'invite' | 'password_reset'
+export type AccountActionStatus = 'pending' | 'used' | 'revoked' | 'expired'
+
+export interface PublicUser {
+  id: number
+  email: string
+  displayName: string
+  status: UserStatus
+  createdAt: number
+  updatedAt: number
+}
+
+export interface SessionResult {
+  token: string
+  user: PublicUser
+  authSession: { id: number; createdAt: number }
+}
+
+interface HumanAuthOptions {
+  publicUrl: string
+  bootstrapCode?: string
+  sessionRevocations: HumanSessionRevocations
+  log?: (message: string) => void
+}
+
+function publicUser(user: typeof users.$inferSelect): PublicUser {
+  return {
+    id: user.id,
+    email: user.email,
+    displayName: user.displayName,
+    status: user.status as UserStatus,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  }
+}
+
+function randomCode(length: number): string {
+  return Array.from({ length }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
+}
+
+function sha256(value: string): Buffer {
+  return createHash('sha256').update(value, 'utf8').digest()
+}
+
+function postgresErrorFact(error: unknown): { code: string; constraint?: string } | null {
+  let current = error
+  const seen = new Set<unknown>()
+  while (typeof current === 'object' && current !== null && !seen.has(current)) {
+    seen.add(current)
+    if ('code' in current && typeof current.code === 'string')
+      return {
+        code: current.code,
+        ...('constraint' in current && typeof current.constraint === 'string'
+          ? { constraint: current.constraint }
+          : {}),
+      }
+    current = 'cause' in current ? current.cause : undefined
+  }
+  return null
+}
+
+export async function hashHumanPassword(password: string): Promise<string> {
+  return hashPasswordWithArgon2(password, { ...PASSWORD_OPTIONS, salt: randomBytes(16) })
+}
+
+export async function verifyHumanPassword(hash: string, password: string): Promise<boolean> {
+  try {
+    return await verifyPasswordWithArgon2(hash, password)
+  } catch {
+    return false
+  }
+}
+
+function sessionInvalid(): never {
+  throw new RpcError('HumanSessionInvalid', 'Human session is invalid', undefined, 401)
+}
+
+function accountDisabled(status = 409): never {
+  throw new RpcError('AccountDisabled', 'Account is disabled', undefined, status)
+}
+
+function actionState(action: typeof accountActions.$inferSelect, now: number): AccountActionStatus {
+  if (action.consumedAt !== null) return 'used'
+  if (action.revokedAt !== null) return 'revoked'
+  if (action.expiresAt <= now) return 'expired'
+  return 'pending'
+}
+
+function assertActionPending(action: typeof accountActions.$inferSelect, now: number): void {
+  switch (actionState(action, now)) {
+    case 'used':
+      throw new RpcError('ActionAlreadyUsed', 'Account action has already been used')
+    case 'revoked':
+      throw new RpcError('ActionRevoked', 'Account action has been revoked')
+    case 'expired':
+      throw new RpcError('ActionExpired', 'Account action has expired')
+    case 'pending':
+      return
+  }
+}
+
+export class HumanAuthService {
+  private bootstrapCode: string | null
+  private bootstrapInitialization: Promise<void> | null = null
+  private readonly log: (message: string) => void
+
+  constructor(
+    private readonly db: ServerOrm,
+    private readonly options: HumanAuthOptions,
+  ) {
+    const configured = options.bootstrapCode
+    if (configured === undefined) this.bootstrapCode = null
+    else {
+      const parsed = BootstrapCodeSchema.safeParse(configured)
+      if (!parsed.success)
+        throw new Error('BEECODEAI_SERVER_BOOTSTRAP_CODE must contain exactly 8 characters')
+      this.bootstrapCode = parsed.data
+    }
+    this.log = options.log ?? console.log
+  }
+
+  async initializeBootstrap(): Promise<void> {
+    if (!this.bootstrapInitialization)
+      this.bootstrapInitialization = this.initializeBootstrapInternal().catch((error) => {
+        this.bootstrapInitialization = null
+        throw error
+      })
+    return this.bootstrapInitialization
+  }
+
+  private async initializeBootstrapInternal(): Promise<void> {
+    const [existing] = await this.db.select({ id: users.id }).from(users).limit(1)
+    if (existing || this.bootstrapCode !== null) return
+    this.bootstrapCode = randomCode(8)
+    this.log(`BEECODEAI_SERVER_BOOTSTRAP_CODE=${this.bootstrapCode}`)
+  }
+
+  async isInitialized(): Promise<boolean> {
+    const [existing] = await this.db.select({ id: users.id }).from(users).limit(1)
+    return existing !== undefined
+  }
+
+  async bootstrap(input: {
+    bootstrapCode: string
+    email: string
+    displayName: string
+    password: string
+  }): Promise<SessionResult> {
+    await this.initializeBootstrap()
+    if (await this.isInitialized())
+      throw new RpcError('SystemAlreadyInitialized', 'System is already initialized')
+    if (input.bootstrapCode !== this.bootstrapCode)
+      throw new RpcError('BootstrapCodeInvalid', 'Bootstrap code is invalid')
+    const passwordHash = await hashHumanPassword(input.password)
+    const token = randomBytes(32).toString('base64url')
+    const tokenHash = sha256(token)
+    const createdAt = Date.now()
+    try {
+      const result = await this.db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_ID})`)
+        const [existing] = await tx.select({ id: users.id }).from(users).limit(1)
+        if (existing)
+          throw new RpcError('SystemAlreadyInitialized', 'System is already initialized')
+        const [user] = await tx
+          .insert(users)
+          .values({
+            email: input.email,
+            displayName: input.displayName,
+            status: 'active',
+            passwordHash,
+            createdAt,
+            updatedAt: createdAt,
+          })
+          .returning()
+        if (!user) throw new Error('User insert returned no row')
+        const [session] = await tx
+          .insert(authSessions)
+          .values({ userId: user.id, tokenHash, createdAt })
+          .returning()
+        if (!session) throw new Error('Human session insert returned no row')
+        return { token, user: publicUser(user), authSession: { id: session.id, createdAt } }
+      })
+      this.bootstrapCode = null
+      return result
+    } catch (error) {
+      throw mapPostgresError(error)
+    }
+  }
+
+  async login(email: string, password: string): Promise<SessionResult> {
+    const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
+    if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 401)
+    if (user.status === 'disabled') accountDisabled(401)
+    if (!(await verifyHumanPassword(user.passwordHash, password)))
+      throw new RpcError('PasswordIncorrect', 'Password is incorrect', undefined, 401)
+    return this.createSession(user)
+  }
+
+  private async createSession(user: typeof users.$inferSelect): Promise<SessionResult> {
+    const token = randomBytes(32).toString('base64url')
+    const createdAt = Date.now()
+    const [session] = await this.db
+      .insert(authSessions)
+      .values({ userId: user.id, tokenHash: sha256(token), createdAt })
+      .returning()
+    if (!session) throw new Error('Human session insert returned no row')
+    return { token, user: publicUser(user), authSession: { id: session.id, createdAt } }
+  }
+
+  async authenticateHumanToken(rawToken: string): Promise<HumanPrincipal> {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(rawToken)) sessionInvalid()
+    const [row] = await this.db
+      .select({ session: authSessions, user: users })
+      .from(authSessions)
+      .innerJoin(users, eq(users.id, authSessions.userId))
+      .where(eq(authSessions.tokenHash, sha256(rawToken)))
+      .limit(1)
+    if (!row || row.session.revokedAt !== null) sessionInvalid()
+    if (row.user.status === 'disabled') accountDisabled(401)
+    return { audience: 'human', userId: row.user.id, authSessionId: row.session.id }
+  }
+
+  async me(principal: HumanPrincipal) {
+    const [row] = await this.db
+      .select({ session: authSessions, user: users })
+      .from(authSessions)
+      .innerJoin(users, eq(users.id, authSessions.userId))
+      .where(
+        and(
+          eq(authSessions.id, principal.authSessionId),
+          eq(authSessions.userId, principal.userId),
+          isNull(authSessions.revokedAt),
+        ),
+      )
+      .limit(1)
+    if (!row) sessionInvalid()
+    if (row.user.status === 'disabled') accountDisabled(401)
+    return {
+      user: publicUser(row.user),
+      authSession: { id: row.session.id, createdAt: row.session.createdAt },
+    }
+  }
+
+  async logout(rawToken: string | undefined): Promise<{ success: true }> {
+    if (!rawToken || !/^[A-Za-z0-9_-]{43}$/.test(rawToken)) return { success: true }
+    const revokedAt = Date.now()
+    const revoked = await this.db
+      .update(authSessions)
+      .set({ revokedAt })
+      .where(and(eq(authSessions.tokenHash, sha256(rawToken)), isNull(authSessions.revokedAt)))
+      .returning({ id: authSessions.id })
+    this.options.sessionRevocations.publish(revoked.map((row) => row.id))
+    return { success: true }
+  }
+
+  async changePassword(
+    principal: HumanPrincipal,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<{ success: true }> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, principal.userId)).limit(1)
+    if (!user) sessionInvalid()
+    if (user.status === 'disabled') accountDisabled(401)
+    if (!(await verifyHumanPassword(user.passwordHash, currentPassword)))
+      throw new RpcError(
+        'CurrentPasswordIncorrect',
+        'Current password is incorrect',
+        undefined,
+        401,
+      )
+    const passwordHash = await hashHumanPassword(newPassword)
+    const now = Date.now()
+    await this.db.transaction(async (tx) => {
+      await tx.update(users).set({ passwordHash, updatedAt: now }).where(eq(users.id, user.id))
+      await tx
+        .update(accountActions)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(accountActions.actionType, 'password_reset'),
+            eq(accountActions.userId, user.id),
+            isNull(accountActions.consumedAt),
+            isNull(accountActions.revokedAt),
+            gt(accountActions.expiresAt, now),
+          ),
+        )
+    })
+    return { success: true }
+  }
+
+  async completeInvite(input: {
+    email: string
+    inviteCode: string
+    displayName: string
+    password: string
+  }): Promise<SessionResult> {
+    const codeHash = sha256(input.inviteCode)
+    const passwordHash = await hashHumanPassword(input.password)
+    const token = randomBytes(32).toString('base64url')
+    const tokenHash = sha256(token)
+    const now = Date.now()
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [action] = await tx
+          .select()
+          .from(accountActions)
+          .where(
+            and(eq(accountActions.codeHash, codeHash), eq(accountActions.actionType, 'invite')),
+          )
+          .for('update')
+          .limit(1)
+        if (!action) throw new RpcError('ActionCodeInvalid', 'Invite code is invalid')
+        assertActionPending(action, now)
+        if (action.email !== input.email)
+          throw new RpcError('ActionEmailMismatch', 'Email does not match invite code')
+        const [existing] = await tx
+          .select()
+          .from(users)
+          .where(eq(users.email, input.email))
+          .limit(1)
+        if (existing) {
+          if (existing.status === 'disabled') accountDisabled()
+          throw new RpcError('AccountAlreadyExists', 'Account already exists')
+        }
+        const [user] = await tx
+          .insert(users)
+          .values({
+            email: input.email,
+            displayName: input.displayName,
+            status: 'active',
+            passwordHash,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning()
+        if (!user) throw new Error('User insert returned no row')
+        const [consumed] = await tx
+          .update(accountActions)
+          .set({ consumedAt: now })
+          .where(and(eq(accountActions.id, action.id), isNull(accountActions.consumedAt)))
+          .returning({ id: accountActions.id })
+        if (!consumed) throw new RpcError('ActionAlreadyUsed', 'Invite code has already been used')
+        const [session] = await tx
+          .insert(authSessions)
+          .values({ userId: user.id, tokenHash, createdAt: now })
+          .returning()
+        if (!session) throw new Error('Human session insert returned no row')
+        return { token, user: publicUser(user), authSession: { id: session.id, createdAt: now } }
+      })
+    } catch (error) {
+      const fact = postgresErrorFact(error)
+      if (fact?.code === '23505' && fact.constraint === 'idx_users_email') {
+        const [existing] = await this.db
+          .select({ status: users.status })
+          .from(users)
+          .where(eq(users.email, input.email))
+          .limit(1)
+        if (existing?.status === 'disabled') accountDisabled()
+        throw new RpcError('AccountAlreadyExists', 'Account already exists')
+      }
+      throw mapPostgresError(error)
+    }
+  }
+
+  async completePasswordReset(input: {
+    email: string
+    resetCode: string
+    password: string
+  }): Promise<SessionResult> {
+    const codeHash = sha256(input.resetCode)
+    const passwordHash = await hashHumanPassword(input.password)
+    const token = randomBytes(32).toString('base64url')
+    const tokenHash = sha256(token)
+    const now = Date.now()
+    let revokedSessionIds: number[] = []
+    const result = await this.db.transaction(async (tx) => {
+      const [action] = await tx
+        .select()
+        .from(accountActions)
+        .where(
+          and(
+            eq(accountActions.codeHash, codeHash),
+            eq(accountActions.actionType, 'password_reset'),
+          ),
+        )
+        .for('update')
+        .limit(1)
+      if (!action) throw new RpcError('ActionCodeInvalid', 'Reset code is invalid')
+      assertActionPending(action, now)
+      if (action.email !== input.email)
+        throw new RpcError('ActionEmailMismatch', 'Email does not match reset code')
+      const [user] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, action.userId as number))
+        .limit(1)
+      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (user.status === 'disabled') accountDisabled()
+      const [consumed] = await tx
+        .update(accountActions)
+        .set({ consumedAt: now })
+        .where(and(eq(accountActions.id, action.id), isNull(accountActions.consumedAt)))
+        .returning({ id: accountActions.id })
+      if (!consumed) throw new RpcError('ActionAlreadyUsed', 'Reset code has already been used')
+      await tx.update(users).set({ passwordHash, updatedAt: now }).where(eq(users.id, user.id))
+      await tx
+        .update(accountActions)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(accountActions.actionType, 'password_reset'),
+            eq(accountActions.userId, user.id),
+            isNull(accountActions.consumedAt),
+            isNull(accountActions.revokedAt),
+            gt(accountActions.expiresAt, now),
+          ),
+        )
+      const revoked = await tx
+        .update(authSessions)
+        .set({ revokedAt: now })
+        .where(and(eq(authSessions.userId, user.id), isNull(authSessions.revokedAt)))
+        .returning({ id: authSessions.id })
+      revokedSessionIds = revoked.map((row) => row.id)
+      const [session] = await tx
+        .insert(authSessions)
+        .values({ userId: user.id, tokenHash, createdAt: now })
+        .returning()
+      if (!session) throw new Error('Human session insert returned no row')
+      return { token, user: publicUser(user), authSession: { id: session.id, createdAt: now } }
+    })
+    this.options.sessionRevocations.publish(revokedSessionIds)
+    return result
+  }
+
+  async listUsers(input: { status?: UserStatus; limit: number; cursor?: string }) {
+    const filter = input.status ?? 'all'
+    const cursor = decodePageCursor(input.cursor, { kind: 'users', filter })
+    const rows = await this.db
+      .select()
+      .from(users)
+      .where(
+        and(
+          input.status ? eq(users.status, input.status) : undefined,
+          cursor
+            ? or(
+                lt(users.createdAt, cursor.value),
+                and(eq(users.createdAt, cursor.value), lt(users.id, cursor.id)),
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(desc(users.createdAt), desc(users.id))
+      .limit(input.limit + 1)
+    const items = rows.slice(0, input.limit).map(publicUser)
+    const last = items.at(-1)
+    return {
+      items,
+      nextCursor:
+        rows.length > input.limit && last
+          ? encodePageCursor({ kind: 'users', filter, value: last.createdAt, id: last.id })
+          : null,
+    }
+  }
+
+  async disableUser(principal: HumanPrincipal, id: number, disabled: boolean): Promise<PublicUser> {
+    if (disabled && id === principal.userId)
+      throw new RpcError('CannotDisableSelf', 'Cannot disable the current account')
+    const now = Date.now()
+    let revokedSessionIds: number[] = []
+    const user = await this.db.transaction(async (tx) => {
+      const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
+      if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      const [updated] = await tx
+        .update(users)
+        .set({ status: disabled ? 'disabled' : 'active', updatedAt: now })
+        .where(eq(users.id, id))
+        .returning()
+      if (!updated) throw new Error('User update returned no row')
+      if (disabled) {
+        const revoked = await tx
+          .update(authSessions)
+          .set({ revokedAt: now })
+          .where(and(eq(authSessions.userId, id), isNull(authSessions.revokedAt)))
+          .returning({ id: authSessions.id })
+        revokedSessionIds = revoked.map((row) => row.id)
+      }
+      return updated
+    })
+    this.options.sessionRevocations.publish(revokedSessionIds)
+    return publicUser(user)
+  }
+
+  async createInvite(email: string, createdByUserId: number) {
+    const now = Date.now()
+    const code = randomCode(12)
+    const expiresAt = now + ACTION_TTL_MS
+    const action = await this.db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(users).where(eq(users.email, email)).limit(1)
+      if (existing) {
+        if (existing.status === 'disabled') accountDisabled()
+        throw new RpcError('AccountAlreadyExists', 'Account already exists')
+      }
+      await tx
+        .update(accountActions)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(accountActions.actionType, 'invite'),
+            eq(accountActions.email, email),
+            isNull(accountActions.consumedAt),
+            isNull(accountActions.revokedAt),
+            gt(accountActions.expiresAt, now),
+          ),
+        )
+      const [created] = await tx
+        .insert(accountActions)
+        .values({
+          actionType: 'invite',
+          email,
+          userId: null,
+          codeHash: sha256(code),
+          expiresAt,
+          consumedAt: null,
+          revokedAt: null,
+          createdByUserId,
+          createdAt: now,
+        })
+        .returning()
+      if (!created) throw new Error('Invite action insert returned no row')
+      return created
+    })
+    return {
+      actionId: action.id,
+      inviteCode: code,
+      inviteUrl: `${this.options.publicUrl}/#/invite?code=${encodeURIComponent(code)}`,
+      expiresAt,
+    }
+  }
+
+  async createPasswordReset(userId: number, createdByUserId: number) {
+    const now = Date.now()
+    const code = randomCode(12)
+    const expiresAt = now + ACTION_TTL_MS
+    const action = await this.db.transaction(async (tx) => {
+      const [user] = await tx.select().from(users).where(eq(users.id, userId)).limit(1)
+      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (user.status === 'disabled') accountDisabled()
+      await tx
+        .update(accountActions)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(accountActions.actionType, 'password_reset'),
+            eq(accountActions.userId, userId),
+            isNull(accountActions.consumedAt),
+            isNull(accountActions.revokedAt),
+            gt(accountActions.expiresAt, now),
+          ),
+        )
+      const [created] = await tx
+        .insert(accountActions)
+        .values({
+          actionType: 'password_reset',
+          email: user.email,
+          userId,
+          codeHash: sha256(code),
+          expiresAt,
+          consumedAt: null,
+          revokedAt: null,
+          createdByUserId,
+          createdAt: now,
+        })
+        .returning()
+      if (!created) throw new Error('Password reset action insert returned no row')
+      return created
+    })
+    return {
+      actionId: action.id,
+      resetCode: code,
+      resetUrl: `${this.options.publicUrl}/#/password-reset?code=${encodeURIComponent(code)}`,
+      expiresAt,
+    }
+  }
+
+  async listAccountActions(input: {
+    actionType?: AccountActionType
+    status?: AccountActionStatus
+    userId?: number
+    email?: string
+    limit: number
+    cursor?: string
+  }) {
+    const filter = JSON.stringify({
+      actionType: input.actionType ?? null,
+      status: input.status ?? null,
+      userId: input.userId ?? null,
+      email: input.email ?? null,
+    })
+    const cursor = decodePageCursor(input.cursor, { kind: 'accountActions', filter })
+    const now = Date.now()
+    const statusSql = sql<AccountActionStatus>`CASE
+      WHEN ${accountActions.consumedAt} IS NOT NULL THEN 'used'
+      WHEN ${accountActions.revokedAt} IS NOT NULL THEN 'revoked'
+      WHEN ${accountActions.expiresAt} <= ${now} THEN 'expired'
+      ELSE 'pending'
+    END`
+    const rows = await this.db
+      .select({ action: accountActions, status: statusSql })
+      .from(accountActions)
+      .where(
+        and(
+          input.actionType ? eq(accountActions.actionType, input.actionType) : undefined,
+          input.status ? sql`${statusSql} = ${input.status}` : undefined,
+          input.userId ? eq(accountActions.userId, input.userId) : undefined,
+          input.email ? eq(accountActions.email, input.email) : undefined,
+          cursor
+            ? or(
+                lt(accountActions.createdAt, cursor.value),
+                and(eq(accountActions.createdAt, cursor.value), lt(accountActions.id, cursor.id)),
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(desc(accountActions.createdAt), desc(accountActions.id))
+      .limit(input.limit + 1)
+    const page = rows.slice(0, input.limit)
+    const items = page.map(({ action, status }) => ({
+      id: action.id,
+      actionType: action.actionType as AccountActionType,
+      status,
+      email: action.email,
+      userId: action.userId,
+      expiresAt: action.expiresAt,
+      consumedAt: action.consumedAt,
+      revokedAt: action.revokedAt,
+      createdByUserId: action.createdByUserId,
+      createdAt: action.createdAt,
+    }))
+    const last = items.at(-1)
+    return {
+      items,
+      nextCursor:
+        rows.length > input.limit && last
+          ? encodePageCursor({ kind: 'accountActions', filter, value: last.createdAt, id: last.id })
+          : null,
+    }
+  }
+
+  async revokeAccountAction(id: number): Promise<{ revoked: true }> {
+    const now = Date.now()
+    await this.db.transaction(async (tx) => {
+      const [action] = await tx
+        .select()
+        .from(accountActions)
+        .where(eq(accountActions.id, id))
+        .for('update')
+        .limit(1)
+      if (!action) throw new RpcError('ActionCodeInvalid', 'Account action not found')
+      if (action.consumedAt !== null)
+        throw new RpcError('ActionAlreadyUsed', 'Account action has already been used')
+      if (action.revokedAt !== null) return
+      if (action.expiresAt <= now) throw new RpcError('ActionExpired', 'Account action has expired')
+      await tx.update(accountActions).set({ revokedAt: now }).where(eq(accountActions.id, id))
+    })
+    return { revoked: true }
+  }
+
+  async revokeSessions(userId: number): Promise<{ revokedCount: number }> {
+    const [user] = await this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1)
+    if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+    const revoked = await this.db
+      .update(authSessions)
+      .set({ revokedAt: Date.now() })
+      .where(and(eq(authSessions.userId, userId), isNull(authSessions.revokedAt)))
+      .returning({ id: authSessions.id })
+    this.options.sessionRevocations.publish(revoked.map((row) => row.id))
+    return { revokedCount: revoked.length }
+  }
+
+  async recoverAccount(email: string, password: string): Promise<void> {
+    const passwordHash = await hashHumanPassword(password)
+    const now = Date.now()
+    let revokedSessionIds: number[] = []
+    await this.db.transaction(async (tx) => {
+      const [user] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.email, email))
+        .for('update')
+        .limit(1)
+      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      await tx
+        .update(users)
+        .set({ status: 'active', passwordHash, updatedAt: now })
+        .where(eq(users.id, user.id))
+      await tx
+        .update(accountActions)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(accountActions.actionType, 'password_reset'),
+            eq(accountActions.userId, user.id),
+            isNull(accountActions.consumedAt),
+            isNull(accountActions.revokedAt),
+            gt(accountActions.expiresAt, now),
+          ),
+        )
+      const revoked = await tx
+        .update(authSessions)
+        .set({ revokedAt: now })
+        .where(and(eq(authSessions.userId, user.id), isNull(authSessions.revokedAt)))
+        .returning({ id: authSessions.id })
+      revokedSessionIds = revoked.map((row) => row.id)
+    })
+    this.options.sessionRevocations.publish(revokedSessionIds)
+  }
+}

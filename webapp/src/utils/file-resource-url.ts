@@ -38,29 +38,40 @@ export interface BuildFileResourceUrlOptions {
 export function buildFileResourceUrl(
   src: string,
   options: BuildFileResourceUrlOptions = {},
+  fileAccessPaths?: Record<string, string>,
 ): string {
-  const client = getClient()
   const kind = fileResourceKind(src)
-  const base =
-    kind === 'attachment'
-      ? client?.attachment.downloadUrl(src)
-      : kind === 'workfile'
-        ? client?.workfile.downloadUrl(src)
-        : undefined
+  const base = kind ? fileAccessPaths?.[src] : src
   if (!base) return src
-
-  const query: string[] = []
+  if (kind && isFileResourceUrl(base)) return src
+  const url = new URL(base, window.location.origin)
   const filename = options.filename?.trim()
-  if (filename) query.push(`name=${encodeURIComponent(filename)}`)
-  if (options.download) query.push('download=1')
-  return query.length > 0 ? `${base}?${query.join('&')}` : base
+  if (filename) url.searchParams.set('name', filename)
+  if (options.download) url.searchParams.set('download', '1')
+  return url.toString()
 }
 
 export function resolveFileResourceSrc(
   raw: string | undefined,
   filename?: string,
+  fileAccessPaths?: Record<string, string>,
 ): string | undefined {
-  return raw && isFileResourceUrl(raw) ? buildFileResourceUrl(raw, { filename }) : raw
+  return raw && isFileResourceUrl(raw)
+    ? buildFileResourceUrl(raw, { filename }, fileAccessPaths)
+    : raw
+}
+
+export async function getFileResourceUrl(
+  ref: string,
+  options: BuildFileResourceUrlOptions = {},
+  fileAccessPaths?: Record<string, string>,
+): Promise<string> {
+  const mapped = buildFileResourceUrl(ref, options, fileAccessPaths)
+  if (!isFileResourceUrl(mapped)) return mapped
+  const client = getClient()
+  if (!client) throw new Error('Server client is not ready')
+  const { accessPath } = await client.file.createAccessUrl(ref)
+  return buildFileResourceUrl(accessPath, options)
 }
 
 export function withExtensionFallback(linkText: string, src: string): string {

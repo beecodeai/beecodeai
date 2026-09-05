@@ -14,6 +14,7 @@ import type { StateMachineContext } from '@/services/chat-agent-data.js'
 import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
 import { applyEvent } from '@/services/chat-state-machine/index.js'
 import { useSessionStatusStore } from '@/services/session-status-store.js'
+import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 import type { ContentBlock } from '@/types/chat.js'
 import { fromApi, type SessionConfig, type SessionRowResponse } from './session-store-types.js'
 
@@ -47,10 +48,7 @@ interface SessionState {
 interface SessionActions {
   fetchSessions: (taskId: number) => Promise<void>
   loadMoreSessions: (taskId: number) => Promise<void>
-  fetchLatestSessionSummaries: (
-    taskIds: number[],
-    options?: { throwOnError?: boolean },
-  ) => Promise<void>
+  fetchLatestSessionSummaries: (taskIds: number[], options?: StoreRefreshOptions) => Promise<void>
   refreshSession: (
     sessionId: number,
     options?: { throwOnError?: boolean; updateLatestWhenSummaryUnknown?: boolean },
@@ -243,6 +241,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
           cursor = page.nextCursor ?? undefined
         } while (cursor)
       }
+      if (options?.shouldCommit?.() === false) return
       set((state) => {
         let sessionById = state.sessionById
         for (const session of incoming) {
@@ -269,7 +268,8 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
         }
       })
     } catch (error) {
-      set({ error: error instanceof Error ? error.message : '加载 Session 摘要失败' })
+      if (options?.shouldCommit?.() !== false)
+        set({ error: error instanceof Error ? error.message : '加载 Session 摘要失败' })
       if (options?.throwOnError) throw error
     }
   },

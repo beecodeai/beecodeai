@@ -5,6 +5,7 @@ import type { HttpClient } from '../http-transport'
 const ServerHealthSchema = z.object({
   service: z.literal('beecodeai-server'),
   ready: z.literal(true),
+  initialized: z.boolean(),
   buildId: BuildIdSchema.optional(),
   search: z
     .object({
@@ -22,6 +23,8 @@ export class ServerModule {
     this.http = http
   }
   async health(): Promise<ServerHealth> {
-    return ServerHealthSchema.parse(await this.http.post('server/health'))
+    return ServerHealthSchema.parse(
+      await this.http.post('server/health', {}, undefined, { token: null }),
+    )
   }
 }

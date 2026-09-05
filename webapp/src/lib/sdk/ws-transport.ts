@@ -29,6 +29,8 @@ import { WsRpc } from './ws-rpc.js'
 export interface WsTransportConfig {
   url: string
   logger: Logger
+  credentialProvider?: () => Promise<string | null>
+  onHandshakeRejected?: () => void
   connectTimeoutMs?: number
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
   heartbeat?: { intervalMs?: number; pongTimeoutMs?: number }
@@ -77,6 +79,15 @@ interface ConnectionGeneration {
   settled: boolean
 }
 
+interface CredentialLookup {
+  id: number
+  origin: ConnectionOrigin
+  promise: Promise<void>
+  resolve: () => void
+  reject: (error: Error) => void
+  settled: boolean
+}
+
 interface TerminateOptions {
   retry: boolean
   rejectPending?: boolean
@@ -97,7 +108,9 @@ export class WsTransport {
   private eventCallbacks = new Set<EventCallback>()
   private globalEventCallbacks = new Set<GlobalEventCallback>()
   private activeGeneration: ConnectionGeneration | null = null
+  private credentialLookup: CredentialLookup | null = null
   private nextGenerationId = 0
+  private nextCredentialLookupId = 0
   private hasConnectedOnce = false
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectTimerToken = 0
@@ -111,10 +124,14 @@ export class WsTransport {
   private readonly pongTimeoutMs: number
   private readonly url: string
   private readonly logger: Logger
+  private readonly credentialProvider: () => Promise<string | null>
+  private readonly onHandshakeRejected?: () => void
 
   constructor(config: WsTransportConfig) {
     this.url = config.url
     this.logger = config.logger
+    this.credentialProvider = config.credentialProvider ?? (async () => null)
+    this.onHandshakeRejected = config.onHandshakeRejected
     this.reconnectCfg = {
       enabled: config.reconnect?.enabled ?? true,
       baseDelayMs: config.reconnect?.baseDelayMs ?? DEFAULT_BASE_DELAY_MS,
@@ -181,6 +198,7 @@ export class WsTransport {
 
   connect(): Promise<void> {
     if (this._status === 'connected') return Promise.resolve()
+    if (this.credentialLookup) return this.followSuperseded(this.credentialLookup.promise)
     if (this.activeGeneration?.phase === 'connecting') {
       return this.followSuperseded(this.activeGeneration.promise)
     }
@@ -190,6 +208,12 @@ export class WsTransport {
   }
 
   reconnectNow(reason: ReconnectReason): Promise<void> {
+    const lookup = this.credentialLookup
+    if (lookup) {
+      const sameReason = lookup.origin === reason
+      const onlineAlreadyConnecting = lookup.origin === 'online' && reason === 'foreground'
+      if (sameReason || onlineAlreadyConnecting) return this.followSuperseded(lookup.promise)
+    }
     const current = this.activeGeneration
     if (current?.phase === 'connecting') {
       const sameReason = current.origin === reason
@@ -200,6 +224,12 @@ export class WsTransport {
     }
     this.clearReconnect()
     let supersededError: ConnectionSupersededError | null = null
+    if (lookup) {
+      supersededError = new ConnectionSupersededError()
+      this.credentialLookup = null
+      lookup.settled = true
+      lookup.reject(supersededError)
+    }
     if (current) {
       supersededError = new ConnectionSupersededError()
       this.terminateGeneration(current.id, supersededError, {
@@ -217,6 +247,12 @@ export class WsTransport {
     this.logger.info('WS disconnecting')
     this.clearReconnect()
     const error = new SdkError('Closed by client', 0, 'NetworkError')
+    if (this.credentialLookup) {
+      const lookup = this.credentialLookup
+      this.credentialLookup = null
+      lookup.settled = true
+      lookup.reject(error)
+    }
     if (this.activeGeneration) {
       this.terminateGeneration(this.activeGeneration.id, error, {
         retry: false,
@@ -233,9 +269,9 @@ export class WsTransport {
     return Promise.resolve()
   }
 
-  private startGeneration(origin: ConnectionOrigin): ConnectionGeneration {
+  private startGeneration(origin: ConnectionOrigin, token: string): ConnectionGeneration {
     const id = ++this.nextGenerationId
-    const ws = new WebSocket(this.url)
+    const ws = new WebSocket(this.url, ['beecodeai.session', `beecodeai.token.${token}`])
     let resolvePromise!: () => void
     let rejectPromise!: (error: Error) => void
     const promise = new Promise<void>((resolve, reject) => {
@@ -314,8 +350,9 @@ export class WsTransport {
 
     ws.onclose = (ev: CloseEvent) => {
       if (!this.isActiveGeneration(id)) return
+      const handshakeRejected = generation.phase === 'connecting'
       const error = new SdkError(
-        generation.phase === 'connecting' ? `Failed to connect: ${this.url}` : 'WS disconnected',
+        handshakeRejected ? `Failed to connect: ${this.url}` : 'WS disconnected',
         0,
         'NetworkError',
       )
@@ -326,28 +363,79 @@ export class WsTransport {
         reason: ev.reason,
       })
       this.terminateGeneration(id, error, { retry: true, closeSocket: false })
+      if (handshakeRejected) this.onHandshakeRejected?.()
     }
 
     return generation
   }
 
   private startGenerationSafely(origin: ConnectionOrigin): Promise<void> {
-    try {
-      return this.startGeneration(origin).promise
-    } catch (cause) {
-      const error = new SdkError(
-        `Failed to create WebSocket: ${cause instanceof Error ? cause.message : String(cause)}`,
-        0,
-        'NetworkError',
-      )
-      this.logger.warn('WS attempt creation failed', { origin, error: error.message })
-      if (this.reconnectCfg.enabled) {
-        this.scheduleReconnect()
-      } else {
-        this.setStatus('disconnected')
-      }
-      return Promise.reject(error)
+    const id = ++this.nextCredentialLookupId
+    let resolvePromise!: () => void
+    let rejectPromise!: (error: Error) => void
+    const promise = new Promise<void>((resolve, reject) => {
+      resolvePromise = resolve
+      rejectPromise = reject
+    })
+    const lookup: CredentialLookup = {
+      id,
+      origin,
+      promise,
+      resolve: resolvePromise,
+      reject: rejectPromise,
+      settled: false,
     }
+    this.credentialLookup = lookup
+    this.setStatus(origin === 'initial' ? 'connecting' : 'reconnecting')
+
+    const failCreation = (cause: unknown): void => {
+      if (this.credentialLookup?.id !== id || lookup.settled) return
+      const error =
+        cause instanceof SdkError
+          ? cause
+          : new SdkError(
+              `Failed to create WebSocket: ${cause instanceof Error ? cause.message : String(cause)}`,
+              0,
+              'NetworkError',
+            )
+      this.logger.warn('WS attempt creation failed', { origin, error: error.message })
+      if (this.credentialLookup?.id === id) this.credentialLookup = null
+      if (!lookup.settled) {
+        lookup.settled = true
+        lookup.reject(error)
+      }
+      if (this.reconnectCfg.enabled) this.scheduleReconnect()
+      else this.setStatus('disconnected')
+    }
+
+    void this.credentialProvider().then((token) => {
+      if (this.credentialLookup?.id !== id || lookup.settled) return
+      if (!token) {
+        failCreation(
+          new SdkError('Human authentication is required', 401, 'AuthenticationRequired'),
+        )
+        return
+      }
+      try {
+        const generation = this.startGeneration(origin, token)
+        this.credentialLookup = null
+        void generation.promise.then(
+          () => {
+            if (lookup.settled) return
+            lookup.settled = true
+            lookup.resolve()
+          },
+          (error) => {
+            if (lookup.settled) return
+            lookup.settled = true
+            lookup.reject(error)
+          },
+        )
+      } catch (cause) {
+        failCreation(cause)
+      }
+    }, failCreation)
+    return promise
   }
 
   private followSuperseded(promise: Promise<void>): Promise<void> {

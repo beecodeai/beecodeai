@@ -588,6 +588,27 @@ describe('SessionServerClient task event catch-up', () => {
     )
   })
 
+  it('accepts current Human user IDs and historical null Human authors', async () => {
+    const currentHuman = { ...event, authorId: 4017 }
+    const historicalHuman = { ...event, id: 8 }
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      fetch: async () =>
+        json({
+          agentIds: [603396],
+          items: [currentHuman, historicalHuman],
+          readThroughEventId: 8,
+          hasMore: false,
+        }),
+    })
+
+    await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toMatchObject({
+      items: [currentHuman, historicalHuman],
+      readThroughEventId: 8,
+    })
+  })
+
   it('accepts the Server assign_role event without a previous role holder', async () => {
     const { content: _content, ...eventBase } = event
     const canonical = {
@@ -661,6 +682,15 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, authorType: 'system', authorId: 435261 }],
+        readThroughEventId: 7,
+        hasMore: false,
+      },
+    ],
+    [
+      'human author with an Agent Task identity',
+      {
+        agentIds: [603396],
+        items: [{ ...event, authorId: 4017, authorTaskId: 1013 }],
         readThroughEventId: 7,
         hasMore: false,
       },

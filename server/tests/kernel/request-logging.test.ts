@@ -9,7 +9,24 @@ afterEach(() => vi.restoreAllMocks())
 function createApp(method: string, handler: () => Promise<unknown>) {
   const router = new Router()
   router.register(method, handler)
-  return buildApp({ deps: {} as ServerDependencies, router })
+  return buildApp({
+    deps: {
+      humanAuth: {
+        authenticateHumanToken: async () => ({
+          audience: 'human' as const,
+          userId: 1,
+          authSessionId: 1,
+        }),
+      },
+    } as ServerDependencies,
+    router,
+  })
+}
+
+function authenticatedRequest(app: ReturnType<typeof createApp>, path: string, init: RequestInit) {
+  const headers = new Headers(init.headers)
+  headers.set('authorization', 'Bearer request-logging-test-token')
+  return app.request(path, { ...init, headers })
 }
 
 function structuredLines(log: ReturnType<typeof vi.spyOn>) {
@@ -29,7 +46,7 @@ describe('Server HTTP request logging', () => {
     }))
 
     const requestBody = '{"label":"请求"}'
-    const response = await app.request('/api/test/large', {
+    const response = await authenticatedRequest(app, '/api/test/large', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-request-id': 'server-rid' },
       body: requestBody,
@@ -58,7 +75,7 @@ describe('Server HTTP request logging', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const app = createApp('test/empty', async () => null)
 
-    const response = await app.request('/api/test/empty', {
+    const response = await authenticatedRequest(app, '/api/test/empty', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
@@ -73,7 +90,7 @@ describe('Server HTTP request logging', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const app = createApp('test/undefined', async () => undefined)
 
-    const response = await app.request('/api/test/undefined', {
+    const response = await authenticatedRequest(app, '/api/test/undefined', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
@@ -101,7 +118,7 @@ describe('Server HTTP request logging', () => {
       mediaType: 'application/octet-stream',
     }))
 
-    const response = await app.request('/api/test/binary', {
+    const response = await authenticatedRequest(app, '/api/test/binary', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
@@ -123,7 +140,7 @@ describe('Server HTTP request logging', () => {
       })
     })
 
-    const response = await app.request('/api/test/error', {
+    const response = await authenticatedRequest(app, '/api/test/error', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
@@ -149,7 +166,7 @@ describe('Server HTTP request logging', () => {
       })
     })
 
-    const response = await app.request('/api/test/internal', {
+    const response = await authenticatedRequest(app, '/api/test/internal', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
@@ -178,7 +195,7 @@ describe('Server HTTP request logging', () => {
         envText: 'CREDENTIAL_RESPONSE_CANARY=secret',
       }))
 
-      const response = await app.request(`/api/credential/${action}`, {
+      const response = await authenticatedRequest(app, `/api/credential/${action}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: '{"envText":"CREDENTIAL_REQUEST_CANARY=secret"}',
@@ -198,7 +215,7 @@ describe('Server HTTP request logging', () => {
       throw new RpcError('InvalidParams', 'Invalid request', { data })
     })
 
-    const response = await app.request('/api/test/large-error', {
+    const response = await authenticatedRequest(app, '/api/test/large-error', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',

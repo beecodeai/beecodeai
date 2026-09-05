@@ -38,11 +38,43 @@ test('Workfile preview reads live text, images, and unavailable state through Se
   page,
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
+  const expectedImage = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  )
+  let resolveImageResponse: (() => void) | undefined
+  let rejectImageResponse: ((error: unknown) => void) | undefined
+  const imageResponsePromise = new Promise<void>((resolve, reject) => {
+    resolveImageResponse = resolve
+    rejectImageResponse = reject
+  })
+  await page.route('**/api/workfile/2/902.png*', async (route) => {
+    try {
+      const url = new URL(route.request().url())
+      expect(url.pathname).toBe('/api/workfile/2/902.png')
+      expect(url.searchParams.get('accessToken')).toMatch(/^fake-file-access-\d+$/u)
+      const response = await route.fetch()
+      const body = await response.body()
+      expect(response.status()).toBe(200)
+      expect(response.headers()['content-type']).toBe('image/png')
+      expect(response.headers()['content-length']).toBe('68')
+      expect(body).toEqual(expectedImage)
+      await route.fulfill({ response, body })
+      resolveImageResponse?.()
+    } catch (error) {
+      rejectImageResponse?.(error)
+      await route.abort()
+    }
+  })
   await page.goto('/')
   await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
   const eventList = page.getByTestId('virtuoso-item-list')
   const preview = page.getByRole('region', { name: '附件预览' })
+  await imageResponsePromise
+  await expect(eventList.getByRole('button', { name: '实时截图' })).toBeVisible()
+  await expect(eventList.getByText('文件加载中…')).toHaveCount(0)
+  await expect(eventList.getByText('工作区文件当前不可用')).toHaveCount(1)
 
   await eventList.getByRole('link', { name: '实时报告' }).click()
   await expect(preview).toContainText('第一版内容')

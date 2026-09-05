@@ -13,16 +13,23 @@ afterEach(async () => {
 
 async function fixture(handler) {
   const server = createServer()
-  const sockets = new WebSocketServer({ server })
+  let protocols
+  const sockets = new WebSocketServer({
+    server,
+    handleProtocols(offered) {
+      protocols = [...offered]
+      return protocols[0]
+    },
+  })
   sockets.on('connection', (socket) => socket.on('message', (raw) => handler(socket, JSON.parse(raw))))
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   servers.push(sockets, server)
-  return `http://127.0.0.1:${server.address().port}`
+  return { serverUrl: `http://127.0.0.1:${server.address().port}`, protocols: () => protocols }
 }
 
 test('subscribes from explicit task and session cursors and waits for matching events', async () => {
   const received = []
-  const serverUrl = await fixture((socket, frame) => {
+  const fixtureState = await fixture((socket, frame) => {
     received.push(frame)
     if (frame.type === 'subscribe-task') {
       socket.send(JSON.stringify({ type: 'subscribe-task-response', requestId: frame.requestId, ok: true }))
@@ -34,7 +41,7 @@ test('subscribes from explicit task and session cursors and waits for matching e
       )
     }
   })
-  const observer = new EventObserver({ serverUrl })
+  const observer = new EventObserver({ serverUrl: fixtureState.serverUrl, token: 'session-token' })
   await observer.connect()
   await observer.subscribeTask(3, 7)
   await observer.subscribeSession(4, 11)
@@ -60,12 +67,18 @@ test('subscribes from explicit task and session cursors and waits for matching e
       { type: 'subscribe', taskId: undefined, sessionId: 4, lastEventId: undefined, lastSeq: 11 },
     ],
   )
+  assert.deepEqual(fixtureState.protocols(), [
+    'beecodeai.session',
+    'beecodeai.token.session-token',
+  ])
   observer.close()
 })
 
 test('times out when no matching product fact arrives', async () => {
-  const serverUrl = await fixture(() => {})
-  const observer = new EventObserver({ serverUrl })
+  const { serverUrl } = await fixture(() => {
+    // Intentionally publish no matching event.
+  })
+  const observer = new EventObserver({ serverUrl, token: 'session-token' })
   await observer.connect()
   try {
     await assert.rejects(
@@ -78,8 +91,8 @@ test('times out when no matching product fact arrives', async () => {
 })
 
 test('rejects pending fact waits when Server sends malformed JSON', async () => {
-  const serverUrl = await fixture((socket) => socket.send('{invalid'))
-  const observer = new EventObserver({ serverUrl })
+  const { serverUrl } = await fixture((socket) => socket.send('{invalid'))
+  const observer = new EventObserver({ serverUrl, token: 'session-token' })
   await observer.connect()
   const waiting = observer.waitFor(() => false, { timeoutMs: 10 })
   observer.socket.send(JSON.stringify({ type: 'trigger' }))

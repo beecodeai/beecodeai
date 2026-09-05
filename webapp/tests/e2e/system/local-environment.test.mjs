@@ -95,6 +95,7 @@ test('runtime configuration and ready marker use one network value set', () => {
         BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@127.0.0.1:5417/beecodeai_test_rabc',
         BEECODEAI_SERVER_DATABASE_POOL_MAX: '2',
         BEECODEAI_SERVER_ATTACHMENT_DIR: '/tmp/acceptance/attachments',
+        BEECODEAI_SERVER_BOOTSTRAP_CODE: 'accept01',
       },
       viteEnv: {
         BEECODEAI_ACCEPTANCE_SERVER_URL: 'http://127.0.0.1:20001',
@@ -139,20 +140,32 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
       service: 'beecodeai-server',
       buildId: '20260816051456-6a335a4155d9',
       ready: true,
+      initialized: false,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     }),
     {
       service: 'beecodeai-server',
       buildId: '20260816051456-6a335a4155d9',
       ready: true,
+      initialized: false,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     },
+  )
+  assert.equal(
+    assertServerHealth({
+      service: 'beecodeai-server',
+      ready: true,
+      initialized: true,
+      search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
+    }).initialized,
+    true,
   )
   assert.throws(
     () =>
       assertServerHealth({
         service: 'beecodeai-server',
         ready: true,
+        initialized: true,
         search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
         extra: 1,
       }),
@@ -183,13 +196,20 @@ test('assertDaemonStatus accepts only the acceptance direct-entry status', () =>
   )
 })
 
-test('waitForWebSocketReady sends the Webapp Origin and requires an application pong', async () => {
+test('waitForWebSocketReady requires a Human Session and sends both subprotocols', async () => {
   let observedOrigin = null
+  let observedProtocols = null
   const httpServer = createHttpServer()
-  const wss = new WebSocketServer({ server: httpServer })
+  const wss = new WebSocketServer({
+    server: httpServer,
+    verifyClient: ({ req }) =>
+      req.headers['sec-websocket-protocol'] ===
+      'beecodeai.session,beecodeai.token.acceptance-token',
+  })
   servers.push(wss, httpServer)
   wss.on('connection', (socket, request) => {
     observedOrigin = request.headers.origin
+    observedProtocols = request.headers['sec-websocket-protocol']
     socket.on('message', (raw) => {
       if (JSON.parse(raw.toString()).type === 'ping') socket.send(JSON.stringify({ type: 'pong' }))
     })
@@ -197,10 +217,17 @@ test('waitForWebSocketReady sends the Webapp Origin and requires an application 
   await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve))
   const address = httpServer.address()
   assert(address && typeof address !== 'string')
+  await assert.rejects(
+    waitForWebSocketReady(`ws://127.0.0.1:${address.port}`, 'http://127.0.0.1:9380', {
+      timeoutMs: 1_000,
+    }),
+  )
   await waitForWebSocketReady(`ws://127.0.0.1:${address.port}`, 'http://127.0.0.1:9380', {
     timeoutMs: 1_000,
+    token: 'acceptance-token',
   })
   assert.equal(observedOrigin, 'http://127.0.0.1:9380')
+  assert.equal(observedProtocols, 'beecodeai.session,beecodeai.token.acceptance-token')
 })
 
 test('buildProducts does not inject a Web-only asset base', async () => {
