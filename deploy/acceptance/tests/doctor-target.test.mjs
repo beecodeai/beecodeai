@@ -169,6 +169,28 @@ test('formal consumers login from the separate Human env input and keep token in
   ])
 })
 
+test('doctor accepts a registered installable Runtime for the verify installation step', async () => {
+  const result = await doctorCommand(
+    { ...doctorOptions, runtimeType: 'deepseekharness' },
+    doctorDeps({
+      Client: class {
+        serverHealth() { return Promise.resolve({ buildId: doctorManifest.artifact.buildId }) }
+        computerStatus() { return Promise.resolve({ computerId: 42, buildId: doctorManifest.artifact.buildId }) }
+        computer() { return Promise.resolve({ id: 42, platform: 'linux', arch: 'x64' }) }
+        runtimeInfo() {
+          return Promise.resolve({
+            items: [
+              { type: 'deepseekharness', availability: 'unavailable', installable: true },
+            ],
+          })
+        }
+      },
+    }),
+  )
+
+  assert.equal(result.status, 'ready')
+})
+
 test('doctor fails fast when report root is not writable', async () => {
   await assert.rejects(
     doctorCommand(

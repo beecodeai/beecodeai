@@ -65,6 +65,22 @@ dsmodel=deepseek-model
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-model',
     },
   })
+  assert.deepEqual(await loadProviderConfig(envFile, 'deepseekharness'), {
+    profile: 'anthropic',
+    name: 'Runtime test deepseekharness provider',
+    apiKey: 'anthropic-secret',
+    anthropicUrl: 'https://anthropic.invalid',
+    modelId: 'anthropic-model',
+    modelApi: 'anthropic.messages',
+    env: {
+      ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
+      ANTHROPIC_BASE_URL: 'https://anthropic.invalid',
+      ANTHROPIC_MODEL: 'anthropic-model',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'anthropic-model',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'anthropic-model',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'anthropic-model',
+    },
+  })
   assert.equal((await loadProviderConfig(envFile, 'codebuddy')).modelApi, 'openai.chat')
   assert.deepEqual(await loadProviderConfig(envFile, 'goose'), {
     profile: 'openai',
@@ -146,6 +162,7 @@ dsmodel=deepseek-model
     'qwencode',
     'kimicode',
     'pi',
+    'deepseekharness',
   ])
   assert.deepEqual(JSON.parse(await readFile(paths.codex, 'utf8')), {
     label: 'acceptance-codex',
@@ -196,6 +213,19 @@ dsmodel=deepseek-model
     },
   })
   assert.equal(JSON.parse(await readFile(paths.pi, 'utf8')).modelProviderId, undefined)
+  assert.deepEqual(JSON.parse(await readFile(paths.deepseekharness, 'utf8')), {
+    label: 'acceptance-deepseekharness',
+    model: 'anthropic-model',
+    modelApi: 'anthropic.messages',
+    env: {
+      ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
+      ANTHROPIC_BASE_URL: 'https://anthropic.invalid',
+      ANTHROPIC_MODEL: 'anthropic-model',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'anthropic-model',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'anthropic-model',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'anthropic-model',
+    },
+  })
   assert.equal((await stat(outputDir)).mode & 0o077, 0)
   assert.equal((await stat(paths.mimocode)).mode & 0o077, 0)
 })

@@ -207,9 +207,12 @@ export async function doctorCommand(
     assertFormalTargetComputer(manifest, { computer, health, status })
   }
   const runtime = runtimes.items?.find((item) => item.type === options.runtimeType)
-  if (runtime?.availability !== 'available') {
+  if (!runtime) {
+    throw new AcceptanceUnavailableError('Target Runtime is not registered')
+  }
+  if (runtime.availability !== 'available' && !runtime.installable) {
     throw new AcceptanceUnavailableError(
-      runtime?.unavailableReason ?? 'Target Runtime is unavailable',
+      runtime.unavailableReason ?? 'Target Runtime is unavailable',
     )
   }
   return {

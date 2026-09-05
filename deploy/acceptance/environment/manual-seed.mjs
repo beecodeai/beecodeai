@@ -85,6 +85,7 @@ export async function seedManualAcceptance({
     ['验收 Qwen Code', 'qwencode', 'anthropic.messages'],
     ['验收 Kimi Code', 'kimicode', 'anthropic.messages'],
     ['验收 Pi', 'pi', 'openai.chat'],
+    ['验收 DeepSeek Harness', 'deepseekharness', 'anthropic.messages'],
   ]
   const createdAgents = []
   for (const [name, runtimeType, modelApi] of agentDefinitions) {

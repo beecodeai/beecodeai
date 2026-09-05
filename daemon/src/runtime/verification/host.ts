@@ -58,6 +58,7 @@ interface WorkerFactoryOptions {
   readonly agentId: number
   readonly workdir: string
   readonly providerEnv: Record<string, string>
+  readonly modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
   readonly modelProviderId: number | undefined
   readonly runtimeSessionId: string | undefined
   readonly runtimeType: ManagedRuntimeType
@@ -215,6 +216,7 @@ export class RuntimeVerificationHost {
         agentId,
         workdir: workspace.workdir,
         providerEnv: this.options.providerConfig.env,
+        modelApi: this.options.providerConfig.modelApi,
         modelProviderId: this.options.providerConfig.modelProviderId,
         runtimeSessionId,
         runtimeType: this.options.runtimeType,

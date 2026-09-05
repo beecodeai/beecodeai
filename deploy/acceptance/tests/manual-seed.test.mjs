@@ -91,7 +91,7 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
 
   assert.deepEqual(seeded, {
     providerIds: { 'anthropic.messages': 5, 'openai.chat': 6, 'openai.responses': 7 },
-    agentIds: { claude: 2, codex: 3, opencode: 4, codebuddy: 5, goose: 6, mimocode: 7, qwencode: 8, kimicode: 9, pi: 10 },
+    agentIds: { claude: 2, codex: 3, opencode: 4, codebuddy: 5, goose: 6, mimocode: 7, qwencode: 8, kimicode: 9, pi: 10, deepseekharness: 11 },
     executorAgentId: 1,
     reviewerAgentId: 2,
     repoId: 9,
@@ -103,13 +103,14 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     'modelProvider/create', 'modelProvider/create', 'modelProvider/create',
     'agent/create', 'agent/create', 'agent/create', 'agent/create', 'agent/create',
     'agent/create', 'agent/create', 'agent/create', 'agent/create', 'agent/create',
+    'agent/create',
     'repo/create',
     'task/create',
     'comment/create',
   ])
   assert.ok(authHeaders.every((value) => value === 'Bearer session-token'))
   const agentCalls = calls.filter(([pathname]) => pathname.endsWith('/agent/create'))
-  assert.equal(agentCalls.length, 10)
+  assert.equal(agentCalls.length, 11)
   for (const [, body] of agentCalls) {
     assert.equal(body.computerId, 3)
     assert.ok([5, 6, 7].includes(body.providerId))
@@ -122,6 +123,10 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   assert.equal(goose.providerId, 6)
   assert.equal(goose.modelId, 'o-model')
   assert.equal(goose.modelApi, 'openai.chat')
+  const deepSeekHarness = agentCalls.find(([, body]) => body.runtimeType === 'deepseekharness')[1]
+  assert.equal(deepSeekHarness.providerId, 5)
+  assert.equal(deepSeekHarness.modelId, 'a-model')
+  assert.equal(deepSeekHarness.modelApi, 'anthropic.messages')
   assert.deepEqual(calls.find(([pathname]) => pathname.endsWith('/repo/create'))[1], {
     name: '验收代码库',
     repoType: 'local_path',

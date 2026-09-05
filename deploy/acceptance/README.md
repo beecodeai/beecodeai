@@ -6,7 +6,7 @@
 ## L2 Provider 配置生成
 
 L2 `beecodeai daemon verify-runtime` 不手写 Provider JSON。使用标准测试相同的单一 0600 env
-模板，一次生成九个 Runtime 的私有配置：
+模板，一次生成十个 Runtime 的私有配置：
 
 ```bash
 cd deploy/acceptance
@@ -93,6 +93,9 @@ HTTP/WS 完成；SSH/WinRM 不参与逐题控制。
   --env-file=/secure/provider.env \
   --human-env-file=/controller/run/human.env
 ```
+
+`doctor` 接受目标上已注册且可安装的 Runtime；`verify` 通过正式
+`computer/runtimeInstall` API 发起安装，并等待 `runtimeInfo` 收敛为 available 后开始考卷。
 
 `formal-target` manifest 必须绑定 target、Computer、平台/架构、Server URL、控制机报告目录、目标
 fixture Repo 路径，以及同一轮 Server、Daemon、Verifier 的制品 SHA。Provider credential 只留在

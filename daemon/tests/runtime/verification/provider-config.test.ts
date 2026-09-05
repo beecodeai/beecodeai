@@ -28,6 +28,7 @@ describe('Runtime verification provider config', () => {
       writeConfig({
         label: 'acceptance-openai',
         model: 'gpt-5.2',
+        modelApi: 'openai.responses',
         modelProviderId: 462068,
         env: { OPENAI_API_KEY: 'secret-value', OPENAI_BASE_URL: 'https://api.example.test' },
       }),
@@ -36,6 +37,7 @@ describe('Runtime verification provider config', () => {
     expect(config).toEqual({
       label: 'acceptance-openai',
       model: 'gpt-5.2',
+      modelApi: 'openai.responses',
       modelProviderId: 462068,
       env: { OPENAI_API_KEY: 'secret-value', OPENAI_BASE_URL: 'https://api.example.test' },
     })

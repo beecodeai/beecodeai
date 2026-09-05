@@ -49,6 +49,7 @@ export function selectCasePrompts(name, prompts) {
 }
 
 async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType, providerConfig }) {
+  let installRequested = false
   const runtime = await waitForProductFact(
     async () => {
       const response = await readRuntimeInfoWithConvergence(client, computerId)
@@ -57,6 +58,16 @@ async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType,
         throw new AcceptanceUnavailableError(`Target Runtime is not registered: ${runtimeType}`)
       }
       if (item.availability === 'unavailable') {
+        if (item.installing) return undefined
+        if (installRequested) {
+          if (item.error) throw new AcceptanceUnavailableError(item.error)
+          return undefined
+        }
+        if (item.installable) {
+          await client.installRuntime(computerId, runtimeType)
+          installRequested = true
+          return undefined
+        }
         throw new AcceptanceUnavailableError(
           item.unavailableReason ?? `Target Runtime is unavailable: ${runtimeType}`,
         )

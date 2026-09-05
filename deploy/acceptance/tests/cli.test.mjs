@@ -46,11 +46,15 @@ test('parses the four canonical command forms', () => {
     },
   )
   assert.deepEqual(
-    parseCliArguments(['doctor', '--runtime=goose', '--env-file=/workspace/provider.env']),
+    parseCliArguments([
+      'doctor',
+      '--runtime=deepseekharness',
+      '--env-file=/workspace/provider.env',
+    ]),
     {
       command: 'doctor',
       options: {
-        runtimeType: 'goose',
+        runtimeType: 'deepseekharness',
         envFile: '/workspace/provider.env',
         manifestPath: undefined,
       },

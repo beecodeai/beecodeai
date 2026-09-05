@@ -45,8 +45,13 @@ describe('Runtime verification host', () => {
     )
     const host = new RuntimeVerificationHost({
       root,
-      runtimeType: 'pi',
-      providerConfig: { label: 'test', model: 'model', env: { API_KEY: 'secret' } },
+      runtimeType: 'deepseekharness',
+      providerConfig: {
+        label: 'test',
+        model: 'model',
+        modelApi: 'anthropic.messages',
+        env: { API_KEY: 'secret' },
+      },
       allocateId: () => nextId++,
       registry: {
         registerOpening: (sessionId) => opened.push(sessionId),
@@ -103,6 +108,7 @@ describe('Runtime verification host', () => {
         taskId: firstSession.taskId,
         agentId: firstSession.agentId,
         workdir: firstSession.workdir,
+        modelApi: 'anthropic.messages',
       }),
     )
     expect(opened).toEqual([firstSession.sessionId, firstSession.sessionId])
