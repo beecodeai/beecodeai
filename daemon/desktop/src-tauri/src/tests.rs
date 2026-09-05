@@ -50,6 +50,14 @@ fn hosted_environment_only_preserves_explicit_acceptance() {
 }
 
 #[test]
+fn daemon_host_restarts_only_abnormal_daemon_exits() {
+    assert!(super::should_restart_daemon_host(false, 1, false));
+    assert!(!super::should_restart_daemon_host(false, 0, false));
+    assert!(!super::should_restart_daemon_host(false, 1, true));
+    assert!(!super::should_restart_daemon_host(true, 1, false));
+}
+
+#[test]
 fn daemon_restart_ready_does_not_require_server_registration() {
     let status = json!({
         "health": true,

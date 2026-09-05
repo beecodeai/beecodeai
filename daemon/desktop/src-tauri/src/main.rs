@@ -39,6 +39,10 @@ fn child_exit_result(code: u32) -> Result<(), String> {
     }
 }
 
+fn should_restart_daemon_host(worker_host: bool, exit_code: u32, quit_requested: bool) -> bool {
+    !worker_host && exit_code != 0 && !quit_requested
+}
+
 fn parse_host_mode(args: &[&str]) -> HostMode {
     match args.get(1).copied() {
         Some("--daemon-host") => HostMode::Daemon,

@@ -4,6 +4,7 @@ use std::fs::{File, OpenOptions};
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::ptr::null;
+use std::time::Duration;
 use windows_sys::Win32::Foundation::{
     CloseHandle, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT,
 };
@@ -240,7 +241,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if std::fs::metadata(super::quit_marker_path()).is_ok() {
         return Ok(());
     }
-    let mode = if args.get(1).map(String::as_str) == Some("--worker-host") {
+    let worker_host = args.get(1).map(String::as_str) == Some("--worker-host");
+    let mode = if worker_host {
         let separator = args.iter().position(|arg| arg == "--");
         let worker_args = separator
             .map(|index| args[index + 1..].to_vec())
@@ -266,13 +268,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if mode.is_empty() {
         return Err("worker arguments are empty".to_owned());
     }
-    let process = spawn_owned(
-        &adjacent_daemon(),
-        &mode,
-        &app_root().join("logs").join("daemon.log"),
-        args.get(1).map(String::as_str) == Some("--worker-host"),
-    )?;
-    let code = wait(&process);
-    drop(process);
-    super::child_exit_result(code)
+    loop {
+        let process = spawn_owned(
+            &adjacent_daemon(),
+            &mode,
+            &app_root().join("logs").join("daemon.log"),
+            worker_host,
+        )?;
+        let code = wait(&process);
+        drop(process);
+        let quit_requested = std::fs::metadata(super::quit_marker_path()).is_ok();
+        if quit_requested {
+            return Ok(());
+        }
+        if !super::should_restart_daemon_host(worker_host, code, quit_requested) {
+            return super::child_exit_result(code);
+        }
+        std::thread::sleep(Duration::from_secs(5));
+        if std::fs::metadata(super::quit_marker_path()).is_ok() {
+            return Ok(());
+        }
+    }
 }
