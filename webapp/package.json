@@ -24,6 +24,8 @@
     "check:zustand": "node scripts/check-zustand-selectors.mjs",
     "check:server-only": "node scripts/check-server-only.mjs",
     "test:st9-real-device-ui": "npm run build && node --test scripts/playwright-android/st9-real-device-ui.test.mjs",
+    "test:appium-ios": "node --test scripts/appium-ios/*.test.mjs",
+    "acceptance:ios": "node scripts/appium-ios/run.mjs",
     "test:e2e:real": "playwright test --config playwright.real.config.ts",
     "test:e2e:real:unit": "node --test tests/e2e/run-real-environment-e2e.test.mjs",
     "acceptance:local": "node tests/e2e/system/local-environment.mjs",
