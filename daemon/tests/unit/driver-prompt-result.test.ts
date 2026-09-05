@@ -37,6 +37,7 @@ function makeMockRegistry() {
     }),
     markSessionFailed: vi.fn((sid: string, reason: string) => {
       calls.failed.push(`${sid}:${reason}`)
+      return true
     }),
     calls,
     writeUserPrompt: vi.fn(),
@@ -240,5 +241,24 @@ describe('startPromptDriver (production)', () => {
       expect.stringContaining('connection broken'),
       expect.objectContaining({ message: 'connection broken' }),
     )
+  })
+
+  it('does not notify the outer lifecycle when the Registry is already closing', async () => {
+    const registry = makeMockRegistry()
+    registry.markSessionFailed.mockReturnValue(false)
+    const onFailed = vi.fn()
+    session.prompt.mockRejectedValue(new Error('connection closed during termination'))
+    const handle = startPromptDriver(
+      makeEventStream('hello'),
+      session,
+      's1',
+      registry as any,
+      true,
+      onFailed,
+    )
+    await handle.done
+
+    expect(registry.markSessionFailed).toHaveBeenCalledOnce()
+    expect(onFailed).not.toHaveBeenCalled()
   })
 })

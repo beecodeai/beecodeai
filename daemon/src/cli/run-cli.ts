@@ -34,6 +34,12 @@ function normalizeVerifyRuntimeReportOption(argv: readonly string[]): readonly s
   ]
 }
 
+export function isCommanderError(error: unknown): error is { code: string } {
+  if (!error || typeof error !== 'object') return false
+  const code = (error as { code?: unknown }).code
+  return typeof code === 'string' && code.startsWith('commander.')
+}
+
 export async function runCli(invocation: CliInvocation): Promise<CliRunResult> {
   const stdout: string[] = []
   const stderr: string[] = []
@@ -61,9 +67,8 @@ export async function runCli(invocation: CliInvocation): Promise<CliRunResult> {
       runtime.writeError(new Error('内部命令不支持通过 runCli 执行'))
     }
   } catch (error) {
-    const commander = error as { code?: string }
-    if (!commander.code?.startsWith('commander.')) runtime.writeError(error)
-    else if (!commander.code.includes('help') && !commander.code.includes('version')) runtime.fail()
+    if (!isCommanderError(error)) runtime.writeError(error)
+    else if (!error.code.includes('help') && !error.code.includes('version')) runtime.fail()
   }
   return runtime.result(stdout.join(''), stderr.join(''))
 }

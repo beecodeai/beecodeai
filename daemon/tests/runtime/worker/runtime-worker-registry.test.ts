@@ -31,4 +31,15 @@ describe('RuntimeWorkerRegistry acceptance termination', () => {
       'runtime worker not found for session 335153',
     )
   })
+
+  it('does not terminate a replacement Worker for a stale expected instance', async () => {
+    const registry = new RuntimeWorkerRegistry()
+    const replacement = supervisor()
+    registry.register(335153, replacement, 'worker-instance-2')
+
+    await expect(registry.terminateForAcceptance(335153, 'worker-instance-1')).rejects.toThrow(
+      'runtime worker instance changed for session 335153',
+    )
+    expect(replacement.terminateForAcceptance).not.toHaveBeenCalled()
+  })
 })

@@ -6,6 +6,31 @@ import {
 } from '../../../src/runtime/verification/curriculum-executor'
 
 describe('runtime verification cleanup evidence', () => {
+  it('uses the owned process group when Linux resource controllers are unavailable', async () => {
+    const isProcessGroupAlive = vi.fn(() => false)
+
+    const evidence = await collectRuntimeVerificationCleanupEvidence(
+      {
+        sessionId: 42,
+        workerPid: 99_999_999,
+        messageStorePath: '/missing/message-store.sqlite',
+        scope: { fallbackReason: 'controllers-unavailable' },
+      } as never,
+      { platform: 'linux', isProcessGroupAlive },
+    )
+
+    expect(isProcessGroupAlive).toHaveBeenCalledWith(99_999_999)
+    expect(evidence).toEqual({
+      kind: 'pgid',
+      queries: [
+        { what: 'session 42 process group exited', result: true },
+        { what: 'session 42 writer lease removed', result: true },
+        { what: 'session 42 Worker exited', result: true },
+      ],
+      verdict: 'clean',
+    })
+  })
+
   it('checks the owned negative process group on macOS', async () => {
     const isProcessGroupAlive = vi.fn(() => false)
 

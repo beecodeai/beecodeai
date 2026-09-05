@@ -7,7 +7,11 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { IRuntimeSession, RuntimeOutput } from '../../../src/runtime/interface'
 import { WorkerHttpClient } from '../../../src/runtime/worker/worker-http-client'
-import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
+import {
+  RUNTIME_INTERRUPT_FAILED_MESSAGE,
+  RuntimeInterruptFailedError,
+  RuntimeWorkerResumeInvalidError,
+} from '../../../src/runtime/worker/worker-protocol'
 import { WorkerRuntimeSessionHandle } from '../../../src/runtime/worker/worker-runtime-session-handle'
 import { createWorkerServer, sendJsonAndWait } from '../../../src/runtime/worker/worker-server'
 import { SessionMessageReader } from '../../../src/session/message-store/sqlite-store'
@@ -259,6 +263,90 @@ describe('managed Runtime Worker HTTP server', () => {
     expect(callbacks.filter((callback) => callback.path.endsWith('/messageCommitted')).length).toBe(
       3,
     )
+  })
+
+  it('returns a stable interrupt failure after one dead terminal and closes all Worker resources', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'goose-worker-interrupt-failure-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    let releaseMessages!: () => void
+    const messagesReleased = new Promise<void>((resolve) => {
+      releaseMessages = resolve
+    })
+    const runtime: IRuntimeSession = {
+      sessionId: 335153,
+      runtimeSessionId: 'goose-native-1',
+      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+      interrupt: vi
+        .fn()
+        .mockRejectedValue(
+          new RuntimeInterruptFailedError(new Error('private-goose-cause-canary')),
+        ),
+      close: vi.fn(async () => releaseMessages()),
+      async *messages(): AsyncIterable<RuntimeOutput> {
+        await messagesReleased
+        yield* [] as RuntimeOutput[]
+      },
+    }
+    const startConfig = {
+      ...workerControlFields,
+      runtimeType: 'goose' as const,
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      wrappersDir: '/task/session/wrappers',
+      workdir: dir,
+      messageStorePath: storePath,
+      providerEnv: { OPENAI_API_KEY: 'test' },
+    }
+    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname.endsWith('/bootstrap')
+        ? new Response(JSON.stringify(startConfig), { status: 200 })
+        : new Response('null', { status: 200 }),
+    ) as unknown as typeof fetch
+    const worker = createWorkerServer({
+      sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl,
+      loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),
+    })
+    const port = await worker.start()
+    const baseUrl = `http://127.0.0.1:${port}`
+    await fetch(`${baseUrl}/api/worker/input`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'sleep 30' }),
+    })
+
+    const response = await fetch(`${baseUrl}/api/worker/interrupt`, { method: 'POST' })
+    expect(response.status).toBe(500)
+    const publicBody = await response.json()
+    expect(publicBody).toEqual({
+      code: 'RuntimeInterruptFailed',
+      message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+    })
+    expect(JSON.stringify(publicBody)).not.toContain('private-goose-cause-canary')
+    await worker.closed
+
+    expect(runtime.close).toHaveBeenCalledOnce()
+    const reader = new SessionMessageReader(335153, storePath)
+    const messages = reader.listAfter(0, reader.maxSeq())
+    reader.close()
+    const terminals = messages.filter(
+      (message) =>
+        message.kind === 'raw' &&
+        message.contentType === 'control_fact' &&
+        typeof message.content === 'object' &&
+        message.content !== null &&
+        (message.content as { type?: unknown }).type === 'session-terminal',
+    )
+    expect(terminals).toHaveLength(1)
+    expect(terminals[0]?.content).toMatchObject({
+      reason: 'dead',
+      code: 'RUNTIME_WORKER_INTERRUPT_FAILED',
+      message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+    })
   })
 
   it('returns resume-invalid only for a classified Pi resume failure', async () => {

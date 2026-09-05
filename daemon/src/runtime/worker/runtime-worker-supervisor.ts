@@ -14,6 +14,7 @@ export interface RuntimeWorkerSupervisorOptions {
   startConfig: WorkerStartConfig
   spawn(): WorkerChild
   onUnexpectedExit?(error: Error): void | Promise<void>
+  onAcceptanceTerminationStarted?(): void | Promise<void>
   onMessageCommitted?(committedThrough: number): void
   onScopeCleanup?(sessionId: number): void | Promise<void>
   bootstrapTimeoutMs?: number
@@ -21,6 +22,13 @@ export interface RuntimeWorkerSupervisorOptions {
   reapTimeoutMs?: number
   closeGraceMs?: number
   signalGraceMs?: number
+}
+
+export class RuntimeWorkerFaultInjectionUnavailableError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = 'RuntimeWorkerFaultInjectionUnavailableError'
+  }
 }
 
 /**
@@ -187,9 +195,21 @@ export class RuntimeWorkerSupervisor {
 
   async terminateForAcceptance(): Promise<void> {
     if (!this.active || this.shutdownStarted || this.exited || !this.child || !this.exitPromise) {
-      throw new Error(`runtime Worker is not active for session ${this.options.scope.sessionId}`)
+      throw new RuntimeWorkerFaultInjectionUnavailableError(
+        `runtime Worker is not active for session ${this.options.scope.sessionId}`,
+      )
     }
-    if (!this.child.kill('SIGKILL')) {
+    await this.options.onAcceptanceTerminationStarted?.()
+    let delivered: boolean
+    try {
+      delivered = this.child.kill('SIGKILL')
+    } catch (cause) {
+      throw new Error(
+        `acceptance SIGKILL delivery failed for session ${this.options.scope.sessionId}`,
+        { cause },
+      )
+    }
+    if (!delivered) {
       throw new Error(
         `acceptance SIGKILL was not delivered for session ${this.options.scope.sessionId}`,
       )
@@ -199,6 +219,7 @@ export class RuntimeWorkerSupervisor {
       this.reapTimeoutMs,
       `acceptance Worker reap timed out for session ${this.options.scope.sessionId}`,
     )
+    await this.handleUnexpectedExit(this.exitError!)
   }
 
   private async spawnGate(): Promise<WorkerChild> {
@@ -218,7 +239,14 @@ export class RuntimeWorkerSupervisor {
         this.rejectBootstrap(exitError)
         this.rejectStartupResult(exitError)
         resolve()
-        if (this.active && !this.shutdownStarted) void this.handleUnexpectedExit(exitError)
+        if (this.active && !this.shutdownStarted) {
+          void this.handleUnexpectedExit(exitError).catch((cause) => {
+            console.error(
+              `[runtime-worker-supervisor] unexpected exit cleanup failed for ${this.options.scope.sessionId}`,
+              cause,
+            )
+          })
+        }
       }
       child.once('error', (error) => {
         settleExit(
@@ -360,12 +388,9 @@ export class RuntimeWorkerSupervisor {
     } catch (callbackError) {
       errors.push(callbackError)
     }
-    if (errors.length > 0) {
-      console.error(
-        `[runtime-worker-supervisor] unexpected exit cleanup failed for ${this.options.scope.sessionId}`,
-        new AggregateError(errors),
-      )
-    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1)
+      throw new AggregateError(errors, 'runtime Worker unexpected exit cleanup failed')
   }
 
   private cleanupScope(): Promise<void> {

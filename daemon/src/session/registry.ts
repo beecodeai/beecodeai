@@ -857,11 +857,11 @@ export class SessionRegistry {
     }
   }
 
-  /** 标记 session 失败（prompt driver fatal / prompt() failed 触发） */
-  markSessionFailed(sessionId: number, reason: string, cause?: unknown): void {
+  /** 标记 session 失败；返回 false 表示已有关闭流程拥有终态。 */
+  markSessionFailed(sessionId: number, reason: string, cause?: unknown): boolean {
     const entry = this.entries.get(sessionId)
-    if (!entry) return
-    if (entry.status === 'closing') return
+    if (!entry) return false
+    if (entry.status === 'closing') return false
 
     const prevStatus = entry.status
     entry.status = 'closing'
@@ -911,7 +911,7 @@ export class SessionRegistry {
           err,
         )
         this.failProjection(entry, err)
-        return
+        return true
       }
     } else {
       console.error(`[session-registry] no store for session ${sessionId} on markSessionFailed`)
@@ -951,6 +951,7 @@ export class SessionRegistry {
     console.error(
       `[session-registry] session ${sessionId} marked as failed (prev_status=${prevStatus}): ${reason}`,
     )
+    return true
   }
 
   private isManagedWorker(entry: SessionEntry): boolean {

@@ -29,13 +29,17 @@ export function mapGooseProviderEnv(providerEnv: Record<string, string>): GooseC
     return {
       provider: 'openai',
       model: parsed.clean,
-      env: { OPENAI_API_KEY: openaiKey, OPENAI_HOST: baseURL },
+      env: { OPENAI_API_KEY: openaiKey, OPENAI_HOST: normalizeGooseOpenAiHost(baseURL) },
     }
   }
 
   throw new Error(
     'GooseRuntime: no valid provider config found. Set ANTHROPIC_AUTH_TOKEN or OPENAI_API_KEY in provider env.',
   )
+}
+
+function normalizeGooseOpenAiHost(baseURL: string): string {
+  return baseURL.replace(/\/v1\/?$/u, '')
 }
 
 export async function getGooseVersion(): Promise<string | undefined> {

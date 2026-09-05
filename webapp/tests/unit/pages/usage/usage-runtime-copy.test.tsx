@@ -56,8 +56,12 @@ describe('用量页 Runtime 文案', () => {
     )
     const page = readFileSync(resolve(process.cwd(), 'src/pages/usage/index.tsx'), 'utf8')
 
-    expect(header).toContain('读取所选电脑的 Runtime 用量日志')
+    expect(header).not.toContain('读取所选电脑的 Runtime 用量日志')
+    expect(header).not.toContain('北京时间')
+    expect(header).not.toContain('用量提取')
+    expect(header).toContain('formatRelativeTime(report.generatedAt, now)')
     expect(page).toContain('title="各 Runtime 用量"')
+    expect(page).not.toContain('formatGeneratedAt')
     expect(`${header}\n${page}`).not.toContain('Claude 与 Codex')
     expect(page).not.toContain('Claude + Codex')
   })

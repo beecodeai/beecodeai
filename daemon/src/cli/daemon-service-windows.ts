@@ -65,6 +65,10 @@ Register-ScheduledTask -TaskName ${taskName} -InputObject $task -Force | Out-Nul
 `
 }
 
+export function generateWindowsTaskStateScript(taskName: string): string {
+  return `$task = Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskName -eq ${quotePowerShell(taskName)} }; if ($task) { $task.State } else { 'Absent' }`
+}
+
 function defaultPowerShell(): (script: string) => Promise<string> {
   return async (script) => {
     const { execFile } = await import('node:child_process')
@@ -116,10 +120,7 @@ export function createWindowsDaemonService(
     runPowerShellFollow: defaultPowerShellFollow(),
     readTaskState: async () => {
       if (process.platform !== 'win32') return 'Unknown'
-      const output = await defaultPowerShell()(
-        `try { (Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop).State } ` +
-          `catch { if ($_.Exception.Message -match 'cannot find|not exist|not found|0x80070002') { 'Absent' } else { throw } }`,
-      )
+      const output = await defaultPowerShell()(generateWindowsTaskStateScript(WINDOWS_TASK_NAME))
       const state = output.trim()
       return ['Absent', 'Disabled', 'Queued', 'Ready', 'Running'].includes(state)
         ? (state as WindowsTaskState)

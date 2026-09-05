@@ -93,7 +93,7 @@ describe('createGooseWorkerSession', () => {
         model: 'model-a',
         env: expect.objectContaining({
           OPENAI_API_KEY: 'key-a',
-          OPENAI_HOST: 'https://provider-a.example/v1',
+          OPENAI_HOST: 'https://provider-a.example',
         }),
       }),
       '/workspace/a',

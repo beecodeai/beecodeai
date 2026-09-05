@@ -8,6 +8,7 @@ import type {
   RuntimeSessionCloseContext,
 } from '../interface'
 import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
+import { RUNTIME_INTERRUPT_FAILED_MESSAGE, RuntimeInterruptFailedError } from './worker-protocol'
 
 export interface WorkerSessionOptions {
   session: IRuntimeSession
@@ -203,10 +204,19 @@ export class WorkerSession {
       errors.push(closeError)
     }
     try {
+      if (this.consumerDone) await this.consumerDone
+    } catch (consumerError) {
+      if (consumerError !== error) errors.push(consumerError)
+    }
+    try {
       await this.appendFailureTerminal(
         error,
-        'RUNTIME_WORKER_EVENT_STREAM_FAILED',
-        this.errorMessage(error),
+        error instanceof RuntimeInterruptFailedError
+          ? 'RUNTIME_WORKER_INTERRUPT_FAILED'
+          : 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
+        error instanceof RuntimeInterruptFailedError
+          ? RUNTIME_INTERRUPT_FAILED_MESSAGE
+          : this.errorMessage(error),
       )
     } catch (persistError) {
       errors.push(persistError)
@@ -223,7 +233,10 @@ export class WorkerSession {
 
   private async appendFailureTerminal(
     error: unknown,
-    code: 'RUNTIME_WORKER_CLOSE_FAILED' | 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
+    code:
+      | 'RUNTIME_WORKER_CLOSE_FAILED'
+      | 'RUNTIME_WORKER_EVENT_STREAM_FAILED'
+      | 'RUNTIME_WORKER_INTERRUPT_FAILED',
     message: string,
   ): Promise<void> {
     const timestamp = Date.now()

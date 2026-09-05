@@ -118,6 +118,10 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   assert.equal(codeBuddy.providerId, 6)
   assert.equal(codeBuddy.modelId, 'o-model')
   assert.equal(codeBuddy.modelApi, 'openai.chat')
+  const goose = agentCalls.find(([, body]) => body.runtimeType === 'goose')[1]
+  assert.equal(goose.providerId, 6)
+  assert.equal(goose.modelId, 'o-model')
+  assert.equal(goose.modelApi, 'openai.chat')
   assert.deepEqual(calls.find(([pathname]) => pathname.endsWith('/repo/create'))[1], {
     name: '验收代码库',
     repoType: 'local_path',

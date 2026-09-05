@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createWindowsDaemonService,
   generateWindowsTaskScript,
+  generateWindowsTaskStateScript,
   WINDOWS_TASK_NAME,
   WindowsDaemonService,
   windowsDaemonReadyForInstall,
@@ -35,6 +36,16 @@ describe('Windows daemon scheduled task service', () => {
     )
     expect(script).toContain("-Argument '--daemon-host'")
     expect(script).not.toContain('BUN_FEATURE_FLAG_NO_ORPHANS')
+  })
+
+  it('detects an absent task without matching localized PowerShell error text', () => {
+    const script = generateWindowsTaskStateScript(WINDOWS_TASK_NAME)
+
+    expect(script).toContain('Get-ScheduledTask -ErrorAction Stop')
+    expect(script).toContain(`Where-Object { $_.TaskName -eq '${WINDOWS_TASK_NAME}' }`)
+    expect(script).toContain("if ($task) { $task.State } else { 'Absent' }")
+    expect(script).not.toContain('SilentlyContinue')
+    expect(script).not.toContain('Exception.Message')
   })
 
   it('runs lifecycle operations through the scheduled-task backend', async () => {

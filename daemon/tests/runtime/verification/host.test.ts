@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NoopResourceScope } from '../../../src/resources/noop-scope'
-import { RuntimeVerificationHost } from '../../../src/runtime/verification/host'
+import {
+  RuntimeVerificationFaultInjectionUnavailableError,
+  RuntimeVerificationHost,
+} from '../../../src/runtime/verification/host'
+import { RuntimeWorkerFaultInjectionUnavailableError } from '../../../src/runtime/worker/runtime-worker-supervisor'
 import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
 
 const roots: string[] = []
@@ -104,7 +108,9 @@ describe('Runtime verification host', () => {
     expect(opened).toEqual([firstSession.sessionId, firstSession.sessionId])
 
     const firstWorker = await workerFactory.mock.results[0]!.value
-    await firstSession.forceKill()
+    await expect(firstSession.forceKill()).rejects.toBeInstanceOf(
+      RuntimeVerificationFaultInjectionUnavailableError,
+    )
     await firstSession.abort()
     expect(scopeKills[0]).not.toHaveBeenCalled()
     expect(firstWorker.abort).not.toHaveBeenCalled()
@@ -188,6 +194,82 @@ describe('Runtime verification host', () => {
     await expect(session.forceKill()).rejects.toThrow(
       'Runtime fault injection unavailable: resource scope degraded (not-delegated)',
     )
+    await host.dispose()
+  })
+
+  it('maps only a closed Worker precondition error to fault injection unavailable', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    const faultInjector = vi
+      .fn()
+      .mockRejectedValue(
+        new RuntimeWorkerFaultInjectionUnavailableError('runtime worker ownership changed'),
+      )
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'pi',
+      providerConfig: { label: 'test', model: 'model', env: {} },
+      allocateId: () => 226,
+      registry: {
+        registerOpening: vi.fn(),
+        publishWorker: vi.fn(),
+        close: vi.fn(async () => undefined),
+        discardOpening: vi.fn(),
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(async (sessionId) => ({ sessionId }) as never),
+      workerFactory: vi.fn(async (options: { sessionId: number }) => ({
+        handle: { runtimeSessionId: `runtime-${options.sessionId}` } as never,
+        workerInstanceId: 'worker-226',
+        messageStorePath: join(root, `${options.sessionId}.sqlite`),
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      })) as never,
+      unregisterScope: vi.fn(),
+      faultInjector,
+    })
+    const session = await host.openSession(host.createCaseWorkspace('resume-contract', 1001))
+
+    const error = await session.forceKill().catch((cause: unknown) => cause)
+
+    expect(error).toBeInstanceOf(RuntimeVerificationFaultInjectionUnavailableError)
+    expect((error as Error).cause).toBeInstanceOf(RuntimeWorkerFaultInjectionUnavailableError)
+    await host.dispose()
+  })
+
+  it('keeps a failure after fault injection entered the control path as failed', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    const executionError = new Error('reap failed after SIGKILL was delivered')
+    const faultInjector = vi.fn().mockRejectedValue(executionError)
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'pi',
+      providerConfig: { label: 'test', model: 'model', env: {} },
+      allocateId: () => 227,
+      registry: {
+        registerOpening: vi.fn(),
+        publishWorker: vi.fn(),
+        close: vi.fn(async () => undefined),
+        discardOpening: vi.fn(),
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(async (sessionId) => ({ sessionId }) as never),
+      workerFactory: vi.fn(async (options: { sessionId: number }) => ({
+        handle: { runtimeSessionId: `runtime-${options.sessionId}` } as never,
+        workerInstanceId: 'worker-227',
+        messageStorePath: join(root, `${options.sessionId}.sqlite`),
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      })) as never,
+      unregisterScope: vi.fn(),
+      faultInjector,
+    })
+    const session = await host.openSession(host.createCaseWorkspace('resume-contract', 1001))
+
+    await expect(session.forceKill()).rejects.toBe(executionError)
     await host.dispose()
   })
 
@@ -309,5 +391,44 @@ describe('Runtime verification host', () => {
         writerLease: false,
       },
     })
+  })
+
+  it('does not report a Noop resource scope as invalid-resume residue', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-verification-host-'))
+    roots.push(root)
+    const host = new RuntimeVerificationHost({
+      root,
+      runtimeType: 'goose',
+      providerConfig: { label: 'test', model: 'model', env: {} },
+      allocateId: (() => {
+        let nextId = 500
+        return () => nextId++
+      })(),
+      registry: {
+        registerOpening: vi.fn(),
+        publishWorker: vi.fn(),
+        close: vi.fn(async () => undefined),
+        discardOpening: vi.fn(),
+        discardWorker: vi.fn(),
+      },
+      createScope: vi.fn(
+        async (sessionId) => new NoopResourceScope(sessionId, 'controllers-unavailable'),
+      ),
+      workerFactory: vi.fn(async () => {
+        throw new RuntimeWorkerResumeInvalidError('not_found', 'missing')
+      }),
+      unregisterScope: vi.fn(),
+      hasRegistrySession: () => false,
+      hasWorkerOwnership: () => false,
+      hasScope: () => false,
+    })
+
+    const attempt = await host.openSessionAttempt(
+      host.createCaseWorkspace('resume-contract', 1001),
+      'missing-runtime-session',
+    )
+
+    expect(attempt.status).toBe('failed')
+    if (attempt.status === 'failed') expect(attempt.residue.scopeAlive).toBe(false)
   })
 })

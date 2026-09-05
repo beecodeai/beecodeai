@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { WorkerHttpClient } from '../../../src/runtime/worker/worker-http-client'
+import { RUNTIME_INTERRUPT_FAILED_MESSAGE } from '../../../src/runtime/worker/worker-protocol'
 
 describe('WorkerHttpClient', () => {
   it('rejects a malformed input success response instead of treating arbitrary JSON as accepted', async () => {
@@ -22,6 +23,42 @@ describe('WorkerHttpClient', () => {
     })
 
     await expect(client.request('/api/worker/interrupt')).rejects.toThrow(/HTTP 503/)
+  })
+
+  it('preserves the stable interrupt failure code without exposing an internal cause', async () => {
+    const client = new WorkerHttpClient('http://127.0.0.1:12345', {
+      fetchImpl: vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            code: 'RuntimeInterruptFailed',
+            message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+          }),
+          { status: 500 },
+        ),
+      ),
+    })
+
+    await expect(client.request('/api/worker/interrupt')).rejects.toMatchObject({
+      code: 'RuntimeInterruptFailed',
+      message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+    })
+  })
+
+  it('rejects non-canonical interrupt errors as generic Worker failures', async () => {
+    const client = new WorkerHttpClient('http://127.0.0.1:12345', {
+      fetchImpl: vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            code: 'RuntimeInterruptFailed',
+            message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+            cause: 'raw-worker-cause-must-not-pass',
+          }),
+          { status: 500 },
+        ),
+      ),
+    })
+
+    await expect(client.request('/api/worker/interrupt')).rejects.toThrow(/HTTP 500/)
   })
 
   it('strictly validates close lifecycle responses', async () => {

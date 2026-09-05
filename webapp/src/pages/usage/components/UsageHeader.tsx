@@ -6,6 +6,7 @@ import { PickerModal } from '@/components/picker-modal'
 import { Button } from '@/components/ui'
 import { useComputerStore } from '@/services/computer-store'
 import { useUsageStore } from '@/services/usage-store'
+import { formatDuration, formatRelativeTime } from '../usage-format'
 
 const DAY_OPTIONS = [7, 14, 30] as const
 
@@ -15,6 +16,7 @@ interface UsageHeaderProps {
 
 export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
   const [computerPickerOpen, setComputerPickerOpen] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
@@ -52,6 +54,12 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
   useEffect(() => {
     if (computers.length === 0) void fetchComputers()
   }, [computers.length, fetchComputers])
+
+  useEffect(() => {
+    if (!report) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000)
+    return () => window.clearInterval(timer)
+  }, [report])
 
   const handleDaySelect = (option: (typeof DAY_OPTIONS)[number]) => {
     useUsageStore.getState().setDays(option)
@@ -127,36 +135,38 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
             </div>
 
             {ccusageStatus?.available && (
-              <div className="flex items-center justify-between gap-3 border-t border-border pt-3 text-xs text-muted-foreground">
-                <span className={ccusageStatus.error ? 'text-destructive' : undefined}>
-                  {ccusageStatus.error
-                    ? `升级失败：${ccusageStatus.error}`
-                    : `ccusage ${ccusageVersion ? `v${ccusageVersion}` : ''} · 用量提取`}
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={ccusageStatus.installing || ccusageLoading}
-                  onClick={() => void installCcusage()}
-                >
-                  {ccusageStatus.installing ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : ccusageStatus.error ? (
-                    '重试'
-                  ) : (
-                    '升级'
-                  )}
-                </Button>
+              <div className="border-t border-border pt-3 text-xs text-muted-foreground">
+                <div className="flex min-h-8 items-center justify-between gap-3">
+                  <span className={ccusageStatus.error ? 'text-destructive' : undefined}>
+                    {ccusageStatus.error
+                      ? `升级失败：${ccusageStatus.error}`
+                      : `ccusage ${ccusageVersion ? `v${ccusageVersion}` : ''}`}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={ccusageStatus.installing || ccusageLoading}
+                    onClick={() => void installCcusage()}
+                  >
+                    {ccusageStatus.installing ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : ccusageStatus.error ? (
+                      '重试'
+                    ) : (
+                      '升级'
+                    )}
+                  </Button>
+                </div>
+                {pendingDays ? (
+                  <p className="min-h-7 leading-7 text-primary">正在生成 {pendingDays} 天报告…</p>
+                ) : report ? (
+                  <p className="min-h-7 whitespace-nowrap leading-7">
+                    {report.since} 至 {report.until} · 用时 {formatDuration(report.durationMs)} ·{' '}
+                    {formatRelativeTime(report.generatedAt, now)}
+                  </p>
+                ) : null}
               </div>
             )}
-
-            {pendingDays && (
-              <p className="text-center text-xs text-primary">正在生成 {pendingDays} 天报告…</p>
-            )}
-
-            <p className="text-center text-xs text-muted-foreground">
-              北京时间 · 读取所选电脑的 Runtime 用量日志
-            </p>
           </>
         )}
       </div>
