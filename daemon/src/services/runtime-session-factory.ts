@@ -84,23 +84,26 @@ export function startPromptDriver(
         // admission ledger 让后续 Event 越过这个未 commit batch；恢复时从 durable cursor 重投。
         if (result.disposition === 'dropped') {
           const error = new Error(`prompt() dropped before acceptance: ${result.reason}`)
-          registry.markSessionFailed(sessionId, error.message, error)
-          await onFailure?.(error)
+          if (registry.markSessionFailed(sessionId, error.message, error)) {
+            await onFailure?.(error)
+          }
           return
         }
 
         // failed → 标记 session failed，通知 registry 清理
         if (result.disposition === 'failed') {
           const error = new Error(`prompt() failed: ${result.reason}`)
-          registry.markSessionFailed(sessionId, error.message, error)
-          await onFailure?.(error)
+          if (registry.markSessionFailed(sessionId, error.message, error)) {
+            await onFailure?.(error)
+          }
           return
         }
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      registry.markSessionFailed(sessionId, `driver error: ${message}`, err)
-      await onFailure?.(err)
+      if (registry.markSessionFailed(sessionId, `driver error: ${message}`, err)) {
+        await onFailure?.(err)
+      }
     }
   })()
 

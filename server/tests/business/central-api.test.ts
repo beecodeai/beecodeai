@@ -1871,6 +1871,7 @@ describe('error mapping and boundary guards', () => {
       AttachmentReferenceMismatch: 409,
       ObjectAlreadyExists: 409,
       InvalidWorkflowTransition: 409,
+      RuntimeInterruptFailed: 500,
     }
     for (const [code, status] of Object.entries(expected))
       expect(errors.errorCodeToHttpStatus(code as never)).toBe(status)

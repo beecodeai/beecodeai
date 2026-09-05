@@ -54,6 +54,7 @@ export async function createGooseConnection(
       GOOSE_PROVIDER: config.provider,
       GOOSE_MODEL: config.model,
       GOOSE_MODE: 'auto',
+      GOOSE_DISABLE_SESSION_NAMING: 'true',
       ...config.env,
     },
     cwd: workdir,

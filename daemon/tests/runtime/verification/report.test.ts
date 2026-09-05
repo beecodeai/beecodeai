@@ -19,10 +19,10 @@ describe('Runtime verification report contract', () => {
     ])
   })
 
-  it('summarizes passed and failed scenarios without stopping at the first failure', () => {
+  it('summarizes passed, failed, and unavailable scenarios independently', () => {
     expect(
-      summarizeScenarios([{ status: 'passed' }, { status: 'failed' }, { status: 'passed' }]),
-    ).toEqual({ passed: 2, failed: 1, total: 3 })
+      summarizeScenarios([{ status: 'passed' }, { status: 'failed' }, { status: 'unavailable' }]),
+    ).toEqual({ passed: 1, failed: 1, unavailable: 1, total: 3 })
   })
 
   it('removes provider env values from nested report evidence', () => {

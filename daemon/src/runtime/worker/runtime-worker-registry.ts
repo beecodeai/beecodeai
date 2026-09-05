@@ -1,4 +1,7 @@
-import type { RuntimeWorkerSupervisor } from './runtime-worker-supervisor'
+import {
+  RuntimeWorkerFaultInjectionUnavailableError,
+  type RuntimeWorkerSupervisor,
+} from './runtime-worker-supervisor'
 import type { WorkerStartConfig, WorkerStartupResult } from './worker-protocol'
 
 type CallbackTarget = Pick<
@@ -44,9 +47,20 @@ export class RuntimeWorkerRegistry {
     return entry && { sessionId, instanceId: entry.instanceId }
   }
 
-  async terminateForAcceptance(sessionId: number): Promise<RuntimeWorkerOwnership> {
+  async terminateForAcceptance(
+    sessionId: number,
+    expectedInstanceId?: string,
+  ): Promise<RuntimeWorkerOwnership> {
     const entry = this.workers.get(sessionId)
-    if (!entry) throw new Error(`runtime worker not found for session ${sessionId}`)
+    if (!entry)
+      throw new RuntimeWorkerFaultInjectionUnavailableError(
+        `runtime worker not found for session ${sessionId}`,
+      )
+    if (expectedInstanceId !== undefined && entry.instanceId !== expectedInstanceId) {
+      throw new RuntimeWorkerFaultInjectionUnavailableError(
+        `runtime worker instance changed for session ${sessionId}`,
+      )
+    }
     await entry.supervisor.terminateForAcceptance()
     return { sessionId, instanceId: entry.instanceId }
   }

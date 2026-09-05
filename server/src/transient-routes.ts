@@ -108,6 +108,7 @@ function rethrowDaemonError(error: unknown): never {
         'PermissionDenied',
         'ToolBusy',
         'ToolUnsupported',
+        'RuntimeInterruptFailed',
       ].includes(known)
     )
       throw new RpcError(
@@ -117,7 +118,8 @@ function rethrowDaemonError(error: unknown): never {
           | 'ObjectNotFound'
           | 'PermissionDenied'
           | 'ToolBusy'
-          | 'ToolUnsupported',
+          | 'ToolUnsupported'
+          | 'RuntimeInterruptFailed',
         error.message,
         data?.data,
       )

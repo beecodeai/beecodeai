@@ -1,6 +1,9 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
-import { RuntimeWorkerSupervisor } from '../../../src/runtime/worker/runtime-worker-supervisor'
+import {
+  RuntimeWorkerFaultInjectionUnavailableError,
+  RuntimeWorkerSupervisor,
+} from '../../../src/runtime/worker/runtime-worker-supervisor'
 import type {
   WorkerStartConfig,
   WorkerStartupResult,
@@ -317,19 +320,99 @@ describe('RuntimeWorkerSupervisor', () => {
   })
 
   it('injects an abnormal Worker exit without entering graceful shutdown', async () => {
-    const onUnexpectedExit = vi.fn().mockResolvedValue(undefined)
+    let finishUnexpectedExit!: () => void
+    const onUnexpectedExit = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishUnexpectedExit = resolve
+        }),
+    )
+    const onAcceptanceTerminationStarted = vi.fn()
+    const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      onUnexpectedExit,
+      onAcceptanceTerminationStarted,
+    })
+    await completeStartup(supervisor)
+    await supervisor.activate()
+
+    let terminated = false
+    const termination = supervisor.terminateForAcceptance().then(() => {
+      terminated = true
+    })
+    await vi.waitFor(() => expect(onUnexpectedExit).toHaveBeenCalledOnce())
+
+    expect(terminated).toBe(false)
+    expect(onAcceptanceTerminationStarted).toHaveBeenCalledOnce()
+    expect(child.kill).toHaveBeenCalledOnce()
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL')
+    expect(scope.close).toHaveBeenCalledOnce()
+    finishUnexpectedExit()
+    await termination
+    expect(terminated).toBe(true)
+  })
+
+  it('preserves a typed acceptance termination precondition failure', async () => {
+    const unavailable = new RuntimeWorkerFaultInjectionUnavailableError('ownership unavailable')
+    const { child, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      onAcceptanceTerminationStarted: vi.fn().mockRejectedValue(unavailable),
+    })
+    await completeStartup(supervisor)
+    await supervisor.activate()
+
+    await expect(supervisor.terminateForAcceptance()).rejects.toBe(unavailable)
+    expect(child.kill).not.toHaveBeenCalled()
+  })
+
+  it('preserves a generic acceptance termination callback failure', async () => {
+    const callbackError = new Error('session status publication failed')
+    const { child, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      onAcceptanceTerminationStarted: vi.fn().mockRejectedValue(callbackError),
+    })
+    await completeStartup(supervisor)
+    await supervisor.activate()
+
+    const error = await supervisor.terminateForAcceptance().catch((cause: unknown) => cause)
+
+    expect(error).toBe(callbackError)
+    expect(error).not.toBeInstanceOf(RuntimeWorkerFaultInjectionUnavailableError)
+    expect(child.kill).not.toHaveBeenCalled()
+  })
+
+  it('rejects acceptance termination when unexpected-exit reconciliation fails', async () => {
+    const reconciliationError = new Error('durable dead terminal failed')
+    const onUnexpectedExit = vi.fn().mockRejectedValue(reconciliationError)
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
       onUnexpectedExit,
     })
     await completeStartup(supervisor)
     await supervisor.activate()
 
-    await supervisor.terminateForAcceptance()
+    await expect(supervisor.terminateForAcceptance()).rejects.toBe(reconciliationError)
 
-    expect(child.kill).toHaveBeenCalledOnce()
     expect(child.kill).toHaveBeenCalledWith('SIGKILL')
-    await vi.waitFor(() => expect(onUnexpectedExit).toHaveBeenCalledOnce())
     expect(scope.close).toHaveBeenCalledOnce()
+    expect(onUnexpectedExit).toHaveBeenCalledOnce()
+    expect(consoleError).toHaveBeenCalledOnce()
+    consoleError.mockRestore()
+  })
+
+  it('rejects acceptance termination when scope cleanup fails', async () => {
+    const scopeCleanupError = new Error('writer lease cleanup failed')
+    const onUnexpectedExit = vi.fn().mockResolvedValue(undefined)
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const scope = makeScope({ close: vi.fn().mockRejectedValue(scopeCleanupError) })
+    const { child, supervisor } = makeSupervisor(new FakeChild(), scope, { onUnexpectedExit })
+    await completeStartup(supervisor)
+    await supervisor.activate()
+
+    await expect(supervisor.terminateForAcceptance()).rejects.toBe(scopeCleanupError)
+
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL')
+    expect(scope.close).toHaveBeenCalledOnce()
+    expect(onUnexpectedExit).toHaveBeenCalledOnce()
+    expect(consoleError).toHaveBeenCalledOnce()
+    consoleError.mockRestore()
   })
 
   it('treats a child process error as an exit and cleans the scope', async () => {

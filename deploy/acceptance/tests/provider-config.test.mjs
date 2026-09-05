@@ -65,6 +65,19 @@ dsmodel=deepseek-model
     },
   })
   assert.equal((await loadProviderConfig(envFile, 'codebuddy')).modelApi, 'openai.chat')
+  assert.deepEqual(await loadProviderConfig(envFile, 'goose'), {
+    profile: 'openai',
+    name: 'Runtime test goose provider',
+    apiKey: 'openai-secret',
+    openaiUrl: 'https://openai.invalid',
+    modelId: 'openai-model',
+    modelApi: 'openai.chat',
+    env: {
+      OPENAI_API_KEY: 'openai-secret',
+      OPENAI_BASE_URL: 'https://openai.invalid',
+      OPENAI_MODEL: 'openai-model',
+    },
+  })
 })
 
 test('requires selected provider fields and private file permissions', async () => {
@@ -130,6 +143,15 @@ dsmodel=deepseek-model
   })
   assert.deepEqual(JSON.parse(await readFile(paths.codebuddy, 'utf8')), {
     label: 'acceptance-codebuddy',
+    model: 'openai-model',
+    env: {
+      OPENAI_API_KEY: 'openai-secret',
+      OPENAI_BASE_URL: 'https://openai.invalid',
+      OPENAI_MODEL: 'openai-model',
+    },
+  })
+  assert.deepEqual(JSON.parse(await readFile(paths.goose, 'utf8')), {
+    label: 'acceptance-goose',
     model: 'openai-model',
     env: {
       OPENAI_API_KEY: 'openai-secret',

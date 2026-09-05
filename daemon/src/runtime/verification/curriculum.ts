@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { executeRuntimeVerificationScenario } from './curriculum-executor'
 import type { RuntimeVerificationHost } from './host'
+import { RuntimeVerificationFaultInjectionUnavailableError } from './host'
 import {
   RUNTIME_VERIFICATION_SCENARIOS,
   type RuntimeVerificationCleanupEvidence,
@@ -22,6 +23,15 @@ export class RuntimeVerificationScenarioFailure extends Error {
     super(cause instanceof Error ? cause.message : String(cause), { cause })
     this.name = 'RuntimeVerificationScenarioFailure'
   }
+}
+
+function containsUnavailable(error: unknown): boolean {
+  let current: unknown = error
+  for (let i = 0; i < 8 && current; i++) {
+    if (current instanceof RuntimeVerificationFaultInjectionUnavailableError) return true
+    current = current instanceof Error ? current.cause : undefined
+  }
+  return false
 }
 
 export type RuntimeVerificationScenarioExecutor = (options: {
@@ -78,7 +88,7 @@ export async function runRuntimeVerificationCurriculum(options: {
       }
       scenarios.push({
         name,
-        status: 'failed',
+        status: containsUnavailable(error) ? 'unavailable' : 'failed',
         durationMs: Math.max(0, now() - started),
         num,
         evidence: { error: error instanceof Error ? error.message : String(error) },

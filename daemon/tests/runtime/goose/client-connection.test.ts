@@ -4,6 +4,7 @@
  * 验证 Worker 模式下的连接创建：初始化超时、spawn 失败清理、进程退出检测。
  */
 
+import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -103,6 +104,13 @@ describe('createGooseConnection', () => {
     expect(conn).not.toHaveProperty('terminalManager')
     expect(conn.conn).toBeDefined()
     expect(conn.onUpdate).toBeDefined()
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+      '/opt/goose/bin/goose',
+      ['acp', '--with-builtin', 'developer'],
+      expect.objectContaining({
+        env: expect.objectContaining({ GOOSE_DISABLE_SESSION_NAMING: 'true' }),
+      }),
+    )
   })
 
   it('initialize 调用正确参数', async () => {

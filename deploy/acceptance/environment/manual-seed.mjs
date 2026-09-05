@@ -80,7 +80,7 @@ export async function seedManualAcceptance({
     ['验收 Codex', 'codex', 'openai.responses'],
     ['验收 OpenCode', 'opencode', 'openai.chat'],
     ['验收 CodeBuddy', 'codebuddy', 'openai.chat'],
-    ['验收 Goose', 'goose', 'anthropic.messages'],
+    ['验收 Goose', 'goose', 'openai.chat'],
     ['验收 MiMo Code', 'mimocode', 'openai.chat'],
     ['验收 Qwen Code', 'qwencode', 'anthropic.messages'],
     ['验收 Kimi Code', 'kimicode', 'anthropic.messages'],

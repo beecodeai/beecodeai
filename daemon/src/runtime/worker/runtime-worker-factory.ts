@@ -14,7 +14,10 @@ import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-ru
 import { spawnWorkerProcessTree } from './process-tree'
 import { getManagedRuntimeWorkerDefinition } from './runtime-worker-definition'
 import { runtimeWorkerRegistry } from './runtime-worker-registry'
-import { RuntimeWorkerSupervisor } from './runtime-worker-supervisor'
+import {
+  RuntimeWorkerFaultInjectionUnavailableError,
+  RuntimeWorkerSupervisor,
+} from './runtime-worker-supervisor'
 import { type WorkerControlPath, WorkerHttpClient } from './worker-http-client'
 import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from './worker-protocol'
 import { WorkerRuntimeSessionHandle } from './worker-runtime-session-handle'
@@ -116,6 +119,13 @@ export async function createRuntimeWorkerSession(
         runtimeWorkerRegistry.unregister(options.sessionId, workerInstanceId)
       }
       // lease 清理统一在 onScopeCleanup（cleanupScope）做，覆盖此路径。
+    },
+    onAcceptanceTerminationStarted: () => {
+      if (!options.registry.beginClose(options.sessionId)) {
+        throw new RuntimeWorkerFaultInjectionUnavailableError(
+          `runtime Worker session ${options.sessionId} could not enter acceptance termination`,
+        )
+      }
     },
     onMessageCommitted: (committedThrough) =>
       options.registry.projectWorkerMessages(options.sessionId, committedThrough),

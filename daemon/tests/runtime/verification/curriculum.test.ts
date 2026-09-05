@@ -3,6 +3,7 @@ import {
   RuntimeVerificationScenarioFailure,
   runRuntimeVerificationCurriculum,
 } from '../../../src/runtime/verification/curriculum'
+import { RuntimeVerificationFaultInjectionUnavailableError } from '../../../src/runtime/verification/host'
 import { RUNTIME_VERIFICATION_SCENARIOS } from '../../../src/runtime/verification/report'
 
 describe('runtime verification curriculum', () => {
@@ -82,6 +83,65 @@ describe('runtime verification curriculum', () => {
       what: 'failed case scope removed',
       result: false,
     })
+  })
+
+  it('reports unavailable fault injection separately and continues the curriculum', async () => {
+    const executeScenario = vi.fn(async ({ name }: { name: string }) => {
+      if (name === 'resume-contract') {
+        throw new RuntimeVerificationScenarioFailure(
+          new RuntimeVerificationFaultInjectionUnavailableError('ownership unavailable'),
+          { evidence: undefined, invariantViolations: [], cleanup: [] },
+        )
+      }
+      return { evidence: { name }, invariantViolations: [], cleanup: [] }
+    })
+
+    const result = await runRuntimeVerificationCurriculum({
+      host: {
+        createCaseWorkspace: (name: string, num: number) => ({
+          taskId: 1,
+          workdir: `/case/${name}`,
+          name,
+          num,
+        }),
+      } as never,
+      createNum: () => 1234,
+      executeScenario,
+    })
+
+    expect(result.scenarios.find((scenario) => scenario.name === 'resume-contract')?.status).toBe(
+      'unavailable',
+    )
+    expect(executeScenario).toHaveBeenCalledTimes(6)
+  })
+
+  it('keeps a post-injection cleanup error as failed', async () => {
+    const executeScenario = vi.fn(async ({ name }: { name: string }) => {
+      if (name === 'resume-contract') {
+        throw new RuntimeVerificationScenarioFailure(
+          new Error('reap failed after SIGKILL was delivered'),
+          { evidence: undefined, invariantViolations: [], cleanup: [] },
+        )
+      }
+      return { evidence: { name }, invariantViolations: [], cleanup: [] }
+    })
+
+    const result = await runRuntimeVerificationCurriculum({
+      host: {
+        createCaseWorkspace: (name: string, num: number) => ({
+          taskId: 1,
+          workdir: `/case/${name}`,
+          name,
+          num,
+        }),
+      } as never,
+      createNum: () => 1234,
+      executeScenario,
+    })
+
+    expect(result.scenarios.find((scenario) => scenario.name === 'resume-contract')?.status).toBe(
+      'failed',
+    )
   })
 
   it('uses a four-digit number for every independent case', async () => {
