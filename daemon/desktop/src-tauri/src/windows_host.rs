@@ -1,4 +1,4 @@
-use super::{adjacent_daemon, app_root};
+use super::{adjacent_daemon, app_root, hosted_beecodeai_env};
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
 use std::os::windows::io::AsRawHandle;
@@ -77,6 +77,7 @@ pub(super) fn quote_arg(value: &str) -> String {
 }
 
 fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
+    let beecodeai_env = std::env::var("BEECODEAI_ENV").ok();
     let mut values: Vec<String> = std::env::vars()
         .filter(|(key, _)| {
             !key.eq_ignore_ascii_case("BEECODEAI_ENV")
@@ -85,7 +86,10 @@ fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
         })
         .map(|(key, value)| format!("{key}={value}"))
         .collect();
-    values.push("BEECODEAI_ENV=v6".to_owned());
+    values.push(format!(
+        "BEECODEAI_ENV={}",
+        hosted_beecodeai_env(beecodeai_env.as_deref())
+    ));
     values.push("PORT=9690".to_owned());
     if let Some(pid) = owner_pid {
         values.push(format!("BEECODEAI_WORKER_OWNER_PID={pid}"));

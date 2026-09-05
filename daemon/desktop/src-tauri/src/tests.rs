@@ -38,6 +38,18 @@ fn owned_child_exit_code_must_be_zero() {
 }
 
 #[test]
+fn hosted_environment_only_preserves_explicit_acceptance() {
+    assert_eq!(super::hosted_beecodeai_env(None), "v6");
+    assert_eq!(super::hosted_beecodeai_env(Some("v6")), "v6");
+    assert_eq!(super::hosted_beecodeai_env(Some("development")), "v6");
+    assert_eq!(super::hosted_beecodeai_env(Some("ACCEPTANCE")), "v6");
+    assert_eq!(
+        super::hosted_beecodeai_env(Some("acceptance")),
+        "acceptance"
+    );
+}
+
+#[test]
 fn daemon_restart_ready_does_not_require_server_registration() {
     let status = json!({
         "health": true,
