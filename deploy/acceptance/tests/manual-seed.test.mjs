@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   buildProviderEnvValues,
+  loadManualProviderConfigs,
   seedManualAcceptance,
   writeProviderEnv,
 } from '../environment/manual-seed.mjs'
@@ -48,6 +49,13 @@ test('writeProviderEnv writes a 0600 file with only accepted Provider keys', asy
     assert.match(contents, /dskey=deepseek-key/)
     assert.doesNotMatch(contents, /ignored|must-not-leak/)
     assert.equal(statSync(path).mode & 0o077, 0, 'provider env file must not be group/other readable')
+    const configs = await loadManualProviderConfigs(path)
+    const openAi = configs.find((config) => config.profile === 'openai')
+    const deepSeek = configs.find((config) => config.profile === 'deepseek')
+    assert.equal(configs.length, 4)
+    assert.equal(openAi.modelId, 'openai-model')
+    assert.equal(deepSeek.modelId, 'deepseek-model')
+    assert.equal(deepSeek.modelApi, 'openai.chat')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -57,6 +65,7 @@ const providerConfigs = [
   { apiKey: 'a', anthropicUrl: 'https://a.invalid', modelId: 'a-model', modelApi: 'anthropic.messages' },
   { apiKey: 'o', openaiUrl: 'https://o.invalid', modelId: 'o-model', modelApi: 'openai.chat' },
   { apiKey: 'r', openaiUrl: 'https://r.invalid', modelId: 'r-model', modelApi: 'openai.responses' },
+  { profile: 'deepseek', apiKey: 'd', openaiUrl: 'https://d.invalid', modelId: 'd-model', modelApi: 'openai.chat' },
 ]
 
 test('seedManualAcceptance creates all Providers and Runtime Agents plus the example Task', async () => {
@@ -90,7 +99,7 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   })
 
   assert.deepEqual(seeded, {
-    providerIds: { 'anthropic.messages': 5, 'openai.chat': 6, 'openai.responses': 7 },
+    providerIds: { 'anthropic.messages': 5, 'openai.chat': 6, 'openai.responses': 7, deepseek: 8 },
     agentIds: { claude: 2, codex: 3, opencode: 4, codebuddy: 5, goose: 6, mimocode: 7, qwencode: 8, kimicode: 9, pi: 10, deepseekharness: 11 },
     executorAgentId: 1,
     reviewerAgentId: 2,
@@ -100,7 +109,7 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
 
   const methods = calls.map(([pathname]) => pathname.split('/api/')[1])
   assert.deepEqual(methods, [
-    'modelProvider/create', 'modelProvider/create', 'modelProvider/create',
+    'modelProvider/create', 'modelProvider/create', 'modelProvider/create', 'modelProvider/create',
     'agent/create', 'agent/create', 'agent/create', 'agent/create', 'agent/create',
     'agent/create', 'agent/create', 'agent/create', 'agent/create', 'agent/create',
     'agent/create',
@@ -113,7 +122,7 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   assert.equal(agentCalls.length, 11)
   for (const [, body] of agentCalls) {
     assert.equal(body.computerId, 3)
-    assert.ok([5, 6, 7].includes(body.providerId))
+    assert.ok([5, 6, 7, 8].includes(body.providerId))
   }
   const codeBuddy = agentCalls.find(([, body]) => body.runtimeType === 'codebuddy')[1]
   assert.equal(codeBuddy.providerId, 6)
@@ -124,9 +133,11 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   assert.equal(goose.modelId, 'o-model')
   assert.equal(goose.modelApi, 'openai.chat')
   const deepSeekHarness = agentCalls.find(([, body]) => body.runtimeType === 'deepseekharness')[1]
-  assert.equal(deepSeekHarness.providerId, 6)
-  assert.equal(deepSeekHarness.modelId, 'o-model')
+  assert.equal(deepSeekHarness.providerId, 8)
+  assert.equal(deepSeekHarness.modelId, 'd-model')
   assert.equal(deepSeekHarness.modelApi, 'openai.chat')
+  assert.notEqual(deepSeekHarness.providerId, codeBuddy.providerId)
+  assert.notEqual(deepSeekHarness.modelId, codeBuddy.modelId)
   assert.deepEqual(calls.find(([pathname]) => pathname.endsWith('/repo/create'))[1], {
     name: '验收代码库',
     repoType: 'local_path',

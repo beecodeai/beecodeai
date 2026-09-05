@@ -62,17 +62,18 @@ export async function seedManualAcceptance({
   providerConfigs,
   taskTitle = '验收：智能体分配原子操作',
 }) {
-  const providerByApi = new Map()
+  const providerBySelection = new Map()
   for (const config of providerConfigs) {
+    const selection = config.profile === 'deepseek' ? 'deepseek' : config.modelApi
     const provider = await client.createProvider({
-      name: `人工验收 Provider (${config.modelApi})`,
+      name: `人工验收 Provider (${selection})`,
       apiKey: config.apiKey,
       anthropicUrl: config.anthropicUrl,
       openaiUrl: config.openaiUrl,
       isSupportResponsesApi: config.modelApi === 'openai.responses',
       models: [{ id: config.modelId }],
     })
-    providerByApi.set(config.modelApi, { id: provider.id, config })
+    providerBySelection.set(selection, { id: provider.id, config })
   }
   const agentDefinitions = [
     ['验收执行者', 'claude', 'anthropic.messages'],
@@ -85,11 +86,11 @@ export async function seedManualAcceptance({
     ['验收 Qwen Code', 'qwencode', 'anthropic.messages'],
     ['验收 Kimi Code', 'kimicode', 'anthropic.messages'],
     ['验收 Pi', 'pi', 'openai.chat'],
-    ['验收 DeepSeek Harness', 'deepseekharness', 'openai.chat'],
+    ['验收 DeepSeek Harness', 'deepseekharness', 'openai.chat', 'deepseek'],
   ]
   const createdAgents = []
-  for (const [name, runtimeType, modelApi] of agentDefinitions) {
-    const selected = providerByApi.get(modelApi)
+  for (const [name, runtimeType, modelApi, providerSelection = modelApi] of agentDefinitions) {
+    const selected = providerBySelection.get(providerSelection)
     const agent = await client.createAgent({
       name,
       computerId,
@@ -113,7 +114,7 @@ export async function seedManualAcceptance({
   })
   return {
     providerIds: Object.fromEntries(
-      [...providerByApi].map(([modelApi, provider]) => [modelApi, provider.id]),
+      [...providerBySelection].map(([selection, provider]) => [selection, provider.id]),
     ),
     agentIds: Object.fromEntries(
       agentDefinitions.map(([, runtimeType], index) => [runtimeType, createdAgents[index].id]),
@@ -125,10 +126,10 @@ export async function seedManualAcceptance({
   }
 }
 
-/** 读取环境私有文件并构造三种 Model API Provider 配置。 */
+/** 读取环境私有文件并构造三种 Model API 及 DeepSeek Provider 配置。 */
 export async function loadManualProviderConfigs(providerEnvPath) {
   return await Promise.all(
-    ['claude', 'opencode', 'codex'].map((runtimeType) =>
+    ['claude', 'opencode', 'codex', 'deepseekharness'].map((runtimeType) =>
       loadProviderConfig(providerEnvPath, runtimeType),
     ),
   )
