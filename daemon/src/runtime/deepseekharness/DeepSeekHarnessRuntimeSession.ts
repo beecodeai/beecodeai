@@ -31,6 +31,10 @@ export interface DeepSeekHarnessSessionInit {
 
 interface ActiveTurn {
   interruptRequested: boolean
+  cancelConfirmed: boolean
+  cancelSettled: Promise<void>
+  resolveCancelSettled(): void
+  interruptionCompleted: boolean
   settled: Promise<void>
   resolveSettled(): void
 }
@@ -99,9 +103,16 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         if (!text) continue
 
         this.status = 'turn-running'
+        let resolveCancelSettled!: () => void
         let resolveSettled!: () => void
         const activeTurn: ActiveTurn = {
           interruptRequested: false,
+          cancelConfirmed: false,
+          cancelSettled: new Promise<void>((resolve) => {
+            resolveCancelSettled = resolve
+          }),
+          resolveCancelSettled: () => resolveCancelSettled(),
+          interruptionCompleted: false,
           settled: new Promise<void>((resolve) => {
             resolveSettled = resolve
           }),
@@ -125,15 +136,24 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
 
         this.conn
           .prompt({ sessionId: this.runtimeSessionId, prompt: [{ type: 'text', text }] })
-          .then((result) => {
+          .then(async (result) => {
+            if (activeTurn.interruptRequested) await activeTurn.cancelSettled
             for (const output of aggregator.flushAndDrain()) pending.push(output)
             const permissionFailure = this.takePermissionFailure()
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
-            if (permissionFailure) {
-              pending.push(errorOutput(permissionFailure.message))
-            } else if (stopReason === 'cancelled' || activeTurn.interruptRequested) {
+            if (
+              activeTurn.interruptRequested &&
+              activeTurn.cancelConfirmed &&
+              stopReason === 'cancelled'
+            ) {
               for (const output of aggregator.finalizeInterrupted()) pending.push(output)
               pending.push(messageOutput(toSDKMessage({ type: 'interrupted' })))
+              activeTurn.interruptionCompleted = true
+            } else if (activeTurn.interruptRequested) {
+              // interrupt() owns the fail-closed terminal for rejected, timed out,
+              // or non-cancelled prompt settlement.
+            } else if (permissionFailure) {
+              pending.push(errorOutput(permissionFailure.message))
             } else if (stopReason === 'end_turn' && aggregator.hasAssistantText()) {
               pending.push(
                 messageOutput(
@@ -152,12 +172,10 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
             }
             completed = true
           })
-          .catch((error) => {
+          .catch(async (error) => {
+            if (activeTurn.interruptRequested) await activeTurn.cancelSettled
             for (const output of aggregator.flushAndDrain()) pending.push(output)
-            if (activeTurn.interruptRequested) {
-              for (const output of aggregator.finalizeInterrupted()) pending.push(output)
-              pending.push(messageOutput(toSDKMessage({ type: 'interrupted' })))
-            } else {
+            if (!activeTurn.interruptRequested) {
               const permissionFailure = this.takePermissionFailure()
               pending.push(
                 errorOutput(
@@ -212,17 +230,25 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     const activeTurn = this.activeTurn
     if (this.status !== 'turn-running' || !activeTurn) return
     activeTurn.interruptRequested = true
+    let cancelConfirmed = false
     try {
       await withDeepSeekHarnessTimeout(
         this.conn.cancel({ sessionId: this.runtimeSessionId }),
         'session/cancel',
       )
+      activeTurn.cancelConfirmed = true
+      cancelConfirmed = true
+      activeTurn.resolveCancelSettled()
       await withDeepSeekHarnessTimeout(
         activeTurn.settled,
         'session/prompt cancellation',
         DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS,
       )
+      if (!activeTurn.interruptionCompleted) {
+        throw new Error('DeepSeek Harness prompt did not settle with stopReason=cancelled')
+      }
     } catch (error) {
+      if (!cancelConfirmed) activeTurn.resolveCancelSettled()
       const failure = new RuntimeInterruptFailedError(error)
       this.interruptFailure = failure
       try {

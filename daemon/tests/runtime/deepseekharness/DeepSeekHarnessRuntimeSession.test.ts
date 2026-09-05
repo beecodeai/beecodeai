@@ -2,13 +2,24 @@ import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import type { DeepSeekHarnessSessionUpdateHandler } from '../../../src/runtime/deepseekharness/client-connection'
 import { DeepSeekHarnessRuntimeSession } from '../../../src/runtime/deepseekharness/DeepSeekHarnessRuntimeSession'
+import {
+  DEEPSEEK_HARNESS_ACP_REQUEST_TIMEOUT_MS,
+  DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS,
+} from '../../../src/runtime/deepseekharness/process-cleanup'
 import type { RuntimeOutput } from '../../../src/runtime/interface'
+import {
+  RUNTIME_INTERRUPT_FAILED_MESSAGE,
+  RuntimeInterruptFailedError,
+} from '../../../src/runtime/worker/worker-protocol'
+import { WorkerSession } from '../../../src/runtime/worker/worker-session'
 
 function makeSession(
   overrides: {
     prompt?: ReturnType<typeof vi.fn>
     cancel?: ReturnType<typeof vi.fn>
     closeSession?: ReturnType<typeof vi.fn>
+    emitExitOnKill?: boolean
+    onKill?: () => void
   } = {},
 ) {
   let updateHandler: DeepSeekHarnessSessionUpdateHandler = () => undefined
@@ -22,6 +33,8 @@ function makeSession(
   proc.signalCode = null
   proc.stdin = { destroy: vi.fn() }
   proc.kill = vi.fn(() => {
+    overrides.onKill?.()
+    if (overrides.emitExitOnKill === false) return true
     proc.exitCode = 0
     proc.emit('exit', 0, null)
     return true
@@ -147,11 +160,181 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
     await fixture.session.interrupt()
     await vi.waitFor(() => expect(JSON.stringify(outputs)).toContain('interrupted'))
+    expect(
+      outputs
+        .flatMap((output) => output.normalized)
+        .filter(
+          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+        ),
+    ).toHaveLength(1)
     await expect(fixture.session.prompt({ text: 'continue' })).resolves.toEqual({
       disposition: 'started-turn',
     })
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(2))
     await fixture.session.close()
     await consumer
+  })
+
+  it('fails closed when cancel succeeds but the prompt settles without cancelled', async () => {
+    let resolvePrompt!: (value: { stopReason: string }) => void
+    const fixture = makeSession({
+      prompt: vi.fn(
+        () =>
+          new Promise<{ stopReason: string }>((resolve) => {
+            resolvePrompt = resolve
+          }),
+      ),
+      cancel: vi.fn(async () => resolvePrompt({ stopReason: 'end_turn' })),
+    })
+    const outputs: RuntimeOutput[] = []
+    const consumerFailure = (async () => {
+      for await (const output of fixture.session.messages()) outputs.push(output)
+    })().catch((error) => error)
+
+    await fixture.session.prompt({ text: 'long task' })
+    await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledOnce())
+    await expect(fixture.session.interrupt()).rejects.toBeInstanceOf(RuntimeInterruptFailedError)
+    await expect(consumerFailure).resolves.toBeInstanceOf(RuntimeInterruptFailedError)
+
+    expect(fixture.proc.kill).toHaveBeenCalledOnce()
+    expect(outputs.flatMap((output) => output.normalized)).toEqual([
+      expect.objectContaining({ status: 'process_died' }),
+    ])
+  })
+
+  it('fails closed when session/cancel rejects without fabricating interrupted output', async () => {
+    let rejectPrompt!: (error: Error) => void
+    const fixture = makeSession({
+      cancel: vi.fn().mockRejectedValue(new Error('cancel rejected')),
+      prompt: vi.fn(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectPrompt = reject
+          }),
+      ),
+      onKill: () => rejectPrompt(new Error('ACP connection closed')),
+    })
+    const outputs: RuntimeOutput[] = []
+    const consumerFailure = (async () => {
+      for await (const output of fixture.session.messages()) outputs.push(output)
+    })().catch((error) => error)
+
+    await fixture.session.prompt({ text: 'long task' })
+    await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledOnce())
+    await expect(fixture.session.interrupt()).rejects.toMatchObject({
+      name: 'RuntimeInterruptFailedError',
+      message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+    })
+    await expect(consumerFailure).resolves.toMatchObject({
+      name: 'RuntimeInterruptFailedError',
+      message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
+    })
+
+    expect(fixture.proc.kill).toHaveBeenCalledOnce()
+    expect(outputs.flatMap((output) => output.normalized)).toEqual([
+      expect.objectContaining({ status: 'process_died' }),
+    ])
+  })
+
+  it('fails closed when session/cancel times out and the prompt never settles', async () => {
+    vi.useFakeTimers()
+    try {
+      const fixture = makeSession({
+        cancel: vi.fn(() => new Promise<void>(() => undefined)),
+        prompt: vi.fn(() => new Promise(() => undefined)),
+      })
+      const outputs: RuntimeOutput[] = []
+      const consumerFailure = (async () => {
+        for await (const output of fixture.session.messages()) outputs.push(output)
+      })().catch((error) => error)
+
+      await fixture.session.prompt({ text: 'long task' })
+      await vi.advanceTimersByTimeAsync(0)
+      const interruptFailure = fixture.session.interrupt().catch((error) => error)
+      await vi.advanceTimersByTimeAsync(DEEPSEEK_HARNESS_ACP_REQUEST_TIMEOUT_MS)
+      await expect(interruptFailure).resolves.toBeInstanceOf(RuntimeInterruptFailedError)
+      await vi.advanceTimersByTimeAsync(DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS)
+      await expect(consumerFailure).resolves.toBeInstanceOf(RuntimeInterruptFailedError)
+
+      expect(fixture.proc.kill).toHaveBeenCalledOnce()
+      expect(outputs.flatMap((output) => output.normalized)).toEqual([
+        expect.objectContaining({ status: 'process_died' }),
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('fails closed when cancel succeeds but the prompt does not settle', async () => {
+    vi.useFakeTimers()
+    try {
+      const fixture = makeSession({ prompt: vi.fn(() => new Promise(() => undefined)) })
+      const outputs: RuntimeOutput[] = []
+      const consumerFailure = (async () => {
+        for await (const output of fixture.session.messages()) outputs.push(output)
+      })().catch((error) => error)
+
+      await fixture.session.prompt({ text: 'long task' })
+      await vi.advanceTimersByTimeAsync(0)
+      const interruptFailure = fixture.session.interrupt().catch((error) => error)
+      await vi.advanceTimersByTimeAsync(DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS)
+      await expect(interruptFailure).resolves.toBeInstanceOf(RuntimeInterruptFailedError)
+      await vi.advanceTimersByTimeAsync(DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS)
+      await expect(consumerFailure).resolves.toBeInstanceOf(RuntimeInterruptFailedError)
+
+      expect(fixture.proc.kill).toHaveBeenCalledOnce()
+      expect(outputs.flatMap((output) => output.normalized)).toEqual([
+        expect.objectContaining({ status: 'process_died' }),
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('persists only the dead terminal when interrupt fails', async () => {
+    let rejectPrompt!: (error: Error) => void
+    const fixture = makeSession({
+      cancel: vi.fn().mockRejectedValue(new Error('cancel rejected')),
+      prompt: vi.fn(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectPrompt = reject
+          }),
+      ),
+      onKill: () => rejectPrompt(new Error('ACP connection closed')),
+    })
+    let committedThrough = 0
+    const writer = {
+      append: vi.fn(() => ({ committedThrough: ++committedThrough })),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: fixture.session,
+      runtimeType: 'deepseekharness',
+      writer,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+    worker.startOutputConsumer().catch(() => undefined)
+
+    await worker.input({ text: 'long task' })
+    await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledOnce())
+    const failure = await worker.interrupt().catch((error) => error)
+    expect(failure).toBeInstanceOf(RuntimeInterruptFailedError)
+    await worker.fail(failure)
+
+    const persisted = writer.append.mock.calls.flatMap(([raw, normalized]) => [raw, ...normalized])
+    expect(JSON.stringify(persisted)).not.toContain('aborted_streaming')
+    expect(JSON.stringify(persisted)).not.toContain('Turn interrupted')
+    expect(
+      persisted.filter(
+        (entry) =>
+          entry.contentType === 'control_fact' &&
+          JSON.parse(entry.content).type === 'session-terminal',
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        content: expect.stringContaining('RUNTIME_WORKER_INTERRUPT_FAILED'),
+      }),
+    ])
   })
 })
