@@ -6,11 +6,12 @@
  */
 
 import { GitPullRequest } from 'lucide-react'
-import { isValidElement, memo, useState } from 'react'
+import { isValidElement, memo, useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkBreaks from 'remark-breaks'
 import remarkMath from 'remark-math'
+import { toast } from 'sonner'
 import type {
   AttachmentPreviewRequestHandler,
   TextAttachmentInfo,
@@ -21,8 +22,8 @@ import {
   buildFileResourceUrl,
   extractStoredFilename,
   fileResourceKind,
+  getFileResourceUrl,
   isFileResourceUrl,
-  resolveFileResourceSrc,
   withExtensionFallback,
 } from '@/utils/file-resource-url'
 import { isTextPreviewable } from '@/utils/file-type'
@@ -51,6 +52,7 @@ interface MarkdownContentProps {
   onLinkClick?: (url: string) => void
   pullRequestLinks?: PullRequestLink[]
   onPullRequestClick?: (link: PullRequestLink) => void
+  fileAccessPaths?: Record<string, string>
 }
 
 function MarkdownImage({
@@ -59,25 +61,74 @@ function MarkdownImage({
   className,
   style,
   unavailableOnError,
+  filename,
+  fileAccessPaths,
+  onResolvedClick,
 }: {
   src?: string
   alt?: string
   className: string
   style: React.CSSProperties
   unavailableOnError: boolean
+  filename?: string
+  fileAccessPaths?: Record<string, string>
+  onResolvedClick?: (url: string) => void
 }) {
   const [unavailable, setUnavailable] = useState(false)
+  const [resolvedSrc, setResolvedSrc] = useState(() => {
+    if (!src || !isFileResourceUrl(src)) return src
+    const mapped = buildFileResourceUrl(src, { filename }, fileAccessPaths)
+    return isFileResourceUrl(mapped) ? undefined : mapped
+  })
+
+  useEffect(() => {
+    setUnavailable(false)
+    if (!src || !isFileResourceUrl(src)) {
+      setResolvedSrc(src)
+      return
+    }
+    const mapped = buildFileResourceUrl(src, { filename }, fileAccessPaths)
+    if (!isFileResourceUrl(mapped)) {
+      setResolvedSrc(mapped)
+      return
+    }
+    let active = true
+    setResolvedSrc(undefined)
+    void getFileResourceUrl(src, { filename }, fileAccessPaths).then(
+      (url) => {
+        if (active) setResolvedSrc(url)
+      },
+      () => {
+        if (active) setUnavailable(true)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [fileAccessPaths, filename, src])
+
   if (unavailable) {
     return <span className="text-sm text-muted-foreground">工作区文件当前不可用</span>
   }
-  return (
+  if (!resolvedSrc) return <span className="text-sm text-muted-foreground">文件加载中…</span>
+  const image = (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       className={className}
       style={style}
       onError={unavailableOnError ? () => setUnavailable(true) : undefined}
     />
+  )
+  if (!onResolvedClick) return image
+  return (
+    <button
+      type="button"
+      className="not-prose p-0 border-0 bg-transparent"
+      onClick={() => onResolvedClick(resolvedSrc)}
+    >
+      {image}
+    </button>
   )
 }
 
@@ -116,6 +167,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   onLinkClick,
   pullRequestLinks = [],
   onPullRequestClick,
+  fileAccessPaths,
 }: MarkdownContentProps) {
   const displayContent = isStreaming ? repairMarkdown(content) : content
 
@@ -175,7 +227,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         const linkText = markdownLinkText(props.children)
         const filename = withExtensionFallback(linkText, href)
         const typeFilename = extractStoredFilename(href)
-        const url = buildFileResourceUrl(href, { filename })
+        const url = buildFileResourceUrl(href, { filename }, fileAccessPaths)
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
           if (isTextPreviewable(typeFilename) && onPreviewRequest) {
@@ -187,7 +239,10 @@ export const MarkdownContent = memo(function MarkdownContent({
             })
             return
           }
-          onAttachmentClick?.(url)
+          void getFileResourceUrl(href, { filename }, fileAccessPaths).then(
+            (resolvedUrl) => onAttachmentClick?.(resolvedUrl),
+            () => toast.error('文件链接获取失败，请稍后重试'),
+          )
         }
         return (
           <a
@@ -281,13 +336,14 @@ export const MarkdownContent = memo(function MarkdownContent({
         ? withExtensionFallback(props.alt ?? '', props.src)
         : undefined
       const src = isFileResourceUrl(props.src)
-        ? buildFileResourceUrl(props.src, { filename })
+        ? buildFileResourceUrl(props.src, { filename }, fileAccessPaths)
         : props.src
-      const previewSrc = resolveFileResourceSrc(props.src, filename) ?? props.src
-      const image = (
+      return (
         <MarkdownImage
           src={src}
           alt={props.alt}
+          filename={filename}
+          fileAccessPaths={fileAccessPaths}
           className={cn(
             'max-w-full h-auto rounded',
             enableImagePreview &&
@@ -296,26 +352,19 @@ export const MarkdownContent = memo(function MarkdownContent({
           )}
           style={{ maxHeight: '200px' }}
           unavailableOnError={fileResourceKind(props.src) === 'workfile'}
-        />
-      )
-
-      if (!enableImagePreview || !onPreviewRequest || !previewSrc) return image
-      return (
-        <button
-          type="button"
-          className="not-prose p-0 border-0 bg-transparent"
-          onClick={() =>
-            onPreviewRequest({
-              kind: 'image',
-              url: previewSrc,
-              attachmentSrc: isFileResourceUrl(props.src) ? props.src : undefined,
-              filename: filename || undefined,
-              alt: props.alt ?? undefined,
-            })
+          onResolvedClick={
+            enableImagePreview && onPreviewRequest
+              ? (resolvedUrl) =>
+                  onPreviewRequest({
+                    kind: 'image',
+                    url: resolvedUrl,
+                    attachmentSrc: isFileResourceUrl(props.src) ? props.src : undefined,
+                    filename: filename || undefined,
+                    alt: props.alt ?? undefined,
+                  })
+              : undefined
           }
-        >
-          {image}
-        </button>
+        />
       )
     },
   }

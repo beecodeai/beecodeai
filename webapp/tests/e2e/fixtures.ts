@@ -56,6 +56,7 @@ export const test = base.extend<{ diagnostics: DiagnosticsFixture }>({
     await page.addInitScript(
       ({ host, storageKey }) => {
         localStorage.setItem(storageKey, host)
+        localStorage.setItem(`beecodeai.humanSession:${new URL(host).origin}`, 'fake-session')
       },
       { host: serverUrl, storageKey: STORAGE_KEYS.SERVER_URL },
     )

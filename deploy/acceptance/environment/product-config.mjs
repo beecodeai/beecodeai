@@ -13,6 +13,8 @@ export function buildServerRuntimeConfiguration(network, layout, databaseUrl) {
       BEECODEAI_SERVER_DATABASE_URL: databaseUrl,
       BEECODEAI_SERVER_DATABASE_POOL_MAX: '2',
       BEECODEAI_SERVER_ATTACHMENT_DIR: attachmentRoot,
+      BEECODEAI_SERVER_BOOTSTRAP_CODE:
+        process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE ?? 'accept01',
     },
     viteEnv: { BEECODEAI_ACCEPTANCE_SERVER_URL: network.daemonServerUrl },
     viteArgs: [

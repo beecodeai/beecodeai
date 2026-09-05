@@ -46,6 +46,7 @@ describe('Session relay over real WebSocket frames', () => {
     transport = new WsTransport({
       url: server.url,
       logger,
+      credentialProvider: async () => 'test-human-session',
       reconnect: { enabled: true, baseDelayMs: 5, maxDelayMs: 10 },
       heartbeat: { intervalMs: 0, pongTimeoutMs: 0 },
     })

@@ -2,13 +2,17 @@ import { spawn } from 'node:child_process'
 import { createWriteStream } from 'node:fs'
 import { mkdir, rm, stat } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { buildDatabaseName } from '../../../deploy/acceptance/environment/database.mjs'
 
 const COMPUTER_MARKER = 'ST5_COMPUTER_CREATED '
 const NETWORK_MARKER = 'LOCAL_ACCEPTANCE_NETWORK '
 const READY_MARKER = 'LOCAL_ACCEPTANCE_READY '
+const HUMAN_BOOTSTRAP_CODE = 'st5code1'
+const HUMAN_EMAIL = 'st5-admin@example.test'
+const HUMAN_PASSWORD = 'st5-password'
 const NETWORK_FIELDS = [
   'daemonPort',
   'daemonUrl',
@@ -205,6 +209,10 @@ function runPrefix() {
   return `st5-${stamp}-${crypto.randomUUID().slice(0, 8)}`
 }
 
+export function databaseNameFromDataRoot(dataRoot) {
+  return buildDatabaseName(basename(dataRoot))
+}
+
 function exitFailure(exitPromise, name) {
   return exitPromise.then((result) => {
     throw new Error(`${name} exited (${result.code === null ? result.signal : result.code})`)
@@ -275,7 +283,12 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
         ...(keepData ? ['--keep-data'] : []),
       ],
       cwd: webappRoot,
-      env: process.env,
+      env: {
+        ...process.env,
+        BEECODEAI_SERVER_BOOTSTRAP_CODE: HUMAN_BOOTSTRAP_CODE,
+        BEECODEAI_ACCEPTANCE_HUMAN_EMAIL: HUMAN_EMAIL,
+        BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD: HUMAN_PASSWORD,
+      },
     }
     environment = spawn(environmentCommand.command, environmentCommand.args, {
       cwd: environmentCommand.cwd,
@@ -361,6 +374,10 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
           ST5_DAEMON_PORT: String(networkMarker.daemonPort),
           ST5_RUN_PREFIX: prefix,
           ST5_ACCEPTANCE_ENV_FILE: acceptanceEnvFile,
+          ST5_HUMAN_BOOTSTRAP_CODE: HUMAN_BOOTSTRAP_CODE,
+          ST5_HUMAN_EMAIL: HUMAN_EMAIL,
+          ST5_HUMAN_PASSWORD: HUMAN_PASSWORD,
+          ST5_DATABASE_NAME: databaseNameFromDataRoot(networkMarker.dataRoot),
           ST5_PHASE: phase,
           ...(phase === 'business' ? { ST5_COMPUTER_ID: markerId } : {}),
         },

@@ -105,5 +105,13 @@ docker exec beecodeai-server node -e \
 
 ```bash
 BEECODEAI_SERVER_CONTAINER_URL=http://100.x.y.z:9630 \
-npm --prefix webapp run test:e2e:server-container
+npm --prefix webapp run test:e2e:server-container -- \
+  --human-env-file=/secure/human.env \
+  --server-env-file=/secure/beecodeai-server.env
 ```
+
+`human.env` 是独立的 0600 验收凭据文件，只包含
+`BEECODEAI_ACCEPTANCE_HUMAN_EMAIL/PASSWORD`；Server env 文件需同时包含
+`BEECODEAI_SERVER_BOOTSTRAP_CODE`。fresh Server 首次运行通过可见 Bootstrap 表单创建
+账号，再次运行则通过可见 Login 表单验证已初始化容器。命令只传递受控文件路径，
+不把密码或 Bootstrap Code 写入 argv。

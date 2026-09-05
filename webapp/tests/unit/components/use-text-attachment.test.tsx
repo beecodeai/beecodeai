@@ -10,7 +10,12 @@ const readWorkfile = vi.fn()
 const attachmentRef = 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
 const nextAttachmentRef = 'mention://attachment/20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.txt'
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { read }, workfile: { read: readWorkfile } }),
+  getClient: () => ({
+    file: {
+      read: (ref: string, signal: AbortSignal) =>
+        ref.startsWith('mention://workfile/') ? readWorkfile(ref, signal) : read(ref, signal),
+    },
+  }),
 }))
 
 describe('useTextAttachment', () => {

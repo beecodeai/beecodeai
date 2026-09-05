@@ -16,6 +16,7 @@ const mockInitReconnectHandler = vi.fn()
 const mockConnect = vi.fn()
 const mockClose = vi.fn()
 const mockReconnectNow = vi.fn()
+const mockAuthMe = vi.fn()
 
 vi.mock('@/lib/sdk/client', () => ({
   createClient: vi.fn(() => {
@@ -33,6 +34,7 @@ vi.mock('@/lib/sdk/client', () => ({
       onStatus: vi.fn(),
       onEvent: vi.fn(),
       onGlobalEvent: vi.fn(),
+      auth: { me: mockAuthMe },
     }
   }),
 }))
@@ -65,6 +67,7 @@ describe('AgentClient — 网络恢复', () => {
     mockConnect.mockClear()
     mockClose.mockClear()
     mockReconnectNow.mockClear()
+    mockAuthMe.mockClear()
     mockInitAppLifecycle.mockClear()
     mockInitGlobalEvents.mockClear()
     mockInitSessionEvents.mockClear()
@@ -72,6 +75,7 @@ describe('AgentClient — 网络恢复', () => {
     mockConnect.mockResolvedValue(undefined)
     mockClose.mockResolvedValue(undefined)
     mockReconnectNow.mockResolvedValue(undefined)
+    mockAuthMe.mockResolvedValue({})
   })
 
   afterEach(() => {
@@ -140,6 +144,17 @@ describe('AgentClient — 网络恢复', () => {
     expect(mockConnect).not.toHaveBeenCalled()
   })
 
+  it('disconnectRealtime closes WS without discarding the HTTP client', async () => {
+    const { disconnectRealtime, getClient, initClient } = await import('@/services/agent-client.js')
+    initClient('http://server.test')
+    const client = getClient()
+
+    await disconnectRealtime()
+
+    expect(mockClose).toHaveBeenCalledOnce()
+    expect(getClient()).toBe(client)
+  })
+
   it('生命周期监听首次注册失败后再次 initClient 会重试', async () => {
     mockInitAppLifecycle
       .mockRejectedValueOnce(new Error('plugin unavailable'))
@@ -152,5 +167,57 @@ describe('AgentClient — 网络恢复', () => {
     initClient('localhost:9999')
 
     expect(mockInitAppLifecycle).toHaveBeenCalledTimes(2)
+  })
+
+  it('WS handshake rejection reconciles the current Human session over auth.me', async () => {
+    const { createClient } = await import('@/lib/sdk/client.js')
+    const { initClient } = await import('@/services/agent-client.js')
+    initClient('http://server.test')
+    const config = vi.mocked(createClient).mock.calls.at(-1)?.[0]
+
+    config?.onWsHandshakeRejected?.()
+    await Promise.resolve()
+
+    expect(mockAuthMe).toHaveBeenCalledOnce()
+  })
+
+  it('forwards authenticated HTTP 401 to the central listener', async () => {
+    const { createClient } = await import('@/lib/sdk/client.js')
+    const { initClient, onUnauthorized } = await import('@/services/agent-client.js')
+    const listener = vi.fn()
+    onUnauthorized(listener)
+    initClient('http://server.test')
+    const config = vi.mocked(createClient).mock.calls.at(-1)?.[0]
+    const error = { code: 'AccountDisabled', status: 401 }
+
+    config?.onUnauthorized?.(error as never, 'session-token')
+
+    expect(listener).toHaveBeenCalledWith({
+      error,
+      client: expect.any(Object),
+      credential: 'session-token',
+    })
+  })
+
+  it('preserves the client identity that produced a late unauthorized response', async () => {
+    const { createClient } = await import('@/lib/sdk/client.js')
+    const { initClient, onUnauthorized } = await import('@/services/agent-client.js')
+    const listener = vi.fn()
+    onUnauthorized(listener)
+    initClient('http://server-a.test')
+    const firstConfig = vi.mocked(createClient).mock.calls.at(-1)?.[0]
+    const firstClient = vi.mocked(createClient).mock.results.at(-1)?.value
+    initClient('http://server-b.test')
+
+    firstConfig?.onUnauthorized?.(
+      { code: 'Unauthorized', status: 401 } as never,
+      'old-session-token',
+    )
+
+    expect(listener).toHaveBeenCalledWith({
+      error: { code: 'Unauthorized', status: 401 },
+      client: firstClient,
+      credential: 'old-session-token',
+    })
   })
 })

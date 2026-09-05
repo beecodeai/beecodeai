@@ -68,6 +68,23 @@ describe('Computer store', () => {
     expect(useComputerStore.getState().computers).toEqual([computer])
   })
 
+  it('does not commit a list response after its App data generation expires', async () => {
+    let finishList: () => void = () => undefined
+    api.list.mockReturnValueOnce(
+      new Promise<(typeof computer)[]>((resolve) => {
+        finishList = () => resolve([computer])
+      }),
+    )
+    let current = true
+
+    const request = useComputerStore.getState().fetchComputers({ shouldCommit: () => current })
+    current = false
+    finishList()
+    await request
+
+    expect(useComputerStore.getState().computers).toEqual([])
+  })
+
   it('refreshes only one Computer from a global update hint', async () => {
     const other = { ...computer, id: 32, name: 'Other' }
     useComputerStore.setState({ computers: [computer, other] })

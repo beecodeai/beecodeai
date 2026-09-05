@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import type { APIResponse, Page } from '@playwright/test'
-import { anchorComputer, expect, rpc, runPrefix, serverUrl, test } from './fixtures'
+import { anchorComputer, expect, postRpc, rpc, runPrefix, serverUrl, test } from './fixtures'
 
 let upstream: Server
 let upstreamUrl: string
@@ -265,9 +265,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
   await expect(page).toHaveURL(new RegExp(`/models/${id}/edit$`))
 
-  const getResponse = await request.post(`${serverUrl}/api/modelProvider/get`, {
-    data: { id },
-  })
+  const getResponse = await postRpc(request, 'modelProvider/get', { id })
   const getBody = await expectProviderDetail(getResponse, {
     id,
     name,
@@ -372,9 +370,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
   await page.setViewportSize({ width: 1280, height: 720 })
 
-  const updatedGetResponse = await request.post(`${serverUrl}/api/modelProvider/get`, {
-    data: { id },
-  })
+  const updatedGetResponse = await postRpc(request, 'modelProvider/get', { id })
   const updatedGetBody = await expectProviderDetail(updatedGetResponse, {
     id,
     name,
@@ -435,7 +431,11 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await expect(page).toHaveURL(/\/models$/)
   await expect(page.getByText('暂无模型配置')).toBeVisible()
 
+  const brokenAgentListPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/agent/list`,
+  )
   await page.goto(`/agents/${brokenAgent.id}`)
+  expect((await brokenAgentListPromise).status()).toBe(200)
   await expect(
     page.getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`),
   ).toBeVisible()

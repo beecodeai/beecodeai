@@ -39,9 +39,8 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
       try {
         const client = getClient()
         if (!client) throw new Error('Server client is not ready')
-        const kind = fileResourceKind(contentRef)
-        if (!kind) throw new Error('不支持的文件引用')
-        const response = await client[kind].read(contentRef, controller.signal)
+        if (!fileResourceKind(contentRef)) throw new Error('不支持的文件引用')
+        const response = await client.file.read(contentRef, controller.signal)
         window.clearTimeout(timeoutId)
         if (cancelled) return
 

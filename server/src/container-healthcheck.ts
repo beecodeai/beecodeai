@@ -5,7 +5,8 @@ export function validateContainerHealth(value: unknown, expectedBuildId: string)
   if (!isCanonicalBuildId(expectedBuildId) || typeof value !== 'object' || value === null)
     return false
   const body = value as Record<string, unknown>
-  if (Object.keys(body).sort().join(',') !== 'buildId,ready,search,service') return false
+  if (Object.keys(body).sort().join(',') !== 'buildId,initialized,ready,search,service')
+    return false
   const search = body.search
   if (!search || typeof search !== 'object') return false
   const searchBody = search as Record<string, unknown>
@@ -14,6 +15,7 @@ export function validateContainerHealth(value: unknown, expectedBuildId: string)
   return (
     body.service === 'beecodeai-server' &&
     body.ready === true &&
+    typeof body.initialized === 'boolean' &&
     body.buildId === expectedBuildId &&
     isCanonicalBuildId(body.buildId) &&
     ['normal', 'degraded', 'rebuilding', 'unavailable'].includes(String(searchBody.state)) &&

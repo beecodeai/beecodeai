@@ -7,6 +7,7 @@
 import { create } from 'zustand'
 import type { RepoListResponse, RepoResponse, RepoType } from '@/lib/schemas/repos-api.js'
 import { getClient } from '@/services/agent-client.js'
+import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
 // ---------------------------------------------------------------------------
 // 类型定义
@@ -42,7 +43,7 @@ interface RepoState {
 }
 
 interface RepoActions {
-  fetchRepos: (options?: { throwOnError?: boolean }) => Promise<void>
+  fetchRepos: (options?: StoreRefreshOptions) => Promise<void>
   addRepo: (data: {
     name: string
     repoType: RepoType
@@ -73,7 +74,7 @@ interface RepoActions {
       workdirCacheJson?: string | null
     },
   ) => Promise<void>
-  fetchRepo: (id: number) => Promise<RepoConfig | undefined>
+  fetchRepo: (id: number, options?: StoreRefreshOptions) => Promise<RepoConfig | undefined>
   removeRepo: (id: number) => Promise<void>
   getRepo: (id: number) => RepoConfig | undefined
   clearError: () => void
@@ -129,13 +130,13 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       if (options?.throwOnError) throw new Error('未连接 Server')
       return
     }
-    set({ loading: true, error: null })
+    if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
       const list = await client.repo.list()
-      set({ repos: list.map(fromApi), loading: false })
+      if (options?.shouldCommit?.() !== false) set({ repos: list.map(fromApi), loading: false })
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
-      set({ error: message, loading: false })
+      if (options?.shouldCommit?.() !== false) set({ error: message, loading: false })
       if (options?.throwOnError) throw e
     }
   },
@@ -185,19 +186,20 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     }))
   },
 
-  fetchRepo: async (id) => {
+  fetchRepo: async (id, options) => {
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const config = fromApi(await client.repo.get({ id }))
-    set((s) =>
-      config.deletedAt === null
-        ? {
-            repos: s.repos.some((repo) => repo.id === id)
-              ? s.repos.map((repo) => (repo.id === id ? config : repo))
-              : [...s.repos, config],
-          }
-        : { historicalRepos: { ...s.historicalRepos, [id]: config } },
-    )
+    if (options?.shouldCommit?.() !== false)
+      set((s) =>
+        config.deletedAt === null
+          ? {
+              repos: s.repos.some((repo) => repo.id === id)
+                ? s.repos.map((repo) => (repo.id === id ? config : repo))
+                : [...s.repos, config],
+            }
+          : { historicalRepos: { ...s.historicalRepos, [id]: config } },
+      )
     return config
   },
 

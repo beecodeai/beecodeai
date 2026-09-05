@@ -69,8 +69,50 @@ let pinnedVisualTaskIds = new Set([81, 82, 85])
 let gooseMessages = false
 let codeBuddyAuthenticated = false
 let taskEventVersion = 1
+let humanInitialized = true
+let rejectNextAuthenticated = false
+let humanUsers = [
+  {
+    id: 1,
+    email: 'human@example.test',
+    displayName: 'Human Tester',
+    status: 'active',
+    createdAt: 1,
+    updatedAt: 1,
+  },
+]
+let accountActions = [
+  {
+    id: 1,
+    actionType: 'invite',
+    status: 'pending',
+    email: 'invitee@example.test',
+    userId: null,
+    expiresAt: Date.now() + 604_800_000,
+    consumedAt: null,
+    revokedAt: null,
+    createdByUserId: 1,
+    createdAt: 1,
+  },
+]
+let nextActionId = 2
+let validHumanSessions = new Set(['fake-session'])
+let nextHumanSessionId = 1
+let nextFileAccessId = 1
+let fileAccessRefs = new Map()
+let wsSocketsByToken = new Map()
 const requests = []
 let wsConnections = 0
+
+function canonicalFilePath(ref) {
+  if (ref.startsWith('mention://attachment/')) {
+    return `/api/attachment/${ref.slice('mention://attachment/'.length)}`
+  }
+  if (ref.startsWith('mention://workfile/')) {
+    return `/api/workfile/${ref.slice('mention://workfile/'.length)}`
+  }
+  return null
+}
 
 const resource = {
   isolation: 'cgroup',
@@ -420,7 +462,7 @@ function send(res, status, value) {
   res.writeHead(status, {
     'content-type': 'application/json',
     'access-control-allow-origin': '*',
-    'access-control-allow-headers': 'content-type,x-request-id',
+    'access-control-allow-headers': 'authorization,content-type,x-request-id',
   })
   res.end(JSON.stringify(value))
 }
@@ -482,7 +524,7 @@ const server = http
       res.writeHead(204, {
         'access-control-allow-origin': '*',
         'access-control-allow-methods': 'GET,POST,OPTIONS',
-        'access-control-allow-headers': 'content-type,x-request-id',
+        'access-control-allow-headers': 'authorization,content-type,x-request-id',
       })
       return res.end()
     }
@@ -508,8 +550,51 @@ const server = http
       gooseMessages = false
       codeBuddyAuthenticated = false
       taskEventVersion = 1
+      humanInitialized = true
+      rejectNextAuthenticated = false
+      humanUsers = [
+        {
+          id: 1,
+          email: 'human@example.test',
+          displayName: 'Human Tester',
+          status: 'active',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]
+      accountActions = [
+        {
+          id: 1,
+          actionType: 'invite',
+          status: 'pending',
+          email: 'invitee@example.test',
+          userId: null,
+          expiresAt: Date.now() + 604_800_000,
+          consumedAt: null,
+          revokedAt: null,
+          createdByUserId: 1,
+          createdAt: 1,
+        },
+      ]
+      nextActionId = 2
+      validHumanSessions = new Set(['fake-session'])
+      nextHumanSessionId = 1
+      nextFileAccessId = 1
+      fileAccessRefs = new Map()
+      for (const sockets of wsSocketsByToken.values()) {
+        for (const socket of sockets) socket.close(1008, 'Session reset')
+      }
+      wsSocketsByToken = new Map()
       requests.length = 0
       wsConnections = 0
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/human-auth') {
+      humanInitialized = params.initialized !== false
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/reject-next-authenticated') {
+      rejectNextAuthenticated = true
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/ownership') {
@@ -729,42 +814,223 @@ const server = http
     }
     if (req.url === '/__test/requests') return send(res, 200, requests)
     if (req.url === '/__test/ws') return send(res, 200, { connections: wsConnections })
-    if (
-      acceptance &&
-      req.method === 'GET' &&
-      requestUrl.pathname === '/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
-    ) {
-      return sendAttachment(res)
-    }
-    if (taskSession && req.method === 'GET' && requestUrl.pathname === '/api/workfile/2/901.md') {
-      return sendBinary(
-        res,
-        'text/markdown; charset=utf-8',
-        Buffer.from(taskEventVersion > 1 ? '# 实时报告\n\n第二版内容' : '# 实时报告\n\n第一版内容'),
-      )
-    }
-    if (taskSession && req.method === 'GET' && requestUrl.pathname === '/api/workfile/2/902.png') {
-      return sendBinary(
-        res,
-        'image/png',
-        Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-          'base64',
-        ),
-      )
-    }
-    if (taskSession && req.method === 'GET' && requestUrl.pathname === '/api/workfile/2/903.png') {
+    const accessToken = requestUrl.searchParams.get('accessToken')
+    if (req.method === 'GET' && accessToken) {
+      const access = fileAccessRefs.get(accessToken)
+      if (
+        !access ||
+        !validHumanSessions.has(access.sessionToken) ||
+        canonicalFilePath(access.ref) !== requestUrl.pathname
+      ) {
+        return send(res, 401, { code: 'Unauthorized', message: 'File access denied' })
+      }
+      const { ref } = access
+      if (
+        acceptance &&
+        ref === 'mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
+      ) {
+        return sendAttachment(res)
+      }
+      if (taskSession && ref === 'mention://workfile/2/901.md') {
+        return sendBinary(
+          res,
+          'text/markdown; charset=utf-8',
+          Buffer.from(
+            taskEventVersion > 1 ? '# 实时报告\n\n第二版内容' : '# 实时报告\n\n第一版内容',
+          ),
+        )
+      }
+      if (taskSession && ref === 'mention://workfile/2/902.png') {
+        return sendBinary(
+          res,
+          'image/png',
+          Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            'base64',
+          ),
+        )
+      }
       return send(res, 404, { code: 'WorkfileUnavailable', message: 'Workfile is unavailable' })
+    }
+    if (req.method === 'GET' && requestUrl.pathname.startsWith('/api/')) {
+      return send(res, 401, { code: 'Unauthorized', message: 'Canonical files are not readable' })
     }
     if (req.method !== 'POST') {
       return send(res, 405, { code: 'MethodNotAllowed', message: 'POST only' })
+    }
+    const publicRpcPaths = new Set([
+      '/api/server/health',
+      '/api/auth/bootstrap',
+      '/api/auth/login',
+      '/api/auth/completeInvite',
+      '/api/auth/completePasswordReset',
+      '/api/auth/logout',
+    ])
+    const authorization = req.headers.authorization
+    const bearerToken = authorization?.startsWith('Bearer ') ? authorization.slice(7) : undefined
+    if (!publicRpcPaths.has(requestUrl.pathname) && !validHumanSessions.has(bearerToken)) {
+      return send(res, 401, { code: 'Unauthorized', message: 'Authentication required' })
     }
     if (req.url === '/api/server/health') {
       return send(res, 200, {
         service: 'beecodeai-server',
         ready: true,
+        initialized: humanInitialized,
         search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
       })
+    }
+    if (req.url === '/api/file/createAccessUrl') {
+      const ref = String(params.ref)
+      if (
+        !/^mention:\/\/(workfile\/\d+\/\d+\.[A-Za-z0-9]+|attachment\/\d{8}\/[0-9a-f-]+\.[A-Za-z0-9]+)$/u.test(
+          ref,
+        )
+      )
+        return send(res, 400, { code: 'ValidationError', message: 'Unsupported file ref' })
+      const path = canonicalFilePath(ref)
+      const accessToken = `fake-file-access-${nextFileAccessId++}`
+      fileAccessRefs.set(accessToken, { ref, sessionToken: bearerToken })
+      return send(res, 200, {
+        accessPath: `${path}?accessToken=${encodeURIComponent(accessToken)}`,
+      })
+    }
+    if (req.url === '/api/auth/bootstrap') {
+      if (humanInitialized)
+        return send(res, 409, {
+          code: 'SystemAlreadyInitialized',
+          message: 'System is already initialized',
+        })
+      if (params.bootstrapCode !== 'Boot1234')
+        return send(res, 401, { code: 'BootstrapCodeInvalid', message: 'Invalid Bootstrap Code' })
+      humanInitialized = true
+      const user = {
+        id: 1,
+        email: String(params.email).trim().toLowerCase(),
+        displayName: String(params.displayName).trim(),
+        status: 'active',
+        createdAt: 1,
+        updatedAt: 1,
+      }
+      humanUsers = [user]
+      validHumanSessions.add('bootstrap-session')
+      return send(res, 200, {
+        token: 'bootstrap-session',
+        user,
+        authSession: { id: 1, createdAt: 1 },
+      })
+    }
+    if (req.url === '/api/auth/login') {
+      const user = humanUsers.find(
+        (item) => item.email === String(params.email).trim().toLowerCase(),
+      )
+      if (!user) return send(res, 404, { code: 'AccountNotFound', message: 'Account not found' })
+      if (params.password !== 'password123')
+        return send(res, 401, { code: 'PasswordIncorrect', message: 'Password incorrect' })
+      const token = `login-session-${nextHumanSessionId++}`
+      validHumanSessions.add(token)
+      return send(res, 200, {
+        token,
+        user,
+        authSession: { id: Date.now(), createdAt: Date.now() },
+      })
+    }
+    if (req.url === '/api/auth/completeInvite') {
+      if (params.inviteCode !== 'INVITE123456')
+        return send(res, 400, { code: 'ActionCodeInvalid', message: 'Invalid invite code' })
+      const user = {
+        id: humanUsers.length + 1,
+        email: String(params.email).trim().toLowerCase(),
+        displayName: String(params.displayName).trim(),
+        status: 'active',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }
+      humanUsers.push(user)
+      validHumanSessions.add('invite-session')
+      return send(res, 200, {
+        token: 'invite-session',
+        user,
+        authSession: { id: 2, createdAt: Date.now() },
+      })
+    }
+    if (req.url === '/api/auth/completePasswordReset') {
+      if (params.resetCode !== 'RESET1234567')
+        return send(res, 400, { code: 'ActionCodeInvalid', message: 'Invalid reset code' })
+      const user = humanUsers[0]
+      validHumanSessions.add('reset-session')
+      return send(res, 200, {
+        token: 'reset-session',
+        user,
+        authSession: { id: 3, createdAt: Date.now() },
+      })
+    }
+    if (req.url === '/api/auth/me') {
+      return send(res, 200, {
+        user: humanUsers[0],
+        authSession: { id: 1, createdAt: 1 },
+      })
+    }
+    if (req.url === '/api/auth/logout') {
+      if (bearerToken) {
+        validHumanSessions.delete(bearerToken)
+        for (const socket of wsSocketsByToken.get(bearerToken) ?? []) {
+          socket.close(1008, 'Session revoked')
+        }
+        wsSocketsByToken.delete(bearerToken)
+      }
+      return send(res, 200, { success: true })
+    }
+    if (rejectNextAuthenticated && req.headers.authorization) {
+      rejectNextAuthenticated = false
+      return send(res, 401, { code: 'Unauthorized', message: 'Session revoked' })
+    }
+    if (req.url === '/api/user/list') return send(res, 200, { items: humanUsers })
+    if (req.url === '/api/user/listAccountActions')
+      return send(res, 200, { items: accountActions, nextCursor: null })
+    if (req.url === '/api/user/revokeAccountAction') {
+      const action = accountActions.find((item) => item.id === params.id)
+      if (action) {
+        action.status = 'revoked'
+        action.revokedAt = Date.now()
+      }
+      return send(res, 200, { revoked: true })
+    }
+    if (req.url === '/api/user/createInvite') {
+      const actionId = nextActionId++
+      accountActions.unshift({
+        id: actionId,
+        actionType: 'invite',
+        status: 'pending',
+        email: String(params.email).trim().toLowerCase(),
+        userId: null,
+        expiresAt: Date.now() + 604_800_000,
+        consumedAt: null,
+        revokedAt: null,
+        createdByUserId: 1,
+        createdAt: Date.now(),
+      })
+      return send(res, 200, {
+        actionId,
+        inviteCode: 'INVITE123456',
+        inviteUrl: `http://${req.headers.host}/#/invite?code=INVITE123456`,
+        expiresAt: Date.now() + 604_800_000,
+      })
+    }
+    if (req.url === '/api/user/createPasswordReset') {
+      const actionId = nextActionId++
+      return send(res, 200, {
+        actionId,
+        resetCode: 'RESET1234567',
+        resetUrl: `http://${req.headers.host}/#/password-reset?code=RESET1234567`,
+        expiresAt: Date.now() + 604_800_000,
+      })
+    }
+    if (req.url === '/api/user/revokeSessions') return send(res, 200, { revokedCount: 1 })
+    if (req.url === '/api/user/disable') {
+      const user = humanUsers.find((item) => item.id === params.id)
+      if (!user) return send(res, 404, { code: 'AccountNotFound', message: 'Account not found' })
+      user.status = params.disabled ? 'disabled' : 'active'
+      return send(res, 200, user)
     }
     if (acceptance && req.url === '/api/collection/list')
       return send(res, 200, {
@@ -1548,9 +1814,43 @@ const server = http
   })
   .listen(port, host, () => console.log(`fake computer server ${host}:${port}`))
 
-const wsServer = new WebSocketServer({ server, path: '/api/ws/stream' })
-wsServer.on('connection', (socket) => {
+const wsServer = new WebSocketServer({
+  server,
+  path: '/api/ws/stream',
+  verifyClient({ req }, done) {
+    const protocols = String(req.headers['sec-websocket-protocol'] ?? '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean)
+    const tokenProtocol = protocols[1]
+    const token = tokenProtocol?.startsWith('beecodeai.token.')
+      ? tokenProtocol.slice('beecodeai.token.'.length)
+      : undefined
+    const accepted =
+      protocols.length === 2 &&
+      protocols[0] === 'beecodeai.session' &&
+      Boolean(token) &&
+      validHumanSessions.has(token)
+    done(accepted, accepted ? undefined : 401, accepted ? undefined : 'Authentication required')
+  },
+  handleProtocols(protocols) {
+    return protocols.has('beecodeai.session') ? 'beecodeai.session' : false
+  },
+})
+wsServer.on('connection', (socket, request) => {
   wsConnections += 1
+  const tokenProtocol = String(request.headers['sec-websocket-protocol'] ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .find((value) => value.startsWith('beecodeai.token.'))
+  const token = tokenProtocol.slice('beecodeai.token.'.length)
+  const sockets = wsSocketsByToken.get(token) ?? new Set()
+  sockets.add(socket)
+  wsSocketsByToken.set(token, sockets)
+  socket.once('close', () => {
+    sockets.delete(socket)
+    if (sockets.size === 0) wsSocketsByToken.delete(token)
+  })
   socket.on('message', (raw) => {
     const frame = JSON.parse(String(raw))
     if (frame.type === 'ping') {

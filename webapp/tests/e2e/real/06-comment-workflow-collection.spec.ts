@@ -1,4 +1,12 @@
-import { anchorComputer, expect, expectMutation, runPrefix, serverUrl, test } from './fixtures'
+import {
+  anchorComputer,
+  expect,
+  expectMutation,
+  postRpc,
+  runPrefix,
+  serverUrl,
+  test,
+} from './fixtures'
 
 test('Comment, Workflow and Collection UI mutations read back from the real Server', async ({
   page,
@@ -48,7 +56,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} central repository`)
   await page.getByRole('button', { name: '选择 Computer' }).click()
   await page.getByRole('button', { name: computer.name, exact: true }).click()
-  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(repoPath)
+  await page.getByPlaceholder(String.raw`例如 C:\\work\\project 或 ~/my-project`).fill(repoPath)
   const repoCreateResponse = await expectMutation(page, 'repo/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
@@ -156,12 +164,10 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
       }),
     ]),
   )
-  await expect(page.getByText(taskTitle, { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: taskTitle, exact: true })).toBeVisible()
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
 
-  const workflowComments = await request.post(`${serverUrl}/api/comment/list`, {
-    data: { taskId },
-  })
+  const workflowComments = await postRpc(request, 'comment/list', { taskId })
   expect(workflowComments.status()).toBe(200)
   expect((await workflowComments.json()).items).toEqual(
     expect.arrayContaining([
@@ -169,9 +175,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
       expect.objectContaining({ taskId, content: workflowContent }),
     ]),
   )
-  const workflowTasks = await request.post(`${serverUrl}/api/task/list`, {
-    data: { repoId },
-  })
+  const workflowTasks = await postRpc(request, 'task/list', { repoId })
   expect(workflowTasks.status()).toBe(200)
   expect((await workflowTasks.json()).items).toEqual(
     expect.arrayContaining([

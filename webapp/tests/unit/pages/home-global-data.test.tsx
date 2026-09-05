@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   listTasks: vi.fn(),
   refreshAppData: vi.fn(),
   refreshComputerHealthList: vi.fn(),
+  switchServer: vi.fn(),
   computerState: null as unknown as {
     computers: Array<{
       id: string
@@ -22,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   statusCallback: null as
     | ((status: 'connected' | 'connecting' | 'reconnecting' | 'disconnected') => void)
     | null,
+}))
+vi.mock('@/app/app-controller', () => ({
+  useAppRuntime: () => ({ switchServer: mocks.switchServer }),
 }))
 
 vi.mock('@/services/agent-client', () => ({

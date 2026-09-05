@@ -61,12 +61,15 @@ const providerConfigs = [
 
 test('seedManualAcceptance creates all Providers and Runtime Agents plus the example Task', async () => {
   const calls = []
+  const authHeaders = []
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41002',
+    token: 'session-token',
     fetchImpl: async (url, init) => {
       const { pathname } = new URL(url)
       const body = JSON.parse(init.body)
       calls.push([pathname, body])
+      authHeaders.push(init.headers.authorization)
       if (pathname.endsWith('/modelProvider/create'))
         return Response.json({ id: 4 + calls.filter(([p]) => p.endsWith('/modelProvider/create')).length, name: body.name })
       if (pathname.endsWith('/agent/create'))
@@ -104,6 +107,7 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     'task/create',
     'comment/create',
   ])
+  assert.ok(authHeaders.every((value) => value === 'Bearer session-token'))
   const agentCalls = calls.filter(([pathname]) => pathname.endsWith('/agent/create'))
   assert.equal(agentCalls.length, 10)
   for (const [, body] of agentCalls) {
@@ -130,6 +134,7 @@ test('seedManualAcceptance output never contains provider values', async () => {
   const sentinelSecret = 'super-secret-credential-value'
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41003',
+    token: 'session-token',
     fetchImpl: async (url, init) => {
       const { pathname } = new URL(url)
       const body = JSON.parse(init.body)

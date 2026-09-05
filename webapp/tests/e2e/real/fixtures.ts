@@ -3,24 +3,52 @@ import { STORAGE_KEYS } from '@/constants/config'
 
 const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
 const runPrefix = process.env.ST5_RUN_PREFIX
-if (!serverUrl || !runPrefix) throw new Error('real E2E environment variables are required')
+const humanEmail = process.env.ST5_HUMAN_EMAIL
+const humanPassword = process.env.ST5_HUMAN_PASSWORD
+if (!serverUrl || !runPrefix || !humanEmail || !humanPassword)
+  throw new Error('real E2E environment variables are required')
+
+let humanToken = ''
 
 export const test = base.extend({
-  page: async ({ page }, use) => {
-    await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [
-      STORAGE_KEYS.SERVER_URL,
-      serverUrl,
-    ] as const)
+  page: async ({ page, request }, use) => {
+    const login = await request.post(`${serverUrl}/api/auth/login`, {
+      data: { email: humanEmail, password: humanPassword },
+    })
+    expect(login.status(), `auth/login failed: ${await login.text()}`).toBe(200)
+    humanToken = ((await login.json()) as { token: string }).token
+    await page.addInitScript(
+      ([serverKey, sessionKey, origin, token]) => {
+        localStorage.setItem(serverKey, origin)
+        localStorage.setItem(sessionKey, token)
+      },
+      [
+        STORAGE_KEYS.SERVER_URL,
+        `beecodeai.humanSession:${new URL(serverUrl).origin}`,
+        serverUrl,
+        humanToken,
+      ] as const,
+    )
     await use(page)
   },
 })
 
 export { expect, runPrefix, serverUrl }
 
-export async function rpc<T>(request: APIRequestContext, method: string, body = {}): Promise<T> {
-  const response = await request.post(`${serverUrl}/api/${method}`, {
+export function currentHumanToken() {
+  if (!humanToken) throw new Error('Human Session has not been established')
+  return humanToken
+}
+
+export function postRpc(request: APIRequestContext, method: string, body = {}) {
+  return request.post(`${serverUrl}/api/${method}`, {
     data: body,
+    headers: { Authorization: `Bearer ${humanToken}` },
   })
+}
+
+export async function rpc<T>(request: APIRequestContext, method: string, body = {}): Promise<T> {
+  const response = await postRpc(request, method, body)
   expect(response.status(), `${method} failed: ${await response.text()}`).toBe(200)
   return (await response.json()) as T
 }

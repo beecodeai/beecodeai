@@ -29,7 +29,13 @@ function required(values, name) {
 }
 
 function verifierOptions(args, { requireManifest }) {
-  const { values, rest } = takeOptions(args, ['manifest', 'runtime', 'profile', 'env-file'])
+  const { values, rest } = takeOptions(args, [
+    'manifest',
+    'runtime',
+    'profile',
+    'env-file',
+    'human-env-file',
+  ])
   if (rest.length > 0) throw new Error(`Unknown option: ${rest[0]}`)
   const runtimeType = assertRuntimeType(required(values, 'runtime'))
   const profile = required(values, 'profile')
@@ -40,7 +46,17 @@ function verifierOptions(args, { requireManifest }) {
   if (manifestPath !== undefined && !isAbsolute(manifestPath)) {
     throw new Error('--manifest must be an absolute path')
   }
-  return { manifestPath, runtimeType, profile, envFile }
+  const humanEnvFile = requireManifest ? required(values, 'human-env-file') : undefined
+  if (humanEnvFile !== undefined && !isAbsolute(humanEnvFile)) {
+    throw new Error('--human-env-file must be an absolute path')
+  }
+  return {
+    manifestPath,
+    runtimeType,
+    profile,
+    envFile,
+    ...(humanEnvFile ? { humanEnvFile } : {}),
+  }
 }
 
 export function parseCliArguments(argv) {
@@ -70,6 +86,7 @@ export function parseCliArguments(argv) {
       'manifest',
       'runtime',
       'env-file',
+      'human-env-file',
     ])
     if (unknown.length > 0) throw new Error(`Unknown option: ${unknown[0]}`)
     const runtimeType = assertRuntimeType(required(values, 'runtime'))
@@ -79,7 +96,19 @@ export function parseCliArguments(argv) {
     if (manifestPath !== undefined && !isAbsolute(manifestPath)) {
       throw new Error('--manifest must be an absolute path')
     }
-    return { command, options: { runtimeType, envFile, manifestPath } }
+    const humanEnvFile = manifestPath ? required(values, 'human-env-file') : undefined
+    if (humanEnvFile !== undefined && !isAbsolute(humanEnvFile)) {
+      throw new Error('--human-env-file must be an absolute path')
+    }
+    return {
+      command,
+      options: {
+        runtimeType,
+        envFile,
+        ...(humanEnvFile ? { humanEnvFile } : {}),
+        manifestPath,
+      },
+    }
   }
   if (command === undefined) throw new Error(usage)
   throw new Error(`Unknown command: ${command}. ${usage}`)
