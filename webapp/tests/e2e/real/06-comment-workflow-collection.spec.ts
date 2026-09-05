@@ -164,7 +164,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
       }),
     ]),
   )
-  await expect(page.getByText(taskTitle, { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: taskTitle, exact: true })).toBeVisible()
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
 
   const workflowComments = await postRpc(request, 'comment/list', { taskId })

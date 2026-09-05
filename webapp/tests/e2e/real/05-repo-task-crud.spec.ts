@@ -200,7 +200,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     title: updatedTitle,
     description: updatedDescription,
   })
-  await expect(page.getByText(updatedTitle, { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: updatedTitle, exact: true })).toBeVisible()
 
   const closedTaskPageGetPromise = waitForPageRpc('task/get')
   const taskCloseResponse = await expectMutation(page, 'task/close', async () => {

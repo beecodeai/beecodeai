@@ -431,7 +431,11 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await expect(page).toHaveURL(/\/models$/)
   await expect(page.getByText('暂无模型配置')).toBeVisible()
 
+  const brokenAgentListPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/agent/list`,
+  )
   await page.goto(`/agents/${brokenAgent.id}`)
+  expect((await brokenAgentListPromise).status()).toBe(200)
   await expect(
     page.getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`),
   ).toBeVisible()
