@@ -124,9 +124,9 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   assert.equal(goose.modelId, 'o-model')
   assert.equal(goose.modelApi, 'openai.chat')
   const deepSeekHarness = agentCalls.find(([, body]) => body.runtimeType === 'deepseekharness')[1]
-  assert.equal(deepSeekHarness.providerId, 5)
-  assert.equal(deepSeekHarness.modelId, 'a-model')
-  assert.equal(deepSeekHarness.modelApi, 'anthropic.messages')
+  assert.equal(deepSeekHarness.providerId, 6)
+  assert.equal(deepSeekHarness.modelId, 'o-model')
+  assert.equal(deepSeekHarness.modelApi, 'openai.chat')
   assert.deepEqual(calls.find(([pathname]) => pathname.endsWith('/repo/create'))[1], {
     name: '验收代码库',
     repoType: 'local_path',

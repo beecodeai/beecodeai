@@ -66,19 +66,16 @@ dsmodel=deepseek-model
     },
   })
   assert.deepEqual(await loadProviderConfig(envFile, 'deepseekharness'), {
-    profile: 'anthropic',
+    profile: 'deepseek',
     name: 'Runtime test deepseekharness provider',
-    apiKey: 'anthropic-secret',
-    anthropicUrl: 'https://anthropic.invalid',
-    modelId: 'anthropic-model',
-    modelApi: 'anthropic.messages',
+    apiKey: 'deepseek-secret',
+    openaiUrl: 'https://deepseek.invalid',
+    modelId: 'deepseek-model',
+    modelApi: 'openai.chat',
     env: {
-      ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
-      ANTHROPIC_BASE_URL: 'https://anthropic.invalid',
-      ANTHROPIC_MODEL: 'anthropic-model',
-      ANTHROPIC_DEFAULT_SONNET_MODEL: 'anthropic-model',
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'anthropic-model',
-      ANTHROPIC_DEFAULT_OPUS_MODEL: 'anthropic-model',
+      OPENAI_API_KEY: 'deepseek-secret',
+      OPENAI_BASE_URL: 'https://deepseek.invalid',
+      OPENAI_MODEL: 'deepseek-model',
     },
   })
   assert.equal((await loadProviderConfig(envFile, 'codebuddy')).modelApi, 'openai.chat')
@@ -215,15 +212,12 @@ dsmodel=deepseek-model
   assert.equal(JSON.parse(await readFile(paths.pi, 'utf8')).modelProviderId, undefined)
   assert.deepEqual(JSON.parse(await readFile(paths.deepseekharness, 'utf8')), {
     label: 'acceptance-deepseekharness',
-    model: 'anthropic-model',
-    modelApi: 'anthropic.messages',
+    model: 'deepseek-model',
+    modelApi: 'openai.chat',
     env: {
-      ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
-      ANTHROPIC_BASE_URL: 'https://anthropic.invalid',
-      ANTHROPIC_MODEL: 'anthropic-model',
-      ANTHROPIC_DEFAULT_SONNET_MODEL: 'anthropic-model',
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'anthropic-model',
-      ANTHROPIC_DEFAULT_OPUS_MODEL: 'anthropic-model',
+      OPENAI_API_KEY: 'deepseek-secret',
+      OPENAI_BASE_URL: 'https://deepseek.invalid',
+      OPENAI_MODEL: 'deepseek-model',
     },
   })
   assert.equal((await stat(outputDir)).mode & 0o077, 0)
