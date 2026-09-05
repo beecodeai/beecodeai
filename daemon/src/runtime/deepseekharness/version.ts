@@ -3,6 +3,10 @@ import { isDeepSeekHarnessNodeVersionSupported } from './compatibility'
 
 const MINIMUM_DSH_VERSION = '0.1.2-rc.1'
 
+export interface ResolvedDeepSeekHarnessProduct extends ExternalProduct {
+  nodeExecutable: string
+}
+
 export function isDeepSeekHarnessVersionSupported(value: string): boolean {
   const actual = parseVersion(value)
   const minimum = parseVersion(MINIMUM_DSH_VERSION)
@@ -19,7 +23,7 @@ export function isDeepSeekHarnessVersionSupported(value: string): boolean {
 
 export async function resolveDeepSeekHarnessProduct(
   resolvedEnv?: Readonly<Record<string, string>>,
-): Promise<ExternalProduct | undefined> {
+): Promise<ResolvedDeepSeekHarnessProduct | undefined> {
   const product = await resolveExternalProduct('dsh', { resolvedEnv })
   if (!product) return undefined
   if (!isDeepSeekHarnessVersionSupported(product.version)) {
@@ -33,7 +37,7 @@ export async function resolveDeepSeekHarnessProduct(
       `DeepSeek Harness requires Node.js ^22.19 or >=24; current version is ${node?.version ?? 'unavailable'}`,
     )
   }
-  return product
+  return { ...product, nodeExecutable: node.executable }
 }
 
 export async function getDeepSeekHarnessVersion(): Promise<string | undefined> {

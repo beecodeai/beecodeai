@@ -66,7 +66,11 @@ function makeConnection() {
 describe('DeepSeek Harness Worker adapter', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    resolveProduct.mockResolvedValue({ executable: '/usr/bin/dsh', version: '0.1.2-rc.1' })
+    resolveProduct.mockResolvedValue({
+      executable: '/usr/bin/dsh',
+      nodeExecutable: '/usr/bin/node',
+      version: '0.1.2-rc.1',
+    })
     createConnection.mockResolvedValue(makeConnection())
     terminate.mockResolvedValue(undefined)
   })
@@ -79,9 +83,27 @@ describe('DeepSeek Harness Worker adapter', () => {
       env: { HOME: '/home/user', PATH: '/usr/bin' },
       workdir: '/work',
       executable: '/usr/bin/dsh',
+      nodeExecutable: '/usr/bin/node',
       patchPath: '/private/dsh/launch.yml',
       apiKey: 'secret-canary',
     })
+  })
+
+  it('passes the resolved Windows Node executable with the npm DSH shim', async () => {
+    resolveProduct.mockResolvedValue({
+      executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\dsh.cmd',
+      nodeExecutable: 'C:\\Program Files\\nodejs\\node.exe',
+      version: '0.1.2-rc.1',
+    })
+
+    await createDeepSeekHarnessWorkerSession(makeConfig())
+
+    expect(createConnection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\dsh.cmd',
+        nodeExecutable: 'C:\\Program Files\\nodejs\\node.exe',
+      }),
+    )
   })
 
   it('resumes the exact native session without falling back to create', async () => {

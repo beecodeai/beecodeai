@@ -28,6 +28,7 @@ export async function createDeepSeekHarnessWorkerSession(
     env: config.runtimeEnv,
     workdir: config.workdir,
     executable: product.executable,
+    nodeExecutable: product.nodeExecutable,
     patchPath: config.deepseekHarnessPatch,
     apiKey: provider.apiKey,
   })

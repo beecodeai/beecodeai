@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
+import { win32 } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
 import { terminateDeepSeekHarnessProcess, withDeepSeekHarnessTimeout } from './process-cleanup'
@@ -17,15 +18,34 @@ export interface DeepSeekHarnessConnection {
 export function buildDeepSeekHarnessSpawnOptions(options: {
   env: Readonly<Record<string, string>>
   workdir: string
+  executable: string
+  nodeExecutable: string
   patchPath: string
   apiKey: string
 }): {
+  executable: string
   args: string[]
   cwd: string
   env: Record<string, string>
 } {
+  const extension = win32.extname(options.executable).toLowerCase()
+  const isWindowsNpmShim = extension === '.cmd' || extension === '.bat'
+  const args = ['--profile', 'acp', '--patch', options.patchPath]
   return {
-    args: ['--profile', 'acp', '--patch', options.patchPath],
+    executable: isWindowsNpmShim ? options.nodeExecutable : options.executable,
+    args: isWindowsNpmShim
+      ? [
+          win32.join(
+            win32.dirname(options.executable),
+            'node_modules',
+            '@deepseek-ai',
+            'dsh',
+            'lib',
+            'bin.js',
+          ),
+          ...args,
+        ]
+      : args,
     cwd: options.workdir,
     env: {
       ...options.env,
@@ -39,11 +59,12 @@ export async function createDeepSeekHarnessConnection(options: {
   env: Readonly<Record<string, string>>
   workdir: string
   executable: string
+  nodeExecutable: string
   patchPath: string
   apiKey: string
 }): Promise<DeepSeekHarnessConnection> {
   const spawnOptions = buildDeepSeekHarnessSpawnOptions(options)
-  const proc = spawn(options.executable, spawnOptions.args, {
+  const proc = spawn(spawnOptions.executable, spawnOptions.args, {
     stdio: ['pipe', 'pipe', 'inherit'],
     env: spawnOptions.env,
     cwd: spawnOptions.cwd,
