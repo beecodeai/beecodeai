@@ -6,6 +6,16 @@ export async function signalOwnedProcess(killProcess, pid, signal) {
   }
 }
 
+export async function terminateTargetApp({ execCommand, udid, bundleId }) {
+  try {
+    await execCommand('xcrun', ['simctl', 'terminate', udid, bundleId])
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/found nothing to terminate/i.test(message)) return
+    throw error
+  }
+}
+
 export async function recoverTargetAfterFailure({ stage, logout, terminate }) {
   const failures = []
   if (stage === 'login-submitted' || stage === 'authenticated') {

@@ -21,6 +21,7 @@ import {
   finalizeAcceptance,
   recoverTargetAfterFailure,
   signalOwnedProcess,
+  terminateTargetApp,
 } from './acceptance-lifecycle.mjs'
 import {
   APPIUM_VERSION,
@@ -267,11 +268,12 @@ async function recoverTarget() {
       await client('logout')
       targetStage = 'logged-out'
     },
-    terminate: async () => {
-      await exec('xcrun', ['simctl', 'terminate', config.udid, config.bundleId]).catch(
-        () => undefined,
-      )
-    },
+    terminate: async () =>
+      terminateTargetApp({
+        execCommand: exec,
+        udid: config.udid,
+        bundleId: config.bundleId,
+      }),
   })
 }
 
@@ -331,7 +333,11 @@ try {
     if (attempt === 39) throw new Error('Appium server did not become ready')
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
-  await exec('xcrun', ['simctl', 'terminate', config.udid, config.bundleId]).catch(() => undefined)
+  await terminateTargetApp({
+    execCommand: exec,
+    udid: config.udid,
+    bundleId: config.bundleId,
+  })
   await exec('xcrun', ['simctl', 'launch', config.udid, config.bundleId])
   await client('connect')
   await client('precheck')

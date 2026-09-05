@@ -4,6 +4,7 @@ import {
   finalizeAcceptance,
   recoverTargetAfterFailure,
   signalOwnedProcess,
+  terminateTargetApp,
 } from './acceptance-lifecycle.mjs'
 
 test('business success with cleanup failure publishes nothing and retains inputs', async () => {
@@ -110,5 +111,33 @@ test('owned signal ignores only a naturally exited process', async () => {
       'SIGTERM',
     ),
     /denied/,
+  )
+})
+
+test('target termination ignores only an explicitly stopped App', async () => {
+  await assert.doesNotReject(
+    terminateTargetApp({
+      execCommand: async () => {
+        throw new Error('xcrun exited 3: Simulator device failed: found nothing to terminate')
+      },
+      udid: 'SIMULATOR-1',
+      bundleId: 'com.example.app',
+    }),
+  )
+
+  await assert.rejects(
+    recoverTargetAfterFailure({
+      stage: 'credentials-present',
+      logout: async () => undefined,
+      terminate: async () =>
+        terminateTargetApp({
+          execCommand: async () => {
+            throw new Error('xcrun exited 1: Invalid device')
+          },
+          udid: 'SIMULATOR-1',
+          bundleId: 'com.example.app',
+        }),
+    }),
+    /Target App recovery failed/,
   )
 })
