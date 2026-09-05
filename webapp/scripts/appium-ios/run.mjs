@@ -7,14 +7,21 @@ import {
   open,
   readdir,
   readFile,
+  rename,
   rm,
   stat,
   unlink,
   writeFile,
 } from 'node:fs/promises'
+import { get } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  finalizeAcceptance,
+  recoverTargetAfterFailure,
+  signalOwnedProcess,
+} from './acceptance-lifecycle.mjs'
 import {
   APPIUM_VERSION,
   assertSecretFile,
@@ -33,6 +40,12 @@ const secrets = [
 ]
 if (secrets.some(([, value]) => value.length === 0)) throw new Error('Secret input file is empty')
 await mkdir(config.outputDir, { recursive: true })
+const resultFile = path.join(config.outputDir, 'ios-acceptance-result.json')
+const resultTempFile = path.join(config.outputDir, `.ios-acceptance-result-${process.pid}.tmp`)
+await Promise.all([
+  unlink(resultFile).catch(() => undefined),
+  unlink(resultTempFile).catch(() => undefined),
+])
 const toolRoot = await mkdtemp(path.join(os.tmpdir(), 'beecodeai-appium-ios-'))
 const appiumHome = path.join(toolRoot, 'appium-home')
 const derivedData = path.join(toolRoot, 'wda-derived-data')
@@ -41,6 +54,24 @@ let appium
 let appiumLogHandle
 let executableHash
 const activeClients = new Set()
+let targetStage = 'login-empty'
+
+function isAppiumReady() {
+  return new Promise((resolve) => {
+    const request = get(
+      { hostname: '127.0.0.1', port: config.appiumPort, path: '/status' },
+      (response) => {
+        response.resume()
+        resolve(
+          response.statusCode !== undefined &&
+            response.statusCode >= 200 &&
+            response.statusCode < 300,
+        )
+      },
+    )
+    request.once('error', () => resolve(false))
+  })
+}
 
 function exec(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -196,7 +227,7 @@ async function cleanupTools() {
     },
     closeLogHandle: async () => appiumLogHandle?.close(),
     terminateAppium: async () => {
-      if (appium?.exitCode === null) process.kill(-appium.pid, 'SIGTERM')
+      if (appium?.exitCode === null) await signalOwnedProcess(process.kill, -appium.pid, 'SIGTERM')
     },
     waitAppium: async () => {
       try {
@@ -208,13 +239,13 @@ async function cleanupTools() {
     },
     recoverAppium: async () => {
       if (!appiumWaitFailed || !appium || appium.exitCode !== null) return
-      process.kill(-appium.pid, 'SIGKILL')
+      await signalOwnedProcess(process.kill, -appium.pid, 'SIGKILL')
       await waitForProcessExit(appium, 10_000)
     },
     stopWda: async () =>
       stopOwnedProcesses({
         listOwnedProcesses: listOwnedWdaProcesses,
-        terminateProcess: async (pid) => process.kill(pid, 'SIGTERM'),
+        terminateProcess: async (pid) => signalOwnedProcess(process.kill, pid, 'SIGTERM'),
       }),
     uninstallWda: async () => {
       await exec('xcrun', [
@@ -228,6 +259,36 @@ async function cleanupTools() {
   })
 }
 
+async function recoverTarget() {
+  await recoverTargetAfterFailure({
+    stage: targetStage,
+    logout: async () => {
+      await client('profile')
+      await client('logout')
+      targetStage = 'logged-out'
+    },
+    terminate: async () => {
+      await exec('xcrun', ['simctl', 'terminate', config.udid, config.bundleId]).catch(
+        () => undefined,
+      )
+    },
+  })
+}
+
+function errorSummary(error) {
+  const messages = []
+  const visit = (value) => {
+    if (!(value instanceof Error)) return
+    messages.push(value.message)
+    if (value instanceof AggregateError) for (const nested of value.errors) visit(nested)
+    if (value.cause instanceof Error) visit(value.cause)
+  }
+  visit(error)
+  return [...new Set(messages)].join('; ')
+}
+
+let businessError
+let candidateResult
 try {
   executableHash = await sha256(await installedExecutable())
   await writeFile(path.join(toolRoot, 'package.json'), '{"private":true,"type":"module"}\n')
@@ -263,8 +324,7 @@ try {
   for (let attempt = 0; attempt < 40; attempt += 1) {
     try {
       await access(serverLog)
-      const response = await fetch(`http://127.0.0.1:${config.appiumPort}/status`)
-      if (response.ok) break
+      if (await isAppiumReady()) break
     } catch {
       // The bounded readiness loop below owns startup failure handling.
     }
@@ -276,8 +336,11 @@ try {
   await client('connect')
   await client('precheck')
   await client('email', secrets[0][1])
+  targetStage = 'credentials-present'
   await client('password', secrets[1][1])
+  targetStage = 'login-submitted'
   await client('login')
+  targetStage = 'authenticated'
   await exec('xcrun', ['simctl', 'terminate', config.udid, config.bundleId])
   await exec('xcrun', ['simctl', 'launch', config.udid, config.bundleId])
   await client('home')
@@ -285,6 +348,7 @@ try {
   await client('profile')
   const profile = await screenshot('profile')
   await client('logout')
+  targetStage = 'logged-out'
   await exec('xcrun', ['simctl', 'terminate', config.udid, config.bundleId])
   await exec('xcrun', ['simctl', 'launch', config.udid, config.bundleId])
   await client('login-state')
@@ -293,23 +357,38 @@ try {
     throw new Error('Screenshot hashes are not distinct')
   const hits = await scanSecrets(secrets)
   if (hits.length) throw new Error(`Secret persistence scan failed with ${hits.length} hit(s)`)
-  await writeFile(
-    path.join(config.outputDir, 'ios-acceptance-result.json'),
-    `${JSON.stringify({ executableHash, screenshots: { login, home, profile }, secretHitCount: 0 }, null, 2)}\n`,
-  )
-  if (config.deleteInputs)
-    await Promise.all([unlink(config.emailFile), unlink(config.passwordFile)])
+  candidateResult = { executableHash, screenshots: { login, home, profile }, secretHitCount: 0 }
 } catch (error) {
-  const hits = await scanSecrets(secrets)
-  process.stderr.write(
-    `${error instanceof Error ? error.message : String(error)}; secretHitCount=${hits.length}\n`,
-  )
-  process.exitCode = 1
-} finally {
   try {
-    await cleanupTools()
-  } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
-    process.exitCode = 1
+    const hits = await scanSecrets(secrets)
+    businessError = new Error(
+      `${error instanceof Error ? error.message : String(error)}; secretHitCount=${hits.length}`,
+      { cause: error instanceof Error ? error : undefined },
+    )
+  } catch (scanError) {
+    businessError = new AggregateError(
+      [error, scanError],
+      'iOS acceptance failed and the secret persistence scan could not complete',
+    )
   }
+}
+
+try {
+  await finalizeAcceptance({
+    businessError,
+    recoverFailure: recoverTarget,
+    cleanup: cleanupTools,
+    deleteInputs: async () => {
+      if (config.deleteInputs)
+        await Promise.all([unlink(config.emailFile), unlink(config.passwordFile)])
+    },
+    publishSuccess: async () => {
+      await writeFile(resultTempFile, `${JSON.stringify(candidateResult, null, 2)}\n`)
+      await rename(resultTempFile, resultFile)
+    },
+  })
+} catch (error) {
+  await unlink(resultTempFile).catch(() => undefined)
+  process.stderr.write(`${errorSummary(error)}\n`)
+  process.exitCode = 1
 }

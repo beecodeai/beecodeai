@@ -28,7 +28,9 @@ npm run acceptance:ios -- \
 
 完整顺序为：连接 Server（如当前仍在 Connect 页）→ 确认空 Login → 登录 → terminate/launch 后恢复 Home → 普通点击底部“我的”并确认可见 Profile 控件 → logout → 再次 terminate/launch 后保持 Login。Login/Home/Profile 使用 `simctl io screenshot` 生成原生 PNG，三份文件必须可读且 SHA-256 两两不同；哈希检查不能替代交付前逐张打开核对。
 
-成功或失败都会按实际输入值扫描本轮 Appium/client/WDA 与 CoreSimulator 日志，报告只包含命中数量。任何失败都停止业务步骤，完成扫描后再清理。脚本卸载独立 WebDriverAgent runner，并删除 Appium、WDA DerivedData 与日志临时目录；`--delete-inputs` 仅在完整成功后删除两份输入文件。
+成功或失败都会按实际输入值扫描本轮 Appium/client/WDA 与 CoreSimulator 日志，报告只包含命中数量。任何失败都停止业务步骤并先完成扫描：尚未提交登录时 terminate 目标 App，避免输入字段继续可见；已提交登录或已认证时先尝试从可见 Profile logout/remove，再 terminate。若无法证明 Session 已删除，运行明确失败并保留输入文件，须擦除专用 Simulator 或由授权人员完成收口后才能重试。随后脚本卸载独立 WebDriverAgent runner，并删除 Appium、WDA DerivedData 与日志临时目录。
+
+成功结果只在 Appium/WDA 与临时目录全部清理成功后原子发布；cleanup 失败不会留下成功结果，也不会删除输入。`--delete-inputs` 仅在业务与 cleanup 全部成功后删除两份输入文件，然后发布结果。
 
 ## 测试
 
