@@ -50,6 +50,11 @@ export function contentDisposition(raw: string, download = false): string {
   return `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encoded}`
 }
 
+const fileResponseSecurityHeaders = {
+  'cache-control': 'private, no-store',
+  'referrer-policy': 'no-referrer',
+} as const
+
 export function buildApp({
   deps,
   router,
@@ -76,7 +81,7 @@ export function buildApp({
       'content-type': result.mediaType,
       'x-request-id': requestId,
       'content-length': String(result.sizeBytes),
-      'referrer-policy': 'no-referrer',
+      ...fileResponseSecurityHeaders,
     }
     if (disposition) {
       const filename = safeDownloadFilename(disposition.requestedFilename ?? '') || result.filename
@@ -117,7 +122,7 @@ export function buildApp({
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
       const status = errorCodeToHttpStatus(rpcError.code)
-      const result = jsonResult(body, status, requestId, { 'referrer-policy': 'no-referrer' })
+      const result = jsonResult(body, status, requestId, fileResponseSecurityHeaders)
       logHttpOut(
         requestId,
         ctx.req.method,
@@ -164,7 +169,7 @@ export function buildApp({
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
       const status = errorCodeToHttpStatus(rpcError.code)
-      const result = jsonResult(body, status, requestId, { 'referrer-policy': 'no-referrer' })
+      const result = jsonResult(body, status, requestId, fileResponseSecurityHeaders)
       logHttpOut(
         requestId,
         ctx.req.method,

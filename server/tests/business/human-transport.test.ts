@@ -223,6 +223,7 @@ describe('Human transport authentication and projections', () => {
     const named = await fetch(
       `${base}${created.body.accessPath}&name=${encodeURIComponent('新名.txt')}`,
     )
+    expect(named.headers.get('cache-control')).toBe('private, no-store')
     expect(named.headers.get('referrer-policy')).toBe('no-referrer')
     expect(named.headers.get('content-disposition')).toContain('%E6%96%B0%E5%90%8D.txt')
     expect(await named.text()).toBe('hello')
@@ -232,6 +233,7 @@ describe('Human transport authentication and projections', () => {
     const wrongPath = created.body.accessPath.replace(/\.txt\?/, '.bin?')
     const wrongRef = await fetch(`${base}${wrongPath}`)
     expect(wrongRef.status).toBe(401)
+    expect(wrongRef.headers.get('cache-control')).toBe('private, no-store')
     expect(wrongRef.headers.get('referrer-policy')).toBe('no-referrer')
     const emitted = log.mock.calls.flat().join('\n')
     expect(emitted).not.toContain(token ?? '')
@@ -267,6 +269,7 @@ describe('Human transport authentication and projections', () => {
         `${base}${created.body.accessPath.split('?')[0]}?accessToken=${encodeURIComponent(malformed)}`,
       )
       expect(response.status).toBe(401)
+      expect(response.headers.get('cache-control')).toBe('private, no-store')
       expect(response.headers.get('referrer-policy')).toBe('no-referrer')
     }
 
@@ -304,6 +307,7 @@ describe('Human transport authentication and projections', () => {
     expect(workfile.response.status).toBe(200)
     const read = await fetch(`${base}${workfile.body.accessPath}&name=renamed.md&download=1`)
     expect(read.status).toBe(200)
+    expect(read.headers.get('cache-control')).toBe('private, no-store')
     expect(read.headers.get('content-disposition')).toContain('attachment')
     expect(read.headers.get('referrer-policy')).toBe('no-referrer')
     expect(await read.text()).toBe('workfile')
@@ -336,6 +340,7 @@ describe('Human transport authentication and projections', () => {
       `${base}${workfile.body.accessPath.split('?')[0]}?accessToken=${attachmentToken}`,
     )
     expect(crossRead.status).toBe(401)
+    expect(crossRead.headers.get('cache-control')).toBe('private, no-store')
     expect(crossRead.headers.get('referrer-policy')).toBe('no-referrer')
   })
 
