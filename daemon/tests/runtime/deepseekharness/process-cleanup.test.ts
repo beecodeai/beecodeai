@@ -64,7 +64,7 @@ describe('DeepSeek Harness process cleanup', () => {
     vi.useRealTimers()
   })
 
-  it('allows 10 seconds for ACP initialize cold startup', async () => {
+  it('allows 30 seconds for ACP initialize cold startup', async () => {
     vi.useFakeTimers()
     let settled = false
     const result = withDeepSeekHarnessInitializeTimeout(new Promise(() => undefined))
@@ -72,15 +72,15 @@ describe('DeepSeek Harness process cleanup', () => {
       settled = true
     })
 
-    await vi.advanceTimersByTimeAsync(2_000)
+    await vi.advanceTimersByTimeAsync(10_000)
     expect(settled).toBe(false)
 
     const rejection = expect(result).rejects.toBeInstanceOf(DeepSeekHarnessRequestTimeoutError)
-    await vi.advanceTimersByTimeAsync(8_000)
+    await vi.advanceTimersByTimeAsync(20_000)
     await rejection
     expect(settled).toBe(true)
     await expect(result).rejects.toMatchObject({
-      message: 'DeepSeek Harness ACP initialize timed out after 10000ms',
+      message: 'DeepSeek Harness ACP initialize timed out after 30000ms',
     })
     vi.useRealTimers()
   })
