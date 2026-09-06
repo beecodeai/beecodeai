@@ -62,7 +62,10 @@ export function Profile() {
   }
 
   return (
-    <div className="flex flex-col flex-1 bg-background">
+    <main
+      className="flex flex-1 flex-col overflow-auto bg-background"
+      style={{ paddingBottom: 'var(--safe-area-bottom)' }}
+    >
       {/* 顶部用户信息区域 */}
       <div className="px-4 py-5 flex items-center gap-4">
         <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center shrink-0">
@@ -160,10 +163,7 @@ export function Profile() {
           <ArrowRight size={18} className="text-muted-foreground/50" />
         </div>
       </div>
-
-      {/* 底部安全区域 */}
-      <div className="flex-1 bg-muted" style={{ minHeight: 'var(--safe-area-bottom)' }} />
-    </div>
+    </main>
   )
 }
 
