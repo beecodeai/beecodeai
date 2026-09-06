@@ -100,6 +100,19 @@ beforeEach(() => {
 })
 
 describe('Home pages consume App-owned global data', () => {
+  it('makes the long Profile page scrollable within the home content area', () => {
+    render(
+      <MemoryRouter>
+        <Profile />
+      </MemoryRouter>,
+    )
+
+    const profile = screen.getByRole('main')
+    expect(profile).toHaveClass('flex-1', 'overflow-auto')
+    expect(profile).toHaveStyle({ paddingBottom: 'var(--safe-area-bottom)' })
+    expect(screen.getByRole('button', { name: '更换 Server' })).toBeInTheDocument()
+  })
+
   it('does not reload shared snapshots when the hidden Profile tab mounts', async () => {
     render(
       <MemoryRouter>
