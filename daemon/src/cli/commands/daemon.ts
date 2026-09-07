@@ -226,7 +226,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       }
       let result: unknown
       await installDaemon(config, {
-        fetch: runtime.fetch,
+        fetch: fetchImpl,
         writeConfig,
         installService: async () => {
           result = await service.install()

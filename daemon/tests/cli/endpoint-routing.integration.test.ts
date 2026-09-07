@@ -134,18 +134,18 @@ describe('CLI endpoint routing', () => {
       response.end('unexpected server request')
     })
     const daemon = await startEndpoint((request, response) => {
-      expect(request.path).toBe('/api/daemon/session/interrupt')
-      expect(JSON.parse(request.body.toString())).toEqual({ sessionId: 627611 })
+      expect(request.path).toBe('/api/daemon/heavy/list')
+      expect(JSON.parse(request.body.toString())).toEqual({})
       expect(request.headers.authorization).toBe(
         'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       )
       expect(request.headers['x-beecodeai-caller-session-id']).toBeUndefined()
       expect(request.headers['x-beecodeai-session-context']).toBeUndefined()
       response.writeHead(200, { 'Content-Type': 'application/json' })
-      response.end('{}')
+      response.end('{"workloads":[]}')
     })
 
-    const result = await runEndpointCli(server, daemon, ['session', 'interrupt', '--id', '627611'])
+    const result = await runEndpointCli(server, daemon, ['heavy', 'ls'])
     expect(result.exitCode).toBe(0)
   })
 

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const dirs: string[] = []
 const servers: ReturnType<typeof createServer>[] = []
+const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   await Promise.all(
     servers.splice(0).map((server) => new Promise<void>((r) => server.close(() => r()))),
@@ -70,6 +71,7 @@ describe('production Daemon Session composition', () => {
     await writeComputerConfigAtomic(configPath, {
       computerId: 859458,
       serverUrl: `http://127.0.0.1:${address.port}`,
+      computerToken,
     })
     const { Daemon } = await import('../../src/daemon')
     const daemon = new Daemon({
@@ -83,7 +85,10 @@ describe('production Daemon Session composition', () => {
     try {
       const ensure = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/ensure`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          authorization: `Computer ${computerToken}`,
+          'content-type': 'application/json',
+        },
         body: JSON.stringify({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
       })
       expect(ensure.status).toBe(200)
@@ -93,7 +98,10 @@ describe('production Daemon Session composition', () => {
       await waitFor(async () => {
         const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/status`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: {
+            authorization: `Computer ${computerToken}`,
+            'content-type': 'application/json',
+          },
           body: JSON.stringify({ sessionIds: [335153] }),
         })
         return (

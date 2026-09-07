@@ -23,6 +23,7 @@ const workerControlFields = {
   workerInstanceId: 'test-worker-instance',
   serverUrl: 'https://server.example.test',
   daemonUrl: 'http://127.0.0.1:9689',
+  computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
   cliBinDir: '/version',
 }
 

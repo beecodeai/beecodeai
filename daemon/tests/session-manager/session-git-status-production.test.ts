@@ -14,6 +14,7 @@ import { createSessionComposition } from '../../src/session-manager/session-comp
 import { DaemonTransport } from '../../src/transport/daemon-transport'
 
 const exec = promisify(execFile)
+const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 const dirs: string[] = []
 const transports: DaemonTransport[] = []
 afterEach(async () => {
@@ -112,13 +113,15 @@ async function start(root: string, response: object | Promise<never>, deadlineMs
     'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY, runtimeSessionId TEXT, lastConsumedEventId INTEGER NOT NULL DEFAULT 0)',
   )
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+  const computerConfig = {
+    computerId: 859458,
+    serverUrl: 'https://server.example',
+    computerToken,
+  }
   const { manager } = createSessionComposition({
     db: drizzle(sqlite, { schema }),
     registry,
-    getComputerConfig: () => ({
-      computerId: 859458,
-      serverUrl: 'https://server.example',
-    }),
+    getComputerConfig: () => computerConfig,
     materialize: vi.fn(),
     rollback: vi.fn(),
     credentialRoot: join(root, 'materializations'),
@@ -131,6 +134,7 @@ async function start(root: string, response: object | Promise<never>, deadlineMs
     router: createRouter({ sessionManager: manager }),
     instanceId: 'instance-test',
     sessionManager: manager,
+    getComputerConfig: () => computerConfig,
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)
@@ -140,7 +144,10 @@ async function start(root: string, response: object | Promise<never>, deadlineMs
 async function post(port: number) {
   const response = await fetch(`http://127.0.0.1:${port}/api/daemon/session/gitStatus`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      authorization: `Computer ${computerToken}`,
+      'content-type': 'application/json',
+    },
     body: JSON.stringify({ sessionId: 335153 }),
   })
   return { status: response.status, body: await response.json() }
