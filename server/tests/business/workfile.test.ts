@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { DaemonClientError } from '../../src/daemon-client.js'
 import { agents, computers, repos, sessions, tasks, workfiles } from '../../src/db/schema.js'
 import type { Router } from '../../src/router.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
@@ -109,6 +110,48 @@ describe('Workfile routes', () => {
       canonicalPath: '/work/task/report.md',
       filename: 'report.md',
       extension: 'md',
+    })
+  })
+
+  it.each([
+    ['PermissionDenied', 403],
+    ['InvalidParams', 400],
+    ['WorkfileUnavailable', 404],
+  ] as const)('preserves public Daemon validation error %s', async (code, status) => {
+    const sessionId = (await target.database.orm.select().from(sessions))[0]!.id
+    transient.mockRejectedValueOnce(
+      new DaemonClientError('DaemonRpcError', `${code} detail`, {
+        status,
+        code,
+        data: { candidatePath: 'report.md' },
+      }),
+    )
+    await expect(
+      rpc('workfile/create', { sessionId, candidatePath: 'report.md' }),
+    ).rejects.toMatchObject({
+      code,
+      message: `${code} detail`,
+      data: { candidatePath: 'report.md' },
+      httpStatus: status,
+    })
+  })
+
+  it('preserves a public Daemon Workfile read error', async () => {
+    const [row] = await target.database.orm.select().from(workfiles)
+    stream.mockRejectedValueOnce(
+      new DaemonClientError('DaemonRpcError', 'Workfile disappeared', {
+        status: 404,
+        code: 'WorkfileUnavailable',
+        data: { fileId: row!.id },
+      }),
+    )
+    await expect(
+      readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.${row!.extension}`),
+    ).rejects.toMatchObject({
+      code: 'WorkfileUnavailable',
+      message: 'Workfile disappeared',
+      data: { fileId: row!.id },
+      httpStatus: 404,
     })
   })
 

@@ -31,6 +31,7 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'transient-proxy-'))
   calls.length = 0
   daemonHandler = (path) => {
+    if (path === '/api/daemon/computer/verify') return { body: { success: true } }
     if (path === '/api/daemon/status')
       return {
         body: {
@@ -251,7 +252,6 @@ async function rpc(method: string, params: unknown, requestId = 'request-1') {
 it('validates canonical relations then routes transient calls with exact bodies and no persistence', async () => {
   const before = await snapshotDatabase()
   const cases = [
-    ['computer/status', { computerId: 1 }, '/api/daemon/status', {}],
     [
       'agent/modelOptions',
       { computerId: 1, runtimeType: 'claude' },
@@ -303,6 +303,16 @@ it('validates canonical relations then routes transient calls with exact bodies 
     ['usage/ccusageStatus', { computerId: 1 }, '/api/daemon/usage/ccusageStatus', {}],
     ['usage/ccusageInstall', { computerId: 1 }, '/api/daemon/usage/ccusageInstall', {}],
   ] as const
+  const status = await rpc('computer/status', { computerId: 1 })
+  expect(status.response.status).toBe(200)
+  expect(calls.slice(-2)).toMatchObject([
+    {
+      path: '/api/daemon/computer/verify',
+      body: { computerId: 1, instanceId: INSTANCE_ID },
+      requestId: 'request-1',
+    },
+    { path: '/api/daemon/status', body: {}, requestId: 'request-1' },
+  ])
   for (const [method, params, path, body] of cases) {
     const result = await rpc(method, params)
     expect(result.response.status, method).toBe(200)
@@ -325,14 +335,17 @@ it('forwards a canonical Daemon buildId and omits a malformed optional value', a
     buildId: '20260816051456-6a335a4155d9',
   })
 
-  daemonHandler = () => ({
-    body: {
-      status: 'ok',
-      computerId: 1,
-      instanceId: INSTANCE_ID,
-      buildId: '20260230051456-6a335a4155d9',
-    },
-  })
+  daemonHandler = (path) =>
+    path === '/api/daemon/computer/verify'
+      ? { body: { success: true } }
+      : {
+          body: {
+            status: 'ok',
+            computerId: 999,
+            instanceId: 'diagnostic-only',
+            buildId: '20260230051456-6a335a4155d9',
+          },
+        }
   const malformed = await rpc('computer/status', { computerId: 1 })
   expect(malformed.response.status).toBe(200)
   expect(malformed.body).toEqual({
@@ -488,26 +501,27 @@ it('uses the shared Daemon timeout for runtimeInfo without a route override', as
   expect(calls).toHaveLength(1)
 })
 
-it('returns structured endpoint identity mismatch facts', async () => {
-  const newInstanceId = '22222222-2222-4222-8222-222222222222'
-  daemonHandler = () => ({
-    body: {
-      status: 'ok',
-      computerId: 1,
-      instanceId: newInstanceId,
-      buildId: '20260816051456-6a335a4155d9',
-    },
-  })
+it('preserves protected verify identity errors and does not read Public status', async () => {
+  daemonHandler = (path) => {
+    if (path === '/api/daemon/computer/verify')
+      return {
+        status: 409,
+        body: {
+          code: 'DaemonInstanceMismatch',
+          message: 'Daemon instance mismatch',
+          data: { expectedInstanceId: 'instance-other', actualInstanceId: INSTANCE_ID },
+        },
+      }
+    throw new Error(`unexpected Daemon call: ${path}`)
+  }
   const result = await rpc('computer/status', { computerId: 1 })
-  expect(result.response.status).toBe(502)
-  expect(result.body).toMatchObject({
-    code: 'InvalidDaemonResponse',
-    data: {
-      reason: 'endpoint_identity_mismatch',
-      expectedInstanceId: INSTANCE_ID,
-      actualInstanceId: newInstanceId,
-    },
+  expect(result.response.status).toBe(409)
+  expect(result.body).toEqual({
+    code: 'DaemonInstanceMismatch',
+    message: 'Daemon instance mismatch',
+    data: { expectedInstanceId: 'instance-other', actualInstanceId: INSTANCE_ID },
   })
+  expect(calls.map((call) => call.path)).toEqual(['/api/daemon/computer/verify'])
 })
 
 it('rejects Session status responses that do not identify one valid target runtime', async () => {
@@ -594,6 +608,27 @@ it('preserves the stable Runtime interrupt failure while unknown Daemon codes re
     message: 'Daemon returned an unknown error code',
   })
 })
+
+it.each([
+  ['SessionUnavailable', 409],
+  ['SessionNotReady', 400],
+  ['UsageGenerationInProgress', 409],
+] as const)(
+  'preserves public Daemon error %s with message, data, and status',
+  async (code, status) => {
+    daemonHandler = () => ({
+      status,
+      body: { code, message: `${code} detail`, data: { sessionId: 1, source: 'daemon' } },
+    })
+    const result = await rpc('session/status', { sessionId: 1 })
+    expect(result.response.status).toBe(status)
+    expect(result.body).toEqual({
+      code,
+      message: `${code} detail`,
+      data: { sessionId: 1, source: 'daemon' },
+    })
+  },
+)
 
 it('preserves the two installer concurrency and platform errors', async () => {
   for (const code of ['ToolBusy', 'ToolUnsupported']) {

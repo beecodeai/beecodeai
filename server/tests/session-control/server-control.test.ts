@@ -93,18 +93,25 @@ async function daemon(computerId: number | string, seen: string[], instanceId = 
     if (req.url?.endsWith('/daemon/status'))
       res.end(JSON.stringify({ status: 'ok', computerId: computerId, instanceId }))
     else if (req.url?.endsWith('/computer/verify')) {
-      if (body.computerId !== computerId)
+      if (body.computerId !== computerId) {
+        res.statusCode = 403
         res.end(
           JSON.stringify({
             code: 'ComputerIdentityMismatch',
             message: 'Computer identity mismatch',
+            data: { expectedComputerId: computerId, actualComputerId: body.computerId },
           }),
         )
-      else if (body.instanceId !== instanceId)
+      } else if (body.instanceId !== instanceId) {
+        res.statusCode = 409
         res.end(
-          JSON.stringify({ code: 'DaemonInstanceMismatch', message: 'Daemon instance mismatch' }),
+          JSON.stringify({
+            code: 'DaemonInstanceMismatch',
+            message: 'Daemon instance mismatch',
+            data: { expectedInstanceId: instanceId, actualInstanceId: body.instanceId },
+          }),
         )
-      else res.end(JSON.stringify({ success: true }))
+      } else res.end(JSON.stringify({ success: true }))
     } else if (req.url?.endsWith('/session/ensure'))
       res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
     else if (req.url?.endsWith('/session/eventsAvailable'))
@@ -251,7 +258,7 @@ describe('server session control', () => {
       (await rpc('session/list', { taskId: t.id, desiredState: 'active' })).body.items,
     ).toMatchObject([{ id: sessionBeforePause, desiredState: 'active' }])
   })
-  it('rejects a wrong status identity without overwriting the prior endpoint', async () => {
+  it('preserves a candidate Computer identity error without overwriting the prior endpoint', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const goodSeen: string[] = []
     const goodPort = await daemon(c, goodSeen)
@@ -262,15 +269,46 @@ describe('server session control', () => {
       ...MACHINE,
     })
     const wrongSeen: string[] = []
-    const wrongPort = await daemon('other', wrongSeen)
+    const wrongPort = await daemon(c + 1, wrongSeen)
     const failed = await rpc('daemon/computer/register', {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${wrongPort}`,
       ...MACHINE,
     })
-    expect(failed.response.status).toBe(503)
-    expect(failed.body.code).toBe('EndpointUnreachable')
+    expect(failed.response.status).toBe(403)
+    expect(failed.body).toEqual({
+      code: 'ComputerIdentityMismatch',
+      message: 'Computer identity mismatch',
+      data: { expectedComputerId: c + 1, actualComputerId: c },
+    })
+    expect(await target.one('SELECT "daemonEndpoint" FROM "computers" WHERE id=$1', [c])).toEqual({
+      daemonEndpoint: `http://127.0.0.1:${goodPort}`,
+    })
+  })
+
+  it('preserves a candidate Daemon instance error without overwriting the prior endpoint', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const goodPort = await daemon(c, [], INSTANCE_ID)
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: INSTANCE_ID,
+      daemonUrl: `http://127.0.0.1:${goodPort}`,
+      ...MACHINE,
+    })
+    const wrongPort = await daemon(c, [], 'instance-other')
+    const failed = await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: INSTANCE_ID,
+      daemonUrl: `http://127.0.0.1:${wrongPort}`,
+      ...MACHINE,
+    })
+    expect(failed.response.status).toBe(409)
+    expect(failed.body).toEqual({
+      code: 'DaemonInstanceMismatch',
+      message: 'Daemon instance mismatch',
+      data: { expectedInstanceId: 'instance-other', actualInstanceId: INSTANCE_ID },
+    })
     expect(await target.one('SELECT "daemonEndpoint" FROM "computers" WHERE id=$1', [c])).toEqual({
       daemonEndpoint: `http://127.0.0.1:${goodPort}`,
     })

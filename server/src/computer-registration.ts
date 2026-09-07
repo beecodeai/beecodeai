@@ -1,6 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, stamp } from './business-shared.js'
+import { DaemonClientError } from './daemon-client.js'
+import { daemonPublicRpcError } from './daemon-error-mapping.js'
 import { computers } from './db/schema.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
@@ -54,6 +56,12 @@ async function verifyCandidate(
     )
   } catch (error) {
     if (error instanceof RpcError) throw error
+    if (error instanceof DaemonClientError) {
+      const publicError = daemonPublicRpcError(error)
+      if (publicError) throw publicError
+      if (error.code === 'InvalidDaemonResponse')
+        throw new RpcError('InvalidDaemonResponse', error.message, error.data)
+    }
     throw new RpcError('EndpointUnreachable', 'Daemon endpoint is unreachable')
   }
 }

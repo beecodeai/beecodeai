@@ -128,7 +128,7 @@ export function buildApp({
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
-      const status = errorCodeToHttpStatus(rpcError.code)
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
       const result = jsonResult(body, status, requestId, fileResponseSecurityHeaders)
       logHttpOut(
         requestId,
@@ -174,7 +174,7 @@ export function buildApp({
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
-      const status = errorCodeToHttpStatus(rpcError.code)
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
       const result = jsonResult(body, status, requestId, fileResponseSecurityHeaders)
       logHttpOut(
         requestId,

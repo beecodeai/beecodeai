@@ -8,6 +8,7 @@ import {
   recordTaskChange,
 } from './committed-changes.js'
 import { DaemonClientError } from './daemon-client.js'
+import { daemonPublicRpcError } from './daemon-error-mapping.js'
 import { agents, computers, repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -53,15 +54,15 @@ async function requiresReset(
 
 function daemonError(error: unknown, computerId: number): never {
   if (!(error instanceof DaemonClientError)) throw error
+  const publicError = daemonPublicRpcError(error)
+  if (publicError) throw publicError
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', error.message, { computerId })
   if (error.code === 'DaemonTimeout')
     throw new RpcError('DaemonTimeout', error.message, { computerId })
   if (error.code === 'InvalidDaemonResponse')
     throw new RpcError('InvalidDaemonResponse', error.message, error.data)
-  const data = error.data as { code?: string; data?: unknown } | undefined
-  if (data?.code === 'ObjectInUse') throw new RpcError('ObjectInUse', error.message, data.data)
-  throw new RpcError('InvalidDaemonResponse', 'Daemon returned an unknown error', error.data)
+  throw new RpcError('InvalidDaemonResponse', 'Daemon returned an unknown error')
 }
 
 async function resetTaskExecution(

@@ -112,7 +112,7 @@ describe('computer HTTP surface', () => {
     expect(await success.json()).toEqual({ success: true })
 
     const wrongComputer = await request({ computerId: 1, instanceId: 'instance-current' })
-    expect(wrongComputer.status).toBe(409)
+    expect(wrongComputer.status).toBe(403)
     expect(await wrongComputer.json()).toMatchObject({
       code: 'ComputerIdentityMismatch',
       data: { expectedComputerId: 859458, actualComputerId: 1 },

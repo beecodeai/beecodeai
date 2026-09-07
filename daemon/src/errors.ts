@@ -177,7 +177,7 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   CredentialMalformed: 400,
   CredentialAudienceMismatch: 403,
   ComputerTokenInvalid: 401,
-  ComputerIdentityMismatch: 409,
+  ComputerIdentityMismatch: 403,
   DaemonInstanceMismatch: 409,
   SessionUpdateFailed: 500,
   RuntimeInterruptFailed: 500,

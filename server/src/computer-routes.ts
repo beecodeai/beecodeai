@@ -175,7 +175,7 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
         if (computer.enrollmentCode !== enrollmentCode)
           throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid', undefined, 401)
         if (computer.enrollmentExpiresAt === null || computer.enrollmentExpiresAt <= now())
-          throw new RpcError('EnrollmentCodeExpired', 'Enrollment code has expired', undefined, 401)
+          throw new RpcError('EnrollmentCodeExpired', 'Enrollment code has expired')
         const updatedAt = now()
         await tx
           .update(computers)

@@ -11,6 +11,7 @@ import {
   sql,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
+import { daemonPublicRpcError } from './daemon-error-mapping.js'
 import { agents, computers, sessions, tasks } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -105,39 +106,12 @@ async function call<T>(
 }
 function rethrowDaemonError(error: unknown): never {
   if (!(error instanceof DaemonClientError)) throw error
+  const publicError = daemonPublicRpcError(error)
+  if (publicError) throw publicError
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', error.message, error.data)
   if (error.code === 'InvalidDaemonResponse')
     throw new RpcError('InvalidDaemonResponse', error.message, error.data)
-  if (error.code === 'DaemonRpcError') {
-    const data = error.data as { code?: string; data?: unknown } | undefined
-    const known = data?.code
-    if (
-      known &&
-      [
-        'InvalidParams',
-        'SessionNotFound',
-        'ObjectNotFound',
-        'PermissionDenied',
-        'ToolBusy',
-        'ToolUnsupported',
-        'RuntimeInterruptFailed',
-      ].includes(known)
-    )
-      throw new RpcError(
-        known as
-          | 'InvalidParams'
-          | 'SessionNotFound'
-          | 'ObjectNotFound'
-          | 'PermissionDenied'
-          | 'ToolBusy'
-          | 'ToolUnsupported'
-          | 'RuntimeInterruptFailed',
-        error.message,
-        data?.data,
-      )
-    throw new RpcError('InvalidDaemonResponse', 'Daemon returned an unknown error code')
-  }
   throw new RpcError('OutcomeUnknown', 'Daemon operation outcome is unknown')
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
@@ -147,18 +121,22 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
     throw new RpcError('ComputerOffline', 'Computer has no registered Daemon instance', {
       computerId: p.computerId,
     })
+  try {
+    await ctx.deps.daemonClient.verify(
+      target.endpoint,
+      target.computerToken,
+      { computerId: target.computerId, instanceId: target.instanceId },
+      ctx.requestId,
+    )
+  } catch (error) {
+    rethrowDaemonError(error)
+  }
   let result: Record<string, unknown>
   try {
     result = await ctx.deps.daemonClient.daemonStatus(target.endpoint, ctx.requestId)
   } catch (error) {
     rethrowDaemonError(error)
   }
-  if (result.computerId !== p.computerId || result.instanceId !== target.instanceId)
-    throw new RpcError('InvalidDaemonResponse', 'Daemon endpoint identity does not match', {
-      reason: 'endpoint_identity_mismatch',
-      expectedInstanceId: target.instanceId,
-      actualInstanceId: typeof result.instanceId === 'string' ? result.instanceId : null,
-    })
   ctx.deps.daemonClient.recordSuccess(target.endpoint)
   return {
     ok: true,

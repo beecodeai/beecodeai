@@ -254,6 +254,33 @@ describe('central business HTTP API', () => {
     )
   })
 
+  it('returns the canonical 410 status for an expired enrollment code', async () => {
+    const computerId = (await rpc('computer/create', { name: 'Expired enrollment' })).body
+      .computerId as number
+    const installed = await rpc('computer/installConfig', { id: computerId })
+    const encoded = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
+    const config = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
+      enrollmentCode: string
+    }
+    await target.client.query('UPDATE "computers" SET "enrollmentExpiresAt"=$1 WHERE "id"=$2', [
+      Date.now() - 1,
+      computerId,
+    ])
+    const response = await fetch(`${base}/api/daemon/computer/enroll`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${config.enrollmentCode}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ computerId }),
+    })
+    expect(response.status).toBe(410)
+    expect(await response.json()).toEqual({
+      code: 'EnrollmentCodeExpired',
+      message: 'Enrollment code has expired',
+    })
+  })
+
   it('derives Computer reachability from the latest Server observation', async () => {
     const computerId = (await rpc('computer/create', { name: 'Reachability' })).body
       .computerId as number
@@ -2491,6 +2518,7 @@ describe('CRUD completeness and Task copy protection', () => {
   })
 
   it('keeps the old Repo when confirmed Task root cleanup fails', async () => {
+    let expectedTaskId = 0
     const daemon = createServer((request, response) => {
       request.resume()
       request.on('end', () => {
@@ -2499,8 +2527,9 @@ describe('CRUD completeness and Task copy protection', () => {
           response.statusCode = 409
           response.end(
             JSON.stringify({
-              code: 'ObjectInUse',
+              code: 'SessionUnavailable',
               message: 'runtime still active',
+              data: { taskId: expectedTaskId, reason: 'active_runtime' },
             }),
           )
         } else response.end(JSON.stringify({ status: 'stopped' }))
@@ -2534,6 +2563,7 @@ describe('CRUD completeness and Task copy protection', () => {
         gitUrl: 'git@example/r2.git',
       })
       const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
+      expectedTaskId = task.id
       await target.client.query(
         `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,$1,1,$2,'active',1,1)`,
         [task.id, computer],
@@ -2549,7 +2579,11 @@ describe('CRUD completeness and Task copy protection', () => {
         confirmReset: true,
       })
       expect(result.response.status).toBe(409)
-      expect(result.body.code).toBe('ObjectInUse')
+      expect(result.body).toEqual({
+        code: 'SessionUnavailable',
+        message: 'runtime still active',
+        data: { taskId: task.id, reason: 'active_runtime' },
+      })
       expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
         repoId: 1,
         agentIds: [],

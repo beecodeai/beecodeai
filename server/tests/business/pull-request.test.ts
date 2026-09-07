@@ -23,6 +23,9 @@ let merged = false
 let statusMerged = false
 let mergeSnapshotOpen = false
 let summaryUnavailable = false
+let daemonFailure:
+  | { path: string; status: number; code: string; message: string; data?: unknown }
+  | undefined
 const snapshot = () => ({
   title: 'PR title',
   state: merged ? 'merged' : 'open',
@@ -55,11 +58,23 @@ beforeEach(async () => {
   mergeDelayMs = 0
   baseLabel = 'feature/base'
   summaryUnavailable = false
+  daemonFailure = undefined
   daemon = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(Buffer.from(c))
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}')
     calls.push({ path: req.url ?? '', body })
+    if (daemonFailure?.path === req.url) {
+      res.writeHead(daemonFailure.status, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          code: daemonFailure.code,
+          message: daemonFailure.message,
+          ...(daemonFailure.data === undefined ? {} : { data: daemonFailure.data }),
+        }),
+      )
+      return
+    }
     let result: unknown
     if (req.url === '/api/daemon/pullRequest/view') result = snapshot()
     else if (req.url === '/api/daemon/pullRequest/status')
@@ -163,6 +178,27 @@ it('preserves an unavailable change-summary reason in the public DTO', async () 
   expect(result.body.changeSummary).toEqual({
     status: 'unavailable',
     reason: 'GitLab 变更统计失败：500 Internal Server Error',
+  })
+})
+
+it.each([
+  ['pullRequest/view', '/api/daemon/pullRequest/view', 'UnsupportedPullRequestPlatform', 400],
+  ['pullRequest/view', '/api/daemon/pullRequest/view', 'PullRequestViewFailed', 500],
+  ['pullRequest/merge', '/api/daemon/pullRequest/status', 'PullRequestMergeFailed', 500],
+] as const)('preserves public Daemon error %s from %s', async (method, path, code, status) => {
+  daemonFailure = {
+    path,
+    status,
+    code,
+    message: `${code} detail`,
+    data: { provider: 'github', exitCode: 1 },
+  }
+  const result = await rpc(method, { taskId: 1, url })
+  expect(result.response.status).toBe(status)
+  expect(result.body).toEqual({
+    code,
+    message: `${code} detail`,
+    data: { provider: 'github', exitCode: 1 },
   })
 })
 
