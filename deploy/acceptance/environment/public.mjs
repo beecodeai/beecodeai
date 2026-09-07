@@ -1,7 +1,12 @@
 import { buildMarker } from './product-config.mjs'
 
 export { buildProducts } from './commands.mjs'
-export { prepareComputerIdentity, readDeferredComputerId } from './computer-identity.mjs'
+export {
+  enrollComputerForAcceptance,
+  parseDaemonInstallConfig,
+  prepareComputerIdentity,
+  readDeferredComputerId,
+} from './computer-identity.mjs'
 export { startLocalAcceptanceEnvironment } from './local-environment.mjs'
 export {
   assertPortAvailable,

@@ -30,11 +30,11 @@ export function buildServerRuntimeConfiguration(network, layout, databaseUrl) {
   }
 }
 
-export function buildDaemonRuntimeConfiguration(network, layout, computerId) {
+export function buildDaemonRuntimeConfiguration(network, layout, computerConfig) {
   const daemonDataRoot = typeof layout === 'string' ? join(layout, 'daemon') : layout.daemonDataRoot
   return {
     command: 'bun',
-    config: { computerId, serverUrl: network.daemonServerUrl },
+    config: computerConfig,
     entryArgs: ['dist/index.js'],
     env: {
       BEECODEAI_ENV: 'acceptance',
