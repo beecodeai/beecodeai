@@ -23,6 +23,16 @@ import type { TaskEvent } from '../../src/schemas/task-events'
 
 const SELF = 'self-agent'
 const NOW = Date.now()
+const DRIVER_AGENT = { id: 529838, name: 'example', description: '' }
+const DRIVER_REPO = {
+  id: 323794,
+  repoType: 'git',
+  gitUrl: null,
+  branch: 'main',
+  description: null,
+  subdirectory: null,
+  localPath: null,
+}
 
 function makeEvent(id: number, content: string): TaskEvent {
   return {
@@ -54,7 +64,11 @@ describe('prompt driver commit semantics', () => {
       sessionId: 335153,
       agentId: SELF,
       turnQueue: tq,
-      firstPromptContext: { task: { id: 'repo1_1', title: 'T' } },
+      firstPromptContext: {
+        task: { id: 'repo1_1', title: 'T' },
+        agent: DRIVER_AGENT,
+        repo: DRIVER_REPO,
+      },
     })
 
     const batch = (await gen.next()).value
@@ -78,7 +92,11 @@ describe('prompt driver commit semantics', () => {
       sessionId: 335153,
       agentId: SELF,
       turnQueue: tq,
-      firstPromptContext: { task: { id: 'repo1_1', title: 'T' } },
+      firstPromptContext: {
+        task: { id: 'repo1_1', title: 'T' },
+        agent: DRIVER_AGENT,
+        repo: DRIVER_REPO,
+      },
       onCommitted,
     })
     const batch = (await gen.next()).value
@@ -103,7 +121,11 @@ describe('prompt driver commit semantics', () => {
       sessionId: 449419,
       agentId: SELF,
       turnQueue: tq,
-      firstPromptContext: { task: { id: 'repo1_1', title: 'T' } },
+      firstPromptContext: {
+        task: { id: 'repo1_1', title: 'T' },
+        agent: DRIVER_AGENT,
+        repo: DRIVER_REPO,
+      },
     })
 
     const batch = (await gen.next()).value
@@ -124,7 +146,11 @@ describe('prompt driver commit semantics', () => {
       sessionId: 296477,
       agentId: SELF,
       turnQueue: tq,
-      firstPromptContext: { task: { id: 'repo1_1', title: 'T' } },
+      firstPromptContext: {
+        task: { id: 'repo1_1', title: 'T' },
+        agent: DRIVER_AGENT,
+        repo: DRIVER_REPO,
+      },
     })
 
     const batch = (await gen.next()).value

@@ -916,6 +916,8 @@ describe('formatBatch', () => {
 describe('buildFirstPrompt — 头部 Markdown', () => {
   it('includes the task role snapshot and the current agent roles', () => {
     const out = buildFirstPrompt([], 346360, {
+      agent,
+      repo,
       task: {
         id: 'task-1',
         title: 'Role-aware task',
@@ -938,9 +940,69 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).toContain('**你当前担任**：审查者。')
   })
 
+  const agent = { id: 529838, name: 'example', description: '' }
+  const repo = {
+    id: 323794,
+    repoType: 'git',
+    gitUrl: 'git@github.com:user/myrepo.git',
+    branch: 'main',
+    description: null,
+    subdirectory: null,
+    localPath: null,
+  }
+
   const ctx = {
     task: { id: 'repo1_1', title: 'T' },
+    agent,
+    repo,
   }
+
+  it('渲染身份句、记忆、代码库、当前任务的完整工作简报', () => {
+    const out = buildFirstPrompt([], 529838, {
+      task: { id: 'repo1_1', title: 'T' },
+      agent: { id: 529838, name: 'example', description: '专精 TypeScript 的执行 Agent' },
+      repo,
+      agentMemory:
+        '<memory_scope scope="agent">A</memory_scope>\n<memory_scope scope="repo">B</memory_scope>',
+    })
+
+    expect(
+      out.startsWith(
+        '你的名字是 example（ID: 529838），当前任务里的 Agent 分身。\n专精 TypeScript 的执行 Agent\n',
+      ),
+    ).toBe(true)
+    // 顺序：身份 → 记忆 → 代码库 → 当前任务
+    const memoryIdx = out.indexOf('## 你的记忆')
+    const repoIdx = out.indexOf('## 代码库')
+    const taskIdx = out.indexOf('## 当前任务')
+    expect(memoryIdx).toBeGreaterThan(0)
+    expect(repoIdx).toBeGreaterThan(memoryIdx)
+    expect(taskIdx).toBeGreaterThan(repoIdx)
+    expect(out).toContain('<memory_scope scope="agent">A</memory_scope>')
+    expect(out).toContain('- **Git URL**: git@github.com:user/myrepo.git')
+    expect(out).not.toContain('## 你的身份')
+  })
+
+  it('记忆为空时省略"## 你的记忆"节；插槽值不转义不重解析', () => {
+    const out = buildFirstPrompt([], 529838, {
+      task: { id: 'repo1_1', title: 'T' },
+      agent,
+      repo,
+      agentMemory: '',
+    })
+
+    expect(out).not.toContain('## 你的记忆')
+    expect(out).toContain('## 代码库')
+    // 值中的 HTML 与 mustache 标记原样保留
+    const withSpecial = buildFirstPrompt([], 529838, {
+      task: { id: 'repo1_1', title: 'T' },
+      agent: { id: 529838, name: 'Agent <admin>', description: '' },
+      repo,
+      agentMemory: '<memory>{{EXAMPLE}}</memory>',
+    })
+    expect(withSpecial).toContain('你的名字是 Agent <admin>（ID: 529838）')
+    expect(withSpecial).toContain('<memory>{{EXAMPLE}}</memory>')
+  })
 
   it('头部保留 Markdown 风格，不含分配标签', () => {
     const events: TaskEvent[] = [
@@ -1005,6 +1067,8 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
 
   it('展示 Workflow 阶段和特权状态', () => {
     const out = buildFirstPrompt([], 529838, {
+      agent,
+      repo,
       task: {
         id: 'repo1_1',
         title: 'T',
@@ -1032,6 +1096,8 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
 
   it('普通任务 workflowStage=null → 当前阶段 discussing + 阶段规则引用行', () => {
     const out = buildFirstPrompt([], 529838, {
+      agent,
+      repo,
       task: {
         id: 'repo1_1',
         title: 'T',
@@ -1051,6 +1117,8 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
 
   it('重复任务（定时触发）Workflow 为空 → 任务类型 + developing + 阶段规则', () => {
     const out = buildFirstPrompt([], 529838, {
+      agent,
+      repo,
       task: {
         id: 'repo1_2',
         title: '每日巡检',
@@ -1069,6 +1137,8 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
 
   it('重复任务（手动触发）Workflow 为空 → 任务类型 + developing + 阶段规则', () => {
     const out = buildFirstPrompt([], 529838, {
+      agent,
+      repo,
       task: {
         id: 'repo1_3',
         title: '手动巡检',
@@ -1084,6 +1154,8 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
 
   it('特权状态不覆盖重复任务的默认 Workflow 阶段', () => {
     const out = buildFirstPrompt([], 529838, {
+      agent,
+      repo,
       task: {
         id: 'repo1_4',
         title: '重复任务但先讨论',
@@ -1100,6 +1172,8 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
 
   it('reviewing Workflow 不加讨论/实施规则，特权状态独立展示', () => {
     const out = buildFirstPrompt([], 529838, {
+      agent,
+      repo,
       task: {
         id: 'repo1_5',
         title: 'Review',
@@ -1121,6 +1195,8 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
   it('拒绝已删除的 proposed 阶段', () => {
     expect(() =>
       buildFirstPrompt([], 529838, {
+        agent,
+        repo,
         task: {
           id: 'repo1_6',
           title: '旧提案阶段',

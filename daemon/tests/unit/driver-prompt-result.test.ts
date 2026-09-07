@@ -28,6 +28,16 @@ import { startPromptDriver } from '../../src/services/runtime-session-factory'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 
 const NOW = Date.now()
+const DRIVER_AGENT = { id: 529838, name: 'example', description: '' }
+const DRIVER_REPO = {
+  id: 323794,
+  repoType: 'git',
+  gitUrl: null,
+  branch: 'main',
+  description: null,
+  subdirectory: null,
+  localPath: null,
+}
 
 function makeMockRegistry() {
   const calls: { marked: string[]; failed: string[] } = { marked: [], failed: [] }
@@ -66,7 +76,7 @@ function makeEventStream(text: string) {
     sessionId: 335153,
     agentId: 603396,
     turnQueue: tq,
-    firstPromptContext: { task: { id: 1013, title: 'T' } },
+    firstPromptContext: { task: { id: 1013, title: 'T' }, agent: DRIVER_AGENT, repo: DRIVER_REPO },
   })
 }
 
@@ -148,7 +158,11 @@ describe('startPromptDriver (production)', () => {
       sessionId: 335153,
       agentId: 603396,
       turnQueue: tq,
-      firstPromptContext: { task: { id: 1013, title: 'T' } },
+      firstPromptContext: {
+        task: { id: 1013, title: 'T' },
+        agent: DRIVER_AGENT,
+        repo: DRIVER_REPO,
+      },
     })
     const handle = startPromptDriver(stream, session, 's1', registry as any, true, onFailed)
     await handle.done

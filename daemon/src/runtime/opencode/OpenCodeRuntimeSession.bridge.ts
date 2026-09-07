@@ -70,8 +70,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     this.client = init.client
     this.agentName = init.agentName
     this.modelConfig = init.modelConfig
-    this.systemPrompt =
-      init.systemPrompt ?? (init.agentContext ? buildSystemPrompt(init.agentContext) : undefined)
+    this.systemPrompt = init.systemPrompt ?? (init.agentContext ? buildSystemPrompt() : undefined)
     this.serverInstance = init.serverInstance
     this._serverExitFailure = new Promise<never>((_resolve, reject) => {
       this._rejectServerExit = reject

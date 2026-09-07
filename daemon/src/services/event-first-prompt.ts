@@ -1,17 +1,41 @@
 /**
- * First prompt 构建 — 任务上下文 header + 首批事件格式化
+ * First prompt 构建 — 首条用户提示词模板渲染 + 首批事件格式化
  *
  * 负责：
  * - FirstPromptContext 类型定义
  * - Workflow 阶段解析
- * - buildFirstPrompt：拼接任务 context header + formatBatch
+ * - buildRepoContext：代码库事实列表
+ * - buildFirstPrompt：组装六个插槽值，渲染 first-prompt.md 模板
  *
  * 从 event-formatter.ts 中拆出，减少单文件行数。
  */
+import { readFileSync } from 'node:fs'
+import Mustache from 'mustache'
 import type { TaskEvent } from '../schemas/task-events'
 import type { EventDeliveryContext } from './event-delivery-context'
 import { type AttachmentDelivery, formatBatch } from './event-formatter'
 import { getEffectiveWorkflowStage } from './task-workflow'
+
+const firstPromptTemplate =
+  typeof Bun === 'undefined'
+    ? readFileSync(new URL('./first-prompt.md', import.meta.url), 'utf8')
+    : (await import('./first-prompt.md', { with: { type: 'text' } })).default
+
+export interface FirstPromptAgent {
+  id: number
+  name: string
+  description: string
+}
+
+export interface FirstPromptRepo {
+  id: number
+  repoType: string
+  gitUrl: string | null
+  branch: string
+  description: string | null
+  subdirectory: string | null
+  localPath: string | null
+}
 
 export interface FirstPromptContext {
   task: {
@@ -26,6 +50,12 @@ export interface FirstPromptContext {
     reviewerAgentId?: number | null
     agentIds?: number[]
   }
+  agent: FirstPromptAgent
+  repo: FirstPromptRepo
+  /** Agent Memory + Repo Memory 渲染后的 XML 块；为空时省略"## 你的记忆"节 */
+  agentMemory?: string
+  /** 代码库准备失败时的提示行 */
+  repoPreparationWarning?: string
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
   deliveryContext?: EventDeliveryContext
@@ -98,13 +128,45 @@ function resolveStageHint(task: FirstPromptContext['task']): StageHint {
   }
 }
 
+export function buildRepoContext(repo: FirstPromptRepo, preparationWarning?: string): string {
+  const repoDescLine = repo.description ? `- **描述**: ${repo.description}` : ''
+  const preparationWarningLine = preparationWarning ? `- **准备状态**: ${preparationWarning}` : ''
+  if (repo.repoType === 'local_path') {
+    return `- **Repo ID**: ${repo.id}
+- **代码来源**: 本地路径
+- **本地路径**: ${repo.localPath || '(未配置)'}
+- **工作方式**: Runtime 从当前 Task/Agent 工作目录启动；需要操作上述代码时，请自行切换到该路径。该路径不由 BeeCodeAI 创建或清理。
+${repoDescLine}
+${preparationWarningLine}`
+  }
+  if (repo.repoType === 'empty' || repo.repoType === 'systemTest') {
+    return `- **Repo ID**: ${repo.id}
+- **代码来源**: 无（临时目录）
+- **工作方式**: 当前 Task/Agent 工作目录是临时工作区，没有自动克隆的代码库；请直接在当前目录工作。
+${repoDescLine}
+${preparationWarningLine}`
+  }
+  const subdirLine = repo.subdirectory
+    ? `- **建议工作子目录**: ${repo.subdirectory}\n- **进入方式**: 如本次任务涉及该子目录，请自行进入。\n`
+    : ''
+  return `- **Repo ID**: ${repo.id}
+- **代码来源**: Git 仓库
+- **Git URL**: ${repo.gitUrl || '(未配置)'}
+- **默认分支**: ${repo.branch}
+- **工作方式**: 代码已准备在当前 Task/Agent 工作目录，Runtime 从仓库根目录启动。
+${repoDescLine}
+${subdirLine}${preparationWarningLine ? `${preparationWarningLine}\n` : ''}`
+}
+
 /**
- * 构建 session 的第一批事件提示词。
+ * 构建 session 的第一批事件提示词：渲染 first-prompt.md 模板。
  *
- * 头部（## 当前任务）保留 Markdown 风格，便于人类阅读。
+ * 六个插槽：AGENT_IDENTITY（身份句+描述行）、EFFECTIVE_MEMORY（memory_scope XML 块）、
+ * REPO_CONTEXT（代码库事实列表）、TASK_HEADER（"## 当前任务"字段列表）、
+ * TASK_RESOURCES（凭证 XML）、TASK_EVENTS（formatBatch 事件 XML）。
+ *
+ * 头部（## 标题）保留 Markdown 风格，便于人类阅读。
  * 事件流部分用 XML（写法 C：属性 + CDATA），便于 LLM 识别边界。
- *
- * Agent 身份、Repo 信息、工具指南等已在系统提示词中，此处不重复。
  */
 export function buildFirstPrompt(
   events: TaskEvent[],
@@ -113,10 +175,14 @@ export function buildFirstPrompt(
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
 ): string {
-  const { task } = ctx
+  const { task, agent, repo } = ctx
   const stageHint = resolveStageHint(task)
 
-  const lines = ['## 当前任务', '', `- **任务 ID**: ${task.id}`, `- **标题**: ${task.title}`]
+  const identityLines = [`你的名字是 ${agent.name}（ID: ${agent.id}），当前任务里的 Agent 分身。`]
+  if (agent.description) identityLines.push(agent.description)
+  const agentIdentity = identityLines.join('\n')
+
+  const lines = [`- **任务 ID**: ${task.id}`, `- **标题**: ${task.title}`]
   if (task.description) {
     lines.push(`- **描述**: ${task.description}`)
   }
@@ -141,7 +207,7 @@ export function buildFirstPrompt(
       lines.push('- **当前权限**：你因担任 executor 获得特权权限；职责换人后权限立即转移。')
     }
   }
-  const header = lines.join('\n')
+  const taskHeader = lines.join('\n')
 
   const formatCredentials = (credentialIds: number[]) =>
     credentialIds
@@ -166,6 +232,12 @@ export function buildFirstPrompt(
     repoCredentials ? `<repo-credentials>\n${repoCredentials}\n</repo-credentials>` : '',
     referencedRepos ? `<referenced-repos>\n${referencedRepos}\n</referenced-repos>` : '',
   ].filter(Boolean)
-  const prefix = sections.length > 0 ? `${header}\n\n${sections.join('\n\n')}` : header
-  return eventsText ? `${prefix}\n\n---\n\n${eventsText}` : prefix
+  return Mustache.render(firstPromptTemplate, {
+    AGENT_IDENTITY: agentIdentity,
+    EFFECTIVE_MEMORY: ctx.agentMemory ?? '',
+    REPO_CONTEXT: buildRepoContext(repo, ctx.repoPreparationWarning),
+    TASK_HEADER: taskHeader,
+    TASK_RESOURCES: sections.join('\n\n'),
+    TASK_EVENTS: eventsText,
+  })
 }
