@@ -18,7 +18,7 @@ afterEach(() => {
   createComment.mockReset()
   taskGet.mockReset()
   getEventsPage.mockReset()
-  useTaskStore.setState({ taskById: {}, eventLogs: {}, sending: false })
+  useTaskStore.setState({ taskById: {}, eventLogs: {}, sending: false, lastReadEventId: {} })
 })
 
 describe('task-store workflow comments', () => {
@@ -63,6 +63,7 @@ describe('task-store workflow comments', () => {
     expect(useTaskStore.getState().eventLogs.task1).toEqual([
       expect.objectContaining({ type: 'workflow_action', workflowAction: 'approve-proposal' }),
     ])
+    expect(useTaskStore.getState().lastReadEventId.task1).toBe(11)
   })
 
   it('失败时保留原 workflow action 供重试', async () => {
@@ -76,6 +77,7 @@ describe('task-store workflow comments', () => {
         },
       },
       eventLogs: { task1: [] },
+      lastReadEventId: { task1: 7 },
     })
     createComment.mockRejectedValue(new Error('流程已变化'))
 
@@ -94,6 +96,7 @@ describe('task-store workflow comments', () => {
         optimisticStatus: 'failed',
       }),
     ])
+    expect(useTaskStore.getState().lastReadEventId.task1).toBe(7)
   })
 })
 

@@ -3,7 +3,7 @@ import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-st
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { useRepoStore } from '@/services/repo-store'
-import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/task-status-colors'
+import { UNREAD_COLOR } from '@/utils/task-status-colors'
 import { formatTime } from '@/utils/time-format'
 
 interface TaskCardProps {
@@ -12,23 +12,11 @@ interface TaskCardProps {
   onClick: () => void
 }
 
-function getTaskDotColor(
-  status: TaskConfig['status'],
-  isUnread: boolean,
-  hasRunningAgent: boolean,
-): string {
-  if (status === 'closed') return '#c7c7cc'
-  if (isUnread) return UNREAD_COLOR
-  if (hasRunningAgent) return RUNNING_COLOR
-  return '#8e8e93'
-}
-
 export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
   const repoName = useRepoStore((state) => state.getRepo(task.repoId))?.name.trim() || '未知代码库'
-  const { agents: agentStates, hasRunningAgent } = useTaskAgentPresentations(task)
+  const { agents: agentStates } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
-  const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
 
   return (
     <div
@@ -46,11 +34,15 @@ export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
     >
       <div className="flex flex-col gap-1 px-4 py-3">
         <div className="flex items-start gap-2">
-          <span
-            aria-hidden="true"
-            className="w-2 h-2 rounded-full shrink-0 mt-[7px]"
-            style={{ backgroundColor: dotColor }}
-          />
+          <span aria-hidden="true" className="w-2 h-2 shrink-0 mt-[7px]">
+            {isUnread && (
+              <span
+                data-testid="task-unread-dot"
+                className="block w-2 h-2 rounded-full"
+                style={{ backgroundColor: UNREAD_COLOR }}
+              />
+            )}
+          </span>
           <span
             className={`text-[16px] leading-snug truncate ${
               isUnread ? 'font-semibold text-slate-900' : 'font-medium text-slate-900'

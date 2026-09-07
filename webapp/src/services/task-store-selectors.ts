@@ -18,14 +18,21 @@ type GetFn = () => TaskState
  * 创建与"读取/选择/标记已读"相关的 actions。
  */
 export function createSelectorActions(set: SetFn, get: GetFn) {
+  const markReadThrough = (taskId: number, eventId: number) => {
+    const current = get().lastReadEventId[taskId] ?? 0
+    if (eventId <= current) return
+    const lastRead = { ...get().lastReadEventId, [taskId]: eventId }
+    saveLastRead(lastRead)
+    set({ lastReadEventId: lastRead })
+  }
+
   return {
+    markReadThrough,
+
     markAsRead: (taskId: number) => {
       const task = get().taskById[taskId]
       if (!task) return
-      const lastEventId = task.lastEventId ?? 0
-      const lastRead = { ...get().lastReadEventId, [taskId]: lastEventId }
-      saveLastRead(lastRead)
-      set({ lastReadEventId: lastRead })
+      markReadThrough(taskId, task.lastEventId ?? 0)
     },
 
     isUnread: (taskId: number) => {

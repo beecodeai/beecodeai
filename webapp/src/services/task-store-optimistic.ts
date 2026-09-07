@@ -29,6 +29,7 @@ type SetFn = (
 type GetFn = () => TaskState & {
   applyEvent: (event: TaskEvent) => void
   loadTask: (taskId: number) => Promise<void>
+  markReadThrough: (taskId: number, eventId: number) => void
 }
 
 /**
@@ -131,6 +132,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
                 agentChanges: commentResponse.agentChanges,
               },
         )
+        get().markReadThrough(commentResponse.taskId, commentResponse.id)
         return { ok: true as const }
       } catch (e) {
         const message = e instanceof Error ? e.message : '发送失败'
