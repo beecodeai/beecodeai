@@ -108,7 +108,7 @@ export function RecurringTaskCard({
 
   return (
     <div className="grid grid-cols-1 items-center">
-      {/* 行 1：状态点 + 标题 + 触发规则胶囊（全宽） */}
+      {/* 行 1：标题 + 未读点 + 触发规则胶囊（全宽） */}
       <div
         role="button"
         tabIndex={0}
@@ -121,22 +121,23 @@ export function RecurringTaskCard({
         }}
         className="row-start-1 flex items-center gap-2 px-4 pt-3 pb-0 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
       >
-        <span aria-hidden="true" className="w-2 h-2 shrink-0 mt-[2px]">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span
+            className={cn(
+              'min-w-0 truncate text-[16px] leading-snug',
+              isUnread ? 'font-semibold text-slate-900' : 'font-medium text-slate-900',
+            )}
+          >
+            {task.title}
+          </span>
           {isUnread && (
             <span
+              aria-hidden="true"
               data-testid="task-unread-dot"
-              className="block w-2 h-2 rounded-full"
+              className="block h-2 w-2 shrink-0 rounded-full"
               style={{ backgroundColor: UNREAD_COLOR }}
             />
           )}
-        </span>
-        <span
-          className={cn(
-            'text-[16px] leading-snug truncate flex-1 min-w-0',
-            isUnread ? 'font-semibold text-slate-900' : 'font-medium text-slate-900',
-          )}
-        >
-          {task.title}
         </span>
         <span
           className={cn(
@@ -162,7 +163,7 @@ export function RecurringTaskCard({
           }
         }}
         className={cn(
-          'task-card-metadata-row row-start-2 flex min-w-0 items-center gap-2 pl-8 pr-4 pt-1',
+          'task-card-metadata-row row-start-2 flex min-w-0 items-center gap-2 px-4 pt-1',
           'text-left text-[12px] text-slate-400 active:bg-slate-50 transition-colors duration-100 cursor-pointer',
           isRunning && !hasAgentSession && 'pb-3',
         )}
@@ -188,7 +189,7 @@ export function RecurringTaskCard({
             }
           }}
           className={cn(
-            'row-start-3 flex min-h-[30px] min-w-0 items-center gap-2 pl-8 pr-4 pb-3',
+            'row-start-3 flex min-h-[30px] min-w-0 items-center gap-2 px-4 pb-3',
             'text-left text-[12px] text-slate-400 active:bg-slate-50',
             'transition-colors duration-100 cursor-pointer',
             isRunning ? 'task-card-agent-row' : 'task-card-trigger-row',

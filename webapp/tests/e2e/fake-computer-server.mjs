@@ -380,7 +380,7 @@ function recurringRunningTask() {
   return {
     ...recurringWaitingTask(),
     id: 83,
-    title: '每周质量巡检',
+    title: '每周质量巡检与跨仓依赖健康状态跟踪',
     agentIds: [101],
     executorAgentId: 101,
     workflowStage: 'developing',
