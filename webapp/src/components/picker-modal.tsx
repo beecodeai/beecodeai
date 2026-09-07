@@ -16,6 +16,8 @@ export interface PickerItem {
   subtitle?: string
   /** 置灰不可选（单选/多选均跳过） */
   disabled?: boolean
+  /** 禁用时的原因；未提供时保持既有默认提示。 */
+  disabledDescription?: string
 }
 
 interface PickerModalProps {
@@ -175,7 +177,7 @@ export function PickerModal({
                     </div>
                     {isDisabled && (
                       <span className="text-[12px] text-muted-foreground shrink-0 ml-2">
-                        当前代码库
+                        {item.disabledDescription ?? '当前代码库'}
                       </span>
                     )}
                     {mode === 'single' && isSelected && !isDisabled && (

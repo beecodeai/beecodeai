@@ -6,8 +6,8 @@
 
 import { cleanup, fireEvent } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { runtimeAvailabilityText } from '@/lib/runtime-availability'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
-import { runtimeAvailabilityText } from '@/pages/computers/runtime-section'
 
 function makeRuntimeInfo(over: Partial<RuntimeInfo> = {}): RuntimeInfo {
   return {

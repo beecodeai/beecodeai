@@ -168,6 +168,19 @@ const runtimeInfo = {
       installing: false,
       version: '2.143.0',
     },
+    {
+      type: 'codex',
+      name: 'Codex',
+      supportsBuiltinModels: false,
+      included: true,
+      execution: 'externalProduct',
+      deliveryLevel: 'required',
+      registered: true,
+      availability: 'unavailable',
+      unavailableReason: 'codex is not installed or could not be started',
+      installable: true,
+      installing: false,
+    },
   ],
 }
 

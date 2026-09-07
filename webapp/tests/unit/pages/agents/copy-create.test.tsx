@@ -167,4 +167,88 @@ describe('Agent copy through create page', () => {
       }),
     )
   })
+
+  it('shows every Runtime for the selected Computer but only lets the available one be selected', async () => {
+    const modelOptions = vi.fn().mockResolvedValue({
+      modelApis: ['openai.responses'],
+      reasoningEfforts: [null],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '请使用自配模型',
+      },
+    })
+    vi.mocked(getClient).mockReturnValue({
+      computer: {
+        runtimeInfo: vi.fn().mockResolvedValue({
+          items: [
+            {
+              type: 'codex',
+              name: 'Codex',
+              version: '1.2.3',
+              registered: true,
+              included: true,
+              execution: 'externalProduct',
+              deliveryLevel: 'required',
+              availability: 'available',
+              installable: true,
+              installing: false,
+              supportsBuiltinModels: false,
+            },
+            {
+              type: 'claude',
+              name: 'Claude Code',
+              registered: true,
+              included: true,
+              execution: 'externalProduct',
+              deliveryLevel: 'required',
+              availability: 'unavailable',
+              unavailableReason: 'claude is not installed or could not be started',
+              installable: true,
+              installing: false,
+              supportsBuiltinModels: false,
+            },
+          ],
+        }),
+      },
+      agent: { modelOptions },
+    } as never)
+    useAgentStore.setState({
+      agents: [],
+      addAgent: vi.fn(),
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useMemoryPoolStore.setState({ pools: [], fetchPools: vi.fn().mockResolvedValue(undefined) })
+    useProviderStore.setState({ providers: [] })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/create']}>
+        <Routes>
+          <Route path="/agents/create" element={<AgentCreate />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /选择 Computer/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'QA Computer' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /选择 Runtime/ })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: /选择 Runtime/ }))
+
+    expect(screen.getByRole('button', { name: /Codex.*v1\.2\.3/ })).toBeEnabled()
+    const unavailable = screen.getByRole('button', { name: /Claude Code.*未安装/ })
+    expect(unavailable).toBeDisabled()
+    fireEvent.click(unavailable)
+    expect(modelOptions).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: /Codex.*v1\.2\.3/ }))
+    await waitFor(() =>
+      expect(modelOptions).toHaveBeenCalledWith({ computerId: 11, runtimeType: 'codex' }),
+    )
+  })
 })
