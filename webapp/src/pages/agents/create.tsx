@@ -216,9 +216,6 @@ export function AgentCreate() {
     label: runtime.name,
     subtitle: runtimeAvailabilityText(runtime),
     disabled: !isRuntimeSelectable(runtime),
-    disabledDescription: isRuntimeSelectable(runtime)
-      ? undefined
-      : runtimeAvailabilityText(runtime),
   }))
 
   async function handleSave() {
