@@ -29,7 +29,7 @@ import { classifyRrule, describeRrule, type RecurrenceKind } from '@/lib/rrule-u
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
-import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/task-status-colors'
+import { UNREAD_COLOR } from '@/utils/task-status-colors'
 import { formatTime } from '@/utils/time-format'
 
 interface RecurringTaskCardProps {
@@ -86,17 +86,6 @@ const RULE_PILL_META: Record<
   },
 }
 
-function getTaskDotColor(
-  status: TaskConfig['status'],
-  isUnread: boolean,
-  hasRunningAgent: boolean,
-): string {
-  if (status === 'closed') return '#c7c7cc'
-  if (isUnread) return UNREAD_COLOR
-  if (hasRunningAgent) return RUNNING_COLOR
-  return '#8e8e93'
-}
-
 export function RecurringTaskCard({
   task,
   isUnread,
@@ -110,9 +99,8 @@ export function RecurringTaskCard({
   const RuleIcon = ruleMeta.Icon
 
   const repoName = useRepoStore((state) => state.getRepo(task.repoId))?.name.trim() || '未知代码库'
-  const { agents: agentStates, hasRunningAgent } = useTaskAgentPresentations(task)
+  const { agents: agentStates } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
-  const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
   const isRunning = task.agentIds.length > 0
   const showRunButton = task.status === 'open' && !isRunning && !triggering
   const showTriggering = task.status === 'open' && !isRunning && triggering
@@ -133,10 +121,15 @@ export function RecurringTaskCard({
         }}
         className="row-start-1 flex items-center gap-2 px-4 pt-3 pb-0 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
       >
-        <span
-          className="w-2 h-2 rounded-full shrink-0 mt-[2px]"
-          style={{ backgroundColor: dotColor }}
-        />
+        <span aria-hidden="true" className="w-2 h-2 shrink-0 mt-[2px]">
+          {isUnread && (
+            <span
+              data-testid="task-unread-dot"
+              className="block w-2 h-2 rounded-full"
+              style={{ backgroundColor: UNREAD_COLOR }}
+            />
+          )}
+        </span>
         <span
           className={cn(
             'text-[16px] leading-snug truncate flex-1 min-w-0',

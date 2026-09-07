@@ -76,12 +76,24 @@ describe('Session state components', () => {
     })
   })
 
-  it('renders TaskCard with the projected idle badge and no running dot', () => {
+  it('renders an idle Task without an unread dot', () => {
     const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
     expect(container.querySelector('[data-state="idle"]')).toHaveTextContent('Agent A')
     expect(screen.queryByText(/目标运行/)).not.toBeInTheDocument()
-    expect(container.querySelector('[aria-hidden="true"]')).toHaveStyle({
-      backgroundColor: '#8e8e93',
+    expect(container.querySelector('[data-testid="task-unread-dot"]')).not.toBeInTheDocument()
+  })
+
+  it('uses the blue Task dot only for unread state, including closed Tasks', () => {
+    const { container, rerender } = render(
+      <TaskCard task={task} isUnread={true} onClick={vi.fn()} />,
+    )
+    expect(container.querySelector('[data-testid="task-unread-dot"]')).toHaveStyle({
+      backgroundColor: '#007aff',
+    })
+
+    rerender(<TaskCard task={{ ...task, status: 'closed' }} isUnread={true} onClick={vi.fn()} />)
+    expect(container.querySelector('[data-testid="task-unread-dot"]')).toHaveStyle({
+      backgroundColor: '#007aff',
     })
   })
 
@@ -140,9 +152,7 @@ describe('Session state components', () => {
 
     expect(container.querySelector('[data-state="closed"]')).toHaveTextContent('Agent A')
     expect(container.querySelector('.task-card-agent-row')).toBeInTheDocument()
-    expect(container.querySelector('[aria-hidden="true"]')).toHaveStyle({
-      backgroundColor: '#8e8e93',
-    })
+    expect(container.querySelector('[data-testid="task-unread-dot"]')).not.toBeInTheDocument()
   })
 
   it('omits Session synchronization state before the projection is known', () => {
@@ -224,6 +234,20 @@ describe('Session state components', () => {
     rerender(<AgentButtonRow taskId={1} onAgentClick={vi.fn()} />)
     expect(container.querySelector('[data-state="idle"]')).toHaveTextContent('Agent A')
     expect(screen.queryByText(/目标：/)).not.toBeInTheDocument()
+  })
+
+  it('uses the blue unread dot on recurring Tasks and hides it after reading', () => {
+    const { container, rerender } = render(
+      <RecurringTaskCard task={task} isUnread={true} onTrigger={vi.fn()} onClickTask={vi.fn()} />,
+    )
+    expect(container.querySelector('[data-testid="task-unread-dot"]')).toHaveStyle({
+      backgroundColor: '#007aff',
+    })
+
+    rerender(
+      <RecurringTaskCard task={task} isUnread={false} onTrigger={vi.fn()} onClickTask={vi.fn()} />,
+    )
+    expect(container.querySelector('[data-testid="task-unread-dot"]')).not.toBeInTheDocument()
   })
 
   it('keeps recurring waiting, triggering, and running states distinct', () => {

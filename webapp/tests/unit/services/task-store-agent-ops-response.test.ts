@@ -50,12 +50,18 @@ function seedLogs(events: TaskEvent[]) {
       },
     },
     sending: false,
+    lastReadEventId: { 101: 8 },
   })
 }
 
 describe('comment create agent-ops response handling', () => {
   beforeEach(() => {
-    useTaskStore.setState({ eventLogs: { 101: [] }, taskById: {}, sending: false })
+    useTaskStore.setState({
+      eventLogs: { 101: [] },
+      taskById: {},
+      sending: false,
+      lastReadEventId: {},
+    })
   })
 
   it('纯成员指令：以一条空正文 comment 承载 applied changes', async () => {
@@ -109,6 +115,18 @@ describe('comment create agent-ops response handling', () => {
       reviewerAgentId: 1,
       lastEventId: 10,
     })
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+
+    useTaskStore.getState().applyEvent({
+      id: 11,
+      taskId: 101,
+      type: 'comment',
+      authorId: 1,
+      authorType: 'agent',
+      createdAt: 11,
+      content: '后续新回复',
+    })
+    expect(useTaskStore.getState().isUnread(101)).toBe(true)
   })
 
   it('纯成员指令无变化：响应为空对象时时间线保持不变', async () => {
@@ -136,6 +154,7 @@ describe('comment create agent-ops response handling', () => {
 
     expect(result).toEqual({ ok: true })
     expect(useTaskStore.getState().eventLogs[101].map((event) => event.id)).toEqual([9])
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(8)
   })
 
   it('文字+成员指令：一条 comment 同时推进正文与成员投影', async () => {
@@ -182,6 +201,7 @@ describe('comment create agent-ops response handling', () => {
       executorAgentId: 2,
       lastEventId: 10,
     })
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
   })
 
   it('流程动作+成员指令：同一 workflow event 推进阶段与成员投影', async () => {
@@ -230,5 +250,27 @@ describe('comment create agent-ops response handling', () => {
       executorAgentId: 2,
       lastEventId: 10,
     })
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+  })
+
+  it('发送成功只读到本条评论，不覆盖更高的已读水位', async () => {
+    seedLogs([])
+    useTaskStore.setState({ lastReadEventId: { 101: 12 } })
+    const create = vi.fn().mockResolvedValue({
+      id: 10,
+      repoId: 21,
+      taskId: 101,
+      authorId: null,
+      authorType: 'human',
+      content: '较早完成的请求',
+      createdAt: 10,
+    })
+    mockClient.value = { comment: { create } }
+    const { createOptimisticActions } = await import('@/services/task-store-optimistic')
+    const actions = createOptimisticActions(useTaskStore.setState, useTaskStore.getState as never)
+
+    await actions.addComment({ taskId: 101, content: '较早完成的请求' })
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(12)
   })
 })
