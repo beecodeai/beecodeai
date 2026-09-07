@@ -75,23 +75,22 @@ test('preserves the canonical RPC error code for readiness decisions', async () 
 
 test('preserves structured RPC error data for bounded registration convergence', async () => {
   const data = {
-    reason: 'endpoint_identity_mismatch',
-    expectedInstanceId: 'old',
-    actualInstanceId: 'new',
+    expectedInstanceId: 'new',
+    actualInstanceId: 'old',
   }
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
     token: 'session-token',
     fetchImpl: async () =>
       Response.json(
-        { code: 'InvalidDaemonResponse', message: 'identity mismatch', data },
-        { status: 502 },
+        { code: 'DaemonInstanceMismatch', message: 'identity mismatch', data },
+        { status: 409 },
       ),
   })
 
   const error = await client.computerStatus(9).catch((caught) => caught)
-  assert.equal(error.code, 'InvalidDaemonResponse')
-  assert.equal(error.acceptanceStatus, 'invalid')
+  assert.equal(error.code, 'DaemonInstanceMismatch')
+  assert.equal(error.acceptanceStatus, undefined)
   assert.deepEqual(error.data, data)
 })
 
