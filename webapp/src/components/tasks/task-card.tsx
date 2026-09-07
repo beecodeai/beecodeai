@@ -33,26 +33,27 @@ export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
       className="w-full text-left active:bg-slate-50 transition-colors duration-100 cursor-pointer"
     >
       <div className="flex flex-col gap-1 px-4 py-3">
-        <div className="flex items-start gap-2">
-          <span aria-hidden="true" className="w-2 h-2 shrink-0 mt-[7px]">
+        <div className="flex min-w-0 items-center">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span
+              className={`min-w-0 truncate text-[16px] leading-snug ${
+                isUnread ? 'font-semibold text-slate-900' : 'font-medium text-slate-900'
+              }`}
+            >
+              {task.title}
+            </span>
             {isUnread && (
               <span
+                aria-hidden="true"
                 data-testid="task-unread-dot"
-                className="block w-2 h-2 rounded-full"
+                className="block h-2 w-2 shrink-0 rounded-full"
                 style={{ backgroundColor: UNREAD_COLOR }}
               />
             )}
           </span>
-          <span
-            className={`text-[16px] leading-snug truncate ${
-              isUnread ? 'font-semibold text-slate-900' : 'font-medium text-slate-900'
-            }`}
-          >
-            {task.title}
-          </span>
         </div>
 
-        <div className="task-card-metadata-row flex min-w-0 items-center gap-2 pl-4 text-[12px] text-slate-400">
+        <div className="task-card-metadata-row flex min-w-0 items-center gap-2 text-[12px] text-slate-400">
           <span className="flex min-w-0 flex-1 items-center font-medium tabular-nums">
             <span className="truncate">{repoName}</span>
             <span className="shrink-0">#{task.id}</span>
@@ -61,7 +62,7 @@ export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
         </div>
 
         {hasAgentSession && (
-          <div className="task-card-agent-row flex min-h-[18px] min-w-0 items-center gap-2 pl-4 text-[12px] text-slate-400">
+          <div className="task-card-agent-row flex min-h-[18px] min-w-0 items-center gap-2 text-[12px] text-slate-400">
             <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
               <TaskAgentSessionBadges agents={agentStates} />
             </span>

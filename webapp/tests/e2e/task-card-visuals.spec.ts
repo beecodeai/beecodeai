@@ -25,7 +25,7 @@ for (const key of ['Enter', 'Space']) {
       })
     })
 
-    const waitingCard = page.getByText('每日需求整理').locator('..').locator('..')
+    const waitingCard = page.getByRole('button', { name: /^每日需求整理 / }).locator('..')
     const executeButton = waitingCard.getByRole('button', { name: '执行', exact: true })
     await executeButton.focus()
     await page.keyboard.press(key)
@@ -48,7 +48,7 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(pinnedGroup.getByText('每日需求整理')).toBeVisible()
   await expect(pinnedGroup.getByText('已完成的历史任务')).toBeVisible()
 
-  const waitingCard = page.getByText('每日需求整理').locator('..').locator('..')
+  const waitingCard = page.getByRole('button', { name: /^每日需求整理 / }).locator('..')
   await expect(waitingCard).toBeVisible()
   await expect(waitingCard.getByText('讨论')).toBeVisible()
   await expect(waitingCard.getByLabel('特权模式已开启')).toBeVisible()
@@ -57,7 +57,11 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(waitingCard.locator('.agent-status-row')).toHaveCount(0)
   await expect(waitingCard.locator('.task-card-trigger-row')).toContainText('待触发')
 
-  const runningCard = page.getByText('每周质量巡检').locator('..').locator('..')
+  const runningCard = page
+    .getByRole('button', {
+      name: /^每周质量巡检与跨仓依赖健康状态跟踪 /,
+    })
+    .locator('..')
   await expect(runningCard).toBeVisible()
   await expect(runningCard.getByText('实施')).toBeVisible()
   await expect(runningCard.getByLabel('自动跟进已开启')).toBeVisible()
@@ -67,23 +71,51 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
     'background-color',
     'rgb(0, 122, 255)',
   )
+  const [runningTitleBox, runningDotBox] = await Promise.all([
+    runningCard.getByText('每周质量巡检与跨仓依赖健康状态跟踪').boundingBox(),
+    runningCard.getByTestId('task-unread-dot').boundingBox(),
+  ])
+  expect(runningTitleBox).not.toBeNull()
+  expect(runningDotBox).not.toBeNull()
+  expect(runningTitleBox!.x + runningTitleBox!.width).toBeLessThan(runningDotBox!.x)
 
   const regularCard = page.getByRole('button', { name: '打开任务 Session 状态视觉验收' })
   await expect(regularCard.getByText('审查')).toBeVisible()
   await expect(regularCard.getByLabel('特权模式已开启')).toBeVisible()
   await expect(regularCard.getByLabel('自动跟进已开启')).toBeVisible()
+  await expect(regularCard.getByTestId('task-unread-dot')).toHaveCSS(
+    'background-color',
+    'rgb(0, 122, 255)',
+  )
 
   const regularMetadata = regularCard.locator('.task-card-metadata-row > span').first()
+  const regularTitle = regularCard.getByText('Session 状态视觉验收')
   const recurringMetadata = waitingCard.locator('.task-card-metadata-row > span').first()
+  const recurringTitle = waitingCard.getByText('每日需求整理')
   const recurringTrigger = waitingCard.locator('.task-card-trigger-row > span')
-  const [regularMetadataBox, recurringMetadataBox, recurringTriggerBox] = await Promise.all([
+  const [
+    regularTitleBox,
+    regularMetadataBox,
+    recurringTitleBox,
+    recurringMetadataBox,
+    recurringTriggerBox,
+  ] = await Promise.all([
+    regularTitle.boundingBox(),
     regularMetadata.boundingBox(),
+    recurringTitle.boundingBox(),
     recurringMetadata.boundingBox(),
     recurringTrigger.boundingBox(),
   ])
+  expect(regularTitleBox).not.toBeNull()
   expect(regularMetadataBox).not.toBeNull()
+  expect(recurringTitleBox).not.toBeNull()
   expect(recurringMetadataBox).not.toBeNull()
   expect(recurringTriggerBox).not.toBeNull()
+  const regularDotBox = await regularCard.getByTestId('task-unread-dot').boundingBox()
+  expect(regularDotBox).not.toBeNull()
+  expect(regularTitleBox!.x + regularTitleBox!.width).toBeLessThan(regularDotBox!.x)
+  expect(regularTitleBox!.x).toBe(regularMetadataBox!.x)
+  expect(recurringTitleBox!.x).toBe(regularMetadataBox!.x)
   expect(recurringMetadataBox!.x).toBe(regularMetadataBox!.x)
   expect(recurringTriggerBox!.x).toBe(regularMetadataBox!.x)
 

@@ -344,7 +344,7 @@ function visualTask() {
     privilegedMode: true,
     isPinned: pinnedVisualTaskIds.has(81),
     autoFollowUpEnabled: true,
-    lastEventId: null,
+    lastEventId: 1,
     createdAt: 1,
     updatedAt: 1,
     closedAt: null,
@@ -380,7 +380,7 @@ function recurringRunningTask() {
   return {
     ...recurringWaitingTask(),
     id: 83,
-    title: '每周质量巡检',
+    title: '每周质量巡检与跨仓依赖健康状态跟踪',
     agentIds: [101],
     executorAgentId: 101,
     workflowStage: 'developing',
@@ -403,6 +403,7 @@ function regularNoAgentTask() {
     privilegedMode: false,
     isPinned: pinnedVisualTaskIds.has(84),
     autoFollowUpEnabled: false,
+    lastEventId: null,
     createdAt: Date.now(),
     updatedAt: Date.now(),
   }
