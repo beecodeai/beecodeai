@@ -83,6 +83,10 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(regularCard.getByText('审查')).toBeVisible()
   await expect(regularCard.getByLabel('特权模式已开启')).toBeVisible()
   await expect(regularCard.getByLabel('自动跟进已开启')).toBeVisible()
+  await expect(regularCard.getByTestId('task-unread-dot')).toHaveCSS(
+    'background-color',
+    'rgb(0, 122, 255)',
+  )
 
   const regularMetadata = regularCard.locator('.task-card-metadata-row > span').first()
   const regularTitle = regularCard.getByText('Session 状态视觉验收')
@@ -107,6 +111,9 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   expect(recurringTitleBox).not.toBeNull()
   expect(recurringMetadataBox).not.toBeNull()
   expect(recurringTriggerBox).not.toBeNull()
+  const regularDotBox = await regularCard.getByTestId('task-unread-dot').boundingBox()
+  expect(regularDotBox).not.toBeNull()
+  expect(regularTitleBox!.x + regularTitleBox!.width).toBeLessThan(regularDotBox!.x)
   expect(regularTitleBox!.x).toBe(regularMetadataBox!.x)
   expect(recurringTitleBox!.x).toBe(regularMetadataBox!.x)
   expect(recurringMetadataBox!.x).toBe(regularMetadataBox!.x)

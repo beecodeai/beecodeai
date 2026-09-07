@@ -344,7 +344,7 @@ function visualTask() {
     privilegedMode: true,
     isPinned: pinnedVisualTaskIds.has(81),
     autoFollowUpEnabled: true,
-    lastEventId: null,
+    lastEventId: 1,
     createdAt: 1,
     updatedAt: 1,
     closedAt: null,
@@ -403,6 +403,7 @@ function regularNoAgentTask() {
     privilegedMode: false,
     isPinned: pinnedVisualTaskIds.has(84),
     autoFollowUpEnabled: false,
+    lastEventId: null,
     createdAt: Date.now(),
     updatedAt: Date.now(),
   }
