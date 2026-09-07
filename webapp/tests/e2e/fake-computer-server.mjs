@@ -374,6 +374,7 @@ function recurringRunningTask() {
     privilegedMode: false,
     isPinned: pinnedVisualTaskIds.has(83),
     recurrenceRule: 'FREQ=WEEKLY',
+    lastEventId: 1,
   }
 }
 

@@ -63,6 +63,10 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(runningCard.getByLabel('自动跟进已开启')).toBeVisible()
   await expect(runningCard.locator('.agent-status-row')).toBeVisible()
   await expect(runningCard.getByRole('button', { name: '执行', exact: true })).toHaveCount(0)
+  await expect(runningCard.getByTestId('task-unread-dot')).toHaveCSS(
+    'background-color',
+    'rgb(0, 122, 255)',
+  )
 
   const regularCard = page.getByRole('button', { name: '打开任务 Session 状态视觉验收' })
   await expect(regularCard.getByText('审查')).toBeVisible()
@@ -88,6 +92,7 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(noAgentCard.getByText('讨论')).toBeVisible()
   await expect(noAgentCard.locator('.agent-status-row')).toHaveCount(0)
   await expect(noAgentCard.locator('.task-card-agent-row')).toHaveCount(0)
+  await expect(noAgentCard.getByTestId('task-unread-dot')).toHaveCount(0)
   await expect(noAgentCard.locator('.task-card-metadata-row')).toContainText(/\d{2}:\d{2}/)
 
   const pausedAgentCard = page.getByRole('button', { name: '打开任务 已停用 Agent 的任务' })
@@ -97,6 +102,7 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   const closedCard = page.getByRole('button', { name: '打开任务 已完成的历史任务' })
   await expect(closedCard.getByText('完成', { exact: true })).toBeVisible()
   await expect(closedCard.locator('.task-card-agent-row')).toHaveCount(0)
+  await expect(closedCard.getByTestId('task-unread-dot')).toHaveCount(0)
 
   await expect(page.getByText(/central event|Comment preview/i)).toHaveCount(0)
 
