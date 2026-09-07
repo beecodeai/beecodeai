@@ -15,7 +15,11 @@ async function server(handler: Parameters<typeof createServer>[0]) {
   if (!a || typeof a === 'string') throw new Error()
   return `http://127.0.0.1:${a.port}`
 }
-const config = { computerId: 356799, serverUrl: '' } as const
+const config = {
+  computerId: 356799,
+  serverUrl: '',
+  computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+} as const
 const instanceId = 'instance-current'
 
 function nonLoopbackIpv4(): string {
@@ -71,7 +75,12 @@ describe('registerComputer', () => {
       let body = ''
       req.on('data', (c) => (body += c))
       req.on('end', () => {
-        seen = { url: req.url, method: req.method, body: JSON.parse(body) }
+        seen = {
+          url: req.url,
+          method: req.method,
+          authorization: req.headers.authorization,
+          body: JSON.parse(body),
+        }
         res.setHeader('content-type', 'application/json')
         res.end('{"ok":true,"computerId":356799,"futureExtension":true}')
       })
@@ -91,6 +100,7 @@ describe('registerComputer', () => {
     expect(seen).toEqual({
       url: '/api/daemon/computer/register',
       method: 'POST',
+      authorization: 'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       body: {
         computerId: 356799,
         instanceId,

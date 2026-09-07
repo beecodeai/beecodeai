@@ -18,6 +18,20 @@ let base: string
 let target: OpenTestDatabase
 let deps: ServerDependencies
 let humanToken: string
+const attachmentComputerToken = Buffer.alloc(32, 0xa1).toString('base64url')
+
+function computerToken(byte: number): string {
+  return Buffer.alloc(32, byte).toString('base64url')
+}
+
+async function enrollComputer(computerId: number, byte: number): Promise<string> {
+  const token = computerToken(byte)
+  await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
+    token,
+    computerId,
+  ])
+  return token
+}
 
 function rawAttachmentRef(value: unknown): string {
   const ref = String(value)
@@ -49,7 +63,9 @@ beforeEach(async () => {
         'CREATE TABLE IF NOT EXISTS constraint_not_null(value TEXT NOT NULL); INSERT INTO constraint_not_null VALUES(NULL)',
       )
     } else {
-      const error = new Error('could not obtain lock') as Error & { code: string }
+      const error = new Error('could not obtain lock') as Error & {
+        code: string
+      }
       error.code = '55P03'
       throw error
     }
@@ -75,7 +91,10 @@ afterEach(async () => {
 async function rpc(method: string, params: unknown = {}) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
+    headers: {
+      'content-type': 'application/json',
+      ...humanHeaders(humanToken),
+    },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
@@ -87,9 +106,15 @@ function uploadAttachment(form: FormData) {
     body: form,
   })
 }
-function getAttachment(path: string) {
+async function getAttachment(path: string) {
+  await target.client.query(
+    `INSERT INTO "computers" ("id","name","computerToken","createdAt","updatedAt")
+     VALUES (2147483000,'Attachment reader',$1,1,1)
+     ON CONFLICT ("id") DO UPDATE SET "computerToken"=EXCLUDED."computerToken"`,
+    [attachmentComputerToken],
+  )
   return fetch(`${base}/api/attachment/${path}`, {
-    headers: { 'x-beecodeai-session-context': 'test-agent-context' },
+    headers: { authorization: `Computer ${attachmentComputerToken}` },
   })
 }
 
@@ -131,23 +156,47 @@ describe('central business HTTP API', () => {
     })
     const created = (await rpc('task/create', { repoId: 1, title: 'Pinned Task' })).body
 
-    const pinned = await rpc('task/setPinned', { id: created.id, pinned: true })
+    const pinned = await rpc('task/setPinned', {
+      id: created.id,
+      pinned: true,
+    })
     expect(pinned.response.status).toBe(200)
-    expect(pinned.body).toMatchObject({ isPinned: true, updatedAt: created.updatedAt })
+    expect(pinned.body).toMatchObject({
+      isPinned: true,
+      updatedAt: created.updatedAt,
+    })
 
-    const repeated = await rpc('task/setPinned', { id: created.id, pinned: true })
+    const repeated = await rpc('task/setPinned', {
+      id: created.id,
+      pinned: true,
+    })
     expect(repeated.response.status).toBe(200)
-    expect(repeated.body).toMatchObject({ isPinned: true, updatedAt: created.updatedAt })
+    expect(repeated.body).toMatchObject({
+      isPinned: true,
+      updatedAt: created.updatedAt,
+    })
 
-    const unpinned = await rpc('task/setPinned', { id: created.id, pinned: false })
-    expect(unpinned.body).toMatchObject({ isPinned: false, updatedAt: created.updatedAt })
+    const unpinned = await rpc('task/setPinned', {
+      id: created.id,
+      pinned: false,
+    })
+    expect(unpinned.body).toMatchObject({
+      isPinned: false,
+      updatedAt: created.updatedAt,
+    })
 
     await rpc('task/setPinned', { id: created.id, pinned: true })
     const closed = await rpc('task/close', { id: created.id })
     expect(closed.body).toMatchObject({ status: 'closed', isPinned: false })
 
-    const closedPinned = await rpc('task/setPinned', { id: created.id, pinned: true })
-    expect(closedPinned.body).toMatchObject({ status: 'closed', isPinned: true })
+    const closedPinned = await rpc('task/setPinned', {
+      id: created.id,
+      pinned: true,
+    })
+    expect(closedPinned.body).toMatchObject({
+      status: 'closed',
+      isPinned: true,
+    })
 
     const reopened = await rpc('task/reopen', { id: created.id })
     expect(reopened.body).toMatchObject({ status: 'open', isPinned: true })
@@ -175,17 +224,21 @@ describe('central business HTTP API', () => {
     expect(response.status).toBe(200)
     expect(body.computerId).toEqual(expect.any(Number))
     expect(body.daemonInstallConfig).toBeUndefined()
-    const installed = await rpc('computer/installConfig', { id: body.computerId })
+    const installed = await rpc('computer/installConfig', {
+      id: body.computerId,
+    })
     expect(installed.response.status).toBe(200)
     expect(installed.body).toEqual({
       computerId: body.computerId,
       serverUrl: 'http://server.tailnet.test:9630',
+      expiresAt: expect.any(Number),
       daemonInstallConfig: expect.stringMatching(/^beecodeai_[A-Za-z0-9_-]+$/),
     })
     const payload = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
     expect(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))).toEqual({
       serverUrl: installed.body.serverUrl,
       computerId: installed.body.computerId,
+      enrollmentCode: expect.stringMatching(/^[A-Za-z0-9_-]{12}$/),
     })
     expect((await rpc('computer/list')).body).toMatchObject({
       items: [
@@ -235,10 +288,19 @@ describe('central business HTTP API', () => {
       arch: 'arm64',
     })
     expect((await rpc('computer/list')).body.items).toContainEqual(
-      expect.objectContaining({ id: computerId, platform: 'macos', arch: 'arm64' }),
+      expect.objectContaining({
+        id: computerId,
+        platform: 'macos',
+        arch: 'arm64',
+      }),
     )
     expect(
-      (await rpc('computer/rename', { id: computerId, name: 'Renamed platform' })).body,
+      (
+        await rpc('computer/rename', {
+          id: computerId,
+          name: 'Renamed platform',
+        })
+      ).body,
     ).toMatchObject({
       platform: 'macos',
       arch: 'arm64',
@@ -448,7 +510,10 @@ describe('central business HTTP API', () => {
     })
     expect(created.response.status).toBe(200)
     expect(created.body.computerId).toBe(first)
-    const updated = await rpc('repo/update', { id: created.body.id, computerId: second })
+    const updated = await rpc('repo/update', {
+      id: created.body.id,
+      computerId: second,
+    })
     expect(updated.response.status).toBe(200)
     expect(updated.body.computerId).toBe(second)
   })
@@ -857,8 +922,18 @@ describe('central business HTTP API', () => {
       type: 'comment',
       agentChanges: [
         { action: 'assign_agent', agentId: 2 },
-        { action: 'assign_role', role: 'reviewer', fromAgentId: 1, toAgentId: 2 },
-        { action: 'pause_agent', agentId: 1, fromStatus: 'active', toStatus: 'paused' },
+        {
+          action: 'assign_role',
+          role: 'reviewer',
+          fromAgentId: 1,
+          toAgentId: 2,
+        },
+        {
+          action: 'pause_agent',
+          agentId: 1,
+          fromStatus: 'active',
+          toStatus: 'paused',
+        },
       ],
     })
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
@@ -966,8 +1041,18 @@ describe('central business HTTP API', () => {
       type: 'comment',
       authorType: 'human',
       agentChanges: [
-        { action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 },
-        { action: 'pause_agent', agentId: 1, fromStatus: 'active', toStatus: 'paused' },
+        {
+          action: 'assign_role',
+          role: 'executor',
+          fromAgentId: 1,
+          toAgentId: 2,
+        },
+        {
+          action: 'pause_agent',
+          agentId: 1,
+          fromStatus: 'active',
+          toStatus: 'paused',
+        },
       ],
     })
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
@@ -1055,7 +1140,14 @@ describe('central business HTTP API', () => {
       workflowAction: 'approve-proposal',
       oldStage: 'discussing',
       newStage: 'developing',
-      agentChanges: [{ action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 }],
+      agentChanges: [
+        {
+          action: 'assign_role',
+          role: 'executor',
+          fromAgentId: 1,
+          toAgentId: 2,
+        },
+      ],
     })
 
     const after = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
@@ -1066,7 +1158,14 @@ describe('central business HTTP API', () => {
       workflowAction: 'approve-proposal',
       oldStage: 'discussing',
       newStage: 'developing',
-      agentChanges: [{ action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 }],
+      agentChanges: [
+        {
+          action: 'assign_role',
+          role: 'executor',
+          fromAgentId: 1,
+          toAgentId: 2,
+        },
+      ],
     })
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       workflowStage: 'developing',
@@ -1078,6 +1177,7 @@ describe('central business HTTP API', () => {
 
   it('rejects comment agentChanges on closed Tasks, invalid handovers, and non-privileged Agents', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const token = await enrollComputer(computer, 0x21)
     await rpc('agent/create', {
       name: 'Fixture agent lead',
 
@@ -1113,15 +1213,13 @@ describe('central business HTTP API', () => {
       [task.id, 2],
     )
     if (!session) throw new Error('expected an active session for agent 2')
-    const sessionContext = Buffer.from(
-      JSON.stringify({ sessionId: session.id, agentId: 2, taskId: task.id }),
-    ).toString('base64url')
     const agentRpc = (params: Record<string, unknown>) =>
       fetch(`${base}/api/comment/create`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-beecodeai-session-context': sessionContext,
+          authorization: `Computer ${token}`,
+          'x-beecodeai-caller-session-id': String(session.id),
         },
         body: JSON.stringify(params),
       })
@@ -1282,6 +1380,7 @@ describe('center secrets, workflow, context, and attachments', () => {
 
   it('uses the authoritative Agent author for comments and mention-derived membership', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const token = await enrollComputer(computer, 0x22)
     await rpc('agent/create', {
       name: 'Fixture agent agent',
 
@@ -1313,20 +1412,12 @@ describe('center secrets, workflow, context, and attachments', () => {
       `SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2 AND "desiredState"='active'`,
       [task.id, 1],
     )) as { id: number }
-    const encoded = Buffer.from(
-      JSON.stringify({
-        serverUrl: base,
-        daemonUrl: 'http://127.0.0.1:9628',
-        sessionId: plannedSession.id,
-        agentId: 1,
-        taskId: task.id,
-      }),
-    ).toString('base64url')
     const response = await fetch(`${base}/api/comment/create`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-beecodeai-session-context': encoded,
+        authorization: `Computer ${token}`,
+        'x-beecodeai-caller-session-id': String(plannedSession.id),
       },
       body: JSON.stringify({
         taskId: task.id,
@@ -1349,15 +1440,8 @@ describe('center secrets, workflow, context, and attachments', () => {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-beecodeai-session-context': Buffer.from(
-          JSON.stringify({
-            serverUrl: 'https://user:pass@ignored.test/path?query=1#fragment',
-            daemonUrl: 'file:///ignored',
-            sessionId: plannedSession.id,
-            agentId: 1,
-            taskId: task.id + 999,
-          }),
-        ).toString('base64url'),
+        authorization: `Computer ${token}`,
+        'x-beecodeai-caller-session-id': String(plannedSession.id),
       },
       body: JSON.stringify({
         taskId: task.id,
@@ -1490,15 +1574,28 @@ describe('center secrets, workflow, context, and attachments', () => {
       gitUrl: 'git@example/repo.git',
     })
     const form = new FormData()
-    form.set('file', new File([new Uint8Array([1, 2, 3])], 'shared.png', { type: 'image/png' }))
+    form.set(
+      'file',
+      new File([new Uint8Array([1, 2, 3])], 'shared.png', {
+        type: 'image/png',
+      }),
+    )
     const uploaded = (await (await uploadAttachment(form)).json()) as {
       id: string
       attachmentRef: string
     }
     const description = `[shared](${uploaded.attachmentRef})`
-    const first = await rpc('task/create', { repoId: 1, title: 'First', description })
+    const first = await rpc('task/create', {
+      repoId: 1,
+      title: 'First',
+      description,
+    })
     expect(first.response.status).toBe(200)
-    const second = await rpc('task/create', { repoId: 1, title: 'Second', description })
+    const second = await rpc('task/create', {
+      repoId: 1,
+      title: 'Second',
+      description,
+    })
     expect(second.response.status).toBe(200)
     expect(
       await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [uploaded.id]),
@@ -1536,13 +1633,18 @@ describe('center secrets, workflow, context, and attachments', () => {
     const upload = async (filename: string) => {
       const form = new FormData()
       form.set('file', new File([new Uint8Array([1, 2, 3])], filename))
-      return (await (await uploadAttachment(form)).json()) as { id: string; attachmentRef: string }
+      return (await (await uploadAttachment(form)).json()) as {
+        id: string
+        attachmentRef: string
+      }
     }
 
     const deleted = await upload('deleted.bin')
     const deletedPath = join(root, 'attachments', rawAttachmentRef(deleted.attachmentRef))
     expect(existsSync(deletedPath)).toBe(true)
-    expect((await rpc('attachment/delete', { id: deleted.id })).body).toEqual({ deleted: true })
+    expect((await rpc('attachment/delete', { id: deleted.id })).body).toEqual({
+      deleted: true,
+    })
     expect(existsSync(deletedPath)).toBe(false)
     expect(
       await target.one('SELECT "id" FROM "attachments" WHERE "id"=$1', [deleted.id]),
@@ -1584,7 +1686,9 @@ describe('center secrets, workflow, context, and attachments', () => {
   it('reports a missing stored attachment file as an internal read failure', async () => {
     const form = new FormData()
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'missing.bin'))
-    const attachment = (await (await uploadAttachment(form)).json()) as { attachmentRef: string }
+    const attachment = (await (await uploadAttachment(form)).json()) as {
+      attachmentRef: string
+    }
     const path = rawAttachmentRef(attachment.attachmentRef)
     rmSync(join(root, 'attachments', path))
 
@@ -1617,7 +1721,9 @@ describe('center secrets, workflow, context, and attachments', () => {
   it('reports a stored attachment size mismatch before sending binary headers', async () => {
     const form = new FormData()
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'mismatch.bin'))
-    const attachment = (await (await uploadAttachment(form)).json()) as { attachmentRef: string }
+    const attachment = (await (await uploadAttachment(form)).json()) as {
+      attachmentRef: string
+    }
     const path = rawAttachmentRef(attachment.attachmentRef)
     writeFileSync(join(root, 'attachments', path), new Uint8Array([1, 2]))
 
@@ -1700,6 +1806,7 @@ describe('center secrets, workflow, context, and attachments', () => {
 
   it('enforces Workflow roles without changing active Session desired state', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const token = await enrollComputer(computer, 0x23)
     await rpc('agent/create', {
       name: 'Fixture agent reviewer',
 
@@ -1724,15 +1831,6 @@ describe('center secrets, workflow, context, and attachments', () => {
       `SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2 AND "desiredState"='active'`,
       [task.id, 1],
     )) as { id: number }
-    const context = Buffer.from(
-      JSON.stringify({
-        serverUrl: base,
-        daemonUrl: 'http://127.0.0.1:9628',
-        sessionId: plannedReviewerSession.id,
-        agentId: 1,
-        taskId: task.id,
-      }),
-    ).toString('base64url')
     const before = await target.one('SELECT "desiredState" FROM "sessions" WHERE "id"=$1', [
       plannedReviewerSession.id,
     ])
@@ -1740,7 +1838,8 @@ describe('center secrets, workflow, context, and attachments', () => {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-beecodeai-session-context': context,
+        authorization: `Computer ${token}`,
+        'x-beecodeai-caller-session-id': String(plannedReviewerSession.id),
       },
       body: JSON.stringify({
         taskId: task.id,
@@ -1750,7 +1849,9 @@ describe('center secrets, workflow, context, and attachments', () => {
       }),
     })
     expect(response.status).toBe(409)
-    expect(await response.json()).toMatchObject({ code: 'InvalidWorkflowTransition' })
+    expect(await response.json()).toMatchObject({
+      code: 'InvalidWorkflowTransition',
+    })
     expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('discussing')
 
     const approved = await rpc('comment/create', {
@@ -1768,7 +1869,8 @@ describe('center secrets, workflow, context, and attachments', () => {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-beecodeai-session-context': context,
+        authorization: `Computer ${token}`,
+        'x-beecodeai-caller-session-id': String(plannedReviewerSession.id),
       },
       body: JSON.stringify({
         taskId: task.id,
@@ -1788,7 +1890,8 @@ describe('center secrets, workflow, context, and attachments', () => {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-beecodeai-session-context': context,
+        authorization: `Computer ${token}`,
+        'x-beecodeai-caller-session-id': String(plannedReviewerSession.id),
       },
       body: JSON.stringify({
         taskId: task.id,
@@ -1928,7 +2031,10 @@ describe('error mapping and boundary guards', () => {
       })
     ).body
     const historicalTask = (
-      await rpc('task/create', { repoId: repo.id, title: 'Historical computer Task' })
+      await rpc('task/create', {
+        repoId: repo.id,
+        title: 'Historical computer Task',
+      })
     ).body
     await rpc('task/updateAgents', {
       id: historicalTask.id,
@@ -1945,7 +2051,10 @@ describe('error mapping and boundary guards', () => {
     )
 
     const currentTask = (
-      await rpc('task/create', { repoId: repo.id, title: 'Current computer Task' })
+      await rpc('task/create', {
+        repoId: repo.id,
+        title: 'Current computer Task',
+      })
     ).body
     await rpc('task/updateAgents', {
       id: currentTask.id,
@@ -2010,7 +2119,12 @@ describe('error mapping and boundary guards', () => {
         gitUrl: 'git@example/reopen-deleted-computer.git',
       })
     ).body
-    const task = (await rpc('task/create', { repoId: repo.id, title: 'Reopen computer Task' })).body
+    const task = (
+      await rpc('task/create', {
+        repoId: repo.id,
+        title: 'Reopen computer Task',
+      })
+    ).body
     await rpc('task/updateAgents', {
       id: task.id,
       changes: [{ action: 'assign_agent', agentId: agent.id }],
@@ -2093,8 +2207,17 @@ describe('CRUD completeness and Task copy protection', () => {
       modelId: 'model-a',
     })
     expect(
-      (await rpc('agent/update', { id: agent.body.id, description: 'still editable' })).body,
-    ).toMatchObject({ description: 'still editable', providerId: 1, modelId: 'model-a' })
+      (
+        await rpc('agent/update', {
+          id: agent.body.id,
+          description: 'still editable',
+        })
+      ).body,
+    ).toMatchObject({
+      description: 'still editable',
+      providerId: 1,
+      modelId: 'model-a',
+    })
     expect((await rpc('agent/update', { id: agent.body.id, modelId: 'model-a' })).body.code).toBe(
       'ObjectNotFound',
     )
@@ -2134,7 +2257,9 @@ describe('CRUD completeness and Task copy protection', () => {
     await target.client.query('UPDATE "tasks" SET "credentialIds"=\'[1]\'::jsonb WHERE "id"=$1', [
       taskUsingCredential.id,
     ])
-    expect((await rpc('credential/delete', { id: 1 })).body).toEqual({ deleted: true })
+    expect((await rpc('credential/delete', { id: 1 })).body).toEqual({
+      deleted: true,
+    })
     expect((await rpc('credential/list')).body).toEqual({ items: [] })
     expect((await rpc('credential/get', { id: 1 })).body.code).toBe('ObjectNotFound')
     expect((await rpc('credential/update', { id: 1, description: 'nope' })).body.code).toBe(
@@ -2155,7 +2280,12 @@ describe('CRUD completeness and Task copy protection', () => {
       await target.one(
         'SELECT "name","content","contentEncoding","sizeBytes"::int AS "sizeBytes" FROM "credentialFiles" WHERE "credentialId"=1',
       ),
-    ).toEqual({ name: 'token.txt', content: '', contentEncoding: 'utf8', sizeBytes: 0 })
+    ).toEqual({
+      name: 'token.txt',
+      content: '',
+      contentEncoding: 'utf8',
+      sizeBytes: 0,
+    })
     expect(await target.one('SELECT "credentialIds" FROM "repos" WHERE "id"=1')).toEqual({
       credentialIds: [1],
     })
@@ -2286,10 +2416,11 @@ describe('CRUD completeness and Task copy protection', () => {
       if (!address || typeof address === 'string') throw new Error('missing daemon address')
       const endpoint = `http://127.0.0.1:${address.port}`
       const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-      await target.client.query('UPDATE "computers" SET "daemonEndpoint"=$1 WHERE "id"=$2', [
-        endpoint,
-        computer,
-      ])
+      const token = computerToken(0x31)
+      await target.client.query(
+        'UPDATE "computers" SET "daemonEndpoint"=$1,"computerToken"=$2 WHERE "id"=$3',
+        [endpoint, token, computer],
+      )
       await rpc('agent/create', {
         name: 'Fixture agent a',
 
@@ -2347,7 +2478,12 @@ describe('CRUD completeness and Task copy protection', () => {
           desiredReason: 'abandon',
           desiredEndedAt: expect.any(String),
         },
-        { id: 3, desiredState: 'ended', desiredReason: 'abandon', desiredEndedAt: '1' },
+        {
+          id: 3,
+          desiredState: 'ended',
+          desiredReason: 'abandon',
+          desiredEndedAt: '1',
+        },
       ])
     } finally {
       await new Promise<void>((resolve) => daemon.close(() => resolve()))
@@ -2375,10 +2511,10 @@ describe('CRUD completeness and Task copy protection', () => {
       const address = daemon.address()
       if (!address || typeof address === 'string') throw new Error('missing daemon address')
       const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-      await target.client.query('UPDATE "computers" SET "daemonEndpoint"=$1 WHERE "id"=$2', [
-        `http://127.0.0.1:${address.port}`,
-        computer,
-      ])
+      await target.client.query(
+        'UPDATE "computers" SET "daemonEndpoint"=$1,"computerToken"=$2 WHERE "id"=$3',
+        [`http://127.0.0.1:${address.port}`, computerToken(0x32), computer],
+      )
       await rpc('agent/create', {
         name: 'Fixture agent a',
 
@@ -2567,9 +2703,15 @@ it('validates recurring configuration and derives the durable next occurrence on
     `UPDATE "tasks" SET "recurrenceRule"='FREQ=DAILY',"dtstart"=1,"recurringAgentIds"='[]'::jsonb WHERE "id"=$1`,
     [manual.body.id],
   )
-  const titleOnly = await rpc('task/update', { id: manual.body.id, title: 'still editable' })
+  const titleOnly = await rpc('task/update', {
+    id: manual.body.id,
+    title: 'still editable',
+  })
   expect(titleOnly.response.status).toBe(200)
-  const ordinary = await rpc('task/update', { id: manual.body.id, isRecurring: false })
+  const ordinary = await rpc('task/update', {
+    id: manual.body.id,
+    isRecurring: false,
+  })
   expect(ordinary.body).toMatchObject({
     isRecurring: false,
     recurrenceRule: null,

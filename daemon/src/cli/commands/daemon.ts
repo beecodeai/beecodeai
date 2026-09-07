@@ -190,7 +190,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       const config = parseDaemonInstallConfig(options.config)
       const self = resolveSelfInvocation()
       let service: { install(): Promise<unknown> }
-      let writeConfig: (config: { computerId: number; serverUrl: string }) => Promise<void>
+      let writeConfig: (config: {
+        computerId: number
+        serverUrl: string
+        computerToken: string
+      }) => Promise<void>
       if (runtime.platform === 'linux') {
         assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
         const target = resolveLinuxInstallTarget(
@@ -222,6 +226,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       }
       let result: unknown
       await installDaemon(config, {
+        fetch: runtime.fetch,
         writeConfig,
         installService: async () => {
           result = await service.install()

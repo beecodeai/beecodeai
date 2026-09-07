@@ -18,6 +18,7 @@ let server: Server
 let base: string
 let humanToken: string
 let computerId: number
+const computerToken = Buffer.alloc(32, 0x81).toString('base64url')
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'memory-pools-'))
@@ -36,6 +37,10 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${address.port}`
   computerId = (await rpc('computer/create', { name: 'Memory pool computer' })).body
     .computerId as number
+  await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
+    computerToken,
+    computerId,
+  ])
 })
 
 afterEach(async () => {
@@ -624,11 +629,19 @@ describe('Memory Pool lifecycle', () => {
        VALUES (1, $1, $2, $3, 'active', 1, 1)`,
       [taskId, agent.id, computerId],
     )
-    const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
-    expect(context.response.status).toBe(200)
-    expect(context.body.agent).toMatchObject({ id: agent.id, memoryPoolId: null })
-    expect(context.body.agentMemory).toBe('')
-    expect(context.body.memories).toEqual([])
+    const contextResponse = await fetch(`${base}/api/daemon/executionContext/get`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Computer ${computerToken}`,
+      },
+      body: JSON.stringify({ sessionId: 1 }),
+    })
+    const context = (await contextResponse.json()) as Record<string, any>
+    expect(contextResponse.status).toBe(200)
+    expect(context.agent).toMatchObject({ id: agent.id, memoryPoolId: null })
+    expect(context.agentMemory).toBe('')
+    expect(context.memories).toEqual([])
   })
 
   it('skips stale sources in merge, returns only actually merged sources and allows empty source list', async () => {

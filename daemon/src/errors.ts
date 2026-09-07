@@ -92,6 +92,12 @@ export const ErrorCode = {
 
   // 权限
   PermissionDenied: 'PermissionDenied',
+  CredentialMissing: 'CredentialMissing',
+  CredentialMalformed: 'CredentialMalformed',
+  CredentialAudienceMismatch: 'CredentialAudienceMismatch',
+  ComputerTokenInvalid: 'ComputerTokenInvalid',
+  ComputerIdentityMismatch: 'ComputerIdentityMismatch',
+  DaemonInstanceMismatch: 'DaemonInstanceMismatch',
 } as const
 
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
@@ -167,6 +173,12 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   PayloadTooLarge: 413,
   CallbackTimeout: 504,
   PermissionDenied: 403,
+  CredentialMissing: 401,
+  CredentialMalformed: 400,
+  CredentialAudienceMismatch: 403,
+  ComputerTokenInvalid: 401,
+  ComputerIdentityMismatch: 409,
+  DaemonInstanceMismatch: 409,
   SessionUpdateFailed: 500,
   RuntimeInterruptFailed: 500,
   DaemonInstanceSuperseded: 409,

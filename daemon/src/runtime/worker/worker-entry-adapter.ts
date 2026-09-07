@@ -43,6 +43,7 @@ export async function loadWorkerSession(
       sessionId: config.sessionId,
       agentId: config.agentId,
       taskId: config.taskId,
+      computerToken: config.computerToken,
     }),
   })
   installSessionEnvironment(process.env, runtimeEnv)

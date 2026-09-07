@@ -13,6 +13,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 const servers: Server[] = []
 const databases: OpenTestDatabase[] = []
 const coordinators: SessionCoordinator[] = []
+const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   for (const coordinator of coordinators.splice(0).reverse()) await coordinator.stop()
   await Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))))
@@ -44,6 +45,7 @@ describe('typed daemon client', () => {
           })) as typeof fetch,
       }).transient(
         'http://daemon.test',
+        computerToken,
         'runtime/runtimeInfo',
         {},
         z.object({ items: z.array(z.unknown()) }).strict(),
@@ -81,6 +83,7 @@ describe('typed daemon client', () => {
     })
     const result = await new DaemonClient({ timeoutMs: 100 }).ensure(
       endpoint,
+      computerToken,
       {
         sessionId: 1,
         taskId: 1,
@@ -119,9 +122,9 @@ describe('typed daemon client', () => {
     })
     const client = new DaemonClient({ timeoutMs: 100 })
     await expect(
-      client.ensure(endpoint, { sessionId: 1, taskId: 1, agentId: 1 }, 'rid'),
+      client.ensure(endpoint, computerToken, { sessionId: 1, taskId: 1, agentId: 1 }, 'rid'),
     ).resolves.toEqual({ status: 'already_exists', lastStatus: 'turn_error' })
-    await expect(client.status(endpoint, [1], 'rid')).resolves.toMatchObject({
+    await expect(client.status(endpoint, computerToken, [1], 'rid')).resolves.toMatchObject({
       sessions: [{ sessionId: 1, lastStatus: 'turn_error' }],
     })
   })
@@ -136,6 +139,7 @@ describe('typed daemon client', () => {
     await expect(
       new DaemonClient({ timeoutMs: 10 }).transient(
         delayed,
+        computerToken,
         'pullRequest/merge',
         {},
         z.object({ ok: z.literal(true) }).strict(),
@@ -189,7 +193,13 @@ describe('typed daemon client', () => {
       }) as typeof fetch,
     })
 
-    const response = await client.stream('http://daemon.test', 'workfile/read', {}, 'rid')
+    const response = await client.stream(
+      'http://daemon.test',
+      computerToken,
+      'workfile/read',
+      {},
+      'rid',
+    )
     await new Promise((resolve) => setTimeout(resolve, 20))
 
     expect(fetchSignal?.aborted).toBe(false)
@@ -209,7 +219,14 @@ describe('typed daemon client', () => {
       }) as typeof fetch,
     })
 
-    await client.stream('http://daemon.test', 'workfile/read', {}, 'rid', caller.signal)
+    await client.stream(
+      'http://daemon.test',
+      computerToken,
+      'workfile/read',
+      {},
+      'rid',
+      caller.signal,
+    )
     caller.abort('client disconnected')
 
     expect(fetchSignal?.aborted).toBe(true)
@@ -226,7 +243,7 @@ async function coordinatorFixture(): Promise<CoordinatorFixture> {
   const target = await openTestDatabase('session_coordinator')
   databases.push(target)
   await target.client.query(`
-    INSERT INTO "computers" ("id","name","daemonEndpoint","deletedAt","createdAt","updatedAt") VALUES (1,'C','http://daemon.test',NULL,1,1);
+    INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,'C','http://daemon.test','${computerToken}',NULL,1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1);
     INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","createdAt","updatedAt") VALUES (1,1,'T','','open','[1]'::jsonb,1,1);

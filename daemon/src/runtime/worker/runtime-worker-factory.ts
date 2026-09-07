@@ -34,6 +34,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   registry: SessionRegistry
   scope: RuntimeResourceScope
   serverUrl: string
+  computerToken: string
   sessionId: number
   taskId: number
   agentId: number
@@ -86,6 +87,7 @@ export async function createRuntimeWorkerSession(
   const self = resolveSelfInvocation()
   const controlContext = {
     serverUrl: options.serverUrl,
+    computerToken: options.computerToken,
     daemonUrl: daemonCallbackBaseUrl,
     cliBinDir: dirname(self.executable),
     wrappersDir: taskSessionWrappersDir(options.taskId, options.sessionId),

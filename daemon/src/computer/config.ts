@@ -9,6 +9,7 @@ export const ComputerConfigSchema = z
   .object({
     computerId: z.number().int().positive().safe(),
     serverUrl: z.string(),
+    computerToken: z.string(),
   })
   .strict()
   .transform((value, ctx) => {

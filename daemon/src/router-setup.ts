@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { getEnv } from './env-config'
 import { type AcceptanceOperations, createAcceptanceHandlers } from './handlers/acceptance'
 import {
@@ -38,6 +39,7 @@ export interface RouterSetupOptions {
   heavyOperations?: HeavyOperations
   pullRequestOperations?: PullRequestExecutionOperations
   workfileOperations?: WorkfileOperations
+  getComputerIdentity?: () => { computerId: number; instanceId: string }
 }
 
 const unavailable =
@@ -46,8 +48,33 @@ const unavailable =
     throw new RpcError('SessionUnavailable', `${name} is unavailable`)
   }
 
+const computerVerifySchema = z
+  .object({
+    computerId: z.number().int().positive().safe(),
+    instanceId: z.string().min(1).max(200),
+  })
+  .strict()
+
 export function createRouter(options: RouterSetupOptions = {}): Router {
   const router = new Router()
+  router.register(Methods.computer.verify, async (_ctx, raw) => {
+    const identity = options.getComputerIdentity?.()
+    if (!identity) throw new RpcError('SessionUnavailable', 'Computer identity is unavailable')
+    const parsed = computerVerifySchema.safeParse(raw)
+    if (!parsed.success) throw new RpcError('InvalidParams', 'Invalid Computer verify request')
+    const { computerId, instanceId } = parsed.data
+    if (computerId !== identity.computerId)
+      throw new RpcError('ComputerIdentityMismatch', 'Computer identity does not match', {
+        expectedComputerId: identity.computerId,
+        actualComputerId: computerId,
+      })
+    if (instanceId !== identity.instanceId)
+      throw new RpcError('DaemonInstanceMismatch', 'Daemon instance does not match', {
+        expectedInstanceId: identity.instanceId,
+        actualInstanceId: instanceId,
+      })
+    return { success: true }
+  })
   if (getEnv() === 'acceptance' && options.acceptanceOperations) {
     const acceptance = createAcceptanceHandlers(options.acceptanceOperations)
     router.register(Methods.acceptance.terminateWorker, acceptance.terminateWorker)

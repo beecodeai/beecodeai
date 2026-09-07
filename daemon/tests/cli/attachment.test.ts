@@ -25,7 +25,11 @@ describe('attachment CLI', () => {
 
     expect(result.exitCode).toBe(0)
     expect(request?.url).toBe('https://server.example.test/control/api/attachment/upload')
-    expect(new Headers(request?.init?.headers).get('x-beecodeai-session-context')).toBe(testContext)
+    expect(new Headers(request?.init?.headers).get('authorization')).toBe(
+      'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    )
+    expect(new Headers(request?.init?.headers).get('x-beecodeai-caller-session-id')).toBe('305925')
+    expect(new Headers(request?.init?.headers).get('x-beecodeai-session-context')).toBeNull()
     expect(request).toBeDefined()
     const form = request!.init?.body as unknown as FormData
     expect(form.get('taskId')).toBe('1019')

@@ -21,6 +21,7 @@ let daemonBase: string
 let humanToken: string
 const calls: Array<{ path: string; body: unknown; requestId?: string }> = []
 const INSTANCE_ID = '11111111-1111-4111-8111-111111111111'
+const COMPUTER_TOKEN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 let daemonHandler: (
   path: string,
   body: unknown,
@@ -186,8 +187,8 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'transient-proxy')
   await target.client.query(
-    `INSERT INTO "computers" ("id","name","daemonEndpoint","instanceId","createdAt","updatedAt") VALUES (1,'C1',$1,$2,1,1),(2,'C2',NULL,NULL,1,1)`,
-    [daemonBase, INSTANCE_ID],
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","instanceId","computerToken","createdAt","updatedAt") VALUES (1,'C1',$1,$2,$3,1,1),(2,'C2',NULL,NULL,NULL,1,1)`,
+    [daemonBase, INSTANCE_ID, COMPUTER_TOKEN],
   )
   await target.client.query(
     `INSERT INTO "modelProviders" ("id","name","apiKey","anthropicUrl","models","createdAt","updatedAt") VALUES (1,'Provider 1','key','https://provider.test','[]'::jsonb,1,1)`,

@@ -4,6 +4,7 @@ export interface SessionContext {
   sessionId: number
   agentId: number
   taskId: number
+  computerToken: string
 }
 
 export const SESSION_CONTEXT_ENV = 'BEECODEAI_SESSION_CONTEXT'
@@ -61,7 +62,14 @@ export function parseSessionContext(encoded: string): SessionContext {
   }
 
   const record = value as Record<string, unknown>
-  const allowed = new Set(['serverUrl', 'daemonUrl', 'sessionId', 'agentId', 'taskId'])
+  const allowed = new Set([
+    'serverUrl',
+    'daemonUrl',
+    'sessionId',
+    'agentId',
+    'taskId',
+    'computerToken',
+  ])
   const unknown = Object.keys(record).filter((key) => !allowed.has(key))
   if (unknown.length > 0) {
     throw new Error(`BEECODEAI_SESSION_CONTEXT 包含未知字段: ${unknown.join(', ')}`)
@@ -73,5 +81,11 @@ export function parseSessionContext(encoded: string): SessionContext {
     sessionId: requirePositiveId('sessionId', record.sessionId),
     agentId: requirePositiveId('agentId', record.agentId),
     taskId: requirePositiveTaskId(record.taskId),
+    computerToken:
+      typeof record.computerToken === 'string' && /^[A-Za-z0-9_-]{43}$/.test(record.computerToken)
+        ? record.computerToken
+        : (() => {
+            throw new Error('BEECODEAI_SESSION_CONTEXT.computerToken 必须是 43 字符 base64url')
+          })(),
   }
 }

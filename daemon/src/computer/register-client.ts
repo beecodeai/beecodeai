@@ -66,6 +66,7 @@ async function sendRegisterRequest(
         localAddress,
         signal,
         headers: {
+          authorization: `Computer ${config.computerToken}`,
           'content-type': 'application/json',
           'x-request-id': crypto.randomUUID(),
         },

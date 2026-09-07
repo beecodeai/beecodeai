@@ -47,6 +47,7 @@ function throwServerRejection(error: { code: string }, status: number): never {
 export interface SessionServerClientOptions {
   serverUrl: string
   computerId: number
+  computerToken: string
   timeoutMs?: number
   fetch?: typeof fetch
 }
@@ -54,12 +55,14 @@ export interface SessionServerClientOptions {
 export class SessionServerClient {
   private readonly serverUrl: string
   private readonly computerId: number
+  private readonly computerToken: string
   private readonly timeoutMs: number
   private readonly request: typeof fetch
 
   constructor(options: SessionServerClientOptions) {
     this.serverUrl = options.serverUrl.replace(/\/$/, '')
     this.computerId = options.computerId
+    this.computerToken = options.computerToken
     this.timeoutMs = options.timeoutMs ?? 10_000
     this.request = options.fetch ?? fetch
   }
@@ -149,7 +152,10 @@ export class SessionServerClient {
         method: 'GET',
         redirect: 'manual',
         signal,
-        headers: { 'x-request-id': crypto.randomUUID() },
+        headers: {
+          authorization: `Computer ${this.computerToken}`,
+          'x-request-id': crypto.randomUUID(),
+        },
       })
     } catch {
       throw new Error('Server request failed')
@@ -283,7 +289,11 @@ export class SessionServerClient {
         method: 'POST',
         redirect: 'manual',
         signal: AbortSignal.timeout(this.timeoutMs),
-        headers: { 'content-type': 'application/json', 'x-request-id': crypto.randomUUID() },
+        headers: {
+          authorization: `Computer ${this.computerToken}`,
+          'content-type': 'application/json',
+          'x-request-id': crypto.randomUUID(),
+        },
         body: JSON.stringify(body),
       })
     } catch {

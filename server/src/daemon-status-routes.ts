@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { IdSchema, parse, type Register } from './business-shared.js'
+import { assertComputerIdentity, assertSessionComputer } from './computer-principal.js'
 import {
   DaemonHeartbeatRegistrationSchema,
   ensureHeartbeatRegistration,
@@ -29,6 +30,8 @@ const heartbeat: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
+  assertComputerIdentity(ctx, p.computerId)
+  for (const session of p.sessions) await assertSessionComputer(ctx, session.sessionId)
   await ensureHeartbeatRegistration(ctx, p)
   await ctx.deps.statusProjector.applyReport(p)
   return { status: 'acknowledged', reportSeq: p.reportSeq }

@@ -18,6 +18,8 @@ let root: string,
 let target: OpenTestDatabase
 let failB = true
 const calls: string[] = []
+const tokenA = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const tokenB = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'
 async function waitFor(predicate: () => boolean, timeoutMs = 1_000) {
   const deadline = Date.now() + timeoutMs
   while (!predicate()) {
@@ -60,8 +62,8 @@ beforeEach(async () => {
   target = await openTestDatabase('cleaner')
   db = target.database
   await target.client.query(
-    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'A',$1,1,1),(2,'B',$2,1,1)`,
-    [endpointA, endpointB],
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,'A',$1,$3,1,1),(2,'B',$2,$4,1,1)`,
+    [endpointA, endpointB, tokenA, tokenB],
   )
   await target.client.query(
     `INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1),(2,'Agent 2',2,2,'claude',1,1)`,

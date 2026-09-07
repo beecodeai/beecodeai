@@ -33,16 +33,19 @@ import {
   usageResponse,
 } from './transient-schemas.js'
 
-type Target = { endpoint: string; computerId: number; instanceId?: string }
+type Target = { endpoint: string; computerId: number; computerToken: string; instanceId?: string }
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
   if (!row.daemonEndpoint)
     throw new RpcError('ComputerOffline', 'Computer is offline', {
       computerId: computerId,
     })
+  if (typeof row.computerToken !== 'string')
+    throw new RpcError('ComputerOffline', 'Computer is not enrolled', { computerId })
   return {
     endpoint: String(row.daemonEndpoint),
     computerId,
+    computerToken: row.computerToken,
     ...(row.instanceId ? { instanceId: String(row.instanceId) } : {}),
   }
 }
@@ -51,6 +54,7 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
     .select({
       computerId: sessions.computerId,
       daemonEndpoint: computers.daemonEndpoint,
+      computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
     })
     .from(sessions)
@@ -65,7 +69,15 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
     throw new RpcError('ComputerOffline', 'Computer is offline', {
       computerId: row.computerId,
     })
-  return { endpoint: row.daemonEndpoint, computerId: row.computerId }
+  if (!row.computerToken)
+    throw new RpcError('ComputerOffline', 'Computer is not enrolled', {
+      computerId: row.computerId,
+    })
+  return {
+    endpoint: row.daemonEndpoint,
+    computerId: row.computerId,
+    computerToken: row.computerToken,
+  }
 }
 
 async function call<T>(
@@ -79,6 +91,7 @@ async function call<T>(
   try {
     return await ctx.deps.daemonClient.transient(
       target.endpoint,
+      target.computerToken,
       action,
       body,
       schema,
@@ -198,6 +211,32 @@ const sessionStatus: RpcHandler = async (ctx, raw) => {
   if (result.sessions.length !== 1 || result.sessions[0]?.sessionId !== p.sessionId)
     throw new RpcError('InvalidDaemonResponse', 'Daemon returned an invalid Session status')
   return result.sessions[0]
+}
+const sessionMessages: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z
+      .object({
+        sessionId: IdSchema,
+        afterSeq: z.number().int().nonnegative().optional(),
+        beforeSeq: z.number().int().positive().optional(),
+        limit: z.number().int().positive().max(1_000).default(50),
+      })
+      .strict(),
+    raw,
+  )
+  return call(
+    ctx,
+    await sessionTarget(ctx, p.sessionId),
+    'session/messages',
+    p,
+    z
+      .object({
+        events: z.array(z.unknown()),
+        nextCursor: z.number().int().nonnegative(),
+        hasMore: z.boolean(),
+      })
+      .strict(),
+  )
 }
 
 function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
@@ -377,6 +416,7 @@ export function registerTransientRoutes(register: Register) {
     'computer/runtimeInfo': computerRuntimeInfo,
     'computer/runtimeInstall': computerRuntimeInstall,
     'session/status': sessionStatus,
+    'session/messages': sessionMessages,
     'session/interrupt': sessionRoute('session/interrupt', interruptResponse),
     'session/gitStatus': sessionRoute('session/gitStatus', gitStatusResponse),
     'session/contextUsage': sessionRoute('session/contextUsage', contextUsageResponse),

@@ -41,6 +41,7 @@ beforeAll(async () => {
       coordinator: { enqueueComputer() {}, enqueueSession() {} },
     } as HandlerCtx['deps'],
     requestId: 'resource-postgres-test',
+    humanPrincipal: { audience: 'human', userId: 1, authSessionId: 1 },
   }
 })
 
@@ -51,7 +52,9 @@ afterAll(async () => {
 
 describe('resource routes on PostgreSQL', () => {
   it('stores structured fields natively while keeping Repo cache as JSON text', async () => {
-    const computer = await rpc('computer/create', { name: 'Resource computer' })
+    const computer = await rpc('computer/create', {
+      name: 'Resource computer',
+    })
     const computerId = computer.computerId as number
     const provider = await rpc('modelProvider/create', {
       name: 'Resource provider',
@@ -100,7 +103,11 @@ describe('resource routes on PostgreSQL', () => {
       modelApi: 'anthropic.messages',
       runtimeType: 'claude',
     })
-    expect(agent).toMatchObject({ computerId, providerId: provider.id, runtimeType: 'claude' })
+    expect(agent).toMatchObject({
+      computerId,
+      providerId: provider.id,
+      runtimeType: 'claude',
+    })
   })
 })
 
@@ -137,19 +144,23 @@ it('resolves request authors and creates the singleton system-test repo with Dri
       updatedAt: Date.now(),
     })
     .returning()
-  const sessionContext = Buffer.from(
-    JSON.stringify({ sessionId: session!.id, agentId: agent.id, taskId: task!.id }),
-  ).toString('base64url')
-  await expect(resolveRequestAuthor({ ...ctx, sessionContext: undefined })).resolves.toEqual({
+  await expect(resolveRequestAuthor({ ...ctx, agentPrincipal: undefined })).resolves.toEqual({
     type: 'human',
-    id: null,
+    id: 1,
     taskId: null,
   })
-  await expect(resolveRequestAuthor({ ...ctx, sessionContext })).resolves.toEqual({
-    type: 'agent',
-    id: agent.id,
-    taskId: task!.id,
-  })
+  await expect(
+    resolveRequestAuthor({
+      ...ctx,
+      agentPrincipal: {
+        audience: 'computer',
+        computerId: computer.computerId as number,
+        sessionId: session!.id,
+        agentId: agent.id as number,
+        taskId: task!.id,
+      },
+    }),
+  ).resolves.toEqual({ type: 'agent', id: agent.id, taskId: task!.id })
 })
 
 it('persists and projects Agent Memory through PostgreSQL transactions', async () => {

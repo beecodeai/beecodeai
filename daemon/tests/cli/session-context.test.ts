@@ -12,6 +12,7 @@ const context: SessionContext = {
   sessionId: 627611,
   agentId: 529838,
   taskId: 1019,
+  computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 }
 
 describe('session context codec', () => {

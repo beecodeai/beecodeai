@@ -7,6 +7,8 @@ export const ComputerSchema = z.object({
   name: z.string(),
   reachability: z.enum(['unknown', 'online', 'offline']),
   lastSeenAt: z.number().nullable(),
+  ownerUserId: z.number().int().positive().safe().nullable(),
+  ownerDisplayName: z.string().nullable(),
   deletedAt: z.number().nullable(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -22,6 +24,7 @@ export const InstallConfigResultSchema = z.object({
   computerId: z.number().int().positive().safe(),
   serverUrl: z.string().min(1),
   daemonInstallConfig: z.string().regex(/^beecodeai_[A-Za-z0-9_-]+$/),
+  expiresAt: z.number(),
 })
 export type InstallConfigResult = z.infer<typeof InstallConfigResultSchema>
 

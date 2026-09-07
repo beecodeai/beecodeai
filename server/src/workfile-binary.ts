@@ -26,6 +26,7 @@ export async function readWorkfileBinary(
     .select({
       workfile: workfiles,
       endpoint: computers.daemonEndpoint,
+      computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
     })
     .from(workfiles)
@@ -37,13 +38,14 @@ export async function readWorkfileBinary(
     row.workfile.extension !== location.extension
   )
     throw new RpcError('WorkfileReferenceMismatch', 'Workfile reference does not match metadata')
-  if (row.deletedAt !== null || !row.endpoint)
+  if (row.deletedAt !== null || !row.endpoint || !row.computerToken)
     throw new RpcError('ComputerOffline', 'Workfile Computer is offline')
 
   let response: Response
   try {
     response = await ctx.deps.daemonClient.stream(
       row.endpoint,
+      row.computerToken,
       'workfile/read',
       { canonicalPath: row.workfile.canonicalPath },
       ctx.requestId,

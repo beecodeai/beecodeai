@@ -23,6 +23,7 @@ function context(serverUrl: string, daemonUrl: string): string {
     sessionId: 330000,
     agentId: 508284,
     taskId: 513,
+    computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
   })
 }
 
@@ -110,7 +111,11 @@ describe('CLI endpoint routing', () => {
         path: request.path,
         body: JSON.parse(request.body.toString()),
       }).toEqual(expected)
-      expect(request.headers['x-beecodeai-session-context']).toBe(context(server, daemon))
+      expect(request.headers.authorization).toBe(
+        'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      )
+      expect(request.headers['x-beecodeai-caller-session-id']).toBe('330000')
+      expect(request.headers['x-beecodeai-session-context']).toBeUndefined()
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify({ title: 'strict fake' }))
     })
@@ -131,6 +136,11 @@ describe('CLI endpoint routing', () => {
     const daemon = await startEndpoint((request, response) => {
       expect(request.path).toBe('/api/daemon/session/interrupt')
       expect(JSON.parse(request.body.toString())).toEqual({ sessionId: 627611 })
+      expect(request.headers.authorization).toBe(
+        'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      )
+      expect(request.headers['x-beecodeai-caller-session-id']).toBeUndefined()
+      expect(request.headers['x-beecodeai-session-context']).toBeUndefined()
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end('{}')
     })
@@ -149,6 +159,11 @@ describe('CLI endpoint routing', () => {
       expect(request.path).toBe('/api/attachment/upload')
       expect(String(request.body)).toContain('hello strict upload')
       expect(String(request.body)).toContain('name="taskId"\r\n\r\n513')
+      expect(request.headers.authorization).toBe(
+        'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      )
+      expect(request.headers['x-beecodeai-caller-session-id']).toBe('330000')
+      expect(request.headers['x-beecodeai-session-context']).toBeUndefined()
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify({ id: 'attachment-smoke' }))
     })

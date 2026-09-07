@@ -20,8 +20,8 @@ async function setupTestDatabase(prefix: string) {
   })
   await target.client.query(`
     INSERT INTO "computers"
-      ("id", "name", "daemonEndpoint", "createdAt", "updatedAt")
-    VALUES (1, 'C', 'http://daemon', 1, 1);
+      ("id", "name", "daemonEndpoint", "computerToken", "createdAt", "updatedAt")
+    VALUES (1, 'C', 'http://daemon', '${Buffer.alloc(32, 0x71).toString('base64url')}', 1, 1);
     INSERT INTO "agents"
       ("id", "computerId", "memoryPoolId", "name", "description", "providerId", "runtimeType",
        "builtinModel", "order", "createdAt", "updatedAt")
@@ -105,7 +105,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
   const { target, database } = await setupTestDatabase('agent_self_test')
   let advertisedEventId: number | null = null
   const daemonClient = {
-    ensure: vi.fn(async (_endpoint: string, { taskId }: { taskId: number }) => {
+    ensure: vi.fn(async (_endpoint: string, _token: string, { taskId }: { taskId: number }) => {
       advertisedEventId =
         (
           await target.one<{ lastEventId: number | null }>(
@@ -116,10 +116,10 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
       return { status: 'accepted', lastStatus: 'preparing' }
     }),
     eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
-    status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
+    status: vi.fn(async (_endpoint: string, _token: string, sessionIds: number[]) => ({
       sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
     })),
-    stop: vi.fn(async (_endpoint: string, request: { sessionId: number }) => {
+    stop: vi.fn(async (_endpoint: string, _token: string, request: { sessionId: number }) => {
       await target.client.query(`UPDATE "sessions" SET "lastStatus"='ended' WHERE "id"=$1`, [
         request.sessionId,
       ])
@@ -219,7 +219,7 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
       status: 'accepted',
       lastStatus: 'preparing',
     })),
-    stop = vi.fn(async (_endpoint: string, request: { sessionId: number }) => {
+    stop = vi.fn(async (_endpoint: string, _token: string, request: { sessionId: number }) => {
       await target.client.query(`UPDATE "sessions" SET "lastStatus"='ended' WHERE "id"=$1`, [
         request.sessionId,
       ])
@@ -229,7 +229,7 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
     daemonClient = {
       ensure,
       eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
-      status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
+      status: vi.fn(async (_endpoint: string, _token: string, sessionIds: number[]) => ({
         sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
       })),
       stop,
@@ -284,10 +284,10 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
   expect(new Set(fulfilled.map((result) => result.sessionId))).toHaveLength(2)
   expect(new Set(fulfilled.map((result) => result.agentComment))).toHaveLength(2)
   expect(relayedSessions).toEqual(new Set(fulfilled.map((result) => result.sessionId)))
-  expect(stop.mock.calls.map((call) => call[1].sessionId).sort()).toEqual(
+  expect(stop.mock.calls.map((call) => call[2].sessionId).sort()).toEqual(
     fulfilled.map((result) => result.sessionId).sort(),
   )
-  expect(cleanup.mock.calls.map((call) => (call[2] as { taskId: number }).taskId).sort()).toEqual(
+  expect(cleanup.mock.calls.map((call) => (call[3] as { taskId: number }).taskId).sort()).toEqual(
     fulfilled.map((result) => result.taskId).sort(),
   )
   expect(
@@ -313,7 +313,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
           lastStatus: 'preparing',
         })),
         eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
-        status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
+        status: vi.fn(async (_endpoint: string, _token: string, sessionIds: number[]) => ({
           sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
         })),
         stop: vi.fn(async () => ({ status: 'stopped' })),
@@ -382,7 +382,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
       )
     },
   )
-  await expect(runAgentSelfTest(ctx, 1, 30, relay)).rejects.toMatchObject({
+  await expect(runAgentSelfTest(ctx, 1, 200, relay)).rejects.toMatchObject({
     code: 'OutcomeUnknown',
   })
   expect(cleanup).toHaveBeenCalledTimes(1)
@@ -412,10 +412,10 @@ it('preserves unknown hidden records without blocking a later independent self-t
           lastStatus: 'preparing',
         })),
         eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
-        status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
+        status: vi.fn(async (_endpoint: string, _token: string, sessionIds: number[]) => ({
           sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
         })),
-        stop: vi.fn(async (_endpoint: string, request: { sessionId: number }) => {
+        stop: vi.fn(async (_endpoint: string, _token: string, request: { sessionId: number }) => {
           await target.client.query(`UPDATE "sessions" SET "lastStatus"='ended' WHERE "id"=$1`, [
             request.sessionId,
           ])
@@ -445,6 +445,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
   expect(result.sessionId).not.toBe(retained.sessionId)
   expect(successfulCleanup).toHaveBeenCalledWith(
     'http://daemon',
+    Buffer.alloc(32, 0x71).toString('base64url'),
     'task/cleanup',
     { taskId: result.taskId },
     expect.anything(),
@@ -479,7 +480,7 @@ it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
             lastStatus: 'preparing',
           })),
           eventsAvailable,
-          status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
+          status: vi.fn(async (_endpoint: string, _token: string, sessionIds: number[]) => ({
             sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
           })),
           transient: cleanup,

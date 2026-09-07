@@ -1,9 +1,4 @@
-import {
-  encodeSessionContext,
-  parseSessionContext,
-  SESSION_CONTEXT_ENV,
-  type SessionContext,
-} from '../session-context'
+import { parseSessionContext, SESSION_CONTEXT_ENV, type SessionContext } from '../session-context'
 import type { AttachmentFetchResponse } from './runtime-services'
 
 export interface CliWriter {
@@ -152,23 +147,18 @@ export class CliRuntime {
   }
 
   async serverApiCall(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-    const context = this.requireContext()
-    return this.endpointApiCall(
-      this.resolveServerBaseUrl(),
-      method,
-      params,
-      encodeSessionContext(context),
-    )
+    return this.endpointApiCall(this.resolveServerBaseUrl(), method, params, true)
   }
 
   async daemonApiCall(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-    return this.endpointApiCall(this.resolveDaemonBaseUrl(), method, params)
+    return this.endpointApiCall(this.resolveDaemonBaseUrl(), method, params, false)
   }
 
   async serverFetch(path: string, init?: RequestInit): Promise<Response> {
     const context = this.requireContext()
     const headers = new Headers(init?.headers)
-    headers.set('x-beecodeai-session-context', encodeSessionContext(context))
+    headers.set('authorization', `Computer ${context.computerToken}`)
+    headers.set('x-beecodeai-caller-session-id', String(context.sessionId))
     return this.fetch(`${this.resolveServerBaseUrl()}${path}`, { ...init, headers })
   }
 
@@ -179,7 +169,9 @@ export class CliRuntime {
   ): Promise<T> {
     const context = this.requireContext()
     const headers = new Headers(init?.headers)
-    headers.set('x-beecodeai-session-context', encodeSessionContext(context))
+    headers.set('authorization', `Computer ${context.computerToken}`)
+    if ((init?.method ?? 'GET').toUpperCase() !== 'GET')
+      headers.set('x-beecodeai-caller-session-id', String(context.sessionId))
     const url = `${this.resolveServerBaseUrl()}${path}`
     const signals = [init?.signal, this.signal].filter(
       (signal): signal is AbortSignal => signal !== null && signal !== undefined,
@@ -208,15 +200,17 @@ export class CliRuntime {
     baseUrl: string,
     method: string,
     params: Record<string, unknown>,
-    sessionContext?: string,
+    callerSession: boolean,
   ): Promise<unknown> {
+    const context = this.requireContext()
     let response: Response
     try {
       response = await this.fetch(`${baseUrl}/api/${method}`, {
         method: 'POST',
         headers: {
+          Authorization: `Computer ${context.computerToken}`,
           'Content-Type': 'application/json',
-          ...(sessionContext ? { 'x-beecodeai-session-context': sessionContext } : {}),
+          ...(callerSession ? { 'X-BeeCodeAI-Caller-Session-Id': String(context.sessionId) } : {}),
         },
         body: JSON.stringify(params),
       })

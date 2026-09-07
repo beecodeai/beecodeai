@@ -177,7 +177,10 @@ describe.sequential('Human account domain', () => {
     const principal = await service.authenticateHumanToken(created.token)
     await expect(
       router.dispatch(
-        makeHandlerCtx(deps, 'me', undefined, { principal, rawToken: created.token }),
+        makeHandlerCtx(deps, 'me', {
+          humanPrincipal: principal,
+          rawHumanToken: created.token,
+        }),
         'auth/me',
         {},
       ),

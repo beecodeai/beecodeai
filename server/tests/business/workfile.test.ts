@@ -9,6 +9,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 
 const handlers = new Map<string, RpcHandler>()
 registerWorkfileRoutes((method, handler) => handlers.set(method, handler))
+const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 let target: OpenTestDatabase
 let ctx: HandlerCtx
@@ -33,6 +34,7 @@ beforeAll(async () => {
     .values({
       name: 'Workfile computer',
       daemonEndpoint: 'http://daemon.test',
+      computerToken,
       createdAt: now,
       updatedAt: now,
     })
@@ -135,6 +137,7 @@ describe('Workfile routes', () => {
     })
     expect(stream).toHaveBeenCalledWith(
       'http://daemon.test',
+      computerToken,
       'workfile/read',
       { canonicalPath: '/work/task/report.md' },
       'workfile-test',
@@ -158,7 +161,7 @@ describe('Workfile routes', () => {
 
     const response = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}`,
-      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
+      { headers: { authorization: `Computer ${computerToken}` } },
     )
 
     expect(response.status).toBe(200)
@@ -175,7 +178,7 @@ describe('Workfile routes', () => {
 
     const named = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('实时报告.md')}`,
-      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
+      { headers: { authorization: `Computer ${computerToken}` } },
     )
     expect(named.headers.get('content-disposition')).toBe(
       "inline; filename*=UTF-8''%E5%AE%9E%E6%97%B6%E6%8A%A5%E5%91%8A.md",
@@ -183,7 +186,7 @@ describe('Workfile routes', () => {
 
     const download = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('实时报告.md')}&download=1`,
-      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
+      { headers: { authorization: `Computer ${computerToken}` } },
     )
     expect(download.headers.get('content-disposition')).toBe(
       "attachment; filename*=UTF-8''%E5%AE%9E%E6%97%B6%E6%8A%A5%E5%91%8A.md",
@@ -191,7 +194,7 @@ describe('Workfile routes', () => {
 
     const invalidName = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('/\\\r\n')}`,
-      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
+      { headers: { authorization: `Computer ${computerToken}` } },
     )
     expect(invalidName.headers.get('content-disposition')).toBe(
       "inline; filename*=UTF-8''report.md",

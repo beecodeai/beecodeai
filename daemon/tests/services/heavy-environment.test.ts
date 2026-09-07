@@ -12,6 +12,7 @@ const context = encodeSessionContext({
   sessionId,
   agentId: 508284,
   taskId,
+  computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 })
 
 describe('buildHeavyEnvironment', () => {

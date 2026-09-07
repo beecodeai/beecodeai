@@ -8,6 +8,7 @@ import { SessionManager } from '../../src/session-manager/session-manager'
 import { DaemonTransport } from '../../src/transport/daemon-transport'
 
 const transports: DaemonTransport[] = []
+const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   await Promise.all(transports.splice(0).map((transport) => transport.stop()))
 })
@@ -39,6 +40,11 @@ async function start(
     router: createRouter({ sessionManager: manager }),
     instanceId: 'instance-test',
     sessionManager: manager,
+    getComputerConfig: () => ({
+      computerId: 1,
+      serverUrl: 'https://server.example.test',
+      computerToken,
+    }),
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)
@@ -48,7 +54,7 @@ async function start(
 async function post(port: number, method: string) {
   const response = await fetch(`http://127.0.0.1:${port}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { authorization: `Computer ${computerToken}`, 'content-type': 'application/json' },
     body: JSON.stringify({ sessionId: 335153 }),
   })
   return { status: response.status, body: await response.json() }

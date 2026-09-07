@@ -35,12 +35,19 @@ describe('Human transport authentication and projections', () => {
   async function rpc(
     method: string,
     body: unknown = {},
-    options: { token?: string; sessionContext?: string } = {},
+    options: {
+      token?: string
+      authorization?: string
+      callerSessionId?: number | string
+    } = {},
   ): Promise<RpcResponse> {
-    const headers: Record<string, string> = { 'content-type': 'application/json' }
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+    }
     if (options.token) headers.authorization = `Bearer ${options.token}`
-    if (options.sessionContext !== undefined)
-      headers['x-beecodeai-session-context'] = options.sessionContext
+    if (options.authorization) headers.authorization = options.authorization
+    if (options.callerSessionId !== undefined)
+      headers['x-beecodeai-caller-session-id'] = String(options.callerSessionId)
     const response = await fetch(`${base}/api/${method}`, {
       method: 'POST',
       headers,
@@ -143,7 +150,7 @@ describe('Human transport authentication and projections', () => {
     }
   }
 
-  it('enforces public, Agent Context, Human Bearer, and daemon ordering', async () => {
+  it('separates Human and Computer schemes without authentication fallback', async () => {
     expect((await rpc('server/health')).response.status).toBe(200)
     expect((await rpc('task/list')).body.code).toBe('AuthenticationRequired')
 
@@ -151,22 +158,52 @@ describe('Human transport authentication and projections', () => {
     expect(human.response.status).toBe(200)
     expect(human.response.headers.get('cache-control')).toBe('private, no-store')
 
-    const invalidContext = await rpc(
-      'comment/create',
-      { taskId: 1, content: 'x' },
-      { token: ownerToken, sessionContext: '' },
+    const humanWithCaller = await rpc('task/list', {}, { token: ownerToken, callerSessionId: 999 })
+    expect(humanWithCaller.response.status).toBe(200)
+
+    const computerToken = Buffer.alloc(32, 0x91).toString('base64url')
+    await target.client.query(
+      `INSERT INTO "computers" ("id","name","computerToken","createdAt","updatedAt")
+       VALUES (91,'Computer auth',$1,1,1)`,
+      [computerToken],
     )
-    expect(invalidContext.body.code).toBe('InvalidParams')
+    const missingCaller = await rpc('task/list', {}, { authorization: `Computer ${computerToken}` })
+    expect(missingCaller.response.status).toBe(401)
+    expect(missingCaller.body.code).toBe('CallerSessionMissing')
+
+    const invalidComputer = await rpc(
+      'task/list',
+      {},
+      {
+        authorization: `Computer ${Buffer.alloc(32, 0x92).toString('base64url')}`,
+        callerSessionId: 1,
+      },
+    )
+    expect(invalidComputer.response.status).toBe(401)
+    expect(invalidComputer.body.code).toBe('ComputerTokenInvalid')
+
+    const computerOnHumanRoute = await rpc(
+      'search/status',
+      {},
+      {
+        authorization: `Computer ${computerToken}`,
+      },
+    )
+    expect(computerOnHumanRoute.response.status).toBe(401)
+    expect(computerOnHumanRoute.body.code).toBe('CredentialAudienceMismatch')
 
     const daemonUnknown = await rpc('daemon/not-real')
     expect(daemonUnknown.response.status).toBe(404)
     expect(daemonUnknown.body.code).toBe('MethodNotFound')
   })
 
-  it('rejects multipart before creating a temporary file', async () => {
+  it('rejects unauthenticated multipart before creating a temporary file', async () => {
     const form = new FormData()
     form.set('file', new Blob(['secret']), 'secret.txt')
-    const response = await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    const response = await fetch(`${base}/api/attachment/upload`, {
+      method: 'POST',
+      body: form,
+    })
     expect(response.status).toBe(401)
     expect(readdirSync(join(root, 'attachments'))).toEqual([])
   })
@@ -286,17 +323,21 @@ describe('Human transport authentication and projections', () => {
 
   it('serves Workfiles through the same ref-bound token without cross-resource reuse', async () => {
     const peer = createServer((_req, response) => {
-      response.writeHead(200, { 'content-type': 'text/plain', 'content-length': '8' })
+      response.writeHead(200, {
+        'content-type': 'text/plain',
+        'content-length': '8',
+      })
       response.end('workfile')
     })
     peers.push(peer)
     await new Promise<void>((resolve) => peer.listen(0, '127.0.0.1', resolve))
     const address = peer.address()
     if (!address || typeof address === 'string') throw new Error('missing daemon address')
+    const computerToken = Buffer.alloc(32, 0x93).toString('base64url')
     await target.client.query(
-      `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt")
-       VALUES (91,'Workfile computer',$1,1,1)`,
-      [`http://127.0.0.1:${address.port}`],
+      `INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","createdAt","updatedAt")
+       VALUES (91,'Workfile computer',$1,$2,1,1)`,
+      [`http://127.0.0.1:${address.port}`, computerToken],
     )
     await target.client.query(
       `INSERT INTO "workfiles" ("id","computerId","sourceTaskId","sourceAgentId","canonicalPath","filename","extension","createdAt")
@@ -375,7 +416,10 @@ describe('Human transport authentication and projections', () => {
     ).toEqual([attachment.attachmentRef])
     const updated = await rpc(
       'task/update',
-      { id: task.body.id, description: `![updated](${attachment.attachmentRef})` },
+      {
+        id: task.body.id,
+        description: `![updated](${attachment.attachmentRef})`,
+      },
       { token: ownerToken },
     )
     expect(Object.keys(updated.body.fileAccessPaths)).toEqual([attachment.attachmentRef])
@@ -423,7 +467,11 @@ describe('Human transport authentication and projections', () => {
     const invalidAttachment = 'mention://attachment/not-a-canonical-ref'
     const repo = await rpc(
       'repo/create',
-      { name: 'Ordinary links', repoType: 'git', gitUrl: 'git@example.test:ordinary-links.git' },
+      {
+        name: 'Ordinary links',
+        repoType: 'git',
+        gitUrl: 'git@example.test:ordinary-links.git',
+      },
       { token: ownerToken },
     )
     const explicit = await rpc(
@@ -531,7 +579,11 @@ describe('Human transport authentication and projections', () => {
   it('keeps disabled Human names and legacy null Human authors in history', async () => {
     const repo = await rpc(
       'repo/create',
-      { name: 'History', repoType: 'git', gitUrl: 'git@example.test:history.git' },
+      {
+        name: 'History',
+        repoType: 'git',
+        gitUrl: 'git@example.test:history.git',
+      },
       { token: ownerToken },
     )
     const task = await rpc(
@@ -639,7 +691,11 @@ describe('Human transport authentication and projections', () => {
     const attachment = (await upload.json()) as { attachmentRef: string }
     const repo = await rpc(
       'repo/create',
-      { name: 'WS projection', repoType: 'git', gitUrl: 'git@example.test:ws-projection.git' },
+      {
+        name: 'WS projection',
+        repoType: 'git',
+        gitUrl: 'git@example.test:ws-projection.git',
+      },
       { token: ownerToken },
     )
     const task = await rpc(
@@ -677,7 +733,10 @@ describe('Human transport authentication and projections', () => {
     })
     await rpc(
       'comment/create',
-      { taskId: task.body.id, content: `[shared](${attachment.attachmentRef})` },
+      {
+        taskId: task.body.id,
+        content: `[shared](${attachment.attachmentRef})`,
+      },
       { token: ownerToken },
     )
     await waitFor(() =>
@@ -770,7 +829,11 @@ describe('Human transport authentication and projections', () => {
   it('queues Human WS live projection before sending so event IDs stay ordered', async () => {
     const repo = await rpc(
       'repo/create',
-      { name: 'WS order', repoType: 'git', gitUrl: 'git@example.test:ws-order.git' },
+      {
+        name: 'WS order',
+        repoType: 'git',
+        gitUrl: 'git@example.test:ws-order.git',
+      },
       { token: ownerToken },
     )
     const task = await rpc(
@@ -833,7 +896,11 @@ describe('Human transport authentication and projections', () => {
     const attachment = (await upload.json()) as { attachmentRef: string }
     const repo = await rpc(
       'repo/create',
-      { name: 'Projection race', repoType: 'git', gitUrl: 'git@example.test:race.git' },
+      {
+        name: 'Projection race',
+        repoType: 'git',
+        gitUrl: 'git@example.test:race.git',
+      },
       { token: ownerToken },
     )
     const task = await rpc(

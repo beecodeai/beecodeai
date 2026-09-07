@@ -45,17 +45,12 @@ export function toNodeHandler(
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
       if (req.method === 'POST' && url.pathname === '/api/attachment/upload') {
         try {
-          await authenticateRpcRequest(deps, 'attachment/upload', {
-            ...('x-beecodeai-session-context' in req.headers
-              ? {
-                  sessionContext:
-                    (Array.isArray(req.headers['x-beecodeai-session-context'])
-                      ? req.headers['x-beecodeai-session-context'][0]
-                      : req.headers['x-beecodeai-session-context']) ?? '',
-                }
-              : {}),
+          await authenticateRpcRequest(deps, 'attachment/upload', 'human-or-agent', {
             ...(typeof req.headers.authorization === 'string'
               ? { authorization: req.headers.authorization }
+              : {}),
+            ...(typeof req.headers['x-beecodeai-caller-session-id'] === 'string'
+              ? { callerSession: req.headers['x-beecodeai-caller-session-id'] }
               : {}),
           })
         } catch (error) {

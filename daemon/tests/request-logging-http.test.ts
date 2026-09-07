@@ -4,16 +4,30 @@ import { Router } from '../src/router'
 import { RpcError } from '../src/rpc'
 import { SessionRegistry } from '../src/session/registry'
 
+const authorization = 'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+
 afterEach(() => vi.restoreAllMocks())
 
 function createApp(method: string, handler: () => Promise<unknown>) {
   const router = new Router()
   router.register(method, handler)
-  return buildApp({
+  const app = buildApp({
     registry: new SessionRegistry({ idleTimeoutMs: 0 }),
     router,
     instanceId: 'instance-test',
+    getComputerConfig: () => ({
+      computerId: 1,
+      serverUrl: 'https://server.example.test',
+      computerToken: authorization.slice('Computer '.length),
+    }),
   })
+  return {
+    request(input: RequestInfo | URL, init: RequestInit = {}) {
+      const headers = new Headers(init.headers)
+      headers.set('authorization', authorization)
+      return app.request(input, { ...init, headers })
+    },
+  }
 }
 
 describe('Daemon HTTP request logging', () => {

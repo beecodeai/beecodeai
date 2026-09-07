@@ -15,6 +15,7 @@ let root: string, base: string, daemonBase: string
 let db: ServerDatabase, api: Server, daemon: Server, deps: ServerDependencies
 let target: OpenTestDatabase
 let humanToken: string
+const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 const calls: Array<{ path: string; body: unknown }> = []
 let baseLabel = 'feature/base'
 let mergeDelayMs = 0
@@ -89,8 +90,8 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'pull-request')
   await target.client.query(
-    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'C',$1,1,1)`,
-    [daemonBase],
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,'C',$1,$2,1,1)`,
+    [daemonBase, computerToken],
   )
   await target.client.query(`
     INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1);
@@ -117,24 +118,16 @@ afterEach(async () => {
   await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
-function context(sessionId = 1) {
-  return Buffer.from(
-    JSON.stringify({
-      serverUrl: base,
-      daemonUrl: daemonBase,
-      sessionId,
-      agentId: 1,
-      taskId: 1,
-    }),
-  ).toString('base64url')
-}
 async function rpc(method: string, params: unknown, asAgent: boolean | number = false) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       ...(asAgent
-        ? { 'x-beecodeai-session-context': context(typeof asAgent === 'number' ? asAgent : 1) }
+        ? {
+            authorization: `Computer ${computerToken}`,
+            'x-beecodeai-caller-session-id': String(typeof asAgent === 'number' ? asAgent : 1),
+          }
         : humanHeaders(humanToken)),
     },
     body: JSON.stringify(params),

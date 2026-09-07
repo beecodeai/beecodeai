@@ -91,7 +91,11 @@ export const computers = pgTable(
   'computers',
   {
     id: id(),
+    ownerUserId: integer('ownerUserId'),
     name: text('name').notNull(),
+    enrollmentCode: text('enrollmentCode'),
+    enrollmentExpiresAt: timestamp('enrollmentExpiresAt'),
+    computerToken: text('computerToken'),
     daemonEndpoint: text('daemonEndpoint'),
     instanceId: text('instanceId'),
     platform: text('platform'),
@@ -105,6 +109,21 @@ export const computers = pgTable(
   (table) => [
     check('computers_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check('computers_lastReportSeq', sql`${table.lastReportSeq} >= 0`),
+    check(
+      'computers_enrollment_pair',
+      sql`(${table.enrollmentCode} IS NULL) = (${table.enrollmentExpiresAt} IS NULL)`,
+    ),
+    check(
+      'computers_enrollmentCode',
+      sql`${table.enrollmentCode} IS NULL OR ${table.enrollmentCode} ~ '^[A-Za-z0-9_-]{12}$'`,
+    ),
+    check(
+      'computers_computerToken',
+      sql`${table.computerToken} IS NULL OR ${table.computerToken} ~ '^[A-Za-z0-9_-]{43}$'`,
+    ),
+    uniqueIndex('idx_computers_computerToken')
+      .on(table.computerToken)
+      .where(sql`${table.computerToken} IS NOT NULL`),
     uniqueIndex('idx_computers_active_name')
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),

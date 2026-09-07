@@ -43,11 +43,15 @@ async function verifyCandidate(
   ctx: HandlerCtx,
   request: DaemonConnection,
   endpoint: string,
+  computerToken: string,
 ): Promise<void> {
   try {
-    const status = await ctx.deps.daemonClient.daemonStatus(endpoint, ctx.requestId)
-    if (status.computerId !== request.computerId || status.instanceId !== request.instanceId)
-      throw new RpcError('EndpointUnreachable', 'Daemon endpoint identity does not match')
+    await ctx.deps.daemonClient.verify(
+      endpoint,
+      computerToken,
+      { computerId: request.computerId, instanceId: request.instanceId },
+      ctx.requestId,
+    )
   } catch (error) {
     if (error instanceof RpcError) throw error
     throw new RpcError('EndpointUnreachable', 'Daemon endpoint is unreachable')
@@ -56,12 +60,27 @@ async function verifyCandidate(
 
 async function currentDaemonIsHealthy(
   ctx: HandlerCtx,
-  current: { id: number; instanceId: string | null; daemonEndpoint: string | null },
+  current: {
+    id: number
+    instanceId: string | null
+    daemonEndpoint: string | null
+    computerToken: string | null
+  },
 ): Promise<boolean> {
-  if (current.instanceId === null || current.daemonEndpoint === null) return false
+  if (
+    current.instanceId === null ||
+    current.daemonEndpoint === null ||
+    current.computerToken === null
+  )
+    return false
   try {
-    const status = await ctx.deps.daemonClient.daemonStatus(current.daemonEndpoint, ctx.requestId)
-    return status.computerId === current.id && status.instanceId === current.instanceId
+    await ctx.deps.daemonClient.verify(
+      current.daemonEndpoint,
+      current.computerToken,
+      { computerId: current.id, instanceId: current.instanceId },
+      ctx.requestId,
+    )
+    return true
   } catch {
     return false
   }
@@ -122,6 +141,7 @@ async function applyRegistration(
       platform: computers.platform,
       arch: computers.arch,
       deletedAt: computers.deletedAt,
+      computerToken: computers.computerToken,
     })
     .from(computers)
     .where(eq(computers.id, request.computerId))
@@ -134,6 +154,8 @@ async function applyRegistration(
     throw new RpcError('ComputerDeleted', 'Computer is deleted', {
       computerId: request.computerId,
     })
+  if (current.computerToken === null)
+    throw new RpcError('ComputerTokenInvalid', 'Computer is not enrolled')
   const isCurrent = current.instanceId === request.instanceId && current.daemonEndpoint === endpoint
   if (isCurrent && skipHealthWhenCurrent) {
     if (current.platform === request.platform && current.arch === request.arch) return
@@ -144,7 +166,7 @@ async function applyRegistration(
     current.instanceId !== null && current.instanceId !== request.instanceId
   if (anotherInstanceIsRegistered && (await currentDaemonIsHealthy(ctx, current)))
     throw new RpcError('DaemonInstanceSuperseded', 'Another Daemon instance is still current')
-  await verifyCandidate(ctx, request, endpoint)
+  await verifyCandidate(ctx, request, endpoint, current.computerToken)
   await persistRegistration(ctx, request, endpoint, current)
 }
 

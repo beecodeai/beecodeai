@@ -7,6 +7,8 @@ import { writeComputerConfigAtomic } from '../src/computer/config'
 import { Daemon } from '../src/daemon'
 import { closeDatabase } from '../src/db/database'
 
+const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+
 const servers: ReturnType<typeof createServer>[] = []
 afterEach(async () => {
   closeDatabase()
@@ -33,6 +35,7 @@ describe('Computer register walking skeleton', () => {
       let body = ''
       req.on('data', (c) => (body += c))
       req.on('end', async () => {
+        expect(req.headers.authorization).toBe(`Computer ${computerToken}`)
         if (req.url === '/api/daemon/computer/heartbeat') {
           const report = JSON.parse(body)
           expect(report).toMatchObject({
@@ -80,6 +83,7 @@ describe('Computer register walking skeleton', () => {
     await writeComputerConfigAtomic(configPath, {
       computerId: 859458,
       serverUrl: `http://127.0.0.1:${address.port}`,
+      computerToken,
     })
     expect(registers).toBe(0)
     await daemon.start()

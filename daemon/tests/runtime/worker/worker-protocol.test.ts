@@ -16,6 +16,7 @@ const baseConfig = {
   wrappersDir: '/task/session/wrappers',
   workdir: '/work',
   messageStorePath: '/work/messages.sqlite',
+  computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 }
 
 describe('WorkerStartConfigSchema runtimeType', () => {
@@ -25,7 +26,7 @@ describe('WorkerStartConfigSchema runtimeType', () => {
     )
   })
 
-  it.each(['workerInstanceId', 'serverUrl', 'daemonUrl', 'cliBinDir'])(
+  it.each(['workerInstanceId', 'serverUrl', 'daemonUrl', 'cliBinDir', 'computerToken'])(
     'requires session context field %s',
     (field) => {
       const invalid = { ...baseConfig, runtimeType: 'claude' } as Record<string, unknown>

@@ -21,6 +21,8 @@ let humanToken: string
 const daemons: Server[] = []
 const INSTANCE_ID = 'instance-current'
 const MACHINE = { platform: 'linux', arch: 'x64' } as const
+const computerToken = (computerId: number) =>
+  `${'A'.repeat(42)}${'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'[computerId % 64]}`
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'control-'))
   target = await openTestDatabase('server_control')
@@ -61,6 +63,18 @@ async function drainCoordinatorQueries(): Promise<void> {
 }
 
 async function rpc(method: string, params: unknown = {}, headers: Record<string, string> = {}) {
+  const computerId = (params as { computerId?: unknown }).computerId
+  if (
+    (method === 'daemon/computer/register' || method === 'daemon/computer/heartbeat') &&
+    typeof computerId === 'number'
+  ) {
+    const token = computerToken(computerId)
+    await target.client.query(
+      'UPDATE "computers" SET "computerToken"=COALESCE("computerToken",$1) WHERE "id"=$2',
+      [token, computerId],
+    )
+    headers = { ...headers, authorization: `Computer ${token}` }
+  }
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...humanHeaders(humanToken), ...headers },
@@ -78,7 +92,20 @@ async function daemon(computerId: number | string, seen: string[], instanceId = 
     res.setHeader('content-type', 'application/json')
     if (req.url?.endsWith('/daemon/status'))
       res.end(JSON.stringify({ status: 'ok', computerId: computerId, instanceId }))
-    else if (req.url?.endsWith('/session/ensure'))
+    else if (req.url?.endsWith('/computer/verify')) {
+      if (body.computerId !== computerId)
+        res.end(
+          JSON.stringify({
+            code: 'ComputerIdentityMismatch',
+            message: 'Computer identity mismatch',
+          }),
+        )
+      else if (body.instanceId !== instanceId)
+        res.end(
+          JSON.stringify({ code: 'DaemonInstanceMismatch', message: 'Daemon instance mismatch' }),
+        )
+      else res.end(JSON.stringify({ success: true }))
+    } else if (req.url?.endsWith('/session/ensure'))
       res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
     else if (req.url?.endsWith('/session/eventsAvailable'))
       res.end(JSON.stringify({ status: 'accepted' }))
@@ -346,8 +373,7 @@ describe('server session control', () => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
       res.setHeader('content-type', 'application/json')
-      if (req.url?.endsWith('/daemon/status'))
-        res.end(JSON.stringify({ status: 'ok', computerId: c, instanceId: INSTANCE_ID }))
+      if (req.url?.endsWith('/computer/verify')) res.end(JSON.stringify({ success: true }))
       else {
         res.statusCode = 503
         res.end(JSON.stringify({ code: 'Busy', message: 'offline' }))
@@ -587,8 +613,7 @@ describe('server session control', () => {
         /* drain */
       }
       res.setHeader('content-type', 'application/json')
-      if (req.url?.endsWith('/daemon/status'))
-        res.end(JSON.stringify({ status: 'ok', computerId: c, instanceId: INSTANCE_ID }))
+      if (req.url?.endsWith('/computer/verify')) res.end(JSON.stringify({ success: true }))
       else if (req.url?.endsWith('/session/ensure')) {
         ensureStarted = true
         await ensureBlocked

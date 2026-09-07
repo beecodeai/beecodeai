@@ -20,6 +20,7 @@ async function repoTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
       task: tasks,
       computerId: repos.computerId,
       daemonEndpoint: computers.daemonEndpoint,
+      computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
     })
     .from(tasks)
@@ -31,53 +32,63 @@ async function repoTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
       objectType: 'task',
       objectId: String(taskId),
     })
-  if (row.computerId === null || row.daemonEndpoint === null)
+  if (row.computerId === null || row.daemonEndpoint === null || row.computerToken === null)
     throw new RpcError('ComputerOffline', 'Repository has no available Computer')
   if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
   return {
     task: row.task,
     endpoint: row.daemonEndpoint,
+    computerToken: row.computerToken,
     sessionId: undefined as number | undefined,
   }
 }
 
 async function callerTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
-  if (!ctx.sessionContext) return undefined
-  let value: unknown
-  try {
-    value = JSON.parse(Buffer.from(ctx.sessionContext, 'base64url').toString())
-  } catch {
-    throw new RpcError('InvalidParams', 'Invalid Session context')
-  }
-  const parsed = z.object({ sessionId: z.number().int().positive() }).safeParse(value)
-  if (!parsed.success) throw new RpcError('InvalidParams', 'Invalid Session context')
+  if (!ctx.agentPrincipal) return undefined
   const [row] = await ctx.deps.db.orm
     .select({
       task: tasks,
       desiredState: sessions.desiredState,
       daemonEndpoint: computers.daemonEndpoint,
+      computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
     })
     .from(sessions)
     .innerJoin(computers, eq(computers.id, sessions.computerId))
     .innerJoin(tasks, eq(tasks.id, taskId))
-    .where(and(eq(sessions.id, parsed.data.sessionId), eq(sessions.taskId, taskId)))
+    .where(and(eq(sessions.id, ctx.agentPrincipal.sessionId), eq(sessions.taskId, taskId)))
   if (row?.desiredState !== 'active')
-    throw new RpcError('SessionNotFound', 'Session not found', { sessionId: parsed.data.sessionId })
+    throw new RpcError('SessionNotFound', 'Session not found', {
+      sessionId: ctx.agentPrincipal.sessionId,
+    })
   if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
-  if (!row.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
-  return { task: row.task, endpoint: row.daemonEndpoint, sessionId: parsed.data.sessionId }
+  if (!row.daemonEndpoint || !row.computerToken)
+    throw new RpcError('ComputerOffline', 'Computer is offline')
+  return {
+    task: row.task,
+    endpoint: row.daemonEndpoint,
+    computerToken: row.computerToken,
+    sessionId: ctx.agentPrincipal.sessionId,
+  }
 }
 
 async function daemonCall<T>(
   ctx: Parameters<RpcHandler>[0],
   endpoint: string,
+  computerToken: string,
   action: string,
   body: unknown,
   schema: z.ZodType<T>,
 ): Promise<T> {
   try {
-    return await ctx.deps.daemonClient.transient(endpoint, action, body, schema, ctx.requestId)
+    return await ctx.deps.daemonClient.transient(
+      endpoint,
+      computerToken,
+      action,
+      body,
+      schema,
+      ctx.requestId,
+    )
   } catch (error) {
     if (error instanceof DaemonClientError) {
       if (error.code === 'ComputerOffline') throw new RpcError('ComputerOffline', error.message)
@@ -207,6 +218,7 @@ const view: RpcHandler = async (ctx, raw) => {
   const result = await daemonCall(
     ctx,
     current.endpoint,
+    current.computerToken,
     'pullRequest/view',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
@@ -224,6 +236,7 @@ const merge: RpcHandler = async (ctx, raw) => {
   const status = await daemonCall(
     ctx,
     current.endpoint,
+    current.computerToken,
     'pullRequest/status',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
@@ -236,6 +249,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     const snapshot = await daemonCall(
       ctx,
       current.endpoint,
+      current.computerToken,
       'pullRequest/view',
       {
         ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
@@ -256,6 +270,7 @@ const merge: RpcHandler = async (ctx, raw) => {
   const executed = await daemonCall(
     ctx,
     current.endpoint,
+    current.computerToken,
     'pullRequest/merge',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),

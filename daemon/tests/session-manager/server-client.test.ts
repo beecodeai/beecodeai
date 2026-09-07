@@ -103,6 +103,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: request,
     })
 
@@ -113,6 +114,9 @@ describe('SessionServerClient', () => {
       computerId: 859458,
     })
     expect(request.mock.calls[0]?.[0]).toBe('https://server.example/api/daemon/session/binding/get')
+    expect(new Headers(request.mock.calls[0]?.[1]?.headers).get('authorization')).toBe(
+      'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    )
     expect(JSON.parse(request.mock.calls[0]?.[1]?.body as string)).toEqual({ sessionId: 335153 })
   })
 
@@ -133,6 +137,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () => json(response),
     })
 
@@ -143,6 +148,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () => json({ code: 'ObjectNotFound', message: 'secret remote body' }, 404),
     })
 
@@ -155,6 +161,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
         json(
           { code: 'InternalError', message: 'secret remote body', data: { token: 'secret' } },
@@ -178,6 +185,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
@@ -198,6 +206,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
@@ -227,6 +236,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
@@ -256,6 +266,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
 
     await expect(
@@ -340,6 +351,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     const error = await client
       .getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 })
@@ -359,6 +371,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
 
     await expect(client.getExecutionContext(request)).rejects.toThrow('Invalid execution context')
@@ -385,6 +398,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     const error = await client.materializeCredential(335153, 138918).catch((value) => value)
     expect(String(error)).toContain('Invalid credential materialization')
@@ -420,6 +434,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(client.materializeCredential(335153, 138918)).resolves.toEqual({
       credentialId: 138918,
@@ -462,6 +477,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     const error = await client.materializeProvider(335153, 462068).catch((value) => value)
     expect(String(error)).toContain('Invalid provider materialization')
@@ -474,6 +490,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
 
     await expect(
@@ -511,6 +528,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(client.materializeProvider(335153, 462068)).resolves.toEqual({
       providerId: 462068,
@@ -531,6 +549,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
@@ -567,6 +586,7 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: request,
     })
 
@@ -594,6 +614,7 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
         json({
           agentIds: [603396],
@@ -619,6 +640,7 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
         json({ agentIds: [603396], items: [canonical], readThroughEventId: 7, hasMore: false }),
     })
@@ -649,6 +671,7 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
         json({ agentIds: [603396], items: [canonical], readThroughEventId: 7, hasMore: false }),
     })
@@ -726,6 +749,7 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () => json(response),
     })
     await expect(client.catchUpTaskEvents(335153, 0, 100)).rejects.toThrow(
@@ -779,6 +803,7 @@ describe('SessionServerClient attachment download', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: request,
     })
 
@@ -802,6 +827,7 @@ describe('SessionServerClient attachment download', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () => new Response(null, { status: 200 }),
     })
     await expect(client.downloadAttachment(ref, new AbortController().signal)).rejects.toThrow(
@@ -813,6 +839,7 @@ describe('SessionServerClient attachment download', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () => json({ code: 'AttachmentNotFound', message: 'missing' }, 404),
     })
     await expect(client.downloadAttachment(ref, new AbortController().signal)).rejects.toThrow(

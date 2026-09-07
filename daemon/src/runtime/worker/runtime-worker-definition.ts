@@ -49,6 +49,7 @@ function baseConfig(
     taskId: options.taskId,
     agentId: options.agentId,
     serverUrl: context.serverUrl,
+    computerToken: options.computerToken,
     daemonUrl: context.daemonUrl,
     cliBinDir: context.cliBinDir,
     wrappersDir: context.wrappersDir,

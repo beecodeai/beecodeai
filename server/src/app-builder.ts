@@ -14,10 +14,10 @@ import {
 } from './http-observability.js'
 import { authorizeFileAccess } from './human-file-access.js'
 import { projectHumanRpcResult } from './human-projection.js'
-import { authenticateRpcRequest } from './human-request-auth.js'
+import { authenticateComputerToken, authenticateRpcRequest } from './human-request-auth.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import type { Router } from './router.js'
-import { makeHandlerCtx } from './rpc.js'
+import { type ComputerPrincipal, makeHandlerCtx } from './rpc.js'
 import { readWorkfileBinary } from './workfile-binary.js'
 export interface AppDeps {
   deps: ServerDependencies
@@ -68,7 +68,12 @@ export function buildApp({
     cors({
       origin: '*',
       allowMethods: ['GET', 'POST', 'OPTIONS'],
-      allowHeaders: ['Authorization', 'Content-Type', 'X-Request-Id'],
+      allowHeaders: [
+        'Authorization',
+        'Content-Type',
+        'X-Request-Id',
+        'X-BeeCodeAI-Caller-Session-Id',
+      ],
       exposeHeaders: ['Content-Length', 'Content-Disposition'],
     }),
   )
@@ -98,18 +103,20 @@ export function buildApp({
     const value = `${ctx.req.param('date')}/${ctx.req.param('file')}`
     logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
     try {
-      const sessionContext = ctx.req.raw.headers.has('x-beecodeai-session-context')
-        ? (ctx.req.header('x-beecodeai-session-context') ?? '')
-        : undefined
-      if (sessionContext === undefined) {
-        const tokens = new URL(ctx.req.url).searchParams.getAll('accessToken')
+      const tokens = new URL(ctx.req.url).searchParams.getAll('accessToken')
+      let computerPrincipal: ComputerPrincipal | undefined
+      if (tokens.length > 0) {
         await authorizeFileAccess(
           deps,
           tokens.length === 1 ? tokens[0] : undefined,
           `mention://attachment/${value}`,
         )
-      }
-      const result = await readAttachmentBinary(makeHandlerCtx(deps, requestId), value)
+      } else
+        computerPrincipal = await authenticateComputerToken(deps, ctx.req.header('authorization'))
+      const result = await readAttachmentBinary(
+        makeHandlerCtx(deps, requestId, computerPrincipal ? { computerPrincipal } : undefined),
+        value,
+      )
       logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.sizeBytes)
       return binaryResponse(result, requestId, {
         requestedFilename: ctx.req.query('name'),
@@ -141,19 +148,18 @@ export function buildApp({
     const value = `${ctx.req.param('computerId')}/${ctx.req.param('file')}`
     logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
     try {
-      const sessionContext = ctx.req.raw.headers.has('x-beecodeai-session-context')
-        ? (ctx.req.header('x-beecodeai-session-context') ?? '')
-        : undefined
-      if (sessionContext === undefined) {
-        const tokens = new URL(ctx.req.url).searchParams.getAll('accessToken')
+      const tokens = new URL(ctx.req.url).searchParams.getAll('accessToken')
+      let computerPrincipal: ComputerPrincipal | undefined
+      if (tokens.length > 0) {
         await authorizeFileAccess(
           deps,
           tokens.length === 1 ? tokens[0] : undefined,
           `mention://workfile/${value}`,
         )
-      }
+      } else
+        computerPrincipal = await authenticateComputerToken(deps, ctx.req.header('authorization'))
       const result = await readWorkfileBinary(
-        makeHandlerCtx(deps, requestId),
+        makeHandlerCtx(deps, requestId, computerPrincipal ? { computerPrincipal } : undefined),
         value,
         ctx.req.raw.signal,
       )
@@ -210,12 +216,13 @@ export function buildApp({
     let requestAuth: Awaited<ReturnType<typeof authenticateRpcRequest>>
     try {
       const authorization = ctx.req.header('authorization')
-      requestAuth = router.methods().includes(method)
-        ? await authenticateRpcRequest(deps, method, {
-            ...(ctx.req.raw.headers.has('x-beecodeai-session-context')
-              ? { sessionContext: ctx.req.header('x-beecodeai-session-context') ?? '' }
-              : {}),
+      const audience = router.audience(method)
+      requestAuth = audience
+        ? await authenticateRpcRequest(deps, method, audience, {
             ...(authorization === undefined ? {} : { authorization }),
+            ...(ctx.req.raw.headers.has('x-beecodeai-caller-session-id')
+              ? { callerSession: ctx.req.header('x-beecodeai-caller-session-id') ?? '' }
+              : {}),
           })
         : {}
     } catch (error) {
@@ -268,17 +275,7 @@ export function buildApp({
     logHttpIn(requestId, ctx.req.method, ctx.req.path, reqBytes)
     try {
       let result = await router.dispatch(
-        makeHandlerCtx(deps, requestId, requestAuth.sessionContext, {
-          ...(requestAuth.humanPrincipal === undefined
-            ? {}
-            : { principal: requestAuth.humanPrincipal }),
-          ...(requestAuth.humanFileSigner === undefined
-            ? {}
-            : { fileSigner: requestAuth.humanFileSigner }),
-          ...(requestAuth.rawHumanToken === undefined
-            ? {}
-            : { rawToken: requestAuth.rawHumanToken }),
-        }),
+        makeHandlerCtx(deps, requestId, requestAuth),
         method,
         params,
       )

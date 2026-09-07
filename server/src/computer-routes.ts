@@ -1,8 +1,8 @@
+import { randomBytes } from 'node:crypto'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
 import {
-  assertComputer,
   sql as db,
   IdSchema,
   NameSchema,
@@ -11,14 +11,20 @@ import {
   type Register,
 } from './business-shared.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
+import { assertComputerIdentity } from './computer-principal.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonRegistrationSchema, registerDaemon } from './computer-registration.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
-import { agents, computers } from './db/schema.js'
+import { agents, computers, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
-function computerResponse(row: typeof computers.$inferSelect) {
+const ENROLLMENT_TTL_MS = 24 * 60 * 60 * 1000
+
+function computerResponse(
+  row: typeof computers.$inferSelect,
+  ownerDisplayName: string | null = null,
+) {
   return {
     id: row.id,
     name: row.name,
@@ -29,16 +35,25 @@ function computerResponse(row: typeof computers.$inferSelect) {
     deletedAt: row.deletedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    ownerUserId: row.ownerUserId,
+    ownerDisplayName,
   }
 }
 
 const computerCreate: RpcHandler = async (ctx, raw) => {
+  if (!ctx.humanPrincipal)
+    throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
   const p = parse(z.object({ name: NameSchema }), raw)
   const time = now()
   try {
     const [created] = await db(ctx)
       .insert(computers)
-      .values({ name: p.name, createdAt: time, updatedAt: time })
+      .values({
+        name: p.name,
+        ownerUserId: ctx.humanPrincipal.userId,
+        createdAt: time,
+        updatedAt: time,
+      })
       .returning({ id: computers.id })
     if (!created) throw new Error('Computer insert returned no row')
     return { computerId: created.id }
@@ -50,20 +65,25 @@ const computerCreate: RpcHandler = async (ctx, raw) => {
 const computerList: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ includeDeleted: z.boolean().optional() }), raw)
   const rows = await db(ctx)
-    .select()
+    .select({ computer: computers, ownerDisplayName: users.displayName })
     .from(computers)
+    .leftJoin(users, eq(users.id, computers.ownerUserId))
     .where(p.includeDeleted ? undefined : isNull(computers.deletedAt))
     .orderBy(asc(computers.createdAt), asc(computers.id))
   return {
-    items: rows.map(computerResponse),
+    items: rows.map((row) => computerResponse(row.computer, row.ownerDisplayName)),
   }
 }
 
 const computerGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  const [row] = await db(ctx).select().from(computers).where(eq(computers.id, p.id))
+  const [row] = await db(ctx)
+    .select({ computer: computers, ownerDisplayName: users.displayName })
+    .from(computers)
+    .leftJoin(users, eq(users.id, computers.ownerUserId))
+    .where(eq(computers.id, p.id))
   if (!row) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-  return computerResponse(row)
+  return computerResponse(row.computer, row.ownerDisplayName)
 }
 
 const computerRename: RpcHandler = async (ctx, raw) => {
@@ -83,12 +103,106 @@ const computerRename: RpcHandler = async (ctx, raw) => {
 
 const computerInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  await assertComputer(db(ctx), p.id)
-  return encodeDaemonInstallConfig({ serverUrl: ctx.deps.internalUrl, computerId: p.id })
+  const time = now()
+  const expiresAt = time + ENROLLMENT_TTL_MS
+  const result = await db(ctx).transaction(async (tx) => {
+    const [computer] = await tx
+      .select()
+      .from(computers)
+      .where(eq(computers.id, p.id))
+      .for('update')
+      .limit(1)
+    if (!computer || computer.deletedAt !== null)
+      throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+    const enrollmentCode =
+      computer.enrollmentCode !== null &&
+      computer.enrollmentExpiresAt !== null &&
+      computer.enrollmentExpiresAt > time
+        ? computer.enrollmentCode
+        : randomBytes(9).toString('base64url')
+    await tx
+      .update(computers)
+      .set({ enrollmentCode, enrollmentExpiresAt: expiresAt, updatedAt: time })
+      .where(eq(computers.id, p.id))
+    return { enrollmentCode }
+  })
+  return {
+    ...encodeDaemonInstallConfig({
+      serverUrl: ctx.deps.internalUrl,
+      computerId: p.id,
+      enrollmentCode: result.enrollmentCode,
+    }),
+    expiresAt,
+  }
+}
+
+function postgresConstraint(error: unknown): string | undefined {
+  let current = error
+  const seen = new Set<unknown>()
+  while (typeof current === 'object' && current !== null && !seen.has(current)) {
+    seen.add(current)
+    if (
+      'code' in current &&
+      current.code === '23505' &&
+      'constraint' in current &&
+      typeof current.constraint === 'string'
+    )
+      return current.constraint
+    current = 'cause' in current ? current.cause : undefined
+  }
+  return undefined
+}
+
+const computerEnroll: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema }), raw)
+  const enrollmentCode = ctx.rawEnrollmentCode
+  if (!enrollmentCode)
+    throw new RpcError('CredentialMissing', 'Enrollment credential is required', undefined, 401)
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const computerToken = randomBytes(32).toString('base64url')
+    try {
+      return await db(ctx).transaction(async (tx) => {
+        const [computer] = await tx
+          .select()
+          .from(computers)
+          .where(eq(computers.id, p.computerId))
+          .for('update')
+          .limit(1)
+        if (!computer || computer.deletedAt !== null)
+          throw new RpcError('ComputerNotFound', 'Computer not found', {
+            computerId: p.computerId,
+          })
+        if (computer.enrollmentCode !== enrollmentCode)
+          throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid', undefined, 401)
+        if (computer.enrollmentExpiresAt === null || computer.enrollmentExpiresAt <= now())
+          throw new RpcError('EnrollmentCodeExpired', 'Enrollment code has expired', undefined, 401)
+        const updatedAt = now()
+        await tx
+          .update(computers)
+          .set({
+            computerToken,
+            enrollmentCode: null,
+            enrollmentExpiresAt: null,
+            updatedAt,
+          })
+          .where(eq(computers.id, p.computerId))
+        return {
+          computerId: p.computerId,
+          serverUrl: ctx.deps.internalUrl,
+          computerToken,
+        }
+      })
+    } catch (error) {
+      if (postgresConstraint(error) === 'idx_computers_computerToken') continue
+      throw error
+    }
+  }
+  throw new Error('Computer token generation exhausted unique retries')
 }
 
 const computerRegister: RpcHandler = async (ctx, raw) => {
   const p = parse(DaemonRegistrationSchema, raw)
+  assertComputerIdentity(ctx, p.computerId)
   await registerDaemon(ctx, p)
   return { ok: true, computerId: p.computerId }
 }
@@ -104,7 +218,8 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       .limit(1)
     if (!computer)
       throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-    if (computer.deletedAt !== null) return { sessionIds: [], taskIds: [], endpoint: null }
+    if (computer.deletedAt !== null)
+      return { sessionIds: [], taskIds: [], endpoint: null, computerToken: null }
     const at = now()
     const computerAgents = await tx
       .select({ id: agents.id })
@@ -119,17 +234,29 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
     )
     await tx
       .update(computers)
-      .set({ name: `${computer.name} #${computer.id}`, deletedAt: at, updatedAt: at })
+      .set({
+        name: `${computer.name} #${computer.id}`,
+        enrollmentCode: null,
+        enrollmentExpiresAt: null,
+        computerToken: null,
+        deletedAt: at,
+        updatedAt: at,
+      })
       .where(eq(computers.id, p.id))
     return {
       sessionIds: deletedAgents.sessionIds,
       taskIds: deletedAgents.taskIds,
       endpoint: computer.daemonEndpoint,
+      computerToken: computer.computerToken,
     }
   })
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
   for (const sessionId of result.sessionIds)
-    ctx.deps.coordinator.enqueueSession(sessionId, result.endpoint ?? undefined)
+    ctx.deps.coordinator.enqueueSession(
+      sessionId,
+      result.endpoint ?? undefined,
+      result.computerToken ?? undefined,
+    )
   return { deleted: true }
 }
 
@@ -140,6 +267,7 @@ export function registerComputerRoutes(register: Register) {
     'computer/get': computerGet,
     'computer/rename': computerRename,
     'computer/installConfig': computerInstall,
+    'daemon/computer/enroll': computerEnroll,
     'daemon/computer/register': computerRegister,
     'computer/delete': computerDelete,
   }))
