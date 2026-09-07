@@ -9,6 +9,7 @@ import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { formatModelApi } from '@/lib/model-api-labels'
+import { isRuntimeSelectable, runtimeAvailabilityText } from '@/lib/runtime-availability'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
@@ -114,11 +115,8 @@ export function AgentCreate() {
         if (!client) throw new Error('未连接 Server')
         const info = await client.computer.runtimeInfo({ computerId: targetComputerId })
         if (generation !== runtimeRequestGeneration.current) return null
-        const available = info.items.filter(
-          (runtime) => runtime.registered && runtime.availability === 'available',
-        )
-        setRuntimeInfos(available)
-        return available
+        setRuntimeInfos(info.items)
+        return info.items
       } catch (cause) {
         if (generation !== runtimeRequestGeneration.current) return null
         setRuntimeError(getRuntimeErrorMessage(cause))
@@ -162,7 +160,8 @@ export function AgentCreate() {
     copyInitialized.current = true
     void fetchRuntimeInfo(copySource.computerId, true).then((available) => {
       if (!available) return
-      if (!available.some((runtime) => runtime.type === copySource.runtimeType)) {
+      const sourceRuntime = available.find((runtime) => runtime.type === copySource.runtimeType)
+      if (!sourceRuntime || !isRuntimeSelectable(sourceRuntime)) {
         setRuntimeError('源 Agent 的 Runtime 当前不可用，请重新选择 Runtime')
         return
       }
@@ -215,7 +214,11 @@ export function AgentCreate() {
   const runtimeItems: PickerItem[] = runtimeInfos.map((runtime) => ({
     id: runtime.type,
     label: runtime.name,
-    subtitle: runtime.version,
+    subtitle: runtimeAvailabilityText(runtime),
+    disabled: !isRuntimeSelectable(runtime),
+    disabledDescription: isRuntimeSelectable(runtime)
+      ? undefined
+      : runtimeAvailabilityText(runtime),
   }))
 
   async function handleSave() {
@@ -255,7 +258,7 @@ export function AgentCreate() {
     normalizedName.length > 0 &&
     !nameDuplicate &&
     !!runtimeType &&
-    runtimeInfos.some((runtime) => runtime.type === runtimeType) &&
+    runtimeInfos.some((runtime) => runtime.type === runtimeType && isRuntimeSelectable(runtime)) &&
     (modelValue.type === 'provider'
       ? modelValue.providerId !== null && modelValue.modelId !== null && modelApi !== null
       : true) &&

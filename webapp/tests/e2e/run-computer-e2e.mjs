@@ -71,6 +71,7 @@ try {
       'tests/e2e/fixtures.spec.ts',
       'tests/e2e/strict-human-protocol.spec.ts',
       'tests/e2e/computers.spec.ts',
+      'tests/e2e/agent-runtime-picker.spec.ts',
       'tests/e2e/ownership.spec.ts',
       'tests/e2e/task-session.spec.ts',
       'tests/e2e/task-search.spec.ts',

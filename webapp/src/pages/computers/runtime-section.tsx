@@ -7,22 +7,8 @@
 
 import { Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui'
+import { runtimeAvailabilityText } from '@/lib/runtime-availability'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
-
-/** 把 daemon 的 unavailableReason 归类为人话；未知原因不透出原文 */
-export function runtimeAvailabilityText(info: RuntimeInfo): string {
-  if (info.execution === 'embedded') return '随 Daemon 提供'
-  if (!info.installable) return '此平台暂不支持'
-  if (info.installing) return '正在安装…'
-  if (info.error) return info.error
-  if (info.availability === 'available') {
-    return info.version ? `v${info.version}` : '可用'
-  }
-  const reason = info.unavailableReason ?? ''
-  if (reason.includes('not installed')) return '未安装'
-  if (reason.includes('not included in this build')) return '此版本未包含'
-  return '暂不可用'
-}
 
 export function RuntimeSection({
   runtimeInfos,
