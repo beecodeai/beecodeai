@@ -22,5 +22,6 @@ test('Agent Runtime picker shows an unavailable Runtime as disabled with its ins
   await expect(picker.getByRole('button', { name: /Claude.*vtest/ })).toBeEnabled()
   const unavailable = picker.getByRole('button', { name: /Codex.*未安装/ })
   await expect(unavailable).toBeDisabled()
+  await expect(picker.getByText('未安装', { exact: true })).toHaveCount(1)
   await picker.screenshot({ path: testInfo.outputPath('agent-runtime-picker.png') })
 })

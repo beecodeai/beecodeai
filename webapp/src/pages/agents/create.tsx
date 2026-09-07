@@ -211,12 +211,16 @@ export function AgentCreate() {
     (agent) => agent.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
   )
 
-  const runtimeItems: PickerItem[] = runtimeInfos.map((runtime) => ({
-    id: runtime.type,
-    label: runtime.name,
-    subtitle: runtimeAvailabilityText(runtime),
-    disabled: !isRuntimeSelectable(runtime),
-  }))
+  const runtimeItems: PickerItem[] = runtimeInfos.map((runtime) => {
+    const selectable = isRuntimeSelectable(runtime)
+    return {
+      id: runtime.type,
+      label: runtime.name,
+      subtitle: selectable ? runtimeAvailabilityText(runtime) : undefined,
+      disabled: !selectable,
+      disabledDescription: selectable ? undefined : runtimeAvailabilityText(runtime),
+    }
+  })
 
   async function handleSave() {
     if (!normalizedName || nameDuplicate || computerId === null) return
