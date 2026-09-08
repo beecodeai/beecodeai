@@ -99,18 +99,18 @@ export function Profile({ active }: ProfileProps) {
             navigate('/settings')
           }
         }}
-        className="flex cursor-pointer items-center gap-4 px-4 py-5 transition-colors active:bg-muted"
+        className="flex cursor-pointer items-center gap-3 px-4 py-5 transition-colors active:bg-muted"
       >
-        <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center shrink-0">
-          <User size={28} className="text-muted-foreground/50" />
+        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-muted">
+          <User size={26} className="text-muted-foreground/50" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="flex min-w-0 items-baseline gap-2 overflow-hidden whitespace-nowrap">
-            <span className="shrink-0 text-lg font-bold text-foreground">
+          <div className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
+            <span className="shrink-0 text-base font-semibold text-foreground">
               {runtime.user?.displayName ?? '我的'}
             </span>
             {runtime.user && (
-              <span className="truncate text-sm text-muted-foreground">{runtime.user.email}</span>
+              <span className="text-xs text-muted-foreground">{runtime.user.email}</span>
             )}
           </div>
           <div className="flex items-center gap-1.5 mt-1 overflow-x-auto">
