@@ -101,11 +101,7 @@ const WRAPPERS = [
   { tool: 'git', template: GIT_WRAPPER, placeholder: '{{REAL_GIT}}' },
   { tool: 'gh', template: GH_WRAPPER, placeholder: '{{REAL_GH}}' },
   { tool: 'glab', template: GLAB_WRAPPER, placeholder: '{{REAL_GLAB}}' },
-  {
-    tool: 'mcporter',
-    template: MCPORTER_WRAPPER,
-    placeholder: '{{REAL_MCPORTER}}',
-  },
+  { tool: 'mcporter', template: MCPORTER_WRAPPER, placeholder: '{{REAL_MCPORTER}}' },
 ]
 
 // ── 路径工具 ──
@@ -212,10 +208,7 @@ export interface SessionCliContext {
   argsPrefix?: string[]
 }
 
-const SESSION_BASH_ENV_FILENAME = '.beecodeai-bash-env'
-
 export function renderGuardWrappers(opts: {
-  bashEnv?: string
   pathEnv?: string
   wrappersDir: string
   cliContext?: SessionCliContext
@@ -227,14 +220,10 @@ export function renderGuardWrappers(opts: {
   const dir = opts.wrappersDir
   mkdirSync(dir, { recursive: true })
   chmodSync(dir, 0o700)
-  renderSessionBashEnv(dir, opts.bashEnv)
   if (opts.cliContext) renderBeecodeaiWrapper(dir, opts.cliContext)
 
   for (const { tool, template, placeholder } of WRAPPERS) {
-    const real = resolveRealBin(tool, {
-      pathEnv: opts.pathEnv,
-      wrappersDir: dir,
-    })
+    const real = resolveRealBin(tool, { pathEnv: opts.pathEnv, wrappersDir: dir })
     if (!real) {
       renderUnavailableWrapper(dir, tool)
       continue
@@ -245,22 +234,6 @@ export function renderGuardWrappers(opts: {
     writeFileSync(tmp, rendered, { mode: 0o755 })
     renameSync(tmp, outPath)
   }
-}
-
-function renderSessionBashEnv(dir: string, originalBashEnv?: string): void {
-  const wrapperPath = join(dir, SESSION_BASH_ENV_FILENAME)
-  const sourceOriginal =
-    originalBashEnv && originalBashEnv !== wrapperPath
-      ? `if [ -r ${shellQuote(originalBashEnv)} ]; then\n  . ${shellQuote(originalBashEnv)}\nfi\n`
-      : ''
-  const rendered = `${sourceOriginal}case "\${PATH:-}" in
-  ${shellQuote(dir)}|${shellQuote(`${dir}:`)}*) ;;
-  *) export PATH=${shellQuote(dir)}\${PATH:+":$PATH"} ;;
-esac
-`
-  const tmp = join(dir, `.${SESSION_BASH_ENV_FILENAME}.${randomUUID()}.tmp`)
-  writeFileSync(tmp, rendered, { mode: 0o600 })
-  renameSync(tmp, wrapperPath)
 }
 
 function renderBeecodeaiWrapper(dir: string, context: SessionCliContext): void {
