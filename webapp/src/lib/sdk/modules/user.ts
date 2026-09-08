@@ -27,8 +27,17 @@ export class UserModule {
   }
 
   async list(status?: 'active' | 'disabled'): Promise<HumanUser[]> {
-    const value = await this.http.post<{ items: unknown[] }>('user/list', { status, limit: 100 })
-    return value.items.map((item) => HumanUserSchema.parse(item))
+    const items: HumanUser[] = []
+    let cursor: string | undefined
+    do {
+      const value = await this.http.post<{ items: unknown[]; nextCursor?: string | null }>(
+        'user/list',
+        { status, limit: 100, cursor },
+      )
+      items.push(...value.items.map((item) => HumanUserSchema.parse(item)))
+      cursor = value.nextCursor ?? undefined
+    } while (cursor)
+    return items
   }
 
   disable(id: number, disabled: boolean): Promise<HumanUser> {

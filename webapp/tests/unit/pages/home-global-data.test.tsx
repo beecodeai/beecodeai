@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
   listAgents: vi.fn(),
   listRepos: vi.fn(),
   listCollections: vi.fn(),
+  listUsers: vi.fn(),
+  listMemoryPools: vi.fn(),
+  listCredentials: vi.fn(),
   listTasks: vi.fn(),
   refreshAppData: vi.fn(),
   refreshComputerHealthList: vi.fn(),
@@ -33,6 +36,9 @@ vi.mock('@/services/agent-client', () => ({
     agent: { list: mocks.listAgents },
     repo: { list: mocks.listRepos },
     collection: { list: mocks.listCollections },
+    user: { list: mocks.listUsers },
+    memoryPool: { list: mocks.listMemoryPools },
+    credential: { list: mocks.listCredentials },
     task: { list: mocks.listTasks },
   }),
   getServerUrl: () => 'http://server.test',
@@ -67,6 +73,9 @@ beforeEach(() => {
   mocks.listAgents.mockResolvedValue([])
   mocks.listRepos.mockResolvedValue([])
   mocks.listCollections.mockResolvedValue([])
+  mocks.listUsers.mockResolvedValue([])
+  mocks.listMemoryPools.mockResolvedValue([])
+  mocks.listCredentials.mockResolvedValue([])
   mocks.listTasks.mockResolvedValue([])
   mocks.refreshAppData.mockResolvedValue(undefined)
   mocks.refreshComputerHealthList.mockResolvedValue(undefined)
@@ -103,20 +112,20 @@ describe('Home pages consume App-owned global data', () => {
   it('makes the long Profile page scrollable within the home content area', () => {
     render(
       <MemoryRouter>
-        <Profile />
+        <Profile active={false} />
       </MemoryRouter>,
     )
 
     const profile = screen.getByRole('main')
     expect(profile).toHaveClass('flex-1', 'overflow-auto')
     expect(profile).toHaveStyle({ paddingBottom: 'var(--safe-area-bottom)' })
-    expect(screen.getByRole('button', { name: '更换 Server' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '个人设置' })).toBeInTheDocument()
   })
 
   it('does not reload shared snapshots when the hidden Profile tab mounts', async () => {
     render(
       <MemoryRouter>
-        <Profile />
+        <Profile active={false} />
       </MemoryRouter>,
     )
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -124,6 +133,53 @@ describe('Home pages consume App-owned global data', () => {
     expect(mocks.listAgents).not.toHaveBeenCalled()
     expect(mocks.listRepos).not.toHaveBeenCalled()
     expect(mocks.listCollections).not.toHaveBeenCalled()
+    expect(mocks.listUsers).not.toHaveBeenCalled()
+    expect(mocks.listMemoryPools).not.toHaveBeenCalled()
+    expect(mocks.listCredentials).not.toHaveBeenCalled()
+  })
+
+  it('loads Profile-only counts on activation and keeps zero visible', async () => {
+    mocks.listUsers.mockResolvedValue([{ id: 1 }, { id: 2 }])
+    mocks.listMemoryPools.mockResolvedValue([])
+    mocks.listCredentials.mockResolvedValue([{ id: 1 }])
+
+    render(
+      <MemoryRouter>
+        <Profile active />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('button', { name: '用户' })).toHaveTextContent('2')
+    expect(screen.getByRole('button', { name: '记忆池' })).toHaveTextContent('0')
+    expect(screen.getByRole('button', { name: '凭证' })).toHaveTextContent('1')
+    expect(mocks.listUsers).toHaveBeenCalledOnce()
+    expect(mocks.listMemoryPools).toHaveBeenCalledOnce()
+    expect(mocks.listCredentials).toHaveBeenCalledOnce()
+  })
+
+  it('keeps every management entry in the approved continuous order', () => {
+    render(
+      <MemoryRouter>
+        <Profile active={false} />
+      </MemoryRouter>,
+    )
+
+    expect(
+      screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
+    ).toEqual([
+      '个人设置',
+      '智能体',
+      '电脑',
+      '模型',
+      '代码库',
+      '凭证',
+      '记忆池',
+      '清单',
+      '用户',
+      '用量分析',
+      '搜索服务',
+      '关于',
+    ])
   })
 
   it('counts active self-configured Providers instead of their model IDs', () => {
@@ -151,7 +207,7 @@ describe('Home pages consume App-owned global data', () => {
     })
     render(
       <MemoryRouter>
-        <Profile />
+        <Profile active={false} />
       </MemoryRouter>,
     )
 

@@ -13,7 +13,7 @@ vi.mock('@/app/app-controller', () => ({
   }),
 }))
 vi.mock('@/pages/tabs-layout', () => ({ TabsLayout: () => <h1>Home route</h1> }))
-vi.mock('@/pages/version', () => ({ VersionPage: () => <h1>Version route</h1> }))
+vi.mock('@/pages/about', () => ({ AboutPage: () => <h1>About route</h1> }))
 vi.mock('@/pages/setup', () => ({ SetupScreen: () => <h1>Setup route</h1> }))
 vi.mock('@/components/loading-screen', () => ({ LoadingScreen: () => <h1>Loading route</h1> }))
 vi.mock('@/components/error-screen', () => ({ ErrorScreen: () => <h1>Error route</h1> }))
@@ -37,18 +37,21 @@ vi.mock('@/pages/collections/detail', () => ({
 }))
 vi.mock('@/pages/usage', () => ({ UsagePage: () => <h1>Usage route</h1> }))
 vi.mock('@/pages/computers/list', () => ({ ComputersList: () => <h1>Computer list route</h1> }))
+vi.mock('@/pages/personal-settings', () => ({
+  PersonalSettings: () => <h1>Personal settings route</h1>,
+}))
 
 import { AppRoutes, ProductRoutes } from '@/App'
 
 describe('app route bootstrap gate', () => {
-  it('keeps the version page visible outside the bootstrap gate', () => {
+  it('keeps the About page and legacy version redirect outside the bootstrap gate', () => {
     mocks.appStatus = 'setup'
     render(
       <MemoryRouter initialEntries={['/version']}>
         <AppRoutes />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('heading', { name: 'Version route' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'About route' })).toBeInTheDocument()
   })
 
   it.each([
@@ -76,6 +79,7 @@ describe('central product route reachability', () => {
     ['/collections/create', 'Collection create route'],
     ['/collections/2', 'Collection detail route'],
     ['/usage', 'Usage route'],
+    ['/settings', 'Personal settings route'],
   ]) {
     it(`reaches ${path} instead of the wildcard redirect`, () => {
       render(

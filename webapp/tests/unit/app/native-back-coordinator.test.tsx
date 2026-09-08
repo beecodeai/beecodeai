@@ -41,9 +41,9 @@ describe('NativeBackCoordinator', () => {
     mocks.addListener.mockResolvedValue({ remove: vi.fn() })
   })
 
-  it('replaces the version page with its explicit parent without registering again', async () => {
+  it('replaces the About page with its explicit parent without registering again', async () => {
     render(
-      <MemoryRouter initialEntries={['/home?tab=profile', '/version']} initialIndex={1}>
+      <MemoryRouter initialEntries={['/home?tab=profile', '/about']} initialIndex={1}>
         <NativeBackCoordinator />
         <LocationProbe />
       </MemoryRouter>,

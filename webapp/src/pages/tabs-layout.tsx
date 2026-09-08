@@ -53,7 +53,7 @@ export function TabsLayout() {
               : 'hidden',
           )}
         >
-          <Profile />
+          <Profile active={isHomePage && activeTab === 'profile'} />
         </div>
         <div className={cn(isHomePage ? 'hidden' : 'flex flex-col flex-1 min-w-0 overflow-hidden')}>
           <Outlet />

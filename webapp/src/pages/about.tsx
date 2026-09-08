@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { buildId } from '@/lib/build-id'
 
-export function VersionPage() {
+export function AboutPage() {
   const { serverBuild, refreshServerInfo } = useAppRuntime()
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export function VersionPage() {
 
   return (
     <PageLayout className="bg-muted/30">
-      <PageHeader title="版本信息" backButton="/home?tab=profile" backButtonReplace />
+      <PageHeader title="关于" backButton="/home?tab=profile" backButtonReplace />
       <div
         className="flex-1 overflow-auto px-4 py-4"
         style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
