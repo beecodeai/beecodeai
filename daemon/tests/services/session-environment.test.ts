@@ -38,13 +38,17 @@ describe('buildSessionEnvironment', () => {
     expect(result).toEqual({
       ...loginEnv,
       BEECODEAI_SESSION_CONTEXT: sessionContext,
+      BASH_ENV: `${wrappersDir}/.beecodeai-bash-env`,
       PATH: [wrappersDir, '/custom/bin', '/usr/bin'].join(delimiter),
     })
   })
 
   it('prepends the Windows CLI directory without adding the unsupported wrapper directory', () => {
     const result = buildSessionEnvironment(
-      { HOME: 'C:\\Users\\tester', PATH: 'C:\\Tools;C:\\Windows\\System32;C:\\Tools' },
+      {
+        HOME: 'C:\\Users\\tester',
+        PATH: 'C:\\Tools;C:\\Windows\\System32;C:\\Tools',
+      },
       {
         wrappersDir: 'C:\\sessions\\wrappers',
         cliBinDir: 'C:\\BeeCodeAI\\versions\\v1',

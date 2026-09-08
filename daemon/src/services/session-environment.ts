@@ -1,5 +1,7 @@
 import { posix, win32 } from 'node:path'
 
+const SESSION_BASH_ENV_FILENAME = '.beecodeai-bash-env'
+
 export interface SessionEnvironmentContext {
   wrappersDir: string
   cliBinDir: string
@@ -29,6 +31,9 @@ export function buildSessionEnvironment(
   )
 
   env.PATH = pathEntries.join(pathDelimiter)
+  if (platform !== 'win32') {
+    env.BASH_ENV = posix.join(context.wrappersDir, SESSION_BASH_ENV_FILENAME)
+  }
   env.BEECODEAI_SESSION_CONTEXT = context.sessionContext
   return env
 }

@@ -129,6 +129,45 @@ describe('wrapper 集成', () => {
 })
 
 describe('session beecodeai wrapper', () => {
+  it('keeps the session wrapper first when a tool starts a non-interactive login bash', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beecodeai-login-shell-wrapper-'))
+    const realCli = join(dir, 'real-beecodeai')
+    const renderedDir = join(dir, 'wrappers')
+    const originalBashEnv = join(dir, 'original-bash-env')
+    writeFileSync(realCli, '#!/bin/bash\nprintf "session-cli\\n"\n', {
+      mode: 0o755,
+    })
+    writeFileSync(originalBashEnv, 'export ORIGINAL_BASH_ENV_LOADED=yes\n', {
+      mode: 0o600,
+    })
+
+    try {
+      renderGuardWrappers({
+        wrappersDir: renderedDir,
+        pathEnv: process.env.PATH,
+        bashEnv: originalBashEnv,
+        cliContext: { executable: realCli },
+      })
+      const result = spawnSync(
+        '/bin/bash',
+        ['-lc', 'beecodeai && printf "%s\\n" "$ORIGINAL_BASH_ENV_LOADED"'],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: [renderedDir, process.env.PATH ?? ''].join(delimiter),
+            BASH_ENV: join(renderedDir, '.beecodeai-bash-env'),
+          },
+        },
+      )
+
+      expect(result.status).toBe(0)
+      expect(result.stdout).toBe('session-cli\nyes\n')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('executes the absolute CLI with exact argv and inherits the canonical context env', () => {
     const dir = mkdtempSync(join(tmpdir(), 'beecodeai-session-wrapper-'))
     const realCli = join(dir, 'real beecodeai')
@@ -149,7 +188,10 @@ describe('session beecodeai wrapper', () => {
         ['', 'Unicode-艺爪', 'quote"value', 'C:\\path with space\\'],
         {
           encoding: 'utf8',
-          env: { ...process.env, BEECODEAI_SESSION_CONTEXT: 'encoded-session-context' },
+          env: {
+            ...process.env,
+            BEECODEAI_SESSION_CONTEXT: 'encoded-session-context',
+          },
         },
       )
 
@@ -179,7 +221,9 @@ printf '%s\n' ${JSON.stringify(realGit)}
 `,
       { mode: 0o755 },
     )
-    writeFileSync(realGit, '#!/bin/bash\nprintf "<%s>\\n" "$@"\n', { mode: 0o755 })
+    writeFileSync(realGit, '#!/bin/bash\nprintf "<%s>\\n" "$@"\n', {
+      mode: 0o755,
+    })
 
     try {
       renderGuardWrappers({

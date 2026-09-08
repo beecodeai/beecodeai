@@ -100,6 +100,7 @@ function expectedResolved(input: WorkerStartConfig): ResolvedWorkerConfig {
     runtimeEnv: {
       HOME: '/home/tester',
       PATH: [input.wrappersDir, '/user/bin', '/usr/bin'].join(delimiter),
+      BASH_ENV: `${input.wrappersDir}/.beecodeai-bash-env`,
       BEECODEAI_PORT: '9689',
       BEECODEAI_ENV: 'v5',
       BEECODEAI_AGENT_ID: 'outer-agent',
@@ -164,6 +165,7 @@ describe('loadWorkerSession', () => {
     expect(mockRenderGuardWrappers).toHaveBeenCalledWith({
       wrappersDir,
       pathEnv: '/user/bin:/usr/bin',
+      bashEnv: undefined,
     })
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()

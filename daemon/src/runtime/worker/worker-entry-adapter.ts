@@ -33,7 +33,11 @@ export async function loadWorkerSession(
       throw new Error(`providerEnv contains reserved Worker environment key: ${key}`)
     }
   }
-  renderGuardWrappers({ wrappersDir: config.wrappersDir, pathEnv: process.env.PATH })
+  renderGuardWrappers({
+    wrappersDir: config.wrappersDir,
+    pathEnv: process.env.PATH,
+    bashEnv: process.env.BASH_ENV,
+  })
   const runtimeEnv = buildSessionEnvironment(process.env, {
     wrappersDir: config.wrappersDir,
     cliBinDir: config.cliBinDir,
