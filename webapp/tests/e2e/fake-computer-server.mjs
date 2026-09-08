@@ -65,6 +65,8 @@ let searchManagement = false
 let searchManagementState = 'normal'
 let searchRebuildFailed = false
 let sessionVisuals = false
+let prComputerVisuals = false
+let prMergeUnknown = false
 let pinnedVisualTaskIds = new Set([81, 82, 85])
 let gooseMessages = false
 let codeBuddyAuthenticated = false
@@ -351,6 +353,62 @@ function visualTask() {
   }
 }
 
+function prComputerVisualTask() {
+  return {
+    id: 95,
+    repoId: 95,
+    title: 'PR Computer 选择视觉验收',
+    status: 'open',
+    agentIds: [151],
+    pausedAgentIds: [],
+    executorAgentId: 151,
+    reviewerAgentId: null,
+    workflowStage: 'developing',
+    privilegedMode: false,
+    isPinned: false,
+    autoFollowUpEnabled: false,
+    lastEventId: 951,
+    createdAt: 1,
+    updatedAt: 1,
+    closedAt: null,
+  }
+}
+
+function prExecutionComputer() {
+  return {
+    computerId: 92,
+    name: 'Work MacBook',
+    mode: 'global',
+    source: 'explicit_selection',
+  }
+}
+
+function prComputerSnapshot() {
+  return {
+    title: 'Scope PR operations to the Human Computer',
+    state: 'open',
+    author: 'developer',
+    isDraft: false,
+    head: { label: 'feature/pr-computer', sha: 'abc123' },
+    base: { label: 'main' },
+    updatedAt: Date.now(),
+    mergeable: true,
+    mergeState: 'mergeable',
+    mergeConditions: [],
+    changeSummary: {
+      status: 'available',
+      commitCount: 2,
+      changedFileCount: 8,
+      deletedFileCount: 0,
+      addedLineCount: 210,
+      deletedLineCount: 34,
+      lowerBoundFields: [],
+    },
+    lastRefreshedAt: Date.now(),
+    executionComputer: prExecutionComputer(),
+  }
+}
+
 function recurringWaitingTask() {
   return {
     id: 82,
@@ -561,6 +619,8 @@ const server = http
       searchManagementState = 'normal'
       searchRebuildFailed = false
       sessionVisuals = false
+      prComputerVisuals = false
+      prMergeUnknown = false
       pinnedVisualTaskIds = new Set([81, 82, 85])
       gooseMessages = false
       codeBuddyAuthenticated = false
@@ -808,6 +868,35 @@ const server = http
           computerId: null,
           gitUrl: 'git@example/visual.git',
           branch: 'feature/session-state-visual-layout',
+          credentialIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/pr-computer-visuals') {
+      prComputerVisuals = true
+      prMergeUnknown = params.mergeUnknown === true
+      computers = []
+      agents = [
+        {
+          id: 151,
+          computerId: 92,
+          name: 'PR Visual Agent',
+          runtimeType: 'claude',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]
+      repos = [
+        {
+          id: 95,
+          name: 'PR Computer Visual Repo',
+          repoType: 'git',
+          computerId: null,
+          gitUrl: 'https://github.com/acme/app.git',
+          branch: 'main',
           credentialIds: [],
           createdAt: 1,
           updatedAt: 1,
@@ -1294,6 +1383,9 @@ const server = http
         ),
       )
     }
+    if (prComputerVisuals && req.url === '/api/task/list') {
+      return send(res, 200, taskListPage([prComputerVisualTask()], params))
+    }
     if (taskSession && req.url === '/api/task/list') {
       return send(
         res,
@@ -1404,6 +1496,8 @@ const server = http
                 : visualTask()
       return send(res, 200, task)
     }
+    if (prComputerVisuals && req.url === '/api/task/get')
+      return send(res, 200, prComputerVisualTask())
     if (taskSession && req.url === '/api/task/get') {
       const local = params.id === 32
       return send(res, 200, {
@@ -1453,6 +1547,38 @@ const server = http
     }
     if (sessionVisuals && req.url === '/api/task/getEvents') {
       return send(res, 200, taskEventPage([], params))
+    }
+    if (prComputerVisuals && req.url === '/api/task/getEvents') {
+      return send(
+        res,
+        200,
+        taskEventPage(
+          [
+            {
+              id: 951,
+              taskId: 95,
+              type: 'comment',
+              authorId: null,
+              authorType: 'human',
+              createdAt: 1,
+              content: '[PR #42](https://github.com/acme/app/pull/42)',
+              pullRequestLinks: [
+                {
+                  href: 'https://github.com/acme/app/pull/42',
+                  canonicalUrl: 'https://github.com/acme/app/pull/42',
+                  platform: 'github',
+                  host: 'github.com',
+                  repositoryPath: 'acme/app',
+                  number: 42,
+                  state: 'open',
+                  lastRefreshedAt: 1,
+                },
+              ],
+            },
+          ],
+          params,
+        ),
+      )
     }
     if (sessionVisuals && req.url === '/api/task/setPinned') {
       if (params.pinned) pinnedVisualTaskIds.add(params.id)
@@ -1648,6 +1774,56 @@ const server = http
     if (req.url === '/api/modelProvider/list') return send(res, 200, { items: [] })
     if (req.url === '/api/credential/list') return send(res, 200, { items: [] })
     if (req.url === '/api/agent/list') return send(res, 200, { items: agents })
+    if (prComputerVisuals && req.url === '/api/pullRequest/listComputers') {
+      return send(res, 200, {
+        recentComputerId: null,
+        items: [
+          {
+            computerId: 91,
+            name: 'Office PC',
+            platform: 'win32',
+            reachability: 'offline',
+            lastSeenAt: Date.now() - 3_600_000,
+            enrolled: true,
+            recent: false,
+          },
+          {
+            computerId: 92,
+            name: 'Work MacBook',
+            platform: 'darwin',
+            reachability: 'online',
+            lastSeenAt: Date.now(),
+            enrolled: true,
+            recent: false,
+          },
+        ],
+      })
+    }
+    if (prComputerVisuals && req.url === '/api/pullRequest/view') {
+      if (params.computerId !== 92)
+        return send(res, 409, {
+          code: 'PullRequestComputerRequired',
+          message: 'Select a Computer',
+          data: { reason: 'multiple_online' },
+        })
+      return send(res, 200, prComputerSnapshot())
+    }
+    if (prComputerVisuals && req.url === '/api/pullRequest/merge') {
+      if (prMergeUnknown)
+        return send(res, 504, {
+          code: 'OutcomeUnknown',
+          message: '合并结果仍待平台确认',
+          data: { executionComputer: prExecutionComputer() },
+        })
+      return send(res, 200, {
+        outcome: 'merged',
+        cliSucceeded: true,
+        cliFailureReason: null,
+        diagnostic: null,
+        snapshot: { ...prComputerSnapshot(), state: 'merged', mergeable: false },
+        executionComputer: prExecutionComputer(),
+      })
+    }
     if (req.url === '/api/agent/create') {
       const created = {
         id: 101,
