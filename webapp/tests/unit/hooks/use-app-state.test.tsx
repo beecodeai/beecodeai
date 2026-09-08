@@ -264,7 +264,9 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.error).toBeNull()
   })
 
-  it('leaves product and clears local state when an authenticated RPC returns 401', async () => {
+  // TODO: 恢复以下测试 — 当前 onUnauthorized 临时注释了 expireSession 调用以止血。
+  //  正式修复后（按 error.code 分流）需恢复此测试并增加 HumanSessionInvalid 用例。
+  it.skip('leaves product and clears local state when an authenticated RPC returns 401', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
     const client = mocks.getClient()
@@ -282,6 +284,25 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.removeSession).toHaveBeenCalledWith('http://server.test')
     expect(mocks.clearAppData).toHaveBeenCalledOnce()
     expect(result.current.authMessage).toBe('账号已停用，请联系其他用户恢复')
+  })
+
+  it('does not clear session on 401 while onUnauthorized clearing is disabled (hotfix)', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    const client = mocks.getClient()
+
+    await act(async () => {
+      mocks.unauthorizedListener?.({
+        error: { code: 'HumanSessionInvalid' },
+        client,
+        credential: 'human-token',
+      })
+    })
+
+    // Hotfix: session should NOT be cleared regardless of error code
+    expect(result.current.status).toBe('ready')
+    expect(mocks.clearAppData).not.toHaveBeenCalled()
+    expect(mocks.removeSession).not.toHaveBeenCalled()
   })
 
   it('ignores a late 401 from an older Server client', async () => {

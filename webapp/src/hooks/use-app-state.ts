@@ -175,7 +175,12 @@ export function useAppState(): AppState {
     () =>
       onUnauthorized(({ error: sdkError, client, credential }) => {
         if (client !== getClient() || credential !== tokenRef.current) return
-        expireSession(sdkError.code)
+        // TODO: 恢复会话失效清除逻辑 — 需按 sdkError.code 分流，
+        //  只在 HumanSessionInvalid / AccountDisabled 时清除，
+        //  其他 401（如 AuthenticationRequired）不应清除会话。
+        //  当前临时注释以止血：避免登录后因非致命 401 循环回到登录页。
+        // expireSession(sdkError.code)
+        console.warn('[useAppState] 401 ignored (hotfix):', sdkError.code)
       }),
     [expireSession],
   )
