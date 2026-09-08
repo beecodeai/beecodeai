@@ -97,7 +97,7 @@ export function resolveStaleEnvOverrides(
  *  - overrides.env（provider 的 ANTHROPIC_*）通过 settings.env 传递（flag settings 层，
  *    优先级最高，避免被 ~/.claude/settings.json 覆盖；见 commit 982a57b）
  *  - overrides 中其他字段（model/maxTurns/...）原样保留
- *  - 当提供 context 时，构建 systemPrompt 注入 Agent 身份和 CLI 参考
+ *  - 当提供 context 时，追加静态 systemPrompt（BeeCodeAI 系统规则）
  *  - 设置 env 为 Worker 已完成 finalization 的 session 环境
  *  - 设置 stderr 回调把 SDK 子进程 stderr 流到 daemon 日志
  *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook（如 image-read-guard）
@@ -127,7 +127,7 @@ export async function buildAgentSdkOptions(
     ? {
         type: 'preset' as const,
         preset: 'claude_code' as const,
-        append: buildSystemPrompt(context),
+        append: buildSystemPrompt(),
       }
     : systemPromptText
       ? {

@@ -39,7 +39,21 @@ function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }):
 }
 
 function makeCtx(overrides: Partial<FirstPromptContext> = {}): FirstPromptContext {
-  return { task: { id: 1005, title: 'T' }, isResume: false, ...overrides }
+  return {
+    task: { id: 1005, title: 'T' },
+    agent: { id: 529838, name: 'example', description: '' },
+    repo: {
+      id: 323794,
+      repoType: 'git',
+      gitUrl: null,
+      branch: 'main',
+      description: null,
+      subdirectory: null,
+      localPath: null,
+    },
+    isResume: false,
+    ...overrides,
+  }
 }
 
 function H(event: TaskEvent): QueuedTaskEvent {

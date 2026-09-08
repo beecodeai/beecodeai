@@ -172,6 +172,16 @@ describe('event delivery context', () => {
         reviewerAgentId: null,
         agentIds: [7],
       },
+      agent: { id: 7, name: 'example', description: '' },
+      repo: {
+        id: 3,
+        repoType: 'git',
+        gitUrl: null,
+        branch: 'main',
+        description: null,
+        subdirectory: null,
+        localPath: null,
+      },
       taskCredentialIds: [14],
       repoCredentialIds: [15],
       deliveryContext: {

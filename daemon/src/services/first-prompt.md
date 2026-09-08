@@ -1,0 +1,25 @@
+{{{AGENT_IDENTITY}}}
+
+{{#EFFECTIVE_MEMORY}}
+## 你的记忆
+
+{{{EFFECTIVE_MEMORY}}}
+
+{{/EFFECTIVE_MEMORY}}
+## 代码库
+
+{{{REPO_CONTEXT}}}
+
+## 当前任务
+
+{{{TASK_HEADER}}}
+{{#TASK_RESOURCES}}
+
+{{{TASK_RESOURCES}}}
+{{/TASK_RESOURCES}}
+{{#TASK_EVENTS}}
+
+---
+
+{{{TASK_EVENTS}}}
+{{/TASK_EVENTS}}

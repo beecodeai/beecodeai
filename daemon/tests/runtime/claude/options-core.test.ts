@@ -73,7 +73,7 @@ describe('buildAgentSdkOptions basic options', () => {
     )
   })
 
-  it('injects Agent Memory through the shared system prompt', async () => {
+  it('appends the static system prompt without dynamic memory', async () => {
     const opts = await buildAgentSdkOptions('/tmp/workdir', false, {
       agent: { id: 'a1', displayName: 'A1', description: null },
       repo: {
@@ -91,9 +91,10 @@ describe('buildAgentSdkOptions basic options', () => {
     })
 
     expect(opts.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' })
-    expect((opts.systemPrompt as { append: string }).append).toContain(
-      '<memory id="8" maintainedBy="agent">verified lesson</memory>',
-    )
+    const append = (opts.systemPrompt as { append: string }).append
+    expect(append).toContain('BeeCodeAI 系统规则')
+    expect(append).not.toContain('<memory id="8"')
+    expect(append).not.toContain('{{')
   })
 
   it('sets cwd from workdir argument', async () => {

@@ -57,7 +57,7 @@ function baseConfig(
     providerEnv: options.providerEnv,
     ...(options.modelApi ? { modelApi: options.modelApi } : {}),
     ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
-    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.context ? { systemPrompt: buildSystemPrompt() } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
     ...extra,
   }

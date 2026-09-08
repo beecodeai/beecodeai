@@ -109,9 +109,9 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
     expect(promptAsyncSpy).toHaveBeenCalledTimes(1)
     const callBody = promptAsyncSpy.mock.calls[0][0].body
     expect(callBody.system).toBeDefined()
-    expect(callBody.system).toBe(buildSystemPrompt(dummyContext))
+    expect(callBody.system).toBe(buildSystemPrompt())
     expect(callBody.system).toContain('beecodeai comment create')
-    expect(callBody.system).toContain('<memory id="7" maintainedBy="human">stable</memory>')
+    expect(callBody.system).not.toContain('<memory id="7"')
   })
 
   it('第二轮 promptAsync 仍然携带 system 字段（不复用历史）', async () => {

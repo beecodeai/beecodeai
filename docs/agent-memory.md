@@ -107,7 +107,7 @@ Runtime 注入分为两个稳定 XML 块；某一种无 active 条目时省略�
 
 Runtime 中的 Note 渲染为 `<reinforce task="…">正文</reinforce>`，不包含 Agent ID 或时间。`usedTaskCount`、rank、status、活跃时间和容量只在维护列表中展示，不注入 Runtime。Memory 顺序和使用计数均不表示可信度或规则优先级；系统规则、当前任务指令和代码事实始终优先。
 
-已有运行中的 Runtime 不热更新；新 Session 启动时按 Agent 当前绑定池和当前代码库读取 Effective Memory。旧 Session 不做额外的池快照、恢复或兼容处理。所有 Runtime 通过统一的 `buildSystemPrompt` 路径消费同一份上下文。
+已有运行中的 Runtime 不热更新；新 Session 启动时按 Agent 当前绑定池和当前代码库读取 Effective Memory。旧 Session 不做额外的池快照、恢复或兼容处理。所有 Runtime 通过统一的首条用户提示词（`buildFirstPrompt`）消费同一份上下文；system prompt 是无变量的固定文本。
 
 ## CLI
 
