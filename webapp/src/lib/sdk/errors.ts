@@ -64,6 +64,10 @@ export function isSdkError(e: unknown): e is SdkError {
   return e instanceof SdkError
 }
 
+export function isHumanSessionInvalidationCode(code: string): boolean {
+  return code === 'HumanSessionInvalid' || code === 'AccountDisabled'
+}
+
 export function isNetworkError(e: unknown): boolean {
   return e instanceof SdkError && (e.status === 0 || e.code === ErrorCode.NetworkError)
 }

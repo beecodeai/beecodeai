@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   ensureConnected: vi.fn(),
   disconnect: vi.fn(),
   disconnectRealtime: vi.fn(),
-  onUnauthorized: vi.fn(),
+  onHumanSessionInvalid: vi.fn(),
   health: vi.fn(),
   authMe: vi.fn(),
   authLogin: vi.fn(),
@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   removeSession: vi.fn(),
   clearServerUrl: vi.fn(),
   clearAppData: vi.fn(),
-  unauthorizedListener: null as
+  humanSessionInvalidListener: null as
     | null
     | ((context: { error: { code: string }; client: unknown; credential: string }) => void),
   fetchComputers: vi.fn(),
@@ -46,7 +46,7 @@ vi.mock('@/services/agent-client', () => ({
   ensureConnected: mocks.ensureConnected,
   disconnect: mocks.disconnect,
   disconnectRealtime: mocks.disconnectRealtime,
-  onUnauthorized: mocks.onUnauthorized,
+  onHumanSessionInvalid: mocks.onHumanSessionInvalid,
 }))
 vi.mock('@/services/app-data', () => ({
   refreshAppData: vi.fn(async () => {
@@ -146,11 +146,11 @@ describe('useAppState Server bootstrap', () => {
     mocks.disconnect.mockResolvedValue(undefined)
     mocks.disconnectRealtime.mockResolvedValue(undefined)
     mocks.authLogout.mockResolvedValue({ success: true })
-    mocks.unauthorizedListener = null
-    mocks.onUnauthorized.mockImplementation((listener) => {
-      mocks.unauthorizedListener = listener
+    mocks.humanSessionInvalidListener = null
+    mocks.onHumanSessionInvalid.mockImplementation((listener) => {
+      mocks.humanSessionInvalidListener = listener
       return () => {
-        if (mocks.unauthorizedListener === listener) mocks.unauthorizedListener = null
+        if (mocks.humanSessionInvalidListener === listener) mocks.humanSessionInvalidListener = null
       }
     })
     for (const mock of [
@@ -284,7 +284,7 @@ describe('useAppState Server bootstrap', () => {
     const client = mocks.getClient()
 
     await act(async () => {
-      mocks.unauthorizedListener?.({
+      mocks.humanSessionInvalidListener?.({
         error: { code: 'AccountDisabled' },
         client,
         credential: 'human-token',
@@ -304,7 +304,7 @@ describe('useAppState Server bootstrap', () => {
     const client = mocks.getClient()
 
     await act(async () => {
-      mocks.unauthorizedListener?.({
+      mocks.humanSessionInvalidListener?.({
         error: { code: 'HumanSessionInvalid' },
         client,
         credential: 'human-token',
@@ -318,34 +318,13 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.authMessage).toBe('登录已失效，请重新登录')
   })
 
-  it.each(['ComputerTokenInvalid', 'AuthenticationRequired', 'CredentialMissing'])(
-    'keeps the Human session on non-session 401 %s',
-    async (code) => {
-      const { result } = renderHook(() => useAppState())
-      await waitFor(() => expect(result.current.status).toBe('ready'))
-      const client = mocks.getClient()
-
-      await act(async () => {
-        mocks.unauthorizedListener?.({
-          error: { code },
-          client,
-          credential: 'human-token',
-        })
-      })
-
-      expect(result.current.status).toBe('ready')
-      expect(mocks.clearAppData).not.toHaveBeenCalled()
-      expect(mocks.removeSession).not.toHaveBeenCalled()
-    },
-  )
-
-  it('ignores a late 401 from an older Server client', async () => {
+  it('ignores a late Human Session invalidation from an older Server client', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
 
     await act(async () => {
-      mocks.unauthorizedListener?.({
-        error: { code: 'Unauthorized' },
+      mocks.humanSessionInvalidListener?.({
+        error: { code: 'HumanSessionInvalid' },
         client: { server: 'old' },
         credential: 'human-token',
       })
@@ -356,7 +335,7 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.removeSession).not.toHaveBeenCalled()
   })
 
-  it('ignores a late 401 from the previous Session on the same Server', async () => {
+  it('ignores a late Human Session invalidation from the previous Session on the same Server', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
     const client = mocks.getClient()
@@ -374,8 +353,8 @@ describe('useAppState Server bootstrap', () => {
         },
         authSession: { id: 2, createdAt: 2 },
       })
-      mocks.unauthorizedListener?.({
-        error: { code: 'Unauthorized' },
+      mocks.humanSessionInvalidListener?.({
+        error: { code: 'HumanSessionInvalid' },
         client,
         credential: 'human-token',
       })

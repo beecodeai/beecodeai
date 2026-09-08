@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { SdkError } from '@/lib/sdk/errors'
+import { isHumanSessionInvalidationCode, SdkError } from '@/lib/sdk/errors'
 import type { HumanSessionResult, HumanUser } from '@/lib/sdk/modules/auth'
 import {
   disconnect,
@@ -7,7 +7,7 @@ import {
   ensureConnected,
   getClient,
   initClient,
-  onUnauthorized,
+  onHumanSessionInvalid,
 } from '@/services/agent-client'
 import { clearAppData, refreshAppData } from '@/services/app-data'
 import { humanSessionStore } from '@/services/human-session'
@@ -40,10 +40,6 @@ export interface AppState {
 
 function invalidSessionMessage(code: string): string {
   return code === 'AccountDisabled' ? '账号已停用，请联系其他用户恢复' : '登录已失效，请重新登录'
-}
-
-function isHumanSessionInvalidationCode(code: string): boolean {
-  return code === 'HumanSessionInvalid' || code === 'AccountDisabled'
 }
 
 export function useAppState(): AppState {
@@ -177,13 +173,9 @@ export function useAppState(): AppState {
 
   useEffect(
     () =>
-      onUnauthorized(({ error: sdkError, client, credential }) => {
+      onHumanSessionInvalid(({ error: sdkError, client, credential }) => {
         if (client !== getClient() || credential !== tokenRef.current) return
-        if (isHumanSessionInvalidationCode(sdkError.code)) {
-          expireSession(sdkError.code)
-        } else {
-          console.warn('[useAppState] non-session 401:', sdkError.code)
-        }
+        expireSession(sdkError.code)
       }),
     [expireSession],
   )

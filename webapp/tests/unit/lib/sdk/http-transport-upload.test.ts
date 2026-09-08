@@ -44,7 +44,7 @@ describe('HttpClient upload progress transport', () => {
       new FormData(),
       () => undefined,
     )
-    await vi.waitFor(() => expect(FakeXhr.latest).toBeDefined())
+    await vi.waitFor(() => expect(FakeXhr.latest?.onload).toBeDefined())
     const xhr = FakeXhr.latest!
 
     expect(xhr.timeout).toBe(600_000)
@@ -71,7 +71,7 @@ describe('HttpClient upload progress transport', () => {
       new FormData(),
       () => undefined,
     )
-    await vi.waitFor(() => expect(FakeXhr.latest).toBeDefined())
+    await vi.waitFor(() => expect(FakeXhr.latest?.onload).toBeDefined())
 
     for (const call of fetchMock.mock.calls) {
       expect(new Headers(call[1]?.headers).get('Authorization')).toBe('Bearer human-token')
@@ -84,8 +84,8 @@ describe('HttpClient upload progress transport', () => {
     await expect(progress).resolves.toEqual({ ok: true })
   })
 
-  it('reports 401 only when the rejected request used the current session credential', async () => {
-    const onUnauthorized = vi.fn()
+  it('reports only Human Session invalidation codes from JSON POST', async () => {
+    const onHumanSessionInvalid = vi.fn()
     vi.spyOn(globalThis, 'fetch').mockImplementation(
       async () =>
         new Response(JSON.stringify({ code: 'AccountDisabled', message: 'disabled' }), {
@@ -96,21 +96,104 @@ describe('HttpClient upload progress transport', () => {
       baseUrl: 'https://server.test',
       logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} },
       credentialProvider: async () => 'current-session',
-      onUnauthorized,
+      onHumanSessionInvalid,
     })
 
     await expect(client.post('computer/list')).rejects.toMatchObject({ status: 401 })
-    expect(onUnauthorized).toHaveBeenCalledWith(
+    expect(onHumanSessionInvalid).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'AccountDisabled', status: 401 }),
       'current-session',
     )
 
-    onUnauthorized.mockClear()
+    onHumanSessionInvalid.mockClear()
     await expect(
       client.post('auth/logout', {}, undefined, { token: 'captured-session' }),
     ).rejects.toMatchObject({
       status: 401,
     })
-    expect(onUnauthorized).not.toHaveBeenCalled()
+    expect(onHumanSessionInvalid).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      'request',
+      async (client: HttpClient) => client.request('computer/resource', new URLSearchParams()),
+    ],
+    [
+      'postForm',
+      async (client: HttpClient) => client.postForm('attachment/upload', new FormData()),
+    ],
+  ])('parses %s error envelopes and keeps non-session 401 local', async (_name, invoke) => {
+    const onHumanSessionInvalid = vi.fn()
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'ComputerTokenInvalid', message: 'computer invalid' }), {
+        status: 401,
+      }),
+    )
+    const client = new HttpClient({
+      baseUrl: 'https://server.test',
+      logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} },
+      credentialProvider: async () => 'current-session',
+      onHumanSessionInvalid,
+    })
+
+    await expect(invoke(client)).rejects.toMatchObject({
+      code: 'ComputerTokenInvalid',
+      status: 401,
+    })
+    expect(onHumanSessionInvalid).not.toHaveBeenCalled()
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'HumanSessionInvalid', message: 'session invalid' }), {
+        status: 401,
+      }),
+    )
+    await expect(invoke(client)).rejects.toMatchObject({
+      code: 'HumanSessionInvalid',
+      status: 401,
+    })
+    expect(onHumanSessionInvalid).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'HumanSessionInvalid', status: 401 }),
+      'current-session',
+    )
+  })
+
+  it('reports Human Session invalidation from progress XHR and ignores downstream 401', async () => {
+    globalThis.XMLHttpRequest = FakeXhr as never
+    const onHumanSessionInvalid = vi.fn()
+    const client = new HttpClient({
+      baseUrl: 'https://server.test',
+      logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} },
+      credentialProvider: async () => 'current-session',
+      onHumanSessionInvalid,
+    })
+
+    const first = client.postFormWithProgress('attachment/upload', new FormData(), () => undefined)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(FakeXhr.latest?.onload).toBeDefined()
+    FakeXhr.latest!.status = 401
+    FakeXhr.latest!.responseText = JSON.stringify({
+      code: 'ComputerTokenInvalid',
+      message: 'computer invalid',
+    })
+    FakeXhr.latest!.onload?.()
+    await expect(first).rejects.toMatchObject({ code: 'ComputerTokenInvalid', status: 401 })
+    expect(onHumanSessionInvalid).not.toHaveBeenCalled()
+
+    const second = client.postFormWithProgress('attachment/upload', new FormData(), () => undefined)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(FakeXhr.latest?.onload).toBeDefined()
+    FakeXhr.latest!.status = 401
+    FakeXhr.latest!.responseText = JSON.stringify({
+      code: 'AccountDisabled',
+      message: 'disabled',
+    })
+    FakeXhr.latest!.onload?.()
+    await expect(second).rejects.toMatchObject({ code: 'AccountDisabled', status: 401 })
+    expect(onHumanSessionInvalid).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'AccountDisabled', status: 401 }),
+      'current-session',
+    )
   })
 })
