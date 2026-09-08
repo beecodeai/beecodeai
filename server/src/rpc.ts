@@ -5,15 +5,26 @@ export { RpcError } from './errors.js'
 export interface HandlerCtx {
   readonly deps: ServerDependencies
   readonly requestId: string
-  readonly sessionContext?: string
   readonly humanPrincipal?: HumanPrincipal
   readonly humanFileSigner?: HumanFileSigner
   readonly rawHumanToken?: string
+  readonly rawEnrollmentCode?: string
+  readonly computerPrincipal?: ComputerPrincipal
+  readonly agentPrincipal?: AgentSessionPrincipal
 }
 export interface HumanPrincipal {
   readonly audience: 'human'
   readonly userId: number
   readonly authSessionId: number
+}
+export interface ComputerPrincipal {
+  readonly audience: 'computer'
+  readonly computerId: number
+}
+export interface AgentSessionPrincipal extends ComputerPrincipal {
+  readonly sessionId: number
+  readonly taskId: number
+  readonly agentId: number
 }
 export type RpcHandler<P = Record<string, unknown>, R = unknown> = (
   ctx: HandlerCtx,
@@ -22,15 +33,23 @@ export type RpcHandler<P = Record<string, unknown>, R = unknown> = (
 export function makeHandlerCtx(
   deps: ServerDependencies,
   requestId: string,
-  sessionContext?: string,
-  human?: { principal?: HumanPrincipal; fileSigner?: HumanFileSigner; rawToken?: string },
+  auth?: {
+    humanPrincipal?: HumanPrincipal
+    humanFileSigner?: HumanFileSigner
+    rawHumanToken?: string
+    rawEnrollmentCode?: string
+    computerPrincipal?: ComputerPrincipal
+    agentPrincipal?: AgentSessionPrincipal
+  },
 ): HandlerCtx {
   return {
     deps,
     requestId,
-    ...(sessionContext !== undefined ? { sessionContext } : {}),
-    ...(human?.principal ? { humanPrincipal: human.principal } : {}),
-    ...(human?.fileSigner ? { humanFileSigner: human.fileSigner } : {}),
-    ...(human?.rawToken ? { rawHumanToken: human.rawToken } : {}),
+    ...(auth?.humanPrincipal ? { humanPrincipal: auth.humanPrincipal } : {}),
+    ...(auth?.humanFileSigner ? { humanFileSigner: auth.humanFileSigner } : {}),
+    ...(auth?.rawHumanToken ? { rawHumanToken: auth.rawHumanToken } : {}),
+    ...(auth?.rawEnrollmentCode ? { rawEnrollmentCode: auth.rawEnrollmentCode } : {}),
+    ...(auth?.computerPrincipal ? { computerPrincipal: auth.computerPrincipal } : {}),
+    ...(auth?.agentPrincipal ? { agentPrincipal: auth.agentPrincipal } : {}),
   }
 }

@@ -80,6 +80,9 @@ export function InstallPanel({ computerId }: { computerId: number }) {
   const windowsCommand = `BeeCodeAI-Setup.exe /S --config ${result.daemonInstallConfig}`
   return (
     <div className="space-y-5 px-4 py-3">
+      <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+        安装配置有效 24 小时；未过期时重新打开会保持同一配置，并从本次获取起延长 24 小时。
+      </p>
       <ol className="space-y-5">
         <li>
           <h3 className="mb-1 text-sm font-medium">1. 下载安装包</h3>
@@ -123,16 +126,6 @@ export function InstallPanel({ computerId }: { computerId: number }) {
               label="安装配置"
               value={result.daemonInstallConfig}
               onCopy={() => void copy(result.daemonInstallConfig)}
-            />
-            <CopyValueRow
-              label="Server 地址"
-              value={result.serverUrl}
-              onCopy={() => void copy(result.serverUrl)}
-            />
-            <CopyValueRow
-              label="电脑 ID"
-              value={String(result.computerId)}
-              onCopy={() => void copy(String(result.computerId))}
             />
           </div>
         </li>

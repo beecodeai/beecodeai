@@ -1,60 +1,28 @@
-import { and, eq, isNull } from 'drizzle-orm'
-import { z } from 'zod'
-import { IdSchema, numberArray } from './business-shared.js'
+import { eq } from 'drizzle-orm'
+import { numberArray } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, sessions, tasks } from './db/schema.js'
+import { tasks } from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { Author } from './task-events.js'
 
-type Context = {
-  sessionId: number
-  agentId: number
-  taskId: number
-}
-
-function parseContext(encoded: string): Context {
-  if (!/^[A-Za-z0-9_-]+$/.test(encoded))
-    throw new RpcError('InvalidParams', 'Invalid Session context')
-  let value: unknown
-  try {
-    value = JSON.parse(Buffer.from(encoded, 'base64url').toString())
-  } catch {
-    throw new RpcError('InvalidParams', 'Invalid Session context')
-  }
-  const result = z
-    .object({
-      sessionId: IdSchema,
-      agentId: IdSchema,
-      taskId: z.number().int().positive(),
-    })
-    .safeParse(value)
-  if (!result.success) throw new RpcError('InvalidParams', 'Invalid Session context')
-  return result.data
-}
-
 export async function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Promise<Author> {
-  if (ctx.sessionContext === undefined)
+  if (!ctx.agentPrincipal)
     return { type: 'human', id: ctx.humanPrincipal?.userId ?? null, taskId: null }
-  const context = parseContext(ctx.sessionContext)
-  const [session] = await ctx.deps.db.orm
-    .select({ taskId: sessions.taskId, agentId: sessions.agentId })
-    .from(sessions)
-    .innerJoin(agents, eq(agents.id, sessions.agentId))
-    .where(and(eq(sessions.id, context.sessionId), isNull(agents.deletedAt)))
-    .limit(1)
-  if (!session)
-    throw new RpcError('SessionNotFound', 'Session not found', { sessionId: context.sessionId })
   const [task] = await ctx.deps.db.orm
     .select({ id: tasks.id })
     .from(tasks)
-    .where(eq(tasks.id, session.taskId))
+    .where(eq(tasks.id, ctx.agentPrincipal.taskId))
     .limit(1)
   if (!task)
     throw new RpcError('ObjectNotFound', 'task not found', {
       objectType: 'task',
-      objectId: String(session.taskId),
+      objectId: String(ctx.agentPrincipal.taskId),
     })
-  return { type: 'agent', id: session.agentId, taskId: session.taskId }
+  return {
+    type: 'agent',
+    id: ctx.agentPrincipal.agentId,
+    taskId: ctx.agentPrincipal.taskId,
+  }
 }
 
 export async function isPrivilegedExecutor(db: ServerOrm, author: Author): Promise<boolean> {

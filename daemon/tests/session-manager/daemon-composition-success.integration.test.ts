@@ -17,6 +17,7 @@ vi.mock('../../src/runtime/worker/runtime-worker-factory', async (importOriginal
 
 const dirs: string[] = []
 const servers: ReturnType<typeof createServer>[] = []
+const computerToken = '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   await Promise.all(
     servers
@@ -40,7 +41,10 @@ async function waitFor(check: () => boolean | Promise<boolean>): Promise<void> {
 async function post(port: number, method: string, body: object) {
   const response = await fetch(`http://127.0.0.1:${port}/api/${method.replaceAll('.', '/')}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      authorization: `Computer ${computerToken}`,
+      'content-type': 'application/json',
+    },
     body: JSON.stringify(body),
   })
   return { status: response.status, body: await response.json() }
@@ -449,6 +453,7 @@ describe('successful production Daemon Session composition', () => {
     await writeComputerConfigAtomic(configPath, {
       computerId: 859458,
       serverUrl: `http://127.0.0.1:${address.port}`,
+      computerToken,
     })
     const { Daemon } = await import('../../src/daemon')
     const daemon = new Daemon({
@@ -547,6 +552,7 @@ describe('successful production Daemon Session composition', () => {
         {
           method: 'POST',
           headers: {
+            authorization: `Computer ${computerToken}`,
             'content-type': 'application/json',
             accept: 'text/event-stream',
           },

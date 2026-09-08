@@ -15,6 +15,7 @@ import { DaemonTransport } from '../../src/transport/daemon-transport'
 
 const dirs: string[] = []
 const transports: DaemonTransport[] = []
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   await Promise.all(transports.splice(0).map((transport) => transport.stop()))
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
@@ -33,6 +34,11 @@ async function start(storePath: string, buffer?: SessionStreamBuffer, busyTimeou
     router: createRouter({ sessionManager: manager }),
     instanceId: 'instance-test',
     sessionManager: manager,
+    getComputerConfig: () => ({
+      computerId: 1,
+      serverUrl: 'https://server.example.test',
+      computerToken,
+    }),
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)
@@ -42,7 +48,11 @@ async function start(storePath: string, buffer?: SessionStreamBuffer, busyTimeou
 async function open(port: number, afterSeq = 0, signal?: AbortSignal) {
   return fetch(`http://127.0.0.1:${port}/api/daemon/session/messagesStream`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    headers: {
+      authorization: `Computer ${computerToken}`,
+      'content-type': 'application/json',
+      accept: 'text/event-stream',
+    },
     body: JSON.stringify({ sessionId: 335153, afterSeq: afterSeq, futureExtension: true }),
     signal,
   })

@@ -32,7 +32,7 @@ async function call<T>(
   schema: z.ZodType<T>,
 ): Promise<T> {
   try {
-    return await ctx.deps.daemonClient.transient(
+    return await ctx.deps.daemonClient.acceptance(
       destination.endpoint,
       action,
       body,

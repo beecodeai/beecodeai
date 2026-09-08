@@ -109,6 +109,7 @@ function expectedResolved(input: WorkerStartConfig): ResolvedWorkerConfig {
         sessionId: input.sessionId,
         agentId: input.agentId,
         taskId: input.taskId,
+        computerToken: input.computerToken,
       }),
       HOST: '0.0.0.0',
       PORT: '9689',

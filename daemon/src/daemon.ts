@@ -201,6 +201,7 @@ export class Daemon {
         return new SessionServerClient({
           serverUrl: startupComputerConfig.config.serverUrl,
           computerId: startupComputerConfig.config.computerId,
+          computerToken: startupComputerConfig.config.computerToken,
         }).heartbeat(instanceId, daemonUrl, reportSeq, sessions)
       },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -217,6 +218,7 @@ export class Daemon {
         if (errors.length > 0)
           console.error('[status-report] failed to drain superseded Daemon runtimes:', errors)
       },
+      onDeleted: () => computerControl.markDeleted(),
     })
     runtimeHost.registry.subscribeStatus((sessionId, status) => {
       if (status === 'idle' || status === 'turn-running')
@@ -239,6 +241,13 @@ export class Daemon {
       sessionManager,
       instanceId,
       router: createRouter({
+        getComputerIdentity: () => {
+          if (!startupComputerConfig.valid) throw new Error('Computer configuration is unavailable')
+          return {
+            computerId: startupComputerConfig.config.computerId,
+            instanceId,
+          }
+        },
         acceptanceOperations: {
           getIdentity: () => {
             if (!startupComputerConfig.valid)
@@ -260,6 +269,8 @@ export class Daemon {
       buildId,
       getResourceMonitorHealth: () => runtimeHost.getResourceMonitorHealth(),
       getComputerControlStatus: () => computerControl.snapshot(),
+      getComputerConfig: () =>
+        startupComputerConfig.valid ? structuredClone(startupComputerConfig.config) : null,
     })
     const transport = new Transport({
       host: resolved.host,

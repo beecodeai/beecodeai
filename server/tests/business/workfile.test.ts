@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { DaemonClientError } from '../../src/daemon-client.js'
 import { agents, computers, repos, sessions, tasks, workfiles } from '../../src/db/schema.js'
 import type { Router } from '../../src/router.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
@@ -9,6 +10,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 
 const handlers = new Map<string, RpcHandler>()
 registerWorkfileRoutes((method, handler) => handlers.set(method, handler))
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 let target: OpenTestDatabase
 let ctx: HandlerCtx
@@ -33,6 +35,7 @@ beforeAll(async () => {
     .values({
       name: 'Workfile computer',
       daemonEndpoint: 'http://daemon.test',
+      computerToken,
       createdAt: now,
       updatedAt: now,
     })
@@ -110,6 +113,48 @@ describe('Workfile routes', () => {
     })
   })
 
+  it.each([
+    ['PermissionDenied', 403],
+    ['InvalidParams', 400],
+    ['WorkfileUnavailable', 404],
+  ] as const)('preserves public Daemon validation error %s', async (code, status) => {
+    const sessionId = (await target.database.orm.select().from(sessions))[0]!.id
+    transient.mockRejectedValueOnce(
+      new DaemonClientError('DaemonRpcError', `${code} detail`, {
+        status,
+        code,
+        data: { candidatePath: 'report.md' },
+      }),
+    )
+    await expect(
+      rpc('workfile/create', { sessionId, candidatePath: 'report.md' }),
+    ).rejects.toMatchObject({
+      code,
+      message: `${code} detail`,
+      data: { candidatePath: 'report.md' },
+      httpStatus: status,
+    })
+  })
+
+  it('preserves a public Daemon Workfile read error', async () => {
+    const [row] = await target.database.orm.select().from(workfiles)
+    stream.mockRejectedValueOnce(
+      new DaemonClientError('DaemonRpcError', 'Workfile disappeared', {
+        status: 404,
+        code: 'WorkfileUnavailable',
+        data: { fileId: row!.id },
+      }),
+    )
+    await expect(
+      readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.${row!.extension}`),
+    ).rejects.toMatchObject({
+      code: 'WorkfileUnavailable',
+      message: 'Workfile disappeared',
+      data: { fileId: row!.id },
+      httpStatus: 404,
+    })
+  })
+
   it('relays the Daemon stream and rejects computer or extension mismatches', async () => {
     const [row] = await target.database.orm.select().from(workfiles)
     daemonResponse = new Response(
@@ -135,6 +180,7 @@ describe('Workfile routes', () => {
     })
     expect(stream).toHaveBeenCalledWith(
       'http://daemon.test',
+      computerToken,
       'workfile/read',
       { canonicalPath: '/work/task/report.md' },
       'workfile-test',
@@ -158,7 +204,7 @@ describe('Workfile routes', () => {
 
     const response = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}`,
-      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
+      { headers: { authorization: `Computer ${computerToken}` } },
     )
 
     expect(response.status).toBe(200)
@@ -175,7 +221,7 @@ describe('Workfile routes', () => {
 
     const named = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('实时报告.md')}`,
-      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
+      { headers: { authorization: `Computer ${computerToken}` } },
     )
     expect(named.headers.get('content-disposition')).toBe(
       "inline; filename*=UTF-8''%E5%AE%9E%E6%97%B6%E6%8A%A5%E5%91%8A.md",
@@ -183,7 +229,7 @@ describe('Workfile routes', () => {
 
     const download = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('实时报告.md')}&download=1`,
-      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
+      { headers: { authorization: `Computer ${computerToken}` } },
     )
     expect(download.headers.get('content-disposition')).toBe(
       "attachment; filename*=UTF-8''%E5%AE%9E%E6%97%B6%E6%8A%A5%E5%91%8A.md",
@@ -191,7 +237,7 @@ describe('Workfile routes', () => {
 
     const invalidName = await app.request(
       `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}?name=${encodeURIComponent('/\\\r\n')}`,
-      { headers: { 'x-beecodeai-session-context': 'test-agent-context' } },
+      { headers: { authorization: `Computer ${computerToken}` } },
     )
     expect(invalidName.headers.get('content-disposition')).toBe(
       "inline; filename*=UTF-8''report.md",

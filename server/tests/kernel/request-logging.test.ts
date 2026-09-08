@@ -177,7 +177,6 @@ describe('Server HTTP request logging', () => {
     expect(JSON.parse(responseText)).toEqual({
       code: 'InternalError',
       message: 'Internal error',
-      data: { incidentId: 'public-error-data' },
     })
     expect(responseText).not.toContain('internal-path-canary')
     expect(error.mock.calls.flat().join('\n')).toContain('internal-path-canary')

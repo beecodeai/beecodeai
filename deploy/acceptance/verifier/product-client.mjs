@@ -35,8 +35,15 @@ export class ProductClient {
         { cause: error },
       )
     }
-    if (!response.ok) {
-      const code = typeof body?.code === 'string' ? body.code : 'HttpError'
+    const isBusinessError =
+      body !== null &&
+      typeof body === 'object' &&
+      !Array.isArray(body) &&
+      typeof body.code === 'string' &&
+      body.code.length > 0 &&
+      typeof body.message === 'string'
+    if (isBusinessError) {
+      const code = body.code
       const message = typeof body?.message === 'string' ? body.message : `HTTP ${response.status}`
       const error =
         code === 'InvalidDaemonResponse' || code === 'HttpError'
@@ -45,6 +52,9 @@ export class ProductClient {
       error.code = code
       if (body?.data !== undefined) error.data = body.data
       throw error
+    }
+    if (!response.ok) {
+      throw new AcceptanceInvalidError(`HttpError: HTTP ${response.status}`)
     }
     return body
   }

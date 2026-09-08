@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { agents, repos, sessions, tasks } from '../../src/db/schema.js'
+import { agents, computers, repos, sessions, tasks } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -16,6 +16,7 @@ let base: string
 let target: OpenTestDatabase
 let humanToken: string
 const attachmentDir = join(process.cwd(), '..', 'tmp', 'search-routes-attachments')
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 let searched: Parameters<SearchSystem['search']>[0] | undefined
 let rebuildRequested = false
@@ -126,13 +127,16 @@ afterEach(async () => {
   rmSync(attachmentDir, { recursive: true, force: true })
 })
 
-async function rpc(method: string, params: unknown = {}, sessionContext?: string) {
+async function rpc(method: string, params: unknown = {}, callerSessionId?: number) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(sessionContext
-        ? { 'x-beecodeai-session-context': sessionContext }
+      ...(callerSessionId
+        ? {
+            authorization: `Computer ${computerToken}`,
+            'x-beecodeai-caller-session-id': String(callerSessionId),
+          }
         : humanHeaders(humanToken)),
     },
     body: JSON.stringify(params),
@@ -243,6 +247,13 @@ describe('search management API', () => {
   })
 
   it('denies Agent search management operations', async () => {
+    await target.database.orm.insert(computers).values({
+      id: 1,
+      name: 'Search Computer',
+      computerToken,
+      createdAt: 1,
+      updatedAt: 1,
+    })
     await target.database.orm.insert(agents).values({
       id: 9,
       computerId: 1,
@@ -268,12 +279,8 @@ describe('search management API', () => {
       createdAt: 1,
       updatedAt: 1,
     })
-    const context = Buffer.from(JSON.stringify({ sessionId: 1, agentId: 9, taskId: 3 })).toString(
-      'base64url',
-    )
-
-    expect((await rpc('search/status', {}, context)).response.status).toBe(403)
-    expect((await rpc('search/rebuild', {}, context)).response.status).toBe(403)
+    expect((await rpc('search/status', {}, 1)).response.status).toBe(401)
+    expect((await rpc('search/rebuild', {}, 1)).response.status).toBe(401)
     expect(rebuildRequested).toBe(false)
   })
 })

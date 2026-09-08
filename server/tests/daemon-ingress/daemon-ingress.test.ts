@@ -17,9 +17,7 @@ let target: OpenTestDatabase
 let server: Server
 let base: string
 let deps: ServerDependencies
-const agentContext = Buffer.from(JSON.stringify({ sessionId: 1, agentId: 1, taskId: 1 })).toString(
-  'base64url',
-)
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'ingress-'))
   target = await openTestDatabase('daemon_ingress')
@@ -43,14 +41,14 @@ afterEach(async () => {
 async function rpc(method: string, body: unknown) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', authorization: `Computer ${computerToken}` },
     body: JSON.stringify(body),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
 async function fixture() {
   await target.client.query(`
-    INSERT INTO "computers" ("id","name","daemonEndpoint","deletedAt","createdAt","updatedAt") VALUES (1,'C','http://127.0.0.1:1',NULL,1,1);
+    INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,'C','http://127.0.0.1:1','${computerToken}',NULL,1,1);
     INSERT INTO "modelProviders" ("id","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,'Provider 1','provider-canary','https://provider-1.test','[]'::jsonb,NULL,1,1),(2,'Provider 2','other-provider-canary','https://provider-2.test','[]'::jsonb,NULL,1,1);
     INSERT INTO "credentials" ("id","name","description","instructions","envText","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,1),(2,'Referenced','','','TOKEN=referenced-canary',1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',1,1);
     INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,'key','file-canary','utf8',11,1,1);
@@ -316,14 +314,17 @@ describe('daemon ingress', () => {
     form.set('file', new File([bytes], 'fixture.bin', { type: 'application/x-test' }))
     const u = await fetch(`${base}/api/attachment/upload`, {
       method: 'POST',
-      headers: { 'x-beecodeai-session-context': agentContext },
+      headers: {
+        authorization: `Computer ${computerToken}`,
+        'x-beecodeai-caller-session-id': '1',
+      },
       body: form,
     })
     expect(u.status).toBe(200)
     const uploaded = (await u.json()) as Record<string, unknown>
     const d = await fetch(
       `${base}/api/attachment/${String(uploaded.attachmentRef).slice('mention://attachment/'.length)}`,
-      { headers: { 'x-beecodeai-session-context': agentContext } },
+      { headers: { authorization: `Computer ${computerToken}` } },
     )
     expect(d.status).toBe(200)
     expect(d.headers.get('content-type')).toBe('application/x-test')
@@ -342,13 +343,16 @@ describe('daemon ingress', () => {
     const uploaded = (await (
       await fetch(`${base}/api/attachment/upload`, {
         method: 'POST',
-        headers: { 'x-beecodeai-session-context': agentContext },
+        headers: {
+          authorization: `Computer ${computerToken}`,
+          'x-beecodeai-caller-session-id': '1',
+        },
         body: form,
       })
     ).json()) as Record<string, unknown>
     const response = await fetch(
       `${base}/api/attachment/${String(uploaded.attachmentRef).slice('mention://attachment/'.length)}`,
-      { headers: { 'x-beecodeai-session-context': agentContext } },
+      { headers: { authorization: `Computer ${computerToken}` } },
     )
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('application/octet-stream')

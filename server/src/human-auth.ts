@@ -7,7 +7,7 @@ import {
 import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { ServerOrm } from './db/database.js'
-import { accountActions, authSessions, users } from './db/schema.js'
+import { accountActions, authSessions, computers, users } from './db/schema.js'
 import type { HumanSessionRevocations } from './human-session-revocations.js'
 import { decodePageCursor, encodePageCursor } from './page-cursor.js'
 import { mapPostgresError } from './postgres-errors.js'
@@ -232,6 +232,10 @@ export class HumanAuthService {
           })
           .returning()
         if (!user) throw new Error('User insert returned no row')
+        await tx
+          .update(computers)
+          .set({ ownerUserId: user.id })
+          .where(isNull(computers.ownerUserId))
         const [session] = await tx
           .insert(authSessions)
           .values({ userId: user.id, tokenHash, createdAt })

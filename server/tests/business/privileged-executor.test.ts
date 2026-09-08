@@ -20,6 +20,7 @@ let deps: ServerDependencies
 let target: OpenTestDatabase
 let merged: boolean
 const daemonCalls: string[] = []
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'privileged-executor-'))
@@ -95,8 +96,8 @@ beforeEach(async () => {
   target = await openTestDatabase('privileged_executor')
   db = target.database
   await target.client.query(
-    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'C',$1,1,1)`,
-    [daemonBase],
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,'C',$1,$2,1,1)`,
+    [daemonBase, computerToken],
   )
   await target.client.query(`
     INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES
@@ -128,22 +129,13 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 
-function sourceContext() {
-  return Buffer.from(
-    JSON.stringify({
-      sessionId: 1,
-      agentId: 1,
-      taskId: 1,
-    }),
-  ).toString('base64url')
-}
-
 async function agentRpc(method: string, params: unknown) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      'x-beecodeai-session-context': sourceContext(),
+      authorization: `Computer ${computerToken}`,
+      'x-beecodeai-caller-session-id': '1',
     },
     body: JSON.stringify(params),
   })

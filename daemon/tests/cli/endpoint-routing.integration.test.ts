@@ -23,6 +23,7 @@ function context(serverUrl: string, daemonUrl: string): string {
     sessionId: 330000,
     agentId: 508284,
     taskId: 513,
+    computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
   })
 }
 
@@ -110,7 +111,11 @@ describe('CLI endpoint routing', () => {
         path: request.path,
         body: JSON.parse(request.body.toString()),
       }).toEqual(expected)
-      expect(request.headers['x-beecodeai-session-context']).toBe(context(server, daemon))
+      expect(request.headers.authorization).toBe(
+        'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      )
+      expect(request.headers['x-beecodeai-caller-session-id']).toBe('330000')
+      expect(request.headers['x-beecodeai-session-context']).toBeUndefined()
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify({ title: 'strict fake' }))
     })
@@ -123,19 +128,55 @@ describe('CLI endpoint routing', () => {
     expect(result.exitCode).toBe(0)
   })
 
+  it('recognizes a Server business error independently of HTTP status', async () => {
+    const server = await startEndpoint((_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(
+        JSON.stringify({
+          code: 'FutureServerBusinessError',
+          message: 'safe source detail',
+          data: { retry: false },
+        }),
+      )
+    })
+    const daemon = await startEndpoint((_request, response) => {
+      response.writeHead(418)
+      response.end('unexpected daemon request')
+    })
+
+    const result = await runEndpointCli(server, daemon, [
+      'pr',
+      'view',
+      '--url',
+      'https://github.com/acme/repo/pull/1',
+    ])
+    expect(result.exitCode).toBe(1)
+    expect(JSON.parse(result.stderr)).toMatchObject({
+      code: 'FutureServerBusinessError',
+      message: 'safe source detail',
+      status: 200,
+      data: { retry: false },
+    })
+  })
+
   it('sends one Daemon command through the installed entrypoint', async () => {
     const server = await startEndpoint((_request, response) => {
       response.writeHead(418)
       response.end('unexpected server request')
     })
     const daemon = await startEndpoint((request, response) => {
-      expect(request.path).toBe('/api/daemon/session/interrupt')
-      expect(JSON.parse(request.body.toString())).toEqual({ sessionId: 627611 })
+      expect(request.path).toBe('/api/daemon/heavy/list')
+      expect(JSON.parse(request.body.toString())).toEqual({})
+      expect(request.headers.authorization).toBe(
+        'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      )
+      expect(request.headers['x-beecodeai-caller-session-id']).toBeUndefined()
+      expect(request.headers['x-beecodeai-session-context']).toBeUndefined()
       response.writeHead(200, { 'Content-Type': 'application/json' })
-      response.end('{}')
+      response.end('{"workloads":[]}')
     })
 
-    const result = await runEndpointCli(server, daemon, ['session', 'interrupt', '--id', '627611'])
+    const result = await runEndpointCli(server, daemon, ['heavy', 'ls'])
     expect(result.exitCode).toBe(0)
   })
 
@@ -149,6 +190,11 @@ describe('CLI endpoint routing', () => {
       expect(request.path).toBe('/api/attachment/upload')
       expect(String(request.body)).toContain('hello strict upload')
       expect(String(request.body)).toContain('name="taskId"\r\n\r\n513')
+      expect(request.headers.authorization).toBe(
+        'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      )
+      expect(request.headers['x-beecodeai-caller-session-id']).toBe('330000')
+      expect(request.headers['x-beecodeai-session-context']).toBeUndefined()
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify({ id: 'attachment-smoke' }))
     })

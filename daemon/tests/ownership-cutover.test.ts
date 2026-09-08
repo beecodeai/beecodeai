@@ -15,6 +15,7 @@ daemon/agent/modelOptions
 daemon/codebuddy/authCancel
 daemon/codebuddy/authStart
 daemon/codebuddy/authStatus
+daemon/computer/verify
 daemon/heavy/list
 daemon/heavy/start
 daemon/heavy/stop

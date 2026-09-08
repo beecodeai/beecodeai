@@ -165,6 +165,9 @@ export function ComputersList() {
                   <div className="flex items-start gap-2.5">
                     <div className="min-w-0 flex-1">
                       <h2 className="truncate text-lg font-semibold">{computer.name}</h2>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        归属：{computer.ownerDisplayName ?? '未设置'}
+                      </p>
                       <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                         <span
                           className={cn(

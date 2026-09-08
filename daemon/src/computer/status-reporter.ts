@@ -12,6 +12,7 @@ export interface ComputerStatusReporterOptions {
   sleep(ms: number): Promise<void>
   onAcknowledged?(sessions: ComputerStatusSnapshot['sessions']): void | Promise<void>
   onSuperseded?(): void | Promise<void>
+  onDeleted?(): void | Promise<void>
   heartbeatMs?: number
 }
 
@@ -93,6 +94,14 @@ export class ComputerStatusReporter {
           if (this.heartbeat) clearInterval(this.heartbeat)
           this.heartbeat = null
           await this.options.onSuperseded?.()
+          return false
+        }
+        if (error instanceof RpcError && error.code === 'ComputerDeleted') {
+          this.active = false
+          this.dirty = false
+          if (this.heartbeat) clearInterval(this.heartbeat)
+          this.heartbeat = null
+          await this.options.onDeleted?.()
           return false
         }
       }

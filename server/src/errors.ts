@@ -41,6 +41,17 @@ export const ErrorCode = {
   ToolUnsupported: 'ToolUnsupported',
   AuthenticationRequired: 'AuthenticationRequired',
   HumanSessionInvalid: 'HumanSessionInvalid',
+  CredentialMissing: 'CredentialMissing',
+  CredentialMalformed: 'CredentialMalformed',
+  CredentialAudienceMismatch: 'CredentialAudienceMismatch',
+  ComputerTokenInvalid: 'ComputerTokenInvalid',
+  EnrollmentCodeInvalid: 'EnrollmentCodeInvalid',
+  EnrollmentCodeExpired: 'EnrollmentCodeExpired',
+  ComputerIdentityMismatch: 'ComputerIdentityMismatch',
+  DaemonInstanceMismatch: 'DaemonInstanceMismatch',
+  CallerSessionMissing: 'CallerSessionMissing',
+  CallerSessionMalformed: 'CallerSessionMalformed',
+  AgentSessionIdentityMismatch: 'AgentSessionIdentityMismatch',
   BootstrapCodeInvalid: 'BootstrapCodeInvalid',
   SystemAlreadyInitialized: 'SystemAlreadyInitialized',
   AccountNotFound: 'AccountNotFound',
@@ -55,7 +66,8 @@ export const ErrorCode = {
   ActionExpired: 'ActionExpired',
   CannotDisableSelf: 'CannotDisableSelf',
 } as const
-export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
+type ServerErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
+export type ErrorCodeValue = ServerErrorCodeValue | (string & {})
 export class RpcError extends Error {
   constructor(
     public readonly code: ErrorCodeValue,
@@ -66,8 +78,8 @@ export class RpcError extends Error {
     super(message)
   }
 }
-export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
-  return {
+export function errorCodeToHttpStatus(code: string): number {
+  const status: Partial<Record<ServerErrorCodeValue, number>> = {
     ParseError: 400,
     InvalidRequest: 400,
     InvalidParams: 400,
@@ -110,6 +122,17 @@ export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
     ToolUnsupported: 400,
     AuthenticationRequired: 401,
     HumanSessionInvalid: 401,
+    CredentialMissing: 401,
+    CredentialMalformed: 400,
+    CredentialAudienceMismatch: 401,
+    ComputerTokenInvalid: 401,
+    EnrollmentCodeInvalid: 401,
+    EnrollmentCodeExpired: 410,
+    ComputerIdentityMismatch: 403,
+    DaemonInstanceMismatch: 409,
+    CallerSessionMissing: 401,
+    CallerSessionMalformed: 400,
+    AgentSessionIdentityMismatch: 403,
     BootstrapCodeInvalid: 400,
     SystemAlreadyInitialized: 409,
     AccountNotFound: 401,
@@ -123,5 +146,6 @@ export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
     ActionRevoked: 409,
     ActionExpired: 410,
     CannotDisableSelf: 409,
-  }[code]
+  }
+  return status[code as ServerErrorCodeValue] ?? 500
 }

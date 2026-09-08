@@ -67,6 +67,25 @@ describe('registerComputer timeout and codes', () => {
     })
   })
 
+  it('uses a business code even when the HTTP status says success', async () => {
+    const server = createServer((_req, res) => {
+      res.statusCode = 200
+      res.setHeader('content-type', 'application/json')
+      res.end('{"code":"ComputerDeleted","message":"gone"}')
+    })
+    servers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error()
+    await expect(
+      registerComputer(
+        { computerId: 344656, serverUrl: `http://127.0.0.1:${address.port}` },
+        9690,
+        INSTANCE_ID,
+      ),
+    ).resolves.toMatchObject({ kind: 'deleted', code: 'ComputerDeleted' })
+  })
+
   it('does not interpret a non-JSON error body as a structured permanent code', async () => {
     const server = createServer((_req, res) => {
       res.statusCode = 404
@@ -82,7 +101,7 @@ describe('registerComputer timeout and codes', () => {
         9690,
         INSTANCE_ID,
       ),
-    ).resolves.toMatchObject({ kind: 'blocked', status: 404 })
+    ).resolves.toMatchObject({ kind: 'transient', status: 404 })
   })
 
   it('rejects a content type that merely starts with application/json', async () => {

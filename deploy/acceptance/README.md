@@ -143,7 +143,8 @@ full 结论。
 
 Server→Daemon 单次请求共享 30 秒默认预算；Verifier 只对 `computer/runtimeInfo` 的
 `OutcomeUnknown` 在 45 秒内重读。Daemon crash 场景只在成功终止已记录旧 instance 后，对结构化
-`endpoint_identity_mismatch` 等待现有注册自愈；其他 `InvalidDaemonResponse` 立即失败。
+`DaemonInstanceMismatch` 校验 `actualInstanceId` 仍是该旧 instance、`expectedInstanceId` 是非空新
+instance，随后等待现有注册自愈；其他错误立即失败。
 
 JSON/Markdown 报告分别列出四态 summary、setup 状态以及每题的 `promptSubmitted`、
 `runtimeControlEntered` 诊断字段。全通过退出 0，Runtime failed 退出 1，unavailable/invalid 退出 3。

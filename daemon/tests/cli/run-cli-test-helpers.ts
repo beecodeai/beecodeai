@@ -7,6 +7,7 @@ export const testContext = encodeSessionContext({
   sessionId: 305925,
   agentId: 529838,
   taskId: 1019,
+  computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 })
 
 export interface CapturedRequest {

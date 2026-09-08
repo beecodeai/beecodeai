@@ -103,6 +103,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: request,
     })
 
@@ -113,6 +114,9 @@ describe('SessionServerClient', () => {
       computerId: 859458,
     })
     expect(request.mock.calls[0]?.[0]).toBe('https://server.example/api/daemon/session/binding/get')
+    expect(new Headers(request.mock.calls[0]?.[1]?.headers).get('authorization')).toBe(
+      'Computer 859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    )
     expect(JSON.parse(request.mock.calls[0]?.[1]?.body as string)).toEqual({ sessionId: 335153 })
   })
 
@@ -133,6 +137,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () => json(response),
     })
 
@@ -143,6 +148,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () => json({ code: 'ObjectNotFound', message: 'secret remote body' }, 404),
     })
 
@@ -151,23 +157,28 @@ describe('SessionServerClient', () => {
     expect(error).toMatchObject({ code: 'ObjectNotFound', status: 404 })
   })
 
-  it('does not expose Server error bodies for shared RPC error codes', async () => {
+  it('preserves source-safe Server business errors without filtering them again', async () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
         json(
-          { code: 'InternalError', message: 'secret remote body', data: { token: 'secret' } },
+          {
+            code: 'FutureServerBusinessError',
+            message: 'safe source detail',
+            data: { requestId: 'request-1' },
+          },
           500,
         ),
     })
 
     const error = await client.materializeProvider(335153, 462068).catch((value) => value)
     expect(error).toMatchObject({
-      code: 'InternalError',
-      message: 'Server request rejected: InternalError',
+      code: 'FutureServerBusinessError',
+      message: 'safe source detail',
+      data: { requestId: 'request-1' },
     })
-    expect(error.data).toBeUndefined()
   })
 
   it('accepts canonical context with future fields and verifies the ensured relationship and computer', async () => {
@@ -178,6 +189,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
@@ -198,6 +210,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
@@ -227,6 +240,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
@@ -256,6 +270,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
 
     await expect(
@@ -340,6 +355,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     const error = await client
       .getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 })
@@ -359,6 +375,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
 
     await expect(client.getExecutionContext(request)).rejects.toThrow('Invalid execution context')
@@ -385,6 +402,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     const error = await client.materializeCredential(335153, 138918).catch((value) => value)
     expect(String(error)).toContain('Invalid credential materialization')
@@ -420,6 +438,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(client.materializeCredential(335153, 138918)).resolves.toEqual({
       credentialId: 138918,
@@ -462,6 +481,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     const error = await client.materializeProvider(335153, 462068).catch((value) => value)
     expect(String(error)).toContain('Invalid provider materialization')
@@ -474,6 +494,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
 
     await expect(
@@ -511,6 +532,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(client.materializeProvider(335153, 462068)).resolves.toEqual({
       providerId: 462068,
@@ -531,6 +553,7 @@ describe('SessionServerClient', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
@@ -567,6 +590,7 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: request,
     })
 
@@ -594,6 +618,7 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
         json({
           agentIds: [603396],
@@ -619,6 +644,7 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
         json({ agentIds: [603396], items: [canonical], readThroughEventId: 7, hasMore: false }),
     })
@@ -649,6 +675,7 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
         json({ agentIds: [603396], items: [canonical], readThroughEventId: 7, hasMore: false }),
     })
@@ -726,6 +753,7 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () => json(response),
     })
     await expect(client.catchUpTaskEvents(335153, 0, 100)).rejects.toThrow(
@@ -779,6 +807,7 @@ describe('SessionServerClient attachment download', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: request,
     })
 
@@ -802,6 +831,7 @@ describe('SessionServerClient attachment download', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () => new Response(null, { status: 200 }),
     })
     await expect(client.downloadAttachment(ref, new AbortController().signal)).rejects.toThrow(
@@ -813,10 +843,11 @@ describe('SessionServerClient attachment download', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () => json({ code: 'AttachmentNotFound', message: 'missing' }, 404),
     })
     await expect(client.downloadAttachment(ref, new AbortController().signal)).rejects.toThrow(
-      'Server request rejected: AttachmentNotFound',
+      'missing',
     )
   })
 })

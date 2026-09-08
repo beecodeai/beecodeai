@@ -14,8 +14,10 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { CLAUDE_AGENT_SDK_VERSION } from './build-metadata'
+import type { ComputerConfig } from './computer/config'
 import type { PublicComputerConfiguration } from './computer/control-plane'
 import type { RegisterSnapshot } from './computer/register-controller'
+import { authenticateComputerRequest } from './computer/request-auth'
 import { getEnv } from './env-config'
 import { errorMessage } from './error-utils'
 import { BadRequestError, parseHonoJsonBody } from './http-body'
@@ -88,6 +90,7 @@ export interface AppDeps {
     configuration: PublicComputerConfiguration
     register: RegisterSnapshot
   }
+  getComputerConfig?: () => ComputerConfig | null
 }
 
 export function buildApp(deps: AppDeps): Hono {
@@ -96,7 +99,7 @@ export function buildApp(deps: AppDeps): Hono {
   const corsMiddleware = cors({
     origin: '*',
     allowMethods: ['GET', 'POST', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'X-Request-Id'],
+    allowHeaders: ['Authorization', 'Content-Type', 'X-Request-Id'],
     exposeHeaders: ['X-Request-Id'],
   })
 
@@ -134,6 +137,10 @@ export function buildApp(deps: AppDeps): Hono {
     let inboundLogged = false
     let opened: Awaited<ReturnType<SessionManager['openMessageStream']>>
     try {
+      authenticateComputerRequest(
+        c.req.raw.headers.get('authorization'),
+        deps.getComputerConfig?.() ?? null,
+      )
       const parsed = await parseHonoJsonBody(c.req.raw)
       const raw = parsed.body
       reqBytes = parsed.bodyBytes
@@ -210,7 +217,10 @@ export function buildApp(deps: AppDeps): Hono {
   })
 
   // /api RPC routes
-  const handleRpcRoute = async (c: HonoContext) => dispatchRpc(c, registry, router)
+  const handleRpcRoute = async (c: HonoContext) =>
+    dispatchRpc(c, registry, router, (authorization) =>
+      authenticateComputerRequest(authorization, deps.getComputerConfig?.() ?? null),
+    )
   const handleMethodNotAllowed = (c: HonoContext) => {
     const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
     const start = Date.now()

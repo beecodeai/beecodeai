@@ -61,3 +61,84 @@ export async function prepareComputerIdentity({
   }
   return computerId
 }
+
+export function parseDaemonInstallConfig(value) {
+  if (typeof value !== 'string' || !value.startsWith('beecodeai_')) {
+    throw new Error('computer/installConfig returned an invalid daemonInstallConfig')
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(Buffer.from(value.slice('beecodeai_'.length), 'base64url').toString('utf8'))
+  } catch {
+    throw new Error('computer/installConfig returned an invalid daemonInstallConfig')
+  }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed) ||
+    Object.keys(parsed).sort().join(',') !== 'computerId,enrollmentCode,serverUrl' ||
+    !Number.isSafeInteger(parsed.computerId) ||
+    parsed.computerId <= 0 ||
+    typeof parsed.serverUrl !== 'string' ||
+    new URL(parsed.serverUrl).origin !== parsed.serverUrl ||
+    typeof parsed.enrollmentCode !== 'string' ||
+    !/^[A-Za-z0-9_-]{12}$/.test(parsed.enrollmentCode)
+  ) {
+    throw new Error('computer/installConfig returned an invalid daemonInstallConfig')
+  }
+  return parsed
+}
+
+export async function enrollComputerForAcceptance({ installConfig, fetchImpl = fetch }) {
+  const install = parseDaemonInstallConfig(installConfig.daemonInstallConfig)
+  if (
+    install.computerId !== installConfig.computerId ||
+    install.serverUrl !== installConfig.serverUrl
+  ) {
+    throw new Error('computer/installConfig response identity does not match its encoded config')
+  }
+  const response = await fetchImpl(new URL('/api/daemon/computer/enroll', install.serverUrl), {
+    method: 'POST',
+    redirect: 'error',
+    headers: {
+      authorization: `Bearer ${install.enrollmentCode}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ computerId: install.computerId }),
+  })
+  let body
+  try {
+    body = await response.json()
+  } catch {
+    throw new Error(`daemon/computer/enroll returned invalid JSON (${response.status})`)
+  }
+  if (
+    body !== null &&
+    typeof body === 'object' &&
+    !Array.isArray(body) &&
+    typeof body.code === 'string' &&
+    body.code.length > 0 &&
+    typeof body.message === 'string'
+  ) {
+    const error = new Error(`${body.code}: ${body.message}`)
+    error.code = body.code
+    if (body.data !== undefined) error.data = body.data
+    throw error
+  }
+  if (!response.ok) {
+    throw new Error(`daemon/computer/enroll failed with HTTP ${response.status}`)
+  }
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    Array.isArray(body) ||
+    Object.keys(body).sort().join(',') !== 'computerId,computerToken,serverUrl' ||
+    body.computerId !== install.computerId ||
+    body.serverUrl !== install.serverUrl ||
+    typeof body.computerToken !== 'string' ||
+    !/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/.test(body.computerToken)
+  ) {
+    throw new Error('daemon/computer/enroll returned an invalid final Computer config')
+  }
+  return body
+}

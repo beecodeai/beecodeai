@@ -92,7 +92,7 @@ async function waitFor(f: () => boolean) {
 }
 async function fixture(endpoint: string) {
   await target.client.query(
-    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'C',$1,1,1)`,
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,'C',$1,'1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',1,1)`,
     [endpoint],
   )
   await target.client.query(`

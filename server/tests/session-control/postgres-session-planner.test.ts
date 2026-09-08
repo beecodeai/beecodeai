@@ -58,8 +58,14 @@ it('creates one active session when concurrent planners target the same task and
   expect(rows[0]).toMatchObject({
     taskId: 1,
     agentId: 1,
+    computerId: 1,
     desiredState: 'active',
   })
+  const [binding] = await db.orm
+    .select({ sessionComputerId: sessions.computerId, agentComputerId: agents.computerId })
+    .from(sessions)
+    .innerJoin(agents, eq(agents.id, sessions.agentId))
+  expect(binding).toEqual({ sessionComputerId: 1, agentComputerId: 1 })
   expect([...first.ensure, ...second.ensure]).toHaveLength(2)
   expect(new Set([...first.ensure, ...second.ensure].map((item) => item.sessionId))).toEqual(
     new Set([rows[0]?.id]),

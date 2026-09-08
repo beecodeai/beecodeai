@@ -11,7 +11,16 @@ import {
   writeComputerConfigAtomic,
 } from '../install-support/config-contract.mjs'
 
-const identity = { computerId: 248727, serverUrl: 'https://server.example.com' }
+const identity = {
+  computerId: 248727,
+  serverUrl: 'https://server.example.com',
+  computerToken: '248727.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+}
+const installConfig = {
+  computerId: identity.computerId,
+  serverUrl: identity.serverUrl,
+  enrollmentCode: 'AB7KM3Q9X2P4',
+}
 
 describe('dependency-free install config contract', () => {
   it('skips unsupported directory fsync on Windows', () => {
@@ -20,7 +29,7 @@ describe('dependency-free install config contract', () => {
     expect(shouldSyncConfigDirectory('darwin')).toBe(true)
   })
 
-  it('strictly canonicalizes only computerId and serverUrl', () => {
+  it('strictly canonicalizes the final Computer config', () => {
     expect(parseComputerConfig({ ...identity, serverUrl: 'https://server.example.com/' })).toEqual(
       identity,
     )
@@ -32,8 +41,8 @@ describe('dependency-free install config contract', () => {
   })
 
   it('decodes the canonical daemon install config string', () => {
-    const payload = Buffer.from(JSON.stringify(identity)).toString('base64url')
-    expect(parseDaemonInstallConfig(`beecodeai_${payload}`)).toEqual(identity)
+    const payload = Buffer.from(JSON.stringify(installConfig)).toString('base64url')
+    expect(parseDaemonInstallConfig(`beecodeai_${payload}`)).toEqual(installConfig)
   })
 
   it.each([
@@ -42,7 +51,7 @@ describe('dependency-free install config contract', () => {
     'beecodeai_abc=',
     'beecodeai_abc+',
     `beecodeai_${Buffer.from('{bad json').toString('base64url')}`,
-    `beecodeai_${Buffer.from(JSON.stringify({ ...identity, extra: true })).toString('base64url')}`,
+    `beecodeai_${Buffer.from(JSON.stringify({ ...installConfig, extra: true })).toString('base64url')}`,
   ])('rejects invalid daemon install config %s', (value) => {
     expect(() => parseDaemonInstallConfig(value)).toThrow()
   })
@@ -81,7 +90,11 @@ describe('dependency-free install config contract', () => {
     await expect(
       assertInstallPreflight({
         path,
-        expected: { ...identity, computerId: 536641 },
+        expected: {
+          ...identity,
+          computerId: 536641,
+          computerToken: '536641.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+        },
         uid: process.getuid!(),
         gid: process.getgid!(),
       }),
@@ -162,7 +175,7 @@ describe('dependency-free install config contract', () => {
       dataRoot,
       expectedSnapshot: { existing: false, config: null },
     })
-    const competing = { computerId: 536641, serverUrl: identity.serverUrl }
+    const competing = { ...identity, computerId: 536641 }
     await writeFile(path, `${JSON.stringify(competing)}\n`, { mode: 0o600 })
     await expect(prepared.commit()).rejects.toThrow(/configuration changed during install/)
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(competing)

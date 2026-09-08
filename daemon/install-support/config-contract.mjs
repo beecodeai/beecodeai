@@ -2,22 +2,23 @@ import { randomUUID } from 'node:crypto'
 import { chmod, chown, lstat, mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-const FIELD_NAMES = new Set(['computerId', 'serverUrl'])
+const FINAL_FIELD_NAMES = new Set(['computerId', 'serverUrl', 'computerToken'])
+const INSTALL_FIELD_NAMES = new Set(['computerId', 'serverUrl', 'enrollmentCode'])
 export const DAEMON_INSTALL_CONFIG_PREFIX = 'beecodeai_'
 
 function fail(message) {
   throw new Error(message)
 }
 
-export function parseComputerConfig(value) {
+function parseBaseConfig(value, fieldNames, credentialName, credentialLength) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     fail('config must be an object')
   }
   for (const key of Object.keys(value)) {
-    if (!FIELD_NAMES.has(key)) fail(`unknown field: ${key}`)
+    if (!fieldNames.has(key)) fail(`unknown field: ${key}`)
   }
-  if (Object.keys(value).length !== FIELD_NAMES.size)
-    fail('config requires computerId and serverUrl')
+  if (Object.keys(value).length !== fieldNames.size)
+    fail(`config requires computerId, serverUrl and ${credentialName}`)
   const computerId = value.computerId
   if (!Number.isSafeInteger(computerId) || computerId <= 0) {
     fail('computerId must be a positive safe integer')
@@ -39,7 +40,31 @@ export function parseComputerConfig(value) {
   ) {
     fail('serverUrl must be an HTTP(S) origin URL')
   }
-  return { computerId, serverUrl: url.origin }
+  const credential = value[credentialName]
+  const validCredential =
+    typeof credential === 'string' &&
+    (credentialName === 'computerToken'
+      ? /^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/.test(credential)
+      : new RegExp(`^[A-Za-z0-9_-]{${credentialLength}}$`).test(credential))
+  if (!validCredential)
+    fail(
+      credentialName === 'computerToken'
+        ? 'computerToken must be computerId followed by 43 Base64URL characters'
+        : `${credentialName} must be exactly ${credentialLength} Base64URL characters`,
+    )
+  return { computerId, serverUrl: url.origin, [credentialName]: credential }
+}
+
+export function parseComputerConfig(value) {
+  const parsed = parseBaseConfig(value, FINAL_FIELD_NAMES, 'computerToken', 43)
+  const match = /^([1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/.exec(value.computerToken)
+  if (!match || Number(match[1]) !== parsed.computerId)
+    fail('computerToken must encode the same computerId')
+  return parsed
+}
+
+export function parseInstallConfig(value) {
+  return parseBaseConfig(value, INSTALL_FIELD_NAMES, 'enrollmentCode', 12)
 }
 
 export function parseComputerConfigText(text) {
@@ -75,7 +100,13 @@ export function parseDaemonInstallConfig(text) {
   } catch {
     fail('install config payload must contain UTF-8 JSON')
   }
-  return parseComputerConfigText(json)
+  let value
+  try {
+    value = JSON.parse(json)
+  } catch (error) {
+    fail(`invalid JSON: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  return parseInstallConfig(value)
 }
 
 export async function assertInstallPreflight({ path, expected, uid, gid }) {

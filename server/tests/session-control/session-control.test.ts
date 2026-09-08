@@ -13,6 +13,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 const servers: Server[] = []
 const databases: OpenTestDatabase[] = []
 const coordinators: SessionCoordinator[] = []
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   for (const coordinator of coordinators.splice(0).reverse()) await coordinator.stop()
   await Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))))
@@ -44,6 +45,7 @@ describe('typed daemon client', () => {
           })) as typeof fetch,
       }).transient(
         'http://daemon.test',
+        computerToken,
         'runtime/runtimeInfo',
         {},
         z.object({ items: z.array(z.unknown()) }).strict(),
@@ -81,6 +83,7 @@ describe('typed daemon client', () => {
     })
     const result = await new DaemonClient({ timeoutMs: 100 }).ensure(
       endpoint,
+      computerToken,
       {
         sessionId: 1,
         taskId: 1,
@@ -93,6 +96,38 @@ describe('typed daemon client', () => {
       body: { sessionId: 1, taskId: 1, agentId: 1 },
     })
     expect(result.status).toBe('accepted')
+  })
+
+  it('recognizes a structured business error before consulting HTTP status', async () => {
+    const client = new DaemonClient({
+      fetch: (async () =>
+        Response.json(
+          {
+            code: 'FutureDaemonBusinessError',
+            message: 'future safe detail',
+            data: { retry: false },
+          },
+          { status: 200 },
+        )) as typeof fetch,
+    })
+    await expect(
+      client.transient(
+        'http://daemon.test',
+        computerToken,
+        'runtime/runtimeInfo',
+        {},
+        z.object({ items: z.array(z.unknown()) }).strict(),
+        'rid',
+      ),
+    ).rejects.toMatchObject({
+      code: 'DaemonRpcError',
+      message: 'future safe detail',
+      data: {
+        status: 200,
+        code: 'FutureDaemonBusinessError',
+        data: { retry: false },
+      },
+    })
   })
 
   it('accepts turn_error as a live Runtime status from ensure and status', async () => {
@@ -119,9 +154,9 @@ describe('typed daemon client', () => {
     })
     const client = new DaemonClient({ timeoutMs: 100 })
     await expect(
-      client.ensure(endpoint, { sessionId: 1, taskId: 1, agentId: 1 }, 'rid'),
+      client.ensure(endpoint, computerToken, { sessionId: 1, taskId: 1, agentId: 1 }, 'rid'),
     ).resolves.toEqual({ status: 'already_exists', lastStatus: 'turn_error' })
-    await expect(client.status(endpoint, [1], 'rid')).resolves.toMatchObject({
+    await expect(client.status(endpoint, computerToken, [1], 'rid')).resolves.toMatchObject({
       sessions: [{ sessionId: 1, lastStatus: 'turn_error' }],
     })
   })
@@ -136,6 +171,7 @@ describe('typed daemon client', () => {
     await expect(
       new DaemonClient({ timeoutMs: 10 }).transient(
         delayed,
+        computerToken,
         'pullRequest/merge',
         {},
         z.object({ ok: z.literal(true) }).strict(),
@@ -165,6 +201,30 @@ describe('typed daemon client', () => {
       new DaemonClient({ timeoutMs: 100 }).daemonStatus(status, 'rid'),
     ).resolves.toMatchObject({ computerId: 1, instanceId: 'instance-current', extra: true })
     expect({ method, url }).toEqual({ method: 'GET', url: '/api/daemon/status' })
+    for (const httpStatus of [200, 418]) {
+      const businessError = await fake((_req, res) => {
+        res.statusCode = httpStatus
+        res.setHeader('content-type', 'application/json')
+        res.end(
+          JSON.stringify({
+            code: 'FutureDaemonStatusError',
+            message: 'future status error',
+            data: { marker: httpStatus },
+          }),
+        )
+      })
+      await expect(
+        new DaemonClient({ timeoutMs: 100 }).daemonStatus(businessError, 'rid'),
+      ).rejects.toMatchObject({
+        code: 'DaemonRpcError',
+        message: 'future status error',
+        data: {
+          status: httpStatus,
+          code: 'FutureDaemonStatusError',
+          data: { marker: httpStatus },
+        },
+      })
+    }
     const malformed = await fake((_req, res) => res.end('null'))
     await expect(
       new DaemonClient({ timeoutMs: 100 }).daemonStatus(malformed, 'rid'),
@@ -189,7 +249,13 @@ describe('typed daemon client', () => {
       }) as typeof fetch,
     })
 
-    const response = await client.stream('http://daemon.test', 'workfile/read', {}, 'rid')
+    const response = await client.stream(
+      'http://daemon.test',
+      computerToken,
+      'workfile/read',
+      {},
+      'rid',
+    )
     await new Promise((resolve) => setTimeout(resolve, 20))
 
     expect(fetchSignal?.aborted).toBe(false)
@@ -209,7 +275,14 @@ describe('typed daemon client', () => {
       }) as typeof fetch,
     })
 
-    await client.stream('http://daemon.test', 'workfile/read', {}, 'rid', caller.signal)
+    await client.stream(
+      'http://daemon.test',
+      computerToken,
+      'workfile/read',
+      {},
+      'rid',
+      caller.signal,
+    )
     caller.abort('client disconnected')
 
     expect(fetchSignal?.aborted).toBe(true)
@@ -226,7 +299,7 @@ async function coordinatorFixture(): Promise<CoordinatorFixture> {
   const target = await openTestDatabase('session_coordinator')
   databases.push(target)
   await target.client.query(`
-    INSERT INTO "computers" ("id","name","daemonEndpoint","deletedAt","createdAt","updatedAt") VALUES (1,'C','http://daemon.test',NULL,1,1);
+    INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,'C','http://daemon.test','${computerToken}',NULL,1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1);
     INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","createdAt","updatedAt") VALUES (1,1,'T','','open','[1]'::jsonb,1,1);

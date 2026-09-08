@@ -8,6 +8,7 @@ import {
   recordTaskChange,
 } from './committed-changes.js'
 import { DaemonClientError } from './daemon-client.js'
+import { daemonRpcError } from './daemon-error-mapping.js'
 import { agents, computers, repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -20,6 +21,7 @@ const cleanupResponse = z.object({ status: z.enum(['cleaned', 'already-cleaned']
 type ComputerTarget = {
   computerId: number
   daemonEndpoint: string | null
+  computerToken: string | null
   computerDeletedAt: number | null
 }
 type SessionTarget = ComputerTarget & { id: number; shouldStop: boolean }
@@ -52,15 +54,15 @@ async function requiresReset(
 
 function daemonError(error: unknown, computerId: number): never {
   if (!(error instanceof DaemonClientError)) throw error
+  const rpcError = daemonRpcError(error)
+  if (rpcError) throw rpcError
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', error.message, { computerId })
   if (error.code === 'DaemonTimeout')
     throw new RpcError('DaemonTimeout', error.message, { computerId })
   if (error.code === 'InvalidDaemonResponse')
     throw new RpcError('InvalidDaemonResponse', error.message, error.data)
-  const data = error.data as { code?: string; data?: unknown } | undefined
-  if (data?.code === 'ObjectInUse') throw new RpcError('ObjectInUse', error.message, data.data)
-  throw new RpcError('InvalidDaemonResponse', 'Daemon returned an unknown error', error.data)
+  throw new RpcError('InvalidDaemonResponse', 'Daemon returned an unknown error')
 }
 
 async function resetTaskExecution(
@@ -100,6 +102,7 @@ async function resetTaskExecution(
       id: sessions.id,
       computerId: sessions.computerId,
       daemonEndpoint: computers.daemonEndpoint,
+      computerToken: computers.computerToken,
       computerDeletedAt: computers.deletedAt,
       desiredState: sessions.desiredState,
     })
@@ -111,6 +114,7 @@ async function resetTaskExecution(
     id: session.id,
     computerId: session.computerId,
     daemonEndpoint: session.daemonEndpoint,
+    computerToken: session.computerToken,
     computerDeletedAt: session.computerDeletedAt,
     shouldStop: session.desiredState === 'active',
   }))
@@ -121,6 +125,7 @@ async function resetTaskExecution(
       .select({
         computerId: computers.id,
         daemonEndpoint: computers.daemonEndpoint,
+        computerToken: computers.computerToken,
         computerDeletedAt: computers.deletedAt,
       })
       .from(agents)
@@ -199,13 +204,14 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
       : { sessions: [], computers: [] }
   for (const session of resetTargets.sessions) {
     if (!session.shouldStop) continue
-    if (session.computerDeletedAt !== null || !session.daemonEndpoint)
+    if (session.computerDeletedAt !== null || !session.daemonEndpoint || !session.computerToken)
       throw new RpcError('ComputerOffline', 'Computer is offline', {
         computerId: session.computerId,
       })
     try {
       await ctx.deps.daemonClient.stop(
         session.daemonEndpoint,
+        session.computerToken,
         { sessionId: session.id, reason: 'abandon' },
         randomUUID(),
       )
@@ -214,13 +220,14 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
     }
   }
   for (const computer of resetTargets.computers) {
-    if (computer.computerDeletedAt !== null || !computer.daemonEndpoint)
+    if (computer.computerDeletedAt !== null || !computer.daemonEndpoint || !computer.computerToken)
       throw new RpcError('ComputerOffline', 'Computer is offline', {
         computerId: computer.computerId,
       })
     try {
       await ctx.deps.daemonClient.transient(
         computer.daemonEndpoint,
+        computer.computerToken,
         'task/cleanup',
         { taskId: input.id },
         cleanupResponse,

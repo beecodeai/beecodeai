@@ -24,13 +24,13 @@ describe('session CLI', () => {
     ],
     [
       ['session', 'messages', '--id', '754848', '--before-seq', '42', '--limit', '10'],
-      'https://daemon.example.test/control/api/daemon/session/messages',
+      'https://server.example.test/control/api/session/messages',
       { sessionId: 754848, beforeSeq: 42, limit: 10 },
       { events: [], nextCursor: 0, hasMore: false },
     ],
     [
       ['session', 'interrupt', '--id', '754848'],
-      'https://daemon.example.test/control/api/daemon/session/interrupt',
+      'https://server.example.test/control/api/session/interrupt',
       { sessionId: 754848 },
       {},
     ],
@@ -48,13 +48,13 @@ describe('session CLI', () => {
     ],
     [
       ['session', 'git-status', '--id', '754848'],
-      'https://daemon.example.test/control/api/daemon/session/gitStatus',
+      'https://server.example.test/control/api/session/gitStatus',
       { sessionId: 754848 },
       {},
     ],
     [
       ['session', 'context-usage', '--id', '754848'],
-      'https://daemon.example.test/control/api/daemon/session/contextUsage',
+      'https://server.example.test/control/api/session/contextUsage',
       { sessionId: 754848 },
       {},
     ],

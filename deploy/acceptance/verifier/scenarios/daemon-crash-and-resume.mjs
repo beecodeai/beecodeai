@@ -18,11 +18,10 @@ function nonempty(value) {
 
 function isExpectedRegistrationWindow(error, oldInstanceId) {
   return (
-    error?.code === 'InvalidDaemonResponse' &&
-    error?.data?.reason === 'endpoint_identity_mismatch' &&
-    error.data.expectedInstanceId === oldInstanceId &&
-    nonempty(error.data.actualInstanceId) &&
-    error.data.actualInstanceId !== oldInstanceId
+    error?.code === 'DaemonInstanceMismatch' &&
+    error?.data?.actualInstanceId === oldInstanceId &&
+    nonempty(error.data.expectedInstanceId) &&
+    error.data.expectedInstanceId !== oldInstanceId
   )
 }
 

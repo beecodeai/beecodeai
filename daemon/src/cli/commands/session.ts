@@ -56,8 +56,7 @@ const SESSION_DETAIL_FIELDS: [string, string][] = [
 // ============================================================================
 
 export function registerSessionCommands(program: Command, services: CliCommandServices): void {
-  const { daemonApiCall, getAuthorTaskId, output, serverApiCall, withErrorHandling, write } =
-    services
+  const { getAuthorTaskId, output, serverApiCall, withErrorHandling, write } = services
   const session = addPublicCommand(program, 'session')
 
   // session list
@@ -111,7 +110,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
         const params: Record<string, unknown> = { sessionId: opts.id }
         if (opts.beforeSeq !== undefined) params.beforeSeq = opts.beforeSeq
         if (opts.limit !== undefined) params.limit = opts.limit
-        const result = await daemonApiCall('daemon/session/messages', params)
+        const result = await serverApiCall('session/messages', params)
         output(result, (data) => {
           const envelope = data as {
             events: unknown[]
@@ -139,7 +138,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
     .requiredOption('--id <id>', 'Session ID', parsePositiveId)
     .action(
       withErrorHandling(async (opts: { id: number }) => {
-        const result = await daemonApiCall('daemon/session/interrupt', { sessionId: opts.id })
+        const result = await serverApiCall('session/interrupt', { sessionId: opts.id })
         output(result, (data) => {
           write(String(data))
         })
@@ -147,8 +146,8 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
     )
 
   for (const operation of [
-    ['git-status', '查看 Session workdir Git 状态', 'daemon/session/gitStatus'],
-    ['context-usage', '查看 Session Runtime 上下文用量', 'daemon/session/contextUsage'],
+    ['git-status', '查看 Session workdir Git 状态', 'session/gitStatus'],
+    ['context-usage', '查看 Session Runtime 上下文用量', 'session/contextUsage'],
   ] as const) {
     session
       .command(operation[0])
@@ -156,7 +155,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
       .requiredOption('--id <id>', 'Session ID', parsePositiveId)
       .action(
         withErrorHandling(async (opts: { id: number }) => {
-          const result = await daemonApiCall(operation[2], { sessionId: opts.id })
+          const result = await serverApiCall(operation[2], { sessionId: opts.id })
           output(result, (data) => write(JSON.stringify(data, null, 2)))
         }),
       )

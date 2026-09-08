@@ -42,10 +42,9 @@ export function classifyServerResourceError(error: unknown): ResourceMaterializa
   if (code === 'InvalidParams' || code === 'ComputerDeleted')
     return new ResourceMaterializationError('invalid_config', false)
   if (error instanceof ServerRequestError) {
-    if (error.status === 404) return new ResourceMaterializationError('not_found', false)
-    return error.status >= 500
-      ? new ResourceMaterializationError('remote_transient', true)
-      : new ResourceMaterializationError('invalid_config', false)
+    if (code === 'InternalError' || code === 'OutcomeUnknown' || code === 'SearchUnavailable')
+      return new ResourceMaterializationError('remote_transient', true)
+    return new ResourceMaterializationError('invalid_config', false)
   }
   if (error instanceof RpcError && error.code === 'InternalError')
     return new ResourceMaterializationError('remote_transient', true)

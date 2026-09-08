@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import type { Context as HonoContext } from 'hono'
 import { isBinaryResult } from './binary-result'
-import type { ErrorCodeValue } from './errors'
 import { BadRequestError, parseHonoJsonBody } from './http-body'
 import { jsonResponse, serializeJson } from './json-response'
 import { logHttpIn, logHttpOut } from './request-logger'
 import { ResponseLifecycle } from './response-lifecycle'
+import { daemonMethodRequiresComputer } from './route-audience'
 import type { Router } from './router'
 import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
 
-export function buildErrorBody(code: ErrorCodeValue, message: string, data?: unknown): unknown {
+export function buildErrorBody(code: string, message: string, data?: unknown): unknown {
+  if (code === 'InternalError') return { code, message: 'Internal error' }
   return data === undefined ? { code, message } : { code, message, data }
 }
 
@@ -30,6 +31,7 @@ export async function dispatchRpc(
   c: HonoContext,
   registry: SessionRegistry,
   router: Router,
+  authenticateComputer: (authorization: string | null) => void,
 ): Promise<Response> {
   const start = Date.now()
   const scope = c.req.param('scope')
@@ -44,11 +46,31 @@ export async function dispatchRpc(
 
   let body: unknown
   try {
+    if (router.has(rpcMethod) && daemonMethodRequiresComputer(rpcMethod))
+      authenticateComputer(c.req.raw.headers.get('authorization'))
     const parsed = await parseHonoJsonBody(c.req.raw)
     body = parsed.body
     reqBytes = parsed.bodyBytes
   } catch (error) {
     if (error instanceof BadRequestError) reqBytes = error.bodyBytes
+    if (error instanceof RpcError) {
+      const status = errorCodeToHttpStatus(error.code)
+      const serialized = serializeJson(buildErrorBody(error.code, error.message, error.data))
+      logHttpIn(requestId, httpMethod, path, reqBytes, clientIp)
+      logHttpOut(
+        requestId,
+        httpMethod,
+        path,
+        status,
+        Date.now() - start,
+        serialized.bytes,
+        serialized.text,
+      )
+      return jsonResponse(serialized, {
+        status,
+        headers: { 'X-Request-Id': requestId },
+      })
+    }
     const message = error instanceof Error ? error.message : 'Parse error'
     const responseBody = buildErrorBody('ParseError', message)
     const serialized = serializeJson(responseBody)

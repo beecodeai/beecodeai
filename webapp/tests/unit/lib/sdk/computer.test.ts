@@ -11,6 +11,8 @@ function jsonResponse(body: unknown, status = 200): Response {
 const computer = {
   id: 31,
   name: 'Workstation',
+  ownerUserId: 7,
+  ownerDisplayName: 'Owner',
   reachability: 'online',
   lastSeenAt: 10,
   deletedAt: null,
@@ -105,6 +107,7 @@ describe('Computer SDK HTTP contract', () => {
         computerId: 31,
         serverUrl: 'http://server.tailnet.test:9630',
         daemonInstallConfig: 'beecodeai_eyJjb21wdXRlcklkIjozMX0',
+        expiresAt: 1_800_000_000_000,
       },
     ],
     ['rename', { id: 31, name: 'Renamed' }, { ...computer, name: 'Renamed' }],
@@ -274,6 +277,8 @@ describe('Computer SDK HTTP contract', () => {
     await expect(client.computer.get({ id: 31 })).resolves.toEqual({
       id: 31,
       name: 'Workstation',
+      ownerUserId: 7,
+      ownerDisplayName: 'Owner',
       reachability: 'online',
       lastSeenAt: 10,
       deletedAt: null,

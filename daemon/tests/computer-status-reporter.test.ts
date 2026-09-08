@@ -121,4 +121,24 @@ describe('ComputerStatusReporter', () => {
     expect(superseded).toHaveBeenCalledOnce()
     await reporter.stop()
   })
+
+  it('stops reporting and enters the deleted drain lane when the Server deletes the Computer', async () => {
+    const deleted = vi.fn(async () => undefined)
+    const reporter = new ComputerStatusReporter({
+      snapshot: () => [],
+      send: async () => {
+        throw new RpcError('ComputerDeleted', 'deleted')
+      },
+      sleep: async () => undefined,
+      onDeleted: deleted,
+    })
+
+    reporter.start()
+    await reporter.waitForIdle()
+
+    expect(deleted).toHaveBeenCalledOnce()
+    reporter.changed()
+    expect(deleted).toHaveBeenCalledOnce()
+    await reporter.stop()
+  })
 })

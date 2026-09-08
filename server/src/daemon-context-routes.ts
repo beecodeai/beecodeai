@@ -9,6 +9,7 @@ import {
   sql,
   taskRow,
 } from './business-shared.js'
+import { assertSessionComputer } from './computer-principal.js'
 import { sessionAuthority } from './daemon-authority.js'
 import {
   agents,
@@ -48,6 +49,7 @@ const catchUp: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const db = sql(ctx)
+  await assertSessionComputer(ctx, p.sessionId)
   const authority = await sessionAuthority(db, p.sessionId)
   const taskId = Number(authority.task.id)
   return db.transaction(async (tx) => {
@@ -129,6 +131,7 @@ const context: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const db = sql(ctx)
+  await assertSessionComputer(ctx, p.sessionId)
   const authority = await sessionAuthority(db, p.sessionId)
   const referencedRepoIds = numberArray(authority.task.referencedRepoIds)
   const referencedRows = referencedRepoIds.length
@@ -197,6 +200,7 @@ const context: RpcHandler = async (ctx, raw) => {
 const sessionBinding: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema }), raw)
   const db = sql(ctx)
+  await assertSessionComputer(ctx, p.sessionId)
   const [row] = await db
     .select({
       sessionId: sessions.id,
@@ -227,6 +231,7 @@ const sessionBinding: RpcHandler = async (ctx, raw) => {
 const credential: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema, credentialId: IdSchema }), raw)
   const db = sql(ctx)
+  await assertSessionComputer(ctx, p.sessionId)
   await sessionAuthority(db, p.sessionId)
   const [credential] = await db
     .select()
@@ -259,6 +264,7 @@ const credential: RpcHandler = async (ctx, raw) => {
 const provider: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema, providerId: IdSchema }), raw)
   const db = sql(ctx)
+  await assertSessionComputer(ctx, p.sessionId)
   const authority = await sessionAuthority(db, p.sessionId)
   if (Number(authority.agent.providerId) !== p.providerId)
     throw new RpcError('PermissionDenied', 'Provider does not belong to the Session Agent')

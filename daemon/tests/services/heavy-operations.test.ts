@@ -39,6 +39,7 @@ const sessionContext = encodeSessionContext({
   sessionId,
   agentId: 508284,
   taskId,
+  computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 })
 
 function requestEnv(path = process.env.PATH ?? ''): Record<string, string> {

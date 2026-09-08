@@ -1,13 +1,21 @@
 const DAEMON_INSTALL_CONFIG_PREFIX = 'beecodeai_'
 
-export function encodeDaemonInstallConfig(input: { serverUrl: string; computerId: number }): {
+export function encodeDaemonInstallConfig(input: {
+  serverUrl: string
+  computerId: number
+  enrollmentCode: string
+}): {
   serverUrl: string
   computerId: number
   daemonInstallConfig: string
 } {
   const serverUrl = new URL(input.serverUrl).origin
   const computerId = input.computerId
-  const json = JSON.stringify({ serverUrl, computerId })
+  const json = JSON.stringify({
+    serverUrl,
+    computerId,
+    enrollmentCode: input.enrollmentCode,
+  })
   return {
     serverUrl,
     computerId,

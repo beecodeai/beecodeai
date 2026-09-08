@@ -27,9 +27,11 @@ const ensureResponse = z.discriminatedUnion('status', [
 const stopResponse = z.object({ status: z.enum(['stopped', 'already_stopped']) }).strict(),
   acceptedResponse = z.object({ status: z.literal('accepted') }).strict(),
   objectResponse = z.record(z.string(), z.unknown()),
-  errorResponse = z
-    .object({ code: z.string(), message: z.string(), data: z.unknown().optional() })
-    .strict()
+  errorResponse = z.object({
+    code: z.string().min(1),
+    message: z.string(),
+    data: z.unknown().optional(),
+  })
 export class DaemonClient {
   private readonly timeoutMs: number
   private readonly fetcher: typeof fetch
@@ -75,12 +77,14 @@ export class DaemonClient {
     } catch {
       throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
     }
-    if (!response.ok) {
-      throw new DaemonClientError('DaemonRpcError', 'Daemon status request failed', {
+    const daemonError = errorResponse.safeParse(json)
+    if (daemonError.success)
+      throw new DaemonClientError('DaemonRpcError', daemonError.data.message, {
         status: response.status,
-        response: json,
+        ...daemonError.data,
       })
-    }
+    if (!response.ok)
+      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
     if (typeof json !== 'object' || json === null || Array.isArray(json))
       throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
     return json as Record<string, unknown>
@@ -88,23 +92,58 @@ export class DaemonClient {
   recordSuccess(endpoint: string): void {
     this.onSuccess?.(endpoint.replace(/\/+$/, ''))
   }
+  verify(
+    endpoint: string,
+    computerToken: string,
+    body: { computerId: number; instanceId: string },
+    requestId: string,
+    signal?: AbortSignal,
+  ) {
+    return this.call(
+      endpoint,
+      computerToken,
+      'computer/verify',
+      body,
+      z.object({ success: z.literal(true) }).strict(),
+      requestId,
+      signal,
+      this.timeoutMs,
+      false,
+    )
+  }
   ensure(
     e: string,
+    token: string,
     b: { sessionId: number; taskId: number; agentId: number },
     r: string,
     signal?: AbortSignal,
   ) {
-    return this.call(e, 'session/ensure', b, ensureResponse, r, signal)
+    return this.call(e, token, 'session/ensure', b, ensureResponse, r, signal)
   }
-  stop(e: string, b: { sessionId: number; reason: string }, r: string, signal?: AbortSignal) {
-    return this.call(e, 'session/stop', b, stopResponse, r, signal)
+  stop(
+    e: string,
+    token: string,
+    b: { sessionId: number; reason: string },
+    r: string,
+    signal?: AbortSignal,
+  ) {
+    return this.call(e, token, 'session/stop', b, stopResponse, r, signal)
   }
-  eventsAvailable(e: string, s: number, r: string, signal?: AbortSignal) {
-    return this.call(e, 'session/eventsAvailable', { sessionId: s }, acceptedResponse, r, signal)
-  }
-  messages(e: string, s: number, afterSeq: number, r: string, signal?: AbortSignal) {
+  eventsAvailable(e: string, token: string, s: number, r: string, signal?: AbortSignal) {
     return this.call(
       e,
+      token,
+      'session/eventsAvailable',
+      { sessionId: s },
+      acceptedResponse,
+      r,
+      signal,
+    )
+  }
+  messages(e: string, token: string, s: number, afterSeq: number, r: string, signal?: AbortSignal) {
+    return this.call(
+      e,
+      token,
       'session/messages',
       { sessionId: s, afterSeq, limit: 1000 },
       z.object({
@@ -116,12 +155,19 @@ export class DaemonClient {
       signal,
     )
   }
-  close(e: string, s: number, r: string, signal?: AbortSignal) {
-    return this.call(e, 'session/close', { sessionId: s }, objectResponse, r, signal)
+  close(e: string, token: string, s: number, r: string, signal?: AbortSignal) {
+    return this.call(e, token, 'session/close', { sessionId: s }, objectResponse, r, signal)
   }
-  status(e: string, sessionIds: number[] | undefined, r: string, signal?: AbortSignal) {
+  status(
+    e: string,
+    token: string,
+    sessionIds: number[] | undefined,
+    r: string,
+    signal?: AbortSignal,
+  ) {
     return this.call(
       e,
+      token,
       'session/status',
       sessionIds ? { sessionIds: sessionIds } : {},
       sessionStatusResponse,
@@ -129,10 +175,22 @@ export class DaemonClient {
       signal,
     )
   }
-  abandon(e: string, s: number, r: string, signal?: AbortSignal) {
-    return this.call(e, 'session/abandon', { sessionId: s }, objectResponse, r, signal)
+  abandon(e: string, token: string, s: number, r: string, signal?: AbortSignal) {
+    return this.call(e, token, 'session/abandon', { sessionId: s }, objectResponse, r, signal)
   }
   transient<T>(
+    endpoint: string,
+    computerToken: string,
+    action: string,
+    body: unknown,
+    schema: z.ZodType<T>,
+    requestId: string,
+    signal?: AbortSignal,
+    timeoutMs?: number,
+  ) {
+    return this.call(endpoint, computerToken, action, body, schema, requestId, signal, timeoutMs)
+  }
+  acceptance<T>(
     endpoint: string,
     action: string,
     body: unknown,
@@ -141,10 +199,11 @@ export class DaemonClient {
     signal?: AbortSignal,
     timeoutMs?: number,
   ) {
-    return this.call(endpoint, action, body, schema, requestId, signal, timeoutMs)
+    return this.call(endpoint, undefined, action, body, schema, requestId, signal, timeoutMs)
   }
   async stream(
     endpoint: string,
+    computerToken: string,
     action: string,
     body: unknown,
     requestId: string,
@@ -160,7 +219,11 @@ export class DaemonClient {
         signal: externalSignal
           ? AbortSignal.any([controller.signal, externalSignal])
           : controller.signal,
-        headers: { 'content-type': 'application/json', 'x-request-id': requestId },
+        headers: {
+          ...(computerToken ? { authorization: `Computer ${computerToken}` } : {}),
+          'content-type': 'application/json',
+          'x-request-id': requestId,
+        },
         body: JSON.stringify(body),
       })
     } catch (error) {
@@ -191,6 +254,7 @@ export class DaemonClient {
   }
   private async call<T>(
     endpoint: string,
+    computerToken: string | undefined,
     action: string,
     body: unknown,
     schema: z.ZodType<T>,
@@ -209,7 +273,11 @@ export class DaemonClient {
         signal: externalSignal
           ? AbortSignal.any([controller.signal, externalSignal])
           : controller.signal,
-        headers: { 'content-type': 'application/json', 'x-request-id': requestId },
+        headers: {
+          authorization: `Computer ${computerToken}`,
+          'content-type': 'application/json',
+          'x-request-id': requestId,
+        },
         body: JSON.stringify(body),
       })
     } catch (error) {
@@ -227,15 +295,14 @@ export class DaemonClient {
     } catch {
       throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
     }
-    if (!response.ok) {
-      const p = errorResponse.safeParse(json)
-      if (!p.success)
-        throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
-      throw new DaemonClientError('DaemonRpcError', p.data.message, {
+    const daemonError = errorResponse.safeParse(json)
+    if (daemonError.success)
+      throw new DaemonClientError('DaemonRpcError', daemonError.data.message, {
         status: response.status,
-        ...p.data,
+        ...daemonError.data,
       })
-    }
+    if (!response.ok)
+      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
     const p = schema.safeParse(json)
     if (!p.success)
       throw new DaemonClientError(

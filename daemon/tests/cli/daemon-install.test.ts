@@ -5,6 +5,21 @@ import {
   mergeInstallRollbackError,
 } from '../../src/cli/daemon-install'
 
+const input = {
+  computerId: 248727,
+  serverUrl: 'https://server.example.com',
+  enrollmentCode: 'AB7KM3Q9X2P4',
+}
+const finalConfig = {
+  computerId: 248727,
+  serverUrl: 'https://server.example.com',
+  computerToken: '248727.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+}
+
+function enrollmentSuccess() {
+  return vi.fn(async () => Response.json(finalConfig))
+}
+
 describe('daemon install orchestration', () => {
   it('rejects source invocations only when installing a Unix service', () => {
     expect(() => assertServiceInstallInvocation('linux', ['--import', 'tsx'])).toThrow(
@@ -31,16 +46,47 @@ describe('daemon install orchestration', () => {
     })
 
     await installDaemon(
-      { computerId: 248727, serverUrl: 'https://server.example.com/' },
-      { writeConfig, installService },
+      { ...input, serverUrl: 'https://server.example.com/' },
+      { writeConfig, installService, fetch: enrollmentSuccess() },
     )
 
-    expect(writeConfig).toHaveBeenCalledWith({
-      computerId: 248727,
-      serverUrl: 'https://server.example.com',
-    })
+    expect(writeConfig).toHaveBeenCalledWith(finalConfig)
     expect(installService).toHaveBeenCalledOnce()
     expect(calls).toEqual(['config', 'service'])
+  })
+
+  it('re-enrolls and overwrites the final config on every repeated install', async () => {
+    const fetch = enrollmentSuccess()
+    const writeConfig = vi.fn()
+    const installService = vi.fn()
+
+    await installDaemon(input, { fetch, writeConfig, installService })
+    await installDaemon(input, { fetch, writeConfig, installService })
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(writeConfig).toHaveBeenCalledTimes(2)
+    expect(writeConfig).toHaveBeenNthCalledWith(1, finalConfig)
+    expect(writeConfig).toHaveBeenNthCalledWith(2, finalConfig)
+    expect(installService).toHaveBeenCalledTimes(2)
+  })
+
+  it('recognizes a business error envelope regardless of HTTP status', async () => {
+    await expect(
+      installDaemon(input, {
+        writeConfig: vi.fn(),
+        installService: vi.fn(),
+        fetch: vi.fn(async () =>
+          Response.json(
+            {
+              code: 'EnrollmentCodeExpired',
+              message: 'Enrollment code has expired',
+              futureDetail: true,
+            },
+            { status: 200 },
+          ),
+        ),
+      }),
+    ).rejects.toThrow('EnrollmentCodeExpired: Enrollment code has expired')
   })
 
   it('does not modify configuration or service state for invalid input', async () => {
@@ -49,8 +95,8 @@ describe('daemon install orchestration', () => {
 
     await expect(
       installDaemon(
-        { computerId: 0, serverUrl: 'https://server.example.com' },
-        { writeConfig, installService },
+        { ...input, computerId: 0 },
+        { writeConfig, installService, fetch: enrollmentSuccess() },
       ),
     ).rejects.toThrow(/computerId/)
     expect(writeConfig).not.toHaveBeenCalled()
@@ -59,27 +105,23 @@ describe('daemon install orchestration', () => {
 
   it('propagates configuration and service failures', async () => {
     await expect(
-      installDaemon(
-        { computerId: 248727, serverUrl: 'https://server.example.com' },
-        {
-          writeConfig: async () => {
-            throw new Error('disk full')
-          },
-          installService: vi.fn(),
+      installDaemon(input, {
+        writeConfig: async () => {
+          throw new Error('disk full')
         },
-      ),
+        installService: vi.fn(),
+        fetch: enrollmentSuccess(),
+      }),
     ).rejects.toThrow('disk full')
 
     await expect(
-      installDaemon(
-        { computerId: 248727, serverUrl: 'https://server.example.com' },
-        {
-          writeConfig: vi.fn(),
-          installService: async () => {
-            throw new Error('systemd failed')
-          },
+      installDaemon(input, {
+        writeConfig: vi.fn(),
+        installService: async () => {
+          throw new Error('systemd failed')
         },
-      ),
+        fetch: enrollmentSuccess(),
+      }),
     ).rejects.toThrow('systemd failed')
   })
 

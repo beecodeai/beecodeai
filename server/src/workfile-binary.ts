@@ -1,18 +1,19 @@
 import { eq } from 'drizzle-orm'
 import type { BinaryResult } from './binary-result.js'
 import { DaemonClientError } from './daemon-client.js'
+import { daemonRpcError } from './daemon-error-mapping.js'
 import { computers, workfiles } from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { parseWorkfileRef } from './workfile-ref.js'
 
 function mapDaemonReadError(error: unknown): never {
   if (!(error instanceof DaemonClientError)) throw error
+  const rpcError = daemonRpcError(error)
+  if (rpcError) throw rpcError
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', 'Workfile Computer is offline')
   if (error.code === 'DaemonTimeout')
     throw new RpcError('DaemonTimeout', 'Workfile response headers timed out')
-  if (error.code === 'DaemonRpcError')
-    throw new RpcError('WorkfileUnavailable', 'Workfile is unavailable')
   throw new RpcError('InvalidDaemonResponse', 'Daemon returned an invalid Workfile response')
 }
 
@@ -26,6 +27,7 @@ export async function readWorkfileBinary(
     .select({
       workfile: workfiles,
       endpoint: computers.daemonEndpoint,
+      computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
     })
     .from(workfiles)
@@ -37,13 +39,14 @@ export async function readWorkfileBinary(
     row.workfile.extension !== location.extension
   )
     throw new RpcError('WorkfileReferenceMismatch', 'Workfile reference does not match metadata')
-  if (row.deletedAt !== null || !row.endpoint)
+  if (row.deletedAt !== null || !row.endpoint || !row.computerToken)
     throw new RpcError('ComputerOffline', 'Workfile Computer is offline')
 
   let response: Response
   try {
     response = await ctx.deps.daemonClient.stream(
       row.endpoint,
+      row.computerToken,
       'workfile/read',
       { canonicalPath: row.workfile.canonicalPath },
       ctx.requestId,

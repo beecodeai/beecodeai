@@ -106,7 +106,7 @@ describe('DaemonTransport wire protocol', () => {
 
     expect(response.status).toBe(500)
     expect(response.headers.get('X-Request-Id')).toBe('rid-xyz')
-    expect(await response.json()).toEqual({ code: 'InternalError', message: '内部错误' })
+    expect(await response.json()).toEqual({ code: 'InternalError', message: 'Internal error' })
   })
 })
 

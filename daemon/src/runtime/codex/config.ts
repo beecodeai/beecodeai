@@ -77,6 +77,8 @@ export function buildCodexArgs({
     '--config',
     `approval_policy=${tomlString('never')}`,
     '--config',
+    'allow_login_shell=false',
+    '--config',
     `web_search=${tomlString('disabled')}`,
   ]
   if (baseUrl) {

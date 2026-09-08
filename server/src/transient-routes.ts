@@ -11,6 +11,7 @@ import {
   sql,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
+import { daemonRpcError } from './daemon-error-mapping.js'
 import { agents, computers, sessions, tasks } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -33,16 +34,19 @@ import {
   usageResponse,
 } from './transient-schemas.js'
 
-type Target = { endpoint: string; computerId: number; instanceId?: string }
+type Target = { endpoint: string; computerId: number; computerToken: string; instanceId?: string }
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
   if (!row.daemonEndpoint)
     throw new RpcError('ComputerOffline', 'Computer is offline', {
       computerId: computerId,
     })
+  if (typeof row.computerToken !== 'string')
+    throw new RpcError('ComputerOffline', 'Computer is not enrolled', { computerId })
   return {
     endpoint: String(row.daemonEndpoint),
     computerId,
+    computerToken: row.computerToken,
     ...(row.instanceId ? { instanceId: String(row.instanceId) } : {}),
   }
 }
@@ -51,6 +55,7 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
     .select({
       computerId: sessions.computerId,
       daemonEndpoint: computers.daemonEndpoint,
+      computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
     })
     .from(sessions)
@@ -65,7 +70,15 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
     throw new RpcError('ComputerOffline', 'Computer is offline', {
       computerId: row.computerId,
     })
-  return { endpoint: row.daemonEndpoint, computerId: row.computerId }
+  if (!row.computerToken)
+    throw new RpcError('ComputerOffline', 'Computer is not enrolled', {
+      computerId: row.computerId,
+    })
+  return {
+    endpoint: row.daemonEndpoint,
+    computerId: row.computerId,
+    computerToken: row.computerToken,
+  }
 }
 
 async function call<T>(
@@ -79,6 +92,7 @@ async function call<T>(
   try {
     return await ctx.deps.daemonClient.transient(
       target.endpoint,
+      target.computerToken,
       action,
       body,
       schema,
@@ -92,39 +106,12 @@ async function call<T>(
 }
 function rethrowDaemonError(error: unknown): never {
   if (!(error instanceof DaemonClientError)) throw error
+  const rpcError = daemonRpcError(error)
+  if (rpcError) throw rpcError
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', error.message, error.data)
   if (error.code === 'InvalidDaemonResponse')
     throw new RpcError('InvalidDaemonResponse', error.message, error.data)
-  if (error.code === 'DaemonRpcError') {
-    const data = error.data as { code?: string; data?: unknown } | undefined
-    const known = data?.code
-    if (
-      known &&
-      [
-        'InvalidParams',
-        'SessionNotFound',
-        'ObjectNotFound',
-        'PermissionDenied',
-        'ToolBusy',
-        'ToolUnsupported',
-        'RuntimeInterruptFailed',
-      ].includes(known)
-    )
-      throw new RpcError(
-        known as
-          | 'InvalidParams'
-          | 'SessionNotFound'
-          | 'ObjectNotFound'
-          | 'PermissionDenied'
-          | 'ToolBusy'
-          | 'ToolUnsupported'
-          | 'RuntimeInterruptFailed',
-        error.message,
-        data?.data,
-      )
-    throw new RpcError('InvalidDaemonResponse', 'Daemon returned an unknown error code')
-  }
   throw new RpcError('OutcomeUnknown', 'Daemon operation outcome is unknown')
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
@@ -134,18 +121,22 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
     throw new RpcError('ComputerOffline', 'Computer has no registered Daemon instance', {
       computerId: p.computerId,
     })
+  try {
+    await ctx.deps.daemonClient.verify(
+      target.endpoint,
+      target.computerToken,
+      { computerId: target.computerId, instanceId: target.instanceId },
+      ctx.requestId,
+    )
+  } catch (error) {
+    rethrowDaemonError(error)
+  }
   let result: Record<string, unknown>
   try {
     result = await ctx.deps.daemonClient.daemonStatus(target.endpoint, ctx.requestId)
   } catch (error) {
     rethrowDaemonError(error)
   }
-  if (result.computerId !== p.computerId || result.instanceId !== target.instanceId)
-    throw new RpcError('InvalidDaemonResponse', 'Daemon endpoint identity does not match', {
-      reason: 'endpoint_identity_mismatch',
-      expectedInstanceId: target.instanceId,
-      actualInstanceId: typeof result.instanceId === 'string' ? result.instanceId : null,
-    })
   ctx.deps.daemonClient.recordSuccess(target.endpoint)
   return {
     ok: true,
@@ -198,6 +189,32 @@ const sessionStatus: RpcHandler = async (ctx, raw) => {
   if (result.sessions.length !== 1 || result.sessions[0]?.sessionId !== p.sessionId)
     throw new RpcError('InvalidDaemonResponse', 'Daemon returned an invalid Session status')
   return result.sessions[0]
+}
+const sessionMessages: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z
+      .object({
+        sessionId: IdSchema,
+        afterSeq: z.number().int().nonnegative().optional(),
+        beforeSeq: z.number().int().positive().optional(),
+        limit: z.number().int().positive().max(1_000).default(50),
+      })
+      .strict(),
+    raw,
+  )
+  return call(
+    ctx,
+    await sessionTarget(ctx, p.sessionId),
+    'session/messages',
+    p,
+    z
+      .object({
+        events: z.array(z.unknown()),
+        nextCursor: z.number().int().nonnegative(),
+        hasMore: z.boolean(),
+      })
+      .strict(),
+  )
 }
 
 function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
@@ -377,6 +394,7 @@ export function registerTransientRoutes(register: Register) {
     'computer/runtimeInfo': computerRuntimeInfo,
     'computer/runtimeInstall': computerRuntimeInstall,
     'session/status': sessionStatus,
+    'session/messages': sessionMessages,
     'session/interrupt': sessionRoute('session/interrupt', interruptResponse),
     'session/gitStatus': sessionRoute('session/gitStatus', gitStatusResponse),
     'session/contextUsage': sessionRoute('session/contextUsage', contextUsageResponse),

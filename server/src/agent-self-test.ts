@@ -99,11 +99,15 @@ export async function runAgentSelfTest(
     .limit(1)
   if (!agent) throw new RpcError('ObjectNotFound', 'Agent not found')
   const [computer] = await db
-    .select({ daemonEndpoint: computers.daemonEndpoint })
+    .select({
+      daemonEndpoint: computers.daemonEndpoint,
+      computerToken: computers.computerToken,
+    })
     .from(computers)
     .where(and(eq(computers.id, agent.computerId), isNull(computers.deletedAt)))
     .limit(1)
-  if (!computer?.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
+  if (!computer?.daemonEndpoint || !computer.computerToken)
+    throw new RpcError('ComputerOffline', 'Computer is offline')
   const systemRepoId = await ensureSystemTestRepo(db)
   const nonce = randomUUID(),
     at = Date.now()
@@ -165,12 +169,14 @@ export async function runAgentSelfTest(
   try {
     await ctx.deps.daemonClient.ensure(
       computer.daemonEndpoint,
+      computer.computerToken,
       { sessionId, taskId, agentId },
       ctx.requestId,
     )
     while (Date.now() < deadline) {
       const status = await ctx.deps.daemonClient.status(
         computer.daemonEndpoint,
+        computer.computerToken,
         [sessionId],
         ctx.requestId,
       )
@@ -180,6 +186,7 @@ export async function runAgentSelfTest(
     }
     const prepared = await ctx.deps.daemonClient.status(
       computer.daemonEndpoint,
+      computer.computerToken,
       [sessionId],
       ctx.requestId,
     )
@@ -217,7 +224,12 @@ export async function runAgentSelfTest(
     }
     if (!relaySubscribed)
       throw new RpcError('OutcomeUnknown', 'Agent self-test relay subscription is unknown')
-    await ctx.deps.daemonClient.eventsAvailable(computer.daemonEndpoint, sessionId, ctx.requestId)
+    await ctx.deps.daemonClient.eventsAvailable(
+      computer.daemonEndpoint,
+      computer.computerToken,
+      sessionId,
+      ctx.requestId,
+    )
     while (Date.now() < deadline && !(comment && turnCompleted)) {
       if (relayError || relayEnded)
         throw relayError ?? new RpcError('OutcomeUnknown', 'Agent self-test relay ended early')
@@ -246,6 +258,7 @@ export async function runAgentSelfTest(
     stopCount++
     await ctx.deps.daemonClient.stop(
       computer.daemonEndpoint,
+      computer.computerToken,
       { sessionId, reason: 'close' },
       ctx.requestId,
     )
@@ -277,6 +290,7 @@ export async function runAgentSelfTest(
     cleanupAttempted = true
     await ctx.deps.daemonClient.transient(
       computer.daemonEndpoint,
+      computer.computerToken,
       'task/cleanup',
       { taskId },
       z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),
@@ -312,6 +326,7 @@ export async function runAgentSelfTest(
         cleanupAttempted = true
         await ctx.deps.daemonClient.transient(
           computer.daemonEndpoint,
+          computer.computerToken,
           'task/cleanup',
           { taskId },
           z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),

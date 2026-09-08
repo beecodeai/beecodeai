@@ -63,7 +63,7 @@ it('creates the Human account tables on a fresh PostgreSQL 17 database', async (
   }
 })
 
-it('upgrades the current main migration state through the independent 0018 migration', async () => {
+it('upgrades the current main migration state through the execution identity migration', async () => {
   const target = await createTestDatabase('beecodeai_human_upgrade')
   databases.push(target)
   const baseline = new Client({ connectionString: target.appUrl })
@@ -93,7 +93,7 @@ it('upgrades the current main migration state through the independent 0018 migra
     const applied = await client.query<{ count: number }>(`
       SELECT count(*)::int AS count FROM "__drizzle_migrations"
     `)
-    expect(applied.rows[0]?.count).toBe(20)
+    expect(applied.rows[0]?.count).toBe(21)
     await expect(
       client.query(`
         INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt")

@@ -16,7 +16,11 @@ describe('pr CLI', () => {
         `https://server.example.test/control/api/pullRequest/${command}`,
       )
       expect(requests[0].body).toEqual({ taskId: 1019, url: 'https://github.com/acme/app/pull/12' })
-      expect(requests[0].request.headers.get('x-beecodeai-session-context')).toBeTruthy()
+      expect(requests[0].request.headers.get('authorization')).toBe(
+        'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      )
+      expect(requests[0].request.headers.get('x-beecodeai-caller-session-id')).toBe('305925')
+      expect(requests[0].request.headers.get('x-beecodeai-session-context')).toBeNull()
     },
   )
 

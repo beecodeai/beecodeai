@@ -4,9 +4,8 @@ import { waitForNewDaemonGeneration } from '../verifier/scenarios/daemon-crash-a
 
 function mismatch(expectedInstanceId, actualInstanceId) {
   const error = new Error('identity mismatch')
-  error.code = 'InvalidDaemonResponse'
+  error.code = 'DaemonInstanceMismatch'
   error.data = {
-    reason: 'endpoint_identity_mismatch',
     expectedInstanceId,
     actualInstanceId,
   }
@@ -20,7 +19,7 @@ test('waits through the exact old-to-new registration window', async () => {
     client: {
       async computerStatus() {
         calls += 1
-        if (calls === 1) throw mismatch('old', 'new')
+        if (calls === 1) throw mismatch('new', 'old')
         return { computerId: 7, instanceId: 'new' }
       },
     },
@@ -36,7 +35,7 @@ test('marks a permanent exact registration window invalid', async () => {
     computerId: 7,
     client: {
       computerStatus: async () => {
-        throw mismatch('old', 'new')
+        throw mismatch('new', 'old')
       },
     },
   }
@@ -56,7 +55,7 @@ test('does not swallow a mismatch outside the exact terminated generation', asyn
     computerId: 7,
     client: {
       computerStatus: async () => {
-        throw mismatch('different-old', 'new')
+        throw mismatch('new', 'different-old')
       },
     },
   }
@@ -68,12 +67,31 @@ test('does not swallow a mismatch outside the exact terminated generation', asyn
   )
 })
 
-test('does not retry a mismatch with an empty actual instance identity', async () => {
+test('does not retry a mismatch with an empty expected new instance identity', async () => {
   const context = {
     computerId: 7,
     client: {
       computerStatus: async () => {
-        throw mismatch('old', '')
+        throw mismatch('', 'old')
+      },
+    },
+  }
+  await assert.rejects(
+    waitForNewDaemonGeneration(context, 'old', {
+      waitFor: async (read) => await read(),
+    }),
+    /identity mismatch/,
+  )
+})
+
+test('does not retry another error code with matching instance data', async () => {
+  const error = mismatch('new', 'old')
+  error.code = 'InvalidDaemonResponse'
+  const context = {
+    computerId: 7,
+    client: {
+      computerStatus: async () => {
+        throw error
       },
     },
   }
@@ -108,7 +126,7 @@ test('keeps recovery offline when the registration window is no longer the final
     client: {
       async computerStatus() {
         calls += 1
-        if (calls === 1) throw mismatch('old', 'new')
+        if (calls === 1) throw mismatch('new', 'old')
         const error = new Error('offline')
         error.code = 'ComputerOffline'
         throw error

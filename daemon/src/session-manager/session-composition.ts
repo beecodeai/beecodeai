@@ -68,7 +68,11 @@ export interface SessionCompositionOptions {
 function configuredClient(options: SessionCompositionOptions): SessionServerClient {
   const config = options.getComputerConfig()
   if (!config) throw new Error('Computer configuration is unavailable')
-  return new SessionServerClient({ serverUrl: config.serverUrl, computerId: config.computerId })
+  return new SessionServerClient({
+    serverUrl: config.serverUrl,
+    computerId: config.computerId,
+    computerToken: config.computerToken,
+  })
 }
 
 function resolveManagedWorkdirBinding(
@@ -425,6 +429,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         return openManagedRuntime({
           registry: options.registry,
           serverUrl: computerConfig.serverUrl,
+          computerToken: computerConfig.computerToken,
           createWorker: options.createWorker ?? createRuntimeWorkerSession,
           createScope: (sessionId) => guard.createScope(sessionId),
           unregisterScope: (sessionId) => guard.unregisterScope(sessionId),

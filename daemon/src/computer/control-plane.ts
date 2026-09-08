@@ -49,6 +49,9 @@ export class ComputerControlPlane {
   markSuperseded() {
     this.controller.markSuperseded()
   }
+  markDeleted() {
+    return this.controller.markDeleted()
+  }
   async stop() {
     await this.controller.stop()
   }

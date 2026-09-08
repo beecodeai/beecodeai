@@ -214,6 +214,10 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                 <span className="shrink-0 text-muted-foreground">电脑 ID</span>
                 <span className="font-mono">{data.computerId}</span>
               </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="shrink-0 text-muted-foreground">归属</span>
+                <span className="truncate">{data.computer.ownerDisplayName ?? '未设置'}</span>
+              </div>
             </div>
           </section>
 

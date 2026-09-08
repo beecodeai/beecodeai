@@ -1,5 +1,8 @@
 /** Final Daemon execution RPC method table. Center business methods live on Server. */
 export const Methods = {
+  computer: {
+    verify: 'daemon/computer/verify',
+  },
   agent: {
     modelOptions: 'daemon/agent/modelOptions',
   },
@@ -60,6 +63,7 @@ export const Methods = {
 } as const
 
 export type MethodPath =
+  | (typeof Methods.computer)[keyof typeof Methods.computer]
   | (typeof Methods.agent)[keyof typeof Methods.agent]
   | (typeof Methods.codebuddy)[keyof typeof Methods.codebuddy]
   | (typeof Methods.acceptance)[keyof typeof Methods.acceptance]

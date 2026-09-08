@@ -15,6 +15,7 @@ describe('Runtime self-test Worker boundary', () => {
       wrappersDir: '/tmp/wrappers',
       workdir: '/tmp/workdir',
       messageStorePath: '/tmp/messages.sqlite',
+      computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     }
     expect(WorkerStartConfigSchema.safeParse(base).success).toBe(true)
     expect(WorkerStartConfigSchema.safeParse({ ...base, providerSelfTest: true }).success).toBe(

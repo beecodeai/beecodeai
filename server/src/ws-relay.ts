@@ -130,7 +130,11 @@ export async function openRelay(
   announce = true,
 ): Promise<{ lastSeq: number; subscribed: boolean; terminal: boolean }> {
   const [row] = await deps.db.orm
-    .select({ lastStatus: sessions.lastStatus, daemonEndpoint: computers.daemonEndpoint })
+    .select({
+      lastStatus: sessions.lastStatus,
+      daemonEndpoint: computers.daemonEndpoint,
+      computerToken: computers.computerToken,
+    })
     .from(sessions)
     .innerJoin(computers, eq(computers.id, sessions.computerId))
     .where(eq(sessions.id, sessionId))
@@ -140,7 +144,7 @@ export async function openRelay(
     )
     return { lastSeq, subscribed: false, terminal: false }
   }
-  if (!row.daemonEndpoint) {
+  if (!row.daemonEndpoint || !row.computerToken) {
     await sendFrame(
       errorFrame('subscribe-response', requestId, 'ComputerOffline', 'Computer is offline'),
     )
@@ -153,6 +157,7 @@ export async function openRelay(
       {
         method: 'POST',
         headers: {
+          authorization: `Computer ${row.computerToken}`,
           'content-type': 'application/json',
           accept: 'text/event-stream',
           'x-request-id': requestId,

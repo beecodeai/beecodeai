@@ -11,6 +11,7 @@ import {
 const valid = {
   computerId: 248727,
   serverUrl: 'https://server.example.com',
+  computerToken: '248727.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 }
 
 describe('Computer config', () => {

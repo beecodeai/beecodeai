@@ -5,12 +5,19 @@ import { buildApp } from '../src/app-builder'
 import { createRouter } from '../src/router-setup'
 import { SessionRegistry } from '../src/session/registry'
 
+const authorization = 'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+
 function createApp(operations: Parameters<typeof createRouter>[0]['workfileOperations']) {
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
   return buildApp({
     registry,
     router: createRouter({ workfileOperations: operations }),
     instanceId: 'instance-test',
+    getComputerConfig: () => ({
+      computerId: 1,
+      serverUrl: 'https://server.example.test',
+      computerToken: authorization.slice('Computer '.length),
+    }),
   })
 }
 
@@ -29,7 +36,7 @@ describe('Daemon Workfile HTTP API', () => {
 
     const response = await app.request('/api/daemon/workfile/validate', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { authorization, 'content-type': 'application/json' },
       body: JSON.stringify({ sessionId: 7, candidatePath: '/private/work/report.md' }),
     })
 
@@ -59,7 +66,11 @@ describe('Daemon Workfile HTTP API', () => {
 
     const response = await app.request('/api/daemon/workfile/read', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-request-id': 'workfile-r1' },
+      headers: {
+        authorization,
+        'content-type': 'application/json',
+        'x-request-id': 'workfile-r1',
+      },
       body: JSON.stringify({ canonicalPath: '/private/work/report.md' }),
     })
 
@@ -90,7 +101,7 @@ describe('Daemon Workfile HTTP API', () => {
     try {
       const response = await fetch(`http://127.0.0.1:${server.port}/api/daemon/workfile/read`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { authorization, 'content-type': 'application/json' },
         body: JSON.stringify({ canonicalPath: path }),
       })
       expect(response.status).toBe(200)

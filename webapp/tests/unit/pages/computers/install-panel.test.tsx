@@ -28,6 +28,7 @@ const result = {
   computerId: 7,
   serverUrl: 'http://server.tailnet.test:9630',
   daemonInstallConfig: 'beecodeai_eyJzZXJ2ZXJVcmwiOiJodHRwOi8vc2VydmVyIiwibmNvbXB1dGVySWQiOjd9',
+  expiresAt: Date.now() + 24 * 60 * 60 * 1000,
 }
 const posixCommand = `./install.sh --config ${result.daemonInstallConfig}`
 const windowsCommand = `BeeCodeAI-Setup.exe /S --config ${result.daemonInstallConfig}`
@@ -44,8 +45,7 @@ describe('InstallPanel', () => {
     expect(await screen.findByText(posixCommand)).toBeInTheDocument()
     expect(screen.getByText(windowsCommand)).toBeInTheDocument()
     expect(screen.getByText(result.daemonInstallConfig)).toBeInTheDocument()
-    expect(screen.getByText('http://server.tailnet.test:9630')).toBeInTheDocument()
-    expect(screen.getByText('7')).toBeInTheDocument()
+    expect(screen.getByText(/安装配置有效 24 小时/)).toBeInTheDocument()
     expect(screen.queryByText(/install\.ps1/)).not.toBeInTheDocument()
     expect(screen.getAllByText(/BeeCodeAI-Setup\.exe/).length).toBeGreaterThan(0)
   })
@@ -59,19 +59,17 @@ describe('InstallPanel', () => {
     expect(copy).toHaveBeenCalledWith(posixCommand)
   })
 
-  it('copies the install config, Server address, and Computer ID from the value rows', async () => {
+  it('offers one complete install config value without separate Server or Computer fields', async () => {
     installConfig.mockResolvedValue(result)
     render(<InstallPanel computerId={7} />)
     await screen.findByText(posixCommand)
 
     const copyButtons = screen.getAllByRole('button', { name: '复制' })
-    expect(copyButtons).toHaveLength(3)
+    expect(copyButtons).toHaveLength(1)
     fireEvent.click(copyButtons[0])
     expect(copy).toHaveBeenCalledWith(result.daemonInstallConfig)
-    fireEvent.click(copyButtons[1])
-    expect(copy).toHaveBeenCalledWith('http://server.tailnet.test:9630')
-    fireEvent.click(copyButtons[2])
-    expect(copy).toHaveBeenCalledWith('7')
+    expect(screen.queryByLabelText('Server 地址')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('电脑 ID')).not.toBeInTheDocument()
   })
 
   it('copies the Windows unattended command rendered from the install config', async () => {

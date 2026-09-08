@@ -20,7 +20,11 @@ describe('CliRuntime session routing', () => {
     expect(runtime.requireAgentId()).toBe(529838)
     expect(runtime.requireTaskId()).toBe(1019)
     await runtime.serverApiCall('comment/create', { taskId: 1019 })
-    expect(requests[0].headers.get('x-beecodeai-session-context')).toBe(testContext)
+    expect(requests[0].headers.get('authorization')).toBe(
+      'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    )
+    expect(requests[0].headers.get('x-beecodeai-caller-session-id')).toBe('305925')
+    expect(requests[0].headers.get('x-beecodeai-session-context')).toBeNull()
   })
 
   it('does not consult process-like fallback values when context is absent', () => {

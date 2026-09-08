@@ -92,6 +92,12 @@ export const ErrorCode = {
 
   // 权限
   PermissionDenied: 'PermissionDenied',
+  CredentialMissing: 'CredentialMissing',
+  CredentialMalformed: 'CredentialMalformed',
+  CredentialAudienceMismatch: 'CredentialAudienceMismatch',
+  ComputerTokenInvalid: 'ComputerTokenInvalid',
+  ComputerIdentityMismatch: 'ComputerIdentityMismatch',
+  DaemonInstanceMismatch: 'DaemonInstanceMismatch',
 } as const
 
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
@@ -99,7 +105,7 @@ export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 /** RPC 错误（v4 版）：code 为字符串，message 可读，data 可选 */
 export class RpcError extends Error {
   constructor(
-    public readonly code: ErrorCodeValue,
+    public readonly code: ErrorCodeValue | (string & {}),
     message: string,
     public readonly data?: unknown,
   ) {
@@ -167,6 +173,12 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   PayloadTooLarge: 413,
   CallbackTimeout: 504,
   PermissionDenied: 403,
+  CredentialMissing: 401,
+  CredentialMalformed: 400,
+  CredentialAudienceMismatch: 403,
+  ComputerTokenInvalid: 401,
+  ComputerIdentityMismatch: 403,
+  DaemonInstanceMismatch: 409,
   SessionUpdateFailed: 500,
   RuntimeInterruptFailed: 500,
   DaemonInstanceSuperseded: 409,
@@ -178,6 +190,6 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   MessageProjectionFailed: 500,
 }
 
-export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
-  return ERROR_CODE_TO_HTTP_STATUS[code]
+export function errorCodeToHttpStatus(code: string): number {
+  return ERROR_CODE_TO_HTTP_STATUS[code as ErrorCodeValue] ?? 500
 }

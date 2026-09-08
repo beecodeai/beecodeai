@@ -11,7 +11,10 @@ import {
   startProduct,
   webappRoot,
 } from './commands.mjs'
-import { prepareComputerIdentity } from './computer-identity.mjs'
+import {
+  enrollComputerForAcceptance,
+  prepareComputerIdentity,
+} from './computer-identity.mjs'
 import {
   acceptanceDatabaseUrl,
   buildDatabaseName,
@@ -162,9 +165,11 @@ export async function startLocalAcceptanceEnvironment(
         authenticatedRpc('computer/create', { name: 'Local runtime test computer' }),
       getComputer: (id) => authenticatedRpc('computer/get', { id }),
     })
+    const installConfig = await authenticatedRpc('computer/installConfig', { id: computerId })
+    const computerConfig = await enrollComputerForAcceptance({ installConfig })
     await ensureHumanSession()
     await waitForWebSocketReady(network.webSocketUrl, network.webappUrl, { token: humanToken })
-    const daemonRuntime = buildDaemonRuntimeConfiguration(network, layout, computerId)
+    const daemonRuntime = buildDaemonRuntimeConfiguration(network, layout, computerConfig)
     await writeFile(daemonConfigPath(layout), `${JSON.stringify(daemonRuntime.config)}\n`, {
       mode: 0o600,
       flag: 'wx',

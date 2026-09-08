@@ -18,6 +18,7 @@ export const WorkerStartConfigSchema = z
     agentId: z.number().int().positive().safe(),
     serverUrl: httpUrl,
     daemonUrl: httpUrl,
+    computerToken: z.string().regex(/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/),
     cliBinDir: z.string().min(1),
     wrappersDir: z.string().min(1),
     codexCatalogDir: z.string().min(1).optional(),

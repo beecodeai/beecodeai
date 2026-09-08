@@ -1,14 +1,17 @@
-import { parseComputerConfig } from '../../install-support/config-contract.mjs'
+import { z } from 'zod'
+import { parseComputerConfig, parseInstallConfig } from '../../install-support/config-contract.mjs'
 import type { ComputerConfig } from '../computer/config'
 
 export interface DaemonInstallInput {
   computerId: number
   serverUrl: string
+  enrollmentCode: string
 }
 
 export interface DaemonInstallDependencies {
   writeConfig(config: ComputerConfig): Promise<void>
   installService(): Promise<unknown>
+  fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 }
 
 export function mergeInstallRollbackError(
@@ -26,6 +29,19 @@ export function mergeInstallRollbackError(
   )
 }
 
+const enrollSuccess = z
+  .object({
+    computerId: z.number().int().positive().safe(),
+    serverUrl: z.string().url(),
+    computerToken: z.string().regex(/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/),
+  })
+  .strict()
+const enrollError = z.object({
+  code: z.string(),
+  message: z.string(),
+  data: z.unknown().optional(),
+})
+
 export function assertServiceInstallInvocation(
   platform: NodeJS.Platform,
   argsPrefix: string[],
@@ -37,11 +53,43 @@ export function assertServiceInstallInvocation(
   }
 }
 
+async function enrollComputer(
+  input: DaemonInstallInput,
+  fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
+): Promise<ComputerConfig> {
+  const install = parseInstallConfig(input) as DaemonInstallInput
+  const response = await fetchImpl(new URL('/api/daemon/computer/enroll', install.serverUrl), {
+    method: 'POST',
+    redirect: 'error',
+    headers: {
+      authorization: `Bearer ${install.enrollmentCode}`,
+      'content-type': 'application/json',
+      'x-request-id': crypto.randomUUID(),
+    },
+    body: JSON.stringify({ computerId: install.computerId }),
+  })
+  let raw: unknown
+  try {
+    raw = await response.json()
+  } catch {
+    throw new Error(`Enrollment returned invalid JSON (HTTP ${response.status})`)
+  }
+  const error = enrollError.safeParse(raw)
+  if (error.success) throw new Error(`${error.data.code}: ${error.data.message}`)
+  if (!response.ok) throw new Error(`Enrollment failed with HTTP ${response.status}`)
+  const parsed = enrollSuccess.safeParse(raw)
+  if (!parsed.success) throw new Error('Enrollment returned an invalid success response')
+  const finalConfig = parseComputerConfig(parsed.data) as ComputerConfig
+  if (finalConfig.computerId !== install.computerId || finalConfig.serverUrl !== install.serverUrl)
+    throw new Error('Enrollment response identity does not match install config')
+  return finalConfig
+}
+
 export async function installDaemon(
   input: DaemonInstallInput,
   dependencies: DaemonInstallDependencies,
 ): Promise<void> {
-  const config = parseComputerConfig(input) as ComputerConfig
+  const config = await enrollComputer(input, dependencies.fetch ?? fetch)
   await dependencies.writeConfig(config)
   await dependencies.installService()
 }
