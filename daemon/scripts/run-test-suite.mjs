@@ -11,7 +11,12 @@ const commands = {
   runnerContracts: [
     'runner contracts',
     'bun',
-    ['test', 'scripts/run-test-suite.test.mjs', 'scripts/build-production.test.mjs'],
+    [
+      'test',
+      'scripts/run-test-suite.test.mjs',
+      'scripts/build-production.test.mjs',
+      'scripts/copy-source-assets.test.mjs',
+    ],
   ],
   unit: [
     'unit',

@@ -48,6 +48,7 @@ test('runner contracts cover the production build runtime gate', () => {
     'test',
     'scripts/run-test-suite.test.mjs',
     'scripts/build-production.test.mjs',
+    'scripts/copy-source-assets.test.mjs',
   ])
 })
 
