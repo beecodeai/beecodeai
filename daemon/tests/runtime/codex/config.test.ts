@@ -48,12 +48,14 @@ describe('Codex runtime configuration', () => {
         'model_provider="beecodeai"',
         'sandbox_mode="danger-full-access"',
         'approval_policy="never"',
+        'allow_login_shell=false',
         'model="model\\"name"',
       ]),
     )
     expect(
       args.some((arg) => arg.includes('modelProviders') || arg.startsWith('modelProvider=')),
     ).toBe(false)
+    expect(args.filter((arg) => arg === 'allow_login_shell=false')).toHaveLength(1)
   })
 
   it('builds new-thread params with non-empty developer instructions only', () => {
