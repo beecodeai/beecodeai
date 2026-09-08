@@ -157,6 +157,20 @@ describe('HttpClient upload progress transport', () => {
       expect.objectContaining({ code: 'HumanSessionInvalid', status: 401 }),
       'current-session',
     )
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'AccountDisabled', message: 'disabled' }), {
+        status: 401,
+      }),
+    )
+    await expect(invoke(client)).rejects.toMatchObject({
+      code: 'AccountDisabled',
+      status: 401,
+    })
+    expect(onHumanSessionInvalid).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'AccountDisabled', status: 401 }),
+      'current-session',
+    )
   })
 
   it('reports Human Session invalidation from progress XHR and ignores downstream 401', async () => {
@@ -193,6 +207,21 @@ describe('HttpClient upload progress transport', () => {
     await expect(second).rejects.toMatchObject({ code: 'AccountDisabled', status: 401 })
     expect(onHumanSessionInvalid).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'AccountDisabled', status: 401 }),
+      'current-session',
+    )
+
+    const third = client.postFormWithProgress('attachment/upload', new FormData(), () => undefined)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(FakeXhr.latest?.onload).toBeDefined()
+    FakeXhr.latest!.status = 401
+    FakeXhr.latest!.responseText = JSON.stringify({
+      code: 'HumanSessionInvalid',
+      message: 'session invalid',
+    })
+    FakeXhr.latest!.onload?.()
+    await expect(third).rejects.toMatchObject({ code: 'HumanSessionInvalid', status: 401 })
+    expect(onHumanSessionInvalid).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'HumanSessionInvalid', status: 401 }),
       'current-session',
     )
   })
