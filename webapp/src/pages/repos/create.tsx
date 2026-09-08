@@ -109,7 +109,6 @@ export function RepoCreate() {
     const base = {
       name: normalizedName,
       repoType,
-      computerId,
       description: description || undefined,
       credentialIds: dsPicker.credentialIds,
     }
@@ -128,7 +127,7 @@ export function RepoCreate() {
         : repoType === 'local_path'
           ? {
               ...base,
-              computerId,
+              computerId: computerId as number,
               localPath: localPath.trim(),
             }
           : base,
@@ -222,16 +221,18 @@ export function RepoCreate() {
             />
           </FormField>
 
-          <FormField label="Computer" required={repoType === 'local_path'}>
-            <button
-              type="button"
-              className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
-              onClick={() => setShowComputerPicker(true)}
-            >
-              {availableComputers.find((computer) => computer.id === computerId)?.name ||
-                (repoType === 'local_path' ? '选择 Computer' : '选择 PR 操作 Computer（可选）')}
-            </button>
-          </FormField>
+          {repoType === 'local_path' && (
+            <FormField label="Computer" required>
+              <button
+                type="button"
+                className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
+                onClick={() => setShowComputerPicker(true)}
+              >
+                {availableComputers.find((computer) => computer.id === computerId)?.name ||
+                  '选择 Computer'}
+              </button>
+            </FormField>
+          )}
 
           {repoType === 'git' ? (
             <>

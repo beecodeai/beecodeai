@@ -64,7 +64,6 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       throw new RpcError('InvalidParams', 'Git repo requires gitUrl and forbids localPath')
     const urlError = validateGitUrl(p.gitUrl)
     if (urlError) throw new RpcError('InvalidParams', urlError)
-    if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
   } else if (p.repoType === 'local_path') {
     if (
       !p.computerId ||
@@ -103,7 +102,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       .values({
         name: p.name,
         repoType: p.repoType,
-        computerId: p.computerId ?? null,
+        computerId: p.repoType === 'git' ? null : (p.computerId ?? null),
         gitUrl: p.gitUrl ?? null,
         branch: p.branch ?? 'main',
         localPath: p.localPath ?? null,
@@ -176,7 +175,11 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     p.localPath === undefined ? (current.localPath as string | null) : p.localPath
   const targetGitUrl = p.gitUrl === undefined ? (current.gitUrl as string | null) : p.gitUrl
   const targetComputerId =
-    p.computerId === undefined ? (current.computerId as number | null) : p.computerId
+    targetType === 'git'
+      ? null
+      : p.computerId === undefined
+        ? (current.computerId as number | null)
+        : p.computerId
   const targetSubdirectory =
     p.subdirectory === undefined ? (current.subdirectory as string | null) : p.subdirectory
   const targetAllowInitScript =
@@ -232,7 +235,13 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       ...(p.name !== undefined ? { name: p.name } : {}),
       ...(p.localPath !== undefined ? { localPath: p.localPath } : {}),
       ...(p.gitUrl !== undefined ? { gitUrl: p.gitUrl } : {}),
-      ...(p.computerId !== undefined ? { computerId: p.computerId } : {}),
+      ...(targetType === 'git'
+        ? current.computerId === null && p.computerId === undefined
+          ? {}
+          : { computerId: null }
+        : p.computerId !== undefined
+          ? { computerId: p.computerId }
+          : {}),
       ...(p.branch !== undefined ? { branch: p.branch ?? 'main' } : {}),
       ...(p.description !== undefined ? { description: p.description } : {}),
       ...(p.subdirectory !== undefined ? { subdirectory: p.subdirectory } : {}),

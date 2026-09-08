@@ -105,12 +105,12 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'pull-request')
   await target.client.query(
-    `INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,'C',$1,$2,1,1)`,
-    [daemonBase, computerToken],
+    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt") VALUES (1,(SELECT "id" FROM "users" LIMIT 1),'C',$1,$2,$3,1,1)`,
+    [daemonBase, computerToken, Date.now()],
   )
   await target.client.query(`
     INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1);
-    INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git',1,'https://github.com/acme/repo.git',1,1),(2,'Other','git',1,'https://github.com/acme/other.git',1,1);
+    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1),(2,'Other','git','https://github.com/acme/other.git',1,1);
     INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","createdAt","updatedAt") VALUES (1,1,'T','open','[1]'::jsonb,1,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
   `)
@@ -157,7 +157,7 @@ it('validates Task/Repo/session relationships, calls exact execution endpoint an
   expect(calls).toEqual([
     {
       path: '/api/daemon/pullRequest/view',
-      body: { url: 'https://github.com/acme/repo/pull/42' },
+      body: { sessionId: 1, url: 'https://github.com/acme/repo/pull/42' },
     },
   ])
   expect(
@@ -198,11 +198,20 @@ it.each([
   expect(result.body).toEqual({
     code,
     message: `${code} detail`,
-    data: { provider: 'github', exitCode: 1 },
+    data: {
+      provider: 'github',
+      exitCode: 1,
+      executionComputer: {
+        computerId: 1,
+        name: 'C',
+        mode: 'session',
+        source: 'executor_session',
+      },
+    },
   })
 })
 
-it('routes Human views through the Repo Computer without an executor Session', async () => {
+it('uses the owned executor Session, then the only owned online Computer in global mode', async () => {
   expect(
     (await rpc('pullRequest/view', { taskId: 1, url: 'https://example.com/x/1' })).body.code,
   ).toBe('InvalidParams')
@@ -218,7 +227,101 @@ it('routes Human views through the Repo Computer without an executor Session', a
     `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2 WHERE "id"=1`,
   )
   expect((await rpc('pullRequest/view', { taskId: 1, url })).response.status).toBe(200)
-  expect(calls).toHaveLength(2)
+  expect(calls).toMatchObject([
+    { body: { sessionId: 1 } },
+    { body: { url: 'https://github.com/acme/repo/pull/42' } },
+  ])
+})
+
+it('never uses another Human executor Session and falls back to the current Human Computer', async () => {
+  await target.client.query(
+    `INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt") VALUES ('other@example.test','Other','active','x',1,1)`,
+  )
+  await target.client.query(
+    `UPDATE "computers" SET "ownerUserId"=(SELECT "id" FROM "users" WHERE "email"='other@example.test') WHERE "id"=1`,
+  )
+  await target.client.query(
+    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Mine',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
+    [daemonBase, Date.now()],
+  )
+  const result = await rpc('pullRequest/view', { taskId: 1, url })
+  expect(result.response.status).toBe(200)
+  expect(result.body.executionComputer).toEqual({
+    computerId: 2,
+    name: 'Mine',
+    mode: 'global',
+    source: 'only_online',
+  })
+  expect(calls).toMatchObject([{ body: { url: 'https://github.com/acme/repo/pull/42' } }])
+})
+
+it('requires a choice for multiple owned online Computers and persists an explicit Repo choice', async () => {
+  await target.client.query(
+    `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2 WHERE "id"=1`,
+  )
+  await target.client.query(
+    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Second',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
+    [daemonBase, Date.now()],
+  )
+
+  const required = await rpc('pullRequest/view', { taskId: 1, url })
+  expect(required.response.status).toBe(409)
+  expect(required.body).toMatchObject({
+    code: 'PullRequestComputerRequired',
+    data: { reason: 'multiple_online' },
+  })
+  expect(calls).toEqual([])
+
+  const listed = await rpc('pullRequest/listComputers', { taskId: 1 })
+  expect(listed.response.status).toBe(200)
+  expect(listed.body).toMatchObject({
+    recentComputerId: null,
+    items: [
+      { computerId: 1, name: 'C', reachability: 'online', enrolled: true, recent: false },
+      { computerId: 2, name: 'Second', reachability: 'online', enrolled: true, recent: false },
+    ],
+  })
+
+  const selected = await rpc('pullRequest/view', { taskId: 1, url, computerId: 2 })
+  expect(selected.body.executionComputer).toMatchObject({
+    computerId: 2,
+    source: 'explicit_selection',
+  })
+  const reused = await rpc('pullRequest/view', { taskId: 1, url })
+  expect(reused.body.executionComputer).toMatchObject({
+    computerId: 2,
+    source: 'recent_selection',
+  })
+  expect(
+    await target.one('SELECT "computerId" FROM "userRepoPullRequestPreferences" WHERE "repoId"=1'),
+  ).toEqual({ computerId: 2 })
+})
+
+it('rejects cross-owner Human selection and Agent Computer override before Daemon calls', async () => {
+  await target.client.query(
+    `INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt") VALUES ('other@example.test','Other','active','x',1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "id" FROM "users" WHERE "email"='other@example.test'),'Other',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
+    [daemonBase, Date.now()],
+  )
+  const human = await rpc('pullRequest/view', { taskId: 1, url, computerId: 2 })
+  expect(human.response.status).toBe(409)
+  expect(human.body).toMatchObject({
+    code: 'PullRequestComputerUnavailable',
+    data: { reason: 'not_owned' },
+  })
+  const listed = await rpc('pullRequest/listComputers', { taskId: 1 })
+  expect(
+    (listed.body.items as Array<{ computerId: number }>).map((item) => item.computerId),
+  ).toEqual([1])
+  const agent = await rpc('pullRequest/view', { taskId: 1, url, computerId: 1 }, true)
+  expect(agent.response.status).toBe(400)
+  expect(agent.body.code).toBe('InvalidParams')
+  expect(calls).toEqual([])
 })
 
 it('rejects an ended agent context before any PR daemon request', async () => {

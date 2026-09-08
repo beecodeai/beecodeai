@@ -32,6 +32,33 @@ export type PullRequestChangeSummary =
     }
   | { status: 'unavailable'; reason: string }
 
+export interface PullRequestExecutionComputer {
+  computerId: number
+  name: string
+  mode: 'session' | 'global'
+  source:
+    | 'caller_session'
+    | 'executor_session'
+    | 'recent_selection'
+    | 'only_online'
+    | 'explicit_selection'
+}
+
+export interface PullRequestComputerOption {
+  computerId: number
+  name: string
+  platform: string | null
+  reachability: 'unknown' | 'online' | 'offline'
+  lastSeenAt: number | null
+  enrolled: boolean
+  recent: boolean
+}
+
+export interface PullRequestComputerList {
+  items: PullRequestComputerOption[]
+  recentComputerId: number | null
+}
+
 export interface PullRequestSnapshot {
   title: string
   state: 'open' | 'closed' | 'merged'
@@ -45,6 +72,7 @@ export interface PullRequestSnapshot {
   mergeConditions: PullRequestMergeCondition[]
   changeSummary: PullRequestChangeSummary
   lastRefreshedAt: number
+  executionComputer?: PullRequestExecutionComputer
 }
 
 export interface PullRequestMergeResult {
@@ -60,4 +88,5 @@ export interface PullRequestMergeResult {
     | null
   snapshot: PullRequestSnapshot
   diagnostic: string | null
+  executionComputer: PullRequestExecutionComputer
 }

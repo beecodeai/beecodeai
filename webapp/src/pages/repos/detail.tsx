@@ -138,12 +138,17 @@ export function RepoDetail() {
     setSaving(true)
     setError('')
 
-    const base = { name: name.trim(), description: description || undefined, computerId }
+    const base = { name: name.trim(), description: description || undefined }
 
     updateRepo(
       repo.id,
       isLocalPath
-        ? { ...base, localPath: localPath || null, credentialIds: dsPicker.credentialIds }
+        ? {
+            ...base,
+            computerId: computerId as number,
+            localPath: localPath || null,
+            credentialIds: dsPicker.credentialIds,
+          }
         : isGit
           ? {
               ...base,
@@ -207,7 +212,6 @@ export function RepoDetail() {
       !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
     : isGit
       ? name.trim() !== repo.name ||
-        computerId !== repo.computerId ||
         description !== (repo.description ?? '') ||
         gitUrl !== (repo.gitUrl ?? '') ||
         branch !== repo.branch ||
@@ -219,7 +223,6 @@ export function RepoDetail() {
         (workdirCacheSource === 'database' && workdirCacheJson !== (repo.workdirCacheJson ?? '')) ||
         !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
       : name.trim() !== repo.name ||
-        computerId !== repo.computerId ||
         description !== (repo.description ?? '') ||
         !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
 
@@ -238,26 +241,17 @@ export function RepoDetail() {
             <Input type="text" value={String(repo.id)} readOnly className="bg-muted/30" />
           </FormField>
 
-          <FormField label="Computer" required={isLocalPath}>
-            <div className="flex items-center gap-2">
+          {isLocalPath && (
+            <FormField label="Computer" required>
               <button
                 type="button"
-                className="flex-1 rounded-md border border-input px-3 py-2 text-left text-sm"
+                className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
                 onClick={() => setShowComputerPicker(true)}
               >
-                {computerId
-                  ? getComputerLabel(computerId, computers)
-                  : isLocalPath
-                    ? '选择 Computer'
-                    : '未指定（仅影响 PR 操作）'}
+                {computerId ? getComputerLabel(computerId, computers) : '选择 Computer'}
               </button>
-              {!isLocalPath && computerId !== null && (
-                <Button type="button" variant="ghost" size="sm" onClick={() => setComputerId(null)}>
-                  清除
-                </Button>
-              )}
-            </div>
-          </FormField>
+            </FormField>
+          )}
 
           <FormField label="类型">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -405,7 +399,7 @@ export function RepoDetail() {
       </div>
 
       <PickerModal
-        visible={showComputerPicker}
+        visible={isLocalPath && showComputerPicker}
         title="选择 Computer"
         items={computers
           .filter((computer) => computer.deletedAt === null)

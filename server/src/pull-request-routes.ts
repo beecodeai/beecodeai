@@ -1,9 +1,18 @@
-import { and, eq } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { parse, type Register, stamp } from './business-shared.js'
+import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
-import { computers, pullRequests, repos, sessions, taskEvents, tasks } from './db/schema.js'
+import {
+  computers,
+  pullRequests,
+  repos,
+  sessions,
+  taskEvents,
+  tasks,
+  userRepoPullRequestPreferences,
+} from './db/schema.js'
 import {
   mergeResult,
   pullRequestSnapshot,
@@ -15,49 +24,63 @@ import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordTaskEvent } from './task-events.js'
 
-async function repoTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
+type ExecutionComputer = {
+  computerId: number
+  name: string
+  mode: 'session' | 'global'
+  source:
+    | 'caller_session'
+    | 'executor_session'
+    | 'recent_selection'
+    | 'only_online'
+    | 'explicit_selection'
+}
+
+type OperationTarget = {
+  task: typeof tasks.$inferSelect
+  repoId: number
+  endpoint: string
+  computerToken: string
+  sessionId?: number
+  executionComputer: ExecutionComputer
+}
+
+async function taskContext(ctx: Parameters<RpcHandler>[0], taskId: number) {
   const [row] = await ctx.deps.db.orm
     .select({
       task: tasks,
-      computerId: repos.computerId,
-      daemonEndpoint: computers.daemonEndpoint,
-      computerToken: computers.computerToken,
-      deletedAt: computers.deletedAt,
+      repoId: repos.id,
+      repoDeletedAt: repos.deletedAt,
     })
     .from(tasks)
     .innerJoin(repos, eq(repos.id, tasks.repoId))
-    .leftJoin(computers, eq(computers.id, repos.computerId))
     .where(eq(tasks.id, taskId))
   if (!row)
     throw new RpcError('ObjectNotFound', 'task not found', {
       objectType: 'task',
       objectId: String(taskId),
     })
-  if (row.computerId === null || row.daemonEndpoint === null || row.computerToken === null)
-    throw new RpcError('ComputerOffline', 'Repository has no available Computer')
-  if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
-  return {
-    task: row.task,
-    endpoint: row.daemonEndpoint,
-    computerToken: row.computerToken,
-    sessionId: undefined as number | undefined,
-  }
+  if (row.repoDeletedAt !== null) throw new RpcError('RepoDeleted', 'Repository is deleted')
+  return { task: row.task, repoId: row.repoId }
 }
 
-async function callerTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
+async function callerTarget(
+  ctx: Parameters<RpcHandler>[0],
+  current: Awaited<ReturnType<typeof taskContext>>,
+): Promise<OperationTarget | undefined> {
   if (!ctx.agentPrincipal) return undefined
   const [row] = await ctx.deps.db.orm
     .select({
-      task: tasks,
       desiredState: sessions.desiredState,
+      computerId: computers.id,
+      computerName: computers.name,
       daemonEndpoint: computers.daemonEndpoint,
       computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
     })
     .from(sessions)
     .innerJoin(computers, eq(computers.id, sessions.computerId))
-    .innerJoin(tasks, eq(tasks.id, taskId))
-    .where(and(eq(sessions.id, ctx.agentPrincipal.sessionId), eq(sessions.taskId, taskId)))
+    .where(and(eq(sessions.id, ctx.agentPrincipal.sessionId), eq(sessions.taskId, current.task.id)))
   if (row?.desiredState !== 'active')
     throw new RpcError('SessionNotFound', 'Session not found', {
       sessionId: ctx.agentPrincipal.sessionId,
@@ -66,25 +89,207 @@ async function callerTarget(ctx: Parameters<RpcHandler>[0], taskId: number) {
   if (!row.daemonEndpoint || !row.computerToken)
     throw new RpcError('ComputerOffline', 'Computer is offline')
   return {
-    task: row.task,
+    task: current.task,
+    repoId: current.repoId,
     endpoint: row.daemonEndpoint,
     computerToken: row.computerToken,
     sessionId: ctx.agentPrincipal.sessionId,
+    executionComputer: {
+      computerId: row.computerId,
+      name: row.computerName,
+      mode: 'session',
+      source: 'caller_session',
+    },
   }
+}
+
+function isOnline(lastSeenAt: number | null): boolean {
+  return deriveComputerReachability(lastSeenAt) === 'online'
+}
+
+function isEnrolled(row: { daemonEndpoint: string | null; computerToken: string | null }): row is {
+  daemonEndpoint: string
+  computerToken: string
+} {
+  return Boolean(row.daemonEndpoint && row.computerToken)
+}
+
+async function savePreference(
+  ctx: Parameters<RpcHandler>[0],
+  userId: number,
+  repoId: number,
+  computerId: number,
+) {
+  await ctx.deps.db.orm
+    .insert(userRepoPullRequestPreferences)
+    .values({ userId, repoId, computerId, updatedAt: stamp() })
+    .onConflictDoUpdate({
+      target: [userRepoPullRequestPreferences.userId, userRepoPullRequestPreferences.repoId],
+      set: { computerId, updatedAt: stamp() },
+    })
+}
+
+async function humanTarget(
+  ctx: Parameters<RpcHandler>[0],
+  current: Awaited<ReturnType<typeof taskContext>>,
+  explicitComputerId?: number,
+): Promise<OperationTarget> {
+  const userId = ctx.humanPrincipal?.userId
+  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+
+  if (explicitComputerId !== undefined) {
+    const [computer] = await ctx.deps.db.orm
+      .select()
+      .from(computers)
+      .where(eq(computers.id, explicitComputerId))
+      .limit(1)
+    if (!computer)
+      throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
+        reason: 'deleted',
+      })
+    if (computer.ownerUserId !== userId)
+      throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
+        reason: 'not_owned',
+      })
+    if (computer.deletedAt !== null)
+      throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
+        reason: 'deleted',
+      })
+    if (!isEnrolled(computer))
+      throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
+        reason: 'not_enrolled',
+      })
+    if (!isOnline(computer.lastSeenAt))
+      throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
+        reason: 'offline',
+      })
+    await savePreference(ctx, userId, current.repoId, computer.id)
+    return {
+      task: current.task,
+      repoId: current.repoId,
+      endpoint: computer.daemonEndpoint,
+      computerToken: computer.computerToken,
+      executionComputer: {
+        computerId: computer.id,
+        name: computer.name,
+        mode: 'global',
+        source: 'explicit_selection',
+      },
+    }
+  }
+
+  if (current.task.executorAgentId !== null) {
+    const executorSessions = await ctx.deps.db.orm
+      .select({
+        sessionId: sessions.id,
+        computerId: computers.id,
+        computerName: computers.name,
+        ownerUserId: computers.ownerUserId,
+        daemonEndpoint: computers.daemonEndpoint,
+        computerToken: computers.computerToken,
+        lastSeenAt: computers.lastSeenAt,
+        deletedAt: computers.deletedAt,
+      })
+      .from(sessions)
+      .innerJoin(computers, eq(computers.id, sessions.computerId))
+      .where(
+        and(
+          eq(sessions.taskId, current.task.id),
+          eq(sessions.agentId, current.task.executorAgentId),
+          eq(sessions.desiredState, 'active'),
+        ),
+      )
+      .limit(2)
+    const session = executorSessions.length === 1 ? executorSessions[0] : undefined
+    if (
+      session &&
+      session.ownerUserId === userId &&
+      session.deletedAt === null &&
+      isEnrolled(session) &&
+      isOnline(session.lastSeenAt)
+    )
+      return {
+        task: current.task,
+        repoId: current.repoId,
+        endpoint: session.daemonEndpoint,
+        computerToken: session.computerToken,
+        sessionId: session.sessionId,
+        executionComputer: {
+          computerId: session.computerId,
+          name: session.computerName,
+          mode: 'session',
+          source: 'executor_session',
+        },
+      }
+  }
+
+  const [preference] = await ctx.deps.db.orm
+    .select({ computerId: userRepoPullRequestPreferences.computerId })
+    .from(userRepoPullRequestPreferences)
+    .where(
+      and(
+        eq(userRepoPullRequestPreferences.userId, userId),
+        eq(userRepoPullRequestPreferences.repoId, current.repoId),
+      ),
+    )
+    .limit(1)
+  const owned = await ctx.deps.db.orm
+    .select()
+    .from(computers)
+    .where(and(eq(computers.ownerUserId, userId), isNull(computers.deletedAt)))
+    .orderBy(asc(computers.id))
+  const online = owned.filter((computer) => isEnrolled(computer) && isOnline(computer.lastSeenAt))
+  const recent = online.find((computer) => computer.id === preference?.computerId)
+  const selected = recent ?? (online.length === 1 ? online[0] : undefined)
+  if (selected && isEnrolled(selected))
+    return {
+      task: current.task,
+      repoId: current.repoId,
+      endpoint: selected.daemonEndpoint,
+      computerToken: selected.computerToken,
+      executionComputer: {
+        computerId: selected.id,
+        name: selected.name,
+        mode: 'global',
+        source: recent ? 'recent_selection' : 'only_online',
+      },
+    }
+  if (online.length > 1)
+    throw new RpcError('PullRequestComputerRequired', 'Select a Computer for this operation', {
+      reason: 'multiple_online',
+    })
+  throw new RpcError('PullRequestComputerUnavailable', 'No available Computer', {
+    reason: owned.length === 0 ? 'no_computer' : 'all_offline',
+  })
+}
+
+async function operationTarget(
+  ctx: Parameters<RpcHandler>[0],
+  taskId: number,
+  explicitComputerId?: number,
+) {
+  const current = await taskContext(ctx, taskId)
+  if (ctx.agentPrincipal) {
+    if (explicitComputerId !== undefined)
+      throw new RpcError('InvalidParams', 'Agent requests cannot select a Computer')
+    const target = await callerTarget(ctx, current)
+    if (!target) throw new RpcError('AuthenticationRequired', 'Agent authentication is required')
+    return target
+  }
+  return humanTarget(ctx, current, explicitComputerId)
 }
 
 async function daemonCall<T>(
   ctx: Parameters<RpcHandler>[0],
-  endpoint: string,
-  computerToken: string,
+  target: OperationTarget,
   action: string,
   body: unknown,
   schema: z.ZodType<T>,
 ): Promise<T> {
   try {
     return await ctx.deps.daemonClient.transient(
-      endpoint,
-      computerToken,
+      target.endpoint,
+      target.computerToken,
       action,
       body,
       schema,
@@ -93,14 +298,34 @@ async function daemonCall<T>(
   } catch (error) {
     if (error instanceof DaemonClientError) {
       const rpcError = daemonRpcError(error)
-      if (rpcError) throw rpcError
-      if (error.code === 'ComputerOffline') throw new RpcError('ComputerOffline', error.message)
+      if (rpcError) throw withExecutionComputer(rpcError, target.executionComputer)
+      if (error.code === 'ComputerOffline')
+        throw withExecutionComputer(
+          new RpcError('ComputerOffline', error.message),
+          target.executionComputer,
+        )
       if (error.code === 'InvalidDaemonResponse')
-        throw new RpcError('InvalidDaemonResponse', error.message)
-      throw new RpcError('OutcomeUnknown', 'Pull request operation outcome is unknown')
+        throw withExecutionComputer(
+          new RpcError('InvalidDaemonResponse', error.message),
+          target.executionComputer,
+        )
+      throw withExecutionComputer(
+        new RpcError('OutcomeUnknown', 'Pull request operation outcome is unknown'),
+        target.executionComputer,
+      )
     }
     throw error
   }
+}
+
+function withExecutionComputer(error: RpcError, executionComputer: ExecutionComputer): RpcError {
+  const data =
+    error.data === undefined
+      ? { executionComputer }
+      : typeof error.data === 'object' && error.data !== null && !Array.isArray(error.data)
+        ? { ...error.data, executionComputer }
+        : error.data
+  return new RpcError(error.code, error.message, data, error.httpStatus)
 }
 
 function snapshotDto(snapshot: z.infer<typeof pullRequestSnapshot>, lastRefreshedAt: number) {
@@ -215,13 +440,21 @@ async function mayMerge(
 }
 
 const view: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ taskId: z.number().int().positive(), url: z.url() }).strict(), raw)
+  const p = parse(
+    z
+      .object({
+        taskId: z.number().int().positive(),
+        url: z.url(),
+        computerId: z.number().int().positive().optional(),
+      })
+      .strict(),
+    raw,
+  )
   const ref = resolveUrl(p.url)
-  const current = (await callerTarget(ctx, p.taskId)) ?? (await repoTarget(ctx, p.taskId))
+  const current = await operationTarget(ctx, p.taskId, p.computerId)
   const result = await daemonCall(
     ctx,
-    current.endpoint,
-    current.computerToken,
+    current,
     'pullRequest/view',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
@@ -229,17 +462,25 @@ const view: RpcHandler = async (ctx, raw) => {
     },
     pullRequestSnapshot,
   )
-  return upsert(ctx, ref, result)
+  return { ...(await upsert(ctx, ref, result)), executionComputer: current.executionComputer }
 }
 
 const merge: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ taskId: z.number().int().positive(), url: z.url() }).strict(), raw)
+  const p = parse(
+    z
+      .object({
+        taskId: z.number().int().positive(),
+        url: z.url(),
+        computerId: z.number().int().positive().optional(),
+      })
+      .strict(),
+    raw,
+  )
   const ref = resolveUrl(p.url)
-  const current = (await callerTarget(ctx, p.taskId)) ?? (await repoTarget(ctx, p.taskId))
+  const current = await operationTarget(ctx, p.taskId, p.computerId)
   const status = await daemonCall(
     ctx,
-    current.endpoint,
-    current.computerToken,
+    current,
     'pullRequest/status',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
@@ -251,8 +492,7 @@ const merge: RpcHandler = async (ctx, raw) => {
   if (status.state === 'merged') {
     const snapshot = await daemonCall(
       ctx,
-      current.endpoint,
-      current.computerToken,
+      current,
       'pullRequest/view',
       {
         ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
@@ -267,13 +507,13 @@ const merge: RpcHandler = async (ctx, raw) => {
       cliFailureReason: null,
       diagnostic: null,
       snapshot: stored,
+      executionComputer: current.executionComputer,
     }
   }
 
   const executed = await daemonCall(
     ctx,
-    current.endpoint,
-    current.computerToken,
+    current,
     'pullRequest/merge',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
@@ -283,9 +523,12 @@ const merge: RpcHandler = async (ctx, raw) => {
   )
   const stored = await upsert(ctx, ref, executed.snapshot)
   if (executed.snapshot.state !== 'merged')
-    throw new RpcError('OutcomeUnknown', 'Merge was not confirmed by a fresh platform view', {
-      cliSucceeded: executed.cliSucceeded,
-    })
+    throw withExecutionComputer(
+      new RpcError('OutcomeUnknown', 'Merge was not confirmed by a fresh platform view', {
+        cliSucceeded: executed.cliSucceeded,
+      }),
+      current.executionComputer,
+    )
 
   const content = `PR/MR 合并成功：[#${ref.number}](${ref.canonicalUrl})`
   const emitted = await ctx.deps.committedChanges.transaction(
@@ -315,10 +558,49 @@ const merge: RpcHandler = async (ctx, raw) => {
     cliFailureReason: executed.cliFailureReason,
     diagnostic: executed.diagnostic,
     snapshot: stored,
+    executionComputer: current.executionComputer,
+  }
+}
+
+const listComputers: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ taskId: z.number().int().positive() }).strict(), raw)
+  const current = await taskContext(ctx, p.taskId)
+  const userId = ctx.humanPrincipal?.userId
+  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  const [preference] = await ctx.deps.db.orm
+    .select({ computerId: userRepoPullRequestPreferences.computerId })
+    .from(userRepoPullRequestPreferences)
+    .where(
+      and(
+        eq(userRepoPullRequestPreferences.userId, userId),
+        eq(userRepoPullRequestPreferences.repoId, current.repoId),
+      ),
+    )
+    .limit(1)
+  const rows = await ctx.deps.db.orm
+    .select()
+    .from(computers)
+    .where(and(eq(computers.ownerUserId, userId), isNull(computers.deletedAt)))
+    .orderBy(asc(computers.id))
+  const ids = new Set(rows.map((row) => row.id))
+  const recentComputerId =
+    preference && ids.has(preference.computerId) ? preference.computerId : null
+  return {
+    items: rows.map((row) => ({
+      computerId: row.id,
+      name: row.name,
+      platform: row.platform,
+      reachability: deriveComputerReachability(row.lastSeenAt),
+      lastSeenAt: row.lastSeenAt,
+      enrolled: isEnrolled(row),
+      recent: row.id === recentComputerId,
+    })),
+    recentComputerId,
   }
 }
 
 export function registerPullRequestRoutes(register: Register) {
   register('pullRequest/view', view)
   register('pullRequest/merge', merge)
+  register('pullRequest/listComputers', listComputers)
 }

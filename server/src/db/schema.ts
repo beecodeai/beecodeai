@@ -271,12 +271,27 @@ export const repos = pgTable(
   },
   (table) => [
     check('repos_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    check('repos_git_no_computer', sql`${table.repoType} <> 'git' OR ${table.computerId} IS NULL`),
     uniqueIndex('idx_repos_active_name')
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
     uniqueIndex('idx_repos_systemTest')
       .on(table.repoType)
       .where(sql`${table.repoType} = 'systemTest'`),
+  ],
+)
+
+export const userRepoPullRequestPreferences = pgTable(
+  'userRepoPullRequestPreferences',
+  {
+    userId: integer('userId').notNull(),
+    repoId: integer('repoId').notNull(),
+    computerId: integer('computerId').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.repoId] }),
+    index('idx_userRepoPullRequestPreferences_computerId').on(table.computerId),
   ],
 )
 

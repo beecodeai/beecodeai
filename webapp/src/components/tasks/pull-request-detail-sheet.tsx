@@ -1,4 +1,4 @@
-import { ExternalLink, GitPullRequest, RefreshCw } from 'lucide-react'
+import { Check, ExternalLink, GitPullRequest, Laptop, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Button,
@@ -8,7 +8,12 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui'
-import type { PullRequestMergeResult, PullRequestSnapshot } from '@/lib/schemas/pull-request'
+import type {
+  PullRequestComputerOption,
+  PullRequestExecutionComputer,
+  PullRequestMergeResult,
+  PullRequestSnapshot,
+} from '@/lib/schemas/pull-request'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { isSdkError } from '@/lib/sdk/errors'
 import { getClient } from '@/services/agent-client'
@@ -73,6 +78,13 @@ export function PullRequestDetailSheet({
   const [pendingConfirmation, setPendingConfirmation] = useState(false)
   const [agentSubmitting, setAgentSubmitting] = useState(false)
   const [agentMessage, setAgentMessage] = useState<string | null>(null)
+  const [executionComputer, setExecutionComputer] = useState<PullRequestExecutionComputer | null>(
+    null,
+  )
+  const [computerOptions, setComputerOptions] = useState<PullRequestComputerOption[] | null>(null)
+  const [computerOptionsLoading, setComputerOptionsLoading] = useState(false)
+  const [pendingComputerAction, setPendingComputerAction] = useState<'view' | 'merge' | null>(null)
+  const [chosenComputerId, setChosenComputerId] = useState<number | null>(null)
   const mergingRef = useRef(false)
   const loadingRef = useRef(false)
   const hasSnapshotRef = useRef(false)
@@ -82,34 +94,70 @@ export function PullRequestDetailSheet({
     onSnapshotLoadedRef.current = onSnapshotLoaded
   }, [onSnapshotLoaded])
 
-  const load = useCallback(async () => {
-    if (!link || loadingRef.current) return
-    const client = getClient()
-    if (!client) {
-      setError({ title: '未连接 Server', guidance: '请先恢复 Server 连接。', diagnostic: null })
-      return
-    }
-    loadingRef.current = true
-    setLoading(true)
-    setError(null)
-    try {
-      const next = await client.pullRequest.view({
-        taskId: taskId,
-        url: link.href,
-      })
-      hasSnapshotRef.current = true
-      setSnapshot(next)
-      onSnapshotLoadedRef.current?.(link, next)
-      setStale(false)
-      setPendingConfirmation(false)
-    } catch (caught) {
-      if (hasSnapshotRef.current) setStale(true)
-      setError(formatPullRequestError(caught))
-    } finally {
-      loadingRef.current = false
-      setLoading(false)
-    }
-  }, [link, taskId])
+  const showComputerSelection = useCallback(
+    async (action: 'view' | 'merge') => {
+      const client = getClient()
+      if (!client) return
+      setPendingComputerAction(action)
+      setComputerOptionsLoading(true)
+      try {
+        const result = await client.pullRequest.listComputers({ taskId })
+        setComputerOptions(result.items)
+      } catch (caught) {
+        setError(formatPullRequestError(caught))
+      } finally {
+        setComputerOptionsLoading(false)
+      }
+    },
+    [taskId],
+  )
+
+  const load = useCallback(
+    async (computerId?: number, selectionAction: 'view' | 'merge' = 'view') => {
+      if (!link || loadingRef.current) return false
+      const client = getClient()
+      if (!client) {
+        setError({ title: '未连接 Server', guidance: '请先恢复 Server 连接。', diagnostic: null })
+        return false
+      }
+      loadingRef.current = true
+      setLoading(true)
+      setError(null)
+      try {
+        const next = await client.pullRequest.view({
+          taskId: taskId,
+          url: link.href,
+          ...(computerId === undefined ? {} : { computerId }),
+        })
+        hasSnapshotRef.current = true
+        setSnapshot(next)
+        onSnapshotLoadedRef.current?.(link, next)
+        setStale(false)
+        setPendingConfirmation(false)
+        setExecutionComputer(next.executionComputer ?? null)
+        setComputerOptions(null)
+        setPendingComputerAction(null)
+        setChosenComputerId(
+          next.executionComputer?.source === 'explicit_selection' ? (computerId ?? null) : null,
+        )
+        return true
+      } catch (caught) {
+        const failedComputer = extractExecutionComputer(caught)
+        if (failedComputer) setExecutionComputer(failedComputer)
+        if (isComputerSelectionError(caught)) {
+          await showComputerSelection(selectionAction)
+          return false
+        }
+        if (hasSnapshotRef.current) setStale(true)
+        setError(formatPullRequestError(caught))
+        return false
+      } finally {
+        loadingRef.current = false
+        setLoading(false)
+      }
+    },
+    [link, showComputerSelection, taskId],
+  )
 
   useEffect(() => {
     if (open && link) {
@@ -119,6 +167,10 @@ export function PullRequestDetailSheet({
       setMergeResult(null)
       setMergeError(null)
       setPendingConfirmation(false)
+      setExecutionComputer(null)
+      setComputerOptions(null)
+      setPendingComputerAction(null)
+      setChosenComputerId(null)
       void load()
     }
     if (!open) {
@@ -130,6 +182,10 @@ export function PullRequestDetailSheet({
       setMergeError(null)
       setPendingConfirmation(false)
       setAgentMessage(null)
+      setExecutionComputer(null)
+      setComputerOptions(null)
+      setPendingComputerAction(null)
+      setChosenComputerId(null)
     }
   }, [open, link, load])
 
@@ -147,19 +203,66 @@ export function PullRequestDetailSheet({
       const result = await client.pullRequest.merge({
         taskId: taskId,
         url: canonicalLinkUrl(link),
+        ...(chosenComputerId === null ? {} : { computerId: chosenComputerId }),
       })
       setSnapshot(result.snapshot)
       onSnapshotLoadedRef.current?.(link, result.snapshot)
       hasSnapshotRef.current = true
       setStale(false)
       setMergeResult(result)
+      setExecutionComputer(result.executionComputer)
     } catch (caught) {
+      const failedComputer = extractExecutionComputer(caught)
+      if (failedComputer) setExecutionComputer(failedComputer)
+      if (isComputerSelectionError(caught)) {
+        await showComputerSelection('merge')
+        return
+      }
       handleMergeError(caught, setPendingConfirmation, setMergeError)
     } finally {
       mergingRef.current = false
       setMerging(false)
     }
-  }, [link, pendingConfirmation, stale, taskId])
+  }, [chosenComputerId, link, pendingConfirmation, showComputerSelection, stale, taskId])
+
+  const selectComputer = useCallback(
+    async (computerId: number) => {
+      const action = pendingComputerAction
+      setChosenComputerId(computerId)
+      const loaded = await load(computerId, action ?? 'view')
+      if (action === 'merge' && loaded) {
+        const client = getClient()
+        if (!client || !link) return
+        mergingRef.current = true
+        setMerging(true)
+        setMergeError(null)
+        try {
+          const result = await client.pullRequest.merge({
+            taskId,
+            url: canonicalLinkUrl(link),
+            computerId,
+          })
+          setSnapshot(result.snapshot)
+          onSnapshotLoadedRef.current?.(link, result.snapshot)
+          setStale(false)
+          setMergeResult(result)
+          setExecutionComputer(result.executionComputer)
+        } catch (caught) {
+          const failedComputer = extractExecutionComputer(caught)
+          if (failedComputer) setExecutionComputer(failedComputer)
+          if (isComputerSelectionError(caught)) {
+            await showComputerSelection('merge')
+            return
+          }
+          handleMergeError(caught, setPendingConfirmation, setMergeError)
+        } finally {
+          mergingRef.current = false
+          setMerging(false)
+        }
+      }
+    },
+    [link, load, pendingComputerAction, showComputerSelection, taskId],
+  )
 
   const requestAgentAction = useCallback(
     async (action: Exclude<PullRequestAction, 'merge'>) => {
@@ -238,6 +341,98 @@ export function PullRequestDetailSheet({
               <SnapshotView snapshot={snapshot} />
             </>
           )}
+          {link && (
+            <div className="mt-4 flex items-center gap-2 border-t pt-3 text-sm">
+              <Laptop className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">
+                {executionComputer
+                  ? `执行位置：${executionComputer.name} · ${
+                      executionComputer.mode === 'session' ? 'Executor Agent 当前 Session' : '在线'
+                    }`
+                  : '执行位置：尚未选择'}
+              </span>
+              {!merging && executionComputer?.mode === 'global' && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void showComputerSelection('view')}
+                >
+                  更换
+                </Button>
+              )}
+            </div>
+          )}
+          {(computerOptions !== null || computerOptionsLoading) && (
+            <section className="mt-4 space-y-3 border-t pt-4">
+              <div>
+                <h3 className="font-medium">选择执行电脑</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  只用于你的 PR/MR 操作，不会修改代码库设置。
+                </p>
+              </div>
+              {computerOptionsLoading ? (
+                <p className="text-sm text-muted-foreground">正在加载你的电脑…</p>
+              ) : computerOptions?.length === 0 ? (
+                <div className="space-y-2 text-sm">
+                  <p>PR/MR 实时操作需要一台你的电脑。</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      onOpenChange(false)
+                      window.location.assign('/computers')
+                    }}
+                  >
+                    添加电脑
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {computerOptions?.map((computer) => {
+                    const available = computer.enrolled && computer.reachability === 'online'
+                    return (
+                      <button
+                        key={computer.computerId}
+                        type="button"
+                        disabled={!available}
+                        onClick={() => void selectComputer(computer.computerId)}
+                        className="flex min-h-12 w-full items-center gap-3 rounded-md border px-3 text-left disabled:opacity-50"
+                      >
+                        <Laptop className="size-4 shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{computer.name}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {!computer.enrolled
+                              ? '尚未完成安装'
+                              : computer.reachability === 'online'
+                                ? '在线'
+                                : computer.lastSeenAt
+                                  ? `离线 · ${new Date(computer.lastSeenAt).toLocaleString()}`
+                                  : '离线'}
+                          </span>
+                        </span>
+                        {computer.recent && <Check className="size-4 shrink-0 text-primary" />}
+                      </button>
+                    )
+                  })}
+                  {!computerOptions?.some(
+                    (computer) => computer.enrolled && computer.reachability === 'online',
+                  ) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        onOpenChange(false)
+                        window.location.assign('/computers')
+                      }}
+                    >
+                      查看电脑
+                    </Button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
           {mergeResult && <MergeResultNotice result={mergeResult} />}
           {mergeError && (
             <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
@@ -278,6 +473,11 @@ function handleMergeError(
   setPendingConfirmation: (value: boolean) => void,
   setMergeError: (value: string) => void,
 ): void {
+  if (isSdkError(caught) && caught.code === 'OutcomeUnknown') {
+    setPendingConfirmation(true)
+    setMergeError(caught.message)
+    return
+  }
   if (
     isSdkError(caught) &&
     caught.code === 'PullRequestMergeFailed' &&
@@ -301,4 +501,27 @@ function handleMergeError(
         ? caught.message
         : '合并 PR/MR 失败',
   )
+}
+
+function isComputerSelectionError(caught: unknown): boolean {
+  return (
+    isSdkError(caught) &&
+    (caught.code === 'PullRequestComputerRequired' ||
+      caught.code === 'PullRequestComputerUnavailable')
+  )
+}
+
+function extractExecutionComputer(caught: unknown): PullRequestExecutionComputer | null {
+  if (!isSdkError(caught) || !caught.data || typeof caught.data !== 'object') return null
+  const value = (caught.data as { executionComputer?: unknown }).executionComputer
+  if (!value || typeof value !== 'object') return null
+  const computer = value as Partial<PullRequestExecutionComputer>
+  if (
+    typeof computer.computerId !== 'number' ||
+    typeof computer.name !== 'string' ||
+    (computer.mode !== 'session' && computer.mode !== 'global') ||
+    typeof computer.source !== 'string'
+  )
+    return null
+  return computer as PullRequestExecutionComputer
 }
