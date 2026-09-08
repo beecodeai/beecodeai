@@ -179,6 +179,27 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   finishTrigger?.()
 })
 
+test('shows workflow, privilege and auto follow-up markers in the task detail title bar', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 900 })
+  await page.goto('/')
+
+  await page.getByRole('button', { name: '打开任务 Session 状态视觉验收' }).click()
+  const titleBar = page.getByRole('button', { name: '返回任务列表' }).locator('..')
+
+  await expect(titleBar.getByText('审查', { exact: true })).toBeVisible()
+  await expect(titleBar.getByLabel('特权模式已开启')).toBeVisible()
+  await expect(titleBar.getByLabel('自动跟进已开启')).toBeVisible()
+
+  const screenshot = testInfo.outputPath('task-detail-title-workflow-markers-360.png')
+  await page.screenshot({ path: screenshot, fullPage: true })
+  await testInfo.attach('task-detail-title-workflow-markers-360', {
+    path: screenshot,
+    contentType: 'image/png',
+  })
+})
+
 test('pins and unpins from the task detail title bar', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 900 })
   await page.goto('/')

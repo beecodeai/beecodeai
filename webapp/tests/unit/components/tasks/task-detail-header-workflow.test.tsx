@@ -16,6 +16,7 @@ const TASK: TaskConfig = {
   reviewerAgentId: null,
   workflowStage: 'acceptance',
   privilegedMode: true,
+  autoFollowUpEnabled: true,
   lastEventId: 1,
   parentId: null,
   relatedIds: [],
@@ -32,7 +33,7 @@ const TASK: TaskConfig = {
 }
 
 describe('TaskDetailHeader workflow badge', () => {
-  it('在任务编号右侧显示 Workflow 阶段和小型特权标识，不显示 legacy Stage', () => {
+  it('在任务编号右侧显示阶段、特权和自动跟进标记', () => {
     render(
       <MemoryRouter>
         <TaskDetailHeader task={TASK} repoName="BeeCodeAI" onTogglePinned={vi.fn()} />
@@ -41,7 +42,22 @@ describe('TaskDetailHeader workflow badge', () => {
 
     expect(screen.getByText('BeeCodeAI#101')).toBeInTheDocument()
     expect(screen.getByText('验收')).toBeInTheDocument()
-    expect(screen.getByText('特权')).toBeInTheDocument()
+    expect(screen.getByLabelText('特权模式已开启')).toBeVisible()
+    expect(screen.getByLabelText('自动跟进已开启')).toBeVisible()
+  })
+
+  it('在特权和自动跟进关闭时不显示对应标记', () => {
+    render(
+      <MemoryRouter>
+        <TaskDetailHeader
+          task={{ ...TASK, privilegedMode: false, autoFollowUpEnabled: false }}
+          onTogglePinned={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.queryByLabelText('特权模式已开启')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('自动跟进已开启')).not.toBeInTheDocument()
   })
 
   it('uses the right title-bar action to toggle pinning', () => {

@@ -5,7 +5,7 @@
  * 水平居中，与返回箭头垂直居中
  * 点击主副标题区域弹出 TaskDetailSheet
  */
-import { ArrowLeft, Pin, RotateCw } from 'lucide-react'
+import { ArrowLeft, Pin, RotateCw, ShieldAlert, TimerReset } from 'lucide-react'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { TaskStatusIcon } from '@/components/tasks/task-status-icon.js'
@@ -72,7 +72,7 @@ export function TaskDetailHeader({
               {task.isRecurring && <RotateCw size={14} className="text-slate-400 shrink-0" />}
             </div>
 
-            {/* 第二行：RepoName#TaskID + Workflow Badge + 特权标识 */}
+            {/* 第二行：RepoName#TaskID + Workflow Badge + 特权/自动跟进标识 */}
             <div className="flex items-center justify-center gap-1.5 mt-0.5">
               <span className="text-[12px] text-slate-500 shrink-0">
                 {formatTaskReference(task.id, repoName)}
@@ -82,8 +82,23 @@ export function TaskDetailHeader({
                 {workflowLabel}
               </span>
               {task.privilegedMode && (
-                <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
-                  特权
+                <span
+                  className="inline-flex shrink-0 text-amber-600"
+                  role="img"
+                  aria-label="特权模式已开启"
+                  title="特权模式已开启"
+                >
+                  <ShieldAlert size={13} strokeWidth={2.25} aria-hidden="true" />
+                </span>
+              )}
+              {task.autoFollowUpEnabled && (
+                <span
+                  className="inline-flex shrink-0 text-blue-600"
+                  role="img"
+                  aria-label="自动跟进已开启"
+                  title="自动跟进已开启"
+                >
+                  <TimerReset size={14} strokeWidth={2.25} aria-hidden="true" />
                 </span>
               )}
             </div>
