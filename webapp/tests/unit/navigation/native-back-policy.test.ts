@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { resolveNativeBackAction, resolveRootBackAction } from '@/navigation/native-back-policy'
 
 describe('native Android back policy', () => {
-  it('returns from the version page to its explicit product parent', () => {
-    expect(
-      resolveNativeBackAction({ pathname: '/version', appStatus: 'ready', canGoBack: true }),
-    ).toBe('version-parent')
+  it.each(['/about', '/version'])('returns from %s to its explicit product parent', (pathname) => {
+    expect(resolveNativeBackAction({ pathname, appStatus: 'ready', canGoBack: true })).toBe(
+      'version-parent',
+    )
   })
 
   it.each(['init', 'setup', 'loading', 'error'] as const)(

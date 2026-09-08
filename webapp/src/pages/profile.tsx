@@ -1,7 +1,7 @@
 /**
  * Profile (我的) — 微信风格设置页面
  *
- * 白色背景、分组列表、分割线、左侧图标、右侧操作。
+ * 顶部个人资料入口 + 按使用顺序排列的连续管理列表。
  */
 
 import {
@@ -14,9 +14,6 @@ import {
   GitBranch,
   Info,
   Key,
-  LockKeyhole,
-  LogOut,
-  RefreshCw,
   SearchCheck,
   Server,
   User,
@@ -24,26 +21,36 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { toast } from 'sonner'
 import { useAppRuntime } from '@/app/app-controller'
 import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
-import { getServerUrl, onStatus } from '@/services/agent-client'
+import { getClient, getServerUrl, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
+import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 
-export function Profile() {
+interface ProfileProps {
+  active: boolean
+}
+
+export function Profile({ active }: ProfileProps) {
   const runtime = useAppRuntime()
   const navigate = useNavigate()
   const agents = useAgentStore((s) => s.agents)
   const repos = useRepoStore((s) => s.repos)
   const collections = useCollectionStore((s) => s.collections)
   const providers = useProviderStore((s) => s.providers)
+  const computers = useComputerStore((s) => s.computers)
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [serverUrl] = useState(() => getServerUrl())
+  const [counts, setCounts] = useState<{
+    users?: number
+    memoryPools?: number
+    credentials?: number
+  }>({})
 
   const modelCount = providers.length
 
@@ -54,12 +61,26 @@ export function Profile() {
     return unsub
   }, [])
 
-  function handleSwitchDevice() {
-    const confirmed = window.confirm('确定要更换 Server吗？将断开当前连接。')
-    if (!confirmed) return
-    runtime.switchServer()
-    toast.success('已断开连接')
-  }
+  useEffect(() => {
+    if (!active) return
+    const client = getClient()
+    if (!client) return
+    let cancelled = false
+    void Promise.allSettled([
+      client.user.list().then((users) => {
+        if (!cancelled) setCounts((current) => ({ ...current, users: users.length }))
+      }),
+      client.memoryPool.list().then((pools) => {
+        if (!cancelled) setCounts((current) => ({ ...current, memoryPools: pools.length }))
+      }),
+      client.credential.list().then((credentials) => {
+        if (!cancelled) setCounts((current) => ({ ...current, credentials: credentials.length }))
+      }),
+    ])
+    return () => {
+      cancelled = true
+    }
+  }, [active])
 
   return (
     <main
@@ -67,17 +88,31 @@ export function Profile() {
       style={{ paddingBottom: 'var(--safe-area-bottom)' }}
     >
       {/* 顶部用户信息区域 */}
-      <div className="px-4 py-5 flex items-center gap-4">
+      <div
+        role="button"
+        aria-label="个人设置"
+        tabIndex={0}
+        onClick={() => navigate('/settings')}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            navigate('/settings')
+          }
+        }}
+        className="flex cursor-pointer items-center gap-4 px-4 py-5 transition-colors active:bg-muted"
+      >
         <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center shrink-0">
           <User size={28} className="text-muted-foreground/50" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-lg font-bold text-foreground">
-            {runtime.user?.displayName ?? '我的'}
+          <div className="flex min-w-0 items-baseline gap-2 overflow-hidden whitespace-nowrap">
+            <span className="shrink-0 text-lg font-bold text-foreground">
+              {runtime.user?.displayName ?? '我的'}
+            </span>
+            {runtime.user && (
+              <span className="truncate text-sm text-muted-foreground">{runtime.user.email}</span>
+            )}
           </div>
-          {runtime.user && (
-            <div className="text-sm text-muted-foreground">{runtime.user.email}</div>
-          )}
           <div className="flex items-center gap-1.5 mt-1 overflow-x-auto">
             <ConnectionDot status={connectionStatus} />
             <span className="text-sm text-muted-foreground shrink-0">
@@ -93,37 +128,43 @@ export function Profile() {
             )}
           </div>
         </div>
+        <ArrowRight size={18} className="shrink-0 text-muted-foreground/50" />
       </div>
 
       {/* 分隔间隙 */}
       <div className="h-2 bg-muted" />
 
       <div className="divide-y divide-border">
-        <ListItem icon={Users} label="账号管理" onClick={() => navigate('/account')} />
-        <ListItem
-          icon={LockKeyhole}
-          label="修改密码"
-          onClick={() => navigate('/account/change-password')}
-        />
-        <ListItem icon={LogOut} label="退出登录" onClick={() => void runtime.logout()} />
-      </div>
-
-      <div className="h-2 bg-muted" />
-
-      {/* 管理分组 */}
-      <div className="divide-y divide-border">
         <ListItem
           icon={Bot}
-          label="Agent"
+          label="智能体"
           count={agents.length}
           onClick={() => navigate('/agents')}
         />
-        <ListItem icon={Brain} label="记忆池" onClick={() => navigate('/memory-pools')} />
+        <ListItem
+          icon={Server}
+          label="电脑"
+          count={computers.filter((computer) => computer.deletedAt === null).length}
+          onClick={() => navigate('/computers')}
+        />
+        <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
         <ListItem
           icon={GitBranch}
           label="代码库"
-          count={repos.length}
+          count={repos.filter((repo) => repo.deletedAt === null).length}
           onClick={() => navigate('/repos')}
+        />
+        <ListItem
+          icon={Key}
+          label="凭证"
+          count={counts.credentials}
+          onClick={() => navigate('/credentials')}
+        />
+        <ListItem
+          icon={Brain}
+          label="记忆池"
+          count={counts.memoryPools}
+          onClick={() => navigate('/memory-pools')}
         />
         <ListItem
           icon={FolderOpen}
@@ -131,37 +172,15 @@ export function Profile() {
           count={collections.length}
           onClick={() => navigate('/collections')}
         />
-        <ListItem icon={Key} label="凭证" onClick={() => navigate('/credentials')} />
-        <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
-        <ListItem icon={Server} label="电脑" onClick={() => navigate('/computers')} />
+        <ListItem
+          icon={Users}
+          label="用户"
+          count={counts.users}
+          onClick={() => navigate('/account')}
+        />
         <ListItem icon={BarChart3} label="用量分析" onClick={() => navigate('/usage')} />
         <ListItem icon={SearchCheck} label="搜索服务" onClick={() => navigate('/search-service')} />
-        <ListItem icon={Info} label="版本信息" onClick={() => navigate('/version')} />
-      </div>
-
-      {/* 分隔间隙 */}
-      <div className="h-2 bg-muted" />
-
-      {/* 设备分组 */}
-      <div className="divide-y divide-border">
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={handleSwitchDevice}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              handleSwitchDevice()
-            }
-          }}
-          className="w-full flex items-center justify-between px-4 py-3.5 text-left active:bg-muted transition-colors cursor-pointer"
-        >
-          <div className="flex items-center gap-3">
-            <RefreshCw size={20} className="text-muted-foreground shrink-0" />
-            <span className="text-[17px] text-foreground">更换 Server</span>
-          </div>
-          <ArrowRight size={18} className="text-muted-foreground/50" />
-        </div>
+        <ListItem icon={Info} label="关于" onClick={() => navigate('/about')} />
       </div>
     </main>
   )
@@ -201,7 +220,7 @@ function ListItem({
         <span className="text-[17px] text-foreground">{label}</span>
       </div>
       <div className="flex items-center gap-1">
-        {count !== undefined && count > 0 && (
+        {count !== undefined && (
           <span className="text-sm text-muted-foreground/50 tabular-nums">{count}</span>
         )}
         <ArrowRight size={18} className="text-muted-foreground/50" />

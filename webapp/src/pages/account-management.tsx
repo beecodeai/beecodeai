@@ -128,7 +128,7 @@ export function AccountManagement() {
         <button type="button" aria-label="返回" onClick={() => navigate(-1)}>
           <ArrowLeft />
         </button>
-        <h1 className="text-lg font-semibold">账号管理</h1>
+        <h1 className="text-lg font-semibold">用户</h1>
       </header>
       <section className="mt-2 bg-background p-4">
         <h2 className="font-medium">邀请新用户</h2>

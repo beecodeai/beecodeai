@@ -23,7 +23,7 @@ vi.mock('@/app/app-controller', () => ({
   }),
 }))
 
-import { VersionPage } from '@/pages/version'
+import { AboutPage } from '@/pages/about'
 
 function LocationProbe() {
   const location = useLocation()
@@ -31,7 +31,7 @@ function LocationProbe() {
   return <p>{`${location.pathname}${location.search}:${navigationType}`}</p>
 }
 
-describe('Version page', () => {
+describe('About page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.buildId = '20260816051456-6a335a4155d9'
@@ -41,7 +41,7 @@ describe('Version page', () => {
   it('shows local and Server build identities in one two-row list', () => {
     render(
       <MemoryRouter>
-        <VersionPage />
+        <AboutPage />
       </MemoryRouter>,
     )
 
@@ -49,6 +49,7 @@ describe('Version page', () => {
     expect(screen.getByText('Server')).toBeInTheDocument()
     expect(screen.getByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     expect(screen.getByText('20260816051456-server')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '关于' })).toBeInTheDocument()
     expect(screen.getByRole('list').children).toHaveLength(2)
     expect(mocks.refreshServerInfo).toHaveBeenCalledOnce()
   })
@@ -61,7 +62,7 @@ describe('Version page', () => {
     mocks.serverBuild = serverBuild
     render(
       <MemoryRouter>
-        <VersionPage />
+        <AboutPage />
       </MemoryRouter>,
     )
     expect(screen.getByText(text)).toBeInTheDocument()
@@ -72,7 +73,7 @@ describe('Version page', () => {
     mocks.serverBuild = { state: 'unavailable' }
     render(
       <MemoryRouter>
-        <VersionPage />
+        <AboutPage />
       </MemoryRouter>,
     )
     expect(screen.getByText('开发构建')).toBeInTheDocument()
@@ -82,7 +83,7 @@ describe('Version page', () => {
   it('replaces the version route with its explicit parent from the header', () => {
     render(
       <MemoryRouter initialEntries={['/home?tab=profile', '/version']} initialIndex={1}>
-        <VersionPage />
+        <AboutPage />
         <LocationProbe />
       </MemoryRouter>,
     )

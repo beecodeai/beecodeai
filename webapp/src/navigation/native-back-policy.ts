@@ -13,7 +13,7 @@ export function resolveNativeBackAction({
   appStatus,
   canGoBack,
 }: NativeBackInput): NativeBackAction {
-  if (pathname === '/version') return 'version-parent'
+  if (pathname === '/about' || pathname === '/version') return 'version-parent'
   if (appStatus !== 'ready' || pathname === '/home') return 'root'
   return canGoBack ? 'history-back' : 'root'
 }

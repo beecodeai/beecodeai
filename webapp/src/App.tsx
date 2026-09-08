@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AppController } from './app/app-controller'
 import { BootstrapGate } from './app/bootstrap-gate'
 import { PlatformShell } from './app/platform-shell'
+import { AboutPage } from './pages/about'
 import { AccountManagement } from './pages/account-management'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
@@ -21,6 +22,7 @@ import { MemoryPoolCreate } from './pages/memory-pools/create'
 import { MemoryPoolDetail } from './pages/memory-pools/detail'
 import { MemoryPoolsList } from './pages/memory-pools/list'
 import { Models } from './pages/models'
+import { PersonalSettings } from './pages/personal-settings'
 import { ProviderCreate } from './pages/providers/create'
 import { ProviderEdit } from './pages/providers/edit'
 import { RepoCreate } from './pages/repos/create'
@@ -34,7 +36,6 @@ import { TaskEdit } from './pages/tasks/edit'
 import { TaskSearch } from './pages/tasks/search'
 import { SessionDetail } from './pages/tasks/session-detail'
 import { UsagePage } from './pages/usage'
-import { VersionPage } from './pages/version'
 
 export function ProductRoutes() {
   return (
@@ -76,6 +77,7 @@ export function ProductRoutes() {
       <Route path="/search-service" element={<SearchManagementPage />} />
       <Route path="/account" element={<AccountManagement />} />
       <Route path="/account/change-password" element={<ChangePassword />} />
+      <Route path="/settings" element={<PersonalSettings />} />
       <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   )
@@ -84,7 +86,8 @@ export function ProductRoutes() {
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/version" element={<VersionPage />} />
+      <Route path="/about" element={<AboutPage />} />
+      <Route path="/version" element={<Navigate to="/about" replace />} />
       <Route
         path="*"
         element={

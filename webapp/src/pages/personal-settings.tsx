@@ -1,0 +1,123 @@
+import { ArrowRight, Check, Copy, LockKeyhole, LogOut, RefreshCw } from 'lucide-react'
+import { useState } from 'react'
+import { useNavigate } from 'react-router'
+import { useAppRuntime } from '@/app/app-controller'
+import { PageHeader } from '@/components/page-header'
+import { PageLayout } from '@/components/page-layout'
+import { Button } from '@/components/ui'
+import { useClipboard } from '@/hooks/use-clipboard'
+import { getServerUrl } from '@/services/agent-client'
+
+export function PersonalSettings() {
+  const runtime = useAppRuntime()
+  const navigate = useNavigate()
+  const { copy, copied } = useClipboard()
+  const [serverUrl] = useState(() => getServerUrl())
+
+  function handleSwitchServer() {
+    const confirmed = window.confirm('确定要更换 Server吗？将断开当前连接。')
+    if (!confirmed) return
+    runtime.switchServer()
+  }
+
+  return (
+    <PageLayout className="bg-muted">
+      <PageHeader title="个人设置" backButton="/home?tab=profile" backButtonReplace />
+      <main
+        className="flex-1 overflow-auto"
+        style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
+      >
+        <div className="bg-background divide-y divide-border">
+          <InfoRow label="名称" value={runtime.user?.displayName ?? ''} />
+          <InfoRow label="邮箱" value={runtime.user?.email ?? ''} />
+          <ActionRow
+            icon={LockKeyhole}
+            label="修改密码"
+            onClick={() => navigate('/account/change-password')}
+          />
+          <ActionRow
+            icon={LogOut}
+            label="退出登录"
+            destructive
+            showArrow={false}
+            onClick={() => void runtime.logout()}
+          />
+        </div>
+
+        <section className="mt-2 bg-background px-4 py-4" aria-labelledby="current-server-label">
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 id="current-server-label" className="text-sm text-muted-foreground">
+                当前 Server
+              </h2>
+              <output className="mt-2 block break-all font-mono text-sm leading-6 text-foreground">
+                {serverUrl ?? '未设置'}
+              </output>
+            </div>
+            {serverUrl && (
+              <Button variant="outline" size="sm" onClick={() => void copy(serverUrl)}>
+                {copied ? (
+                  <Check size={16} className="mr-1.5" />
+                ) : (
+                  <Copy size={16} className="mr-1.5" />
+                )}
+                {copied ? '已复制' : '复制'}
+              </Button>
+            )}
+          </div>
+        </section>
+
+        <div className="mt-4 bg-background">
+          <ActionRow icon={RefreshCw} label="更换 Server" onClick={handleSwitchServer} />
+        </div>
+      </main>
+    </PageLayout>
+  )
+}
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex min-h-[52px] items-center justify-between gap-4 px-4 py-3">
+      <span className="text-[17px] text-foreground">{label}</span>
+      <span className="min-w-0 truncate text-sm text-muted-foreground">{value}</span>
+    </div>
+  )
+}
+
+function ActionRow({
+  icon: Icon,
+  label,
+  destructive = false,
+  showArrow = true,
+  onClick,
+}: {
+  icon: React.ElementType
+  label: string
+  destructive?: boolean
+  showArrow?: boolean
+  onClick(): void
+}) {
+  return (
+    <div
+      role="button"
+      aria-label={label}
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onClick()
+        }
+      }}
+      className="flex min-h-[52px] cursor-pointer items-center justify-between px-4 py-3 text-left transition-colors active:bg-muted"
+    >
+      <div className="flex items-center gap-3">
+        <Icon size={20} className={destructive ? 'text-destructive' : 'text-muted-foreground'} />
+        <span className={`text-[17px] ${destructive ? 'text-destructive' : 'text-foreground'}`}>
+          {label}
+        </span>
+      </div>
+      {showArrow && <ArrowRight size={18} className="text-muted-foreground/50" />}
+    </div>
+  )
+}
