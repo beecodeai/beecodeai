@@ -77,12 +77,14 @@ export class DaemonClient {
     } catch {
       throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
     }
-    if (!response.ok) {
-      throw new DaemonClientError('DaemonRpcError', 'Daemon status request failed', {
+    const daemonError = errorResponse.safeParse(json)
+    if (daemonError.success)
+      throw new DaemonClientError('DaemonRpcError', daemonError.data.message, {
         status: response.status,
-        response: json,
+        ...daemonError.data,
       })
-    }
+    if (!response.ok)
+      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
     if (typeof json !== 'object' || json === null || Array.isArray(json))
       throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
     return json as Record<string, unknown>
