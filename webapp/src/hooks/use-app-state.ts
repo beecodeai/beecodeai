@@ -42,6 +42,10 @@ function invalidSessionMessage(code: string): string {
   return code === 'AccountDisabled' ? '账号已停用，请联系其他用户恢复' : '登录已失效，请重新登录'
 }
 
+function isHumanSessionInvalidationCode(code: string): boolean {
+  return code === 'HumanSessionInvalid' || code === 'AccountDisabled'
+}
+
 export function useAppState(): AppState {
   const [status, setStatus] = useState<AppStatus>('init')
   const [error, setError] = useState<string | null>(null)
@@ -137,7 +141,7 @@ export function useAppState(): AppState {
         setUser(me.user)
         await enterProduct(generation)
       } catch (cause) {
-        if (cause instanceof SdkError && cause.status === 401) {
+        if (cause instanceof SdkError && isHumanSessionInvalidationCode(cause.code)) {
           // The authenticated transport has already entered the central
           // invalidation path. Avoid a second token/store cleanup here.
           return
@@ -175,12 +179,11 @@ export function useAppState(): AppState {
     () =>
       onUnauthorized(({ error: sdkError, client, credential }) => {
         if (client !== getClient() || credential !== tokenRef.current) return
-        // TODO: 恢复会话失效清除逻辑 — 需按 sdkError.code 分流，
-        //  只在 HumanSessionInvalid / AccountDisabled 时清除，
-        //  其他 401（如 AuthenticationRequired）不应清除会话。
-        //  当前临时注释以止血：避免登录后因非致命 401 循环回到登录页。
-        // expireSession(sdkError.code)
-        console.warn('[useAppState] 401 ignored (hotfix):', sdkError.code)
+        if (isHumanSessionInvalidationCode(sdkError.code)) {
+          expireSession(sdkError.code)
+        } else {
+          console.warn('[useAppState] non-session 401:', sdkError.code)
+        }
       }),
     [expireSession],
   )
