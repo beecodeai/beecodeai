@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const dirs: string[] = []
 const servers: ReturnType<typeof createServer>[] = []
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   await Promise.all(
     servers.splice(0).map((server) => new Promise<void>((r) => server.close(() => r()))),

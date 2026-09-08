@@ -11,9 +11,19 @@ const successSchema = z.object({
 })
 const JSON_CONTENT_TYPE = /^application\/json(?:\s*;|$)/i
 
-const errorSchema = z
-  .object({ code: z.string(), message: z.string(), data: z.unknown().optional() })
-  .strict()
+const errorSchema = z.object({
+  code: z.string().min(1),
+  message: z.string(),
+  data: z.unknown().optional(),
+})
+
+const TRANSIENT_CODES = new Set([
+  'EndpointUnreachable',
+  'DaemonRegistrationConflict',
+  'InternalError',
+  'DaemonTimeout',
+  'OutcomeUnknown',
+])
 
 function daemonUrlForSource(localAddress: string, listenPort: number): string {
   const address = localAddress.replace(/^::ffff:/, '')
@@ -121,6 +131,32 @@ export async function registerComputer(
   } catch {
     json = undefined
   }
+  const parsedError = JSON_CONTENT_TYPE.test(response.contentType)
+    ? errorSchema.safeParse(json)
+    : { success: false as const }
+  if (parsedError.success) {
+    if (parsedError.data.code === 'ComputerDeleted')
+      return { kind: 'deleted', code: 'ComputerDeleted', message: parsedError.data.message }
+    if (parsedError.data.code === 'DaemonInstanceSuperseded')
+      return {
+        kind: 'superseded',
+        code: 'DaemonInstanceSuperseded',
+        message: parsedError.data.message,
+      }
+    if (TRANSIENT_CODES.has(parsedError.data.code))
+      return {
+        kind: 'transient',
+        status: response.status,
+        code: parsedError.data.code,
+        message: parsedError.data.message,
+      }
+    return {
+      kind: 'blocked',
+      status: response.status,
+      code: parsedError.data.code,
+      message: parsedError.data.message,
+    }
+  }
   if (response.status >= 200 && response.status < 300) {
     if (!JSON_CONTENT_TYPE.test(response.contentType))
       return {
@@ -141,46 +177,9 @@ export async function registerComputer(
       message: 'Malformed or mismatched register success response',
     }
   }
-  const parsed = JSON_CONTENT_TYPE.test(response.contentType)
-    ? errorSchema.safeParse(json)
-    : { success: false as const }
-  if (parsed.success && parsed.data.code === 'ComputerDeleted')
-    return { kind: 'deleted', code: 'ComputerDeleted', message: parsed.data.message }
-  if (parsed.success && parsed.data.code === 'DaemonInstanceSuperseded')
-    return {
-      kind: 'superseded',
-      code: 'DaemonInstanceSuperseded',
-      message: parsed.data.message,
-    }
-  if (
-    parsed.success &&
-    (parsed.data.code === 'EndpointUnreachable' ||
-      parsed.data.code === 'DaemonRegistrationConflict')
-  )
-    return {
-      kind: 'transient',
-      status: response.status,
-      code: parsed.data.code,
-      message: parsed.data.message,
-    }
-  if (parsed.success && parsed.data.code === 'ComputerNotFound')
-    return {
-      kind: 'blocked',
-      status: response.status,
-      code: parsed.data.code,
-      message: parsed.data.message,
-    }
-  if (response.status >= 400 && response.status < 500 && response.status !== 429)
-    return {
-      kind: 'blocked',
-      status: response.status,
-      code: parsed.success ? parsed.data.code : undefined,
-      message: parsed.success ? parsed.data.message : 'Malformed 4xx response',
-    }
   return {
     kind: 'transient',
     status: response.status,
-    code: parsed.success ? parsed.data.code : undefined,
-    message: parsed.success ? parsed.data.message : `HTTP ${response.status}`,
+    message: `HTTP ${response.status}`,
   }
 }

@@ -13,7 +13,7 @@ import { DaemonTransport } from '../../src/transport/daemon-transport'
 
 const dirs: string[] = []
 const transports: DaemonTransport[] = []
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   await Promise.all(transports.splice(0).map((transport) => transport.stop()))
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
@@ -284,7 +284,7 @@ describe('daemon session messages HTTP', () => {
     expect(result.status).toBe(404)
     expect(result.body).toEqual({
       code: 'SessionNotFound',
-      message: 'Server request rejected: SessionNotFound',
+      message: 'missing',
     })
     expect(requests).toEqual([
       { path: '/api/daemon/session/binding/get', body: { sessionId: 335153 } },

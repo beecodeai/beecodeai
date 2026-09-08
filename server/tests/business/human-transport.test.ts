@@ -161,7 +161,7 @@ describe('Human transport authentication and projections', () => {
     const humanWithCaller = await rpc('task/list', {}, { token: ownerToken, callerSessionId: 999 })
     expect(humanWithCaller.response.status).toBe(200)
 
-    const computerToken = Buffer.alloc(32, 0x91).toString('base64url')
+    const computerToken = `91.${Buffer.alloc(32, 0x91).toString('base64url')}`
     await target.client.query(
       `INSERT INTO "computers" ("id","name","computerToken","createdAt","updatedAt")
        VALUES (91,'Computer auth',$1,1,1)`,
@@ -175,7 +175,7 @@ describe('Human transport authentication and projections', () => {
       'task/list',
       {},
       {
-        authorization: `Computer ${Buffer.alloc(32, 0x92).toString('base64url')}`,
+        authorization: `Computer 92.${Buffer.alloc(32, 0x92).toString('base64url')}`,
         callerSessionId: 1,
       },
     )
@@ -333,7 +333,7 @@ describe('Human transport authentication and projections', () => {
     await new Promise<void>((resolve) => peer.listen(0, '127.0.0.1', resolve))
     const address = peer.address()
     if (!address || typeof address === 'string') throw new Error('missing daemon address')
-    const computerToken = Buffer.alloc(32, 0x93).toString('base64url')
+    const computerToken = `91.${Buffer.alloc(32, 0x93).toString('base64url')}`
     await target.client.query(
       `INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","createdAt","updatedAt")
        VALUES (91,'Workfile computer',$1,$2,1,1)`,

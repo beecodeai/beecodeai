@@ -14,7 +14,7 @@ import { createSessionComposition } from '../../src/session-manager/session-comp
 import { DaemonTransport } from '../../src/transport/daemon-transport'
 
 const exec = promisify(execFile)
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 const dirs: string[] = []
 const transports: DaemonTransport[] = []
 afterEach(async () => {

@@ -17,7 +17,7 @@ vi.mock('../../src/runtime/worker/runtime-worker-factory', async (importOriginal
 
 const dirs: string[] = []
 const servers: ReturnType<typeof createServer>[] = []
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   await Promise.all(
     servers

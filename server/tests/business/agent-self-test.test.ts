@@ -21,7 +21,7 @@ async function setupTestDatabase(prefix: string) {
   await target.client.query(`
     INSERT INTO "computers"
       ("id", "name", "daemonEndpoint", "computerToken", "createdAt", "updatedAt")
-    VALUES (1, 'C', 'http://daemon', '${Buffer.alloc(32, 0x71).toString('base64url')}', 1, 1);
+    VALUES (1, 'C', 'http://daemon', '1.${Buffer.alloc(32, 0x71).toString('base64url')}', 1, 1);
     INSERT INTO "agents"
       ("id", "computerId", "memoryPoolId", "name", "description", "providerId", "runtimeType",
        "builtinModel", "order", "createdAt", "updatedAt")
@@ -445,7 +445,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
   expect(result.sessionId).not.toBe(retained.sessionId)
   expect(successfulCleanup).toHaveBeenCalledWith(
     'http://daemon',
-    Buffer.alloc(32, 0x71).toString('base64url'),
+    `1.${Buffer.alloc(32, 0x71).toString('base64url')}`,
     'task/cleanup',
     { taskId: result.taskId },
     expect.anything(),

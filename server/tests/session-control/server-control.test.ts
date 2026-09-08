@@ -22,7 +22,7 @@ const daemons: Server[] = []
 const INSTANCE_ID = 'instance-current'
 const MACHINE = { platform: 'linux', arch: 'x64' } as const
 const computerToken = (computerId: number) =>
-  `${'A'.repeat(42)}${'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'[computerId % 64]}`
+  `${computerId}.${'A'.repeat(42)}${'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'[computerId % 64]}`
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'control-'))
   target = await openTestDatabase('server_control')
@@ -508,18 +508,26 @@ describe('server session control', () => {
     if (!session) throw new Error('expected Session')
     const published: unknown[] = []
     const unsubscribe = deps.globalEvents.subscribe((event) => published.push(event))
+    const diagnosticBeforeDelete = await target.one(
+      'SELECT "id","ownerUserId","name","daemonEndpoint","instanceId","platform","arch","lastReportSeq","createdAt" FROM "computers" WHERE "id"=$1',
+      [c],
+    )
     await rpc('computer/delete', { id: c })
     await until(() => seen.includes('/api/daemon/session/stop'))
+    expect(seen.filter((path) => path === '/api/daemon/session/stop')).toHaveLength(1)
     expect((await rpc('task/get', { id: t.id })).body).toMatchObject({
       agentIds: [],
       executorAgentId: null,
       reviewerAgentId: null,
     })
     expect((await rpc('agent/list')).body).toEqual({ items: [] })
-    expect(
-      await target.one('SELECT "name","deletedAt" FROM "computers" WHERE "id"=$1', [c]),
-    ).toEqual({
+    expect(await target.one('SELECT * FROM "computers" WHERE "id"=$1', [c])).toMatchObject({
+      ...diagnosticBeforeDelete,
       name: `C #${c}`,
+      enrollmentCode: null,
+      enrollmentExpiresAt: null,
+      computerToken: null,
+      lastSeenAt: expect.any(String),
       deletedAt: expect.any(String),
     })
     expect(
@@ -531,9 +539,166 @@ describe('server session control', () => {
     ])
     await rpc('computer/delete', { id: c })
     expect(published).toHaveLength(2)
+    const rejected = await fetch(`${base}/api/daemon/credential/materialize`, {
+      method: 'POST',
+      headers: {
+        authorization: `Computer ${computerToken(c)}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    })
+    expect(rejected.status).toBe(409)
+    expect(await rejected.json()).toMatchObject({
+      code: 'ComputerDeleted',
+      data: { computerId: c },
+    })
+
+    for (const method of ['register', 'heartbeat']) {
+      const response = await fetch(`${base}/api/daemon/computer/${method}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Computer ${computerToken(c)}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(
+          method === 'register'
+            ? {
+                computerId: c,
+                instanceId: INSTANCE_ID,
+                daemonUrl: `http://127.0.0.1:${port}`,
+                ...MACHINE,
+              }
+            : {
+                computerId: c,
+                instanceId: INSTANCE_ID,
+                daemonUrl: `http://127.0.0.1:${port}`,
+                ...MACHINE,
+                reportSeq: 1,
+                sessions: [],
+              },
+        ),
+      })
+      expect(response.status).toBe(409)
+      expect(await response.json()).toMatchObject({
+        code: 'ComputerDeleted',
+        data: { computerId: c },
+      })
+    }
     expect((await rpc('computer/create', { name: 'C' })).response.status).toBe(200)
     unsubscribe()
     expect(seen).toContain('/api/daemon/session/stop')
+  })
+
+  it('does not mistake an invalid Computer token for a deleted Computer', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
+      computerToken(c),
+      c,
+    ])
+    const response = await fetch(`${base}/api/daemon/computer/register`, {
+      method: 'POST',
+      headers: {
+        authorization: `Computer ${c}.${'Z'.repeat(43)}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        computerId: c,
+        instanceId: INSTANCE_ID,
+        daemonUrl: 'http://127.0.0.1:9690',
+        ...MACHINE,
+      }),
+    })
+
+    expect(response.status).toBe(401)
+    expect(await response.json()).toMatchObject({ code: 'ComputerTokenInvalid' })
+    expect(await target.one('SELECT "deletedAt" FROM "computers" WHERE "id"=$1', [c])).toEqual({
+      deletedAt: null,
+    })
+  })
+
+  it('ends every active Session on the deleted Computer even outside an open Task relation', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', {
+      name: 'Fixture repo r1',
+      repoType: 'git',
+      gitUrl: 'git@example.com:r1.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: number }
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const session = (
+      (await rpc('session/list', { taskId: task.id })).body.items as Array<{ id: number }>
+    )[0]
+    if (!session) throw new Error('expected Session')
+    await target.client.query('UPDATE "tasks" SET "status"=$1,"closedAt"=$2 WHERE "id"=$3', [
+      'closed',
+      Date.now(),
+      task.id,
+    ])
+
+    expect((await rpc('computer/delete', { id: c })).response.status).toBe(200)
+    expect(
+      await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
+        session.id,
+      ]),
+    ).toEqual({ desiredState: 'ended', desiredReason: 'computer_deleted' })
+  })
+
+  it('returns after central deletion while an unresponsive Daemon stop times out once', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    let stopCalls = 0
+    const hanging = createServer(async (req, res) => {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as {
+        computerId?: number
+        instanceId?: string
+      }
+      res.setHeader('content-type', 'application/json')
+      if (req.url?.endsWith('/computer/verify')) {
+        res.end(JSON.stringify({ success: true }))
+        return
+      }
+      if (req.url?.endsWith('/session/stop')) {
+        stopCalls++
+        return
+      }
+      res.end(JSON.stringify({ status: 'ok', body }))
+    })
+    daemons.push(hanging)
+    await new Promise<void>((resolve) => hanging.listen(0, '127.0.0.1', resolve))
+    const address = hanging.address()
+    if (!address || typeof address === 'string') throw new Error('Daemon has no address')
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: INSTANCE_ID,
+      daemonUrl: `http://127.0.0.1:${address.port}`,
+      ...MACHINE,
+    })
+    await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', {
+      name: 'Fixture repo r1',
+      repoType: 'git',
+      gitUrl: 'git@example.com:r1.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: number }
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 1 }],
+    })
+
+    const deleted = await rpc('computer/delete', { id: c })
+    expect(deleted.response.status).toBe(200)
+    expect(deleted.body).toEqual({ deleted: true })
+    expect(
+      await target.one('SELECT "deletedAt","computerToken" FROM "computers" WHERE "id"=$1', [c]),
+    ).toEqual({ deletedAt: expect.any(String), computerToken: null })
+    await until(() => stopCalls === 1)
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    expect(stopCalls).toBe(1)
   })
   it('accepts an unknown register extension and routes through the declared daemon URL', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number

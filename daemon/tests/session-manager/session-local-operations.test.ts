@@ -8,7 +8,7 @@ import { SessionManager } from '../../src/session-manager/session-manager'
 import { DaemonTransport } from '../../src/transport/daemon-transport'
 
 const transports: DaemonTransport[] = []
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   await Promise.all(transports.splice(0).map((transport) => transport.stop()))
 })

@@ -3,7 +3,7 @@ import { buildApp } from '../src/app-builder'
 import { createRouter } from '../src/router-setup'
 import { SessionRegistry } from '../src/session/registry'
 
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 function computerConfig() {
   return {
@@ -65,7 +65,7 @@ describe('computer HTTP surface', () => {
     [undefined, 401, 'CredentialMissing'],
     ['Computer', 400, 'CredentialMalformed'],
     [`Bearer ${computerToken}`, 403, 'CredentialAudienceMismatch'],
-    ['Computer BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB', 401, 'ComputerTokenInvalid'],
+    ['Computer 1.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB', 401, 'ComputerTokenInvalid'],
   ])('rejects protected routes with %s', async (authorization, status, code) => {
     const app = buildApp({
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),

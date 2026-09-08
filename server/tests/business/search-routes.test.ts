@@ -16,7 +16,7 @@ let base: string
 let target: OpenTestDatabase
 let humanToken: string
 const attachmentDir = join(process.cwd(), '..', 'tmp', 'search-routes-attachments')
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 let searched: Parameters<SearchSystem['search']>[0] | undefined
 let rebuildRequested = false

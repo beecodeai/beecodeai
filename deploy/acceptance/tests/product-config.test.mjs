@@ -13,7 +13,7 @@ test('leaves HOME and PATH to the acceptance host environment', () => {
     {
       computerId: 42,
       serverUrl: 'http://127.0.0.1:41001',
-      computerToken: 'x'.repeat(43),
+      computerToken: `42.${'x'.repeat(43)}`,
     },
   )
 
@@ -23,6 +23,6 @@ test('leaves HOME and PATH to the acceptance host environment', () => {
   assert.deepEqual(configuration.config, {
     computerId: 42,
     serverUrl: 'http://127.0.0.1:41001',
-    computerToken: 'x'.repeat(43),
+    computerToken: `42.${'x'.repeat(43)}`,
   })
 })

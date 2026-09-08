@@ -218,6 +218,7 @@ export class Daemon {
         if (errors.length > 0)
           console.error('[status-report] failed to drain superseded Daemon runtimes:', errors)
       },
+      onDeleted: () => computerControl.markDeleted(),
     })
     runtimeHost.registry.subscribeStatus((sessionId, status) => {
       if (status === 'idle' || status === 'turn-running')

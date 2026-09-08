@@ -418,7 +418,7 @@ export async function startRuntimeVerificationHost(options: {
         ...workerOptions,
         registry,
         serverUrl: callbackServer.baseUrl,
-        computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
         context: undefined,
         onScopeCleanup: (sessionId) => guard.unregisterScope(sessionId),
       }),

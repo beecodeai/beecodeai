@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Context as HonoContext } from 'hono'
 import { isBinaryResult } from './binary-result'
-import type { ErrorCodeValue } from './errors'
 import { BadRequestError, parseHonoJsonBody } from './http-body'
 import { jsonResponse, serializeJson } from './json-response'
 import { logHttpIn, logHttpOut } from './request-logger'
@@ -11,7 +10,8 @@ import type { Router } from './router'
 import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
 
-export function buildErrorBody(code: ErrorCodeValue, message: string, data?: unknown): unknown {
+export function buildErrorBody(code: string, message: string, data?: unknown): unknown {
+  if (code === 'InternalError') return { code, message: 'Internal error' }
   return data === undefined ? { code, message } : { code, message, data }
 }
 

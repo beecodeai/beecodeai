@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { computers, sessions } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { humanFileSigner } from './human-file-access.js'
@@ -55,22 +55,40 @@ export async function authenticateComputerToken(
   deps: ServerDependencies,
   authorization: string | undefined,
 ): Promise<ComputerPrincipal> {
+  const token = parseComputerCredential(authorization)
+  const [computer] = await deps.db.orm
+    .select({
+      id: computers.id,
+      computerToken: computers.computerToken,
+      deletedAt: computers.deletedAt,
+    })
+    .from(computers)
+    .where(eq(computers.id, token.computerId))
+    .limit(1)
+  if (!computer)
+    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
+  if (computer.deletedAt !== null)
+    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: computer.id })
+  if (computer.computerToken !== token.raw)
+    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
+  return { audience: 'computer', computerId: computer.id }
+}
+
+function parseComputerCredential(authorization: string | undefined): {
+  computerId: number
+  raw: string
+} {
   if (authorization === undefined)
     throw new RpcError('CredentialMissing', 'Computer credential is required', undefined, 401)
   const parsed = parseAuthorization(authorization)
   if (!parsed)
     throw new RpcError('CredentialMalformed', 'Authorization header is malformed', undefined, 401)
   if (!isScheme(parsed, 'Computer')) audienceMismatch('Computer', parsed.scheme)
-  if (!/^[A-Za-z0-9_-]{43}$/.test(parsed.value))
+  const match = /^([1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/.exec(parsed.value)
+  const computerId = match ? Number(match[1]) : Number.NaN
+  if (!match || !Number.isSafeInteger(computerId))
     throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
-  const [computer] = await deps.db.orm
-    .select({ id: computers.id })
-    .from(computers)
-    .where(and(eq(computers.computerToken, parsed.value), isNull(computers.deletedAt)))
-    .limit(1)
-  if (!computer)
-    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
-  return { audience: 'computer', computerId: computer.id }
+  return { computerId, raw: parsed.value }
 }
 
 function callerSessionId(raw: string | undefined): number {

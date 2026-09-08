@@ -25,7 +25,7 @@ test('enrolls through the product endpoint without exposing credentials in error
       return Response.json({
         computerId: install.computerId,
         serverUrl: install.serverUrl,
-        computerToken: 'x'.repeat(43),
+        computerToken: `42.${'x'.repeat(43)}`,
       })
     },
   })
@@ -33,16 +33,33 @@ test('enrolls through the product endpoint without exposing credentials in error
   assert.equal(request.url, 'http://127.0.0.1:41001/api/daemon/computer/enroll')
   assert.equal(request.init.headers.authorization, `Bearer ${install.enrollmentCode}`)
   assert.deepEqual(JSON.parse(request.init.body), { computerId: install.computerId })
-  assert.equal(result.computerToken, 'x'.repeat(43))
+  assert.equal(result.computerToken, `42.${'x'.repeat(43)}`)
 
   await assert.rejects(
     enrollComputerForAcceptance({
       installConfig: { ...install, daemonInstallConfig },
-      fetchImpl: async () => Response.json({ code: 'EnrollmentCodeInvalid' }, { status: 401 }),
+      fetchImpl: async () =>
+        Response.json(
+          { code: 'EnrollmentCodeInvalid', message: 'Enrollment code is invalid' },
+          { status: 401 },
+        ),
     }),
     (error) => {
       assert.match(error.message, /EnrollmentCodeInvalid/)
       assert.doesNotMatch(error.message, new RegExp(install.enrollmentCode))
+      return true
+    },
+  )
+
+  await assert.rejects(
+    enrollComputerForAcceptance({
+      installConfig: { ...install, daemonInstallConfig },
+      fetchImpl: async () =>
+        Response.json({ code: 'EnrollmentCodeExpired', message: 'Enrollment code expired' }),
+    }),
+    (error) => {
+      assert.equal(error.code, 'EnrollmentCodeExpired')
+      assert.match(error.message, /Enrollment code expired/)
       return true
     },
   )

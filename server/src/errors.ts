@@ -1,5 +1,3 @@
-import type { DaemonPublicErrorCode } from './daemon-error-contract.js'
-
 export const ErrorCode = {
   ParseError: 'ParseError',
   InvalidRequest: 'InvalidRequest',
@@ -69,7 +67,7 @@ export const ErrorCode = {
   CannotDisableSelf: 'CannotDisableSelf',
 } as const
 type ServerErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
-export type ErrorCodeValue = ServerErrorCodeValue | DaemonPublicErrorCode
+export type ErrorCodeValue = ServerErrorCodeValue | (string & {})
 export class RpcError extends Error {
   constructor(
     public readonly code: ErrorCodeValue,
@@ -80,8 +78,8 @@ export class RpcError extends Error {
     super(message)
   }
 }
-export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
-  const status: Partial<Record<ErrorCodeValue, number>> = {
+export function errorCodeToHttpStatus(code: string): number {
+  const status: Partial<Record<ServerErrorCodeValue, number>> = {
     ParseError: 400,
     InvalidRequest: 400,
     InvalidParams: 400,
@@ -149,5 +147,5 @@ export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
     ActionExpired: 410,
     CannotDisableSelf: 409,
   }
-  return status[code] ?? 500
+  return status[code as ServerErrorCodeValue] ?? 500
 }

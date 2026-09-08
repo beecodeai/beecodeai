@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { parse, type Register, stamp } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import { DaemonClientError } from './daemon-client.js'
-import { daemonPublicRpcError } from './daemon-error-mapping.js'
+import { daemonRpcError } from './daemon-error-mapping.js'
 import { workfiles } from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { createWorkfileRef, workfileExtension } from './workfile-ref.js'
@@ -49,8 +49,8 @@ const workfileCreate: RpcHandler = async (ctx, raw) => {
     )
   } catch (error) {
     if (error instanceof DaemonClientError) {
-      const publicError = daemonPublicRpcError(error)
-      if (publicError) throw publicError
+      const rpcError = daemonRpcError(error)
+      if (rpcError) throw rpcError
       if (error.code === 'ComputerOffline')
         throw new RpcError('ComputerOffline', 'Computer is offline')
       if (error.code === 'DaemonTimeout')

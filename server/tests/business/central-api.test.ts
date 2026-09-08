@@ -18,14 +18,14 @@ let base: string
 let target: OpenTestDatabase
 let deps: ServerDependencies
 let humanToken: string
-const attachmentComputerToken = Buffer.alloc(32, 0xa1).toString('base64url')
+const attachmentComputerToken = `2147483000.${Buffer.alloc(32, 0xa1).toString('base64url')}`
 
-function computerToken(byte: number): string {
-  return Buffer.alloc(32, byte).toString('base64url')
+function computerToken(computerId: number, byte: number): string {
+  return `${computerId}.${Buffer.alloc(32, byte).toString('base64url')}`
 }
 
 async function enrollComputer(computerId: number, byte: number): Promise<string> {
-  const token = computerToken(byte)
+  const token = computerToken(computerId, byte)
   await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
     token,
     computerId,
@@ -278,6 +278,79 @@ describe('central business HTTP API', () => {
     expect(await response.json()).toEqual({
       code: 'EnrollmentCodeExpired',
       message: 'Enrollment code has expired',
+    })
+  })
+
+  it('issues one stable Computer token and allows enrollment retries while the code is valid', async () => {
+    const computerId = (await rpc('computer/create', { name: 'Token identity' })).body
+      .computerId as number
+    const installed = await rpc('computer/installConfig', { id: computerId })
+    const encoded = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
+    const config = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
+      enrollmentCode: string
+    }
+    const enroll = async (enrollmentCode: string) => {
+      const response = await fetch(`${base}/api/daemon/computer/enroll`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${enrollmentCode}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ computerId }),
+      })
+      expect(response.status).toBe(200)
+      return (await response.json()) as { computerToken: string }
+    }
+    const first = await enroll(config.enrollmentCode)
+    const retry = await enroll(config.enrollmentCode)
+    expect(first.computerToken).toMatch(new RegExp(`^${computerId}\\.[A-Za-z0-9_-]{43}$`))
+    expect(retry.computerToken).toBe(first.computerToken)
+    expect(
+      await target.client.query(
+        'SELECT "enrollmentCode", "enrollmentExpiresAt" FROM "computers" WHERE "id"=$1',
+        [computerId],
+      ),
+    ).toMatchObject({ rows: [{ enrollmentCode: config.enrollmentCode }] })
+
+    await target.client.query('UPDATE "computers" SET "enrollmentExpiresAt"=$1 WHERE "id"=$2', [
+      Date.now() - 1,
+      computerId,
+    ])
+    const reinstalled = await rpc('computer/installConfig', { id: computerId })
+    const reencoded = String(reinstalled.body.daemonInstallConfig).slice('beecodeai_'.length)
+    const reconfig = JSON.parse(Buffer.from(reencoded, 'base64url').toString('utf8')) as {
+      enrollmentCode: string
+    }
+    expect(reconfig.enrollmentCode).not.toBe(config.enrollmentCode)
+    expect((await enroll(reconfig.enrollmentCode)).computerToken).toBe(first.computerToken)
+    await expect(
+      target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
+        `${computerId + 1}.${'A'.repeat(43)}`,
+        computerId,
+      ]),
+    ).rejects.toMatchObject({ code: '23514', constraint: 'computers_computerToken_identity' })
+  })
+
+  it('reports ComputerDeleted before validating a deleted Computer enrollment code', async () => {
+    const computerId = (await rpc('computer/create', { name: 'Deleted enrollment' })).body
+      .computerId as number
+    const installed = await rpc('computer/installConfig', { id: computerId })
+    const encoded = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
+    const config = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
+      enrollmentCode: string
+    }
+    expect((await rpc('computer/delete', { id: computerId })).response.status).toBe(200)
+    const response = await fetch(`${base}/api/daemon/computer/enroll`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${config.enrollmentCode}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ computerId }),
+    })
+    expect(await response.json()).toMatchObject({
+      code: 'ComputerDeleted',
+      data: { computerId },
     })
   })
 
@@ -2113,7 +2186,7 @@ describe('error mapping and boundary guards', () => {
       await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
         historicalSession.id,
       ]),
-    ).toEqual({ desiredState: 'active', desiredReason: null })
+    ).toEqual({ desiredState: 'ended', desiredReason: 'computer_deleted' })
 
     expect((await rpc('task/reopen', { id: historicalTask.id })).body).toMatchObject({
       status: 'open',
@@ -2126,7 +2199,7 @@ describe('error mapping and boundary guards', () => {
       await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
         historicalSession.id,
       ]),
-    ).toEqual({ desiredState: 'ended', desiredReason: 'task_lifecycle' })
+    ).toEqual({ desiredState: 'ended', desiredReason: 'computer_deleted' })
   })
 
   it('filters an active Agent whose Computer was deleted before reopening a Task', async () => {
@@ -2443,7 +2516,7 @@ describe('CRUD completeness and Task copy protection', () => {
       if (!address || typeof address === 'string') throw new Error('missing daemon address')
       const endpoint = `http://127.0.0.1:${address.port}`
       const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-      const token = computerToken(0x31)
+      const token = computerToken(computer, 0x31)
       await target.client.query(
         'UPDATE "computers" SET "daemonEndpoint"=$1,"computerToken"=$2 WHERE "id"=$3',
         [endpoint, token, computer],
@@ -2542,7 +2615,7 @@ describe('CRUD completeness and Task copy protection', () => {
       const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
       await target.client.query(
         'UPDATE "computers" SET "daemonEndpoint"=$1,"computerToken"=$2 WHERE "id"=$3',
-        [`http://127.0.0.1:${address.port}`, computerToken(0x32), computer],
+        [`http://127.0.0.1:${address.port}`, computerToken(computer, 0x32), computer],
       )
       await rpc('agent/create', {
         name: 'Fixture agent a',

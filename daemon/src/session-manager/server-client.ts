@@ -1,5 +1,5 @@
 import { basename } from 'node:path'
-import { ErrorCode, type ErrorCodeValue, RpcError } from '../errors'
+import { RpcError } from '../errors'
 import { attachmentDownloadPath, attachmentRelativePath } from '../utils/attachment-ref.js'
 import {
   type CredentialMaterialization,
@@ -25,23 +25,23 @@ export type {
   SessionBinding,
 } from './server-client-contract'
 
-const SERVER_ERROR_CODES = new Set<string>(Object.values(ErrorCode))
-
-export class ServerRequestError extends Error {
+export class ServerRequestError extends RpcError {
   constructor(
-    public readonly code: string,
+    code: string,
     public readonly status: number,
+    message = `Server request rejected: ${code}`,
+    data?: unknown,
   ) {
-    super(`Server request rejected: ${code}`)
+    super(code, message, data)
     this.name = 'ServerRequestError'
   }
 }
 
-function throwServerRejection(error: { code: string }, status: number): never {
-  if (SERVER_ERROR_CODES.has(error.code)) {
-    throw new RpcError(error.code as ErrorCodeValue, `Server request rejected: ${error.code}`)
-  }
-  throw new ServerRequestError(error.code, status)
+function throwServerRejection(
+  error: { code: string; message: string; data?: unknown },
+  status: number,
+): never {
+  throw new ServerRequestError(error.code, status, error.message, error.data)
 }
 
 export interface SessionServerClientOptions {
@@ -306,13 +306,11 @@ export class SessionServerClient {
     } catch {
       raw = undefined
     }
-    if (!response.ok) {
-      const parsed = JSON_CONTENT_TYPE.test(contentType)
-        ? errorSchema.safeParse(raw)
-        : { success: false as const }
-      if (!parsed.success) throw new Error('Malformed Server error')
-      throwServerRejection(parsed.data, response.status)
-    }
+    const parsedError = JSON_CONTENT_TYPE.test(contentType)
+      ? errorSchema.safeParse(raw)
+      : { success: false as const }
+    if (parsedError.success) throwServerRejection(parsedError.data, response.status)
+    if (!response.ok) throw new Error('Malformed Server error')
     if (!JSON_CONTENT_TYPE.test(contentType) || raw === undefined)
       throw new Error('Malformed Server success response')
     return raw

@@ -20,7 +20,7 @@ let deps: ServerDependencies
 let target: OpenTestDatabase
 let merged: boolean
 const daemonCalls: string[] = []
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'privileged-executor-'))

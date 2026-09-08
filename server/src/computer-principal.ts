@@ -24,20 +24,28 @@ export async function assertSessionComputer(
   sessionId: number,
 ): Promise<void> {
   const principal = requireComputerPrincipal(ctx)
+  return assertSessionBelongsToComputer(ctx, sessionId, principal.computerId)
+}
+
+export async function assertSessionBelongsToComputer(
+  ctx: Parameters<RpcHandler>[0],
+  sessionId: number,
+  computerId: number,
+): Promise<void> {
   const [session] = await ctx.deps.db.orm
     .select({ computerId: sessions.computerId })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1)
   if (!session) throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
-  if (session.computerId !== principal.computerId)
+  if (session.computerId !== computerId)
     throw new RpcError(
       'ComputerIdentityMismatch',
       'Session does not belong to the authenticated Computer',
       {
         sessionId,
         sessionComputerId: session.computerId,
-        authenticatedComputerId: principal.computerId,
+        authenticatedComputerId: computerId,
       },
       403,
     )

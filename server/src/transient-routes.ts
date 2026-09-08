@@ -11,7 +11,7 @@ import {
   sql,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
-import { daemonPublicRpcError } from './daemon-error-mapping.js'
+import { daemonRpcError } from './daemon-error-mapping.js'
 import { agents, computers, sessions, tasks } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -106,8 +106,8 @@ async function call<T>(
 }
 function rethrowDaemonError(error: unknown): never {
   if (!(error instanceof DaemonClientError)) throw error
-  const publicError = daemonPublicRpcError(error)
-  if (publicError) throw publicError
+  const rpcError = daemonRpcError(error)
+  if (rpcError) throw rpcError
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', error.message, error.data)
   if (error.code === 'InvalidDaemonResponse')

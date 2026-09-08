@@ -4,7 +4,7 @@ import { Router } from '../src/router'
 import { RpcError } from '../src/rpc'
 import { SessionRegistry } from '../src/session/registry'
 
-const authorization = 'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const authorization = 'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -150,12 +150,10 @@ describe('Daemon HTTP request logging', () => {
     expect(JSON.parse(responseText)).toEqual({
       code: 'InternalError',
       message: 'Internal error',
-      data: { incidentId: 'public-error-data' },
     })
     expect(responseText).not.toContain('internal-path-canary')
     const emitted = error.mock.calls.flat().join('\n')
     expect(emitted).toContain('internal-path-canary')
-    expect(emitted).toContain('public-error-data')
   })
 
   it.each(['get', 'create', 'update'])(

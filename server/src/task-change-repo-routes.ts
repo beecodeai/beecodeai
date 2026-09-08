@@ -8,7 +8,7 @@ import {
   recordTaskChange,
 } from './committed-changes.js'
 import { DaemonClientError } from './daemon-client.js'
-import { daemonPublicRpcError } from './daemon-error-mapping.js'
+import { daemonRpcError } from './daemon-error-mapping.js'
 import { agents, computers, repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -54,8 +54,8 @@ async function requiresReset(
 
 function daemonError(error: unknown, computerId: number): never {
   if (!(error instanceof DaemonClientError)) throw error
-  const publicError = daemonPublicRpcError(error)
-  if (publicError) throw publicError
+  const rpcError = daemonRpcError(error)
+  if (rpcError) throw rpcError
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', error.message, { computerId })
   if (error.code === 'DaemonTimeout')

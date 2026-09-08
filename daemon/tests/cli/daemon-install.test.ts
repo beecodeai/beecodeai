@@ -13,7 +13,7 @@ const input = {
 const finalConfig = {
   computerId: 248727,
   serverUrl: 'https://server.example.com',
-  computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+  computerToken: '248727.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 }
 
 function enrollmentSuccess() {
@@ -53,6 +53,40 @@ describe('daemon install orchestration', () => {
     expect(writeConfig).toHaveBeenCalledWith(finalConfig)
     expect(installService).toHaveBeenCalledOnce()
     expect(calls).toEqual(['config', 'service'])
+  })
+
+  it('re-enrolls and overwrites the final config on every repeated install', async () => {
+    const fetch = enrollmentSuccess()
+    const writeConfig = vi.fn()
+    const installService = vi.fn()
+
+    await installDaemon(input, { fetch, writeConfig, installService })
+    await installDaemon(input, { fetch, writeConfig, installService })
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(writeConfig).toHaveBeenCalledTimes(2)
+    expect(writeConfig).toHaveBeenNthCalledWith(1, finalConfig)
+    expect(writeConfig).toHaveBeenNthCalledWith(2, finalConfig)
+    expect(installService).toHaveBeenCalledTimes(2)
+  })
+
+  it('recognizes a business error envelope regardless of HTTP status', async () => {
+    await expect(
+      installDaemon(input, {
+        writeConfig: vi.fn(),
+        installService: vi.fn(),
+        fetch: vi.fn(async () =>
+          Response.json(
+            {
+              code: 'EnrollmentCodeExpired',
+              message: 'Enrollment code has expired',
+              futureDetail: true,
+            },
+            { status: 200 },
+          ),
+        ),
+      }),
+    ).rejects.toThrow('EnrollmentCodeExpired: Enrollment code has expired')
   })
 
   it('does not modify configuration or service state for invalid input', async () => {

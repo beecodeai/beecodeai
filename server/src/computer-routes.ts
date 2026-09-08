@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
@@ -10,12 +10,14 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
+import { recordSessionChange } from './committed-changes.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
 import { assertComputerIdentity } from './computer-principal.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonRegistrationSchema, registerDaemon } from './computer-registration.js'
+import { DaemonClientError } from './daemon-client.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
-import { agents, computers, users } from './db/schema.js'
+import { agents, computers, sessions, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -136,68 +138,43 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
   }
 }
 
-function postgresConstraint(error: unknown): string | undefined {
-  let current = error
-  const seen = new Set<unknown>()
-  while (typeof current === 'object' && current !== null && !seen.has(current)) {
-    seen.add(current)
-    if (
-      'code' in current &&
-      current.code === '23505' &&
-      'constraint' in current &&
-      typeof current.constraint === 'string'
-    )
-      return current.constraint
-    current = 'cause' in current ? current.cause : undefined
-  }
-  return undefined
-}
-
 const computerEnroll: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }), raw)
   const enrollmentCode = ctx.rawEnrollmentCode
   if (!enrollmentCode)
     throw new RpcError('CredentialMissing', 'Enrollment credential is required', undefined, 401)
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const computerToken = randomBytes(32).toString('base64url')
-    try {
-      return await db(ctx).transaction(async (tx) => {
-        const [computer] = await tx
-          .select()
-          .from(computers)
-          .where(eq(computers.id, p.computerId))
-          .for('update')
-          .limit(1)
-        if (!computer || computer.deletedAt !== null)
-          throw new RpcError('ComputerNotFound', 'Computer not found', {
-            computerId: p.computerId,
-          })
-        if (computer.enrollmentCode !== enrollmentCode)
-          throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid', undefined, 401)
-        if (computer.enrollmentExpiresAt === null || computer.enrollmentExpiresAt <= now())
-          throw new RpcError('EnrollmentCodeExpired', 'Enrollment code has expired')
-        const updatedAt = now()
-        await tx
-          .update(computers)
-          .set({
-            computerToken,
-            enrollmentCode: null,
-            enrollmentExpiresAt: null,
-            updatedAt,
-          })
-          .where(eq(computers.id, p.computerId))
-        return {
-          computerId: p.computerId,
-          serverUrl: ctx.deps.internalUrl,
-          computerToken,
-        }
+  return db(ctx).transaction(async (tx) => {
+    const [computer] = await tx
+      .select()
+      .from(computers)
+      .where(eq(computers.id, p.computerId))
+      .for('update')
+      .limit(1)
+    if (!computer)
+      throw new RpcError('ComputerNotFound', 'Computer not found', {
+        computerId: p.computerId,
       })
-    } catch (error) {
-      if (postgresConstraint(error) === 'idx_computers_computerToken') continue
-      throw error
+    if (computer.deletedAt !== null)
+      throw new RpcError('ComputerDeleted', 'Computer has been deleted', {
+        computerId: p.computerId,
+      })
+    if (computer.enrollmentCode !== enrollmentCode)
+      throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid', undefined, 401)
+    if (computer.enrollmentExpiresAt === null || computer.enrollmentExpiresAt <= now())
+      throw new RpcError('EnrollmentCodeExpired', 'Enrollment code has expired')
+    const computerToken =
+      computer.computerToken ?? `${p.computerId}.${randomBytes(32).toString('base64url')}`
+    if (computer.computerToken === null)
+      await tx
+        .update(computers)
+        .set({ computerToken, updatedAt: now() })
+        .where(eq(computers.id, p.computerId))
+    return {
+      computerId: p.computerId,
+      serverUrl: ctx.deps.internalUrl,
+      computerToken,
     }
-  }
-  throw new Error('Computer token generation exhausted unique retries')
+  })
 }
 
 const computerRegister: RpcHandler = async (ctx, raw) => {
@@ -232,6 +209,17 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       changes,
       'computer_deleted',
     )
+    const endedSessions = await tx
+      .update(sessions)
+      .set({
+        desiredState: 'ended',
+        desiredReason: 'computer_deleted',
+        desiredEndedAt: at,
+        updatedAt: at,
+      })
+      .where(and(eq(sessions.computerId, p.id), eq(sessions.desiredState, 'active')))
+      .returning()
+    for (const session of endedSessions) recordSessionChange(changes, 'updated', session)
     await tx
       .update(computers)
       .set({
@@ -244,19 +232,35 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       })
       .where(eq(computers.id, p.id))
     return {
-      sessionIds: deletedAgents.sessionIds,
+      sessionIds: [
+        ...new Set([...deletedAgents.sessionIds, ...endedSessions.map((session) => session.id)]),
+      ],
       taskIds: deletedAgents.taskIds,
       endpoint: computer.daemonEndpoint,
       computerToken: computer.computerToken,
     }
   })
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
-  for (const sessionId of result.sessionIds)
-    ctx.deps.coordinator.enqueueSession(
-      sessionId,
-      result.endpoint ?? undefined,
-      result.computerToken ?? undefined,
-    )
+  if (result.endpoint && result.computerToken && result.sessionIds.length > 0)
+    void Promise.allSettled(
+      result.sessionIds.map((sessionId) =>
+        ctx.deps.daemonClient.stop(
+          result.endpoint!,
+          result.computerToken!,
+          { sessionId, reason: 'computer_deleted' },
+          randomUUID(),
+        ),
+      ),
+    ).then((stops) => {
+      for (const [index, stop] of stops.entries()) {
+        if (stop.status === 'fulfilled') continue
+        const category =
+          stop.reason instanceof DaemonClientError ? stop.reason.code : 'InternalError'
+        console.warn(
+          `[computer-delete] computerId=${p.id} sessionId=${result.sessionIds[index]} remote stop unconfirmed category=${category}`,
+        )
+      }
+    })
   return { deleted: true }
 }
 

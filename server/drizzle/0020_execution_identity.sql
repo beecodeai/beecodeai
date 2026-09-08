@@ -10,5 +10,5 @@ WHERE "ownerUserId" IS NULL
   AND EXISTS (SELECT 1 FROM "users");--> statement-breakpoint
 ALTER TABLE "computers" ADD CONSTRAINT "computers_enrollment_pair" CHECK (("enrollmentCode" IS NULL) = ("enrollmentExpiresAt" IS NULL));--> statement-breakpoint
 ALTER TABLE "computers" ADD CONSTRAINT "computers_enrollmentCode" CHECK ("enrollmentCode" IS NULL OR "enrollmentCode" ~ '^[A-Za-z0-9_-]{12}$');--> statement-breakpoint
-ALTER TABLE "computers" ADD CONSTRAINT "computers_computerToken" CHECK ("computerToken" IS NULL OR "computerToken" ~ '^[A-Za-z0-9_-]{43}$');--> statement-breakpoint
-CREATE UNIQUE INDEX "idx_computers_computerToken" ON "computers" USING btree ("computerToken") WHERE "computerToken" IS NOT NULL;
+ALTER TABLE "computers" ADD CONSTRAINT "computers_computerToken" CHECK ("computerToken" IS NULL OR "computerToken" ~ '^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$');--> statement-breakpoint
+ALTER TABLE "computers" ADD CONSTRAINT "computers_computerToken_identity" CHECK ("computerToken" IS NULL OR split_part("computerToken", '.', 1)::integer = "id");

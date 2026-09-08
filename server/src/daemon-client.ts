@@ -27,9 +27,11 @@ const ensureResponse = z.discriminatedUnion('status', [
 const stopResponse = z.object({ status: z.enum(['stopped', 'already_stopped']) }).strict(),
   acceptedResponse = z.object({ status: z.literal('accepted') }).strict(),
   objectResponse = z.record(z.string(), z.unknown()),
-  errorResponse = z
-    .object({ code: z.string(), message: z.string(), data: z.unknown().optional() })
-    .strict()
+  errorResponse = z.object({
+    code: z.string().min(1),
+    message: z.string(),
+    data: z.unknown().optional(),
+  })
 export class DaemonClient {
   private readonly timeoutMs: number
   private readonly fetcher: typeof fetch
@@ -291,15 +293,14 @@ export class DaemonClient {
     } catch {
       throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
     }
-    if (!response.ok) {
-      const p = errorResponse.safeParse(json)
-      if (!p.success)
-        throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
-      throw new DaemonClientError('DaemonRpcError', p.data.message, {
+    const daemonError = errorResponse.safeParse(json)
+    if (daemonError.success)
+      throw new DaemonClientError('DaemonRpcError', daemonError.data.message, {
         status: response.status,
-        ...p.data,
+        ...daemonError.data,
       })
-    }
+    if (!response.ok)
+      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
     const p = schema.safeParse(json)
     if (!p.success)
       throw new DaemonClientError(

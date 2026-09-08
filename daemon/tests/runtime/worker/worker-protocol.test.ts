@@ -16,7 +16,7 @@ const baseConfig = {
   wrappersDir: '/task/session/wrappers',
   workdir: '/work',
   messageStorePath: '/work/messages.sqlite',
-  computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+  computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 }
 
 describe('WorkerStartConfigSchema runtimeType', () => {

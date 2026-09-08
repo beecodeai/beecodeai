@@ -18,7 +18,8 @@ let server: Server
 let base: string
 let humanToken: string
 let computerId: number
-const computerToken = Buffer.alloc(32, 0x81).toString('base64url')
+let computerToken: string
+const computerSecret = Buffer.alloc(32, 0x81).toString('base64url')
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'memory-pools-'))
@@ -37,6 +38,7 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${address.port}`
   computerId = (await rpc('computer/create', { name: 'Memory pool computer' })).body
     .computerId as number
+  computerToken = `${computerId}.${computerSecret}`
   await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
     computerToken,
     computerId,

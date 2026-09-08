@@ -49,7 +49,7 @@ describe('daemon install command', () => {
         return Response.json({
           computerId: 248727,
           serverUrl: 'https://server.example.test',
-          computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+          computerToken: '248727.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
         })
       },
     })
@@ -69,7 +69,7 @@ describe('daemon install command', () => {
     expect(JSON.parse(await readFile(join(dataRoot, 'daemon-config.json'), 'utf8'))).toEqual({
       computerId: 248727,
       serverUrl: 'https://server.example.test',
-      computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      computerToken: '248727.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
   })
 })

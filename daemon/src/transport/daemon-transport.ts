@@ -75,7 +75,7 @@ export class DaemonTransport {
       }
     } catch (error) {
       console.error(`[daemon-transport] rid=${requestId} internal error:`, error)
-      const failure = jsonError(500, 'InternalError', '内部错误', requestId)
+      const failure = jsonError(500, 'InternalError', 'Internal error', requestId)
       logHttpIn(requestId, method, path, bodyBytes, undefined)
       logHttpOut(
         requestId,

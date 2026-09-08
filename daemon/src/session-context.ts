@@ -82,10 +82,13 @@ export function parseSessionContext(encoded: string): SessionContext {
     agentId: requirePositiveId('agentId', record.agentId),
     taskId: requirePositiveTaskId(record.taskId),
     computerToken:
-      typeof record.computerToken === 'string' && /^[A-Za-z0-9_-]{43}$/.test(record.computerToken)
+      typeof record.computerToken === 'string' &&
+      /^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/.test(record.computerToken)
         ? record.computerToken
         : (() => {
-            throw new Error('BEECODEAI_SESSION_CONTEXT.computerToken 必须是 43 字符 base64url')
+            throw new Error(
+              'BEECODEAI_SESSION_CONTEXT.computerToken 必须是 computerId.43字符base64url',
+            )
           })(),
   }
 }

@@ -5,7 +5,7 @@ import { buildApp } from '../src/app-builder'
 import { createRouter } from '../src/router-setup'
 import { SessionRegistry } from '../src/session/registry'
 
-const authorization = 'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const authorization = 'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 function createApp(operations: Parameters<typeof createRouter>[0]['workfileOperations']) {
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })

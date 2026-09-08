@@ -15,7 +15,7 @@ import { DaemonTransport } from '../../src/transport/daemon-transport'
 
 const dirs: string[] = []
 const transports: DaemonTransport[] = []
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   await Promise.all(transports.splice(0).map((transport) => transport.stop()))
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))

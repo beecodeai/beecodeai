@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { parse, type Register, stamp } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
-import { daemonPublicRpcError } from './daemon-error-mapping.js'
+import { daemonRpcError } from './daemon-error-mapping.js'
 import { computers, pullRequests, repos, sessions, taskEvents, tasks } from './db/schema.js'
 import {
   mergeResult,
@@ -92,8 +92,8 @@ async function daemonCall<T>(
     )
   } catch (error) {
     if (error instanceof DaemonClientError) {
-      const publicError = daemonPublicRpcError(error)
-      if (publicError) throw publicError
+      const rpcError = daemonRpcError(error)
+      if (rpcError) throw rpcError
       if (error.code === 'ComputerOffline') throw new RpcError('ComputerOffline', error.message)
       if (error.code === 'InvalidDaemonResponse')
         throw new RpcError('InvalidDaemonResponse', error.message)

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { writeComputerConfigAtomic } from '../src/computer/config'
 import { ComputerControlPlane } from '../src/computer/control-plane'
 
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 const waitFor = async (fn: () => boolean) => {
   for (let i = 0; i < 100; i++) {
@@ -86,7 +86,7 @@ describe('ComputerControlPlane', () => {
     await writeComputerConfigAtomic(path, {
       computerId: 872965,
       serverUrl: 'https://second.example.com',
-      computerToken: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+      computerToken: '872965.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
     })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(firstClient).toHaveBeenCalledOnce()
@@ -113,7 +113,7 @@ describe('ComputerControlPlane', () => {
     expect(secondClient.mock.calls[0]?.[0]).toEqual({
       computerId: 872965,
       serverUrl: 'https://second.example.com',
-      computerToken: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+      computerToken: '872965.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
     })
     await restarted.stop()
   })

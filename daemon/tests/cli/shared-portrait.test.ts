@@ -21,7 +21,7 @@ describe('CliRuntime session routing', () => {
     expect(runtime.requireTaskId()).toBe(1019)
     await runtime.serverApiCall('comment/create', { taskId: 1019 })
     expect(requests[0].headers.get('authorization')).toBe(
-      'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     )
     expect(requests[0].headers.get('x-beecodeai-caller-session-id')).toBe('305925')
     expect(requests[0].headers.get('x-beecodeai-session-context')).toBeNull()

@@ -13,7 +13,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 const servers: Server[] = []
 const databases: OpenTestDatabase[] = []
 const coordinators: SessionCoordinator[] = []
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 afterEach(async () => {
   for (const coordinator of coordinators.splice(0).reverse()) await coordinator.stop()
   await Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))))
@@ -96,6 +96,38 @@ describe('typed daemon client', () => {
       body: { sessionId: 1, taskId: 1, agentId: 1 },
     })
     expect(result.status).toBe('accepted')
+  })
+
+  it('recognizes a structured business error before consulting HTTP status', async () => {
+    const client = new DaemonClient({
+      fetch: (async () =>
+        Response.json(
+          {
+            code: 'FutureDaemonBusinessError',
+            message: 'future safe detail',
+            data: { retry: false },
+          },
+          { status: 200 },
+        )) as typeof fetch,
+    })
+    await expect(
+      client.transient(
+        'http://daemon.test',
+        computerToken,
+        'runtime/runtimeInfo',
+        {},
+        z.object({ items: z.array(z.unknown()) }).strict(),
+        'rid',
+      ),
+    ).rejects.toMatchObject({
+      code: 'DaemonRpcError',
+      message: 'future safe detail',
+      data: {
+        status: 200,
+        code: 'FutureDaemonBusinessError',
+        data: { retry: false },
+      },
+    })
   })
 
   it('accepts turn_error as a live Runtime status from ensure and status', async () => {

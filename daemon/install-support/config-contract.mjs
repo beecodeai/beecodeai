@@ -41,16 +41,26 @@ function parseBaseConfig(value, fieldNames, credentialName, credentialLength) {
     fail('serverUrl must be an HTTP(S) origin URL')
   }
   const credential = value[credentialName]
-  if (
-    typeof credential !== 'string' ||
-    !new RegExp(`^[A-Za-z0-9_-]{${credentialLength}}$`).test(credential)
-  )
-    fail(`${credentialName} must be exactly ${credentialLength} Base64URL characters`)
+  const validCredential =
+    typeof credential === 'string' &&
+    (credentialName === 'computerToken'
+      ? /^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/.test(credential)
+      : new RegExp(`^[A-Za-z0-9_-]{${credentialLength}}$`).test(credential))
+  if (!validCredential)
+    fail(
+      credentialName === 'computerToken'
+        ? 'computerToken must be computerId followed by 43 Base64URL characters'
+        : `${credentialName} must be exactly ${credentialLength} Base64URL characters`,
+    )
   return { computerId, serverUrl: url.origin, [credentialName]: credential }
 }
 
 export function parseComputerConfig(value) {
-  return parseBaseConfig(value, FINAL_FIELD_NAMES, 'computerToken', 43)
+  const parsed = parseBaseConfig(value, FINAL_FIELD_NAMES, 'computerToken', 43)
+  const match = /^([1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/.exec(value.computerToken)
+  if (!match || Number(match[1]) !== parsed.computerId)
+    fail('computerToken must encode the same computerId')
+  return parsed
 }
 
 export function parseInstallConfig(value) {

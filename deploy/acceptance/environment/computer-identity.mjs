@@ -112,9 +112,21 @@ export async function enrollComputerForAcceptance({ installConfig, fetchImpl = f
   } catch {
     throw new Error(`daemon/computer/enroll returned invalid JSON (${response.status})`)
   }
+  if (
+    body !== null &&
+    typeof body === 'object' &&
+    !Array.isArray(body) &&
+    typeof body.code === 'string' &&
+    body.code.length > 0 &&
+    typeof body.message === 'string'
+  ) {
+    const error = new Error(`${body.code}: ${body.message}`)
+    error.code = body.code
+    if (body.data !== undefined) error.data = body.data
+    throw error
+  }
   if (!response.ok) {
-    const code = typeof body?.code === 'string' ? ` ${body.code}` : ''
-    throw new Error(`daemon/computer/enroll failed with ${response.status}${code}`)
+    throw new Error(`daemon/computer/enroll failed with HTTP ${response.status}`)
   }
   if (
     !body ||
@@ -124,7 +136,7 @@ export async function enrollComputerForAcceptance({ installConfig, fetchImpl = f
     body.computerId !== install.computerId ||
     body.serverUrl !== install.serverUrl ||
     typeof body.computerToken !== 'string' ||
-    !/^[A-Za-z0-9_-]{43}$/.test(body.computerToken)
+    !/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/.test(body.computerToken)
   ) {
     throw new Error('daemon/computer/enroll returned an invalid final Computer config')
   }

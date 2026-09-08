@@ -18,7 +18,7 @@ async function server(handler: Parameters<typeof createServer>[0]) {
 const config = {
   computerId: 356799,
   serverUrl: '',
-  computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+  computerToken: '356799.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 } as const
 const instanceId = 'instance-current'
 
@@ -100,7 +100,7 @@ describe('registerComputer', () => {
     expect(seen).toEqual({
       url: '/api/daemon/computer/register',
       method: 'POST',
-      authorization: 'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      authorization: 'Computer 356799.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       body: {
         computerId: 356799,
         instanceId,
@@ -135,7 +135,7 @@ describe('registerComputer', () => {
         instanceId,
         AbortSignal.timeout(1000),
       ),
-    ).resolves.toMatchObject({ kind: 'blocked', status: 404 })
+    ).resolves.toMatchObject({ kind: 'transient', status: 404 })
     const redirect = await server((_req, res) => {
       res.statusCode = 302
       res.setHeader('location', 'https://example.com')

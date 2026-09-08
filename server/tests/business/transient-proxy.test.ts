@@ -21,7 +21,7 @@ let daemonBase: string
 let humanToken: string
 const calls: Array<{ path: string; body: unknown; requestId?: string }> = []
 const INSTANCE_ID = '11111111-1111-4111-8111-111111111111'
-const COMPUTER_TOKEN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const COMPUTER_TOKEN = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 let daemonHandler: (
   path: string,
   body: unknown,
@@ -582,7 +582,7 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
   expect(calls).toHaveLength(2)
 })
 
-it('preserves the stable Runtime interrupt failure while unknown Daemon codes remain fail-closed', async () => {
+it('preserves any structured Daemon business error without a Server code mirror', async () => {
   daemonHandler = () => ({
     status: 500,
     body: {
@@ -598,14 +598,19 @@ it('preserves the stable Runtime interrupt failure while unknown Daemon codes re
   })
 
   daemonHandler = () => ({
-    status: 500,
-    body: { code: 'GooseInternalCanary', message: 'raw internal cause' },
+    status: 200,
+    body: {
+      code: 'FutureRuntimeBusinessError',
+      message: 'future safe detail',
+      data: { runtime: 'future' },
+    },
   })
   const unknown = await rpc('session/interrupt', { sessionId: 1 })
-  expect(unknown.response.status).toBe(502)
+  expect(unknown.response.status).toBe(200)
   expect(unknown.body).toEqual({
-    code: 'InvalidDaemonResponse',
-    message: 'Daemon returned an unknown error code',
+    code: 'FutureRuntimeBusinessError',
+    message: 'future safe detail',
+    data: { runtime: 'future' },
   })
 })
 

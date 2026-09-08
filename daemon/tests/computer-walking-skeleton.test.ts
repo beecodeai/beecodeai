@@ -7,7 +7,7 @@ import { writeComputerConfigAtomic } from '../src/computer/config'
 import { Daemon } from '../src/daemon'
 import { closeDatabase } from '../src/db/database'
 
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 const servers: ReturnType<typeof createServer>[] = []
 afterEach(async () => {

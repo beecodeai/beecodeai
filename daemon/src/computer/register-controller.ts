@@ -84,6 +84,14 @@ export class RegisterController {
       next_retry_at: null,
     })
   }
+  async markDeleted(): Promise<void> {
+    if (this.terminal || this.stopped) return
+    await this.deleteRuntimes({
+      kind: 'deleted',
+      code: 'ComputerDeleted',
+      message: 'Computer is deleted',
+    })
+  }
   async stop(): Promise<void> {
     this.stopped = true
     this.abort?.abort()

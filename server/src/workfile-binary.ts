@@ -1,15 +1,15 @@
 import { eq } from 'drizzle-orm'
 import type { BinaryResult } from './binary-result.js'
 import { DaemonClientError } from './daemon-client.js'
-import { daemonPublicRpcError } from './daemon-error-mapping.js'
+import { daemonRpcError } from './daemon-error-mapping.js'
 import { computers, workfiles } from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { parseWorkfileRef } from './workfile-ref.js'
 
 function mapDaemonReadError(error: unknown): never {
   if (!(error instanceof DaemonClientError)) throw error
-  const publicError = daemonPublicRpcError(error)
-  if (publicError) throw publicError
+  const rpcError = daemonRpcError(error)
+  if (rpcError) throw rpcError
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', 'Workfile Computer is offline')
   if (error.code === 'DaemonTimeout')

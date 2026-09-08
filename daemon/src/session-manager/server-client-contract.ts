@@ -279,9 +279,11 @@ export const catchUpPageSchema = z.object({
   hasMore: z.boolean(),
 })
 
-export const errorSchema = z
-  .object({ code: z.string(), message: z.string(), data: z.unknown().optional() })
-  .strict()
+export const errorSchema = z.object({
+  code: z.string().min(1),
+  message: z.string(),
+  data: z.unknown().optional(),
+})
 export const JSON_CONTENT_TYPE = /^application\/json(?:\s*;|$)/i
 
 export type ExecutionContext = z.infer<typeof executionContextSchema>

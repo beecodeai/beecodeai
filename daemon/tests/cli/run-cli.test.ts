@@ -8,7 +8,7 @@ const context = encodeSessionContext({
   sessionId: 11,
   agentId: 22,
   taskId: 33,
-  computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+  computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 })
 
 describe('runCli', () => {
@@ -88,7 +88,7 @@ describe('runCli', () => {
     expect(requests).toHaveLength(1)
     expect(requests[0].url).toBe('https://server.example.test/api/pullRequest/view')
     expect(requests[0].headers.get('authorization')).toBe(
-      'Computer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     )
     expect(requests[0].headers.get('x-beecodeai-caller-session-id')).toBe('11')
     expect(requests[0].headers.get('x-beecodeai-session-context')).toBeNull()

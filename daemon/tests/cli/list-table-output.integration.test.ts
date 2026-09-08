@@ -121,7 +121,7 @@ async function runListCli(
     sessionId: 810447,
     agentId: 720410,
     taskId: TASK_ID,
-    computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
   })
   return runCli({
     argv: [...(json ? ['--json'] : []), ...args],

@@ -28,7 +28,7 @@ function config(workdir: string): WorkerStartConfig {
     wrappersDir: '/task/session/wrappers',
     workdir,
     messageStorePath: join(workdir, 'messages.sqlite'),
-    computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
   }
 }
 

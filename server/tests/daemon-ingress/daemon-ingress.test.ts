@@ -17,7 +17,7 @@ let target: OpenTestDatabase
 let server: Server
 let base: string
 let deps: ServerDependencies
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'ingress-'))
   target = await openTestDatabase('daemon_ingress')

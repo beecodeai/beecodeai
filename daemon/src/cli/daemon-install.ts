@@ -33,12 +33,14 @@ const enrollSuccess = z
   .object({
     computerId: z.number().int().positive().safe(),
     serverUrl: z.string().url(),
-    computerToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    computerToken: z.string().regex(/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/),
   })
   .strict()
-const enrollError = z
-  .object({ code: z.string(), message: z.string(), data: z.unknown().optional() })
-  .strict()
+const enrollError = z.object({
+  code: z.string(),
+  message: z.string(),
+  data: z.unknown().optional(),
+})
 
 export function assertServiceInstallInvocation(
   platform: NodeJS.Platform,
@@ -72,11 +74,9 @@ async function enrollComputer(
   } catch {
     throw new Error(`Enrollment returned invalid JSON (HTTP ${response.status})`)
   }
-  if (!response.ok) {
-    const error = enrollError.safeParse(raw)
-    if (!error.success) throw new Error(`Enrollment failed with HTTP ${response.status}`)
-    throw new Error(`${error.data.code}: ${error.data.message}`)
-  }
+  const error = enrollError.safeParse(raw)
+  if (error.success) throw new Error(`${error.data.code}: ${error.data.message}`)
+  if (!response.ok) throw new Error(`Enrollment failed with HTTP ${response.status}`)
   const parsed = enrollSuccess.safeParse(raw)
   if (!parsed.success) throw new Error('Enrollment returned an invalid success response')
   const finalConfig = parseComputerConfig(parsed.data) as ComputerConfig

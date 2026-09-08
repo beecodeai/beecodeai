@@ -14,7 +14,7 @@ import {
 const identity = {
   computerId: 248727,
   serverUrl: 'https://server.example.com',
-  computerToken: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+  computerToken: '248727.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
 }
 const installConfig = {
   computerId: identity.computerId,
@@ -90,7 +90,11 @@ describe('dependency-free install config contract', () => {
     await expect(
       assertInstallPreflight({
         path,
-        expected: { ...identity, computerId: 536641 },
+        expected: {
+          ...identity,
+          computerId: 536641,
+          computerToken: '536641.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+        },
         uid: process.getuid!(),
         gid: process.getgid!(),
       }),

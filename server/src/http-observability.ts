@@ -52,5 +52,5 @@ export function publicRpcError(error: unknown, requestId: string, path: string):
   }
   if (mapped.code !== 'InternalError') return mapped
   console.error(`[http] rid=${requestId} path=${path} internal error`, mapped)
-  return new RpcError('InternalError', 'Internal error', mapped.data)
+  return new RpcError('InternalError', 'Internal error')
 }

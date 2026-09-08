@@ -105,7 +105,7 @@ export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 /** RPC 错误（v4 版）：code 为字符串，message 可读，data 可选 */
 export class RpcError extends Error {
   constructor(
-    public readonly code: ErrorCodeValue,
+    public readonly code: ErrorCodeValue | (string & {}),
     message: string,
     public readonly data?: unknown,
   ) {
@@ -190,6 +190,6 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   MessageProjectionFailed: 500,
 }
 
-export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
-  return ERROR_CODE_TO_HTTP_STATUS[code]
+export function errorCodeToHttpStatus(code: string): number {
+  return ERROR_CODE_TO_HTTP_STATUS[code as ErrorCodeValue] ?? 500
 }

@@ -10,7 +10,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 
 const handlers = new Map<string, RpcHandler>()
 registerWorkfileRoutes((method, handler) => handlers.set(method, handler))
-const computerToken = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 let target: OpenTestDatabase
 let ctx: HandlerCtx

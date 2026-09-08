@@ -119,11 +119,12 @@ export const computers = pgTable(
     ),
     check(
       'computers_computerToken',
-      sql`${table.computerToken} IS NULL OR ${table.computerToken} ~ '^[A-Za-z0-9_-]{43}$'`,
+      sql`${table.computerToken} IS NULL OR ${table.computerToken} ~ '^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$'`,
     ),
-    uniqueIndex('idx_computers_computerToken')
-      .on(table.computerToken)
-      .where(sql`${table.computerToken} IS NOT NULL`),
+    check(
+      'computers_computerToken_identity',
+      sql`${table.computerToken} IS NULL OR split_part(${table.computerToken}, '.', 1)::integer = ${table.id}`,
+    ),
     uniqueIndex('idx_computers_active_name')
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),

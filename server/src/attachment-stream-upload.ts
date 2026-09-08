@@ -92,10 +92,11 @@ export async function handleAttachmentStreamUpload(
       void writeFinished?.catch(() => undefined)
       const rpcError =
         error instanceof RpcError ? error : new RpcError('InternalError', 'Internal error')
+      const internal = rpcError.code === 'InternalError'
       finish(errorCodeToHttpStatus(rpcError.code), {
         code: rpcError.code,
-        message: rpcError.message,
-        ...(rpcError.data === undefined ? {} : { data: rpcError.data }),
+        message: internal ? 'Internal error' : rpcError.message,
+        ...(!internal && rpcError.data !== undefined ? { data: rpcError.data } : {}),
       })
     }
 
