@@ -221,20 +221,35 @@ export class CliRuntime {
         status: 503,
       })
     }
-    if (!response.ok) {
-      const data = await response.json().catch(() => undefined)
-      const error = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined
+    const data = await response.json().catch(() => undefined)
+    const error = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined
+    if (
+      typeof error?.code === 'string' &&
+      error.code.length > 0 &&
+      typeof error.message === 'string'
+    ) {
       throw new EndpointApiError({
-        code: typeof error?.code === 'string' ? error.code : 'HttpError',
-        message:
-          typeof error?.message === 'string'
-            ? error.message
-            : `API call failed: ${response.status}`,
+        code: error.code,
+        message: error.message,
         status: response.status,
         data: error?.data,
       })
     }
-    return response.json()
+    if (!response.ok) {
+      throw new EndpointApiError({
+        code: 'HttpError',
+        message: `API call failed: ${response.status}`,
+        status: response.status,
+      })
+    }
+    if (data === undefined) {
+      throw new EndpointApiError({
+        code: 'InvalidEndpointResponse',
+        message: `Endpoint returned invalid JSON: ${method}`,
+        status: response.status,
+      })
+    }
+    return data
   }
 
   write(value: string): void {

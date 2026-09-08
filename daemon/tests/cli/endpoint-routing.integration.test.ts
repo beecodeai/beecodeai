@@ -128,6 +128,37 @@ describe('CLI endpoint routing', () => {
     expect(result.exitCode).toBe(0)
   })
 
+  it('recognizes a Server business error independently of HTTP status', async () => {
+    const server = await startEndpoint((_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(
+        JSON.stringify({
+          code: 'FutureServerBusinessError',
+          message: 'safe source detail',
+          data: { retry: false },
+        }),
+      )
+    })
+    const daemon = await startEndpoint((_request, response) => {
+      response.writeHead(418)
+      response.end('unexpected daemon request')
+    })
+
+    const result = await runEndpointCli(server, daemon, [
+      'pr',
+      'view',
+      '--url',
+      'https://github.com/acme/repo/pull/1',
+    ])
+    expect(result.exitCode).toBe(1)
+    expect(JSON.parse(result.stderr)).toMatchObject({
+      code: 'FutureServerBusinessError',
+      message: 'safe source detail',
+      status: 200,
+      data: { retry: false },
+    })
+  })
+
   it('sends one Daemon command through the installed entrypoint', async () => {
     const server = await startEndpoint((_request, response) => {
       response.writeHead(418)
