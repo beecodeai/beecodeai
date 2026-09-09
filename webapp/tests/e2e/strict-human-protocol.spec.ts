@@ -45,7 +45,7 @@ test('fake Server enforces Session Bearer, WS subprotocols, and Session-scoped f
   await request.post(`${serverUrl}/__test/task-session`)
 
   const anonymousHttp = await request.post(`${serverUrl}/api/computer/list`, { data: {} })
-  expect(anonymousHttp.status()).toBe(401)
+  expect(anonymousHttp.status()).toBe(400)
   await expect(openSocket(serverUrl)).rejects.toThrow()
 
   const sessionA = await login(request, serverUrl)
@@ -66,7 +66,7 @@ test('fake Server enforces Session Bearer, WS subprotocols, and Session-scoped f
   const pathA = ((await accessA.json()) as { accessPath: string }).accessPath
   const pathB = ((await accessB.json()) as { accessPath: string }).accessPath
   expect(pathA).not.toBe(pathB)
-  expect((await request.get(`${serverUrl}/api/workfile/2/901.md`)).status()).toBe(401)
+  expect((await request.get(`${serverUrl}/api/workfile/2/901.md`)).status()).toBe(400)
   expect((await request.get(new URL(pathA, serverUrl).toString())).status()).toBe(200)
   expect((await request.get(new URL(pathB, serverUrl).toString())).status()).toBe(200)
 
@@ -80,15 +80,15 @@ test('fake Server enforces Session Bearer, WS subprotocols, and Session-scoped f
   const canonicalWithBearer = await request.get(`${serverUrl}/api/workfile/2/901.md`, {
     headers: headersA,
   })
-  expect(canonicalWithBearer.status()).toBe(401)
+  expect(canonicalWithBearer.status()).toBe(400)
 
   const wrongToken = new URL(pathA, serverUrl)
   wrongToken.searchParams.set('accessToken', 'fake-file-access-missing')
-  expect((await request.get(wrongToken.toString())).status()).toBe(401)
+  expect((await request.get(wrongToken.toString())).status()).toBe(400)
 
   const mismatchedRef = new URL(pathA, serverUrl)
   mismatchedRef.pathname = '/api/workfile/2/902.png'
-  expect((await request.get(mismatchedRef.toString())).status()).toBe(401)
+  expect((await request.get(mismatchedRef.toString())).status()).toBe(400)
 
   const socketA = await openSocket(serverUrl, sessionA.token)
   const socketB = await openSocket(serverUrl, sessionB.token)
@@ -106,8 +106,8 @@ test('fake Server enforces Session Bearer, WS subprotocols, and Session-scoped f
   await socketAClosed
   expect(
     (await request.post(`${serverUrl}/api/auth/me`, { headers: headersA, data: {} })).status(),
-  ).toBe(401)
-  expect((await request.get(new URL(pathA, serverUrl).toString())).status()).toBe(401)
+  ).toBe(400)
+  expect((await request.get(new URL(pathA, serverUrl).toString())).status()).toBe(400)
 
   expect(
     (await request.post(`${serverUrl}/api/auth/me`, { headers: headersB, data: {} })).ok(),

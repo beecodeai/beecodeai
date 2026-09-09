@@ -131,7 +131,7 @@ describe('Daemon HTTP request logging', () => {
     expect(outbound).toContain('error-data-canary')
   })
 
-  it('keeps internal failure details in the stack log and out of the public 500 body', async () => {
+  it('keeps internal failure details in the stack log and out of the public error body', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const app = createApp('daemon/test/internal', async () => {
       throw new RpcError('InternalError', 'failed at /private/internal-path-canary', {
@@ -146,7 +146,7 @@ describe('Daemon HTTP request logging', () => {
     })
     const responseText = await response.text()
 
-    expect(response.status).toBe(500)
+    expect(response.status).toBe(400)
     expect(JSON.parse(responseText)).toEqual({
       code: 'InternalError',
       message: 'Internal error',

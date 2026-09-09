@@ -190,7 +190,7 @@ describe('production daemon Session gitStatus', () => {
     dirs.push(root)
     const { port } = await start(root, new Promise<never>(() => undefined), 10)
     await expect(post(port)).resolves.toMatchObject({
-      status: 504,
+      status: 400,
       body: { code: 'OutcomeUnknown' },
     })
   })
@@ -207,7 +207,7 @@ describe('production daemon Session gitStatus', () => {
     await exec('git', ['config', 'core.fsmonitor', hook], { cwd: repo })
     const { port } = await start(root, context(root), 7_000)
     await expect(post(port)).resolves.toMatchObject({
-      status: 504,
+      status: 400,
       body: { code: 'OutcomeUnknown' },
     })
   }, 10_000)

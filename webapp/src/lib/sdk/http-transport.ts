@@ -6,12 +6,12 @@
  * - Attachment binary: GET /api/attachment/<date>/<uuid>.<ext>
  * - 请求体 = 参数对象（无信封）
  * - 成功: 200 + JSON body（无信封）
- * - 错误: 非 2xx + {code, message, data?}
+ * - 错误: 400 + {code, message, data?}（读取时兼容历史状态）
  * - X-Request-Id 头支持
  */
 
 import { nanoid } from 'nanoid'
-import { isHumanSessionInvalidationCode, SdkError } from './errors.js'
+import { ErrorCode, isHumanSessionInvalidationCode, SdkError } from './errors.js'
 import type { Logger } from './logger.js'
 
 export interface HttpClientConfig {
@@ -96,16 +96,41 @@ export class HttpClient {
   async #errorFromResponse(response: Response): Promise<SdkError> {
     const errorBody = await response.text()
     try {
-      const parsed = JSON.parse(errorBody) as { code?: unknown; message?: unknown; data?: unknown }
-      return new SdkError(
-        typeof parsed.message === 'string' ? parsed.message : `HTTP ${response.status}`,
-        response.status,
-        typeof parsed.code === 'string' ? parsed.code : 'HttpError',
-        parsed.data,
+      const parsed = JSON.parse(errorBody)
+      return (
+        this.#errorFromValue(parsed, response.status) ??
+        new SdkError(errorBody || `HTTP ${response.status}`, response.status, 'HttpError')
       )
     } catch {
       return new SdkError(errorBody || `HTTP ${response.status}`, response.status, 'HttpError')
     }
+  }
+
+  #errorFromValue(value: unknown, status: number): SdkError | undefined {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+    const parsed = value as { code?: unknown; message?: unknown; data?: unknown }
+    if (typeof parsed.code !== 'string' || typeof parsed.message !== 'string') return undefined
+    return new SdkError(parsed.message, status, parsed.code, parsed.data)
+  }
+
+  async #jsonResponse<T>(response: Response, sessionCredential: string | null): Promise<T> {
+    const text = await response.text()
+    let value: unknown
+    try {
+      value = text === '' ? undefined : JSON.parse(text)
+    } catch {
+      if (!response.ok)
+        throw new SdkError(text || `HTTP ${response.status}`, response.status, 'HttpError')
+      throw new SdkError('Server returned invalid JSON', response.status, ErrorCode.ParseError)
+    }
+    const businessError = this.#errorFromValue(value, response.status)
+    if (businessError) {
+      this.#handleHumanSessionInvalid(businessError, sessionCredential)
+      throw businessError
+    }
+    if (!response.ok)
+      throw new SdkError(text || `HTTP ${response.status}`, response.status, 'HttpError')
+    return value as T
   }
 
   url(method: string, query?: URLSearchParams): string {
@@ -163,19 +188,12 @@ export class HttpClient {
 
       clearTimeout(timer)
 
-      if (!response.ok) {
-        const error = await this.#errorFromResponse(response)
-        this.#handleHumanSessionInvalid(error, authContext.sessionCredential)
-        throw error
-      }
-
       if (response.status === 204) return undefined as T
-
-      const data = await response.json()
+      const data = await this.#jsonResponse<T>(response, authContext.sessionCredential)
       this.#logger.debug(`HTTP POST ${method} response`, {
         status: response.status,
       })
-      return data as T
+      return data
     } catch (err) {
       clearTimeout(timer)
 
@@ -224,17 +242,11 @@ export class HttpClient {
 
       clearTimeout(timer)
 
-      if (!response.ok) {
-        const error = await this.#errorFromResponse(response)
-        this.#handleHumanSessionInvalid(error, authContext.sessionCredential)
-        throw error
-      }
-
-      const data = await response.json()
+      const data = await this.#jsonResponse<T>(response, authContext.sessionCredential)
       this.#logger.debug(`HTTP POST form ${url} response`, {
         status: response.status,
       })
-      return data as T
+      return data
     } catch (err) {
       clearTimeout(timer)
 
@@ -293,13 +305,14 @@ export class HttpClient {
         } catch {
           body = xhr.responseText
         }
+        const businessError = this.#errorFromValue(body, xhr.status)
+        if (businessError) {
+          this.#handleHumanSessionInvalid(businessError, authContext.sessionCredential)
+          reject(businessError)
+          return
+        }
         if (xhr.status < 200 || xhr.status >= 300) {
-          const error = body as { code?: string; message?: string }
-          const sdkError = new SdkError(
-            error.message ?? `HTTP ${xhr.status}`,
-            xhr.status,
-            error.code ?? 'HttpError',
-          )
+          const sdkError = new SdkError(`HTTP ${xhr.status}`, xhr.status, 'HttpError')
           this.#handleHumanSessionInvalid(sdkError, authContext.sessionCredential)
           reject(sdkError)
           return

@@ -31,7 +31,7 @@ describe('DaemonTransport wire protocol', () => {
     expect(DAEMON_HTTP_IDLE_TIMEOUT_SECONDS).toBe(255)
   })
 
-  it('returns the canonical 413 JSON body and echoes a client request id', async () => {
+  it('returns the canonical error JSON body and echoes a client request id', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const app = new Hono()
@@ -44,7 +44,7 @@ describe('DaemonTransport wire protocol', () => {
       body: new Uint8Array(MAX_BODY_BYTES + 1),
     })
 
-    expect(response.status).toBe(413)
+    expect(response.status).toBe(400)
     expect(response.headers.get('X-Request-Id')).toBe('rid-abc')
     const body = await response.text()
     expect(JSON.parse(body)).toEqual({
@@ -67,14 +67,14 @@ describe('DaemonTransport wire protocol', () => {
       new Uint8Array(1),
     ])
 
-    expect(response.status).toBe(413)
+    expect(response.status).toBe(400)
     expect(response.body).toEqual({
       code: 'PayloadTooLarge',
       message: `请求体超过 ${MAX_BODY_BYTES} 字节限制`,
     })
   })
 
-  it('generates a request id for the canonical 413 response when omitted', async () => {
+  it('generates a request id for the canonical error response when omitted', async () => {
     const app = new Hono()
     app.post('/upload', (c) => c.json({ ok: true }))
     const baseUrl = await start(app)
@@ -84,13 +84,13 @@ describe('DaemonTransport wire protocol', () => {
       body: new Uint8Array(MAX_BODY_BYTES + 1),
     })
 
-    expect(response.status).toBe(413)
+    expect(response.status).toBe(400)
     expect(response.headers.get('X-Request-Id')).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     )
   })
 
-  it('returns the canonical 500 JSON response when the app throws', async () => {
+  it('returns the canonical error JSON response when the app throws', async () => {
     const app = new Hono()
     app.onError(() => {
       throw new Error('boom')
@@ -104,7 +104,7 @@ describe('DaemonTransport wire protocol', () => {
       headers: { 'X-Request-Id': 'rid-xyz' },
     })
 
-    expect(response.status).toBe(500)
+    expect(response.status).toBe(400)
     expect(response.headers.get('X-Request-Id')).toBe('rid-xyz')
     expect(await response.json()).toEqual({ code: 'InternalError', message: 'Internal error' })
   })

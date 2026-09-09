@@ -118,7 +118,7 @@ describe('managed Runtime Worker bootstrap process', () => {
     const beforeConfig = await fetch(`http://127.0.0.1:${port}/api/worker/input`, {
       method: 'POST',
     })
-    expect(beforeConfig.status).toBe(409)
+    expect(beforeConfig.status).toBe(400)
 
     child.kill('SIGTERM')
     await once(child, 'exit')

@@ -44,7 +44,7 @@ function computerResponse(
 
 const computerCreate: RpcHandler = async (ctx, raw) => {
   if (!ctx.humanPrincipal)
-    throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
+    throw new RpcError('AuthenticationRequired', 'Human authentication is required')
   const p = parse(z.object({ name: NameSchema }), raw)
   const time = now()
   try {
@@ -141,8 +141,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
 const computerEnroll: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }), raw)
   const enrollmentCode = ctx.rawEnrollmentCode
-  if (!enrollmentCode)
-    throw new RpcError('CredentialMissing', 'Enrollment credential is required', undefined, 401)
+  if (!enrollmentCode) throw new RpcError('CredentialMissing', 'Enrollment credential is required')
   return db(ctx).transaction(async (tx) => {
     const [computer] = await tx
       .select()
@@ -159,7 +158,7 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
         computerId: p.computerId,
       })
     if (computer.enrollmentCode !== enrollmentCode)
-      throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid', undefined, 401)
+      throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid')
     if (computer.enrollmentExpiresAt === null || computer.enrollmentExpiresAt <= now())
       throw new RpcError('EnrollmentCodeExpired', 'Enrollment code has expired')
     const computerToken =

@@ -5,7 +5,6 @@ import { pipeline } from 'node:stream/promises'
 import type { Hono } from 'hono'
 import { handleAttachmentStreamUpload } from './attachment-stream-upload.js'
 import type { ServerDependencies } from './dependencies.js'
-import { errorCodeToHttpStatus } from './errors.js'
 import { publicRpcError } from './http-observability.js'
 import { authenticateRpcRequest } from './human-request-auth.js'
 import { serializeJson } from './json-response.js'
@@ -56,7 +55,7 @@ export function toNodeHandler(
         } catch (error) {
           req.resume()
           const rpcError = publicRpcError(error, requestId, url.pathname)
-          const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
+          const status = 400
           const reqBytes = Number(req.headers['content-length'])
           const actualReqBytes = Number.isSafeInteger(reqBytes) && reqBytes >= 0 ? reqBytes : 0
           logHttpIn(requestId, req.method, url.pathname, actualReqBytes)
@@ -140,7 +139,7 @@ export function toNodeHandler(
             logHttpIn(requestId, req.method ?? 'POST', url.pathname, size)
             const serialized = writeError(
               res,
-              413,
+              400,
               'PayloadTooLarge',
               'Request body too large',
               requestId,
@@ -149,7 +148,7 @@ export function toNodeHandler(
               requestId,
               req.method ?? 'POST',
               url.pathname,
-              413,
+              400,
               Date.now() - start,
               serialized.bytes,
               serialized.text,
@@ -203,12 +202,12 @@ export function toNodeHandler(
       })
       const method = req.method ?? 'GET'
       const path = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`).pathname
-      const serialized = writeError(res, 500, 'InternalError', 'Internal error', requestId)
+      const serialized = writeError(res, 400, 'InternalError', 'Internal error', requestId)
       logHttpOut(
         requestId,
         method,
         path,
-        500,
+        400,
         Date.now() - start,
         serialized.bytes,
         serialized.text,

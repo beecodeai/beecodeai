@@ -69,24 +69,24 @@ describe('Server Web static listener', () => {
     const unknownApi = await fetch(`${base}/api/does-not-exist`, {
       headers: { accept: 'text/html' },
     })
-    expect(unknownApi.status).toBe(404)
+    expect(unknownApi.status).toBe(400)
     expect(unknownApi.headers.get('content-type')).toContain('application/json')
 
     const apiRoot = await fetch(`${base}/api`, { headers: { accept: 'text/html' } })
-    expect(apiRoot.status).toBe(404)
+    expect(apiRoot.status).toBe(400)
     expect(apiRoot.headers.get('content-type')).toContain('application/json')
 
     const wrongHealthMethod = await fetch(`${base}/api/server/health`, {
       headers: { accept: 'text/html' },
     })
-    expect(wrongHealthMethod.status).toBe(405)
+    expect(wrongHealthMethod.status).toBe(400)
     expect(wrongHealthMethod.headers.get('content-type')).toContain('application/json')
 
     const pagePost = await fetch(`${base}/tasks/1`, {
       method: 'POST',
       headers: { accept: 'text/html' },
     })
-    expect(pagePost.status).toBe(404)
+    expect(pagePost.status).toBe(400)
     expect(pagePost.headers.get('content-type')).toContain('application/json')
   })
 

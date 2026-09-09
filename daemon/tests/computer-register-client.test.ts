@@ -113,7 +113,7 @@ describe('registerComputer', () => {
   it('classifies only structured errors and does not follow redirects', async () => {
     const deleted = await server((_req, res) => {
       res.statusCode = 404
-      res.setHeader('content-type', 'application/json')
+      res.setHeader('content-type', 'text/plain')
       res.end('{"code":"ComputerDeleted","message":"gone"}')
     })
     await expect(

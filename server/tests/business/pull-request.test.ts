@@ -194,7 +194,7 @@ it.each([
     data: { provider: 'github', exitCode: 1 },
   }
   const result = await rpc(method, { taskId: 1, url })
-  expect(result.response.status).toBe(status)
+  expect(result.response.status).toBe(400)
   expect(result.body).toEqual({
     code,
     message: `${code} detail`,
@@ -267,7 +267,7 @@ it('requires a choice for multiple owned online Computers and persists the expli
   )
 
   const required = await rpc('pullRequest/view', { taskId: 1, url })
-  expect(required.response.status).toBe(409)
+  expect(required.response.status).toBe(400)
   expect(required.body).toMatchObject({
     code: 'PullRequestComputerRequired',
     data: { reason: 'multiple_online' },
@@ -367,7 +367,7 @@ it('rejects cross-owner Human selection and Agent Computer override before Daemo
     [daemonBase, Date.now()],
   )
   const human = await rpc('pullRequest/view', { taskId: 1, url, computerId: 2 })
-  expect(human.response.status).toBe(409)
+  expect(human.response.status).toBe(400)
   expect(human.body).toMatchObject({
     code: 'PullRequestComputerUnavailable',
     data: { reason: 'not_owned' },
@@ -387,7 +387,7 @@ it('rejects an ended agent context before any PR daemon request', async () => {
     `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='agent_paused',"desiredEndedAt"=2 WHERE "id"=1`,
   )
   const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
-  expect(result.response.status).toBe(404)
+  expect(result.response.status).toBe(400)
   expect(result.body.code).toBe('SessionNotFound')
   expect(calls).toEqual([])
 })
@@ -398,7 +398,7 @@ it('rejects a caller Session that belongs to another Task', async () => {
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,2,1,1,'active',1,1);
   `)
   const result = await rpc('pullRequest/view', { taskId: 1, url }, 2)
-  expect(result.response.status).toBe(404)
+  expect(result.response.status).toBe(400)
   expect(result.body.code).toBe('SessionNotFound')
   expect(calls).toEqual([])
 })
@@ -451,7 +451,7 @@ it('short-circuits an already merged pull request with a single status and view 
 it('reports OutcomeUnknown when the merge result does not confirm the merged state', async () => {
   mergeSnapshotOpen = true
   const result = await rpc('pullRequest/merge', { taskId: 1, url })
-  expect(result.response.status).toBe(504)
+  expect(result.response.status).toBe(400)
   expect(result.body.code).toBe('OutcomeUnknown')
   expect(calls.map((c) => c.path)).toEqual([
     '/api/daemon/pullRequest/status',
@@ -462,7 +462,7 @@ it('reports OutcomeUnknown when the merge result does not confirm the merged sta
 it('uses the shared Daemon timeout for merge without a route override', async () => {
   mergeDelayMs = 100
   const result = await rpc('pullRequest/merge', { taskId: 1, url })
-  expect(result.response.status).toBe(504)
+  expect(result.response.status).toBe(400)
   expect(result.body.code).toBe('OutcomeUnknown')
   await new Promise((resolve) => setTimeout(resolve, 75))
 })

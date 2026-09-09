@@ -157,7 +157,7 @@ describe('Server HTTP request logging', () => {
     expect(String(outbound?.body)).toContain('error-data-canary')
   })
 
-  it('keeps internal failure details in the stack log and out of the public 500 body', async () => {
+  it('keeps internal failure details in the stack log and out of the public error body', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const app = createApp('test/internal', async () => {
@@ -173,7 +173,7 @@ describe('Server HTTP request logging', () => {
     })
     const responseText = await response.text()
 
-    expect(response.status).toBe(500)
+    expect(response.status).toBe(400)
     expect(JSON.parse(responseText)).toEqual({
       code: 'InternalError',
       message: 'Internal error',
@@ -181,7 +181,7 @@ describe('Server HTTP request logging', () => {
     expect(responseText).not.toContain('internal-path-canary')
     expect(error.mock.calls.flat().join('\n')).toContain('internal-path-canary')
     expect(structuredLines(log).find((line) => line.http === 'out')).toMatchObject({
-      status: 500,
+      status: 400,
       body: responseText,
     })
   })

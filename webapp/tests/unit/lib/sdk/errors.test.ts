@@ -14,10 +14,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   ErrorCode,
-  isConflictError,
   isInvalidParams,
   isNetworkError,
-  isNotFoundError,
   isSdkError,
   isSessionDead,
   isTimeoutError,
@@ -64,15 +62,15 @@ describe('isSdkError', () => {
 })
 
 describe('isNetworkError', () => {
-  it('status === 0 命中', () => {
-    expect(isNetworkError(new SdkError('m', 0, 'SomethingElse'))).toBe(true)
+  it('does not infer network failure from status 0', () => {
+    expect(isNetworkError(new SdkError('m', 0, 'SomethingElse'))).toBe(false)
   })
 
   it('code === NetworkError 命中（即便 status 非 0）', () => {
     expect(isNetworkError(new SdkError('m', 503, ErrorCode.NetworkError))).toBe(true)
   })
 
-  it('status !== 0 且 code 非 NetworkError 不命中', () => {
+  it('code 非 NetworkError 不命中', () => {
     expect(isNetworkError(new SdkError('m', 500, ErrorCode.InternalError))).toBe(false)
   })
 
@@ -81,50 +79,17 @@ describe('isNetworkError', () => {
   })
 })
 
-describe('isNotFoundError', () => {
-  it('status === 404 命中', () => {
-    expect(isNotFoundError(new SdkError('m', 404, ErrorCode.SessionNotFound))).toBe(true)
-  })
-
-  it('status !== 404 不命中', () => {
-    expect(isNotFoundError(new SdkError('m', 400, ErrorCode.SessionNotFound))).toBe(false)
-    expect(isNotFoundError(new SdkError('m', 405, ErrorCode.MethodNotAllowed))).toBe(false)
-  })
-
-  it.each(NON_SDK_INPUTS)('非 SdkError 输入 (%s) 返回 false', (_label, input) => {
-    expect(isNotFoundError(input)).toBe(false)
-  })
-})
-
-describe('isConflictError', () => {
-  it('status === 409 命中', () => {
-    expect(isConflictError(new SdkError('m', 409, ErrorCode.AgentExists))).toBe(true)
-  })
-
-  it('status !== 409 不命中', () => {
-    expect(isConflictError(new SdkError('m', 404, ErrorCode.AgentExists))).toBe(false)
-    expect(isConflictError(new SdkError('m', 400, 'InvalidRequest'))).toBe(false)
-  })
-
-  it.each(NON_SDK_INPUTS)('非 SdkError 输入 (%s) 返回 false', (_label, input) => {
-    expect(isConflictError(input)).toBe(false)
-  })
-})
-
 describe('isTimeoutError', () => {
   it('code === Timeout 命中', () => {
     expect(isTimeoutError(new SdkError('m', 500, ErrorCode.Timeout))).toBe(true)
   })
 
-  it('status === 408 命中', () => {
-    expect(isTimeoutError(new SdkError('m', 408, 'SomethingElse'))).toBe(true)
+  it('does not infer timeout from HTTP status', () => {
+    expect(isTimeoutError(new SdkError('m', 408, 'SomethingElse'))).toBe(false)
+    expect(isTimeoutError(new SdkError('m', 504, 'SomethingElse'))).toBe(false)
   })
 
-  it('status === 504 命中', () => {
-    expect(isTimeoutError(new SdkError('m', 504, 'SomethingElse'))).toBe(true)
-  })
-
-  it('既不是 Timeout code 也不是 408/504 不命中', () => {
+  it('code 非 Timeout 不命中', () => {
     expect(isTimeoutError(new SdkError('m', 500, ErrorCode.InternalError))).toBe(false)
     expect(isTimeoutError(new SdkError('m', 502, 'BadGateway'))).toBe(false)
   })

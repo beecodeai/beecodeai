@@ -60,20 +60,17 @@ async function parseAttachmentError(
   const fallback = `HTTP ${response.status}`
   const value = await response.json().catch(() => null)
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return new UploadCommandError(
-      response.status === 413 ? attachmentTooLargeMessage() : fallback,
-      'HttpError',
-      response.status,
-    )
+    return new UploadCommandError(fallback, 'HttpError', response.status)
   }
   const detail = value as Record<string, unknown>
+  const code = typeof detail.code === 'string' ? detail.code : 'HttpError'
   return new UploadCommandError(
-    response.status === 413
+    code === 'PayloadTooLarge'
       ? attachmentTooLargeMessage()
       : typeof detail.message === 'string'
         ? detail.message
         : fallback,
-    typeof detail.code === 'string' ? detail.code : 'HttpError',
+    code,
     response.status,
     typeof detail.maxBytes === 'number' ? detail.maxBytes : undefined,
     detail.data,

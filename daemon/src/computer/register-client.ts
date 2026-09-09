@@ -131,9 +131,7 @@ export async function registerComputer(
   } catch {
     json = undefined
   }
-  const parsedError = JSON_CONTENT_TYPE.test(response.contentType)
-    ? errorSchema.safeParse(json)
-    : { success: false as const }
+  const parsedError = errorSchema.safeParse(json)
   if (parsedError.success) {
     if (parsedError.data.code === 'ComputerDeleted')
       return { kind: 'deleted', code: 'ComputerDeleted', message: parsedError.data.message }

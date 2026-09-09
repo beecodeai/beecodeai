@@ -312,7 +312,7 @@ function withExecutionComputer(error: RpcError, executionComputer: ExecutionComp
       : typeof error.data === 'object' && error.data !== null && !Array.isArray(error.data)
         ? { ...error.data, executionComputer }
         : error.data
-  return new RpcError(error.code, error.message, data, error.httpStatus)
+  return new RpcError(error.code, error.message, data)
 }
 
 function snapshotDto(snapshot: z.infer<typeof pullRequestSnapshot>, lastRefreshedAt: number) {

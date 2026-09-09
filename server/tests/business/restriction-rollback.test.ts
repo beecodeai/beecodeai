@@ -287,7 +287,7 @@ describe('legacy workflow and event query behavior', () => {
           workflowAction: 'request-review',
         })
       ).response.status,
-    ).toBe(409)
+    ).toBe(400)
   })
 
   it('returns every remaining event and an empty list for a missing task', async () => {
@@ -347,7 +347,7 @@ describe('attachment upload limit', () => {
       mediaType: 'application/octet-stream',
       sizeBytes: maxBytes,
     })
-    expect((await upload(maxBytes + 1)).status).toBe(413)
+    expect((await upload(maxBytes + 1)).status).toBe(400)
     for (const [field, value] of [
       ['filename', ''],
       ['mediaType', ''],
@@ -381,7 +381,7 @@ describe('attachment upload limit', () => {
       headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
       body: JSON.stringify({ id: task.id, padding: 'x'.repeat(10 * 1024 * 1024) }),
     })
-    expect(json.status).toBe(413)
+    expect(json.status).toBe(400)
   })
 
   it('rejects non-multipart attachment uploads without buffering their body', async () => {
@@ -476,7 +476,7 @@ describe('legacy repo mutation and slug behavior', () => {
     expect(
       (await rpc('repo/create', { name: 'example repo', gitUrl: 'https://example.test/b.git' }))
         .response.status,
-    ).toBe(409)
+    ).toBe(400)
     expect(
       (await rpc('repo/create', { name: '   ', gitUrl: 'https://example.test/c.git' })).response
         .status,
@@ -500,7 +500,7 @@ describe('legacy repo mutation and slug behavior', () => {
       localPath: '/workspace/repo',
       gitUrl: null,
     })
-    expect(local.response.status).toBe(409)
+    expect(local.response.status).toBe(400)
     expect(local.body.code).toBe('ImmutableField')
 
     const otherComputer = (await rpc('computer/create', { name: 'Other' })).body

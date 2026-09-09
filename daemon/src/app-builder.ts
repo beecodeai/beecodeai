@@ -26,7 +26,7 @@ import { logHttpIn, logHttpOut, logHttpStreamOut } from './request-logger'
 import type { PsiHealth } from './resources/resource-monitor'
 import { countResponseBody } from './response-byte-counter'
 import type { Router } from './router'
-import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
+import { makeHandlerCtx, RpcError } from './rpc'
 import { buildErrorBody, dispatchRpc, getClientIp, requestBodyBytes } from './rpc-http-handler'
 import type { SessionRegistry } from './session/registry'
 import type { SessionManager } from './session-manager/session-manager'
@@ -157,7 +157,7 @@ export function buildApp(deps: AppDeps): Hono {
       const rpcError =
         error instanceof RpcError ? error : new RpcError('InternalError', 'Internal error')
       const internal = rpcError.code === 'InternalError'
-      const status = errorCodeToHttpStatus(rpcError.code)
+      const status = 400
       const body = buildErrorBody(
         rpcError.code,
         internal ? 'Internal error' : rpcError.message,
@@ -229,9 +229,9 @@ export function buildApp(deps: AppDeps): Hono {
     logHttpIn(requestId, method, path, requestBodyBytes(c.req.raw), getClientIp(c.req.raw))
     const body = buildErrorBody('MethodNotAllowed', 'Method not allowed')
     const serialized = serializeJson(body)
-    logHttpOut(requestId, method, path, 405, Date.now() - start, serialized.bytes, serialized.text)
+    logHttpOut(requestId, method, path, 400, Date.now() - start, serialized.bytes, serialized.text)
     return jsonResponse(serialized, {
-      status: 405,
+      status: 400,
       headers: { 'X-Request-Id': requestId, Allow: 'POST' },
     })
   }
@@ -249,9 +249,9 @@ export function buildApp(deps: AppDeps): Hono {
     const body = buildErrorBody('MethodNotFound', `Not found: ${path}`)
     const serialized = serializeJson(body)
     logHttpIn(requestId, method, path, requestBodyBytes(c.req.raw), getClientIp(c.req.raw))
-    logHttpOut(requestId, method, path, 404, 0, serialized.bytes, serialized.text)
+    logHttpOut(requestId, method, path, 400, 0, serialized.bytes, serialized.text)
     return jsonResponse(serialized, {
-      status: 404,
+      status: 400,
       headers: { 'X-Request-Id': requestId },
     })
   })
@@ -265,9 +265,9 @@ export function buildApp(deps: AppDeps): Hono {
     const method = c.req.method
     const body = buildErrorBody('InternalError', 'Internal error')
     const serialized = serializeJson(body)
-    logHttpOut(requestId, method, path, 500, 0, serialized.bytes, serialized.text, err)
+    logHttpOut(requestId, method, path, 400, 0, serialized.bytes, serialized.text, err)
     return jsonResponse(serialized, {
-      status: 500,
+      status: 400,
       headers: { 'X-Request-Id': requestId },
     })
   })

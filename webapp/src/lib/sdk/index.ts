@@ -34,10 +34,8 @@ export type { UsageModule, UsageReport } from './modules/usage.js'
 export type { SdkErrorCode } from './errors.js'
 export {
   ErrorCode,
-  isConflictError,
   isInvalidParams,
   isNetworkError,
-  isNotFoundError,
   isSdkError,
   isSessionDead,
   isTimeoutError,

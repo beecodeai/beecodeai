@@ -268,9 +268,9 @@ describe('two-scope Memory contract', () => {
           memoryPoolId: firstMemoryPoolId + 100,
         })
       ).response.status,
-    ).toBe(404)
+    ).toBe(400)
 
-    // 读路径对称：Agent 可显式列出任意记忆池；不存在报 404；scope 错配拒绝
+    // 读路径对称：Agent 可显式列出任意记忆池；不存在和 scope 错配均按业务码区分
     const pool2List = await rpc('memory/list', {
       ...agentActor(),
       scopes: ['agent'],
@@ -292,7 +292,7 @@ describe('two-scope Memory contract', () => {
           memoryPoolId: firstMemoryPoolId + 100,
         })
       ).response.status,
-    ).toBe(404)
+    ).toBe(400)
     expect(
       (
         await rpc('memory/list', {

@@ -7,7 +7,7 @@ import { logHttpIn, logHttpOut } from './request-logger'
 import { ResponseLifecycle } from './response-lifecycle'
 import { daemonMethodRequiresComputer } from './route-audience'
 import type { Router } from './router'
-import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
+import { makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
 
 export function buildErrorBody(code: string, message: string, data?: unknown): unknown {
@@ -54,7 +54,7 @@ export async function dispatchRpc(
   } catch (error) {
     if (error instanceof BadRequestError) reqBytes = error.bodyBytes
     if (error instanceof RpcError) {
-      const status = errorCodeToHttpStatus(error.code)
+      const status = 400
       const serialized = serializeJson(buildErrorBody(error.code, error.message, error.data))
       logHttpIn(requestId, httpMethod, path, reqBytes, clientIp)
       logHttpOut(
@@ -113,7 +113,7 @@ export async function dispatchRpc(
     )
   } catch (error) {
     if (error instanceof RpcError) {
-      const status = errorCodeToHttpStatus(error.code)
+      const status = 400
       const internal = error.code === 'InternalError'
       const responseBody = buildErrorBody(
         error.code,
@@ -139,12 +139,12 @@ export async function dispatchRpc(
       requestId,
       httpMethod,
       path,
-      500,
+      400,
       Date.now() - start,
       serialized.bytes,
       serialized.text,
       error instanceof Error ? error : undefined,
     )
-    return jsonResponse(serialized, { status: 500, headers: { 'X-Request-Id': requestId } })
+    return jsonResponse(serialized, { status: 400, headers: { 'X-Request-Id': requestId } })
   }
 }

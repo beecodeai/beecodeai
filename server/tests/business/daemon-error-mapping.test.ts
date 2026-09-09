@@ -15,7 +15,6 @@ describe('Daemon business error propagation', () => {
       code: 'FutureDaemonBusinessError',
       message: 'future detail',
       data: { taskId: 7 },
-      httpStatus: 200,
     })
   })
 

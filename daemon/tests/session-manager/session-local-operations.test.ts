@@ -89,7 +89,7 @@ describe('daemon Session local operations HTTP', () => {
     )
 
     await expect(post(port, 'daemon/session/interrupt')).resolves.toMatchObject({
-      status: 504,
+      status: 400,
       body: { code: 'OutcomeUnknown' },
     })
     const closing = post(port, 'daemon/session/close')
@@ -122,12 +122,12 @@ describe('daemon Session local operations HTTP', () => {
       },
       { deadlineMs: 10 },
     )
-    await expect(post(port, 'daemon/session/contextUsage')).resolves.toMatchObject({ status: 504 })
+    await expect(post(port, 'daemon/session/contextUsage')).resolves.toMatchObject({ status: 400 })
     const request = post(port, 'daemon/session/interrupt')
     status = 'idle'
     release()
     await expect(request).resolves.toMatchObject({
-      status: 409,
+      status: 400,
       body: { code: 'SessionUnavailable' },
     })
     expect(interrupt).not.toHaveBeenCalled()
@@ -174,7 +174,7 @@ describe('daemon Session local operations HTTP', () => {
       },
     })
     await expect(post(failed.port, 'daemon/session/contextUsage')).resolves.toMatchObject({
-      status: 500,
+      status: 400,
       body: { code: 'InternalError' },
     })
     const timedOut = await start(
@@ -186,7 +186,7 @@ describe('daemon Session local operations HTTP', () => {
       { deadlineMs: 10 },
     )
     await expect(post(timedOut.port, 'daemon/session/contextUsage')).resolves.toMatchObject({
-      status: 504,
+      status: 400,
       body: { code: 'OutcomeUnknown' },
     })
   })
@@ -202,7 +202,7 @@ describe('daemon Session local operations HTTP', () => {
       { status: () => 'turn_running', close, interrupt },
       { deadlineMs: 10 },
     )
-    await expect(post(port, 'daemon/session/close')).resolves.toMatchObject({ status: 504 })
+    await expect(post(port, 'daemon/session/close')).resolves.toMatchObject({ status: 400 })
     const secondClose = post(port, 'daemon/session/abandon')
     const pendingInterrupt = post(port, 'daemon/session/interrupt')
     await new Promise((resolve) => setTimeout(resolve, 5))
@@ -213,7 +213,7 @@ describe('daemon Session local operations HTTP', () => {
       status: 200,
       body: { status: 'already_stopped' },
     })
-    await expect(pendingInterrupt).resolves.toMatchObject({ status: 409 })
+    await expect(pendingInterrupt).resolves.toMatchObject({ status: 400 })
     expect(close).toHaveBeenCalledTimes(1)
     expect(interrupt).not.toHaveBeenCalled()
   })
@@ -232,7 +232,7 @@ describe('daemon Session local operations HTTP', () => {
       { deadlineMs: 10, gitStatus: async () => new Promise<never>(() => undefined) },
     )
     await expect(post(timedOut.port, 'daemon/session/gitStatus')).resolves.toMatchObject({
-      status: 504,
+      status: 400,
       body: { code: 'OutcomeUnknown' },
     })
   })

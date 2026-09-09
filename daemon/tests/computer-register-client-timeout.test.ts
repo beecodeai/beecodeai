@@ -86,7 +86,7 @@ describe('registerComputer timeout and codes', () => {
     ).resolves.toMatchObject({ kind: 'deleted', code: 'ComputerDeleted' })
   })
 
-  it('does not interpret a non-JSON error body as a structured permanent code', async () => {
+  it('uses a valid business error envelope even without a JSON content type', async () => {
     const server = createServer((_req, res) => {
       res.statusCode = 404
       res.end('{"code":"ComputerDeleted","message":"gone"}')
@@ -101,7 +101,7 @@ describe('registerComputer timeout and codes', () => {
         9690,
         INSTANCE_ID,
       ),
-    ).resolves.toMatchObject({ kind: 'transient', status: 404 })
+    ).resolves.toMatchObject({ kind: 'deleted', code: 'ComputerDeleted' })
   })
 
   it('rejects a content type that merely starts with application/json', async () => {

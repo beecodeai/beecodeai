@@ -62,7 +62,12 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
 
   const server = createServer((request, response) => {
     void dispatch(request, response).catch((error) => {
-      sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+      const invalid = error instanceof z.ZodError || error instanceof SyntaxError
+      sendWorkerError(
+        response,
+        invalid ? 'InvalidParams' : 'InternalError',
+        invalid ? 'Invalid worker request' : 'Internal error',
+      )
     })
   })
   const closed = new Promise<void>((resolve, _reject) =>
@@ -73,14 +78,14 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
 
   async function dispatch(request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (request.method !== 'POST' || !request.url) {
-      sendJson(response, 404, { error: 'not found' })
+      sendWorkerError(response, 'MethodNotFound', 'Worker method not found')
       return
     }
     if (fatalError !== undefined) throw fatalError
 
     const path = new URL(request.url, 'http://127.0.0.1').pathname
     if (!active) {
-      sendJson(response, 409, { error: 'worker session not started' })
+      sendWorkerError(response, 'SessionNotReady', 'Worker session is not ready')
       return
     }
     if (path === '/api/worker/input') {
@@ -98,7 +103,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
         try {
           await active.session.fail(error)
         } finally {
-          await sendJsonAndWait(response, 500, {
+          await sendJsonAndWait(response, 400, {
             code: 'RuntimeInterruptFailed',
             message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
           })
@@ -129,7 +134,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
     }
     if (path === '/api/worker/close') {
       if (closeStarted) {
-        sendJson(response, 409, { error: 'worker close already started' })
+        sendWorkerError(response, 'InvalidRequest', 'Worker close already started')
         return
       }
       const closeOptions = WorkerCloseSchema.parse(await readJson(request))
@@ -137,16 +142,17 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       try {
         const result = await active.session.close(closeOptions)
         await sendJsonAndWait(response, 200, result)
-      } catch (error) {
-        await sendJsonAndWait(response, 500, {
-          error: error instanceof Error ? error.message : String(error),
+      } catch {
+        await sendJsonAndWait(response, 400, {
+          code: 'InternalError',
+          message: 'Internal error',
         })
       } finally {
         server.close()
       }
       return
     }
-    sendJson(response, 404, { error: `unknown worker path: ${path}` })
+    sendWorkerError(response, 'MethodNotFound', `Worker method not found: ${path}`)
   }
 
   async function postDaemon<T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> {
@@ -157,31 +163,27 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       signal: AbortSignal.timeout(5_000),
     })
     const text = await response.text()
-    if (!response.ok) {
-      let body: unknown
-      try {
-        body = text === '' ? undefined : JSON.parse(text)
-      } catch {
-        throw new Error(`daemon callback ${path} failed with HTTP ${response.status}: ${text}`)
-      }
-      if (body && typeof body === 'object' && 'code' in body && 'message' in body) {
-        const errorBody = body as { code: unknown; message: unknown; data?: unknown }
-        if (typeof errorBody.code === 'string' && typeof errorBody.message === 'string') {
-          throw new DaemonCallbackError(
-            errorBody.code,
-            `daemon callback ${path} failed: ${errorBody.message}`,
-            errorBody.data,
-            errorBody.code !== 'MessageProjectionFailed' && errorBody.code !== 'SessionNotFound',
-          )
-        }
-      }
-      throw new Error(`daemon callback ${path} failed with HTTP ${response.status}: ${text}`)
-    }
     let parsed: unknown
     try {
       parsed = text === '' ? null : JSON.parse(text)
-    } catch (error) {
-      throw new Error(`daemon callback ${path} returned invalid JSON`, { cause: error })
+    } catch {
+      if (!response.ok)
+        throw new Error(`daemon callback ${path} failed with HTTP ${response.status}: ${text}`)
+      throw new Error(`daemon callback ${path} returned invalid JSON`)
+    }
+    if (parsed && typeof parsed === 'object' && 'code' in parsed && 'message' in parsed) {
+      const errorBody = parsed as { code: unknown; message: unknown; data?: unknown }
+      if (typeof errorBody.code === 'string' && typeof errorBody.message === 'string') {
+        throw new DaemonCallbackError(
+          errorBody.code,
+          `daemon callback ${path} failed: ${errorBody.message}`,
+          errorBody.data,
+          errorBody.code !== 'MessageProjectionFailed' && errorBody.code !== 'SessionNotFound',
+        )
+      }
+    }
+    if (!response.ok) {
+      throw new Error(`daemon callback ${path} failed with HTTP ${response.status}: ${text}`)
     }
     return schema.parse(parsed)
   }
@@ -377,6 +379,10 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   if (response.headersSent || response.destroyed) return
   response.writeHead(status, { 'content-type': 'application/json' })
   response.end(JSON.stringify(body))
+}
+
+function sendWorkerError(response: ServerResponse, code: string, message: string): void {
+  sendJson(response, 400, { code, message })
 }
 
 /**

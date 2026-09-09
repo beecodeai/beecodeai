@@ -487,7 +487,7 @@ it('maps a Session status Daemon timeout without retrying', async () => {
     }
   }
   const result = await rpc('session/status', { sessionId: 1 })
-  expect(result.response.status).toBe(504)
+  expect(result.response.status).toBe(400)
   expect(result.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(1)
 })
@@ -496,7 +496,7 @@ it('uses the shared Daemon timeout for runtimeInfo without a route override', as
   daemonHandler = () =>
     new Promise((resolve) => setTimeout(() => resolve({ body: { items: [] } }), 600))
   const result = await rpc('computer/runtimeInfo', { computerId: 1 })
-  expect(result.response.status).toBe(504)
+  expect(result.response.status).toBe(400)
   expect(result.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(1)
 })
@@ -515,7 +515,7 @@ it('preserves protected verify identity errors and does not read Public status',
     throw new Error(`unexpected Daemon call: ${path}`)
   }
   const result = await rpc('computer/status', { computerId: 1 })
-  expect(result.response.status).toBe(409)
+  expect(result.response.status).toBe(400)
   expect(result.body).toEqual({
     code: 'DaemonInstanceMismatch',
     message: 'Daemon instance mismatch',
@@ -541,18 +541,18 @@ it('rejects Session status responses that do not identify one valid target runti
   ]) {
     daemonHandler = () => ({ body })
     const result = await rpc('session/status', { sessionId: 1 })
-    expect(result.response.status).toBe(502)
+    expect(result.response.status).toBe(400)
     expect(result.body.code).toBe('InvalidDaemonResponse')
   }
 })
 
-it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without retry', async () => {
+it('maps malformed daemon success and timeout to stable business errors without retry', async () => {
   daemonHandler = () => ({ body: { supported: true, unexpected: true } })
   const malformed = await rpc('agent/modelOptions', {
     computerId: 1,
     runtimeType: 'claude',
   })
-  expect(malformed.response.status).toBe(502)
+  expect(malformed.response.status).toBe(400)
   expect(malformed.body.code).toBe('InvalidDaemonResponse')
   expect(calls).toHaveLength(1)
 
@@ -577,7 +577,7 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
     computerId: 1,
     runtimeType: 'claude',
   })
-  expect(timeout.response.status).toBe(504)
+  expect(timeout.response.status).toBe(400)
   expect(timeout.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(2)
 })
@@ -591,7 +591,7 @@ it('preserves any structured Daemon business error without a Server code mirror'
     },
   })
   const known = await rpc('session/interrupt', { sessionId: 1 })
-  expect(known.response.status).toBe(500)
+  expect(known.response.status).toBe(400)
   expect(known.body).toEqual({
     code: 'RuntimeInterruptFailed',
     message: 'Runtime 未能停止当前任务，该 Session 已终止。请重新启动 Session 后重试。',
@@ -606,7 +606,7 @@ it('preserves any structured Daemon business error without a Server code mirror'
     },
   })
   const unknown = await rpc('session/interrupt', { sessionId: 1 })
-  expect(unknown.response.status).toBe(200)
+  expect(unknown.response.status).toBe(400)
   expect(unknown.body).toEqual({
     code: 'FutureRuntimeBusinessError',
     message: 'future safe detail',
@@ -619,14 +619,14 @@ it.each([
   ['SessionNotReady', 400],
   ['UsageGenerationInProgress', 409],
 ] as const)(
-  'preserves public Daemon error %s with message, data, and status',
+  'preserves public Daemon error %s with message and data across historical statuses',
   async (code, status) => {
     daemonHandler = () => ({
       status,
       body: { code, message: `${code} detail`, data: { sessionId: 1, source: 'daemon' } },
     })
     const result = await rpc('session/status', { sessionId: 1 })
-    expect(result.response.status).toBe(status)
+    expect(result.response.status).toBe(400)
     expect(result.body).toEqual({
       code,
       message: `${code} detail`,

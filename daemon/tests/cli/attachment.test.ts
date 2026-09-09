@@ -226,7 +226,7 @@ describe('attachment CLI', () => {
     expect(statSync(target, { throwIfNoEntry: false })).toBeUndefined()
   })
 
-  it('shows the fixed limit for a non-JSON 413 response', async () => {
+  it('does not infer PayloadTooLarge from a non-JSON 413 response', async () => {
     mkdirSync(tempDir, { recursive: true })
     const target = join(tempDir, 'large.bin')
     const result = await runCli({
@@ -243,7 +243,7 @@ describe('attachment CLI', () => {
     })
 
     expect(result.exitCode).toBe(1)
-    expect(result.stderr).toContain('25 MiB')
+    expect(result.stderr).toContain('HTTP 413')
   })
 
   it('propagates caller cancellation to an in-progress download', async () => {

@@ -926,7 +926,7 @@ const server = http
         !validHumanSessions.has(access.sessionToken) ||
         canonicalFilePath(access.ref) !== requestUrl.pathname
       ) {
-        return send(res, 401, { code: 'Unauthorized', message: 'File access denied' })
+        return send(res, 400, { code: 'Unauthorized', message: 'File access denied' })
       }
       const { ref } = access
       if (
@@ -954,13 +954,13 @@ const server = http
           ),
         )
       }
-      return send(res, 404, { code: 'WorkfileUnavailable', message: 'Workfile is unavailable' })
+      return send(res, 400, { code: 'WorkfileUnavailable', message: 'Workfile is unavailable' })
     }
     if (req.method === 'GET' && requestUrl.pathname.startsWith('/api/')) {
-      return send(res, 401, { code: 'Unauthorized', message: 'Canonical files are not readable' })
+      return send(res, 400, { code: 'Unauthorized', message: 'Canonical files are not readable' })
     }
     if (req.method !== 'POST') {
-      return send(res, 405, { code: 'MethodNotAllowed', message: 'POST only' })
+      return send(res, 400, { code: 'MethodNotAllowed', message: 'POST only' })
     }
     const publicRpcPaths = new Set([
       '/api/server/health',
@@ -973,7 +973,7 @@ const server = http
     const authorization = req.headers.authorization
     const bearerToken = authorization?.startsWith('Bearer ') ? authorization.slice(7) : undefined
     if (!publicRpcPaths.has(requestUrl.pathname) && !validHumanSessions.has(bearerToken)) {
-      return send(res, 401, { code: 'Unauthorized', message: 'Authentication required' })
+      return send(res, 400, { code: 'Unauthorized', message: 'Authentication required' })
     }
     if (req.url === '/api/server/health') {
       return send(res, 200, {
@@ -1000,12 +1000,12 @@ const server = http
     }
     if (req.url === '/api/auth/bootstrap') {
       if (humanInitialized)
-        return send(res, 409, {
+        return send(res, 400, {
           code: 'SystemAlreadyInitialized',
           message: 'System is already initialized',
         })
       if (params.bootstrapCode !== 'Boot1234')
-        return send(res, 401, { code: 'BootstrapCodeInvalid', message: 'Invalid Bootstrap Code' })
+        return send(res, 400, { code: 'BootstrapCodeInvalid', message: 'Invalid Bootstrap Code' })
       humanInitialized = true
       const user = {
         id: 1,
@@ -1027,9 +1027,9 @@ const server = http
       const user = humanUsers.find(
         (item) => item.email === String(params.email).trim().toLowerCase(),
       )
-      if (!user) return send(res, 404, { code: 'AccountNotFound', message: 'Account not found' })
+      if (!user) return send(res, 400, { code: 'AccountNotFound', message: 'Account not found' })
       if (params.password !== 'password123')
-        return send(res, 401, { code: 'PasswordIncorrect', message: 'Password incorrect' })
+        return send(res, 400, { code: 'PasswordIncorrect', message: 'Password incorrect' })
       const token = `login-session-${nextHumanSessionId++}`
       validHumanSessions.add(token)
       return send(res, 200, {
@@ -1086,7 +1086,7 @@ const server = http
     }
     if (rejectNextAuthenticated && req.headers.authorization) {
       rejectNextAuthenticated = false
-      return send(res, 401, { code: 'Unauthorized', message: 'Session revoked' })
+      return send(res, 400, { code: 'Unauthorized', message: 'Session revoked' })
     }
     if (req.url === '/api/user/list') return send(res, 200, { items: humanUsers })
     if (req.url === '/api/user/listAccountActions')
@@ -1132,7 +1132,7 @@ const server = http
     if (req.url === '/api/user/revokeSessions') return send(res, 200, { revokedCount: 1 })
     if (req.url === '/api/user/disable') {
       const user = humanUsers.find((item) => item.id === params.id)
-      if (!user) return send(res, 404, { code: 'AccountNotFound', message: 'Account not found' })
+      if (!user) return send(res, 400, { code: 'AccountNotFound', message: 'Account not found' })
       user.status = params.disabled ? 'disabled' : 'active'
       return send(res, 200, user)
     }
@@ -1242,7 +1242,7 @@ const server = http
     if (req.url === '/api/computer/get') {
       return computer
         ? send(res, 200, computer)
-        : send(res, 404, { code: 'ComputerNotFound', message: 'not found' })
+        : send(res, 400, { code: 'ComputerNotFound', message: 'not found' })
     }
     if (req.url === '/api/computer/rename') {
       computer = { ...computer, name: params.name, updatedAt: 2 }
@@ -1672,11 +1672,11 @@ const server = http
       )
       return session
         ? send(res, 200, session)
-        : send(res, 404, { code: 'SessionNotFound', message: 'not found' })
+        : send(res, 400, { code: 'SessionNotFound', message: 'not found' })
     }
     if (sessionVisuals && req.url === '/api/session/status') {
       const session = visualSessions.find((item) => item.id === params.sessionId)
-      if (!session) return send(res, 404, { code: 'SessionNotFound', message: 'not found' })
+      if (!session) return send(res, 400, { code: 'SessionNotFound', message: 'not found' })
       if (['idle', 'turn_running', 'turn_error'].includes(session.lastStatus)) {
         return send(res, 200, {
           sessionId: session.id,
@@ -1692,7 +1692,7 @@ const server = http
       })
     }
     if (taskSession && req.url === '/api/session/close')
-      return send(res, 503, { code: 'OutcomeUnknown', message: 'unknown' })
+      return send(res, 400, { code: 'OutcomeUnknown', message: 'unknown' })
     if (
       (taskSession || sessionVisuals) &&
       (req.url === '/api/session/gitStatus' ||
@@ -1801,7 +1801,7 @@ const server = http
     }
     if (prComputerVisuals && req.url === '/api/pullRequest/view') {
       if (params.computerId !== 92)
-        return send(res, 409, {
+        return send(res, 400, {
           code: 'PullRequestComputerRequired',
           message: 'Select a Computer',
           data: { reason: 'multiple_online' },
@@ -1810,7 +1810,7 @@ const server = http
     }
     if (prComputerVisuals && req.url === '/api/pullRequest/merge') {
       if (prMergeUnknown)
-        return send(res, 504, {
+        return send(res, 400, {
           code: 'OutcomeUnknown',
           message: '合并结果仍待平台确认',
           data: { executionComputer: prExecutionComputer() },
@@ -1881,9 +1881,9 @@ const server = http
     }
     if (req.url === '/api/computer/status') {
       if (taskSession && params.computerId === 2)
-        return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
+        return send(res, 400, { code: 'ComputerOffline', message: 'offline' })
       return offline
-        ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
+        ? send(res, 400, { code: 'ComputerOffline', message: 'offline' })
         : send(res, 200, {
             ok: true,
             computerId: params.computerId,
@@ -1893,7 +1893,7 @@ const server = http
     }
     if (req.url === '/api/computer/resource') {
       return offline
-        ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
+        ? send(res, 400, { code: 'ComputerOffline', message: 'offline' })
         : send(
             res,
             200,
@@ -1934,7 +1934,7 @@ const server = http
     }
     if (req.url === '/api/computer/runtimeInfo') {
       if (offline || (ownership && params.computerId === 2)) {
-        return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
+        return send(res, 400, { code: 'ComputerOffline', message: 'offline' })
       }
       if (ownership && params.computerId === 1) {
         await new Promise((resolve) => setTimeout(resolve, 150))
@@ -1943,7 +1943,7 @@ const server = http
     }
     if (req.url === '/api/agent/modelOptions') {
       if (offline || (ownership && params.computerId === 2)) {
-        return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
+        return send(res, 400, { code: 'ComputerOffline', message: 'offline' })
       }
       if (params.runtimeType === 'codebuddy') {
         return send(res, 200, {
@@ -1997,7 +1997,7 @@ const server = http
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return res.end('<!doctype html><title>CodeBuddy Login</title><p>Login complete</p>')
     }
-    return send(res, 500, {
+    return send(res, 400, {
       code: 'UnexpectedRoute',
       message: `Unexpected ${req.method} ${req.url}`,
       data: { requests },

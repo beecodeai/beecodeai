@@ -114,6 +114,27 @@ describe('HttpClient upload progress transport', () => {
     expect(onHumanSessionInvalid).not.toHaveBeenCalled()
   })
 
+  it.each([200, 400, 409])(
+    'uses the business code for the same JSON error envelope at HTTP %s',
+    async (status) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(JSON.stringify({ code: 'AgentExists', message: 'already exists' }), {
+          status,
+        }),
+      )
+      const client = new HttpClient({
+        baseUrl: 'https://server.test',
+        logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} },
+      })
+
+      await expect(client.post('agent/create')).rejects.toMatchObject({
+        code: 'AgentExists',
+        message: 'already exists',
+        status,
+      })
+    },
+  )
+
   it.each([
     [
       'request',

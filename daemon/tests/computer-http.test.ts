@@ -57,16 +57,16 @@ describe('computer HTTP surface', () => {
     const status = await app.request('/api/daemon/status')
     expect(await status.json()).toMatchObject({ computerId: null, instanceId: 'instance-current' })
     const removed = await app.request('/api/daemon/computer/health', { method: 'POST' })
-    expect(removed.status).toBe(404)
+    expect(removed.status).toBe(400)
     expect(await removed.json()).toMatchObject({ code: 'MethodNotFound' })
   })
 
   it.each([
-    [undefined, 401, 'CredentialMissing'],
-    ['Computer', 400, 'CredentialMalformed'],
-    [`Bearer ${computerToken}`, 403, 'CredentialAudienceMismatch'],
-    ['Computer 1.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB', 401, 'ComputerTokenInvalid'],
-  ])('rejects protected routes with %s', async (authorization, status, code) => {
+    [undefined, 'CredentialMissing'],
+    ['Computer', 'CredentialMalformed'],
+    [`Bearer ${computerToken}`, 'CredentialAudienceMismatch'],
+    ['Computer 1.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB', 'ComputerTokenInvalid'],
+  ])('rejects protected routes with %s', async (authorization, code) => {
     const app = buildApp({
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       router: createRouter({
@@ -84,7 +84,7 @@ describe('computer HTTP surface', () => {
       body: JSON.stringify({ computerId: 859458, instanceId: 'instance-current' }),
     })
 
-    expect(response.status).toBe(status)
+    expect(response.status).toBe(400)
     expect(await response.json()).toMatchObject({ code })
   })
 
@@ -112,14 +112,14 @@ describe('computer HTTP surface', () => {
     expect(await success.json()).toEqual({ success: true })
 
     const wrongComputer = await request({ computerId: 1, instanceId: 'instance-current' })
-    expect(wrongComputer.status).toBe(403)
+    expect(wrongComputer.status).toBe(400)
     expect(await wrongComputer.json()).toMatchObject({
       code: 'ComputerIdentityMismatch',
       data: { expectedComputerId: 859458, actualComputerId: 1 },
     })
 
     const wrongInstance = await request({ computerId: 859458, instanceId: 'instance-stale' })
-    expect(wrongInstance.status).toBe(409)
+    expect(wrongInstance.status).toBe(400)
     expect(await wrongInstance.json()).toMatchObject({
       code: 'DaemonInstanceMismatch',
       data: { expectedInstanceId: 'instance-current', actualInstanceId: 'instance-stale' },

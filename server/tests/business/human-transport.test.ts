@@ -168,7 +168,7 @@ describe('Human transport authentication and projections', () => {
       [computerToken],
     )
     const missingCaller = await rpc('task/list', {}, { authorization: `Computer ${computerToken}` })
-    expect(missingCaller.response.status).toBe(401)
+    expect(missingCaller.response.status).toBe(400)
     expect(missingCaller.body.code).toBe('CallerSessionMissing')
 
     const invalidComputer = await rpc(
@@ -179,7 +179,7 @@ describe('Human transport authentication and projections', () => {
         callerSessionId: 1,
       },
     )
-    expect(invalidComputer.response.status).toBe(401)
+    expect(invalidComputer.response.status).toBe(400)
     expect(invalidComputer.body.code).toBe('ComputerTokenInvalid')
 
     const computerOnHumanRoute = await rpc(
@@ -189,11 +189,11 @@ describe('Human transport authentication and projections', () => {
         authorization: `Computer ${computerToken}`,
       },
     )
-    expect(computerOnHumanRoute.response.status).toBe(401)
+    expect(computerOnHumanRoute.response.status).toBe(400)
     expect(computerOnHumanRoute.body.code).toBe('CredentialAudienceMismatch')
 
     const daemonUnknown = await rpc('daemon/not-real')
-    expect(daemonUnknown.response.status).toBe(404)
+    expect(daemonUnknown.response.status).toBe(400)
     expect(daemonUnknown.body.code).toBe('MethodNotFound')
   })
 
@@ -204,7 +204,7 @@ describe('Human transport authentication and projections', () => {
       method: 'POST',
       body: form,
     })
-    expect(response.status).toBe(401)
+    expect(response.status).toBe(400)
     expect(readdirSync(join(root, 'attachments'))).toEqual([])
   })
 
@@ -269,7 +269,7 @@ describe('Human transport authentication and projections', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const wrongPath = created.body.accessPath.replace(/\.txt\?/, '.bin?')
     const wrongRef = await fetch(`${base}${wrongPath}`)
-    expect(wrongRef.status).toBe(401)
+    expect(wrongRef.status).toBe(400)
     expect(wrongRef.headers.get('cache-control')).toBe('private, no-store')
     expect(wrongRef.headers.get('referrer-policy')).toBe('no-referrer')
     const emitted = log.mock.calls.flat().join('\n')
@@ -282,14 +282,14 @@ describe('Human transport authentication and projections', () => {
           `${base}${created.body.accessPath}&accessToken=${encodeURIComponent(token ?? '')}`,
         )
       ).status,
-    ).toBe(401)
+    ).toBe(400)
     expect(
       (
         await fetch(`${base}${created.body.accessPath.split('?')[0]}`, {
           headers: { authorization: `Bearer ${ownerToken}` },
         })
       ).status,
-    ).toBe(401)
+    ).toBe(400)
 
     for (const malformed of [
       '',
@@ -305,7 +305,7 @@ describe('Human transport authentication and projections', () => {
       const response = await fetch(
         `${base}${created.body.accessPath.split('?')[0]}?accessToken=${encodeURIComponent(malformed)}`,
       )
-      expect(response.status).toBe(401)
+      expect(response.status).toBe(400)
       expect(response.headers.get('cache-control')).toBe('private, no-store')
       expect(response.headers.get('referrer-policy')).toBe('no-referrer')
     }
@@ -318,7 +318,7 @@ describe('Human transport authentication and projections', () => {
     expect((await fetch(`${base}${created.body.accessPath}`)).status).toBe(200)
 
     await rpc('auth/logout', {}, { token: ownerToken })
-    expect((await fetch(`${base}${created.body.accessPath}`)).status).toBe(401)
+    expect((await fetch(`${base}${created.body.accessPath}`)).status).toBe(400)
   })
 
   it('serves Workfiles through the same ref-bound token without cross-resource reuse', async () => {
@@ -376,11 +376,11 @@ describe('Human transport authentication and projections', () => {
           `${base}${attachmentAccess.body.accessPath.split('?')[0]}?accessToken=${workToken}`,
         )
       ).status,
-    ).toBe(401)
+    ).toBe(400)
     const crossRead = await fetch(
       `${base}${workfile.body.accessPath.split('?')[0]}?accessToken=${attachmentToken}`,
     )
-    expect(crossRead.status).toBe(401)
+    expect(crossRead.status).toBe(400)
     expect(crossRead.headers.get('cache-control')).toBe('private, no-store')
     expect(crossRead.headers.get('referrer-policy')).toBe('no-referrer')
   })
@@ -676,7 +676,7 @@ describe('Human transport authentication and projections', () => {
         })
       }
       await closed
-      expect((await fetch(`${base}${access.body.accessPath}`)).status).toBe(401)
+      expect((await fetch(`${base}${access.body.accessPath}`)).status).toBe(400)
     },
   )
 
@@ -941,7 +941,7 @@ describe('Human transport authentication and projections', () => {
     expect(written.body.fileAccessPaths[attachment.attachmentRef]).toMatch(/^\/api\/attachment\//)
     expect(
       (await fetch(`${base}${written.body.fileAccessPaths[attachment.attachmentRef]}`)).status,
-    ).toBe(401)
+    ).toBe(400)
     const count = await target.one<{ count: number }>(
       `SELECT COUNT(*)::int AS count FROM "taskEvents" WHERE "taskId"=$1 AND "content" LIKE '[race]%'`,
       [task.body.id],

@@ -119,7 +119,7 @@ describe('daemon session message SSE', () => {
 
     const response = await open(port)
 
-    expect(response.status).toBe(404)
+    expect(response.status).toBe(400)
     expect(response.headers.get('content-type')).toContain('application/json')
     await expect(response.json()).resolves.toMatchObject({ code: 'MessageStoreNotFound' })
   })
@@ -387,7 +387,7 @@ it('returns JSON OutcomeUnknown before SSE headers after the explicit busy deadl
   const port = await start(storePath, undefined, 25)
   const started = Date.now()
   const locked = await open(port)
-  expect(locked.status).toBe(504)
+  expect(locked.status).toBe(400)
   expect(locked.headers.get('content-type')).toContain('application/json')
   await expect(locked.json()).resolves.toMatchObject({ code: 'OutcomeUnknown' })
   expect(Date.now() - started).toBeGreaterThanOrEqual(20)

@@ -19,7 +19,7 @@ for (const key of ['Enter', 'Space']) {
       triggerRequests += 1
       await triggerBlocked
       await route.fulfill({
-        status: 409,
+        status: 400,
         contentType: 'application/json',
         body: JSON.stringify({ code: 'RunAlreadyActive', message: 'keyboard fixture' }),
       })
@@ -162,7 +162,7 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await page.route('**/api/task/trigger', async (route) => {
     await triggerBlocked
     await route.fulfill({
-      status: 409,
+      status: 400,
       contentType: 'application/json',
       body: JSON.stringify({ code: 'RunAlreadyActive', message: 'visual fixture' }),
     })

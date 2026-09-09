@@ -4,7 +4,7 @@ import { RpcError, type RpcHandler } from './rpc.js'
 
 export function requireComputerPrincipal(ctx: Parameters<RpcHandler>[0]) {
   if (!ctx.computerPrincipal)
-    throw new RpcError('CredentialMissing', 'Computer credential is required', undefined, 401)
+    throw new RpcError('CredentialMissing', 'Computer credential is required')
   return ctx.computerPrincipal
 }
 
@@ -15,7 +15,6 @@ export function assertComputerIdentity(ctx: Parameters<RpcHandler>[0], computerI
       'ComputerIdentityMismatch',
       'Request Computer does not match the authenticated Computer',
       { authenticatedComputerId: principal.computerId, requestComputerId: computerId },
-      403,
     )
 }
 
@@ -47,6 +46,5 @@ export async function assertSessionBelongsToComputer(
         sessionComputerId: session.computerId,
         authenticatedComputerId: computerId,
       },
-      403,
     )
 }

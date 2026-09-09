@@ -131,11 +131,11 @@ export async function verifyHumanPassword(hash: string, password: string): Promi
 }
 
 function sessionInvalid(): never {
-  throw new RpcError('HumanSessionInvalid', 'Human session is invalid', undefined, 401)
+  throw new RpcError('HumanSessionInvalid', 'Human session is invalid')
 }
 
-function accountDisabled(status = 409): never {
-  throw new RpcError('AccountDisabled', 'Account is disabled', undefined, status)
+function accountDisabled(): never {
+  throw new RpcError('AccountDisabled', 'Account is disabled')
 }
 
 function actionState(action: typeof accountActions.$inferSelect, now: number): AccountActionStatus {
@@ -252,10 +252,10 @@ export class HumanAuthService {
 
   async login(email: string, password: string): Promise<SessionResult> {
     const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
-    if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 401)
-    if (user.status === 'disabled') accountDisabled(401)
+    if (!user) throw new RpcError('AccountNotFound', 'Account not found')
+    if (user.status === 'disabled') accountDisabled()
     if (!(await verifyHumanPassword(user.passwordHash, password)))
-      throw new RpcError('PasswordIncorrect', 'Password is incorrect', undefined, 401)
+      throw new RpcError('PasswordIncorrect', 'Password is incorrect')
     return this.createSession(user)
   }
 
@@ -279,7 +279,7 @@ export class HumanAuthService {
       .where(eq(authSessions.tokenHash, sha256(rawToken)))
       .limit(1)
     if (!row || row.session.revokedAt !== null) sessionInvalid()
-    if (row.user.status === 'disabled') accountDisabled(401)
+    if (row.user.status === 'disabled') accountDisabled()
     return { audience: 'human', userId: row.user.id, authSessionId: row.session.id }
   }
 
@@ -297,7 +297,7 @@ export class HumanAuthService {
       )
       .limit(1)
     if (!row) sessionInvalid()
-    if (row.user.status === 'disabled') accountDisabled(401)
+    if (row.user.status === 'disabled') accountDisabled()
     return {
       user: publicUser(row.user),
       authSession: { id: row.session.id, createdAt: row.session.createdAt },
@@ -323,14 +323,9 @@ export class HumanAuthService {
   ): Promise<{ success: true }> {
     const [user] = await this.db.select().from(users).where(eq(users.id, principal.userId)).limit(1)
     if (!user) sessionInvalid()
-    if (user.status === 'disabled') accountDisabled(401)
+    if (user.status === 'disabled') accountDisabled()
     if (!(await verifyHumanPassword(user.passwordHash, currentPassword)))
-      throw new RpcError(
-        'CurrentPasswordIncorrect',
-        'Current password is incorrect',
-        undefined,
-        401,
-      )
+      throw new RpcError('CurrentPasswordIncorrect', 'Current password is incorrect', undefined)
     const passwordHash = await hashHumanPassword(newPassword)
     const now = Date.now()
     await this.db.transaction(async (tx) => {
@@ -457,7 +452,7 @@ export class HumanAuthService {
         .from(users)
         .where(eq(users.id, action.userId as number))
         .limit(1)
-      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (!user) throw new RpcError('AccountNotFound', 'Account not found')
       if (user.status === 'disabled') accountDisabled()
       const [consumed] = await tx
         .update(accountActions)
@@ -532,7 +527,7 @@ export class HumanAuthService {
     let revokedSessionIds: number[] = []
     const user = await this.db.transaction(async (tx) => {
       const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
-      if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (!current) throw new RpcError('AccountNotFound', 'Account not found')
       const [updated] = await tx
         .update(users)
         .set({ status: disabled ? 'disabled' : 'active', updatedAt: now })
@@ -606,7 +601,7 @@ export class HumanAuthService {
     const expiresAt = now + ACTION_TTL_MS
     const action = await this.db.transaction(async (tx) => {
       const [user] = await tx.select().from(users).where(eq(users.id, userId)).limit(1)
-      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (!user) throw new RpcError('AccountNotFound', 'Account not found')
       if (user.status === 'disabled') accountDisabled()
       await tx
         .update(accountActions)
@@ -734,7 +729,7 @@ export class HumanAuthService {
       .from(users)
       .where(eq(users.id, userId))
       .limit(1)
-    if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+    if (!user) throw new RpcError('AccountNotFound', 'Account not found')
     const revoked = await this.db
       .update(authSessions)
       .set({ revokedAt: Date.now() })
@@ -755,7 +750,7 @@ export class HumanAuthService {
         .where(eq(users.email, email))
         .for('update')
         .limit(1)
-      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (!user) throw new RpcError('AccountNotFound', 'Account not found')
       await tx
         .update(users)
         .set({ status: 'active', passwordHash, updatedAt: now })
