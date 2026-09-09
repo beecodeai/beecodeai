@@ -1,7 +1,11 @@
-import type { PullRequestMergeResult, PullRequestSnapshot } from '../../schemas/pull-request.js'
+import type {
+  PullRequestComputerList,
+  PullRequestMergeResult,
+  PullRequestSnapshot,
+} from '../../schemas/pull-request.js'
 import type { HttpClient } from '../http-transport.js'
 
-/** Task-scoped API; the Server resolves the executor Session for every operation. */
+/** Agent calls use their caller Session; Human calls use a Server-resolved owned Computer. */
 export class PullRequestModule {
   readonly #http: HttpClient
 
@@ -9,11 +13,19 @@ export class PullRequestModule {
     this.#http = http
   }
 
-  view(params: { taskId: number; url: string }): Promise<PullRequestSnapshot> {
+  view(params: { taskId: number; url: string; computerId?: number }): Promise<PullRequestSnapshot> {
     return this.#http.post('pullRequest/view', params)
   }
 
-  merge(params: { taskId: number; url: string }): Promise<PullRequestMergeResult> {
+  merge(params: {
+    taskId: number
+    url: string
+    computerId?: number
+  }): Promise<PullRequestMergeResult> {
     return this.#http.post('pullRequest/merge', params)
+  }
+
+  listComputers(params: { taskId: number }): Promise<PullRequestComputerList> {
+    return this.#http.post('pullRequest/listComputers', params)
   }
 }

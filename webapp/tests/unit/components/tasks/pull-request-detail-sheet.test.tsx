@@ -11,7 +11,11 @@ import { SdkError } from '@/lib/sdk/errors'
 
 const client = vi.hoisted(() => ({
   current: null as null | {
-    pullRequest: { view: ReturnType<typeof vi.fn>; merge: ReturnType<typeof vi.fn> }
+    pullRequest: {
+      view: ReturnType<typeof vi.fn>
+      merge: ReturnType<typeof vi.fn>
+      listComputers?: ReturnType<typeof vi.fn>
+    }
   },
 }))
 
@@ -519,7 +523,6 @@ describe('PullRequestDetailSheet', () => {
     fireEvent.click(await screen.findByRole('button', { name: '合并 PR' }))
 
     expect(await screen.findByText('平台未确认合并')).toBeInTheDocument()
-    expect(screen.getByText('CLI 执行失败')).toBeInTheDocument()
     expect(screen.getByText('平台拒绝了本次合并')).toBeInTheDocument()
     fireEvent.click(screen.getByText('查看技术诊断'))
     expect(screen.getByText('branch protection blocked the merge')).toBeInTheDocument()
@@ -545,7 +548,7 @@ describe('PullRequestDetailSheet', () => {
 
     expect(await screen.findByText(/CLI 已执行成功，但平台状态刷新失败/)).toBeInTheDocument()
     expect(screen.getByText(/platform unavailable/)).toBeInTheDocument()
-    expect(screen.getByText('合并结果待平台确认')).toBeInTheDocument()
+    expect(screen.getByText('合并结果未知')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '合并 PR' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '刷新平台状态' })).toBeInTheDocument()
   })
@@ -698,6 +701,65 @@ describe('PullRequestDetailSheet', () => {
       taskId: 'repo_1',
       url: 'https://github.com/acme/app/pull/42',
     })
+  })
+
+  it('asks the Human to choose an owned Computer and continues the original view', async () => {
+    const view = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new SdkError('Select a Computer', 409, 'PullRequestComputerRequired', {
+          reason: 'multiple_online',
+        }),
+      )
+      .mockResolvedValueOnce(
+        snapshot({
+          executionComputer: {
+            computerId: 22,
+            name: 'Work Mac',
+            mode: 'global',
+            source: 'explicit_selection',
+          },
+        }),
+      )
+    const listComputers = vi.fn().mockResolvedValue({
+      recentComputerId: null,
+      items: [
+        {
+          computerId: 11,
+          name: 'Offline PC',
+          platform: 'win32',
+          reachability: 'offline',
+          lastSeenAt: 1,
+          enrolled: true,
+          recent: false,
+        },
+        {
+          computerId: 22,
+          name: 'Work Mac',
+          platform: 'darwin',
+          reachability: 'online',
+          lastSeenAt: 2,
+          enrolled: true,
+          recent: false,
+        },
+      ],
+    })
+    client.current = { pullRequest: { view, merge: vi.fn(), listComputers } }
+    renderSheet()
+
+    expect(await screen.findByText('选择执行电脑')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Offline PC/ })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /Work Mac/ }))
+
+    await waitFor(() =>
+      expect(view).toHaveBeenLastCalledWith({
+        taskId: 'repo_1',
+        url: 'https://github.com/acme/app/pull/42',
+        computerId: 22,
+      }),
+    )
+    expect(await screen.findByText(/由 Work Mac 执行/)).toBeInTheDocument()
+    expect(screen.queryByText('选择执行电脑')).not.toBeInTheDocument()
   })
 })
 

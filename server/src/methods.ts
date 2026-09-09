@@ -72,6 +72,7 @@ export const SERVER_METHODS = [
   'modelProvider/update',
   'modelProvider/selfTest',
   'pullRequest/merge',
+  'pullRequest/listComputers',
   'pullRequest/view',
   'repo/create',
   'repo/delete',

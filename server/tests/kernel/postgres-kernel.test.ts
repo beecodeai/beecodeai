@@ -63,6 +63,7 @@ describe('PostgreSQL database kernel', () => {
       expect(schema.tables).toContain('searchOutbox')
       expect(schema.tables).toContain('searchRebuilds')
       expect(schema.tables).toContain('memoryPools')
+      expect(schema.tables).toContain('userRepoPullRequestPreferences')
       expect(schema.columns.taskEvents).toContain('taskId')
       expect(schema.columns.repos).toContain('localPath')
       expect(schema.columns.agents).toContain('memoryPoolId')
@@ -248,7 +249,7 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await reopened.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 22 }])
+      expect(migrations.rows).toEqual([{ count: 23 }])
     } finally {
       await reopened.close()
     }

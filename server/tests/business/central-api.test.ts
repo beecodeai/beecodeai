@@ -599,7 +599,7 @@ describe('central business HTTP API', () => {
     expect(changedComputer.body.computerId).toBe(otherComputer)
   })
 
-  it('allows a Git Repo to set and change its host Computer', async () => {
+  it('accepts but ignores legacy Git Repo host Computer fields', async () => {
     const first = (await rpc('computer/create', { name: 'Git host 1' })).body.computerId as number
     const second = (await rpc('computer/create', { name: 'Git host 2' })).body.computerId as number
     const created = await rpc('repo/create', {
@@ -609,13 +609,13 @@ describe('central business HTTP API', () => {
       computerId: first,
     })
     expect(created.response.status).toBe(200)
-    expect(created.body.computerId).toBe(first)
+    expect(created.body.computerId).toBeNull()
     const updated = await rpc('repo/update', {
       id: created.body.id,
       computerId: second,
     })
     expect(updated.response.status).toBe(200)
-    expect(updated.body.computerId).toBe(second)
+    expect(updated.body.computerId).toBeNull()
   })
 
   it('creates empty Repos and keeps repoType immutable', async () => {

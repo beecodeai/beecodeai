@@ -485,15 +485,19 @@ describe('legacy repo mutation and slug behavior', () => {
     ).toBe(400)
   })
 
-  it('keeps repoType immutable while allowing Git host Computer updates', async () => {
+  it('keeps repoType immutable while safely ignoring legacy Git host Computer input', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-    await target.client.query(
-      `INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","localPath","credentialIds","createdAt","updatedAt") VALUES (2,'Repo 2','git',$1,'https://example.test/x.git',NULL,'[]'::jsonb,1,1)`,
-      [computer],
-    )
+    const created = await rpc('repo/create', {
+      name: 'Repo 2',
+      repoType: 'git',
+      computerId: computer,
+      gitUrl: 'https://example.test/x.git',
+    })
+    expect(created.body.computerId).toBeNull()
+    const repoId = created.body.id as number
 
     const local = await rpc('repo/update', {
-      id: 2,
+      id: repoId,
       repoType: 'local_path',
       localPath: '/workspace/repo',
       gitUrl: null,
@@ -503,8 +507,8 @@ describe('legacy repo mutation and slug behavior', () => {
 
     const otherComputer = (await rpc('computer/create', { name: 'Other' })).body
       .computerId as number
-    const changedComputer = await rpc('repo/update', { id: 2, computerId: otherComputer })
+    const changedComputer = await rpc('repo/update', { id: repoId, computerId: otherComputer })
     expect(changedComputer.response.status).toBe(200)
-    expect(changedComputer.body).toMatchObject({ computerId: otherComputer })
+    expect(changedComputer.body).toMatchObject({ computerId: null })
   })
 })
