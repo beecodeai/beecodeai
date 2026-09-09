@@ -63,7 +63,7 @@ describe('PostgreSQL database kernel', () => {
       expect(schema.tables).toContain('searchOutbox')
       expect(schema.tables).toContain('searchRebuilds')
       expect(schema.tables).toContain('memoryPools')
-      expect(schema.tables).toContain('userRepoPullRequestPreferences')
+      expect(schema.columns.users).toContain('lastPullRequestComputerId')
       expect(schema.columns.taskEvents).toContain('taskId')
       expect(schema.columns.repos).toContain('localPath')
       expect(schema.columns.agents).toContain('memoryPoolId')

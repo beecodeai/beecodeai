@@ -256,7 +256,7 @@ it('never uses another Human executor Session and falls back to the current Huma
   expect(calls).toMatchObject([{ body: { url: 'https://github.com/acme/repo/pull/42' } }])
 })
 
-it('requires a choice for multiple owned online Computers and persists an explicit Repo choice', async () => {
+it('requires a choice for multiple owned online Computers and persists the explicit user choice', async () => {
   await target.client.query(
     `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2 WHERE "id"=1`,
   )
@@ -295,7 +295,9 @@ it('requires a choice for multiple owned online Computers and persists an explic
     source: 'recent_selection',
   })
   expect(
-    await target.one('SELECT "computerId" FROM "userRepoPullRequestPreferences" WHERE "repoId"=1'),
+    await target.one(
+      'SELECT "lastPullRequestComputerId" AS "computerId" FROM "users" WHERE "id"=(SELECT "userId" FROM "authSessions" LIMIT 1)',
+    ),
   ).toEqual({ computerId: 2 })
 })
 

@@ -29,6 +29,7 @@ export const users = pgTable(
     displayName: text('displayName').notNull(),
     status: text('status').notNull(),
     passwordHash: text('passwordHash').notNull(),
+    lastPullRequestComputerId: integer('lastPullRequestComputerId'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
@@ -278,20 +279,6 @@ export const repos = pgTable(
     uniqueIndex('idx_repos_systemTest')
       .on(table.repoType)
       .where(sql`${table.repoType} = 'systemTest'`),
-  ],
-)
-
-export const userRepoPullRequestPreferences = pgTable(
-  'userRepoPullRequestPreferences',
-  {
-    userId: integer('userId').notNull(),
-    repoId: integer('repoId').notNull(),
-    computerId: integer('computerId').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.userId, table.repoId] }),
-    index('idx_userRepoPullRequestPreferences_computerId').on(table.computerId),
   ],
 )
 
