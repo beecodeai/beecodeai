@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
 import { CircleAlert, Loader2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { Button } from '@/components/ui'
 import type { PullRequestSnapshot } from '@/lib/schemas/pull-request'
 import type { PullRequestLink } from '@/lib/schemas/task-events'

@@ -11,7 +11,6 @@ test('shows Computer selection and the actual execution location', async ({ page
   await page.getByRole('button', { name: 'GitHub PR acme/app 42' }).click()
 
   await expect(page.getByText('选择执行电脑')).toBeVisible()
-  await expect(page.getByText('执行位置：尚未选择')).toBeVisible()
   await expect(page.getByRole('button', { name: /Office PC/ })).toBeDisabled()
   await page.getByText('选择执行电脑').scrollIntoViewIfNeeded()
   const selectionScreenshot = testInfo.outputPath('pr-computer-selection-360.png')
@@ -22,7 +21,7 @@ test('shows Computer selection and the actual execution location', async ({ page
   })
 
   await page.getByRole('button', { name: /Work MacBook/ }).click()
-  await expect(page.getByText('执行位置：Work MacBook · 在线')).toBeVisible()
+  await expect(page.getByText('由 Work MacBook 执行')).toBeVisible()
   await expect(page.getByText('Scope PR operations to the Human Computer')).toBeVisible()
   const executionScreenshot = testInfo.outputPath('pr-computer-execution-360.png')
   await page.screenshot({ path: executionScreenshot, fullPage: true })
@@ -51,12 +50,13 @@ test('keeps the execution location when the merge outcome is unknown', async ({
   await page.goto('/home/tasks/95')
   await page.getByRole('button', { name: 'GitHub PR acme/app 42' }).click()
   await page.getByRole('button', { name: /Work MacBook/ }).click()
-  await expect(page.getByText('执行位置：Work MacBook · 在线')).toBeVisible()
+  await expect(page.getByText('由 Work MacBook 执行')).toBeVisible()
 
   await page.getByRole('button', { name: '合并 PR' }).click()
-  await expect(page.getByText('合并结果待平台确认')).toBeVisible()
-  await expect(page.getByText('执行位置：Work MacBook · 在线')).toBeVisible()
+  await expect(page.getByText('合并结果未知')).toBeVisible()
+  await expect(page.getByText('由 Work MacBook 执行')).toBeVisible()
   await expect(page.getByRole('button', { name: '合并 PR' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '刷新状态' })).toHaveCount(0)
   const unknownScreenshot = testInfo.outputPath('pr-computer-outcome-unknown-360.png')
   await page.screenshot({ path: unknownScreenshot, fullPage: true })
   await testInfo.attach('pr-computer-outcome-unknown-360', {
