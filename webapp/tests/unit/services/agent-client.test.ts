@@ -181,16 +181,16 @@ describe('AgentClient — 网络恢复', () => {
     expect(mockAuthMe).toHaveBeenCalledOnce()
   })
 
-  it('forwards authenticated HTTP 401 to the central listener', async () => {
+  it('forwards only Human Session invalidation to the central listener', async () => {
     const { createClient } = await import('@/lib/sdk/client.js')
-    const { initClient, onUnauthorized } = await import('@/services/agent-client.js')
+    const { initClient, onHumanSessionInvalid } = await import('@/services/agent-client.js')
     const listener = vi.fn()
-    onUnauthorized(listener)
+    onHumanSessionInvalid(listener)
     initClient('http://server.test')
     const config = vi.mocked(createClient).mock.calls.at(-1)?.[0]
     const error = { code: 'AccountDisabled', status: 401 }
 
-    config?.onUnauthorized?.(error as never, 'session-token')
+    config?.onHumanSessionInvalid?.(error as never, 'session-token')
 
     expect(listener).toHaveBeenCalledWith({
       error,
@@ -199,23 +199,23 @@ describe('AgentClient — 网络恢复', () => {
     })
   })
 
-  it('preserves the client identity that produced a late unauthorized response', async () => {
+  it('preserves the client identity that produced a late Human Session invalidation', async () => {
     const { createClient } = await import('@/lib/sdk/client.js')
-    const { initClient, onUnauthorized } = await import('@/services/agent-client.js')
+    const { initClient, onHumanSessionInvalid } = await import('@/services/agent-client.js')
     const listener = vi.fn()
-    onUnauthorized(listener)
+    onHumanSessionInvalid(listener)
     initClient('http://server-a.test')
     const firstConfig = vi.mocked(createClient).mock.calls.at(-1)?.[0]
     const firstClient = vi.mocked(createClient).mock.results.at(-1)?.value
     initClient('http://server-b.test')
 
-    firstConfig?.onUnauthorized?.(
-      { code: 'Unauthorized', status: 401 } as never,
+    firstConfig?.onHumanSessionInvalid?.(
+      { code: 'HumanSessionInvalid', status: 401 } as never,
       'old-session-token',
     )
 
     expect(listener).toHaveBeenCalledWith({
-      error: { code: 'Unauthorized', status: 401 },
+      error: { code: 'HumanSessionInvalid', status: 401 },
       client: firstClient,
       credential: 'old-session-token',
     })

@@ -11,7 +11,7 @@
  */
 
 import { nanoid } from 'nanoid'
-import { SdkError } from './errors.js'
+import { isHumanSessionInvalidationCode, SdkError } from './errors.js'
 import type { Logger } from './logger.js'
 
 export interface HttpClientConfig {
@@ -19,7 +19,7 @@ export interface HttpClientConfig {
   logger: Logger
   timeoutMs?: number
   credentialProvider?: () => Promise<string | null>
-  onUnauthorized?: (error: SdkError, credential: string) => void
+  onHumanSessionInvalid?: (error: SdkError, credential: string) => void
 }
 
 export interface RequestAuthOptions {
@@ -38,14 +38,14 @@ export class HttpClient {
   readonly #logger: Logger
   readonly #timeoutMs: number
   readonly #credentialProvider: () => Promise<string | null>
-  readonly #onUnauthorized?: (error: SdkError, credential: string) => void
+  readonly #onHumanSessionInvalid?: (error: SdkError, credential: string) => void
 
   constructor(config: HttpClientConfig) {
     this.#baseUrl = config.baseUrl
     this.#logger = config.logger
     this.#timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.#credentialProvider = config.credentialProvider ?? (async () => null)
-    this.#onUnauthorized = config.onUnauthorized
+    this.#onHumanSessionInvalid = config.onHumanSessionInvalid
   }
 
   resolveAccessPath(accessPath: string): string {
@@ -71,7 +71,9 @@ export class HttpClient {
       throw new SdkError('Cross-origin file URL rejected', 0, 'InvalidFileAccessPath')
     }
     const response = await fetch(resolved, { method: 'GET', signal })
-    if (!response.ok) throw new SdkError(`HTTP ${response.status}`, response.status, 'HttpError')
+    if (!response.ok) {
+      throw await this.#errorFromResponse(response)
+    }
     return response
   }
 
@@ -86,8 +88,24 @@ export class HttpClient {
     }
   }
 
-  #handleUnauthorized(error: SdkError, sessionCredential: string | null): void {
-    if (error.status === 401 && sessionCredential) this.#onUnauthorized?.(error, sessionCredential)
+  #handleHumanSessionInvalid(error: SdkError, sessionCredential: string | null): void {
+    if (sessionCredential && isHumanSessionInvalidationCode(error.code))
+      this.#onHumanSessionInvalid?.(error, sessionCredential)
+  }
+
+  async #errorFromResponse(response: Response): Promise<SdkError> {
+    const errorBody = await response.text()
+    try {
+      const parsed = JSON.parse(errorBody) as { code?: unknown; message?: unknown; data?: unknown }
+      return new SdkError(
+        typeof parsed.message === 'string' ? parsed.message : `HTTP ${response.status}`,
+        response.status,
+        typeof parsed.code === 'string' ? parsed.code : 'HttpError',
+        parsed.data,
+      )
+    } catch {
+      return new SdkError(errorBody || `HTTP ${response.status}`, response.status, 'HttpError')
+    }
   }
 
   url(method: string, query?: URLSearchParams): string {
@@ -108,8 +126,8 @@ export class HttpClient {
       signal,
     })
     if (!response.ok) {
-      const error = new SdkError(`HTTP ${response.status}`, response.status, 'HttpError')
-      this.#handleUnauthorized(error, authContext.sessionCredential)
+      const error = await this.#errorFromResponse(response)
+      this.#handleHumanSessionInvalid(error, authContext.sessionCredential)
       throw error
     }
     return response
@@ -146,22 +164,8 @@ export class HttpClient {
       clearTimeout(timer)
 
       if (!response.ok) {
-        const errorBody = await response.text()
-        let code: string
-        let message: string
-        let data: unknown
-        try {
-          const parsed = JSON.parse(errorBody)
-          code = String(parsed.code ?? 'HttpError')
-          message = parsed.message ?? `HTTP ${response.status}`
-          data = parsed.data
-        } catch {
-          code = 'HttpError'
-          message = errorBody || `HTTP ${response.status}`
-          data = undefined
-        }
-        const error = new SdkError(message, response.status, code, data)
-        this.#handleUnauthorized(error, authContext.sessionCredential)
+        const error = await this.#errorFromResponse(response)
+        this.#handleHumanSessionInvalid(error, authContext.sessionCredential)
         throw error
       }
 
@@ -221,22 +225,8 @@ export class HttpClient {
       clearTimeout(timer)
 
       if (!response.ok) {
-        const errorBody = await response.text()
-        let code: string
-        let message: string
-        let data: unknown
-        try {
-          const parsed = JSON.parse(errorBody)
-          code = String(parsed.code ?? 'HttpError')
-          message = parsed.message ?? `HTTP ${response.status}`
-          data = parsed.data
-        } catch {
-          code = 'HttpError'
-          message = errorBody || `HTTP ${response.status}`
-          data = undefined
-        }
-        const error = new SdkError(message, response.status, code, data)
-        this.#handleUnauthorized(error, authContext.sessionCredential)
+        const error = await this.#errorFromResponse(response)
+        this.#handleHumanSessionInvalid(error, authContext.sessionCredential)
         throw error
       }
 
@@ -310,7 +300,7 @@ export class HttpClient {
             xhr.status,
             error.code ?? 'HttpError',
           )
-          this.#handleUnauthorized(sdkError, authContext.sessionCredential)
+          this.#handleHumanSessionInvalid(sdkError, authContext.sessionCredential)
           reject(sdkError)
           return
         }

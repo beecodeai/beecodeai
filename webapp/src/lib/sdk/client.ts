@@ -40,7 +40,7 @@ import { WsTransport } from './ws-transport.js'
 export interface SdkClientConfig {
   url: string
   credentialProvider?: () => Promise<string | null>
-  onUnauthorized?: (error: SdkError, credential: string) => void
+  onHumanSessionInvalid?: (error: SdkError, credential: string) => void
   onWsHandshakeRejected?: () => void
   logger?: Logger
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
@@ -103,7 +103,7 @@ export class SdkClient {
       logger: this.#logger,
       timeoutMs: config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
       credentialProvider: config.credentialProvider,
-      onUnauthorized: config.onUnauthorized,
+      onHumanSessionInvalid: config.onHumanSessionInvalid,
     })
 
     const wsUrl = config.url.startsWith('http') ? httpToWs(config.url) : config.url

@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState } from '@/hooks/use-app-state'
 import { useAppState } from '@/hooks/use-app-state'
+import { SdkError } from '@/lib/sdk/errors'
 import { HumanAuthScreen } from '@/pages/human-auth'
 
 const mocks = vi.hoisted(() => ({
@@ -11,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   ensureConnected: vi.fn(),
   disconnect: vi.fn(),
   disconnectRealtime: vi.fn(),
-  onUnauthorized: vi.fn(),
+  onHumanSessionInvalid: vi.fn(),
   health: vi.fn(),
   authMe: vi.fn(),
   authLogin: vi.fn(),
@@ -21,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   removeSession: vi.fn(),
   clearServerUrl: vi.fn(),
   clearAppData: vi.fn(),
-  unauthorizedListener: null as
+  humanSessionInvalidListener: null as
     | null
     | ((context: { error: { code: string }; client: unknown; credential: string }) => void),
   fetchComputers: vi.fn(),
@@ -45,7 +46,7 @@ vi.mock('@/services/agent-client', () => ({
   ensureConnected: mocks.ensureConnected,
   disconnect: mocks.disconnect,
   disconnectRealtime: mocks.disconnectRealtime,
-  onUnauthorized: mocks.onUnauthorized,
+  onHumanSessionInvalid: mocks.onHumanSessionInvalid,
 }))
 vi.mock('@/services/app-data', () => ({
   refreshAppData: vi.fn(async () => {
@@ -145,11 +146,11 @@ describe('useAppState Server bootstrap', () => {
     mocks.disconnect.mockResolvedValue(undefined)
     mocks.disconnectRealtime.mockResolvedValue(undefined)
     mocks.authLogout.mockResolvedValue({ success: true })
-    mocks.unauthorizedListener = null
-    mocks.onUnauthorized.mockImplementation((listener) => {
-      mocks.unauthorizedListener = listener
+    mocks.humanSessionInvalidListener = null
+    mocks.onHumanSessionInvalid.mockImplementation((listener) => {
+      mocks.humanSessionInvalidListener = listener
       return () => {
-        if (mocks.unauthorizedListener === listener) mocks.unauthorizedListener = null
+        if (mocks.humanSessionInvalidListener === listener) mocks.humanSessionInvalidListener = null
       }
     })
     for (const mock of [
@@ -221,6 +222,19 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.serverBuild).toEqual({ state: 'unavailable' })
   })
 
+  it('does not leave initialization loading or clear the saved session on a non-session 401', async () => {
+    mocks.authMe.mockRejectedValueOnce(
+      new SdkError('Computer token is invalid', 401, 'ComputerTokenInvalid'),
+    )
+
+    const { result } = renderHook(() => useAppState())
+
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current.error).toBe('Computer token is invalid')
+    expect(mocks.removeSession).not.toHaveBeenCalled()
+    expect(mocks.clearAppData).not.toHaveBeenCalled()
+  })
+
   it('shares one in-flight Server health request between bootstrap and version refresh', async () => {
     let finishHealth: (value: { ok: true; initialized: true; buildId: string }) => void = () =>
       undefined
@@ -264,15 +278,13 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.error).toBeNull()
   })
 
-  // TODO: 恢复以下测试 — 当前 onUnauthorized 临时注释了 expireSession 调用以止血。
-  //  正式修复后（按 error.code 分流）需恢复此测试并增加 HumanSessionInvalid 用例。
-  it.skip('leaves product and clears local state when an authenticated RPC returns 401', async () => {
+  it('leaves product and clears local state when an authenticated RPC returns AccountDisabled', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
     const client = mocks.getClient()
 
     await act(async () => {
-      mocks.unauthorizedListener?.({
+      mocks.humanSessionInvalidListener?.({
         error: { code: 'AccountDisabled' },
         client,
         credential: 'human-token',
@@ -286,32 +298,33 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.authMessage).toBe('账号已停用，请联系其他用户恢复')
   })
 
-  it('does not clear session on 401 while onUnauthorized clearing is disabled (hotfix)', async () => {
+  it('clears local state when an authenticated RPC returns HumanSessionInvalid', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
     const client = mocks.getClient()
 
     await act(async () => {
-      mocks.unauthorizedListener?.({
+      mocks.humanSessionInvalidListener?.({
         error: { code: 'HumanSessionInvalid' },
         client,
         credential: 'human-token',
       })
     })
 
-    // Hotfix: session should NOT be cleared regardless of error code
-    expect(result.current.status).toBe('ready')
-    expect(mocks.clearAppData).not.toHaveBeenCalled()
-    expect(mocks.removeSession).not.toHaveBeenCalled()
+    await waitFor(() => expect(result.current.status).toBe('login'))
+    expect(mocks.disconnectRealtime).toHaveBeenCalledOnce()
+    expect(mocks.removeSession).toHaveBeenCalledWith('http://server.test')
+    expect(mocks.clearAppData).toHaveBeenCalledOnce()
+    expect(result.current.authMessage).toBe('登录已失效，请重新登录')
   })
 
-  it('ignores a late 401 from an older Server client', async () => {
+  it('ignores a late Human Session invalidation from an older Server client', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
 
     await act(async () => {
-      mocks.unauthorizedListener?.({
-        error: { code: 'Unauthorized' },
+      mocks.humanSessionInvalidListener?.({
+        error: { code: 'HumanSessionInvalid' },
         client: { server: 'old' },
         credential: 'human-token',
       })
@@ -322,7 +335,7 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.removeSession).not.toHaveBeenCalled()
   })
 
-  it('ignores a late 401 from the previous Session on the same Server', async () => {
+  it('ignores a late Human Session invalidation from the previous Session on the same Server', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
     const client = mocks.getClient()
@@ -340,8 +353,8 @@ describe('useAppState Server bootstrap', () => {
         },
         authSession: { id: 2, createdAt: 2 },
       })
-      mocks.unauthorizedListener?.({
-        error: { code: 'Unauthorized' },
+      mocks.humanSessionInvalidListener?.({
+        error: { code: 'HumanSessionInvalid' },
         client,
         credential: 'human-token',
       })

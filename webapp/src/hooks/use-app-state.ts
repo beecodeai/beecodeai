@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { SdkError } from '@/lib/sdk/errors'
+import { isHumanSessionInvalidationCode, SdkError } from '@/lib/sdk/errors'
 import type { HumanSessionResult, HumanUser } from '@/lib/sdk/modules/auth'
 import {
   disconnect,
@@ -7,7 +7,7 @@ import {
   ensureConnected,
   getClient,
   initClient,
-  onUnauthorized,
+  onHumanSessionInvalid,
 } from '@/services/agent-client'
 import { clearAppData, refreshAppData } from '@/services/app-data'
 import { humanSessionStore } from '@/services/human-session'
@@ -137,7 +137,7 @@ export function useAppState(): AppState {
         setUser(me.user)
         await enterProduct(generation)
       } catch (cause) {
-        if (cause instanceof SdkError && cause.status === 401) {
+        if (cause instanceof SdkError && isHumanSessionInvalidationCode(cause.code)) {
           // The authenticated transport has already entered the central
           // invalidation path. Avoid a second token/store cleanup here.
           return
@@ -173,14 +173,9 @@ export function useAppState(): AppState {
 
   useEffect(
     () =>
-      onUnauthorized(({ error: sdkError, client, credential }) => {
+      onHumanSessionInvalid(({ error: sdkError, client, credential }) => {
         if (client !== getClient() || credential !== tokenRef.current) return
-        // TODO: 恢复会话失效清除逻辑 — 需按 sdkError.code 分流，
-        //  只在 HumanSessionInvalid / AccountDisabled 时清除，
-        //  其他 401（如 AuthenticationRequired）不应清除会话。
-        //  当前临时注释以止血：避免登录后因非致命 401 循环回到登录页。
-        // expireSession(sdkError.code)
-        console.warn('[useAppState] 401 ignored (hotfix):', sdkError.code)
+        expireSession(sdkError.code)
       }),
     [expireSession],
   )
