@@ -11,7 +11,7 @@ import {
   sessions,
   taskEvents,
   tasks,
-  userRepoPullRequestPreferences,
+  users,
 } from './db/schema.js'
 import {
   mergeResult,
@@ -117,16 +117,24 @@ function isEnrolled(row: { daemonEndpoint: string | null; computerToken: string 
 async function savePreference(
   ctx: Parameters<RpcHandler>[0],
   userId: number,
-  repoId: number,
   computerId: number,
 ) {
   await ctx.deps.db.orm
-    .insert(userRepoPullRequestPreferences)
-    .values({ userId, repoId, computerId, updatedAt: stamp() })
-    .onConflictDoUpdate({
-      target: [userRepoPullRequestPreferences.userId, userRepoPullRequestPreferences.repoId],
-      set: { computerId, updatedAt: stamp() },
-    })
+    .update(users)
+    .set({ lastPullRequestComputerId: computerId, updatedAt: stamp() })
+    .where(eq(users.id, userId))
+}
+
+async function readPreference(
+  ctx: Parameters<RpcHandler>[0],
+  userId: number,
+): Promise<number | null> {
+  const [row] = await ctx.deps.db.orm
+    .select({ computerId: users.lastPullRequestComputerId })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+  return row?.computerId ?? null
 }
 
 async function humanTarget(
@@ -163,7 +171,7 @@ async function humanTarget(
       throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
         reason: 'offline',
       })
-    await savePreference(ctx, userId, current.repoId, computer.id)
+    await savePreference(ctx, userId, computer.id)
     return {
       task: current.task,
       repoId: current.repoId,
@@ -223,23 +231,14 @@ async function humanTarget(
       }
   }
 
-  const [preference] = await ctx.deps.db.orm
-    .select({ computerId: userRepoPullRequestPreferences.computerId })
-    .from(userRepoPullRequestPreferences)
-    .where(
-      and(
-        eq(userRepoPullRequestPreferences.userId, userId),
-        eq(userRepoPullRequestPreferences.repoId, current.repoId),
-      ),
-    )
-    .limit(1)
+  const preferenceComputerId = await readPreference(ctx, userId)
   const owned = await ctx.deps.db.orm
     .select()
     .from(computers)
     .where(and(eq(computers.ownerUserId, userId), isNull(computers.deletedAt)))
     .orderBy(asc(computers.id))
   const online = owned.filter((computer) => isEnrolled(computer) && isOnline(computer.lastSeenAt))
-  const recent = online.find((computer) => computer.id === preference?.computerId)
+  const recent = online.find((computer) => computer.id === preferenceComputerId)
   const selected = recent ?? (online.length === 1 ? online[0] : undefined)
   if (selected && isEnrolled(selected))
     return {
@@ -567,16 +566,7 @@ const listComputers: RpcHandler = async (ctx, raw) => {
   const current = await taskContext(ctx, p.taskId)
   const userId = ctx.humanPrincipal?.userId
   if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
-  const [preference] = await ctx.deps.db.orm
-    .select({ computerId: userRepoPullRequestPreferences.computerId })
-    .from(userRepoPullRequestPreferences)
-    .where(
-      and(
-        eq(userRepoPullRequestPreferences.userId, userId),
-        eq(userRepoPullRequestPreferences.repoId, current.repoId),
-      ),
-    )
-    .limit(1)
+  const preferenceComputerId = await readPreference(ctx, userId)
   const rows = await ctx.deps.db.orm
     .select()
     .from(computers)
@@ -584,7 +574,7 @@ const listComputers: RpcHandler = async (ctx, raw) => {
     .orderBy(asc(computers.id))
   const ids = new Set(rows.map((row) => row.id))
   const recentComputerId =
-    preference && ids.has(preference.computerId) ? preference.computerId : null
+    preferenceComputerId && ids.has(preferenceComputerId) ? preferenceComputerId : null
   return {
     items: rows.map((row) => ({
       computerId: row.id,

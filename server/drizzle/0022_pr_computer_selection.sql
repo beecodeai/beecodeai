@@ -1,11 +1,4 @@
-CREATE TABLE "userRepoPullRequestPreferences" (
-	"userId" integer NOT NULL,
-	"repoId" integer NOT NULL,
-	"computerId" integer NOT NULL,
-	"updatedAt" bigint NOT NULL,
-	CONSTRAINT "userRepoPullRequestPreferences_userId_repoId_pk" PRIMARY KEY("userId","repoId")
-);--> statement-breakpoint
-CREATE INDEX "idx_userRepoPullRequestPreferences_computerId" ON "userRepoPullRequestPreferences" USING btree ("computerId");--> statement-breakpoint
+ALTER TABLE "users" ADD COLUMN "lastPullRequestComputerId" integer;--> statement-breakpoint
 DO $$
 BEGIN
   IF EXISTS (

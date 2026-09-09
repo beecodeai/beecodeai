@@ -69,12 +69,12 @@ it('clears only legacy Git hosts and enforces the personal-selection schema on u
     await expect(
       client.query(`UPDATE "repos" SET "computerId"=1 WHERE "id"=1`),
     ).rejects.toMatchObject({ code: '23514' })
-    const preferenceTable = await client.query<{ count: number }>(`
+    const preferenceColumn = await client.query<{ count: number }>(`
       SELECT count(*)::int AS count
-      FROM information_schema.tables
-      WHERE table_schema='public' AND table_name='userRepoPullRequestPreferences'
+      FROM information_schema.columns
+      WHERE table_schema='public' AND table_name='users' AND column_name='lastPullRequestComputerId'
     `)
-    expect(preferenceTable.rows).toEqual([{ count: 1 }])
+    expect(preferenceColumn.rows).toEqual([{ count: 1 }])
   } finally {
     await client.end()
     await upgraded.close()
