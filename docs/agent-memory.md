@@ -73,7 +73,7 @@ created_at
 Memory 记录生命周期：
 
 - `add`：新增记录并刷新活跃时间，name 与 scope 必填；scope 必须显式选择 `agent` 或 `repo`，缺失直接拒绝。
-- `reinforce`：本任务确实使用且有代码、测试、结果或 Human 反馈支持时，为单条 Memory 提交一句非空 Note，刷新活跃时间并把 `used_task_count` 增加一次。Note 使用共享近似估算器硬校验，最多 20 tokens。`memoryReinforces(memoryId, taskId)` 保证每个 Task 对每条 Memory 最多一条记录。相同 Note 重试幂等返回原记录；不同 Note 或命中 Note 为空的历史记录时返回 `ObjectAlreadyExists`，不改写原记录。计数不是评分，也不参与排序。
+- `reinforce`：记忆是写给以后的自己看的——本任务中与判断相关、被纠正时重新对上号或有实际影响的 Memory，提交一句非空 Note（cue："现场信号/新情境差异 → 触发的规则边界 → 改变的决定"，结果仅在可验证时写），刷新活跃时间并把 `used_task_count` 增加一次。Note 使用共享近似估算器硬校验，最多 24 tokens。`memoryReinforces(memoryId, taskId)` 保证每个 Task 对每条 Memory 最多一条记录。相同 Note 重试幂等返回原记录；不同 Note 或命中 Note 为空的历史记录时返回 `ObjectAlreadyExists`，不改写原记录。计数不是评分，也不参与排序。
 - `edit`：可单独修改 name、替换完整正文，也可用 `--scope` 在 Agent Memory 与 Repo Memory 之间移动；移动保持 ID、计数和时间戳。修改 name 或正文会刷新活跃时间，并清空 `last_used_task_id`；历史 reinforce 明细和计数保留。
 - `forget`：设置 `deleted_at`，停止排序和注入，Human 可恢复。
 - `restore`：恢复记录并刷新活跃时间。
@@ -83,7 +83,7 @@ Memory 记录生命周期：
 
 ## 容量、排序与 Runtime 注入
 
-数据库存储不设上下文容量上限。当前 Agent 绑定的记忆池与当前 Repo Memory 各有独立的 **16,000 个近似 token** 容量，互不挤占。近似 token 按 UTF-8 字节数计算：空文本为 0，其他文本为 `ceil(UTF-8 bytes / 4)`。该数值是 BeeCodeAI 跨 Runtime 的稳定容量预算，不是某个模型 tokenizer 的精确结果。每条 Memory 取最近最多 5 条 `agent_id`、`note` 均有效的强化记录，按 `created_at DESC, task_id DESC` 选择；name、正文与实际渲染的 `<reinforce>` Note 合并后作为一个整体参与装箱。每个池分别执行：
+数据库存储不设上下文容量上限。当前 Agent 绑定的记忆池与当前 Repo Memory 各有独立的 **16,000 个近似 token** 容量，互不挤占。近似 token 按 UTF-8 字节数计算：空文本为 0，其他文本为 `ceil(UTF-8 bytes / 4)`。该数值是 BeeCodeAI 跨 Runtime 的稳定容量预算，不是某个模型 tokenizer 的精确结果。每条 Memory 取最近最多 10 条 `agent_id`、`note` 均有效的强化记录，按 `created_at DESC, task_id DESC` 选择；name、正文与实际渲染的 `<reinforce>` Note 合并后作为一个整体参与装箱。每个池分别执行：
 
 1. 按 `last_activated_at DESC, id DESC` 排序。
 2. 依次尝试装入；整条放不下则标为 overflow，并继续尝试后续记录。

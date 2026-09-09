@@ -27,21 +27,22 @@ describe('buildSystemPrompt', () => {
     expect(result).toContain('## 高效工作和调用工具')
   })
 
-  it('记忆学习闭环：信号→动作编码、纠正改写、主题归并、容量治理与对照自查', () => {
+  it('记忆学习闭环：信号→动作编码、纠正改写分支、done 流程外置与对照自查', () => {
     const result = buildSystemPrompt()
 
     expect(result).toContain('什么信号 → 做什么')
     expect(result).toContain('先重演决策现场')
     expect(result).toContain('有则 `edit` 那条')
-    expect(result).toContain('按归因改写那条')
-    expect(result).toContain('按主题归并')
+    expect(result).toContain('只是没想起的，reinforce 并如实写 note')
     expect(result).toContain('提案交付前对照记忆')
     expect(result).toContain('对照记忆自查')
-    // 容量清理与回收区只由 done 维护事件承载，不进固定提示词
+    // done 复盘流程、容量治理与主题归并由独立文件承载，不进固定提示词
+    expect(result).toContain('按当次注入的复盘与维护流程执行')
     expect(result).not.toContain('Human-managed')
     expect(result).not.toContain('维护边界')
     expect(result).not.toContain('容量清理')
     expect(result).not.toContain('回收区')
+    expect(result).not.toContain('按主题归并')
   })
 
   it('describes proposal collaboration inside the five-stage workflow', () => {
