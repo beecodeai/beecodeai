@@ -18,11 +18,17 @@
  *    因为 Agent 的对话历史已通过 SDK resume 完整恢复
  */
 
+import { readFileSync } from 'node:fs'
 import type { TaskEvent } from '../schemas/task-events'
 import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
 import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
 import type { AppliedTaskAgentChange } from './task-agent-changes'
+
+const memoryMaintenancePrompt =
+  typeof Bun === 'undefined'
+    ? readFileSync(new URL('./memory-maintenance.md', import.meta.url), 'utf8')
+    : (await import('./memory-maintenance.md', { with: { type: 'text' } })).default
 
 function formatTime(ts: number): string {
   const date = new Date(ts)
@@ -314,13 +320,7 @@ export function formatTaskEvent(
           ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, agentNames)}`
           : `<workflow-action ${attrs.join(' ')} />`
       if (event.newStage !== 'done') return formatted
-      const maintenance = `任务已进入 done。先回顾本次 Boss 的全部反馈评论，再进行一次 Memory 维护：
-1. 运行 beecodeai memory list 查看 Agent Memory 与 Repo Memory 及 overflow 条目。
-2. 逐条回顾本次被 Boss 纠正过的点：已有条目覆盖的就 edit 那条（磨利信号、收窄边界、补上新案例），没有才 add，同一教训不并列多条；发现违反了已有条目时，动作是 edit 那条，不是 reinforce。
-3. 先整理后新增：修订过时表述、按主题归并重复条目、忘记低价值；overflow 是池满时最久未用而被挤出注入范围的条目，全部处理完——简略改写、合并、删除。
-4. 对本任务实际影响过行动且有代码、测试、结果或反馈支持的 Memory 执行 reinforce（--note 必填，写这次任务用它做了什么）；确有新认知最后 add。不要复制任务事件、评论、Git 或测试原文。
-5. 维护完成的条件：无 overflow 条目。完成后在任务评论中简要说明维护结果；无变化也要说明。处理完即可停止。`
-      return `${formatted}\n<memory-maintenance>${cdata(maintenance)}</memory-maintenance>`
+      return `${formatted}\n<memory-maintenance>${cdata(memoryMaintenancePrompt)}</memory-maintenance>`
     }
 
     case 'task_triggered':

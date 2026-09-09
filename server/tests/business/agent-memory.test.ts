@@ -514,7 +514,7 @@ describe('Server-owned Agent Memory contract', () => {
     ).toEqual(afterFirst)
   })
 
-  it('requires a nonblank reinforce Note and enforces the 20-token boundary', async () => {
+  it('requires a nonblank reinforce Note and enforces the 24-token boundary', async () => {
     const id = await insertMemory({
       content: 'agent memory',
       lastActivatedAt: 10,
@@ -527,7 +527,7 @@ describe('Server-owned Agent Memory contract', () => {
       '不能为空',
     )
     expect(
-      (await rpc('memory/reinforce', { ...agentActor(), id, note: 'a'.repeat(80) })).response
+      (await rpc('memory/reinforce', { ...agentActor(), id, note: 'a'.repeat(96) })).response
         .status,
     ).toBe(200)
 
@@ -536,9 +536,9 @@ describe('Server-owned Agent Memory contract', () => {
       lastActivatedAt: 9,
     })
     expectRpcError(
-      await rpc('memory/reinforce', { ...agentActor(), id: secondId, note: 'a'.repeat(81) }),
+      await rpc('memory/reinforce', { ...agentActor(), id: secondId, note: 'a'.repeat(97) }),
       'InvalidParams',
-      '20 tokens',
+      '24 tokens',
     )
 
     const cjkId = await insertMemory({
@@ -546,7 +546,7 @@ describe('Server-owned Agent Memory contract', () => {
       lastActivatedAt: 8,
     })
     expect(
-      (await rpc('memory/reinforce', { ...agentActor(), id: cjkId, note: '好'.repeat(26) }))
+      (await rpc('memory/reinforce', { ...agentActor(), id: cjkId, note: '好'.repeat(32) }))
         .response.status,
     ).toBe(200)
     const mixedId = await insertMemory({
@@ -557,10 +557,10 @@ describe('Server-owned Agent Memory contract', () => {
       await rpc('memory/reinforce', {
         ...agentActor(),
         id: mixedId,
-        note: `${'好'.repeat(26)}abcd`,
+        note: `${'好'.repeat(32)}abcd`,
       }),
       'InvalidParams',
-      '20 tokens',
+      '24 tokens',
     )
   })
 
@@ -599,13 +599,13 @@ describe('Server-owned Agent Memory contract', () => {
     })
   })
 
-  it('projects only the latest five valid Notes and counts rendered Notes in packing', async () => {
+  it('projects only the latest ten valid Notes and counts rendered Notes in packing', async () => {
     const almostFullId = await insertMemory({
       content: 'a'.repeat(63_940),
       lastActivatedAt: 300,
     })
     const laterId = await insertMemory({ content: 'last', lastActivatedAt: 100 })
-    for (let index = 0; index < 6; index += 1) {
+    for (let index = 0; index < 11; index += 1) {
       await target.client.query(
         'INSERT INTO "memoryReinforces" ("memoryId","taskId","agentId","note","createdAt") VALUES ($1,$2,1,$3,$4)',
         [almostFullId, taskId + index + 1, `note-${index}`, 10],
@@ -623,6 +623,11 @@ describe('Server-owned Agent Memory contract', () => {
           id: almostFullId,
           status: 'overflow',
           reinforceNotes: [
+            expect.objectContaining({ note: 'note-10' }),
+            expect.objectContaining({ note: 'note-9' }),
+            expect.objectContaining({ note: 'note-8' }),
+            expect.objectContaining({ note: 'note-7' }),
+            expect.objectContaining({ note: 'note-6' }),
             expect.objectContaining({ note: 'note-5' }),
             expect.objectContaining({ note: 'note-4' }),
             expect.objectContaining({ note: 'note-3' }),

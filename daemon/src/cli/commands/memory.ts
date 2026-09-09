@@ -211,9 +211,9 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
 
   memory
     .command('reinforce')
-    .description('记录一条 Memory 在本任务中的实际用途并刷新近期活跃度')
+    .description('为以后的自己记录一条 Memory 的应用 cue，并刷新近期活跃度')
     .requiredOption('--id <id>', 'Memory ID')
-    .requiredOption('--note <note>', '这次任务用它做了什么，最多 20 tokens')
+    .requiredOption('--note <note>', 'cue：现场信号/新情境差异→触发边界→改变的决定，最多 24 tokens')
     .action(
       withErrorHandling(async (opts: { id: string; note: string }) => {
         const result = await serverApiCall('memory/reinforce', {

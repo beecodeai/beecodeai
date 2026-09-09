@@ -17,7 +17,8 @@ import { estimateTokens } from './token-estimator.js'
 export const AGENT_MEMORY_CAPACITY_TOKENS = 16_000
 export type MemoryScope = 'agent' | 'repo'
 export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
-export const MEMORY_REINFORCE_NOTE_MAX_TOKENS = 20
+export const MEMORY_REINFORCE_NOTE_MAX_TOKENS = 24
+export const MEMORY_REINFORCE_NOTES_INJECTED = 10
 export const MEMORY_NAME_MAX_TOKENS = 20
 
 export interface MemoryReinforceNote {
@@ -442,7 +443,7 @@ async function readRecentReinforceNotes(
   for (const row of rows) {
     if (row.agentId === null || row.note === null) continue
     const notes = notesByMemoryId.get(row.memoryId) ?? []
-    if (notes.length >= 5) continue
+    if (notes.length >= MEMORY_REINFORCE_NOTES_INJECTED) continue
     notes.push({
       task_id: row.taskId,
       note: row.note,
