@@ -141,9 +141,26 @@ export function planAgentChanges(
   )
 
   if (initialMemberCount === 0 && assignedFromEmpty.length > 0) {
-    executor = assignedFromEmpty[0].agentId
-    reviewer = assignedFromEmpty[Math.min(1, assignedFromEmpty.length - 1)].agentId
-  } else if (initialMemberCount === 1 && finalMembers.size >= 2 && assignedFromEmpty.length > 0) {
+    const explicitlyAssignedAgents = new Set(
+      [...roleChanges.values()].map((change) => change.toAgentId),
+    )
+    const automaticCandidates = assignedFromEmpty.filter(
+      (change) => !explicitlyAssignedAgents.has(change.agentId),
+    )
+    executor =
+      roleChanges.get('executor')?.toAgentId ??
+      automaticCandidates.shift()?.agentId ??
+      assignedFromEmpty[0].agentId
+    reviewer =
+      roleChanges.get('reviewer')?.toAgentId ??
+      automaticCandidates.shift()?.agentId ??
+      assignedFromEmpty[0].agentId
+  } else if (
+    initialMemberCount === 1 &&
+    finalMembers.size >= 2 &&
+    assignedFromEmpty.length > 0 &&
+    roleChanges.size === 0
+  ) {
     reviewer = assignedFromEmpty[0].agentId
   }
 

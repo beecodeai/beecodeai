@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
-import { agentChangeConflictsWith, agentChangesEqual } from '@/lib/task-agent-changes.js'
+import {
+  agentChangeConflictsWith,
+  agentChangesEqual,
+  toggleMentionedAgentRole,
+} from '@/lib/task-agent-changes.js'
 
 const pauseA: TaskAgentChange = { action: 'pause_agent', agentId: 1 }
 const resumeA: TaskAgentChange = { action: 'resume_agent', agentId: 1 }
@@ -25,5 +29,20 @@ describe('agent change set semantics', () => {
     expect(agentChangeConflictsWith(reviewerA, executorA)).toBe(false)
     expect(agentChangeConflictsWith(executorA, pauseA)).toBe(false)
     expect(agentChangeConflictsWith(pauseA, executorA)).toBe(false)
+  })
+
+  it('stages and cancels both mentioned nonmember roles independently', () => {
+    const staged = toggleMentionedAgentRole([reviewerA], 2, 'executor')
+    expect(staged).toEqual([reviewerA, { action: 'assign_role', role: 'executor', toAgentId: 2 }])
+
+    const both = toggleMentionedAgentRole(staged, 2, 'reviewer')
+    expect(both).toEqual([
+      { action: 'assign_role', role: 'executor', toAgentId: 2 },
+      { action: 'assign_role', role: 'reviewer', toAgentId: 2 },
+    ])
+
+    expect(toggleMentionedAgentRole(both, 2, 'reviewer')).toEqual([
+      { action: 'assign_role', role: 'executor', toAgentId: 2 },
+    ])
   })
 })

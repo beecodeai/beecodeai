@@ -46,6 +46,42 @@ describe('canonical applied agent changes', () => {
     expect(applyAgentChanges(empty, planned.changes)).toEqual(planned.task)
   })
 
+  it('keeps the other role holder when the second member receives an explicit role', () => {
+    const before: TaskAgentSnapshot = {
+      agentIds: ['a'],
+      pausedAgentIds: [],
+      executorAgentId: 'a',
+      reviewerAgentId: 'a',
+    }
+    const planned = planAgentChanges(before, [
+      { action: 'assign_agent', agentId: 'b' },
+      { action: 'assign_role', role: 'executor', toAgentId: 'b' },
+    ])
+
+    expect(planned.task).toEqual({
+      agentIds: ['a', 'b'],
+      pausedAgentIds: [],
+      executorAgentId: 'b',
+      reviewerAgentId: 'a',
+    })
+    expect(applyAgentChanges(before, planned.changes)).toEqual(planned.task)
+  })
+
+  it('fills an unspecified empty-task role from a different mentioned member', () => {
+    const planned = planAgentChanges(empty, [
+      { action: 'assign_agent', agentId: 'a' },
+      { action: 'assign_agent', agentId: 'b' },
+      { action: 'assign_role', role: 'executor', toAgentId: 'b' },
+    ])
+
+    expect(planned.task).toEqual({
+      agentIds: ['a', 'b'],
+      pausedAgentIds: [],
+      executorAgentId: 'b',
+      reviewerAgentId: 'a',
+    })
+  })
+
   it('records pause, resume, removal, and required role handoff as applied facts', () => {
     const before: TaskAgentSnapshot = {
       agentIds: ['a', 'b'],
