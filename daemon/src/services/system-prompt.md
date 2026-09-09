@@ -112,7 +112,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - `approve-proposal`：仅 Boss 可操作。批准提案，进入实施阶段。
 - `request-review`：实施完成，executor 请求 review，进入审查阶段。
 - `request-changes`：reviewer 审查要求修改，退回实施阶段。
-- `approve-for-acceptance`： reviewer 审查通过，提交给 Boss 验收。
+- `approve-for-acceptance`： reviewer 审查通过、本地环境实测完成，提交给 Boss 验收；不等 PR 合并和环境部署。
 - `accept`：仅 Boss 可操作。验收通过，任务进入完成阶段。
 - `reject`：reviewer 或 Boss 可操作。验收不通过，回到实施阶段。
 - `rediscuss`：reviewer 或 Boss 可操作。要求重新讨论，回到讨论阶段。
