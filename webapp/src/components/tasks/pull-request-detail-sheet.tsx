@@ -117,7 +117,12 @@ export function PullRequestDetailSheet({
       if (!link || loadingRef.current) return false
       const client = getClient()
       if (!client) {
-        setError({ title: '未连接 Server', guidance: '请先恢复 Server 连接。', diagnostic: null })
+        setError({
+          title: '未连接 Server',
+          guidance: '请先恢复 Server 连接。',
+          diagnostic: null,
+          computerName: null,
+        })
         return false
       }
       loadingRef.current = true
@@ -436,6 +441,9 @@ export function PullRequestDetailSheet({
                 <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
                   <p className="font-medium">合并未完成</p>
                   <p className="mt-1">{mergeError}</p>
+                  {executionComputer && (
+                    <p className="mt-1 text-xs opacity-80">由 {executionComputer.name} 执行</p>
+                  )}
                 </div>
               ))}
             {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}

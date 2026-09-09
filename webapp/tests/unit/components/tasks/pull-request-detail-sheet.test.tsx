@@ -703,6 +703,56 @@ describe('PullRequestDetailSheet', () => {
     })
   })
 
+  it('names the failing computer in view error guidance when known', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockRejectedValue(
+          new SdkError('读取平台状态失败', 500, 'PullRequestViewFailed', {
+            platform: 'github',
+            reason: 'unauthenticated',
+            diagnostic: 'token expired',
+            executionComputer: {
+              computerId: 9,
+              name: 'Work MacBook',
+              mode: 'global',
+              source: 'recent_selection',
+            },
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByText('GitHub 尚未登录')).toBeInTheDocument()
+    expect(screen.getByText('请在 Work MacBook 上完成 gh 登录。')).toBeInTheDocument()
+  })
+
+  it('keeps non-mergeable and merged snapshots free of the execution computer line', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            mergeable: false,
+            mergeState: 'conflict',
+            mergeConditions: [{ level: 'blocking', text: '存在冲突', action: 'resolve_conflict' }],
+            executionComputer: {
+              computerId: 7,
+              name: 'Work MacBook',
+              mode: 'global',
+              source: 'only_online',
+            },
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByText('存在冲突')).toBeInTheDocument()
+    expect(screen.queryByText(/由 Work MacBook 执行/)).not.toBeInTheDocument()
+  })
+
   it('asks the Human to choose an owned Computer and continues the original view', async () => {
     const view = vi
       .fn()

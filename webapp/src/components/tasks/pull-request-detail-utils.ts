@@ -6,6 +6,18 @@ export interface PullRequestErrorPresentation {
   title: string
   guidance: string | null
   diagnostic: string | null
+  computerName: string | null
+}
+
+function extractComputerName(data: Record<string, unknown>): string | null {
+  const execution = (data as { executionComputer?: unknown }).executionComputer
+  if (!execution || typeof execution !== 'object') return null
+  const name = (execution as { name?: unknown }).name
+  return typeof name === 'string' && name.length > 0 ? name : null
+}
+
+function targetComputer(computerName: string | null, action: string): string {
+  return computerName ? `请在 ${computerName} 上${action}` : `请在目标电脑${action}`
 }
 
 export function canonicalLinkUrl(link: PullRequestLink): string {
@@ -43,11 +55,18 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
       title: error instanceof Error ? error.message : '读取 PR/MR 失败',
       guidance: null,
       diagnostic: null,
+      computerName: null,
     }
   }
-  const data = error.data as { platform?: unknown; reason?: unknown; diagnostic?: unknown }
+  const data = error.data as {
+    platform?: unknown
+    reason?: unknown
+    diagnostic?: unknown
+    executionComputer?: unknown
+  }
   const platform = platformName(data.platform)
   const diagnostic = typeof data.diagnostic === 'string' ? data.diagnostic : null
+  const computerName = extractComputerName(data)
   if (data.reason === 'not_installed') {
     const tool =
       data.platform === 'github'
@@ -57,8 +76,9 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
           : 'mcporter 与 Gitee MCP'
     return {
       title: `${platform} 工具未安装`,
-      guidance: `请在目标电脑安装 ${tool}。`,
+      guidance: targetComputer(computerName, `安装 ${tool}。`),
       diagnostic,
+      computerName,
     }
   }
   if (data.reason === 'unauthenticated') {
@@ -66,26 +86,29 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
       data.platform === 'gitee' ? 'Gitee MCP' : data.platform === 'github' ? 'gh' : 'glab'
     return {
       title: `${platform} 尚未登录`,
-      guidance: `请在目标电脑完成 ${login} 登录。`,
+      guidance: targetComputer(computerName, `完成 ${login} 登录。`),
       diagnostic,
+      computerName,
     }
   }
   if (data.reason === 'timeout')
-    return { title: `${platform} 请求超时`, guidance: '请稍后刷新重试。', diagnostic }
+    return { title: `${platform} 请求超时`, guidance: '请稍后刷新重试。', diagnostic, computerName }
   if (data.reason === 'unavailable')
     return {
       title: `${platform} 暂时无法访问`,
-      guidance: '请检查目标电脑网络后重试。',
+      guidance: targetComputer(computerName, '检查网络后重试。'),
       diagnostic,
+      computerName,
     }
   if (data.reason === 'invalid_output') {
     return {
       title: `${platform} 返回了无法识别的结果`,
       guidance: '请升级平台工具后重试。',
       diagnostic,
+      computerName,
     }
   }
-  return { title: error.message, guidance: null, diagnostic }
+  return { title: error.message, guidance: null, diagnostic, computerName }
 }
 
 export function mergeFailureText(

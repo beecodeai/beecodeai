@@ -4,15 +4,7 @@ import { parse, type Register, stamp } from './business-shared.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
-import {
-  computers,
-  pullRequests,
-  repos,
-  sessions,
-  taskEvents,
-  tasks,
-  users,
-} from './db/schema.js'
+import { computers, pullRequests, repos, sessions, taskEvents, tasks, users } from './db/schema.js'
 import {
   mergeResult,
   pullRequestSnapshot,
@@ -114,11 +106,7 @@ function isEnrolled(row: { daemonEndpoint: string | null; computerToken: string 
   return Boolean(row.daemonEndpoint && row.computerToken)
 }
 
-async function savePreference(
-  ctx: Parameters<RpcHandler>[0],
-  userId: number,
-  computerId: number,
-) {
+async function savePreference(ctx: Parameters<RpcHandler>[0], userId: number, computerId: number) {
   await ctx.deps.db.orm
     .update(users)
     .set({ lastPullRequestComputerId: computerId, updatedAt: stamp() })
@@ -563,7 +551,7 @@ const merge: RpcHandler = async (ctx, raw) => {
 
 const listComputers: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ taskId: z.number().int().positive() }).strict(), raw)
-  const current = await taskContext(ctx, p.taskId)
+  await taskContext(ctx, p.taskId)
   const userId = ctx.humanPrincipal?.userId
   if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
   const preferenceComputerId = await readPreference(ctx, userId)
