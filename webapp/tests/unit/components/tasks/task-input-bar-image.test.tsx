@@ -765,6 +765,85 @@ describe('TaskInputBar — 回归测试', () => {
 
   // ═══ 待发送成员/职责操作 chip（随评论原子生效）═══
 
+  it('新任务 @ 多个 Agent 后可把两个角色分给同一 Agent', () => {
+    act(() => {
+      useTaskDraftStore
+        .getState()
+        .setDraft(1, '请 [@Alpha](mention://agent/1) 和 [@Gamma](mention://agent/2) 接手', [])
+    })
+    render(
+      <TaskInputBar
+        {...PROPS}
+        {...AGENT_PROPS}
+        task={{
+          ...TASK,
+          agentIds: [],
+          executorAgentId: null,
+          reviewerAgentId: null,
+        }}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '智能体' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 Gamma 为执行者' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 Gamma 为审查者' }))
+
+    expect(useTaskDraftStore.getState().getDraft(1).agentChanges).toEqual([
+      { action: 'assign_role', role: 'executor', toAgentId: 2 },
+      { action: 'assign_role', role: 'reviewer', toAgentId: 2 },
+    ])
+  })
+
+  it('为被 @ 的非成员独立暂存两个角色且 chip 只显示角色', async () => {
+    const onSend = vi.fn().mockResolvedValue(true)
+    const content = '请 [@Gamma](mention://agent/2) 接手'
+    act(() => {
+      useTaskDraftStore.getState().setDraft(1, content, [])
+    })
+    render(<TaskInputBar {...PROPS} {...AGENT_PROPS} onSend={onSend} />)
+    fireEvent.click(screen.getByRole('button', { name: '智能体' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 Gamma 为执行者' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 Gamma 为审查者' }))
+
+    expect(screen.getByText('Gamma 设为执行者')).toBeInTheDocument()
+    expect(screen.getByText('Gamma 设为审查者')).toBeInTheDocument()
+    expect(screen.queryByText(/加入/)).not.toBeInTheDocument()
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() =>
+      expect(document.querySelector('[role="dialog"][data-vaul-drawer]')).toHaveAttribute(
+        'data-state',
+        'closed',
+      ),
+    )
+    fireEvent.click(document.querySelector('[title="发送（Ctrl/⌘Enter）"]')!)
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith(content, undefined, [
+        { action: 'assign_role', role: 'executor', toAgentId: 2 },
+        { action: 'assign_role', role: 'reviewer', toAgentId: 2 },
+      ]),
+    )
+  })
+
+  it('从草稿删除 @ 后隐藏按钮并清除该非成员的角色暂存', () => {
+    act(() => {
+      useTaskDraftStore.getState().setDraft(1, '请 [@Gamma](mention://agent/2) 接手', [])
+      useTaskDraftStore.getState().setDraftAgentChanges(1, [
+        { action: 'assign_role', role: 'executor', toAgentId: 2 },
+        { action: 'assign_role', role: 'reviewer', toAgentId: 2 },
+      ])
+    })
+    render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
+    fireEvent.click(screen.getByRole('button', { name: '智能体' }))
+    expect(screen.getByRole('button', { name: '设 Gamma 为执行者（待发送）' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByTestId('mock-editor-textarea'), {
+      target: { value: '不再交接' },
+    })
+
+    expect(screen.queryByRole('button', { name: '设 Gamma 为执行者' })).not.toBeInTheDocument()
+    expect(useTaskDraftStore.getState().getDraft(1).agentChanges).toEqual([])
+  })
+
   it('Sheet 暂存操作以 chip 展示并随评论一起发送', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
     render(<TaskInputBar {...PROPS} {...AGENT_PROPS} onSend={onSend} />)
@@ -778,14 +857,15 @@ describe('TaskInputBar — 回归测试', () => {
     expect(screen.getByText('Gamma 设为执行者')).toBeInTheDocument()
     expect(screen.getByText('停用 Alpha')).toBeInTheDocument()
 
+    const content = '请 [@Gamma](mention://agent/2) 接手'
     fireEvent.change(screen.getByTestId('mock-editor-textarea'), {
-      target: { value: '交接说明' },
+      target: { value: content },
     })
     fireEvent.click(screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }))
 
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith(
-        '交接说明',
+        content,
         undefined,
         expect.arrayContaining([
           { action: 'assign_role', role: 'executor', toAgentId: 2 },

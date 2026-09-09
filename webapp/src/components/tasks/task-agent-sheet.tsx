@@ -19,11 +19,15 @@ interface TaskAgentSheetProps {
   agents: AgentConfig[]
   /** 随下一次评论发送的暂存操作（含其他来源写入的同一草稿集合） */
   pendingChanges: TaskAgentChange[]
+  /** 当前评论草稿正文中已 @ 的 Agent */
+  mentionedAgentIds: number[]
   onClose: () => void
   onAfterClose?: () => void
   onMention: (agentId: number) => void
   /** 暂存/取消一条操作；不直接生效 */
   onToggleChange: (change: TaskAgentChange) => void
+  /** 为尚未入组但已被 @ 的 Agent 暂存/取消角色 */
+  onToggleMentionedRole: (agentId: number, role: TaskRole) => void
 }
 
 function sameIds(left: number[], right: number[]) {
@@ -58,10 +62,12 @@ function taskAgentSheetPropsEqual(previous: TaskAgentSheetProps, next: TaskAgent
     previous.task.executorAgentId === next.task.executorAgentId &&
     previous.task.reviewerAgentId === next.task.reviewerAgentId &&
     sameChanges(previous.pendingChanges, next.pendingChanges) &&
+    sameIds(previous.mentionedAgentIds, next.mentionedAgentIds) &&
     previous.onClose === next.onClose &&
     previous.onAfterClose === next.onAfterClose &&
     previous.onMention === next.onMention &&
-    previous.onToggleChange === next.onToggleChange
+    previous.onToggleChange === next.onToggleChange &&
+    previous.onToggleMentionedRole === next.onToggleMentionedRole
   )
 }
 
@@ -87,10 +93,12 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   task,
   agents,
   pendingChanges,
+  mentionedAgentIds,
   onClose,
   onAfterClose,
   onMention,
   onToggleChange,
+  onToggleMentionedRole,
 }: TaskAgentSheetProps) {
   const computers = useComputerStore((state) => state.computers)
   const providers = useProviderStore((state) => state.providers)
@@ -120,6 +128,10 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           {orderedAgents.map((agent) => {
             const isMember = members.has(agent.id)
+            const canAssignRole =
+              isMember ||
+              ((members.size > 0 || mentionedAgentIds.length > 1) &&
+                mentionedAgentIds.includes(agent.id))
             const paused = task.pausedAgentIds.includes(agent.id)
             const pendingMemberChange = pendingChanges.find(
               (change) => change.action !== 'assign_role' && change.agentId === agent.id,
@@ -146,7 +158,10 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
             return (
               <div
                 key={agent.id}
-                className="flex items-center gap-1 border-b border-slate-100 py-2 last:border-0"
+                className={cn(
+                  'items-center gap-1 border-b border-slate-100 py-2 last:border-0',
+                  canAssignRole ? 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem]' : 'flex',
+                )}
               >
                 <button
                   type="button"
@@ -165,13 +180,17 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     {getAgentModelLabel(agent, providers)}
                   </p>
                 </button>
-                {isMember && (
+                {canAssignRole && (
                   <>
                     <button
                       type="button"
                       aria-label={`设 ${agent.name} 为执行者${executor && pendingExecutor ? '（待发送）' : ''}`}
                       aria-pressed={executor}
                       onClick={() => {
+                        if (!isMember) {
+                          onToggleMentionedRole(agent.id, 'executor')
+                          return
+                        }
                         if (pendingExecutor && pendingExecutor.toAgentId === agent.id) {
                           onToggleChange(pendingExecutor)
                           return
@@ -197,6 +216,10 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                       aria-label={`设 ${agent.name} 为审查者${reviewer && pendingReviewer ? '（待发送）' : ''}`}
                       aria-pressed={reviewer}
                       onClick={() => {
+                        if (!isMember) {
+                          onToggleMentionedRole(agent.id, 'reviewer')
+                          return
+                        }
                         if (pendingReviewer && pendingReviewer.toAgentId === agent.id) {
                           onToggleChange(pendingReviewer)
                           return
@@ -217,26 +240,29 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                       {pendingReviewer?.toAgentId === agent.id && <PendingDot />}
                       审查者
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`${displayedPaused ? '恢复' : '停用'} ${agent.name}${pendingMemberChange ? '（待发送）' : ''}`}
-                      onClick={() => {
-                        if (pendingMemberChange) {
-                          onToggleChange(pendingMemberChange)
-                          return
-                        }
-                        onToggleChange(
-                          paused
-                            ? { action: 'resume_agent', agentId: agent.id }
-                            : { action: 'pause_agent', agentId: agent.id },
-                        )
-                      }}
-                      className="relative min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center"
-                    >
-                      {displayedPaused ? <Play size={16} /> : <Pause size={16} />}
-                      {pendingMemberChange && <PendingDot />}
-                      {displayedPaused ? '恢复' : '停用'}
-                    </button>
+                    {isMember && (
+                      <button
+                        type="button"
+                        aria-label={`${displayedPaused ? '恢复' : '停用'} ${agent.name}${pendingMemberChange ? '（待发送）' : ''}`}
+                        onClick={() => {
+                          if (pendingMemberChange) {
+                            onToggleChange(pendingMemberChange)
+                            return
+                          }
+                          onToggleChange(
+                            paused
+                              ? { action: 'resume_agent', agentId: agent.id }
+                              : { action: 'pause_agent', agentId: agent.id },
+                          )
+                        }}
+                        className="relative min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center"
+                      >
+                        {displayedPaused ? <Play size={16} /> : <Pause size={16} />}
+                        {pendingMemberChange && <PendingDot />}
+                        {displayedPaused ? '恢复' : '停用'}
+                      </button>
+                    )}
+                    {!isMember && <span aria-hidden className="min-h-11 min-w-11" />}
                   </>
                 )}
               </div>

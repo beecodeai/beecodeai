@@ -70,9 +70,11 @@ function renderSheet(overrides: Partial<SheetProps> = {}) {
     task: task as unknown as SheetProps['task'],
     agents,
     pendingChanges: [],
+    mentionedAgentIds: [],
     onClose: vi.fn(),
     onMention: vi.fn(),
     onToggleChange,
+    onToggleMentionedRole: vi.fn(),
     ...overrides,
   }
   const view = render(<TaskAgentSheet {...props} />)
@@ -227,6 +229,61 @@ describe('TaskAgentSheet', () => {
     )
     expect(screen.getByRole('button', { name: '恢复 Beta' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '设 Gamma 为执行者' })).not.toBeInTheDocument()
+  })
+
+  it('shows role buttons only for a nonmember mentioned in the current draft', () => {
+    const onToggleMentionedRole = vi.fn()
+    renderSheet({ mentionedAgentIds: [3], onToggleMentionedRole })
+
+    expect(screen.getByRole('button', { name: '设 Gamma 为执行者' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '设 Gamma 为审查者' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '停用 Gamma' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '设 Gamma 为执行者' }))
+    expect(onToggleMentionedRole).toHaveBeenCalledWith(3, 'executor')
+  })
+
+  it('does not show role buttons for a mentioned first member of an empty task', () => {
+    renderSheet({
+      task: {
+        ...task,
+        agentIds: [],
+        pausedAgentIds: [],
+        executorAgentId: null,
+        reviewerAgentId: null,
+      } as unknown as SheetProps['task'],
+      mentionedAgentIds: [3],
+    })
+
+    expect(screen.queryByRole('button', { name: '设 Gamma 为执行者' })).not.toBeInTheDocument()
+  })
+
+  it('shows role buttons for multiple mentioned agents of an empty task', () => {
+    renderSheet({
+      task: {
+        ...task,
+        agentIds: [],
+        pausedAgentIds: [],
+        executorAgentId: null,
+        reviewerAgentId: null,
+      } as unknown as SheetProps['task'],
+      mentionedAgentIds: [2, 3],
+    })
+
+    expect(screen.getByRole('button', { name: '设 Beta 为执行者' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '设 Beta 为审查者' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '设 Gamma 为执行者' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '设 Gamma 为审查者' })).toBeInTheDocument()
+  })
+
+  it('keeps member and mentioned nonmember role columns aligned', () => {
+    renderSheet({ mentionedAgentIds: [3] })
+
+    const memberRow = screen.getByRole('button', { name: '引用 Alpha' }).parentElement
+    const nonmemberRow = screen.getByRole('button', { name: '引用 Gamma' }).parentElement
+    expect(memberRow).toHaveClass('grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem]')
+    expect(nonmemberRow).toHaveClass('grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem]')
+    expect(nonmemberRow?.lastElementChild).toHaveAttribute('aria-hidden', 'true')
   })
 
   it('clicking identity mentions and closes while management keeps the sheet open', () => {

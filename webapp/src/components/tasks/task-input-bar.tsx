@@ -16,9 +16,10 @@ import {
   Pause,
   Play,
   Send,
+  UserPlus,
   X,
 } from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
@@ -30,7 +31,11 @@ import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
-import { agentChangeConflictsWith, agentChangesEqual } from '@/lib/task-agent-changes.js'
+import {
+  agentChangeConflictsWith,
+  agentChangesEqual,
+  toggleMentionedAgentRole,
+} from '@/lib/task-agent-changes.js'
 import {
   isHumanWorkflowContentOptional,
   WORKFLOW_ACTION_LABELS,
@@ -83,7 +88,15 @@ function describeAgentChange(
     return { icon: Pause, label: `停用 ${getAgentName(change.agentId)}` }
   if (change.action === 'resume_agent')
     return { icon: Play, label: `恢复 ${getAgentName(change.agentId)}` }
+  if (change.action === 'assign_agent')
+    return { icon: UserPlus, label: `加入 ${getAgentName(change.agentId)}` }
   return { icon: X, label: `移除 ${getAgentName(change.agentId)}` }
+}
+
+function extractMentionedAgentIds(content: string): number[] {
+  const ids = new Set<number>()
+  for (const match of content.matchAll(/\]\(mention:\/\/agent\/(\d+)\)/g)) ids.add(Number(match[1]))
+  return [...ids]
 }
 
 export function TaskInputBar({
@@ -128,6 +141,7 @@ export function TaskInputBar({
   const setDraft = useTaskDraftStore((s) => s.setDraft)
   const setDraftAgentChanges = useTaskDraftStore((s) => s.setDraftAgentChanges)
   const clearDraft = useTaskDraftStore((s) => s.clearDraft)
+  const mentionedAgentIds = useMemo(() => extractMentionedAgentIds(input), [input])
 
   // Refs for latest values (used in callbacks that depend on both text and attachments)
   const textRef = useRef(input)
@@ -138,8 +152,19 @@ export function TaskInputBar({
   const handleInputChange = useCallback(
     (value: string) => {
       setDraft(taskId, value, attachmentsRef.current)
+      if (!task) return
+      const mentioned = new Set(extractMentionedAgentIds(value))
+      const members = new Set([...task.agentIds, ...task.pausedAgentIds])
+      const current = useTaskDraftStore.getState().drafts[taskId]?.agentChanges ?? []
+      const next = current.filter(
+        (change) =>
+          change.action !== 'assign_role' ||
+          members.has(change.toAgentId) ||
+          mentioned.has(change.toAgentId),
+      )
+      if (next.length !== current.length) setDraftAgentChanges(taskId, next)
     },
-    [taskId, setDraft],
+    [taskId, task, setDraft, setDraftAgentChanges],
   )
 
   const handleAttachmentsChange = useCallback(
@@ -160,6 +185,14 @@ export function TaskInputBar({
         ? current.filter((item) => !agentChangesEqual(item, change))
         : [...current.filter((item) => !agentChangeConflictsWith(item, change)), change]
       setDraftAgentChanges(taskId, next)
+    },
+    [taskId, setDraftAgentChanges],
+  )
+
+  const handleToggleMentionedRole = useCallback(
+    (agentId: number, role: 'executor' | 'reviewer') => {
+      const current = useTaskDraftStore.getState().drafts[taskId]?.agentChanges ?? []
+      setDraftAgentChanges(taskId, toggleMentionedAgentRole(current, agentId, role))
     },
     [taskId, setDraftAgentChanges],
   )
@@ -228,7 +261,6 @@ export function TaskInputBar({
     (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
     [agents],
   )
-
   const workflowContentOptional =
     selectedWorkflowAction !== null && isHumanWorkflowContentOptional(selectedWorkflowAction)
   const placeholder = selectedWorkflowAction
@@ -294,9 +326,7 @@ export function TaskInputBar({
                     const { icon: Icon, label } = describeAgentChange(change, getAgentName)
                     return (
                       <div
-                        key={`${change.action}-${
-                          'role' in change ? change.role : change.agentId
-                        }-${'toAgentId' in change ? change.toAgentId : change.agentId}`}
+                        key={`${change.action}-${'role' in change ? change.role : change.agentId}-${'toAgentId' in change ? change.toAgentId : change.agentId}`}
                         className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#F5F5F5] pl-2.5 pr-1 py-1 text-[13px] font-medium text-[#333]"
                       >
                         <Icon size={13} className="text-[#666]" />
@@ -338,10 +368,12 @@ export function TaskInputBar({
           task={task}
           agents={agents}
           pendingChanges={agentChanges}
+          mentionedAgentIds={mentionedAgentIds}
           onClose={closeAgentSheet}
           onAfterClose={restoreEditorFocus}
           onMention={handleMentionPick}
           onToggleChange={handleToggleAgentChange}
+          onToggleMentionedRole={handleToggleMentionedRole}
         />
       )}
 

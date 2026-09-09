@@ -1200,6 +1200,53 @@ describe('central business HTTP API', () => {
     })
   })
 
+  it('adds a mentioned nonmember and hands off both roles in the same comment', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent A',
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('agent/create', {
+      name: 'Fixture agent B',
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('repo/create', {
+      name: 'Fixture repo paired handoff',
+      repoType: 'git',
+      gitUrl: 'git@example/paired-handoff.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Paired handoff' })).body
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 1 }],
+    })
+
+    const response = await rpc('comment/create', {
+      taskId: task.id,
+      content: '请 [@B](mention://agent/2) 接手',
+      agentChanges: [
+        { action: 'assign_role', role: 'executor', toAgentId: 2 },
+        { action: 'assign_role', role: 'reviewer', toAgentId: 2 },
+      ],
+    })
+
+    expect(response.response.status).toBe(200)
+    expect(response.body).toMatchObject({
+      agentChanges: [
+        { action: 'assign_agent', agentId: 2 },
+        { action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 },
+        { action: 'assign_role', role: 'reviewer', fromAgentId: 1, toAgentId: 2 },
+      ],
+    })
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: [1, 2],
+      executorAgentId: 2,
+      reviewerAgentId: 2,
+    })
+  })
+
   it('applies workflow and agent changes through one workflow_action event', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {

@@ -135,7 +135,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       let memberChanges: AppliedTaskAgentChange[] | undefined
       let memberTask: TaskAgentSnapshot | undefined
       const requested: RequestedTaskAgentChange[] = []
-      const explicitAgentIds = new Set<number>()
+      const explicitMembershipAgentIds = new Set<number>()
       if (input.agentChanges) {
         if (current.status !== 'open')
           throw new RpcError('InvalidParams', 'Agent changes require an open Task')
@@ -150,17 +150,15 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             throw new RpcError('PermissionDenied', 'Only Boss may update Task agents')
         }
         requested.push(...input.agentChanges)
-        for (const change of input.agentChanges) {
-          if (change.action === 'assign_role') explicitAgentIds.add(change.toAgentId)
-          else explicitAgentIds.add(change.agentId)
-        }
+        for (const change of input.agentChanges)
+          if (change.action !== 'assign_role') explicitMembershipAgentIds.add(change.agentId)
       }
 
       if (current.status === 'open' && mentions.agentIds.length > 0) {
         const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         if (!repo) objectNotFound('repo', current.repoId)
         const candidateAgentIds = mentions.agentIds.filter(
-          (agentId) => !explicitAgentIds.has(agentId),
+          (agentId) => !explicitMembershipAgentIds.has(agentId),
         )
         const mentionedAgents =
           candidateAgentIds.length === 0
@@ -176,7 +174,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                 .where(and(inArray(agents.id, candidateAgentIds), isNull(agents.deletedAt)))
         const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
         for (const agentId of mentions.agentIds) {
-          if (explicitAgentIds.has(agentId)) continue
+          if (explicitMembershipAgentIds.has(agentId)) continue
           const agent = agentById.get(agentId)
           if (!agent) continue
           if (current.agentIds.includes(agentId)) continue

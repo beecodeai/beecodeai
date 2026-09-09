@@ -43,6 +43,43 @@ describe('planAgentChanges', () => {
     expect(plan.task.reviewerAgentId).toBe(245732)
   })
 
+  it('keeps the other role holder when the second member receives an explicit role', () => {
+    const plan = planAgentChanges(
+      {
+        ...emptyTask,
+        agentIds: [655691],
+        executorAgentId: 655691,
+        reviewerAgentId: 655691,
+      },
+      [
+        { action: 'assign_agent', agentId: 245732 },
+        { action: 'assign_role', role: 'executor', toAgentId: 245732 },
+      ],
+    )
+
+    expect(plan.task).toEqual({
+      agentIds: [655691, 245732],
+      pausedAgentIds: [],
+      executorAgentId: 245732,
+      reviewerAgentId: 655691,
+    })
+  })
+
+  it('fills an unspecified empty-task role from a different mentioned member', () => {
+    const plan = planAgentChanges(emptyTask, [
+      { action: 'assign_agent', agentId: 655691 },
+      { action: 'assign_agent', agentId: 245732 },
+      { action: 'assign_role', role: 'executor', toAgentId: 245732 },
+    ])
+
+    expect(plan.task).toEqual({
+      agentIds: [655691, 245732],
+      pausedAgentIds: [],
+      executorAgentId: 245732,
+      reviewerAgentId: 655691,
+    })
+  })
+
   it('requires a same-request role handoff before removing a role holder', () => {
     const task = {
       ...emptyTask,

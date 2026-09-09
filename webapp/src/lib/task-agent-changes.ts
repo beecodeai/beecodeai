@@ -6,6 +6,8 @@
  */
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 
+type TaskRole = Extract<TaskAgentChange, { action: 'assign_role' }>['role']
+
 export function agentChangesEqual(left: TaskAgentChange, right: TaskAgentChange): boolean {
   if (left.action !== right.action) return false
   if (left.action === 'assign_role' && right.action === 'assign_role')
@@ -25,4 +27,16 @@ export function agentChangeConflictsWith(item: TaskAgentChange, change: TaskAgen
   if (item.action !== 'assign_role' && change.action !== 'assign_role')
     return item.agentId === change.agentId
   return false
+}
+
+/** 为草稿中已 @ 的 Agent 独立暂存/取消一个角色。 */
+export function toggleMentionedAgentRole(
+  changes: TaskAgentChange[],
+  agentId: number,
+  role: TaskRole,
+): TaskAgentChange[] {
+  const change: TaskAgentChange = { action: 'assign_role', role, toAgentId: agentId }
+  if (changes.some((item) => agentChangesEqual(item, change)))
+    return changes.filter((item) => !agentChangesEqual(item, change))
+  return [...changes.filter((item) => !agentChangeConflictsWith(item, change)), change]
 }
