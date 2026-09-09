@@ -343,15 +343,13 @@ describe('session coordinator reconciliation', () => {
     expect(calls).toBe(1)
   })
 
-  it('rebuilds active work on startup and clears a failed job after recovery', async () => {
+  it('does not rebuild active work on startup and still wakes it for new work', async () => {
     const { db } = await coordinatorFixture()
-    let online = false
     const paths: string[] = []
     const client = new DaemonClient({
       timeoutMs: 50,
       fetch: (async (input) => {
         paths.push(new URL(String(input)).pathname)
-        if (!online) throw new Error('offline')
         const path = new URL(String(input)).pathname
         return Response.json(
           path.endsWith('/ensure')
@@ -362,13 +360,37 @@ describe('session coordinator reconciliation', () => {
     })
     const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     await coordinator.startup()
-    await until(() => paths.length >= 1)
-    online = true
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(paths).toEqual([])
+
+    await coordinator.wakeTask(1)
     await until(() => paths.includes('/api/daemon/session/eventsAvailable'))
     await until(() => (coordinator as unknown as { jobs: Map<string, unknown> }).jobs.size === 0)
-    const settled = paths.length
-    expect(paths).toHaveLength(settled)
+    expect(paths).toEqual(['/api/daemon/session/ensure', '/api/daemon/session/eventsAvailable'])
     await coordinator.stop()
+  })
+
+  it('reconciles desired-ended work on startup and Computer registration', async () => {
+    const { db, target, computerId } = await coordinatorFixture()
+    await target.client.query(
+      `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2`,
+    )
+    const paths: string[] = []
+    const client = new DaemonClient({
+      fetch: (async (input) => {
+        paths.push(new URL(String(input)).pathname)
+        return Response.json({ status: 'stopped' })
+      }) as typeof fetch,
+    })
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
+
+    await coordinator.startup()
+    await until(() => paths.length === 1)
+    expect(paths).toEqual(['/api/daemon/session/stop'])
+
+    coordinator.enqueueComputer(computerId)
+    await until(() => paths.length === 2)
+    expect(paths).toEqual(['/api/daemon/session/stop', '/api/daemon/session/stop'])
   })
 
   it('serializes dirty desired changes so an old ensure cannot revive an ended session', async () => {

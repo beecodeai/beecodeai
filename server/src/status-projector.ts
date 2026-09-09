@@ -74,12 +74,8 @@ export class StatusProjector {
       const nextStatus = new Map(report.sessions.map((item) => [item.sessionId, item.lastStatus]))
       for (const row of center) {
         if (nextStatus.has(row.id)) continue
-        if (
-          row.desiredState === 'active' &&
-          (row.lastStatus === 'failed' || row.lastStatus === 'ended')
-        )
-          continue
-        nextStatus.set(row.id, row.desiredState === 'ended' ? 'ended' : 'not_running')
+        if (row.desiredState === 'active') continue
+        nextStatus.set(row.id, 'ended')
       }
 
       for (const row of center) {

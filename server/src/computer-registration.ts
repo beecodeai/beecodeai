@@ -1,9 +1,10 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, stamp } from './business-shared.js'
+import { recordSessionChange } from './committed-changes.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
-import { computers } from './db/schema.js'
+import { computers, sessions } from './db/schema.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
 const DaemonConnectionSchema = z.object({
@@ -102,35 +103,51 @@ async function persistRegistration(
 ): Promise<void> {
   const at = stamp()
   const changed = current.instanceId !== request.instanceId || current.daemonEndpoint !== endpoint
-  const [updated] = await ctx.deps.db.orm
-    .update(computers)
-    .set({
-      daemonEndpoint: endpoint,
-      instanceId: request.instanceId,
-      ...(request.platform === undefined ? {} : { platform: request.platform }),
-      ...(request.arch === undefined ? {} : { arch: request.arch }),
-      lastSeenAt: at,
-      updatedAt: at,
-      ...(current.instanceId === request.instanceId ? {} : { lastReportSeq: 0 }),
-    })
-    .where(
-      and(
-        eq(computers.id, request.computerId),
-        isNull(computers.deletedAt),
-        current.instanceId === null
-          ? isNull(computers.instanceId)
-          : eq(computers.instanceId, current.instanceId),
-        current.daemonEndpoint === null
-          ? isNull(computers.daemonEndpoint)
-          : eq(computers.daemonEndpoint, current.daemonEndpoint),
-      ),
-    )
-    .returning({ id: computers.id })
-  if (!updated)
-    throw new RpcError(
-      'DaemonRegistrationConflict',
-      'Computer registration changed while endpoint identity was checked',
-    )
+  const instanceChanged = current.instanceId !== null && current.instanceId !== request.instanceId
+  await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
+    const [updated] = await tx
+      .update(computers)
+      .set({
+        daemonEndpoint: endpoint,
+        instanceId: request.instanceId,
+        ...(request.platform === undefined ? {} : { platform: request.platform }),
+        ...(request.arch === undefined ? {} : { arch: request.arch }),
+        lastSeenAt: at,
+        updatedAt: at,
+        ...(current.instanceId === request.instanceId ? {} : { lastReportSeq: 0 }),
+      })
+      .where(
+        and(
+          eq(computers.id, request.computerId),
+          isNull(computers.deletedAt),
+          current.instanceId === null
+            ? isNull(computers.instanceId)
+            : eq(computers.instanceId, current.instanceId),
+          current.daemonEndpoint === null
+            ? isNull(computers.daemonEndpoint)
+            : eq(computers.daemonEndpoint, current.daemonEndpoint),
+        ),
+      )
+      .returning({ id: computers.id })
+    if (!updated)
+      throw new RpcError(
+        'DaemonRegistrationConflict',
+        'Computer registration changed while endpoint identity was checked',
+      )
+    if (!instanceChanged) return
+    const interrupted = await tx
+      .update(sessions)
+      .set({ lastStatus: 'failed', lastStatusAt: at, updatedAt: at })
+      .where(
+        and(
+          eq(sessions.computerId, request.computerId),
+          eq(sessions.desiredState, 'active'),
+          inArray(sessions.lastStatus, ['preparing', 'turn_running']),
+        ),
+      )
+      .returning()
+    for (const session of interrupted) recordSessionChange(changes, 'updated', session)
+  })
   ctx.deps.computerReachability.notePersistedEvidence(request.computerId, at)
   if (changed) queueMicrotask(() => ctx.deps.coordinator.enqueueComputer(request.computerId))
 }

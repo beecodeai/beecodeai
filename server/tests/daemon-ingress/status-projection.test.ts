@@ -73,7 +73,7 @@ afterEach(async () => {
 })
 
 describe('Computer status projection', () => {
-  it('applies the asymmetric missing-session rules in one snapshot', async () => {
+  it('preserves missing active statuses and ends missing desired-ended Sessions', async () => {
     const globalEvents = new GlobalEventPublisher()
     const published: GlobalEvent[] = []
     globalEvents.subscribe((event) => published.push(event))
@@ -95,15 +95,12 @@ describe('Computer status projection', () => {
         .from(sessions)
         .orderBy(asc(sessions.id)),
     ).toEqual([
-      { id: 1, lastStatus: 'not_running' },
+      { id: 1, lastStatus: 'idle' },
       { id: 2, lastStatus: 'failed' },
       { id: 3, lastStatus: 'ended' },
       { id: 4, lastStatus: 'ended' },
     ])
-    expect(published).toEqual([
-      { type: 'session.updated', sessionId: 1, taskId: 1 },
-      { type: 'session.updated', sessionId: 3, taskId: 3 },
-    ])
+    expect(published).toEqual([{ type: 'session.updated', sessionId: 3, taskId: 3 }])
   })
 
   it('rejects duplicate or foreign Session IDs atomically', async () => {
@@ -139,5 +136,24 @@ describe('Computer status projection', () => {
       before,
     )
     expect(published).toEqual([])
+  })
+
+  it('rejects a superseded Daemon heartbeat without changing Session status', async () => {
+    const projector = new StatusProjector(
+      target.database.orm,
+      new CommittedChangePublisher(new GlobalEventPublisher(), new TaskEventPublisher()),
+    )
+
+    await expect(
+      projector.applyReport({
+        computerId: 1,
+        instanceId: 'instance-old',
+        reportSeq: 1,
+        sessions: [{ sessionId: 1, lastStatus: 'idle' }],
+      }),
+    ).rejects.toMatchObject({ code: 'DaemonInstanceSuperseded' })
+    expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=1')).toEqual({
+      lastStatus: 'idle',
+    })
   })
 })
