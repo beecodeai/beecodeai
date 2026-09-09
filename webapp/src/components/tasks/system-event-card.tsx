@@ -37,6 +37,7 @@ interface SystemEventCardProps {
   pullRequestStates?: PullRequestProjectionState
   onRetry?: (comment: CommentEvent, workflowAction?: WorkflowAction) => void
   onPreviewRequest?: AttachmentPreviewRequestHandler
+  imagePreviewKeyPrefix?: string
 }
 
 /**
@@ -106,6 +107,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   pullRequestStates,
   onRetry,
   onPreviewRequest,
+  imagePreviewKeyPrefix,
 }: SystemEventCardProps) {
   const defaultGetStageName = (id: string) => id
   const getStageName = getStageNameProp ?? defaultGetStageName
@@ -141,6 +143,7 @@ export const SystemEventCard = memo(function SystemEventCard({
           authorTaskId: (event as { authorTaskId?: number | null }).authorTaskId,
           createdAt: event.createdAt,
           content: content ?? '',
+          fileAccessPaths: event.fileAccessPaths,
           agentChanges: event.type === 'workflow_action' ? event.agentChanges : undefined,
           pendingAgentChanges:
             event.type === 'workflow_action' ? event.pendingAgentChanges : undefined,
@@ -168,6 +171,7 @@ export const SystemEventCard = memo(function SystemEventCard({
             onPullRequestClick={onPullRequestClick}
             pullRequestStates={pullRequestStates}
             onPreviewRequest={onPreviewRequest}
+            imagePreviewKeyPrefix={imagePreviewKeyPrefix}
             onRetry={(comment) =>
               onRetry?.(
                 comment,

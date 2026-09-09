@@ -5,6 +5,7 @@ interface AttachmentPreviewToolbarProps {
   title: string
   onClose: () => void
   actions?: React.ReactNode
+  titleContent?: React.ReactNode
   tone?: 'light' | 'dark'
 }
 
@@ -12,6 +13,7 @@ export function AttachmentPreviewToolbar({
   title,
   onClose,
   actions,
+  titleContent,
   tone = 'light',
 }: AttachmentPreviewToolbarProps) {
   const dark = tone === 'dark'
@@ -35,7 +37,13 @@ export function AttachmentPreviewToolbar({
       >
         <X size={18} className={dark ? 'text-white' : 'text-slate-700'} />
       </button>
-      <span className="min-w-0 flex-1 truncate text-center text-sm font-medium">{title}</span>
+      <div className="min-w-0 flex-1">
+        {titleContent ?? (
+          <div className="truncate text-center text-sm font-medium" title={title}>
+            {title}
+          </div>
+        )}
+      </div>
       <div className="flex size-9 shrink-0 items-center justify-center">{actions}</div>
     </div>
   )

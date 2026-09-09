@@ -276,6 +276,24 @@ describe('MarkdownRenderer', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
+    it('为任务级图片预览提供稳定的 Markdown 位置标识', () => {
+      const onPreviewRequest = vi.fn()
+      render(
+        <MarkdownRenderer
+          content="前文 ![图片](http://example.com/image.png)"
+          enableImagePreview
+          imagePreviewKeyPrefix="event-8"
+          onPreviewRequest={onPreviewRequest}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: '图片' }))
+
+      expect(onPreviewRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ galleryKey: 'event-8:3' }),
+      )
+    })
+
     it('根据 canonical ref 扩展名预览无后缀标题的 Markdown 附件', () => {
       const onPreviewRequest = vi.fn()
       render(

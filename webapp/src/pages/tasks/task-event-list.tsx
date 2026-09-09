@@ -1,7 +1,11 @@
 import type { ComponentProps, RefObject } from 'react'
 import type { VirtuosoHandle } from 'react-virtuoso'
 import { Virtuoso } from 'react-virtuoso'
-import { type TaskDisplayItem, TaskDisplayItemContent } from './task-display-items'
+import {
+  type TaskDisplayItem,
+  TaskDisplayItemContent,
+  taskDisplayItemKey,
+} from './task-display-items'
 
 type DisplayItemContentProps = ComponentProps<typeof TaskDisplayItemContent>
 
@@ -47,11 +51,7 @@ export function TaskEventList({
       increaseViewportBy={{ top: 800, bottom: 800 }}
       minOverscanItemCount={4}
       skipAnimationFrameInResizeObserver
-      computeItemKey={(_index, item) => {
-        if (item.type === 'task_description') return item.id
-        if (item.type === 'comment') return item.optimisticKey ?? item.id
-        return item.id
-      }}
+      computeItemKey={(_index, item) => taskDisplayItemKey(item)}
       itemContent={(_index, item) => (
         <TaskDisplayItemContent
           item={item}

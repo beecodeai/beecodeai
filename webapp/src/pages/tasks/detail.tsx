@@ -22,6 +22,7 @@ import { useTaskStore } from '@/services/task-store'
 import { parseTaskIdParam } from '@/utils/task-id'
 import { buildTaskDisplayItems, estimateTaskDisplayItems } from './task-display-items'
 import { TaskEventList } from './task-event-list'
+import { buildTaskImageGallery } from './task-image-gallery'
 import { useTaskDetailActions } from './use-task-detail-actions'
 
 const EMPTY_SESSION_IDS: number[] = []
@@ -123,6 +124,34 @@ export function TaskDetail() {
   const allEvents = useMemo(() => eventsForTask ?? [], [eventsForTask])
   const displayItems = useMemo(() => buildTaskDisplayItems(task, allEvents), [allEvents, task])
   const heightEstimates = useMemo(() => estimateTaskDisplayItems(displayItems), [displayItems])
+  const imageGallery = useMemo(() => buildTaskImageGallery(displayItems), [displayItems])
+  const activeGalleryKey = activePreview?.kind === 'image' ? activePreview.galleryKey : undefined
+  const activeImageIndex = activeGalleryKey
+    ? imageGallery.findIndex((image) => image.galleryKey === activeGalleryKey)
+    : -1
+  const navigateImagePreview = useCallback(
+    (offset: number) => {
+      setPreview((current) => {
+        if (!current || current.taskId !== id || current.target.kind !== 'image') return current
+        const currentGalleryKey = current.target.galleryKey
+        const currentIndex = currentGalleryKey
+          ? imageGallery.findIndex((image) => image.galleryKey === currentGalleryKey)
+          : -1
+        const nextImage = imageGallery[currentIndex + offset]
+        return nextImage ? { taskId: current.taskId, target: nextImage } : current
+      })
+    },
+    [id, imageGallery],
+  )
+  const imageNavigation =
+    activeImageIndex >= 0 && imageGallery.length > 1
+      ? {
+          index: activeImageIndex,
+          count: imageGallery.length,
+          onPrevious: () => navigateImagePreview(-1),
+          onNext: () => navigateImagePreview(1),
+        }
+      : undefined
 
   // 当前路由任务的事件加载完成且有展示内容后滚到底部。
   // TaskDetail 在 /tasks/:id 之间跳转时会复用，不能只依赖 hasData：
@@ -248,7 +277,11 @@ export function TaskDetail() {
             />
           </div>
           {activePreview && (
-            <TaskAttachmentPreview target={activePreview} onClose={dismissPreview} />
+            <TaskAttachmentPreview
+              target={activePreview}
+              onClose={dismissPreview}
+              imageNavigation={imageNavigation}
+            />
           )}
         </div>
 

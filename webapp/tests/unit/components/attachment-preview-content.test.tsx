@@ -336,4 +336,83 @@ describe('ImagePreviewContent Workfile state', () => {
 
     expect(screen.getByText('工作区文件当前不可用')).toBeInTheDocument()
   })
+
+  it('shows title navigation in the toolbar and supports buttons and arrow keys', () => {
+    const onPrevious = vi.fn()
+    const onNext = vi.fn()
+    render(
+      <ImagePreviewContent
+        url="https://example.com/second.png"
+        filename="第二张.png"
+        onClose={vi.fn()}
+        navigation={{ index: 1, count: 3, onPrevious, onNext }}
+      />,
+    )
+
+    expect(screen.getByText('第二张.png')).toBeInTheDocument()
+    expect(screen.getByText('2/3')).toHaveClass('text-white/50')
+    fireEvent.click(screen.getByRole('button', { name: '上一张图片' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一张图片' }))
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+
+    expect(onPrevious).toHaveBeenCalledTimes(2)
+    expect(onNext).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not consume arrow keys while the user is editing text', () => {
+    const onPrevious = vi.fn()
+    const onNext = vi.fn()
+    render(
+      <>
+        <input aria-label="评论输入" />
+        <ImagePreviewContent
+          url="https://example.com/second.png"
+          filename="第二张.png"
+          onClose={vi.fn()}
+          navigation={{ index: 1, count: 3, onPrevious, onNext }}
+        />
+      </>,
+    )
+
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '评论输入' }), { key: 'ArrowLeft' })
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '评论输入' }), { key: 'ArrowRight' })
+
+    expect(onPrevious).not.toHaveBeenCalled()
+    expect(onNext).not.toHaveBeenCalled()
+  })
+
+  it('keeps unavailable boundary controls in place but disabled', () => {
+    render(
+      <ImagePreviewContent
+        url="https://example.com/first.png"
+        filename="第一张.png"
+        onClose={vi.fn()}
+        navigation={{ index: 0, count: 2, onPrevious: vi.fn(), onNext: vi.fn() }}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: '上一张图片' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '下一张图片' })).toBeEnabled()
+  })
+
+  it('switches images on a horizontal touch swipe at the original scale', () => {
+    const onNext = vi.fn()
+    render(
+      <ImagePreviewContent
+        url="https://example.com/first.png"
+        alt="第一张"
+        onClose={vi.fn()}
+        navigation={{ index: 0, count: 2, onPrevious: vi.fn(), onNext }}
+      />,
+    )
+
+    const wrapper = screen.getByAltText('第一张').closest('.react-transform-wrapper')
+    expect(wrapper).not.toBeNull()
+    fireEvent.touchStart(wrapper!, { touches: [{ clientX: 280, clientY: 300 }] })
+    fireEvent.touchMove(wrapper!, { touches: [{ clientX: 180, clientY: 304 }] })
+    fireEvent.touchEnd(wrapper!, { changedTouches: [{ clientX: 180, clientY: 304 }] })
+
+    expect(onNext).toHaveBeenCalledOnce()
+  })
 })
