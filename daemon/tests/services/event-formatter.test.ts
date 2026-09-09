@@ -831,6 +831,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('已有条目覆盖的就 edit 那条')
       expect(out).toContain('动作是 edit 那条，不是 reinforce')
       expect(out).toContain('按主题归并重复条目')
+      expect(out).toContain('forget 只把条目移入回收区')
+      expect(out).toContain('挤出注入范围的条目')
       expect(out).toContain('维护完成的条件：无 overflow 条目')
       expect(out).toContain('reinforce')
       expect(out).toContain('--note')

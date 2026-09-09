@@ -35,13 +35,13 @@ describe('buildSystemPrompt', () => {
     expect(result).toContain('有则 `edit` 那条')
     expect(result).toContain('按归因改写那条')
     expect(result).toContain('按主题归并')
-    expect(result).toContain('把 overflow 清零')
     expect(result).toContain('提案交付前对照记忆')
     expect(result).toContain('对照记忆自查')
-    expect(result).toContain('恢复或永久删除由 Human 在管理界面操作')
-    // Human-managed 冻结层已移除
+    // 容量清理与回收区只由 done 维护事件承载，不进固定提示词
     expect(result).not.toContain('Human-managed')
     expect(result).not.toContain('维护边界')
+    expect(result).not.toContain('容量清理')
+    expect(result).not.toContain('回收区')
   })
 
   it('describes proposal collaboration inside the five-stage workflow', () => {
