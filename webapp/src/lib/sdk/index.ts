@@ -141,7 +141,6 @@ export type {
   UpdateTaskParams,
 } from '../schemas/index.js'
 export type {
-  AgentMemoryMaintainer,
   AgentMemoryMutationState,
   AgentMemoryResponse,
   AgentMemoryState,

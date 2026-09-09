@@ -66,7 +66,7 @@ const dummyContext: AgentContext = {
     localPath: '/tmp/test',
   },
   taskId: 1026,
-  agentMemory: '<memory_scope><memory id="7" maintainedBy="human">stable</memory></memory_scope>',
+  agentMemory: '<memory_scope><memory id="7">stable</memory></memory_scope>',
 }
 
 /** 通过 prompt() push 输入并 drain messages() */

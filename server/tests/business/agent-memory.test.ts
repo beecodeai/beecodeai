@@ -80,19 +80,17 @@ function expectRpcError(result: Awaited<ReturnType<typeof rpc>>, code: string, m
 async function insertMemory(input: {
   content: string
   lastActivatedAt: number
-  maintainedBy?: 'human' | 'agent'
   createdTaskId?: number | null
   deletedAt?: number | null
 }) {
   const row = await target.one<{ id: number }>(
     `INSERT INTO "memories" (
-      "scope","memoryPoolId","repoId","content","maintainedBy","createdTaskId","createdAgentId",
+      "scope","memoryPoolId","repoId","content","createdTaskId","createdAgentId",
       "lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt"
-    ) VALUES ('agent',$1,NULL,$2,$3,$4,NULL,NULL,0,$5,$5,$5,$6) RETURNING "id"`,
+    ) VALUES ('agent',$1,NULL,$2,$3,NULL,NULL,0,$4,$4,$4,$5) RETURNING "id"`,
     [
       memoryPoolId,
       input.content,
-      input.maintainedBy ?? 'human',
       input.createdTaskId ?? null,
       input.lastActivatedAt,
       input.deletedAt ?? null,
@@ -281,7 +279,6 @@ describe('Server-owned Agent Memory contract', () => {
     const id = await insertMemory({
       content: 'legacy body',
       lastActivatedAt: 10,
-      maintainedBy: 'agent',
     })
     expect(
       (await rpc('memory/edit', { ...agentActor(), id, content: 'legacy body revised' })).response
@@ -417,29 +414,28 @@ describe('Server-owned Agent Memory contract', () => {
     ).toBe(0)
   })
 
-  it('prevents Agent edits and forgets of Human Memory and reserves restore purge for Human', async () => {
+  it('lets Agents edit and forget any Memory and reserves restore purge for Human', async () => {
     const activeHumanId = await insertMemory({ content: 'human active', lastActivatedAt: 100 })
     const forgottenAgentId = await insertMemory({
       content: 'agent forgotten',
       lastActivatedAt: 90,
-      maintainedBy: 'agent',
       deletedAt: 110,
     })
 
-    expectRpcError(
-      await rpc('memory/edit', {
-        ...agentActor(),
-        id: activeHumanId,
-        content: 'agent rewrite',
-      }),
-      'InvalidParams',
-      'Human 管理的 Memory 不能由 Agent 修改或忘记',
-    )
-    expectRpcError(
-      await rpc('memory/forget', { ...agentActor(), ids: [activeHumanId] }),
-      'InvalidParams',
-      'Human 管理的 Memory 不能由 Agent 修改或忘记',
-    )
+    expect(
+      (await rpc('memory/edit', { ...agentActor(), id: activeHumanId, content: 'agent rewrite' }))
+        .response.status,
+    ).toBe(200)
+    expect(
+      (
+        await target.one<{ content: string }>('SELECT "content" FROM "memories" WHERE "id"=$1', [
+          activeHumanId,
+        ])
+      )?.content,
+    ).toBe('agent rewrite')
+    expect((await rpc('memory/forget', { ...agentActor(), ids: [activeHumanId] })).body).toEqual({
+      affectedMemoryIds: [activeHumanId],
+    })
     expectRpcError(
       await rpc('memory/restore', { ...agentActor(), ids: [forgottenAgentId] }),
       'InvalidParams',
@@ -450,24 +446,18 @@ describe('Server-owned Agent Memory contract', () => {
       'InvalidParams',
       '只能由 Human 执行',
     )
+    const activeGuardId = await insertMemory({ content: 'guard active', lastActivatedAt: 80 })
     expectRpcError(
-      await rpc('memory/restore', { ...humanActor(), ids: [activeHumanId] }),
+      await rpc('memory/restore', { ...humanActor(), ids: [activeGuardId] }),
       'InvalidParams',
       '尚未被忘记',
     )
     expectRpcError(
-      await rpc('memory/purge', { ...humanActor(), ids: [activeHumanId] }),
+      await rpc('memory/purge', { ...humanActor(), ids: [activeGuardId] }),
       'InvalidParams',
       '只能永久删除已忘记',
     )
 
-    expect(
-      (
-        await target.one<{ content: string }>('SELECT "content" FROM "memories" WHERE "id"=$1', [
-          activeHumanId,
-        ])
-      )?.content,
-    ).toBe('human active')
     expect(
       (
         await target.one<{ count: number }>(
@@ -477,12 +467,10 @@ describe('Server-owned Agent Memory contract', () => {
       )?.count,
     ).toBe(1)
   })
-
   it('edit clears last-used provenance and repeated same-task reinforce preserves timestamps', async () => {
     const id = await insertMemory({
       content: 'agent memory',
       lastActivatedAt: 10,
-      maintainedBy: 'agent',
     })
     await target.client.query(
       'UPDATE "memories" SET "lastUsedTaskId"=$1,"updatedAt"=$2 WHERE "id"=$3',
@@ -530,7 +518,6 @@ describe('Server-owned Agent Memory contract', () => {
     const id = await insertMemory({
       content: 'agent memory',
       lastActivatedAt: 10,
-      maintainedBy: 'agent',
     })
 
     expect((await rpc('memory/reinforce', { ...agentActor(), id })).response.status).toBe(400)
@@ -547,7 +534,6 @@ describe('Server-owned Agent Memory contract', () => {
     const secondId = await insertMemory({
       content: 'second agent memory',
       lastActivatedAt: 9,
-      maintainedBy: 'agent',
     })
     expectRpcError(
       await rpc('memory/reinforce', { ...agentActor(), id: secondId, note: 'a'.repeat(81) }),
@@ -558,7 +544,6 @@ describe('Server-owned Agent Memory contract', () => {
     const cjkId = await insertMemory({
       content: 'cjk agent memory',
       lastActivatedAt: 8,
-      maintainedBy: 'agent',
     })
     expect(
       (await rpc('memory/reinforce', { ...agentActor(), id: cjkId, note: '好'.repeat(26) }))
@@ -567,7 +552,6 @@ describe('Server-owned Agent Memory contract', () => {
     const mixedId = await insertMemory({
       content: 'mixed agent memory',
       lastActivatedAt: 7,
-      maintainedBy: 'agent',
     })
     expectRpcError(
       await rpc('memory/reinforce', {
@@ -584,7 +568,6 @@ describe('Server-owned Agent Memory contract', () => {
     const id = await insertMemory({
       content: 'agent memory',
       lastActivatedAt: 10,
-      maintainedBy: 'agent',
     })
     const first = await rpc('memory/reinforce', { ...agentActor(), id, note: '首次实际用途' })
     const conflict = await rpc('memory/reinforce', { ...agentActor(), id, note: '不同实际用途' })
@@ -597,7 +580,6 @@ describe('Server-owned Agent Memory contract', () => {
     const legacyId = await insertMemory({
       content: 'legacy memory',
       lastActivatedAt: 9,
-      maintainedBy: 'agent',
     })
     await target.client.query(
       'INSERT INTO "memoryReinforces" ("memoryId","taskId","agentId","note","createdAt") VALUES ($1,$2,NULL,NULL,$3)',
@@ -621,7 +603,6 @@ describe('Server-owned Agent Memory contract', () => {
     const almostFullId = await insertMemory({
       content: 'a'.repeat(63_940),
       lastActivatedAt: 300,
-      maintainedBy: 'agent',
     })
     const laterId = await insertMemory({ content: 'last', lastActivatedAt: 100 })
     for (let index = 0; index < 6; index += 1) {
@@ -658,7 +639,6 @@ describe('Server-owned Agent Memory contract', () => {
     const firstId = await insertMemory({
       content: 'first',
       lastActivatedAt: 100,
-      maintainedBy: 'agent',
     })
     const computerId = (
       await target.one<{ computerId: number }>('SELECT "computerId" FROM "agents" WHERE "id"=1')
@@ -674,8 +654,8 @@ describe('Server-owned Agent Memory contract', () => {
     )
     const otherId = (
       await target.one<{ id: number }>(
-        `INSERT INTO "memories" ("scope","memoryPoolId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
-         VALUES ('agent',$1,NULL,'other','agent',NULL,NULL,NULL,0,90,90,90,NULL) RETURNING "id"`,
+        `INSERT INTO "memories" ("scope","memoryPoolId","repoId","content","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
+         VALUES ('agent',$1,NULL,'other',NULL,NULL,NULL,0,90,90,90,NULL) RETURNING "id"`,
         [otherPool?.id],
       )
     )?.id

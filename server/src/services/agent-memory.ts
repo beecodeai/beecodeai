@@ -16,7 +16,6 @@ import { estimateTokens } from './token-estimator.js'
 
 export const AGENT_MEMORY_CAPACITY_TOKENS = 16_000
 export type MemoryScope = 'agent' | 'repo'
-export type AgentMemoryMaintainer = 'human' | 'agent'
 export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
 export const MEMORY_REINFORCE_NOTE_MAX_TOKENS = 20
 export const MEMORY_NAME_MAX_TOKENS = 20
@@ -35,7 +34,6 @@ export interface AgentMemory {
   repo_id: number | null
   name: string | null
   content: string
-  maintained_by: AgentMemoryMaintainer
   created_task_id: number | null
   created_agent_id: number | null
   last_used_task_id: number | null
@@ -304,8 +302,6 @@ async function validateMemoryReferences(
 function toMemory(row: MemoryDbRow): AgentMemory {
   if (row.scope !== 'agent' && row.scope !== 'repo')
     throw new Error(`未知 Memory scope: ${row.scope}`)
-  if (row.maintainedBy !== 'human' && row.maintainedBy !== 'agent')
-    throw new Error(`未知 Memory maintained_by: ${row.maintainedBy}`)
   const validOwner =
     row.scope === 'agent'
       ? row.memoryPoolId !== null && row.repoId === null
@@ -318,7 +314,6 @@ function toMemory(row: MemoryDbRow): AgentMemory {
     repo_id: row.repoId,
     name: row.name,
     content: row.content,
-    maintained_by: row.maintainedBy,
     created_task_id: row.createdTaskId,
     created_agent_id: row.createdAgentId,
     last_used_task_id: row.lastUsedTaskId,
@@ -609,21 +604,12 @@ async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
   }
 }
 
-async function authorizeRows(
+async function authorizeAgentTask(
   db: Db,
   actor: AgentMemoryActor,
-  rows: readonly MemoryDbRow[],
-  action: 'maintain' | 'reinforce',
 ): Promise<AgentTaskContext | null> {
   if (actor.author_type === 'human') return null
-  const task = (await agentTaskContext(db, actor, true)) as AgentTaskContext
-  if (action === 'maintain') {
-    for (const row of rows) {
-      if (row.maintainedBy === 'human')
-        throw new RpcError('InvalidParams', 'Human 管理的 Memory 不能由 Agent 修改或忘记')
-    }
-  }
-  return task
+  return (await agentTaskContext(db, actor, true)) as AgentTaskContext
 }
 
 export async function addAgentMemories(
@@ -652,7 +638,6 @@ export async function addAgentMemories(
           repoId: owner.repoId,
           name: input.name,
           content,
-          maintainedBy: input.actor.author_type,
           createdTaskId: owner.task?.taskId ?? null,
           createdAgentId: owner.createdAgentId,
           lastUsedTaskId: null,
@@ -701,7 +686,7 @@ export async function reinforceAgentMemory(
     if (!memory) throw new Error(`Memory ${input.id} 查询结果缺失`)
     if (memory.deletedAt !== null)
       throw new RpcError('InvalidParams', '已忘记的 Memory 不能 reinforce')
-    const task = await authorizeRows(tx, input.actor, [memory], 'reinforce')
+    const task = await authorizeAgentTask(tx, input.actor)
     if (!task) throw new RpcError('InvalidParams', '此操作只能由 Agent 执行')
     await validateMemoryReferences(tx, [input.note])
     const now = input.now ?? Date.now()
@@ -769,7 +754,7 @@ export async function editAgentMemory(
     const [row] = await loadByIds(tx, [input.id])
     if (!row) throw new Error(`Memory ${input.id} 查询结果缺失`)
     if (row.deletedAt !== null) throw new RpcError('InvalidParams', '已忘记的 Memory 不能编辑')
-    const task = await authorizeRows(tx, input.actor, [row], 'maintain')
+    const task = await authorizeAgentTask(tx, input.actor)
     await validateMemoryReferences(tx, [input.name, input.content])
     const isAgent = input.actor.author_type === 'agent'
     const agentTask = isAgent ? (task as AgentTaskContext) : null
@@ -826,7 +811,6 @@ export async function editAgentMemory(
           : {
               ...(input.name === undefined ? {} : { name: input.name }),
               ...(input.content === undefined ? {} : { content: input.content }),
-              maintainedBy: input.actor.author_type,
               lastUsedTaskId: null,
               lastActivatedAt: now,
               updatedAt: now,
@@ -843,7 +827,7 @@ export async function forgetAgentMemories(
 ): Promise<AgentMemoryMutationResult> {
   return db.transaction(async (tx) => {
     const rows = await loadByIds(tx, input.ids)
-    await authorizeRows(tx, input.actor, rows, 'maintain')
+    await authorizeAgentTask(tx, input.actor)
     if (rows.some((row) => row.deletedAt !== null))
       throw new RpcError('InvalidParams', '部分 Memory 已被忘记')
     const now = input.now ?? Date.now()
@@ -919,7 +903,7 @@ export function renderEffectiveAgentMemory(memories: readonly AgentMemoryView[])
         .map((line) => `    ${line}`)
         .join('\n')
       const name = memory.name === null ? '' : ` name="${escapeXml(memory.name)}"`
-      return `  <memory id="${memory.id}"${name} maintained_by="${memory.maintained_by}">\n${content}\n  </memory>`
+      return `  <memory id="${memory.id}"${name}>\n${content}\n  </memory>`
     })
     blocks.push(`<memory_scope scope="${scope}">\n${rendered.join('\n')}\n</memory_scope>`)
   }

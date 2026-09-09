@@ -50,7 +50,6 @@ function item(memory: AgentMemoryView, taskRepoNames: ReadonlyMap<number, string
     repoId: memory.repo_id,
     name: memory.name,
     content: memory.content,
-    maintainedBy: memory.maintained_by,
     createdTaskId: memory.created_task_id,
     createdTaskRepoName:
       memory.created_task_id === null ? null : (taskRepoNames.get(memory.created_task_id) ?? null),

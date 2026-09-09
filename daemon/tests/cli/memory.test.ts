@@ -34,7 +34,6 @@ describe('memory CLI', () => {
           scope: 'agent',
           name: '配置含 & 特殊字符',
           content: '稳定认知',
-          maintainedBy: 'agent',
           usedTaskCount: 2,
           lastActivatedAt: 100,
           status: 'active',

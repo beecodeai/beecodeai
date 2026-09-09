@@ -31,7 +31,6 @@ memory_pool_id        Agent Memory owner；Repo Memory 时为空
 repo_id               Repo Memory owner；Agent Memory 时为空
 name                  主张式短句；历史记录可空
 content               正文
-maintained_by         human | agent
 created_task_id       Agent 创建时的来源 Task，可空
 created_agent_id      Repo Memory 的贡献 Agent，可空
 last_used_task_id     最近一次 reinforce 的 Task，可空
@@ -48,7 +47,7 @@ Agent scope 必须且只能有 `memory_pool_id`，Repo scope 必须且只能有 
 
 历史记录不回填或迁移 name；`name = NULL` 保持合法。Webapp 会显示“未命名 Memory #ID”，Runtime 注入则省略 name 属性。
 
-`maintained_by` 由调用通道决定：Agent CLI 写入为 `agent`，Webapp 写入或编辑为 `human`。Agent 可维护任意 Agent-managed 记录（显式指定 `--pool`/`--repo` 时可跨池、跨仓库）；Agent 不能编辑或忘记 Human-managed 记录。
+所有 Memory 由 Agent 按维护纪律共同维护，Webapp 写入的记录同样可被 Agent 编辑或忘记（显式指定 `--pool`/`--repo` 时可跨池、跨仓库）；回收区的 `restore` 与 `purge` 仍仅限 Human。
 
 每次强化记录保存在 `memoryReinforces` 表：
 
@@ -95,13 +94,13 @@ Runtime 注入分为两个稳定 XML 块；某一种无 active 条目时省略�
 
 ```xml
 <memory_scope scope="agent">
-  <memory id="12" name="PS5.1 用 taskkill.exe /PID /T /F 回收进程树" maintained_by="agent">
+  <memory id="12" name="PS5.1 用 taskkill.exe /PID /T /F 回收进程树">
     ...
     <reinforce task="43088">查配置层级后再选择入口</reinforce>
   </memory>
 </memory_scope>
 <memory_scope scope="repo">
-  <memory id="28" maintained_by="agent">...</memory>
+  <memory id="28">...</memory>
 </memory_scope>
 ```
 

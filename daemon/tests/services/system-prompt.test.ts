@@ -27,6 +27,23 @@ describe('buildSystemPrompt', () => {
     expect(result).toContain('## 高效工作和调用工具')
   })
 
+  it('记忆学习闭环：信号→动作编码、纠正改写、主题归并、容量治理与对照自查', () => {
+    const result = buildSystemPrompt()
+
+    expect(result).toContain('什么信号 → 做什么')
+    expect(result).toContain('先重演决策现场')
+    expect(result).toContain('有则 `edit` 那条')
+    expect(result).toContain('按归因改写那条')
+    expect(result).toContain('按主题归并')
+    expect(result).toContain('把 overflow 清零')
+    expect(result).toContain('提案交付前对照记忆')
+    expect(result).toContain('对照记忆自查')
+    expect(result).toContain('恢复或永久删除由 Human 在管理界面操作')
+    // Human-managed 冻结层已移除
+    expect(result).not.toContain('Human-managed')
+    expect(result).not.toContain('维护边界')
+  })
+
   it('describes proposal collaboration inside the five-stage workflow', () => {
     const result = buildSystemPrompt()
 

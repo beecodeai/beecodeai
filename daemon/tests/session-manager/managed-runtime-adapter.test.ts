@@ -62,18 +62,18 @@ describe('openManagedRuntime', () => {
             localPath: null,
           },
           agentMemory: `<memory_scope scope="agent">
-  <memory id="3" maintained_by="human">
+  <memory id="3">
     personal &lt;rule&gt;
   </memory>
 </memory_scope>
 <memory_scope scope="repo">
-  <memory id="9" maintained_by="agent">
+  <memory id="9">
     repo &amp; shared
   </memory>
 </memory_scope>`,
           memories: [
-            { id: 3, scope: 'agent', content: 'personal <rule>', maintainedBy: 'human' },
-            { id: 9, scope: 'repo', content: 'repo & shared', maintainedBy: 'agent' },
+            { id: 3, scope: 'agent', content: 'personal <rule>' },
+            { id: 9, scope: 'repo', content: 'repo & shared' },
           ],
           task: { id: 1013 },
           session: {},
@@ -108,12 +108,12 @@ describe('openManagedRuntime', () => {
       expect.objectContaining({
         context: expect.objectContaining({
           agentMemory: `<memory_scope scope="agent">
-  <memory id="3" maintained_by="human">
+  <memory id="3">
     personal &lt;rule&gt;
   </memory>
 </memory_scope>
 <memory_scope scope="repo">
-  <memory id="9" maintained_by="agent">
+  <memory id="9">
     repo &amp; shared
   </memory>
 </memory_scope>`,

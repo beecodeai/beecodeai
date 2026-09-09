@@ -13,7 +13,6 @@ export const AgentMemorySchema = z.object({
   repoId: z.number().int().positive().safe().nullable(),
   name: z.string().nullable(),
   content: z.string(),
-  maintainedBy: z.enum(['human', 'agent']),
   createdTaskId: z.number().int().positive().safe().nullable(),
   createdAgentId: z.number().int().positive().safe().nullable(),
   lastUsedTaskId: z.number().int().positive().safe().nullable(),

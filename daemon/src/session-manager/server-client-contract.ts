@@ -89,7 +89,6 @@ const memorySchema = z.object({
   repoId: nullableId,
   name: z.string().max(1_000_000).nullable(),
   content: z.string().max(1_000_000),
-  maintainedBy: z.enum(['human', 'agent']),
   createdAt: timestamp,
   updatedAt: timestamp,
 })

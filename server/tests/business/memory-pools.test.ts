@@ -180,7 +180,7 @@ describe('Memory Pool lifecycle', () => {
     })
   })
 
-  it('lets Agents share and cross-maintain Agent-managed Memory but not Human-managed Memory', async () => {
+  it('lets Agents share and cross-maintain all Memory', async () => {
     const first = await createAgent('Shared agent one')
     const second = await createAgent('Shared agent two', first.memoryPoolId)
     const third = await createAgent('Separate agent')
@@ -221,7 +221,7 @@ describe('Memory Pool lifecycle', () => {
       scope: 'agent',
       ...human,
       memoryPoolId: first.memoryPoolId,
-      name: 'Human 记忆不由 Agent 修改',
+      name: 'Human 写入的记忆同样可由 Agent 维护',
       contents: ['human policy'],
     })
     const humanMemoryId = (humanMemory.body.affectedMemoryIds as number[])[0]
@@ -233,7 +233,7 @@ describe('Memory Pool lifecycle', () => {
           content: 'agent rewrite',
         })
       ).response.status,
-    ).toBe(400)
+    ).toBe(200)
   })
 
   it('merges all Memory states and members, soft-deletes the source and repacks the target', async () => {

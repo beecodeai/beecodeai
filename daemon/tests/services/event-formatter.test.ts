@@ -828,10 +828,13 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('<memory-maintenance>')
       expect(out).toContain('Boss 的全部反馈')
       expect(out).toContain('beecodeai memory list')
-      expect(out).toContain('按 name 合并重复')
+      expect(out).toContain('已有条目覆盖的就 edit 那条')
+      expect(out).toContain('动作是 edit 那条，不是 reinforce')
+      expect(out).toContain('按主题归并重复条目')
+      expect(out).toContain('维护完成的条件：无 overflow 条目')
       expect(out).toContain('reinforce')
       expect(out).toContain('--note')
-      expect(out).toContain('无变化也要在任务评论中说明')
+      expect(out).toContain('无变化也要说明')
     })
 
     it('end 进入 done 时即使 Boss 未填写评论也附加复盘指令', () => {

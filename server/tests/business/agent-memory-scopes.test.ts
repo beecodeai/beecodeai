@@ -150,8 +150,8 @@ describe('two-scope Memory contract', () => {
 
   it('allows an Agent to read and write an explicitly selected Repo across repos', async () => {
     await target.client.query(
-      `INSERT INTO "memories" ("scope","memoryPoolId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
-       VALUES ('repo',NULL,2,'other repo fact','agent',$1,1,NULL,0,1,1,1,NULL)`,
+      `INSERT INTO "memories" ("scope","memoryPoolId","repoId","content","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
+       VALUES ('repo',NULL,2,'other repo fact',$1,1,NULL,0,1,1,1,NULL)`,
       [otherTaskId],
     )
 
@@ -408,11 +408,10 @@ describe('two-scope Memory contract', () => {
       [poolRowId],
     )
     expect(
-      await target.one(
-        'SELECT "scope","memoryPoolId","repoId","maintainedBy" FROM "memories" WHERE "id"=$1',
-        [poolRowId],
-      ),
-    ).toEqual({ scope: 'repo', memoryPoolId: null, repoId: 2, maintainedBy: 'agent' })
+      await target.one('SELECT "scope","memoryPoolId","repoId" FROM "memories" WHERE "id"=$1', [
+        poolRowId,
+      ]),
+    ).toEqual({ scope: 'repo', memoryPoolId: null, repoId: 2 })
     expect(
       (
         await target.one<{ count: number }>(
@@ -569,7 +568,7 @@ describe('two-scope Memory contract', () => {
     ).toBe(2)
   })
 
-  it('moves Agent-managed Memory between scopes without changing ID or reinforce history', async () => {
+  it('moves Memory between scopes without changing ID or reinforce history', async () => {
     const added = await rpc('memory/add', {
       scope: 'agent',
       ...agentActor(),

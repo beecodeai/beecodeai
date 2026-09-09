@@ -316,9 +316,10 @@ export function formatTaskEvent(
       if (event.newStage !== 'done') return formatted
       const maintenance = `任务已进入 done。先回顾本次 Boss 的全部反馈评论，再进行一次 Memory 维护：
 1. 运行 beecodeai memory list 查看 Agent Memory 与 Repo Memory 及 overflow 条目。
-2. 先整理后新增：修订过时表述、按 name 合并重复、忘记低价值；overflow 与低频长文三选一处理——简略改写、合并、删除。
-3. 对本任务实际影响过行动且有代码、测试、结果或反馈支持的 Memory 执行 reinforce（--note 必填，写这次任务用它做了什么）；确有新认知最后 add。不要复制任务事件、评论、Git 或测试原文。
-4. 完成后在任务评论中简要说明维护结果；无变化也要在任务评论中说明。处理完即可停止。`
+2. 逐条回顾本次被 Boss 纠正过的点：已有条目覆盖的就 edit 那条（磨利信号、收窄边界、补上新案例），没有才 add，同一教训不并列多条；发现违反了已有条目时，动作是 edit 那条，不是 reinforce。
+3. 先整理后新增：修订过时表述、按主题归并重复条目、忘记低价值；overflow 全部处理完——简略改写、合并、删除。
+4. 对本任务实际影响过行动且有代码、测试、结果或反馈支持的 Memory 执行 reinforce（--note 必填，写这次任务用它做了什么）；确有新认知最后 add。不要复制任务事件、评论、Git 或测试原文。
+5. 维护完成的条件：无 overflow 条目。完成后在任务评论中简要说明维护结果；无变化也要说明。处理完即可停止。`
       return `${formatted}\n<memory-maintenance>${cdata(maintenance)}</memory-maintenance>`
     }
 

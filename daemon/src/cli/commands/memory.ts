@@ -11,7 +11,6 @@ interface MemoryListState {
     scope: MemoryScope
     name: string | null
     content: string
-    maintainedBy: 'human' | 'agent'
     usedTaskCount: number
     lastActivatedAt: number
     status: 'active' | 'overflow' | 'forgotten'
@@ -77,7 +76,7 @@ export function formatMemoryListXml(rawState: unknown): string {
       const rank = memory.rank === null ? '' : ` rank="${memory.rank}"`
       const name = memory.name === null ? '' : ` name="${escapeXml(memory.name)}"`
       lines.push(
-        `    <memory id="${memory.id}"${name}${rank} status="${memory.status}" maintainedBy="${memory.maintainedBy}" usedTaskCount="${memory.usedTaskCount}" contentTokens="${memory.contentTokens}" lastActivatedAt="${memory.lastActivatedAt}">`,
+        `    <memory id="${memory.id}"${name}${rank} status="${memory.status}" usedTaskCount="${memory.usedTaskCount}" contentTokens="${memory.contentTokens}" lastActivatedAt="${memory.lastActivatedAt}">`,
       )
       for (const contentLine of escapeXml(memory.content).split('\n'))
         lines.push(`      ${contentLine}`)
@@ -228,7 +227,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
 
   memory
     .command('edit')
-    .description('修订正文，或在 Agent/Repo Memory 间及跨仓库移动一条 Agent-managed Memory')
+    .description('修订正文，或在 Agent/Repo Memory 间及跨仓库移动一条 Memory')
     .requiredOption('--id <id>', 'Memory ID')
     .option('--name <name>', '主张式短句，最多 20 tokens')
     .option('--content <text>', '修订后的完整正文；引用用 markdown 链接，如 [#1](mention://task/1)')
@@ -275,7 +274,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
 
   memory
     .command('forget')
-    .description('把一条或多条 Agent-managed Memory 移入回收区')
+    .description('把一条或多条 Memory 移入回收区')
     .requiredOption('--id <ids>', 'Memory ID，可重复或用逗号分隔', collect)
     .action(
       withErrorHandling(async (opts: { id: string[] }) => {

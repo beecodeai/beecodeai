@@ -10,7 +10,6 @@ const memory = {
   repoId: null,
   name: 'PS5.1 用 taskkill 回收进程树',
   content: '正文',
-  maintainedBy: 'human',
   createdTaskId: null,
   createdTaskRepoName: null,
   createdAgentId: null,

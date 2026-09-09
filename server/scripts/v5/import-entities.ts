@@ -253,7 +253,6 @@ function buildMemories(ctx: ImportContext, rows: ImportRows): void {
       memoryPoolId: agentId,
       repoId: null,
       content: stringValue(row.content),
-      maintainedBy: stringValue(row.maintained_by),
       createdTaskId: mapTask(
         nullableString(row.created_task_id),
         `agent_memories.${row.id}.createdTaskId`,
