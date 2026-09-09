@@ -1622,18 +1622,35 @@ describe('center secrets, workflow, context, and attachments', () => {
       {
         bytes: new Uint8Array([137, 80, 78, 71, 0, 255]),
         filename: '设计稿.png',
-        mediaType: 'image/png',
+        declaredMediaType: 'text/plain',
+        expectedMediaType: 'image/png',
       },
       {
         bytes: new Uint8Array([0, 255, 1, 2, 3]),
         filename: '说明.txt',
-        mediaType: 'text/plain',
+        declaredMediaType: 'application/octet-stream',
+        expectedMediaType: 'text/plain; charset=utf-8',
+      },
+      {
+        bytes: new TextEncoder().encode('name\tvalue\nfoo\t1\n'),
+        filename: '数据.tsv',
+        declaredMediaType: 'application/octet-stream',
+        expectedMediaType: 'text/tab-separated-values; charset=utf-8',
+      },
+      {
+        bytes: new TextEncoder().encode('unknown extension text\n'),
+        filename: '无扩展名',
+        declaredMediaType: 'application/octet-stream',
+        expectedMediaType: 'text/plain',
       },
     ]
     const attachments: Array<Record<string, unknown>> = []
     for (const source of sources) {
       const form = new FormData()
-      form.set('file', new File([source.bytes], source.filename, { type: source.mediaType }))
+      form.set(
+        'file',
+        new File([source.bytes], source.filename, { type: source.declaredMediaType }),
+      )
       const uploaded = await uploadAttachment(form)
       expect(uploaded.status).toBe(200)
       attachments.push((await uploaded.json()) as Record<string, unknown>)
@@ -1650,8 +1667,22 @@ describe('center secrets, workflow, context, and attachments', () => {
         id: expect.stringMatching(/^[0-9a-f-]{36}$/),
         attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d{8}\/[0-9a-f-]{36}\.txt$/),
         filename: '说明.txt',
-        mediaType: 'text/plain',
+        mediaType: 'text/plain; charset=utf-8',
         sizeBytes: sources[1]?.bytes.length,
+      },
+      {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d{8}\/[0-9a-f-]{36}\.tsv$/),
+        filename: '数据.tsv',
+        mediaType: 'text/tab-separated-values; charset=utf-8',
+        sizeBytes: sources[2]?.bytes.length,
+      },
+      {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d{8}\/[0-9a-f-]{36}\.bin$/),
+        filename: '无扩展名',
+        mediaType: 'text/plain',
+        sizeBytes: sources[3]?.bytes.length,
       },
     ])
     for (const attachment of attachments) {
@@ -1671,6 +1702,10 @@ describe('center secrets, workflow, context, and attachments', () => {
       expect(
         await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [attachment?.id]),
       ).toEqual({ taskId: task.id })
+      expect((await rpc('attachment/get', { id: attachment?.id })).body).toMatchObject({
+        filename: source?.filename,
+        mediaType: source?.expectedMediaType,
+      })
       const path = String(attachment?.attachmentRef).slice('mention://attachment/'.length)
       const downloaded = await getAttachment(path)
       expect(downloaded.headers.get('content-disposition')).toBe(
@@ -1680,7 +1715,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         'Content-Length,Content-Disposition',
       )
       expect(downloaded.status).toBe(200)
-      expect(downloaded.headers.get('content-type')).toBe(source?.mediaType)
+      expect(downloaded.headers.get('content-type')).toBe(source?.expectedMediaType)
       expect(downloaded.headers.get('content-length')).toBe(String(source?.bytes.length))
       expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(source?.bytes)
 
@@ -1851,7 +1886,7 @@ describe('center secrets, workflow, context, and attachments', () => {
   it('rejects an oversized stored attachment before opening its file', async () => {
     const id = '0198a123-4567-7890-abcd-ef0123456789'
     await target.client.query(
-      `INSERT INTO "attachments" ("id","taskId","filename","extension","mediaType","sizeBytes","createdAt") VALUES ($1,NULL,'oversized.bin','bin','application/octet-stream',$2,$3)`,
+      `INSERT INTO "attachments" ("id","taskId","filename","extension","sizeBytes","createdAt") VALUES ($1,NULL,'oversized.bin','bin',$2,$3)`,
       [id, 25 * 1024 * 1024 + 1, Date.UTC(2026, 7, 15)],
     )
 

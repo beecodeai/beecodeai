@@ -66,7 +66,7 @@ const CODE_EXTS = new Set([
 ])
 
 /** 纯文本文件扩展名 — 无格式，等宽字体展示 */
-const TEXT_EXTS = new Set(['txt', 'log'])
+const TEXT_EXTS = new Set(['txt', 'log', 'csv', 'tsv'])
 
 /** 从文件名提取小写扩展名 */
 function getExt(filename: string): string {

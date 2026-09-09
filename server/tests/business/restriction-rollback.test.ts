@@ -405,7 +405,6 @@ describe('attachment upload limit', () => {
     await expect(
       commitAttachment(deps, {
         filename: 'mismatch.bin',
-        mediaType: 'application/octet-stream',
         tempPath,
         sizeBytes: 1,
       }),
@@ -419,7 +418,6 @@ describe('attachment upload limit', () => {
     await expect(
       commitAttachment(deps, {
         filename: 'oversized.bin',
-        mediaType: 'application/octet-stream',
         tempPath,
         sizeBytes: ATTACHMENT_MAX_BYTES,
       }),

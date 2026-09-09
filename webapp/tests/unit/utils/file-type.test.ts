@@ -39,6 +39,8 @@ describe('isTextPreviewable', () => {
   describe('纯文本文件', () => {
     it('.txt 返回 true', () => expect(isTextPreviewable('notes.txt')).toBe(true))
     it('.log 返回 true', () => expect(isTextPreviewable('server.log')).toBe(true))
+    it('.csv 返回 true', () => expect(isTextPreviewable('data.csv')).toBe(true))
+    it('.tsv 返回 true', () => expect(isTextPreviewable('data.tsv')).toBe(true))
   })
 
   describe('非文本文件', () => {
@@ -115,6 +117,11 @@ describe('getPreviewType', () => {
 
   it('.log 返回 text', () => {
     expect(getPreviewType('output.log')).toBe('text')
+  })
+
+  it('.csv 和 .tsv 返回 text', () => {
+    expect(getPreviewType('data.csv')).toBe('text')
+    expect(getPreviewType('data.tsv')).toBe('text')
   })
 
   it('未知扩展名返回 text', () => {

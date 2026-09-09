@@ -730,8 +730,8 @@ describe('Server-owned Agent Memory contract', () => {
     const attachmentUuid = '0197e1a2-b3c4-7568-9abc-def012345678'
     const attachmentRef = `20260614/${attachmentUuid}.png`
     await target.client.query(
-      `INSERT INTO "attachments" ("id","taskId","filename","extension","mediaType","sizeBytes","createdAt")
-       VALUES ($1,$2,'shot.png','png','image/png',10,$3)`,
+      `INSERT INTO "attachments" ("id","taskId","filename","extension","sizeBytes","createdAt")
+       VALUES ($1,$2,'shot.png','png',10,$3)`,
       [attachmentUuid, taskId, Date.now()],
     )
 

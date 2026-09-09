@@ -327,7 +327,7 @@ describe('daemon ingress', () => {
       { headers: { authorization: `Computer ${computerToken}` } },
     )
     expect(d.status).toBe(200)
-    expect(d.headers.get('content-type')).toBe('application/x-test')
+    expect(d.headers.get('content-type')).toBe('application/octet-stream')
     expect(d.headers.get('content-length')).toBe(String(bytes.length))
     expect(
       createHash('sha256')

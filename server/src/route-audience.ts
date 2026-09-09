@@ -27,7 +27,6 @@ const HUMAN_OR_AGENT = new Set<string>([
   'agent/update',
   'attachment/delete',
   'attachment/get',
-  'attachment/upload',
   'collection/create',
   'collection/get',
   'collection/list',

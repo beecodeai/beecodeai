@@ -6,7 +6,7 @@
 
 import { createWriteStream, openAsBlob } from 'node:fs'
 import { link, open, stat, unlink } from 'node:fs/promises'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Command } from 'commander'
@@ -14,36 +14,6 @@ import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '../../attachmen
 import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
 import { addPublicCommand } from '../public-command-metadata'
 import type { AttachmentFetchResponse, CliCommandServices } from '../runtime-services'
-
-const MIME_MAP: Record<string, string> = {
-  // 图片
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  svg: 'image/svg+xml',
-  // 文本
-  txt: 'text/plain',
-  md: 'text/markdown',
-  html: 'text/html',
-  css: 'text/css',
-  js: 'text/javascript',
-  ts: 'application/typescript',
-  tsx: 'application/typescript',
-  json: 'application/json',
-  csv: 'text/csv',
-  yaml: 'text/yaml',
-  yml: 'text/yaml',
-  xml: 'application/xml',
-  py: 'application/x-python-code',
-  log: 'text/plain',
-  // 文档/二进制
-  pdf: 'application/pdf',
-  zip: 'application/zip',
-  gz: 'application/gzip',
-  tar: 'application/x-tar',
-}
 
 class UploadCommandError extends Error {
   constructor(
@@ -60,14 +30,12 @@ class UploadCommandError extends Error {
 /** 上传文件的通用实现 */
 async function doUpload(filePath: string, services: CliCommandServices): Promise<void> {
   const fileName = basename(filePath)
-  const ext = extname(filePath).toLowerCase().slice(1)
-  const mimeType = MIME_MAP[ext] ?? 'application/octet-stream'
   const fileStat = await stat(filePath)
   if (!fileStat.isFile()) throw new Error('附件必须是常规文件')
   if (fileStat.size > ATTACHMENT_MAX_BYTES) throw new Error(attachmentTooLargeMessage())
   const form = new FormData()
   form.set('taskId', String(services.requireTaskId()))
-  form.set('file', await openAsBlob(filePath, { type: mimeType }), fileName)
+  form.set('file', await openAsBlob(filePath), fileName)
   const result = await services.withServerBinaryFetch(
     '/api/attachment/upload',
     { method: 'POST', body: form as unknown as BodyInit },
