@@ -16,6 +16,12 @@ interface TaskDescriptionItem {
 
 export type TaskDisplayItem = TaskEvent | TaskDescriptionItem
 
+export function taskDisplayItemKey(item: TaskDisplayItem): string {
+  if (item.type === 'task_description') return item.id
+  if (item.type === 'comment') return item.optimisticKey ?? String(item.id)
+  return String(item.id)
+}
+
 export function buildTaskDisplayItems(
   task: Pick<TaskConfig, 'id' | 'description' | 'createdAt' | 'fileAccessPaths'> | undefined,
   events: TaskEvent[],
@@ -70,6 +76,7 @@ export function TaskDisplayItemContent({
   pullRequestStates,
   onPreviewRequest,
 }: TaskDisplayItemContentProps) {
+  const imagePreviewKeyPrefix = taskDisplayItemKey(item)
   if (item.type === 'task_description') {
     return (
       <div className="px-3 py-2 flex flex-col items-end">
@@ -85,6 +92,7 @@ export function TaskDisplayItemContent({
             onMentionClick={onMentionClick}
             onPreviewRequest={onPreviewRequest}
             fileAccessPaths={item.fileAccessPaths}
+            imagePreviewKeyPrefix={imagePreviewKeyPrefix}
           />
         </div>
       </div>
@@ -105,6 +113,7 @@ export function TaskDisplayItemContent({
           onPullRequestClick={onPullRequestClick}
           pullRequestStates={pullRequestStates}
           onPreviewRequest={onPreviewRequest}
+          imagePreviewKeyPrefix={imagePreviewKeyPrefix}
         />
       </div>
     )
@@ -120,6 +129,7 @@ export function TaskDisplayItemContent({
         pullRequestStates={pullRequestStates}
         onRetry={onRetry}
         onPreviewRequest={onPreviewRequest}
+        imagePreviewKeyPrefix={imagePreviewKeyPrefix}
       />
     </div>
   )

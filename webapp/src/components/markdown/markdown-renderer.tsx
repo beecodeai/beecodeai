@@ -28,6 +28,7 @@ interface MarkdownRendererProps {
   pullRequestStates?: PullRequestProjectionState
   onPullRequestClick?: (link: PullRequestLink) => void
   fileAccessPaths?: Record<string, string>
+  imagePreviewKeyPrefix?: string
 }
 
 export const MarkdownRenderer = memo(function MarkdownRenderer({
@@ -42,6 +43,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   pullRequestStates,
   onPullRequestClick,
   fileAccessPaths,
+  imagePreviewKeyPrefix,
 }: MarkdownRendererProps) {
   const [localPreview, setLocalPreview] = useState<AttachmentPreviewTarget | null>(null)
   const handleClosePreview = useCallback(() => setLocalPreview(null), [])
@@ -78,6 +80,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         pullRequestLinks={projectedPullRequestLinks}
         onPullRequestClick={onPullRequestClick}
         fileAccessPaths={fileAccessPaths}
+        imagePreviewKeyPrefix={imagePreviewKeyPrefix}
       />
 
       {!onPreviewRequest && (

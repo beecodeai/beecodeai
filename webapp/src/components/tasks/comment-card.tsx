@@ -66,6 +66,7 @@ interface CommentCardProps {
   onPullRequestClick?: (link: PullRequestLink) => void
   pullRequestStates?: PullRequestProjectionState
   onPreviewRequest?: AttachmentPreviewRequestHandler
+  imagePreviewKeyPrefix?: string
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -79,6 +80,7 @@ export const CommentCard = memo(function CommentCard({
   onPullRequestClick,
   pullRequestStates,
   onPreviewRequest,
+  imagePreviewKeyPrefix,
 }: CommentCardProps) {
   const navigate = useNavigate()
   const agents = useAgentStore((state) => state.agents)
@@ -248,6 +250,7 @@ export const CommentCard = memo(function CommentCard({
                   pullRequestStates={pullRequestStates}
                   onPullRequestClick={onPullRequestClick}
                   fileAccessPaths={comment.fileAccessPaths}
+                  imagePreviewKeyPrefix={imagePreviewKeyPrefix}
                 />
 
                 {/* 渐变遮罩（仅 Agent 长评论折叠态） */}

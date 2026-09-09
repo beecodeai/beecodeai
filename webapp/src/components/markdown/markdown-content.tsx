@@ -53,6 +53,7 @@ interface MarkdownContentProps {
   pullRequestLinks?: PullRequestLink[]
   onPullRequestClick?: (link: PullRequestLink) => void
   fileAccessPaths?: Record<string, string>
+  imagePreviewKeyPrefix?: string
 }
 
 function MarkdownImage({
@@ -168,6 +169,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   pullRequestLinks = [],
   onPullRequestClick,
   fileAccessPaths,
+  imagePreviewKeyPrefix,
 }: MarkdownContentProps) {
   const displayContent = isStreaming ? repairMarkdown(content) : content
 
@@ -332,6 +334,11 @@ export const MarkdownContent = memo(function MarkdownContent({
       return <ol className="list-decimal pl-5 my-1 space-y-0.5">{props.children}</ol>
     },
     img(props: React.ImgHTMLAttributes<HTMLImageElement>) {
+      const offset = (
+        props as React.ImgHTMLAttributes<HTMLImageElement> & {
+          node?: { position?: { start?: { offset?: number } } }
+        }
+      ).node?.position?.start?.offset
       const filename = isFileResourceUrl(props.src)
         ? withExtensionFallback(props.alt ?? '', props.src)
         : undefined
@@ -361,6 +368,10 @@ export const MarkdownContent = memo(function MarkdownContent({
                     attachmentSrc: isFileResourceUrl(props.src) ? props.src : undefined,
                     filename: filename || undefined,
                     alt: props.alt ?? undefined,
+                    galleryKey:
+                      imagePreviewKeyPrefix && offset !== undefined
+                        ? `${imagePreviewKeyPrefix}:${offset}`
+                        : undefined,
                   })
               : undefined
           }

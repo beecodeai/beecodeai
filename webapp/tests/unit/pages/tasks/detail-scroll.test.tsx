@@ -31,15 +31,32 @@ vi.mock('react-virtuoso', async () => {
 
 vi.mock('@/components/markdown/markdown-renderer.js', () => ({
   MarkdownRenderer: ({
+    content,
     onPreviewRequest,
+    imagePreviewKeyPrefix,
   }: {
-    onPreviewRequest?: (target: { kind: 'image'; url: string; alt: string }) => void
+    content: string
+    onPreviewRequest?: (target: {
+      kind: 'image'
+      url: string
+      alt: string
+      galleryKey?: string
+    }) => void
+    imagePreviewKeyPrefix?: string
   }) => (
     <button
       type="button"
-      onClick={() =>
-        onPreviewRequest?.({ kind: 'image', url: 'http://example.com/preview.png', alt: '预览图' })
-      }
+      onClick={() => {
+        const match = /!\[([^\]]*)\]\(([^)]+)\)/.exec(content)
+        onPreviewRequest?.({
+          kind: 'image',
+          url: match?.[2] ?? 'http://example.com/preview.png',
+          alt: match?.[1] ?? '预览图',
+          ...(imagePreviewKeyPrefix
+            ? { galleryKey: `${imagePreviewKeyPrefix}:${content.indexOf('![')}` }
+            : {}),
+        })
+      }}
     >
       打开预览
     </button>
@@ -278,6 +295,34 @@ describe('TaskDetail initial scroll', () => {
     fireEvent.change(input, { target: { value: '边看成果边回复' } })
     expect(input).toHaveFocus()
     expect(input).toHaveValue('边看成果边回复')
+  })
+
+  it('navigates across images from different task timeline items', async () => {
+    taskStore.taskById = {
+      101: createTask(101, '![第一张](http://example.com/first.png)'),
+    }
+    taskStore.eventLogs = {
+      101: [
+        {
+          id: 2,
+          taskId: 101,
+          type: 'comment',
+          authorId: 'example',
+          authorType: 'agent',
+          createdAt: 2,
+          content: '![第二张](http://example.com/second.png)',
+        },
+      ],
+    }
+
+    render(<TaskDetailRoute />)
+    fireEvent.click((await screen.findAllByRole('button', { name: '打开预览' }))[0])
+
+    expect(screen.getByRole('img', { name: '第一张' })).toBeInTheDocument()
+    expect(screen.getByText('1/2')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '下一张图片' }))
+    expect(screen.getByRole('img', { name: '第二张' })).toBeInTheDocument()
+    expect(screen.getByText('2/2')).toBeInTheDocument()
   })
 
   it('discards a preview when navigating to another task and does not restore it on return', async () => {
