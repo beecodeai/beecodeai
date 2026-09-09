@@ -94,7 +94,7 @@ export class SessionCoordinator {
       const rows = await this.db
         .select({ id: sessions.id })
         .from(sessions)
-        .where(eq(sessions.computerId, computerId))
+        .where(and(eq(sessions.computerId, computerId), eq(sessions.desiredState, 'ended')))
       for (const row of rows) this.enqueueSession(row.id)
     })
   }
@@ -105,7 +105,13 @@ export class SessionCoordinator {
         .select({ id: sessions.id })
         .from(sessions)
         .innerJoin(computers, eq(computers.id, sessions.computerId))
-        .where(and(isNull(computers.deletedAt), isNotNull(computers.daemonEndpoint)))
+        .where(
+          and(
+            eq(sessions.desiredState, 'ended'),
+            isNull(computers.deletedAt),
+            isNotNull(computers.daemonEndpoint),
+          ),
+        )
       for (const row of rows) this.enqueueSession(row.id)
     })
   }

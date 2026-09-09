@@ -376,6 +376,89 @@ describe('server session control', () => {
     })
   })
 
+  it('fails only in-flight Sessions when a new Daemon instance takes over', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const currentPort = await daemon(c, [], 'instance-current')
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: 'instance-current',
+      daemonUrl: `http://127.0.0.1:${currentPort}`,
+      ...MACHINE,
+    })
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES
+        (101,101,101,$1,'active','preparing',1,1,1),
+        (102,102,102,$1,'active','turn_running',1,1,1),
+        (103,103,103,$1,'active','idle',1,1,1),
+        (104,104,104,$1,'active','turn_error',1,1,1),
+        (105,105,105,$1,'active','failed',1,1,1),
+        (106,106,106,$1,'active',NULL,NULL,1,1),
+        (107,107,107,$1,'ended','turn_running',1,1,1)`,
+      [c],
+    )
+    await target.client.query(
+      `UPDATE "computers" SET "daemonEndpoint"='http://127.0.0.1:1' WHERE "id"=$1`,
+      [c],
+    )
+    const nextSeen: string[] = []
+    const nextPort = await daemon(c, nextSeen, 'instance-next')
+
+    const registered = await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: 'instance-next',
+      daemonUrl: `http://127.0.0.1:${nextPort}`,
+      ...MACHINE,
+    })
+
+    expect(registered.response.status).toBe(200)
+    const statuses = await target.client.query<{ id: number; lastStatus: string | null }>(
+      `SELECT "id","lastStatus" FROM "sessions" WHERE "computerId"=$1 ORDER BY "id"`,
+      [c],
+    )
+    expect(statuses.rows).toEqual([
+      { id: 101, lastStatus: 'failed' },
+      { id: 102, lastStatus: 'failed' },
+      { id: 103, lastStatus: 'idle' },
+      { id: 104, lastStatus: 'turn_error' },
+      { id: 105, lastStatus: 'failed' },
+      { id: 106, lastStatus: null },
+      { id: 107, lastStatus: 'turn_running' },
+    ])
+    await drainCoordinatorQueries()
+    expect(nextSeen).not.toContain('/api/daemon/session/ensure')
+  })
+
+  it('does not fail Sessions when the same Daemon instance only changes endpoint', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const currentPort = await daemon(c, [], 'instance-current')
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: 'instance-current',
+      daemonUrl: `http://127.0.0.1:${currentPort}`,
+      ...MACHINE,
+    })
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt")
+       VALUES (101,101,101,$1,'active','turn_running',1,1,1)`,
+      [c],
+    )
+    const nextPort = await daemon(c, [], 'instance-current')
+
+    const heartbeat = await rpc('daemon/computer/heartbeat', {
+      computerId: c,
+      instanceId: 'instance-current',
+      daemonUrl: `http://127.0.0.1:${nextPort}`,
+      ...MACHINE,
+      reportSeq: 1,
+      sessions: [],
+    })
+
+    expect(heartbeat.response.status).toBe(200)
+    expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=101')).toEqual({
+      lastStatus: 'turn_running',
+    })
+  })
+
   it('restores missing registration and applies the same heartbeat snapshot', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const port = await daemon(c, [], 'instance-current')
@@ -792,7 +875,7 @@ describe('server session control', () => {
     expect((await rpc('session/list', { taskId: t.id })).body.items).toEqual([])
   })
 
-  it('returns register before asynchronous reconcile completes', async () => {
+  it('does not dispatch an active Session after Daemon registration', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await target.client.query(
       `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1)`,
@@ -808,40 +891,29 @@ describe('server session control', () => {
       `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,$1,'active',1,1)`,
       [c],
     )
-    let releaseEnsure!: () => void
-    let ensureStarted = false
-    const ensureBlocked = new Promise<void>((resolve) => (releaseEnsure = resolve))
+    const seen: string[] = []
     const fake = createServer(async (req, res) => {
+      seen.push(req.url ?? '')
       for await (const _chunk of req) {
         /* drain */
       }
       res.setHeader('content-type', 'application/json')
       if (req.url?.endsWith('/computer/verify')) res.end(JSON.stringify({ success: true }))
-      else if (req.url?.endsWith('/session/ensure')) {
-        ensureStarted = true
-        await ensureBlocked
-        res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
-      } else res.end(JSON.stringify({ status: 'accepted' }))
+      else res.end(JSON.stringify({ status: 'accepted' }))
     })
     daemons.push(fake)
     await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve))
     const address = fake.address()
     if (!address || typeof address === 'string') throw new Error('address')
-    let registerSettled = false
-    const register = rpc('daemon/computer/register', {
+    const register = await rpc('daemon/computer/register', {
       computerId: c,
       instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${address.port}`,
       ...MACHINE,
-    }).finally(() => {
-      registerSettled = true
     })
-    try {
-      await until(() => ensureStarted)
-      await until(() => registerSettled)
-      expect((await register).response.status).toBe(200)
-    } finally {
-      releaseEnsure()
-    }
+    await drainCoordinatorQueries()
+
+    expect(register.response.status).toBe(200)
+    expect(seen).toEqual(['/api/daemon/computer/verify'])
   })
 })
