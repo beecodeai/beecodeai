@@ -523,7 +523,6 @@ describe('PullRequestDetailSheet', () => {
     fireEvent.click(await screen.findByRole('button', { name: '合并 PR' }))
 
     expect(await screen.findByText('平台未确认合并')).toBeInTheDocument()
-    expect(screen.getByText('CLI 执行失败')).toBeInTheDocument()
     expect(screen.getByText('平台拒绝了本次合并')).toBeInTheDocument()
     fireEvent.click(screen.getByText('查看技术诊断'))
     expect(screen.getByText('branch protection blocked the merge')).toBeInTheDocument()
@@ -549,7 +548,7 @@ describe('PullRequestDetailSheet', () => {
 
     expect(await screen.findByText(/CLI 已执行成功，但平台状态刷新失败/)).toBeInTheDocument()
     expect(screen.getByText(/platform unavailable/)).toBeInTheDocument()
-    expect(screen.getByText('合并结果待平台确认')).toBeInTheDocument()
+    expect(screen.getByText('合并结果未知')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '合并 PR' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '刷新平台状态' })).toBeInTheDocument()
   })
@@ -759,7 +758,7 @@ describe('PullRequestDetailSheet', () => {
         computerId: 22,
       }),
     )
-    expect(await screen.findByText(/执行位置：Work Mac · 在线/)).toBeInTheDocument()
+    expect(await screen.findByText(/由 Work Mac 执行/)).toBeInTheDocument()
     expect(screen.queryByText('选择执行电脑')).not.toBeInTheDocument()
   })
 })

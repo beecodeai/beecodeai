@@ -1,4 +1,4 @@
-import { Check, ExternalLink, GitPullRequest, Laptop, RefreshCw } from 'lucide-react'
+import { ExternalLink, GitPullRequest, Laptop, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Button,
@@ -291,9 +291,89 @@ export function PullRequestDetailSheet({
 
   const actions = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
   const kind = link?.platform === 'gitlab' ? 'MR' : 'PR'
+  const mergeAction = Boolean(actions?.merge)
+  const selectingComputer = computerOptions !== null || computerOptionsLoading
+  const openComputers = () => {
+    onOpenChange(false)
+    window.location.assign('/computers')
+  }
+  const computerSlot = selectingComputer ? (
+    <div className="space-y-2">
+      <p className="text-xs font-medium text-muted-foreground">
+        {computerOptionsLoading ? '正在获取你的电脑…' : '选择执行电脑'}
+      </p>
+      {!computerOptionsLoading &&
+        (computerOptions?.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            还没有你的电脑，
+            <button type="button" className="text-primary" onClick={openComputers}>
+              去添加一台
+            </button>
+          </p>
+        ) : (
+          <>
+            <div className="space-y-1.5">
+              {computerOptions?.map((computer) => {
+                const available = computer.enrolled && computer.reachability === 'online'
+                return (
+                  <button
+                    key={computer.computerId}
+                    type="button"
+                    disabled={!available || merging}
+                    onClick={() => void selectComputer(computer.computerId)}
+                    className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-border/60 bg-background px-3 py-1.5 text-left transition-colors disabled:opacity-45 enabled:active:bg-muted/50"
+                  >
+                    <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium leading-5">
+                        {computer.name}
+                      </span>
+                      <span className="block text-xs leading-4 text-muted-foreground">
+                        {!computer.enrolled
+                          ? '尚未完成安装'
+                          : computer.reachability === 'online'
+                            ? computer.recent
+                              ? '上次选择 · 在线'
+                              : '在线'
+                            : '离线'}
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            {computerOptions &&
+              !computerOptions.some(
+                (option) => option.enrolled && option.reachability === 'online',
+              ) && (
+                <p className="text-sm text-muted-foreground">
+                  你的电脑都不在线，
+                  <button type="button" className="text-primary" onClick={openComputers}>
+                    去启动或添加
+                  </button>
+                </p>
+              )}
+          </>
+        ))}
+    </div>
+  ) : mergeAction && executionComputer ? (
+    <div className="flex items-center gap-1.5 pb-1 text-xs text-muted-foreground">
+      <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 truncate">由 {executionComputer.name} 执行</span>
+      {!merging && executionComputer.mode === 'global' && (
+        <button
+          type="button"
+          className="shrink-0 text-primary"
+          onClick={() => void showComputerSelection('view')}
+        >
+          更换
+        </button>
+      )}
+    </div>
+  ) : null
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
+      <DrawerContent className={selectingComputer ? 'min-h-0' : undefined}>
         <DrawerHeader className="space-y-1 text-left">
           <div className="flex items-center gap-2">
             <DrawerTitle className="min-w-0 flex-1">
@@ -332,118 +412,35 @@ export function PullRequestDetailSheet({
           <DrawerDescription className="sr-only">PR/MR 实时状态与操作</DrawerDescription>
         </DrawerHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
-          {loading && !snapshot && <LoadingState />}
-          {error && !snapshot && <InitialError error={error} onRetry={() => void load()} />}
-          {snapshot && (
-            <>
-              {stale && error && <StaleNotice error={error} />}
-              <SnapshotView snapshot={snapshot} />
-            </>
-          )}
-          {link && (
-            <div className="mt-4 flex items-center gap-2 border-t pt-3 text-sm">
-              <Laptop className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">
-                {executionComputer
-                  ? `执行位置：${executionComputer.name} · ${
-                      executionComputer.mode === 'session' ? 'Executor Agent 当前 Session' : '在线'
-                    }`
-                  : '执行位置：尚未选择'}
-              </span>
-              {!merging && executionComputer?.mode === 'global' && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void showComputerSelection('view')}
-                >
-                  更换
-                </Button>
-              )}
-            </div>
-          )}
-          {(computerOptions !== null || computerOptionsLoading) && (
-            <section className="mt-4 space-y-3 border-t pt-4">
-              <div>
-                <h3 className="font-medium">选择执行电脑</h3>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  只用于你的 PR/MR 操作，不会修改代码库设置。
-                </p>
-              </div>
-              {computerOptionsLoading ? (
-                <p className="text-sm text-muted-foreground">正在加载你的电脑…</p>
-              ) : computerOptions?.length === 0 ? (
-                <div className="space-y-2 text-sm">
-                  <p>PR/MR 实时操作需要一台你的电脑。</p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      onOpenChange(false)
-                      window.location.assign('/computers')
-                    }}
-                  >
-                    添加电脑
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {computerOptions?.map((computer) => {
-                    const available = computer.enrolled && computer.reachability === 'online'
-                    return (
-                      <button
-                        key={computer.computerId}
-                        type="button"
-                        disabled={!available}
-                        onClick={() => void selectComputer(computer.computerId)}
-                        className="flex min-h-12 w-full items-center gap-3 rounded-md border px-3 text-left disabled:opacity-50"
-                      >
-                        <Laptop className="size-4 shrink-0" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium">{computer.name}</span>
-                          <span className="block text-xs text-muted-foreground">
-                            {!computer.enrolled
-                              ? '尚未完成安装'
-                              : computer.reachability === 'online'
-                                ? '在线'
-                                : computer.lastSeenAt
-                                  ? `离线 · ${new Date(computer.lastSeenAt).toLocaleString()}`
-                                  : '离线'}
-                          </span>
-                        </span>
-                        {computer.recent && <Check className="size-4 shrink-0 text-primary" />}
-                      </button>
-                    )
-                  })}
-                  {!computerOptions?.some(
-                    (computer) => computer.enrolled && computer.reachability === 'online',
-                  ) && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        onOpenChange(false)
-                        window.location.assign('/computers')
-                      }}
-                    >
-                      查看电脑
-                    </Button>
+        {(loading || error || snapshot || mergeResult || mergeError || agentMessage) && (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
+            {loading && !snapshot && <LoadingState />}
+            {error && !snapshot && <InitialError error={error} onRetry={() => void load()} />}
+            {snapshot && (
+              <>
+                {stale && error && <StaleNotice error={error} />}
+                <SnapshotView snapshot={snapshot} />
+              </>
+            )}
+            {mergeResult && <MergeResultNotice result={mergeResult} />}
+            {mergeError &&
+              (pendingConfirmation ? (
+                <div className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-800 dark:text-amber-300">
+                  <p className="font-medium">合并结果未知</p>
+                  <p className="mt-1">{mergeError}</p>
+                  {executionComputer && (
+                    <p className="mt-1 text-xs opacity-80">由 {executionComputer.name} 执行</p>
                   )}
                 </div>
-              )}
-            </section>
-          )}
-          {mergeResult && <MergeResultNotice result={mergeResult} />}
-          {mergeError && (
-            <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
-              <p className="font-medium">
-                {pendingConfirmation ? '合并结果待平台确认' : '合并未完成'}
-              </p>
-              <p className="mt-1">{mergeError}</p>
-            </div>
-          )}
-          {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}
-        </div>
+              ) : (
+                <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
+                  <p className="font-medium">合并未完成</p>
+                  <p className="mt-1">{mergeError}</p>
+                </div>
+              ))}
+            {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}
+          </div>
+        )}
 
         <ActionPanel
           mergeAction={Boolean(actions?.merge)}
@@ -456,10 +453,11 @@ export function PullRequestDetailSheet({
                 (condition.level === 'warning' || condition.level === 'pending'),
             ),
           )}
-          mergeDisabled={merging || stale}
+          mergeDisabled={merging || stale || selectingComputer}
           executorAgentId={executorAgentId}
           merging={merging}
           agentSubmitting={agentSubmitting}
+          computerSlot={computerSlot}
           onMerge={() => void submitMerge()}
           onAgentAction={(action) => void requestAgentAction(action)}
         />
@@ -475,7 +473,7 @@ function handleMergeError(
 ): void {
   if (isSdkError(caught) && caught.code === 'OutcomeUnknown') {
     setPendingConfirmation(true)
-    setMergeError(caught.message)
+    setMergeError('可能已成功合并，请刷新确认。')
     return
   }
   if (

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { CircleAlert, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui'
 import type { PullRequestSnapshot } from '@/lib/schemas/pull-request'
@@ -55,6 +56,7 @@ export function ActionPanel({
   agentSubmitting,
   onMerge,
   onAgentAction,
+  computerSlot,
 }: {
   mergeAction: boolean
   agentAction: Exclude<PullRequestAction, 'merge'> | null
@@ -66,8 +68,9 @@ export function ActionPanel({
   agentSubmitting: boolean
   onMerge: () => void
   onAgentAction: (action: Exclude<PullRequestAction, 'merge'>) => void
+  computerSlot?: ReactNode
 }) {
-  if (!mergeAction && !agentAction) return null
+  if (!mergeAction && !agentAction && !computerSlot) return null
   const labels: Record<Exclude<PullRequestAction, 'merge'>, string> = {
     update: `让 Agent 更新 ${kind}`,
     fix_ci: '让 Agent 修复 CI',
@@ -77,6 +80,7 @@ export function ActionPanel({
   }
   return (
     <section className="shrink-0 space-y-2 bg-background px-4 py-3">
+      {computerSlot}
       {mergeAction && (
         <Button
           className={warningMerge ? 'w-full bg-amber-500 text-white hover:bg-amber-600' : 'w-full'}
