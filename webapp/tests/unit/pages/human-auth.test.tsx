@@ -61,12 +61,12 @@ describe('Human auth forms', () => {
 
   it('uses page-specific complete-code length messages', () => {
     const view = render(<HumanAuthScreen runtime={runtime()} />)
-    fireEvent.click(screen.getByRole('button', { name: '使用邀请码' }))
+    fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     fireEvent.change(screen.getByPlaceholderText('12位邀请码'), { target: { value: 'short' } })
-    fireEvent.click(screen.getByRole('button', { name: '接受邀请' }))
+    fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     expect(screen.getByRole('alert')).toHaveTextContent('请输入完整的12位邀请码')
 
-    fireEvent.click(screen.getByRole('button', { name: '使用重置码' }))
+    fireEvent.click(screen.getByRole('button', { name: '重置密码' }))
     fireEvent.change(screen.getByPlaceholderText('12位重置码'), {
       target: { value: 'too-long-code!' },
     })
@@ -78,7 +78,7 @@ describe('Human auth forms', () => {
   it('shows invite-specific action errors and independent visibility controls', async () => {
     mocks.completeInvite.mockRejectedValue({ code: 'ActionRevoked' })
     render(<HumanAuthScreen runtime={runtime()} />)
-    fireEvent.click(screen.getByRole('button', { name: '使用邀请码' }))
+    fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     fillInviteForm()
 
     const password = screen.getByPlaceholderText('新密码')
@@ -89,7 +89,7 @@ describe('Human auth forms', () => {
     fireEvent.click(screen.getByRole('button', { name: '显示确认密码' }))
     expect(confirmation).toHaveAttribute('type', 'text')
 
-    fireEvent.click(screen.getByRole('button', { name: '接受邀请' }))
+    fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('邀请码已撤销，请联系邀请人重新生成'),
     )
@@ -101,9 +101,9 @@ describe('Human auth forms', () => {
   ])('shows the exact invite message for %s', async (code, message) => {
     mocks.completeInvite.mockRejectedValue({ code })
     render(<HumanAuthScreen runtime={runtime()} />)
-    fireEvent.click(screen.getByRole('button', { name: '使用邀请码' }))
+    fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     fillInviteForm()
-    fireEvent.click(screen.getByRole('button', { name: '接受邀请' }))
+    fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message))
   })
 
@@ -117,7 +117,7 @@ describe('Human auth forms', () => {
   ])('shows the exact reset message for %s', async (code, message) => {
     mocks.completePasswordReset.mockRejectedValue({ code })
     render(<HumanAuthScreen runtime={runtime()} />)
-    fireEvent.click(screen.getByRole('button', { name: '使用重置码' }))
+    fireEvent.click(screen.getByRole('button', { name: '重置密码' }))
     fillResetForm()
     fireEvent.click(screen.getByRole('button', { name: '重置密码' }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message))
@@ -140,5 +140,23 @@ describe('Human auth forms', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建首位账号' }))
 
     await waitFor(() => expect(app.retry).toHaveBeenCalledOnce())
+  })
+
+  it('keeps invite links working as account registration', () => {
+    window.location.hash = '#/invite?code=ABCDEFGHIJKL'
+    render(<HumanAuthScreen runtime={runtime()} />)
+
+    expect(screen.getByRole('heading', { name: '注册账号' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('12位邀请码')).toHaveValue('ABCDEFGHIJKL')
+    expect(screen.getByText('使用管理员提供的邀请码创建账号')).toBeInTheDocument()
+  })
+
+  it.each(['login', 'bootstrap'] as const)('offers Server switching in %s mode', (status) => {
+    const app = runtime(status)
+    render(<HumanAuthScreen runtime={app} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '切换 Server' }))
+
+    expect(app.switchServer).toHaveBeenCalledOnce()
   })
 })

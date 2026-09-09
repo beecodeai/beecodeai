@@ -1,4 +1,4 @@
-import { Eye, EyeOff, KeyRound, LogIn, UserPlus } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, LogIn, Server, UserPlus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button, Input } from '@/components/ui'
 import type { AppState } from '@/hooks/use-app-state'
@@ -71,6 +71,11 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
   const requiresCode = mode !== 'login'
   const requiresConfirmation = mode !== 'login'
 
+  function changeMode(nextMode: AuthMode) {
+    setError('')
+    setMode(nextMode)
+  }
+
   async function submit() {
     setError('')
     if (requiresCode) {
@@ -130,24 +135,42 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
   const titles: Record<AuthMode, string> = {
     bootstrap: '创建首位账号',
     login: '登录 BeeCodeAI',
-    invite: '接受邀请',
+    invite: '注册账号',
     reset: '重置密码',
   }
 
   return (
-    <main className="flex min-h-full items-center justify-center bg-background px-5 py-8">
+    <main className="h-full overflow-y-auto bg-background px-5 pb-[calc(var(--safe-area-bottom)+1.5rem)] pt-[calc(var(--safe-area-top)+1rem)] sm:flex sm:items-center sm:justify-center sm:py-8">
       <div className="w-full max-w-md">
-        <div className="mb-7 text-center">
-          <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+        <div className="mb-3 flex justify-end">
+          <button
+            type="button"
+            onClick={runtime.switchServer}
+            className="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <Server size={16} />
+            切换 Server
+          </button>
+        </div>
+        <div className="mb-5 text-center">
+          <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
             {mode === 'login' ? (
-              <LogIn size={30} />
+              <LogIn size={24} />
             ) : mode === 'invite' ? (
-              <UserPlus size={30} />
+              <UserPlus size={24} />
             ) : (
-              <KeyRound size={30} />
+              <KeyRound size={24} />
             )}
           </div>
           <h1 className="text-2xl font-bold">{titles[mode]}</h1>
+          {mode === 'invite' && (
+            <p className="mt-2 text-sm text-muted-foreground">使用管理员提供的邀请码创建账号</p>
+          )}
+          {mode === 'reset' && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              使用管理员提供的密码重置码设置新密码
+            </p>
+          )}
           {mode === 'bootstrap' && (
             <p className="mt-3 text-left text-sm leading-6 text-muted-foreground">
               请输入部署时配置的 Bootstrap Code；若部署时未配置，请在 Server 启动日志中查找{' '}
@@ -241,18 +264,18 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
         {runtime.status !== 'bootstrap' && (
           <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-primary">
             {mode !== 'login' && (
-              <button type="button" onClick={() => setMode('login')}>
+              <button type="button" onClick={() => changeMode('login')}>
                 返回登录
               </button>
             )}
             {mode !== 'invite' && (
-              <button type="button" onClick={() => setMode('invite')}>
-                使用邀请码
+              <button type="button" onClick={() => changeMode('invite')}>
+                注册账号
               </button>
             )}
             {mode !== 'reset' && (
-              <button type="button" onClick={() => setMode('reset')}>
-                使用重置码
+              <button type="button" onClick={() => changeMode('reset')}>
+                重置密码
               </button>
             )}
           </div>
