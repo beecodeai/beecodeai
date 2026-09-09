@@ -1,5 +1,4 @@
 export type MemoryScope = 'agent' | 'repo'
-export type AgentMemoryMaintainer = 'human' | 'agent'
 export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
 
 export interface AgentMemoryResponse {
@@ -9,7 +8,6 @@ export interface AgentMemoryResponse {
   repoId: number | null
   name: string | null
   content: string
-  maintainedBy: AgentMemoryMaintainer
   createdTaskId: number | null
   createdTaskRepoName?: string | null
   createdAgentId: number | null

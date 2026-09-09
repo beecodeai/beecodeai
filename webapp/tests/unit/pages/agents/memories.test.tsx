@@ -31,7 +31,6 @@ function memory(overrides: Partial<AgentMemoryView>): AgentMemoryView {
     repoId: null,
     name: 'Concise explanations improve reviews',
     content: 'Prefer concise explanations',
-    maintainedBy: 'human',
     createdTaskId: null,
     createdTaskRepoName: null,
     createdAgentId: null,
@@ -60,7 +59,6 @@ const state: AgentMemoryState = {
     memory({
       id: 2,
       content: 'Old experimental lesson',
-      maintainedBy: 'agent',
       createdTaskId: 1,
       createdTaskRepoName: 'BeeCodeAI',
       lastActivatedAt: 90,
@@ -74,7 +72,6 @@ const state: AgentMemoryState = {
     memory({
       id: 3,
       content: 'Obsolete preference',
-      maintainedBy: 'agent',
       createdTaskId: 1,
       createdTaskRepoName: 'BeeCodeAI',
       lastActivatedAt: 80,
@@ -155,8 +152,6 @@ describe('MemoryManagement for a Memory Pool', () => {
     expect(screen.getByText('18,000 / 16,000 tokens')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '记忆容量' })).toBeInTheDocument()
     expect(screen.getAllByText('用于 2 个任务')).toHaveLength(2)
-    expect(screen.getByText('Human 管理')).toBeInTheDocument()
-    expect(screen.getByText('Agent 学习')).toBeInTheDocument()
     expect(screen.getByText('用于评审时保持回答简洁')).toBeInTheDocument()
     expect(screen.getByText(/Builder Agent/)).toBeInTheDocument()
     expect(screen.getByText('用于旧实验对照')).toBeInTheDocument()

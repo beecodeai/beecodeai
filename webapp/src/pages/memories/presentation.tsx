@@ -116,7 +116,6 @@ export function MemoryMeta({ memory }: { memory: AgentMemoryView }) {
     <div className="space-y-2 text-xs text-muted-foreground">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={memory.status === 'active' ? 'secondary' : 'outline'}>{statusLabel}</Badge>
-        <span>{memory.maintainedBy === 'human' ? 'Human 管理' : 'Agent 学习'}</span>
         <span>用于 {memory.usedTaskCount} 个任务</span>
         {memory.createdAgentId !== null && (
           <span>

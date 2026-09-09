@@ -248,7 +248,6 @@ export type {
   CreateCommentResponse,
 } from './comments-api'
 export type {
-  AgentMemoryMaintainer,
   AgentMemoryMutationState,
   AgentMemoryResponse,
   AgentMemoryState,

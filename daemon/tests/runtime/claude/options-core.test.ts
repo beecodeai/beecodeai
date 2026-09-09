@@ -86,8 +86,7 @@ describe('buildAgentSdkOptions basic options', () => {
         localPath: '/tmp/workdir',
       },
       taskId: 1013,
-      agentMemory:
-        '<memory_scope><memory id="8" maintainedBy="agent">verified lesson</memory></memory_scope>',
+      agentMemory: '<memory_scope><memory id="8">verified lesson</memory></memory_scope>',
     })
 
     expect(opts.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' })

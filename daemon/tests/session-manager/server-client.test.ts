@@ -67,7 +67,7 @@ const validContext = {
   },
   referencedRepos: [],
   agentMemory: `<memory_scope scope="agent">
-  <memory id="1" maintained_by="agent">
+  <memory id="1">
     memory
   </memory>
 </memory_scope>`,
@@ -79,7 +79,6 @@ const validContext = {
       repoId: null,
       name: '稳定记忆影响未来行动',
       content: 'memory',
-      maintainedBy: 'agent',
       createdAt: 1,
       updatedAt: 2,
     },

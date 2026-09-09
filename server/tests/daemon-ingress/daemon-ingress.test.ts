@@ -225,8 +225,8 @@ describe('daemon ingress', () => {
       name: string | null = null,
     ) => {
       const row = await target.one<{ id: number }>(
-        `INSERT INTO "memories" ("scope","memoryPoolId","repoId","name","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
-         VALUES ($1,$2,$3,$4,$5,'human',NULL,NULL,NULL,0,$6,$6,$6,$7) RETURNING "id"`,
+        `INSERT INTO "memories" ("scope","memoryPoolId","repoId","name","content","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
+         VALUES ($1,$2,$3,$4,$5,NULL,NULL,NULL,0,$6,$6,$6,$7) RETURNING "id"`,
         [scope, memoryPoolId, repoId, name, content, at, deletedAt],
       )
       if (!row) throw new Error('missing memory id')
@@ -292,16 +292,16 @@ describe('daemon ingress', () => {
     ).not.toContain(overflowId)
     expect(JSON.stringify(context.body.memories)).not.toContain('forgotten')
     expect(context.body.agentMemory).toBe(`<memory_scope scope="agent">
-  <memory id="${oldActiveId}" maintained_by="human">
+  <memory id="${oldActiveId}">
     old active
   </memory>
-  <memory id="${newActiveId}" name="新上下文用 &lt;name&gt; &amp; 属性" maintained_by="human">
+  <memory id="${newActiveId}" name="新上下文用 &lt;name&gt; &amp; 属性">
     new active
     <reinforce task="1">用于新上下文验证</reinforce>
   </memory>
 </memory_scope>
 <memory_scope scope="repo">
-  <memory id="${repoActiveId}" name="仓库记忆使用稳定入口" maintained_by="human">
+  <memory id="${repoActiveId}" name="仓库记忆使用稳定入口">
     repo active
   </memory>
 </memory_scope>`)

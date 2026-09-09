@@ -289,7 +289,6 @@ export const memories = pgTable(
     repoId: integer('repoId'),
     name: text('name'),
     content: text('content').notNull(),
-    maintainedBy: text('maintainedBy').notNull(),
     createdTaskId: integer('createdTaskId'),
     createdAgentId: integer('createdAgentId'),
     lastUsedTaskId: integer('lastUsedTaskId'),

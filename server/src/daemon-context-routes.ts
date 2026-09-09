@@ -190,7 +190,6 @@ const context: RpcHandler = async (ctx, raw) => {
       scope: memory.scope,
       name: memory.name,
       content: memory.content,
-      maintainedBy: memory.maintained_by,
       createdAt: memory.created_at,
       updatedAt: memory.updated_at,
     })),
