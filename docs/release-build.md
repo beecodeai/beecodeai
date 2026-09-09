@@ -70,6 +70,8 @@ Linux/macOS：
 
 Linux 会通过 sudo 安装到 `/usr/local/bin/beecodeai` 并管理 systemd；macOS 以当前 GUI 用户安装到 `~/.local/bin/beecodeai`，在目标机执行本地 ad-hoc 签名后管理 LaunchAgent。压缩包不做 Developer ID 签名或公证；ad-hoc 签名只用于让交叉构建的 Mach-O 通过本机 launchd 校验。两者升级和同版重装都直接覆盖固定文件。
 
+已有有效配置时，无参数重跑 `./install.sh` 即可保留配置并升级；全新无配置安装会写入程序和服务定义，但保持 Daemon 停止，之后可用 `beecodeai daemon install --config <配置码>` 补充配置并启动。无参数安装遇到已存在但内容无效的配置时明确失败。
+
 Windows 图形安装：双击 `BeeCodeAI-Setup.exe`，安装完成后在 BeeCodeAI 主界面粘贴同一个 `beecodeai_...` 配置码并保存。
 
 Windows 无人值守安装：
@@ -78,7 +80,9 @@ Windows 无人值守安装：
 .\BeeCodeAI-Setup.exe /S --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-`/S --config` 完成安装、配置和后台 Daemon 启动，不打开 Desktop 界面。仅使用 `/S` 时保留已有配置；全新机器保持未配置状态。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
+`/S --config` 完成安装、配置和后台 Daemon 启动，不打开 Desktop 界面。仅使用 `/S` 时，已有有效配置保持字节不变并重启 Daemon；全新机器保持未配置，Daemon Scheduled Task 被禁用，Desktop 配置入口仍可用。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
+
+各平台的官方保配置升级入口都是重跑完整安装包；不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。
 
 Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI`，由当前用户 Scheduled Task 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中的 BeeCodeAI 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-v6`。
 

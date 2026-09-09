@@ -102,6 +102,17 @@ function Assert-Installed([string]$buildId) {
   return @{ daemon = (Get-FileHash -LiteralPath $daemon -Algorithm SHA256).Hash; desktop = (Get-FileHash -LiteralPath $desktop -Algorithm SHA256).Hash; runtimeVerificationCli = $true; taskState = [string]$task.State; taskEnabled = [bool]$task.Settings.Enabled }
 }
 
+function Assert-TaskConfigurationState([bool]$configured) {
+  $task = Get-TaskOrNull
+  if ($null -eq $task) { throw 'Scheduled Task is missing after Setup' }
+  if ([bool]$task.Settings.Enabled -ne $configured) {
+    throw "Scheduled Task enabled state does not match configured=$configured"
+  }
+  if (-not $configured -and [string]$task.State -eq 'Running') {
+    throw 'Unconfigured Scheduled Task is running after Setup'
+  }
+}
+
 function Assert-Uninstalled([string]$markerName, [string]$markerValue) {
   $root = Join-Path $env:LOCALAPPDATA 'BeeCodeAI'
   $daemon = Join-Path $root 'beecodeai.exe'
@@ -130,28 +141,34 @@ $configPath = Join-Path $data 'daemon-config.json'
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 Set-Content -LiteralPath (Join-Path $data $markerName) -Value $markerValue -NoNewline
 $originalConfig = Get-ConfigSnapshot $configPath
+$expectedConfigured = [bool]$originalConfig.present
 $evidence = [ordered]@{ target = $request.target; buildId = $request.buildId; phases = @() }
 try {
   $exitCode = Invoke-Setup ([string]$request.setupPath)
   if ($exitCode -ne 0) { throw "clean Setup failed with exit code $exitCode" }
   Assert-ConfigSnapshot $configPath $originalConfig
+  Assert-TaskConfigurationState $expectedConfigured
   $evidence.phases += @{ name = 'clean-install'; result = (Assert-Installed ([string]$request.buildId)) }
 
   $exitCode = Invoke-Setup ([string]$request.setupPath)
   if ($exitCode -ne 0) { throw "same-version Setup failed with exit code $exitCode" }
   Assert-ConfigSnapshot $configPath $originalConfig
+  Assert-TaskConfigurationState $expectedConfigured
   $evidence.phases += @{ name = 'same-version-reinstall'; result = (Assert-Installed ([string]$request.buildId)) }
 
   if ($request.daemonInstallConfig) {
     $configuredExit = Invoke-Setup ([string]$request.setupPath) '' ([string]$request.daemonInstallConfig)
     if ($configuredExit -ne 0) { throw "configured Setup failed with exit code $configuredExit" }
     Assert-Configured $configPath ([string]$request.daemonInstallConfig)
+    $expectedConfigured = $true
+    Assert-TaskConfigurationState $true
     $evidence.phases += @{ name = 'configured-silent-install'; result = (Assert-Installed ([string]$request.buildId)) }
 
     $beforeInvalidConfig = Get-ConfigSnapshot $configPath
     $failedConfigExit = Invoke-Setup ([string]$request.setupPath) '' 'invalid-config'
     if ($failedConfigExit -eq 0) { throw 'invalid install config unexpectedly succeeded' }
     Assert-ConfigSnapshot $configPath $beforeInvalidConfig
+    Assert-TaskConfigurationState $expectedConfigured
     $evidence.phases += @{ name = 'invalid-config-rollback'; exitCode = $failedConfigExit; result = (Assert-Installed ([string]$request.buildId)) }
   }
 
@@ -161,6 +178,7 @@ try {
     $oldBuild = (& (Join-Path $root 'beecodeai.exe') --version 2>$null | Out-String).Trim()
     $newExit = Invoke-Setup ([string]$request.setupPath)
     if ($newExit -ne 0) { throw "upgrade Setup failed with exit code $newExit" }
+    Assert-TaskConfigurationState $expectedConfigured
     $evidence.phases += @{ name = 'upgrade'; oldBuildId = $oldBuild; result = (Assert-Installed ([string]$request.buildId)) }
   }
 

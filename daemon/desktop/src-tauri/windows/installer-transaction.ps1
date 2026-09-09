@@ -242,6 +242,32 @@ function Register-TaskIfMissing {
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'BeeCodeAI user daemon' -Force | Out-Null
 }
 
+function Test-DaemonConfigured {
+  $previousEnvironment = $env:BEECODEAI_ENV
+  try {
+    $env:BEECODEAI_ENV = 'v6'
+    $output = (& $daemon daemon status --json 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon status exited with code $LASTEXITCODE`: $output" }
+    $status = $output | ConvertFrom-Json
+    if ([bool]$status.configured) { return $true }
+    if (Test-Path -LiteralPath $computerConfig) { throw 'Existing BeeCodeAI daemon configuration is invalid' }
+    return $false
+  } finally {
+    if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
+    else { $env:BEECODEAI_ENV = $previousEnvironment }
+  }
+}
+
+function Set-DaemonTaskForConfiguration {
+  if (Test-DaemonConfigured) {
+    Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
+    Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+  } else {
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    Disable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
+  }
+}
+
 switch ($Phase) {
   'snapshot' {
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
@@ -351,10 +377,10 @@ switch ($Phase) {
   'launch' {
     Start-Process -FilePath $desktop -WorkingDirectory $Root | Out-Null
     Start-Sleep -Seconds 1
-    Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+    Set-DaemonTaskForConfiguration
   }
   'launch-silent' {
-    Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+    Set-DaemonTaskForConfiguration
   }
   'cleanup' {
     if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }

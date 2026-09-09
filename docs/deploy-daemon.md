@@ -5,7 +5,7 @@ Daemon 使用对应平台独立制品部署。构建使用现有 `bun deploy/bui
 所有平台使用同一 CLI 操作语义：
 
 ```text
-beecodeai daemon install --config <beecodeai_配置码>
+beecodeai daemon install [--config <beecodeai_配置码>]
 beecodeai daemon start|stop|restart|status
 beecodeai daemon logs [-n N] [-f]
 ```
@@ -20,13 +20,23 @@ Linux/macOS 解压发布包后执行：
 ./install.sh --config 'beecodeai_<Server 生成的配置码>'
 ```
 
+已有有效配置时，可以不传 `--config` 重装或升级；安装程序不重新 enrollment，不改写配置，并用新二进制重启服务：
+
+```bash
+./install.sh
+```
+
+全新机器也可先无配置安装；此时服务保持停止，之后再执行 `beecodeai daemon install --config <配置码>` 完成 enrollment 并启动。如已存在的配置文件无法读取、JSON 无效或字段内容无效，无配置安装会明确失败，不会将其当作全新安装。
+
 Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴同一个配置码。自动化安装直接执行：
 
 ```powershell
 .\BeeCodeAI-Setup.exe /S --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-仅 `/S` 不修改已有配置；全新安装则保持未配置。仓库内 `deploy-wrapper.ps1` 和 `release-acceptance-controller.ps1` 只用于正式制品验收，不是普通部署入口。
+仅 `/S` 是 Windows 的保配置重装/升级入口：已有有效配置时不改写配置并重启 Daemon；全新无配置安装后 Daemon Scheduled Task 保持禁用，Desktop 的托盘、开始菜单和手动启动配置入口仍可用。之后可在 Desktop 粘贴配置码，或用上述带 `--config` 的静默安装命令完成配置并启动。仓库内 `deploy-wrapper.ps1` 和 `release-acceptance-controller.ps1` 只用于正式制品验收，不是普通部署入口。
+
+不支持手工覆盖单个 Daemon 二进制作为升级方式；这会绕过服务定义、Desktop 和安装器的同步更新。官方的“只升级程序、不改配置”方式是无参数重跑当前平台的完整安装包。
 
 macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复；`invalid signature` 后出现 `replacing existing signature` 且最终 `valid on disk` 属于预期输出，不代表 Developer ID 公证。
 

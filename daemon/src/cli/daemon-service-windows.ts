@@ -181,7 +181,7 @@ while ($queue.Count -gt 0) { $currentPid = $queue.Dequeue(); if ($found.Contains
 export class WindowsDaemonService {
   constructor(private readonly dependencies: WindowsDaemonServiceDependencies) {}
 
-  async install(): Promise<WindowsDaemonServiceResult> {
+  async install(options: { start?: boolean } = {}): Promise<WindowsDaemonServiceResult> {
     await mkdir(this.dependencies.workingDirectory, { recursive: true })
     if ((await this.dependencies.readTaskState()) === 'Absent') {
       await this.dependencies.runPowerShell(
@@ -193,6 +193,10 @@ export class WindowsDaemonService {
           taskName: WINDOWS_TASK_NAME,
         }),
       )
+    }
+    if (options.start === false) {
+      await this.stopIfInstalled()
+      return this.disable()
     }
     return this.restart()
   }
@@ -290,7 +294,8 @@ export class WindowsDaemonService {
 
   private async startTask(): Promise<WindowsDaemonServiceResult> {
     await this.dependencies.runPowerShell(
-      `Start-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`,
+      `Enable-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop | Out-Null\n` +
+        `Start-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`,
     )
     return { service: WINDOWS_TASK_NAME, active: true }
   }

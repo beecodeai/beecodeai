@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -71,5 +71,83 @@ describe('daemon install command', () => {
       serverUrl: 'https://server.example.test',
       computerToken: '248727.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     })
+  })
+
+  it('installs without starting when no configuration exists', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+
+    const result = await runCli({
+      argv: ['daemon', 'install'],
+      env: { BEECODEAI_DIR: dataRoot },
+      platform: 'win32',
+      fetch: vi.fn(async () => {
+        throw new Error('unexpected enrollment')
+      }),
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.requests).toEqual([])
+    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+    await expect(readFile(join(dataRoot, 'daemon-config.json'), 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+  })
+
+  it('preserves an existing valid configuration without enrolling again', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+    const configPath = join(dataRoot, 'daemon-config.json')
+    const existing = {
+      computerId: 248727,
+      serverUrl: 'https://server.example.test',
+      computerToken: '248727.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    }
+    await writeFile(configPath, `${JSON.stringify(existing)}\n`, { mode: 0o600 })
+
+    const result = await runCli({
+      argv: ['daemon', 'install'],
+      env: { BEECODEAI_DIR: dataRoot },
+      platform: 'win32',
+      fetch: vi.fn(async () => {
+        throw new Error('unexpected enrollment')
+      }),
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.requests).toEqual([])
+    expect(mocks.install).toHaveBeenCalledWith({ start: true })
+    expect(await readFile(configPath, 'utf8')).toBe(`${JSON.stringify(existing)}\n`)
+  })
+
+  it('fails without changing service state when an existing configuration is invalid', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+    await writeFile(join(dataRoot, 'daemon-config.json'), '{bad json\n', { mode: 0o600 })
+
+    const result = await runCli({
+      argv: ['daemon', 'install'],
+      env: { BEECODEAI_DIR: dataRoot },
+      platform: 'win32',
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('现有 Daemon 配置无效')
+    expect(mocks.install).not.toHaveBeenCalled()
+  })
+
+  it('rejects an explicitly empty install config instead of treating it as omitted', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+
+    const result = await runCli({
+      argv: ['daemon', 'install', '--config', ''],
+      env: { BEECODEAI_DIR: dataRoot },
+      platform: 'win32',
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('install config must start with beecodeai_')
+    expect(mocks.install).not.toHaveBeenCalled()
   })
 })

@@ -82,7 +82,7 @@ describe('Windows daemon scheduled task service', () => {
     )
   })
 
-  it('starts the GUI task through the Scheduler API without a pipe hang', async () => {
+  it('enables and starts the daemon host task through the Scheduler API', async () => {
     const runPowerShell = vi.fn(async () => '')
     const service = new WindowsDaemonService({
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
@@ -96,10 +96,10 @@ describe('Windows daemon scheduled task service', () => {
 
     await expect(service.start()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
     expect(runPowerShell).toHaveBeenCalledWith(expect.stringContaining('Start-ScheduledTask'))
-    expect(runPowerShell.mock.calls.at(-1)?.[0]).not.toContain('Enable-ScheduledTask')
+    expect(runPowerShell.mock.calls.at(-1)?.[0]).toContain('Enable-ScheduledTask')
   })
 
-  it('restarts an installed task without re-enabling it', async () => {
+  it('restarts and re-enables an installed task', async () => {
     const runPowerShell = vi.fn(async () => '')
     const service = new WindowsDaemonService({
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
@@ -115,7 +115,28 @@ describe('Windows daemon scheduled task service', () => {
 
     const startScript = runPowerShell.mock.calls.at(-1)?.[0] ?? ''
     expect(startScript).toContain('Start-ScheduledTask')
-    expect(startScript).not.toContain('Enable-ScheduledTask')
+    expect(startScript).toContain('Enable-ScheduledTask')
+  })
+
+  it('installs the task disabled while waiting for configuration', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.install({ start: false })).resolves.toEqual({
+      service: WINDOWS_TASK_NAME,
+      active: false,
+    })
+    expect(runPowerShell.mock.calls.map(([script]) => script).join('\n')).toContain(
+      'Disable-ScheduledTask',
+    )
   })
 
   it('restarts an existing task without re-registering it', async () => {
