@@ -234,6 +234,8 @@ export function PullRequestDetailSheet({
     async (computerId: number) => {
       const action = pendingComputerAction
       setChosenComputerId(computerId)
+      setComputerOptions(null)
+      setLoading(true)
       const loaded = await load(computerId, action ?? 'view')
       if (action === 'merge' && loaded) {
         const client = getClient()
@@ -301,9 +303,9 @@ export function PullRequestDetailSheet({
     onOpenChange(false)
     window.location.assign('/computers')
   }
-  const computerSlot = selectingComputer ? (
-    <div className="space-y-2">
-      <p className="text-xs font-medium text-muted-foreground">
+  const computerSelectionView = (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-5">
+      <p className="pb-3 text-sm font-medium">
         {computerOptionsLoading ? '正在获取你的电脑…' : '选择执行电脑'}
       </p>
       {!computerOptionsLoading &&
@@ -360,24 +362,26 @@ export function PullRequestDetailSheet({
           </>
         ))}
     </div>
-  ) : executionComputer ? (
-    <div className="flex items-center gap-1.5 pb-1 text-xs text-muted-foreground">
-      <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 truncate">由 {executionComputer.name} 执行</span>
-      {!merging && (
-        <button
-          type="button"
-          className="shrink-0 text-primary"
-          onClick={() => void showComputerSelection('view')}
-        >
-          更换
-        </button>
-      )}
-    </div>
-  ) : null
+  )
+  const computerSlot =
+    !selectingComputer && executionComputer ? (
+      <div className="flex items-center gap-1.5 pb-1 text-xs text-muted-foreground">
+        <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 truncate">由 {executionComputer.name} 执行</span>
+        {!merging && (
+          <button
+            type="button"
+            className="shrink-0 text-primary"
+            onClick={() => void showComputerSelection('view')}
+          >
+            更换
+          </button>
+        )}
+      </div>
+    ) : null
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className={selectingComputer ? 'min-h-0' : undefined}>
+      <DrawerContent>
         <DrawerHeader className="space-y-1 text-left">
           <div className="flex items-center gap-2">
             <DrawerTitle className="min-w-0 flex-1">
@@ -416,7 +420,10 @@ export function PullRequestDetailSheet({
           <DrawerDescription className="sr-only">PR/MR 实时状态与操作</DrawerDescription>
         </DrawerHeader>
 
-        {(loading || error || snapshot || mergeResult || mergeError || agentMessage) && (
+        {selectingComputer ? (
+          computerSelectionView
+        ) : (
+          <>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
             {loading && !snapshot && <LoadingState />}
             {error && !snapshot && <InitialError error={error} onRetry={() => void load()} />}
@@ -443,8 +450,9 @@ export function PullRequestDetailSheet({
                 </div>
               ))}
             {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}
-          </div>
-        )}
+            </div>
+          </>
+          )}
 
         <ActionPanel
           mergeAction={Boolean(actions?.merge)}
