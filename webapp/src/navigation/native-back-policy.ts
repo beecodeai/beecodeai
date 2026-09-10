@@ -1,19 +1,22 @@
 import type { AppStatus } from '@/hooks/use-app-state'
 
-export type NativeBackAction = 'version-parent' | 'history-back' | 'root'
+export type NativeBackAction = 'version-parent' | 'setup-cancel' | 'history-back' | 'root'
 
 interface NativeBackInput {
   pathname: string
   appStatus: AppStatus
   canGoBack: boolean
+  setupCanGoBack?: boolean
 }
 
 export function resolveNativeBackAction({
   pathname,
   appStatus,
   canGoBack,
+  setupCanGoBack = false,
 }: NativeBackInput): NativeBackAction {
   if (pathname === '/about' || pathname === '/version') return 'version-parent'
+  if (appStatus === 'setup' && setupCanGoBack) return 'setup-cancel'
   if (appStatus !== 'ready' || pathname === '/home') return 'root'
   return canGoBack ? 'history-back' : 'root'
 }

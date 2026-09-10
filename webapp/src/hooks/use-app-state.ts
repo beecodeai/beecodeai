@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { isHumanSessionInvalidationCode, SdkError } from '@/lib/sdk/errors'
 import type { HumanSessionResult, HumanUser } from '@/lib/sdk/modules/auth'
 import {
-  disconnect,
   disconnectRealtime,
   ensureConnected,
   getClient,
@@ -11,9 +10,19 @@ import {
 } from '@/services/agent-client'
 import { clearAppData, refreshAppData } from '@/services/app-data'
 import { humanSessionStore } from '@/services/human-session'
-import { clearServerUrl, getServerUrl } from '@/services/server-url'
+import { getServerUrl, setServerUrl } from '@/services/server-url'
 
 export type AppStatus = 'init' | 'loading' | 'setup' | 'bootstrap' | 'login' | 'ready' | 'error'
+export type AuthScreenMode = 'bootstrap' | 'login' | 'invite' | 'reset'
+export interface AuthScreenDraft {
+  mode: AuthScreenMode
+  email: string
+  displayName: string
+  code: string
+  password: string
+  confirmPassword: string
+  error: string
+}
 export type ServerBuildState =
   | { state: 'loading' }
   | { state: 'unavailable' }
@@ -28,13 +37,17 @@ export interface AppState {
   status: AppStatus
   error: string | null
   authMessage: string | null
+  authDraft: AuthScreenDraft | null
   user: HumanUser | null
   serverBuild: ServerBuildState
+  setupCanGoBack: boolean
   retry(): void
-  handleSetupComplete(): void
+  handleSetupComplete(url: string): void
+  cancelServerSwitch(): void
+  clearAuthDraft(): void
   establishSession(result: HumanSessionResult): Promise<void>
   logout(): Promise<void>
-  switchServer(): void
+  switchServer(authDraft?: AuthScreenDraft): void
   refreshServerInfo(): Promise<void>
 }
 
@@ -54,6 +67,9 @@ export function useAppState(): AppState {
   } | null>(null)
   const generationRef = useRef(0)
   const tokenRef = useRef<string | null>(null)
+  const setupReturnStatusRef = useRef<AppStatus | null>(null)
+  const authDraftRef = useRef<AuthScreenDraft | null>(null)
+  const [setupCanGoBack, setSetupCanGoBack] = useState(false)
 
   const probeServerInfo = useCallback(
     (expectedGeneration: number): Promise<ServerHealth | null> => {
@@ -106,6 +122,9 @@ export function useAppState(): AppState {
     const generation = ++generationRef.current
     const url = getServerUrl()
     if (!url) {
+      setupReturnStatusRef.current = null
+      authDraftRef.current = null
+      setSetupCanGoBack(false)
       setStatus('setup')
       setServerBuild({ state: 'unavailable' })
       return
@@ -220,17 +239,47 @@ export function useAppState(): AppState {
     if (url) await humanSessionStore.remove(url).catch(() => undefined)
   }, [])
 
-  const switchServer = useCallback(() => {
-    tokenRef.current = null
-    ++generationRef.current
-    clearAppData()
-    clearServerUrl()
-    setUser(null)
-    setError(null)
-    setAuthMessage(null)
-    setServerBuild({ state: 'unavailable' })
-    setStatus('setup')
-    void disconnect().catch(() => undefined)
+  const switchServer = useCallback(
+    (authDraft?: AuthScreenDraft) => {
+      if (status === 'setup') return
+      setupReturnStatusRef.current = status
+      authDraftRef.current = authDraft ?? null
+      setSetupCanGoBack(true)
+      ++generationRef.current
+      setStatus('setup')
+    },
+    [status],
+  )
+
+  const cancelServerSwitch = useCallback(() => {
+    const returnStatus = setupReturnStatusRef.current
+    if (!returnStatus) return
+    setupReturnStatusRef.current = null
+    setSetupCanGoBack(false)
+    setStatus(returnStatus)
+  }, [])
+
+  const handleSetupComplete = useCallback(
+    (url: string) => {
+      setupReturnStatusRef.current = null
+      authDraftRef.current = null
+      setSetupCanGoBack(false)
+      tokenRef.current = null
+      ++generationRef.current
+      setServerUrl(url)
+      initClient(url)
+      clearAppData()
+      setUser(null)
+      setError(null)
+      setAuthMessage(null)
+      setServerBuild({ state: 'loading' })
+      void init()
+    },
+    [init],
+  )
+
+  const clearAuthDraft = useCallback(() => {
+    authDraftRef.current = null
   }, [])
 
   const refreshServerInfo = useCallback(async () => {
@@ -245,10 +294,14 @@ export function useAppState(): AppState {
     status,
     error,
     authMessage,
+    authDraft: authDraftRef.current,
     user,
     serverBuild,
+    setupCanGoBack,
     retry: () => void init(),
-    handleSetupComplete: () => void init(),
+    handleSetupComplete,
+    cancelServerSwitch,
+    clearAuthDraft,
     establishSession,
     logout,
     switchServer,

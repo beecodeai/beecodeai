@@ -1,7 +1,7 @@
 /**
  * ErrorScreen — APP 错误界面
  *
- * 显示错误信息，提供重试和重新配置按钮。
+ * 显示错误信息，提供重试和更换 Server 按钮。
  */
 
 import { AlertCircle, RefreshCw, Wifi } from 'lucide-react'
@@ -37,7 +37,7 @@ export function ErrorScreen({ error, onRetry, onReconfigure }: ErrorScreenProps)
         {onReconfigure && (
           <Button variant="outline" size="lg" className="w-full" onClick={onReconfigure}>
             <Wifi size={16} className="mr-2" />
-            重新配置
+            更换 Server
           </Button>
         )}
       </div>

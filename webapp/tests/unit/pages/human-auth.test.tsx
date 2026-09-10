@@ -8,21 +8,27 @@ const mocks = vi.hoisted(() => ({
   login: vi.fn(),
   completeInvite: vi.fn(),
   completePasswordReset: vi.fn(),
+  getServerUrl: vi.fn(() => 'https://server.example.com:9630/full'),
 }))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ auth: mocks }),
 }))
+vi.mock('@/services/server-url', () => ({ getServerUrl: mocks.getServerUrl }))
 
 function runtime(status: AppState['status'] = 'login'): AppState {
   return {
     status,
     error: null,
     authMessage: null,
+    authDraft: null,
     user: null,
     serverBuild: { state: 'ready' },
+    setupCanGoBack: false,
     retry: vi.fn(),
     handleSetupComplete: vi.fn(),
+    cancelServerSwitch: vi.fn(),
+    clearAuthDraft: vi.fn(),
     establishSession: vi.fn(),
     logout: vi.fn(),
     switchServer: vi.fn(),
@@ -151,12 +157,39 @@ describe('Human auth forms', () => {
     expect(screen.getByText('使用管理员提供的邀请码创建账号')).toBeInTheDocument()
   })
 
-  it.each(['login', 'bootstrap'] as const)('offers Server switching in %s mode', (status) => {
+  it.each(['login', 'bootstrap'] as const)('shows the current Server card in %s mode', (status) => {
     const app = runtime(status)
     render(<HumanAuthScreen runtime={app} />)
 
-    fireEvent.click(screen.getByRole('button', { name: '切换 Server' }))
+    expect(screen.getByText('当前 Server')).toBeInTheDocument()
+    expect(screen.getByText('https://server.example.com:9630/full')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '更换' }))
 
-    expect(app.switchServer).toHaveBeenCalledOnce()
+    expect(app.switchServer).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: status === 'bootstrap' ? 'bootstrap' : 'login' }),
+    )
+  })
+
+  it('restores the account mode and unsubmitted fields from an in-memory draft', () => {
+    const app = runtime()
+    app.authDraft = {
+      mode: 'reset',
+      email: 'human@example.test',
+      displayName: '',
+      code: 'ABCDEFGHIJKL',
+      password: 'password1',
+      confirmPassword: 'password1',
+      error: '尚未提交',
+    }
+
+    render(<HumanAuthScreen runtime={app} />)
+
+    expect(screen.getByRole('heading', { name: '重置密码' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('邮箱')).toHaveValue('human@example.test')
+    expect(screen.getByPlaceholderText('12位重置码')).toHaveValue('ABCDEFGHIJKL')
+    expect(screen.getByPlaceholderText('新密码')).toHaveValue('password1')
+    expect(screen.getByPlaceholderText('再次输入新密码')).toHaveValue('password1')
+    expect(screen.getByRole('alert')).toHaveTextContent('尚未提交')
+    expect(app.clearAuthDraft).toHaveBeenCalledOnce()
   })
 })

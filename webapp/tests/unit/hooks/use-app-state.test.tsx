@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   setSession: vi.fn(),
   removeSession: vi.fn(),
-  clearServerUrl: vi.fn(),
+  setServerUrl: vi.fn(),
   clearAppData: vi.fn(),
   humanSessionInvalidListener: null as
     | null
@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/services/server-url', () => ({
   getServerUrl: mocks.getServerUrl,
-  clearServerUrl: mocks.clearServerUrl,
+  setServerUrl: mocks.setServerUrl,
 }))
 vi.mock('@/services/agent-client', () => ({
   getClient: mocks.getClient,
@@ -111,6 +111,10 @@ describe('useAppState Server bootstrap', () => {
     vi.clearAllMocks()
     mocks.openTaskIds = [101]
     mocks.getServerUrl.mockReturnValue('http://server.test')
+    mocks.setServerUrl.mockImplementation((url: string) => {
+      mocks.getServerUrl.mockReturnValue(url)
+      return url
+    })
     mocks.getClient.mockReturnValue({
       server: { health: mocks.health },
       auth: { me: mocks.authMe, login: mocks.authLogin, logout: mocks.authLogout },
@@ -446,16 +450,116 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.removeSession).not.toHaveBeenCalled()
   })
 
-  it('switches Server through the central cleanup path without deleting the origin token', async () => {
+  it('enters a reversible Server switch without changing the origin environment', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
 
     act(() => result.current.switchServer())
 
     expect(result.current.status).toBe('setup')
-    expect(mocks.clearAppData).toHaveBeenCalledOnce()
-    expect(mocks.clearServerUrl).toHaveBeenCalledOnce()
+    expect(result.current.setupCanGoBack).toBe(true)
+    expect(mocks.clearAppData).not.toHaveBeenCalled()
+    expect(mocks.setServerUrl).not.toHaveBeenCalled()
+    expect(mocks.disconnect).not.toHaveBeenCalled()
     expect(mocks.removeSession).not.toHaveBeenCalled()
+
+    act(() => result.current.cancelServerSwitch())
+
+    expect(result.current.status).toBe('ready')
+    expect(result.current.setupCanGoBack).toBe(false)
+  })
+
+  it('keeps first-time Setup forward-only because there is no configured environment', async () => {
+    mocks.getServerUrl.mockReturnValue(null)
+    const { result } = renderHook(() => useAppState())
+
+    await waitFor(() => expect(result.current.status).toBe('setup'))
+    expect(result.current.setupCanGoBack).toBe(false)
+
+    act(() => result.current.cancelServerSwitch())
+    expect(result.current.status).toBe('setup')
+  })
+
+  it('returns to bootstrap with its draft after cancelling Server switching', async () => {
+    mocks.health.mockResolvedValue({ ok: true, initialized: false })
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('bootstrap'))
+    const draft = {
+      mode: 'bootstrap' as const,
+      email: 'admin@example.test',
+      displayName: 'Admin',
+      code: 'ABCDEFGH',
+      password: 'password1',
+      confirmPassword: 'password1',
+      error: '',
+    }
+
+    act(() => result.current.switchServer(draft))
+    act(() => result.current.cancelServerSwitch())
+
+    expect(result.current.status).toBe('bootstrap')
+    expect(result.current.authDraft).toEqual(draft)
+  })
+
+  it('returns to the same initialization error after cancelling Server switching', async () => {
+    mocks.health.mockRejectedValue(new Error('origin offline'))
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('error'))
+
+    act(() => result.current.switchServer())
+    act(() => result.current.cancelServerSwitch())
+
+    expect(result.current.status).toBe('error')
+    expect(result.current.error).toBe('origin offline')
+  })
+
+  it('commits a verified Server address before rerunning the single bootstrap decision', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    vi.clearAllMocks()
+    mocks.getServerUrl.mockReturnValue('http://server.test')
+    mocks.setServerUrl.mockImplementation((url: string) => {
+      mocks.getServerUrl.mockReturnValue(url)
+      return url
+    })
+    mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'next-build' })
+    mocks.getSession.mockResolvedValue(null)
+
+    act(() => result.current.switchServer())
+    act(() => result.current.handleSetupComplete('https://next.example.test'))
+
+    expect(mocks.setServerUrl).toHaveBeenCalledWith('https://next.example.test')
+    expect(mocks.initClient).toHaveBeenCalledWith('https://next.example.test')
+    expect(mocks.clearAppData).toHaveBeenCalledOnce()
+    expect(mocks.removeSession).not.toHaveBeenCalled()
+    await waitFor(() => expect(result.current.status).toBe('login'))
+    expect(result.current.setupCanGoBack).toBe(false)
+  })
+
+  it('restores an account form draft after cancelling Server switching', async () => {
+    const { result, rerender } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    await act(async () => result.current.logout())
+    const draft = {
+      mode: 'reset' as const,
+      email: 'human@example.test',
+      displayName: '',
+      code: 'ABCDEFGHIJKL',
+      password: 'password1',
+      confirmPassword: 'password1',
+      error: '',
+    }
+
+    act(() => result.current.switchServer(draft))
+    expect(result.current.authDraft).toEqual(draft)
+
+    act(() => result.current.cancelServerSwitch())
+    expect(result.current.status).toBe('login')
+    expect(result.current.authDraft).toEqual(draft)
+
+    act(() => result.current.clearAuthDraft())
+    rerender()
+    expect(result.current.authDraft).toBeNull()
   })
 
   it('shows an initialization error when any shared snapshot cannot be loaded', async () => {

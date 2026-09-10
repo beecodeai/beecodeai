@@ -7,10 +7,10 @@ import { isCapacitor } from '@/utils/platform'
 export function NativeBackCoordinator() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { status } = useAppRuntime()
-  const currentRef = useRef({ pathname, status, navigate })
+  const { status, setupCanGoBack, cancelServerSwitch } = useAppRuntime()
+  const currentRef = useRef({ pathname, status, setupCanGoBack, cancelServerSwitch, navigate })
   const lastBackTimeRef = useRef<number | null>(null)
-  currentRef.current = { pathname, status, navigate }
+  currentRef.current = { pathname, status, setupCanGoBack, cancelServerSwitch, navigate }
 
   useEffect(() => {
     if (!isCapacitor()) return
@@ -26,6 +26,7 @@ export function NativeBackCoordinator() {
             pathname: current.pathname,
             appStatus: current.status,
             canGoBack,
+            setupCanGoBack: current.setupCanGoBack,
           })
           if (action === 'version-parent') {
             current.navigate('/home?tab=profile', { replace: true })
@@ -33,6 +34,10 @@ export function NativeBackCoordinator() {
           }
           if (action === 'history-back') {
             window.history.back()
+            return
+          }
+          if (action === 'setup-cancel') {
+            current.cancelServerSwitch()
             return
           }
           const rootAction = resolveRootBackAction({

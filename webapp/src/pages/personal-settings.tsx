@@ -14,12 +14,6 @@ export function PersonalSettings() {
   const { copy, copied } = useClipboard()
   const [serverUrl] = useState(() => getServerUrl())
 
-  function handleSwitchServer() {
-    const confirmed = window.confirm('确定要更换 Server吗？将断开当前连接。')
-    if (!confirmed) return
-    runtime.switchServer()
-  }
-
   return (
     <PageLayout className="bg-muted">
       <PageHeader title="个人设置" backButton="/home?tab=profile" backButtonReplace />
@@ -68,7 +62,7 @@ export function PersonalSettings() {
         </section>
 
         <div className="mt-4 bg-background">
-          <ActionRow icon={RefreshCw} label="更换 Server" onClick={handleSwitchServer} />
+          <ActionRow icon={RefreshCw} label="更换 Server" onClick={() => runtime.switchServer()} />
         </div>
       </main>
     </PageLayout>
