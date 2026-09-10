@@ -8,6 +8,12 @@ export function usePreviewHistory(depth: number, onClose: () => void): () => voi
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
+  const removeHistoryEntries = useCallback((count: number) => {
+    if (count <= 0) return
+    if (count === 1) window.history.back()
+    else window.history.go(-count)
+  }, [])
+
   const close = useCallback(() => {
     if (isCapacitor() && pushedDepthRef.current > 0) {
       pushedDepthRef.current -= 1
@@ -58,14 +64,18 @@ export function usePreviewHistory(depth: number, onClose: () => void): () => voi
 
   useEffect(() => {
     if (!isCapacitor()) return
-    if (depth <= 0) {
-      pushedDepthRef.current = 0
+    if (depth <= 0 && pushedDepthRef.current === 0) {
       ignoredPopRef.current = 0
       return
     }
     if (pushedDepthRef.current <= depth) return
+    const removed = pushedDepthRef.current - depth
     pushedDepthRef.current = depth
-  }, [depth])
+    // A remaining preview listener will receive one popstate from history.go().
+    // A fully cleared stack has no listener, so no ignored event can leak into a later reopen.
+    ignoredPopRef.current = depth > 0 ? ignoredPopRef.current + 1 : 0
+    removeHistoryEntries(removed)
+  }, [depth, removeHistoryEntries])
 
   useEffect(() => {
     mountedRef.current = true
@@ -76,10 +86,11 @@ export function usePreviewHistory(depth: number, onClose: () => void): () => voi
         if (mountedRef.current || pushedDepthRef.current <= 0) return
         const remaining = pushedDepthRef.current
         pushedDepthRef.current = 0
-        for (let index = 0; index < remaining; index += 1) window.history.back()
+        ignoredPopRef.current = 0
+        removeHistoryEntries(remaining)
       })
     }
-  }, [])
+  }, [removeHistoryEntries])
 
   return close
 }

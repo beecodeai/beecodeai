@@ -57,6 +57,9 @@ function HistoryDepthHarness() {
       <button type="button" onClick={() => setDepth(1)}>
         重新打开
       </button>
+      <button type="button" onClick={() => setDepth(0)}>
+        外部清空
+      </button>
     </div>
   )
 }
@@ -68,6 +71,7 @@ describe('AttachmentPreviewDialog history', () => {
     readAttachment.mockReset()
     vi.spyOn(window.history, 'pushState').mockImplementation(() => undefined)
     vi.spyOn(window.history, 'back').mockImplementation(() => undefined)
+    vi.spyOn(window.history, 'go').mockImplementation(() => undefined)
   })
 
   it('does not consume the preview history entry during StrictMode effect replay', async () => {
@@ -198,6 +202,16 @@ describe('AttachmentPreviewDialog history', () => {
     fireEvent.click(screen.getByRole('button', { name: '重新打开' }))
     act(() => window.dispatchEvent(new PopStateEvent('popstate')))
     expect(screen.getByText('深度 0')).toBeInTheDocument()
+  })
+
+  it('removes every Android history entry when the preview stack is cleared externally', () => {
+    render(<HistoryDepthHarness />)
+
+    expect(window.history.pushState).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole('button', { name: '外部清空' }))
+
+    expect(screen.getByText('深度 0')).toBeInTheDocument()
+    expect(window.history.go).toHaveBeenCalledWith(-2)
   })
 
   it('leaves Escape to a dialog displayed above the attachment preview', () => {
