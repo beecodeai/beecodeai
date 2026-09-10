@@ -31,7 +31,7 @@ function createDependencies(
 
 async function waitForInstall(
   installer: ToolInstaller,
-  toolId: 'claude' | 'codebuddy' | 'kimicode' | 'deepseekharness',
+  toolId: 'claude' | 'codebuddy' | 'kimicode' | 'deepseekharness' | 'ccusage',
 ): Promise<void> {
   await vi.waitFor(() => expect(installer.getState(toolId).installing).toBe(false))
 }
@@ -109,7 +109,7 @@ describe('ToolInstaller', () => {
     expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).not.toContain('PROFILE=')
     expect(dependencies.run).toHaveBeenNthCalledWith(
       2,
-      'npm install -g @tencent-ai/codebuddy-code@latest',
+      'npm install --global --prefix "$HOME/.local" @tencent-ai/codebuddy-code@latest',
       expect.any(Object),
       'codebuddy install',
     )
@@ -124,7 +124,7 @@ describe('ToolInstaller', () => {
 
     expect(dependencies.run).toHaveBeenCalledTimes(1)
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install -g @tencent-ai/codebuddy-code@latest',
+      'npm install --global --prefix "$HOME/.local" @tencent-ai/codebuddy-code@latest',
       expect.any(Object),
       'codebuddy install',
     )
@@ -184,11 +184,41 @@ describe('ToolInstaller', () => {
 
     expect(installer.getState('deepseekharness')).toEqual({ installing: false })
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install -g @deepseek-ai/dsh@latest',
+      'npm install --global --prefix "$HOME/.local" @deepseek-ai/dsh@latest',
       expect.any(Object),
       'deepseekharness install',
     )
     expect(dependencies.resolveVersion).toHaveBeenCalledWith('dsh', { PATH: '/usr/bin' })
+  })
+
+  it('installs ccusage into the stable POSIX user prefix', async () => {
+    const dependencies = createDependencies()
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('ccusage')
+    await waitForInstall(installer, 'ccusage')
+
+    expect(installer.getState('ccusage')).toEqual({ installing: false })
+    expect(dependencies.run).toHaveBeenCalledWith(
+      'npm install --global --prefix "$HOME/.local" ccusage@latest',
+      expect.any(Object),
+      'ccusage install',
+    )
+    expect(dependencies.resolveVersion).toHaveBeenCalledWith('ccusage', { PATH: '/usr/bin' })
+  })
+
+  it('keeps npm tool installation on the existing Windows user-global contract', async () => {
+    const dependencies = createDependencies({ platform: 'win32' })
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('deepseekharness')
+    await waitForInstall(installer, 'deepseekharness')
+
+    expect(dependencies.run).toHaveBeenCalledWith(
+      'npm install -g @deepseek-ai/dsh@latest',
+      expect.any(Object),
+      'deepseekharness install',
+    )
   })
 
   it('does not replace an existing unsupported Node for DeepSeek Harness', async () => {

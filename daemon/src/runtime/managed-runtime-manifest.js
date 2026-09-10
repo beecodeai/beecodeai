@@ -155,7 +155,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'dsh',
-        remediation: 'npm install -g @deepseek-ai/dsh@latest',
+        remediation: 'Install DeepSeek Harness from the BeeCodeAI Runtime installer',
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/deepseekharness/worker-adapter.js',
