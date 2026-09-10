@@ -7,9 +7,24 @@
  *  - 多个去重，list 里的也能提取
  */
 import { describe, expect, it } from 'vitest'
-import { extractAttachmentRelpaths } from '../../src/utils/markdown-attachments'
+import {
+  extractAttachmentLinks,
+  extractAttachmentRelpaths,
+} from '../../src/utils/markdown-attachments'
 
 describe('extractAttachmentRelpaths', () => {
+  it('保留用户看到的文件名供临时凭证上下文展示', () => {
+    expect(
+      extractAttachmentLinks(
+        '[🎫 account.env](mention://attachment/20260630/11111111-1111-4111-8111-111111111111.env)',
+      ),
+    ).toEqual([
+      {
+        relpath: '20260630/11111111-1111-4111-8111-111111111111.env',
+        label: 'account.env',
+      },
+    ])
+  })
   it('提取 markdown 图片里的 attachment 相对路径', () => {
     expect(extractAttachmentRelpaths('看图：![](mention://attachment/20260630/abc.png)')).toEqual([
       '20260630/abc.png',

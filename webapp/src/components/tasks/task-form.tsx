@@ -133,12 +133,14 @@ export function TaskForm({
     try {
       // Build description with attachment markdown
       const attachmentMd = getAttachmentMarkdown(
-        attachments.map((att) => ({
-          contentRef: att.contentRef,
-          name: att.name,
-          previewUrl: att.previewData,
-          type: att.type,
-        })),
+        attachments
+          .filter((att) => att.status === 'ready')
+          .map((att) => ({
+            contentRef: att.contentRef,
+            name: att.name,
+            previewUrl: att.previewData,
+            type: att.type,
+          })),
       )
       const fullDescription =
         [description.trim(), attachmentMd].filter(Boolean).join('\n\n') || undefined

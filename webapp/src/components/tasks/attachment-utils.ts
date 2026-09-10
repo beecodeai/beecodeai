@@ -18,6 +18,7 @@ export interface UploadedAttachment {
   previewUrl: string
   /** 附件类型 */
   type: 'image' | 'file'
+  isTemporaryCredential?: boolean
 }
 
 /** 根据文件扩展名返回对应的 lucide 图标组件 */
@@ -96,8 +97,10 @@ export function getAttachmentMarkdown(attachments: UploadedAttachment[]): string
   if (attachments.length === 0) return ''
   return attachments
     .map((att) => {
-      const safeName = sanitizeLinkText(att.name)
-      return att.type === 'image'
+      const safeName = sanitizeLinkText(
+        att.isTemporaryCredential ? `🎫 ${att.name.replace(/^🎫\s*/, '')}` : att.name,
+      )
+      return att.type === 'image' && !att.isTemporaryCredential
         ? `![${safeName}](${att.contentRef})`
         : `[${safeName}](${att.contentRef})`
     })

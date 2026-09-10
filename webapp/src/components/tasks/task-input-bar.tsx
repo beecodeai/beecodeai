@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
@@ -42,6 +43,7 @@ import {
   type WorkflowAction,
   type WorkflowStage,
 } from '@/lib/task-workflow.js'
+import { getClient } from '@/services/agent-client.js'
 import type { AgentConfig } from '@/services/agent-store.js'
 import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
 
@@ -123,6 +125,7 @@ export function TaskInputBar({
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
   const [workflowSheetOpen, setWorkflowSheetOpen] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
+  const [isSendingTemporaryCredentials, setIsSendingTemporaryCredentials] = useState(false)
   const isUploadingRef = useRef(false)
 
   // Sync uploading state to ref for defensive checks (avoids React re-render race)
@@ -202,14 +205,69 @@ export function TaskInputBar({
     const mayOmitContent =
       selectedWorkflowAction !== null && isHumanWorkflowContentOptional(selectedWorkflowAction)
     if (!text && attachments.length === 0 && agentChanges.length === 0 && !mayOmitContent) return
-    if (sending || isUploadingRef.current) return
+    if (sending || isUploadingRef.current || isSendingTemporaryCredentials) return
+
+    const originalAttachments = attachments
+    let resolvedAttachments = attachments
+    const uploadedTemporaryIds: string[] = []
+    const staged = attachments.filter(
+      (attachment) => attachment.status === 'staged-temporary-credential',
+    )
+    if (staged.length > 0) {
+      const client = getClient()
+      if (!client) {
+        toast.error('上传服务未就绪，请稍后重试')
+        return
+      }
+      setIsSendingTemporaryCredentials(true)
+      try {
+        for (const attachment of staged) {
+          const result = await client.attachment.upload({
+            taskId,
+            file: attachment.file,
+            isTemporaryCredential: true,
+            onProgress: (loaded) => {
+              resolvedAttachments = resolvedAttachments.map((item) =>
+                item.id === attachment.id && item.status === 'staged-temporary-credential'
+                  ? { ...item, loaded }
+                  : item,
+              )
+              setDraft(taskId, input, resolvedAttachments)
+            },
+          })
+          uploadedTemporaryIds.push(result.id)
+          resolvedAttachments = resolvedAttachments.map((item) =>
+            item.id === attachment.id
+              ? {
+                  id: result.id,
+                  contentRef: result.attachmentRef,
+                  name: result.filename,
+                  previewData: attachment.previewData,
+                  type: attachment.type,
+                  size: result.sizeBytes,
+                  status: 'ready' as const,
+                  isTemporaryCredential: true,
+                }
+              : item,
+          )
+          setDraft(taskId, input, resolvedAttachments)
+        }
+      } catch {
+        await Promise.allSettled(uploadedTemporaryIds.map((id) => client.attachment.delete(id)))
+        setDraft(taskId, input, originalAttachments)
+        setIsSendingTemporaryCredentials(false)
+        toast.error('临时凭证上传失败，请重试')
+        return
+      }
+    }
 
     const attachmentMd = getAttachmentMarkdown(
-      attachments.map((att) => ({
-        contentRef: att.contentRef,
+      resolvedAttachments.map((att) => ({
+        ...('contentRef' in att ? { contentRef: att.contentRef } : { contentRef: '' }),
         name: att.name,
         previewUrl: att.previewData,
         type: att.type,
+        isTemporaryCredential: att.status === 'ready' ? att.isTemporaryCredential : true,
       })),
     )
     const content = [text, attachmentMd].filter(Boolean).join('\n\n')
@@ -223,7 +281,13 @@ export function TaskInputBar({
     if (sent) {
       clearDraft(taskId)
       setSelectedWorkflowAction(null)
+    } else if (uploadedTemporaryIds.length > 0) {
+      const client = getClient()
+      if (client)
+        await Promise.allSettled(uploadedTemporaryIds.map((id) => client.attachment.delete(id)))
+      setDraft(taskId, input, originalAttachments)
     }
+    setIsSendingTemporaryCredentials(false)
   }, [
     taskId,
     input,
@@ -233,6 +297,8 @@ export function TaskInputBar({
     selectedWorkflowAction,
     onSend,
     clearDraft,
+    isSendingTemporaryCredentials,
+    setDraft,
   ])
 
   const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
@@ -308,12 +374,13 @@ export function TaskInputBar({
           <TaskMessageEditor
             ref={editorRef}
             taskId={taskId}
+            allowTemporaryCredentials
             text={input}
             onTextChange={handleInputChange}
             placeholder={placeholder}
             attachments={attachments}
             onAttachmentsChange={handleAttachmentsChange}
-            disabled={sending}
+            disabled={sending || isSendingTemporaryCredentials}
             allowedCategories={['agent', 'credential', 'repo']}
             repoId={repoId}
             onTriggerMention={handleTriggeredMention}
@@ -352,11 +419,15 @@ export function TaskInputBar({
               size="icon"
               className="shrink-0 rounded-full h-10 w-10"
               onClick={handleSend}
-              disabled={!canSend || sending || isUploading}
+              disabled={!canSend || sending || isUploading || isSendingTemporaryCredentials}
               title="发送（Ctrl/⌘Enter）"
               aria-label="发送（Ctrl/⌘Enter）"
             >
-              {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+              {sending || isSendingTemporaryCredentials ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Send size={16} />
+              )}
             </Button>
           </TaskMessageEditor>
         </div>

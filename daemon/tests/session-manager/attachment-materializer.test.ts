@@ -57,18 +57,27 @@ describe('SessionAttachmentMaterializer', () => {
     expect(await readdir(join(base, 'tasks', '335153', '.attachment-staging'))).toEqual([])
   })
 
-  it('reuses an existing regular file without downloading or replacing it', async () => {
+  it('reuses existing bytes but reads authoritative attachment metadata from Server', async () => {
     const base = await root()
     const target = join(base, 'tasks', '335153', 'uploads', 'date')
     await mkdir(target, { recursive: true })
     await writeFile(join(target, 'file'), 'existing')
-    const download = vi.fn(async () => downloaded('replacement'))
+    const download = vi.fn(async () => ({
+      ...downloaded('replacement'),
+      isTemporaryCredential: true,
+    }))
     const materializer = new SessionAttachmentMaterializer({ root: base, download })
 
     await expect(
       materializer.materialize(335153, ['mention://attachment/date/file']),
-    ).resolves.toEqual([{ ref: 'mention://attachment/date/file', path: join(target, 'file') }])
-    expect(download).not.toHaveBeenCalled()
+    ).resolves.toEqual([
+      {
+        ref: 'mention://attachment/date/file',
+        path: join(target, 'file'),
+        isTemporaryCredential: true,
+      },
+    ])
+    expect(download).toHaveBeenCalledOnce()
     expect(await readFile(join(target, 'file'), 'utf8')).toBe('existing')
   })
 

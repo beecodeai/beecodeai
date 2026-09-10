@@ -63,6 +63,15 @@ describe('MarkdownRenderer', () => {
   })
 
   describe('基本渲染', () => {
+    it('临时凭证链接使用普通附件渲染，不推断删除状态', () => {
+      render(
+        <MarkdownRenderer content="[🎫 account.env](mention://attachment/20260911/11111111-1111-4111-8111-111111111111.env)" />,
+      )
+
+      expect(screen.getByRole('link', { name: '🎫 account.env' })).toBeInTheDocument()
+      expect(screen.queryByText('已随任务删除')).not.toBeInTheDocument()
+    })
+
     it('渲染普通文本', () => {
       render(<MarkdownRenderer content="Hello World" />)
       expect(screen.getByText('Hello World')).toBeInTheDocument()

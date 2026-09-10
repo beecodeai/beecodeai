@@ -9,7 +9,23 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 vi.mock('@/components/mention-editor.js', () => ({
   MentionEditor: () => <div />,
 }))
-vi.mock('@/components/picker-modal.js', () => ({ PickerModal: () => null }))
+vi.mock('@/components/picker-modal.js', () => ({
+  PickerModal: ({ visible, items, onSelect, topAction }: any) =>
+    visible ? (
+      <div>
+        {topAction && (
+          <button type="button" onClick={topAction.onClick}>
+            {topAction.label}
+          </button>
+        )}
+        {items.map((item: any) => (
+          <button key={item.id} type="button" onClick={() => onSelect(item)}>
+            {item.label}
+          </button>
+        ))}
+      </div>
+    ) : null,
+}))
 
 const upload = vi.fn()
 vi.mock('@/services/agent-client.js', () => ({
@@ -59,6 +75,7 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     taskId?: string,
     onUploadingChange?: (blocked: boolean) => void,
     blockOnFailedUpload = false,
+    allowTemporaryCredentials = false,
   ) {
     function Harness() {
       const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
@@ -74,6 +91,7 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
           }}
           onUploadingChange={onUploadingChange}
           blockOnFailedUpload={blockOnFailedUpload}
+          allowTemporaryCredentials={allowTemporaryCredentials}
         />
       )
     }
@@ -95,6 +113,16 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
       signal: expect.any(AbortSignal),
       onProgress: expect.any(Function),
     })
+  })
+
+  it('renders temporary credential upload as a separate action from credential rows', async () => {
+    renderEditor('task-1', undefined, false, true)
+    fireEvent.click(screen.getByTitle('引用凭证'))
+    const uploadAction = screen.getByRole('button', { name: '🎫 上传临时凭证' })
+    expect(uploadAction).toBeInTheDocument()
+    expect(uploadAction.closest('button')).toBe(uploadAction)
+    fireEvent.click(uploadAction)
+    expect(screen.queryByRole('button', { name: '🎫 上传临时凭证' })).not.toBeInTheDocument()
   })
 
   it('sends the real taskId and stores only the Server id/contentRef', async () => {
@@ -197,5 +225,49 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     await screen.findByText('9.0 MB')
     expect(reader).not.toHaveBeenCalled()
     reader.mockRestore()
+  })
+
+  it('stages a temporary credential from the credential picker without uploading it', async () => {
+    const file = new File(['secret'], 'account.env', { type: 'text/plain' })
+    renderEditor('task-1', undefined, false, true)
+
+    fireEvent.click(screen.getByTitle('引用凭证'))
+    fireEvent.click(screen.getByRole('button', { name: '🎫 上传临时凭证' }))
+    const input = document.querySelector<HTMLInputElement>(
+      'input[data-testid="temporary-credential-input"]',
+    )!
+    const list = Object.create(FileList.prototype)
+    Object.defineProperty(list, 'length', { value: 1 })
+    Object.defineProperty(list, 0, { value: file })
+    Object.defineProperty(input, 'files', { value: list, configurable: true })
+    fireEvent.change(input)
+
+    expect(upload).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(attachmentsChanged).toHaveBeenCalledWith([
+        expect.objectContaining({
+          name: 'account.env',
+          status: 'staged-temporary-credential',
+          file,
+        }),
+      ]),
+    )
+    expect(screen.getByText('🎫')).toBeInTheDocument()
+  })
+
+  it('does not offer temporary credentials before the Task exists', () => {
+    renderEditor(undefined, undefined, false, true)
+
+    fireEvent.click(screen.getByTitle('引用凭证'))
+
+    expect(screen.queryByRole('button', { name: '🎫 上传临时凭证' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer temporary credentials outside the Task detail composer', () => {
+    renderEditor('task-1')
+
+    fireEvent.click(screen.getByTitle('引用凭证'))
+
+    expect(screen.queryByRole('button', { name: '🎫 上传临时凭证' })).not.toBeInTheDocument()
   })
 })

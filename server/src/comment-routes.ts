@@ -116,16 +116,28 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 
       if (attachmentIds.length > 0) {
         const ready = await tx
-          .select({ id: attachments.id })
+          .select({
+            id: attachments.id,
+            taskId: attachments.taskId,
+            isTemporaryCredential: attachments.isTemporaryCredential,
+            contentDeletedAt: attachments.contentDeletedAt,
+          })
           .from(attachments)
           .where(inArray(attachments.id, attachmentIds))
         const readyIds = new Set(ready.map((attachment) => attachment.id))
         for (const ref of refs) {
           const attachmentId = parseAttachmentRef(ref).id
-          if (!readyIds.has(attachmentId))
+          const attachment = ready.find((item) => item.id === attachmentId)
+          if (!readyIds.has(attachmentId) || attachment?.contentDeletedAt !== null)
             throw new RpcError('AttachmentNotReady', 'Attachment is not ready', {
               attachmentRef: ref,
             })
+          if (attachment?.isTemporaryCredential && attachment.taskId !== input.taskId)
+            throw new RpcError(
+              'AttachmentReferenceMismatch',
+              'Temporary credential belongs to another Task',
+              { attachmentRef: ref },
+            )
         }
       }
 

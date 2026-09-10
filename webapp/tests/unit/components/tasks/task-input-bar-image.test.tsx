@@ -97,11 +97,12 @@ vi.mock('@/components/mention-editor.js', () => {
 
 // ── Mock SDK client ──
 const mockUpload = vi.fn()
+const mockDelete = vi.fn()
 const mockCredentialList = vi.fn().mockResolvedValue([])
 const mockRepoList = vi.fn().mockResolvedValue([])
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
-    attachment: { upload: mockUpload },
+    attachment: { upload: mockUpload, delete: mockDelete },
     credential: { list: mockCredentialList },
     repo: { list: mockRepoList },
   }),
@@ -254,6 +255,43 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     vi.clearAllMocks()
     useTaskDraftStore.setState({ drafts: {} })
     mockUpload.mockImplementation(({ file }) => Promise.resolve(uploaded(file)))
+    mockDelete.mockResolvedValue(undefined)
+  })
+
+  it('uploads a staged temporary credential only when sending and compensates a failed comment', async () => {
+    const file = fn('account.env', 'text/plain')
+    const onSend = vi.fn().mockResolvedValue(false)
+    act(() => {
+      useTaskDraftStore.getState().setDraft(1, '请排查', [
+        {
+          id: 'local-credential',
+          name: 'account.env',
+          previewData: '',
+          type: 'file',
+          size: file.size,
+          status: 'staged-temporary-credential',
+          file,
+        },
+      ])
+    })
+    render(<TaskInputBar {...PROPS} onSend={onSend} />)
+
+    expect(mockUpload).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }))
+
+    await waitFor(() =>
+      expect(mockUpload).toHaveBeenCalledWith(
+        expect.objectContaining({ taskId: 1, file, isTemporaryCredential: true }),
+      ),
+    )
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith('请排查\n\n[🎫 account.env](mention://attachment/att-1)'),
+    )
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('att-1'))
+    expect(useTaskDraftStore.getState().getDraft(1).attachments[0]).toMatchObject({
+      status: 'staged-temporary-credential',
+      file,
+    })
   })
 
   // ═══ 粘贴 ═══

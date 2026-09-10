@@ -143,6 +143,11 @@ describe('getAttachmentMarkdown', () => {
   it('图片生成 ![](mention://attachment/<id>) 语法', () => {
     expect(getAttachmentMarkdown([IMG])).toBe('![screenshot.png](mention://attachment/img-1)')
   })
+  it('临时凭证图片生成带 🎫 的文件链接', () => {
+    expect(getAttachmentMarkdown([{ ...IMG, isTemporaryCredential: true }])).toBe(
+      '[🎫 screenshot.png](mention://attachment/img-1)',
+    )
+  })
   it('文件生成 [name](mention://attachment/<id>) 语法', () => {
     expect(getAttachmentMarkdown([FILE])).toBe('[report.pdf](mention://attachment/file-1)')
   })

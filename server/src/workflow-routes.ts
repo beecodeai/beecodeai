@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
+import { deleteTemporaryCredentialContents } from './attachment-routes.js'
 import { IdSchema, objectNotFound, parse, type Register } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { repos, tasks } from './db/schema.js'
@@ -272,6 +273,7 @@ const taskLifecycle =
       raw,
     )
     const author = await Promise.resolve(resolveRequestAuthor(ctx))
+    let temporaryCredentialDeletionFailed = false
     const task = await ctx.deps.committedChanges.transaction(
       ctx.deps.db.orm,
       async (tx, changes) => {
@@ -286,7 +288,17 @@ const taskLifecycle =
             throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
         }
         const at = Date.now()
-        if (kind === 'close')
+        if (kind === 'close') {
+          const deleted = await deleteTemporaryCredentialContents(
+            tx,
+            ctx.deps.attachmentDir,
+            input.id,
+            at,
+          )
+          if (!deleted) {
+            temporaryCredentialDeletionFailed = true
+            return requiredTask(tx, input.id)
+          }
           await closeTaskAndChainRecurring(
             tx,
             changes,
@@ -295,7 +307,7 @@ const taskLifecycle =
             author,
             input.permanent === true,
           )
-        else {
+        } else {
           await recordTaskEvent(
             tx,
             { taskId: input.id, type: 'task_reopened', author, at },
@@ -305,6 +317,8 @@ const taskLifecycle =
         return requiredTask(tx, input.id)
       },
     )
+    if (temporaryCredentialDeletionFailed)
+      throw new RpcError('InternalError', 'Temporary credential content deletion failed')
     ctx.deps.coordinator.enqueueTask(input.id)
     return task
   }

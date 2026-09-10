@@ -12,15 +12,25 @@
 import { create } from 'zustand'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 
-export interface TaskDraftAttachment {
+interface TaskDraftAttachmentBase {
   id: string
-  contentRef: string
   name: string
   previewData: string
   type: 'image' | 'file'
   size: number
-  status: 'ready'
 }
+
+export type TaskDraftAttachment =
+  | (TaskDraftAttachmentBase & {
+      contentRef: string
+      status: 'ready'
+      isTemporaryCredential?: boolean
+    })
+  | (TaskDraftAttachmentBase & {
+      status: 'staged-temporary-credential'
+      file: File
+      loaded?: number
+    })
 
 export interface TaskDraftData {
   text: string

@@ -19,17 +19,21 @@ const ATTACHMENT_PREFIX = 'mention://attachment/'
  * 代码块、行内代码、裸文本里的 mention://attachment/ 不被识别。
  */
 export function extractAttachmentRelpaths(content: string): string[] {
+  return extractAttachmentLinks(content).map((link) => link.relpath)
+}
+
+export function extractAttachmentLinks(content: string): Array<{ relpath: string; label: string }> {
   if (!content) return []
   const tokens = lexer(content)
-  const relpaths = new Set<string>()
+  const links = new Map<string, string>()
   walkTokens(tokens, (token) => {
     const href = linkHref(token)
     if (href?.startsWith(ATTACHMENT_PREFIX)) {
       const relpath = href.slice(ATTACHMENT_PREFIX.length).trim()
-      if (relpath) relpaths.add(relpath)
+      if (relpath && !links.has(relpath)) links.set(relpath, linkLabel(token))
     }
   })
-  return [...relpaths]
+  return [...links].map(([relpath, label]) => ({ relpath, label }))
 }
 
 /** 取 link/image token 的目标 URL（marked 里两者都用 href 字段存目标地址） */
@@ -39,4 +43,12 @@ function linkHref(token: Token): string | undefined {
     return typeof href === 'string' ? href : undefined
   }
   return undefined
+}
+
+function linkLabel(token: Token): string {
+  if ((token.type === 'link' || token.type === 'image') && 'text' in token) {
+    const text = (token as { text: unknown }).text
+    if (typeof text === 'string') return text.replace(/^🎫\s*/, '').trim()
+  }
+  return ''
 }

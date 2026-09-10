@@ -471,14 +471,29 @@ export const sessions = pgTable(
   ],
 )
 
-export const attachments = pgTable('attachments', {
-  id: text('id').primaryKey(),
-  taskId: integer('taskId'),
-  filename: text('filename').notNull(),
-  extension: text('extension').notNull(),
-  sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),
-  createdAt: timestamp('createdAt').notNull(),
-})
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: text('id').primaryKey(),
+    taskId: integer('taskId'),
+    filename: text('filename').notNull(),
+    extension: text('extension').notNull(),
+    sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),
+    isTemporaryCredential: boolean('isTemporaryCredential').notNull().default(false),
+    contentDeletedAt: timestamp('contentDeletedAt'),
+    createdAt: timestamp('createdAt').notNull(),
+  },
+  (table) => [
+    check(
+      'attachments_temporary_credential_has_task',
+      sql`NOT ${table.isTemporaryCredential} OR ${table.taskId} IS NOT NULL`,
+    ),
+    check(
+      'attachments_deleted_content_is_temporary_credential',
+      sql`${table.contentDeletedAt} IS NULL OR ${table.isTemporaryCredential}`,
+    ),
+  ],
+)
 
 export const workfiles = pgTable(
   'workfiles',

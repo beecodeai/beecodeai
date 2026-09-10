@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { eq } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { createAttachmentId } from './attachment-id.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
@@ -15,8 +15,9 @@ import {
 import { parse, type Register, stamp } from './business-shared.js'
 import { attachments, tasks } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
-import { resolveFileContentType } from './mime-resolver.js'
+import { resolveFileContentType, resolveKnownContentType } from './mime-resolver.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import type { TaskTransaction } from './task-events.js'
 
 function location(row: typeof attachments.$inferSelect): AttachmentLocation {
   return { date: attachmentDate(row.createdAt), id: row.id, extension: row.extension }
@@ -26,22 +27,32 @@ async function publicAttachment(
   deps: ServerDependencies,
   row: typeof attachments.$inferSelect,
 ): Promise<Record<string, unknown>> {
-  const mediaType = await resolveFileContentType(
-    row.filename,
-    attachmentFilePath(deps.attachmentDir, location(row)),
-  )
+  const mediaType =
+    row.contentDeletedAt === null
+      ? await resolveFileContentType(
+          row.filename,
+          attachmentFilePath(deps.attachmentDir, location(row)),
+        )
+      : (resolveKnownContentType(row.filename) ?? 'application/octet-stream')
   return {
     id: row.id,
     attachmentRef: attachmentRef(location(row)),
     filename: row.filename,
     mediaType,
     sizeBytes: row.sizeBytes,
+    ...(row.isTemporaryCredential
+      ? {
+          isTemporaryCredential: true,
+          contentDeletedAt: row.contentDeletedAt,
+        }
+      : {}),
   }
 }
 
 export const AttachmentUploadMetadataSchema = z.object({
   taskId: z.number().int().positive().optional(),
   filename: z.string().min(1),
+  isTemporaryCredential: z.boolean().optional(),
 })
 
 function notFound(type: string, id: string | number): never {
@@ -70,14 +81,8 @@ export async function commitAttachment(
     })
   if (actual.size !== input.sizeBytes)
     throw new RpcError('InternalError', 'Attachment size mismatch')
-  const mediaType = await resolveFileContentType(input.filename, input.tempPath)
-  if (input.taskId) {
-    const [task] = await deps.db.orm
-      .select({ id: tasks.id })
-      .from(tasks)
-      .where(eq(tasks.id, input.taskId))
-    if (!task) notFound('task', input.taskId)
-  }
+  if (input.isTemporaryCredential && !input.taskId)
+    throw new RpcError('InvalidParams', 'Temporary credential requires a Task')
   const id = createAttachmentId()
   const createdAt = stamp()
   const extension = attachmentExtension(input.filename)
@@ -88,31 +93,67 @@ export async function commitAttachment(
   })
   await mkdir(dirname(final), { recursive: true })
   try {
-    await rename(input.tempPath, final)
-    const [row] = await deps.db.orm
-      .insert(attachments)
-      .values({
-        id,
-        taskId: input.taskId ?? null,
-        filename: input.filename,
-        extension,
-        sizeBytes: input.sizeBytes,
-        createdAt,
-      })
-      .returning()
+    const row = await deps.db.orm.transaction(async (tx) => {
+      if (input.taskId) {
+        const [task] = await tx
+          .select({ id: tasks.id, status: tasks.status })
+          .from(tasks)
+          .where(eq(tasks.id, input.taskId))
+          .for('update')
+        if (!task) notFound('task', input.taskId)
+        if (input.isTemporaryCredential && task.status !== 'open')
+          throw new RpcError('ObjectInUse', 'Temporary credential requires an open Task')
+      }
+      await rename(input.tempPath, final)
+      const [inserted] = await tx
+        .insert(attachments)
+        .values({
+          id,
+          taskId: input.taskId ?? null,
+          filename: input.filename,
+          extension,
+          sizeBytes: input.sizeBytes,
+          isTemporaryCredential: input.isTemporaryCredential ?? false,
+          createdAt,
+        })
+        .returning()
+      return inserted
+    })
     if (!row) throw new Error('AttachmentInsertFailed')
-    return {
-      id: row.id,
-      attachmentRef: attachmentRef(location(row)),
-      filename: row.filename,
-      mediaType,
-      sizeBytes: row.sizeBytes,
-    }
+    return publicAttachment(deps, row)
   } catch (error) {
     await rm(input.tempPath, { force: true })
     await rm(final, { force: true })
     throw error
   }
+}
+
+export async function deleteTemporaryCredentialContents(
+  tx: TaskTransaction,
+  attachmentDir: string,
+  taskId: number,
+  at: number,
+): Promise<boolean> {
+  const rows = await tx
+    .select()
+    .from(attachments)
+    .where(
+      and(
+        eq(attachments.taskId, taskId),
+        eq(attachments.isTemporaryCredential, true),
+        isNull(attachments.contentDeletedAt),
+      ),
+    )
+    .orderBy(asc(attachments.createdAt), asc(attachments.id))
+  for (const row of rows) {
+    try {
+      await rm(attachmentFilePath(attachmentDir, location(row)), { force: true })
+    } catch {
+      return false
+    }
+    await tx.update(attachments).set({ contentDeletedAt: at }).where(eq(attachments.id, row.id))
+  }
+  return true
 }
 
 const attachmentGet: RpcHandler = async (ctx, raw) => {
