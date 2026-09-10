@@ -38,6 +38,25 @@ export function usePreviewHistory(depth: number, onClose: () => void): () => voi
   }, [depth])
 
   useEffect(() => {
+    if (depth <= 0) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return
+      // Visible drawers/dialogs above the attachment own their own Escape action.
+      const hasVisibleDialog = Array.from(document.querySelectorAll('[role="dialog"]')).some(
+        (element) => {
+          const style = window.getComputedStyle(element)
+          return style.display !== 'none' && style.visibility !== 'hidden'
+        },
+      )
+      if (hasVisibleDialog) return
+      event.preventDefault()
+      close()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [close, depth])
+
+  useEffect(() => {
     if (!isCapacitor()) return
     if (depth <= 0) {
       pushedDepthRef.current = 0

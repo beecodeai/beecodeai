@@ -337,6 +337,27 @@ describe('TaskDetail initial scroll', () => {
     expect(screen.getByRole('button', { name: '关闭预览' })).toBeInTheDocument()
   })
 
+  it('uses Escape to return from a nested resource to its parent attachment', async () => {
+    taskStore.taskById = {
+      101: createTask(
+        101,
+        '[文档](mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md)',
+      ),
+    }
+    taskStore.eventLogs = { 101: [] }
+
+    render(<TaskDetailRoute />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
+    const parentHeading = await screen.findByRole('heading', { name: '父文档' })
+    fireEvent.click(screen.getByRole('button', { name: '子图' }))
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    expect(screen.getAllByLabelText('附件预览')).toHaveLength(1)
+    expect(parentHeading.closest('section')).not.toHaveAttribute('aria-hidden')
+    expect(screen.getByRole('button', { name: '关闭预览' })).toBeInTheDocument()
+  })
+
   it('keeps workflow action image previews inline and the task input interactive', async () => {
     taskStore.taskById = { 101: createTask(101) }
     taskStore.eventLogs = { 101: [createWorkflowActionWithImage(101, 1)] }

@@ -199,4 +199,20 @@ describe('AttachmentPreviewDialog history', () => {
     act(() => window.dispatchEvent(new PopStateEvent('popstate')))
     expect(screen.getByText('深度 0')).toBeInTheDocument()
   })
+
+  it('leaves Escape to a dialog displayed above the attachment preview', () => {
+    const { rerender } = render(
+      <>
+        <HistoryDepthHarness />
+        <div role="dialog">PR 详情</div>
+      </>,
+    )
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByText('深度 2')).toBeInTheDocument()
+
+    rerender(<HistoryDepthHarness />)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByText('深度 1')).toBeInTheDocument()
+  })
 })
