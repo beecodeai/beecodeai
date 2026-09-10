@@ -18,6 +18,55 @@ export interface WorkerSessionOptions {
   workerInstanceId?: string
 }
 
+export type WorkerFailureCode =
+  | 'RUNTIME_WORKER_CLOSE_FAILED'
+  | 'RUNTIME_WORKER_EVENT_STREAM_FAILED'
+  | 'RUNTIME_WORKER_INTERRUPT_FAILED'
+  | 'RUNTIME_WORKER_START_FAILED'
+
+export function appendWorkerFailureTerminal(options: {
+  writer: Pick<SessionMessageWriter, 'append'>
+  runtimeType: ManagedRuntimeType
+  error: unknown
+  code: WorkerFailureCode
+  message: string
+  workerInstanceId?: string
+}): number {
+  const timestamp = Date.now()
+  const result = options.writer.append(
+    {
+      runtimeType: options.runtimeType,
+      kind: 'raw',
+      contentType: 'control_fact',
+      refSeq: null,
+      content: JSON.stringify({
+        type: 'session-terminal',
+        reason: 'dead',
+        code: options.code,
+        message: options.message,
+        ...(options.workerInstanceId ? { workerInstanceId: options.workerInstanceId } : {}),
+        cause: JSON.parse(serializeRawForStore(options.error)),
+      }),
+      createdAt: timestamp,
+    },
+    [
+      {
+        runtimeType: options.runtimeType,
+        kind: 'normalized',
+        contentType: 'session_terminated',
+        refSeq: null,
+        content: JSON.stringify({
+          reason: 'dead',
+          code: options.code,
+          message: options.message,
+        }),
+        createdAt: timestamp,
+      },
+    ],
+  )
+  return result.committedThrough
+}
+
 /** Worker-owned input boundary: durable user input always precedes Runtime acceptance. */
 export class WorkerSession {
   private readonly session: IRuntimeSession
@@ -233,41 +282,18 @@ export class WorkerSession {
 
   private async appendFailureTerminal(
     error: unknown,
-    code:
-      | 'RUNTIME_WORKER_CLOSE_FAILED'
-      | 'RUNTIME_WORKER_EVENT_STREAM_FAILED'
-      | 'RUNTIME_WORKER_INTERRUPT_FAILED',
+    code: WorkerFailureCode,
     message: string,
   ): Promise<void> {
-    const timestamp = Date.now()
-    const result = this.writer.append(
-      {
-        runtimeType: this.runtimeType,
-        kind: 'raw',
-        contentType: 'control_fact',
-        refSeq: null,
-        content: JSON.stringify({
-          type: 'session-terminal',
-          reason: 'dead',
-          code,
-          message,
-          ...(this.workerInstanceId ? { workerInstanceId: this.workerInstanceId } : {}),
-          cause: JSON.parse(serializeRawForStore(error)),
-        }),
-        createdAt: timestamp,
-      },
-      [
-        {
-          runtimeType: this.runtimeType,
-          kind: 'normalized',
-          contentType: 'session_terminated',
-          refSeq: null,
-          content: JSON.stringify({ reason: 'dead', code, message }),
-          createdAt: timestamp,
-        },
-      ],
-    )
-    this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+    const committedThrough = appendWorkerFailureTerminal({
+      writer: this.writer,
+      runtimeType: this.runtimeType,
+      error,
+      code,
+      message,
+      workerInstanceId: this.workerInstanceId,
+    })
+    this.committedThrough = Math.max(this.committedThrough, committedThrough)
     await this.notifyCommitted(this.committedThrough)
   }
 

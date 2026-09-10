@@ -3,6 +3,7 @@ import {
   buildExternalProductInvocation,
   resolveExternalProduct,
 } from '../../src/runtime/external-product'
+import { LoginShellCommandError } from '../../src/services/login-shell'
 
 describe('external Runtime product discovery', () => {
   it('runs a Windows command shim through ComSpec', () => {
@@ -45,12 +46,42 @@ describe('external Runtime product discovery', () => {
     ])
   })
 
-  it('returns unavailable when discovery or version startup fails', async () => {
+  it('returns unavailable only when executable discovery reports no match', async () => {
     await expect(
       resolveExternalProduct('goose', {
-        run: vi.fn().mockRejectedValue(new Error('not found')),
+        run: vi.fn().mockRejectedValue(
+          new LoginShellCommandError('nonzero_exit', 'goose executable discovery failed', {
+            exitCode: 1,
+            signal: null,
+          }),
+        ),
       }),
     ).resolves.toBeUndefined()
+  })
+
+  it('preserves login environment diagnostics instead of reporting the Runtime as absent', async () => {
+    const error = new LoginShellCommandError(
+      'nonzero_exit',
+      'login environment failed with exit code 1: repository .mise.toml is not trusted',
+      { exitCode: 1, signal: null },
+    )
+    await expect(
+      resolveExternalProduct('pi', {
+        run: vi.fn().mockRejectedValue(error),
+      }),
+    ).rejects.toBe(error)
+  })
+
+  it('preserves version startup failures for the Worker startup terminal', async () => {
+    const error = new LoginShellCommandError('spawn', 'pi version failed to start')
+    await expect(
+      resolveExternalProduct('pi', {
+        run: vi
+          .fn()
+          .mockResolvedValueOnce(Buffer.from('/home/user/.local/bin/pi\n'))
+          .mockRejectedValueOnce(error),
+      }),
+    ).rejects.toBe(error)
   })
 
   it('resolves an executable Windows shim through where.exe', async () => {

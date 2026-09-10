@@ -379,6 +379,88 @@ describe('managed Runtime Worker HTTP server', () => {
     })
     await expect(worker.start()).rejects.toThrow('session was not found')
     await new Promise<void>((resolve) => worker.closed.then(resolve))
+
+    const reader = new SessionMessageReader(335153, startConfig.messageStorePath)
+    expect(reader.maxSeq()).toBe(0)
+    reader.close()
+  })
+
+  it('persists a shared Runtime startup failure before the Worker is published', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'codex-worker-startup-failure-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    const error = new Error('login environment failed: repository mise config is not trusted')
+    const startConfig = {
+      ...workerControlFields,
+      runtimeType: 'codex' as const,
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      wrappersDir: '/task/session/wrappers',
+      workdir: dir,
+      messageStorePath: storePath,
+    }
+    const callbacks: Array<{ path: string; body: unknown }> = []
+    const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname
+      callbacks.push({
+        path,
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      })
+      return path.endsWith('/bootstrap')
+        ? new Response(JSON.stringify(startConfig), { status: 200 })
+        : new Response('null', { status: 200 })
+    }) as unknown as typeof fetch
+    const worker = createWorkerServer({
+      sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl,
+      loadSession: vi.fn().mockRejectedValue(error),
+    })
+
+    await expect(worker.start()).rejects.toThrow(error.message)
+    await worker.closed
+
+    expect(callbacks.at(-1)).toEqual({
+      path: '/api/daemon/runtimeWorker/startupResult',
+      body: {
+        status: 'failed',
+        sessionId: 335153,
+        workerInstanceId: 'test-worker-instance',
+        message: error.message,
+      },
+    })
+    const reader = new SessionMessageReader(335153, storePath)
+    const messages = reader.listAfter(0, reader.maxSeq())
+    reader.close()
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        runtimeType: 'codex',
+        kind: 'raw',
+        contentType: 'control_fact',
+        content: expect.objectContaining({
+          type: 'session-terminal',
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_START_FAILED',
+          message: error.message,
+          workerInstanceId: 'test-worker-instance',
+          cause: expect.objectContaining({ message: error.message }),
+        }),
+      }),
+    )
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        runtimeType: 'codex',
+        kind: 'normalized',
+        contentType: 'session_terminated',
+        content: {
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_START_FAILED',
+          message: error.message,
+        },
+      }),
+    )
   })
 
   it('writes Kimi worker input with the Kimi runtime type while retaining the shared protocol', async () => {
