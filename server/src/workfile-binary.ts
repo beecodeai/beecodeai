@@ -77,8 +77,8 @@ export async function readWorkfileBinary(
     mediaType = known
   } else {
     const reader = response.body.getReader()
-    // 有界 I/O：探测缓冲精确止于 8000 bytes。跨过窗口的 chunk 被拆分——
-    // 前缀进入探测缓冲，剩余部分不再参与判定，仅作为交付流的首块原样下发。
+    // MIME 只检查前 8000 bytes；为取得样本最多预读一个上游 chunk（读取按 chunk
+    // 粒度有界、不为 MIME 读满全文件），未检查的 chunk 尾部原样进入交付流。
     const probeChunks: Uint8Array[] = []
     const deliverHead: Uint8Array[] = []
     let probedBytes = 0
