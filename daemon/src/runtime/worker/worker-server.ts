@@ -211,7 +211,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           throw new Error(`worker session mismatch: ${config.sessionId}`)
         }
         const { SessionMessageWriter } = await import('../../session/message-store/sqlite-store')
-        const { WorkerSession } = await import('./worker-session')
+        const { appendWorkerFailureTerminal, WorkerSession } = await import('./worker-session')
         const writer = new SessionMessageWriter(config.sessionId, config.messageStorePath)
         let runtime: IRuntimeSession
         let warnings: string[]
@@ -220,8 +220,8 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           runtime = loaded.runtime
           warnings = loaded.warnings
         } catch (error) {
-          writer.close()
           if (isResumeInvalidError(error)) {
+            writer.close()
             await postDaemon(
               '/api/daemon/runtimeWorker/startupResult',
               {
@@ -237,7 +237,26 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
             setImmediate(() => server.close())
             throw error
           }
-          throw error
+          const errors: unknown[] = [error]
+          try {
+            appendWorkerFailureTerminal({
+              writer,
+              runtimeType: config.runtimeType,
+              error,
+              code: 'RUNTIME_WORKER_START_FAILED',
+              message: error instanceof Error ? error.message : String(error),
+              workerInstanceId: options.workerInstanceId,
+            })
+          } catch (persistError) {
+            errors.push(persistError)
+          }
+          try {
+            writer.close()
+          } catch (closeError) {
+            errors.push(closeError)
+          }
+          if (errors.length === 1) throw error
+          throw new AggregateError(errors, 'runtime Worker session load failed')
         }
         const notifier = new CommittedWatermarkNotifier({
           send: (committedThrough) =>
