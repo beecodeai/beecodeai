@@ -818,8 +818,9 @@ describe('PullRequestDetailSheet', () => {
 
   it('does not auto-retry the merge after switching computers following a merge failure', async () => {
     const merge = vi.fn().mockRejectedValueOnce(
-      new SdkError('Select a Computer', 409, 'PullRequestComputerRequired', {
-        reason: 'multiple_online',
+      new SdkError('平台拒绝了本次合并', 400, 'PullRequestMergeFailed', {
+        platform: 'github',
+        reason: 'rejected',
       }),
     )
     const view = vi
@@ -884,16 +885,20 @@ describe('PullRequestDetailSheet', () => {
     fireEvent.click(screen.getByRole('button', { name: /Work Mac/ }))
     expect(await screen.findByText(/由 Work Mac 执行/)).toBeInTheDocument()
 
-    // 第一次合并失败（409 要求选机）：展开的选机列表就是「更换」交互本身
+    // 第一次合并失败：错误可见，且不算换机
     fireEvent.click(screen.getByRole('button', { name: '合并 PR' }))
-    expect(await screen.findByText('选择执行电脑')).toBeInTheDocument()
+    expect(await screen.findByText('合并未完成')).toBeInTheDocument()
     const mergeCallsAfterFailure = merge.mock.calls.length
 
-    // 合并失败后选另一台电脑：只重放只读 view，不自动重试合并
+    // 合并失败后点「更换」选另一台电脑：只重放只读 view，不自动重试合并
+    fireEvent.click(screen.getByRole('button', { name: '更换' }))
+    expect(await screen.findByText('选择执行电脑')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /Office PC/ })[0])
     await waitFor(() => expect(view).toHaveBeenCalledTimes(3))
     expect(await screen.findByText(/由 Office PC 执行/)).toBeInTheDocument()
     expect(merge).toHaveBeenCalledTimes(mergeCallsAfterFailure)
+    // 上一轮合并失败信息不挂在新电脑快照下
+    expect(screen.queryByText('合并未完成')).not.toBeInTheDocument()
     expect(screen.queryByText('选择执行电脑')).not.toBeInTheDocument()
   })
 

@@ -79,6 +79,9 @@ export function PullRequestDetailSheet({
   )
   const [computerOptions, setComputerOptions] = useState<PullRequestComputerOption[] | null>(null)
   const [computerOptionsLoading, setComputerOptionsLoading] = useState(false)
+  const [computerOptionsError, setComputerOptionsError] = useState<PullRequestErrorPresentation | null>(
+    null,
+  )
   const [pendingComputerAction, setPendingComputerAction] = useState<'view' | 'merge' | null>(null)
   const [chosenComputerId, setChosenComputerId] = useState<number | null>(null)
   const mergingRef = useRef(false)
@@ -95,12 +98,13 @@ export function PullRequestDetailSheet({
       const client = getClient()
       if (!client) return
       setPendingComputerAction(action)
+      setComputerOptionsError(null)
       setComputerOptionsLoading(true)
       try {
         const result = await client.pullRequest.listComputers({ taskId })
         setComputerOptions(result.items)
       } catch (caught) {
-        setError(formatPullRequestError(caught))
+        setComputerOptionsError(formatPullRequestError(caught))
       } finally {
         setComputerOptionsLoading(false)
       }
@@ -135,8 +139,11 @@ export function PullRequestDetailSheet({
         onSnapshotLoadedRef.current?.(link, next)
         setStale(false)
         setPendingConfirmation(false)
+        setMergeError(null)
+        setMergeResult(null)
         setExecutionComputer(next.executionComputer ?? null)
         setComputerOptions(null)
+        setComputerOptionsError(null)
         setPendingComputerAction(null)
         setChosenComputerId(
           next.executionComputer?.source === 'explicit_selection' ? (computerId ?? null) : null,
@@ -170,6 +177,7 @@ export function PullRequestDetailSheet({
       setPendingConfirmation(false)
       setExecutionComputer(null)
       setComputerOptions(null)
+      setComputerOptionsError(null)
       setPendingComputerAction(null)
       setChosenComputerId(null)
       void load()
@@ -297,7 +305,12 @@ export function PullRequestDetailSheet({
         {computerOptionsLoading ? '正在获取你的电脑…' : '选择执行电脑'}
       </p>
       {!computerOptionsLoading &&
-        (computerOptions?.length === 0 ? (
+        (computerOptionsError ? (
+          <InitialError
+            error={computerOptionsError}
+            onRetry={() => void showComputerSelection(pendingComputerAction ?? 'view')}
+          />
+        ) : computerOptions?.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             还没有你的电脑，
             <button type="button" className="text-primary" onClick={openComputers}>
