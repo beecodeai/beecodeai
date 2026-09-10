@@ -317,8 +317,6 @@ export function TaskDetail() {
         />
         <PullRequestDetailSheet
           taskId={id!}
-          executorAgentId={task.executorAgentId}
-          executorAgentName={task.executorAgentId ? getAgentName(task.executorAgentId) : undefined}
           link={pullRequestLink}
           open={pullRequestLink !== null}
           onAgentAction={handleSendAndScroll}

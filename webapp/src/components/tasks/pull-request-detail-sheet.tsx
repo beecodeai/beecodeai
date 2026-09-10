@@ -49,8 +49,6 @@ export {
 
 interface PullRequestDetailSheetProps {
   taskId: number
-  executorAgentId: number | null
-  executorAgentName?: string
   onAgentAction: (content: string) => Promise<boolean>
   onSnapshotLoaded?: (link: PullRequestLink, snapshot: PullRequestSnapshot) => void
   link: PullRequestLink | null
@@ -60,8 +58,6 @@ interface PullRequestDetailSheetProps {
 
 export function PullRequestDetailSheet({
   taskId,
-  executorAgentId,
-  executorAgentName,
   onAgentAction,
   onSnapshotLoaded,
   link,
@@ -83,6 +79,8 @@ export function PullRequestDetailSheet({
   )
   const [computerOptions, setComputerOptions] = useState<PullRequestComputerOption[] | null>(null)
   const [computerOptionsLoading, setComputerOptionsLoading] = useState(false)
+  const [computerOptionsError, setComputerOptionsError] =
+    useState<PullRequestErrorPresentation | null>(null)
   const [pendingComputerAction, setPendingComputerAction] = useState<'view' | 'merge' | null>(null)
   const [chosenComputerId, setChosenComputerId] = useState<number | null>(null)
   const mergingRef = useRef(false)
@@ -99,12 +97,13 @@ export function PullRequestDetailSheet({
       const client = getClient()
       if (!client) return
       setPendingComputerAction(action)
+      setComputerOptionsError(null)
       setComputerOptionsLoading(true)
       try {
         const result = await client.pullRequest.listComputers({ taskId })
         setComputerOptions(result.items)
       } catch (caught) {
-        setError(formatPullRequestError(caught))
+        setComputerOptionsError(formatPullRequestError(caught))
       } finally {
         setComputerOptionsLoading(false)
       }
@@ -117,7 +116,12 @@ export function PullRequestDetailSheet({
       if (!link || loadingRef.current) return false
       const client = getClient()
       if (!client) {
-        setError({ title: '未连接 Server', guidance: '请先恢复 Server 连接。', diagnostic: null })
+        setError({
+          title: '未连接 Server',
+          guidance: '请先恢复 Server 连接。',
+          diagnostic: null,
+          computerName: null,
+        })
         return false
       }
       loadingRef.current = true
@@ -134,8 +138,11 @@ export function PullRequestDetailSheet({
         onSnapshotLoadedRef.current?.(link, next)
         setStale(false)
         setPendingConfirmation(false)
+        setMergeError(null)
+        setMergeResult(null)
         setExecutionComputer(next.executionComputer ?? null)
         setComputerOptions(null)
+        setComputerOptionsError(null)
         setPendingComputerAction(null)
         setChosenComputerId(
           next.executionComputer?.source === 'explicit_selection' ? (computerId ?? null) : null,
@@ -169,6 +176,7 @@ export function PullRequestDetailSheet({
       setPendingConfirmation(false)
       setExecutionComputer(null)
       setComputerOptions(null)
+      setComputerOptionsError(null)
       setPendingComputerAction(null)
       setChosenComputerId(null)
       void load()
@@ -215,7 +223,7 @@ export function PullRequestDetailSheet({
       const failedComputer = extractExecutionComputer(caught)
       if (failedComputer) setExecutionComputer(failedComputer)
       if (isComputerSelectionError(caught)) {
-        await showComputerSelection('merge')
+        await showComputerSelection('view')
         return
       }
       handleMergeError(caught, setPendingConfirmation, setMergeError)
@@ -229,6 +237,8 @@ export function PullRequestDetailSheet({
     async (computerId: number) => {
       const action = pendingComputerAction
       setChosenComputerId(computerId)
+      setComputerOptions(null)
+      setLoading(true)
       const loaded = await load(computerId, action ?? 'view')
       if (action === 'merge' && loaded) {
         const client = getClient()
@@ -266,44 +276,41 @@ export function PullRequestDetailSheet({
 
   const requestAgentAction = useCallback(
     async (action: Exclude<PullRequestAction, 'merge'>) => {
-      if (!link || !snapshot || !executorAgentId || agentSubmitting) return
+      if (!link || !snapshot || agentSubmitting) return
       setAgentSubmitting(true)
       setAgentMessage(null)
       try {
-        const ok = await onAgentAction(
-          buildPullRequestAgentPrompt(
-            action,
-            link,
-            snapshot,
-            executorAgentId,
-            executorAgentName ?? '已删除 Agent',
-          ),
-        )
-        setAgentMessage(ok ? `已发送给 ${executorAgentName ?? '已删除 Agent'}` : '评论发送失败')
+        const ok = await onAgentAction(buildPullRequestAgentPrompt(action, link, snapshot))
+        setAgentMessage(ok ? '已发送到任务讨论' : '评论发送失败')
       } catch {
         setAgentMessage('评论发送失败')
       } finally {
         setAgentSubmitting(false)
       }
     },
-    [agentSubmitting, executorAgentId, executorAgentName, link, onAgentAction, snapshot],
+    [agentSubmitting, link, onAgentAction, snapshot],
   )
 
   const actions = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
   const kind = link?.platform === 'gitlab' ? 'MR' : 'PR'
-  const mergeAction = Boolean(actions?.merge)
-  const selectingComputer = computerOptions !== null || computerOptionsLoading
+  const selectingComputer =
+    computerOptions !== null || computerOptionsLoading || computerOptionsError !== null
   const openComputers = () => {
     onOpenChange(false)
     window.location.assign('/computers')
   }
-  const computerSlot = selectingComputer ? (
-    <div className="space-y-2">
-      <p className="text-xs font-medium text-muted-foreground">
+  const computerSelectionView = (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-5">
+      <p className="pb-3 text-sm font-medium">
         {computerOptionsLoading ? '正在获取你的电脑…' : '选择执行电脑'}
       </p>
       {!computerOptionsLoading &&
-        (computerOptions?.length === 0 ? (
+        (computerOptionsError ? (
+          <InitialError
+            error={computerOptionsError}
+            onRetry={() => void showComputerSelection(pendingComputerAction ?? 'view')}
+          />
+        ) : computerOptions?.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             还没有你的电脑，
             <button type="button" className="text-primary" onClick={openComputers}>
@@ -321,14 +328,18 @@ export function PullRequestDetailSheet({
                     type="button"
                     disabled={!available || merging}
                     onClick={() => void selectComputer(computer.computerId)}
-                    className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-border/60 bg-background px-3 py-1.5 text-left transition-colors disabled:opacity-45 enabled:active:bg-muted/50"
+                    className={`flex min-h-14 w-full items-center gap-3 rounded-xl border px-3.5 text-left transition-colors ${
+                      available
+                        ? 'border-border bg-background enabled:active:bg-muted/50'
+                        : 'border-transparent bg-muted/40 opacity-60'
+                    }`}
                   >
                     <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium leading-5">
+                      <span className="block truncate text-[17px] font-semibold leading-6">
                         {computer.name}
                       </span>
-                      <span className="block text-xs leading-4 text-muted-foreground">
+                      <span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
                         {!computer.enrolled
                           ? '尚未完成安装'
                           : computer.reachability === 'online'
@@ -356,24 +367,26 @@ export function PullRequestDetailSheet({
           </>
         ))}
     </div>
-  ) : mergeAction && executionComputer ? (
-    <div className="flex items-center gap-1.5 pb-1 text-xs text-muted-foreground">
-      <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 truncate">由 {executionComputer.name} 执行</span>
-      {!merging && executionComputer.mode === 'global' && (
-        <button
-          type="button"
-          className="shrink-0 text-primary"
-          onClick={() => void showComputerSelection('view')}
-        >
-          更换
-        </button>
-      )}
-    </div>
-  ) : null
+  )
+  const computerSlot =
+    !selectingComputer && executionComputer ? (
+      <div className="flex items-center gap-1.5 pb-1 text-xs text-muted-foreground">
+        <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 truncate">由 {executionComputer.name} 执行</span>
+        {!merging && (
+          <button
+            type="button"
+            className="shrink-0 text-primary"
+            onClick={() => void showComputerSelection('view')}
+          >
+            更换
+          </button>
+        )}
+      </div>
+    ) : null
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className={selectingComputer ? 'min-h-0' : undefined}>
+      <DrawerContent>
         <DrawerHeader className="space-y-1 text-left">
           <div className="flex items-center gap-2">
             <DrawerTitle className="min-w-0 flex-1">
@@ -412,7 +425,9 @@ export function PullRequestDetailSheet({
           <DrawerDescription className="sr-only">PR/MR 实时状态与操作</DrawerDescription>
         </DrawerHeader>
 
-        {(loading || error || snapshot || mergeResult || mergeError || agentMessage) && (
+        {selectingComputer ? (
+          computerSelectionView
+        ) : (
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
             {loading && !snapshot && <LoadingState />}
             {error && !snapshot && <InitialError error={error} onRetry={() => void load()} />}
@@ -428,39 +443,40 @@ export function PullRequestDetailSheet({
                 <div className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-800 dark:text-amber-300">
                   <p className="font-medium">合并结果未知</p>
                   <p className="mt-1">{mergeError}</p>
-                  {executionComputer && (
-                    <p className="mt-1 text-xs opacity-80">由 {executionComputer.name} 执行</p>
-                  )}
                 </div>
               ) : (
                 <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
                   <p className="font-medium">合并未完成</p>
                   <p className="mt-1">{mergeError}</p>
+                  {executionComputer && (
+                    <p className="mt-1 text-xs opacity-80">由 {executionComputer.name} 执行</p>
+                  )}
                 </div>
               ))}
             {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}
           </div>
         )}
 
-        <ActionPanel
-          mergeAction={Boolean(actions?.merge)}
-          agentAction={actions?.agent ?? null}
-          kind={kind}
-          warningMerge={Boolean(
-            snapshot?.mergeConditions.some(
-              (condition) =>
-                condition.action !== 'update' &&
-                (condition.level === 'warning' || condition.level === 'pending'),
-            ),
-          )}
-          mergeDisabled={merging || stale || selectingComputer}
-          executorAgentId={executorAgentId}
-          merging={merging}
-          agentSubmitting={agentSubmitting}
-          computerSlot={computerSlot}
-          onMerge={() => void submitMerge()}
-          onAgentAction={(action) => void requestAgentAction(action)}
-        />
+        {selectingComputer ? null : (
+          <ActionPanel
+            mergeAction={Boolean(actions?.merge)}
+            agentAction={actions?.agent ?? null}
+            kind={kind}
+            warningMerge={Boolean(
+              snapshot?.mergeConditions.some(
+                (condition) =>
+                  condition.action !== 'update' &&
+                  (condition.level === 'warning' || condition.level === 'pending'),
+              ),
+            )}
+            mergeDisabled={merging || stale || selectingComputer}
+            merging={merging}
+            agentSubmitting={agentSubmitting}
+            computerSlot={computerSlot}
+            onMerge={() => void submitMerge()}
+            onAgentAction={(action) => void requestAgentAction(action)}
+          />
+        )}
       </DrawerContent>
     </Drawer>
   )

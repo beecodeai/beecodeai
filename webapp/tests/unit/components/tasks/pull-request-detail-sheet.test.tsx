@@ -162,7 +162,7 @@ describe('PullRequestDetailSheet', () => {
     ).toEqual({ merge: false, agent: 'resolve_conflict' })
   })
 
-  it('builds an actionable executor mention with URL and current behind context', () => {
+  it('builds an actionable comment with URL and current behind context without mentioning anyone', () => {
     expect(
       buildPullRequestAgentPrompt(
         'update',
@@ -179,12 +179,22 @@ describe('PullRequestDetailSheet', () => {
             { level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' },
           ],
         }),
-        'example',
-        'GPT Sol',
       ),
-    ).toContain(
-      '[@GPT Sol](mention://agent/example) 请处理 https://github.com/acme/app/pull/42：源分支落后 main 3 个提交',
-    )
+    ).toContain('请处理 https://github.com/acme/app/pull/42：源分支落后 main 3 个提交')
+    expect(
+      buildPullRequestAgentPrompt(
+        'update',
+        {
+          href: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
+          platform: 'github',
+          host: 'github.com',
+          repositoryPath: 'acme/app',
+          number: 42,
+        },
+        snapshot(),
+      ),
+    ).not.toContain('mention://')
   })
 
   it('includes failed CI names in the repair prompt', () => {
@@ -620,7 +630,6 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
-        executorAgentId="example"
         onAgentAction={onAgentAction}
         link={{
           href: 'https://github.com/acme/app/pull/42?tab=checks',
@@ -637,11 +646,12 @@ describe('PullRequestDetailSheet', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '让 Agent 更新 PR' }))
     await waitFor(() => expect(onAgentAction).toHaveBeenCalledTimes(1))
-    expect(onAgentAction.mock.calls[0][0]).toContain('mention://agent/example')
     expect(onAgentAction.mock.calls[0][0]).toContain('源分支落后 main 2 个提交')
+    expect(onAgentAction.mock.calls[0][0]).not.toContain('mention://')
   })
 
-  it('does not guess an Agent when the task has no executor', async () => {
+  it('keeps the agent action usable and mentions nobody when the task has no executor', async () => {
+    const onAgentAction = vi.fn().mockResolvedValue(true)
     client.current = {
       pullRequest: {
         view: vi.fn().mockResolvedValue(
@@ -658,7 +668,7 @@ describe('PullRequestDetailSheet', () => {
       <PullRequestDetailSheet
         taskId="repo_1"
         executorAgentId={null}
-        onAgentAction={vi.fn()}
+        onAgentAction={onAgentAction}
         link={{
           href: 'https://github.com/acme/app/pull/42',
           canonicalUrl: 'https://github.com/acme/app/pull/42',
@@ -672,8 +682,12 @@ describe('PullRequestDetailSheet', () => {
       />,
     )
 
-    expect(await screen.findByRole('button', { name: '让 Agent 解决冲突' })).toBeDisabled()
-    expect(screen.getByText(/任务未指定执行者/)).toBeInTheDocument()
+    const button = await screen.findByRole('button', { name: '让 Agent 解决冲突' })
+    expect(button).toBeEnabled()
+    expect(screen.queryByText(/任务未指定执行者/)).not.toBeInTheDocument()
+    fireEvent.click(button)
+    await waitFor(() => expect(onAgentAction).toHaveBeenCalledTimes(1))
+    expect(onAgentAction.mock.calls[0][0]).not.toContain('mention://')
   })
 
   it('loads PR details without an executor Session', async () => {
@@ -701,6 +715,240 @@ describe('PullRequestDetailSheet', () => {
       taskId: 'repo_1',
       url: 'https://github.com/acme/app/pull/42',
     })
+  })
+
+  it('names the failing computer in view error guidance when known', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockRejectedValue(
+          new SdkError('读取平台状态失败', 500, 'PullRequestViewFailed', {
+            platform: 'github',
+            reason: 'unauthenticated',
+            diagnostic: 'token expired',
+            executionComputer: {
+              computerId: 9,
+              name: 'Work MacBook',
+              mode: 'global',
+              source: 'recent_selection',
+            },
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByText('GitHub 尚未登录')).toBeInTheDocument()
+    expect(screen.getByText('请在 Work MacBook 上完成 gh 登录。')).toBeInTheDocument()
+  })
+
+  it('shows a visible error with retry when listing computers fails', async () => {
+    const view = vi.fn().mockResolvedValue(
+      snapshot({
+        executionComputer: {
+          computerId: 22,
+          name: 'Work Mac',
+          mode: 'global',
+          source: 'explicit_selection',
+        },
+      }),
+    )
+    const listComputers = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new SdkError('列表获取失败', 500, 'PullRequestComputerListFailed', {
+          platform: 'github',
+          reason: 'unavailable',
+        }),
+      )
+      .mockResolvedValue({
+        recentComputerId: null,
+        items: [
+          {
+            computerId: 11,
+            name: 'Office PC',
+            platform: 'win32',
+            reachability: 'online',
+            lastSeenAt: 1,
+            enrolled: true,
+            recent: false,
+          },
+        ],
+      })
+    client.current = { pullRequest: { view, merge: vi.fn(), listComputers } }
+    renderSheet()
+
+    await screen.findByText(/由 Work Mac 执行/)
+    fireEvent.click(screen.getByRole('button', { name: '更换' }))
+
+    // 选机视图内展示明确错误，而不是无声返回快照
+    expect(await screen.findByText('GitHub 暂时无法访问')).toBeInTheDocument()
+    expect(screen.getByText(/请在目标电脑检查网络后重试/)).toBeInTheDocument()
+
+    // 点重试：列表成功出现
+    fireEvent.click(screen.getByRole('button', { name: /重试/ }))
+    expect(await screen.findByRole('button', { name: /Office PC/ })).toBeInTheDocument()
+    expect(screen.queryByText('GitHub 暂时无法访问')).not.toBeInTheDocument()
+  })
+
+  it('shows the execution computer line with the switch entry on non-mergeable snapshots', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            mergeable: false,
+            mergeState: 'conflict',
+            mergeConditions: [{ level: 'blocking', text: '存在冲突', action: 'resolve_conflict' }],
+            executionComputer: {
+              computerId: 7,
+              name: 'Work MacBook',
+              mode: 'global',
+              source: 'only_online',
+            },
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByText('存在冲突')).toBeInTheDocument()
+    expect(screen.getByText(/由 Work MacBook 执行/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '更换' })).toBeInTheDocument()
+  })
+
+  it('keeps the execution computer line and switch entry on merged snapshots', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            state: 'merged',
+            mergeable: false,
+            mergeState: 'terminal',
+            executionComputer: {
+              computerId: 7,
+              name: 'Work MacBook',
+              mode: 'global',
+              source: 'executor_session',
+            },
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByText('已合并')).toBeInTheDocument()
+    expect(screen.getByText(/由 Work MacBook 执行/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '更换' })).toBeInTheDocument()
+  })
+
+  it('offers the switch entry for executor-session routing as well', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            executionComputer: {
+              computerId: 7,
+              name: 'Work MacBook',
+              mode: 'session',
+              source: 'executor_session',
+            },
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByText(/由 Work MacBook 执行/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '更换' })).toBeInTheDocument()
+  })
+
+  it('does not auto-retry the merge after switching computers following a merge failure', async () => {
+    const merge = vi.fn().mockRejectedValueOnce(
+      new SdkError('平台拒绝了本次合并', 400, 'PullRequestMergeFailed', {
+        platform: 'github',
+        reason: 'rejected',
+      }),
+    )
+    const view = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new SdkError('Select a Computer', 409, 'PullRequestComputerRequired', {
+          reason: 'multiple_online',
+        }),
+      )
+      .mockResolvedValueOnce(
+        snapshot({
+          executionComputer: {
+            computerId: 22,
+            name: 'Work Mac',
+            mode: 'global',
+            source: 'explicit_selection',
+          },
+        }),
+      )
+      .mockResolvedValue(
+        snapshot({
+          executionComputer: {
+            computerId: 11,
+            name: 'Office PC',
+            mode: 'global',
+            source: 'explicit_selection',
+          },
+        }),
+      )
+    client.current = {
+      pullRequest: {
+        view,
+        merge,
+        listComputers: vi.fn().mockResolvedValue({
+          recentComputerId: null,
+          items: [
+            {
+              computerId: 11,
+              name: 'Office PC',
+              platform: 'win32',
+              reachability: 'online',
+              lastSeenAt: 1,
+              enrolled: true,
+              recent: false,
+            },
+            {
+              computerId: 22,
+              name: 'Work Mac',
+              platform: 'darwin',
+              reachability: 'online',
+              lastSeenAt: 2,
+              enrolled: true,
+              recent: false,
+            },
+          ],
+        }),
+      },
+    }
+    renderSheet()
+
+    await screen.findByText('选择执行电脑')
+    fireEvent.click(screen.getByRole('button', { name: /Work Mac/ }))
+    expect(await screen.findByText(/由 Work Mac 执行/)).toBeInTheDocument()
+
+    // 第一次合并失败：错误可见，且不算换机
+    fireEvent.click(screen.getByRole('button', { name: '合并 PR' }))
+    expect(await screen.findByText('合并未完成')).toBeInTheDocument()
+    const mergeCallsAfterFailure = merge.mock.calls.length
+
+    // 合并失败后点「更换」选另一台电脑：只重放只读 view，不自动重试合并
+    fireEvent.click(screen.getByRole('button', { name: '更换' }))
+    expect(await screen.findByText('选择执行电脑')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: /Office PC/ })[0])
+    await waitFor(() => expect(view).toHaveBeenCalledTimes(3))
+    expect(await screen.findByText(/由 Office PC 执行/)).toBeInTheDocument()
+    expect(merge).toHaveBeenCalledTimes(mergeCallsAfterFailure)
+    // 上一轮合并失败信息不挂在新电脑快照下
+    expect(screen.queryByText('合并未完成')).not.toBeInTheDocument()
+    expect(screen.queryByText('选择执行电脑')).not.toBeInTheDocument()
   })
 
   it('asks the Human to choose an owned Computer and continues the original view', async () => {

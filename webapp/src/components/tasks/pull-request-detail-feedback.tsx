@@ -38,11 +38,6 @@ export function MergeResultNotice({ result }: { result: PullRequestMergeResult }
   return (
     <div className={`mt-4 pt-2 text-sm ${merged ? 'text-emerald-700' : 'text-amber-800'}`}>
       <p className="font-medium">{merged ? '平台已确认合并' : '平台未确认合并'}</p>
-      {result.executionComputer && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          由 {result.executionComputer.name} 执行
-        </p>
-      )}
       {mergeFailureText(result.cliFailureReason) && (
         <p className="mt-1">{mergeFailureText(result.cliFailureReason)}</p>
       )}

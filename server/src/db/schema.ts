@@ -29,6 +29,8 @@ export const users = pgTable(
     displayName: text('displayName').notNull(),
     status: text('status').notNull(),
     passwordHash: text('passwordHash').notNull(),
+    // 用户最近一次明确选择的 PR 执行电脑。写入时随 users.updatedAt 一并推进：
+    // updatedAt 的口径是「本行任意列最后变更时间」，不特指账号资料/密码/状态变更。
     lastPullRequestComputerId: integer('lastPullRequestComputerId'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),

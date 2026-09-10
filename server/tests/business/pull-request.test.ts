@@ -301,6 +301,62 @@ it('requires a choice for multiple owned online Computers and persists the expli
   ).toEqual({ computerId: 2 })
 })
 
+it('shares the user preference across repos and only writes it on explicit selection', async () => {
+  // users.updatedAt 压到固定旧值，验证写入偏好会推进它（行级机械口径）
+  await target.client.query(`UPDATE "users" SET "updatedAt"=1`)
+  const userBefore = await target.one(
+    'SELECT "updatedAt", "lastPullRequestComputerId" FROM "users" ORDER BY "id" LIMIT 1',
+  )
+
+  // task 1：本人 executor Session 自动归因，不写偏好
+  const viaSession = await rpc('pullRequest/view', { taskId: 1, url })
+  expect(viaSession.body.executionComputer).toMatchObject({
+    computerId: 1,
+    source: 'executor_session',
+  })
+
+  // task 2（repo 2，无 executor Session）：唯一在线自动 only_online，同样不写偏好
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","agentIds","createdAt","updatedAt") VALUES (2,2,'T2','open','[1]'::jsonb,1,1)`,
+  )
+  const auto = await rpc('pullRequest/view', { taskId: 2, url })
+  expect(auto.body.executionComputer).toMatchObject({ computerId: 1, source: 'only_online' })
+  expect(
+    await target.one(
+      'SELECT "updatedAt", "lastPullRequestComputerId" FROM "users" ORDER BY "id" LIMIT 1',
+    ),
+  ).toEqual(userBefore)
+
+  // 第二台在线 → 多台歧义 → 显式选择：写入用户全局偏好并推进 updatedAt
+  await target.client.query(
+    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "id" FROM "users" LIMIT 1),'Second',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
+    [daemonBase, Date.now()],
+  )
+  const required = await rpc('pullRequest/view', { taskId: 2, url })
+  expect(required.response.status).toBe(409)
+  const selected = await rpc('pullRequest/view', { taskId: 2, url, computerId: 2 })
+  expect(selected.body.executionComputer).toMatchObject({
+    computerId: 2,
+    source: 'explicit_selection',
+  })
+  const afterSelection = await target.one(
+    'SELECT "updatedAt", "lastPullRequestComputerId" FROM "users" ORDER BY "id" LIMIT 1',
+  )
+  expect(afterSelection?.lastPullRequestComputerId).toBe(2)
+  expect(Number(afterSelection?.updatedAt)).toBeGreaterThan(Number(userBefore?.updatedAt))
+
+  // 跨 Repo：repo 1 的 task 无参数 view，直接复用用户全局偏好
+  await target.client.query(
+    `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2 WHERE "id"=1`,
+  )
+  const crossRepo = await rpc('pullRequest/view', { taskId: 1, url })
+  expect(crossRepo.body.executionComputer).toMatchObject({
+    computerId: 2,
+    source: 'recent_selection',
+  })
+})
+
 it('rejects cross-owner Human selection and Agent Computer override before Daemon calls', async () => {
   await target.client.query(
     `INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt") VALUES ('other@example.test','Other','active','x',1,1)`,
