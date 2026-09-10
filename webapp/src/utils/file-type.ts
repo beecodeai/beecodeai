@@ -1,88 +1,50 @@
 /**
- * File Type Utils — 附件文件类型分类
+ * 附件/Workfile 预览分流 — 以 Server 返回的规范 Content-Type 为唯一依据。
  *
- * 按扩展名将附件分为三类：
- * - md: Markdown 文档 → MarkdownRenderer 渲染
- * - code: 代码文件 → ShikiCodeBlock 语法高亮
- * - text: 纯文本 → <pre> 等宽字体显示
- *
- * 不在这些集合中的文件（PDF/Office/zip等）走 WebView 打开。
+ * Server 的 MIME resolver 派生的 Content-Type 决定"能不能进文本预览"；
+ * 文件扩展名只用于代码高亮语言提示与下载文件名，不再决定预览准入。
  */
 
-export type PreviewType = 'md' | 'code' | 'text'
+export type PreviewDisposition = 'markdown' | 'text' | 'external'
 
-/** Markdown 文件扩展名 */
-const MD_EXTS = new Set(['md', 'markdown'])
-
-/** 代码文件扩展名 — 可用 Shiki 语法高亮 */
-const CODE_EXTS = new Set([
-  'py',
-  'js',
-  'ts',
-  'tsx',
-  'jsx',
-  'mjs',
-  'cjs',
-  'css',
-  'scss',
-  'less',
-  'json',
-  'yaml',
-  'yml',
-  'toml',
-  'xml',
-  'sql',
-  'sh',
-  'bash',
-  'zsh',
-  'fish',
-  'rs',
-  'go',
-  'java',
-  'kt',
-  'kts',
-  'swift',
-  'c',
-  'cpp',
-  'h',
-  'hpp',
-  'rb',
-  'php',
-  'lua',
-  'r',
-  'scala',
-  'clj',
-  'vue',
-  'svelte',
-  'astro',
-  'dockerfile',
-  'makefile',
-  'ini',
-  'cfg',
-  'conf',
-  'env',
-  'diff',
-  'patch',
+/** 文本型 application MIME 封闭集合：标准库返回 application/* 但内容是文本的类型。 */
+const TEXT_APPLICATION_MIMES = new Set([
+  'application/json',
+  'application/xml',
+  'application/javascript',
+  'application/typescript',
+  'application/node',
+  'application/toml',
+  'application/sql',
+  'application/x-sh',
+  'application/x-httpd-php',
 ])
 
-/** 纯文本文件扩展名 — 无格式，等宽字体展示 */
-const TEXT_EXTS = new Set(['txt', 'log', 'csv', 'tsv'])
-
-/** 从文件名提取小写扩展名 */
-function getExt(filename: string): string {
-  return filename.split('.').pop()?.toLowerCase() ?? ''
+/** 剥离参数，取 Content-Type 主类型（如 "text/plain; charset=utf-8" → "text/plain"）。 */
+export function mimeMainType(mediaType: string | null | undefined): string {
+  return mediaType?.split(';')[0]?.trim().toLowerCase() ?? ''
 }
 
-/** 判断文件是否可以用 APP 组件内联渲染 */
-export function isTextPreviewable(filename: string): boolean {
-  const ext = getExt(filename)
-  return MD_EXTS.has(ext) || CODE_EXTS.has(ext) || TEXT_EXTS.has(ext)
+function isTextualApplicationMime(main: string): boolean {
+  // +json/+xml 后缀只对 application/* 生效：image/svg+xml 等图片类型不进文本预览
+  return (
+    TEXT_APPLICATION_MIMES.has(main) ||
+    (main.startsWith('application/') && (main.endsWith('+json') || main.endsWith('+xml')))
+  )
 }
 
-/** 获取文件的预览类型 */
-export function getPreviewType(filename: string): PreviewType {
-  const ext = getExt(filename)
-  if (MD_EXTS.has(ext)) return 'md'
-  if (CODE_EXTS.has(ext)) return 'code'
-  return 'text'
+/**
+ * 按响应 Content-Type 决定消费方式：
+ * - markdown：Markdown 专用渲染
+ * - text：文本/代码预览（其余全部 text/* 与封闭文本型 application/*）
+ * - external：交现有 WebView/浏览器/下载分流（含 text/html 保持渲染网页）
+ */
+export function dispositionForMediaType(mediaType: string | null | undefined): PreviewDisposition {
+  const main = mimeMainType(mediaType)
+  if (!main) return 'external'
+  if (main === 'text/markdown') return 'markdown'
+  if (main === 'text/html') return 'external'
+  if (main.startsWith('text/')) return 'text'
+  if (isTextualApplicationMime(main)) return 'text'
+  return 'external'
 }

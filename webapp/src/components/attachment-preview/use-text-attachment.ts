@@ -1,32 +1,37 @@
 import { useEffect, useState } from 'react'
-import { getClient } from '@/services/agent-client'
 import { fileResourceKind } from '@/utils/file-resource-url'
 
 export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
-const FETCH_TIMEOUT_MS = 5_000
 
 export type TextAttachmentState =
-  | { contentRef: string; status: 'loading'; content: null; fileSize: 0 }
-  | { contentRef: string; status: 'ready'; content: string; fileSize: number }
-  | { contentRef: string; status: 'error'; content: null; fileSize: 0; error: string }
+  | { status: 'loading'; content: null; fileSize: 0 }
+  | { status: 'ready'; content: string; fileSize: number }
+  | { status: 'error'; content: null; fileSize: 0; error: string }
 
-function loadingState(contentRef: string): TextAttachmentState {
-  return { contentRef, status: 'loading', content: null, fileSize: 0 }
+interface TextAttachmentSource {
+  /** canonical 文件引用（mention://attachment/... 或 mention://workfile/...）。 */
+  ref: string
+  /** 点击探测阶段已发起的响应，预览面板直接消费同一响应，不重复请求。 */
+  response: Response
+  /** 面板卸载时用于取消正文读取。 */
+  abort: AbortController
 }
 
-export function useTextAttachment(contentRef: string): TextAttachmentState {
-  const [state, setState] = useState<TextAttachmentState>(() => loadingState(contentRef))
+function loadingState(): TextAttachmentState {
+  return { status: 'loading', content: null, fileSize: 0 }
+}
+
+export function useTextAttachment(source: TextAttachmentSource): TextAttachmentState {
+  const { ref, response, abort } = source
+  const [state, setState] = useState<TextAttachmentState>(loadingState)
 
   useEffect(() => {
-    setState(loadingState(contentRef))
-    const controller = new AbortController()
-    const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+    setState(loadingState())
     let cancelled = false
 
     const reportTooLarge = () => {
       if (!cancelled) {
         setState({
-          contentRef,
           status: 'error',
           content: null,
           fileSize: 0,
@@ -37,16 +42,12 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
 
     async function load() {
       try {
-        const client = getClient()
-        if (!client) throw new Error('Server client is not ready')
-        if (!fileResourceKind(contentRef)) throw new Error('不支持的文件引用')
-        const response = await client.file.read(contentRef, controller.signal)
-        window.clearTimeout(timeoutId)
+        if (fileResourceKind(ref) === null) throw new Error('不支持的文件引用')
         if (cancelled) return
 
         const contentLength = Number.parseInt(response.headers.get('Content-Length') || '0', 10)
         if (contentLength > MAX_TEXT_PREVIEW_SIZE) {
-          controller.abort()
+          abort.abort()
           reportTooLarge()
           return
         }
@@ -60,7 +61,7 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
             reportTooLarge()
             return
           }
-          setState({ contentRef, status: 'ready', content, fileSize })
+          setState({ status: 'ready', content, fileSize })
           return
         }
 
@@ -80,17 +81,15 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
           chunks.push(decoder.decode(value, { stream: true }))
         }
         chunks.push(decoder.decode())
-        setState({ contentRef, status: 'ready', content: chunks.join(''), fileSize })
+        setState({ status: 'ready', content: chunks.join(''), fileSize })
       } catch (error) {
-        window.clearTimeout(timeoutId)
         if (!cancelled) {
           setState({
-            contentRef,
             status: 'error',
             content: null,
             fileSize: 0,
             error:
-              fileResourceKind(contentRef) === 'workfile'
+              fileResourceKind(ref) === 'workfile'
                 ? '工作区文件当前不可用'
                 : error instanceof Error
                   ? error.message
@@ -103,10 +102,9 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
     void load()
     return () => {
       cancelled = true
-      window.clearTimeout(timeoutId)
-      controller.abort()
+      abort.abort()
     }
-  }, [contentRef])
+  }, [ref, response, abort])
 
-  return state.contentRef === contentRef ? state : loadingState(contentRef)
+  return state
 }

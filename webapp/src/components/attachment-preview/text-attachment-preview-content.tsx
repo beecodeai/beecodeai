@@ -6,7 +6,6 @@ import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
-import { getPreviewType } from '@/utils/file-type'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { downloadPreviewFile } from './download-preview-file'
@@ -180,11 +179,17 @@ export function TextAttachmentPreviewContent({
   target,
   onClose,
 }: TextAttachmentPreviewContentProps) {
-  const attachment = useTextAttachment(target.attachmentSrc)
+  const attachment = useTextAttachment({
+    ref: target.attachmentSrc,
+    response: target.response,
+    abort: target.abort,
+  })
   const { content, fileSize, status } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
-  const previewType = getPreviewType(target.typeFilename)
-  const supportsModeSwitch = previewType === 'md' || previewType === 'code'
+  // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
+  const isMarkdown = target.mode === 'markdown'
+  const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
+  const supportsModeSwitch = isMarkdown || highlightLang !== null
 
   let body: React.ReactNode = null
   if (status === 'loading') {
@@ -203,13 +208,17 @@ export function TextAttachmentPreviewContent({
       </div>
     )
   } else if (content !== null) {
-    if (previewType === 'text' || mode === 'raw') {
-      body = (
-        <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">
-          {content}
-        </pre>
-      )
-    } else if (previewType === 'md') {
+    if (!isMarkdown || mode === 'raw') {
+      if (highlightLang && mode !== 'raw') {
+        body = <HighlightedCode code={content} lang={highlightLang} />
+      } else {
+        body = (
+          <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">
+            {content}
+          </pre>
+        )
+      }
+    } else {
       body = (
         <div className="flex-1 overflow-auto">
           <MarkdownContent
@@ -221,8 +230,6 @@ export function TextAttachmentPreviewContent({
           />
         </div>
       )
-    } else {
-      body = <HighlightedCode code={content} lang={guessLangFromPath(target.typeFilename)} />
     }
   }
 

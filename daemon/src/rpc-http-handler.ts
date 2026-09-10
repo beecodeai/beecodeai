@@ -101,7 +101,6 @@ export async function dispatchRpc(
       return new Response(result.body ?? result.stream, {
         status: 200,
         headers: {
-          'Content-Type': result.mediaType,
           'Content-Length': String(result.sizeBytes),
           'X-Request-Id': requestId,
         },

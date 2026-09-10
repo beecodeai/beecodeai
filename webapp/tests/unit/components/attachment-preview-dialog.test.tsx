@@ -104,6 +104,16 @@ describe('AttachmentPreviewDialog history', () => {
       attachmentSrc: textAttachmentRef,
       filename: 'note.txt',
       typeFilename: 'note.txt',
+      response: new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.error(new Error('Attachment unavailable'))
+          },
+        }),
+        { headers: { 'content-length': '10' } },
+      ),
+      abort: new AbortController(),
+      mode: 'text',
     }
 
     const windowOpen = vi.spyOn(window, 'open')
@@ -127,6 +137,11 @@ describe('AttachmentPreviewDialog history', () => {
       attachmentSrc: markdownAttachmentRef,
       filename: 'large.md',
       typeFilename: 'large.md',
+      response: new Response(null, {
+        headers: { 'Content-Length': String(2 * 1024 * 1024 + 1) },
+      }),
+      abort: new AbortController(),
+      mode: 'markdown',
     }
 
     render(<AttachmentPreviewDialog target={target} onClose={onClosed} />)

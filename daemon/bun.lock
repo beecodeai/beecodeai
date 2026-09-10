@@ -17,7 +17,6 @@
         "hono": "^4.12.19",
         "lru-cache": "^11.5.1",
         "marked": "^18.0.5",
-        "mime-types": "^3.0.2",
         "mustache": "^4.2.0",
         "openai": "^6.48.0",
         "rrule": "^2.8.1",

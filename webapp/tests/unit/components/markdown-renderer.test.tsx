@@ -18,14 +18,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
-const { mockCreateAccessUrl, mockToastError } = vi.hoisted(() => ({
+const { mockCreateAccessUrl, mockFileRead, mockToastError } = vi.hoisted(() => ({
   mockCreateAccessUrl: vi.fn(),
+  mockFileRead: vi.fn(),
   mockToastError: vi.fn(),
 }))
 vi.mock('sonner', () => ({ toast: { error: mockToastError } }))
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    file: { createAccessUrl: mockCreateAccessUrl },
+    file: { createAccessUrl: mockCreateAccessUrl, read: mockFileRead },
     attachment: { read: vi.fn() },
   }),
 }))
@@ -36,7 +37,8 @@ const mockOpenAttachment = vi.fn()
 const { mockRenderMermaid } = vi.hoisted(() => ({
   mockRenderMermaid: vi.fn(),
 }))
-vi.mock('@/utils/open-link', () => ({
+vi.mock('@/utils/open-link', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/open-link')>()),
   openLink: (...args: unknown[]) => mockOpenLink(...args),
   openAttachment: (...args: unknown[]) => mockOpenAttachment(...args),
 }))
@@ -49,6 +51,7 @@ describe('MarkdownRenderer', () => {
     mockOpenLink.mockClear()
     mockOpenAttachment.mockClear()
     mockCreateAccessUrl.mockReset()
+    mockFileRead.mockReset()
     mockToastError.mockReset()
     mockCreateAccessUrl.mockImplementation(async (ref: string) => ({
       accessPath: `/api/file/access/${encodeURIComponent(ref)}`,
@@ -294,8 +297,13 @@ describe('MarkdownRenderer', () => {
       )
     })
 
-    it('根据 canonical ref 扩展名预览无后缀标题的 Markdown 附件', () => {
+    it('根据 Server MIME 预览无后缀标题的 Markdown 附件', async () => {
       const onPreviewRequest = vi.fn()
+      mockFileRead.mockResolvedValue(
+        new Response('笔记正文', {
+          headers: { 'content-length': '12', 'content-type': 'text/markdown; charset=utf-8' },
+        }),
+      )
       render(
         <MarkdownRenderer
           content="[笔记](mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md)"
@@ -305,17 +313,25 @@ describe('MarkdownRenderer', () => {
 
       fireEvent.click(screen.getByText('笔记'))
 
-      expect(onPreviewRequest).toHaveBeenCalledWith({
+      await waitFor(() => expect(onPreviewRequest).toHaveBeenCalledOnce())
+      const call = onPreviewRequest.mock.calls[0][0] as Record<string, unknown>
+      expect(call).toMatchObject({
         kind: 'text',
         attachmentSrc: 'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
         filename: '笔记.md',
         typeFilename: '20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
+        mode: 'markdown',
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('标题后缀不能把 canonical PDF ref 误判为文本预览', async () => {
+    it('标题后缀不能决定 canonical PDF ref 的预览，由响应 MIME 判定', async () => {
       const onPreviewRequest = vi.fn()
+      mockFileRead.mockResolvedValue(
+        new Response('%PDF-1.4', {
+          headers: { 'content-length': '8', 'content-type': 'application/pdf' },
+        }),
+      )
       render(
         <MarkdownRenderer
           content="[笔记.md](mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf)"
@@ -325,13 +341,18 @@ describe('MarkdownRenderer', () => {
 
       fireEvent.click(screen.getByText('笔记.md'))
 
-      expect(onPreviewRequest).not.toHaveBeenCalled()
       await waitFor(() => expect(mockOpenAttachment).toHaveBeenCalledOnce())
+      expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).toHaveBeenCalledWith(expect.stringContaining('/api/file/access/'))
     })
 
-    it('does not infer previewability for a binary Attachment extension', async () => {
+    it('binary MIME keeps the attachment out of the text preview', async () => {
       const onPreviewRequest = vi.fn()
+      mockFileRead.mockResolvedValue(
+        new Response(new Uint8Array([0, 1, 2]), {
+          headers: { 'content-length': '3', 'content-type': 'application/octet-stream' },
+        }),
+      )
       render(
         <MarkdownRenderer
           content="[二进制附件](mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin)"
@@ -341,8 +362,8 @@ describe('MarkdownRenderer', () => {
 
       fireEvent.click(screen.getByText('二进制附件'))
 
-      expect(onPreviewRequest).not.toHaveBeenCalled()
       await waitFor(() => expect(mockOpenAttachment).toHaveBeenCalledOnce())
+      expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).toHaveBeenCalledWith(expect.stringContaining('/api/file/access/'))
     })
   })
@@ -447,17 +468,29 @@ describe('MarkdownRenderer', () => {
       )
     })
 
-    it('存储 .md 则按文本预览，不调用 openLink（忽略链接文字扩展名）', () => {
-      // 链接文字 ".txt"，但存储文件是 .md → 应走 APP 内预览
+    it('存储 .md 且响应 text/markdown 则按 Markdown 预览（忽略链接文字扩展名）', async () => {
+      // 链接文字 ".txt"，但存储文件是 .md → 预览由响应 MIME 决定
+      mockFileRead.mockResolvedValue(
+        new Response('正文', {
+          headers: { 'content-length': '6', 'content-type': 'text/markdown; charset=utf-8' },
+        }),
+      )
+      const onPreviewRequest = vi.fn()
       const content =
         '[笔记.txt](mention://attachment/20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md)'
-      render(<MarkdownRenderer content={content} />)
+      render(<MarkdownRenderer content={content} onPreviewRequest={onPreviewRequest} />)
       const link = screen.getByText('笔记.txt')
       fireEvent.click(link)
+      await waitFor(() => expect(onPreviewRequest).toHaveBeenCalledOnce())
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('存储 .pdf 不可预览，点击只把换取后的 access URL 交给 openAttachment', async () => {
+    it('存储 .pdf 由响应 application/pdf 判定，点击把换取后的 access URL 交给 openAttachment', async () => {
+      mockFileRead.mockResolvedValue(
+        new Response('%PDF-1.4', {
+          headers: { 'content-length': '8', 'content-type': 'application/pdf' },
+        }),
+      )
       const content =
         '[报告.pdf](mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf)'
       render(<MarkdownRenderer content={content} />)

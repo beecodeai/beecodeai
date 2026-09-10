@@ -3,7 +3,6 @@ export interface BinaryResult {
   stream: ReadableStream<Uint8Array>
   body?: BodyInit
   sizeBytes: number
-  mediaType: string
 }
 
 export function isBinaryResult(value: unknown): value is BinaryResult {
