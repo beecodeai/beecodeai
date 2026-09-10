@@ -12,6 +12,8 @@ describe('AgentTestResultDrawer', () => {
           ok: true,
           durationMs: 1200,
           agentComment: 'nonce',
+          taskId: 2,
+          sessionId: 3,
           commentObserved: true,
           turnCompleted: true,
           terminalClosed: true,
