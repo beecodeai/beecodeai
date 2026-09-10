@@ -1,10 +1,17 @@
+import type { MentionInfo } from '@/components/markdown/markdown-content'
+import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { ImagePreviewContent } from './image-preview-content'
+import { MermaidPreviewContent } from './mermaid-preview-content'
 import { TextAttachmentPreviewContent } from './text-attachment-preview-content'
-import type { AttachmentPreviewTarget } from './types'
+import type { AttachmentPreviewRequestHandler, AttachmentPreviewTarget } from './types'
 
 interface AttachmentPreviewContentProps {
   target: AttachmentPreviewTarget
   onClose: () => void
+  nested?: boolean
+  onPreviewRequest?: AttachmentPreviewRequestHandler
+  onMentionClick?: (mention: MentionInfo) => void
+  onPullRequestClick?: (link: PullRequestLink) => void
   imageNavigation?: {
     index: number
     count: number
@@ -16,6 +23,10 @@ interface AttachmentPreviewContentProps {
 export function AttachmentPreviewContent({
   target,
   onClose,
+  nested,
+  onPreviewRequest,
+  onMentionClick,
+  onPullRequestClick,
   imageNavigation,
 }: AttachmentPreviewContentProps) {
   if (target.kind === 'image') {
@@ -28,11 +39,30 @@ export function AttachmentPreviewContent({
         alt={target.alt}
         fileAccessPaths={target.fileAccessPaths}
         onClose={onClose}
+        nested={nested}
         navigation={imageNavigation}
       />
     )
   }
+  if (target.kind === 'mermaid') {
+    return (
+      <MermaidPreviewContent
+        svgContent={target.svgContent}
+        title={target.title}
+        onClose={onClose}
+        nested={nested}
+      />
+    )
+  }
   return (
-    <TextAttachmentPreviewContent key={target.attachmentSrc} target={target} onClose={onClose} />
+    <TextAttachmentPreviewContent
+      key={target.attachmentSrc}
+      target={target}
+      onClose={onClose}
+      nested={nested}
+      onPreviewRequest={onPreviewRequest}
+      onMentionClick={onMentionClick}
+      onPullRequestClick={onPullRequestClick}
+    />
   )
 }

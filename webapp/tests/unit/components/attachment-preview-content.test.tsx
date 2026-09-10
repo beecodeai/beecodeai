@@ -301,6 +301,94 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(document.querySelector('.markdown-body')).toHaveClass('markdown-body-document')
   })
 
+  it('keeps Markdown attachment resources inside the task preview flow', async () => {
+    const onPreviewRequest = vi.fn()
+    const onMentionClick = vi.fn()
+    const onPullRequestClick = vi.fn()
+    const nestedRef = 'mention://attachment/20260815/11111111-1111-4111-8111-111111111111.md'
+    const imageRef = 'mention://attachment/20260815/22222222-2222-4222-8222-222222222222.png'
+    const pullRequest = {
+      href: 'https://github.com/acme/repo/pull/42',
+      canonicalUrl: 'https://github.com/acme/repo/pull/42',
+      platform: 'github',
+      host: 'github.com',
+      repositoryPath: 'acme/repo',
+      number: 42,
+    }
+    mockFetch.mockResolvedValue(
+      new Response(
+        `[子文档](${nestedRef})\n\n![架构图](${imageRef})\n\n[任务](mention://task/7)\n\n[PR](${pullRequest.href})`,
+        { headers: { 'content-type': 'text/markdown; charset=utf-8' } },
+      ),
+    )
+    render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'index.md',
+          typeFilename: 'index.md',
+          attachmentSrc: testAttachmentSrc,
+        }}
+        onClose={vi.fn()}
+        onPreviewRequest={onPreviewRequest}
+        onMentionClick={onMentionClick}
+        pullRequestLinks={[pullRequest]}
+        onPullRequestClick={onPullRequestClick}
+      />,
+    )
+
+    const imageButton = await screen.findByRole('button', { name: '架构图' })
+    fireEvent.click(screen.getByText('子文档'))
+    expect(onPreviewRequest).toHaveBeenLastCalledWith({
+      kind: 'text',
+      attachmentSrc: nestedRef,
+      filename: '子文档.md',
+      typeFilename: '20260815/11111111-1111-4111-8111-111111111111.md',
+    })
+
+    fireEvent.click(imageButton)
+    expect(onPreviewRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'image', attachmentSrc: imageRef, filename: '架构图.png' }),
+    )
+
+    fireEvent.click(screen.getByText('任务'))
+    expect(onMentionClick).toHaveBeenCalledWith({ type: 'task', id: '7' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'GitHub PR acme/repo 42' }))
+    expect(onPullRequestClick).toHaveBeenCalledWith(pullRequest)
+  })
+
+  it('delegates Mermaid full-screen preview to the attachment preview owner', async () => {
+    const onPreviewRequest = vi.fn()
+    mockFetch.mockResolvedValue(
+      new Response('```mermaid\ngraph TD\nA-->B\n```', {
+        headers: { 'content-type': 'text/markdown; charset=utf-8' },
+      }),
+    )
+    render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'diagram.md',
+          typeFilename: 'diagram.md',
+          attachmentSrc: testAttachmentSrc,
+        }}
+        onClose={vi.fn()}
+        onPreviewRequest={onPreviewRequest}
+      />,
+    )
+
+    await screen.findByTestId('mermaid-diagram')
+    fireEvent.click(screen.getByRole('button', { name: '全屏查看 Mermaid 图表' }))
+
+    expect(onPreviewRequest).toHaveBeenCalledWith({
+      kind: 'mermaid',
+      svgContent: '<svg data-testid="mermaid-diagram"></svg>',
+      title: 'Mermaid 图表',
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('downloads a Workfile through its live Server relay', async () => {
     mockFetch.mockResolvedValue(
       new Response('live', {

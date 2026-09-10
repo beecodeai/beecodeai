@@ -2,19 +2,26 @@ import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Check, Copy, Download, ExternalLink, FileWarning, MoreHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { MarkdownContent } from '@/components/markdown/markdown-content'
+import { MarkdownContent, type MentionInfo } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
+import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
+import { getClient } from '@/services/agent-client'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
-import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
+import { openAttachment, openLink, openLinkInBrowser } from '@/utils/open-link'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { downloadPreviewFile } from './download-preview-file'
-import type { AttachmentPreviewTarget } from './types'
+import type { AttachmentPreviewRequestHandler, AttachmentPreviewTarget } from './types'
 import { useTextAttachment } from './use-text-attachment'
 
 interface TextAttachmentPreviewContentProps {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
+  nested?: boolean
+  onPreviewRequest?: AttachmentPreviewRequestHandler
+  onMentionClick?: (mention: MentionInfo) => void
+  pullRequestLinks?: PullRequestLink[]
+  onPullRequestClick?: (link: PullRequestLink) => void
 }
 
 type PreviewMode = 'reading' | 'raw'
@@ -178,14 +185,41 @@ function PreviewActions({
 export function TextAttachmentPreviewContent({
   target,
   onClose,
+  nested,
+  onPreviewRequest,
+  onMentionClick,
+  pullRequestLinks,
+  onPullRequestClick,
 }: TextAttachmentPreviewContentProps) {
   const attachment = useTextAttachment(target.attachmentSrc, onClose)
   const { content, fileSize, status, disposition } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
+  const [resolvedPullRequestLinks, setResolvedPullRequestLinks] = useState<PullRequestLink[]>([])
   // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
   const isMarkdown = disposition === 'markdown'
   const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
   const supportsModeSwitch = isMarkdown || highlightLang !== null
+
+  useEffect(() => {
+    if (pullRequestLinks || !isMarkdown || content === null) {
+      setResolvedPullRequestLinks([])
+      return
+    }
+    let active = true
+    const client = getClient()
+    if (!client?.pullRequest) return
+    void client.pullRequest
+      .resolveLinks({ content })
+      .then(({ items }) => {
+        if (active) setResolvedPullRequestLinks(items)
+      })
+      .catch(() => {
+        if (active) setResolvedPullRequestLinks([])
+      })
+    return () => {
+      active = false
+    }
+  }, [content, isMarkdown, pullRequestLinks])
 
   let body: React.ReactNode = null
   if (status === 'loading') {
@@ -221,8 +255,13 @@ export function TextAttachmentPreviewContent({
             content={content}
             className="p-4"
             variant="document"
+            enableImagePreview
+            onPreviewRequest={onPreviewRequest}
+            onMentionClick={onMentionClick}
+            pullRequestLinks={pullRequestLinks ?? resolvedPullRequestLinks}
+            onPullRequestClick={onPullRequestClick}
             onAttachmentClick={(url) => void openAttachment(url)}
-            onLinkClick={(url) => void openAttachment(url)}
+            onLinkClick={(url) => void openLink(url)}
           />
         </div>
       )
@@ -236,6 +275,7 @@ export function TextAttachmentPreviewContent({
       <AttachmentPreviewToolbar
         title={title}
         onClose={onClose}
+        nested={nested}
         actions={
           <PreviewActions
             target={target}

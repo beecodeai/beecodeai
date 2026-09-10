@@ -10,6 +10,7 @@
 
 import { Check, Copy, Maximize2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { renderMermaid } from '@/lib/mermaid'
 import { SvgPreviewModal } from './svg-preview-modal'
@@ -17,9 +18,10 @@ import { SvgPreviewModal } from './svg-preview-modal'
 interface MermaidBlockProps {
   definition: string
   isStreaming?: boolean
+  onPreviewRequest?: AttachmentPreviewRequestHandler
 }
 
-export function MermaidBlock({ definition, isStreaming }: MermaidBlockProps) {
+export function MermaidBlock({ definition, isStreaming, onPreviewRequest }: MermaidBlockProps) {
   const [svg, setSvg] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -104,7 +106,14 @@ export function MermaidBlock({ definition, isStreaming }: MermaidBlockProps) {
             </button>
             <button
               type="button"
-              onClick={() => setPreviewOpen(true)}
+              onClick={() => {
+                if (onPreviewRequest) {
+                  onPreviewRequest({ kind: 'mermaid', svgContent: svg!, title: 'Mermaid 图表' })
+                  return
+                }
+                setPreviewOpen(true)
+              }}
+              aria-label="全屏查看 Mermaid 图表"
               className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
             >
               <Maximize2 size={12} />
@@ -117,10 +126,12 @@ export function MermaidBlock({ definition, isStreaming }: MermaidBlockProps) {
           dangerouslySetInnerHTML={{ __html: svg! }}
         />
       </div>
-      <SvgPreviewModal
-        svgContent={previewOpen ? svg : null}
-        onClose={() => setPreviewOpen(false)}
-      />
+      {!onPreviewRequest && (
+        <SvgPreviewModal
+          svgContent={previewOpen ? svg : null}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
     </>
   )
 }

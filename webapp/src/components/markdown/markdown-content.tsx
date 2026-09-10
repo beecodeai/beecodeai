@@ -183,7 +183,13 @@ export const MarkdownContent = memo(function MarkdownContent({
 
       if (isBlock) {
         if (enableMermaid && lang.toLowerCase() === 'mermaid') {
-          return <MermaidBlock definition={rawCode} isStreaming={isStreaming} />
+          return (
+            <MermaidBlock
+              definition={rawCode}
+              isStreaming={isStreaming}
+              onPreviewRequest={onPreviewRequest}
+            />
+          )
         }
         return (
           <CodeBlock className={codeClassName} {...rest}>

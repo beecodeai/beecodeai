@@ -15,5 +15,10 @@ export type AttachmentPreviewTarget =
       fileAccessPaths?: Record<string, string>
     }
   | ({ kind: 'text' } & TextAttachmentInfo)
+  | {
+      kind: 'mermaid'
+      svgContent: string
+      title: string
+    }
 
 export type AttachmentPreviewRequestHandler = (target: AttachmentPreviewTarget) => void

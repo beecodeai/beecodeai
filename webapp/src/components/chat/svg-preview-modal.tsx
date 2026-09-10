@@ -19,6 +19,54 @@ interface SvgPreviewModalProps {
   onClose: () => void
 }
 
+export function SvgPreviewContent({
+  svgContent,
+  onClose,
+}: {
+  svgContent: string
+  onClose: () => void
+}) {
+  return (
+    <TransformWrapper
+      initialScale={1}
+      minScale={0.5}
+      maxScale={4}
+      doubleClick={{ mode: 'toggle' }}
+      pinch={{ step: 5 }}
+      wheel={{ step: 0.1 }}
+    >
+      {({ resetTransform }) => (
+        <div
+          className="flex h-full w-full items-center justify-center"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              resetTransform()
+              onClose()
+            }
+          }}
+        >
+          <TransformComponent
+            wrapperStyle={{ width: '100%', height: '100%' }}
+            contentStyle={{
+              width: '100%',
+              height: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <div
+              className="max-h-full max-w-full [&>svg]:max-h-[90vh] [&>svg]:max-w-full"
+              // biome-ignore lint/security/noDangerouslySetInnerHtml: SVG content from mermaid
+              dangerouslySetInnerHTML={{ __html: svgContent }}
+            />
+          </TransformComponent>
+        </div>
+      )}
+    </TransformWrapper>
+  )
+}
+
 export function SvgPreviewModal({ svgContent, onClose }: SvgPreviewModalProps) {
   const hasPushedState = useRef(false)
 
@@ -80,45 +128,7 @@ export function SvgPreviewModal({ svgContent, onClose }: SvgPreviewModalProps) {
             <X size={20} />
           </button>
 
-          {svgContent && (
-            <TransformWrapper
-              initialScale={1}
-              minScale={0.5}
-              maxScale={4}
-              doubleClick={{ mode: 'toggle' }}
-              pinch={{ step: 5 }}
-              wheel={{ step: 0.1 }}
-            >
-              {({ resetTransform }) => (
-                <div
-                  className="w-full h-full flex items-center justify-center"
-                  onClick={(e) => {
-                    if (e.target === e.currentTarget) {
-                      resetTransform()
-                      onClose()
-                    }
-                  }}
-                >
-                  <TransformComponent
-                    wrapperStyle={{ width: '100%', height: '100%' }}
-                    contentStyle={{
-                      width: '100%',
-                      height: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <div
-                      className="max-w-full max-h-full [&>svg]:max-w-full [&>svg]:max-h-[90vh]"
-                      // biome-ignore lint/security/noDangerouslySetInnerHtml: SVG content from mermaid
-                      dangerouslySetInnerHTML={{ __html: svgContent }}
-                    />
-                  </TransformComponent>
-                </div>
-              )}
-            </TransformWrapper>
-          )}
+          {svgContent && <SvgPreviewContent svgContent={svgContent} onClose={onClose} />}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

@@ -530,3 +530,28 @@ it('enriches explicit Markdown PR links in comment and Task Event reads from the
     },
   ])
 })
+
+it('resolves Markdown attachment PR links without contacting a Computer', async () => {
+  await rpc('pullRequest/view', { taskId: 1, url })
+  calls.length = 0
+
+  const resolved = await rpc('pullRequest/resolveLinks', {
+    content:
+      '[the PR](https://github.com/acme/repo/pull/42?tab=checks) and https://github.com/acme/repo/pull/42',
+  })
+
+  expect(resolved.response.status).toBe(200)
+  expect(resolved.body.items).toEqual([
+    {
+      href: 'https://github.com/acme/repo/pull/42?tab=checks',
+      canonicalUrl: 'https://github.com/acme/repo/pull/42',
+      platform: 'github',
+      host: 'github.com',
+      repositoryPath: 'acme/repo',
+      number: 42,
+      state: 'open',
+      lastRefreshedAt: expect.any(Number),
+    },
+  ])
+  expect(calls).toHaveLength(0)
+})

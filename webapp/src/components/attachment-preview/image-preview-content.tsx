@@ -24,6 +24,7 @@ interface ImagePreviewContentProps {
     onPrevious: () => void
     onNext: () => void
   }
+  nested?: boolean
 }
 
 function ImagePreviewActions({
@@ -74,6 +75,7 @@ export function ImagePreviewContent({
   fileAccessPaths,
   onClose,
   navigation,
+  nested,
 }: ImagePreviewContentProps) {
   const effectiveFilename =
     filename ||
@@ -145,6 +147,7 @@ export function ImagePreviewContent({
         title={title}
         titleContent={titleContent}
         onClose={onClose}
+        nested={nested}
         tone="white"
         actions={<ImagePreviewActions attachmentSrc={attachmentSrc} filename={effectiveFilename} />}
       />
