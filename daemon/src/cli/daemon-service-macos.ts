@@ -40,9 +40,13 @@ export class MacOSDaemonService {
     this.plistPath = join(target.home, 'Library', 'LaunchAgents', `${MACOS_SERVICE_LABEL}.plist`)
   }
 
-  async install(): Promise<{ service: string; active: true }> {
+  async install(options: { start?: boolean } = {}): Promise<{ service: string; active: boolean }> {
     await this.dependencies.ensureSignature()
     await this.dependencies.writePlist(this.plist())
+    if (options.start === false) {
+      await this.bootoutIfLoaded()
+      return { service: MACOS_SERVICE_LABEL, active: false }
+    }
     try {
       await this.restartLoadedDefinition()
     } catch (error) {

@@ -2,7 +2,7 @@
  * daemon 子命令组 — 管理 daemon 服务
  *
  * beecodeai daemon run [--port PORT]
- * beecodeai daemon install --config <config>
+ * beecodeai daemon install [--config <config>]
  * beecodeai daemon uninstall
  * beecodeai daemon start
  * beecodeai daemon stop
@@ -20,7 +20,11 @@ import {
   parseDaemonInstallConfig,
   writeComputerConfigAtomic as writeCanonicalComputerConfig,
 } from '../../../install-support/config-contract.mjs'
-import { type ComputerConfigRead, readComputerConfig } from '../../computer/config'
+import {
+  type ComputerConfigRead,
+  readComputerConfig,
+  readOptionalComputerConfig,
+} from '../../computer/config'
 import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnvSuffixFor } from '../../env-config'
 import { resolveSelfInvocation } from '../../services/self-invocation'
 import { assertServiceInstallInvocation, installDaemon } from '../daemon-install'
@@ -184,12 +188,12 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
 
   daemon
     .command('install')
-    .description('安装并重启 daemon')
-    .requiredOption('--config <config>', 'Daemon 安装配置')
-    .action(async (options: { config: string }) => {
-      const config = parseDaemonInstallConfig(options.config)
+    .description('安装 daemon；提供配置时写入配置并启动')
+    .option('--config <config>', 'Daemon 安装配置')
+    .action(async (options: { config?: string }) => {
       const self = resolveSelfInvocation()
-      let service: { install(): Promise<unknown> }
+      let service: { install(options?: { start?: boolean }): Promise<unknown> }
+      let configPath: string
       let writeConfig: (config: {
         computerId: number
         serverUrl: string
@@ -203,8 +207,9 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           (gid) => execFileSync('getent', ['group', String(gid)], { encoding: 'utf8' }),
         )
         service = linuxDaemonService(self.executable, target)
+        configPath = installConfigPath(target.home, runtime.env)
         writeConfig = (config) =>
-          writeCanonicalComputerConfig(installConfigPath(target.home, runtime.env), config, {
+          writeCanonicalComputerConfig(configPath, config, {
             uid: target.uid,
             gid: target.gid,
             dataRoot: join(target.home, `.beecodeai${getEnvSuffixFor(DEPLOY_ENV)}`),
@@ -216,22 +221,31 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         }
         const home = homedir()
         service = macOSInstallService(home, self.executable, runtime.uid)
-        writeConfig = (config) =>
-          writeCanonicalComputerConfig(installConfigPath(home, runtime.env), config)
+        configPath = installConfigPath(home, runtime.env)
+        writeConfig = (config) => writeCanonicalComputerConfig(configPath, config)
       } else {
         const home = homedir()
         service = windowsDaemonService()
-        writeConfig = (config) =>
-          writeCanonicalComputerConfig(installConfigPath(home, runtime.env), config)
+        configPath = installConfigPath(home, runtime.env)
+        writeConfig = (config) => writeCanonicalComputerConfig(configPath, config)
       }
       let result: unknown
-      await installDaemon(config, {
-        fetch: fetchImpl,
-        writeConfig,
-        installService: async () => {
-          result = await service.install()
-        },
-      })
+      if (options.config !== undefined) {
+        const config = parseDaemonInstallConfig(options.config)
+        await installDaemon(config, {
+          fetch: fetchImpl,
+          writeConfig,
+          installService: async () => {
+            result = await service.install()
+          },
+        })
+      } else {
+        const existing = await readOptionalComputerConfig(configPath)
+        if (existing.exists && !existing.valid) {
+          throw new Error(`现有 Daemon 配置无效：${existing.issues.join('; ')}`)
+        }
+        result = await service.install({ start: existing.exists })
+      }
       output(result ?? { ok: true }, (value) => write(JSON.stringify(value)))
     })
 

@@ -55,6 +55,35 @@ describe('macOS daemon service', () => {
     expect(runLaunchctl).not.toHaveBeenCalled()
   })
 
+  it('writes the LaunchAgent but leaves it unloaded while waiting for configuration', async () => {
+    const calls: string[] = []
+    const service = new MacOSDaemonService(
+      {
+        home: '/Users/alice',
+        executablePath: '/Users/alice/.local/bin/beecodeai',
+        uid: 501,
+      },
+      {
+        ensureSignature: async () => calls.push('sign'),
+        writePlist: async () => calls.push('write'),
+        runLaunchctl: async (args) => calls.push(args.join(' ')),
+        removePlist: async () => undefined,
+        readActive: async () => false,
+        tailLogs: async () => undefined,
+      },
+    )
+
+    await expect(service.install({ start: false })).resolves.toEqual({
+      service: 'com.beecodeai.daemon.v6',
+      active: false,
+    })
+    expect(calls).toEqual([
+      'sign',
+      'write',
+      'bootout gui/501 /Users/alice/Library/LaunchAgents/com.beecodeai.daemon.v6.plist',
+    ])
+  })
+
   it('restarts with bounded bootout then bootstrap', async () => {
     const calls: string[] = []
     const service = new MacOSDaemonService(

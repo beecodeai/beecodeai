@@ -62,6 +62,34 @@ describe('Linux daemon service', () => {
     ])
   })
 
+  it('installs the unit disabled and stopped while waiting for configuration', async () => {
+    const calls: string[] = []
+    const service = new LinuxDaemonService(
+      {
+        user: 'alice',
+        group: 'developers',
+        uid: 1001,
+        gid: 1002,
+        home: '/home/alice',
+      },
+      {
+        executablePath: '/usr/local/bin/beecodeai',
+        writeUnit: async () => calls.push('write'),
+        runSystemctl: async (args) => calls.push(args.join(' ')),
+        runSudo: async () => undefined,
+        removeUnit: async () => undefined,
+        readActive: async () => false,
+        runJournalctl: async () => undefined,
+      },
+    )
+
+    await expect(service.install({ start: false })).resolves.toEqual({
+      service: 'beecodeai-daemon-v6',
+      active: false,
+    })
+    expect(calls).toEqual(['write', 'daemon-reload', 'disable --now beecodeai-daemon-v6'])
+  })
+
   it('adds install guidance when lifecycle commands cannot reach the service', async () => {
     const service = new LinuxDaemonService(undefined, {
       executablePath: '/usr/local/bin/beecodeai',

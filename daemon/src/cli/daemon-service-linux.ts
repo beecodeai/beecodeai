@@ -151,7 +151,7 @@ export class LinuxDaemonService {
     private readonly dependencies: LinuxDaemonServiceDependencies,
   ) {}
 
-  async install(): Promise<{ service: string; active: true }> {
+  async install(options: { start?: boolean } = {}): Promise<{ service: string; active: boolean }> {
     if (!this.target) throw new Error('Linux daemon install target is required')
     await this.dependencies.writeUnit(
       generateServiceFile({
@@ -163,6 +163,10 @@ export class LinuxDaemonService {
       }),
     )
     await this.dependencies.runSystemctl(['daemon-reload'])
+    if (options.start === false) {
+      await this.dependencies.runSystemctl(['disable', '--now', LINUX_SERVICE_NAME])
+      return { service: LINUX_SERVICE_NAME, active: false }
+    }
     await this.dependencies.runSystemctl(['enable', LINUX_SERVICE_NAME])
     await this.dependencies.runSystemctl(['restart', LINUX_SERVICE_NAME])
     if (!(await this.dependencies.readActive()))

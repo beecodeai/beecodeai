@@ -81,7 +81,9 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 ./install.sh --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux/macOS 安装包安装并重启各自的用户服务；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成后在主界面粘贴配置码，也可用 `BeeCodeAI-Setup.exe /S --config <配置码>` 自动完成安装和配置。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
+配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux/macOS 安装包安装各自的用户服务；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成后在主界面粘贴配置码，也可用 `BeeCodeAI-Setup.exe /S --config <配置码>` 自动完成安装和配置。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
+
+已有有效配置时，Linux/macOS 无参数重跑 `./install.sh`，Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。全新无配置安装会先安装程序和服务定义，但 Daemon 保持未启动；之后再通过 Desktop 或 `beecodeai daemon install --config <配置码>` 完成配置。现有配置内容无效时无参数安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
 
 Windows Desktop 控制面、native host 和 NSIS 安装器是此 Daemon 的独立子工程，源码位于 [`desktop/`](./desktop/)。它不构成仓库的第四个产品，也不与 Daemon 主工程的 Bun 工具链合并。
 
