@@ -22,6 +22,25 @@ test('Credential create, update, persistence, and delete use the real Server', a
   await page.getByPlaceholder('GitHub Issues').fill(createdName)
   await page.getByPlaceholder('简短描述').fill(createdDescription)
 
+  const credentialFileInput = page.locator('input[type="file"]')
+  await credentialFileInput.setInputFiles({
+    name: 'service-account.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"project":"beecodeai"}'),
+  })
+  await expect(page.locator('input[value="service-account.json"]')).toBeVisible()
+  await page.getByTitle('删除').click()
+  await expect(page.locator('input[value="service-account.json"]')).toHaveCount(0)
+  await expect(page.getByText(/保存后删除/)).toHaveCount(0)
+
+  // 再次选择同一个文件必须仍触发 change，并进入本地草稿。
+  await credentialFileInput.setInputFiles({
+    name: 'service-account.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"project":"beecodeai"}'),
+  })
+  await expect(page.locator('input[value="service-account.json"]')).toBeVisible()
+
   const createResponse = await expectMutation(page, 'credential/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
@@ -30,7 +49,13 @@ test('Credential create, update, persistence, and delete use the real Server', a
     description: createdDescription,
     instructions: '',
     envText: '',
-    files: [],
+    files: [
+      {
+        name: 'service-account.json',
+        content: '{"project":"beecodeai"}',
+        contentEncoding: 'utf8',
+      },
+    ],
   })
   const createBody = await createResponse.json()
   expect(createBody).toMatchObject({
@@ -55,10 +80,19 @@ test('Credential create, update, persistence, and delete use the real Server', a
     id,
     name: createdName,
     description: createdDescription,
+    files: [
+      {
+        name: 'service-account.json',
+        content: '{"project":"beecodeai"}',
+        contentEncoding: 'utf8',
+      },
+    ],
   })
 
   await page.getByPlaceholder('GitHub Issues').fill(updatedName)
   await page.getByPlaceholder('简短描述').fill(updatedDescription)
+  await page.getByTitle('删除').click()
+  await expect(page.getByText('service-account.json（保存后删除）')).toBeVisible()
   const updateResponse = await expectMutation(page, 'credential/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })

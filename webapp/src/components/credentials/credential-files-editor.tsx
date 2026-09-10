@@ -2,9 +2,9 @@
  * Credential 文件编辑器 — 凭证文件集合的编辑 UI
  *
  * 交互：
- * - 新建文本文件 / 上传文件（上传自动判断 utf8/base64，可手动切换）
+ * - 新建文本文件 / 选择文件（读取后自动判断 utf8/base64，可手动切换）
  * - 内容默认折叠，眼睛按钮显示/隐藏
- * - 删除先标记为"将删除"，可撤销；最终保存时排除
+ * - 未保存文件直接移除；已保存文件标记为"保存后删除"，可撤销
  * - 上传同名文件替换现有项
  *
  * 安全边界：只编辑本地 state，不直接请求内容；内容随页面统一保存提交。
@@ -53,7 +53,7 @@ export function createNewFileEditor(): CredentialFileEditorItem {
   }
 }
 
-/** 从上传文件生成编辑项：UTF-8 可严格解码→文本模式，否则→Base64 模式 */
+/** 从所选文件生成编辑项：UTF-8 可严格解码→文本模式，否则→Base64 模式 */
 export async function fileToEditor(file: File): Promise<CredentialFileEditorItem> {
   // 资源边界防御：任何调用方在读取前都必须通过大小检查
   if (file.size > MAX_CREDENTIAL_FILE_BYTES) {
@@ -107,14 +107,15 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
   }
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const list = e.target.files
-    if (!list || list.length === 0) return
+    // FileList 是跟随 input 变化的活对象，必须在清空 input 前复制。
+    const selectedFiles = Array.from(e.target.files ?? [])
     e.target.value = ''
+    if (selectedFiles.length === 0) return
 
     // 读取前完成候选集合：过滤超限、按文件名去重（同名取最后一个）。
     // 绝不在 arrayBuffer 之前累积大量文件内容，超限/超数整体拒绝。
     const candidates: File[] = []
-    for (const file of Array.from(list)) {
+    for (const file of selectedFiles) {
       if (file.size > MAX_CREDENTIAL_FILE_BYTES) {
         toast.error(`文件 ${file.name} 超过 100 KiB 上限`)
         continue
@@ -135,8 +136,13 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
 
     // 通过后才逐个读取内容
     const items: CredentialFileEditorItem[] = []
-    for (const file of candidates) {
-      items.push(await fileToEditor(file))
+    try {
+      for (const file of candidates) {
+        items.push(await fileToEditor(file))
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '文件读取失败')
+      return
     }
 
     // 同名替换现有项（含已标记删除的项）
@@ -145,6 +151,14 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
 
   const visible = files.filter((f) => !f.deleted)
   const deleted = files.filter((f) => f.deleted)
+
+  const removeFile = (file: CredentialFileEditorItem) => {
+    if (file.isNew) {
+      onChange(files.filter((f) => f.key !== file.key))
+      return
+    }
+    updateFile(file.key, { deleted: true })
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -165,7 +179,7 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
           onClick={() => fileInputRef.current?.click()}
         >
           <Upload size={14} className="mr-1.5" />
-          上传文件
+          选择文件
         </Button>
         <input type="file" multiple hidden ref={fileInputRef} onChange={handleUpload} />
       </div>
@@ -203,7 +217,7 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => updateFile(f.key, { deleted: true })}
+              onClick={() => removeFile(f)}
               title="删除"
             >
               <Trash2 size={14} />
@@ -229,7 +243,9 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
           key={f.key}
           className="rounded-lg border border-dashed border-border p-2 flex items-center gap-2 text-muted-foreground"
         >
-          <span className="flex-1 truncate text-sm line-through">{f.name || '未命名文件'}</span>
+          <span className="flex-1 truncate text-sm line-through">
+            {f.name || '未命名文件'}（保存后删除）
+          </span>
           <Button
             type="button"
             variant="ghost"

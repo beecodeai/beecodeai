@@ -246,7 +246,7 @@ export function CredentialCreate() {
             <CredentialFilesEditor files={files} onChange={setFiles} />
             <p className="text-xs text-muted-foreground mt-2">
               单文件最大 100 KiB，最多 32 个文件。文本可直接编辑；Base64 表示二进制文件的原始字节。
-              内容默认隐藏，点眼睛查看。
+              文件会随凭证一起保存；内容默认隐藏，点眼睛查看。
             </p>
           </FormField>
         </div>
