@@ -337,10 +337,10 @@ describe('ImagePreviewContent Workfile state', () => {
     expect(screen.getByText('工作区文件当前不可用')).toBeInTheDocument()
   })
 
-  it('shows title navigation in the toolbar and supports buttons and arrow keys', () => {
+  it('shows title navigation in a white toolbar and switches only through its buttons', () => {
     const onPrevious = vi.fn()
     const onNext = vi.fn()
-    render(
+    const { container } = render(
       <ImagePreviewContent
         url="https://example.com/second.png"
         filename="第二张.png"
@@ -349,37 +349,17 @@ describe('ImagePreviewContent Workfile state', () => {
       />,
     )
 
+    expect(container.firstElementChild).toHaveClass('bg-white')
     expect(screen.getByText('第二张.png')).toBeInTheDocument()
-    expect(screen.getByText('2/3')).toHaveClass('text-white/50')
+    expect(screen.getByText('第二张.png').closest('.border-b')).toHaveClass('bg-white')
+    expect(screen.getByText('2/3')).toHaveClass('text-slate-400')
     fireEvent.click(screen.getByRole('button', { name: '上一张图片' }))
     fireEvent.click(screen.getByRole('button', { name: '下一张图片' }))
     fireEvent.keyDown(window, { key: 'ArrowLeft' })
     fireEvent.keyDown(window, { key: 'ArrowRight' })
 
-    expect(onPrevious).toHaveBeenCalledTimes(2)
-    expect(onNext).toHaveBeenCalledTimes(2)
-  })
-
-  it('does not consume arrow keys while the user is editing text', () => {
-    const onPrevious = vi.fn()
-    const onNext = vi.fn()
-    render(
-      <>
-        <input aria-label="评论输入" />
-        <ImagePreviewContent
-          url="https://example.com/second.png"
-          filename="第二张.png"
-          onClose={vi.fn()}
-          navigation={{ index: 1, count: 3, onPrevious, onNext }}
-        />
-      </>,
-    )
-
-    fireEvent.keyDown(screen.getByRole('textbox', { name: '评论输入' }), { key: 'ArrowLeft' })
-    fireEvent.keyDown(screen.getByRole('textbox', { name: '评论输入' }), { key: 'ArrowRight' })
-
-    expect(onPrevious).not.toHaveBeenCalled()
-    expect(onNext).not.toHaveBeenCalled()
+    expect(onPrevious).toHaveBeenCalledOnce()
+    expect(onNext).toHaveBeenCalledOnce()
   })
 
   it('keeps unavailable boundary controls in place but disabled', () => {
@@ -396,7 +376,7 @@ describe('ImagePreviewContent Workfile state', () => {
     expect(screen.getByRole('button', { name: '下一张图片' })).toBeEnabled()
   })
 
-  it('switches images on a horizontal touch swipe at the original scale', () => {
+  it('does not switch images on a horizontal touch swipe', () => {
     const onNext = vi.fn()
     render(
       <ImagePreviewContent
@@ -413,6 +393,6 @@ describe('ImagePreviewContent Workfile state', () => {
     fireEvent.touchMove(wrapper!, { touches: [{ clientX: 180, clientY: 304 }] })
     fireEvent.touchEnd(wrapper!, { changedTouches: [{ clientX: 180, clientY: 304 }] })
 
-    expect(onNext).toHaveBeenCalledOnce()
+    expect(onNext).not.toHaveBeenCalled()
   })
 })

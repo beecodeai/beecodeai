@@ -1,6 +1,6 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { ChevronLeft, ChevronRight, Download, MoreHorizontal } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
 import {
   fileResourceKind,
@@ -40,10 +40,10 @@ function ImagePreviewActions({
       <PopoverPrimitive.Trigger asChild>
         <button
           type="button"
-          className="flex size-9 items-center justify-center rounded-full bg-white/10 transition-all hover:bg-white/20 active:scale-95"
+          className="flex size-9 items-center justify-center rounded-full bg-slate-100 transition-all hover:bg-slate-200 active:scale-95"
           aria-label="更多操作"
         >
-          <MoreHorizontal size={18} className="text-white" />
+          <MoreHorizontal size={18} className="text-slate-700" />
         </button>
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Content
@@ -84,8 +84,6 @@ export function ImagePreviewContent({
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(() =>
     isFileResourceUrl(url) ? null : url,
   )
-  const scaleRef = useRef(1)
-  const swipeStartRef = useRef<{ x: number; y: number } | null>(null)
   const canPrevious = Boolean(navigation && navigation.index > 0)
   const canNext = Boolean(navigation && navigation.index < navigation.count - 1)
 
@@ -110,30 +108,13 @@ export function ImagePreviewContent({
     }
   }, [effectiveFilename, fileAccessPaths, url])
 
-  useEffect(() => {
-    if (!navigation) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const target = event.target
-      if (
-        target instanceof HTMLElement &&
-        (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
-      ) {
-        return
-      }
-      if (event.key === 'ArrowLeft' && canPrevious) navigation.onPrevious()
-      if (event.key === 'ArrowRight' && canNext) navigation.onNext()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [canNext, canPrevious, navigation])
-
   const titleContent = navigation ? (
     <div className="flex min-w-0 items-center justify-center gap-1">
       <button
         type="button"
         onClick={navigation.onPrevious}
         disabled={!canPrevious}
-        className="flex size-9 shrink-0 items-center justify-center rounded-full transition-all hover:bg-white/10 active:scale-95 disabled:pointer-events-none disabled:opacity-25"
+        className="flex size-9 shrink-0 items-center justify-center rounded-full transition-all hover:bg-slate-100 active:scale-95 disabled:pointer-events-none disabled:opacity-25"
         aria-label="上一张图片"
       >
         <ChevronLeft size={20} />
@@ -142,7 +123,7 @@ export function ImagePreviewContent({
         <span className="min-w-0 truncate text-sm font-medium" title={title}>
           {title}
         </span>
-        <span className="shrink-0 text-xs font-normal text-white/50">
+        <span className="shrink-0 text-xs font-normal text-slate-400">
           {navigation.index + 1}/{navigation.count}
         </span>
       </div>
@@ -150,7 +131,7 @@ export function ImagePreviewContent({
         type="button"
         onClick={navigation.onNext}
         disabled={!canNext}
-        className="flex size-9 shrink-0 items-center justify-center rounded-full transition-all hover:bg-white/10 active:scale-95 disabled:pointer-events-none disabled:opacity-25"
+        className="flex size-9 shrink-0 items-center justify-center rounded-full transition-all hover:bg-slate-100 active:scale-95 disabled:pointer-events-none disabled:opacity-25"
         aria-label="下一张图片"
       >
         <ChevronRight size={20} />
@@ -159,19 +140,19 @@ export function ImagePreviewContent({
   ) : undefined
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col bg-black/95">
+    <div className="flex h-full min-h-0 w-full flex-col bg-white">
       <AttachmentPreviewToolbar
         title={title}
         titleContent={titleContent}
         onClose={onClose}
-        tone="dark"
+        tone="white"
         actions={<ImagePreviewActions attachmentSrc={attachmentSrc} filename={effectiveFilename} />}
       />
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {unavailable ? (
-          <p className="text-sm text-white/70">工作区文件当前不可用</p>
+          <p className="text-sm text-slate-500">工作区文件当前不可用</p>
         ) : !resolvedUrl ? (
-          <p className="text-sm text-white/70">文件加载中…</p>
+          <p className="text-sm text-slate-500">文件加载中…</p>
         ) : (
           <TransformWrapper
             key={resolvedUrl}
@@ -181,36 +162,6 @@ export function ImagePreviewContent({
             doubleClick={{ mode: 'toggle' }}
             pinch={{ step: 5 }}
             wheel={{ step: 0.1 }}
-            onTransform={(_ref, state) => {
-              scaleRef.current = state.scale
-            }}
-            onPanningStart={(_ref, event) => {
-              if (
-                navigation &&
-                'touches' in event &&
-                event.touches.length === 1 &&
-                Math.abs(scaleRef.current - 1) < 0.01
-              ) {
-                swipeStartRef.current = {
-                  x: event.touches[0].clientX,
-                  y: event.touches[0].clientY,
-                }
-              } else {
-                swipeStartRef.current = null
-              }
-            }}
-            onPanningStop={(_ref, event) => {
-              const start = swipeStartRef.current
-              swipeStartRef.current = null
-              if (!start || !navigation || !('changedTouches' in event)) return
-              const touch = event.changedTouches[0]
-              if (!touch) return
-              const deltaX = touch.clientX - start.x
-              const deltaY = touch.clientY - start.y
-              if (Math.abs(deltaX) < 50 || Math.abs(deltaX) <= Math.abs(deltaY) * 1.25) return
-              if (deltaX > 0 && canPrevious) navigation.onPrevious()
-              if (deltaX < 0 && canNext) navigation.onNext()
-            }}
           >
             {({ resetTransform }) => (
               <div
