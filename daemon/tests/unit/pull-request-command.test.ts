@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const runLoginShellProcess = vi.hoisted(() => vi.fn())
 const getLoginEnvironment = vi.hoisted(() => vi.fn(async () => ({ PATH: '/login/bin' })))
+const resolveRealBin = vi.hoisted(() => vi.fn((tool: string) => `/real/bin/${tool}`))
 
 vi.mock('../../src/services/login-shell.js', () => {
   class LoginShellCommandError extends Error {
@@ -30,10 +31,18 @@ vi.mock('../../src/services/login-shell.js', () => {
   }
 })
 
+vi.mock('../../src/services/real-bin.js', () => ({ resolveRealBin }))
+
 import { LoginShellCommandError } from '../../src/services/login-shell.js'
 import { runPullRequestCommand } from '../../src/services/pull-request-adapters.js'
 
 describe('runPullRequestCommand', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getLoginEnvironment.mockResolvedValue({ PATH: '/login/bin' })
+    resolveRealBin.mockImplementation((tool: string) => `/real/bin/${tool}`)
+  })
+
   it('reuses the cached login environment and overlays command credentials', async () => {
     runLoginShellProcess.mockResolvedValue({ stdout: Buffer.from('{}'), stderr: Buffer.alloc(0) })
 
@@ -43,12 +52,26 @@ describe('runPullRequestCommand', () => {
     })
 
     expect(getLoginEnvironment).toHaveBeenCalledWith('/repo')
+    expect(resolveRealBin).toHaveBeenCalledWith('gh', { pathEnv: '/login/bin' })
     expect(runLoginShellProcess).toHaveBeenCalledWith(
       expect.objectContaining({
+        executable: '/real/bin/gh',
         resolvedEnv: { PATH: '/login/bin', GH_TOKEN: 'token' },
       }),
     )
     expect(runLoginShellProcess.mock.calls[0][0]).not.toHaveProperty('env')
+  })
+
+  it('reports a platform tool missing from the login PATH without spawning a guard wrapper', async () => {
+    resolveRealBin.mockReturnValue(null)
+
+    await expect(
+      runPullRequestCommand('mcporter', ['call', 'gitee.merge_pull']),
+    ).resolves.toMatchObject({
+      succeeded: false,
+      failure_reason: 'not_installed',
+    })
+    expect(runLoginShellProcess).not.toHaveBeenCalled()
   })
 
   it('reports login-shell exit 127 as a missing platform tool', async () => {

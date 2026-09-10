@@ -22,6 +22,9 @@ let mergeDelayMs = 0
 let merged = false
 let statusMerged = false
 let mergeSnapshotOpen = false
+let mergeCliSucceeded = true
+let mergeCliFailureReason: string | null = null
+let mergeDiagnostic: string | null = null
 let summaryUnavailable = false
 let daemonFailure:
   | { path: string; status: number; code: string; message: string; data?: unknown }
@@ -55,6 +58,9 @@ beforeEach(async () => {
   merged = false
   statusMerged = false
   mergeSnapshotOpen = false
+  mergeCliSucceeded = true
+  mergeCliFailureReason = null
+  mergeDiagnostic = null
   mergeDelayMs = 0
   baseLabel = 'feature/base'
   summaryUnavailable = false
@@ -83,10 +89,10 @@ beforeEach(async () => {
       if (mergeDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, mergeDelayMs))
       merged = true
       result = {
-        outcome: 'merged',
-        cliSucceeded: true,
-        cliFailureReason: null,
-        diagnostic: null,
+        outcome: mergeCliSucceeded ? 'merged' : 'not_merged',
+        cliSucceeded: mergeCliSucceeded,
+        cliFailureReason: mergeCliFailureReason,
+        diagnostic: mergeDiagnostic,
         snapshot: mergeSnapshotOpen ? { ...snapshot(), state: 'open' } : snapshot(),
       }
     } else {
@@ -453,6 +459,30 @@ it('reports OutcomeUnknown when the merge result does not confirm the merged sta
   const result = await rpc('pullRequest/merge', { taskId: 1, url })
   expect(result.response.status).toBe(504)
   expect(result.body.code).toBe('OutcomeUnknown')
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/daemon/pullRequest/status',
+    '/api/daemon/pullRequest/merge',
+  ])
+})
+
+it('reports PullRequestMergeFailed when the CLI definitely failed and the fresh state is open', async () => {
+  mergeSnapshotOpen = true
+  mergeCliSucceeded = false
+  mergeCliFailureReason = 'rejected'
+  mergeDiagnostic = '此 Pull Request 未通过设置的测试'
+
+  const result = await rpc('pullRequest/merge', { taskId: 1, url })
+
+  expect(result.response.status).toBe(500)
+  expect(result.body).toMatchObject({
+    code: 'PullRequestMergeFailed',
+    data: {
+      cliSucceeded: false,
+      cliFailureReason: 'rejected',
+      diagnostic: '此 Pull Request 未通过设置的测试',
+      executionComputer: { computerId: 1, name: 'C' },
+    },
+  })
   expect(calls.map((c) => c.path)).toEqual([
     '/api/daemon/pullRequest/status',
     '/api/daemon/pullRequest/merge',

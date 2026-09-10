@@ -509,6 +509,15 @@ const merge: RpcHandler = async (ctx, raw) => {
     mergeResult,
   )
   const stored = await upsert(ctx, ref, executed.snapshot)
+  if (executed.snapshot.state !== 'merged' && !executed.cliSucceeded)
+    throw withExecutionComputer(
+      new RpcError('PullRequestMergeFailed', 'Pull request merge command failed', {
+        cliSucceeded: false,
+        cliFailureReason: executed.cliFailureReason,
+        diagnostic: executed.diagnostic,
+      }),
+      current.executionComputer,
+    )
   if (executed.snapshot.state !== 'merged')
     throw withExecutionComputer(
       new RpcError('OutcomeUnknown', 'Merge was not confirmed by a fresh platform view', {

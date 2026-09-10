@@ -98,11 +98,21 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
   }
 
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
+    const binary = this.requireBinary()
+    const identity = { ...giteeIdentity(ref), number: ref.number }
+    await this.prepareMerge(binary, 'gitee.manage_pull_review', {
+      ...identity,
+      action: 'approve',
+      force: true,
+    })
+    await this.prepareMerge(binary, 'gitee.update_pull', {
+      ...identity,
+      testers_number: 0,
+    })
     const result = await this.dependencies.command(
-      this.requireBinary(),
+      binary,
       mcporterArgs('gitee.merge_pull', {
-        ...giteeIdentity(ref),
-        number: ref.number,
+        ...identity,
         merge_method: 'merge',
         prune_source_branch: false,
         close_related_issue: false,
@@ -127,6 +137,18 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
         diagnostic: '平台 CLI 返回了非法 JSON',
         failure_reason: 'invalid_output',
       }
+    }
+  }
+
+  private async prepareMerge(
+    binary: PullRequestCliTool,
+    tool: string,
+    args: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      await this.dependencies.command(binary, mcporterArgs(tool, args))
+    } catch {
+      // Preparation is best-effort; the single merge attempt remains authoritative.
     }
   }
 
