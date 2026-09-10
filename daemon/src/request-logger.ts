@@ -39,7 +39,7 @@ export function logHttpOut(
   errorBody?: string,
   err?: Error,
 ): void {
-  const level = err ? 'ERROR' : status >= 500 ? 'ERROR' : status >= 400 ? 'WARN' : 'INFO'
+  const level = status >= 500 ? 'ERROR' : status >= 400 ? 'WARN' : 'INFO'
   const stream: 'log' | 'warn' | 'error' =
     level === 'ERROR' ? 'error' : level === 'WARN' ? 'warn' : 'log'
   const preview = status >= 400 && errorBody ? truncateUtf8(errorBody) : undefined
@@ -49,7 +49,7 @@ export function logHttpOut(
     (preview ? ` body=${preview.preview} bodyTruncated=${preview.truncated}` : '')
 
   console[stream](line)
-  if (err?.stack) console.error(err.stack)
+  if (status >= 500 && err?.stack) console.error(err.stack)
 }
 
 export function logHttpStreamOut(

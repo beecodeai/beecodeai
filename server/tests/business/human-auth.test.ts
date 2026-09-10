@@ -172,6 +172,7 @@ describe.sequential('Human account domain', () => {
       router.dispatch(makeHandlerCtx(deps, 'anonymous'), 'auth/me', {}),
     ).rejects.toMatchObject({
       code: 'AuthenticationRequired',
+      httpStatus: 401,
     })
     const principal = await service.authenticateHumanToken(created.token)
     await expect(
@@ -192,7 +193,7 @@ describe.sequential('Human account domain', () => {
         email: 'missing@example.test',
         password: PASSWORD,
       }),
-    ).rejects.toMatchObject({ code: 'AccountNotFound' })
+    ).rejects.toMatchObject({ code: 'AccountNotFound', httpStatus: 401 })
 
     await service.disableUser(
       { audience: 'human', userId: 999, authSessionId: 999 },
@@ -213,7 +214,7 @@ describe.sequential('Human account domain', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ email: created.user.email, password: PASSWORD }),
     })
-    expect(disabledLogin.status).toBe(400)
+    expect(disabledLogin.status).toBe(401)
     expect(await disabledLogin.json()).toMatchObject({ code: 'AccountDisabled' })
   })
 

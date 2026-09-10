@@ -68,7 +68,7 @@ describe('Daemon heavy HTTP API', () => {
     const app = createApp({ start: vi.fn(), list, stop: vi.fn() })
     const response = await app.request('/api/daemon/heavy/list')
 
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(405)
     expect(await response.json()).toMatchObject({ code: 'MethodNotAllowed' })
     expect(list).not.toHaveBeenCalled()
   })

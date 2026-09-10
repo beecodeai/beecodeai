@@ -4,6 +4,7 @@ import { cors } from 'hono/cors'
 import { readAttachmentBinary } from './attachment-binary.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
 import type { ServerDependencies } from './dependencies.js'
+import { errorCodeToHttpStatus } from './errors.js'
 import {
   JsonRequestParseError,
   jsonResult,
@@ -127,7 +128,7 @@ export function buildApp({
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
-      const status = 400
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
       const result = jsonResult(body, status, requestId, fileResponseSecurityHeaders)
       logHttpOut(
         requestId,
@@ -173,7 +174,7 @@ export function buildApp({
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
-      const status = 400
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
       const result = jsonResult(body, status, requestId, fileResponseSecurityHeaders)
       logHttpOut(
         requestId,
@@ -193,7 +194,7 @@ export function buildApp({
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const result = jsonResult(
       { code: 'MethodNotAllowed', message: 'Method not allowed' },
-      400,
+      405,
       requestId,
     )
     logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
@@ -201,7 +202,7 @@ export function buildApp({
       requestId,
       ctx.req.method,
       ctx.req.path,
-      400,
+      405,
       Date.now() - start,
       result.bytes,
       result.text,
@@ -226,7 +227,7 @@ export function buildApp({
         : {}
     } catch (error) {
       const rpcError = publicRpcError(error, requestId, ctx.req.path)
-      const status = 400
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
       const response = jsonResult(
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
@@ -313,7 +314,7 @@ export function buildApp({
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }
           : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
-      const status = 400
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
       const response = jsonResult(body, status, requestId)
       logHttpOut(
         requestId,
@@ -333,9 +334,9 @@ export function buildApp({
   })
   app.all('/api/*', (ctx) => {
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
-    const response = jsonResult(methodNotFound(ctx.req.path), 400, requestId)
+    const response = jsonResult(methodNotFound(ctx.req.path), 404, requestId)
     logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
-    logHttpOut(requestId, ctx.req.method, ctx.req.path, 400, 0, response.bytes, response.text)
+    logHttpOut(requestId, ctx.req.method, ctx.req.path, 404, 0, response.bytes, response.text)
     return response.response
   })
   if (webRoot) {
@@ -370,10 +371,9 @@ export function buildApp({
   }
   app.notFound((ctx) => {
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
-    const status = !ctx.req.path.startsWith('/api/') && /\.[^/]+$/.test(ctx.req.path) ? 404 : 400
-    const response = jsonResult(methodNotFound(ctx.req.path), status, requestId)
+    const response = jsonResult(methodNotFound(ctx.req.path), 404, requestId)
     logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
-    logHttpOut(requestId, ctx.req.method, ctx.req.path, status, 0, response.bytes, response.text)
+    logHttpOut(requestId, ctx.req.method, ctx.req.path, 404, 0, response.bytes, response.text)
     return response.response
   })
   return app

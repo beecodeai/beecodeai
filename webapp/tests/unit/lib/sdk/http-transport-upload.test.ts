@@ -89,7 +89,7 @@ describe('HttpClient upload progress transport', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(
       async () =>
         new Response(JSON.stringify({ code: 'AccountDisabled', message: 'disabled' }), {
-          status: 401,
+          status: 418,
         }),
     )
     const client = new HttpClient({
@@ -99,9 +99,9 @@ describe('HttpClient upload progress transport', () => {
       onHumanSessionInvalid,
     })
 
-    await expect(client.post('computer/list')).rejects.toMatchObject({ status: 401 })
+    await expect(client.post('computer/list')).rejects.toMatchObject({ status: 418 })
     expect(onHumanSessionInvalid).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'AccountDisabled', status: 401 }),
+      expect.objectContaining({ code: 'AccountDisabled', status: 418 }),
       'current-session',
     )
 
@@ -109,31 +109,21 @@ describe('HttpClient upload progress transport', () => {
     await expect(
       client.post('auth/logout', {}, undefined, { token: 'captured-session' }),
     ).rejects.toMatchObject({
-      status: 401,
+      status: 418,
     })
     expect(onHumanSessionInvalid).not.toHaveBeenCalled()
   })
 
-  it.each([200, 400, 409])(
-    'uses the business code for the same JSON error envelope at HTTP %s',
-    async (status) => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        new Response(JSON.stringify({ code: 'AgentExists', message: 'already exists' }), {
-          status,
-        }),
-      )
-      const client = new HttpClient({
-        baseUrl: 'https://server.test',
-        logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} },
-      })
+  it('treats a 2xx JSON body as success without scanning for an error envelope', async () => {
+    const body = { code: 'DisplayCode', message: 'ready' }
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(body))
+    const client = new HttpClient({
+      baseUrl: 'https://server.test',
+      logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} },
+    })
 
-      await expect(client.post('agent/create')).rejects.toMatchObject({
-        code: 'AgentExists',
-        message: 'already exists',
-        status,
-      })
-    },
-  )
+    await expect(client.post('computer/status')).resolves.toEqual(body)
+  })
 
   it.each([
     [
@@ -144,12 +134,12 @@ describe('HttpClient upload progress transport', () => {
       'postForm',
       async (client: HttpClient) => client.postForm('attachment/upload', new FormData()),
     ],
-  ])('parses %s error envelopes and keeps non-session 401 local', async (_name, invoke) => {
+  ])('parses %s error envelopes and branches only on code', async (_name, invoke) => {
     const onHumanSessionInvalid = vi.fn()
     const fetchMock = vi.spyOn(globalThis, 'fetch')
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ code: 'ComputerTokenInvalid', message: 'computer invalid' }), {
-        status: 401,
+        status: 409,
       }),
     )
     const client = new HttpClient({
@@ -161,21 +151,21 @@ describe('HttpClient upload progress transport', () => {
 
     await expect(invoke(client)).rejects.toMatchObject({
       code: 'ComputerTokenInvalid',
-      status: 401,
+      status: 409,
     })
     expect(onHumanSessionInvalid).not.toHaveBeenCalled()
 
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ code: 'HumanSessionInvalid', message: 'session invalid' }), {
-        status: 401,
+        status: 418,
       }),
     )
     await expect(invoke(client)).rejects.toMatchObject({
       code: 'HumanSessionInvalid',
-      status: 401,
+      status: 418,
     })
     expect(onHumanSessionInvalid).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'HumanSessionInvalid', status: 401 }),
+      expect.objectContaining({ code: 'HumanSessionInvalid', status: 418 }),
       'current-session',
     )
 

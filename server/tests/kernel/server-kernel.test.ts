@@ -102,15 +102,15 @@ describe('minimal HTTP kernel', () => {
     })
     for (const method of ['daemon/ping', 'daemon/info', 'runtimeWorker/attach']) {
       const response = await fetch(`${base}/api/${method}`, { method: 'POST', body: '{}' })
-      expect(response.status).toBe(400)
+      expect(response.status).toBe(404)
       expect(await response.json()).toEqual({
         code: 'MethodNotFound',
         message: `Method not found: ${method}`,
       })
     }
-    expect((await fetch(`${base}/api/status`)).status).toBe(400)
+    expect((await fetch(`${base}/api/status`)).status).toBe(404)
     const wrongMethod = await fetch(`${base}/api/server/health`)
-    expect(wrongMethod.status).toBe(400)
+    expect(wrongMethod.status).toBe(405)
     expect(await wrongMethod.json()).toEqual({
       code: 'MethodNotAllowed',
       message: 'Method not allowed',

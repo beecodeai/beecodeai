@@ -25,6 +25,41 @@ describe('WorkerHttpClient', () => {
     await expect(client.request('/api/worker/interrupt')).rejects.toThrow(/HTTP 503/)
   })
 
+  it('preserves a standard error code for every failed Worker control response', async () => {
+    const client = new WorkerHttpClient('http://127.0.0.1:12345', {
+      fetchImpl: vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            code: 'SessionNotReady',
+            message: 'Worker session is not ready',
+            data: { retry: true },
+          },
+          { status: 409 },
+        ),
+      ),
+    })
+
+    await expect(client.request('/api/worker/input', { text: 'hello' })).rejects.toMatchObject({
+      code: 'SessionNotReady',
+      message: 'Worker session is not ready',
+      data: { retry: true },
+    })
+  })
+
+  it('does not scan a 2xx success response for an error envelope', async () => {
+    const client = new WorkerHttpClient('http://127.0.0.1:12345', {
+      fetchImpl: vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ code: 'SessionNotReady', message: 'Worker session is not ready' }),
+        ),
+    })
+
+    await expect(client.request('/api/worker/input', { text: 'hello' })).rejects.toThrow(
+      /invalid worker response/i,
+    )
+  })
+
   it('preserves the stable interrupt failure code without exposing an internal cause', async () => {
     const client = new WorkerHttpClient('http://127.0.0.1:12345', {
       fetchImpl: vi.fn().mockResolvedValue(

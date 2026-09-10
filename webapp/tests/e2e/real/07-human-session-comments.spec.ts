@@ -169,7 +169,7 @@ test('one Human keeps independent HTTP, WS and file access across three logins',
 }) => {
   const email = process.env.ST5_HUMAN_EMAIL!
   const password = process.env.ST5_HUMAN_PASSWORD!
-  expect((await post(request, 'auth/me', {})).status()).toBe(400)
+  expect((await post(request, 'auth/me', {})).status()).toBe(401)
   await expectAnonymousWebSocketRejected()
   const sessionA = await login(request, email, password)
   const sessionB = await login(request, email, password)
@@ -200,7 +200,7 @@ test('one Human keeps independent HTTP, WS and file access across three logins',
   const closedA = waitForClose(wsA)
   await ok(await post(request, 'auth/logout', {}, sessionA.token), 'auth/logout A')
   await closedA
-  expect((await request.get(new URL(accessA.accessPath, serverUrl).href)).status()).toBe(400)
+  expect((await request.get(new URL(accessA.accessPath, serverUrl).href)).status()).toBe(401)
   expect((await request.get(new URL(accessB.accessPath, serverUrl).href)).status()).toBe(200)
   expect((await post(request, 'auth/me', {}, sessionB.token)).status()).toBe(200)
   expect(wsB.readyState).toBe(WebSocket.OPEN)

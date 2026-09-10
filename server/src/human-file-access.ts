@@ -60,7 +60,7 @@ async function activeSession(
     .where(and(eq(authSessions.id, authSessionId), isNull(authSessions.revokedAt)))
     .limit(1)
   if (row?.userStatus !== 'active')
-    throw new RpcError('HumanSessionInvalid', 'Human session is invalid')
+    throw new RpcError('HumanSessionInvalid', 'Human session is invalid', undefined, 401)
   return { id: row.id, userId: row.userId, tokenHash: row.tokenHash }
 }
 
@@ -91,12 +91,12 @@ export async function authorizeFileAccess(
   const authSessionId = Number(match?.[1])
   const actual = match?.[2]
   if (!match || !Number.isSafeInteger(authSessionId) || !actual)
-    throw new RpcError('AuthenticationRequired', 'File authentication is required')
+    throw new RpcError('AuthenticationRequired', 'File authentication is required', undefined, 401)
   const resource = canonicalResource(canonicalRef)
   const secret = await activeSession(deps, authSessionId)
   const expected = signature(secret, resource.ref)
   const actualBytes = Buffer.from(actual, 'ascii')
   const expectedBytes = Buffer.from(expected, 'ascii')
   if (actualBytes.length !== expectedBytes.length || !timingSafeEqual(actualBytes, expectedBytes))
-    throw new RpcError('AuthenticationRequired', 'File authentication is required')
+    throw new RpcError('AuthenticationRequired', 'File authentication is required', undefined, 401)
 }

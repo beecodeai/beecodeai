@@ -70,23 +70,23 @@ export async function runWorkerGate(options: RunWorkerGateOptions): Promise<Work
       signal: AbortSignal.timeout(10_000),
     },
   )
-  const responseText = await response.text()
-  let responseBody: unknown
-  try {
-    responseBody = responseText === '' ? null : JSON.parse(responseText)
-  } catch {
-    responseBody = null
-  }
-  if (
-    responseBody &&
-    typeof responseBody === 'object' &&
-    typeof (responseBody as { code?: unknown }).code === 'string' &&
-    typeof (responseBody as { message?: unknown }).message === 'string'
-  ) {
-    const error = responseBody as { code: string; message: string }
-    throw new Error(`runtime Worker attach failed: ${error.code}: ${error.message}`)
-  }
   if (!response.ok) {
+    const responseText = await response.text()
+    let responseBody: unknown
+    try {
+      responseBody = responseText === '' ? null : JSON.parse(responseText)
+    } catch {
+      responseBody = null
+    }
+    if (
+      responseBody &&
+      typeof responseBody === 'object' &&
+      typeof (responseBody as { code?: unknown }).code === 'string' &&
+      typeof (responseBody as { message?: unknown }).message === 'string'
+    ) {
+      const error = responseBody as { code: string; message: string }
+      throw new Error(`runtime Worker attach failed: ${error.code}: ${error.message}`)
+    }
     throw new Error(`runtime Worker attach failed with HTTP ${response.status}: ${responseText}`)
   }
   const [executable, ...args] = options.command

@@ -125,18 +125,21 @@ export class WorkerHttpClient {
       signal,
     })
     const text = await response.text()
+    if (!response.ok) {
+      try {
+        const failure = WorkerErrorSchema.parse(JSON.parse(text))
+        throw new RpcError(failure.code, failure.message, failure.data)
+      } catch (error) {
+        if (error instanceof RpcError) throw error
+      }
+      throw new Error(`worker ${path} failed with HTTP ${response.status}: ${text}`)
+    }
     let parsed: unknown
     try {
       parsed = text === '' ? null : JSON.parse(text)
     } catch {
-      if (!response.ok)
-        throw new Error(`worker ${path} failed with HTTP ${response.status}: ${text}`)
       throw new Error(`invalid worker response for ${path}: response is not JSON`)
     }
-    const workerError = WorkerErrorSchema.safeParse(parsed)
-    if (workerError.success)
-      throw new RpcError(workerError.data.code, workerError.data.message, workerError.data.data)
-    if (!response.ok) throw new Error(`worker ${path} failed with HTTP ${response.status}: ${text}`)
     try {
       if (path === '/api/worker/input') return PromptResultSchema.parse(parsed)
       if (path === '/api/worker/contextUsage') return ContextUsageSchema.parse(parsed)

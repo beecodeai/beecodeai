@@ -7,7 +7,7 @@ import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-li
 import { AttachmentUploadMetadataSchema, commitAttachment } from './attachment-routes.js'
 import { parse } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
-import { RpcError } from './errors.js'
+import { errorCodeToHttpStatus, RpcError } from './errors.js'
 import { type SerializedJson, serializeJson } from './json-response.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 
@@ -51,9 +51,9 @@ export async function handleAttachmentStreamUpload(
       maxBytes,
     }
     const serialized = serializeJson(body)
-    logHttpOut(requestId, method, path, 400, Date.now() - start, serialized.bytes, serialized.text)
-    writeJson(res, 400, serialized, requestId)
-    return 400
+    logHttpOut(requestId, method, path, 413, Date.now() - start, serialized.bytes, serialized.text)
+    writeJson(res, 413, serialized, requestId)
+    return 413
   }
 
   mkdirSync(deps.attachmentDir, { recursive: true })
@@ -92,7 +92,7 @@ export async function handleAttachmentStreamUpload(
       const rpcError =
         error instanceof RpcError ? error : new RpcError('InternalError', 'Internal error')
       const internal = rpcError.code === 'InternalError'
-      finish(400, {
+      finish(errorCodeToHttpStatus(rpcError.code), {
         code: rpcError.code,
         message: internal ? 'Internal error' : rpcError.message,
         ...(!internal && rpcError.data !== undefined ? { data: rpcError.data } : {}),
@@ -172,7 +172,7 @@ export async function handleAttachmentStreamUpload(
           return
         }
         if (tooLarge) {
-          finish(400, {
+          finish(413, {
             code: 'PayloadTooLarge',
             message: attachmentTooLargeMessage(),
             maxBytes,

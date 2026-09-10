@@ -25,7 +25,7 @@ describe('GET /api/daemon/status', () => {
     const body = await res.json()
     const oldRes = await app.request('/api/status')
 
-    expect(oldRes.status).toBe(400)
+    expect(oldRes.status).toBe(404)
     expect(body).toMatchObject({
       status: 'ok',
       computerId: null,

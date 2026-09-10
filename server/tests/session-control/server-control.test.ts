@@ -276,7 +276,7 @@ describe('server session control', () => {
       daemonUrl: `http://127.0.0.1:${wrongPort}`,
       ...MACHINE,
     })
-    expect(failed.response.status).toBe(400)
+    expect(failed.response.status).toBe(403)
     expect(failed.body).toEqual({
       code: 'ComputerIdentityMismatch',
       message: 'Computer identity mismatch',
@@ -303,7 +303,7 @@ describe('server session control', () => {
       daemonUrl: `http://127.0.0.1:${wrongPort}`,
       ...MACHINE,
     })
-    expect(failed.response.status).toBe(400)
+    expect(failed.response.status).toBe(409)
     expect(failed.body).toEqual({
       code: 'DaemonInstanceMismatch',
       message: 'Daemon instance mismatch',
@@ -332,7 +332,7 @@ describe('server session control', () => {
       ...MACHINE,
     })
 
-    expect(challenged.response.status).toBe(400)
+    expect(challenged.response.status).toBe(409)
     expect(challenged.body.code).toBe('DaemonInstanceSuperseded')
     expect(
       await target.one('SELECT "daemonEndpoint","instanceId" FROM "computers" WHERE id=$1', [c]),
@@ -630,7 +630,7 @@ describe('server session control', () => {
       },
       body: JSON.stringify({}),
     })
-    expect(rejected.status).toBe(400)
+    expect(rejected.status).toBe(409)
     expect(await rejected.json()).toMatchObject({
       code: 'ComputerDeleted',
       data: { computerId: c },
@@ -661,7 +661,7 @@ describe('server session control', () => {
               },
         ),
       })
-      expect(response.status).toBe(400)
+      expect(response.status).toBe(409)
       expect(await response.json()).toMatchObject({
         code: 'ComputerDeleted',
         data: { computerId: c },
@@ -692,7 +692,7 @@ describe('server session control', () => {
       }),
     })
 
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(401)
     expect(await response.json()).toMatchObject({ code: 'ComputerTokenInvalid' })
     expect(await target.one('SELECT "deletedAt" FROM "computers" WHERE "id"=$1', [c])).toEqual({
       deletedAt: null,

@@ -201,7 +201,7 @@ describe('Server acceptance fault forwarding', () => {
       sessionId: 7,
     })
 
-    expect(result.response.status).toBe(400)
+    expect(result.response.status).toBe(409)
     expect(result.body).toMatchObject({ code: 'DaemonIdentityChanged' })
     expect(calls).toEqual([])
   })

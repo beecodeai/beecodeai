@@ -75,13 +75,13 @@ export class DaemonTransport {
       }
     } catch (error) {
       console.error(`[daemon-transport] rid=${requestId} internal error:`, error)
-      const failure = jsonError(400, 'InternalError', 'Internal error', requestId)
+      const failure = jsonError(500, 'InternalError', 'Internal error', requestId)
       logHttpIn(requestId, method, path, bodyBytes, undefined)
       logHttpOut(
         requestId,
         method,
         path,
-        400,
+        500,
         Date.now() - start,
         failure.responseBytes,
         failure.errorBody,
@@ -169,7 +169,7 @@ function withMeasuredBodyBytes(request: Request, bodyBytes: number): Request {
 }
 
 function payloadTooLarge(requestId: string) {
-  return jsonError(400, 'PayloadTooLarge', `请求体超过 ${MAX_BODY_BYTES} 字节限制`, requestId)
+  return jsonError(413, 'PayloadTooLarge', `请求体超过 ${MAX_BODY_BYTES} 字节限制`, requestId)
 }
 
 function jsonError(status: number, code: string, message: string, requestId: string) {

@@ -128,9 +128,9 @@ describe('CLI endpoint routing', () => {
     expect(result.exitCode).toBe(0)
   })
 
-  it('recognizes a Server business error independently of HTTP status', async () => {
+  it('recognizes a Server business error on any failed HTTP status', async () => {
     const server = await startEndpoint((_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.writeHead(418, { 'Content-Type': 'application/json' })
       response.end(
         JSON.stringify({
           code: 'FutureServerBusinessError',
@@ -154,7 +154,7 @@ describe('CLI endpoint routing', () => {
     expect(JSON.parse(result.stderr)).toMatchObject({
       code: 'FutureServerBusinessError',
       message: 'safe source detail',
-      status: 200,
+      status: 418,
       data: { retry: false },
     })
   })

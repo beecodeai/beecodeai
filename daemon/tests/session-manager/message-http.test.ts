@@ -184,7 +184,7 @@ describe('daemon session messages HTTP', () => {
     dirs.push(dir)
     const port = await start(async () => join(dir, 'missing.sqlite'))
     const result = await post(port, { sessionId: 335153 })
-    expect(result.status).toBe(400)
+    expect(result.status).toBe(404)
     expect(result.body).toMatchObject({ code: 'MessageStoreNotFound' })
   })
 
@@ -195,7 +195,7 @@ describe('daemon session messages HTTP', () => {
     await writeFile(storePath, 'not sqlite')
     const port = await start(async () => storePath)
     const result = await post(port, { sessionId: 335153 })
-    expect(result.status).toBe(400)
+    expect(result.status).toBe(500)
     expect(result.body).toMatchObject({ code: 'InternalError' })
   })
 
@@ -281,7 +281,7 @@ describe('daemon session messages HTTP', () => {
 
     const result = await post(port, { sessionId: 335153 })
 
-    expect(result.status).toBe(400)
+    expect(result.status).toBe(404)
     expect(result.body).toEqual({
       code: 'SessionNotFound',
       message: 'missing',
@@ -313,7 +313,7 @@ describe('daemon session messages HTTP', () => {
 
     const result = await post(port, { sessionId: 335153 })
 
-    expect(result.status).toBe(400)
+    expect(result.status).toBe(404)
     expect(result.body).toMatchObject({ code: 'MessageStoreNotFound' })
     expect(requests).toEqual([
       { path: '/api/daemon/session/binding/get', body: { sessionId: 335153 } },
@@ -347,7 +347,7 @@ it('returns JSON OutcomeUnknown after the explicit busy deadline and reads after
   const port = await start(async () => storePath, 25)
   const started = Date.now()
   const locked = await post(port, { sessionId: 335153 })
-  expect(locked).toMatchObject({ status: 400, body: { code: 'OutcomeUnknown' } })
+  expect(locked).toMatchObject({ status: 504, body: { code: 'OutcomeUnknown' } })
   expect(Date.now() - started).toBeGreaterThanOrEqual(20)
   expect(Date.now() - started).toBeLessThan(1_000)
   locker.exec('ROLLBACK')

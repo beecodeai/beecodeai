@@ -279,8 +279,8 @@ describe('search management API', () => {
       createdAt: 1,
       updatedAt: 1,
     })
-    expect((await rpc('search/status', {}, 1)).response.status).toBe(400)
-    expect((await rpc('search/rebuild', {}, 1)).response.status).toBe(400)
+    expect((await rpc('search/status', {}, 1)).response.status).toBe(401)
+    expect((await rpc('search/rebuild', {}, 1)).response.status).toBe(401)
     expect(rebuildRequested).toBe(false)
   })
 })

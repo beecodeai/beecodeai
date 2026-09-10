@@ -149,7 +149,7 @@ describe('privileged executor Boss-equivalent permissions', () => {
       changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],
     }
     const denied = await agentRpc('task/updateAgents', params)
-    expect(denied.response.status).toBe(400)
+    expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')
 
     await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
@@ -171,7 +171,7 @@ describe('privileged executor Boss-equivalent permissions', () => {
       workflowAction: 'approve-proposal',
     }
     const denied = await agentRpc('comment/create', params)
-    expect(denied.response.status).toBe(400)
+    expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')
 
     await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
@@ -185,13 +185,13 @@ describe('privileged executor Boss-equivalent permissions', () => {
   it('rejects a source Session that belongs to another Task before PR merge routing', async () => {
     const params = { taskId: 2, url: 'https://github.com/acme/repo/pull/42' }
     const denied = await agentRpc('pullRequest/merge', params)
-    expect(denied.response.status).toBe(400)
+    expect(denied.response.status).toBe(404)
     expect(denied.body.code).toBe('SessionNotFound')
     expect(daemonCalls).toEqual([])
 
     await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
     const allowed = await agentRpc('pullRequest/merge', params)
-    expect(allowed.response.status).toBe(400)
+    expect(allowed.response.status).toBe(404)
     expect(allowed.body.code).toBe('SessionNotFound')
     expect(daemonCalls).toEqual([])
   })
@@ -218,7 +218,7 @@ describe('privileged executor Boss-equivalent permissions', () => {
       id: 2,
       changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],
     })
-    expect(denied.response.status).toBe(400)
+    expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')
   })
 })

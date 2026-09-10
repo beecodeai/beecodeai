@@ -107,7 +107,7 @@ it('creates named product objects with Server-generated numeric IDs', async () =
 it('enforces trimmed non-empty names and same-table case-insensitive uniqueness', async () => {
   expect((await rpc('credential/create', { name: '  Main  ' })).response.status).toBe(200)
   const duplicate = await rpc('credential/create', { name: 'main' })
-  expect(duplicate.response.status).toBe(400)
+  expect(duplicate.response.status).toBe(409)
   expect(duplicate.body.code).toBe('ObjectAlreadyExists')
   const blank = await rpc('credential/create', { name: ' \n\t ' })
   expect(blank.response.status).toBe(400)

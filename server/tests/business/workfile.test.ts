@@ -132,6 +132,7 @@ describe('Workfile routes', () => {
       code,
       message: `${code} detail`,
       data: { candidatePath: 'report.md' },
+      httpStatus: status,
     })
   })
 
@@ -150,6 +151,7 @@ describe('Workfile routes', () => {
       code: 'WorkfileUnavailable',
       message: 'Workfile disappeared',
       data: { fileId: row!.id },
+      httpStatus: 404,
     })
   })
 

@@ -202,17 +202,17 @@ describe('central business HTTP API', () => {
     expect(reopened.body).toMatchObject({ status: 'open', isPinned: true })
   })
 
-  it('maps real PostgreSQL constraint and lock failures to stable RPC errors', async () => {
+  it('maps real PostgreSQL constraint and lock failures to stable non-500 RPC errors', async () => {
     const expected = {
-      unique: 'ObjectAlreadyExists',
-      'foreign-key': 'ObjectNotFound',
-      check: 'InvalidParams',
-      'not-null': 'InvalidParams',
-      busy: 'ObjectInUse',
+      unique: ['ObjectAlreadyExists', 409],
+      'foreign-key': ['ObjectNotFound', 404],
+      check: ['InvalidParams', 400],
+      'not-null': ['InvalidParams', 400],
+      busy: ['ObjectInUse', 409],
     } as const
-    for (const [kind, code] of Object.entries(expected)) {
+    for (const [kind, [code, status]] of Object.entries(expected)) {
       const result = await rpc('test/constraint', { kind })
-      expect(result.response.status, kind).toBe(400)
+      expect(result.response.status, kind).toBe(status)
       expect(result.body.code, kind).toBe(code)
     }
   })
@@ -254,7 +254,7 @@ describe('central business HTTP API', () => {
     )
   })
 
-  it('returns the canonical business code for an expired enrollment code', async () => {
+  it('returns the canonical 410 status for an expired enrollment code', async () => {
     const computerId = (await rpc('computer/create', { name: 'Expired enrollment' })).body
       .computerId as number
     const installed = await rpc('computer/installConfig', { id: computerId })
@@ -274,7 +274,7 @@ describe('central business HTTP API', () => {
       },
       body: JSON.stringify({ computerId }),
     })
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(410)
     expect(await response.json()).toEqual({
       code: 'EnrollmentCodeExpired',
       message: 'Enrollment code has expired',
@@ -519,7 +519,7 @@ describe('central business HTTP API', () => {
       id: 1,
       computerId: otherComputer,
     })
-    expect(immutable.response.status).toBe(400)
+    expect(immutable.response.status).toBe(409)
     expect(immutable.body.code).toBe('ImmutableField')
     expect(
       (
@@ -636,7 +636,7 @@ describe('central business HTTP API', () => {
       repoType: 'git',
       gitUrl: 'https://example.test/repo.git',
     })
-    expect(changed.response.status).toBe(400)
+    expect(changed.response.status).toBe(409)
     expect(changed.body.code).toBe('ImmutableField')
   })
 
@@ -692,14 +692,14 @@ describe('central business HTTP API', () => {
       id: task.id,
       changes: [{ action: 'assign_agent', agentId: 2 }],
     })
-    expect(mismatch.response.status).toBe(400)
+    expect(mismatch.response.status).toBe(409)
     expect(mismatch.body.code).toBe('RepoComputerMismatch')
     const commentMismatch = await rpc('comment/create', {
       taskId: task.id,
       content: 'please join [@a2](mention://agent/2)',
       attachmentRefs: [],
     })
-    expect(commentMismatch.response.status).toBe(400)
+    expect(commentMismatch.response.status).toBe(409)
     expect(commentMismatch.body.code).toBe('RepoComputerMismatch')
     expect(
       (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body.items,
@@ -789,7 +789,7 @@ describe('central business HTTP API', () => {
       [task.id],
     )
     const busy = await rpc('task/trigger', { id: task.id })
-    expect(busy.response.status).toBe(400)
+    expect(busy.response.status).toBe(409)
     expect(busy.body.code).toBe('RunAlreadyActive')
   })
 
@@ -1071,7 +1071,7 @@ describe('central business HTTP API', () => {
       content: '',
       agentChanges: [{ action: 'assign_agent', agentId: 99 }],
     })
-    expect(missing.response.status).toBe(400)
+    expect(missing.response.status).toBe(404)
     expect(missing.body.code).toBe('ObjectNotFound')
 
     const mismatch = await rpc('comment/create', {
@@ -1079,7 +1079,7 @@ describe('central business HTTP API', () => {
       content: '',
       agentChanges: [{ action: 'assign_agent', agentId: 2 }],
     })
-    expect(mismatch.response.status).toBe(400)
+    expect(mismatch.response.status).toBe(409)
     expect(mismatch.body.code).toBe('RepoComputerMismatch')
 
     const local = await rpc('comment/create', {
@@ -1385,7 +1385,7 @@ describe('central business HTTP API', () => {
       content: 'agent managed changes',
       agentChanges: [{ action: 'pause_agent', agentId: 1 }],
     })
-    expect(denied.status).toBe(400)
+    expect(denied.status).toBe(403)
     expect(((await denied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
     expect(await eventCount()).toBe(deniedCount)
 
@@ -1396,7 +1396,7 @@ describe('central business HTTP API', () => {
       content: '这条评论不应出现',
       agentChanges: [{ action: 'remove_agent', agentId: 2 }],
     })
-    expect(inUse.response.status).toBe(400)
+    expect(inUse.response.status).toBe(409)
     expect(inUse.body.code).toBe('ObjectInUse')
     expect(await eventCount()).toBe(beforeInUse)
 
@@ -1742,7 +1742,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       title: 'Task',
       description: `[missing](${missing})`,
     })
-    expect(created.response.status).toBe(400)
+    expect(created.response.status).toBe(404)
     expect(await target.one('SELECT count(*)::int AS n FROM "tasks"')).toEqual({
       n: 0,
     })
@@ -1841,7 +1841,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     `)
     await target.client.query(`INSERT INTO "attachmentDeleteBlocker" VALUES ($1)`, [retained.id])
     const failed = await rpc('attachment/delete', { id: retained.id })
-    expect(failed.response.status).toBe(400)
+    expect(failed.response.status).toBe(404)
     expect(failed.body.code).toBe('ObjectNotFound')
     expect(existsSync(retainedPath)).toBe(true)
     expect(await target.one('SELECT "id" FROM "attachments" WHERE "id"=$1', [retained.id])).toEqual(
@@ -1876,7 +1876,7 @@ describe('center secrets, workflow, context, and attachments', () => {
 
     const response = await getAttachment(path)
 
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(500)
     expect(await response.json()).toEqual({
       code: 'InternalError',
       message: 'Internal error',
@@ -1892,7 +1892,7 @@ describe('center secrets, workflow, context, and attachments', () => {
 
     const response = await getAttachment(`20260815/${id}.bin`)
 
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(413)
     expect(await response.json()).toEqual({
       code: 'PayloadTooLarge',
       message: '长期附件最大 25 MiB',
@@ -1911,7 +1911,7 @@ describe('center secrets, workflow, context, and attachments', () => {
 
     const response = await getAttachment(path)
 
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(500)
     expect(response.headers.get('content-type')).toContain('application/json')
     expect(await response.json()).toEqual({
       code: 'InternalError',
@@ -2030,7 +2030,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         workflowAction: 'propose',
       }),
     })
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(409)
     expect(await response.json()).toMatchObject({
       code: 'InvalidWorkflowTransition',
     })
@@ -2061,7 +2061,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         workflowAction: 'request-changes',
       }),
     })
-    expect(invalidRequestChanges.status).toBe(400)
+    expect(invalidRequestChanges.status).toBe(409)
     expect(await invalidRequestChanges.json()).toMatchObject({
       code: 'InvalidWorkflowTransition',
       message:
@@ -2137,10 +2137,31 @@ describe('center secrets, workflow, context, and attachments', () => {
 })
 
 describe('error mapping and boundary guards', () => {
+  it('maps every BPR 3 business error code to its stable HTTP status', async () => {
+    const errors = await import('../../src/errors.js')
+    const expected: Record<string, number> = {
+      ObjectNotFound: 404,
+      ComputerNotFound: 404,
+      SessionNotFound: 404,
+      PermissionDenied: 403,
+      ObjectInUse: 409,
+      ImmutableField: 409,
+      ComputerDeleted: 409,
+      RepoComputerMismatch: 409,
+      AttachmentNotReady: 409,
+      AttachmentReferenceMismatch: 409,
+      ObjectAlreadyExists: 409,
+      InvalidWorkflowTransition: 409,
+      RuntimeInterruptFailed: 500,
+    }
+    for (const [code, status] of Object.entries(expected))
+      expect(errors.errorCodeToHttpStatus(code as never)).toBe(status)
+  })
+
   it('keeps device-only and legacy aliases unregistered', async () => {
     for (const method of ['daemon/session/ensure']) {
       const result = await rpc(method)
-      expect(result.response.status, method).toBe(400)
+      expect(result.response.status, method).toBe(404)
       expect(result.body.code).toBe('MethodNotFound')
     }
   })
@@ -2712,7 +2733,7 @@ describe('CRUD completeness and Task copy protection', () => {
         repoId: 2,
         confirmReset: true,
       })
-      expect(result.response.status).toBe(400)
+      expect(result.response.status).toBe(409)
       expect(result.body).toEqual({
         code: 'SessionUnavailable',
         message: 'runtime still active',
@@ -2762,7 +2783,7 @@ describe('CRUD completeness and Task copy protection', () => {
       resetRequired: false,
       task: { id: task.id, repoId: 2 },
     })
-    expect((await rpc('task/copy', { id: task.id, targetRepoId: 1 })).response.status).toBe(400)
+    expect((await rpc('task/copy', { id: task.id, targetRepoId: 1 })).response.status).toBe(404)
   })
 
   it('Repo change clears execution ownership while preserving recurring configuration and Workflow', async () => {

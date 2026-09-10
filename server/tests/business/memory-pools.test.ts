@@ -314,7 +314,7 @@ describe('Memory Pool lifecycle', () => {
     })
     expect(
       (await rpc('memoryPool/get', { ...human, id: sourceAgent.memoryPoolId })).response.status,
-    ).toBe(400)
+    ).toBe(404)
     expect(
       (
         await rpc('memoryPool/bind', {
@@ -323,7 +323,7 @@ describe('Memory Pool lifecycle', () => {
           memoryPoolId: sourceAgent.memoryPoolId,
         })
       ).response.status,
-    ).toBe(400)
+    ).toBe(404)
     expect(
       (
         await rpc('memory/add', {
@@ -334,7 +334,7 @@ describe('Memory Pool lifecycle', () => {
           contents: ['must not be stranded'],
         })
       ).response.status,
-    ).toBe(400)
+    ).toBe(404)
     expect(
       (
         await rpc('agent/create', {
@@ -344,7 +344,7 @@ describe('Memory Pool lifecycle', () => {
           memoryPoolId: sourceAgent.memoryPoolId,
         })
       ).response.status,
-    ).toBe(400)
+    ).toBe(404)
   })
 
   it('rolls back every merge write on failure and serializes opposite merges', async () => {
@@ -376,7 +376,7 @@ describe('Memory Pool lifecycle', () => {
       targetPoolId: targetAgent.memoryPoolId,
       sourcePoolIds: [source.memoryPoolId],
     })
-    expect(failed.response.status).toBe(400)
+    expect(failed.response.status).toBe(500)
     expect(
       await target.one('SELECT "memoryPoolId" FROM "memories" WHERE "id"=$1', [memoryId]),
     ).toEqual({ memoryPoolId: source.memoryPoolId })
@@ -427,7 +427,7 @@ describe('Memory Pool lifecycle', () => {
       await target.one('SELECT "name","deletedAt" FROM "agents" WHERE "id"=$1', [agent.id]),
     ).toEqual({ name: `Disposable agent #${agent.id}`, deletedAt: expect.any(String) })
     expect((await rpc('agent/list')).body).toEqual({ items: [] })
-    expect((await rpc('agent/get', { id: agent.id })).response.status).toBe(400)
+    expect((await rpc('agent/get', { id: agent.id })).response.status).toBe(404)
     expect(
       (
         await rpc('agent/create', {
@@ -600,7 +600,7 @@ describe('Memory Pool lifecycle', () => {
         (added.body.affectedMemoryIds as number[])[0],
       ]),
     ).toEqual({ memoryPoolId: poolId, deletedAt: null })
-    expect((await rpc('memoryPool/delete', { ...human, id: poolId })).response.status).toBe(400)
+    expect((await rpc('memoryPool/delete', { ...human, id: poolId })).response.status).toBe(404)
   })
 
   it('keeps a pool-less agent readable and running but rejects Agent Memory writes', async () => {

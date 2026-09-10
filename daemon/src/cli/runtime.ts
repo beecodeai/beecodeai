@@ -222,20 +222,20 @@ export class CliRuntime {
       })
     }
     const data = await response.json().catch(() => undefined)
-    const error = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined
-    if (
-      typeof error?.code === 'string' &&
-      error.code.length > 0 &&
-      typeof error.message === 'string'
-    ) {
-      throw new EndpointApiError({
-        code: error.code,
-        message: error.message,
-        status: response.status,
-        data: error?.data,
-      })
-    }
     if (!response.ok) {
+      const error = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined
+      if (
+        typeof error?.code === 'string' &&
+        error.code.length > 0 &&
+        typeof error.message === 'string'
+      ) {
+        throw new EndpointApiError({
+          code: error.code,
+          message: error.message,
+          status: response.status,
+          data: error.data,
+        })
+      }
       throw new EndpointApiError({
         code: 'HttpError',
         message: `API call failed: ${response.status}`,

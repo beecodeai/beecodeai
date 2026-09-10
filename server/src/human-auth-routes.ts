@@ -18,7 +18,7 @@ const PageSchema = {
 
 function principal(ctx: HandlerCtx): HumanPrincipal {
   if (!ctx.humanPrincipal)
-    throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+    throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
   return ctx.humanPrincipal
 }
 

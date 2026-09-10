@@ -571,7 +571,7 @@ describe('Server-owned Agent Memory contract', () => {
     })
     const first = await rpc('memory/reinforce', { ...agentActor(), id, note: '首次实际用途' })
     const conflict = await rpc('memory/reinforce', { ...agentActor(), id, note: '不同实际用途' })
-    expect(conflict.response.status).toBe(400)
+    expect(conflict.response.status).toBe(409)
     expect(conflict.body).toMatchObject({
       code: 'ObjectAlreadyExists',
       data: { existing: first.body },
@@ -590,7 +590,7 @@ describe('Server-owned Agent Memory contract', () => {
       id: legacyId,
       note: '补充历史用途',
     })
-    expect(legacyConflict.response.status).toBe(400)
+    expect(legacyConflict.response.status).toBe(409)
     expect(legacyConflict.body).toMatchObject({
       code: 'ObjectAlreadyExists',
       data: {

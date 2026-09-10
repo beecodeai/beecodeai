@@ -303,9 +303,11 @@ export class SessionServerClient {
     } catch {
       raw = undefined
     }
-    const parsedError = errorSchema.safeParse(raw)
-    if (parsedError.success) throwServerRejection(parsedError.data, response.status)
-    if (!response.ok) throw new Error('Malformed Server error')
+    if (!response.ok) {
+      const parsedError = errorSchema.safeParse(raw)
+      if (parsedError.success) throwServerRejection(parsedError.data, response.status)
+      throw new Error('Malformed Server error')
+    }
     if (!JSON_CONTENT_TYPE.test(contentType) || raw === undefined)
       throw new Error('Malformed Server success response')
     return raw

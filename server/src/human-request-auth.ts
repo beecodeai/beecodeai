@@ -31,6 +31,7 @@ function audienceMismatch(expected: string, actual: string): never {
     'CredentialAudienceMismatch',
     `Credential scheme ${actual} is not accepted by this route`,
     { expectedScheme: expected, actualScheme: actual },
+    401,
   )
 }
 
@@ -39,7 +40,8 @@ async function humanAuth(
   authorization: string | undefined,
 ): Promise<RequestAuth> {
   const parsed = parseAuthorization(authorization)
-  if (!parsed) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  if (!parsed)
+    throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
   if (!isScheme(parsed, 'Bearer')) audienceMismatch('Bearer', parsed.scheme)
   const humanPrincipal = await deps.humanAuth.authenticateHumanToken(parsed.value)
   return {
@@ -63,11 +65,12 @@ export async function authenticateComputerToken(
     .from(computers)
     .where(eq(computers.id, token.computerId))
     .limit(1)
-  if (!computer) throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid')
+  if (!computer)
+    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
   if (computer.deletedAt !== null)
     throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: computer.id })
   if (computer.computerToken !== token.raw)
-    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid')
+    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
   return { audience: 'computer', computerId: computer.id }
 }
 
@@ -76,19 +79,21 @@ function parseComputerCredential(authorization: string | undefined): {
   raw: string
 } {
   if (authorization === undefined)
-    throw new RpcError('CredentialMissing', 'Computer credential is required')
+    throw new RpcError('CredentialMissing', 'Computer credential is required', undefined, 401)
   const parsed = parseAuthorization(authorization)
-  if (!parsed) throw new RpcError('CredentialMalformed', 'Authorization header is malformed')
+  if (!parsed)
+    throw new RpcError('CredentialMalformed', 'Authorization header is malformed', undefined, 401)
   if (!isScheme(parsed, 'Computer')) audienceMismatch('Computer', parsed.scheme)
   const match = /^([1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/.exec(parsed.value)
   const computerId = match ? Number(match[1]) : Number.NaN
   if (!match || !Number.isSafeInteger(computerId))
-    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid')
+    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
   return { computerId, raw: parsed.value }
 }
 
 function callerSessionId(raw: string | undefined): number {
-  if (raw === undefined) throw new RpcError('CallerSessionMissing', 'Caller Session ID is required')
+  if (raw === undefined)
+    throw new RpcError('CallerSessionMissing', 'Caller Session ID is required', undefined, 401)
   if (!/^[1-9][0-9]*$/.test(raw))
     throw new RpcError('CallerSessionMalformed', 'Caller Session ID must be a positive integer', {
       value: raw,
@@ -128,6 +133,7 @@ async function agentAuth(
         sessionComputerId: session.computerId,
         authenticatedComputerId: computerPrincipal.computerId,
       },
+      403,
     )
   return {
     computerPrincipal,
@@ -159,12 +165,13 @@ export async function authenticateRpcRequest(
   }
   if (audience === 'enrollment') {
     if (headers.authorization === undefined)
-      throw new RpcError('CredentialMissing', 'Enrollment credential is required')
+      throw new RpcError('CredentialMissing', 'Enrollment credential is required', undefined, 401)
     const parsed = parseAuthorization(headers.authorization)
-    if (!parsed) throw new RpcError('CredentialMalformed', 'Authorization header is malformed')
+    if (!parsed)
+      throw new RpcError('CredentialMalformed', 'Authorization header is malformed', undefined, 401)
     if (!isScheme(parsed, 'Bearer')) audienceMismatch('Bearer', parsed.scheme)
     if (!/^[A-Za-z0-9_-]{12}$/.test(parsed.value))
-      throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid')
+      throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid', undefined, 401)
     return { rawEnrollmentCode: parsed.value }
   }
   const parsed = parseAuthorization(headers.authorization)

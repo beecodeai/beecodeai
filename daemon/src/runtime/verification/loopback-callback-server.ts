@@ -26,7 +26,7 @@ export async function startRuntimeVerificationCallbackServer(
   const server = createServer(async (request, response) => {
     try {
       if (request.method !== 'POST') {
-        writeJson(response, 400, { code: 'MethodNotFound', message: 'Method not found' })
+        writeJson(response, 404, { code: 'MethodNotFound', message: 'Method not found' })
         return
       }
       const body = await readJsonBody(request)
@@ -50,12 +50,12 @@ export async function startRuntimeVerificationCallbackServer(
       } else if (action === 'messageCommitted') {
         registry.reportCommitted(body.sessionId, body.committedThrough, body.workerInstanceId)
       } else {
-        writeJson(response, 400, { code: 'MethodNotFound', message: 'Method not found' })
+        writeJson(response, 404, { code: 'MethodNotFound', message: 'Method not found' })
         return
       }
       writeJson(response, 200, result)
     } catch {
-      writeJson(response, 400, { code: 'InternalError', message: 'Internal error' })
+      writeJson(response, 500, { code: 'InternalError', message: 'Internal error' })
     }
   })
 

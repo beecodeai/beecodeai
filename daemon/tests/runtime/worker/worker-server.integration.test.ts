@@ -187,7 +187,11 @@ describe('managed Runtime Worker HTTP server', () => {
     const baseUrl = `http://127.0.0.1:${port}`
 
     const oldInputResponse = await fetch(`${baseUrl}/input`, { method: 'POST' })
-    expect(oldInputResponse.status).toBe(400)
+    expect(oldInputResponse.status).toBe(404)
+    await expect(oldInputResponse.json()).resolves.toEqual({
+      code: 'MethodNotFound',
+      message: 'Worker method not found: /input',
+    })
 
     const inputResponse = await fetch(`${baseUrl}/api/worker/input`, {
       method: 'POST',
@@ -210,7 +214,7 @@ describe('managed Runtime Worker HTTP server', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ unexpected: true }),
     })
-    expect(invalidInterruptResponse.status).toBe(400)
+    expect(invalidInterruptResponse.status).toBe(500)
     await expect(invalidInterruptResponse.json()).resolves.toMatchObject({ code: 'InvalidParams' })
     const interruptResponse = await fetch(`${baseUrl}/api/worker/interrupt`, { method: 'POST' })
     await expect(interruptResponse.json()).resolves.toBeNull()
@@ -322,7 +326,7 @@ describe('managed Runtime Worker HTTP server', () => {
     })
 
     const response = await fetch(`${baseUrl}/api/worker/interrupt`, { method: 'POST' })
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(500)
     const publicBody = await response.json()
     expect(publicBody).toEqual({
       code: 'RuntimeInterruptFailed',

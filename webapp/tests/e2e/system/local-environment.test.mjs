@@ -114,7 +114,7 @@ test('runtime configuration and ready marker use one network value set', () => {
   )
   assert.deepEqual(buildDaemonRuntimeConfiguration(network, '/tmp/acceptance', 'computer-1'), {
     command: 'bun',
-    config: { computerId: 'computer-1', serverUrl: 'http://127.0.0.1:20001' },
+    config: 'computer-1',
     entryArgs: ['dist/index.js'],
     env: {
       BEECODEAI_ENV: 'acceptance',

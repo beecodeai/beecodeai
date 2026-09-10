@@ -6,7 +6,7 @@ describe('Daemon business error propagation', () => {
   it('preserves any structured business error without a mirrored code allowlist', () => {
     const mapped = daemonRpcError(
       new DaemonClientError('DaemonRpcError', 'future detail', {
-        status: 200,
+        status: 418,
         code: 'FutureDaemonBusinessError',
         data: { taskId: 7 },
       }),
@@ -15,6 +15,7 @@ describe('Daemon business error propagation', () => {
       code: 'FutureDaemonBusinessError',
       message: 'future detail',
       data: { taskId: 7 },
+      httpStatus: 418,
     })
   })
 

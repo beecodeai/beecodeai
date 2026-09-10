@@ -163,7 +163,7 @@ describe('SessionServerClient', () => {
       computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
         new Response(JSON.stringify({ code: 'ObjectNotFound', message: 'missing' }), {
-          status: 400,
+          status: 418,
           headers: { 'content-type': 'text/plain' },
         }),
     })
@@ -171,6 +171,7 @@ describe('SessionServerClient', () => {
     await expect(client.materializeCredential(335153, 138918)).rejects.toMatchObject({
       code: 'ObjectNotFound',
       message: 'missing',
+      status: 418,
     })
   })
 

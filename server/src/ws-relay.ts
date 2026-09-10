@@ -174,11 +174,7 @@ export async function openRelay(
     return { lastSeq, subscribed: false, terminal: false }
   }
   if (controller.signal.aborted) return { lastSeq, subscribed: false, terminal: false }
-  const eventStream =
-    response.ok &&
-    response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') &&
-    response.body
-  if (!eventStream) {
+  if (!response.ok) {
     let body: unknown
     try {
       body = await response.json()
@@ -186,22 +182,32 @@ export async function openRelay(
       body = null
     }
     const parsed = z.object({ code: z.string(), message: z.string() }).safeParse(body)
-    if (!announce)
-      throw new RelayTransportError(
-        lastSeq,
-        new Error(parsed.success ? parsed.data.code : 'DaemonRelayUnavailable'),
-      )
+    if (!announce) throw new RelayTransportError(lastSeq, new Error('DaemonRelayUnavailable'))
     await sendFrame(
       errorFrame(
         'subscribe-response',
         requestId,
         parsed.success ? parsed.data.code : 'InvalidDaemonResponse',
-        parsed.success ? parsed.data.message : 'Daemon returned an invalid SSE response',
+        parsed.success ? parsed.data.message : 'Daemon returned an invalid error',
       ),
     )
     return { lastSeq, subscribed: false, terminal: false }
   }
   if (controller.signal.aborted) return { lastSeq, subscribed: false, terminal: false }
+  if (
+    !response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') ||
+    !response.body
+  ) {
+    await sendFrame(
+      errorFrame(
+        'subscribe-response',
+        requestId,
+        'InvalidDaemonResponse',
+        'Daemon returned an invalid SSE response',
+      ),
+    )
+    return { lastSeq, subscribed: false, terminal: false }
+  }
   const status =
     (
       {
@@ -217,7 +223,7 @@ export async function openRelay(
   if (announce)
     await sendFrame({ type: 'subscribe-response', requestId, ok: true, result: { status } })
   const parser = new SseParser(),
-    reader = eventStream.getReader()
+    reader = response.body.getReader()
   let last = lastSeq
   let terminalCandidate = false
   try {

@@ -58,7 +58,7 @@ describe('Runtime verification loopback callback server', () => {
     }
   })
 
-  it('uses the same standard 400 error envelopes as the production callback server', async () => {
+  it('uses the same standard 404/500 error envelopes as the production callback server', async () => {
     const registry = {
       attach: vi.fn(async () => {
         throw new Error('private detail')
@@ -71,7 +71,7 @@ describe('Runtime verification loopback callback server', () => {
 
     try {
       const unknown = await post(server.baseUrl, 'missing', {})
-      expect(unknown.status).toBe(400)
+      expect(unknown.status).toBe(404)
       await expect(unknown.json()).resolves.toEqual({
         code: 'MethodNotFound',
         message: 'Method not found',
@@ -82,7 +82,7 @@ describe('Runtime verification loopback callback server', () => {
         workerInstanceId: 'worker-1',
         pid: 202,
       })
-      expect(failed.status).toBe(400)
+      expect(failed.status).toBe(500)
       await expect(failed.json()).resolves.toEqual({
         code: 'InternalError',
         message: 'Internal error',

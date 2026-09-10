@@ -98,7 +98,7 @@ describe('production acceptance fake Server', () => {
     const canonicalAttachment = await fetch(canonicalAttachmentUrl, {
       headers: { authorization: 'Bearer fake-session' },
     })
-    expect(canonicalAttachment.status).toBe(400)
+    expect(canonicalAttachment.status).toBe(401)
 
     const { accessPath } = await post('file/createAccessUrl', { ref: attachmentRef })
     const attachment = await fetch(new URL(accessPath, base))

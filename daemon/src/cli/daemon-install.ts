@@ -74,9 +74,11 @@ async function enrollComputer(
   } catch {
     throw new Error(`Enrollment returned invalid JSON (HTTP ${response.status})`)
   }
-  const error = enrollError.safeParse(raw)
-  if (error.success) throw new Error(`${error.data.code}: ${error.data.message}`)
-  if (!response.ok) throw new Error(`Enrollment failed with HTTP ${response.status}`)
+  if (!response.ok) {
+    const error = enrollError.safeParse(raw)
+    if (error.success) throw new Error(`${error.data.code}: ${error.data.message}`)
+    throw new Error(`Enrollment failed with HTTP ${response.status}`)
+  }
   const parsed = enrollSuccess.safeParse(raw)
   if (!parsed.success) throw new Error('Enrollment returned an invalid success response')
   const finalConfig = parseComputerConfig(parsed.data) as ComputerConfig
