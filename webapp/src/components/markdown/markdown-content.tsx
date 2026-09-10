@@ -18,7 +18,6 @@ import type {
 } from '@/components/attachment-preview/types'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
-import { getClient } from '@/services/agent-client'
 import {
   buildFileResourceUrl,
   extractStoredFilename,
@@ -27,15 +26,11 @@ import {
   isFileResourceUrl,
   withExtensionFallback,
 } from '@/utils/file-resource-url'
-import { dispositionForMediaType } from '@/utils/file-type'
-import { needsDownload } from '@/utils/open-link'
+import { needsDownloadFilename } from '@/utils/open-link'
 import { CodeBlock } from './code-block'
 import { InlineCode } from './inline-code'
 import { MermaidBlock } from './mermaid-block'
 import { remarkGfmWithoutAutolinks } from './remark-gfm-without-autolinks'
-
-/** 预览探测 fetch 的超时（Boss 定：30 秒，超时显示错误，无 fallback） */
-const FILE_FETCH_TIMEOUT_MS = 30_000
 
 export interface MentionInfo {
   type: 'agent' | 'task' | 'credential' | 'repo'
@@ -237,48 +232,21 @@ export const MarkdownContent = memo(function MarkdownContent({
         const url = buildFileResourceUrl(href, { filename }, fileAccessPaths)
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
-          void probeAndOpen()
-        }
-        const probeAndOpen = async (): Promise<void> => {
-          try {
-            const url = await getFileResourceUrl(href, { filename }, fileAccessPaths)
-            // 下载类扩展名直通下载/WebView，保持现状零双请求
-            if (!onPreviewRequest || needsDownload(url)) {
-              onAttachmentClick?.(url)
-              return
-            }
-            const client = getClient()
-            if (!client) throw new Error('Server client is not ready')
-            const abort = new AbortController()
-            const timeoutId = window.setTimeout(() => abort.abort(), FILE_FETCH_TIMEOUT_MS)
-            let response: Response
-            try {
-              response = await client.file.read(href, abort.signal)
-            } finally {
-              window.clearTimeout(timeoutId)
-            }
-            const disposition = dispositionForMediaType(response.headers.get('content-type'))
-            if (disposition === 'external') {
-              await response.body?.cancel().catch(() => undefined)
-              onAttachmentClick?.(url)
-              return
-            }
-            onPreviewRequest({
-              kind: 'text',
-              attachmentSrc: href,
-              filename,
-              typeFilename,
-              response,
-              abort,
-              mode: disposition,
-            })
-          } catch (error) {
-            toast.error(
-              error instanceof DOMException && error.name === 'AbortError'
-                ? '文件读取超时，请稍后重试'
-                : '文件链接获取失败，请稍后重试',
+          // 下载类扩展名直通下载/WebView（现状行为，零请求）；其余打开预览面板，
+          // 由面板内的探测按 Server 响应 Content-Type 分流（markdown/text/external）
+          if (!onPreviewRequest || needsDownloadFilename(typeFilename)) {
+            void getFileResourceUrl(href, { filename }, fileAccessPaths).then(
+              (resolvedUrl) => onAttachmentClick?.(resolvedUrl),
+              () => toast.error('文件链接获取失败，请稍后重试'),
             )
+            return
           }
+          onPreviewRequest({
+            kind: 'text',
+            attachmentSrc: href,
+            filename,
+            typeFilename,
+          })
         }
         return (
           <a

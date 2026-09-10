@@ -1,5 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   MAX_TEXT_PREVIEW_SIZE,
   useTextAttachment,
@@ -7,38 +7,112 @@ import {
 
 const attachmentRef = 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
 const workfileRef = 'mention://workfile/12/345.md'
+const accessUrl = 'https://server.test/api/file/access/abc?accessToken=1.sig'
 
-function makeSource(
-  response: Response,
-  ref: string = attachmentRef,
-): { ref: string; response: Response; abort: AbortController } & {
-  abortSpy: ReturnType<typeof vi.fn>
-} {
-  const abort = new AbortController()
-  const abortSpy = vi.spyOn(abort, 'abort')
-  return { ref, response, abort, abortSpy }
-}
+const { mockCreateAccessUrl, mockReadAccess } = vi.hoisted(() => ({
+  mockCreateAccessUrl: vi.fn(),
+  mockReadAccess: vi.fn(),
+}))
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({
+    file: { createAccessUrl: mockCreateAccessUrl, readAccess: mockReadAccess },
+  }),
+}))
+
+const onClose = vi.fn()
 
 describe('useTextAttachment', () => {
-  it('reads streamed content from the probed response', async () => {
-    const src = makeSource(new Response('# Real proposal'))
-    const { result } = renderHook(() => useTextAttachment(src))
+  beforeEach(() => {
+    mockCreateAccessUrl.mockReset().mockResolvedValue({ accessPath: accessUrl })
+    mockReadAccess.mockReset()
+  })
+
+  it('performs a single signature URL lookup and streams the probed response', async () => {
+    mockReadAccess.mockResolvedValue(new Response('hello preview'))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
-    expect(result.current).toMatchObject({ status: 'ready', content: '# Real proposal' })
+    expect(mockCreateAccessUrl).toHaveBeenCalledExactlyOnceWith(attachmentRef)
+    expect(mockReadAccess).toHaveBeenCalledWith(accessUrl, expect.anything())
+    expect(result.current).toMatchObject({
+      status: 'ready',
+      disposition: 'text',
+      content: 'hello preview',
+    })
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('derives markdown disposition from text/markdown responses', async () => {
+    mockReadAccess.mockResolvedValue(
+      new Response('# Doc', {
+        headers: { 'content-type': 'text/markdown; charset=utf-8' },
+      }),
+    )
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current).toMatchObject({ status: 'ready', disposition: 'markdown' })
+  })
+
+  it('hands external MIME responses to the existing opener and closes the preview', async () => {
+    mockReadAccess.mockResolvedValue(
+      new Response('%PDF-1.4', {
+        headers: { 'content-length': '8', 'content-type': 'application/pdf' },
+      }),
+    )
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(result.current.status).toBe('loading')
+    expect(mockReadAccess).toHaveBeenCalledOnce()
+  })
+
+  it('reports a known oversized Content-Length as an error', async () => {
+    mockReadAccess.mockResolvedValue(
+      new Response(null, {
+        headers: {
+          'content-length': String(MAX_TEXT_PREVIEW_SIZE + 1),
+          'content-type': 'text/plain',
+        },
+      }),
+    )
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current).toMatchObject({
+      status: 'error',
+      error: '文件超过 2 MiB 文本预览上限',
+    })
+  })
+
+  it('reports an oversized streamed body as an error and cancels the reader', async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined)
+    mockReadAccess.mockResolvedValue({
+      headers: new Headers({ 'content-type': 'text/plain' }),
+      body: {
+        cancel,
+        getReader: () => ({
+          read: vi.fn().mockResolvedValueOnce({
+            done: false,
+            value: new Uint8Array(MAX_TEXT_PREVIEW_SIZE + 1),
+          }),
+          cancel,
+        }),
+      },
+    })
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current).toMatchObject({
+      status: 'error',
+      error: '文件超过 2 MiB 文本预览上限',
+    })
+    expect(cancel).toHaveBeenCalledOnce()
   })
 
   it('hides Workfile transport errors behind the friendly message', async () => {
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.error(new Error('host /private/work/report.md refused'))
-      },
-    })
-    const src = makeSource(
-      new Response(stream, { headers: { 'content-length': '10' } }),
-      workfileRef,
-    )
-    const { result } = renderHook(() => useTextAttachment(src))
+    mockReadAccess.mockRejectedValue(new Error('host /private/work/report.md refused'))
+    const { result } = renderHook(() => useTextAttachment(workfileRef, onClose))
 
     await waitFor(() => expect(result.current.status).toBe('error'))
     expect(result.current).toMatchObject({
@@ -47,22 +121,9 @@ describe('useTextAttachment', () => {
     })
   })
 
-  it('exposes plain transport errors for attachments', async () => {
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.error(new Error('Server unavailable'))
-      },
-    })
-    const src = makeSource(new Response(stream, { headers: { 'content-length': '10' } }))
-    const { result } = renderHook(() => useTextAttachment(src))
-
-    await waitFor(() => expect(result.current.status).toBe('error'))
-    expect(result.current).toMatchObject({ status: 'error', error: 'Server unavailable' })
-  })
-
   it('allows a text attachment exactly at the 2 MiB boundary', async () => {
     const chunk = new Uint8Array(MAX_TEXT_PREVIEW_SIZE)
-    const src = makeSource(
+    mockReadAccess.mockResolvedValue(
       new Response(
         new ReadableStream<Uint8Array>({
           start(controller) {
@@ -70,71 +131,40 @@ describe('useTextAttachment', () => {
             controller.close()
           },
         }),
-        { headers: { 'content-length': String(MAX_TEXT_PREVIEW_SIZE) } },
+        {
+          headers: {
+            'content-length': String(MAX_TEXT_PREVIEW_SIZE),
+            'content-type': 'text/plain',
+          },
+        },
       ),
     )
-    const { result } = renderHook(() => useTextAttachment(src))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(result.current.fileSize).toBe(MAX_TEXT_PREVIEW_SIZE)
   })
 
-  it('reports a known oversized Content-Length as an error and aborts the source', async () => {
-    const src = makeSource(
-      new Response(null, { headers: { 'content-length': String(MAX_TEXT_PREVIEW_SIZE + 1) } }),
-    )
-    const { result } = renderHook(() => useTextAttachment(src))
-
-    await waitFor(() => expect(result.current.status).toBe('error'))
-    expect(result.current).toMatchObject({
-      status: 'error',
-      error: '文件超过 2 MiB 文本预览上限',
-    })
-    expect(src.abortSpy).toHaveBeenCalled()
-  })
-
-  it('reports an oversized streamed body as an error and cancels the reader', async () => {
-    const src = makeSource(
-      new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(new Uint8Array(MAX_TEXT_PREVIEW_SIZE + 1))
-          },
-        }),
-        { headers: {} },
-      ),
-    )
-    const { result } = renderHook(() => useTextAttachment(src))
-
-    await waitFor(() => expect(result.current.status).toBe('error'))
-    expect(result.current).toMatchObject({
-      status: 'error',
-      error: '文件超过 2 MiB 文本预览上限',
-    })
-  })
-
-  it('clears stale state when the probed response changes', async () => {
-    const first = makeSource(
-      new Response(null, { headers: { 'content-length': String(MAX_TEXT_PREVIEW_SIZE + 1) } }),
-    )
-    const second = makeSource(new Response('next'))
-    const { result, rerender } = renderHook(
-      ({ src }: { src: { ref: string; response: Response; abort: AbortController } }) =>
-        useTextAttachment(src),
-      { initialProps: { src: first } },
-    )
-    await waitFor(() => expect(result.current.status).toBe('error'))
-
-    rerender({ src: second })
-    // 新响应生效：旧错误态被替换，内容来自新探测响应
-    await waitFor(() => expect(result.current.status).toBe('ready'))
-    expect(result.current.content).toBe('next')
-  })
-
-  it('aborts the probed response when unmounted', async () => {
-    const src = makeSource(new Response('slow'))
-    const { unmount } = renderHook(() => useTextAttachment(src))
-    unmount()
-    expect(src.abortSpy).toHaveBeenCalled()
+  it('aborts probes that exceed the 30s timeout and reports it in the error state', async () => {
+    vi.useFakeTimers()
+    try {
+      mockReadAccess.mockImplementation(
+        (_url: string, signal?: AbortSignal) =>
+          new Promise<Response>((_resolve, reject) => {
+            signal?.addEventListener('abort', () =>
+              reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
+            )
+          }),
+      )
+      const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+      await vi.advanceTimersByTimeAsync(30_000)
+      await vi.waitFor(() => expect(result.current.status).toBe('error'))
+      expect(result.current).toMatchObject({
+        status: 'error',
+        error: '文件读取超时，请稍后重试',
+      })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

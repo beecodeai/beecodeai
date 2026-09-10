@@ -77,33 +77,42 @@ export async function readWorkfileBinary(
     mediaType = known
   } else {
     const reader = response.body.getReader()
-    const buffered: Uint8Array[] = []
-    let bufferedBytes = 0
+    // 有界 I/O：探测缓冲精确止于 8000 bytes。跨过窗口的 chunk 被拆分——
+    // 前缀进入探测缓冲，剩余部分不再参与判定，仅作为交付流的首块原样下发。
+    const probeChunks: Uint8Array[] = []
+    const deliverHead: Uint8Array[] = []
+    let probedBytes = 0
     let upstreamDone = false
     try {
-      while (bufferedBytes < WORKFILE_PROBE_LIMIT_BYTES) {
+      while (probedBytes < WORKFILE_PROBE_LIMIT_BYTES) {
         const { done, value } = await reader.read()
         if (done) {
           upstreamDone = true
           break
         }
-        buffered.push(value)
-        bufferedBytes += value.length
+        const remaining = WORKFILE_PROBE_LIMIT_BYTES - probedBytes
+        if (value.length <= remaining) {
+          probeChunks.push(value)
+          probedBytes += value.length
+        } else {
+          probeChunks.push(value.subarray(0, remaining))
+          deliverHead.push(value.subarray(remaining))
+          probedBytes = WORKFILE_PROBE_LIMIT_BYTES
+          break
+        }
       }
     } catch (error) {
       await reader.cancel(error instanceof Error ? error : undefined).catch(() => undefined)
       mapDaemonReadError(error)
     }
-    const sample = new Uint8Array(Math.min(bufferedBytes, WORKFILE_PROBE_LIMIT_BYTES))
+    const sample = new Uint8Array(probedBytes)
     let filled = 0
-    for (const chunk of buffered) {
-      if (filled >= sample.length) break
-      const take = Math.min(chunk.length, sample.length - filled)
-      sample.set(chunk.subarray(0, take), filled)
-      filled += take
+    for (const chunk of probeChunks) {
+      sample.set(chunk, filled)
+      filled += chunk.length
     }
     mediaType = resolveSampleContentType(filename, sample)
-    stream = prependBufferedStream(buffered, reader, upstreamDone)
+    stream = prependBufferedStream([...probeChunks, ...deliverHead], reader, upstreamDone)
   }
 
   return {

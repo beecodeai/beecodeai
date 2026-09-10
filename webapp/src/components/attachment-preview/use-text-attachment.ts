@@ -1,38 +1,48 @@
 import { useEffect, useState } from 'react'
+import { getClient } from '@/services/agent-client'
 import { fileResourceKind } from '@/utils/file-resource-url'
+import { dispositionForMediaType, type PreviewDisposition } from '@/utils/file-type'
 
 export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
 
+/** 探测 fetch 的超时（Boss 定：30 秒，超时显示错误，无 fallback） */
+const FETCH_TIMEOUT_MS = 30_000
+
 export type TextAttachmentState =
-  | { status: 'loading'; content: null; fileSize: 0 }
-  | { status: 'ready'; content: string; fileSize: number }
-  | { status: 'error'; content: null; fileSize: 0; error: string }
+  | { status: 'loading'; disposition: null; content: null; fileSize: 0 }
+  | {
+      status: 'ready'
+      disposition: 'markdown' | 'text'
+      content: string
+      fileSize: number
+    }
+  | { status: 'error'; disposition: null; content: null; fileSize: 0; error: string }
 
-interface TextAttachmentSource {
-  /** canonical 文件引用（mention://attachment/... 或 mention://workfile/...）。 */
-  ref: string
-  /** 点击探测阶段已发起的响应，预览面板直接消费同一响应，不重复请求。 */
-  response: Response
-  /** 面板卸载时用于取消正文读取。 */
-  abort: AbortController
-}
-
-function loadingState(): TextAttachmentState {
-  return { status: 'loading', content: null, fileSize: 0 }
-}
-
-export function useTextAttachment(source: TextAttachmentSource): TextAttachmentState {
-  const { ref, response, abort } = source
-  const [state, setState] = useState<TextAttachmentState>(loadingState)
+/**
+ * 预览面板内的统一探测与读取：一次签名 URL 获取 + 一次正文 GET。
+ * 响应头到达后按 Server Content-Type 分流——markdown/text 消费同一响应渲染，
+ * external（含 text/html）取消 body 并转交现有外部打开，随后关闭预览面板。
+ * 超时或读取失败停留在面板错误态，不做 fallback。
+ */
+export function useTextAttachment(contentRef: string, onClose: () => void): TextAttachmentState {
+  const [state, setState] = useState<TextAttachmentState>({
+    status: 'loading',
+    disposition: null,
+    content: null,
+    fileSize: 0,
+  })
 
   useEffect(() => {
-    setState(loadingState())
+    setState({ status: 'loading', disposition: null, content: null, fileSize: 0 })
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     let cancelled = false
 
     const reportTooLarge = () => {
       if (!cancelled) {
         setState({
           status: 'error',
+          disposition: null,
           content: null,
           fileSize: 0,
           error: '文件超过 2 MiB 文本预览上限',
@@ -42,12 +52,31 @@ export function useTextAttachment(source: TextAttachmentSource): TextAttachmentS
 
     async function load() {
       try {
-        if (fileResourceKind(ref) === null) throw new Error('不支持的文件引用')
+        const client = getClient()
+        if (!client) throw new Error('Server client is not ready')
+        if (!fileResourceKind(contentRef)) throw new Error('不支持的文件引用')
+
+        // 单次签名 URL 获取；正文 GET 与后续外部打开复用同一 URL
+        const { accessPath: url } = await client.file.createAccessUrl(contentRef)
+        const response = await client.file.readAccess(url, controller.signal)
+        window.clearTimeout(timeoutId)
         if (cancelled) return
+
+        const disposition: PreviewDisposition = dispositionForMediaType(
+          response.headers.get('content-type'),
+        )
+        if (disposition === 'external') {
+          await response.body?.cancel().catch(() => undefined)
+          if (!cancelled) {
+            void import('@/utils/open-link').then(({ openAttachment }) => openAttachment(url))
+            onClose()
+          }
+          return
+        }
 
         const contentLength = Number.parseInt(response.headers.get('Content-Length') || '0', 10)
         if (contentLength > MAX_TEXT_PREVIEW_SIZE) {
-          abort.abort()
+          controller.abort()
           reportTooLarge()
           return
         }
@@ -61,7 +90,7 @@ export function useTextAttachment(source: TextAttachmentSource): TextAttachmentS
             reportTooLarge()
             return
           }
-          setState({ status: 'ready', content, fileSize })
+          setState({ status: 'ready', disposition, content, fileSize })
           return
         }
 
@@ -81,19 +110,24 @@ export function useTextAttachment(source: TextAttachmentSource): TextAttachmentS
           chunks.push(decoder.decode(value, { stream: true }))
         }
         chunks.push(decoder.decode())
-        setState({ status: 'ready', content: chunks.join(''), fileSize })
+        setState({ status: 'ready', disposition, content: chunks.join(''), fileSize })
       } catch (error) {
+        window.clearTimeout(timeoutId)
         if (!cancelled) {
+          const isWorkfile = fileResourceKind(contentRef) === 'workfile'
           setState({
             status: 'error',
+            disposition: null,
             content: null,
             fileSize: 0,
             error:
-              fileResourceKind(ref) === 'workfile'
-                ? '工作区文件当前不可用'
-                : error instanceof Error
-                  ? error.message
-                  : String(error),
+              error instanceof Error && error.name === 'AbortError'
+                ? '文件读取超时，请稍后重试'
+                : isWorkfile
+                  ? '工作区文件当前不可用'
+                  : error instanceof Error
+                    ? error.message
+                    : String(error),
           })
         }
       }
@@ -102,9 +136,10 @@ export function useTextAttachment(source: TextAttachmentSource): TextAttachmentS
     void load()
     return () => {
       cancelled = true
-      abort.abort()
+      window.clearTimeout(timeoutId)
+      controller.abort()
     }
-  }, [ref, response, abort])
+  }, [contentRef, onClose])
 
   return state
 }

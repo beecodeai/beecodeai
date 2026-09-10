@@ -179,15 +179,11 @@ export function TextAttachmentPreviewContent({
   target,
   onClose,
 }: TextAttachmentPreviewContentProps) {
-  const attachment = useTextAttachment({
-    ref: target.attachmentSrc,
-    response: target.response,
-    abort: target.abort,
-  })
-  const { content, fileSize, status } = attachment
+  const attachment = useTextAttachment(target.attachmentSrc, onClose)
+  const { content, fileSize, status, disposition } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
   // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
-  const isMarkdown = target.mode === 'markdown'
+  const isMarkdown = disposition === 'markdown'
   const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
   const supportsModeSwitch = isMarkdown || highlightLang !== null
 

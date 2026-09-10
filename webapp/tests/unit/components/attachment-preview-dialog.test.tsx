@@ -15,7 +15,7 @@ const downloadUrl = vi.fn(
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {
-      read: readAttachment,
+      readAccess: readAttachment,
       createAccessUrl: async (ref: string) => ({ accessPath: downloadUrl(ref) }),
     },
   }),
@@ -104,16 +104,6 @@ describe('AttachmentPreviewDialog history', () => {
       attachmentSrc: textAttachmentRef,
       filename: 'note.txt',
       typeFilename: 'note.txt',
-      response: new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.error(new Error('Attachment unavailable'))
-          },
-        }),
-        { headers: { 'content-length': '10' } },
-      ),
-      abort: new AbortController(),
-      mode: 'text',
     }
 
     const windowOpen = vi.spyOn(window, 'open')
@@ -129,7 +119,10 @@ describe('AttachmentPreviewDialog history', () => {
 
   it('renders an oversized text attachment as an error with the shared action menu', async () => {
     readAttachment.mockResolvedValue({
-      headers: new Headers({ 'Content-Length': String(2 * 1024 * 1024 + 1) }),
+      headers: new Headers({
+        'Content-Length': String(2 * 1024 * 1024 + 1),
+        'content-type': 'text/plain',
+      }),
     })
     const onClosed = vi.fn()
     const target: AttachmentPreviewTarget = {
@@ -137,11 +130,6 @@ describe('AttachmentPreviewDialog history', () => {
       attachmentSrc: markdownAttachmentRef,
       filename: 'large.md',
       typeFilename: 'large.md',
-      response: new Response(null, {
-        headers: { 'Content-Length': String(2 * 1024 * 1024 + 1) },
-      }),
-      abort: new AbortController(),
-      mode: 'markdown',
     }
 
     render(<AttachmentPreviewDialog target={target} onClose={onClosed} />)

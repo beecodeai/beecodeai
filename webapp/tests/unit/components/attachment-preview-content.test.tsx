@@ -37,16 +37,16 @@ const readWorkfile = vi.fn()
 const downloadWorkfileUrl = vi.fn(
   (ref: string) => `https://server.test/api/workfile/${ref.slice('mention://workfile/'.length)}`,
 )
+const mockFetch = vi.fn()
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {
-      read: (ref: string, signal: AbortSignal) =>
-        ref.startsWith('mention://workfile/') ? readWorkfile(ref, signal) : read(ref, signal),
       createAccessUrl: async (ref: string) => ({
         accessPath: ref.startsWith('mention://workfile/')
           ? downloadWorkfileUrl(ref)
           : downloadUrl(ref),
       }),
+      readAccess: mockFetch,
     },
     attachment: { read, downloadUrl },
     workfile: { read: readWorkfile, downloadUrl: downloadWorkfileUrl },
@@ -104,10 +104,8 @@ describe('MarkdownContent central Attachment links', () => {
     )
   })
 
-  it('emits a text preview target with the probed response for text MIME', async () => {
+  it('emits a text preview target with the canonical ref for previewable extensions', () => {
     const onPreviewRequest = vi.fn()
-    const probed = response('content')
-    read.mockResolvedValue(probed)
     render(
       <MarkdownContent
         content="[笔记.txt](mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt)"
@@ -115,24 +113,16 @@ describe('MarkdownContent central Attachment links', () => {
       />,
     )
     fireEvent.click(screen.getByText('笔记.txt'))
-    await waitFor(() => expect(onPreviewRequest).toHaveBeenCalledOnce())
-    const call = onPreviewRequest.mock.calls[0][0] as Record<string, unknown>
-    expect(call).toMatchObject({
+    expect(onPreviewRequest).toHaveBeenCalledWith({
       kind: 'text',
       filename: '笔记.txt',
       typeFilename: '20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
       attachmentSrc: 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
-      mode: 'text',
     })
-    expect(call.response).toBe(probed)
-    expect(call.abort).toBeInstanceOf(AbortController)
   })
 
-  it('uses the live Workfile relay for text and image references', async () => {
+  it('uses the live Workfile relay for text and image references', () => {
     const onPreviewRequest = vi.fn()
-    readWorkfile.mockResolvedValue(
-      new Response('live', { headers: { 'content-length': '4', 'content-type': 'text/markdown' } }),
-    )
     const textRef = 'mention://workfile/12/345.md'
     const imageRef = 'mention://workfile/12/346.png'
     render(
@@ -152,13 +142,11 @@ describe('MarkdownContent central Attachment links', () => {
       'https://server.test/api/workfile/12/345.md?name=%E6%96%B9%E6%A1%88.md',
     )
     fireEvent.click(screen.getByText('方案'))
-    await waitFor(() => expect(onPreviewRequest).toHaveBeenCalledOnce())
-    expect(onPreviewRequest.mock.calls[0][0]).toMatchObject({
+    expect(onPreviewRequest).toHaveBeenCalledWith({
       kind: 'text',
       filename: '方案.md',
       typeFilename: '12/345.md',
       attachmentSrc: 'mention://workfile/12/345.md',
-      mode: 'markdown',
     })
 
     expect(screen.getByAltText('截图')).toHaveAttribute(
@@ -197,6 +185,8 @@ describe('TextAttachmentPreviewContent central actions', () => {
   beforeEach(() => {
     read.mockReset().mockResolvedValue(response('hello'))
     readWorkfile.mockReset().mockResolvedValue(response('live'))
+    mockFetch.mockReset().mockResolvedValue(response('hello'))
+    mockFetch.mockReset().mockResolvedValue(response('hello'))
     downloadUrl.mockClear()
     downloadWorkfileUrl.mockClear()
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
@@ -205,8 +195,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     mockRenderMermaid.mockReset().mockResolvedValue('<svg data-testid="mermaid-diagram"></svg>')
   })
 
-  async function renderAndLoad(filename = 'test.txt', mode: 'markdown' | 'text' = 'text') {
-    const abort = new AbortController()
+  async function renderAndLoad(filename = 'test.txt') {
     render(
       <TextAttachmentPreviewContent
         target={{
@@ -214,9 +203,6 @@ describe('TextAttachmentPreviewContent central actions', () => {
           filename,
           typeFilename: filename,
           attachmentSrc: testAttachmentSrc,
-          response: response('hello'),
-          abort,
-          mode,
         }}
         onClose={vi.fn()}
       />,
@@ -270,7 +256,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
 
   it('copies the complete original text', async () => {
     const content = 'first line\nsecond line\nlast line'
-    const abort = new AbortController()
+    mockFetch.mockResolvedValue(response(content))
     render(
       <TextAttachmentPreviewContent
         target={{
@@ -278,9 +264,6 @@ describe('TextAttachmentPreviewContent central actions', () => {
           filename: 'test.txt',
           typeFilename: 'test.txt',
           attachmentSrc: testAttachmentSrc,
-          response: response(content),
-          abort,
-          mode: 'text',
         }}
         onClose={vi.fn()}
       />,
@@ -293,8 +276,15 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(mockCopy).toHaveBeenCalledWith(content)
   })
 
-  it('renders Markdown from the probed response for text/markdown', async () => {
-    const abort = new AbortController()
+  it('renders Markdown from the SDK response for markdown MIME', async () => {
+    mockFetch.mockResolvedValue(
+      new Response('```mermaid\ngraph TD\nA-->B\n```', {
+        headers: {
+          'Content-Length': '21',
+          'content-type': 'text/markdown; charset=utf-8',
+        },
+      }),
+    )
     render(
       <TextAttachmentPreviewContent
         target={{
@@ -302,21 +292,21 @@ describe('TextAttachmentPreviewContent central actions', () => {
           filename: 'diagram.md',
           typeFilename: 'diagram.md',
           attachmentSrc: 'mention://attachment/20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.md',
-          response: response('```mermaid\ngraph TD\nA-->B\n```'),
-          abort,
-          mode: 'markdown',
         }}
         onClose={vi.fn()}
       />,
     )
     expect(await screen.findByTestId('mermaid-diagram')).toBeInTheDocument()
-    expect(read).not.toHaveBeenCalled()
     expect(mockRenderMermaid).toHaveBeenCalledOnce()
     expect(document.querySelector('.markdown-body')).toHaveClass('markdown-body-document')
   })
 
   it('downloads a Workfile through its live Server relay', async () => {
-    const abort = new AbortController()
+    mockFetch.mockResolvedValue(
+      new Response('live', {
+        headers: { 'Content-Length': '4', 'content-type': 'text/markdown; charset=utf-8' },
+      }),
+    )
     render(
       <TextAttachmentPreviewContent
         target={{
@@ -324,9 +314,6 @@ describe('TextAttachmentPreviewContent central actions', () => {
           filename: 'live.md',
           typeFilename: '12/345.md',
           attachmentSrc: 'mention://workfile/12/345.md',
-          response: response('live'),
-          abort,
-          mode: 'markdown',
         }}
         onClose={vi.fn()}
       />,
