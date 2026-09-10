@@ -294,7 +294,8 @@ export function PullRequestDetailSheet({
 
   const actions = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
   const kind = link?.platform === 'gitlab' ? 'MR' : 'PR'
-  const selectingComputer = computerOptions !== null || computerOptionsLoading
+  const selectingComputer =
+    computerOptions !== null || computerOptionsLoading || computerOptionsError !== null
   const openComputers = () => {
     onOpenChange(false)
     window.location.assign('/computers')

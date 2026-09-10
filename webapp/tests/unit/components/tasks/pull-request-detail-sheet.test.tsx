@@ -742,6 +742,55 @@ describe('PullRequestDetailSheet', () => {
     expect(screen.getByText('请在 Work MacBook 上完成 gh 登录。')).toBeInTheDocument()
   })
 
+  it('shows a visible error with retry when listing computers fails', async () => {
+    const view = vi.fn().mockResolvedValue(
+      snapshot({
+        executionComputer: {
+          computerId: 22,
+          name: 'Work Mac',
+          mode: 'global',
+          source: 'explicit_selection',
+        },
+      }),
+    )
+    const listComputers = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new SdkError('列表获取失败', 500, 'PullRequestComputerListFailed', {
+          platform: 'github',
+          reason: 'unavailable',
+        }),
+      )
+      .mockResolvedValue({
+        recentComputerId: null,
+        items: [
+          {
+            computerId: 11,
+            name: 'Office PC',
+            platform: 'win32',
+            reachability: 'online',
+            lastSeenAt: 1,
+            enrolled: true,
+            recent: false,
+          },
+        ],
+      })
+    client.current = { pullRequest: { view, merge: vi.fn(), listComputers } }
+    renderSheet()
+
+    await screen.findByText(/由 Work Mac 执行/)
+    fireEvent.click(screen.getByRole('button', { name: '更换' }))
+
+    // 选机视图内展示明确错误，而不是无声返回快照
+    expect(await screen.findByText('GitHub 暂时无法访问')).toBeInTheDocument()
+    expect(screen.getByText(/请在目标电脑检查网络后重试/)).toBeInTheDocument()
+
+    // 点重试：列表成功出现
+    fireEvent.click(screen.getByRole('button', { name: /重试/ }))
+    expect(await screen.findByRole('button', { name: /Office PC/ })).toBeInTheDocument()
+    expect(screen.queryByText('GitHub 暂时无法访问')).not.toBeInTheDocument()
+  })
+
   it('shows the execution computer line with the switch entry on non-mergeable snapshots', async () => {
     client.current = {
       pullRequest: {
