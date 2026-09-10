@@ -162,7 +162,7 @@ describe('PullRequestDetailSheet', () => {
     ).toEqual({ merge: false, agent: 'resolve_conflict' })
   })
 
-  it('builds an actionable executor mention with URL and current behind context', () => {
+  it('builds an actionable comment with URL and current behind context without mentioning anyone', () => {
     expect(
       buildPullRequestAgentPrompt(
         'update',
@@ -179,12 +179,22 @@ describe('PullRequestDetailSheet', () => {
             { level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' },
           ],
         }),
-        'example',
-        'GPT Sol',
       ),
-    ).toContain(
-      '[@GPT Sol](mention://agent/example) 请处理 https://github.com/acme/app/pull/42：源分支落后 main 3 个提交',
-    )
+    ).toContain('请处理 https://github.com/acme/app/pull/42：源分支落后 main 3 个提交')
+    expect(
+      buildPullRequestAgentPrompt(
+        'update',
+        {
+          href: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
+          platform: 'github',
+          host: 'github.com',
+          repositoryPath: 'acme/app',
+          number: 42,
+        },
+        snapshot(),
+      ),
+    ).not.toContain('mention://')
   })
 
   it('includes failed CI names in the repair prompt', () => {
@@ -620,7 +630,6 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
-        executorAgentId="example"
         onAgentAction={onAgentAction}
         link={{
           href: 'https://github.com/acme/app/pull/42?tab=checks',
@@ -637,11 +646,12 @@ describe('PullRequestDetailSheet', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '让 Agent 更新 PR' }))
     await waitFor(() => expect(onAgentAction).toHaveBeenCalledTimes(1))
-    expect(onAgentAction.mock.calls[0][0]).toContain('mention://agent/example')
     expect(onAgentAction.mock.calls[0][0]).toContain('源分支落后 main 2 个提交')
+    expect(onAgentAction.mock.calls[0][0]).not.toContain('mention://')
   })
 
-  it('does not guess an Agent when the task has no executor', async () => {
+  it('keeps the agent action usable and mentions nobody when the task has no executor', async () => {
+    const onAgentAction = vi.fn().mockResolvedValue(true)
     client.current = {
       pullRequest: {
         view: vi.fn().mockResolvedValue(
@@ -658,7 +668,7 @@ describe('PullRequestDetailSheet', () => {
       <PullRequestDetailSheet
         taskId="repo_1"
         executorAgentId={null}
-        onAgentAction={vi.fn()}
+        onAgentAction={onAgentAction}
         link={{
           href: 'https://github.com/acme/app/pull/42',
           canonicalUrl: 'https://github.com/acme/app/pull/42',
@@ -672,8 +682,12 @@ describe('PullRequestDetailSheet', () => {
       />,
     )
 
-    expect(await screen.findByRole('button', { name: '让 Agent 解决冲突' })).toBeDisabled()
-    expect(screen.getByText(/任务未指定执行者/)).toBeInTheDocument()
+    const button = await screen.findByRole('button', { name: '让 Agent 解决冲突' })
+    expect(button).toBeEnabled()
+    expect(screen.queryByText(/任务未指定执行者/)).not.toBeInTheDocument()
+    fireEvent.click(button)
+    await waitFor(() => expect(onAgentAction).toHaveBeenCalledTimes(1))
+    expect(onAgentAction.mock.calls[0][0]).not.toContain('mention://')
   })
 
   it('loads PR details without an executor Session', async () => {
@@ -803,13 +817,11 @@ describe('PullRequestDetailSheet', () => {
   })
 
   it('does not auto-retry the merge after switching computers following a merge failure', async () => {
-    const merge = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new SdkError('Select a Computer', 409, 'PullRequestComputerRequired', {
-          reason: 'multiple_online',
-        }),
-      )
+    const merge = vi.fn().mockRejectedValueOnce(
+      new SdkError('Select a Computer', 409, 'PullRequestComputerRequired', {
+        reason: 'multiple_online',
+      }),
+    )
     const view = vi
       .fn()
       .mockRejectedValueOnce(

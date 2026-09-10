@@ -49,8 +49,6 @@ export {
 
 interface PullRequestDetailSheetProps {
   taskId: number
-  executorAgentId: number | null
-  executorAgentName?: string
   onAgentAction: (content: string) => Promise<boolean>
   onSnapshotLoaded?: (link: PullRequestLink, snapshot: PullRequestSnapshot) => void
   link: PullRequestLink | null
@@ -60,8 +58,6 @@ interface PullRequestDetailSheetProps {
 
 export function PullRequestDetailSheet({
   taskId,
-  executorAgentId,
-  executorAgentName,
   onAgentAction,
   onSnapshotLoaded,
   link,
@@ -273,27 +269,19 @@ export function PullRequestDetailSheet({
 
   const requestAgentAction = useCallback(
     async (action: Exclude<PullRequestAction, 'merge'>) => {
-      if (!link || !snapshot || !executorAgentId || agentSubmitting) return
+      if (!link || !snapshot || agentSubmitting) return
       setAgentSubmitting(true)
       setAgentMessage(null)
       try {
-        const ok = await onAgentAction(
-          buildPullRequestAgentPrompt(
-            action,
-            link,
-            snapshot,
-            executorAgentId,
-            executorAgentName ?? '已删除 Agent',
-          ),
-        )
-        setAgentMessage(ok ? `已发送给 ${executorAgentName ?? '已删除 Agent'}` : '评论发送失败')
+        const ok = await onAgentAction(buildPullRequestAgentPrompt(action, link, snapshot))
+        setAgentMessage(ok ? '已发送到任务讨论' : '评论发送失败')
       } catch {
         setAgentMessage('评论发送失败')
       } finally {
         setAgentSubmitting(false)
       }
     },
-    [agentSubmitting, executorAgentId, executorAgentName, link, onAgentAction, snapshot],
+    [agentSubmitting, link, onAgentAction, snapshot],
   )
 
   const actions = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
@@ -428,56 +416,55 @@ export function PullRequestDetailSheet({
           computerSelectionView
         ) : (
           <>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
-            {loading && !snapshot && <LoadingState />}
-            {error && !snapshot && <InitialError error={error} onRetry={() => void load()} />}
-            {snapshot && (
-              <>
-                {stale && error && <StaleNotice error={error} />}
-                <SnapshotView snapshot={snapshot} />
-              </>
-            )}
-            {mergeResult && <MergeResultNotice result={mergeResult} />}
-            {mergeError &&
-              (pendingConfirmation ? (
-                <div className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-800 dark:text-amber-300">
-                  <p className="font-medium">合并结果未知</p>
-                  <p className="mt-1">{mergeError}</p>
-                </div>
-              ) : (
-                <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
-                  <p className="font-medium">合并未完成</p>
-                  <p className="mt-1">{mergeError}</p>
-                  {executionComputer && (
-                    <p className="mt-1 text-xs opacity-80">由 {executionComputer.name} 执行</p>
-                  )}
-                </div>
-              ))}
-            {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
+              {loading && !snapshot && <LoadingState />}
+              {error && !snapshot && <InitialError error={error} onRetry={() => void load()} />}
+              {snapshot && (
+                <>
+                  {stale && error && <StaleNotice error={error} />}
+                  <SnapshotView snapshot={snapshot} />
+                </>
+              )}
+              {mergeResult && <MergeResultNotice result={mergeResult} />}
+              {mergeError &&
+                (pendingConfirmation ? (
+                  <div className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-800 dark:text-amber-300">
+                    <p className="font-medium">合并结果未知</p>
+                    <p className="mt-1">{mergeError}</p>
+                  </div>
+                ) : (
+                  <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
+                    <p className="font-medium">合并未完成</p>
+                    <p className="mt-1">{mergeError}</p>
+                    {executionComputer && (
+                      <p className="mt-1 text-xs opacity-80">由 {executionComputer.name} 执行</p>
+                    )}
+                  </div>
+                ))}
+              {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}
             </div>
           </>
-          )}
+        )}
 
         {selectingComputer ? null : (
-        <ActionPanel
-          mergeAction={Boolean(actions?.merge)}
-          agentAction={actions?.agent ?? null}
-          kind={kind}
-          warningMerge={Boolean(
-            snapshot?.mergeConditions.some(
-              (condition) =>
-                condition.action !== 'update' &&
-                (condition.level === 'warning' || condition.level === 'pending'),
-            ),
-          )}
-          mergeDisabled={merging || stale || selectingComputer}
-          executorAgentId={executorAgentId}
-          merging={merging}
-          agentSubmitting={agentSubmitting}
-          computerSlot={computerSlot}
-          onMerge={() => void submitMerge()}
-          onAgentAction={(action) => void requestAgentAction(action)}
-        />
+          <ActionPanel
+            mergeAction={Boolean(actions?.merge)}
+            agentAction={actions?.agent ?? null}
+            kind={kind}
+            warningMerge={Boolean(
+              snapshot?.mergeConditions.some(
+                (condition) =>
+                  condition.action !== 'update' &&
+                  (condition.level === 'warning' || condition.level === 'pending'),
+              ),
+            )}
+            mergeDisabled={merging || stale || selectingComputer}
+            merging={merging}
+            agentSubmitting={agentSubmitting}
+            computerSlot={computerSlot}
+            onMerge={() => void submitMerge()}
+            onAgentAction={(action) => void requestAgentAction(action)}
+          />
         )}
       </DrawerContent>
     </Drawer>

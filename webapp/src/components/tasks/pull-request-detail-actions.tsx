@@ -33,16 +33,13 @@ export function buildPullRequestAgentPrompt(
   _action: Exclude<PullRequestAction, 'merge'>,
   link: PullRequestLink,
   snapshot: PullRequestSnapshot,
-  executorAgentId: number,
-  executorAgentName: string,
 ): string {
-  const mention = `[@${executorAgentName}](mention://agent/${executorAgentId})`
   const details = snapshot.mergeConditions
     .filter((condition) => condition.level !== 'success')
     .map((condition) => condition.text)
     .join('；')
   const fallback = '平台未提供具体问题说明，请排查当前阻塞原因'
-  return `${mention} 请处理 ${canonicalLinkUrl(link)}：${details || fallback}。请定位原因、完成处理并更新 PR/MR。`
+  return `请处理 ${canonicalLinkUrl(link)}：${details || fallback}。请定位原因、完成处理并更新 PR/MR。`
 }
 
 export function ActionPanel({
@@ -51,7 +48,6 @@ export function ActionPanel({
   kind,
   warningMerge,
   mergeDisabled,
-  executorAgentId,
   merging,
   agentSubmitting,
   onMerge,
@@ -63,7 +59,6 @@ export function ActionPanel({
   kind: 'PR' | 'MR'
   warningMerge: boolean
   mergeDisabled: boolean
-  executorAgentId: number | null
   merging: boolean
   agentSubmitting: boolean
   onMerge: () => void
@@ -99,14 +94,11 @@ export function ActionPanel({
         <Button
           className="w-full"
           variant="outline"
-          disabled={!executorAgentId || agentSubmitting}
+          disabled={agentSubmitting}
           onClick={() => onAgentAction(agentAction)}
         >
           {agentAction === 'investigate' ? '让 Agent 排查修复' : labels[agentAction]}
         </Button>
-      )}
-      {!executorAgentId && agentAction && (
-        <p className="text-xs text-muted-foreground">任务未指定执行者，无法发送 Agent action。</p>
       )}
     </section>
   )
