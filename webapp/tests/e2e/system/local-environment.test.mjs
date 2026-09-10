@@ -35,7 +35,7 @@ test('resolveAcceptanceNetwork allocates only unspecified ports and maps LAN bin
   assert.deepEqual(network, {
     publicHost: '192.0.2.10',
     serverBindHost: '0.0.0.0',
-    daemonBindHost: '127.0.0.1',
+    daemonBindHost: '0.0.0.0',
     serverPort: 20001,
     daemonPort: 21001,
     webappPort: 21002,

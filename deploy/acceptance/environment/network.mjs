@@ -84,7 +84,7 @@ export async function resolveAcceptanceNetwork(options, reservePort = reserveLoo
   return {
     publicHost: options.host,
     serverBindHost: loopback ? '127.0.0.1' : '0.0.0.0',
-    daemonBindHost: '127.0.0.1',
+    daemonBindHost: loopback ? '127.0.0.1' : '0.0.0.0',
     serverPort,
     daemonPort,
     webappPort,
