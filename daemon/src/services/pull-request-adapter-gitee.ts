@@ -54,7 +54,7 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
       invalidRequiredField('Gitee base.label', detail.base)
     const headSha = requiredString(headValue?.sha, 'Gitee head.sha')
     const baseSha = requiredString(baseValue?.sha, 'Gitee base.sha')
-    const updatedAt = requiredTimestamp(detail.updatedAt, 'Gitee updatedAt')
+    const updatedAt = requiredTimestamp(detail.updated_at, 'Gitee updated_at')
     const conflict = requiredBoolean(detail.is_conflict, 'Gitee is_conflict')
     const mergeState: PullRequestMergeState =
       state !== 'open' ? 'terminal' : conflict ? 'conflict' : isDraft ? 'blocked' : 'mergeable'
