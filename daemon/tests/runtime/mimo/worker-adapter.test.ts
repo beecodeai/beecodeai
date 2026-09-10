@@ -133,9 +133,9 @@ describe('createMimoWorkerSession', () => {
     expect(session.runtimeSessionId).toBe('mimo-old')
   })
 
-  it('maps only a structured V1 NotFoundError to resume-invalid and closes the server', async () => {
+  it('maps a structured V1 NotFoundError regardless of status and closes the server', async () => {
     mockGetSession.mockRejectedValueOnce(
-      new Error('missing', { cause: { status: 404, body: { name: 'NotFoundError' } } }),
+      new Error('missing', { cause: { status: 200, body: { name: 'NotFoundError' } } }),
     )
 
     await expect(

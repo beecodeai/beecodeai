@@ -94,21 +94,35 @@ test('preserves structured RPC error data for bounded registration convergence',
   assert.deepEqual(error.data, data)
 })
 
-test('recognizes a structured RPC error independently of HTTP status', async () => {
+test('recognizes a structured RPC error on any failed HTTP status', async () => {
   const client = new ProductClient({
     serverUrl: 'http://127.0.0.1:41001',
     token: 'session-token',
     fetchImpl: async () =>
-      Response.json({
-        code: 'DaemonInstanceMismatch',
-        message: 'identity mismatch',
-        data: { expectedInstanceId: 'new', actualInstanceId: 'old' },
-      }),
+      Response.json(
+        {
+          code: 'DaemonInstanceMismatch',
+          message: 'identity mismatch',
+          data: { expectedInstanceId: 'new', actualInstanceId: 'old' },
+        },
+        { status: 418 },
+      ),
   })
 
   const error = await client.computerStatus(9).catch((caught) => caught)
   assert.equal(error.code, 'DaemonInstanceMismatch')
   assert.deepEqual(error.data, { expectedInstanceId: 'new', actualInstanceId: 'old' })
+})
+
+test('treats a 2xx JSON body as success without scanning for an error envelope', async () => {
+  const body = { code: 'DisplayCode', message: 'ready' }
+  const client = new ProductClient({
+    serverUrl: 'http://127.0.0.1:41001',
+    token: 'session-token',
+    fetchImpl: async () => Response.json(body),
+  })
+
+  assert.deepEqual(await client.computerStatus(9), body)
 })
 
 test('marks non-JSON Server responses as acceptance invalid', async () => {

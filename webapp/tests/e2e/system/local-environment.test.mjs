@@ -35,7 +35,7 @@ test('resolveAcceptanceNetwork allocates only unspecified ports and maps LAN bin
   assert.deepEqual(network, {
     publicHost: '192.0.2.10',
     serverBindHost: '0.0.0.0',
-    daemonBindHost: '127.0.0.1',
+    daemonBindHost: '0.0.0.0',
     serverPort: 20001,
     daemonPort: 21001,
     webappPort: 21002,
@@ -114,7 +114,7 @@ test('runtime configuration and ready marker use one network value set', () => {
   )
   assert.deepEqual(buildDaemonRuntimeConfiguration(network, '/tmp/acceptance', 'computer-1'), {
     command: 'bun',
-    config: { computerId: 'computer-1', serverUrl: 'http://127.0.0.1:20001' },
+    config: 'computer-1',
     entryArgs: ['dist/index.js'],
     env: {
       BEECODEAI_ENV: 'acceptance',

@@ -156,6 +156,25 @@ describe('SessionServerClient', () => {
     expect(error).toMatchObject({ code: 'ObjectNotFound', status: 404 })
   })
 
+  it('preserves a valid Server error envelope despite an incorrect Content-Type', async () => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      fetch: async () =>
+        new Response(JSON.stringify({ code: 'ObjectNotFound', message: 'missing' }), {
+          status: 418,
+          headers: { 'content-type': 'text/plain' },
+        }),
+    })
+
+    await expect(client.materializeCredential(335153, 138918)).rejects.toMatchObject({
+      code: 'ObjectNotFound',
+      message: 'missing',
+      status: 418,
+    })
+  })
+
   it('preserves source-safe Server business errors without filtering them again', async () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',

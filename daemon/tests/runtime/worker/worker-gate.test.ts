@@ -79,6 +79,30 @@ describe('managed Runtime Worker gate', () => {
     expect(spawnWorker).not.toHaveBeenCalled()
   })
 
+  it('reports a standard attach error by business code instead of HTTP status', async () => {
+    const spawnWorker = vi.fn()
+    await expect(
+      runWorkerGate({
+        sessionId: 335153,
+        workerInstanceId: 'test-worker-instance',
+        daemonBaseUrl: 'http://127.0.0.1:9628',
+        command: [process.execPath, '/worker-entry.js'],
+        pid: 4312,
+        env: {},
+        fetchImpl: vi
+          .fn()
+          .mockResolvedValue(
+            Response.json(
+              { code: 'SessionNotReady', message: 'Worker session is not ready' },
+              { status: 409 },
+            ),
+          ),
+        spawnWorker,
+      }),
+    ).rejects.toThrow('SessionNotReady: Worker session is not ready')
+    expect(spawnWorker).not.toHaveBeenCalled()
+  })
+
   it('executes the Worker in the attached gate on POSIX', async () => {
     const spawnWorker = vi.fn()
     const execWorker = vi.fn(async () => ({ exitCode: 0, signal: null }))

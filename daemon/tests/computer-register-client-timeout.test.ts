@@ -44,7 +44,7 @@ describe('registerComputer timeout and codes', () => {
     ).resolves.toMatchObject({ kind: 'transient' })
   })
 
-  it('classifies structured EndpointUnreachable and ComputerNotFound by code before status', async () => {
+  it('classifies failed responses by business code instead of the specific status', async () => {
     let response = { status: 400, body: { code: 'EndpointUnreachable', message: 'no route' } }
     const server = createServer((_req, res) => {
       res.statusCode = response.status
@@ -67,7 +67,7 @@ describe('registerComputer timeout and codes', () => {
     })
   })
 
-  it('uses a business code even when the HTTP status says success', async () => {
+  it('treats a 2xx error-shaped body as an invalid success response', async () => {
     const server = createServer((_req, res) => {
       res.statusCode = 200
       res.setHeader('content-type', 'application/json')
@@ -83,10 +83,14 @@ describe('registerComputer timeout and codes', () => {
         9690,
         INSTANCE_ID,
       ),
-    ).resolves.toMatchObject({ kind: 'deleted', code: 'ComputerDeleted' })
+    ).resolves.toMatchObject({
+      kind: 'transient',
+      status: 200,
+      message: 'Malformed or mismatched register success response',
+    })
   })
 
-  it('does not interpret a non-JSON error body as a structured permanent code', async () => {
+  it('preserves a structured failed response despite an incorrect Content-Type', async () => {
     const server = createServer((_req, res) => {
       res.statusCode = 404
       res.end('{"code":"ComputerDeleted","message":"gone"}')
@@ -101,7 +105,7 @@ describe('registerComputer timeout and codes', () => {
         9690,
         INSTANCE_ID,
       ),
-    ).resolves.toMatchObject({ kind: 'transient', status: 404 })
+    ).resolves.toMatchObject({ kind: 'deleted', code: 'ComputerDeleted' })
   })
 
   it('rejects a content type that merely starts with application/json', async () => {

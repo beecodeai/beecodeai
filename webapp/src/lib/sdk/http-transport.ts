@@ -96,16 +96,20 @@ export class HttpClient {
   async #errorFromResponse(response: Response): Promise<SdkError> {
     const errorBody = await response.text()
     try {
-      const parsed = JSON.parse(errorBody) as { code?: unknown; message?: unknown; data?: unknown }
-      return new SdkError(
-        typeof parsed.message === 'string' ? parsed.message : `HTTP ${response.status}`,
-        response.status,
-        typeof parsed.code === 'string' ? parsed.code : 'HttpError',
-        parsed.data,
+      return (
+        this.#errorFromValue(JSON.parse(errorBody), response.status) ??
+        new SdkError(errorBody || `HTTP ${response.status}`, response.status, 'HttpError')
       )
     } catch {
       return new SdkError(errorBody || `HTTP ${response.status}`, response.status, 'HttpError')
     }
+  }
+
+  #errorFromValue(value: unknown, status: number): SdkError | undefined {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+    const parsed = value as { code?: unknown; message?: unknown; data?: unknown }
+    if (typeof parsed.code !== 'string' || typeof parsed.message !== 'string') return undefined
+    return new SdkError(parsed.message, status, parsed.code, parsed.data)
   }
 
   url(method: string, query?: URLSearchParams): string {
@@ -294,12 +298,9 @@ export class HttpClient {
           body = xhr.responseText
         }
         if (xhr.status < 200 || xhr.status >= 300) {
-          const error = body as { code?: string; message?: string }
-          const sdkError = new SdkError(
-            error.message ?? `HTTP ${xhr.status}`,
-            xhr.status,
-            error.code ?? 'HttpError',
-          )
+          const sdkError =
+            this.#errorFromValue(body, xhr.status) ??
+            new SdkError(`HTTP ${xhr.status}`, xhr.status, 'HttpError')
           this.#handleHumanSessionInvalid(sdkError, authContext.sessionCredential)
           reject(sdkError)
           return

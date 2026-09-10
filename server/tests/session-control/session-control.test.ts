@@ -98,7 +98,7 @@ describe('typed daemon client', () => {
     expect(result.status).toBe('accepted')
   })
 
-  it('recognizes a structured business error before consulting HTTP status', async () => {
+  it('recognizes a structured business error on a failed HTTP response', async () => {
     const client = new DaemonClient({
       fetch: (async () =>
         Response.json(
@@ -107,7 +107,7 @@ describe('typed daemon client', () => {
             message: 'future safe detail',
             data: { retry: false },
           },
-          { status: 200 },
+          { status: 418 },
         )) as typeof fetch,
     })
     await expect(
@@ -123,11 +123,32 @@ describe('typed daemon client', () => {
       code: 'DaemonRpcError',
       message: 'future safe detail',
       data: {
-        status: 200,
+        status: 418,
         code: 'FutureDaemonBusinessError',
         data: { retry: false },
       },
     })
+  })
+
+  it('does not scan a 2xx response for an error envelope', async () => {
+    const client = new DaemonClient({
+      fetch: (async () =>
+        Response.json({
+          code: 'FutureDaemonBusinessError',
+          message: 'future safe detail',
+        })) as typeof fetch,
+    })
+
+    await expect(
+      client.transient(
+        'http://daemon.test',
+        computerToken,
+        'runtime/runtimeInfo',
+        {},
+        z.object({ items: z.array(z.unknown()) }).strict(),
+        'rid',
+      ),
+    ).rejects.toMatchObject({ code: 'InvalidDaemonResponse' })
   })
 
   it('accepts turn_error as a live Runtime status from ensure and status', async () => {
@@ -201,30 +222,35 @@ describe('typed daemon client', () => {
       new DaemonClient({ timeoutMs: 100 }).daemonStatus(status, 'rid'),
     ).resolves.toMatchObject({ computerId: 1, instanceId: 'instance-current', extra: true })
     expect({ method, url }).toEqual({ method: 'GET', url: '/api/daemon/status' })
-    for (const httpStatus of [200, 418]) {
-      const businessError = await fake((_req, res) => {
-        res.statusCode = httpStatus
-        res.setHeader('content-type', 'application/json')
-        res.end(
-          JSON.stringify({
-            code: 'FutureDaemonStatusError',
-            message: 'future status error',
-            data: { marker: httpStatus },
-          }),
-        )
-      })
-      await expect(
-        new DaemonClient({ timeoutMs: 100 }).daemonStatus(businessError, 'rid'),
-      ).rejects.toMatchObject({
-        code: 'DaemonRpcError',
-        message: 'future status error',
-        data: {
-          status: httpStatus,
+    const businessError = await fake((_req, res) => {
+      res.statusCode = 418
+      res.setHeader('content-type', 'application/json')
+      res.end(
+        JSON.stringify({
           code: 'FutureDaemonStatusError',
-          data: { marker: httpStatus },
-        },
-      })
-    }
+          message: 'future status error',
+          data: { marker: 418 },
+        }),
+      )
+    })
+    await expect(
+      new DaemonClient({ timeoutMs: 100 }).daemonStatus(businessError, 'rid'),
+    ).rejects.toMatchObject({
+      code: 'DaemonRpcError',
+      message: 'future status error',
+      data: {
+        status: 418,
+        code: 'FutureDaemonStatusError',
+        data: { marker: 418 },
+      },
+    })
+    const successWithCode = await fake((_req, res) => {
+      res.setHeader('content-type', 'application/json')
+      res.end('{"code":"StatusLabel","message":"ready"}')
+    })
+    await expect(
+      new DaemonClient({ timeoutMs: 100 }).daemonStatus(successWithCode, 'rid'),
+    ).resolves.toEqual({ code: 'StatusLabel', message: 'ready' })
     const malformed = await fake((_req, res) => res.end('null'))
     await expect(
       new DaemonClient({ timeoutMs: 100 }).daemonStatus(malformed, 'rid'),

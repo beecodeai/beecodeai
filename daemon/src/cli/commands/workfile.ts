@@ -8,13 +8,26 @@ import { workfileDownloadPath } from '../../utils/workfile-ref'
 import { addPublicCommand } from '../public-command-metadata'
 import type { AttachmentFetchResponse, CliCommandServices } from '../runtime-services'
 
+class WorkfileResponseError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly status: number,
+    readonly data?: unknown,
+  ) {
+    super(message)
+  }
+}
+
 async function responseError(response: AttachmentFetchResponse): Promise<Error> {
   const value = await response.json().catch(() => null)
   if (value && typeof value === 'object' && !Array.isArray(value)) {
-    const message = (value as Record<string, unknown>).message
-    if (typeof message === 'string') return new Error(message)
+    const detail = value as Record<string, unknown>
+    if (typeof detail.code === 'string' && typeof detail.message === 'string') {
+      return new WorkfileResponseError(detail.message, detail.code, response.status, detail.data)
+    }
   }
-  return new Error(`HTTP ${response.status}`)
+  return new WorkfileResponseError(`HTTP ${response.status}`, 'HttpError', response.status)
 }
 
 async function downloadWorkfile(

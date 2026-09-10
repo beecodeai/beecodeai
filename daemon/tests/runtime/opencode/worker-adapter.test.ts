@@ -140,9 +140,9 @@ describe('createOpenCodeWorkerSession', () => {
     expect(session.runtimeSessionId).toBe('ses-old')
   })
 
-  it('maps only a standard session 404 to resume-invalid and closes the server', async () => {
+  it('maps a standard NotFoundError regardless of status and closes the server', async () => {
     mockGetSession.mockRejectedValueOnce(
-      new Error('session missing', { cause: { status: 404, body: { name: 'NotFoundError' } } }),
+      new Error('session missing', { cause: { status: 200, body: { name: 'NotFoundError' } } }),
     )
 
     await expect(

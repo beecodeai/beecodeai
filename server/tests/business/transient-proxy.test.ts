@@ -598,7 +598,7 @@ it('preserves any structured Daemon business error without a Server code mirror'
   })
 
   daemonHandler = () => ({
-    status: 200,
+    status: 418,
     body: {
       code: 'FutureRuntimeBusinessError',
       message: 'future safe detail',
@@ -606,7 +606,7 @@ it('preserves any structured Daemon business error without a Server code mirror'
     },
   })
   const unknown = await rpc('session/interrupt', { sessionId: 1 })
-  expect(unknown.response.status).toBe(200)
+  expect(unknown.response.status).toBe(418)
   expect(unknown.body).toEqual({
     code: 'FutureRuntimeBusinessError',
     message: 'future safe detail',

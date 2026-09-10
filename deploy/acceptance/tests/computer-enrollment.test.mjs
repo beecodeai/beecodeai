@@ -55,11 +55,27 @@ test('enrolls through the product endpoint without exposing credentials in error
     enrollComputerForAcceptance({
       installConfig: { ...install, daemonInstallConfig },
       fetchImpl: async () =>
-        Response.json({ code: 'EnrollmentCodeExpired', message: 'Enrollment code expired' }),
+        Response.json(
+          { code: 'EnrollmentCodeExpired', message: 'Enrollment code expired' },
+          { status: 410 },
+        ),
     }),
     (error) => {
       assert.equal(error.code, 'EnrollmentCodeExpired')
       assert.match(error.message, /Enrollment code expired/)
+      return true
+    },
+  )
+
+  await assert.rejects(
+    enrollComputerForAcceptance({
+      installConfig: { ...install, daemonInstallConfig },
+      fetchImpl: async () =>
+        Response.json({ code: 'EnrollmentCodeExpired', message: 'Enrollment code expired' }),
+    }),
+    (error) => {
+      assert.match(error.message, /invalid final Computer config/)
+      assert.equal(error.code, undefined)
       return true
     },
   )

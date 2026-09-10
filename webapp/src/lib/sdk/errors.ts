@@ -69,21 +69,11 @@ export function isHumanSessionInvalidationCode(code: string): boolean {
 }
 
 export function isNetworkError(e: unknown): boolean {
-  return e instanceof SdkError && (e.status === 0 || e.code === ErrorCode.NetworkError)
-}
-
-export function isNotFoundError(e: unknown): boolean {
-  return e instanceof SdkError && e.status === 404
-}
-
-export function isConflictError(e: unknown): boolean {
-  return e instanceof SdkError && e.status === 409
+  return e instanceof SdkError && e.code === ErrorCode.NetworkError
 }
 
 export function isTimeoutError(e: unknown): boolean {
-  return (
-    e instanceof SdkError && (e.code === ErrorCode.Timeout || e.status === 408 || e.status === 504)
-  )
+  return e instanceof SdkError && e.code === ErrorCode.Timeout
 }
 
 export function isInvalidParams(e: unknown): boolean {

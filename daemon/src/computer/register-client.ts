@@ -131,9 +131,27 @@ export async function registerComputer(
   } catch {
     json = undefined
   }
-  const parsedError = JSON_CONTENT_TYPE.test(response.contentType)
-    ? errorSchema.safeParse(json)
-    : { success: false as const }
+  if (response.status >= 200 && response.status < 300) {
+    if (!JSON_CONTENT_TYPE.test(response.contentType))
+      return {
+        kind: 'transient',
+        status: response.status,
+        message: 'Register success response is not JSON',
+      }
+    const parsed = successSchema.safeParse(json)
+    if (parsed.success && parsed.data.computerId === config.computerId)
+      return {
+        kind: 'success',
+        computerId: parsed.data.computerId,
+        daemonUrl: response.daemonUrl,
+      }
+    return {
+      kind: 'transient',
+      status: response.status,
+      message: 'Malformed or mismatched register success response',
+    }
+  }
+  const parsedError = errorSchema.safeParse(json)
   if (parsedError.success) {
     if (parsedError.data.code === 'ComputerDeleted')
       return { kind: 'deleted', code: 'ComputerDeleted', message: parsedError.data.message }
@@ -155,26 +173,6 @@ export async function registerComputer(
       status: response.status,
       code: parsedError.data.code,
       message: parsedError.data.message,
-    }
-  }
-  if (response.status >= 200 && response.status < 300) {
-    if (!JSON_CONTENT_TYPE.test(response.contentType))
-      return {
-        kind: 'transient',
-        status: response.status,
-        message: 'Register success response is not JSON',
-      }
-    const parsed = successSchema.safeParse(json)
-    if (parsed.success && parsed.data.computerId === config.computerId)
-      return {
-        kind: 'success',
-        computerId: parsed.data.computerId,
-        daemonUrl: response.daemonUrl,
-      }
-    return {
-      kind: 'transient',
-      status: response.status,
-      message: 'Malformed or mismatched register success response',
     }
   }
   return {

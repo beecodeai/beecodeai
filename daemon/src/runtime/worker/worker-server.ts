@@ -62,7 +62,13 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
 
   const server = createServer((request, response) => {
     void dispatch(request, response).catch((error) => {
-      sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+      const invalid = error instanceof z.ZodError || error instanceof SyntaxError
+      sendWorkerError(
+        response,
+        500,
+        invalid ? 'InvalidParams' : 'InternalError',
+        invalid ? 'Invalid worker request' : 'Internal error',
+      )
     })
   })
   const closed = new Promise<void>((resolve, _reject) =>
@@ -73,14 +79,14 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
 
   async function dispatch(request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (request.method !== 'POST' || !request.url) {
-      sendJson(response, 404, { error: 'not found' })
+      sendWorkerError(response, 404, 'MethodNotFound', 'Worker method not found')
       return
     }
     if (fatalError !== undefined) throw fatalError
 
     const path = new URL(request.url, 'http://127.0.0.1').pathname
     if (!active) {
-      sendJson(response, 409, { error: 'worker session not started' })
+      sendWorkerError(response, 409, 'SessionNotReady', 'Worker session is not ready')
       return
     }
     if (path === '/api/worker/input') {
@@ -129,7 +135,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
     }
     if (path === '/api/worker/close') {
       if (closeStarted) {
-        sendJson(response, 409, { error: 'worker close already started' })
+        sendWorkerError(response, 409, 'InvalidRequest', 'Worker close already started')
         return
       }
       const closeOptions = WorkerCloseSchema.parse(await readJson(request))
@@ -137,16 +143,17 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       try {
         const result = await active.session.close(closeOptions)
         await sendJsonAndWait(response, 200, result)
-      } catch (error) {
+      } catch {
         await sendJsonAndWait(response, 500, {
-          error: error instanceof Error ? error.message : String(error),
+          code: 'InternalError',
+          message: 'Internal error',
         })
       } finally {
         server.close()
       }
       return
     }
-    sendJson(response, 404, { error: `unknown worker path: ${path}` })
+    sendWorkerError(response, 404, 'MethodNotFound', `Worker method not found: ${path}`)
   }
 
   async function postDaemon<T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> {
@@ -377,6 +384,15 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   if (response.headersSent || response.destroyed) return
   response.writeHead(status, { 'content-type': 'application/json' })
   response.end(JSON.stringify(body))
+}
+
+function sendWorkerError(
+  response: ServerResponse,
+  status: number,
+  code: string,
+  message: string,
+): void {
+  sendJson(response, status, { code, message })
 }
 
 /**

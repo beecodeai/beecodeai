@@ -57,6 +57,40 @@ describe('Runtime verification loopback callback server', () => {
       await server.close()
     }
   })
+
+  it('uses the same standard 404/500 error envelopes as the production callback server', async () => {
+    const registry = {
+      attach: vi.fn(async () => {
+        throw new Error('private detail')
+      }),
+      bootstrap: vi.fn(),
+      reportStartupResult: vi.fn(),
+      reportCommitted: vi.fn(),
+    }
+    const server = await startRuntimeVerificationCallbackServer(registry as never)
+
+    try {
+      const unknown = await post(server.baseUrl, 'missing', {})
+      expect(unknown.status).toBe(404)
+      await expect(unknown.json()).resolves.toEqual({
+        code: 'MethodNotFound',
+        message: 'Method not found',
+      })
+
+      const failed = await post(server.baseUrl, 'attach', {
+        sessionId: 101,
+        workerInstanceId: 'worker-1',
+        pid: 202,
+      })
+      expect(failed.status).toBe(500)
+      await expect(failed.json()).resolves.toEqual({
+        code: 'InternalError',
+        message: 'Internal error',
+      })
+    } finally {
+      await server.close()
+    }
+  })
 })
 
 function post(baseUrl: string, action: string, body: unknown): Promise<Response> {

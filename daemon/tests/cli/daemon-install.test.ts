@@ -70,7 +70,7 @@ describe('daemon install orchestration', () => {
     expect(installService).toHaveBeenCalledTimes(2)
   })
 
-  it('recognizes a business error envelope regardless of HTTP status', async () => {
+  it('recognizes a business error envelope only on a failed HTTP response', async () => {
     await expect(
       installDaemon(input, {
         writeConfig: vi.fn(),
@@ -82,11 +82,21 @@ describe('daemon install orchestration', () => {
               message: 'Enrollment code has expired',
               futureDetail: true,
             },
-            { status: 200 },
+            { status: 418 },
           ),
         ),
       }),
     ).rejects.toThrow('EnrollmentCodeExpired: Enrollment code has expired')
+
+    await expect(
+      installDaemon(input, {
+        writeConfig: vi.fn(),
+        installService: vi.fn(),
+        fetch: vi.fn(async () =>
+          Response.json({ code: 'EnrollmentCodeExpired', message: 'Enrollment code has expired' }),
+        ),
+      }),
+    ).rejects.toThrow('Enrollment returned an invalid success response')
   })
 
   it('does not modify configuration or service state for invalid input', async () => {

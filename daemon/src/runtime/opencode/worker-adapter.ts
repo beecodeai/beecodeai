@@ -94,7 +94,7 @@ function requireSessionId(data: unknown, operation: string): string {
 
 function isOpenCodeSessionNotFound(error: unknown): boolean {
   if (!(error instanceof Error) || !error.cause || typeof error.cause !== 'object') return false
-  const cause = error.cause as { status?: unknown; body?: unknown }
-  if (cause.status !== 404 || !cause.body || typeof cause.body !== 'object') return false
+  const cause = error.cause as { body?: unknown }
+  if (!cause.body || typeof cause.body !== 'object') return false
   return (cause.body as { name?: unknown }).name === 'NotFoundError'
 }

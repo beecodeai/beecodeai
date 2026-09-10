@@ -188,6 +188,10 @@ describe('managed Runtime Worker HTTP server', () => {
 
     const oldInputResponse = await fetch(`${baseUrl}/input`, { method: 'POST' })
     expect(oldInputResponse.status).toBe(404)
+    await expect(oldInputResponse.json()).resolves.toEqual({
+      code: 'MethodNotFound',
+      message: 'Worker method not found: /input',
+    })
 
     const inputResponse = await fetch(`${baseUrl}/api/worker/input`, {
       method: 'POST',
@@ -211,6 +215,7 @@ describe('managed Runtime Worker HTTP server', () => {
       body: JSON.stringify({ unexpected: true }),
     })
     expect(invalidInterruptResponse.status).toBe(500)
+    await expect(invalidInterruptResponse.json()).resolves.toMatchObject({ code: 'InvalidParams' })
     const interruptResponse = await fetch(`${baseUrl}/api/worker/interrupt`, { method: 'POST' })
     await expect(interruptResponse.json()).resolves.toBeNull()
 
@@ -692,7 +697,7 @@ describe('managed Runtime Worker HTTP server', () => {
     registry.get(335153)!.buffer.addListener((event) => projected.push(event.event))
     deliverCommitNotification = false
 
-    await expect(registry.close(335153)).rejects.toThrow('mimo close exploded')
+    await expect(registry.close(335153)).rejects.toThrow('Internal error')
     await worker.closed
 
     const reader = new SessionMessageReader(335153, storePath)

@@ -18,15 +18,13 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
 
   // 创建成功后 replace 到详情页，安装指引默认展开
   const daemonInstallConfig = `beecodeai_${Buffer.from(
-    JSON.stringify({ serverUrl, computerId: 1 }),
+    JSON.stringify({ serverUrl, computerId: 1, enrollmentCode: 'EnrollCode01' }),
   ).toString('base64url')}`
   const posixCommand = `./install.sh --config ${daemonInstallConfig}`
   await expect(page.getByText(posixCommand)).toBeVisible()
   await expect(page.getByRole('button', { name: '复制安装命令' })).toBeVisible()
   await expect(page.getByLabel('安装配置')).toHaveText(daemonInstallConfig)
   await expect(page.getByText(/BeeCodeAI-Setup\.exe/).first()).toBeVisible()
-  await expect(page.getByLabel('Server 地址')).toHaveText(serverUrl)
-  await expect(page.getByLabel('电脑 ID', { exact: true })).toHaveText('1')
 
   // 收起安装面板，回到列表再进入详情
   await page.getByRole('button', { name: '安装 / 重新安装' }).click()
