@@ -18,15 +18,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
-const { mockCreateAccessUrl, mockFileRead, mockToastError } = vi.hoisted(() => ({
+const { mockCreateAccessUrl, mockFileRead, mockReadAccess, mockToastError } = vi.hoisted(() => ({
   mockCreateAccessUrl: vi.fn(),
   mockFileRead: vi.fn(),
+  mockReadAccess: vi.fn(),
   mockToastError: vi.fn(),
 }))
 vi.mock('sonner', () => ({ toast: { error: mockToastError } }))
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    file: { createAccessUrl: mockCreateAccessUrl, read: mockFileRead },
+    file: { createAccessUrl: mockCreateAccessUrl, readAccess: mockReadAccess },
     attachment: { read: vi.fn() },
   }),
 }))
@@ -52,6 +53,7 @@ describe('MarkdownRenderer', () => {
     mockOpenAttachment.mockClear()
     mockCreateAccessUrl.mockReset()
     mockFileRead.mockReset()
+    mockReadAccess.mockReset()
     mockToastError.mockReset()
     mockCreateAccessUrl.mockImplementation(async (ref: string) => ({
       accessPath: `/api/file/access/${encodeURIComponent(ref)}`,
@@ -431,7 +433,7 @@ describe('MarkdownRenderer', () => {
       )
     })
 
-    it('文件 access URL 获取失败时显示明确错误', async () => {
+    it('文件 access URL 获取失败时在内部预览面板错误态显示明确错误', async () => {
       mockCreateAccessUrl.mockRejectedValue(new Error('offline'))
       render(
         <MarkdownRenderer content="[下载文件](mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.bin)" />,
@@ -439,18 +441,8 @@ describe('MarkdownRenderer', () => {
 
       fireEvent.click(screen.getByText('下载文件'))
 
-      await waitFor(
-        () => expect(mockToastError).toHaveBeenCalledWith('文件链接获取失败，请稍后重试'),
-        { timeout: 3000 },
-      ).catch((e: Error) => console.log('ERR2:', e.message.slice(0, 60)))
-      console.log(
-        'DBG2 toast:',
-        JSON.stringify(mockToastError.mock.calls),
-        'accessUrl types:',
-        JSON.stringify(mockCreateAccessUrl.mock.results.map((r) => r.type)),
-        'fetchAttached:',
-        typeof window.fetch,
-      )
+      // 点击进入内部预览面板；签名 URL 获取失败停留在面板错误态，不 fallback 到外部打开
+      expect(await screen.findByText('offline')).toBeInTheDocument()
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
