@@ -131,7 +131,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'dsh',
-          remediation: 'npm install --global --prefix "$HOME/.local" @deepseek-ai/dsh@latest',
+          remediation: 'Install DeepSeek Harness from the BeeCodeAI Runtime installer',
         },
         compiledAdapter: 'runtime/deepseekharness/worker-adapter.js',
         providerProfile: 'anthropic',
