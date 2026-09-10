@@ -728,7 +728,7 @@ describe('PullRequestDetailSheet', () => {
     expect(screen.getByText('请在 Work MacBook 上完成 gh 登录。')).toBeInTheDocument()
   })
 
-  it('keeps non-mergeable and merged snapshots free of the execution computer line', async () => {
+  it('shows the execution computer line with the switch entry on non-mergeable snapshots', async () => {
     client.current = {
       pullRequest: {
         view: vi.fn().mockResolvedValue(
@@ -750,7 +750,139 @@ describe('PullRequestDetailSheet', () => {
     renderSheet()
 
     expect(await screen.findByText('存在冲突')).toBeInTheDocument()
-    expect(screen.queryByText(/由 Work MacBook 执行/)).not.toBeInTheDocument()
+    expect(screen.getByText(/由 Work MacBook 执行/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '更换' })).toBeInTheDocument()
+  })
+
+  it('keeps the execution computer line and switch entry on merged snapshots', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            state: 'merged',
+            mergeable: false,
+            mergeState: 'terminal',
+            executionComputer: {
+              computerId: 7,
+              name: 'Work MacBook',
+              mode: 'global',
+              source: 'executor_session',
+            },
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByText('已合并')).toBeInTheDocument()
+    expect(screen.getByText(/由 Work MacBook 执行/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '更换' })).toBeInTheDocument()
+  })
+
+  it('offers the switch entry for executor-session routing as well', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            executionComputer: {
+              computerId: 7,
+              name: 'Work MacBook',
+              mode: 'session',
+              source: 'executor_session',
+            },
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByText(/由 Work MacBook 执行/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '更换' })).toBeInTheDocument()
+  })
+
+  it('does not auto-retry the merge after switching computers following a merge failure', async () => {
+    const merge = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new SdkError('Select a Computer', 409, 'PullRequestComputerRequired', {
+          reason: 'multiple_online',
+        }),
+      )
+    const view = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new SdkError('Select a Computer', 409, 'PullRequestComputerRequired', {
+          reason: 'multiple_online',
+        }),
+      )
+      .mockResolvedValueOnce(
+        snapshot({
+          executionComputer: {
+            computerId: 22,
+            name: 'Work Mac',
+            mode: 'global',
+            source: 'explicit_selection',
+          },
+        }),
+      )
+      .mockResolvedValue(
+        snapshot({
+          executionComputer: {
+            computerId: 11,
+            name: 'Office PC',
+            mode: 'global',
+            source: 'explicit_selection',
+          },
+        }),
+      )
+    client.current = {
+      pullRequest: {
+        view,
+        merge,
+        listComputers: vi.fn().mockResolvedValue({
+          recentComputerId: null,
+          items: [
+            {
+              computerId: 11,
+              name: 'Office PC',
+              platform: 'win32',
+              reachability: 'online',
+              lastSeenAt: 1,
+              enrolled: true,
+              recent: false,
+            },
+            {
+              computerId: 22,
+              name: 'Work Mac',
+              platform: 'darwin',
+              reachability: 'online',
+              lastSeenAt: 2,
+              enrolled: true,
+              recent: false,
+            },
+          ],
+        }),
+      },
+    }
+    renderSheet()
+
+    await screen.findByText('选择执行电脑')
+    fireEvent.click(screen.getByRole('button', { name: /Work Mac/ }))
+    expect(await screen.findByText(/由 Work Mac 执行/)).toBeInTheDocument()
+
+    // 第一次合并失败（409 要求选机）：展开的选机列表就是「更换」交互本身
+    fireEvent.click(screen.getByRole('button', { name: '合并 PR' }))
+    expect(await screen.findByText('选择执行电脑')).toBeInTheDocument()
+    const mergeCallsAfterFailure = merge.mock.calls.length
+
+    // 合并失败后选另一台电脑：只重放只读 view，不自动重试合并
+    fireEvent.click(screen.getAllByRole('button', { name: /Office PC/ })[0])
+    await waitFor(() => expect(view).toHaveBeenCalledTimes(3))
+    expect(await screen.findByText(/由 Office PC 执行/)).toBeInTheDocument()
+    expect(merge).toHaveBeenCalledTimes(mergeCallsAfterFailure)
+    expect(screen.queryByText('选择执行电脑')).not.toBeInTheDocument()
   })
 
   it('asks the Human to choose an owned Computer and continues the original view', async () => {

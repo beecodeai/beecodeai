@@ -220,7 +220,7 @@ export function PullRequestDetailSheet({
       const failedComputer = extractExecutionComputer(caught)
       if (failedComputer) setExecutionComputer(failedComputer)
       if (isComputerSelectionError(caught)) {
-        await showComputerSelection('merge')
+        await showComputerSelection('view')
         return
       }
       handleMergeError(caught, setPendingConfirmation, setMergeError)
@@ -296,7 +296,6 @@ export function PullRequestDetailSheet({
 
   const actions = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
   const kind = link?.platform === 'gitlab' ? 'MR' : 'PR'
-  const mergeAction = Boolean(actions?.merge)
   const selectingComputer = computerOptions !== null || computerOptionsLoading
   const openComputers = () => {
     onOpenChange(false)
@@ -361,11 +360,11 @@ export function PullRequestDetailSheet({
           </>
         ))}
     </div>
-  ) : mergeAction && executionComputer ? (
+  ) : executionComputer ? (
     <div className="flex items-center gap-1.5 pb-1 text-xs text-muted-foreground">
       <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 truncate">由 {executionComputer.name} 执行</span>
-      {!merging && executionComputer.mode === 'global' && (
+      {!merging && (
         <button
           type="button"
           className="shrink-0 text-primary"
@@ -433,9 +432,6 @@ export function PullRequestDetailSheet({
                 <div className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-800 dark:text-amber-300">
                   <p className="font-medium">合并结果未知</p>
                   <p className="mt-1">{mergeError}</p>
-                  {executionComputer && (
-                    <p className="mt-1 text-xs opacity-80">由 {executionComputer.name} 执行</p>
-                  )}
                 </div>
               ) : (
                 <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
