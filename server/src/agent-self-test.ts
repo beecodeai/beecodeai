@@ -74,6 +74,16 @@ function runtimeFailureError(terminal: { code: string; message: string }) {
   })
 }
 
+/** A daemon RPC `SessionNotFound` surfaced by `DaemonClientError.data.code`. */
+function isConcurrentSessionNotFound(error: unknown): boolean {
+  return (
+    error instanceof DaemonClientError &&
+    typeof error.data === 'object' &&
+    error.data !== null &&
+    (error.data as { code?: unknown }).code === 'SessionNotFound'
+  )
+}
+
 function isTurnCompleted(event: unknown, sessionId: number): boolean {
   if (!event || typeof event !== 'object') return false
   const e = event as Record<string, unknown>,
@@ -222,12 +232,14 @@ export async function runAgentSelfTest(
     if (terminalSealed) return
     const next = parseTerminalObservation(event, sessionId)
     if (next.kind === 'none') return
+    // An invalid Terminal is an irreversible protocol failure: a later valid frame must not
+    // repair it. A malformed duplicate after a valid Terminal is ignored.
+    if (state.terminal.kind === 'invalid') return
+    if (state.terminal.kind === 'dead') return
     if (next.kind === 'invalid') {
-      // A malformed later frame must not erase an already valid Terminal observation.
-      if (state.terminal.kind !== 'closed' && state.terminal.kind !== 'dead') state.terminal = next
+      state.terminal = next
       return
     }
-    if (state.terminal.kind === 'dead') return
     if (next.kind === 'dead') {
       state.terminal = next
       return
@@ -324,17 +336,18 @@ export async function runAgentSelfTest(
     if (!hasValidTerminal() && observedStatus !== 'failed' && observedStatus !== 'ended') {
       try {
         await ctx.deps.daemonClient.eventsAvailable(
-          computer.daemonEndpoint,
-          computer.computerToken,
+          daemonEndpoint,
+          computerToken,
           sessionId,
           ctx.requestId,
         )
-      } catch {
-        // Only a Terminal merged while the request was in flight may excuse SessionNotFound.
-        if (!hasValidTerminal()) {
-          terminalSealed = true
+      } catch (error) {
+        // Only a concurrent `SessionNotFound` may be excused, and only by a Terminal that was
+        // merged before the error; every other daemon failure stays fail-closed.
+        terminalSealed = true
+        if (!isConcurrentSessionNotFound(error) || !hasValidTerminal()) {
           throwIfTerminalFatal()
-          throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
+          throw error
         }
       }
     }
