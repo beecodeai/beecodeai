@@ -509,7 +509,11 @@ const merge: RpcHandler = async (ctx, raw) => {
     mergeResult,
   )
   const stored = await upsert(ctx, ref, executed.snapshot)
-  if (executed.snapshot.state !== 'merged' && !executed.cliSucceeded)
+  if (
+    executed.snapshot.state !== 'merged' &&
+    !executed.cliSucceeded &&
+    isDefiniteMergeFailure(executed.cliFailureReason)
+  )
     throw withExecutionComputer(
       new RpcError('PullRequestMergeFailed', 'Pull request merge command failed', {
         cliSucceeded: false,
@@ -522,6 +526,8 @@ const merge: RpcHandler = async (ctx, raw) => {
     throw withExecutionComputer(
       new RpcError('OutcomeUnknown', 'Merge was not confirmed by a fresh platform view', {
         cliSucceeded: executed.cliSucceeded,
+        cliFailureReason: executed.cliFailureReason,
+        diagnostic: executed.diagnostic,
       }),
       current.executionComputer,
     )
@@ -556,6 +562,10 @@ const merge: RpcHandler = async (ctx, raw) => {
     snapshot: stored,
     executionComputer: current.executionComputer,
   }
+}
+
+function isDefiniteMergeFailure(reason: z.infer<typeof mergeResult>['cliFailureReason']): boolean {
+  return reason === 'not_installed' || reason === 'unauthenticated' || reason === 'rejected'
 }
 
 const listComputers: RpcHandler = async (ctx, raw) => {

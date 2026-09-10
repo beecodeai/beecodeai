@@ -163,6 +163,38 @@ describe('pull request execution operations', () => {
     })
   })
 
+  it.each(['session', 'global'] as const)(
+    'reports OutcomeUnknown when a successful %s merge cannot refresh platform state',
+    async (mode) => {
+      const adapter = {
+        platform: 'github' as const,
+        view: vi.fn(async () => {
+          throw new Error('view network failed')
+        }),
+        merge: vi.fn(async () => ({
+          succeeded: true,
+          exit_code: 0,
+          stdout: '',
+          stderr: '',
+          diagnostic: null,
+        })),
+      }
+      const operations = createPullRequestExecutionOperations({
+        resolveWorkdir: async () => '/tmp/session-1',
+        command: vi.fn(),
+        createRegistry: () => ({ resolve: () => ({ ref: {} as never, adapter }) }),
+      })
+
+      const result =
+        mode === 'session'
+          ? operations.merge(191146, 'https://github.com/acme/repo/pull/7')
+          : operations.mergeGlobal('https://github.com/acme/repo/pull/7')
+      await expect(result).rejects.toEqual(
+        expect.objectContaining<RpcError>({ code: 'OutcomeUnknown' }),
+      )
+    },
+  )
+
   it('fails closed for unsupported URLs without running a command', async () => {
     const operations = createPullRequestExecutionOperations({
       resolveWorkdir: async () => '/tmp/session-1',

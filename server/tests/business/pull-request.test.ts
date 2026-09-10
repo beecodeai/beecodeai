@@ -465,28 +465,57 @@ it('reports OutcomeUnknown when the merge result does not confirm the merged sta
   ])
 })
 
-it('reports PullRequestMergeFailed when the CLI definitely failed and the fresh state is open', async () => {
+it('reports PullRequestMergeFailed for definite CLI failures when the fresh state is open', async () => {
   mergeSnapshotOpen = true
   mergeCliSucceeded = false
-  mergeCliFailureReason = 'rejected'
-  mergeDiagnostic = '此 Pull Request 未通过设置的测试'
+  const definiteReasons = ['not_installed', 'unauthenticated', 'rejected'] as const
 
-  const result = await rpc('pullRequest/merge', { taskId: 1, url })
+  for (const reason of definiteReasons) {
+    merged = false
+    mergeCliFailureReason = reason
+    mergeDiagnostic = `${reason} diagnostic`
+    const result = await rpc('pullRequest/merge', { taskId: 1, url })
+    expect(result.response.status, reason).toBe(500)
+    expect(result.body, reason).toMatchObject({
+      code: 'PullRequestMergeFailed',
+      data: {
+        cliSucceeded: false,
+        cliFailureReason: reason,
+        diagnostic: `${reason} diagnostic`,
+        executionComputer: { computerId: 1, name: 'C' },
+      },
+    })
+  }
+  expect(calls.map((c) => c.path)).toEqual(
+    definiteReasons.flatMap(() => [
+      '/api/daemon/pullRequest/status',
+      '/api/daemon/pullRequest/merge',
+    ]),
+  )
+})
 
-  expect(result.response.status).toBe(500)
-  expect(result.body).toMatchObject({
-    code: 'PullRequestMergeFailed',
-    data: {
-      cliSucceeded: false,
-      cliFailureReason: 'rejected',
-      diagnostic: '此 Pull Request 未通过设置的测试',
-      executionComputer: { computerId: 1, name: 'C' },
-    },
-  })
-  expect(calls.map((c) => c.path)).toEqual([
-    '/api/daemon/pullRequest/status',
-    '/api/daemon/pullRequest/merge',
-  ])
+it('keeps potentially dispatched merge failures as OutcomeUnknown', async () => {
+  mergeSnapshotOpen = true
+  mergeCliSucceeded = false
+  const uncertainReasons = [
+    'timeout',
+    'unavailable',
+    'output_overflow',
+    'invalid_output',
+    'unknown',
+  ] as const
+
+  for (const reason of uncertainReasons) {
+    merged = false
+    mergeCliFailureReason = reason
+    mergeDiagnostic = `${reason} diagnostic`
+    const result = await rpc('pullRequest/merge', { taskId: 1, url })
+    expect(result.response.status, reason).toBe(504)
+    expect(result.body, reason).toMatchObject({
+      code: 'OutcomeUnknown',
+      data: { cliSucceeded: false, cliFailureReason: reason },
+    })
+  }
 })
 
 it('uses the shared Daemon timeout for merge without a route override', async () => {
