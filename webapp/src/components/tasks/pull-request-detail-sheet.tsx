@@ -1,4 +1,4 @@
-import { ChevronRight, ExternalLink, GitPullRequest, Laptop, RefreshCw } from 'lucide-react'
+import { ExternalLink, GitPullRequest, Laptop, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Button,
@@ -327,7 +327,7 @@ export function PullRequestDetailSheet({
                     type="button"
                     disabled={!available || merging}
                     onClick={() => void selectComputer(computer.computerId)}
-                    className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 text-left shadow-sm transition-colors ${
+                    className={`flex min-h-14 w-full items-center gap-3 rounded-xl border px-3.5 text-left transition-colors ${
                       available
                         ? 'border-border bg-background enabled:active:bg-muted/50'
                         : 'border-transparent bg-muted/40 opacity-60'
@@ -335,10 +335,10 @@ export function PullRequestDetailSheet({
                   >
                     <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium leading-5">
+                      <span className="block truncate text-[17px] font-semibold leading-6">
                         {computer.name}
                       </span>
-                      <span className="block text-xs leading-4 text-muted-foreground">
+                      <span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
                         {!computer.enrolled
                           ? '尚未完成安装'
                           : computer.reachability === 'online'
@@ -348,12 +348,6 @@ export function PullRequestDetailSheet({
                             : '离线'}
                       </span>
                     </span>
-                    {available && (
-                      <ChevronRight
-                        className="size-4 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                    )}
                   </button>
                 )
               })}
