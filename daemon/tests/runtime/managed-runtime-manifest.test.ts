@@ -131,7 +131,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'dsh',
-          remediation: 'npm install -g @deepseek-ai/dsh@latest',
+          remediation: 'npm install --global --prefix "$HOME/.local" @deepseek-ai/dsh@latest',
         },
         compiledAdapter: 'runtime/deepseekharness/worker-adapter.js',
         providerProfile: 'anthropic',

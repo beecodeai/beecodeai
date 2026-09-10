@@ -47,7 +47,7 @@ const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
   claude: 'curl -fsSL https://claude.ai/install.sh | bash -s -- stable',
   codex: 'CODEX_NON_INTERACTIVE=true curl -fsSL https://chatgpt.com/codex/install.sh | sh',
   opencode: 'curl -fsSL https://opencode.ai/install | bash',
-  codebuddy: 'npm install -g @tencent-ai/codebuddy-code@latest',
+  codebuddy: 'npm install --global --prefix "$HOME/.local" @tencent-ai/codebuddy-code@latest',
   goose:
     'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash',
   mimocode: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
@@ -55,8 +55,8 @@ const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
     'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest',
   pi: 'curl -fsSL https://pi.dev/install.sh | sh',
   kimicode: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
-  deepseekharness: 'npm install -g @deepseek-ai/dsh@latest',
-  ccusage: 'npm install -g ccusage@latest',
+  deepseekharness: 'npm install --global --prefix "$HOME/.local" @deepseek-ai/dsh@latest',
+  ccusage: 'npm install --global --prefix "$HOME/.local" ccusage@latest',
 }
 
 const WINDOWS_INSTALL_COMMANDS: Record<InstallableToolId, string> = {

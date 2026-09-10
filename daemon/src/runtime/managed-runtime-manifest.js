@@ -155,7 +155,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'dsh',
-        remediation: 'npm install -g @deepseek-ai/dsh@latest',
+        remediation: 'npm install --global --prefix "$HOME/.local" @deepseek-ai/dsh@latest',
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/deepseekharness/worker-adapter.js',
