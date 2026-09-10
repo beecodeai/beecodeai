@@ -79,9 +79,8 @@ export function PullRequestDetailSheet({
   )
   const [computerOptions, setComputerOptions] = useState<PullRequestComputerOption[] | null>(null)
   const [computerOptionsLoading, setComputerOptionsLoading] = useState(false)
-  const [computerOptionsError, setComputerOptionsError] = useState<PullRequestErrorPresentation | null>(
-    null,
-  )
+  const [computerOptionsError, setComputerOptionsError] =
+    useState<PullRequestErrorPresentation | null>(null)
   const [pendingComputerAction, setPendingComputerAction] = useState<'view' | 'merge' | null>(null)
   const [chosenComputerId, setChosenComputerId] = useState<number | null>(null)
   const mergingRef = useRef(false)
