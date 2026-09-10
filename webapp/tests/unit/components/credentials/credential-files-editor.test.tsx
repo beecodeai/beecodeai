@@ -1,7 +1,7 @@
 /**
  * CredentialFilesEditor 组件测试
  *
- * 覆盖：新建文本文件、上传（utf8/base64 自动判断）、眼睛显隐、删除/撤销、编码切换。
+ * 覆盖：新建文本文件、选择（utf8/base64 自动判断）、眼睛显隐、删除/撤销、编码切换。
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
@@ -108,11 +108,24 @@ describe('CredentialFilesEditor', () => {
     expect(onChange).toHaveBeenCalledWith([expect.objectContaining({ revealed: true })])
   })
 
-  it('删除标记为"将删除"，可撤销恢复', () => {
+  it('未保存文件删除后直接从草稿移除', () => {
     const onChange = vi.fn()
     render(<CredentialFilesEditor files={[makeItem()]} onChange={onChange} />)
     fireEvent.click(screen.getByTitle('删除'))
+    expect(onChange).toHaveBeenCalledWith([])
+  })
+
+  it('已保存文件标记为保存后删除并可撤销', () => {
+    const onChange = vi.fn()
+    const saved = makeItem({ id: 7, isNew: false })
+    const { rerender } = render(<CredentialFilesEditor files={[saved]} onChange={onChange} />)
+    fireEvent.click(screen.getByTitle('删除'))
     expect(onChange).toHaveBeenCalledWith([expect.objectContaining({ deleted: true })])
+
+    rerender(<CredentialFilesEditor files={[{ ...saved, deleted: true }]} onChange={onChange} />)
+    expect(screen.getByText('sa.json（保存后删除）')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '撤销' }))
+    expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({ deleted: false })])
   })
 
   it('编码切换 utf8→base64→utf8 往返', () => {
@@ -219,6 +232,21 @@ describe('CredentialFilesEditor', () => {
     expect(next[0].content).toBe('v3')
     expect(arrayBufferSpy).toHaveBeenCalledTimes(1)
     arrayBufferSpy.mockRestore()
+  })
+
+  it('文件读取失败时显示错误且不提交半成品', async () => {
+    const onChange = vi.fn()
+    const { container } = render(<CredentialFilesEditor files={[]} onChange={onChange} />)
+    const readable = new File(['ok'], 'ok.txt')
+    const broken = new File(['bad'], 'bad.txt')
+    vi.spyOn(readable, 'arrayBuffer').mockResolvedValue(new TextEncoder().encode('ok').buffer)
+    vi.spyOn(broken, 'arrayBuffer').mockRejectedValue(new Error('读取 bad.txt 失败'))
+    const input = container.querySelector('input[type=file]') as HTMLInputElement
+    Object.defineProperty(input, 'files', { value: [readable, broken], configurable: true })
+    fireEvent.change(input)
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('读取 bad.txt 失败'))
+    expect(onChange).not.toHaveBeenCalled()
   })
 })
 
