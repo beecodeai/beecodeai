@@ -736,7 +736,7 @@ describe('pull request adapter registry', () => {
             draft: false,
             head: { label: 'feature/gitee', sha: 'head-sha' },
             base: { label: 'main', sha: 'base-sha' },
-            updatedAt: '2026-07-31T08:00:00+08:00',
+            updated_at: '2026-07-31T08:00:00+08:00',
             is_conflict: false,
             can_merge_check: false,
           })
@@ -814,7 +814,7 @@ describe('pull request adapter registry', () => {
             draft: false,
             head: { label: 'feature', sha: 'head' },
             base: { label: 'main', sha: 'base' },
-            updatedAt: '2026-07-31T08:00:00+08:00',
+            updated_at: '2026-07-31T08:00:00+08:00',
             is_conflict: true,
           })
         }
@@ -855,7 +855,7 @@ describe('pull request adapter registry', () => {
             draft: false,
             head: { label: 'feature', sha: 'head' },
             base: { label: 'main', sha: 'base' },
-            updatedAt: '2026-07-31T08:00:00+08:00',
+            updated_at: '2026-07-31T08:00:00+08:00',
             is_conflict: false,
           })
         }
@@ -895,7 +895,7 @@ describe('pull request adapter registry', () => {
             draft: false,
             head: { label: 'feature', sha: 'head' },
             base: { label: 'main', sha: 'base' },
-            updatedAt: '2026-07-31T08:00:00+08:00',
+            updated_at: '2026-07-31T08:00:00+08:00',
             is_conflict: false,
           })
         }
@@ -930,6 +930,7 @@ describe('pull request adapter registry', () => {
 
     const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
     await expect(resolved?.adapter.view(resolved.ref)).rejects.toMatchObject({
+      message: '平台返回缺少或包含无效字段：Gitee updated_at（原始值：undefined）',
       reason: 'invalid_output',
     })
   })
