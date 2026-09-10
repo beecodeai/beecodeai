@@ -12,6 +12,8 @@ let computers = acceptance
       {
         id: 901,
         name: 'BPR 5 验收电脑',
+        ownerUserId: 1,
+        ownerDisplayName: 'Human Tester',
         reachability: 'online',
         lastSeenAt: 1,
         deletedAt: null,
@@ -678,6 +680,8 @@ const server = http
         {
           id: 1,
           name: 'Alpha',
+          ownerUserId: 1,
+          ownerDisplayName: 'Human Tester',
           reachability: 'online',
           lastSeenAt: 1,
           deletedAt: null,
@@ -687,6 +691,8 @@ const server = http
         {
           id: 2,
           name: 'Beta Offline',
+          ownerUserId: 1,
+          ownerDisplayName: 'Human Tester',
           reachability: 'offline',
           lastSeenAt: 1,
           deletedAt: null,
@@ -696,6 +702,8 @@ const server = http
         {
           id: 3,
           name: 'Retired',
+          ownerUserId: 1,
+          ownerDisplayName: 'Human Tester',
           reachability: 'offline',
           lastSeenAt: 1,
           deletedAt: 2,
@@ -713,6 +721,8 @@ const server = http
         {
           id: 1,
           name: 'Alpha',
+          ownerUserId: 1,
+          ownerDisplayName: 'Human Tester',
           reachability: 'online',
           lastSeenAt: 1,
           deletedAt: null,
@@ -722,6 +732,8 @@ const server = http
         {
           id: 2,
           name: 'Beta',
+          ownerUserId: 1,
+          ownerDisplayName: 'Human Tester',
           reachability: 'online',
           lastSeenAt: 1,
           deletedAt: null,
@@ -826,6 +838,8 @@ const server = http
         {
           id: 1,
           name: 'Online Computer',
+          ownerUserId: 1,
+          ownerDisplayName: 'Human Tester',
           reachability: 'online',
           lastSeenAt: Date.now(),
           deletedAt: null,
@@ -835,6 +849,8 @@ const server = http
         {
           id: 2,
           name: 'Offline Computer',
+          ownerUserId: 1,
+          ownerDisplayName: 'Human Tester',
           reachability: 'offline',
           lastSeenAt: 1,
           deletedAt: null,
@@ -1219,6 +1235,8 @@ const server = http
       computer = {
         id: 1,
         name: params.name,
+        ownerUserId: 1,
+        ownerDisplayName: 'Human Tester',
         reachability: 'online',
         lastSeenAt: 1,
         deletedAt: null,
@@ -1230,13 +1248,15 @@ const server = http
     if (req.url === '/api/computer/installConfig') {
       const id = String(params.id ?? 1)
       const base = `http://${req.headers.host || `${host}:${port}`}`
+      const enrollmentCode = 'EnrollCode01'
       const daemonInstallConfig = `beecodeai_${Buffer.from(
-        JSON.stringify({ serverUrl: base, computerId: Number(id) }),
+        JSON.stringify({ serverUrl: base, computerId: Number(id), enrollmentCode }),
       ).toString('base64url')}`
       return send(res, 200, {
         computerId: Number(id),
         serverUrl: base,
         daemonInstallConfig,
+        expiresAt: Date.now() + 86_400_000,
       })
     }
     if (req.url === '/api/computer/get') {

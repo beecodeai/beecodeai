@@ -334,7 +334,7 @@ it('shares the user preference across repos and only writes it on explicit selec
     [daemonBase, Date.now()],
   )
   const required = await rpc('pullRequest/view', { taskId: 2, url })
-  expect(required.response.status).toBe(409)
+  expect(required.response.status).toBe(400)
   const selected = await rpc('pullRequest/view', { taskId: 2, url, computerId: 2 })
   expect(selected.body.executionComputer).toMatchObject({
     computerId: 2,
