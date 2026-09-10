@@ -11,7 +11,14 @@ interface BootstrapGateProps {
 export function BootstrapGate({ children }: BootstrapGateProps) {
   const runtime = useAppRuntime()
   const { status, error, retry, handleSetupComplete } = runtime
-  if (status === 'setup') return <SetupScreen onComplete={handleSetupComplete} />
+  if (status === 'setup') {
+    return (
+      <SetupScreen
+        onComplete={handleSetupComplete}
+        onCancel={runtime.setupCanGoBack ? runtime.cancelServerSwitch : undefined}
+      />
+    )
+  }
   if (status === 'loading' || status === 'init') return <LoadingScreen />
   if (status === 'bootstrap' || status === 'login') return <HumanAuthScreen runtime={runtime} />
   if (status === 'error') {

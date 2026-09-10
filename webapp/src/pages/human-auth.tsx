@@ -1,10 +1,9 @@
-import { Eye, EyeOff, KeyRound, LogIn, UserPlus } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Eye, EyeOff, KeyRound, LogIn, Server, UserPlus } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button, Input } from '@/components/ui'
-import type { AppState } from '@/hooks/use-app-state'
+import type { AppState, AuthScreenDraft, AuthScreenMode } from '@/hooks/use-app-state'
 import { getClient } from '@/services/agent-client'
-
-type AuthMode = 'bootstrap' | 'login' | 'invite' | 'reset'
+import { getServerUrl } from '@/services/server-url'
 
 const COMMON_ERROR_MESSAGES: Record<string, string> = {
   AccountNotFound: '账号不存在',
@@ -14,7 +13,7 @@ const COMMON_ERROR_MESSAGES: Record<string, string> = {
   AccountAlreadyExists: '该邮箱已有账号，请直接登录',
 }
 
-function actionErrorMessage(mode: AuthMode, code: string): string | undefined {
+function actionErrorMessage(mode: AuthScreenMode, code: string): string | undefined {
   if (mode !== 'invite' && mode !== 'reset') return COMMON_ERROR_MESSAGES[code]
   const messages =
     mode === 'invite'
@@ -39,7 +38,7 @@ function actionErrorMessage(mode: AuthMode, code: string): string | undefined {
   return messages[code as keyof typeof messages]
 }
 
-function fragmentMode(): { mode: AuthMode | null; code: string } {
+function fragmentMode(): { mode: AuthScreenMode | null; code: string } {
   const match = /^#\/(invite|password-reset)(?:\?(.*))?$/.exec(window.location.hash)
   if (!match) return { mode: null, code: '' }
   return {
@@ -54,22 +53,32 @@ function codePointLength(value: string): number {
 
 export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
   const fragment = useMemo(fragmentMode, [])
-  const [mode, setMode] = useState<AuthMode>(
-    runtime.status === 'bootstrap' ? 'bootstrap' : (fragment.mode ?? 'login'),
+  const restoredDraft = runtime.authDraft
+  const [mode, setMode] = useState<AuthScreenMode>(
+    restoredDraft?.mode ??
+      (runtime.status === 'bootstrap' ? 'bootstrap' : (fragment.mode ?? 'login')),
   )
-  const [email, setEmail] = useState('')
-  const [displayName, setDisplayName] = useState('')
-  const [code, setCode] = useState(fragment.code)
-  const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
+  const [email, setEmail] = useState(restoredDraft?.email ?? '')
+  const [displayName, setDisplayName] = useState(restoredDraft?.displayName ?? '')
+  const [code, setCode] = useState(restoredDraft?.code ?? fragment.code)
+  const [password, setPassword] = useState(restoredDraft?.password ?? '')
+  const [confirmPassword, setConfirmPassword] = useState(restoredDraft?.confirmPassword ?? '')
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState(runtime.authMessage ?? '')
+  const [error, setError] = useState(restoredDraft?.error ?? runtime.authMessage ?? '')
+  const serverUrl = getServerUrl()
+
+  useEffect(() => runtime.clearAuthDraft(), [runtime.clearAuthDraft])
 
   const requiresProfile = mode === 'bootstrap' || mode === 'invite'
   const requiresCode = mode !== 'login'
   const requiresConfirmation = mode !== 'login'
+
+  function changeMode(nextMode: AuthScreenMode) {
+    setError('')
+    setMode(nextMode)
+  }
 
   async function submit() {
     setError('')
@@ -127,27 +136,48 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
     }
   }
 
-  const titles: Record<AuthMode, string> = {
+  const titles: Record<AuthScreenMode, string> = {
     bootstrap: '创建首位账号',
     login: '登录 BeeCodeAI',
-    invite: '接受邀请',
+    invite: '注册账号',
     reset: '重置密码',
   }
 
+  function switchServer() {
+    const draft: AuthScreenDraft = {
+      mode,
+      email,
+      displayName,
+      code,
+      password,
+      confirmPassword,
+      error,
+    }
+    runtime.switchServer(draft)
+  }
+
   return (
-    <main className="flex min-h-full items-center justify-center bg-background px-5 py-8">
+    <main className="h-full overflow-y-auto bg-background px-5 pb-[calc(var(--safe-area-bottom)+1.5rem)] pt-[calc(var(--safe-area-top)+3rem)] sm:flex sm:items-center sm:justify-center sm:py-8">
       <div className="w-full max-w-md">
-        <div className="mb-7 text-center">
-          <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
             {mode === 'login' ? (
-              <LogIn size={30} />
+              <LogIn size={28} />
             ) : mode === 'invite' ? (
-              <UserPlus size={30} />
+              <UserPlus size={28} />
             ) : (
-              <KeyRound size={30} />
+              <KeyRound size={28} />
             )}
           </div>
           <h1 className="text-2xl font-bold">{titles[mode]}</h1>
+          {mode === 'invite' && (
+            <p className="mt-2 text-sm text-muted-foreground">使用管理员提供的邀请码创建账号</p>
+          )}
+          {mode === 'reset' && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              使用管理员提供的密码重置码设置新密码
+            </p>
+          )}
           {mode === 'bootstrap' && (
             <p className="mt-3 text-left text-sm leading-6 text-muted-foreground">
               请输入部署时配置的 Bootstrap Code；若部署时未配置，请在 Server 启动日志中查找{' '}
@@ -241,22 +271,41 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
         {runtime.status !== 'bootstrap' && (
           <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-primary">
             {mode !== 'login' && (
-              <button type="button" onClick={() => setMode('login')}>
+              <button type="button" onClick={() => changeMode('login')}>
                 返回登录
               </button>
             )}
             {mode !== 'invite' && (
-              <button type="button" onClick={() => setMode('invite')}>
-                使用邀请码
+              <button type="button" onClick={() => changeMode('invite')}>
+                注册账号
               </button>
             )}
             {mode !== 'reset' && (
-              <button type="button" onClick={() => setMode('reset')}>
-                使用重置码
+              <button type="button" onClick={() => changeMode('reset')}>
+                重置密码
               </button>
             )}
           </div>
         )}
+        <section
+          className="mt-5 rounded-xl border border-border bg-muted/30 p-3"
+          aria-labelledby="auth-current-server"
+        >
+          <div className="flex items-start gap-3">
+            <Server className="mt-0.5 shrink-0 text-muted-foreground" size={18} />
+            <div className="min-w-0 flex-1">
+              <h2 id="auth-current-server" className="text-xs text-muted-foreground">
+                当前 Server
+              </h2>
+              <p className="mt-1 break-all text-sm leading-5 text-foreground">
+                {serverUrl ?? '未设置'}
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={switchServer}>
+              更换
+            </Button>
+          </div>
+        </section>
       </div>
     </main>
   )

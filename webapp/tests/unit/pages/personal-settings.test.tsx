@@ -46,8 +46,8 @@ describe('Personal settings', () => {
     expect(mocks.copy).toHaveBeenCalledWith('https://server.example.com:9630/full/path')
   })
 
-  it('keeps switch Server as the last action and preserves its confirmation', () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  it('keeps switch Server as the last action without a redundant confirmation', () => {
+    const confirm = vi.spyOn(window, 'confirm')
     const { container } = render(
       <MemoryRouter>
         <PersonalSettings />
@@ -59,7 +59,7 @@ describe('Personal settings', () => {
     expect(actions.at(-1)).toBe('更换 Server')
 
     fireEvent.click(screen.getByRole('button', { name: '更换 Server' }))
-    expect(confirm).toHaveBeenCalledOnce()
+    expect(confirm).not.toHaveBeenCalled()
     expect(mocks.switchServer).toHaveBeenCalledOnce()
   })
 

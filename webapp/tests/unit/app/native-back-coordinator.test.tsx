@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   addListener: vi.fn(),
   minimizeApp: vi.fn(),
   exitApp: vi.fn(),
+  cancelServerSwitch: vi.fn(),
   useAppRuntime: vi.fn(),
 }))
 
@@ -37,7 +38,11 @@ async function registeredBackHandler(): Promise<BackHandler> {
 describe('NativeBackCoordinator', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.useAppRuntime.mockReturnValue({ status: 'ready' })
+    mocks.useAppRuntime.mockReturnValue({
+      status: 'ready',
+      setupCanGoBack: false,
+      cancelServerSwitch: mocks.cancelServerSwitch,
+    })
     mocks.addListener.mockResolvedValue({ remove: vi.fn() })
   })
 
@@ -86,6 +91,26 @@ describe('NativeBackCoordinator', () => {
 
     expect(historyBack).toHaveBeenCalledOnce()
     expect(mocks.minimizeApp).not.toHaveBeenCalled()
+  })
+
+  it('cancels Server switching instead of minimizing the app', async () => {
+    mocks.useAppRuntime.mockReturnValue({
+      status: 'setup',
+      setupCanGoBack: true,
+      cancelServerSwitch: mocks.cancelServerSwitch,
+    })
+    render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <NativeBackCoordinator />
+      </MemoryRouter>,
+    )
+    const backHandler = await registeredBackHandler()
+
+    act(() => backHandler({ canGoBack: false }))
+
+    expect(mocks.cancelServerSwitch).toHaveBeenCalledOnce()
+    expect(mocks.minimizeApp).not.toHaveBeenCalled()
+    expect(mocks.exitApp).not.toHaveBeenCalled()
   })
 
   it('removes a listener that finishes registering after unmount', async () => {

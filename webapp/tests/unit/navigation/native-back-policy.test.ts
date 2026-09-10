@@ -17,6 +17,17 @@ describe('native Android back policy', () => {
     },
   )
 
+  it('cancels a reversible Server switch before applying setup root behavior', () => {
+    expect(
+      resolveNativeBackAction({
+        pathname: '/settings',
+        appStatus: 'setup',
+        canGoBack: false,
+        setupCanGoBack: true,
+      }),
+    ).toBe('setup-cancel')
+  })
+
   it('treats ready home as root even when WebView history can go back', () => {
     expect(
       resolveNativeBackAction({ pathname: '/home', appStatus: 'ready', canGoBack: true }),
