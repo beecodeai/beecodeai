@@ -1,4 +1,4 @@
-import { ExternalLink, GitPullRequest, Laptop, RefreshCw } from 'lucide-react'
+import { ChevronRight, ExternalLink, GitPullRequest, Laptop, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Button,
@@ -327,7 +327,11 @@ export function PullRequestDetailSheet({
                     type="button"
                     disabled={!available || merging}
                     onClick={() => void selectComputer(computer.computerId)}
-                    className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-border/60 bg-background px-3 py-1.5 text-left transition-colors disabled:opacity-45 enabled:active:bg-muted/50"
+                    className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 text-left shadow-sm transition-colors ${
+                      available
+                        ? 'border-border bg-background enabled:active:bg-muted/50'
+                        : 'border-transparent bg-muted/40 opacity-60'
+                    }`}
                   >
                     <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
@@ -344,6 +348,12 @@ export function PullRequestDetailSheet({
                             : '离线'}
                       </span>
                     </span>
+                    {available && (
+                      <ChevronRight
+                        className="size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
                 )
               })}
@@ -454,6 +464,7 @@ export function PullRequestDetailSheet({
           </>
           )}
 
+        {selectingComputer ? null : (
         <ActionPanel
           mergeAction={Boolean(actions?.merge)}
           agentAction={actions?.agent ?? null}
@@ -473,6 +484,7 @@ export function PullRequestDetailSheet({
           onMerge={() => void submitMerge()}
           onAgentAction={(action) => void requestAgentAction(action)}
         />
+        )}
       </DrawerContent>
     </Drawer>
   )
