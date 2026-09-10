@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
@@ -15,18 +15,26 @@ import {
 import { parse, type Register, stamp } from './business-shared.js'
 import { attachments, tasks } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
+import { resolveFileContentType } from './mime-resolver.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 function location(row: typeof attachments.$inferSelect): AttachmentLocation {
   return { date: attachmentDate(row.createdAt), id: row.id, extension: row.extension }
 }
 
-export function publicAttachment(row: typeof attachments.$inferSelect): Record<string, unknown> {
+async function publicAttachment(
+  deps: ServerDependencies,
+  row: typeof attachments.$inferSelect,
+): Promise<Record<string, unknown>> {
+  const mediaType = await resolveFileContentType(
+    row.filename,
+    attachmentFilePath(deps.attachmentDir, location(row)),
+  )
   return {
     id: row.id,
     attachmentRef: attachmentRef(location(row)),
     filename: row.filename,
-    mediaType: row.mediaType,
+    mediaType,
     sizeBytes: row.sizeBytes,
   }
 }
@@ -34,7 +42,6 @@ export function publicAttachment(row: typeof attachments.$inferSelect): Record<s
 export const AttachmentUploadMetadataSchema = z.object({
   taskId: z.number().int().positive().optional(),
   filename: z.string().min(1),
-  mediaType: z.string().min(1),
 })
 
 function notFound(type: string, id: string | number): never {
@@ -63,6 +70,7 @@ export async function commitAttachment(
     })
   if (actual.size !== input.sizeBytes)
     throw new RpcError('InternalError', 'Attachment size mismatch')
+  const mediaType = await resolveFileContentType(input.filename, input.tempPath)
   if (input.taskId) {
     const [task] = await deps.db.orm
       .select({ id: tasks.id })
@@ -88,33 +96,21 @@ export async function commitAttachment(
         taskId: input.taskId ?? null,
         filename: input.filename,
         extension,
-        mediaType: input.mediaType,
         sizeBytes: input.sizeBytes,
         createdAt,
       })
       .returning()
     if (!row) throw new Error('AttachmentInsertFailed')
-    return publicAttachment(row)
+    return {
+      id: row.id,
+      attachmentRef: attachmentRef(location(row)),
+      filename: row.filename,
+      mediaType,
+      sizeBytes: row.sizeBytes,
+    }
   } catch (error) {
     await rm(input.tempPath, { force: true })
     await rm(final, { force: true })
-    throw error
-  }
-}
-
-const attachmentUpload: RpcHandler = async (ctx, raw) => {
-  const p = parse(AttachmentUploadMetadataSchema.extend({ bytes: z.instanceof(Uint8Array) }), raw)
-  const tempPath = attachmentFilePath(ctx.deps.attachmentDir, {
-    date: attachmentDate(stamp()),
-    id: createAttachmentId(),
-    extension: 'uploading',
-  })
-  await mkdir(dirname(tempPath), { recursive: true })
-  try {
-    await writeFile(tempPath, p.bytes)
-    return await commitAttachment(ctx.deps, { ...p, tempPath, sizeBytes: p.bytes.byteLength })
-  } catch (error) {
-    await rm(tempPath, { force: true })
     throw error
   }
 }
@@ -123,7 +119,7 @@ const attachmentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: z.string() }), raw)
   const [row] = await ctx.deps.db.orm.select().from(attachments).where(eq(attachments.id, p.id))
   if (!row) notFound('attachment', p.id)
-  return publicAttachment(row)
+  return publicAttachment(ctx.deps, row)
 }
 
 const attachmentDelete: RpcHandler = async (ctx, raw) => {
@@ -161,7 +157,6 @@ const attachmentDelete: RpcHandler = async (ctx, raw) => {
 
 export function registerAttachmentRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
-    'attachment/upload': attachmentUpload,
     'attachment/get': attachmentGet,
     'attachment/delete': attachmentDelete,
   }))

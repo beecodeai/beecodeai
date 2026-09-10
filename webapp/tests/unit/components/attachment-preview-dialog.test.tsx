@@ -15,7 +15,7 @@ const downloadUrl = vi.fn(
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {
-      read: readAttachment,
+      readAccess: readAttachment,
       createAccessUrl: async (ref: string) => ({ accessPath: downloadUrl(ref) }),
     },
   }),
@@ -119,7 +119,10 @@ describe('AttachmentPreviewDialog history', () => {
 
   it('renders an oversized text attachment as an error with the shared action menu', async () => {
     readAttachment.mockResolvedValue({
-      headers: new Headers({ 'Content-Length': String(2 * 1024 * 1024 + 1) }),
+      headers: new Headers({
+        'Content-Length': String(2 * 1024 * 1024 + 1),
+        'content-type': 'text/plain',
+      }),
     })
     const onClosed = vi.fn()
     const target: AttachmentPreviewTarget = {

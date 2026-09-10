@@ -26,7 +26,7 @@ import {
   isFileResourceUrl,
   withExtensionFallback,
 } from '@/utils/file-resource-url'
-import { isTextPreviewable } from '@/utils/file-type'
+import { needsDownloadFilename } from '@/utils/open-link'
 import { CodeBlock } from './code-block'
 import { InlineCode } from './inline-code'
 import { MermaidBlock } from './mermaid-block'
@@ -232,19 +232,21 @@ export const MarkdownContent = memo(function MarkdownContent({
         const url = buildFileResourceUrl(href, { filename }, fileAccessPaths)
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
-          if (isTextPreviewable(typeFilename) && onPreviewRequest) {
-            onPreviewRequest({
-              kind: 'text',
-              attachmentSrc: href,
-              filename,
-              typeFilename,
-            })
+          // 下载类扩展名直通下载/WebView（现状行为，零请求）；其余打开预览面板，
+          // 由面板内的探测按 Server 响应 Content-Type 分流（markdown/text/external）
+          if (!onPreviewRequest || needsDownloadFilename(typeFilename)) {
+            void getFileResourceUrl(href, { filename }, fileAccessPaths).then(
+              (resolvedUrl) => onAttachmentClick?.(resolvedUrl),
+              () => toast.error('文件链接获取失败，请稍后重试'),
+            )
             return
           }
-          void getFileResourceUrl(href, { filename }, fileAccessPaths).then(
-            (resolvedUrl) => onAttachmentClick?.(resolvedUrl),
-            () => toast.error('文件链接获取失败，请稍后重试'),
-          )
+          onPreviewRequest({
+            kind: 'text',
+            attachmentSrc: href,
+            filename,
+            typeFilename,
+          })
         }
         return (
           <a

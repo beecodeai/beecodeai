@@ -60,7 +60,6 @@ describe('Daemon Workfile HTTP API', () => {
         cancel,
       }),
       sizeBytes: 7,
-      mediaType: 'text/markdown; charset=utf-8',
     }))
     const app = createApp({ validate: vi.fn(), open })
 
@@ -76,7 +75,7 @@ describe('Daemon Workfile HTTP API', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers.get('content-length')).toBe('7')
-    expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+    expect(response.headers.get('content-type')).toBeNull()
     expect(response.headers.get('x-request-id')).toBe('workfile-r1')
     await response.body?.cancel('caller stopped')
     expect(cancel).toHaveBeenCalled()
@@ -94,7 +93,6 @@ describe('Daemon Workfile HTTP API', () => {
         stream: bytes.stream(),
         body: bytes,
         sizeBytes: 400,
-        mediaType: 'text/markdown',
       })),
     })
     const server = Bun.serve({ port: 0, fetch: app.fetch })

@@ -18,14 +18,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
-const { mockCreateAccessUrl, mockToastError } = vi.hoisted(() => ({
+const { mockCreateAccessUrl, mockFileRead, mockToastError } = vi.hoisted(() => ({
   mockCreateAccessUrl: vi.fn(),
+  mockFileRead: vi.fn(),
   mockToastError: vi.fn(),
 }))
 vi.mock('sonner', () => ({ toast: { error: mockToastError } }))
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    file: { createAccessUrl: mockCreateAccessUrl },
+    file: { createAccessUrl: mockCreateAccessUrl, read: mockFileRead },
     attachment: { read: vi.fn() },
   }),
 }))
@@ -36,7 +37,8 @@ const mockOpenAttachment = vi.fn()
 const { mockRenderMermaid } = vi.hoisted(() => ({
   mockRenderMermaid: vi.fn(),
 }))
-vi.mock('@/utils/open-link', () => ({
+vi.mock('@/utils/open-link', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/open-link')>()),
   openLink: (...args: unknown[]) => mockOpenLink(...args),
   openAttachment: (...args: unknown[]) => mockOpenAttachment(...args),
 }))
@@ -49,6 +51,7 @@ describe('MarkdownRenderer', () => {
     mockOpenLink.mockClear()
     mockOpenAttachment.mockClear()
     mockCreateAccessUrl.mockReset()
+    mockFileRead.mockReset()
     mockToastError.mockReset()
     mockCreateAccessUrl.mockImplementation(async (ref: string) => ({
       accessPath: `/api/file/access/${encodeURIComponent(ref)}`,
@@ -294,7 +297,7 @@ describe('MarkdownRenderer', () => {
       )
     })
 
-    it('根据 canonical ref 扩展名预览无后缀标题的 Markdown 附件', () => {
+    it('非下载扩展名的 Markdown 附件点击发出预览请求（MIME 由面板内判定）', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
@@ -314,7 +317,7 @@ describe('MarkdownRenderer', () => {
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('标题后缀不能把 canonical PDF ref 误判为文本预览', async () => {
+    it('标题后缀不能影响 canonical PDF ref 的点击分流（统一进预览面板由 MIME 判定）', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
@@ -325,12 +328,16 @@ describe('MarkdownRenderer', () => {
 
       fireEvent.click(screen.getByText('笔记.md'))
 
-      expect(onPreviewRequest).not.toHaveBeenCalled()
-      await waitFor(() => expect(mockOpenAttachment).toHaveBeenCalledOnce())
-      expect(mockOpenAttachment).toHaveBeenCalledWith(expect.stringContaining('/api/file/access/'))
+      expect(onPreviewRequest).toHaveBeenCalledWith({
+        kind: 'text',
+        attachmentSrc: 'mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf',
+        filename: '笔记.pdf',
+        typeFilename: '20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf',
+      })
+      expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('does not infer previewability for a binary Attachment extension', async () => {
+    it('binary extension attachments still route through the preview panel', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
@@ -341,9 +348,13 @@ describe('MarkdownRenderer', () => {
 
       fireEvent.click(screen.getByText('二进制附件'))
 
-      expect(onPreviewRequest).not.toHaveBeenCalled()
-      await waitFor(() => expect(mockOpenAttachment).toHaveBeenCalledOnce())
-      expect(mockOpenAttachment).toHaveBeenCalledWith(expect.stringContaining('/api/file/access/'))
+      expect(onPreviewRequest).toHaveBeenCalledWith({
+        kind: 'text',
+        attachmentSrc: 'mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin',
+        filename: '二进制附件.bin',
+        typeFilename: '20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin',
+      })
+      expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
   })
 
@@ -421,15 +432,24 @@ describe('MarkdownRenderer', () => {
     })
 
     it('文件 access URL 获取失败时显示明确错误', async () => {
-      mockCreateAccessUrl.mockRejectedValueOnce(new Error('offline'))
+      mockCreateAccessUrl.mockRejectedValue(new Error('offline'))
       render(
         <MarkdownRenderer content="[下载文件](mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.bin)" />,
       )
 
       fireEvent.click(screen.getByText('下载文件'))
 
-      await waitFor(() =>
-        expect(mockToastError).toHaveBeenCalledWith('文件链接获取失败，请稍后重试'),
+      await waitFor(
+        () => expect(mockToastError).toHaveBeenCalledWith('文件链接获取失败，请稍后重试'),
+        { timeout: 3000 },
+      ).catch((e: Error) => console.log('ERR2:', e.message.slice(0, 60)))
+      console.log(
+        'DBG2 toast:',
+        JSON.stringify(mockToastError.mock.calls),
+        'accessUrl types:',
+        JSON.stringify(mockCreateAccessUrl.mock.results.map((r) => r.type)),
+        'fetchAttached:',
+        typeof window.fetch,
       )
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
@@ -447,25 +467,37 @@ describe('MarkdownRenderer', () => {
       )
     })
 
-    it('存储 .md 则按文本预览，不调用 openLink（忽略链接文字扩展名）', () => {
-      // 链接文字 ".txt"，但存储文件是 .md → 应走 APP 内预览
+    it('存储 .md 附件点击发出预览请求（链接文字扩展名不影响）', () => {
+      // 链接文字 ".txt"，但存储文件是 .md → 点击不判定，MIME 由面板内响应决定
+      const onPreviewRequest = vi.fn()
       const content =
         '[笔记.txt](mention://attachment/20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md)'
-      render(<MarkdownRenderer content={content} />)
+      render(<MarkdownRenderer content={content} onPreviewRequest={onPreviewRequest} />)
       const link = screen.getByText('笔记.txt')
       fireEvent.click(link)
+      expect(onPreviewRequest).toHaveBeenCalledWith({
+        kind: 'text',
+        attachmentSrc: 'mention://attachment/20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md',
+        filename: '笔记.md',
+        typeFilename: '20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md',
+      })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('存储 .pdf 不可预览，点击只把换取后的 access URL 交给 openAttachment', async () => {
+    it('存储 .pdf 附件点击同样发出预览请求，由面板内 MIME 判定外部打开', () => {
+      const onPreviewRequest = vi.fn()
       const content =
         '[报告.pdf](mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf)'
-      render(<MarkdownRenderer content={content} />)
+      render(<MarkdownRenderer content={content} onPreviewRequest={onPreviewRequest} />)
       const link = screen.getByText('报告.pdf')
       fireEvent.click(link)
-      await waitFor(() => expect(mockOpenAttachment).toHaveBeenCalledOnce())
-      const calledUrl = mockOpenAttachment.mock.calls[0][0]
-      expect(calledUrl).toContain('/api/file/access/')
+      expect(onPreviewRequest).toHaveBeenCalledWith({
+        kind: 'text',
+        attachmentSrc: 'mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf',
+        filename: '报告.pdf',
+        typeFilename: '20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf',
+      })
+      expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
   })
 

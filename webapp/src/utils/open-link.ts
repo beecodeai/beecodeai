@@ -62,11 +62,16 @@ const DOWNLOAD_EXTENSIONS = [
   '.msi',
 ]
 
+/** 根据文件名判断是否需要走下载通道（下载直通分流，保持现状行为） */
+export function needsDownloadFilename(filename: string): boolean {
+  const lower = filename.toLowerCase()
+  return DOWNLOAD_EXTENSIONS.some((ext) => lower.endsWith(ext))
+}
+
 /** 根据 URL 扩展名判断是否需要走下载通道 */
-function needsDownload(url: string): boolean {
+export function needsDownload(url: string): boolean {
   try {
-    const filename = extractFilename(url).toLowerCase()
-    return DOWNLOAD_EXTENSIONS.some((ext) => filename.endsWith(ext))
+    return needsDownloadFilename(extractFilename(url))
   } catch {
     return false
   }

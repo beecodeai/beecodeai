@@ -7,7 +7,8 @@ import { enqueueDownload } from '@/plugins/file-download'
 import { openLinkInBrowser } from '@/utils/open-link'
 
 vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
-vi.mock('@/utils/open-link', () => ({
+vi.mock('@/utils/open-link', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/open-link')>()),
   openAttachment: vi.fn(),
   openLinkInBrowser: vi.fn(),
 }))
@@ -36,16 +37,16 @@ const readWorkfile = vi.fn()
 const downloadWorkfileUrl = vi.fn(
   (ref: string) => `https://server.test/api/workfile/${ref.slice('mention://workfile/'.length)}`,
 )
+const mockFetch = vi.fn()
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {
-      read: (ref: string, signal: AbortSignal) =>
-        ref.startsWith('mention://workfile/') ? readWorkfile(ref, signal) : read(ref, signal),
       createAccessUrl: async (ref: string) => ({
         accessPath: ref.startsWith('mention://workfile/')
           ? downloadWorkfileUrl(ref)
           : downloadUrl(ref),
       }),
+      readAccess: mockFetch,
     },
     attachment: { read, downloadUrl },
     workfile: { read: readWorkfile, downloadUrl: downloadWorkfileUrl },
@@ -103,7 +104,7 @@ describe('MarkdownContent central Attachment links', () => {
     )
   })
 
-  it('emits a text preview target with the canonical ref and SDK URL', () => {
+  it('emits a text preview target with the canonical ref for previewable extensions', () => {
     const onPreviewRequest = vi.fn()
     render(
       <MarkdownContent
@@ -184,6 +185,8 @@ describe('TextAttachmentPreviewContent central actions', () => {
   beforeEach(() => {
     read.mockReset().mockResolvedValue(response('hello'))
     readWorkfile.mockReset().mockResolvedValue(response('live'))
+    mockFetch.mockReset().mockResolvedValue(response('hello'))
+    mockFetch.mockReset().mockResolvedValue(response('hello'))
     downloadUrl.mockClear()
     downloadWorkfileUrl.mockClear()
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
@@ -253,7 +256,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
 
   it('copies the complete original text', async () => {
     const content = 'first line\nsecond line\nlast line'
-    read.mockResolvedValue(response(content))
+    mockFetch.mockResolvedValue(response(content))
     render(
       <TextAttachmentPreviewContent
         target={{
@@ -273,29 +276,37 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(mockCopy).toHaveBeenCalledWith(content)
   })
 
-  it('renders Markdown read by Attachment SDK', async () => {
-    read.mockResolvedValue(response('```mermaid\ngraph TD\nA-->B\n```'))
+  it('renders Markdown from the SDK response for markdown MIME', async () => {
+    mockFetch.mockResolvedValue(
+      new Response('```mermaid\ngraph TD\nA-->B\n```', {
+        headers: {
+          'Content-Length': '21',
+          'content-type': 'text/markdown; charset=utf-8',
+        },
+      }),
+    )
     render(
       <TextAttachmentPreviewContent
         target={{
           kind: 'text',
           filename: 'diagram.md',
           typeFilename: 'diagram.md',
-          attachmentSrc: 'mention://attachment/20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.bin',
+          attachmentSrc: 'mention://attachment/20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.md',
         }}
         onClose={vi.fn()}
       />,
     )
     expect(await screen.findByTestId('mermaid-diagram')).toBeInTheDocument()
-    expect(read).toHaveBeenCalledWith(
-      'mention://attachment/20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.bin',
-      expect.any(AbortSignal),
-    )
     expect(mockRenderMermaid).toHaveBeenCalledOnce()
     expect(document.querySelector('.markdown-body')).toHaveClass('markdown-body-document')
   })
 
   it('downloads a Workfile through its live Server relay', async () => {
+    mockFetch.mockResolvedValue(
+      new Response('live', {
+        headers: { 'Content-Length': '4', 'content-type': 'text/markdown; charset=utf-8' },
+      }),
+    )
     render(
       <TextAttachmentPreviewContent
         target={{

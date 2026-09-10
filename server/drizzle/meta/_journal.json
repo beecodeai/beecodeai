@@ -162,6 +162,13 @@
       "when": 1788940000000,
       "tag": "0022_pr_computer_selection",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1788975600000,
+      "tag": "0023_drop_attachment_media_type",
+      "breakpoints": true
     }
   ]
 }

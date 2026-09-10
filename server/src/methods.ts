@@ -19,7 +19,6 @@ export const SERVER_METHODS = [
   'codebuddy/authStatus',
   'attachment/delete',
   'attachment/get',
-  'attachment/upload',
   'collection/create',
   'collection/delete',
   'collection/get',

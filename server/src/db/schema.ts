@@ -476,7 +476,6 @@ export const attachments = pgTable('attachments', {
   taskId: integer('taskId'),
   filename: text('filename').notNull(),
   extension: text('extension').notNull(),
-  mediaType: text('mediaType').notNull(),
   sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),
   createdAt: timestamp('createdAt').notNull(),
 })

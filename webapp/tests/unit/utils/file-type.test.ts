@@ -1,123 +1,69 @@
 import { describe, expect, it } from 'vitest'
-import { getPreviewType, isTextPreviewable } from '@/utils/file-type'
+import { dispositionForMediaType, mimeMainType } from '@/utils/file-type'
 
-describe('isTextPreviewable', () => {
-  describe('Markdown 文件', () => {
-    it('.md 返回 true', () => {
-      expect(isTextPreviewable('README.md')).toBe(true)
-    })
-
-    it('.markdown 返回 true', () => {
-      expect(isTextPreviewable('guide.markdown')).toBe(true)
-    })
-
-    it('大写扩展名 .MD 返回 true', () => {
-      expect(isTextPreviewable('README.MD')).toBe(true)
-    })
+describe('mimeMainType', () => {
+  it('剥离 charset 参数', () => {
+    expect(mimeMainType('text/tab-separated-values; charset=utf-8')).toBe(
+      'text/tab-separated-values',
+    )
   })
-
-  describe('代码文件', () => {
-    it('.py 返回 true', () => expect(isTextPreviewable('app.py')).toBe(true))
-    it('.js 返回 true', () => expect(isTextPreviewable('main.js')).toBe(true))
-    it('.ts 返回 true', () => expect(isTextPreviewable('types.ts')).toBe(true))
-    it('.tsx 返回 true', () => expect(isTextPreviewable('Component.tsx')).toBe(true))
-    it('.json 返回 true', () => expect(isTextPreviewable('data.json')).toBe(true))
-    it('.html 返回 false（应走 WebView 渲染网页）', () =>
-      expect(isTextPreviewable('index.html')).toBe(false))
-    it('.css 返回 true', () => expect(isTextPreviewable('style.css')).toBe(true))
-    it('.yaml 返回 true', () => expect(isTextPreviewable('config.yaml')).toBe(true))
-    it('.sql 返回 true', () => expect(isTextPreviewable('schema.sql')).toBe(true))
-    it('.sh 返回 true', () => expect(isTextPreviewable('script.sh')).toBe(true))
-    it('.rs 返回 true', () => expect(isTextPreviewable('main.rs')).toBe(true))
-    it('.go 返回 true', () => expect(isTextPreviewable('server.go')).toBe(true))
-    it('.java 返回 true', () => expect(isTextPreviewable('App.java')).toBe(true))
-    it('.vue 返回 true', () => expect(isTextPreviewable('App.vue')).toBe(true))
-    it('.xml 返回 true', () => expect(isTextPreviewable('config.xml')).toBe(true))
-    it('.diff 返回 true', () => expect(isTextPreviewable('changes.diff')).toBe(true))
-  })
-
-  describe('纯文本文件', () => {
-    it('.txt 返回 true', () => expect(isTextPreviewable('notes.txt')).toBe(true))
-    it('.log 返回 true', () => expect(isTextPreviewable('server.log')).toBe(true))
-  })
-
-  describe('非文本文件', () => {
-    it('.pdf 返回 false', () => expect(isTextPreviewable('report.pdf')).toBe(false))
-    it('.zip 返回 false', () => expect(isTextPreviewable('archive.zip')).toBe(false))
-    it('.apk 返回 false', () => expect(isTextPreviewable('app.apk')).toBe(false))
-    it('.png 返回 false', () => expect(isTextPreviewable('screenshot.png')).toBe(false))
-    it('.docx 返回 false', () => expect(isTextPreviewable('document.docx')).toBe(false))
-  })
-
-  describe('边界情况', () => {
-    it('无扩展名的普通文件返回 false', () => {
-      expect(isTextPreviewable('unknownfile')).toBe(false)
-    })
-
-    it('无扩展名的 Makefile 命中 CODE_EXTS 返回 true', () => {
-      expect(isTextPreviewable('Makefile')).toBe(true)
-    })
-
-    it('无扩展名的 Dockerfile 命中 CODE_EXTS 返回 true', () => {
-      expect(isTextPreviewable('Dockerfile')).toBe(true)
-    })
-
-    it('空字符串返回 false', () => {
-      expect(isTextPreviewable('')).toBe(false)
-    })
-
-    it('多扩展名取最后一个（.tar.gz → gz 不在集合 → false）', () => {
-      expect(isTextPreviewable('archive.tar.gz')).toBe(false)
-    })
-
-    it('.env 返回 true', () => {
-      expect(isTextPreviewable('.env')).toBe(true)
-    })
-
-    it('混合大小写', () => {
-      expect(isTextPreviewable('README.Md')).toBe(true)
-    })
-
-    it('仅有点号无扩展名返回 false', () => {
-      expect(isTextPreviewable('file.')).toBe(false)
-    })
+  it('空值返回空串', () => {
+    expect(mimeMainType(null)).toBe('')
+    expect(mimeMainType(undefined)).toBe('')
   })
 })
 
-describe('getPreviewType', () => {
-  it('.md 返回 md', () => {
-    expect(getPreviewType('README.md')).toBe('md')
+describe('dispositionForMediaType', () => {
+  it('text/markdown 进入 Markdown 专用渲染', () => {
+    expect(dispositionForMediaType('text/markdown; charset=utf-8')).toBe('markdown')
   })
 
-  it('.markdown 返回 md', () => {
-    expect(getPreviewType('notes.markdown')).toBe('md')
+  it('text/html 保持外部打开（WebView 渲染网页）', () => {
+    expect(dispositionForMediaType('text/html; charset=utf-8')).toBe('external')
   })
 
-  it('.py 返回 code', () => {
-    expect(getPreviewType('app.py')).toBe('code')
+  it('其余 text/* 统一文本预览', () => {
+    expect(dispositionForMediaType('text/tab-separated-values; charset=utf-8')).toBe('text')
+    expect(dispositionForMediaType('text/csv')).toBe('text')
+    expect(dispositionForMediaType('text/plain')).toBe('text')
+    expect(dispositionForMediaType('text/css')).toBe('text')
+    expect(dispositionForMediaType('text/yaml')).toBe('text')
+    expect(dispositionForMediaType('text/x-python')).toBe('text')
+    expect(dispositionForMediaType('text/javascript')).toBe('text')
   })
 
-  it('.ts 返回 code', () => {
-    expect(getPreviewType('types.ts')).toBe('code')
+  it('封闭文本型 application MIME 进入文本预览', () => {
+    expect(dispositionForMediaType('application/json')).toBe('text')
+    expect(dispositionForMediaType('application/xml')).toBe('text')
+    expect(dispositionForMediaType('application/javascript')).toBe('text')
+    expect(dispositionForMediaType('application/typescript')).toBe('text')
+    expect(dispositionForMediaType('application/node')).toBe('text')
+    expect(dispositionForMediaType('application/toml')).toBe('text')
+    expect(dispositionForMediaType('application/sql')).toBe('text')
+    expect(dispositionForMediaType('application/x-sh')).toBe('text')
+    expect(dispositionForMediaType('application/x-httpd-php')).toBe('text')
   })
 
-  it('.json 返回 code', () => {
-    expect(getPreviewType('data.json')).toBe('code')
+  it('带 +json/+xml 后缀的类型进入文本预览', () => {
+    expect(dispositionForMediaType('application/problem+json')).toBe('text')
+    expect(dispositionForMediaType('application/atom+xml')).toBe('text')
   })
 
-  it('.html 返回 text（应走 WebView 渲染网页）', () => {
-    expect(getPreviewType('index.html')).toBe('text')
+  it('非文本类型走外部打开/下载', () => {
+    expect(dispositionForMediaType('application/octet-stream')).toBe('external')
+    expect(dispositionForMediaType('application/pdf')).toBe('external')
+    expect(dispositionForMediaType('image/png')).toBe('external')
+    expect(dispositionForMediaType('image/svg+xml')).toBe('external')
+    expect(dispositionForMediaType('application/zip')).toBe('external')
+    expect(
+      dispositionForMediaType(
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      ),
+    ).toBe('external')
   })
 
-  it('.txt 返回 text', () => {
-    expect(getPreviewType('readme.txt')).toBe('text')
-  })
-
-  it('.log 返回 text', () => {
-    expect(getPreviewType('output.log')).toBe('text')
-  })
-
-  it('未知扩展名返回 text', () => {
-    expect(getPreviewType('file.xyz')).toBe('text')
+  it('缺失或空 Content-Type 兜底外部打开', () => {
+    expect(dispositionForMediaType(null)).toBe('external')
+    expect(dispositionForMediaType('')).toBe('external')
   })
 })

@@ -16,4 +16,9 @@ export class FileModule {
     const { accessPath } = await this.createAccessUrl(ref)
     return this.http.requestAbsolute(accessPath, signal)
   }
+
+  /** 读取已解析的签名 access URL（调用方复用同一 URL 做后续外部打开/下载）。 */
+  async readAccess(accessPath: string, signal?: AbortSignal): Promise<Response> {
+    return this.http.requestAbsolute(accessPath, signal)
+  }
 }

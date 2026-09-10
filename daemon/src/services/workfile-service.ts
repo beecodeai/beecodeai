@@ -1,7 +1,6 @@
 import { open, realpath, stat } from 'node:fs/promises'
-import { basename, extname, isAbsolute, relative, sep } from 'node:path'
+import { basename, isAbsolute, relative, sep } from 'node:path'
 import { Readable } from 'node:stream'
-import { contentType } from 'mime-types'
 import { RpcError } from '../errors'
 
 export interface ValidatedWorkfile {
@@ -13,7 +12,6 @@ export interface OpenedWorkfile {
   stream: ReadableStream<Uint8Array>
   body?: BodyInit
   sizeBytes: number
-  mediaType: string
 }
 
 function isWithin(root: string, candidate: string): boolean {
@@ -48,7 +46,6 @@ export class WorkfileService {
     try {
       const file = await handle.stat()
       if (!file.isFile()) unavailable()
-      const mediaType = contentType(extname(canonicalPath)) || 'application/octet-stream'
       if (typeof Bun !== 'undefined') {
         await handle.close()
         const body = Bun.file(canonicalPath)
@@ -56,13 +53,11 @@ export class WorkfileService {
           stream: body.stream(),
           body,
           sizeBytes: file.size,
-          mediaType,
         }
       }
       return {
         stream: Readable.toWeb(handle.createReadStream()) as unknown as ReadableStream<Uint8Array>,
         sizeBytes: file.size,
-        mediaType,
       }
     } catch {
       await handle.close().catch(() => undefined)

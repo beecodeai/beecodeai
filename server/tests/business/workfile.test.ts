@@ -175,7 +175,7 @@ describe('Workfile routes', () => {
     expect(await new Response(result.stream).text()).toBe('current')
     expect(result).toMatchObject({
       filename: 'report.md',
-      mediaType: 'text/markdown',
+      mediaType: 'text/markdown; charset=utf-8',
       sizeBytes: 7,
     })
     expect(stream).toHaveBeenCalledWith(
@@ -193,6 +193,140 @@ describe('Workfile routes', () => {
     await expect(
       readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.txt`),
     ).rejects.toMatchObject({ code: 'WorkfileReferenceMismatch' })
+  })
+
+  it('derives MIME from the original filename and probe for extensionless Workfiles', async () => {
+    const sessionId = (await target.database.orm.select().from(sessions))[0]!.id
+    transient.mockResolvedValueOnce({
+      canonicalPath: '/work/task/inventory_unknown',
+      filename: 'inventory_unknown',
+    })
+    await rpc('workfile/create', {
+      sessionId,
+      candidatePath: '/work/task/inventory_unknown',
+    })
+    const [row] = (await target.database.orm.select().from(workfiles)).filter(
+      (item) => item.filename === 'inventory_unknown',
+    )
+
+    // 未知扩展名 + 文本样本：text/plain，探测不吞交付字节
+    const bytes = new TextEncoder().encode('name\tvalue\nfoo\t1\n')
+    daemonResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes)
+          controller.close()
+        },
+      }),
+      { headers: { 'content-length': String(bytes.length) } },
+    )
+    const text = await readWorkfileBinary(
+      ctx,
+      `${row!.computerId}/${row!.id}.${row!.extension}`,
+      new AbortController().signal,
+    )
+    expect(text.mediaType).toBe('text/plain')
+    expect(new Uint8Array(await new Response(text.stream).arrayBuffer())).toEqual(bytes)
+
+    // 样本含 null byte：application/octet-stream，交付流仍完整
+    const withNull = new Uint8Array([0x48, 0x00, 0x69])
+    daemonResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(withNull)
+          controller.close()
+        },
+      }),
+      { headers: { 'content-length': String(withNull.length) } },
+    )
+    const binary = await readWorkfileBinary(
+      ctx,
+      `${row!.computerId}/${row!.id}.${row!.extension}`,
+      new AbortController().signal,
+    )
+    expect(binary.mediaType).toBe('application/octet-stream')
+    expect(new Uint8Array(await new Response(binary.stream).arrayBuffer())).toEqual(withNull)
+
+    // null 在 8000 bytes 探测窗口之外：仍判 text，且大正文逐字节完整
+    const large = new Uint8Array(64 * 1024)
+    large.fill(0x61)
+    large[8000] = 0
+    daemonResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(large.subarray(0, 4096))
+          controller.enqueue(large.subarray(4096))
+          controller.close()
+        },
+      }),
+      { headers: { 'content-length': String(large.length) } },
+    )
+    const beyondWindow = await readWorkfileBinary(
+      ctx,
+      `${row!.computerId}/${row!.id}.${row!.extension}`,
+      new AbortController().signal,
+    )
+    expect(beyondWindow.mediaType).toBe('text/plain')
+    expect(beyondWindow.sizeBytes).toBe(large.length)
+    const delivered = new Uint8Array(await new Response(beyondWindow.stream).arrayBuffer())
+    expect(delivered).toEqual(large)
+  })
+
+  it('caps probe IO at 8000 bytes even when upstream chunks are larger', async () => {
+    const sessionId = (await target.database.orm.select().from(sessions))[0]!.id
+    transient.mockResolvedValueOnce({
+      canonicalPath: '/work/task/big_single_chunk',
+      filename: 'big_single_chunk',
+    })
+    await rpc('workfile/create', {
+      sessionId,
+      candidatePath: '/work/task/big_single_chunk',
+    })
+    const [row] = (await target.database.orm.select().from(workfiles)).filter(
+      (item) => item.filename === 'big_single_chunk',
+    )
+
+    // 上游单 chunk 64 KiB：跨过 8000 窗口后必须停止读取，且交付流逐字节完整
+    const large = new Uint8Array(64 * 1024)
+    large.fill(0x61)
+    large[9000] = 0
+    let readCalls = 0
+    const upstream = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(large)
+          controller.close()
+        },
+      }),
+      { headers: { 'content-length': String(large.length) } },
+    )
+    const body = upstream.body!
+    const originalGetReader = body.getReader.bind(body)
+    vi.spyOn(body, 'getReader').mockImplementation(() => {
+      const reader = originalGetReader()
+      const originalRead = reader.read.bind(reader)
+      return Object.assign(Object.create(Object.getPrototypeOf(reader)), reader, {
+        read: (...args: Parameters<typeof reader.read>) => {
+          readCalls += 1
+          return originalRead(...args)
+        },
+      })
+    })
+    daemonResponse = new Response(body, {
+      headers: { 'content-length': String(large.length) },
+    })
+
+    const result = await readWorkfileBinary(
+      ctx,
+      `${row!.computerId}/${row!.id}.${row!.extension}`,
+      new AbortController().signal,
+    )
+    // 样本内（前 8000 bytes）无 null → text/plain，尽管第 9001 字节存在 null
+    expect(result.mediaType).toBe('text/plain')
+    // 有界 I/O：单 64 KiB chunk 只需一次 read 即完成探测
+    expect(readCalls).toBe(1)
+    const delivered = new Uint8Array(await new Response(result.stream).arrayBuffer())
+    expect(delivered).toEqual(large)
   })
 
   it('serves Workfiles with a safe live-download filename', async () => {

@@ -81,7 +81,7 @@ beforeEach(async () => {
     `INSERT INTO "taskEvents" ("taskId","type","authorType","createdAt","content") VALUES (1,'comment','human',1,'x')`,
   )
   await target.client.query(
-    `INSERT INTO "attachments" ("id","taskId","filename","extension","mediaType","sizeBytes","createdAt") VALUES ('0198a123-4567-7890-abcd-ef0123456789',1,'x.txt','txt','text/plain',1,1)`,
+    `INSERT INTO "attachments" ("id","taskId","filename","extension","sizeBytes","createdAt") VALUES ('0198a123-4567-7890-abcd-ef0123456789',1,'x.txt','txt',1,1)`,
   )
   writeFileSync(join(attachments, '20260813/x.txt'), 'x')
 })

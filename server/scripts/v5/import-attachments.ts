@@ -14,31 +14,6 @@ interface UploadFile {
   sizeBytes: number
 }
 
-const MEDIA_TYPES: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  svg: 'image/svg+xml',
-  txt: 'text/plain',
-  md: 'text/markdown',
-  html: 'text/html',
-  css: 'text/css',
-  js: 'text/javascript',
-  csv: 'text/csv',
-  yaml: 'text/yaml',
-  yml: 'text/yaml',
-  py: 'text/x-python',
-  ts: 'text/x-typescript',
-  json: 'application/json',
-  pdf: 'application/pdf',
-  zip: 'application/zip',
-  mp4: 'video/mp4',
-  mp3: 'audio/mpeg',
-  wav: 'audio/wav',
-}
-
 function sha256(path: string): string {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
 }
@@ -133,7 +108,6 @@ export function buildAttachmentRows(
       taskId,
       filename: `${location.id}.${location.extension}`,
       extension: location.extension,
-      mediaType: MEDIA_TYPES[location.extension] ?? 'application/octet-stream',
       sizeBytes: file.sizeBytes,
       createdAt: new Date(
         `${location.date.slice(0, 4)}-${location.date.slice(4, 6)}-${location.date.slice(6, 8)}T00:00:00.000Z`,

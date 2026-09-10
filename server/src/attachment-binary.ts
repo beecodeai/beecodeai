@@ -5,6 +5,7 @@ import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-li
 import { attachmentFilePath, parseAttachmentRef } from './attachment-ref.js'
 import type { BinaryResult } from './binary-result.js'
 import { attachments } from './db/schema.js'
+import { resolveFileContentType } from './mime-resolver.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 export async function readAttachmentBinary(
@@ -21,7 +22,11 @@ export async function readAttachmentBinary(
     throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
       maxBytes: ATTACHMENT_MAX_BYTES,
     })
-  const handle = await open(attachmentFilePath(ctx.deps.attachmentDir, location), 'r').catch(() => {
+  const filePath = attachmentFilePath(ctx.deps.attachmentDir, location)
+  const mediaType = await resolveFileContentType(row.filename, filePath).catch(() => {
+    throw new RpcError('InternalError', 'Attachment storage read failed')
+  })
+  const handle = await open(filePath, 'r').catch(() => {
     throw new RpcError('InternalError', 'Attachment storage read failed')
   })
   try {
@@ -34,7 +39,7 @@ export async function readAttachmentBinary(
       stream: Readable.toWeb(handle.createReadStream()) as ReadableStream<Uint8Array>,
       sizeBytes: row.sizeBytes,
       filename: row.filename,
-      mediaType: row.mediaType,
+      mediaType,
     }
   } catch {
     await handle.close().catch(() => undefined)

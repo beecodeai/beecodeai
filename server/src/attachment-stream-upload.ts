@@ -60,7 +60,6 @@ export async function handleAttachmentStreamUpload(
   const tempPath = join(deps.attachmentDir, `${createAttachmentId()}.uploading`)
   let taskId: number | undefined
   let fileFilename = ''
-  let fileMediaType = 'application/octet-stream'
   let fileSeen = false
   let invalid = false
   let tooLarge = false
@@ -135,7 +134,6 @@ export async function handleAttachmentStreamUpload(
       }
       fileSeen = true
       fileFilename = info.filename
-      fileMediaType = info.mimeType || 'application/octet-stream'
       output = createWriteStream(tempPath, { flags: 'wx' })
       writeFinished = new Promise<void>((resolveWrite, rejectWrite) => {
         output?.once('finish', resolveWrite)
@@ -184,7 +182,6 @@ export async function handleAttachmentStreamUpload(
         const metadata = parse(AttachmentUploadMetadataSchema, {
           taskId,
           filename: fileFilename,
-          mediaType: fileMediaType,
         })
         const attachment = await commitAttachment(deps, {
           ...metadata,
