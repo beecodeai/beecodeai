@@ -6,7 +6,7 @@ interface AttachmentPreviewToolbarProps {
   onClose: () => void
   actions?: React.ReactNode
   titleContent?: React.ReactNode
-  tone?: 'light' | 'dark'
+  tone?: 'light' | 'dark' | 'white'
 }
 
 export function AttachmentPreviewToolbar({
@@ -17,12 +17,17 @@ export function AttachmentPreviewToolbar({
   tone = 'light',
 }: AttachmentPreviewToolbarProps) {
   const dark = tone === 'dark'
+  const white = tone === 'white'
 
   return (
     <div
       className={cn(
         'flex shrink-0 items-center gap-2 border-b px-3 pb-2',
-        dark ? 'border-white/10 bg-black/95 text-white' : 'border-border bg-background',
+        dark
+          ? 'border-white/10 bg-black/95 text-white'
+          : white
+            ? 'border-slate-200 bg-white text-slate-900'
+            : 'border-border bg-background',
       )}
       style={{ paddingTop: 'calc(8px + var(--preview-safe-top, 0px))' }}
     >
