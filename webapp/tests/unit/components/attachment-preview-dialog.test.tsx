@@ -3,6 +3,7 @@ import { StrictMode, useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
+import { usePreviewHistory } from '@/components/attachment-preview/use-preview-history'
 import { openAttachment } from '@/utils/open-link'
 
 const readAttachment = vi.fn()
@@ -44,6 +45,25 @@ function DialogHarness({ onClosed }: { onClosed: () => void }) {
   )
 }
 
+function HistoryDepthHarness() {
+  const [depth, setDepth] = useState(2)
+  const close = usePreviewHistory(depth, () => setDepth((current) => Math.max(0, current - 1)))
+  return (
+    <div>
+      <span>深度 {depth}</span>
+      <button type="button" onClick={close}>
+        关闭一层
+      </button>
+      <button type="button" onClick={() => setDepth(1)}>
+        重新打开
+      </button>
+      <button type="button" onClick={() => setDepth(0)}>
+        外部清空
+      </button>
+    </div>
+  )
+}
+
 describe('AttachmentPreviewDialog history', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
@@ -51,6 +71,7 @@ describe('AttachmentPreviewDialog history', () => {
     readAttachment.mockReset()
     vi.spyOn(window.history, 'pushState').mockImplementation(() => undefined)
     vi.spyOn(window.history, 'back').mockImplementation(() => undefined)
+    vi.spyOn(window.history, 'go').mockImplementation(() => undefined)
   })
 
   it('does not consume the preview history entry during StrictMode effect replay', async () => {
@@ -83,6 +104,19 @@ describe('AttachmentPreviewDialog history', () => {
     expect(screen.getByRole('button', { name: '关闭预览' }).parentElement).toHaveStyle({
       paddingTop: 'calc(8px + var(--preview-safe-top, 0px))',
     })
+  })
+
+  it('labels a nested preview action as returning to its parent', () => {
+    render(
+      <AttachmentPreviewDialog
+        target={{ kind: 'image', url: 'http://example.com/image.png', alt: 'Nested image' }}
+        onClose={vi.fn()}
+        nested
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: '返回上一层' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '关闭预览' })).not.toBeInTheDocument()
   })
 
   it('pushes one history entry and button close removes that entry once', () => {
@@ -152,5 +186,47 @@ describe('AttachmentPreviewDialog history', () => {
 
     expect(onClosed).toHaveBeenCalledOnce()
     expect(window.history.back).not.toHaveBeenCalled()
+  })
+
+  it('maps each Android back action to exactly one preview layer across reopen', () => {
+    render(<HistoryDepthHarness />)
+
+    expect(window.history.pushState).toHaveBeenCalledTimes(2)
+    act(() => window.dispatchEvent(new PopStateEvent('popstate')))
+    expect(screen.getByText('深度 1')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭一层' }))
+    expect(screen.getByText('深度 0')).toBeInTheDocument()
+    expect(window.history.back).toHaveBeenCalledOnce()
+
+    fireEvent.click(screen.getByRole('button', { name: '重新打开' }))
+    act(() => window.dispatchEvent(new PopStateEvent('popstate')))
+    expect(screen.getByText('深度 0')).toBeInTheDocument()
+  })
+
+  it('removes every Android history entry when the preview stack is cleared externally', () => {
+    render(<HistoryDepthHarness />)
+
+    expect(window.history.pushState).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole('button', { name: '外部清空' }))
+
+    expect(screen.getByText('深度 0')).toBeInTheDocument()
+    expect(window.history.go).toHaveBeenCalledWith(-2)
+  })
+
+  it('leaves Escape to a dialog displayed above the attachment preview', () => {
+    const { rerender } = render(
+      <>
+        <HistoryDepthHarness />
+        <div role="dialog">PR 详情</div>
+      </>,
+    )
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByText('深度 2')).toBeInTheDocument()
+
+    rerender(<HistoryDepthHarness />)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByText('深度 1')).toBeInTheDocument()
   })
 })

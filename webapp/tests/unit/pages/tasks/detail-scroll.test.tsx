@@ -36,17 +36,25 @@ vi.mock('@/components/markdown/markdown-renderer.js', () => ({
     imagePreviewKeyPrefix,
   }: {
     content: string
-    onPreviewRequest?: (target: {
-      kind: 'image'
-      url: string
-      alt: string
-      galleryKey?: string
-    }) => void
+    onPreviewRequest?: (
+      target:
+        | { kind: 'image'; url: string; alt: string; galleryKey?: string }
+        | { kind: 'text'; attachmentSrc: string; filename: string; typeFilename: string },
+    ) => void
     imagePreviewKeyPrefix?: string
   }) => (
     <button
       type="button"
       onClick={() => {
+        if (content.includes('[文档]')) {
+          onPreviewRequest?.({
+            kind: 'text',
+            attachmentSrc: 'mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md',
+            filename: '父文档.md',
+            typeFilename: 'parent.md',
+          })
+          return
+        }
         const match = /!\[([^\]]*)\]\(([^)]+)\)/.exec(content)
         onPreviewRequest?.({
           kind: 'image',
@@ -111,6 +119,22 @@ vi.mock('@/services/session-store', () => ({
 }))
 vi.mock('@/services/agent-store', () => ({
   useAgentStore: () => ({ agents: [], fetchAgents: vi.fn() }),
+}))
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({
+    file: {
+      createAccessUrl: vi.fn().mockResolvedValue({
+        accessPath:
+          'https://server.test/api/attachment/20260911/33333333-3333-4333-8333-333333333333.md',
+      }),
+      readAccess: vi.fn().mockResolvedValue(
+        new Response('# 父文档\n\n![子图](https://example.com/nested.png)', {
+          headers: { 'content-type': 'text/markdown; charset=utf-8' },
+        }),
+      ),
+    },
+    pullRequest: { resolveLinks: vi.fn().mockResolvedValue({ items: [] }) },
+  }),
 }))
 
 import { TaskDetail } from '@/pages/tasks/detail'
@@ -279,6 +303,59 @@ describe('TaskDetail initial scroll', () => {
     expect(hiddenTaskRegion).not.toBeNull()
     expect(hiddenTaskRegion).toContainElement(screen.getByTestId('agent-row'))
     expect(hiddenTaskRegion).not.toContainElement(input)
+  })
+
+  it('keeps the parent attachment mounted when a nested resource opens and returns one layer', async () => {
+    taskStore.taskById = {
+      101: createTask(
+        101,
+        '[文档](mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md)',
+      ),
+    }
+    taskStore.eventLogs = { 101: [] }
+
+    render(<TaskDetailRoute />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
+
+    const parentHeading = await screen.findByRole('heading', { name: '父文档' })
+    const parentScroller = parentHeading.parentElement
+    expect(parentScroller).not.toBeNull()
+    parentScroller!.scrollTop = 87
+
+    fireEvent.click(screen.getByRole('button', { name: '子图' }))
+
+    expect(screen.getAllByLabelText('附件预览')).toHaveLength(2)
+    expect(parentHeading).toBeInTheDocument()
+    expect(parentHeading.closest('section')).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.getByRole('img', { name: '子图' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '返回上一层' }))
+
+    expect(screen.getAllByLabelText('附件预览')).toHaveLength(1)
+    expect(parentHeading).toBeInTheDocument()
+    expect(parentHeading.closest('section')).not.toHaveAttribute('aria-hidden')
+    expect(parentScroller).toHaveProperty('scrollTop', 87)
+    expect(screen.getByRole('button', { name: '关闭预览' })).toBeInTheDocument()
+  })
+
+  it('uses Escape to return from a nested resource to its parent attachment', async () => {
+    taskStore.taskById = {
+      101: createTask(
+        101,
+        '[文档](mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md)',
+      ),
+    }
+    taskStore.eventLogs = { 101: [] }
+
+    render(<TaskDetailRoute />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
+    const parentHeading = await screen.findByRole('heading', { name: '父文档' })
+    fireEvent.click(screen.getByRole('button', { name: '子图' }))
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    expect(screen.getAllByLabelText('附件预览')).toHaveLength(1)
+    expect(parentHeading.closest('section')).not.toHaveAttribute('aria-hidden')
+    expect(screen.getByRole('button', { name: '关闭预览' })).toBeInTheDocument()
   })
 
   it('keeps workflow action image previews inline and the task input interactive', async () => {

@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { ArrowLeft, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface AttachmentPreviewToolbarProps {
@@ -7,6 +7,7 @@ interface AttachmentPreviewToolbarProps {
   actions?: React.ReactNode
   titleContent?: React.ReactNode
   tone?: 'light' | 'dark' | 'white'
+  nested?: boolean
 }
 
 export function AttachmentPreviewToolbar({
@@ -15,6 +16,7 @@ export function AttachmentPreviewToolbar({
   actions,
   titleContent,
   tone = 'light',
+  nested = false,
 }: AttachmentPreviewToolbarProps) {
   const dark = tone === 'dark'
   const white = tone === 'white'
@@ -38,9 +40,13 @@ export function AttachmentPreviewToolbar({
           'flex size-9 shrink-0 items-center justify-center rounded-full transition-all active:scale-95',
           dark ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-100 hover:bg-slate-200',
         )}
-        aria-label="关闭预览"
+        aria-label={nested ? '返回上一层' : '关闭预览'}
       >
-        <X size={18} className={dark ? 'text-white' : 'text-slate-700'} />
+        {nested ? (
+          <ArrowLeft size={18} className={dark ? 'text-white' : 'text-slate-700'} />
+        ) : (
+          <X size={18} className={dark ? 'text-white' : 'text-slate-700'} />
+        )}
       </button>
       <div className="min-w-0 flex-1">
         {titleContent ?? (

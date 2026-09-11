@@ -12,6 +12,7 @@ import {
   type Ref,
   resolveUrl,
 } from './pull-request-contract.js'
+import { enrichPullRequestLinks } from './pull-request-links.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordTaskEvent } from './task-events.js'
@@ -452,6 +453,12 @@ const view: RpcHandler = async (ctx, raw) => {
   return { ...(await upsert(ctx, ref, result)), executionComputer: current.executionComputer }
 }
 
+const resolveLinks: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ content: z.string().max(2 * 1024 * 1024) }).strict(), raw)
+  const [row] = await enrichPullRequestLinks(ctx.deps.db.orm, [{ content: p.content }])
+  return { items: row?.pullRequestLinks ?? [] }
+}
+
 const merge: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z
@@ -597,6 +604,7 @@ const listComputers: RpcHandler = async (ctx, raw) => {
 }
 
 export function registerPullRequestRoutes(register: Register) {
+  register('pullRequest/resolveLinks', resolveLinks)
   register('pullRequest/view', view)
   register('pullRequest/merge', merge)
   register('pullRequest/listComputers', listComputers)

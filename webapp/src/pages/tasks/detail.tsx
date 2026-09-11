@@ -27,6 +27,11 @@ import { useTaskDetailActions } from './use-task-detail-actions'
 
 const EMPTY_SESSION_IDS: number[] = []
 
+interface PreviewEntry {
+  id: number
+  target: AttachmentPreviewTarget
+}
+
 export function TaskDetail() {
   const { id: idParam } = useParams<{ id: string }>()
   const id = parseTaskIdParam(idParam)
@@ -60,8 +65,9 @@ export function TaskDetail() {
   const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set())
   const [preview, setPreview] = useState<{
     taskId: number
-    target: AttachmentPreviewTarget
+    entries: PreviewEntry[]
   } | null>(null)
+  const nextPreviewIdRef = useRef(1)
   const virtuosoRef = useRef<VirtuosoHandle>(null)
   // 仅当用户自己发送评论时，才在乐观事件插入后滚动到底部一次。
   // 用于替代 followOutput：避免展开最后一条评论 / Agent 回复 / 图片加载触发自动贴底。
@@ -73,16 +79,28 @@ export function TaskDetail() {
 
   const task = taskById[id ?? '']
   const repoName = useRepoStore((state) => (task ? state.getRepo(task.repoId)?.name : null))
-  const activePreview = preview && preview.taskId === id ? preview.target : null
-  const closePreview = useCallback(() => setPreview(null), [])
+  const previewEntries = preview && preview.taskId === id ? preview.entries : []
+  const activePreview = previewEntries.at(-1)?.target ?? null
+  const popPreview = useCallback(() => {
+    setPreview((current) => {
+      if (!current || current.entries.length <= 1) return null
+      return { ...current, entries: current.entries.slice(0, -1) }
+    })
+  }, [])
   const handlePreviewRequest = useCallback(
     (target: AttachmentPreviewTarget) => {
       if (!id) return
-      setPreview({ taskId: id, target })
+      const entry = { id: nextPreviewIdRef.current, target }
+      nextPreviewIdRef.current += 1
+      setPreview((current) =>
+        current?.taskId === id
+          ? { ...current, entries: [...current.entries, entry] }
+          : { taskId: id, entries: [entry] },
+      )
     },
     [id],
   )
-  const dismissPreview = usePreviewHistory(activePreview !== null, closePreview)
+  const dismissPreview = usePreviewHistory(previewEntries.length, popPreview)
 
   const {
     handleSend,
@@ -132,13 +150,19 @@ export function TaskDetail() {
   const navigateImagePreview = useCallback(
     (offset: number) => {
       setPreview((current) => {
-        if (!current || current.taskId !== id || current.target.kind !== 'image') return current
-        const currentGalleryKey = current.target.galleryKey
+        const currentEntry = current?.entries.at(-1)
+        if (!current || current.taskId !== id || currentEntry?.target.kind !== 'image')
+          return current
+        const currentGalleryKey = currentEntry.target.galleryKey
         const currentIndex = currentGalleryKey
           ? imageGallery.findIndex((image) => image.galleryKey === currentGalleryKey)
           : -1
         const nextImage = imageGallery[currentIndex + offset]
-        return nextImage ? { taskId: current.taskId, target: nextImage } : current
+        if (!nextImage) return current
+        return {
+          ...current,
+          entries: [...current.entries.slice(0, -1), { ...currentEntry, target: nextImage }],
+        }
       })
     },
     [id, imageGallery],
@@ -276,13 +300,23 @@ export function TaskDetail() {
               onPreviewRequest={handlePreviewRequest}
             />
           </div>
-          {activePreview && (
-            <TaskAttachmentPreview
-              target={activePreview}
-              onClose={dismissPreview}
-              imageNavigation={imageNavigation}
-            />
-          )}
+          {previewEntries.map((entry, index) => {
+            const active = index === previewEntries.length - 1
+            return (
+              <TaskAttachmentPreview
+                key={entry.id}
+                target={entry.target}
+                onClose={dismissPreview}
+                nested={index > 0}
+                active={active}
+                layerIndex={index}
+                onPreviewRequest={handlePreviewRequest}
+                onMentionClick={handleMentionClick}
+                onPullRequestClick={setPullRequestLink}
+                imageNavigation={active ? imageNavigation : undefined}
+              />
+            )
+          })}
         </div>
 
         <TaskInputBar
