@@ -668,7 +668,13 @@ describe('SessionServerClient task event catch-up', () => {
       computerId: 859458,
       computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
-        json({ agentIds: [603396], items: [canonical], readThroughEventId: 7, hasMore: false }),
+        json({
+          agentIds: [603396],
+          items: [canonical],
+          pageThroughEventId: 7,
+          scanHighWaterMark: 7,
+          hasMore: false,
+        }),
     })
     await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toEqual({
       agentIds: [603396],
@@ -700,7 +706,13 @@ describe('SessionServerClient task event catch-up', () => {
       computerId: 859458,
       computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
-        json({ agentIds: [603396], items: [canonical], readThroughEventId: 7, hasMore: false }),
+        json({
+          agentIds: [603396],
+          items: [canonical],
+          pageThroughEventId: 7,
+          scanHighWaterMark: 7,
+          hasMore: false,
+        }),
     })
     await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toEqual({
       agentIds: [603396],
@@ -724,7 +736,8 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, authorType: 'agent', authorId: 603396, authorTaskId: null }],
-        readThroughEventId: 7,
+        pageThroughEventId: 7,
+        scanHighWaterMark: 7,
         hasMore: false,
       },
     ],
@@ -733,7 +746,8 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, authorType: 'system', authorId: 435261 }],
-        readThroughEventId: 7,
+        pageThroughEventId: 7,
+        scanHighWaterMark: 7,
         hasMore: false,
       },
     ],
@@ -742,7 +756,8 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, authorId: 4017, authorTaskId: 1013 }],
-        readThroughEventId: 7,
+        pageThroughEventId: 7,
+        scanHighWaterMark: 7,
         hasMore: false,
       },
     ],
@@ -751,7 +766,8 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, type: 'future' }],
-        readThroughEventId: 7,
+        pageThroughEventId: 7,
+        scanHighWaterMark: 7,
         hasMore: false,
       },
     ],
@@ -760,7 +776,8 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, pullRequestLinks: [{ href: 42 }] }],
-        readThroughEventId: 7,
+        pageThroughEventId: 7,
+        scanHighWaterMark: 7,
         hasMore: false,
       },
     ],
@@ -769,7 +786,8 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [],
-        readThroughEventId: Number.MAX_SAFE_INTEGER + 1,
+        pageThroughEventId: Number.MAX_SAFE_INTEGER + 1,
+        scanHighWaterMark: Number.MAX_SAFE_INTEGER + 1,
         hasMore: false,
       },
     ],

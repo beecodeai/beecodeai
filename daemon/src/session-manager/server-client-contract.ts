@@ -279,18 +279,7 @@ const catchUpPagePayloadSchema = z.object({
   hasMore: z.boolean(),
 })
 
-export const catchUpPageSchema = z.preprocess((value) => {
-  if (!value || typeof value !== 'object') return value
-  const row = value as Record<string, unknown>
-  if (row.pageThroughEventId === undefined && typeof row.readThroughEventId === 'number') {
-    return {
-      ...row,
-      pageThroughEventId: row.readThroughEventId,
-      scanHighWaterMark: row.readThroughEventId,
-    }
-  }
-  return value
-}, catchUpPagePayloadSchema)
+export const catchUpPageSchema = catchUpPagePayloadSchema
 
 export const errorSchema = z.object({
   code: z.string().min(1),

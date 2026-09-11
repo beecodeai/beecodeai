@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import {
   type OpeningHistorySelection,
+  rankOpeningCandidates,
   selectOpeningHistory,
 } from '../../src/services/opening-history-selector'
 
@@ -76,5 +77,74 @@ describe('selectOpeningHistory', () => {
     expect(result.events.map((event) => event.id)).toEqual([1, 2])
     expect(result.omissions).toEqual([])
     expect(result.filtered).toBe(false)
+  })
+
+  it('does not treat attachment-looking text in a code block as an attachment anchor', () => {
+    const events: TaskEvent[] = Array.from({ length: 40 }, (_, index) =>
+      comment(index + 1, `event-${index + 1}`),
+    )
+    events[19] = comment(20, '```mention://attachment/20260912/fake.md```')
+    events[29] = comment(30, '[real](mention://attachment/20260912/real.md)')
+    const selected = new Set(
+      events
+        .slice(0, 10)
+        .concat(events.slice(-10))
+        .map((event) => event.id),
+    )
+    const ranked = rankOpeningCandidates(events, selected)
+    const fake = ranked.find((candidate) => candidate.event.id === 20)
+    const real = ranked.find((candidate) => candidate.event.id === 30)
+
+    expect(fake?.rank).toBeLessThan(real?.rank ?? 0)
+  })
+
+  it('keeps the six business rank bands and distance decay deterministic', () => {
+    const events: TaskEvent[] = Array.from({ length: 80 }, (_, index) =>
+      comment(index + 1, `event-${index + 1}`),
+    )
+    events[19] = comment(20, 'boss decision', 'human')
+    events[14] = {
+      ...comment(15, 'stage'),
+      type: 'workflow_action' as const,
+      workflowAction: 'request-review' as const,
+      oldStage: 'developing' as const,
+      newStage: 'reviewing' as const,
+    }
+    events[24] = comment(25, '[middle](mention://attachment/20260912/middle.md)')
+    events[29] = comment(30, '[edge](mention://attachment/20260912/edge.md)')
+    events[49] = { ...events[49]!, type: 'agents_updated' as const, changes: [] }
+    const selected = new Set(
+      events
+        .slice(0, 10)
+        .concat(events.slice(-10))
+        .map((event) => event.id),
+    )
+    const first = rankOpeningCandidates(events, selected)
+    const second = rankOpeningCandidates(events, selected)
+    const rank = (id: number) => first.find((candidate) => candidate.event.id === id)?.rank
+
+    expect(first).toEqual(second)
+    expect(rank(21)).toBeGreaterThan(rank(22) ?? 0)
+    expect(rank(15)).toBe(90)
+    expect(rank(25)).toBe(80)
+    expect(rank(50)).toBe(50)
+    expect(rank(40)).toBe(40)
+  })
+
+  it('keeps P0 intact when mandatory history itself exceeds the budget', () => {
+    const events = Array.from({ length: 20 }, (_, index) => comment(index + 1, 'x'.repeat(100)))
+    const result = selectOpeningHistory(events, {
+      budget: 1,
+      estimateEvent: () => 10,
+      estimateOmission: () => 1,
+    })
+
+    expect(result.overflow).toBe(true)
+    expect(result.events.map((event) => event.id)).toEqual(
+      events
+        .slice(0, 10)
+        .concat(events.slice(-10))
+        .map((event) => event.id),
+    )
   })
 })

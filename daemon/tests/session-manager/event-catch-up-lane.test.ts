@@ -56,7 +56,8 @@ describe('EventCatchUpLane', () => {
         0,
         {
           items: [{ id: 2, taskId: 1013, value: 'history' }],
-          readThroughEventId: 2,
+          pageThroughEventId: 2,
+          scanHighWaterMark: 2,
           hasMore: true,
         },
       ],
@@ -64,11 +65,12 @@ describe('EventCatchUpLane', () => {
         2,
         {
           items: [{ id: 4, taskId: 1013, value: 'live' }],
-          readThroughEventId: 4,
+          pageThroughEventId: 4,
+          scanHighWaterMark: 4,
           hasMore: false,
         },
       ],
-      [4, { items: [], readThroughEventId: 4, hasMore: false }],
+      [4, { items: [], pageThroughEventId: 4, scanHighWaterMark: 4, hasMore: false }],
     ])
     const lane = new EventCatchUpLane<Event>({
       sessionId: 335153,
@@ -92,7 +94,8 @@ describe('EventCatchUpLane', () => {
       .fn()
       .mockResolvedValueOnce({
         items: [{ id: 2, taskId: 1013, value: 'history' }],
-        readThroughEventId: 2,
+        pageThroughEventId: 2,
+        scanHighWaterMark: 2,
         hasMore: false,
       })
       .mockResolvedValueOnce({
@@ -100,10 +103,11 @@ describe('EventCatchUpLane', () => {
           { id: 2, taskId: 1013, value: 'history' },
           { id: 4, taskId: 1013, value: 'live-after-failure' },
         ],
-        readThroughEventId: 4,
+        pageThroughEventId: 4,
+        scanHighWaterMark: 4,
         hasMore: false,
       })
-      .mockResolvedValue({ items: [], readThroughEventId: 4, hasMore: false })
+      .mockResolvedValue({ items: [], pageThroughEventId: 4, scanHighWaterMark: 4, hasMore: false })
     const admitBatch = vi
       .fn()
       .mockImplementationOnce(
@@ -134,19 +138,21 @@ describe('EventCatchUpLane', () => {
 
   it('freezes a new opening watermark for a lane reopened after close', async () => {
     const admissions: Array<{ eventId: number; openingHighWaterMark: number }> = []
-    const createLane = (pages: Array<{ eventId: number; readThroughEventId: number }>) => {
+    const createLane = (pages: Array<{ eventId: number; pageThroughEventId: number }>) => {
       const fetchPage = vi.fn()
       for (const page of pages) {
         fetchPage.mockResolvedValueOnce({
           items: [{ id: page.eventId, taskId: 1013, value: `event-${page.eventId}` }],
-          readThroughEventId: page.readThroughEventId,
+          pageThroughEventId: page.pageThroughEventId,
+          scanHighWaterMark: page.pageThroughEventId,
           hasMore: false,
         })
       }
-      const finalReadThroughEventId = pages.at(-1)!.readThroughEventId
+      const finalReadThroughEventId = pages.at(-1)!.pageThroughEventId
       fetchPage.mockResolvedValue({
         items: [],
-        readThroughEventId: finalReadThroughEventId,
+        pageThroughEventId: finalReadThroughEventId,
+        scanHighWaterMark: finalReadThroughEventId,
         hasMore: false,
       })
       return new EventCatchUpLane<Event>({
@@ -160,14 +166,14 @@ describe('EventCatchUpLane', () => {
       })
     }
 
-    const firstGeneration = createLane([{ eventId: 2, readThroughEventId: 2 }])
+    const firstGeneration = createLane([{ eventId: 2, pageThroughEventId: 2 }])
     firstGeneration.wake()
     await settle(firstGeneration)
     firstGeneration.close()
 
     const reopenedGeneration = createLane([
-      { eventId: 5, readThroughEventId: 5 },
-      { eventId: 7, readThroughEventId: 7 },
+      { eventId: 5, pageThroughEventId: 5 },
+      { eventId: 7, pageThroughEventId: 7 },
     ])
     reopenedGeneration.wake()
     await settle(reopenedGeneration)
@@ -188,7 +194,8 @@ describe('EventCatchUpLane', () => {
         0,
         {
           items: [{ id: 2, taskId: 1013, value: 'a' }],
-          readThroughEventId: 3,
+          pageThroughEventId: 3,
+          scanHighWaterMark: 3,
           hasMore: true,
         },
       ],
@@ -196,11 +203,12 @@ describe('EventCatchUpLane', () => {
         3,
         {
           items: [{ id: 5, taskId: 1013, value: 'b' }],
-          readThroughEventId: 5,
+          pageThroughEventId: 5,
+          scanHighWaterMark: 5,
           hasMore: false,
         },
       ],
-      [5, { items: [], readThroughEventId: 5, hasMore: false }],
+      [5, { items: [], pageThroughEventId: 5, scanHighWaterMark: 5, hasMore: false }],
     ])
     const lane = new EventCatchUpLane<Event>({
       sessionId: 335153,
@@ -227,7 +235,8 @@ describe('EventCatchUpLane', () => {
       .fn()
       .mockResolvedValueOnce({
         items: [{ id: 4, taskId: 1013, value: 'first' }],
-        readThroughEventId: 4,
+        pageThroughEventId: 4,
+        scanHighWaterMark: 4,
         hasMore: false,
       })
       .mockResolvedValueOnce({
@@ -235,10 +244,11 @@ describe('EventCatchUpLane', () => {
           { id: 4, taskId: 1013, value: 'overlap' },
           { id: 6, taskId: 1013, value: 'new' },
         ],
-        readThroughEventId: 6,
+        pageThroughEventId: 6,
+        scanHighWaterMark: 6,
         hasMore: false,
       })
-      .mockResolvedValue({ items: [], readThroughEventId: 6, hasMore: false })
+      .mockResolvedValue({ items: [], pageThroughEventId: 6, scanHighWaterMark: 6, hasMore: false })
     const lane = new EventCatchUpLane<Event>({
       sessionId: 335153,
       taskId: 1013,
@@ -266,7 +276,8 @@ describe('EventCatchUpLane', () => {
           { id: 3, taskId: 1013, value: 'later' },
           { id: 2, taskId: 1013, value: 'out-of-order' },
         ],
-        readThroughEventId: 3,
+        pageThroughEventId: 3,
+        scanHighWaterMark: 3,
         hasMore: false,
       }),
       admitBatch: vi.fn(),
@@ -285,7 +296,8 @@ describe('EventCatchUpLane', () => {
       persistedCursor: () => 0,
       fetchPage: async () => ({
         items: [{ id: 2, taskId: 1013, value: 'event' }],
-        readThroughEventId: 2,
+        pageThroughEventId: 2,
+        scanHighWaterMark: 2,
         hasMore: false,
       }),
       admitBatch: admit,
@@ -307,9 +319,9 @@ describe('EventCatchUpLane', () => {
       .fn()
       .mockImplementationOnce(async () => {
         await first
-        return { items: [], readThroughEventId: 0, hasMore: false }
+        return { items: [], pageThroughEventId: 0, scanHighWaterMark: 0, hasMore: false }
       })
-      .mockResolvedValue({ items: [], readThroughEventId: 0, hasMore: false })
+      .mockResolvedValue({ items: [], pageThroughEventId: 0, scanHighWaterMark: 0, hasMore: false })
     const lane = new EventCatchUpLane<Event>({
       sessionId: 335153,
       taskId: 1013,
@@ -335,7 +347,7 @@ describe('EventCatchUpLane fail-closed recovery', () => {
     const delays: number[] = []
     const fetchPage = vi.fn(async () => {
       if (!available) throw new Error('server unavailable')
-      return { items: [], readThroughEventId: 0, hasMore: false }
+      return { items: [], pageThroughEventId: 0, scanHighWaterMark: 0, hasMore: false }
     })
     const lane = new EventCatchUpLane<Event>({
       sessionId: 335153,
@@ -398,10 +410,11 @@ describe('EventCatchUpLane fail-closed recovery', () => {
         after === 0
           ? {
               items: [{ id: 1, taskId: 1013, value: 'attachment' }],
-              readThroughEventId: 1,
+              pageThroughEventId: 1,
+              scanHighWaterMark: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: after, hasMore: false },
+          : { items: [], pageThroughEventId: after, scanHighWaterMark: after, hasMore: false },
       admitBatch: async (_events, _isCurrent, _openingHighWaterMark, signal) => {
         admissionSignal = signal
         started()
@@ -432,7 +445,8 @@ describe('EventCatchUpLane fail-closed recovery', () => {
       initialAdmittedEventIds: [5],
       fetchPage: async () => ({
         items: [{ id: 3, taskId: 1013, value: 'unseen-old' }],
-        readThroughEventId: 5,
+        pageThroughEventId: 5,
+        scanHighWaterMark: 5,
         hasMore: false,
       }),
       admitBatch,
@@ -468,10 +482,11 @@ describe('EventCatchUpLane fail-closed recovery', () => {
         return after === 0
           ? {
               items: [{ id: 2, taskId: 1013, value: 'retry-me' }],
-              readThroughEventId: 2,
+              pageThroughEventId: 2,
+              scanHighWaterMark: 2,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: after, hasMore: false }
+          : { items: [], pageThroughEventId: after, scanHighWaterMark: after, hasMore: false }
       },
       admitBatch,
       sleep: async () => undefined,
@@ -495,10 +510,11 @@ describe('EventCatchUpLane durable commit release', () => {
       after === 0
         ? {
             items: [{ id: 2, taskId: 1013, value: 'event' }],
-            readThroughEventId: 2,
+            pageThroughEventId: 2,
+            scanHighWaterMark: 2,
             hasMore: false,
           }
-        : { items: [], readThroughEventId: after, hasMore: false },
+        : { items: [], pageThroughEventId: after, scanHighWaterMark: after, hasMore: false },
     )
     const lane = new EventCatchUpLane<Event>({
       sessionId: 335153,
@@ -530,10 +546,11 @@ describe('EventCatchUpLane durable commit release', () => {
       after === 0
         ? {
             items: [{ id: 2, taskId: 1013, value: 'event' }],
-            readThroughEventId: 2,
+            pageThroughEventId: 2,
+            scanHighWaterMark: 2,
             hasMore: false,
           }
-        : { items: [], readThroughEventId: after, hasMore: false },
+        : { items: [], pageThroughEventId: after, scanHighWaterMark: after, hasMore: false },
     )
     const lane = new EventCatchUpLane<Event>({
       sessionId: 335153,

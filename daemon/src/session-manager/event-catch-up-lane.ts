@@ -5,10 +5,8 @@ export interface CatchUpEvent {
 
 export interface CatchUpPage<Event extends CatchUpEvent> {
   items: Event[]
-  pageThroughEventId?: number
-  scanHighWaterMark?: number
-  /** @deprecated test/fixture compatibility; server responses use split cursors. */
-  readThroughEventId?: number
+  pageThroughEventId: number
+  scanHighWaterMark: number
   hasMore: boolean
 }
 
@@ -175,10 +173,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
       const page = await this.fetchPage(fetchCursor)
       if (this.closed) return
       this.validatePage(page, fetchCursor)
-      const pageThroughEventId = page.pageThroughEventId ?? page.readThroughEventId
-      const scanHighWaterMark = page.scanHighWaterMark ?? pageThroughEventId
-      if (pageThroughEventId === undefined || scanHighWaterMark === undefined)
-        throw new Error('catch-up page is missing split cursors')
+      const { pageThroughEventId, scanHighWaterMark } = page
       if (this.openingHighWaterMark === null) {
         this.openingHighWaterMark = scanHighWaterMark
       }
@@ -220,10 +215,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
   }
 
   private validatePage(page: CatchUpPage<Event>, afterEventId: number): void {
-    const pageThroughEventId = page.pageThroughEventId ?? page.readThroughEventId
-    const scanHighWaterMark = page.scanHighWaterMark ?? pageThroughEventId
-    if (pageThroughEventId === undefined || scanHighWaterMark === undefined)
-      throw new Error('catch-up page is missing split cursors')
+    const { pageThroughEventId, scanHighWaterMark } = page
     safeNonNegativeInteger(pageThroughEventId, 'page-through event ID')
     safeNonNegativeInteger(scanHighWaterMark, 'scan high-water mark')
     if (pageThroughEventId < afterEventId) throw new Error('page-through event ID moved backwards')

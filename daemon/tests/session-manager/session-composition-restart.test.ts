@@ -468,13 +468,26 @@ describe('Session composition accepted checkpoint boundary', () => {
         })
         body =
           request.afterEventId === 0
-            ? { agentIds: [603396], items: [event(1)], readThroughEventId: 1, hasMore: false }
+            ? {
+                agentIds: [603396],
+                items: [event(1)],
+                pageThroughEventId: 1,
+                scanHighWaterMark: 1,
+                hasMore: false,
+              }
             : request.afterEventId === 1
-              ? { agentIds: [603396], items: [event(2)], readThroughEventId: 2, hasMore: false }
+              ? {
+                  agentIds: [603396],
+                  items: [event(2)],
+                  pageThroughEventId: 2,
+                  scanHighWaterMark: 2,
+                  hasMore: false,
+                }
               : {
                   agentIds: [603396],
                   items: [],
-                  readThroughEventId: request.afterEventId,
+                  pageThroughEventId: request.afterEventId,
+                  scanHighWaterMark: request.afterEventId,
                   hasMore: false,
                 }
       } else throw new Error(`unexpected Server endpoint ${path}`)

@@ -1,4 +1,5 @@
 import type { TaskEvent } from '../schemas/task-events'
+import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
 
 export interface OpeningHistoryOmission {
   fromId: number
@@ -31,8 +32,41 @@ function isAttachment(event: TaskEvent): boolean {
   return (
     'content' in event &&
     typeof event.content === 'string' &&
-    event.content.includes('mention://attachment/')
+    extractAttachmentRelpaths(event.content).length > 0
   )
+}
+
+class FenwickTree {
+  private readonly tree: number[]
+
+  constructor(size: number) {
+    this.tree = Array.from({ length: size + 1 }, () => 0)
+  }
+
+  add(index: number, delta: number): void {
+    for (let cursor = index + 1; cursor < this.tree.length; cursor += cursor & -cursor)
+      this.tree[cursor] = (this.tree[cursor] ?? 0) + delta
+  }
+
+  prefix(count: number): number {
+    let total = 0
+    for (let cursor = count; cursor > 0; cursor -= cursor & -cursor) total += this.tree[cursor] ?? 0
+    return total
+  }
+
+  kth(order: number): number {
+    let cursor = 0
+    let step = 1
+    while (step * 2 < this.tree.length) step *= 2
+    for (; step > 0; step >>= 1) {
+      const next = cursor + step
+      if (next < this.tree.length && (this.tree[next] ?? 0) < order) {
+        cursor = next
+        order -= this.tree[next] ?? 0
+      }
+    }
+    return cursor
+  }
 }
 
 function isSystemEvent(event: TaskEvent): boolean {
@@ -121,7 +155,8 @@ export function selectOpeningHistory(
   options: OpeningHistorySelectionOptions,
 ): OpeningHistorySelection {
   const events = [...inputEvents].sort((left, right) => left.id - right.id)
-  const total = events.reduce((sum, event) => sum + options.estimateEvent(event), 0)
+  const estimates = new Map(events.map((event) => [event.id, options.estimateEvent(event)]))
+  const total = events.reduce((sum, event) => sum + (estimates.get(event.id) ?? 0), 0)
   if (total <= options.budget)
     return { events, omissions: [], estimatedTokens: total, filtered: false, overflow: false }
 
@@ -131,9 +166,10 @@ export function selectOpeningHistory(
       event.authorType === 'human' || index < 10 || index >= Math.max(0, events.length - 10),
   ))
     selected.add(event.id)
-  const p0Tokens = events
-    .filter((event) => selected.has(event.id))
-    .reduce((sum, event) => sum + options.estimateEvent(event), 0)
+  const p0Tokens = events.reduce(
+    (sum, event) => sum + (selected.has(event.id) ? (estimates.get(event.id) ?? 0) : 0),
+    0,
+  )
   let estimated =
     p0Tokens +
     omissionsFor(events, selected).reduce(
@@ -142,27 +178,43 @@ export function selectOpeningHistory(
     )
   const overflow = estimated > options.budget
   if (!overflow) {
+    const indexById = new Map(events.map((event, index) => [event.id, index]))
+    const selectedIndexes = new FenwickTree(events.length)
+    for (const event of events) {
+      if (selected.has(event.id)) selectedIndexes.add(indexById.get(event.id)!, 1)
+    }
+    const omissionCost = (start: number, end: number): number => {
+      if (start > end) return 0
+      const from = events[start]
+      const to = events[end]
+      return from && to
+        ? options.estimateOmission({ fromId: from.id, toId: to.id, count: end - start + 1 })
+        : 0
+    }
     for (const { event } of rankOpeningCandidates(events, selected)) {
-      const next = new Set(selected)
-      next.add(event.id)
-      const omissions = omissionsFor(events, next)
+      const index = indexById.get(event.id)
+      if (index === undefined) continue
+      const beforeCount = selectedIndexes.prefix(index)
+      const afterCount = selectedIndexes.prefix(index + 1)
+      const previous = beforeCount > 0 ? selectedIndexes.kth(beforeCount) : -1
+      const next = afterCount < selected.size ? selectedIndexes.kth(afterCount + 1) : events.length
       const nextEstimated =
-        [...next].reduce((sum, id) => {
-          const candidate = events.find((item) => item.id === id)
-          return sum + (candidate ? options.estimateEvent(candidate) : 0)
-        }, 0) + omissions.reduce((sum, omission) => sum + options.estimateOmission(omission), 0)
+        estimated -
+        omissionCost(previous + 1, next - 1) +
+        omissionCost(previous + 1, index - 1) +
+        omissionCost(index + 1, next - 1) +
+        (estimates.get(event.id) ?? 0)
       if (nextEstimated <= options.budget) {
         selected.add(event.id)
+        selectedIndexes.add(index, 1)
         estimated = nextEstimated
       }
     }
   }
   const omissions = omissionsFor(events, selected)
   estimated =
-    [...selected].reduce((sum, id) => {
-      const event = events.find((candidate) => candidate.id === id)
-      return sum + (event ? options.estimateEvent(event) : 0)
-    }, 0) + omissions.reduce((sum, omission) => sum + options.estimateOmission(omission), 0)
+    [...selected].reduce((sum, id) => sum + (estimates.get(id) ?? 0), 0) +
+    omissions.reduce((sum, omission) => sum + options.estimateOmission(omission), 0)
   return {
     events: events.filter((event) => selected.has(event.id)),
     omissions,

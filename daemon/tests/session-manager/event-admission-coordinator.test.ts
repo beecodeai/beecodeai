@@ -141,7 +141,8 @@ describe('EventAdmissionCoordinator', () => {
         agentIds: [603396],
         agentIdentities: [{ id: 603396, name: 'example' }],
         items: [],
-        readThroughEventId: request.afterEventId,
+        pageThroughEventId: request.afterEventId,
+        scanHighWaterMark: request.afterEventId,
         hasMore: false,
       }),
       materialize: async () => [],
@@ -164,16 +165,23 @@ describe('EventAdmissionCoordinator', () => {
         if (request.afterEventId === 0)
           return {
             items: [comment(1, 'history')],
-            readThroughEventId: 1,
+            pageThroughEventId: 1,
+            scanHighWaterMark: 1,
             hasMore: false,
           }
         if (request.afterEventId === 1)
           return {
             items: [comment(2, 'live')],
-            readThroughEventId: 2,
+            pageThroughEventId: 2,
+            scanHighWaterMark: 2,
             hasMore: false,
           }
-        return { items: [], readThroughEventId: request.afterEventId, hasMore: false }
+        return {
+          items: [],
+          pageThroughEventId: request.afterEventId,
+          scanHighWaterMark: request.afterEventId,
+          hasMore: false,
+        }
       },
       materialize: async () => [],
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
@@ -218,10 +226,16 @@ describe('EventAdmissionCoordinator', () => {
                   '[a](mention://attachment/20260813/a.txt) `mention://attachment/ignored`',
                 ),
               ],
-              readThroughEventId: 1,
+              pageThroughEventId: 1,
+              scanHighWaterMark: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
+          : {
+              items: [],
+              pageThroughEventId: request.afterEventId,
+              scanHighWaterMark: request.afterEventId,
+              hasMore: false,
+            },
       materialize,
       uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
       queueForSession: () => queue,
@@ -267,10 +281,16 @@ describe('EventAdmissionCoordinator', () => {
         request.afterEventId === 0
           ? {
               items: [comment(1, '[credential](mention://credential/14)')],
-              readThroughEventId: 1,
+              pageThroughEventId: 1,
+              scanHighWaterMark: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
+          : {
+              items: [],
+              pageThroughEventId: request.afterEventId,
+              scanHighWaterMark: request.afterEventId,
+              hasMore: false,
+            },
       materializeDeliveryContext: async (_request, events) => {
         expect(events).toMatchObject([{ id: 1 }])
         order.push('context')
@@ -301,10 +321,16 @@ describe('EventAdmissionCoordinator', () => {
         return request.afterEventId === 0
           ? {
               items: [comment(1, '[a](mention://attachment/date/a)')],
-              readThroughEventId: 1,
+              pageThroughEventId: 1,
+              scanHighWaterMark: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false }
+          : {
+              items: [],
+              pageThroughEventId: request.afterEventId,
+              scanHighWaterMark: request.afterEventId,
+              hasMore: false,
+            }
       },
       materialize: vi.fn(async () => [
         { ref: 'mention://attachment/date/a', error: '不存在，可能已被移除' },
@@ -340,10 +366,16 @@ describe('EventAdmissionCoordinator', () => {
         request.afterEventId === 0
           ? {
               items: [comment(1, '[a](mention://attachment/date/a)')],
-              readThroughEventId: 1,
+              pageThroughEventId: 1,
+              scanHighWaterMark: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
+          : {
+              items: [],
+              pageThroughEventId: request.afterEventId,
+              scanHighWaterMark: request.afterEventId,
+              hasMore: false,
+            },
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       materialize: async () => {
         await materializing
@@ -375,10 +407,16 @@ describe('EventAdmissionCoordinator', () => {
         request.afterEventId === 0
           ? {
               items: [comment(1, '[a](mention://attachment/date/a)')],
-              readThroughEventId: 1,
+              pageThroughEventId: 1,
+              scanHighWaterMark: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
+          : {
+              items: [],
+              pageThroughEventId: request.afterEventId,
+              scanHighWaterMark: request.afterEventId,
+              hasMore: false,
+            },
       uploadsRoot: (taskId) => `/cache/tasks/${taskId}/uploads`,
       materialize: async (_taskId, _refs, signal) => {
         receivedSignal = signal
@@ -445,7 +483,8 @@ describe('EventAdmissionCoordinator', () => {
         persistedCursor: () => 0,
         fetchPage: async () => ({
           items: [comment(1, '[a](mention://attachment/date/a)')],
-          readThroughEventId: 1,
+          pageThroughEventId: 1,
+          scanHighWaterMark: 1,
           hasMore: false,
         }),
         uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
@@ -478,12 +517,18 @@ describe('EventAdmissionCoordinator', () => {
       persistedCursor: () => 0,
       fetchPage: async (request) => {
         if (request.afterEventId !== 0)
-          return { items: [], readThroughEventId: request.afterEventId, hasMore: false }
+          return {
+            items: [],
+            pageThroughEventId: request.afterEventId,
+            scanHighWaterMark: request.afterEventId,
+            hasMore: false,
+          }
         initialFetches += 1
         const id = initialFetches === 1 ? 1 : 2
         return {
           items: [comment(id, '[a](mention://attachment/date/a)')],
-          readThroughEventId: id,
+          pageThroughEventId: id,
+          scanHighWaterMark: id,
           hasMore: false,
         }
       },
@@ -539,10 +584,16 @@ describe('EventAdmissionCoordinator', () => {
         return request.afterEventId < id
           ? {
               items: [event],
-              readThroughEventId: id,
+              pageThroughEventId: id,
+              scanHighWaterMark: id,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false }
+          : {
+              items: [],
+              pageThroughEventId: request.afterEventId,
+              scanHighWaterMark: request.afterEventId,
+              hasMore: false,
+            }
       },
       materialize: async (taskId, refs) => [
         {
@@ -588,7 +639,12 @@ describe('EventAdmissionCoordinator', () => {
       persistedCursor: () => 0,
       fetchPage: async () => {
         await blocked
-        return { items: [comment(1, 'late')], readThroughEventId: 1, hasMore: false }
+        return {
+          items: [comment(1, 'late')],
+          pageThroughEventId: 1,
+          scanHighWaterMark: 1,
+          hasMore: false,
+        }
       },
       materialize: async () => [],
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
