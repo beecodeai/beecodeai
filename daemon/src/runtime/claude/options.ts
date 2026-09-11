@@ -220,7 +220,7 @@ export async function buildAgentSdkOptions(
     pathToClaudeCodeExecutable: claudePath,
 
     // BeeCodeAI 统一管理 Agent 上下文；仅保留仓库内版本化的 project 配置。
-    settingSources: ['project'],
+    settingSources: ['user', 'project'],
 
     // 额外 CLI 参数：启用消息回放确认机制
     // 让 SDK 在启动时回放用户消息，前端可以确认消息已被接收
