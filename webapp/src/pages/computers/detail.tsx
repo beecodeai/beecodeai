@@ -6,7 +6,7 @@
  * 一律在资源监控页，两页互不嵌套。返回键固定回电脑列表。
  */
 
-import { Check, ChevronDown, Download, Loader2, Pencil } from 'lucide-react'
+import { Check, ChevronDown, Download, Loader2, Pencil, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
@@ -219,6 +219,19 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                 <span className="truncate">{data.computer.ownerDisplayName ?? '未设置'}</span>
               </div>
             </div>
+          </section>
+
+          <section className="rounded-2xl bg-background shadow-sm">
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 px-4 py-3.5 text-left"
+              onClick={() => navigate(`/computers/${data.computerId}/skills`)}
+            >
+              <Sparkles size={18} className="shrink-0 text-indigo-500" />
+              <span className="flex-1 text-[15px]">Skills</span>
+              <span className="text-sm text-muted-foreground">查看这台电脑上的 Skill</span>
+              <ChevronDown size={16} className="-rotate-90 text-muted-foreground" />
+            </button>
           </section>
 
           <section className="rounded-2xl bg-background shadow-sm">

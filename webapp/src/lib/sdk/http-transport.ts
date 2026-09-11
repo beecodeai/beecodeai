@@ -193,6 +193,25 @@ export class HttpClient {
     }
   }
 
+  async postBinary(method: string, params: Record<string, unknown> = {}): Promise<Response> {
+    const authContext = await this.#authHeaders()
+    const response = await fetch(`${this.#baseUrl}/api/${method}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Request-Id': generateRequestId(),
+        ...authContext.headers,
+      },
+      body: JSON.stringify(params),
+    })
+    if (!response.ok) {
+      const error = await this.#errorFromResponse(response)
+      this.#handleHumanSessionInvalid(error, authContext.sessionCredential)
+      throw error
+    }
+    return response
+  }
+
   /**
    * POST 请求发送 FormData（multipart/form-data）。
    * 不设 Content-Type（由浏览器自动生成 boundary），复用超时+SdkError。

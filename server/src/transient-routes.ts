@@ -147,6 +147,64 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
       : {}),
   }
 }
+const computerSkillList: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'skill/list',
+    {},
+    z
+      .object({
+        items: z.array(
+          z
+            .object({
+              name: z.string(),
+              title: z.string().nullable(),
+              description: z.string().nullable(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  )
+}
+const computerSkillRead: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({ computerId: IdSchema, skillName: z.string().min(1).max(200) }).strict(),
+    raw,
+  )
+  const target = await computerTarget(ctx, p.computerId)
+  try {
+    const response = await ctx.deps.daemonClient.stream(
+      target.endpoint,
+      target.computerToken,
+      'skill/read',
+      { skillName: p.skillName },
+      ctx.requestId,
+    )
+    const sizeHeader = response.headers.get('content-length')
+    const sizeBytes = Number(sizeHeader)
+    if (
+      !response.body ||
+      sizeHeader === null ||
+      !Number.isSafeInteger(sizeBytes) ||
+      sizeBytes < 0
+    ) {
+      await response.body?.cancel().catch(() => undefined)
+      throw new RpcError('InvalidDaemonResponse', 'Daemon returned invalid Skill headers')
+    }
+    return {
+      kind: 'binary',
+      stream: response.body,
+      sizeBytes,
+      filename: 'SKILL.md',
+      mediaType: 'text/markdown',
+    }
+  } catch (error) {
+    rethrowDaemonError(error)
+  }
+}
 const computerResource: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
   return call(
@@ -390,6 +448,8 @@ const agentSelfTest: RpcHandler = async (ctx, raw) => {
 export function registerTransientRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'computer/status': computerStatus,
+    'computer/skillList': computerSkillList,
+    'computer/skillRead': computerSkillRead,
     'computer/resource': computerResource,
     'computer/runtimeInfo': computerRuntimeInfo,
     'computer/runtimeInstall': computerRuntimeInstall,

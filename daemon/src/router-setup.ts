@@ -23,6 +23,7 @@ import {
   handleRuntimeWorkerMessageCommitted,
   handleRuntimeWorkerStartupResult,
 } from './handlers/runtime-worker'
+import { handleSkillList, handleSkillRead } from './handlers/skill'
 import { handleCcusageInstall, handleCcusageStatus, handleUsageGenerate } from './handlers/usage'
 import { createWorkfileHandlers, type WorkfileOperations } from './handlers/workfile'
 import { Methods } from './protocol'
@@ -75,6 +76,8 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
       })
     return { success: true }
   })
+  router.register(Methods.skill.list, handleSkillList)
+  router.register(Methods.skill.read, handleSkillRead)
   if (getEnv() === 'acceptance' && options.acceptanceOperations) {
     const acceptance = createAcceptanceHandlers(options.acceptanceOperations)
     router.register(Methods.acceptance.terminateWorker, acceptance.terminateWorker)
