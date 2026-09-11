@@ -115,7 +115,8 @@ const catchUp: RpcHandler = async (ctx, raw) => {
       items,
       agentIds: task.agentIds,
       agentIdentities: identities,
-      readThroughEventId: watermark,
+      pageThroughEventId: items.at(-1)?.id ?? p.afterEventId,
+      scanHighWaterMark: watermark,
       hasMore: rows.length > p.limit,
     }
   })

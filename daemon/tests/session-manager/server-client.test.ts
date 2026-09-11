@@ -600,7 +600,8 @@ describe('SessionServerClient task event catch-up', () => {
         agentIds: [603396],
         agentIdentities: [{ id: 603396, name: 'example' }],
         items: [{ ...event, futureExtension: true }],
-        readThroughEventId: 7,
+        pageThroughEventId: 7,
+        scanHighWaterMark: 9,
         hasMore: false,
         futureExtension: true,
       }),
@@ -616,7 +617,8 @@ describe('SessionServerClient task event catch-up', () => {
       agentIds: [603396],
       agentIdentities: [{ id: 603396, name: 'example' }],
       items: [event],
-      readThroughEventId: 7,
+      pageThroughEventId: 7,
+      scanHighWaterMark: 9,
       hasMore: false,
     })
     expect(request).toHaveBeenCalledOnce()
@@ -641,14 +643,16 @@ describe('SessionServerClient task event catch-up', () => {
         json({
           agentIds: [603396],
           items: [currentHuman, historicalHuman],
-          readThroughEventId: 8,
+          pageThroughEventId: 8,
+          scanHighWaterMark: 8,
           hasMore: false,
         }),
     })
 
     await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toMatchObject({
       items: [currentHuman, historicalHuman],
-      readThroughEventId: 8,
+      pageThroughEventId: 8,
+      scanHighWaterMark: 8,
     })
   })
 
@@ -677,7 +681,8 @@ describe('SessionServerClient task event catch-up', () => {
           ],
         },
       ],
-      readThroughEventId: 7,
+      pageThroughEventId: 7,
+      scanHighWaterMark: 7,
       hasMore: false,
     })
   })
@@ -707,7 +712,8 @@ describe('SessionServerClient task event catch-up', () => {
           futureExtension: undefined,
         },
       ],
-      readThroughEventId: 7,
+      pageThroughEventId: 7,
+      scanHighWaterMark: 7,
       hasMore: false,
     })
   })

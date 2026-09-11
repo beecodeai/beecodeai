@@ -5,7 +5,10 @@ export interface CatchUpEvent {
 
 export interface CatchUpPage<Event extends CatchUpEvent> {
   items: Event[]
-  readThroughEventId: number
+  pageThroughEventId?: number
+  scanHighWaterMark?: number
+  /** @deprecated test/fixture compatibility; server responses use split cursors. */
+  readThroughEventId?: number
   hasMore: boolean
 }
 
@@ -165,20 +168,41 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     safeNonNegativeInteger(persisted, 'persisted cursor')
     let fetchCursor = Math.max(persisted, this.maxUncommittedEventId)
     let needsConfirmation = true
+    const openingEvents: Event[] = []
+    let openingAdmitted = false
 
     while (!this.closed && needsConfirmation) {
       const page = await this.fetchPage(fetchCursor)
       if (this.closed) return
       this.validatePage(page, fetchCursor)
+      const pageThroughEventId = page.pageThroughEventId ?? page.readThroughEventId
+      const scanHighWaterMark = page.scanHighWaterMark ?? pageThroughEventId
+      if (pageThroughEventId === undefined || scanHighWaterMark === undefined)
+        throw new Error('catch-up page is missing split cursors')
       if (this.openingHighWaterMark === null) {
-        this.openingHighWaterMark = page.readThroughEventId
+        this.openingHighWaterMark = scanHighWaterMark
       }
       this.onPage(page)
       const currentPersisted = this.persistedCursor()
       const candidates = page.items.filter(
         (event) => event.id > currentPersisted && !this.admittedIds.has(event.id),
       )
-      if (candidates.length > 0) {
+      if (!openingAdmitted) {
+        openingEvents.push(...candidates.filter((event) => event.id <= this.openingHighWaterMark!))
+        if (pageThroughEventId >= this.openingHighWaterMark!) {
+          if (openingEvents.length > 0) {
+            await this.admitBatch(
+              openingEvents,
+              () => !this.closed,
+              this.openingHighWaterMark,
+              this.closeController.signal,
+            )
+            if (this.closed) return
+            for (const event of openingEvents) this.admittedIds.add(event.id)
+          }
+          openingAdmitted = true
+        }
+      } else if (candidates.length > 0) {
         await this.admitBatch(
           candidates,
           () => !this.closed,
@@ -190,25 +214,30 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
       }
 
       const previousCursor = fetchCursor
-      fetchCursor = page.readThroughEventId
+      fetchCursor = pageThroughEventId
       needsConfirmation = page.hasMore || page.items.length > 0 || fetchCursor > previousCursor
     }
   }
 
   private validatePage(page: CatchUpPage<Event>, afterEventId: number): void {
-    safeNonNegativeInteger(page.readThroughEventId, 'read-through event ID')
-    if (page.readThroughEventId < afterEventId)
-      throw new Error('read-through event ID moved backwards')
-    if (page.hasMore && page.readThroughEventId === afterEventId)
-      throw new Error('hasMore page did not advance read-through event ID')
+    const pageThroughEventId = page.pageThroughEventId ?? page.readThroughEventId
+    const scanHighWaterMark = page.scanHighWaterMark ?? pageThroughEventId
+    if (pageThroughEventId === undefined || scanHighWaterMark === undefined)
+      throw new Error('catch-up page is missing split cursors')
+    safeNonNegativeInteger(pageThroughEventId, 'page-through event ID')
+    safeNonNegativeInteger(scanHighWaterMark, 'scan high-water mark')
+    if (pageThroughEventId < afterEventId) throw new Error('page-through event ID moved backwards')
+    if (scanHighWaterMark < pageThroughEventId)
+      throw new Error('scan high-water mark is before page-through event ID')
+    if (page.hasMore && pageThroughEventId === afterEventId)
+      throw new Error('hasMore page did not advance page-through event ID')
 
     const persisted = this.persistedCursor()
     let previous = 0
     for (const event of page.items) {
       safeNonNegativeInteger(event.id, 'event ID')
       if (event.id <= previous) throw new Error('event IDs must be strictly increasing')
-      if (event.id > page.readThroughEventId)
-        throw new Error('event ID exceeds read-through event ID')
+      if (event.id > pageThroughEventId) throw new Error('event ID exceeds page-through event ID')
       if (event.id <= afterEventId && event.id > persisted && !this.admittedIds.has(event.id))
         throw new Error('unseen event is not after requested cursor')
       if (event.taskId !== this.taskId)

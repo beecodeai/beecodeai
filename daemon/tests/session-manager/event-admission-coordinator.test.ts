@@ -26,6 +26,112 @@ function comment(id: number, content: string): TaskEvent {
 }
 
 describe('EventAdmissionCoordinator', () => {
+  it('filters oversized opening history and carries omission metadata to the queue', async () => {
+    const queue = new TurnQueue<QueuedTaskEvent>()
+    const events = Array.from({ length: 30 }, (_, index) => ({
+      ...comment(index + 1, 'x'.repeat(10_000)),
+      authorId: 99,
+      authorType: 'agent' as const,
+      authorTaskId: 8,
+    }))
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: () => 0,
+      fetchPage: async (request) =>
+        request.afterEventId === 0
+          ? {
+              items: events,
+              pageThroughEventId: 30,
+              scanHighWaterMark: 30,
+              hasMore: false,
+              agentIds: [],
+            }
+          : {
+              items: [],
+              pageThroughEventId: 30,
+              scanHighWaterMark: 30,
+              hasMore: false,
+              agentIds: [],
+            },
+      materialize: async () => [],
+      uploadsRoot: () => '/cache/uploads',
+      queueForSession: () => queue,
+    })
+
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
+    queue.close()
+    const admitted = await queue.drainAll()
+    const taskEvents = admitted.filter((item) => item.kind === 'task-event')
+
+    expect(taskEvents.length).toBeLessThan(events.length)
+    expect(taskEvents[0]?.kind).toBe('task-event')
+    if (taskEvents[0]?.kind !== 'task-event') throw new Error('opening history was not admitted')
+    expect(taskEvents[0].openingHistoryOmissions?.length).toBeGreaterThan(0)
+    expect(taskEvents.map((item) => item.event.id)).toEqual(
+      [...taskEvents].map((item) => item.event.id).sort((a, b) => a - b),
+    )
+  })
+
+  it('trims only opening history and admits later live events without omission metadata', async () => {
+    const queue = new TurnQueue<QueuedTaskEvent>()
+    const opening = Array.from({ length: 30 }, (_, index) => ({
+      ...comment(index + 1, 'x'.repeat(10_000)),
+      authorId: 99,
+      authorType: 'agent' as const,
+      authorTaskId: 8,
+    }))
+    const live = {
+      ...comment(31, 'y'.repeat(100_000)),
+      authorId: 99,
+      authorType: 'agent' as const,
+      authorTaskId: 8,
+    }
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: () => 0,
+      fetchPage: async (request) => {
+        if (request.afterEventId === 0)
+          return {
+            items: opening,
+            pageThroughEventId: 30,
+            scanHighWaterMark: 30,
+            hasMore: false,
+            agentIds: [],
+          }
+        if (request.afterEventId === 30)
+          return {
+            items: [live],
+            pageThroughEventId: 31,
+            scanHighWaterMark: 31,
+            hasMore: false,
+            agentIds: [],
+          }
+        return {
+          items: [],
+          pageThroughEventId: request.afterEventId,
+          scanHighWaterMark: request.afterEventId,
+          hasMore: false,
+          agentIds: [],
+        }
+      },
+      materialize: async () => [],
+      uploadsRoot: () => '/cache/uploads',
+      queueForSession: () => queue,
+    })
+
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
+    queue.close()
+    const taskEvents = (await queue.drainAll()).filter((item) => item.kind === 'task-event')
+    const liveItem = taskEvents.find((item) => item.event.id === 31)
+
+    expect(taskEvents.filter((item) => item.source === 'history').length).toBeLessThan(
+      opening.length,
+    )
+    expect(liveItem).toMatchObject({ source: 'live', event: { id: 31 } })
+    expect(liveItem?.openingHistoryOmissions).toBeUndefined()
+    expect(taskEvents.filter((item) => item.openingHistoryOmissions)).toHaveLength(1)
+  })
+
   it('forwards canonical Agent identities from each catch-up page', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
     const onAgentIdentities = vi.fn()

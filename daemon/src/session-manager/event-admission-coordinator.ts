@@ -1,6 +1,7 @@
 import { posix, resolve, sep } from 'node:path'
 import type { TaskEvent } from '../schemas/task-events'
-import type { AttachmentDelivery } from '../services/event-formatter'
+import { type AttachmentDelivery, formatTaskEvent } from '../services/event-formatter'
+import { selectOpeningHistory } from '../services/opening-history-selector'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
 import type { MaterializedAttachment } from './attachment-materializer'
@@ -103,20 +104,60 @@ export class EventAdmissionCoordinator {
           }
           if (Object.keys(attachmentPaths).length !== expectedRefs.size)
             throw new Error('Attachment path mapping is incomplete')
+          let admittedEvents = events
+          let openingHistoryOmissions: ReturnType<typeof selectOpeningHistory>['omissions'] = []
+          const historyEvents = events.filter((event) => event.id <= openingHighWaterMark)
+          if (historyEvents.length > 0) {
+            const selection = selectOpeningHistory(historyEvents, {
+              budget: 64_000,
+              estimateEvent: (event) =>
+                Buffer.byteLength(formatTaskEvent(event, request.agentId, false, attachmentPaths)) /
+                4,
+              estimateOmission: (omission) =>
+                Buffer.byteLength(
+                  `<task-events-omitted from-id="${omission.fromId}" to-id="${omission.toId}" count="${omission.count}" />`,
+                ) / 4,
+            })
+            admittedEvents = [
+              ...selection.events,
+              ...events.filter((event) => event.id > openingHighWaterMark),
+            ]
+            openingHistoryOmissions = selection.omissions
+            if (selection.filtered) {
+              console.info(
+                JSON.stringify({
+                  component: 'event-admission',
+                  kind: 'opening-history-trimmed',
+                  taskId: request.taskId,
+                  sessionId: request.sessionId,
+                  retainedCount: selection.events.length,
+                  omittedCount: selection.omissions.reduce(
+                    (sum, omission) => sum + omission.count,
+                    0,
+                  ),
+                  estimatedTokens: Math.ceil(selection.estimatedTokens),
+                  ...(selection.overflow ? { overflow: true } : {}),
+                }),
+              )
+            }
+          }
           const queue = this.options.queueForSession(request.sessionId)
           if (!queue) throw new Error(`Session ${request.sessionId} TurnQueue is unavailable`)
           queue.pushBatch(
-            events.map(
-              (event) =>
+            admittedEvents.map(
+              (event, index) =>
                 ({
                   kind: 'task-event',
                   event,
                   source: event.id <= openingHighWaterMark ? 'history' : 'live',
                   attachmentPaths,
+                  ...(index === 0 && openingHistoryOmissions.length > 0
+                    ? { openingHistoryOmissions }
+                    : {}),
                 }) as const,
             ),
           )
-          this.options.onAdmitted?.(request.sessionId, events)
+          this.options.onAdmitted?.(request.sessionId, admittedEvents)
         },
         sleep: this.options.sleep,
         onPage: (page) => {

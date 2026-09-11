@@ -12,7 +12,7 @@
  * beecodeai task update-agents --id <id> [--pause <a1>] [--resume <a2>]
  *   [--executor <a2>] [--reviewer <a3>] [--remove <a4,a5>]
  * beecodeai task link --id <id> --related-id <related>
- * beecodeai task events --id <id> [--after-id <id>]
+ * beecodeai task events --id <id> [--from-id <id> --to-id <id>]
  * beecodeai task trigger --id <id>
  *
  * 所有写命令通过 requireAgentId/requireTaskId 注入 authorId + authorType='agent'
@@ -516,13 +516,15 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .command('events')
     .description('查看任务事件')
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
-    .option('--after-id <id>', '只显示此 ID 之后的事件')
+    .option('--from-id <id>', '事件区间起始 ID（包含）', parsePositiveId)
+    .option('--to-id <id>', '事件区间结束 ID（包含）', parsePositiveId)
     .action(
-      withErrorHandling(async (opts: { id: number; afterId?: string }) => {
+      withErrorHandling(async (opts: { id: number; fromId?: number; toId?: number }) => {
+        if (opts.fromId !== undefined && opts.toId !== undefined && opts.toId < opts.fromId)
+          throw new Error('--to-id 不能小于 --from-id')
         const params: Record<string, unknown> = { taskId: opts.id }
-        if (opts.afterId) {
-          params.afterEventId = parseInt(opts.afterId, 10)
-        }
+        if (opts.fromId !== undefined) params.afterEventId = opts.fromId - 1
+        if (opts.toId !== undefined) params.throughEventId = opts.toId
         const result = await serverApiCall('task/getEvents', params)
         output(result, (data) => {
           const events = (data as { items: Record<string, unknown>[] }).items

@@ -1,5 +1,6 @@
 import type { TaskEvent } from '../schemas/task-events'
 import type { AttachmentDelivery } from '../services/event-formatter'
+import type { OpeningHistoryOmission } from '../services/opening-history-selector'
 
 /**
  * TurnQueue 元素类型 — 支持两种投递来源。
@@ -15,6 +16,7 @@ export type QueuedTaskEvent =
       event: TaskEvent
       source: 'history' | 'live'
       attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>
+      openingHistoryOmissions?: readonly OpeningHistoryOmission[]
     }
   | {
       kind: 'synthetic-prompt'

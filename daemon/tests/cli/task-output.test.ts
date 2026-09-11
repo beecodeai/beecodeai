@@ -38,4 +38,30 @@ describe('task human output', () => {
     expect(result.stdout).toContain('删除消息及 managed workdir')
     expect(result.stdout).not.toContain('删除 Session')
   })
+
+  it('requests an inclusive event ID range without the legacy cursor option', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'events', '--id', '9', '--from-id', '12', '--to-id', '34'],
+      { items: [] },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toEqual({ taskId: 9, afterEventId: 11, throughEventId: 34 })
+  })
+
+  it.each([
+    [['task', 'events', '--id', '9', '--after-id', '11'], "unknown option '--after-id'"],
+    [['task', 'events', '--id', '9', '--from-id', '12x'], 'ID 必须是正整数'],
+    [
+      ['task', 'events', '--id', '9', '--from-id', '34', '--to-id', '12'],
+      '--to-id 不能小于 --from-id',
+    ],
+  ] as const)('rejects an invalid event range before HTTP', async (argv, message) => {
+    const { result, requests } = await runWithJsonResponse([...argv], { items: [] })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain(message)
+    expect(requests).toEqual([])
+  })
 })

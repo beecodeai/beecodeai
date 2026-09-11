@@ -12,6 +12,43 @@ async function settle(lane: EventCatchUpLane<Event>) {
 }
 
 describe('EventCatchUpLane', () => {
+  it('buffers opening pages until the split scan watermark is fully read', async () => {
+    const admitted: number[][] = []
+    const pages = new Map([
+      [
+        0,
+        {
+          items: [{ id: 1, taskId: 1013, value: 'first' }],
+          pageThroughEventId: 1,
+          scanHighWaterMark: 2,
+          hasMore: true,
+        },
+      ],
+      [
+        1,
+        {
+          items: [{ id: 2, taskId: 1013, value: 'second' }],
+          pageThroughEventId: 2,
+          scanHighWaterMark: 2,
+          hasMore: false,
+        },
+      ],
+      [2, { items: [], pageThroughEventId: 2, scanHighWaterMark: 2, hasMore: false }],
+    ])
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 335153,
+      taskId: 1013,
+      persistedCursor: () => 0,
+      fetchPage: async (after) => pages.get(after)!,
+      admitBatch: async (events) => admitted.push(events.map((event) => event.id)),
+    })
+
+    lane.wake()
+    await settle(lane)
+
+    expect(admitted).toEqual([[1, 2]])
+  })
+
   it('freezes the opening watermark and exposes it to every admitted page', async () => {
     const openingMarks: number[] = []
     const pages = new Map([
