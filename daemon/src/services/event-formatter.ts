@@ -20,7 +20,7 @@
 
 import { readFileSync } from 'node:fs'
 import type { TaskEvent } from '../schemas/task-events'
-import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
+import { extractAttachmentLinks, extractAttachmentRelpaths } from '../utils/markdown-attachments'
 import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
 import type { AppliedTaskAgentChange } from './task-agent-changes'
@@ -178,6 +178,26 @@ function buildAttachmentPathsNode(
   return `\n<attachment-paths>\n${lines.join('\n')}\n</attachment-paths>`
 }
 
+function buildTemporaryCredentialsNode(
+  content: string,
+  attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
+): string {
+  const links = extractAttachmentLinks(content).filter(({ relpath }) => {
+    const delivery = attachmentPaths?.[`mention://attachment/${relpath}`]
+    return typeof delivery !== 'string' && delivery?.isTemporaryCredential === true
+  })
+  if (links.length === 0) return ''
+  const lines = links.map(({ relpath, label }) => {
+    const ref = `mention://attachment/${relpath}`
+    const delivery = attachmentPaths?.[ref]
+    if (!delivery) throw new Error(`Missing materialized attachment path for ${ref}`)
+    const filename = label || relpath.split('/').pop() || relpath
+    const path = typeof delivery === 'string' ? delivery : (delivery.path ?? '')
+    return `<file name="${escapeAttr(filename)}" path="${escapeAttr(path)}"/>`
+  })
+  return `\n<temporary-credential>\n${lines.join('\n')}\n临时凭证仅在本任务内使用，任务关闭后自动删除。禁止将内容写入代码、日志，或提交到代码库。\n</temporary-credential>`
+}
+
 /**
  * 构建 mention-targets 节点：列出这条评论/阶段评论明确 @ 的 agent。
  *
@@ -259,6 +279,7 @@ export function formatTaskEvent(
     case 'comment': {
       const content = event.content || ''
       const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
+      const temporaryCredentialsNode = buildTemporaryCredentialsNode(content, attachmentPaths)
       const mentionTargetsNode = buildMentionTargetsNode(
         content,
         selfAgentId,
@@ -274,13 +295,14 @@ export function formatTaskEvent(
           : event.authorType === 'system'
             ? 'system-notification'
             : 'agent-comment'
-      return `<${tag} id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${body}</${tag}>${pathsNode}${mentionTargetsNode}`
+      return `<${tag} id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${body}</${tag}>${pathsNode}${temporaryCredentialsNode}${mentionTargetsNode}`
     }
 
     case 'auto_follow_up':
     case 'pull_request_merged': {
       const content = event.content || ''
       const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
+      const temporaryCredentialsNode = buildTemporaryCredentialsNode(content, attachmentPaths)
       const mentionTargetsNode = buildMentionTargetsNode(
         content,
         selfAgentId,
@@ -291,13 +313,13 @@ export function formatTaskEvent(
       // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
       if (event.authorType === 'human') {
-        return `<boss-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</boss-comment>${pathsNode}${mentionTargetsNode}`
+        return `<boss-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</boss-comment>${pathsNode}${temporaryCredentialsNode}${mentionTargetsNode}`
       }
       if (event.authorType === 'system') {
-        return `<system-notification id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${pathsNode}${mentionTargetsNode}`
+        return `<system-notification id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${pathsNode}${temporaryCredentialsNode}${mentionTargetsNode}`
       }
       // history 回放的自己评论作为上下文保留（正常渲染为 agent-comment）
-      return `<agent-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</agent-comment>${pathsNode}${mentionTargetsNode}`
+      return `<agent-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</agent-comment>${pathsNode}${temporaryCredentialsNode}${mentionTargetsNode}`
     }
 
     case 'tasks_linked':
@@ -317,7 +339,7 @@ export function formatTaskEvent(
       const body = `<content>${cdata(event.content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, agentNames)}`
       const formatted =
         event.content || event.agentChanges?.length
-          ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, agentNames)}`
+          ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildTemporaryCredentialsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, agentNames)}`
           : `<workflow-action ${attrs.join(' ')} />`
       if (event.newStage !== 'done') return formatted
       return `${formatted}\n<memory-maintenance>${cdata(memoryMaintenancePrompt)}</memory-maintenance>`
@@ -354,4 +376,10 @@ export function formatBatch(
     })
     .join('\n\n')
 }
-export type AttachmentDelivery = string | { path?: string; error?: string }
+export type AttachmentDelivery =
+  | string
+  | {
+      path?: string
+      error?: string
+      isTemporaryCredential?: boolean
+    }

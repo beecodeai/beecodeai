@@ -88,6 +88,8 @@ export function buildApp({
       'content-length': String(result.sizeBytes),
       ...fileResponseSecurityHeaders,
     }
+    if (result.isTemporaryCredential !== undefined)
+      headers['x-beecodeai-temporary-credential'] = String(result.isTemporaryCredential)
     if (disposition) {
       const filename = safeDownloadFilename(disposition.requestedFilename ?? '') || result.filename
       headers['content-disposition'] = contentDisposition(filename, disposition.download)

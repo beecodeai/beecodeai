@@ -3,7 +3,7 @@
  * 支持单选和多选模式。
  */
 
-import { Check, List } from 'lucide-react'
+import { Check, List, Upload } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { Button } from '@/components/ui/index.js'
 import { cn } from '@/lib/utils'
@@ -35,6 +35,11 @@ interface PickerModalProps {
     label: string
     onClick: () => void
   }
+  topAction?: {
+    label: string
+    description?: string
+    onClick: () => void
+  }
 }
 
 function RadioIndicator({ checked }: { checked: boolean }) {
@@ -60,6 +65,7 @@ export function PickerModal({
   onClose,
   emptyText = '没有可选项',
   emptyAction,
+  topAction,
 }: PickerModalProps) {
   useEffect(() => {
     if (visible) {
@@ -122,6 +128,27 @@ export function PickerModal({
 
         {/* 列表 */}
         <div className="overflow-auto flex-1">
+          {topAction && (
+            <div className="px-4 pt-2 pb-1">
+              <button
+                type="button"
+                className="flex w-full items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-left active:scale-[0.99]"
+                onClick={topAction.onClick}
+              >
+                <Upload size={20} className="shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px] font-medium text-foreground">
+                    {topAction.label}
+                  </span>
+                  {topAction.description && (
+                    <span className="mt-0.5 block text-[13px] leading-[18px] text-muted-foreground">
+                      {topAction.description}
+                    </span>
+                  )}
+                </span>
+              </button>
+            </div>
+          )}
           {isSingleEmpty || isMultiEmpty ? (
             <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
               <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-3">

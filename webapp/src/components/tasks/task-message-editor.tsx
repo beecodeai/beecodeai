@@ -70,6 +70,8 @@ export interface TaskMessageEditorProps {
   placeholder?: string
   /** Task that owns uploaded attachments */
   taskId?: number
+  /** Enable the Task-detail-only temporary credential upload action. */
+  allowTemporaryCredentials?: boolean
   /** Current attachments */
   attachments: TaskDraftAttachment[]
   /** Called when attachments change (functional-safe: always use ref internally) */
@@ -101,6 +103,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onTextChange,
       placeholder = '输入指令...',
       taskId,
+      allowTemporaryCredentials = false,
       attachments,
       onAttachmentsChange,
       disabled = false,
@@ -117,6 +120,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
   ) {
     const imageInputRef = useRef<HTMLInputElement>(null)
     const fileInputRef = useRef<HTMLInputElement>(null)
+    const temporaryCredentialInputRef = useRef<HTMLInputElement>(null)
     const editorRef = useRef<MentionEditorRef>(null)
     const attachmentsRef = useRef(attachments)
     const nextUploadIdRef = useRef(0)
@@ -357,10 +361,41 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     )
 
     const handleRemoveAttachment = useCallback(
-      (contentRef: string) => {
-        onAttachmentsChange(attachmentsRef.current.filter((att) => att.contentRef !== contentRef))
+      (id: string) => {
+        onAttachmentsChange(attachmentsRef.current.filter((att) => att.id !== id))
       },
       [onAttachmentsChange],
+    )
+
+    const handleTemporaryCredentialChange = useCallback(
+      async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        if (!file || disabled) return
+        if (!taskId) {
+          toast.error('请先创建任务，再上传临时凭证')
+          return
+        }
+        if (file.size > ATTACHMENT_MAX_BYTES) {
+          toast.error(`${file.name}: ${attachmentTooLargeMessage()}`)
+          return
+        }
+        const isImage = file.type.startsWith('image/') && file.size <= MAX_IMAGE_PREVIEW_BYTES
+        const previewData = isImage ? await readImagePreview(file) : ''
+        const staged: TaskDraftAttachment = {
+          id: `temporary-credential-${Date.now()}-${nextUploadIdRef.current++}`,
+          name: file.name,
+          previewData,
+          type: isImage ? 'image' : 'file',
+          size: file.size,
+          status: 'staged-temporary-credential',
+          file,
+        }
+        const nextAttachments = [...attachmentsRef.current, staged]
+        attachmentsRef.current = nextAttachments
+        onAttachmentsChange(nextAttachments)
+      },
+      [disabled, onAttachmentsChange, taskId],
     )
 
     // ── Paste ──
@@ -443,7 +478,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     }))
 
     const handleCredentialPick = useCallback((item: PickerItem) => {
-      typeof item.id === 'number' && editorRef.current?.insertCredentialMention(item.id, item.label)
+      if (typeof item.id === 'number')
+        editorRef.current?.insertCredentialMention(item.id, item.label)
     }, [])
 
     // ── Repo Picker ──
@@ -512,13 +548,20 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           className="hidden"
           onChange={handleFileChange}
         />
+        <input
+          ref={temporaryCredentialInputRef}
+          data-testid="temporary-credential-input"
+          type="file"
+          className="hidden"
+          onChange={handleTemporaryCredentialChange}
+        />
 
         {/* Attachment preview strip */}
         {hasAttachments && (
           <div className="flex items-center gap-2 px-1 pt-2 pb-1 overflow-x-auto">
             {attachments.map((att) =>
               att.type === 'image' ? (
-                <div key={att.contentRef} className="relative shrink-0 group">
+                <div key={att.id} className="relative shrink-0 group">
                   <img
                     src={att.previewData}
                     alt={att.name}
@@ -526,15 +569,25 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   />
                   <button
                     type="button"
-                    onClick={() => handleRemoveAttachment(att.contentRef)}
+                    onClick={() => handleRemoveAttachment(att.id)}
                     disabled={actionDisabled}
                     className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm disabled:opacity-50"
                   >
                     <X size={10} />
                   </button>
+                  {(att.status === 'staged-temporary-credential' || att.isTemporaryCredential) && (
+                    <span className="absolute bottom-0 left-0 rounded-tr bg-white/90 px-1 text-xs">
+                      🎫
+                    </span>
+                  )}
+                  {att.status === 'staged-temporary-credential' && att.loaded !== undefined && (
+                    <div className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[9px] text-white">
+                      {formatUploadBytes(att.loaded)}/{formatUploadBytes(att.size)}
+                    </div>
+                  )}
                 </div>
               ) : (
-                <div key={att.contentRef} className="relative shrink-0 group">
+                <div key={att.id} className="relative shrink-0 group">
                   <div className="w-16 h-16 rounded-xl border border-[#F0F0F0] bg-[#F8F8F8] flex flex-col items-center justify-center gap-0.5 overflow-hidden">
                     {(() => {
                       const Icon = getFileIcon(att.name)
@@ -546,15 +599,22 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                     {att.size !== undefined && (
                       <span className="text-[9px] text-[#888]">{formatUploadBytes(att.size)}</span>
                     )}
+                    {(att.status === 'staged-temporary-credential' ||
+                      att.isTemporaryCredential) && <span className="text-xs">🎫</span>}
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleRemoveAttachment(att.contentRef)}
+                    onClick={() => handleRemoveAttachment(att.id)}
                     disabled={actionDisabled}
                     className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm disabled:opacity-50"
                   >
                     <X size={10} />
                   </button>
+                  {att.status === 'staged-temporary-credential' && att.loaded !== undefined && (
+                    <div className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[9px] text-white">
+                      {formatUploadBytes(att.loaded)}/{formatUploadBytes(att.size)}
+                    </div>
+                  )}
                 </div>
               ),
             )}
@@ -693,6 +753,18 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           title="引用凭证"
           items={credentialPickerItems}
           onSelect={handleCredentialPick}
+          topAction={
+            taskId && allowTemporaryCredentials
+              ? {
+                  label: '🎫 上传临时凭证',
+                  description: '仅本任务可用，任务关闭后自动删除',
+                  onClick: () => {
+                    setCredentialPickerOpen(false)
+                    temporaryCredentialInputRef.current?.click()
+                  },
+                }
+              : undefined
+          }
           onClose={() => setCredentialPickerOpen(false)}
           emptyText="暂无凭证"
         />

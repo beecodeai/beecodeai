@@ -175,11 +175,21 @@ export class SessionServerClient {
     if (!response.body) throw new Error('Attachment response body is missing')
     const rawContentLength = response.headers.get('content-length')
     const contentLength = rawContentLength === null ? undefined : Number(rawContentLength)
+    const rawTemporaryCredential = response.headers.get('x-beecodeai-temporary-credential')
+    if (
+      rawTemporaryCredential !== null &&
+      rawTemporaryCredential !== 'true' &&
+      rawTemporaryCredential !== 'false'
+    ) {
+      await response.body.cancel().catch(() => undefined)
+      throw new Error('Invalid attachment temporary credential metadata')
+    }
     return {
       body: response.body,
       contentLength,
       filename: basename(relative),
       mediaType: response.headers.get('content-type') || 'application/octet-stream',
+      isTemporaryCredential: rawTemporaryCredential === 'true',
     }
   }
 

@@ -35,4 +35,42 @@ describe('TaskDisplayItemContent', () => {
     expect(screen.queryByText('自动跟进')).not.toBeInTheDocument()
     expect(document.querySelectorAll('.comment-card-container')).toHaveLength(1)
   })
+
+  it('keeps temporary credentials sent after a reopen available', () => {
+    const renderComment = (createdAt: number) =>
+      render(
+        <MemoryRouter>
+          <TaskDisplayItemContent
+            item={{
+              id: createdAt,
+              taskId: 42,
+              type: 'comment',
+              authorId: null,
+              authorType: 'human',
+              authorTaskId: null,
+              createdAt,
+              content:
+                '[🎫 account.env](mention://attachment/20260911/11111111-1111-4111-8111-111111111111.env)',
+            }}
+            taskId={42}
+            getAgentName={(agentId) => String(agentId)}
+            onMentionClick={vi.fn()}
+            onRetry={vi.fn()}
+            expanded={false}
+            onToggleExpand={vi.fn()}
+            onPullRequestClick={vi.fn()}
+            pullRequestStates={{}}
+            onPreviewRequest={vi.fn()}
+          />
+        </MemoryRouter>,
+      )
+
+    const beforeClose = renderComment(100)
+    expect(screen.getByRole('link', { name: '🎫 account.env' })).toBeInTheDocument()
+    beforeClose.unmount()
+
+    renderComment(300)
+    expect(screen.getByRole('link', { name: '🎫 account.env' })).toBeInTheDocument()
+    expect(screen.queryByText('已随任务删除')).not.toBeInTheDocument()
+  })
 })

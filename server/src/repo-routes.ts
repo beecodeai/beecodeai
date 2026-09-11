@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
+import { deleteTemporaryCredentialContents } from './attachment-routes.js'
 import {
   assertComputer,
   sql as db,
@@ -18,6 +19,7 @@ import { mapPostgresError } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { lockTaskRows } from './task-events.js'
 
 function validateGitUrl(url: string): string | null {
   if (url.startsWith('-')) return `gitUrl cannot start with "-": ${url}`
@@ -260,7 +262,7 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const at = Date.now()
-  let result: { taskIds: number[] }
+  let result: { taskIds: number[]; temporaryCredentialDeletionFailed: boolean }
   try {
     result = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
@@ -270,19 +272,37 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         .select({ id: tasks.id })
         .from(tasks)
         .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
-      for (const task of openTasks)
+      for (const task of openTasks) {
+        await lockTaskRows(tx, [task.id])
+      }
+      for (const task of openTasks) {
+        const deleted = await deleteTemporaryCredentialContents(
+          tx,
+          ctx.deps.attachmentDir,
+          task.id,
+          at,
+        )
+        if (!deleted) return { taskIds: [], temporaryCredentialDeletionFailed: true }
+      }
+      for (const task of openTasks) {
         await closeTaskAndChainRecurring(tx, changes, task.id, at, author, true)
+      }
       const [deleted] = await tx
         .update(repos)
         .set({ name: `${repo.name} #${repo.id}`, deletedAt: at, updatedAt: at })
         .where(and(eq(repos.id, p.id), isNull(repos.deletedAt)))
         .returning()
       if (!deleted) objectNotFound('repo', p.id)
-      return { taskIds: openTasks.map((task) => task.id) }
+      return {
+        taskIds: openTasks.map((task) => task.id),
+        temporaryCredentialDeletionFailed: false,
+      }
     })
   } catch (error) {
     throw mapPostgresError(error)
   }
+  if (result.temporaryCredentialDeletionFailed)
+    throw new RpcError('InternalError', 'Temporary credential content deletion failed')
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
   return { deleted: true }
 }

@@ -819,7 +819,11 @@ describe('SessionServerClient attachment download', () => {
       async () =>
         new Response(body, {
           status: 200,
-          headers: { 'content-type': 'text/plain', 'content-length': '5' },
+          headers: {
+            'content-type': 'text/plain',
+            'content-length': '5',
+            'x-beecodeai-temporary-credential': 'true',
+          },
         }),
     )
     const client = new SessionServerClient({
@@ -836,6 +840,7 @@ describe('SessionServerClient attachment download', () => {
       contentLength: 5,
       filename: '0198a123-4567-7890-abcd-ef0123456789.txt',
       mediaType: 'text/plain',
+      isTemporaryCredential: true,
     })
     expect(pulls).toBe(0)
     expect(request.mock.calls[0][0]).toBe(

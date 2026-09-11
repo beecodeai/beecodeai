@@ -25,6 +25,12 @@ export interface MaterializedAttachment {
   ref: string
   path?: string
   error?: string
+  isTemporaryCredential?: boolean
+}
+
+interface MaterializedFile {
+  path: string
+  isTemporaryCredential: boolean
 }
 
 export interface SessionAttachmentMaterializerOptions {
@@ -38,7 +44,7 @@ export interface SessionAttachmentMaterializerOptions {
 
 interface Inflight {
   controller: AbortController
-  promise: Promise<string>
+  promise: Promise<MaterializedFile>
   settled: boolean
   waiters: number
 }
@@ -79,11 +85,11 @@ function isInside(root: string, path: string): boolean {
   return normalizedPath === normalizedRoot || normalizedPath.startsWith(`${normalizedRoot}${sep}`)
 }
 
-async function waitForInflight(entry: Inflight, signal?: AbortSignal): Promise<string> {
+async function waitForInflight(entry: Inflight, signal?: AbortSignal): Promise<MaterializedFile> {
   if (signal?.aborted) throw attachmentAbortError()
   if (!signal) return entry.promise
 
-  return new Promise<string>((resolvePromise, rejectPromise) => {
+  return new Promise<MaterializedFile>((resolvePromise, rejectPromise) => {
     const aborted = () => rejectPromise(attachmentAbortError())
     signal.addEventListener('abort', aborted, { once: true })
     entry.promise.then(
@@ -125,14 +131,37 @@ export class SessionAttachmentMaterializer {
 
       const existing = await this.existingFile(destinationPath)
       if (existing) {
-        results.push({ ref, path: existing })
+        try {
+          const downloaded = await this.download(
+            taskId,
+            ref,
+            signal ?? new AbortController().signal,
+          )
+          await downloaded.body.cancel().catch(() => undefined)
+          results.push({
+            ref,
+            path: existing,
+            ...(downloaded.isTemporaryCredential ? { isTemporaryCredential: true } : {}),
+          })
+        } catch (error) {
+          if (error instanceof DOMException && error.name === 'AbortError') throw error
+          const reason =
+            error instanceof ResourceMaterializationError
+              ? error.reason
+              : classifyServerResourceError(error).reason
+          results.push({ ref, error: resourceFailureMessage(reason) })
+        }
         continue
       }
 
       await ensureRealDirectories(uploadsRoot, posix.dirname(relativePath))
       try {
-        const path = await this.materializeOne(taskId, ref, destinationPath, signal)
-        results.push({ ref, path })
+        const materialized = await this.materializeOne(taskId, ref, destinationPath, signal)
+        results.push({
+          ref,
+          path: materialized.path,
+          ...(materialized.isTemporaryCredential ? { isTemporaryCredential: true } : {}),
+        })
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') throw error
         const reason =
@@ -164,7 +193,7 @@ export class SessionAttachmentMaterializer {
     ref: string,
     destinationPath: string,
     signal?: AbortSignal,
-  ): Promise<string> {
+  ): Promise<MaterializedFile> {
     const key = `${taskId}\0${ref}`
     let entry = this.inflight.get(key)
     if (!entry) {
@@ -172,7 +201,7 @@ export class SessionAttachmentMaterializer {
       const stagingRoot = join(this.taskBase(taskId), '.attachment-staging', crypto.randomUUID())
       const created: Inflight = {
         controller,
-        promise: Promise.resolve(''),
+        promise: Promise.resolve({ path: '', isTemporaryCredential: false }),
         settled: false,
         waiters: 0,
       }
@@ -211,15 +240,17 @@ export class SessionAttachmentMaterializer {
     destinationPath: string,
     stagingRoot: string,
     signal: AbortSignal,
-  ): Promise<string> {
+  ): Promise<MaterializedFile> {
     await mkdir(stagingRoot, { recursive: true, mode: 0o700 })
     const stagingPath = join(stagingRoot, 'attachment.part')
+    let isTemporaryCredential = false
     const materialized = await materializeResource(
       async () => {
         await rm(stagingPath, { force: true })
         let downloaded: DownloadedAttachment
         try {
           downloaded = await this.download(taskId, ref, signal)
+          isTemporaryCredential = downloaded.isTemporaryCredential === true
         } catch (error) {
           if (signal.aborted) throwAttachmentSignalReason(signal)
           throw classifyServerResourceError(error)
@@ -283,13 +314,13 @@ export class SessionAttachmentMaterializer {
 
     try {
       await link(stagingPath, destinationPath)
-      return resolve(destinationPath)
+      return { path: resolve(destinationPath), isTemporaryCredential }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST')
         throw new ResourceMaterializationError('local_write_failed', false)
       const existing = await this.existingFile(destinationPath)
       if (!existing) throw new ResourceMaterializationError('local_write_failed', false)
-      return existing
+      return { path: existing, isTemporaryCredential }
     }
   }
 }

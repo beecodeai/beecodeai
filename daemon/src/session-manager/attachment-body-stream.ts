@@ -5,6 +5,7 @@ export interface DownloadedAttachment {
   contentLength?: number
   mediaType: string
   filename: string
+  isTemporaryCredential?: boolean
 }
 
 export function attachmentAbortError(): DOMException {

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TaskEvent } from '../../src/schemas/task-events'
+import { formatTaskEvent } from '../../src/services/event-formatter'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 import { EventAdmissionCoordinator } from '../../src/session-manager/event-admission-coordinator'
 
@@ -92,7 +93,13 @@ describe('EventAdmissionCoordinator', () => {
     const materialize = vi.fn(async (_taskId: number, refs: string[], _signal: AbortSignal) => {
       order.push('materialize')
       expect(refs).toEqual(['mention://attachment/20260813/a.txt'])
-      return [{ ref: refs[0], path: join(root, String(1013), 'uploads', '20260813', 'a.txt') }]
+      return [
+        {
+          ref: refs[0],
+          path: join(root, String(1013), 'uploads', '20260813', 'a.txt'),
+          isTemporaryCredential: true,
+        },
+      ]
     })
     const coordinator = new EventAdmissionCoordinator({
       persistedCursor: () => 0,
@@ -124,9 +131,25 @@ describe('EventAdmissionCoordinator', () => {
       expect.any(AbortSignal),
     )
     queue.close()
-    await expect(queue.drainAll()).resolves.toMatchObject([
-      { kind: 'task-event', source: 'history', event: { id: 1 } },
+    const admitted = await queue.drainAll()
+    expect(admitted).toMatchObject([
+      {
+        kind: 'task-event',
+        source: 'history',
+        event: { id: 1 },
+        attachmentPaths: {
+          'mention://attachment/20260813/a.txt': {
+            isTemporaryCredential: true,
+          },
+        },
+      },
     ])
+    const first = admitted[0]
+    expect(first?.kind).toBe('task-event')
+    if (first?.kind !== 'task-event') throw new Error('Task event was not admitted')
+    expect(formatTaskEvent(first.event, 603396, false, first.attachmentPaths)).toContain(
+      '<temporary-credential>',
+    )
   })
 
   it('refreshes delivery context before admitting a newly mentioned resource', async () => {
