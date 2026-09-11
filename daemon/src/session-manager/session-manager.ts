@@ -303,6 +303,19 @@ export class SessionManager {
   }
 
   async cleanupTask(taskId: number): Promise<{ status: 'cleaned' | 'already-cleaned' }> {
+    const sessionIds = [...this.entries.values()]
+      .filter((entry) => entry.taskId === taskId && entry.state !== 'terminal')
+      .map((entry) => entry.sessionId)
+      .sort((a, b) => a - b)
+    let firstError: unknown
+    for (const sessionId of sessionIds) {
+      try {
+        await this.stop({ sessionId, reason: 'task_cleanup' })
+      } catch (error) {
+        firstError ??= error
+      }
+    }
+    if (firstError) throw firstError
     if (
       [...this.entries.values()].some(
         (entry) => entry.taskId === taskId && entry.state !== 'terminal',

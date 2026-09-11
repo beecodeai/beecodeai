@@ -24,7 +24,7 @@ type ComputerTarget = {
   computerToken: string | null
   computerDeletedAt: number | null
 }
-type SessionTarget = ComputerTarget & { id: number; shouldStop: boolean }
+type SessionTarget = ComputerTarget & { id: number }
 type ResetTargets = { sessions: SessionTarget[]; computers: ComputerTarget[] }
 
 function hasCurrentMembership(task: typeof tasks.$inferSelect): boolean {
@@ -104,7 +104,6 @@ async function resetTaskExecution(
       daemonEndpoint: computers.daemonEndpoint,
       computerToken: computers.computerToken,
       computerDeletedAt: computers.deletedAt,
-      desiredState: sessions.desiredState,
     })
     .from(sessions)
     .innerJoin(computers, eq(computers.id, sessions.computerId))
@@ -116,8 +115,7 @@ async function resetTaskExecution(
     daemonEndpoint: session.daemonEndpoint,
     computerToken: session.computerToken,
     computerDeletedAt: session.computerDeletedAt,
-    shouldStop: session.desiredState === 'active',
-  }))
+    }))
   const computerTargets = new Map<number, ComputerTarget>()
   for (const session of resetSessions) computerTargets.set(session.computerId, session)
   if (memberIds.length > 0) {
@@ -202,23 +200,6 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
           resetTaskExecution(tx, changes, input.id, author),
         )
       : { sessions: [], computers: [] }
-  for (const session of resetTargets.sessions) {
-    if (!session.shouldStop) continue
-    if (session.computerDeletedAt !== null || !session.daemonEndpoint || !session.computerToken)
-      throw new RpcError('ComputerOffline', 'Computer is offline', {
-        computerId: session.computerId,
-      })
-    try {
-      await ctx.deps.daemonClient.stop(
-        session.daemonEndpoint,
-        session.computerToken,
-        { sessionId: session.id, reason: 'abandon' },
-        randomUUID(),
-      )
-    } catch (error) {
-      daemonError(error, session.computerId)
-    }
-  }
   for (const computer of resetTargets.computers) {
     if (computer.computerDeletedAt !== null || !computer.daemonEndpoint || !computer.computerToken)
       throw new RpcError('ComputerOffline', 'Computer is offline', {
