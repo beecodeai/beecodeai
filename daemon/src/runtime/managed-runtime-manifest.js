@@ -172,7 +172,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'pi',
-        remediation: 'curl -fsSL https://pi.dev/install.sh | sh',
+        remediation: 'Install Pi from the BeeCodeAI Runtime installer',
       },
       providerProfile: 'openai',
       compiledAdapter: 'runtime/pi/worker-adapter.js',

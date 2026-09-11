@@ -17,6 +17,7 @@ function createDependencies(
       if (command.includes('claude.ai')) versions.set('claude', '2.1.0')
       if (command.includes('code.kimi.com')) versions.set('kimi', '0.39.1')
       if (command.includes('@deepseek-ai/dsh')) versions.set('dsh', '0.1.2-rc.1')
+      if (command.includes('@earendil-works/pi-coding-agent')) versions.set('pi', '0.85.1')
       if (command.includes('nvm install 24')) {
         versions.set('node', 'v24.0.0')
         versions.set('npm', '11.0.0')
@@ -31,7 +32,7 @@ function createDependencies(
 
 async function waitForInstall(
   installer: ToolInstaller,
-  toolId: 'claude' | 'codebuddy' | 'kimicode' | 'deepseekharness' | 'ccusage',
+  toolId: 'claude' | 'codebuddy' | 'kimicode' | 'deepseekharness' | 'ccusage' | 'pi',
 ): Promise<void> {
   await vi.waitFor(() => expect(installer.getState(toolId).installing).toBe(false))
 }
@@ -205,6 +206,75 @@ describe('ToolInstaller', () => {
       'ccusage install',
     )
     expect(dependencies.resolveVersion).toHaveBeenCalledWith('ccusage', { PATH: '/usr/bin' })
+  })
+
+  it('installs Pi into the stable POSIX user prefix', async () => {
+    const dependencies = createDependencies()
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('pi')
+    await waitForInstall(installer, 'pi')
+
+    expect(installer.getState('pi')).toEqual({ installing: false })
+    expect(dependencies.run).toHaveBeenCalledWith(
+      'npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false @earendil-works/pi-coding-agent@latest',
+      expect.any(Object),
+      'pi install',
+    )
+    expect(dependencies.resolveVersion).toHaveBeenCalledWith('pi', { PATH: '/usr/bin' })
+  })
+
+  it('installs Node before Pi when node or npm is missing', async () => {
+    let nodeInstalled = false
+    const dependencies = createDependencies({
+      resolveVersion: vi.fn(async (command) => {
+        if (command === 'node') return nodeInstalled ? 'v24.0.0' : undefined
+        if (command === 'npm') return nodeInstalled ? '11.0.0' : undefined
+        if (command === 'pi') return '0.85.1'
+        return undefined
+      }),
+      run: vi.fn(async (command) => {
+        if (command.includes('nvm install 24')) nodeInstalled = true
+      }),
+    })
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('pi')
+    await waitForInstall(installer, 'pi')
+
+    expect(dependencies.run).toHaveBeenCalledTimes(2)
+    expect(dependencies.run).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('nvm install 24'),
+      expect.any(Object),
+      'Node.js install',
+    )
+    expect(dependencies.run).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('@earendil-works/pi-coding-agent@latest'),
+      expect.any(Object),
+      'pi install',
+    )
+  })
+
+  it('does not install Pi with an unsupported existing Node', async () => {
+    const dependencies = createDependencies({
+      resolveVersion: vi.fn(async (command) => {
+        if (command === 'node') return 'v22.18.0'
+        if (command === 'npm') return '10.0.0'
+        return undefined
+      }),
+    })
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('pi')
+    await waitForInstall(installer, 'pi')
+
+    expect(dependencies.run).not.toHaveBeenCalled()
+    expect(installer.getState('pi')).toEqual({
+      installing: false,
+      error: 'Pi 需要 Node.js 22.19.0 或更高版本，当前版本为 v22.18.0，请先升级 Node.js',
+    })
   })
 
   it('keeps npm tool installation on the existing Windows user-global contract', async () => {

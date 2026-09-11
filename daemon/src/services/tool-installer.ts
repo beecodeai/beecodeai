@@ -2,6 +2,7 @@ import { RpcError } from '../rpc'
 import { isDeepSeekHarnessNodeVersionSupported } from '../runtime/deepseekharness/compatibility'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
+import { isPiNodeVersionSupported } from '../runtime/pi/compatibility'
 import {
   clearLoginEnvironmentCache,
   getLoginEnvironment,
@@ -53,7 +54,7 @@ const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
   mimocode: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
   qwencode:
     'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest',
-  pi: 'curl -fsSL https://pi.dev/install.sh | sh',
+  pi: 'npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false @earendil-works/pi-coding-agent@latest',
   kimicode: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
   deepseekharness: 'npm install --global --prefix "$HOME/.local" @deepseek-ai/dsh@latest',
   ccusage: 'npm install --global --prefix "$HOME/.local" ccusage@latest',
@@ -145,13 +146,24 @@ export class ToolInstaller {
 
   private async performInstall(toolId: InstallableToolId): Promise<void> {
     let env = await this.dependencies.getEnvironment()
-    if (toolId === 'codebuddy' || toolId === 'ccusage' || toolId === 'deepseekharness') {
+    if (
+      toolId === 'codebuddy' ||
+      toolId === 'ccusage' ||
+      toolId === 'deepseekharness' ||
+      toolId === 'pi'
+    ) {
       env = await this.ensureNode(env)
     }
     if (toolId === 'deepseekharness') {
       const nodeVersion = await this.dependencies.resolveVersion('node', env)
       if (!nodeVersion || !isDeepSeekHarnessNodeVersionSupported(nodeVersion)) {
         throw new UnsupportedDeepSeekHarnessNodeError(nodeVersion)
+      }
+    }
+    if (toolId === 'pi') {
+      const nodeVersion = await this.dependencies.resolveVersion('node', env)
+      if (!nodeVersion || !isPiNodeVersionSupported(nodeVersion)) {
+        throw new UnsupportedPiNodeError(nodeVersion)
       }
     }
     const command =
@@ -206,6 +218,7 @@ function toolCommand(toolId: InstallableToolId): string {
 
 function installErrorText(error: unknown): string {
   if (error instanceof UnsupportedDeepSeekHarnessNodeError) return error.message
+  if (error instanceof UnsupportedPiNodeError) return error.message
   if (error instanceof LoginShellCommandError) {
     if (error.kind === 'timeout') return '安装超时'
     if (error.kind === 'spawn') return '缺少系统依赖'
@@ -226,6 +239,17 @@ export class UnsupportedDeepSeekHarnessNodeError extends Error {
         : 'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，请先安装或升级 Node.js',
     )
     this.name = 'UnsupportedDeepSeekHarnessNodeError'
+  }
+}
+
+export class UnsupportedPiNodeError extends Error {
+  constructor(version: string | undefined) {
+    super(
+      version
+        ? `Pi 需要 Node.js 22.19.0 或更高版本，当前版本为 ${version}，请先升级 Node.js`
+        : 'Pi 需要 Node.js 22.19.0 或更高版本，请先安装或升级 Node.js',
+    )
+    this.name = 'UnsupportedPiNodeError'
   }
 }
 
