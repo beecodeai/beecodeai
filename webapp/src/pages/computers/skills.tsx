@@ -1,5 +1,5 @@
 import { Copy, RefreshCw } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { useNavigate, useParams } from 'react-router'
 import { PageHeader } from '@/components/page-header'
@@ -32,9 +32,8 @@ export function ComputerSkillsPage() {
     try {
       setItems(await client.computer.skillList({ computerId: Number(computerId) }))
     } catch (cause) {
-      setError(
-        cause instanceof Error && cause.message ? cause.message : '电脑离线，无法查看 Skills',
-      )
+      const code = typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined
+      setError(code === 'ComputerOffline' ? 'ComputerOffline' : cause instanceof Error && cause.message ? cause.message : '无法读取 Skills 列表')
     } finally {
       setLoading(false)
     }
@@ -57,7 +56,7 @@ export function ComputerSkillsPage() {
         {!loading && error && (
           <ErrorState
             message={
-              error.includes('offline') ? '电脑离线，无法查看 Skills' : '无法读取 Skills 列表'
+              error === 'ComputerOffline' ? '电脑离线，无法查看 Skills' : '无法读取 Skills 列表'
             }
             onRetry={() => void load()}
           />
@@ -103,19 +102,20 @@ export function ComputerSkillDetailPage() {
   const [mode, setMode] = useState<'render' | 'raw'>('render')
   const [error, setError] = useState(false)
   const [loading, setLoading] = useState(true)
+  const requestGeneration = useRef(0)
   const load = useCallback(async () => {
     const client = getClient()
     if (!client || !computerId) return
+    const generation = ++requestGeneration.current
     setLoading(true)
     setError(false)
     try {
-      setRaw(
-        await client.computer.skillRead({ computerId: Number(computerId), skillName: displayName }),
-      )
+      const value = await client.computer.skillRead({ computerId: Number(computerId), skillName: displayName })
+      if (generation === requestGeneration.current) setRaw(value)
     } catch {
-      setError(true)
+      if (generation === requestGeneration.current) setError(true)
     } finally {
-      setLoading(false)
+      if (generation === requestGeneration.current) setLoading(false)
     }
   }, [computerId, displayName])
   useEffect(() => {

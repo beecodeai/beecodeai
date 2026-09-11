@@ -36,4 +36,11 @@ describe('skill service', () => {
   it('maps unreadable skills to the stable SkillReadFailed code', async () => {
     await expect(handleSkillRead({}, { skillName: 'missing' })).rejects.toMatchObject({ code: 'SkillReadFailed' })
   })
+
+  it('rejects SKILL.md files larger than the 2 MiB limit', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'skills-'))
+    await mkdir(join(root, 'huge'))
+    await writeFile(join(root, 'huge', 'SKILL.md'), Buffer.alloc(2 * 1024 * 1024 + 1, 65))
+    await expect(readSkill(root, 'huge')).rejects.toThrow('SkillReadFailed')
+  })
 })
