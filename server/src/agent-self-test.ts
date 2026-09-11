@@ -18,7 +18,6 @@ type TerminalObservation =
   | { kind: 'none' }
   | { kind: 'closed' }
   | { kind: 'dead'; code: string; message: string }
-  | { kind: 'unknown' }
 
 /** Classifies one relay/store event into the canonical Terminal observation for this Session. */
 function parseTerminalObservation(event: unknown, sessionId: number): TerminalObservation {
@@ -31,11 +30,11 @@ function parseTerminalObservation(event: unknown, sessionId: number): TerminalOb
   if (e.sessionId !== sessionId) return { kind: 'none' }
   if (!Number.isSafeInteger(e.seq) || Number(e.seq) <= 0) return { kind: 'none' }
   const data = e.data
-  if (!data || typeof data !== 'object') return { kind: 'unknown' }
+  if (!data || typeof data !== 'object') return { kind: 'none' }
   const fact = data as Record<string, unknown>
-  if (controlFact && fact.type !== 'session-terminal') return { kind: 'unknown' }
+  if (controlFact && fact.type !== 'session-terminal') return { kind: 'none' }
   if (fact.reason === 'closed') return { kind: 'closed' }
-  if (fact.reason !== 'dead') return { kind: 'unknown' }
+  if (fact.reason !== 'dead') return { kind: 'none' }
   const error = fact.error
   const errorFact =
     error && typeof error === 'object' ? (error as Record<string, unknown>) : undefined
@@ -43,16 +42,27 @@ function parseTerminalObservation(event: unknown, sessionId: number): TerminalOb
   const message = controlFact ? fact.message : errorFact?.message
   const hasCode = typeof code === 'string' && code.length > 0
   const hasMessage = typeof message === 'string' && message.length > 0
-  // A dead terminal must at least carry something the user can read.
-  if (!hasCode && !hasMessage) return { kind: 'unknown' }
-  const finalCode = hasCode ? (code as string) : 'RuntimeFailed'
-  return { kind: 'dead', code: finalCode, message: hasMessage ? (message as string) : finalCode }
+  return {
+    kind: 'dead',
+    code: hasCode ? (code as string) : 'RuntimeFailed',
+    message: hasMessage ? (message as string) : hasCode ? (code as string) : 'Agent Runtime failed',
+  }
 }
 
 function runtimeFailureError(terminal: { code: string; message: string }) {
   return new RpcError('RuntimeUnavailable', `Agent self-test failed: ${terminal.message}`, {
     runtimeError: { code: terminal.code, message: terminal.message },
   })
+}
+
+/** A daemon RPC `SessionNotFound` surfaced by `DaemonClientError.data.code`. */
+function isConcurrentSessionNotFound(error: unknown): boolean {
+  return (
+    error instanceof DaemonClientError &&
+    typeof error.data === 'object' &&
+    error.data !== null &&
+    (error.data as { code?: unknown }).code === 'SessionNotFound'
+  )
 }
 
 function isTurnCompleted(event: unknown, sessionId: number): boolean {
@@ -201,14 +211,9 @@ export async function runAgentSelfTest(
   let terminalSealed = false
   const hasValidTerminal = () => state.terminal.kind === 'closed' || state.terminal.kind === 'dead'
   const observeTerminal = (event: unknown) => {
-    if (terminalSealed || state.terminal.kind === 'unknown') return
+    if (terminalSealed || state.terminal.kind === 'dead') return
     const next = parseTerminalObservation(event, sessionId)
-    if (next.kind === 'none' || state.terminal.kind === 'dead') return
-    if (next.kind === 'unknown') {
-      // A malformed duplicate after a valid Terminal is ignored, otherwise it is final.
-      if (state.terminal.kind !== 'closed') state.terminal = next
-      return
-    }
+    if (next.kind === 'none') return
     if (next.kind === 'dead') {
       state.terminal = next
       return
@@ -217,8 +222,6 @@ export async function runAgentSelfTest(
   }
   const throwIfRuntimeFailure = () => {
     if (state.terminal.kind === 'dead') throw runtimeFailureError(state.terminal)
-    if (state.terminal.kind === 'unknown')
-      throw new RpcError('OutcomeUnknown', 'Agent self-test terminal outcome is unknown')
   }
   const missingEvidenceError = (commentSeen: boolean, turnSeen: boolean) =>
     new RpcError(
@@ -310,11 +313,14 @@ export async function runAgentSelfTest(
           sessionId,
           ctx.requestId,
         )
-      } catch {
-        // The result is decided by the Terminal; once one is merged the ping failure is moot.
+      } catch (error) {
+        // Only a concurrent `SessionNotFound` may be excused, and only by a Terminal that was
+        // merged before the error; every other daemon failure stays fail-closed.
         terminalSealed = true
-        if (!hasValidTerminal())
-          throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
+        if (!isConcurrentSessionNotFound(error) || !hasValidTerminal()) {
+          throwIfRuntimeFailure()
+          throw error
+        }
       }
     }
     while (Date.now() < deadline) {

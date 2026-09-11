@@ -303,67 +303,6 @@ it('keeps a Runtime message with punctuation and Chinese intact', async () => {
   )
 })
 
-it.each([
-  ['unknown reason', { reason: 'stalled' }],
-  ['dead without code or message', { reason: 'dead' }],
-] as const)('fails closed for a terminal with %s', async (label, data) => {
-  const { target } = await setupTestDatabase(
-    `agent_self_test_unknown_${label.replaceAll(' ', '_')}`,
-  )
-  const client = daemonClient()
-  const relay = vi.fn<RelayFn>(
-    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await sendControlFactTerminal(sendFrame, sessionId, 1, { reason: 'dead', ...data })
-    },
-  )
-  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
-    {
-      code: 'OutcomeUnknown',
-      message: 'Agent self-test terminal outcome is unknown',
-    },
-  )
-  expect(client.stop).not.toHaveBeenCalled()
-})
-
-it('keeps an unknown terminal final when a valid closed frame follows', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_unknown_final')
-  const client = daemonClient()
-  const relay = vi.fn<RelayFn>(
-    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await sendControlFactTerminal(sendFrame, sessionId, 1, { reason: 'dead' })
-      await sendTurnEnded(sendFrame, sessionId, 2)
-      await insertSelfTestComment(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 3, { reason: 'closed' })
-    },
-  )
-  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
-    {
-      code: 'OutcomeUnknown',
-      message: 'Agent self-test terminal outcome is unknown',
-    },
-  )
-  expect(client.stop).not.toHaveBeenCalled()
-})
-
-it('ignores a malformed terminal duplicate after a valid closed terminal', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_unknown_after_valid')
-  const client = daemonClient()
-  const relay = vi.fn<RelayFn>(
-    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertSelfTestComment(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
-      await projectEnded(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 3, { reason: 'stalled' })
-    },
-  )
-  const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)
-  expect(result.ok).toBe(true)
-})
-
 it('accepts a self-test reply that only contains the expected text', async () => {
   const { target } = await setupTestDatabase('agent_self_test_reply_contains')
   const client = daemonClient()
@@ -628,6 +567,35 @@ it('seals a tolerated terminal so a late opposite frame cannot flip the result',
   )
   const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)
   expect(result).toMatchObject({ ok: true, terminalClosed: true, statusAcked: true })
+})
+
+it('does not tolerate a non-SessionNotFound eventsAvailable failure even with a merged terminal', async () => {
+  const { target } = await setupTestDatabase('agent_self_test_events_available_offline')
+  const entered = deferred()
+  const mayFail = deferred()
+  const client = daemonClient()
+  client.eventsAvailable.mockImplementation(async () => {
+    entered.resolve()
+    await mayFail.promise
+    throw new DaemonClientError('ComputerOffline', 'Daemon is unreachable')
+  })
+  const relay = vi.fn<RelayFn>(
+    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
+      await sendSubscribe(sendFrame, requestId)
+      await entered.promise
+      await sendTurnEnded(sendFrame, sessionId, 1)
+      await insertSelfTestComment(target, sessionId)
+      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      mayFail.resolve()
+    },
+  )
+  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
+    {
+      code: 'OutcomeUnknown',
+      message: 'Agent self-test outcome is unknown',
+    },
+  )
+  expect(client.stop).not.toHaveBeenCalled()
 })
 
 it('preserves relay ended early when no terminal arrived', async () => {
