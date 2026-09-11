@@ -76,6 +76,23 @@ describe('Task materialization cleanup', () => {
     expect(subject.listRuntimeSessionIds()).toEqual([])
   })
 
+  it('keeps the Task root when a Session stop fails', async () => {
+    const task = taskRoot(1017)
+    await mkdir(task, { recursive: true })
+    const subject = new SessionManager({
+      prepare: async () => ({
+        close: async () => {
+          throw new Error('close failed')
+        },
+        status: () => 'idle' as const,
+      }),
+    })
+    await subject.ensure({ sessionId: 434159, taskId: 1017, agentId: 529838 })
+    await subject.waitForBackground(434159)
+    await expect(subject.cleanupTask(1017)).rejects.toThrow('close failed')
+    expect(await exists(task)).toBe(true)
+  })
+
   it('rejects invalid numeric Task IDs', async () => {
     await expect(manager().cleanupTask(0)).rejects.toThrow(/正整数/)
   })
