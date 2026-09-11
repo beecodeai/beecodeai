@@ -310,7 +310,7 @@ it('accepts a self-test reply that only contains the expected text', async () =>
     async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
       await sendSubscribe(sendFrame, requestId)
       await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertSelfTestComment(target, sessionId, 1, '好的，收到')
+      await insertSelfTestComment(target, sessionId, 1, '已收到，自检完成')
       await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       await projectEnded(target, sessionId)
     },
@@ -319,7 +319,7 @@ it('accepts a self-test reply that only contains the expected text', async () =>
   expect(result).toMatchObject({
     ok: true,
     commentObserved: true,
-    agentComment: '好的，收到',
+    agentComment: '已收到，自检完成',
   })
 })
 
