@@ -18,6 +18,7 @@ type TerminalObservation =
   | { kind: 'none' }
   | { kind: 'closed' }
   | { kind: 'dead'; code: string; message: string }
+  | { kind: 'unknown' }
 
 /** Classifies one relay/store event into the canonical Terminal observation for this Session. */
 function parseTerminalObservation(event: unknown, sessionId: number): TerminalObservation {
@@ -26,28 +27,26 @@ function parseTerminalObservation(event: unknown, sessionId: number): TerminalOb
   const controlFact = e.type === 'session-terminal'
   const realtime = e.type === 'SessionTerminated'
   if (!controlFact && !realtime) return { kind: 'none' }
+  // Events for another Session or without a valid sequence never belong to this self-test.
   if (e.sessionId !== sessionId) return { kind: 'none' }
   if (!Number.isSafeInteger(e.seq) || Number(e.seq) <= 0) return { kind: 'none' }
   const data = e.data
-  if (!data || typeof data !== 'object') return { kind: 'none' }
+  if (!data || typeof data !== 'object') return { kind: 'unknown' }
   const fact = data as Record<string, unknown>
+  if (controlFact && fact.type !== 'session-terminal') return { kind: 'unknown' }
   if (fact.reason === 'closed') return { kind: 'closed' }
-  if (fact.reason !== 'dead') return { kind: 'none' }
+  if (fact.reason !== 'dead') return { kind: 'unknown' }
   const error = fact.error
   const errorFact =
     error && typeof error === 'object' ? (error as Record<string, unknown>) : undefined
   const code = controlFact ? fact.code : errorFact?.code
   const message = controlFact ? fact.message : errorFact?.message
-  return {
-    kind: 'dead',
-    code: typeof code === 'string' && code.length > 0 ? code : 'RuntimeFailed',
-    message:
-      typeof message === 'string' && message.trim().length > 0
-        ? message
-        : typeof code === 'string' && code.length > 0
-          ? code
-          : 'Agent Runtime failed',
-  }
+  const hasCode = typeof code === 'string' && code.length > 0
+  const hasMessage = typeof message === 'string' && message.length > 0
+  // A dead terminal must at least carry something the user can read.
+  if (!hasCode && !hasMessage) return { kind: 'unknown' }
+  const finalCode = hasCode ? (code as string) : 'RuntimeFailed'
+  return { kind: 'dead', code: finalCode, message: hasMessage ? (message as string) : finalCode }
 }
 
 function runtimeFailureError(terminal: { code: string; message: string }) {
@@ -210,9 +209,14 @@ export async function runAgentSelfTest(
   let terminalSealed = false
   const hasValidTerminal = () => state.terminal.kind === 'closed' || state.terminal.kind === 'dead'
   const observeTerminal = (event: unknown) => {
-    if (terminalSealed) return
+    if (terminalSealed || state.terminal.kind === 'unknown') return
     const next = parseTerminalObservation(event, sessionId)
     if (next.kind === 'none' || state.terminal.kind === 'dead') return
+    if (next.kind === 'unknown') {
+      // A malformed duplicate after a valid Terminal is ignored, otherwise it is final.
+      if (state.terminal.kind !== 'closed') state.terminal = next
+      return
+    }
     if (next.kind === 'dead') {
       state.terminal = next
       return
@@ -221,6 +225,8 @@ export async function runAgentSelfTest(
   }
   const throwIfRuntimeFailure = () => {
     if (state.terminal.kind === 'dead') throw runtimeFailureError(state.terminal)
+    if (state.terminal.kind === 'unknown')
+      throw new RpcError('OutcomeUnknown', 'Agent self-test terminal outcome is unknown')
   }
   const missingEvidenceError = (commentSeen: boolean, turnSeen: boolean) =>
     new RpcError(
