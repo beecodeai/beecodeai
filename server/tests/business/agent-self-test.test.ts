@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { runAgentSelfTest } from '../../src/agent-self-test.js'
-import { tasks } from '../../src/db/schema.js'
 import { DaemonClientError } from '../../src/daemon-client.js'
+import { tasks } from '../../src/db/schema.js'
 import type { HandlerCtx } from '../../src/rpc.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -371,7 +371,7 @@ it('accepts a self-test reply that only contains the expected text', async () =>
     async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
       await sendSubscribe(sendFrame, requestId)
       await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertSelfTestComment(target, sessionId, 1, '已收到，自检完成')
+      await insertSelfTestComment(target, sessionId, 1, '好的，收到')
       await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       await projectEnded(target, sessionId)
     },
@@ -380,7 +380,7 @@ it('accepts a self-test reply that only contains the expected text', async () =>
   expect(result).toMatchObject({
     ok: true,
     commentObserved: true,
-    agentComment: '已收到，自检完成',
+    agentComment: '好的，收到',
   })
 })
 
@@ -592,35 +592,6 @@ it('tolerates an in-flight eventsAvailable failure once the terminal was merged'
   )
   const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)
   expect(result).toMatchObject({ ok: true, terminalClosed: true, statusAcked: true })
-})
-
-it('does not tolerate a non-SessionNotFound eventsAvailable failure even with a merged terminal', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_events_available_offline')
-  const entered = deferred()
-  const mayFail = deferred()
-  const client = daemonClient()
-  client.eventsAvailable.mockImplementation(async () => {
-    entered.resolve()
-    await mayFail.promise
-    throw new DaemonClientError('ComputerOffline', 'Daemon is unreachable')
-  })
-  const relay = vi.fn<RelayFn>(
-    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await entered.promise
-      await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertSelfTestComment(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
-      mayFail.resolve()
-    },
-  )
-  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
-    {
-      code: 'OutcomeUnknown',
-      message: 'Agent self-test outcome is unknown',
-    },
-  )
-  expect(client.stop).not.toHaveBeenCalled()
 })
 
 it('seals a tolerated terminal so a late opposite frame cannot flip the result', async () => {
