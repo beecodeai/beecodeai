@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { listSkills, readSkill } from '../src/services/skill-service'
+import { handleSkillRead } from '../src/handlers/skill'
 
 describe('skill service', () => {
   it('lists skill names and frontmatter card information', async () => {
@@ -30,5 +31,9 @@ describe('skill service', () => {
     const result = await readSkill(root, 'demo')
     expect(result.sizeBytes).toBe(Buffer.byteLength(content))
     expect(new TextDecoder().decode(await new Response(result.stream).arrayBuffer())).toBe(content)
+  })
+
+  it('maps unreadable skills to the stable SkillReadFailed code', async () => {
+    await expect(handleSkillRead({}, { skillName: 'missing' })).rejects.toMatchObject({ code: 'SkillReadFailed' })
   })
 })
