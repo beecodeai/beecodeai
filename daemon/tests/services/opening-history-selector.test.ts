@@ -80,11 +80,11 @@ describe('selectOpeningHistory', () => {
   })
 
   it('does not treat attachment-looking text in a code block as an attachment anchor', () => {
-    const events: TaskEvent[] = Array.from({ length: 40 }, (_, index) =>
+    const events: TaskEvent[] = Array.from({ length: 100 }, (_, index) =>
       comment(index + 1, `event-${index + 1}`),
     )
-    events[19] = comment(20, '```mention://attachment/20260912/fake.md```')
-    events[29] = comment(30, '[real](mention://attachment/20260912/real.md)')
+    events[45] = comment(46, '```mention://attachment/20260912/fake.md```')
+    events[50] = comment(51, '[real](mention://attachment/20260912/real.md)')
     const selected = new Set(
       events
         .slice(0, 10)
@@ -92,8 +92,8 @@ describe('selectOpeningHistory', () => {
         .map((event) => event.id),
     )
     const ranked = rankOpeningCandidates(events, selected)
-    const fake = ranked.find((candidate) => candidate.event.id === 20)
-    const real = ranked.find((candidate) => candidate.event.id === 30)
+    const fake = ranked.find((candidate) => candidate.event.id === 46)
+    const real = ranked.find((candidate) => candidate.event.id === 51)
 
     expect(fake?.rank).toBeLessThan(real?.rank ?? 0)
   })
