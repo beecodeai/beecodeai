@@ -68,7 +68,7 @@ export async function createCodeBuddyWorkerSession(
     maxTurns: 500,
     systemPrompt: config.systemPrompt ? { append: config.systemPrompt } : undefined,
     env: runtimeEnv,
-    settingSources: ['project'],
+    settingSources: ['user', 'project'],
     extraArgs,
     hooks: {
       PreToolUse: [...buildImageReadGuardHooks(providerEnv)] as unknown as HookCallbackMatcher[],

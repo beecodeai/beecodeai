@@ -186,9 +186,9 @@ describe('buildAgentSdkOptions basic options', () => {
 })
 
 describe('buildAgentSdkOptions SDK flags', () => {
-  it('loads project settings without user or local settings', async () => {
+  it('loads user and project settings', async () => {
     const opts = await buildAgentSdkOptions('/tmp/workdir', false)
-    expect(opts.settingSources).toEqual(['project'])
+    expect(opts.settingSources).toEqual(['user', 'project'])
   })
 
   it('sets extraArgs with replay-user-messages flag', async () => {
