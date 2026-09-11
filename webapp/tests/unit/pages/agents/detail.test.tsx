@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AgentDetail } from '@/pages/agents/detail'
 import { getClient } from '@/services/agent-client'
@@ -10,6 +11,9 @@ import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
 vi.mock('@/services/agent-client', () => ({ getClient: vi.fn() }))
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}))
 
 const agent = {
   id: 1,
@@ -33,6 +37,8 @@ afterEach(() => {
   useMemoryPoolStore.setState({ pools: [], loading: false })
   vi.restoreAllMocks()
   vi.mocked(getClient).mockReturnValue(null)
+  vi.mocked(toast.success).mockClear()
+  vi.mocked(toast.error).mockClear()
 })
 
 function setMemoryPool() {
@@ -463,5 +469,115 @@ describe('AgentDetail Memory entry', () => {
 
     fireEvent.click(actions[0])
     expect(screen.getByText('Memory Pool route reached')).toBeInTheDocument()
+  })
+
+  function renderSelfTestAgent(selfTest: ReturnType<typeof vi.fn>) {
+    setMemoryPool()
+    vi.mocked(getClient).mockReturnValue({
+      agent: {
+        modelOptions: vi.fn().mockResolvedValue({
+          modelApis: ['anthropic.messages'],
+          reasoningEfforts: [null],
+          builtinModels: {
+            supported: true,
+            loggedIn: true,
+            account: null,
+            items: [],
+            emptyMessage: '',
+          },
+        }),
+        selfTest,
+      },
+    } as never)
+    useAgentStore.setState({
+      agents: [agent],
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [],
+      fetchProviders: vi.fn().mockResolvedValue(undefined),
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: {
+        11: [
+          {
+            type: 'claude',
+            name: 'Claude Runtime',
+            registered: true,
+            included: true,
+            execution: 'externalProduct',
+            availability: 'available',
+            installable: true,
+            installing: false,
+            supportsBuiltinModels: true,
+          },
+        ],
+      },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+    render(
+      <MemoryRouter initialEntries={['/agents/1']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+  }
+
+  it('shows the concrete Runtime failure in the page error slot without opening the success drawer', async () => {
+    const message =
+      'Agent self-test failed: DeepSeek Harness is unavailable: dsh is not installed or could not be started'
+    const selfTest = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error(message), { code: 'RuntimeUnavailable' }))
+    renderSelfTestAgent(selfTest)
+
+    fireEvent.click(await screen.findByRole('button', { name: '自检' }))
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.queryByText('自检结果')).not.toBeInTheDocument()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('opens the success drawer with all completion proofs after a successful self-test', async () => {
+    const selfTest = vi.fn().mockResolvedValue({
+      ok: true,
+      agentComment: '收到',
+      durationMs: 1200,
+      taskId: 2,
+      sessionId: 3,
+      commentObserved: true,
+      turnCompleted: true,
+      terminalClosed: true,
+      statusAcked: true,
+      relayDrained: true,
+      daemonCleaned: true,
+      hiddenRecordsDeleted: true,
+    })
+    renderSelfTestAgent(selfTest)
+
+    fireEvent.click(await screen.findByRole('button', { name: '自检' }))
+
+    expect(await screen.findByText('自检结果')).toBeInTheDocument()
+    for (const label of [
+      '评论已观察',
+      'Turn 已完成',
+      'Terminal 已关闭',
+      '状态已确认',
+      'Relay 已释放',
+      'Daemon 已清理',
+      '隐藏记录已删除',
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
+    expect(toast.success).toHaveBeenCalledTimes(1)
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })

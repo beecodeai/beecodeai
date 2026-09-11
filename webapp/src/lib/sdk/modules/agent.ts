@@ -17,21 +17,18 @@ import type { HttpClient } from '../http-transport.js'
 // ---------------------------------------------------------------------------
 
 export interface SelfTestResult {
-  ok: boolean
-  agentComment?: string
-  error?: string
+  ok: true
+  agentComment: string
   durationMs: number
-  /** taskId 在 comment 创建异常时可能缺失（前端按 Server 响应容错） */
-  taskId?: number
-  /** sessionId 在找不到活跃 session 时可能为 undefined */
-  sessionId?: number
-  commentObserved?: boolean
-  turnCompleted?: boolean
-  terminalClosed?: boolean
-  statusAcked?: boolean
-  relayDrained?: boolean
-  daemonCleaned?: boolean
-  hiddenRecordsDeleted?: boolean
+  taskId: number
+  sessionId: number
+  commentObserved: true
+  turnCompleted: true
+  terminalClosed: true
+  statusAcked: true
+  relayDrained: true
+  daemonCleaned: true
+  hiddenRecordsDeleted: true
 }
 
 // ---------------------------------------------------------------------------

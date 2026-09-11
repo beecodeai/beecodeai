@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { DaemonClientError } from './daemon-client.js'
@@ -11,7 +10,51 @@ import { recordTaskEvent } from './task-events.js'
 import { openRelay } from './ws-relay.js'
 
 const DEADLINE_MS = 120_000
+/** The Agent only has to reply with this comment for a self-test to count as observed. */
+const SELF_TEST_REPLY = '收到'
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+type TerminalObservation =
+  | { kind: 'none' }
+  | { kind: 'closed' }
+  | { kind: 'dead'; code: string; message: string }
+
+/** Classifies one relay/store event into the canonical Terminal observation for this Session. */
+function parseTerminalObservation(event: unknown, sessionId: number): TerminalObservation {
+  if (!event || typeof event !== 'object') return { kind: 'none' }
+  const e = event as Record<string, unknown>
+  const controlFact = e.type === 'session-terminal'
+  const realtime = e.type === 'SessionTerminated'
+  if (!controlFact && !realtime) return { kind: 'none' }
+  // Events for another Session or without a valid sequence never belong to this self-test.
+  if (e.sessionId !== sessionId) return { kind: 'none' }
+  if (!Number.isSafeInteger(e.seq) || Number(e.seq) <= 0) return { kind: 'none' }
+  const data = e.data
+  if (!data || typeof data !== 'object') return { kind: 'none' }
+  const fact = data as Record<string, unknown>
+  if (controlFact && fact.type !== 'session-terminal') return { kind: 'none' }
+  if (fact.reason === 'closed') return { kind: 'closed' }
+  if (fact.reason !== 'dead') return { kind: 'none' }
+  const error = fact.error
+  const errorFact =
+    error && typeof error === 'object' ? (error as Record<string, unknown>) : undefined
+  const code = controlFact ? fact.code : errorFact?.code
+  const message = controlFact ? fact.message : errorFact?.message
+  const hasCode = typeof code === 'string' && code.length > 0
+  const hasMessage = typeof message === 'string' && message.length > 0
+  return {
+    kind: 'dead',
+    code: hasCode ? (code as string) : 'RuntimeFailed',
+    message: hasMessage ? (message as string) : hasCode ? (code as string) : 'Agent Runtime failed',
+  }
+}
+
+function runtimeFailureError(terminal: { code: string; message: string }) {
+  return new RpcError('RuntimeUnavailable', `Agent self-test failed: ${terminal.message}`, {
+    runtimeError: { code: terminal.code, message: terminal.message },
+  })
+}
+
 function isTurnCompleted(event: unknown, sessionId: number): boolean {
   if (!event || typeof event !== 'object') return false
   const e = event as Record<string, unknown>,
@@ -27,22 +70,8 @@ function isTurnCompleted(event: unknown, sessionId: number): boolean {
     (fact as Record<string, unknown>).outcome === 'completed'
   )
 }
-function isClosedTerminal(event: unknown, sessionId: number): boolean {
-  if (!event || typeof event !== 'object') return false
-  const e = event as Record<string, unknown>,
-    fact = e.data
-  return (
-    e.sessionId === sessionId &&
-    Number.isSafeInteger(e.seq) &&
-    Number(e.seq) > 0 &&
-    e.type === 'session-terminal' &&
-    typeof fact === 'object' &&
-    fact !== null &&
-    (fact as Record<string, unknown>).type === 'session-terminal' &&
-    (fact as Record<string, unknown>).reason === 'closed'
-  )
-}
-async function hasNonceComment(db: ServerOrm, taskId: number, agentId: number, nonce: string) {
+
+async function hasSelfTestComment(db: ServerOrm, taskId: number, agentId: number) {
   const rows = await db
     .select({
       content: taskEvents.content,
@@ -59,13 +88,15 @@ async function hasNonceComment(db: ServerOrm, taskId: number, agentId: number, n
         eq(taskEvents.authorId, agentId),
       ),
     )
-  return rows.some(
+  const match = rows.find(
     (row) =>
       row.authorId === agentId &&
       row.authorType === 'agent' &&
       row.authorTaskId === taskId &&
-      row.content === nonce,
+      typeof row.content === 'string' &&
+      row.content.includes(SELF_TEST_REPLY),
   )
+  return typeof match?.content === 'string' ? match.content : undefined
 }
 
 async function deleteHiddenRecords(db: ServerOrm, taskId: number, sessionId: number) {
@@ -108,9 +139,10 @@ export async function runAgentSelfTest(
     .limit(1)
   if (!computer?.daemonEndpoint || !computer.computerToken)
     throw new RpcError('ComputerOffline', 'Computer is offline')
+  const daemonEndpoint = computer.daemonEndpoint
+  const computerToken = computer.computerToken
   const systemRepoId = await ensureSystemTestRepo(db)
-  const nonce = randomUUID(),
-    at = Date.now()
+  const at = Date.now()
   const ids = await db.transaction(async (tx) => {
     const [task] = await tx
       .insert(tasks)
@@ -130,7 +162,7 @@ export async function runAgentSelfTest(
     await tx
       .update(tasks)
       .set({
-        description: `Self-test: execute this command now as the only action, then end the turn: beecodeai comment create --task-id ${task.id} --content ${nonce}. The comment content must equal the nonce exactly; plain-text output is not a substitute.`,
+        description: `这是 Agent 自检任务。请只执行一个动作：beecodeai comment create --task-id ${task.id} --content ${SELF_TEST_REPLY}，然后结束 turn。不要用普通文本输出代替评论。`,
       })
       .where(eq(tasks.id, task.id))
     const [session] = await tx
@@ -157,42 +189,78 @@ export async function runAgentSelfTest(
   const started = Date.now(),
     deadline = started + timeoutMs
   let stopCount = 0,
-    turnCompleted = false,
-    terminalClosed = false,
-    comment = false
+    turnCompleted = false
+  let comment: string | undefined
   const relayController = new AbortController()
   let relayDone = Promise.resolve(),
     relayError: unknown
   let relaySubscribed = false,
     relayEnded = false
   let cleanupAttempted = false
+  const state: { terminal: TerminalObservation } = { terminal: { kind: 'none' } }
+  let terminalSealed = false
+  const hasValidTerminal = () => state.terminal.kind === 'closed' || state.terminal.kind === 'dead'
+  const observeTerminal = (event: unknown) => {
+    if (terminalSealed || state.terminal.kind === 'dead') return
+    const next = parseTerminalObservation(event, sessionId)
+    if (next.kind === 'none') return
+    if (next.kind === 'dead') {
+      state.terminal = next
+      return
+    }
+    if (state.terminal.kind !== 'closed') state.terminal = next
+  }
+  const throwIfRuntimeFailure = () => {
+    if (state.terminal.kind === 'dead') throw runtimeFailureError(state.terminal)
+  }
+  const missingEvidenceError = (commentSeen: boolean, turnSeen: boolean) =>
+    new RpcError(
+      'OutcomeUnknown',
+      commentSeen
+        ? 'Agent self-test turn completion is missing'
+        : turnSeen
+          ? 'Agent self-test comment is missing'
+          : 'Agent self-test comment and turn completion are missing',
+    )
+  // A self-closing Runtime can complete the live stream before the close-path Terminal is
+  // broadcast, so one bounded catch-up read of the canonical Message Store is allowed.
+  let catchUpAttempted = false
+  const readPersistedTerminal = async () => {
+    if (catchUpAttempted) return
+    catchUpAttempted = true
+    const page = await ctx.deps.daemonClient.messages(
+      daemonEndpoint,
+      computerToken,
+      sessionId,
+      0,
+      ctx.requestId,
+    )
+    for (const event of page.events) observeTerminal(event)
+  }
   try {
     await ctx.deps.daemonClient.ensure(
-      computer.daemonEndpoint,
-      computer.computerToken,
+      daemonEndpoint,
+      computerToken,
       { sessionId, taskId, agentId },
       ctx.requestId,
     )
+    let observedStatus: string | undefined
     while (Date.now() < deadline) {
       const status = await ctx.deps.daemonClient.status(
-        computer.daemonEndpoint,
-        computer.computerToken,
+        daemonEndpoint,
+        computerToken,
         [sessionId],
         ctx.requestId,
       )
       const observed = status.sessions[0]
-      if (observed?.sessionId === sessionId && observed.lastStatus !== 'preparing') break
+      observedStatus = observed?.sessionId === sessionId ? observed.lastStatus : undefined
+      if (observedStatus !== undefined && observedStatus !== 'preparing') break
       await sleep(100)
     }
-    const prepared = await ctx.deps.daemonClient.status(
-      computer.daemonEndpoint,
-      computer.computerToken,
-      [sessionId],
-      ctx.requestId,
-    )
     if (
-      prepared.sessions[0]?.sessionId !== sessionId ||
-      !['idle', 'turn_running'].includes(prepared.sessions[0].lastStatus)
+      observedStatus === undefined ||
+      observedStatus === 'preparing' ||
+      observedStatus === 'not_running'
     )
       throw new RpcError('OutcomeUnknown', 'Agent self-test Runtime preparation outcome is unknown')
     relayDone = relay(ctx.deps, sessionId, 0, ctx.requestId, relayController, async (frame) => {
@@ -208,7 +276,7 @@ export async function runAgentSelfTest(
       if (value.type !== 'session-event' || !relaySubscribed)
         throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
       if (isTurnCompleted(value.event, sessionId)) turnCompleted = true
-      if (isClosedTerminal(value.event, sessionId)) terminalClosed = true
+      observeTerminal(value.event)
     })
       .then(() => undefined)
       .catch((error) => {
@@ -218,33 +286,58 @@ export async function runAgentSelfTest(
         relayEnded = true
       })
     while (Date.now() < deadline && !relaySubscribed) {
-      if (relayError || relayEnded)
-        throw relayError ?? new RpcError('OutcomeUnknown', 'Agent self-test relay ended early')
+      if (relayError) throw relayError
+      if (relayEnded) break
       await sleep(10)
     }
-    if (!relaySubscribed)
+    if (!relaySubscribed) {
+      throwIfRuntimeFailure()
       throw new RpcError('OutcomeUnknown', 'Agent self-test relay subscription is unknown')
-    await ctx.deps.daemonClient.eventsAvailable(
-      computer.daemonEndpoint,
-      computer.computerToken,
-      sessionId,
-      ctx.requestId,
-    )
-    while (Date.now() < deadline && !(comment && turnCompleted)) {
-      if (relayError || relayEnded)
-        throw relayError ?? new RpcError('OutcomeUnknown', 'Agent self-test relay ended early')
-      comment = await hasNonceComment(db, taskId, agentId, nonce)
-      if (!(comment && turnCompleted)) await sleep(100)
     }
-    if (!(comment && turnCompleted))
-      throw new RpcError(
-        'OutcomeUnknown',
-        comment
-          ? 'Agent self-test turn completion is missing'
-          : turnCompleted
-            ? 'Agent self-test nonce comment is missing'
-            : 'Agent self-test comment and turn completion are missing',
-      )
+    // A catch-up Terminal is already authoritative; failed/ended Sessions cannot accept input.
+    if (!hasValidTerminal() && observedStatus !== 'failed' && observedStatus !== 'ended') {
+      try {
+        await ctx.deps.daemonClient.eventsAvailable(
+          daemonEndpoint,
+          computerToken,
+          sessionId,
+          ctx.requestId,
+        )
+      } catch {
+        // The result is decided by the Terminal; once one is merged the ping failure is moot.
+        terminalSealed = true
+        if (!hasValidTerminal())
+          throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
+      }
+    }
+    while (Date.now() < deadline) {
+      throwIfRuntimeFailure()
+      if (relayError) throw relayError
+      comment = await hasSelfTestComment(db, taskId, agentId)
+      // A frame merged while the evidence query was in flight is authoritative.
+      throwIfRuntimeFailure()
+      if (comment !== undefined && turnCompleted) break
+      if (state.terminal.kind === 'closed')
+        throw missingEvidenceError(comment !== undefined, turnCompleted)
+      if (relayEnded) {
+        if (!catchUpAttempted) {
+          try {
+            await readPersistedTerminal()
+          } catch {
+            // Fall through: the live relay classification stays authoritative.
+          }
+          continue
+        }
+        throw new RpcError('OutcomeUnknown', 'Agent self-test relay ended early')
+      }
+      await sleep(100)
+    }
+    throwIfRuntimeFailure()
+    if (!(comment !== undefined && turnCompleted)) {
+      comment = await hasSelfTestComment(db, taskId, agentId)
+      if (!(comment !== undefined && turnCompleted))
+        throw missingEvidenceError(comment !== undefined, turnCompleted)
+    }
     const endedAt = Date.now()
     await db
       .update(sessions)
@@ -257,18 +350,29 @@ export async function runAgentSelfTest(
       .where(eq(sessions.id, sessionId))
     stopCount++
     await ctx.deps.daemonClient.stop(
-      computer.daemonEndpoint,
-      computer.computerToken,
+      daemonEndpoint,
+      computerToken,
       { sessionId, reason: 'close' },
       ctx.requestId,
     )
-    while (Date.now() < deadline && !terminalClosed) {
-      if (relayError || relayEnded)
-        throw relayError ?? new RpcError('OutcomeUnknown', 'Agent self-test relay ended early')
+    while (Date.now() < deadline) {
+      throwIfRuntimeFailure()
+      if (state.terminal.kind === 'closed') break
+      if (relayError) throw relayError
+      if (relayEnded) break
       await sleep(100)
     }
-    if (!terminalClosed || stopCount !== 1)
+    if (state.terminal.kind !== 'closed') {
+      try {
+        await readPersistedTerminal()
+      } catch {
+        // Fall through: the terminal remains unknown.
+      }
+      throwIfRuntimeFailure()
+    }
+    if (state.terminal.kind !== 'closed' || stopCount !== 1)
       throw new RpcError('OutcomeUnknown', 'Agent self-test terminal outcome is unknown')
+    const terminalClosed = true
     let statusAcked = false
     while (Date.now() < deadline && !statusAcked) {
       const [projection] = await db
@@ -289,8 +393,8 @@ export async function runAgentSelfTest(
       throw new RpcError('OutcomeUnknown', 'Agent self-test relay drain outcome is unknown')
     cleanupAttempted = true
     await ctx.deps.daemonClient.transient(
-      computer.daemonEndpoint,
-      computer.computerToken,
+      daemonEndpoint,
+      computerToken,
       'task/cleanup',
       { taskId },
       z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),
@@ -305,11 +409,11 @@ export async function runAgentSelfTest(
       throw new RpcError('OutcomeUnknown', 'Agent self-test hidden record cleanup is unknown')
     return {
       ok: true,
-      agentComment: nonce,
+      agentComment: comment,
       durationMs: Date.now() - started,
       taskId,
       sessionId,
-      commentObserved: comment,
+      commentObserved: comment !== undefined,
       turnCompleted,
       terminalClosed,
       statusAcked,
@@ -318,15 +422,16 @@ export async function runAgentSelfTest(
       hiddenRecordsDeleted: hiddenRecordsDeletedResult,
     }
   } catch (error) {
+    terminalSealed = true
     relayController.abort()
     await relayDone?.catch(() => undefined)
     let cleanupConfirmed = false
-    try {
-      if (!cleanupAttempted) {
-        cleanupAttempted = true
+    if (!cleanupAttempted) {
+      cleanupAttempted = true
+      try {
         await ctx.deps.daemonClient.transient(
-          computer.daemonEndpoint,
-          computer.computerToken,
+          daemonEndpoint,
+          computerToken,
           'task/cleanup',
           { taskId },
           z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),
@@ -335,11 +440,25 @@ export async function runAgentSelfTest(
           timeoutMs,
         )
         cleanupConfirmed = true
+      } catch {
+        // Preserve the hidden records: a dropped cleanup response is OutcomeUnknown.
       }
-    } catch {
-      // Preserve the hidden records: a dropped cleanup response is OutcomeUnknown.
     }
-    if (cleanupConfirmed) await deleteHiddenRecords(db, taskId, sessionId)
+    let hiddenRecordsRemoved = false
+    if (cleanupConfirmed) {
+      try {
+        await deleteHiddenRecords(db, taskId, sessionId)
+        hiddenRecordsRemoved = await hiddenRecordsDeleted(db, taskId, sessionId)
+      } catch {
+        // A failed hard-delete or verification keeps the outcome unknown.
+      }
+    }
+    const runtimeFailure =
+      error instanceof RpcError && error.code === 'RuntimeUnavailable' ? error : undefined
+    // Cleanup uncertainty outranks an already-observed Runtime failure.
+    if (runtimeFailure && cleanupConfirmed && hiddenRecordsRemoved) throw runtimeFailure
+    if (runtimeFailure)
+      throw new RpcError('OutcomeUnknown', 'Agent self-test cleanup outcome is unknown')
     if (error instanceof RpcError) throw error
     if (error instanceof DaemonClientError)
       throw new RpcError('OutcomeUnknown', 'Agent self-test outcome is unknown')
