@@ -64,7 +64,12 @@ async function systemTestRepoId(target: OpenTestDatabase): Promise<number> {
 }
 
 /** The self-test Task is dedicated to one run, so any `收到` comment by the Agent completes it. */
-async function insertSelfTestComment(target: OpenTestDatabase, sessionId: number, agentId = 1) {
+async function insertSelfTestComment(
+  target: OpenTestDatabase,
+  sessionId: number,
+  agentId = 1,
+  content = SELF_TEST_REPLY,
+) {
   const task = await target.one<{ taskId: number }>(
     `SELECT "taskId" FROM "sessions" WHERE "id" = $1`,
     [sessionId],
@@ -74,7 +79,7 @@ async function insertSelfTestComment(target: OpenTestDatabase, sessionId: number
     `INSERT INTO "taskEvents"
        ("taskId", "type", "authorId", "authorType", "authorTaskId", "createdAt", "content")
      VALUES ($1, 'comment', $2, 'agent', $1, 2, $3)`,
-    [task.taskId, agentId, SELF_TEST_REPLY],
+    [task.taskId, agentId, content],
   )
 }
 
@@ -328,6 +333,22 @@ it('ignores a malformed terminal duplicate after a valid closed terminal', async
   )
   const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)
   expect(result.ok).toBe(true)
+})
+
+it('accepts a self-test reply that only contains the expected text', async () => {
+  const { target } = await setupTestDatabase('agent_self_test_reply_contains')
+  const client = daemonClient()
+  const relay = vi.fn<RelayFn>(
+    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
+      await sendSubscribe(sendFrame, requestId)
+      await sendTurnEnded(sendFrame, sessionId, 1)
+      await insertSelfTestComment(target, sessionId, 1, '已收到，自检完成')
+      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      await projectEnded(target, sessionId)
+    },
+  )
+  const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)
+  expect(result).toMatchObject({ ok: true, commentObserved: true, agentComment: SELF_TEST_REPLY })
 })
 
 it('reads the persisted dead terminal when preparation already failed', async () => {

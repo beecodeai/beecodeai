@@ -103,7 +103,8 @@ async function hasSelfTestComment(db: ServerOrm, taskId: number, agentId: number
       row.authorId === agentId &&
       row.authorType === 'agent' &&
       row.authorTaskId === taskId &&
-      row.content === SELF_TEST_REPLY,
+      typeof row.content === 'string' &&
+      row.content.includes(SELF_TEST_REPLY),
   )
 }
 
