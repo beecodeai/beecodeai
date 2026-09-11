@@ -133,6 +133,13 @@ describe('formatTaskEvent — XML 格式化', () => {
     })
   })
 
+  it.each([
+    ['task_closed', '<task-closed id="1" author="boss" time="2026-06-16 14:30:30" />'],
+    ['task_reopened', '<task-reopened id="1" author="boss" time="2026-06-16 14:30:30" />'],
+  ] as const)('formats %s control events for opening-history estimation', (type, expected) => {
+    expect(formatTaskEvent(makeEvent({ type }), 603396)).toBe(expected)
+  })
+
   describe('agents_updated', () => {
     it('聚合 changes 中的多个成员动作为单个 XML 属性', () => {
       const event = makeEvent({

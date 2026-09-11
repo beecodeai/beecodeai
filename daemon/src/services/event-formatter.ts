@@ -277,6 +277,12 @@ export function formatTaskEvent(
       return `<agents-updated ${attrs.join(' ')} />`
     }
 
+    case 'task_closed':
+      return `<task-closed id="${id}" author="${author}" time="${escapeAttr(time)}" />`
+
+    case 'task_reopened':
+      return `<task-reopened id="${id}" author="${author}" time="${escapeAttr(time)}" />`
+
     case 'comment': {
       const content = event.content || ''
       const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
