@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { runAgentSelfTest } from '../../src/agent-self-test.js'
+import { tasks } from '../../src/db/schema.js'
 import { DaemonClientError } from '../../src/daemon-client.js'
 import type { HandlerCtx } from '../../src/rpc.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -80,6 +81,34 @@ async function insertSelfTestComment(
        ("taskId", "type", "authorId", "authorType", "authorTaskId", "createdAt", "content")
      VALUES ($1, 'comment', $2, 'agent', $1, 2, $3)`,
     [task.taskId, agentId, content],
+  )
+}
+
+async function insertCommentOnCopiedTask(
+  target: OpenTestDatabase,
+  agentId = 1,
+  content = SELF_TEST_REPLY,
+) {
+  const [otherTask] = await target.database.orm
+    .insert(tasks)
+    .values({
+      repoId: await systemTestRepoId(target),
+      title: 'Other self-test',
+      description: '',
+      status: 'open',
+      agentIds: [agentId],
+      executorAgentId: agentId,
+      createdAt: 2,
+      updatedAt: 2,
+      workflowStage: 'developing',
+    })
+    .returning({ id: tasks.id })
+  if (!otherTask) throw new Error('other task missing')
+  await target.client.query(
+    `INSERT INTO "taskEvents"
+       ("taskId", "type", "authorId", "authorType", "authorTaskId", "createdAt", "content")
+     VALUES ($1, 'comment', $2, 'agent', $1, 2, $3)`,
+    [otherTask.id, agentId, content],
   )
 }
 
@@ -348,7 +377,68 @@ it('accepts a self-test reply that only contains the expected text', async () =>
     },
   )
   const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)
-  expect(result).toMatchObject({ ok: true, commentObserved: true, agentComment: SELF_TEST_REPLY })
+  expect(result).toMatchObject({
+    ok: true,
+    commentObserved: true,
+    agentComment: '已收到，自检完成',
+  })
+})
+
+it('does not count a reply that contains no expected text', async () => {
+  const { target } = await setupTestDatabase('agent_self_test_reply_missing')
+  const client = daemonClient()
+  const relay = vi.fn<RelayFn>(
+    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
+      await sendSubscribe(sendFrame, requestId)
+      await sendTurnEnded(sendFrame, sessionId, 1)
+      await insertSelfTestComment(target, sessionId, 1, '知道了')
+      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+    },
+  )
+  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
+    {
+      code: 'OutcomeUnknown',
+      message: 'Agent self-test comment is missing',
+    },
+  )
+})
+
+it('does not count a reply from another Agent on the same Task', async () => {
+  const { target } = await setupTestDatabase('agent_self_test_reply_other_agent')
+  const client = daemonClient()
+  const relay = vi.fn<RelayFn>(
+    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
+      await sendSubscribe(sendFrame, requestId)
+      await sendTurnEnded(sendFrame, sessionId, 1)
+      await insertSelfTestComment(target, sessionId, 2)
+      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+    },
+  )
+  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
+    {
+      code: 'OutcomeUnknown',
+      message: 'Agent self-test comment is missing',
+    },
+  )
+})
+
+it('does not count a reply from another Task', async () => {
+  const { target } = await setupTestDatabase('agent_self_test_reply_other_task')
+  const client = daemonClient()
+  const relay = vi.fn<RelayFn>(
+    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
+      await sendSubscribe(sendFrame, requestId)
+      await sendTurnEnded(sendFrame, sessionId, 1)
+      await insertCommentOnCopiedTask(target)
+      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+    },
+  )
+  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
+    {
+      code: 'OutcomeUnknown',
+      message: 'Agent self-test comment is missing',
+    },
+  )
 })
 
 it('reads the persisted dead terminal when preparation already failed', async () => {

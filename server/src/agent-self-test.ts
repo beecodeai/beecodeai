@@ -98,7 +98,7 @@ async function hasSelfTestComment(db: ServerOrm, taskId: number, agentId: number
         eq(taskEvents.authorId, agentId),
       ),
     )
-  return rows.some(
+  const match = rows.find(
     (row) =>
       row.authorId === agentId &&
       row.authorType === 'agent' &&
@@ -106,6 +106,7 @@ async function hasSelfTestComment(db: ServerOrm, taskId: number, agentId: number
       typeof row.content === 'string' &&
       row.content.includes(SELF_TEST_REPLY),
   )
+  return typeof match?.content === 'string' ? match.content : undefined
 }
 
 async function deleteHiddenRecords(db: ServerOrm, taskId: number, sessionId: number) {
@@ -198,8 +199,8 @@ export async function runAgentSelfTest(
   const started = Date.now(),
     deadline = started + timeoutMs
   let stopCount = 0,
-    turnCompleted = false,
-    comment = false
+    turnCompleted = false
+  let comment: string | undefined
   const relayController = new AbortController()
   let relayDone = Promise.resolve(),
     relayError: unknown
@@ -335,8 +336,9 @@ export async function runAgentSelfTest(
       comment = await hasSelfTestComment(db, taskId, agentId)
       // A frame merged while the evidence query was in flight is authoritative.
       throwIfRuntimeFailure()
-      if (comment && turnCompleted) break
-      if (state.terminal.kind === 'closed') throw missingEvidenceError(comment, turnCompleted)
+      if (comment !== undefined && turnCompleted) break
+      if (state.terminal.kind === 'closed')
+        throw missingEvidenceError(comment !== undefined, turnCompleted)
       if (relayEnded) {
         if (!catchUpAttempted) {
           try {
@@ -351,9 +353,10 @@ export async function runAgentSelfTest(
       await sleep(100)
     }
     throwIfRuntimeFailure()
-    if (!(comment && turnCompleted)) {
+    if (!(comment !== undefined && turnCompleted)) {
       comment = await hasSelfTestComment(db, taskId, agentId)
-      if (!(comment && turnCompleted)) throw missingEvidenceError(comment, turnCompleted)
+      if (!(comment !== undefined && turnCompleted))
+        throw missingEvidenceError(comment !== undefined, turnCompleted)
     }
     const endedAt = Date.now()
     await db
@@ -426,11 +429,11 @@ export async function runAgentSelfTest(
       throw new RpcError('OutcomeUnknown', 'Agent self-test hidden record cleanup is unknown')
     return {
       ok: true,
-      agentComment: SELF_TEST_REPLY,
+      agentComment: comment,
       durationMs: Date.now() - started,
       taskId,
       sessionId,
-      commentObserved: comment,
+      commentObserved: comment !== undefined,
       turnCompleted,
       terminalClosed,
       statusAcked,
