@@ -401,7 +401,11 @@ it('tolerates an in-flight eventsAvailable failure once the terminal was merged'
   client.eventsAvailable.mockImplementation(async () => {
     entered.resolve()
     await mayFail.promise
-    throw new DaemonClientError('DaemonRpcError', 'SessionNotFound: Session is not available')
+    throw new DaemonClientError('DaemonRpcError', 'SessionNotFound: Session is not available', {
+      status: 404,
+      code: 'SessionNotFound',
+      message: 'Session is not available',
+    })
   })
   const relay = vi.fn<RelayFn>(
     async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
@@ -412,6 +416,71 @@ it('tolerates an in-flight eventsAvailable failure once the terminal was merged'
       await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       await projectEnded(target, sessionId)
       mayFail.resolve()
+    },
+  )
+  const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)
+  expect(result).toMatchObject({ ok: true, terminalClosed: true, statusAcked: true })
+})
+
+it('does not tolerate a non-SessionNotFound eventsAvailable failure even with a merged terminal', async () => {
+  const { target } = await setupTestDatabase('agent_self_test_events_available_offline')
+  const entered = deferred()
+  const mayFail = deferred()
+  const client = daemonClient()
+  client.eventsAvailable.mockImplementation(async () => {
+    entered.resolve()
+    await mayFail.promise
+    throw new DaemonClientError('ComputerOffline', 'Daemon is unreachable')
+  })
+  const relay = vi.fn<RelayFn>(
+    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
+      await sendSubscribe(sendFrame, requestId)
+      await entered.promise
+      await sendTurnEnded(sendFrame, sessionId, 1)
+      await insertSelfTestComment(target, sessionId)
+      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      mayFail.resolve()
+    },
+  )
+  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
+    {
+      code: 'OutcomeUnknown',
+      message: 'Agent self-test outcome is unknown',
+    },
+  )
+  expect(client.stop).not.toHaveBeenCalled()
+})
+
+it('seals a tolerated terminal so a late opposite frame cannot flip the result', async () => {
+  const { target } = await setupTestDatabase('agent_self_test_events_available_sealed')
+  const entered = deferred()
+  const mayFail = deferred()
+  const client = daemonClient()
+  client.eventsAvailable.mockImplementation(async () => {
+    entered.resolve()
+    await mayFail.promise
+    throw new DaemonClientError('DaemonRpcError', 'SessionNotFound: Session is not available', {
+      status: 404,
+      code: 'SessionNotFound',
+      message: 'Session is not available',
+    })
+  })
+  const relay = vi.fn<RelayFn>(
+    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
+      await sendSubscribe(sendFrame, requestId)
+      await entered.promise
+      await sendTurnEnded(sendFrame, sessionId, 1)
+      await insertSelfTestComment(target, sessionId)
+      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      await projectEnded(target, sessionId)
+      mayFail.resolve()
+      // Let the failure handler seal the snapshot before the contradictory frame arrives.
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      await sendControlFactTerminal(sendFrame, sessionId, 3, {
+        reason: 'dead',
+        code: DEAD_CODE,
+        message: RUNTIME_MESSAGE,
+      })
     },
   )
   const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)

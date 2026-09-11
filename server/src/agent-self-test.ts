@@ -27,6 +27,7 @@ function parseTerminalObservation(event: unknown, sessionId: number): TerminalOb
   const realtime = e.type === 'SessionTerminated'
   if (!controlFact && !realtime) return { kind: 'none' }
   if (e.sessionId !== sessionId) return { kind: 'none' }
+  if (!Number.isSafeInteger(e.seq) || Number(e.seq) <= 0) return { kind: 'none' }
   const data = e.data
   if (!data || typeof data !== 'object') return { kind: 'none' }
   const fact = data as Record<string, unknown>
@@ -53,6 +54,16 @@ function runtimeFailureError(terminal: { code: string; message: string }) {
   return new RpcError('RuntimeUnavailable', `Agent self-test failed: ${terminal.message}`, {
     runtimeError: { code: terminal.code, message: terminal.message },
   })
+}
+
+/** A daemon RPC `SessionNotFound` surfaced by `DaemonClientError.data.code`. */
+function isConcurrentSessionNotFound(error: unknown): boolean {
+  return (
+    error instanceof DaemonClientError &&
+    typeof error.data === 'object' &&
+    error.data !== null &&
+    (error.data as { code?: unknown }).code === 'SessionNotFound'
+  )
 }
 
 function isTurnCompleted(event: unknown, sessionId: number): boolean {
@@ -160,7 +171,7 @@ export async function runAgentSelfTest(
     await tx
       .update(tasks)
       .set({
-        description: `这是 Agent 自检任务。请只执行一个动作：在本任务下用 beecodeai comment create 创建一条内容为「${SELF_TEST_REPLY}」的评论，然后结束 turn。不要用普通文本输出代替评论。`,
+        description: `这是 Agent 自检任务。请只执行一个动作：beecodeai comment create --task-id ${task.id} --content ${SELF_TEST_REPLY}，然后结束 turn。不要用普通文本输出代替评论。`,
       })
       .where(eq(tasks.id, task.id))
     const [session] = await tx
@@ -301,11 +312,14 @@ export async function runAgentSelfTest(
           sessionId,
           ctx.requestId,
         )
-      } catch {
-        // The ping may race a self-closing Session. Once a Terminal is merged it is authoritative.
+      } catch (error) {
+        // Only a concurrent `SessionNotFound` may be excused, and only by a Terminal that was
+        // merged before the error; every other daemon failure stays fail-closed.
         terminalSealed = true
-        if (!hasValidTerminal())
-          throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
+        if (!isConcurrentSessionNotFound(error) || !hasValidTerminal()) {
+          throwIfRuntimeFailure()
+          throw error
+        }
       }
     }
     while (Date.now() < deadline) {
