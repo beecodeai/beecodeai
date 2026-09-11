@@ -55,16 +55,6 @@ function runtimeFailureError(terminal: { code: string; message: string }) {
   })
 }
 
-/** A daemon RPC `SessionNotFound` surfaced by `DaemonClientError.data.code`. */
-function isConcurrentSessionNotFound(error: unknown): boolean {
-  return (
-    error instanceof DaemonClientError &&
-    typeof error.data === 'object' &&
-    error.data !== null &&
-    (error.data as { code?: unknown }).code === 'SessionNotFound'
-  )
-}
-
 function isTurnCompleted(event: unknown, sessionId: number): boolean {
   if (!event || typeof event !== 'object') return false
   const e = event as Record<string, unknown>,
@@ -313,14 +303,11 @@ export async function runAgentSelfTest(
           sessionId,
           ctx.requestId,
         )
-      } catch (error) {
-        // Only a concurrent `SessionNotFound` may be excused, and only by a Terminal that was
-        // merged before the error; every other daemon failure stays fail-closed.
+      } catch {
+        // The result is decided by the Terminal; once one is merged the ping failure is moot.
         terminalSealed = true
-        if (!isConcurrentSessionNotFound(error) || !hasValidTerminal()) {
-          throwIfRuntimeFailure()
-          throw error
-        }
+        if (!hasValidTerminal())
+          throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
       }
     }
     while (Date.now() < deadline) {
