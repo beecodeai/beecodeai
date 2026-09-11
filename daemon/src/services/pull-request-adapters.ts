@@ -12,6 +12,7 @@ import type {
 import { classifyFailure, normalizeOutput } from './pull-request-adapter-utils'
 import type { ResolvedPullRequestUrl } from './pull-request-links'
 import { resolvePullRequestUrl } from './pull-request-links'
+import { resolveRealBin } from './real-bin'
 
 export type {
   PullRequestAdapterDependencies,
@@ -44,9 +45,19 @@ export async function runPullRequestCommand(
   const cwd = options?.cwd ?? process.cwd()
   try {
     const loginEnvironment = await getLoginEnvironment(cwd)
+    const executable = resolveRealBin(tool, { pathEnv: loginEnvironment.PATH })
+    if (!executable)
+      return {
+        succeeded: false,
+        exit_code: null,
+        stdout: '',
+        stderr: '',
+        diagnostic: `${tool} is not installed`,
+        failure_reason: 'not_installed',
+      }
     const result = await runLoginShellProcess({
       cwd,
-      executable: tool,
+      executable,
       args,
       timeoutMs: CLI_TIMEOUT_MS,
       maxOutputBytes: CLI_MAX_OUTPUT_BYTES,

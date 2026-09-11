@@ -22,6 +22,9 @@ let mergeDelayMs = 0
 let merged = false
 let statusMerged = false
 let mergeSnapshotOpen = false
+let mergeCliSucceeded = true
+let mergeCliFailureReason: string | null = null
+let mergeDiagnostic: string | null = null
 let summaryUnavailable = false
 let daemonFailure:
   | { path: string; status: number; code: string; message: string; data?: unknown }
@@ -55,6 +58,9 @@ beforeEach(async () => {
   merged = false
   statusMerged = false
   mergeSnapshotOpen = false
+  mergeCliSucceeded = true
+  mergeCliFailureReason = null
+  mergeDiagnostic = null
   mergeDelayMs = 0
   baseLabel = 'feature/base'
   summaryUnavailable = false
@@ -83,10 +89,10 @@ beforeEach(async () => {
       if (mergeDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, mergeDelayMs))
       merged = true
       result = {
-        outcome: 'merged',
-        cliSucceeded: true,
-        cliFailureReason: null,
-        diagnostic: null,
+        outcome: mergeCliSucceeded ? 'merged' : 'not_merged',
+        cliSucceeded: mergeCliSucceeded,
+        cliFailureReason: mergeCliFailureReason,
+        diagnostic: mergeDiagnostic,
         snapshot: mergeSnapshotOpen ? { ...snapshot(), state: 'open' } : snapshot(),
       }
     } else {
@@ -457,6 +463,59 @@ it('reports OutcomeUnknown when the merge result does not confirm the merged sta
     '/api/daemon/pullRequest/status',
     '/api/daemon/pullRequest/merge',
   ])
+})
+
+it('reports PullRequestMergeFailed for definite CLI failures when the fresh state is open', async () => {
+  mergeSnapshotOpen = true
+  mergeCliSucceeded = false
+  const definiteReasons = ['not_installed', 'unauthenticated', 'rejected'] as const
+
+  for (const reason of definiteReasons) {
+    merged = false
+    mergeCliFailureReason = reason
+    mergeDiagnostic = `${reason} diagnostic`
+    const result = await rpc('pullRequest/merge', { taskId: 1, url })
+    expect(result.response.status, reason).toBe(500)
+    expect(result.body, reason).toMatchObject({
+      code: 'PullRequestMergeFailed',
+      data: {
+        cliSucceeded: false,
+        cliFailureReason: reason,
+        diagnostic: `${reason} diagnostic`,
+        executionComputer: { computerId: 1, name: 'C' },
+      },
+    })
+  }
+  expect(calls.map((c) => c.path)).toEqual(
+    definiteReasons.flatMap(() => [
+      '/api/daemon/pullRequest/status',
+      '/api/daemon/pullRequest/merge',
+    ]),
+  )
+})
+
+it('keeps potentially dispatched merge failures as OutcomeUnknown', async () => {
+  mergeSnapshotOpen = true
+  mergeCliSucceeded = false
+  const uncertainReasons = [
+    'timeout',
+    'unavailable',
+    'output_overflow',
+    'invalid_output',
+    'unknown',
+  ] as const
+
+  for (const reason of uncertainReasons) {
+    merged = false
+    mergeCliFailureReason = reason
+    mergeDiagnostic = `${reason} diagnostic`
+    const result = await rpc('pullRequest/merge', { taskId: 1, url })
+    expect(result.response.status, reason).toBe(504)
+    expect(result.body, reason).toMatchObject({
+      code: 'OutcomeUnknown',
+      data: { cliSucceeded: false, cliFailureReason: reason },
+    })
+  }
 })
 
 it('uses the shared Daemon timeout for merge without a route override', async () => {

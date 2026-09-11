@@ -935,7 +935,7 @@ describe('pull request adapter registry', () => {
     })
   })
 
-  it('uses fixed Gitee merge arguments derived only from the canonical ref', async () => {
+  it('uses the fixed Gitee approve, tester bypass, and single merge sequence', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'mcporter',
@@ -954,6 +954,28 @@ describe('pull request adapter registry', () => {
         binary: 'mcporter',
         args: [
           'call',
+          'gitee.manage_pull_review',
+          '--args',
+          '{"owner":"acme","repo":"mobile","number":42,"action":"approve","force":true}',
+          '--output',
+          'json',
+        ],
+      },
+      {
+        binary: 'mcporter',
+        args: [
+          'call',
+          'gitee.update_pull',
+          '--args',
+          '{"owner":"acme","repo":"mobile","number":42,"testers_number":0}',
+          '--output',
+          'json',
+        ],
+      },
+      {
+        binary: 'mcporter',
+        args: [
+          'call',
           'gitee.merge_pull',
           '--args',
           '{"owner":"acme","repo":"mobile","number":42,"merge_method":"merge","prune_source_branch":false,"close_related_issue":false}',
@@ -962,6 +984,27 @@ describe('pull request adapter registry', () => {
         ],
       },
     ])
+  })
+
+  it('still attempts the Gitee merge exactly once when preparation commands fail', async () => {
+    const calls: string[] = []
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'mcporter',
+      command: async (_binary, args) => {
+        calls.push(args[1] ?? '')
+        if (args[1] === 'gitee.manage_pull_review') throw new Error('review transport failed')
+        if (args[1] === 'gitee.update_pull')
+          return { ...success, succeeded: false, diagnostic: 'preparation rejected' }
+        return jsonSuccess({
+          content: [{ type: 'text', text: 'Operation completed successfully' }],
+        })
+      },
+    })
+
+    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    await expect(resolved?.adapter.merge(resolved.ref)).resolves.toMatchObject({ succeeded: true })
+    expect(calls).toEqual(['gitee.manage_pull_review', 'gitee.update_pull', 'gitee.merge_pull'])
+    expect(calls.filter((tool) => tool === 'gitee.merge_pull')).toHaveLength(1)
   })
 
   it('resolves merge-path status with a single lightweight call on each platform', async () => {

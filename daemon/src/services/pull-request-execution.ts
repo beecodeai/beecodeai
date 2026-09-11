@@ -81,8 +81,8 @@ export function createPullRequestExecutionOperations(
       let snapshot: PullRequestSnapshot
       try {
         snapshot = await resolved.adapter.view(resolved.ref)
-      } catch (error) {
-        throw executionError('PullRequestMergeFailed', error)
+      } catch {
+        throw mergeRefreshOutcomeUnknown(execution)
       }
       return {
         outcome: snapshot.state === 'merged' ? 'merged' : 'not_merged',
@@ -119,8 +119,8 @@ export function createPullRequestExecutionOperations(
       let snapshot: PullRequestSnapshot
       try {
         snapshot = await resolved.adapter.view(resolved.ref)
-      } catch (error) {
-        throw executionError('PullRequestMergeFailed', error)
+      } catch {
+        throw mergeRefreshOutcomeUnknown(execution)
       }
       return {
         outcome: snapshot.state === 'merged' ? 'merged' : 'not_merged',
@@ -131,6 +131,18 @@ export function createPullRequestExecutionOperations(
       }
     },
   }
+}
+
+function mergeRefreshOutcomeUnknown(execution: PullRequestCommandResult): RpcError {
+  return new RpcError(
+    'OutcomeUnknown',
+    'Merge result could not be confirmed by a fresh platform view',
+    {
+      cliSucceeded: execution.succeeded,
+      cliFailureReason: execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
+      diagnostic: execution.diagnostic,
+    },
+  )
 }
 
 function executionError(
