@@ -69,14 +69,28 @@ describe('Task materialization cleanup', () => {
     expect(await exists(join(externalRoot, 'keep.txt'))).toBe(true)
   })
 
-  it('rejects cleanup while the Task has a non-terminal Session', async () => {
+  it('stops a preparing Session before deleting the Task root', async () => {
     const subject = manager()
     await subject.ensure({ sessionId: 434159, taskId: 1017, agentId: 529838 })
-    await expect(subject.cleanupTask(1017)).rejects.toMatchObject({
-      code: 'SessionUnavailable',
-    })
-    await subject.closeLocal(434159, 'close')
     await expect(subject.cleanupTask(1017)).resolves.toEqual({ status: 'already-cleaned' })
+    expect(subject.listRuntimeSessionIds()).toEqual([])
+  })
+
+  it('keeps the Task root when a Session stop fails', async () => {
+    const task = taskRoot(1017)
+    await mkdir(task, { recursive: true })
+    const subject = new SessionManager({
+      prepare: async () => ({
+        close: async () => {
+          throw new Error('close failed')
+        },
+        status: () => 'idle' as const,
+      }),
+    })
+    await subject.ensure({ sessionId: 434159, taskId: 1017, agentId: 529838 })
+    await subject.waitForBackground(434159)
+    await expect(subject.cleanupTask(1017)).rejects.toThrow('close failed')
+    expect(await exists(task)).toBe(true)
   })
 
   it('rejects invalid numeric Task IDs', async () => {

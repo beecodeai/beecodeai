@@ -2813,10 +2813,6 @@ describe('CRUD completeness and Task copy protection', () => {
         task: { id: task.id, repoId: 2, agentIds: [] },
       })
       expect(calls).toEqual([
-        {
-          path: '/api/daemon/session/stop',
-          body: { sessionId: 2, reason: 'abandon' },
-        },
         { path: '/api/daemon/task/cleanup', body: { taskId: task.id } },
       ])
       expect(
