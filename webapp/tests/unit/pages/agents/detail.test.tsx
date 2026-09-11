@@ -549,7 +549,7 @@ describe('AgentDetail Memory entry', () => {
   it('opens the success drawer with all completion proofs after a successful self-test', async () => {
     const selfTest = vi.fn().mockResolvedValue({
       ok: true,
-      agentComment: 'nonce',
+      agentComment: '收到',
       durationMs: 1200,
       taskId: 2,
       sessionId: 3,

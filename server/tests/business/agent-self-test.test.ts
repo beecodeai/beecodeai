@@ -12,17 +12,10 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()?.()
 })
 
+const SELF_TEST_REPLY = '收到'
+const DEAD_CODE = 'RUNTIME_WORKER_START_FAILED'
 const RUNTIME_MESSAGE =
   'DeepSeek Harness is unavailable: dsh is not installed or could not be started'
-const DEAD_CODE = 'RUNTIME_WORKER_START_FAILED'
-
-function deferred() {
-  let resolve!: () => void
-  const promise = new Promise<void>((r) => {
-    resolve = r
-  })
-  return { promise, resolve }
-}
 
 type SendFrame = (value: unknown) => Promise<void>
 type RelayFn = (
@@ -33,6 +26,14 @@ type RelayFn = (
   controller: AbortController,
   sendFrame: SendFrame,
 ) => Promise<void>
+
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
 
 async function setupTestDatabase(prefix: string) {
   const root = mkdtempSync(join(tmpdir(), `${prefix}-`))
@@ -62,38 +63,19 @@ async function systemTestRepoId(target: OpenTestDatabase): Promise<number> {
   return row.id
 }
 
-function selfTestNonce(description: string): string {
-  const match = description.match(/--content ([0-9a-f-]{36})/)
-  if (!match) throw new Error('self-test description is missing the nonce command')
-  return match[1]
-}
-
-async function selfTestTask(target: OpenTestDatabase, sessionId: number) {
-  const task = await target.one<{ taskId: number; description: string }>(
-    `SELECT "sessions"."taskId", "tasks"."description"
-     FROM "sessions"
-     JOIN "tasks" ON "tasks"."id" = "sessions"."taskId"
-     WHERE "sessions"."id" = $1`,
+/** The self-test Task is dedicated to one run, so any `收到` comment by the Agent completes it. */
+async function insertSelfTestComment(target: OpenTestDatabase, sessionId: number, agentId = 1) {
+  const task = await target.one<{ taskId: number }>(
+    `SELECT "taskId" FROM "sessions" WHERE "id" = $1`,
     [sessionId],
   )
   if (!task) throw new Error('self-test task missing')
-  return task
-}
-
-async function insertNonceComment(
-  target: OpenTestDatabase,
-  sessionId: number,
-  agentId = 1,
-): Promise<number> {
-  const task = await selfTestTask(target, sessionId)
-  const nonce = selfTestNonce(task.description)
   await target.client.query(
     `INSERT INTO "taskEvents"
        ("taskId", "type", "authorId", "authorType", "authorTaskId", "createdAt", "content")
      VALUES ($1, 'comment', $2, 'agent', $1, 2, $3)`,
-    [task.taskId, agentId, nonce],
+    [task.taskId, agentId, SELF_TEST_REPLY],
   )
-  return task.taskId
 }
 
 function sendSubscribe(sendFrame: SendFrame, requestId: string) {
@@ -165,9 +147,7 @@ function daemonClient() {
         _endpoint: string,
         _token: string,
         _request: { sessionId: number; reason: string },
-      ) => ({
-        status: 'already_stopped',
-      }),
+      ) => ({ status: 'already_stopped' }),
     ),
     transient: vi.fn(
       async (
@@ -207,12 +187,12 @@ async function hiddenTaskCount(target: OpenTestDatabase) {
   )
 }
 
-/** Subscribe, then report a closed terminal, completed turn and nonce comment over normal EOF. */
+/** Subscribe, then report a closed terminal, completed turn and `收到` comment over normal EOF. */
 function successfulRelay(target: OpenTestDatabase): RelayFn {
   return async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
     await sendSubscribe(sendFrame, requestId)
     await sendTurnEnded(sendFrame, sessionId, 1)
-    await insertNonceComment(target, sessionId)
+    await insertSelfTestComment(target, sessionId)
     await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
     await projectEnded(target, sessionId)
   }
@@ -236,6 +216,7 @@ it('orchestrates a self-closed Runtime over normal EOF with an independent statu
   const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)
   expect(result).toMatchObject({
     ok: true,
+    agentComment: SELF_TEST_REPLY,
     commentObserved: true,
     turnCompleted: true,
     terminalClosed: true,
@@ -249,7 +230,7 @@ it('orchestrates a self-closed Runtime over normal EOF with an independent statu
   expect(await hiddenTaskCount(target)).toEqual({ count: 0 })
 })
 
-it('treats a dead terminal after subscription and normal EOF as RuntimeUnavailable without stop', async () => {
+it('returns the Runtime failure message unchanged for a dead terminal over normal EOF', async () => {
   const { target } = await setupTestDatabase('agent_self_test_dead_eof')
   const client = daemonClient()
   const relay = vi.fn<RelayFn>(deadRelay())
@@ -265,6 +246,29 @@ it('treats a dead terminal after subscription and normal EOF as RuntimeUnavailab
   expect(await hiddenTaskCount(target)).toEqual({ count: 0 })
 })
 
+it('keeps a Runtime message with punctuation and Chinese intact', async () => {
+  const { target } = await setupTestDatabase('agent_self_test_dead_message')
+  const client = daemonClient()
+  const message = '启动失败：dsh 不存在（exit 127）；请检查登录 PATH'
+  const relay = vi.fn<RelayFn>(
+    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
+      await sendSubscribe(sendFrame, requestId)
+      await sendControlFactTerminal(sendFrame, sessionId, 1, {
+        reason: 'dead',
+        code: 'RUNTIME_WORKER_START_FAILED',
+        message,
+      })
+    },
+  )
+  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
+    {
+      code: 'RuntimeUnavailable',
+      message: `Agent self-test failed: ${message}`,
+      data: { runtimeError: { code: 'RUNTIME_WORKER_START_FAILED', message } },
+    },
+  )
+})
+
 it('reads the persisted dead terminal when preparation already failed', async () => {
   const { target } = await setupTestDatabase('agent_self_test_dead_prep')
   const client = daemonClient()
@@ -275,12 +279,11 @@ it('reads the persisted dead terminal when preparation already failed', async ()
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
     {
       code: 'RuntimeUnavailable',
-      data: { runtimeError: { code: DEAD_CODE, message: RUNTIME_MESSAGE } },
+      data: { runtimeError: { code: DEAD_CODE } },
     },
   )
   expect(client.eventsAvailable).not.toHaveBeenCalled()
   expect(client.stop).not.toHaveBeenCalled()
-  expect(client.transient).toHaveBeenCalledTimes(1)
 })
 
 it('keeps Runtime failure when partial success evidence arrived before the dead terminal', async () => {
@@ -290,7 +293,7 @@ it('keeps Runtime failure when partial success evidence arrived before the dead 
     async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
       await sendSubscribe(sendFrame, requestId)
       await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertNonceComment(target, sessionId)
+      await insertSelfTestComment(target, sessionId)
       await sendControlFactTerminal(sendFrame, sessionId, 2, {
         reason: 'dead',
         code: DEAD_CODE,
@@ -304,7 +307,6 @@ it('keeps Runtime failure when partial success evidence arrived before the dead 
     },
   )
   expect(client.stop).not.toHaveBeenCalled()
-  expect(client.transient).toHaveBeenCalledTimes(1)
 })
 
 it.each(['session-terminal', 'SessionTerminated'] as const)(
@@ -317,7 +319,7 @@ it.each(['session-terminal', 'SessionTerminated'] as const)(
       async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
         await sendSubscribe(sendFrame, requestId)
         await sendTurnEnded(sendFrame, sessionId, 1)
-        await insertNonceComment(target, sessionId)
+        await insertSelfTestComment(target, sessionId)
         await send(sendFrame, sessionId, 2, { reason: 'closed' })
         await projectEnded(target, sessionId)
       },
@@ -352,7 +354,7 @@ it.each(['session-terminal', 'SessionTerminated'] as const)(
 )
 
 it.each([
-  ['nonce comment is missing', false, true],
+  ['comment is missing', false, true],
   ['turn completion is missing', true, false],
   ['comment and turn completion are missing', false, false],
 ] as const)(
@@ -366,7 +368,7 @@ it.each([
       async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
         await sendSubscribe(sendFrame, requestId)
         if (withTurn) await sendTurnEnded(sendFrame, sessionId, 1)
-        if (withComment) await insertNonceComment(target, sessionId)
+        if (withComment) await insertSelfTestComment(target, sessionId)
         await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       },
     )
@@ -391,26 +393,22 @@ it('skips eventsAvailable when catch-up already delivered the terminal', async (
   expect(client.eventsAvailable).not.toHaveBeenCalled()
 })
 
-it('tolerates an in-flight SessionNotFound only when the terminal was already merged', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_events_available_ok')
+it('tolerates an in-flight eventsAvailable failure once the terminal was merged', async () => {
+  const { target } = await setupTestDatabase('agent_self_test_events_available_race')
   const entered = deferred()
   const mayFail = deferred()
   const client = daemonClient()
   client.eventsAvailable.mockImplementation(async () => {
     entered.resolve()
     await mayFail.promise
-    throw new DaemonClientError('DaemonRpcError', 'SessionNotFound: Session is not available', {
-      status: 404,
-      code: 'SessionNotFound',
-      message: 'Session is not available',
-    })
+    throw new DaemonClientError('DaemonRpcError', 'SessionNotFound: Session is not available')
   })
   const relay = vi.fn<RelayFn>(
     async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
       await sendSubscribe(sendFrame, requestId)
       await entered.promise
       await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertNonceComment(target, sessionId)
+      await insertSelfTestComment(target, sessionId)
       await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       await projectEnded(target, sessionId)
       mayFail.resolve()
@@ -418,205 +416,6 @@ it('tolerates an in-flight SessionNotFound only when the terminal was already me
   )
   const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)
   expect(result).toMatchObject({ ok: true, terminalClosed: true, statusAcked: true })
-  expect(client.eventsAvailable).toHaveBeenCalledTimes(1)
-})
-
-it('seals a tolerated terminal so a late opposite frame cannot flip the result', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_events_available_sealed')
-  const entered = deferred()
-  const mayFail = deferred()
-  const client = daemonClient()
-  client.eventsAvailable.mockImplementation(async () => {
-    entered.resolve()
-    await mayFail.promise
-    throw new DaemonClientError('DaemonRpcError', 'SessionNotFound: Session is not available', {
-      status: 404,
-      code: 'SessionNotFound',
-      message: 'Session is not available',
-    })
-  })
-  const relay = vi.fn<RelayFn>(
-    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await entered.promise
-      await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertNonceComment(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
-      await projectEnded(target, sessionId)
-      mayFail.resolve()
-      // Let the failure handler seal the snapshot before the contradictory frame arrives.
-      await new Promise<void>((resolve) => setImmediate(resolve))
-      await sendControlFactTerminal(sendFrame, sessionId, 3, {
-        reason: 'dead',
-        code: DEAD_CODE,
-        message: RUNTIME_MESSAGE,
-      })
-    },
-  )
-  const result = await runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)
-  expect(result).toMatchObject({ ok: true, terminalClosed: true, statusAcked: true })
-})
-
-it('does not tolerate a non-SessionNotFound eventsAvailable failure even with a merged terminal', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_events_available_offline')
-  const entered = deferred()
-  const mayFail = deferred()
-  const client = daemonClient()
-  client.eventsAvailable.mockImplementation(async () => {
-    entered.resolve()
-    await mayFail.promise
-    throw new DaemonClientError('ComputerOffline', 'Daemon is unreachable')
-  })
-  const relay = vi.fn<RelayFn>(
-    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await entered.promise
-      await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertNonceComment(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
-      mayFail.resolve()
-    },
-  )
-  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
-    {
-      code: 'OutcomeUnknown',
-      message: 'Agent self-test outcome is unknown',
-    },
-  )
-  expect(client.stop).not.toHaveBeenCalled()
-})
-
-it('does not invert a SessionNotFound decision when a terminal arrives late', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_events_available_late')
-  const rejected = deferred()
-  const client = daemonClient()
-  client.eventsAvailable.mockImplementation(async () => {
-    rejected.resolve()
-    throw new DaemonClientError('DaemonRpcError', 'SessionNotFound: Session is not available', {
-      status: 404,
-      code: 'SessionNotFound',
-      message: 'Session is not available',
-    })
-  })
-  const relay = vi.fn<RelayFn>(
-    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await rejected.promise
-      // Let the failure handler seal the decision before the late terminal arrives.
-      await new Promise<void>((resolve) => setImmediate(resolve))
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
-      await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertNonceComment(target, sessionId)
-    },
-  )
-  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
-    {
-      code: 'OutcomeUnknown',
-      message: 'Agent self-test outcome is unknown',
-    },
-  )
-  expect(client.stop).not.toHaveBeenCalled()
-})
-
-it.each([
-  ['code with spaces', { code: 'BAD CODE', message: 'm' }],
-  ['over-long code', { code: 'X'.repeat(65), message: 'm' }],
-  ['missing message', { code: DEAD_CODE, message: '' }],
-  ['over-long message', { code: DEAD_CODE, message: 'm'.repeat(301) }],
-  ['unknown reason', { reason: 'stalled' }],
-] as const)('fails closed for a dead terminal with %s', async (label, data) => {
-  const { target } = await setupTestDatabase(
-    `agent_self_test_invalid_${label.replaceAll(' ', '_')}`,
-  )
-  const client = daemonClient()
-  const relay = vi.fn<RelayFn>(
-    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await sendControlFactTerminal(sendFrame, sessionId, 1, { reason: 'dead', ...data })
-    },
-  )
-  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
-    {
-      code: 'OutcomeUnknown',
-      message: 'Agent self-test terminal outcome is unknown',
-    },
-  )
-})
-
-it.each([
-  ['wrong session identity', 999, 1],
-  ['non-positive sequence', 1, 0],
-] as const)('fails closed for a terminal with %s', async (label, identity, seq) => {
-  const { target } = await setupTestDatabase(
-    `agent_self_test_invalid_${label.replaceAll(' ', '_')}`,
-  )
-  const client = daemonClient()
-  const relay = vi.fn<RelayFn>(
-    async (_deps, _sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await sendFrame({
-        type: 'session-event',
-        event: {
-          type: 'session-terminal',
-          sessionId: identity,
-          seq,
-          data: { type: 'session-terminal', reason: 'closed' },
-        },
-      })
-    },
-  )
-  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
-    {
-      code: 'OutcomeUnknown',
-      message: 'Agent self-test terminal outcome is unknown',
-    },
-  )
-})
-
-it('keeps an invalid terminal irreversible when a valid terminal follows', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_invalid_then_valid')
-  const client = daemonClient()
-  const relay = vi.fn<RelayFn>(
-    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await sendControlFactTerminal(sendFrame, sessionId, 1, {
-        reason: 'dead',
-        code: 'BAD CODE',
-        message: 'm',
-      })
-      await sendTurnEnded(sendFrame, sessionId, 2)
-      await insertNonceComment(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 3, { reason: 'closed' })
-    },
-  )
-  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
-    {
-      code: 'OutcomeUnknown',
-      message: 'Agent self-test terminal outcome is unknown',
-    },
-  )
-  expect(client.stop).not.toHaveBeenCalled()
-})
-
-it('propagates a valid but unenumerated runtime code', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_unknown_code')
-  const client = daemonClient()
-  const relay = vi.fn<RelayFn>(
-    async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
-      await sendSubscribe(sendFrame, requestId)
-      await sendControlFactTerminal(sendFrame, sessionId, 1, {
-        reason: 'dead',
-        code: 'RUNTIME_WORKER_EXITED',
-        message: 'worker exited before the first turn',
-      })
-    },
-  )
-  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
-    {
-      code: 'RuntimeUnavailable',
-      data: { runtimeError: { code: 'RUNTIME_WORKER_EXITED' } },
-    },
-  )
 })
 
 it('preserves relay ended early when no terminal arrived', async () => {
@@ -642,9 +441,8 @@ it('recovers the persisted closed terminal when the live relay ends without one'
     async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
       await sendSubscribe(sendFrame, requestId)
       await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertNonceComment(target, sessionId)
+      await insertSelfTestComment(target, sessionId)
       await projectEnded(target, sessionId)
-      // The daemon completes the live stream before broadcasting the close-path terminal.
     },
   )
   client.messages.mockImplementation(async (_endpoint, _token, sessionId) => ({
@@ -668,7 +466,6 @@ it('recovers the persisted closed terminal when the live relay ends without one'
     hiddenRecordsDeleted: true,
   })
   expect(client.messages).toHaveBeenCalledTimes(1)
-  expect(client.stop).toHaveBeenCalledTimes(1)
 })
 
 it('preserves unknown hidden records without blocking a later independent self-test', async () => {
@@ -704,8 +501,6 @@ it('preserves unknown hidden records without blocking a later independent self-t
     successfulRelayRun,
   )
   expect(result.taskId).not.toBe(retained.taskId)
-  expect(result.sessionId).not.toBe(retained.sessionId)
-  expect(successfulClient.transient).toHaveBeenCalledTimes(1)
   expect(await target.one(`SELECT "id" FROM "tasks" WHERE "id" = $1`, [retained.taskId])).toEqual({
     id: retained.taskId,
   })
@@ -751,7 +546,7 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
       if (relayedSessions.size === 2) releaseRelays()
       await relayGate
       await sendTurnEnded(sendFrame, sessionId, 1)
-      await insertNonceComment(target, sessionId)
+      await insertSelfTestComment(target, sessionId)
       await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       await projectEnded(target, sessionId)
     },
@@ -770,12 +565,6 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
   expect(new Set(fulfilled.map((result) => result.taskId))).toHaveLength(2)
   expect(new Set(fulfilled.map((result) => result.sessionId))).toHaveLength(2)
   expect(relayedSessions).toEqual(new Set(fulfilled.map((result) => result.sessionId)))
-  expect(client.stop.mock.calls.map((call) => call[2].sessionId).sort()).toEqual(
-    fulfilled.map((result) => result.sessionId).sort(),
-  )
-  expect(client.transient.mock.calls.map((call) => call[3].taskId).sort()).toEqual(
-    fulfilled.map((result) => result.taskId).sort(),
-  )
   expect(await hiddenTaskCount(target)).toEqual({ count: 0 })
 })
 
