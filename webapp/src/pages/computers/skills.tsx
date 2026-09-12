@@ -1,44 +1,13 @@
-import { ChevronRight, Copy, RefreshCw, Sparkles } from 'lucide-react'
+import { Copy, FileWarning, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
 import { useNavigate, useParams } from 'react-router'
+import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { PageHeader } from '@/components/page-header'
-import { Button, Card } from '@/components/ui'
+import { Button } from '@/components/ui'
+import { useClipboard } from '@/hooks/use-clipboard'
 import type { SkillListItem } from '@/lib/schemas/computers-api'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
-
-/* 与 Repos 列表同一套确定性取色瓦片：每个 Skill 一个稳定身份色 */
-const TILE_COLORS = [
-  { bg: '#E57373', fg: '#FFFFFF' },
-  { bg: '#64B5F6', fg: '#FFFFFF' },
-  { bg: '#81C784', fg: '#FFFFFF' },
-  { bg: '#FFB74D', fg: '#FFFFFF' },
-  { bg: '#BA68C8', fg: '#FFFFFF' },
-  { bg: '#4DB6AC', fg: '#FFFFFF' },
-  { bg: '#F06292', fg: '#FFFFFF' },
-  { bg: '#7986CB', fg: '#FFFFFF' },
-] as const
-
-function tileColor(name: string) {
-  let hash = 0
-  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash)
-  return TILE_COLORS[Math.abs(hash) % TILE_COLORS.length]
-}
-
-function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <Card className="flex flex-col items-center gap-3 p-8 text-center">
-      <div className="flex size-12 items-center justify-center rounded-2xl bg-muted">
-        <Sparkles size={22} className="text-muted-foreground" />
-      </div>
-      <p className="text-sm text-muted-foreground">{message}</p>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        <RefreshCw size={15} /> 重试
-      </Button>
-    </Card>
-  )
-}
 
 export function ComputerSkillsPage() {
   const { computerId } = useParams()
@@ -84,29 +53,26 @@ export function ComputerSkillsPage() {
         {loading && (
           <div className="space-y-2.5">
             {[0, 1, 2].map((i) => (
-              <Card key={i} className="flex items-center gap-3 p-3.5">
-                <div className="size-11 shrink-0 animate-pulse rounded-xl bg-muted" />
-                <div className="min-w-0 flex-1 py-0.5">
-                  <div className="h-4 w-28 animate-pulse rounded bg-muted" />
-                  <div className="mt-2 h-3 w-44 animate-pulse rounded bg-muted" />
-                </div>
-              </Card>
+              <div key={i} className="animate-pulse rounded-2xl bg-background p-4 shadow-sm">
+                <div className="h-4 w-28 rounded bg-muted" />
+                <div className="mt-2 h-3 w-44 rounded bg-muted" />
+              </div>
             ))}
           </div>
         )}
         {!loading && error && (
-          <ErrorState
-            message={
-              error === 'ComputerOffline' ? '电脑离线，无法查看 Skills' : '无法读取 Skills 列表'
-            }
-            onRetry={() => void load()}
-          />
+          <div className="flex flex-col items-center justify-center gap-3 px-6 pt-20 text-center">
+            <FileWarning className="size-8 text-destructive" aria-hidden="true" />
+            <p className="text-sm text-foreground">
+              {error === 'ComputerOffline' ? '电脑离线，无法查看 Skills' : '无法读取 Skills 列表'}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              <RefreshCw size={15} /> 重试
+            </Button>
+          </div>
         )}
         {!loading && !error && items.length === 0 && (
-          <div className="flex flex-col items-center justify-center gap-3 px-6 pt-20 text-center">
-            <div className="flex size-16 items-center justify-center rounded-2xl bg-muted">
-              <Sparkles size={28} className="text-muted-foreground" />
-            </div>
+          <div className="flex flex-col items-center justify-center gap-2 px-6 pt-20 text-center">
             <p className="text-sm text-foreground">这台电脑还没有 Skills</p>
             <p className="text-xs leading-5 text-muted-foreground">
               Agent 可在 <code className="font-mono">~/.agents/skills</code> 创建
@@ -116,41 +82,29 @@ export function ComputerSkillsPage() {
         )}
         {!loading && !error && items.length > 0 && (
           <div className="space-y-2.5">
-            {items.map((item) => {
-              const color = tileColor(item.name)
-              return (
-                <button
-                  key={item.name}
-                  type="button"
-                  aria-label={item.title ?? item.name}
-                  className={cn(
-                    'flex w-full items-center gap-3 rounded-2xl bg-background p-3.5 text-left shadow-sm',
-                    'transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  )}
-                  onClick={() =>
-                    navigate(`/computers/${computerId}/skills/${encodeURIComponent(item.name)}`)
-                  }
-                >
-                  <div
-                    className="flex size-11 shrink-0 items-center justify-center rounded-xl"
-                    style={{ backgroundColor: color.bg, color: color.fg }}
-                  >
-                    <Sparkles size={20} />
+            {items.map((item) => (
+              <button
+                key={item.name}
+                type="button"
+                aria-label={item.title ?? item.name}
+                className="block w-full rounded-2xl bg-background p-4 text-left shadow-sm transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() =>
+                  navigate(`/computers/${computerId}/skills/${encodeURIComponent(item.name)}`)
+                }
+              >
+                <div className="truncate text-[16px] font-medium text-foreground">
+                  {item.title ?? item.name}
+                </div>
+                {item.description && (
+                  <div className="mt-1 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
+                    {item.description}
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[16px] font-medium text-foreground">
-                      {item.title ?? item.name}
-                    </div>
-                    {item.description && (
-                      <div className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
-                        {item.description}
-                      </div>
-                    )}
-                  </div>
-                  <ChevronRight size={18} className="shrink-0 text-muted-foreground/70" />
-                </button>
-              )
-            })}
+                )}
+                <div className="mt-2 font-mono text-[11px] text-muted-foreground/70">
+                  {item.name}
+                </div>
+              </button>
+            ))}
           </div>
         )}
       </div>
@@ -168,8 +122,8 @@ export function ComputerSkillDetailPage() {
   const [mode, setMode] = useState<'render' | 'raw'>('render')
   const [error, setError] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [copied, setCopied] = useState(false)
   const requestGeneration = useRef(0)
+  const { copy, copied } = useClipboard()
   const load = useCallback(async () => {
     const client = getClient()
     if (!client || !computerId) return
@@ -191,7 +145,7 @@ export function ComputerSkillDetailPage() {
   useEffect(() => {
     void load()
   }, [load])
-  /* 原文 frontmatter 里通常带 title/description，解析一份用于页头展示；渲染视图只渲染正文 */
+  /* 原文 frontmatter 里的 title/description 用于页头展示；阅读模式只渲染正文 */
   const [body, setBody] = useState('')
   useEffect(() => {
     if (!raw.startsWith('---')) {
@@ -220,47 +174,39 @@ export function ComputerSkillDetailPage() {
     setBody(raw.slice(end + 4).replace(/^\s+/, ''))
   }, [raw])
   const displayTitle = meta?.title ?? displayName
-  const copy = () => {
-    void navigator.clipboard?.writeText(raw).then(() => {
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
-    })
-  }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-muted/70">
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
       <PageHeader title={displayTitle} backButton />
-      <div className="flex items-center gap-2 border-b bg-background px-3 py-2">
-        <div className="flex rounded-lg bg-muted p-0.5" role="tablist" aria-label="视图切换">
-          {(
-            [
-              ['render', '渲染'],
-              ['raw', '原文'],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={mode === value}
-              className={cn(
-                'min-h-8 rounded-md px-4 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                mode === value
-                  ? 'bg-background font-medium text-foreground shadow-sm'
-                  : 'text-muted-foreground',
-              )}
-              onClick={() => setMode(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      <div className="flex items-center gap-1 px-3 py-2">
+        {(
+          [
+            ['render', '渲染'],
+            ['raw', '原文'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={mode === value}
+            className={cn(
+              'rounded-md px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              mode === value
+                ? 'bg-muted font-medium text-foreground'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+            onClick={() => setMode(value)}
+          >
+            {label}
+          </button>
+        ))}
         {mode === 'raw' && (
           <Button
             className="ml-auto"
             variant="ghost"
             size="sm"
-            onClick={copy}
+            onClick={() => copy(raw)}
             aria-label="复制全文"
           >
             <Copy size={15} />
@@ -269,33 +215,26 @@ export function ComputerSkillDetailPage() {
         )}
       </div>
       {meta?.description && (
-        <p className="border-b bg-background px-4 pb-2.5 text-[13px] leading-5 text-muted-foreground">
+        <p className="px-4 pb-2.5 text-[13px] leading-5 text-muted-foreground">
           {meta.description}
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-auto p-3">
-        {loading && (
-          <Card className="p-5">
-            <div className="h-6 w-32 animate-pulse rounded bg-muted" />
-            <div className="mt-4 h-3.5 w-full animate-pulse rounded bg-muted" />
-            <div className="mt-2 h-3.5 w-4/5 animate-pulse rounded bg-muted" />
-            <div className="mt-2 h-3.5 w-3/5 animate-pulse rounded bg-muted" />
-          </Card>
-        )}
+      <div className="min-h-0 flex-1 overflow-auto">
+        {loading && <div className="p-4 text-sm text-muted-foreground">加载中...</div>}
         {!loading && error && (
-          <ErrorState message="无法读取 SKILL.md" onRetry={() => void load()} />
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pt-20 text-center">
+            <FileWarning className="size-8 text-destructive" aria-hidden="true" />
+            <p className="text-sm text-foreground">无法读取 SKILL.md</p>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              <RefreshCw size={15} /> 重试
+            </Button>
+          </div>
         )}
         {!loading && !error && mode === 'raw' && (
-          <Card className="overflow-hidden p-0">
-            <pre className="whitespace-pre-wrap break-words p-4 font-mono text-[13px] leading-6 text-foreground">
-              {raw}
-            </pre>
-          </Card>
+          <pre className="whitespace-pre-wrap break-words p-4 font-mono text-sm">{raw}</pre>
         )}
         {!loading && !error && mode === 'render' && (
-          <Card className="prose prose-sm max-w-none p-5 prose-headings:font-semibold prose-pre:rounded-xl">
-            <ReactMarkdown>{body}</ReactMarkdown>
-          </Card>
+          <MarkdownContent content={body} className="p-4" variant="document" />
         )}
       </div>
     </div>
