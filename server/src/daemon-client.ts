@@ -15,6 +15,19 @@ export class DaemonClientError extends Error {
     super(message)
   }
 }
+const skillListResponse = z
+  .object({
+    items: z.array(
+      z
+        .object({
+          name: z.string(),
+          title: z.string().nullable(),
+          description: z.string().nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
 const ensureResponse = z.discriminatedUnion('status', [
   z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }).strict(),
   z
@@ -178,6 +191,9 @@ export class DaemonClient {
   }
   abandon(e: string, token: string, s: number, r: string, signal?: AbortSignal) {
     return this.call(e, token, 'session/abandon', { sessionId: s }, objectResponse, r, signal)
+  }
+  skillList(endpoint: string, token: string, requestId: string) {
+    return this.call(endpoint, token, 'skill/list', {}, skillListResponse, requestId)
   }
   transient<T>(
     endpoint: string,

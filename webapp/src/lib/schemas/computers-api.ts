@@ -14,6 +14,11 @@ export const ComputerSchema = z.object({
   updatedAt: z.number(),
 })
 export type Computer = z.infer<typeof ComputerSchema>
+export const SkillListItemSchema = z
+  .object({ name: z.string(), title: z.string().nullable(), description: z.string().nullable() })
+  .strict()
+export const SkillListSchema = z.object({ items: SkillListItemSchema.array() }).strict()
+export type SkillListItem = z.infer<typeof SkillListItemSchema>
 
 export const CreateComputerResultSchema = z.object({
   computerId: z.number().int().positive().safe(),

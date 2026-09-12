@@ -13,6 +13,8 @@ import {
   DeleteComputerResultSchema,
   type InstallConfigResult,
   InstallConfigResultSchema,
+  type SkillListItem,
+  SkillListSchema,
 } from '../../schemas/computers-api'
 import type { HttpClient } from '../http-transport'
 
@@ -50,6 +52,13 @@ export class ComputerModule {
   }
   async runtimeInfo(params: { computerId: number }): Promise<ComputerRuntimeInfo> {
     return ComputerRuntimeInfoSchema.parse(await this.http.post('computer/runtimeInfo', params))
+  }
+  async skillList(params: { computerId: number }): Promise<SkillListItem[]> {
+    return SkillListSchema.parse(await this.http.post('computer/skillList', params)).items
+  }
+  async skillRead(params: { computerId: number; skillName: string }): Promise<string> {
+    const response = await this.http.postBinary('computer/skillRead', params)
+    return response.text()
   }
   async runtimeInstall(params: {
     computerId: number

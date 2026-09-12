@@ -1,0 +1,242 @@
+import { Copy, FileWarning, RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { MarkdownContent } from '@/components/markdown/markdown-content'
+import { PageHeader } from '@/components/page-header'
+import { Button } from '@/components/ui'
+import { useClipboard } from '@/hooks/use-clipboard'
+import type { SkillListItem } from '@/lib/schemas/computers-api'
+import { cn } from '@/lib/utils'
+import { getClient } from '@/services/agent-client'
+
+export function ComputerSkillsPage() {
+  const { computerId } = useParams()
+  const navigate = useNavigate()
+  const [items, setItems] = useState<SkillListItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(async () => {
+    const client = getClient()
+    if (!client || !computerId) return
+    setLoading(true)
+    setError(null)
+    try {
+      setItems(await client.computer.skillList({ computerId: Number(computerId) }))
+    } catch (cause) {
+      const code =
+        typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined
+      setError(
+        code === 'ComputerOffline'
+          ? 'ComputerOffline'
+          : cause instanceof Error && cause.message
+            ? cause.message
+            : '无法读取 Skills 列表',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [computerId])
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-muted/70">
+      <PageHeader title="Skills" backButton />
+      <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-3.5">
+        <p className="text-[13px] text-muted-foreground">这台电脑上的共享技能</p>
+        <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+          ~/.agents/skills
+        </code>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto px-3 pb-5">
+        {loading && (
+          <div className="space-y-2.5">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="animate-pulse rounded-2xl bg-background p-4 shadow-sm">
+                <div className="h-4 w-28 rounded bg-muted" />
+                <div className="mt-2 h-3 w-44 rounded bg-muted" />
+              </div>
+            ))}
+          </div>
+        )}
+        {!loading && error && (
+          <div className="flex flex-col items-center justify-center gap-3 px-6 pt-20 text-center">
+            <FileWarning className="size-8 text-destructive" aria-hidden="true" />
+            <p className="text-sm text-foreground">
+              {error === 'ComputerOffline' ? '电脑离线，无法查看 Skills' : '无法读取 Skills 列表'}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              <RefreshCw size={15} /> 重试
+            </Button>
+          </div>
+        )}
+        {!loading && !error && items.length === 0 && (
+          <div className="flex flex-col items-center justify-center gap-2 px-6 pt-20 text-center">
+            <p className="text-sm text-foreground">这台电脑还没有 Skills</p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              Agent 可在 <code className="font-mono">~/.agents/skills</code> 创建
+              SKILL.md，保存后即刻出现在这里
+            </p>
+          </div>
+        )}
+        {!loading && !error && items.length > 0 && (
+          <div className="space-y-2.5">
+            {items.map((item) => (
+              <button
+                key={item.name}
+                type="button"
+                aria-label={item.title ?? item.name}
+                className="block w-full rounded-2xl bg-background p-4 text-left shadow-sm transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() =>
+                  navigate(`/computers/${computerId}/skills/${encodeURIComponent(item.name)}`)
+                }
+              >
+                <div className="truncate text-[16px] font-medium text-foreground">
+                  {item.title ?? item.name}
+                </div>
+                {item.description && (
+                  <div className="mt-1 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
+                    {item.description}
+                  </div>
+                )}
+                <div className="mt-2 font-mono text-[11px] text-muted-foreground/70">
+                  {item.name}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function ComputerSkillDetailPage() {
+  const { computerId, skillName = '' } = useParams()
+  const displayName = decodeURIComponent(skillName)
+  const [raw, setRaw] = useState('')
+  const [meta, setMeta] = useState<{ title: string | null; description: string | null } | null>(
+    null,
+  )
+  const [mode, setMode] = useState<'render' | 'raw'>('render')
+  const [error, setError] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const requestGeneration = useRef(0)
+  const { copy, copied } = useClipboard()
+  const load = useCallback(async () => {
+    const client = getClient()
+    if (!client || !computerId) return
+    const generation = ++requestGeneration.current
+    setLoading(true)
+    setError(false)
+    try {
+      const value = await client.computer.skillRead({
+        computerId: Number(computerId),
+        skillName: displayName,
+      })
+      if (generation === requestGeneration.current) setRaw(value)
+    } catch {
+      if (generation === requestGeneration.current) setError(true)
+    } finally {
+      if (generation === requestGeneration.current) setLoading(false)
+    }
+  }, [computerId, displayName])
+  useEffect(() => {
+    void load()
+  }, [load])
+  /* 原文 frontmatter 里的 title/description 用于页头展示；阅读模式只渲染正文 */
+  const [body, setBody] = useState('')
+  useEffect(() => {
+    if (!raw.startsWith('---')) {
+      setMeta(null)
+      setBody(raw)
+      return
+    }
+    const end = raw.indexOf('\n---', 3)
+    if (end < 0) {
+      setMeta(null)
+      setBody(raw)
+      return
+    }
+    const get = (key: string) => {
+      const line = raw
+        .slice(3, end)
+        .split(/\r?\n/)
+        .find((item) => item.startsWith(`${key}:`))
+      const value = line
+        ?.slice(key.length + 1)
+        .trim()
+        .replace(/^['"]|['"]$/g, '')
+      return value || null
+    }
+    setMeta({ title: get('title'), description: get('description') })
+    setBody(raw.slice(end + 4).replace(/^\s+/, ''))
+  }, [raw])
+  const displayTitle = meta?.title ?? displayName
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
+      <PageHeader title={displayTitle} backButton />
+      <div className="flex items-center gap-1 px-3 py-2">
+        {(
+          [
+            ['render', '渲染'],
+            ['raw', '原文'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={mode === value}
+            className={cn(
+              'rounded-md px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              mode === value
+                ? 'bg-muted font-medium text-foreground'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+            onClick={() => setMode(value)}
+          >
+            {label}
+          </button>
+        ))}
+        {mode === 'raw' && (
+          <Button
+            className="ml-auto"
+            variant="ghost"
+            size="sm"
+            onClick={() => copy(raw)}
+            aria-label="复制全文"
+          >
+            <Copy size={15} />
+            {copied ? '已复制' : '复制全文'}
+          </Button>
+        )}
+      </div>
+      {meta?.description && (
+        <p className="px-4 pb-2.5 text-[13px] leading-5 text-muted-foreground">
+          {meta.description}
+        </p>
+      )}
+      <div className="min-h-0 flex-1 overflow-auto">
+        {loading && <div className="p-4 text-sm text-muted-foreground">加载中...</div>}
+        {!loading && error && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pt-20 text-center">
+            <FileWarning className="size-8 text-destructive" aria-hidden="true" />
+            <p className="text-sm text-foreground">无法读取 SKILL.md</p>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              <RefreshCw size={15} /> 重试
+            </Button>
+          </div>
+        )}
+        {!loading && !error && mode === 'raw' && (
+          <pre className="whitespace-pre-wrap break-words p-4 font-mono text-sm">{raw}</pre>
+        )}
+        {!loading && !error && mode === 'render' && (
+          <MarkdownContent content={body} className="p-4" variant="document" />
+        )}
+      </div>
+    </div>
+  )
+}

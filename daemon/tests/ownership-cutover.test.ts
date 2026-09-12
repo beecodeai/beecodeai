@@ -42,6 +42,8 @@ daemon/session/messagesStream
 daemon/session/runtimeInfo
 daemon/session/status
 daemon/session/stop
+daemon/skill/list
+daemon/skill/read
 daemon/task/cleanup
 daemon/usage/ccusageInstall
 daemon/usage/ccusageStatus

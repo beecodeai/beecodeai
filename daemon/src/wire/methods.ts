@@ -3,6 +3,7 @@ export const Methods = {
   computer: {
     verify: 'daemon/computer/verify',
   },
+  skill: { list: 'daemon/skill/list', read: 'daemon/skill/read' },
   agent: {
     modelOptions: 'daemon/agent/modelOptions',
   },
@@ -64,6 +65,7 @@ export const Methods = {
 
 export type MethodPath =
   | (typeof Methods.computer)[keyof typeof Methods.computer]
+  | (typeof Methods.skill)[keyof typeof Methods.skill]
   | (typeof Methods.agent)[keyof typeof Methods.agent]
   | (typeof Methods.codebuddy)[keyof typeof Methods.codebuddy]
   | (typeof Methods.acceptance)[keyof typeof Methods.acceptance]

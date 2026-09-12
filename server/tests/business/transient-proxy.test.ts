@@ -25,7 +25,9 @@ const COMPUTER_TOKEN = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 let daemonHandler: (
   path: string,
   body: unknown,
-) => { status?: number; body: unknown } | Promise<{ status?: number; body: unknown }>
+) =>
+  | { status?: number; body: unknown; headers?: Record<string, string>; raw?: boolean }
+  | Promise<{ status?: number; body: unknown; headers?: Record<string, string>; raw?: boolean }>
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'transient-proxy-'))
@@ -176,8 +178,11 @@ beforeEach(async () => {
       requestId: req.headers['x-request-id'] as string,
     })
     const result = await daemonHandler(req.url ?? '', body)
-    res.writeHead(result.status ?? 200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(result.body))
+    res.writeHead(result.status ?? 200, {
+      'content-type': result.raw ? 'text/markdown' : 'application/json',
+      ...result.headers,
+    })
+    res.end(result.raw ? String(result.body) : JSON.stringify(result.body))
   })
   await new Promise<void>((resolve) => daemon.listen(0, '127.0.0.1', resolve))
   const da = daemon.address()
@@ -499,6 +504,29 @@ it('uses the shared Daemon timeout for runtimeInfo without a route override', as
   expect(result.response.status).toBe(504)
   expect(result.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(1)
+})
+
+it('forwards the Computer Skill list and SKILL.md body without inventing metadata', async () => {
+  daemonHandler = (path) => {
+    if (path === '/api/daemon/skill/list')
+      return { body: { items: [{ name: 'review', title: '代码审查', description: '检查改动。' }] } }
+    if (path === '/api/daemon/skill/read') {
+      const body = '# 代码审查\n'
+      return { body, raw: true, headers: { 'content-length': String(Buffer.byteLength(body)) } }
+    }
+    throw new Error(`unexpected Daemon call: ${path}`)
+  }
+  expect((await rpc('computer/skillList', { computerId: 1 })).body).toEqual({
+    items: [{ name: 'review', title: '代码审查', description: '检查改动。' }],
+  })
+  const response = await fetch(`${base}/api/computer/skillRead`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
+    body: JSON.stringify({ computerId: 1, skillName: 'review' }),
+  })
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-type')).toBe('text/markdown')
+  expect(await response.text()).toBe('# 代码审查\n')
 })
 
 it('preserves protected verify identity errors and does not read Public status', async () => {
