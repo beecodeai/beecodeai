@@ -664,7 +664,12 @@ describe('SessionServerClient task event catch-up', () => {
       computerId: 859458,
       computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
-        json({ agentIds: [603396], items: [canonical], readThroughEventId: 7, hasMore: false }),
+        json({
+          agentIds: [603396],
+          items: [canonical],
+          readThroughEventId: 7,
+          hasMore: false,
+        }),
     })
     await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toEqual({
       agentIds: [603396],
@@ -695,7 +700,12 @@ describe('SessionServerClient task event catch-up', () => {
       computerId: 859458,
       computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       fetch: async () =>
-        json({ agentIds: [603396], items: [canonical], readThroughEventId: 7, hasMore: false }),
+        json({
+          agentIds: [603396],
+          items: [canonical],
+          readThroughEventId: 7,
+          hasMore: false,
+        }),
     })
     await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toEqual({
       agentIds: [603396],

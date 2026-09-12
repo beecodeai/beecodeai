@@ -14,6 +14,7 @@ import Mustache from 'mustache'
 import type { TaskEvent } from '../schemas/task-events'
 import type { EventDeliveryContext } from './event-delivery-context'
 import { type AttachmentDelivery, formatBatch } from './event-formatter'
+import type { OpeningHistoryOmission } from './opening-history-selector'
 import { getEffectiveWorkflowStage } from './task-workflow'
 
 const firstPromptTemplate =
@@ -172,6 +173,7 @@ export function buildFirstPrompt(
   ctx: FirstPromptContext,
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
+  openingHistoryOmissions: readonly OpeningHistoryOmission[] = [],
 ): string {
   const { task, agent, repo } = ctx
   const stageHint = resolveStageHint(task)
@@ -224,6 +226,7 @@ export function buildFirstPrompt(
     isSoleAgent,
     attachmentPaths,
     ctx.deliveryContext,
+    openingHistoryOmissions,
   )
   const sections = [
     taskCredentials ? `<task-credentials>\n${taskCredentials}\n</task-credentials>` : '',

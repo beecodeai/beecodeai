@@ -25,6 +25,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { buildFirstPrompt, type FirstPromptContext } from './event-first-prompt'
 import { type AttachmentDelivery, formatBatch } from './event-formatter'
+import type { OpeningHistoryOmission } from './opening-history-selector'
 
 /** consumeEvents 产出的一批事件 */
 export interface EventBatch {
@@ -100,10 +101,13 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
     // 过滤 + 去重（仅真实事件）
     const filtered: TaskEvent[] = []
     const attachmentPaths: Record<string, AttachmentDelivery> = {}
+    const openingHistoryOmissions: OpeningHistoryOmission[] = []
     for (const item of realItems) {
       if (item.event.id <= lastConsumed) continue
       lastConsumed = item.event.id
       Object.assign(attachmentPaths, item.attachmentPaths)
+      if (item.openingHistoryOmissions)
+        openingHistoryOmissions.push(...item.openingHistoryOmissions)
       if (shouldFilterSelfEcho(item, agentId)) continue
       if (shouldFilterControlEvent(item.event)) continue
       filtered.push(item.event)
@@ -138,6 +142,7 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
           firstPromptContext,
           isSoleAgent,
           attachmentPaths,
+          openingHistoryOmissions,
         )
       } else {
         prompt = formatBatch(

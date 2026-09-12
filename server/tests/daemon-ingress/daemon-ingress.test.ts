@@ -85,7 +85,11 @@ describe('daemon ingress', () => {
       limit: 1,
     })
     expect(first.response.status).toBe(200)
-    expect(first.body).toMatchObject({ hasMore: true, readThroughEventId: 3 })
+    expect(first.body).toMatchObject({
+      hasMore: true,
+      // readThroughEventId 是本批实际末条：hasMore 页不再声明任务最终水位
+      readThroughEventId: 1,
+    })
     expect(first.body.agentIdentities).toEqual([{ id: 1, name: 'Agent' }])
     expect(JSON.stringify(first.body)).not.toContain('SECRET OTHER')
     const events = first.body.items as Array<{ id: number; taskId: number }>
@@ -98,6 +102,7 @@ describe('daemon ingress', () => {
     })
     expect(second.body).toMatchObject({ hasMore: false })
     expect(second.body.items).toHaveLength(1)
+    expect(second.body).toMatchObject({ readThroughEventId: 3 })
   })
 
   it('keeps catch-up available when a comment mentions a missing Agent', async () => {

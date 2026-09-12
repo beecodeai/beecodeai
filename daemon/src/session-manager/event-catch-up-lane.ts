@@ -5,6 +5,7 @@ export interface CatchUpEvent {
 
 export interface CatchUpPage<Event extends CatchUpEvent> {
   items: Event[]
+  /** Server 声明的已读位置；Daemon 只把它当声明校验，翻页游标始终用本批实际末条 */
   readThroughEventId: number
   hasMore: boolean
 }
@@ -165,42 +166,70 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     safeNonNegativeInteger(persisted, 'persisted cursor')
     let fetchCursor = Math.max(persisted, this.maxUncommittedEventId)
     let needsConfirmation = true
+    const openingEvents: Event[] = []
+    const openingSeen = new Set<number>()
+    const isOpeningRound = this.openingHighWaterMark === null
 
     while (!this.closed && needsConfirmation) {
       const page = await this.fetchPage(fetchCursor)
       if (this.closed) return
-      this.validatePage(page, fetchCursor)
-      if (this.openingHighWaterMark === null) {
-        this.openingHighWaterMark = page.readThroughEventId
-      }
+      this.validatePage(page, fetchCursor, isOpeningRound ? openingSeen : undefined)
       this.onPage(page)
       const currentPersisted = this.persistedCursor()
       const candidates = page.items.filter(
         (event) => event.id > currentPersisted && !this.admittedIds.has(event.id),
       )
-      if (candidates.length > 0) {
+      if (isOpeningRound) {
+        // opening 轮累积全部候选，拉到本轮尽头后一次性 admit——
+        // 裁剪选择器需要完整历史才能做全局排序；跨页 overlap 先按 id 去重
+        for (const event of candidates) {
+          if (openingSeen.has(event.id)) continue
+          openingSeen.add(event.id)
+          openingEvents.push(event)
+        }
+      } else if (candidates.length > 0) {
         await this.admitBatch(
           candidates,
           () => !this.closed,
-          this.openingHighWaterMark,
+          this.openingHighWaterMark!,
           this.closeController.signal,
         )
         if (this.closed) return
         for (const event of candidates) this.admittedIds.add(event.id)
       }
-
+      // 翻页游标永远用本批实际末条：对返回错误水位声明的旧 Server 也保持正确
       const previousCursor = fetchCursor
-      fetchCursor = page.readThroughEventId
-      needsConfirmation = page.hasMore || page.items.length > 0 || fetchCursor > previousCursor
+      fetchCursor = page.items.at(-1)?.id ?? fetchCursor
+      // 拉到没有数据为止：只认本页实际数据，不依赖 hasMore 声明；
+      // 游标不再前进也视为尽头，防异常 Server 重复返回同一页造成无限拉取
+      needsConfirmation = page.items.length > 0 && fetchCursor > previousCursor
+    }
+
+    if (isOpeningRound && !this.closed) {
+      if (openingEvents.length > 0) {
+        await this.admitBatch(
+          openingEvents,
+          () => !this.closed,
+          fetchCursor,
+          this.closeController.signal,
+        )
+        if (this.closed) return
+        for (const event of openingEvents) this.admittedIds.add(event.id)
+      }
+      // admit 成功后才固化 opening watermark（本轮最高已读）；失败保持未定，
+      // 重试轮仍按 opening 全局选择处理，不会把历史降级成 live 全量投递
+      this.openingHighWaterMark = fetchCursor
     }
   }
 
-  private validatePage(page: CatchUpPage<Event>, afterEventId: number): void {
+  private validatePage(
+    page: CatchUpPage<Event>,
+    afterEventId: number,
+    openingSeen?: ReadonlySet<number>,
+  ): void {
     safeNonNegativeInteger(page.readThroughEventId, 'read-through event ID')
     if (page.readThroughEventId < afterEventId)
       throw new Error('read-through event ID moved backwards')
-    if (page.hasMore && page.readThroughEventId === afterEventId)
-      throw new Error('hasMore page did not advance read-through event ID')
 
     const persisted = this.persistedCursor()
     let previous = 0
@@ -209,7 +238,14 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
       if (event.id <= previous) throw new Error('event IDs must be strictly increasing')
       if (event.id > page.readThroughEventId)
         throw new Error('event ID exceeds read-through event ID')
-      if (event.id <= afterEventId && event.id > persisted && !this.admittedIds.has(event.id))
+      // opening 轮的 admit 延迟到整轮结束，overlap 页里 ≤ 游标的事件可能已累积待 admit——
+      // 它们属于已见集合，不构成 unseen 异常
+      if (
+        event.id <= afterEventId &&
+        event.id > persisted &&
+        !this.admittedIds.has(event.id) &&
+        !openingSeen?.has(event.id)
+      )
         throw new Error('unseen event is not after requested cursor')
       if (event.taskId !== this.taskId)
         throw new Error(`event does not belong to Session ${this.sessionId}`)

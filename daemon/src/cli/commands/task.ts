@@ -12,7 +12,7 @@
  * beecodeai task update-agents --id <id> [--pause <a1>] [--resume <a2>]
  *   [--executor <a2>] [--reviewer <a3>] [--remove <a4,a5>]
  * beecodeai task link --id <id> --related-id <related>
- * beecodeai task events --id <id> [--after-id <id>]
+ * beecodeai task events --id <id> [--from-id <id> --to-id <id>]
  * beecodeai task trigger --id <id>
  *
  * 所有写命令通过 requireAgentId/requireTaskId 注入 authorId + authorType='agent'
@@ -516,25 +516,64 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .command('events')
     .description('查看任务事件')
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
-    .option('--after-id <id>', '只显示此 ID 之后的事件')
+    .option('--from-id <id>', '事件区间起始 ID（包含）', parsePositiveId)
+    .option('--to-id <id>', '事件区间结束 ID（包含）', parsePositiveId)
     .action(
-      withErrorHandling(async (opts: { id: number; afterId?: string }) => {
-        const params: Record<string, unknown> = { taskId: opts.id }
-        if (opts.afterId) {
-          params.afterEventId = parseInt(opts.afterId, 10)
+      withErrorHandling(async (opts: { id: number; fromId?: number; toId?: number }) => {
+        if (opts.fromId !== undefined && opts.toId !== undefined && opts.toId < opts.fromId)
+          throw new Error('--to-id 不能小于 --from-id')
+        // 区间回取可能跨越多页（Server 对 throughEventId 查询按页截断）：
+        // 循环拉取到区间覆盖或没有更多为止；单次命令设硬上限防失控，超限输出续读位置。
+        const PAGE_SIZE = 100
+        const MAX_EVENTS = 2_000
+        const events: Record<string, unknown>[] = []
+        let afterEventId = opts.fromId !== undefined ? opts.fromId - 1 : 0
+        let truncatedAfter: number | null = null
+        for (;;) {
+          const params: Record<string, unknown> = {
+            taskId: opts.id,
+            afterEventId,
+            limit: PAGE_SIZE,
+          }
+          if (opts.toId !== undefined) params.throughEventId = opts.toId
+          const page = (await serverApiCall('task/getEvents', params)) as {
+            items: Record<string, unknown>[]
+            hasMore?: boolean
+            nextAfterEventId?: number
+          }
+          events.push(...page.items)
+          const nextAfter = page.nextAfterEventId ?? afterEventId
+          if (page.hasMore !== true || nextAfter <= afterEventId) break
+          afterEventId = nextAfter
+          if (events.length >= MAX_EVENTS) {
+            truncatedAfter = afterEventId
+            break
+          }
         }
-        const result = await serverApiCall('task/getEvents', params)
-        output(result, (data) => {
-          const events = (data as { items: Record<string, unknown>[] }).items
-          if (events.length === 0) {
-            write('(无事件)')
-            return
-          }
-          for (const event of events) {
-            write('---')
-            formatDetail(event, EVENT_DETAIL_FIELDS, write)
-          }
-        })
+        output(
+          {
+            items: events,
+            ...(truncatedAfter === null ? {} : { truncatedAfterEventId: truncatedAfter }),
+          },
+          (data) => {
+            const { items, truncatedAfterEventId } = data as {
+              items: Record<string, unknown>[]
+              truncatedAfterEventId?: number
+            }
+            if (items.length === 0) {
+              write('(无事件)')
+              return
+            }
+            for (const event of items) {
+              write('---')
+              formatDetail(event, EVENT_DETAIL_FIELDS, write)
+            }
+            if (truncatedAfterEventId !== undefined)
+              write(
+                `（已达单次输出上限 ${MAX_EVENTS} 条；可用 --from-id ${truncatedAfterEventId + 1} 继续读取）`,
+              )
+          },
+        )
       }),
     )
 

@@ -23,6 +23,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import { extractAttachmentLinks, extractAttachmentRelpaths } from '../utils/markdown-attachments'
 import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
+import type { OpeningHistoryOmission } from './opening-history-selector'
 import type { AppliedTaskAgentChange } from './task-agent-changes'
 
 const memoryMaintenancePrompt =
@@ -276,6 +277,12 @@ export function formatTaskEvent(
       return `<agents-updated ${attrs.join(' ')} />`
     }
 
+    case 'task_closed':
+      return `<task-closed id="${id}" author="${author}" time="${escapeAttr(time)}" />`
+
+    case 'task_reopened':
+      return `<task-reopened id="${id}" author="${author}" time="${escapeAttr(time)}" />`
+
     case 'comment': {
       const content = event.content || ''
       const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
@@ -360,10 +367,23 @@ export function formatBatch(
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
   deliveryContext?: EventDeliveryContext,
+  omissions: readonly OpeningHistoryOmission[] = [],
 ): string {
-  return events
-    .map((event) => {
-      const formatted = formatTaskEvent(
+  const formatted: string[] = []
+  let omissionIndex = 0
+  const sortedOmissions = [...omissions].sort((left, right) => left.fromId - right.fromId)
+  for (const event of events) {
+    while (
+      omissionIndex < sortedOmissions.length &&
+      sortedOmissions[omissionIndex]!.fromId < event.id
+    ) {
+      const omission = sortedOmissions[omissionIndex++]!
+      formatted.push(
+        `<task-events-omitted from-id="${escapeAttr(String(omission.fromId))}" to-id="${escapeAttr(String(omission.toId))}" count="${escapeAttr(String(omission.count))}" />`,
+      )
+    }
+    {
+      const rendered = formatTaskEvent(
         event,
         selfAgentId,
         isSoleAgent,
@@ -372,9 +392,16 @@ export function formatBatch(
       )
       const content = 'content' in event ? event.content : ''
       const extra = formatMentionedDeliveryContext(content, deliveryContext)
-      return extra ? `${formatted}\n${extra}` : formatted
-    })
-    .join('\n\n')
+      formatted.push(extra ? `${rendered}\n${extra}` : rendered)
+    }
+  }
+  while (omissionIndex < sortedOmissions.length) {
+    const omission = sortedOmissions[omissionIndex++]!
+    formatted.push(
+      `<task-events-omitted from-id="${escapeAttr(String(omission.fromId))}" to-id="${escapeAttr(String(omission.toId))}" count="${escapeAttr(String(omission.count))}" />`,
+    )
+  }
+  return formatted.join('\n\n')
 }
 export type AttachmentDelivery =
   | string

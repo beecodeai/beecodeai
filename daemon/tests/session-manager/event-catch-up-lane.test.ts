@@ -12,7 +12,96 @@ async function settle(lane: EventCatchUpLane<Event>) {
 }
 
 describe('EventCatchUpLane', () => {
-  it('freezes the opening watermark and exposes it to every admitted page', async () => {
+  it('buffers opening pages until the history is fully read, then admits once', async () => {
+    const admitted: number[][] = []
+    const pages = new Map([
+      [
+        0,
+        {
+          items: [{ id: 1, taskId: 1013, value: 'first' }],
+          readThroughEventId: 1,
+          hasMore: true,
+        },
+      ],
+      [
+        1,
+        {
+          items: [{ id: 2, taskId: 1013, value: 'second' }],
+          readThroughEventId: 2,
+          hasMore: false,
+        },
+      ],
+      [2, { items: [], readThroughEventId: 2, hasMore: false }],
+    ])
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 335153,
+      taskId: 1013,
+      persistedCursor: () => 0,
+      fetchPage: async (after) => pages.get(after)!,
+      admitBatch: async (events) => admitted.push(events.map((event) => event.id)),
+    })
+
+    lane.wake()
+    await settle(lane)
+
+    expect(admitted).toEqual([[1, 2]])
+  })
+
+  it('pages through a legacy server that reports the final watermark mid-pagination', async () => {
+    // 旧 Server 缺陷形态：hasMore 页的 readThroughEventId 声明为任务最终水位（9），
+    // 若当游标用会跳过中间页。新 Daemon 始终用本批实际末条翻页，全量拉到没有数据为止。
+    const requests: number[] = []
+    const admitted: number[][] = []
+    const marks: number[] = []
+    const pages = new Map([
+      [
+        0,
+        {
+          items: [
+            { id: 1, taskId: 1013, value: 'a' },
+            { id: 2, taskId: 1013, value: 'b' },
+          ],
+          readThroughEventId: 9,
+          hasMore: true,
+        },
+      ],
+      [
+        2,
+        {
+          items: [
+            { id: 3, taskId: 1013, value: 'c' },
+            { id: 4, taskId: 1013, value: 'd' },
+          ],
+          readThroughEventId: 9,
+          hasMore: true,
+        },
+      ],
+      [4, { items: [{ id: 9, taskId: 1013, value: 'e' }], readThroughEventId: 9, hasMore: false }],
+      [9, { items: [], readThroughEventId: 9, hasMore: false }],
+    ])
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 335153,
+      taskId: 1013,
+      persistedCursor: () => 0,
+      fetchPage: async (after) => {
+        requests.push(after)
+        return pages.get(after)!
+      },
+      admitBatch: async (events, _isCurrent, openingHighWaterMark) => {
+        marks.push(openingHighWaterMark)
+        admitted.push(events.map((event) => event.id))
+      },
+    })
+
+    lane.wake()
+    await settle(lane)
+
+    expect(requests).toEqual([0, 2, 4, 9])
+    expect(admitted).toEqual([[1, 2, 3, 4, 9]])
+    expect(marks).toEqual([9])
+  })
+
+  it('keeps the opening watermark as the highest read position and exposes it to live rounds', async () => {
     const openingMarks: number[] = []
     const pages = new Map([
       [
@@ -20,7 +109,7 @@ describe('EventCatchUpLane', () => {
         {
           items: [{ id: 2, taskId: 1013, value: 'history' }],
           readThroughEventId: 2,
-          hasMore: true,
+          hasMore: false,
         },
       ],
       [
@@ -46,32 +135,33 @@ describe('EventCatchUpLane', () => {
     lane.wake()
     await settle(lane)
 
-    expect(openingMarks).toEqual([2, 2])
+    // 首轮拉到没有数据为止（事件 4 在首轮被读到，属于 opening）
+    expect(openingMarks).toEqual([4])
   })
 
-  it('keeps the opening watermark stable when admission retries after the task advances', async () => {
+  it('retries the opening round from the original cursor after admission failure', async () => {
     const openingMarks: number[] = []
-    const fetchPage = vi
-      .fn()
-      .mockResolvedValueOnce({
-        items: [{ id: 2, taskId: 1013, value: 'history' }],
-        readThroughEventId: 2,
-        hasMore: false,
-      })
-      .mockResolvedValueOnce({
-        items: [
-          { id: 2, taskId: 1013, value: 'history' },
-          { id: 4, taskId: 1013, value: 'live-after-failure' },
-        ],
-        readThroughEventId: 4,
-        hasMore: false,
-      })
-      .mockResolvedValue({ items: [], readThroughEventId: 4, hasMore: false })
+    const cursors: number[] = []
+    let firstAttempt = true
+    const fetchPage = vi.fn(async (after: number) => {
+      cursors.push(after)
+      if (after === 0) {
+        const items = firstAttempt
+          ? [{ id: 2, taskId: 1013, value: 'history' }]
+          : [
+              { id: 2, taskId: 1013, value: 'history' },
+              { id: 4, taskId: 1013, value: 'live-after-failure' },
+            ]
+        return { items, readThroughEventId: items.at(-1)!.id, hasMore: false }
+      }
+      return { items: [], readThroughEventId: after, hasMore: false }
+    })
     const admitBatch = vi
       .fn()
       .mockImplementationOnce(
         async (_events: Event[], _isCurrent: () => boolean, openingHighWaterMark: number) => {
           openingMarks.push(openingHighWaterMark)
+          firstAttempt = false
           throw new Error('attachment unavailable')
         },
       )
@@ -92,21 +182,23 @@ describe('EventCatchUpLane', () => {
     lane.wake()
     await settle(lane)
 
-    expect(openingMarks).toEqual([2, 2])
+    // 重试整轮：新读到的事件 4 也属于 opening，watermark 取本轮最高已读
+    expect(openingMarks).toEqual([2, 4])
+    expect(cursors).toEqual([0, 2, 0, 4])
   })
 
   it('freezes a new opening watermark for a lane reopened after close', async () => {
     const admissions: Array<{ eventId: number; openingHighWaterMark: number }> = []
-    const createLane = (pages: Array<{ eventId: number; readThroughEventId: number }>) => {
+    const createLane = (pages: number[]) => {
       const fetchPage = vi.fn()
-      for (const page of pages) {
+      for (const eventId of pages) {
         fetchPage.mockResolvedValueOnce({
-          items: [{ id: page.eventId, taskId: 1013, value: `event-${page.eventId}` }],
-          readThroughEventId: page.readThroughEventId,
+          items: [{ id: eventId, taskId: 1013, value: `event-${eventId}` }],
+          readThroughEventId: eventId,
           hasMore: false,
         })
       }
-      const finalReadThroughEventId = pages.at(-1)!.readThroughEventId
+      const finalReadThroughEventId = pages.at(-1)!
       fetchPage.mockResolvedValue({
         items: [],
         readThroughEventId: finalReadThroughEventId,
@@ -123,27 +215,24 @@ describe('EventCatchUpLane', () => {
       })
     }
 
-    const firstGeneration = createLane([{ eventId: 2, readThroughEventId: 2 }])
+    const firstGeneration = createLane([2])
     firstGeneration.wake()
     await settle(firstGeneration)
     firstGeneration.close()
 
-    const reopenedGeneration = createLane([
-      { eventId: 5, readThroughEventId: 5 },
-      { eventId: 7, readThroughEventId: 7 },
-    ])
+    const reopenedGeneration = createLane([5, 7])
     reopenedGeneration.wake()
     await settle(reopenedGeneration)
     reopenedGeneration.close()
 
     expect(admissions).toEqual([
       { eventId: 2, openingHighWaterMark: 2 },
-      { eventId: 5, openingHighWaterMark: 5 },
-      { eventId: 7, openingHighWaterMark: 5 },
+      { eventId: 5, openingHighWaterMark: 7 },
+      { eventId: 7, openingHighWaterMark: 7 },
     ])
   })
 
-  it('reads through paginated history and atomically admits each validated page', async () => {
+  it('reads through paginated history using the last item of each page as the cursor', async () => {
     const requests: number[] = []
     const admitted: number[][] = []
     const pages = new Map([
@@ -151,12 +240,12 @@ describe('EventCatchUpLane', () => {
         0,
         {
           items: [{ id: 2, taskId: 1013, value: 'a' }],
-          readThroughEventId: 3,
+          readThroughEventId: 2,
           hasMore: true,
         },
       ],
       [
-        3,
+        2,
         {
           items: [{ id: 5, taskId: 1013, value: 'b' }],
           readThroughEventId: 5,
@@ -179,44 +268,47 @@ describe('EventCatchUpLane', () => {
     lane.wake()
     await settle(lane)
 
-    expect(requests).toEqual([0, 3, 5])
-    expect(admitted).toEqual([[2], [5]])
+    expect(requests).toEqual([0, 2, 5])
+    expect(admitted).toEqual([[2, 5]])
     expect(lane.maxUncommittedEventId).toBe(5)
   })
 
   it('deduplicates overlapping pages against drained but uncommitted admissions', async () => {
     const admitted: number[][] = []
-    const fetchPage = vi
-      .fn()
-      .mockResolvedValueOnce({
-        items: [{ id: 4, taskId: 1013, value: 'first' }],
-        readThroughEventId: 4,
-        hasMore: false,
-      })
-      .mockResolvedValueOnce({
-        items: [
-          { id: 4, taskId: 1013, value: 'overlap' },
-          { id: 6, taskId: 1013, value: 'new' },
-        ],
-        readThroughEventId: 6,
-        hasMore: false,
-      })
-      .mockResolvedValue({ items: [], readThroughEventId: 6, hasMore: false })
+    const pages = new Map([
+      [
+        0,
+        {
+          items: [{ id: 4, taskId: 1013, value: 'first' }],
+          readThroughEventId: 4,
+          hasMore: false,
+        },
+      ],
+      [
+        4,
+        {
+          items: [
+            { id: 4, taskId: 1013, value: 'overlap' },
+            { id: 6, taskId: 1013, value: 'new' },
+          ],
+          readThroughEventId: 6,
+          hasMore: false,
+        },
+      ],
+      [6, { items: [], readThroughEventId: 6, hasMore: false }],
+    ])
     const lane = new EventCatchUpLane<Event>({
       sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => 0,
-      fetchPage,
+      fetchPage: async (after) => pages.get(after)!,
       admitBatch: async (events) => admitted.push(events.map((event) => event.id)),
     })
 
     lane.wake()
     await settle(lane)
-    lane.wake()
-    await settle(lane)
 
-    expect(fetchPage.mock.calls.map(([after]) => after)).toEqual([0, 4, 6, 6])
-    expect(admitted).toEqual([[4], [6]])
+    expect(admitted).toEqual([[4, 6]])
   })
 
   it('keeps the page blocked when validation or atomic admission fails', async () => {
@@ -246,11 +338,14 @@ describe('EventCatchUpLane', () => {
       sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => 0,
-      fetchPage: async () => ({
-        items: [{ id: 2, taskId: 1013, value: 'event' }],
-        readThroughEventId: 2,
-        hasMore: false,
-      }),
+      fetchPage: async (after) =>
+        after === 0
+          ? {
+              items: [{ id: 2, taskId: 1013, value: 'event' }],
+              readThroughEventId: 2,
+              hasMore: false,
+            }
+          : { items: [], readThroughEventId: after, hasMore: false },
       admitBatch: admit,
       sleep: async () => new Promise(() => undefined),
     })
@@ -445,7 +540,8 @@ describe('EventCatchUpLane fail-closed recovery', () => {
     await lane.waitForIdle()
 
     expect(onError).toHaveBeenCalledOnce()
-    expect(cursors).toEqual([0, 0, 2])
+    // 首轮拉到空页确认完成后才 admit；失败后整轮从原 cursor 重试
+    expect(cursors).toEqual([0, 2, 0, 2])
     expect(admitted).toEqual([[2]])
     expect(lane.maxUncommittedEventId).toBe(2)
   })

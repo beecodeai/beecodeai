@@ -133,6 +133,13 @@ describe('formatTaskEvent — XML 格式化', () => {
     })
   })
 
+  it.each([
+    ['task_closed', '<task-closed id="1" author="boss" time="2026-06-16 14:30:30" />'],
+    ['task_reopened', '<task-reopened id="1" author="boss" time="2026-06-16 14:30:30" />'],
+  ] as const)('formats %s control events for opening-history estimation', (type, expected) => {
+    expect(formatTaskEvent(makeEvent({ type }), 603396)).toBe(expected)
+  })
+
   describe('agents_updated', () => {
     it('聚合 changes 中的多个成员动作为单个 XML 属性', () => {
       const event = makeEvent({
@@ -905,6 +912,36 @@ describe('formatTaskEvent — XML 格式化', () => {
 })
 
 describe('formatBatch', () => {
+  it('renders opening-history omission markers in event order', () => {
+    const events = [
+      {
+        id: 1,
+        taskId: 1013,
+        type: 'comment' as const,
+        authorId: null,
+        authorType: 'human' as const,
+        authorTaskId: null,
+        createdAt: 1,
+        content: 'first',
+      },
+      {
+        id: 3,
+        taskId: 1013,
+        type: 'comment' as const,
+        authorId: null,
+        authorType: 'human' as const,
+        authorTaskId: null,
+        createdAt: 3,
+        content: 'last',
+      },
+    ]
+    const output = formatBatch(events, 529838, false, undefined, undefined, [
+      { fromId: 2, toId: 2, count: 1 },
+    ])
+    expect(output).toContain('<task-events-omitted from-id="2" to-id="2" count="1" />')
+    expect(output.indexOf('from-id="2"')).toBeLessThan(output.indexOf('id="3"'))
+  })
+
   it('多个事件用空行分隔', () => {
     const events: TaskEvent[] = [
       makeEvent({

@@ -26,6 +26,115 @@ function comment(id: number, content: string): TaskEvent {
 }
 
 describe('EventAdmissionCoordinator', () => {
+  it('filters oversized opening history and carries omission metadata to the queue', async () => {
+    const queue = new TurnQueue<QueuedTaskEvent>()
+    const events = Array.from({ length: 30 }, (_, index) => ({
+      ...comment(index + 1, 'x'.repeat(10_000)),
+      authorId: 99,
+      authorType: 'agent' as const,
+      authorTaskId: 8,
+    }))
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: () => 0,
+      fetchPage: async (request) =>
+        request.afterEventId === 0
+          ? {
+              items: events,
+              readThroughEventId: 30,
+              hasMore: false,
+              agentIds: [],
+            }
+          : {
+              items: [],
+              readThroughEventId: 30,
+              hasMore: false,
+              agentIds: [],
+            },
+      materialize: async () => [],
+      uploadsRoot: () => '/cache/uploads',
+      queueForSession: () => queue,
+    })
+
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
+    queue.close()
+    const admitted = await queue.drainAll()
+    const taskEvents = admitted.filter((item) => item.kind === 'task-event')
+
+    expect(taskEvents.length).toBeLessThan(events.length)
+    expect(taskEvents[0]?.kind).toBe('task-event')
+    if (taskEvents[0]?.kind !== 'task-event') throw new Error('opening history was not admitted')
+    expect(taskEvents[0].openingHistoryOmissions?.length).toBeGreaterThan(0)
+    expect(taskEvents.map((item) => item.event.id)).toEqual(
+      [...taskEvents].map((item) => item.event.id).sort((a, b) => a - b),
+    )
+  })
+
+  it('trims only opening history and admits later live events without omission metadata', async () => {
+    const queue = new TurnQueue<QueuedTaskEvent>()
+    const opening = Array.from({ length: 30 }, (_, index) => ({
+      ...comment(index + 1, 'x'.repeat(10_000)),
+      authorId: 99,
+      authorType: 'agent' as const,
+      authorTaskId: 8,
+    }))
+    const live = {
+      ...comment(31, 'y'.repeat(100_000)),
+      authorId: 99,
+      authorType: 'agent' as const,
+      authorTaskId: 8,
+    }
+    let liveArrived = false
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: () => 0,
+      fetchPage: async (request) => {
+        if (request.afterEventId === 0)
+          return {
+            items: opening,
+            readThroughEventId: 30,
+            hasMore: false,
+            agentIds: [],
+          }
+        if (request.afterEventId === 30) {
+          // opening 轮先读到空页（历史到此为止）；live 事件之后才到达
+          if (liveArrived)
+            return {
+              items: [live],
+              readThroughEventId: 31,
+              hasMore: false,
+              agentIds: [],
+            }
+          liveArrived = true
+          return { items: [], readThroughEventId: 30, hasMore: false, agentIds: [] }
+        }
+        return {
+          items: [],
+          readThroughEventId: request.afterEventId,
+          hasMore: false,
+          agentIds: [],
+        }
+      },
+      materialize: async () => [],
+      uploadsRoot: () => '/cache/uploads',
+      queueForSession: () => queue,
+    })
+
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
+    queue.close()
+    const taskEvents = (await queue.drainAll()).filter((item) => item.kind === 'task-event')
+    const liveItem = taskEvents.find((item) => item.event.id === 31)
+
+    expect(taskEvents.filter((item) => item.source === 'history').length).toBeLessThan(
+      opening.length,
+    )
+    expect(liveItem).toMatchObject({ source: 'live', event: { id: 31 } })
+    expect(liveItem?.openingHistoryOmissions).toBeUndefined()
+    expect(taskEvents.filter((item) => item.openingHistoryOmissions)).toHaveLength(1)
+  })
+
   it('forwards canonical Agent identities from each catch-up page', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
     const onAgentIdentities = vi.fn()
@@ -52,6 +161,7 @@ describe('EventAdmissionCoordinator', () => {
 
   it('marks events after the opening watermark as live without changing the catch-up path', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
+    let liveArrived = false
     const coordinator = new EventAdmissionCoordinator({
       persistedCursor: () => 0,
       fetchPage: async (request) => {
@@ -61,19 +171,29 @@ describe('EventAdmissionCoordinator', () => {
             readThroughEventId: 1,
             hasMore: false,
           }
-        if (request.afterEventId === 1)
-          return {
-            items: [comment(2, 'live')],
-            readThroughEventId: 2,
-            hasMore: false,
-          }
-        return { items: [], readThroughEventId: request.afterEventId, hasMore: false }
+        if (request.afterEventId === 1) {
+          if (liveArrived)
+            return {
+              items: [comment(2, 'live')],
+              readThroughEventId: 2,
+              hasMore: false,
+            }
+          liveArrived = true
+          return { items: [], readThroughEventId: 1, hasMore: false }
+        }
+        return {
+          items: [],
+          readThroughEventId: request.afterEventId,
+          hasMore: false,
+        }
       },
       materialize: async () => [],
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       queueForSession: () => queue,
     })
 
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
     coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await coordinator.waitForIdle(335153)
     queue.close()
@@ -115,7 +235,11 @@ describe('EventAdmissionCoordinator', () => {
               readThroughEventId: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
+          : {
+              items: [],
+              readThroughEventId: request.afterEventId,
+              hasMore: false,
+            },
       materialize,
       uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
       queueForSession: () => queue,
@@ -164,7 +288,11 @@ describe('EventAdmissionCoordinator', () => {
               readThroughEventId: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
+          : {
+              items: [],
+              readThroughEventId: request.afterEventId,
+              hasMore: false,
+            },
       materializeDeliveryContext: async (_request, events) => {
         expect(events).toMatchObject([{ id: 1 }])
         order.push('context')
@@ -198,7 +326,11 @@ describe('EventAdmissionCoordinator', () => {
               readThroughEventId: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false }
+          : {
+              items: [],
+              readThroughEventId: request.afterEventId,
+              hasMore: false,
+            }
       },
       materialize: vi.fn(async () => [
         { ref: 'mention://attachment/date/a', error: '不存在，可能已被移除' },
@@ -237,7 +369,11 @@ describe('EventAdmissionCoordinator', () => {
               readThroughEventId: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
+          : {
+              items: [],
+              readThroughEventId: request.afterEventId,
+              hasMore: false,
+            },
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       materialize: async () => {
         await materializing
@@ -272,7 +408,11 @@ describe('EventAdmissionCoordinator', () => {
               readThroughEventId: 1,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
+          : {
+              items: [],
+              readThroughEventId: request.afterEventId,
+              hasMore: false,
+            },
       uploadsRoot: (taskId) => `/cache/tasks/${taskId}/uploads`,
       materialize: async (_taskId, _refs, signal) => {
         receivedSignal = signal
@@ -337,11 +477,18 @@ describe('EventAdmissionCoordinator', () => {
       const queue = new TurnQueue<QueuedTaskEvent>()
       const coordinator = new EventAdmissionCoordinator({
         persistedCursor: () => 0,
-        fetchPage: async () => ({
-          items: [comment(1, '[a](mention://attachment/date/a)')],
-          readThroughEventId: 1,
-          hasMore: false,
-        }),
+        fetchPage: async (request) =>
+          request.afterEventId === 0
+            ? {
+                items: [comment(1, '[a](mention://attachment/date/a)')],
+                readThroughEventId: 1,
+                hasMore: false,
+              }
+            : {
+                items: [],
+                readThroughEventId: request.afterEventId,
+                hasMore: false,
+              },
         uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
         materialize: async () => result,
         queueForSession: () => queue,
@@ -372,7 +519,11 @@ describe('EventAdmissionCoordinator', () => {
       persistedCursor: () => 0,
       fetchPage: async (request) => {
         if (request.afterEventId !== 0)
-          return { items: [], readThroughEventId: request.afterEventId, hasMore: false }
+          return {
+            items: [],
+            readThroughEventId: request.afterEventId,
+            hasMore: false,
+          }
         initialFetches += 1
         const id = initialFetches === 1 ? 1 : 2
         return {
@@ -436,7 +587,11 @@ describe('EventAdmissionCoordinator', () => {
               readThroughEventId: id,
               hasMore: false,
             }
-          : { items: [], readThroughEventId: request.afterEventId, hasMore: false }
+          : {
+              items: [],
+              readThroughEventId: request.afterEventId,
+              hasMore: false,
+            }
       },
       materialize: async (taskId, refs) => [
         {
@@ -482,7 +637,11 @@ describe('EventAdmissionCoordinator', () => {
       persistedCursor: () => 0,
       fetchPage: async () => {
         await blocked
-        return { items: [comment(1, 'late')], readThroughEventId: 1, hasMore: false }
+        return {
+          items: [comment(1, 'late')],
+          readThroughEventId: 1,
+          hasMore: false,
+        }
       },
       materialize: async () => [],
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
