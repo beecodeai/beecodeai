@@ -431,6 +431,7 @@ describe('Session composition accepted checkpoint boundary', () => {
   }
 
   function catchUpFetch(context: ReturnType<typeof validContext>, requestedAfter: number[]) {
+    let liveArrived = false
     return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const path = new URL(String(input)).pathname
       let body: unknown
@@ -466,30 +467,31 @@ describe('Session composition accepted checkpoint boundary', () => {
           createdAt: id,
           content: `event-${id}`,
         })
-        body =
-          request.afterEventId === 0
-            ? {
-                agentIds: [603396],
-                items: [event(1)],
-                pageThroughEventId: 1,
-                scanHighWaterMark: 1,
-                hasMore: false,
-              }
-            : request.afterEventId === 1
-              ? {
-                  agentIds: [603396],
-                  items: [event(2)],
-                  pageThroughEventId: 2,
-                  scanHighWaterMark: 2,
-                  hasMore: false,
-                }
-              : {
-                  agentIds: [603396],
-                  items: [],
-                  pageThroughEventId: request.afterEventId,
-                  scanHighWaterMark: request.afterEventId,
-                  hasMore: false,
-                }
+        // event-1 是 opening history；event-2 在 opening 读到空页之后才到达（live）
+        if (request.afterEventId === 0)
+          body = {
+            agentIds: [603396],
+            items: [event(1)],
+            readThroughEventId: 1,
+            hasMore: false,
+          }
+        else if (request.afterEventId === 1 && !liveArrived) {
+          liveArrived = true
+          body = { agentIds: [603396], items: [], readThroughEventId: 1, hasMore: false }
+        } else if (request.afterEventId === 1)
+          body = {
+            agentIds: [603396],
+            items: [event(2)],
+            readThroughEventId: 2,
+            hasMore: false,
+          }
+        else
+          body = {
+            agentIds: [603396],
+            items: [],
+            readThroughEventId: request.afterEventId,
+            hasMore: false,
+          }
       } else throw new Error(`unexpected Server endpoint ${path}`)
       return new Response(JSON.stringify(body), {
         status: 200,

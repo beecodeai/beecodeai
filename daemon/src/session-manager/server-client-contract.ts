@@ -270,16 +270,13 @@ const taskEventSchema = z
         message: 'system author cannot identify an Agent',
       })
   })
-const catchUpPagePayloadSchema = z.object({
+export const catchUpPageSchema = z.object({
   agentIds: z.array(id),
   agentIdentities: z.array(agentIdentitySchema).optional().default([]),
   items: z.array(taskEventSchema),
-  pageThroughEventId: z.number().int().nonnegative().safe(),
-  scanHighWaterMark: z.number().int().nonnegative().safe(),
+  readThroughEventId: z.number().int().nonnegative().safe(),
   hasMore: z.boolean(),
 })
-
-export const catchUpPageSchema = catchUpPagePayloadSchema
 
 export const errorSchema = z.object({
   code: z.string().min(1),

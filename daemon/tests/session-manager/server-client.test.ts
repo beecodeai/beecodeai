@@ -600,8 +600,7 @@ describe('SessionServerClient task event catch-up', () => {
         agentIds: [603396],
         agentIdentities: [{ id: 603396, name: 'example' }],
         items: [{ ...event, futureExtension: true }],
-        pageThroughEventId: 7,
-        scanHighWaterMark: 9,
+        readThroughEventId: 7,
         hasMore: false,
         futureExtension: true,
       }),
@@ -617,8 +616,7 @@ describe('SessionServerClient task event catch-up', () => {
       agentIds: [603396],
       agentIdentities: [{ id: 603396, name: 'example' }],
       items: [event],
-      pageThroughEventId: 7,
-      scanHighWaterMark: 9,
+      readThroughEventId: 7,
       hasMore: false,
     })
     expect(request).toHaveBeenCalledOnce()
@@ -643,16 +641,14 @@ describe('SessionServerClient task event catch-up', () => {
         json({
           agentIds: [603396],
           items: [currentHuman, historicalHuman],
-          pageThroughEventId: 8,
-          scanHighWaterMark: 8,
+          readThroughEventId: 8,
           hasMore: false,
         }),
     })
 
     await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toMatchObject({
       items: [currentHuman, historicalHuman],
-      pageThroughEventId: 8,
-      scanHighWaterMark: 8,
+      readThroughEventId: 8,
     })
   })
 
@@ -671,8 +667,7 @@ describe('SessionServerClient task event catch-up', () => {
         json({
           agentIds: [603396],
           items: [canonical],
-          pageThroughEventId: 7,
-          scanHighWaterMark: 7,
+          readThroughEventId: 7,
           hasMore: false,
         }),
     })
@@ -687,8 +682,7 @@ describe('SessionServerClient task event catch-up', () => {
           ],
         },
       ],
-      pageThroughEventId: 7,
-      scanHighWaterMark: 7,
+      readThroughEventId: 7,
       hasMore: false,
     })
   })
@@ -709,8 +703,7 @@ describe('SessionServerClient task event catch-up', () => {
         json({
           agentIds: [603396],
           items: [canonical],
-          pageThroughEventId: 7,
-          scanHighWaterMark: 7,
+          readThroughEventId: 7,
           hasMore: false,
         }),
     })
@@ -724,8 +717,7 @@ describe('SessionServerClient task event catch-up', () => {
           futureExtension: undefined,
         },
       ],
-      pageThroughEventId: 7,
-      scanHighWaterMark: 7,
+      readThroughEventId: 7,
       hasMore: false,
     })
   })
@@ -736,8 +728,7 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, authorType: 'agent', authorId: 603396, authorTaskId: null }],
-        pageThroughEventId: 7,
-        scanHighWaterMark: 7,
+        readThroughEventId: 7,
         hasMore: false,
       },
     ],
@@ -746,8 +737,7 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, authorType: 'system', authorId: 435261 }],
-        pageThroughEventId: 7,
-        scanHighWaterMark: 7,
+        readThroughEventId: 7,
         hasMore: false,
       },
     ],
@@ -756,8 +746,7 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, authorId: 4017, authorTaskId: 1013 }],
-        pageThroughEventId: 7,
-        scanHighWaterMark: 7,
+        readThroughEventId: 7,
         hasMore: false,
       },
     ],
@@ -766,8 +755,7 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, type: 'future' }],
-        pageThroughEventId: 7,
-        scanHighWaterMark: 7,
+        readThroughEventId: 7,
         hasMore: false,
       },
     ],
@@ -776,8 +764,7 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [{ ...event, pullRequestLinks: [{ href: 42 }] }],
-        pageThroughEventId: 7,
-        scanHighWaterMark: 7,
+        readThroughEventId: 7,
         hasMore: false,
       },
     ],
@@ -786,8 +773,7 @@ describe('SessionServerClient task event catch-up', () => {
       {
         agentIds: [603396],
         items: [],
-        pageThroughEventId: Number.MAX_SAFE_INTEGER + 1,
-        scanHighWaterMark: Number.MAX_SAFE_INTEGER + 1,
+        readThroughEventId: Number.MAX_SAFE_INTEGER + 1,
         hasMore: false,
       },
     ],

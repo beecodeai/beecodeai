@@ -40,15 +40,13 @@ describe('EventAdmissionCoordinator', () => {
         request.afterEventId === 0
           ? {
               items: events,
-              pageThroughEventId: 30,
-              scanHighWaterMark: 30,
+              readThroughEventId: 30,
               hasMore: false,
               agentIds: [],
             }
           : {
               items: [],
-              pageThroughEventId: 30,
-              scanHighWaterMark: 30,
+              readThroughEventId: 30,
               hasMore: false,
               agentIds: [],
             },
@@ -86,29 +84,32 @@ describe('EventAdmissionCoordinator', () => {
       authorType: 'agent' as const,
       authorTaskId: 8,
     }
+    let liveArrived = false
     const coordinator = new EventAdmissionCoordinator({
       persistedCursor: () => 0,
       fetchPage: async (request) => {
         if (request.afterEventId === 0)
           return {
             items: opening,
-            pageThroughEventId: 30,
-            scanHighWaterMark: 30,
+            readThroughEventId: 30,
             hasMore: false,
             agentIds: [],
           }
-        if (request.afterEventId === 30)
-          return {
-            items: [live],
-            pageThroughEventId: 31,
-            scanHighWaterMark: 31,
-            hasMore: false,
-            agentIds: [],
-          }
+        if (request.afterEventId === 30) {
+          // opening 轮先读到空页（历史到此为止）；live 事件之后才到达
+          if (liveArrived)
+            return {
+              items: [live],
+              readThroughEventId: 31,
+              hasMore: false,
+              agentIds: [],
+            }
+          liveArrived = true
+          return { items: [], readThroughEventId: 30, hasMore: false, agentIds: [] }
+        }
         return {
           items: [],
-          pageThroughEventId: request.afterEventId,
-          scanHighWaterMark: request.afterEventId,
+          readThroughEventId: request.afterEventId,
           hasMore: false,
           agentIds: [],
         }
@@ -118,6 +119,8 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: () => queue,
     })
 
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
     coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await coordinator.waitForIdle(335153)
     queue.close()
@@ -141,8 +144,7 @@ describe('EventAdmissionCoordinator', () => {
         agentIds: [603396],
         agentIdentities: [{ id: 603396, name: 'example' }],
         items: [],
-        pageThroughEventId: request.afterEventId,
-        scanHighWaterMark: request.afterEventId,
+        readThroughEventId: request.afterEventId,
         hasMore: false,
       }),
       materialize: async () => [],
@@ -159,27 +161,29 @@ describe('EventAdmissionCoordinator', () => {
 
   it('marks events after the opening watermark as live without changing the catch-up path', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
+    let liveArrived = false
     const coordinator = new EventAdmissionCoordinator({
       persistedCursor: () => 0,
       fetchPage: async (request) => {
         if (request.afterEventId === 0)
           return {
             items: [comment(1, 'history')],
-            pageThroughEventId: 1,
-            scanHighWaterMark: 1,
+            readThroughEventId: 1,
             hasMore: false,
           }
-        if (request.afterEventId === 1)
-          return {
-            items: [comment(2, 'live')],
-            pageThroughEventId: 2,
-            scanHighWaterMark: 2,
-            hasMore: false,
-          }
+        if (request.afterEventId === 1) {
+          if (liveArrived)
+            return {
+              items: [comment(2, 'live')],
+              readThroughEventId: 2,
+              hasMore: false,
+            }
+          liveArrived = true
+          return { items: [], readThroughEventId: 1, hasMore: false }
+        }
         return {
           items: [],
-          pageThroughEventId: request.afterEventId,
-          scanHighWaterMark: request.afterEventId,
+          readThroughEventId: request.afterEventId,
           hasMore: false,
         }
       },
@@ -188,6 +192,8 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: () => queue,
     })
 
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
     coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await coordinator.waitForIdle(335153)
     queue.close()
@@ -226,14 +232,12 @@ describe('EventAdmissionCoordinator', () => {
                   '[a](mention://attachment/20260813/a.txt) `mention://attachment/ignored`',
                 ),
               ],
-              pageThroughEventId: 1,
-              scanHighWaterMark: 1,
+              readThroughEventId: 1,
               hasMore: false,
             }
           : {
               items: [],
-              pageThroughEventId: request.afterEventId,
-              scanHighWaterMark: request.afterEventId,
+              readThroughEventId: request.afterEventId,
               hasMore: false,
             },
       materialize,
@@ -281,14 +285,12 @@ describe('EventAdmissionCoordinator', () => {
         request.afterEventId === 0
           ? {
               items: [comment(1, '[credential](mention://credential/14)')],
-              pageThroughEventId: 1,
-              scanHighWaterMark: 1,
+              readThroughEventId: 1,
               hasMore: false,
             }
           : {
               items: [],
-              pageThroughEventId: request.afterEventId,
-              scanHighWaterMark: request.afterEventId,
+              readThroughEventId: request.afterEventId,
               hasMore: false,
             },
       materializeDeliveryContext: async (_request, events) => {
@@ -321,14 +323,12 @@ describe('EventAdmissionCoordinator', () => {
         return request.afterEventId === 0
           ? {
               items: [comment(1, '[a](mention://attachment/date/a)')],
-              pageThroughEventId: 1,
-              scanHighWaterMark: 1,
+              readThroughEventId: 1,
               hasMore: false,
             }
           : {
               items: [],
-              pageThroughEventId: request.afterEventId,
-              scanHighWaterMark: request.afterEventId,
+              readThroughEventId: request.afterEventId,
               hasMore: false,
             }
       },
@@ -366,14 +366,12 @@ describe('EventAdmissionCoordinator', () => {
         request.afterEventId === 0
           ? {
               items: [comment(1, '[a](mention://attachment/date/a)')],
-              pageThroughEventId: 1,
-              scanHighWaterMark: 1,
+              readThroughEventId: 1,
               hasMore: false,
             }
           : {
               items: [],
-              pageThroughEventId: request.afterEventId,
-              scanHighWaterMark: request.afterEventId,
+              readThroughEventId: request.afterEventId,
               hasMore: false,
             },
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
@@ -407,14 +405,12 @@ describe('EventAdmissionCoordinator', () => {
         request.afterEventId === 0
           ? {
               items: [comment(1, '[a](mention://attachment/date/a)')],
-              pageThroughEventId: 1,
-              scanHighWaterMark: 1,
+              readThroughEventId: 1,
               hasMore: false,
             }
           : {
               items: [],
-              pageThroughEventId: request.afterEventId,
-              scanHighWaterMark: request.afterEventId,
+              readThroughEventId: request.afterEventId,
               hasMore: false,
             },
       uploadsRoot: (taskId) => `/cache/tasks/${taskId}/uploads`,
@@ -481,12 +477,18 @@ describe('EventAdmissionCoordinator', () => {
       const queue = new TurnQueue<QueuedTaskEvent>()
       const coordinator = new EventAdmissionCoordinator({
         persistedCursor: () => 0,
-        fetchPage: async () => ({
-          items: [comment(1, '[a](mention://attachment/date/a)')],
-          pageThroughEventId: 1,
-          scanHighWaterMark: 1,
-          hasMore: false,
-        }),
+        fetchPage: async (request) =>
+          request.afterEventId === 0
+            ? {
+                items: [comment(1, '[a](mention://attachment/date/a)')],
+                readThroughEventId: 1,
+                hasMore: false,
+              }
+            : {
+                items: [],
+                readThroughEventId: request.afterEventId,
+                hasMore: false,
+              },
         uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
         materialize: async () => result,
         queueForSession: () => queue,
@@ -519,16 +521,14 @@ describe('EventAdmissionCoordinator', () => {
         if (request.afterEventId !== 0)
           return {
             items: [],
-            pageThroughEventId: request.afterEventId,
-            scanHighWaterMark: request.afterEventId,
+            readThroughEventId: request.afterEventId,
             hasMore: false,
           }
         initialFetches += 1
         const id = initialFetches === 1 ? 1 : 2
         return {
           items: [comment(id, '[a](mention://attachment/date/a)')],
-          pageThroughEventId: id,
-          scanHighWaterMark: id,
+          readThroughEventId: id,
           hasMore: false,
         }
       },
@@ -584,14 +584,12 @@ describe('EventAdmissionCoordinator', () => {
         return request.afterEventId < id
           ? {
               items: [event],
-              pageThroughEventId: id,
-              scanHighWaterMark: id,
+              readThroughEventId: id,
               hasMore: false,
             }
           : {
               items: [],
-              pageThroughEventId: request.afterEventId,
-              scanHighWaterMark: request.afterEventId,
+              readThroughEventId: request.afterEventId,
               hasMore: false,
             }
       },
@@ -641,8 +639,7 @@ describe('EventAdmissionCoordinator', () => {
         await blocked
         return {
           items: [comment(1, 'late')],
-          pageThroughEventId: 1,
-          scanHighWaterMark: 1,
+          readThroughEventId: 1,
           hasMore: false,
         }
       },

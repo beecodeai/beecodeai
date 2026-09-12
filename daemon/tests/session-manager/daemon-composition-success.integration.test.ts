@@ -328,8 +328,7 @@ describe('successful production Daemon Session composition', () => {
                         content: '[walking](mention://attachment/20260813/walking.txt)',
                       },
                     ],
-                    pageThroughEventId: 1,
-                    scanHighWaterMark: 1,
+                    readThroughEventId: 1,
                     hasMore: false,
                   }
                 : body.afterEventId === 1 && dynamicMentionReady
@@ -348,15 +347,13 @@ describe('successful production Daemon Session composition', () => {
                             '请继续处理 [credential](mention://credential/649512) [missing](mention://credential/649599) [repo](mention://repo/932288)',
                         },
                       ],
-                      pageThroughEventId: 2,
-                      scanHighWaterMark: 2,
+                      readThroughEventId: 2,
                       hasMore: false,
                     }
                   : {
                       agentIds: [603396],
                       items: [],
-                      pageThroughEventId: body.afterEventId,
-                      scanHighWaterMark: body.afterEventId,
+                      readThroughEventId: body.afterEventId,
                       hasMore: false,
                     },
             ),

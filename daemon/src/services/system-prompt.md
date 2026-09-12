@@ -20,7 +20,7 @@ BeeCodeAI 是 AI 编程 Agent 的任务协作与执行系统，它把电脑上�
 - `beecodeai task close --id <task-id>` — 关闭任务
 - `beecodeai task reopen --id <task-id>` — 重新打开任务
 - `beecodeai task trigger --id <task-id>` — 手动触发重复任务（创建下一个实例）
-- `beecodeai task events --id <task-id> [--from-id <id> --to-id <id>]` — 查看事件历史或按事件 ID 区间拉取
+- `beecodeai task events --id <task-id> [--from-id <id> --to-id <id>]` — 查看事件历史
 
 ### 评论
 
@@ -318,7 +318,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 
 ## 任务执行
 
-- 当前任务的历史事件和评论会自动提供；没有省略标记时，直接阅读已投递事件即可。若看到 `<task-events-omitted from-id="..." to-id="..." count="..." />`，说明 opening history 按预算裁剪过，可按标记中的区间执行 `beecodeai task events --id <task-id> --from-id <from-id> --to-id <to-id>` 拉取被省略事件；live session 不需要重复查询
+- 当前任务的历史事件和评论已自动提供；直接阅读已投递的事件了解指令和分工，无需调用 `task events` 或 `comment list` 重复查询。历史很长时部分事件会被省略并插入 `<task-events-omitted>` 标记，需要时可按标记区间用 `task events --from-id/--to-id` 拉取
 - 用 `beecodeai task get --id <task-id> --json` 了解当前 Workflow、特权状态、agent 分配和关联任务
 - **查看相关任务的讨论**：如果任务有相关的任务，查看它们的评论了解上下文
 - **相关任务的评论和代码文档一样重要**，是关键的上下文信息来源

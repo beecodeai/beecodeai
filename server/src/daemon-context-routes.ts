@@ -115,8 +115,9 @@ const catchUp: RpcHandler = async (ctx, raw) => {
       items,
       agentIds: task.agentIds,
       agentIdentities: identities,
-      pageThroughEventId: items.at(-1)?.id ?? p.afterEventId,
-      scanHighWaterMark: watermark,
+      // readThroughEventId = 本批实际末条：Daemon 翻页从这里继续。
+      // 旧实现返回任务最终 watermark，hasMore 页会静默跳过中间页。
+      readThroughEventId: items.at(-1)?.id ?? p.afterEventId,
       hasMore: rows.length > p.limit,
     }
   })
