@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { runWithJsonResponse } from './run-cli-test-helpers'
+import { runCli } from '../../src/cli/run-cli'
+import { runWithJsonResponse, testContext } from './run-cli-test-helpers'
 
 describe('task human output', () => {
   it('renders task members through the invocation writer', async () => {
@@ -47,7 +48,12 @@ describe('task human output', () => {
 
     expect(result.exitCode).toBe(0)
     expect(requests).toHaveLength(1)
-    expect(requests[0].body).toEqual({ taskId: 9, afterEventId: 11, throughEventId: 34 })
+    expect(requests[0].body).toEqual({
+      taskId: 9,
+      afterEventId: 11,
+      throughEventId: 34,
+      limit: 100,
+    })
   })
 
   it.each([
@@ -63,5 +69,42 @@ describe('task human output', () => {
     expect(result.exitCode).toBe(1)
     expect(result.stderr).toContain(message)
     expect(requests).toEqual([])
+  })
+
+  it('aggregates a multi-page from/to range fetch instead of stopping at one page', async () => {
+    // 120 条事件的区间回取：Server 每页 100 条，hasMore=true 时 CLI 必须继续翻页
+    // 到 to-id 覆盖为止，不得静默只给一页。
+    const event = (id: number) => ({ id, taskId: 9, type: 'comment' })
+    const requests: Array<Record<string, unknown>> = []
+    const result = await runCli({
+      argv: ['task', 'events', '--id', '9', '--from-id', '1', '--to-id', '120', '--json'],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      cwd: '/workdir',
+      fetch: async (input, init) => {
+        const request = new Request(input, init)
+        const body = (await request.json()) as Record<string, unknown>
+        requests.push(body)
+        const after = body.afterEventId as number
+        const through = body.throughEventId as number
+        const items = Array.from(
+          { length: Math.min(100, Math.max(0, through - after)) },
+          (_, index) => event(after + index + 1),
+        )
+        const hasMore = after + items.length < through
+        return Response.json({
+          items,
+          hasMore,
+          nextAfterEventId: items.at(-1)?.id ?? after,
+        })
+      },
+    })
+
+    expect(result.exitCode).toBe(0)
+    // 两页：1-100 + 101-120，聚合后完整区间不得截断
+    expect(requests).toHaveLength(2)
+    const parsed = JSON.parse(result.stdout) as { items: Array<{ id: number }> }
+    expect(parsed.items).toHaveLength(120)
+    expect(parsed.items[0]?.id).toBe(1)
+    expect(parsed.items.at(-1)?.id).toBe(120)
   })
 })

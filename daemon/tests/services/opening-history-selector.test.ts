@@ -147,4 +147,25 @@ describe('selectOpeningHistory', () => {
         .map((event) => event.id),
     )
   })
+
+  it('counts the extra marker when splitting an omission range during packing', () => {
+    // 26 条：P0=首10+尾10（20 条），候选 id 11-16；id 13 是附件锚点（rank 90 高于普通邻域），
+    // 装箱中它的加入会把剩余 omission 区间拆成两段，多出一个 marker（+100）——
+    // 该拆段成本必须计入试算：真实 est 到 2500 收敛于 {11,12,15,16}，id 13 因
+    // 2500+100(正文)+100(拆段 marker) > 2599 被跳过（若漏计拆段成本则会错选 13、est 冲到 2600）。
+    const events: TaskEvent[] = Array.from({ length: 26 }, (_, index) =>
+      comment(index + 1, `event-${index + 1}`),
+    )
+    events[12] = comment(13, '[doc](mention://attachment/20260912/doc.md)')
+    const result = selectOpeningHistory(events, {
+      budget: 2_599,
+      estimateEvent: () => 100,
+      estimateOmission: () => 100,
+    })
+
+    expect(result.overflow).toBe(false)
+    const keptMid = result.events.map((event) => event.id).filter((id) => id >= 11 && id <= 16)
+    expect(keptMid).toEqual([11, 12, 15, 16])
+    expect(result.estimatedTokens).toBe(2_500)
+  })
 })

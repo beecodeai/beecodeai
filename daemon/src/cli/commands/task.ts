@@ -522,21 +522,58 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
       withErrorHandling(async (opts: { id: number; fromId?: number; toId?: number }) => {
         if (opts.fromId !== undefined && opts.toId !== undefined && opts.toId < opts.fromId)
           throw new Error('--to-id 不能小于 --from-id')
-        const params: Record<string, unknown> = { taskId: opts.id }
-        if (opts.fromId !== undefined) params.afterEventId = opts.fromId - 1
-        if (opts.toId !== undefined) params.throughEventId = opts.toId
-        const result = await serverApiCall('task/getEvents', params)
-        output(result, (data) => {
-          const events = (data as { items: Record<string, unknown>[] }).items
-          if (events.length === 0) {
-            write('(无事件)')
-            return
+        // 区间回取可能跨越多页（Server 对 throughEventId 查询按页截断）：
+        // 循环拉取到区间覆盖或没有更多为止；单次命令设硬上限防失控，超限输出续读位置。
+        const PAGE_SIZE = 100
+        const MAX_EVENTS = 2_000
+        const events: Record<string, unknown>[] = []
+        let afterEventId = opts.fromId !== undefined ? opts.fromId - 1 : 0
+        let truncatedAfter: number | null = null
+        for (;;) {
+          const params: Record<string, unknown> = {
+            taskId: opts.id,
+            afterEventId,
+            limit: PAGE_SIZE,
           }
-          for (const event of events) {
-            write('---')
-            formatDetail(event, EVENT_DETAIL_FIELDS, write)
+          if (opts.toId !== undefined) params.throughEventId = opts.toId
+          const page = (await serverApiCall('task/getEvents', params)) as {
+            items: Record<string, unknown>[]
+            hasMore?: boolean
+            nextAfterEventId?: number
           }
-        })
+          events.push(...page.items)
+          const nextAfter = page.nextAfterEventId ?? afterEventId
+          if (page.hasMore !== true || nextAfter <= afterEventId) break
+          afterEventId = nextAfter
+          if (events.length >= MAX_EVENTS) {
+            truncatedAfter = afterEventId
+            break
+          }
+        }
+        output(
+          {
+            items: events,
+            ...(truncatedAfter === null ? {} : { truncatedAfterEventId: truncatedAfter }),
+          },
+          (data) => {
+            const { items, truncatedAfterEventId } = data as {
+              items: Record<string, unknown>[]
+              truncatedAfterEventId?: number
+            }
+            if (items.length === 0) {
+              write('(无事件)')
+              return
+            }
+            for (const event of items) {
+              write('---')
+              formatDetail(event, EVENT_DETAIL_FIELDS, write)
+            }
+            if (truncatedAfterEventId !== undefined)
+              write(
+                `（已达单次输出上限 ${MAX_EVENTS} 条；可用 --from-id ${truncatedAfterEventId + 1} 继续读取）`,
+              )
+          },
+        )
       }),
     )
 
