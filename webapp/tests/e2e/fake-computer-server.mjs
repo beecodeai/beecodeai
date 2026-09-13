@@ -1239,7 +1239,11 @@ const server = http
         })),
       })
     if (req.url === '/api/computer/skillRead' && skillVisuals)
-      return sendBinary(res, 'text/markdown', Buffer.from(`# ${String(params.skillName)}\n\n正文占位。\n`, 'utf8'))
+      return sendBinary(
+        res,
+        'text/markdown',
+        Buffer.from(`# ${String(params.skillName)}\n\n正文占位。\n`, 'utf8'),
+      )
     if (req.url === '/api/computer/list')
       return send(res, 200, { items: computers.length ? computers : computer ? [computer] : [] })
     if (req.url === '/api/computer/create') {

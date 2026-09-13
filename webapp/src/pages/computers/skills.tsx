@@ -113,12 +113,14 @@ export function ComputerSkillsPage() {
 
 /** 解析 SKILL.md 首段 frontmatter（Agent Skills 规范 YAML），取 description 并按精确边界剥离正文。 */
 function splitFrontmatter(raw: string): { description: string | null; body: string } {
-  if (!raw.startsWith('---')) return { description: null, body: raw }
-  const end = raw.indexOf('\n---', 3)
+  // 与 daemon 同款：CRLF 先规范化，避免行尾 \r 混入 yaml 标量值
+  const text = raw.includes('\r\n') ? raw.replace(/\r\n/g, '\n') : raw
+  if (!text.startsWith('---')) return { description: null, body: raw }
+  const end = text.indexOf('\n---', 3)
   if (end < 0) return { description: null, body: raw }
   let description: string | null = null
   try {
-    const data: unknown = parseYaml(raw.slice(3, end))
+    const data: unknown = parseYaml(text.slice(3, end))
     if (typeof data === 'object' && data !== null && !Array.isArray(data)) {
       const value = (data as Record<string, unknown>).description
       if (typeof value === 'string' && value.length > 0) description = value
