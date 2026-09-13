@@ -774,7 +774,7 @@ describe('pull request adapter registry', () => {
         deletedLineCount: 9,
         lowerBoundFields: [],
       },
-      mergeConditions: [{ level: 'warning', text: '平台未提供审批和 CI 信息' }],
+      mergeConditions: [],
     })
     expect(calls).toEqual([
       {
@@ -838,8 +838,35 @@ describe('pull request adapter registry', () => {
           text: '源分支与目标分支存在冲突',
           action: 'resolve_conflict',
         },
-        { level: 'warning', text: '平台未提供审批和 CI 信息' },
       ],
+    })
+  })
+
+  it('shows only the actionable draft condition for a Gitee draft', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'mcporter',
+      command: async (_binary, args) => {
+        if (args[1] === 'gitee.get_pull_detail') {
+          return jsonSuccess({
+            title: 'Draft Gitee PR',
+            state: 'open',
+            user: { login: 'gitee-user' },
+            draft: true,
+            head: { label: 'feature', sha: 'head' },
+            base: { label: 'main', sha: 'base' },
+            updated_at: '2026-07-31T08:00:00+08:00',
+            is_conflict: false,
+          })
+        }
+        return jsonSuccess({ commits: [], files: [], truncated: false })
+      },
+    })
+
+    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      mergeable: false,
+      mergeState: 'blocked',
+      mergeConditions: [{ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' }],
     })
   })
 
