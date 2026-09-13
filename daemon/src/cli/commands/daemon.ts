@@ -34,7 +34,7 @@ import { createWindowsDaemonService } from '../daemon-service-windows'
 import { ensureMacOSCodeSignature } from '../launch-agent'
 import { addPublicCommand } from '../public-command-metadata'
 import type { CliCommandServices } from '../runtime-services'
-import { resolveServicePort } from '../shared'
+import { resolveDaemonPort } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
 import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
 
@@ -409,32 +409,26 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       }
 
       if (isActive) {
-        // status inspects this deployment service, so it must ignore the calling CLI
-        // BEECODEAI_PORT override and use the service ExecStart port directly.
-        const port = resolveServicePort()
-        if (port === null) {
-          statusData.port_error = '无法从 systemd service 解析监听端口'
-        } else {
-          statusData.port = port
-          const url = `http://localhost:${port}/api/daemon/status`
-          try {
-            const response = await fetchImpl(url, {
-              signal: AbortSignal.timeout(3000),
-            })
-            if (response.ok) {
-              const data = (await response.json()) as Record<string, unknown>
-              statusData.buildId = data.buildId
-              statusData.sdkVersion = data.sdkVersion
-              statusData.activeQueries = data.activeQueries
-              if (data.resourceMonitor) {
-                statusData.resourceMonitor = data.resourceMonitor
-              }
-            } else {
-              statusData.httpStatus = response.status
+        const port = resolveDaemonPort(runtime.env)
+        statusData.port = port
+        const url = `http://localhost:${port}/api/daemon/status`
+        try {
+          const response = await fetchImpl(url, {
+            signal: AbortSignal.timeout(3000),
+          })
+          if (response.ok) {
+            const data = (await response.json()) as Record<string, unknown>
+            statusData.buildId = data.buildId
+            statusData.sdkVersion = data.sdkVersion
+            statusData.activeQueries = data.activeQueries
+            if (data.resourceMonitor) {
+              statusData.resourceMonitor = data.resourceMonitor
             }
-          } catch {
-            statusData.http_error = `无法连接 daemon (端口 ${port})`
+          } else {
+            statusData.httpStatus = response.status
           }
+        } catch {
+          statusData.http_error = `无法连接 daemon (端口 ${port})`
         }
       }
 

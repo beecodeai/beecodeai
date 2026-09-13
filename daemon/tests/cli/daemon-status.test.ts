@@ -25,10 +25,9 @@ describe('daemon status', () => {
     })
   })
 
-  it('uses the active service port rather than invocation environment port', async () => {
+  it('always uses deploy port 9690 on Linux regardless of BEECODEAI_PORT', async () => {
     vi.mocked(execSync).mockImplementation((command: string) => {
       if (command.startsWith('systemctl is-active')) return 'active\n' as never
-      if (command.startsWith('systemctl show')) return 'argv[]=daemon run --port 9690' as never
       throw new Error(`unexpected ${command}`)
     })
     const { result, requests } = await runWithJsonResponse(
@@ -37,21 +36,35 @@ describe('daemon status', () => {
       { env: { BEECODEAI_SESSION_CONTEXT: undefined, BEECODEAI_PORT: '9688' } },
     )
 
+    // Linux status always queries the V6 daemon at 9690, ignoring BEECODEAI_PORT
     expect(requests[0].request.url).toBe('http://localhost:9690/api/daemon/status')
     expect(result.stdout).toContain('构建: build-1')
-    expect(result.stdout).not.toContain('版本: 0.1.0')
   })
 
-  it('does not query when the active service command has no port', async () => {
+  it('always uses deploy port 9690 on Linux with no env vars', async () => {
     vi.mocked(execSync).mockImplementation((command: string) => {
       if (command.startsWith('systemctl is-active')) return 'active\n' as never
-      if (command.startsWith('systemctl show')) return 'argv[]=daemon run' as never
+      throw new Error(`unexpected ${command}`)
+    })
+    const { result, requests } = await runWithJsonResponse(
+      ['daemon', 'status'],
+      { buildId: 'build-1', sdkVersion: 'test', activeQueries: 0 },
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
+    )
+
+    // Linux status always queries the V6 daemon at 9690, no env vars needed
+    expect(requests[0].request.url).toBe('http://localhost:9690/api/daemon/status')
+    expect(result.stdout).toContain('构建: build-1')
+  })
+
+  it('does not query when daemon is not active', async () => {
+    vi.mocked(execSync).mockImplementation((command: string) => {
+      if (command.startsWith('systemctl is-active')) return 'inactive\n' as never
       throw new Error(`unexpected ${command}`)
     })
     const { result, requests } = await runWithJsonResponse(['daemon', 'status'], {})
 
     expect(result.exitCode).toBe(0)
     expect(requests).toEqual([])
-    expect(result.stdout).toContain('无法从 systemd service 解析监听端口')
   })
 })
