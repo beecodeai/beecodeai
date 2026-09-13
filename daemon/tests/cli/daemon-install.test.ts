@@ -202,7 +202,6 @@ describe('daemon install orchestration', () => {
     expect(calls).toEqual([
       'write-new-config',
       'write-system-plist',
-      'bootout-legacy',
       'bootstrap-system',
       'restore-legacy-plist',
       'restore-old-config',

@@ -1,13 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import {
-  MacOSDaemonService,
-  prepareMacOSUserDirectory,
-  resolveMacOSDataRoot,
-  resolveMacOSInstallTarget,
-} from '../../src/cli/daemon-service-macos'
+import { MacOSDaemonService, resolveMacOSInstallTarget } from '../../src/cli/daemon-service-macos'
 
 describe('macOS install target', () => {
   const readAccount = (user: string) => ({
@@ -51,69 +43,6 @@ describe('macOS install target', () => {
         ...override,
       })),
     ).toThrow(expected)
-  })
-})
-
-describe('macOS data root', () => {
-  const target = {
-    user: 'alice',
-    group: 'staff',
-    uid: 501,
-    gid: 20,
-    home: '/Users/alice',
-    shell: '/bin/zsh',
-    executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
-  }
-
-  it('uses the deployment default when BEECODEAI_DIR is absent', async () => {
-    await expect(resolveMacOSDataRoot({}, target, async () => false)).resolves.toBe(
-      '/Users/alice/.beecodeai-v6',
-    )
-  })
-
-  it('preserves an explicit absolute non-symlink data root', async () => {
-    await expect(
-      resolveMacOSDataRoot({ BEECODEAI_DIR: '/Volumes/data/beecodeai' }, target, async () => false),
-    ).resolves.toBe('/Volumes/data/beecodeai')
-  })
-
-  it('rejects relative and symlink data roots', async () => {
-    await expect(
-      resolveMacOSDataRoot({ BEECODEAI_DIR: 'relative/data' }, target, async () => false),
-    ).rejects.toThrow(/absolute/)
-    await expect(
-      resolveMacOSDataRoot({ BEECODEAI_DIR: '/Users/alice/data-link' }, target, async () => true),
-    ).rejects.toThrow(/symbolic link/)
-  })
-
-  it('never changes ownership of an existing explicit data root', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'beecodeai-existing-data-root-'))
-    try {
-      expect(() =>
-        prepareMacOSUserDirectory(root, 501, 20, () => {
-          throw new Error('existing directory must not be chowned')
-        }),
-      ).not.toThrow()
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  it('assigns the install user only when it creates the data root', async () => {
-    const parent = await mkdtemp(join(tmpdir(), 'beecodeai-new-data-root-'))
-    const root = join(parent, 'nested', 'data')
-    const ownership: Array<[string, number, number]> = []
-    try {
-      prepareMacOSUserDirectory(root, 501, 20, (path, uid, gid) => {
-        ownership.push([path, uid, gid])
-      })
-      expect(ownership).toEqual([
-        [join(parent, 'nested'), 501, 20],
-        [root, 501, 20],
-      ])
-    } finally {
-      await rm(parent, { recursive: true, force: true })
-    }
   })
 })
 
@@ -173,7 +102,6 @@ describe('macOS daemon service', () => {
         },
         removePlist: async () => undefined,
         readActive: async () => systemActive,
-        readLegacyActive: async () => true,
         removeLegacyPlist: async () => calls.push('remove-legacy'),
         tailLogs: async () => undefined,
       },
@@ -183,9 +111,7 @@ describe('macOS daemon service', () => {
     expect(calls).toEqual([
       'sign',
       'write-system',
-      'bootout gui/501 /Users/alice/Library/LaunchAgents/com.beecodeai.daemon.v6.plist',
       'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
-      'remove-legacy',
     ])
   })
 
@@ -213,7 +139,6 @@ describe('macOS daemon service', () => {
         },
         removePlist: async () => undefined,
         readActive: async () => false,
-        readLegacyActive: async () => true,
         removeLegacyPlist: async () => calls.push('remove-legacy'),
         tailLogs: async () => undefined,
       },
@@ -222,7 +147,6 @@ describe('macOS daemon service', () => {
     await expect(service.install()).rejects.toThrow(/bootstrap failed/)
     expect(calls).toEqual([
       'write-system',
-      'bootout gui/501 /Users/alice/Library/LaunchAgents/com.beecodeai.daemon.v6.plist',
       'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
       'restore:absent',
       'restore-config',
@@ -256,7 +180,6 @@ describe('macOS daemon service', () => {
         },
         removePlist: async () => undefined,
         readActive: async () => false,
-        readLegacyActive: async () => true,
         tailLogs: async () => undefined,
       },
     )
@@ -292,7 +215,6 @@ describe('macOS daemon service', () => {
         },
         removePlist: async () => undefined,
         readActive: async () => false,
-        readLegacyActive: async () => true,
         tailLogs: async () => undefined,
       },
     )
@@ -338,14 +260,12 @@ describe('macOS daemon service', () => {
         },
         removePlist: async () => undefined,
         readActive: async () => systemActive,
-        readLegacyActive: async () => true,
         tailLogs: async () => undefined,
       },
     )
 
     await expect(service.install()).rejects.toThrow(/system bootout failed/)
     expect(calls).toEqual([
-      'bootout-legacy',
       'bootstrap-system',
       'bootout-system',
       'restore-definition',

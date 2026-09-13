@@ -72,7 +72,7 @@ Linux 会通过 sudo 安装到 `/usr/local/bin/beecodeai` 并管理 systemd。ma
 
 已有有效配置时，无参数重跑 `./install.sh` 即可保留配置并升级。macOS 全新无配置安装只写 binary 与 CLI symlink，不写 system plist；之后必须再次运行发布包 `./install.sh --config <配置码>` 完成 enrollment、定义安装和启动，避免下次开机形成无配置 crash loop。无参数安装遇到已存在但内容无效的配置时明确失败。
 
-macOS 安装、升级和 LaunchAgent 迁移只有在 system job、本机 health 与 Server register 均收敛后才成功；失败必须恢复旧配置、binary、plist、symlink 与旧 job 状态。`stop` 非持久，只停止当前启动周期；系统重启后已配置 LaunchDaemon 恢复自启。`uninstall` 才是长期停用入口，并保留安装用户数据。正式验收必须在安装用户无 GUI session 的冷启动中核 system domain、唯一进程/端口 owner、Server online/Build ID 和至少一个真实 Runtime；登录钥匙串、GUI、登录后 ssh-agent、挂载卷等能力按真实结果报告。
+macOS 安装仅支持全新部署：system binary、CLI、plist 均写入固定路径并由 LaunchDaemon 开机自启；检测到旧 LaunchAgent、旧入口或既有安装时明确失败，由运维先卸载处理。已有 system 安装的同版/新版可重跑安装包升级。`stop` 只停止当前启动周期；`uninstall` 是长期停用入口并保留安装用户数据。
 
 Windows 图形安装：双击 `BeeCodeAI-Setup.exe`，安装完成后在 BeeCodeAI 主界面粘贴同一个 `beecodeai_...` 配置码并保存。
 

@@ -50,8 +50,6 @@ import {
   type MacOSAccountRecord,
   MacOSDaemonService,
   type MacOSInstallTarget,
-  prepareMacOSUserDirectory,
-  resolveMacOSDataRoot,
   resolveMacOSInstallTarget,
 } from '../daemon-service-macos'
 import { createWindowsDaemonService } from '../daemon-service-windows'
@@ -64,14 +62,6 @@ import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
-
-function legacyLaunchAgentPath(home = homedir()): string {
-  return join(home, 'Library', 'LaunchAgents', `${MACOS_SERVICE_LABEL}.plist`)
-}
-
-function legacyLaunchAgentDomain(uid: number): string {
-  return `gui/${uid}`
-}
 
 function runLaunchctl(args: string[]): string {
   return execFileSync('launchctl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
@@ -287,9 +277,8 @@ function macOSInstallService(
   target: MacOSInstallTarget,
   privileged: boolean,
   fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response> = fetch,
-  restoreConfiguration?: () => Promise<void>,
 ) {
-  const legacyPlist = legacyLaunchAgentPath(target.home)
+  const legacyPlist = join(target.home, 'Library', 'LaunchAgents', `${MACOS_SERVICE_LABEL}.plist`)
   const runPrivileged = (command: string, args: string[]) => {
     if (privileged) execFileSync(command, args, { stdio: 'inherit' })
     else execFileSync('sudo', [command, ...args], { stdio: 'inherit' })
@@ -305,17 +294,16 @@ function macOSInstallService(
     readPlist: async () =>
       existsSync(MACOS_SYSTEM_PLIST) ? readFileSync(MACOS_SYSTEM_PLIST, 'utf8') : null,
     writePlist: async (content) => {
-      prepareMacOSUserDirectory(join(target.home, 'Library', 'Logs'), target.uid, target.gid)
       writeRootFileAtomic(MACOS_SYSTEM_PLIST, content, 0o600)
     },
     restorePlist: async (content) => {
       if (content === null) rmSync(MACOS_SYSTEM_PLIST, { force: true })
       else writeRootFileAtomic(MACOS_SYSTEM_PLIST, content, 0o600)
     },
-    restoreConfiguration,
     runLaunchctl: async (args) => runPrivileged('launchctl', args),
     removePlist: async () => runPrivileged('rm', ['-f', MACOS_SYSTEM_PLIST]),
     definitionExists: async () => existsSync(MACOS_SYSTEM_PLIST),
+    removeLegacyPlist: async () => runPrivileged('rm', ['-f', legacyPlist]),
     readActive: async () => {
       try {
         runLaunchctl(['print', `system/${MACOS_SERVICE_LABEL}`])
@@ -348,21 +336,11 @@ function macOSInstallService(
         return false
       }
     },
-    readLegacyActive: async () => {
-      try {
-        runLaunchctl(['print', `${legacyLaunchAgentDomain(target.uid)}/${MACOS_SERVICE_LABEL}`])
-        return true
-      } catch {
-        return false
-      }
-    },
-    removeLegacyPlist: async () => runPrivileged('rm', ['-f', legacyPlist]),
     validateUninstall: async () => {
       if (readMacOSInstallOwner() !== target.user) {
         throw new Error('macOS daemon install owner changed')
       }
       validateManagedSymlink(MACOS_SYSTEM_CLI, MACOS_CANONICAL_EXECUTABLE)
-      validateManagedSymlink(join(target.home, '.local', 'bin', 'beecodeai'), MACOS_SYSTEM_CLI)
       validateManagedExecutable(MACOS_CANONICAL_EXECUTABLE)
     },
     removeInstallation: async () => {
@@ -371,11 +349,6 @@ function macOSInstallService(
       }
       const privilegedRemove = (path: string) => runPrivileged('rm', ['-f', path])
       removeManagedSymlink(MACOS_SYSTEM_CLI, MACOS_CANONICAL_EXECUTABLE, privilegedRemove)
-      removeManagedSymlink(
-        join(target.home, '.local', 'bin', 'beecodeai'),
-        MACOS_SYSTEM_CLI,
-        privilegedRemove,
-      )
       validateManagedExecutable(MACOS_CANONICAL_EXECUTABLE)
       privilegedRemove(MACOS_CANONICAL_EXECUTABLE)
       privilegedRemove(MACOS_INSTALL_OWNER_PATH)
@@ -449,23 +422,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           readMacOSAccount,
           readMacOSInstallOwner(),
         )
-        const dataRoot = await resolveMacOSDataRoot(runtime.env, target, async (path) => {
-          try {
-            const metadata = lstatSync(path)
-            if (!metadata.isDirectory() && !metadata.isSymbolicLink()) {
-              throw new Error('BEECODEAI_DIR must be a directory')
-            }
-            return metadata.isSymbolicLink()
-          } catch (error) {
-            if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-              return false
-            }
-            throw error
-          }
-        })
-        prepareMacOSUserDirectory(dataRoot, target.uid, target.gid)
-        execFileSync('sudo', ['-u', target.user, 'test', '-r', dataRoot])
-        execFileSync('sudo', ['-u', target.user, 'test', '-w', dataRoot])
+        const dataRoot = join(target.home, `.beecodeai-${DEPLOY_ENV}`)
+        mkdirSync(dataRoot, { recursive: true, mode: 0o700 })
         writeRootFileAtomic(MACOS_INSTALL_OWNER_PATH, `${target.user}\n`, 0o644)
         configPath = join(dataRoot, 'daemon-config.json')
         const configSnapshot = snapshotRegularFile(configPath)
@@ -481,7 +439,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           restoreRegularFile(configPath, configSnapshot)
           configurationRestored = true
         }
-        service = macOSInstallService(target, true, fetchImpl, rollbackConfig)
+        service = macOSInstallService(target, true, fetchImpl)
       } else {
         const home = homedir()
         service = windowsDaemonService()

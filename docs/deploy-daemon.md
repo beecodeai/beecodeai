@@ -42,7 +42,7 @@ macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复；
 
 macOS 安装必须由目标普通用户启动并授权 sudo。安装器将 binary 固定到 `/usr/local/libexec/beecodeai-v6/beecodeai`，CLI 固定为 `/usr/local/bin/beecodeai`，system definition 固定为 `/Library/LaunchDaemons/com.beecodeai.daemon.v6.plist`；LaunchDaemon 使用 `UserName`/`GroupName` 降权到安装用户，并使用该用户 HOME、shell 和日志目录。另一管理员不能静默接管既有安装。
 
-`beecodeai daemon start|restart` 会等待 system job、本机 health 和 Server register 收敛后才成功；`stop` 会等待 job 与 health 消失，但只影响当前启动周期，不取消下次开机自启。长期停用使用 `beecodeai daemon uninstall`，它移除 system definition、固定 binary、受管 symlink 和旧 LaunchAgent 残留，保留安装用户数据。`status` 分开报告 definition、system job、health、registered 和 Build ID，不能只以 plist 或 loaded 状态判断健康。
+`beecodeai daemon start|restart` 会等待 system job、本机 health 和 Server register 收敛后才成功；`stop` 只停止当前启动周期。长期停用使用 `beecodeai daemon uninstall`，它移除 system definition、固定 binary、受管 symlink，并保留安装用户数据。macOS 安装仅支持全新部署；检测到旧 LaunchAgent 或旧入口时会失败，先由运维卸载后再安装。
 
 system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不保证登录钥匙串、GUI session、登录后 ssh-agent、网络盘或 VPN 可用。相关 Runtime 必须以实际 `runtimeInfo`、self-test 或启动错误为准，不得因 Daemon 在线而宣称可执行。
 

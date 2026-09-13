@@ -1,5 +1,4 @@
-import { chownSync, mkdirSync } from 'node:fs'
-import { isAbsolute, join, relative } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { DEPLOY_ENV, getEnvSuffixFor } from '../env-config'
 import { buildLaunchDaemonEnvironment, generateLaunchDaemonPlist } from './launch-daemon'
 
@@ -68,39 +67,6 @@ export function resolveMacOSInstallTarget(
   return { ...account, executablePath: MACOS_CANONICAL_EXECUTABLE }
 }
 
-export async function resolveMacOSDataRoot(
-  env: NodeJS.ProcessEnv,
-  target: Pick<MacOSInstallTarget, 'home'>,
-  isSymbolicLink: (path: string) => Promise<boolean>,
-): Promise<string> {
-  const configured = env.BEECODEAI_DIR
-  if (!configured) return join(target.home, `.beecodeai-${DEPLOY_ENV}`)
-  if (!isAbsolute(configured)) throw new Error('BEECODEAI_DIR must be an absolute path')
-  if (hasControlCharacters(configured)) {
-    throw new Error('BEECODEAI_DIR cannot contain control characters')
-  }
-  if (await isSymbolicLink(configured)) {
-    throw new Error('BEECODEAI_DIR must not be a symbolic link')
-  }
-  return configured
-}
-
-export function prepareMacOSUserDirectory(
-  path: string,
-  uid: number,
-  gid: number,
-  setOwner: (path: string, uid: number, gid: number) => void = chownSync,
-): void {
-  const created = mkdirSync(path, { recursive: true, mode: 0o700 })
-  if (created === undefined) return
-  let current = created
-  setOwner(current, uid, gid)
-  for (const segment of relative(created, path).split('/').filter(Boolean)) {
-    current = join(current, segment)
-    setOwner(current, uid, gid)
-  }
-}
-
 export interface MacOSDaemonServiceDependencies {
   ensureSignature(): Promise<void>
   readPlist?(): Promise<string | null>
@@ -115,7 +81,6 @@ export interface MacOSDaemonServiceDependencies {
   wait?(milliseconds: number): Promise<void>
   waitAttempts?: number
   definitionExists?(): Promise<boolean>
-  readLegacyActive?(): Promise<boolean>
   removeLegacyPlist?(): Promise<void>
   validateUninstall?(): Promise<void>
   removeInstallation?(): Promise<void>
@@ -125,8 +90,6 @@ export interface MacOSDaemonServiceDependencies {
 export class MacOSDaemonService {
   private readonly domain: string
   private readonly plistPath: string
-  private readonly legacyDomain: string
-  private readonly legacyPlistPath: string
 
   constructor(
     private readonly target: MacOSInstallTarget,
@@ -134,39 +97,27 @@ export class MacOSDaemonService {
   ) {
     this.domain = 'system'
     this.plistPath = MACOS_SYSTEM_PLIST
-    this.legacyDomain = `gui/${target.uid}`
-    this.legacyPlistPath = join(
-      target.home,
-      'Library',
-      'LaunchAgents',
-      `${MACOS_SERVICE_LABEL}.plist`,
-    )
   }
 
   async install(options: { start?: boolean } = {}): Promise<{ service: string; active: boolean }> {
     await this.dependencies.ensureSignature()
     const previousPlist = (await this.dependencies.readPlist?.()) ?? null
     const wasActive = await this.dependencies.readActive()
-    const legacyWasActive = (await this.dependencies.readLegacyActive?.()) ?? false
     if (options.start === false) {
       if (wasActive) await this.bootout(this.domain, this.plistPath)
-      if (legacyWasActive) await this.bootout(this.legacyDomain, this.legacyPlistPath)
       await this.waitForStopped()
       await this.dependencies.removePlist()
-      await this.dependencies.removeLegacyPlist?.()
       return { service: MACOS_SERVICE_LABEL, active: false }
     }
     await this.dependencies.writePlist(this.plist())
-    if (previousPlist !== null && !wasActive && !legacyWasActive) {
+    if (previousPlist !== null && !wasActive) {
       return { service: MACOS_SERVICE_LABEL, active: false }
     }
     try {
       if (wasActive) await this.bootout(this.domain, this.plistPath)
-      if (legacyWasActive) await this.bootout(this.legacyDomain, this.legacyPlistPath)
       await this.waitForStopped()
       await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
       await this.waitForReady()
-      await this.dependencies.removeLegacyPlist?.()
     } catch (error) {
       const rollbackErrors: unknown[] = []
       try {
