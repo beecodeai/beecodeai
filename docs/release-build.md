@@ -68,9 +68,11 @@ Linux/macOS：
 ./install.sh --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-Linux 会通过 sudo 安装到 `/usr/local/bin/beecodeai` 并管理 systemd；macOS 以当前 GUI 用户安装到 `~/.local/bin/beecodeai`，在目标机执行本地 ad-hoc 签名后管理 LaunchAgent。压缩包不做 Developer ID 签名或公证；ad-hoc 签名只用于让交叉构建的 Mach-O 通过本机 launchd 校验。两者升级和同版重装都直接覆盖固定文件。
+Linux 会通过 sudo 安装到 `/usr/local/bin/beecodeai` 并管理 systemd。macOS 从目标普通用户执行安装并授权 sudo：root-owned binary 固定为 `/usr/local/libexec/beecodeai-v6/beecodeai`，CLI 为 `/usr/local/bin/beecodeai`，plist 为 `/Library/LaunchDaemons/com.beecodeai.daemon.v6.plist`；system LaunchDaemon 通过 `UserName`/`GroupName` 以安装用户身份运行，不依赖图形登录。目标机会执行本地 ad-hoc 签名与复核；压缩包不做 Developer ID 签名或公证。两者升级和同版重装都原子替换固定文件。
 
-已有有效配置时，无参数重跑 `./install.sh` 即可保留配置并升级；全新无配置安装会写入程序和服务定义，但保持 Daemon 停止，之后可用 `beecodeai daemon install --config <配置码>` 补充配置并启动。无参数安装遇到已存在但内容无效的配置时明确失败。
+已有有效配置时，无参数重跑 `./install.sh` 即可保留配置并升级。macOS 全新无配置安装只写 binary 与 CLI symlink，不写 system plist；之后必须再次运行发布包 `./install.sh --config <配置码>` 完成 enrollment、定义安装和启动，避免下次开机形成无配置 crash loop。无参数安装遇到已存在但内容无效的配置时明确失败。
+
+macOS 安装仅支持全新部署：system binary、CLI、plist 均写入固定路径并由 LaunchDaemon 开机自启；检测到旧 LaunchAgent、旧入口或既有安装时明确失败，由运维先卸载处理。已有 system 安装的同版/新版可重跑安装包升级。`stop` 只停止当前启动周期；`uninstall` 是长期停用入口并保留安装用户数据。
 
 Windows 图形安装：双击 `BeeCodeAI-Setup.exe`，安装完成后在 BeeCodeAI 主界面粘贴同一个 `beecodeai_...` 配置码并保存。
 

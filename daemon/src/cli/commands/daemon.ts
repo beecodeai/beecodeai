@@ -12,9 +12,21 @@
  */
 
 import { execFileSync, execSync } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+  chmodSync,
+  chownSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { Command } from 'commander'
 import {
   parseDaemonInstallConfig,
@@ -29,9 +41,19 @@ import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnvSuffixFor } from '../../env-co
 import { resolveSelfInvocation } from '../../services/self-invocation'
 import { assertServiceInstallInvocation, installDaemon } from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
-import { MACOS_SERVICE_LABEL, MacOSDaemonService } from '../daemon-service-macos'
+import {
+  MACOS_CANONICAL_EXECUTABLE,
+  MACOS_INSTALL_OWNER_PATH,
+  MACOS_SERVICE_LABEL,
+  MACOS_SYSTEM_CLI,
+  MACOS_SYSTEM_PLIST,
+  type MacOSAccountRecord,
+  MacOSDaemonService,
+  type MacOSInstallTarget,
+  resolveMacOSInstallTarget,
+} from '../daemon-service-macos'
 import { createWindowsDaemonService } from '../daemon-service-windows'
-import { ensureMacOSCodeSignature } from '../launch-agent'
+import { ensureMacOSCodeSignature } from '../launch-daemon'
 import { addPublicCommand } from '../public-command-metadata'
 import type { CliCommandServices } from '../runtime-services'
 import { resolveDaemonPort } from '../shared'
@@ -40,18 +62,134 @@ import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
-const LAUNCH_AGENT_LABEL = `com.beecodeai.daemon.${DEPLOY_ENV}`
-
-function launchAgentPath(home = homedir()): string {
-  return join(home, 'Library', 'LaunchAgents', `${LAUNCH_AGENT_LABEL}.plist`)
-}
-
-function launchAgentDomain(uid: number): string {
-  return `gui/${uid}`
-}
 
 function runLaunchctl(args: string[]): string {
   return execFileSync('launchctl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
+}
+
+interface FileSnapshot {
+  content: Buffer
+  mode: number
+  uid: number
+  gid: number
+}
+
+function hasControlCharacters(value: string): boolean {
+  return [...value].some(
+    (character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f,
+  )
+}
+
+function snapshotRegularFile(path: string): FileSnapshot | null {
+  try {
+    const metadata = lstatSync(path)
+    if (metadata.isSymbolicLink() || !metadata.isFile()) {
+      throw new Error(`${path} must be a regular file`)
+    }
+    return {
+      content: readFileSync(path),
+      mode: metadata.mode & 0o777,
+      uid: metadata.uid,
+      gid: metadata.gid,
+    }
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')
+      return null
+    throw error
+  }
+}
+
+function restoreRegularFile(path: string, snapshot: FileSnapshot | null): void {
+  if (!snapshot) {
+    rmSync(path, { force: true })
+    return
+  }
+  mkdirSync(dirname(path), { recursive: true })
+  const temporary = join(dirname(path), `.${randomUUID()}.rollback`)
+  try {
+    writeFileSync(temporary, snapshot.content, { flag: 'wx', mode: snapshot.mode })
+    chownSync(temporary, snapshot.uid, snapshot.gid)
+    chmodSync(temporary, snapshot.mode)
+    renameSync(temporary, path)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
+function readMacOSAccount(user: string): MacOSAccountRecord {
+  const readId = (flag: string) => execFileSync('id', [flag, user], { encoding: 'utf8' }).trim()
+  const details = execFileSync(
+    'dscl',
+    ['.', '-read', `/Users/${user}`, 'NFSHomeDirectory', 'UserShell'],
+    { encoding: 'utf8' },
+  )
+  const value = (field: string) => {
+    const match = new RegExp(`^${field}:\\s*(.+)$`, 'm').exec(details)
+    if (!match?.[1]) throw new Error(`account database is missing ${field}`)
+    return match[1].trim()
+  }
+  return {
+    user,
+    group: readId('-gn'),
+    uid: Number(readId('-u')),
+    gid: Number(readId('-g')),
+    home: value('NFSHomeDirectory'),
+    shell: value('UserShell'),
+  }
+}
+
+function readMacOSInstallOwner(): string | undefined {
+  if (existsSync(MACOS_INSTALL_OWNER_PATH)) {
+    const metadata = lstatSync(MACOS_INSTALL_OWNER_PATH)
+    if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.uid !== 0) {
+      throw new Error('invalid macOS daemon install owner metadata')
+    }
+    const user = readFileSync(MACOS_INSTALL_OWNER_PATH, 'utf8').trim()
+    if (!user || hasControlCharacters(user)) {
+      throw new Error('invalid macOS daemon install owner metadata')
+    }
+    return user
+  }
+  if (!existsSync(MACOS_SYSTEM_PLIST)) return undefined
+  return execFileSync('plutil', ['-extract', 'UserName', 'raw', '-o', '-', MACOS_SYSTEM_PLIST], {
+    encoding: 'utf8',
+  }).trim()
+}
+
+function installedMacOSTarget(): MacOSInstallTarget {
+  const user = readMacOSInstallOwner()
+  if (!user) throw new Error('macOS daemon is not installed')
+  const account = readMacOSAccount(user)
+  return { ...account, executablePath: MACOS_CANONICAL_EXECUTABLE }
+}
+
+function validateManagedSymlink(path: string, expectedTarget: string): boolean {
+  try {
+    const metadata = lstatSync(path)
+    if (!metadata.isSymbolicLink() || readlinkSync(path) !== expectedTarget) {
+      throw new Error(`refusing to remove unknown install path: ${path}`)
+    }
+    return true
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')
+      return false
+    throw error
+  }
+}
+
+function validateManagedExecutable(path: string): void {
+  const executable = lstatSync(path)
+  if (!executable.isFile() || executable.isSymbolicLink() || executable.uid !== 0) {
+    throw new Error(`refusing to remove unknown install path: ${path}`)
+  }
+}
+
+function removeManagedSymlink(
+  path: string,
+  expectedTarget: string,
+  remove: (path: string) => void = (target) => rmSync(target),
+): void {
+  if (validateManagedSymlink(path, expectedTarget)) remove(path)
 }
 
 function installConfigPath(
@@ -122,53 +260,112 @@ export function enrichWindowsDaemonStatus(
   }
 }
 
-function macOSInstallService(home: string, executablePath: string, uid: number) {
-  const service = new MacOSDaemonService(
-    { home, executablePath, uid },
-    {
-      ensureSignature: async () =>
-        ensureMacOSCodeSignature(executablePath, (args) =>
-          execFileSync('codesign', args, {
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'inherit'],
-          }),
-        ),
-      writePlist: async (content) => {
-        mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true, mode: 0o700 })
-        mkdirSync(join(home, 'Library', 'Logs'), { recursive: true, mode: 0o700 })
-        writeFileSync(launchAgentPath(home), content, { mode: 0o600 })
-      },
-      runLaunchctl: async (args) => {
-        runLaunchctl(args)
-      },
-      removePlist: async () => {
-        rmSync(launchAgentPath(home), { force: true })
-      },
-      readActive: async () => {
-        try {
-          runLaunchctl(['print', `${launchAgentDomain(uid)}/${MACOS_SERVICE_LABEL}`])
-          return true
-        } catch {
-          return false
-        }
-      },
-      tailLogs: async (lines, follow) => {
-        execFileSync(
-          'tail',
-          [
-            '-n',
-            lines,
-            ...(follow ? ['-f'] : []),
-            join(home, 'Library', 'Logs', `${SERVICE_NAME}.out.log`),
-          ],
-          {
-            stdio: 'inherit',
-          },
-        )
-      },
+function writeRootFileAtomic(path: string, content: string, mode: number): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o755 })
+  const temporary = join(dirname(path), `.${randomUUID()}.tmp`)
+  try {
+    writeFileSync(temporary, content, { flag: 'wx', mode })
+    chownSync(temporary, 0, 0)
+    chmodSync(temporary, mode)
+    renameSync(temporary, path)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
+function macOSInstallService(
+  target: MacOSInstallTarget,
+  privileged: boolean,
+  fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response> = fetch,
+) {
+  const legacyPlist = join(target.home, 'Library', 'LaunchAgents', `${MACOS_SERVICE_LABEL}.plist`)
+  const runPrivileged = (command: string, args: string[]) => {
+    if (privileged) execFileSync(command, args, { stdio: 'inherit' })
+    else execFileSync('sudo', [command, ...args], { stdio: 'inherit' })
+  }
+  return new MacOSDaemonService(target, {
+    ensureSignature: async () =>
+      ensureMacOSCodeSignature(target.executablePath, (args) =>
+        execFileSync('codesign', args, {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'inherit'],
+        }),
+      ),
+    readPlist: async () =>
+      existsSync(MACOS_SYSTEM_PLIST) ? readFileSync(MACOS_SYSTEM_PLIST, 'utf8') : null,
+    writePlist: async (content) => {
+      writeRootFileAtomic(MACOS_SYSTEM_PLIST, content, 0o600)
     },
-  )
-  return service
+    restorePlist: async (content) => {
+      if (content === null) rmSync(MACOS_SYSTEM_PLIST, { force: true })
+      else writeRootFileAtomic(MACOS_SYSTEM_PLIST, content, 0o600)
+    },
+    runLaunchctl: async (args) => runPrivileged('launchctl', args),
+    removePlist: async () => runPrivileged('rm', ['-f', MACOS_SYSTEM_PLIST]),
+    definitionExists: async () => existsSync(MACOS_SYSTEM_PLIST),
+    removeLegacyPlist: async () => runPrivileged('rm', ['-f', legacyPlist]),
+    readActive: async () => {
+      try {
+        runLaunchctl(['print', `system/${MACOS_SERVICE_LABEL}`])
+        return true
+      } catch {
+        return false
+      }
+    },
+    readHealth: async () => {
+      try {
+        const response = await fetchImpl(`http://127.0.0.1:${DEPLOY_PORT}/api/daemon/status`, {
+          signal: AbortSignal.timeout(1500),
+        })
+        return response.ok
+      } catch {
+        return false
+      }
+    },
+    readRegistered: async () => {
+      try {
+        const response = await fetchImpl(`http://127.0.0.1:${DEPLOY_PORT}/api/daemon/status`, {
+          signal: AbortSignal.timeout(1500),
+        })
+        if (!response.ok) return false
+        const body = (await response.json()) as {
+          computerControl?: { register?: { state?: string } }
+        }
+        return body.computerControl?.register?.state === 'registered'
+      } catch {
+        return false
+      }
+    },
+    validateUninstall: async () => {
+      if (readMacOSInstallOwner() !== target.user) {
+        throw new Error('macOS daemon install owner changed')
+      }
+      validateManagedSymlink(MACOS_SYSTEM_CLI, MACOS_CANONICAL_EXECUTABLE)
+      validateManagedExecutable(MACOS_CANONICAL_EXECUTABLE)
+    },
+    removeInstallation: async () => {
+      if (readMacOSInstallOwner() !== target.user) {
+        throw new Error('macOS daemon install owner changed')
+      }
+      const privilegedRemove = (path: string) => runPrivileged('rm', ['-f', path])
+      removeManagedSymlink(MACOS_SYSTEM_CLI, MACOS_CANONICAL_EXECUTABLE, privilegedRemove)
+      validateManagedExecutable(MACOS_CANONICAL_EXECUTABLE)
+      privilegedRemove(MACOS_CANONICAL_EXECUTABLE)
+      privilegedRemove(MACOS_INSTALL_OWNER_PATH)
+    },
+    tailLogs: async (lines, follow) => {
+      execFileSync(
+        'tail',
+        [
+          '-n',
+          lines,
+          ...(follow ? ['-f'] : []),
+          join(target.home, 'Library', 'Logs', `${SERVICE_NAME}.out.log`),
+        ],
+        { stdio: 'inherit' },
+      )
+    },
+  })
 }
 
 export function registerDaemonCommands(program: Command, services: CliCommandServices): void {
@@ -199,6 +396,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         serverUrl: string
         computerToken: string
       }) => Promise<void>
+      let rollbackConfig: (() => Promise<void>) | undefined
       if (runtime.platform === 'linux') {
         assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
         const target = resolveLinuxInstallTarget(
@@ -216,13 +414,32 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           })
       } else if (runtime.platform === 'darwin') {
         assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
-        if (runtime.uid === 0) {
-          throw new Error('macOS daemon install must run as the desktop user, without sudo')
+        if (runtime.uid !== 0) {
+          throw new Error('macOS daemon install must run through the release install.sh with sudo')
         }
-        const home = homedir()
-        service = macOSInstallService(home, self.executable, runtime.uid)
-        configPath = installConfigPath(home, runtime.env)
-        writeConfig = (config) => writeCanonicalComputerConfig(configPath, config)
+        const target = resolveMacOSInstallTarget(
+          runtime.env,
+          readMacOSAccount,
+          readMacOSInstallOwner(),
+        )
+        const dataRoot = join(target.home, `.beecodeai-${DEPLOY_ENV}`)
+        mkdirSync(dataRoot, { recursive: true, mode: 0o700 })
+        writeRootFileAtomic(MACOS_INSTALL_OWNER_PATH, `${target.user}\n`, 0o644)
+        configPath = join(dataRoot, 'daemon-config.json')
+        const configSnapshot = snapshotRegularFile(configPath)
+        let configurationRestored = false
+        writeConfig = (config) =>
+          writeCanonicalComputerConfig(configPath, config, {
+            uid: target.uid,
+            gid: target.gid,
+            dataRoot,
+          })
+        rollbackConfig = async () => {
+          if (configurationRestored) return
+          restoreRegularFile(configPath, configSnapshot)
+          configurationRestored = true
+        }
+        service = macOSInstallService(target, true, fetchImpl)
       } else {
         const home = homedir()
         service = windowsDaemonService()
@@ -235,6 +452,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         await installDaemon(config, {
           fetch: fetchImpl,
           writeConfig,
+          rollbackConfig,
           installService: async () => {
             result = await service.install()
           },
@@ -260,11 +478,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         return
       }
       if (runtime.platform === 'darwin') {
-        await macOSInstallService(
-          homedir(),
-          resolveSelfInvocation().executable,
-          runtime.uid,
-        ).uninstall()
+        await macOSInstallService(installedMacOSTarget(), runtime.uid === 0, fetchImpl).uninstall()
         write('服务已卸载')
         return
       }
@@ -283,11 +497,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         return
       }
       if (runtime.platform === 'darwin') {
-        await macOSInstallService(
-          homedir(),
-          resolveSelfInvocation().executable,
-          runtime.uid,
-        ).start()
+        await macOSInstallService(installedMacOSTarget(), runtime.uid === 0, fetchImpl).start()
         write('服务已启动')
         return
       }
@@ -306,7 +516,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         return
       }
       if (runtime.platform === 'darwin') {
-        await macOSInstallService(homedir(), resolveSelfInvocation().executable, runtime.uid).stop()
+        await macOSInstallService(installedMacOSTarget(), runtime.uid === 0, fetchImpl).stop()
         write('服务已停止')
         return
       }
@@ -325,11 +535,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         return
       }
       if (runtime.platform === 'darwin') {
-        await macOSInstallService(
-          homedir(),
-          resolveSelfInvocation().executable,
-          runtime.uid,
-        ).restart()
+        await macOSInstallService(installedMacOSTarget(), runtime.uid === 0, fetchImpl).restart()
         write('服务已重启')
         return
       }
@@ -362,19 +568,17 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         return
       }
       if (runtime.platform === 'darwin') {
-        let isActive = false
-        try {
-          runLaunchctl(['print', `${launchAgentDomain(runtime.uid)}/${LAUNCH_AGENT_LABEL}`])
-          isActive = true
-        } catch {
-          isActive = false
-        }
+        const target = installedMacOSTarget()
+        const serviceStatus = await macOSInstallService(
+          target,
+          runtime.uid === 0,
+          fetchImpl,
+        ).status()
         const statusData: Record<string, unknown> = {
-          service: LAUNCH_AGENT_LABEL,
-          active: isActive,
+          ...serviceStatus,
           port: DEPLOY_PORT,
         }
-        if (isActive) {
+        if (serviceStatus.active) {
           try {
             const response = await fetchImpl(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
               signal: AbortSignal.timeout(3000),
@@ -388,8 +592,16 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         output(statusData, (data) => {
           const d = data as Record<string, unknown>
           write(`服务: ${d.service}`)
+          write(`模式: ${d.mode}`)
+          write(`域: ${d.domain}`)
+          write(`定义: ${d.defined ? '已安装' : '未安装'}`)
           write(`状态: ${d.active ? '运行中' : '未运行'}`)
+          write(`健康: ${d.health ? '正常' : '不可用'}`)
+          write(`注册: ${d.registered ? '已注册' : '未注册'}`)
           write(`端口: ${d.port}`)
+          if (d.buildId) write(`构建: ${d.buildId}`)
+          if (d.http_error) write(`HTTP: ${d.http_error}`)
+          if (d.httpStatus) write(`HTTP 状态: ${d.httpStatus}`)
         })
         return
       }
@@ -474,7 +686,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         return
       }
       if (runtime.platform === 'darwin') {
-        await macOSInstallService(homedir(), resolveSelfInvocation().executable, runtime.uid).logs(
+        await macOSInstallService(installedMacOSTarget(), runtime.uid === 0, fetchImpl).logs(
           opts.lines,
           opts.follow ?? false,
         )
