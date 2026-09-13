@@ -24,10 +24,11 @@ export function resolveServicePort(platform: NodeJS.Platform = process.platform)
 }
 
 export function resolveDaemonPort(env: Readonly<Record<string, string | undefined>>): number {
-  if (env.BEECODEAI_PORT) return parseInt(env.BEECODEAI_PORT, 10)
-  // In deploy environment, always use the fixed deploy port
+  // In deploy environment, always use the fixed deploy port regardless of BEECODEAI_PORT
+  // This ensures status checks always query the V6 daemon, not the caller's override
   const currentEnv = (env.BEECODEAI_ENV || process.env.BEECODEAI_ENV || 'dev').toLowerCase()
   if (currentEnv === DEPLOY_ENV) return DEPLOY_PORT
+  if (env.BEECODEAI_PORT) return parseInt(env.BEECODEAI_PORT, 10)
   return resolveServicePort() ?? DEFAULT_PORT
 }
 
