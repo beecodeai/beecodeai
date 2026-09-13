@@ -109,6 +109,38 @@ describe('release install.sh contract', () => {
     expect(script).toContain('launchctl bootstrap "gui/$INSTALL_UID" "$LEGACY_PLIST"')
   })
 
+  it('does not restart the previous job when configuration restoration fails', async () => {
+    const script = await readFile(scriptPath, 'utf8')
+    const snapshotConfiguration = script.indexOf('snapshot_path "$CONFIG_PATH" config')
+    const restoreConfiguration = script.indexOf('restore_config || {')
+    const guardedSystemRestart = script.indexOf(
+      'if [[ $rollback_ready -eq 1 && $SYSTEM_WAS_ACTIVE -eq 1 ]]',
+    )
+    const guardedLegacyRestart = script.indexOf(
+      'elif [[ $rollback_ready -eq 1 && $LEGACY_WAS_ACTIVE -eq 1 ]]',
+    )
+
+    expect(snapshotConfiguration).toBeGreaterThan(-1)
+    expect(restoreConfiguration).toBeGreaterThan(-1)
+    expect(script.slice(restoreConfiguration, guardedSystemRestart)).toContain('rollback_ready=0')
+    expect(guardedSystemRestart).toBeGreaterThan(restoreConfiguration)
+    expect(guardedLegacyRestart).toBeGreaterThan(guardedSystemRestart)
+  })
+
+  it('does not roll back from an incomplete pre-install snapshot', async () => {
+    const script = await readFile(scriptPath, 'utf8')
+    const rollbackDisarmed = script.indexOf('ROLLBACK_ARMED=0')
+    const snapshotConfiguration = script.indexOf('snapshot_path "$CONFIG_PATH" config')
+    const rollbackArmed = script.indexOf('ROLLBACK_ARMED=1')
+    const replaceBinary = script.indexOf('install -o root -g wheel -m 0755')
+
+    expect(rollbackDisarmed).toBeGreaterThan(-1)
+    expect(snapshotConfiguration).toBeGreaterThan(rollbackDisarmed)
+    expect(rollbackArmed).toBeGreaterThan(snapshotConfiguration)
+    expect(replaceBinary).toBeGreaterThan(rollbackArmed)
+    expect(script).toContain('[[ $COMMITTED -eq 0 && $ROLLBACK_ARMED -eq 1 ]]')
+  })
+
   it('only replaces a legacy CLI backed by the expected LaunchAgent definition', async () => {
     const script = await readFile(scriptPath, 'utf8')
     expect(script).toContain('Print :Label\' "$LEGACY_PLIST"')

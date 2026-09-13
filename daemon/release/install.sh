@@ -42,6 +42,16 @@ case "$(uname -s)" in
     [[ $INSTALL_HOME == /* && -n $INSTALL_HOME ]] || fail 'cannot resolve install user home'
     INSTALL_UID=$(/usr/bin/id -u "$SUDO_USER")
     [[ $INSTALL_UID =~ ^[0-9]+$ && $INSTALL_UID -gt 0 ]] || fail 'cannot resolve install user uid'
+    DATA_ROOT=${BEECODEAI_DIR:-"$INSTALL_HOME/.beecodeai-v6"}
+    [[ $DATA_ROOT == /* ]] || fail 'BEECODEAI_DIR must be an absolute path'
+    if [[ -e $DATA_ROOT || -L $DATA_ROOT ]]; then
+      [[ -d $DATA_ROOT && ! -L $DATA_ROOT ]] || fail 'daemon data root is not a directory'
+    fi
+    CONFIG_PATH="$DATA_ROOT/daemon-config.json"
+    if [[ -e $CONFIG_PATH || -L $CONFIG_PATH ]]; then
+      [[ -f $CONFIG_PATH && ! -L $CONFIG_PATH ]] || \
+        fail 'daemon configuration path is not a regular file'
+    fi
     LEGACY_CLI="$INSTALL_HOME/.local/bin/beecodeai"
     LEGACY_PLIST="$INSTALL_HOME/Library/LaunchAgents/com.beecodeai.daemon.v6.plist"
 
@@ -118,6 +128,7 @@ case "$(uname -s)" in
 
     BACKUP_DIR=$(mktemp -d /usr/local/libexec/.beecodeai-v6-install.XXXXXX)
     COMMITTED=0
+    ROLLBACK_ARMED=0
     STAGED_BINARY=
     snapshot_path() {
       local path=$1 name=$2
@@ -134,26 +145,53 @@ case "$(uname -s)" in
         cp -pP "$BACKUP_DIR/$name" "$path"
       fi
     }
+    restore_config() {
+      if [[ ! -f $BACKUP_DIR/config.exists ]]; then
+        rm -f "$CONFIG_PATH"
+        return
+      fi
+      local config_dir temporary
+      config_dir=$(dirname -- "$CONFIG_PATH")
+      [[ -d $config_dir && ! -L $config_dir ]] || return 1
+      temporary=$(mktemp "$config_dir/.daemon-config.rollback.XXXXXX") || return 1
+      if ! cp -pP "$BACKUP_DIR/config" "$temporary"; then
+        rm -f "$temporary"
+        return 1
+      fi
+      if ! mv -f "$temporary" "$CONFIG_PATH"; then
+        rm -f "$temporary"
+        return 1
+      fi
+    }
     rollback() {
       local status=$?
-      if [[ $COMMITTED -eq 0 ]]; then
-        local rollback_failed=0
+      if [[ $COMMITTED -eq 0 && $ROLLBACK_ARMED -eq 1 ]]; then
+        local rollback_failed=0 rollback_ready=1
         if launchctl print system/com.beecodeai.daemon.v6 >/dev/null 2>&1; then
-          launchctl bootout system "$SYSTEM_PLIST" >/dev/null 2>&1 || rollback_failed=1
+          launchctl bootout system "$SYSTEM_PLIST" >/dev/null 2>&1 || {
+            rollback_failed=1
+            rollback_ready=0
+          }
         fi
         if launchctl print "gui/$INSTALL_UID/com.beecodeai.daemon.v6" >/dev/null 2>&1; then
-          launchctl bootout "gui/$INSTALL_UID" "$LEGACY_PLIST" >/dev/null 2>&1 || \
+          launchctl bootout "gui/$INSTALL_UID" "$LEGACY_PLIST" >/dev/null 2>&1 || {
             rollback_failed=1
+            rollback_ready=0
+          }
         fi
-        restore_path "$DESTINATION" canonical || rollback_failed=1
-        restore_path "$OWNER_FILE" owner || rollback_failed=1
-        restore_path "$SYSTEM_CLI" system-cli || rollback_failed=1
-        restore_path "$LEGACY_CLI" legacy-cli || rollback_failed=1
-        restore_path "$SYSTEM_PLIST" system-plist || rollback_failed=1
-        restore_path "$LEGACY_PLIST" legacy-plist || rollback_failed=1
-        if [[ $SYSTEM_WAS_ACTIVE -eq 1 ]]; then
+        restore_path "$DESTINATION" canonical || { rollback_failed=1; rollback_ready=0; }
+        restore_path "$OWNER_FILE" owner || { rollback_failed=1; rollback_ready=0; }
+        restore_path "$SYSTEM_CLI" system-cli || { rollback_failed=1; rollback_ready=0; }
+        restore_path "$LEGACY_CLI" legacy-cli || { rollback_failed=1; rollback_ready=0; }
+        restore_path "$SYSTEM_PLIST" system-plist || { rollback_failed=1; rollback_ready=0; }
+        restore_path "$LEGACY_PLIST" legacy-plist || { rollback_failed=1; rollback_ready=0; }
+        restore_config || {
+          rollback_failed=1
+          rollback_ready=0
+        }
+        if [[ $rollback_ready -eq 1 && $SYSTEM_WAS_ACTIVE -eq 1 ]]; then
           launchctl bootstrap system "$SYSTEM_PLIST" >/dev/null 2>&1 || rollback_failed=1
-        elif [[ $LEGACY_WAS_ACTIVE -eq 1 ]]; then
+        elif [[ $rollback_ready -eq 1 && $LEGACY_WAS_ACTIVE -eq 1 ]]; then
           launchctl bootstrap "gui/$INSTALL_UID" "$LEGACY_PLIST" >/dev/null 2>&1 || \
             rollback_failed=1
         fi
@@ -175,6 +213,8 @@ case "$(uname -s)" in
     snapshot_path "$LEGACY_CLI" legacy-cli
     snapshot_path "$SYSTEM_PLIST" system-plist
     snapshot_path "$LEGACY_PLIST" legacy-plist
+    snapshot_path "$CONFIG_PATH" config
+    ROLLBACK_ARMED=1
 
     mkdir -p "$CANONICAL_DIR" "$(dirname -- "$SYSTEM_CLI")" "$(dirname -- "$LEGACY_CLI")"
     chmod 0755 "$CANONICAL_DIR"
