@@ -262,27 +262,27 @@ export function ComputersList() {
                     </p>
                   )}
 
-                  <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-border pt-3.5">
+                  <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border pt-3">
                     <Button
                       variant="outline"
-                      size="lg"
-                      className="w-full"
+                      size="default"
+                      className="h-10 w-full rounded-lg px-3 text-sm font-medium"
                       aria-label={`查看详情 ${computer.name}`}
                       onClick={() => navigate(`/computers/${computer.id}`)}
                     >
-                      <Settings2 size={16} className="mr-1.5" />
+                      <Settings2 size={15} className="mr-1.5 text-muted-foreground" />
                       查看详情
                     </Button>
                     <Button
-                      variant="primary"
-                      size="lg"
-                      className="w-full"
+                      variant="outline"
+                      size="default"
+                      className="h-10 w-full rounded-lg border-primary/25 bg-primary/[0.04] px-3 text-sm font-medium text-primary hover:border-primary/40 hover:bg-primary/[0.08] hover:text-primary active:bg-primary/[0.12]"
                       aria-label={`资源监控 ${computer.name}`}
                       onClick={() =>
                         navigate(`/resources/${computer.id}`, { state: { returnTo: '/computers' } })
                       }
                     >
-                      <Activity size={16} className="mr-1.5" />
+                      <Activity size={15} className="mr-1.5" />
                       资源监控
                     </Button>
                   </div>
