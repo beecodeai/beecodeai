@@ -1,19 +1,23 @@
-export interface LaunchAgentRuntime {
+export interface LaunchDaemonRuntime {
   label: string
   cwd: string
   home: string
   executablePath: string
+  user: string
+  group: string
   stdoutPath: string
   stderrPath: string
   environment: Record<string, string>
 }
 
-export function generateLaunchAgentPlist(runtime: LaunchAgentRuntime): string {
+export function generateLaunchDaemonPlist(runtime: LaunchDaemonRuntime): string {
   const values = [
     runtime.label,
     runtime.cwd,
     runtime.home,
     runtime.executablePath,
+    runtime.user,
+    runtime.group,
     runtime.stdoutPath,
     runtime.stderrPath,
     ...Object.entries(runtime.environment).flat(),
@@ -24,7 +28,7 @@ export function generateLaunchAgentPlist(runtime: LaunchAgentRuntime): string {
         (character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f,
       )
     ) {
-      throw new Error('LaunchAgent values cannot contain control characters')
+      throw new Error('LaunchDaemon values cannot contain control characters')
     }
   }
   const xml = (value: string) =>
@@ -50,6 +54,10 @@ export function generateLaunchAgentPlist(runtime: LaunchAgentRuntime): string {
 \t</array>
 \t<key>WorkingDirectory</key>
 \t<string>${xml(runtime.cwd)}</string>
+\t<key>UserName</key>
+\t<string>${xml(runtime.user)}</string>
+\t<key>GroupName</key>
+\t<string>${xml(runtime.group)}</string>
 \t<key>EnvironmentVariables</key>
 \t<dict>
 ${environment}
@@ -58,8 +66,6 @@ ${environment}
 \t<true/>
 \t<key>KeepAlive</key>
 \t<true/>
-\t<key>ProcessType</key>
-\t<string>Interactive</string>
 \t<key>StandardOutPath</key>
 \t<string>${xml(runtime.stdoutPath)}</string>
 \t<key>StandardErrorPath</key>
@@ -83,16 +89,20 @@ export function ensureMacOSCodeSignature(
   runCodesign(verifyArgs)
 }
 
-export function buildLaunchAgentEnvironment(
+export function buildLaunchDaemonEnvironment(
   source: NodeJS.ProcessEnv,
   home: string,
   deployEnv: string,
+  identity: { user: string; shell: string },
 ): Record<string, string> {
   return {
     BEECODEAI_ENV: deployEnv,
     BUN_FEATURE_FLAG_NO_ORPHANS: '1',
     ...(source.BEECODEAI_DIR ? { BEECODEAI_DIR: source.BEECODEAI_DIR } : {}),
     HOME: home,
+    USER: identity.user,
+    LOGNAME: identity.user,
+    SHELL: identity.shell,
     PATH: '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin',
   }
 }

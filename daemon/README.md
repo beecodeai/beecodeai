@@ -81,13 +81,13 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 ./install.sh --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux/macOS 安装包安装各自的用户服务；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成后在主界面粘贴配置码，也可用 `BeeCodeAI-Setup.exe /S --config <配置码>` 自动完成安装和配置。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
+配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux 安装 systemd 服务；macOS 通过 root-owned system LaunchDaemon 以安装用户身份运行；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成后在主界面粘贴配置码，也可用 `BeeCodeAI-Setup.exe /S --config <配置码>` 自动完成安装和配置。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
 
-已有有效配置时，Linux/macOS 无参数重跑 `./install.sh`，Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。全新无配置安装会先安装程序和服务定义，但 Daemon 保持未启动；之后再通过 Desktop 或 `beecodeai daemon install --config <配置码>` 完成配置。现有配置内容无效时无参数安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
+已有有效配置时，Linux/macOS 无参数重跑 `./install.sh`，Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。macOS 全新无配置安装只安装 binary 与 CLI symlink，不写 `/Library/LaunchDaemons` 定义，避免重启后无配置 crash loop；之后再次通过正式 `install.sh --config <配置码>` 完成配置、安装定义并启动。现有配置内容无效时无参数安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
 
 Windows Desktop 控制面、native host 和 NSIS 安装器是此 Daemon 的独立子工程，源码位于 [`desktop/`](./desktop/)。它不构成仓库的第四个产品，也不与 Daemon 主工程的 Bun 工具链合并。
 
-Linux 安装固定 systemd 服务，macOS 安装当前用户 LaunchAgent；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，登录后由当前用户 Scheduled Task 常驻运行。升级和卸载保留 `~/.beecodeai-v6`。完整构建、路径、Windows 命令和安装后验收见 [`../docs/release-build.md`](../docs/release-build.md)。
+Linux 安装固定 systemd 服务；macOS 安装 `/Library/LaunchDaemons/com.beecodeai.daemon.v6.plist`，由 system domain 开机加载，即使安装用户未图形登录也以该用户身份运行。`stop` 只停止当前启动周期，重启系统后恢复自启；长期停用使用 `uninstall`，卸载系统定义与制品但保留用户数据。依赖已解锁登录钥匙串、GUI session、登录后 ssh-agent 或挂载卷的 Runtime 能力仍按真实探测报告，Daemon 在线不代表这些能力可用。Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，登录后由当前用户 Scheduled Task 常驻运行。完整构建、路径、Windows 命令和安装后验收见 [`../docs/release-build.md`](../docs/release-build.md)。
 
 ## 开发与验证
 

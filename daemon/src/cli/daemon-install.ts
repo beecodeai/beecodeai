@@ -11,6 +11,7 @@ export interface DaemonInstallInput {
 export interface DaemonInstallDependencies {
   writeConfig(config: ComputerConfig): Promise<void>
   installService(): Promise<unknown>
+  rollbackConfig?(): Promise<void>
   fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 }
 
@@ -93,5 +94,15 @@ export async function installDaemon(
 ): Promise<void> {
   const config = await enrollComputer(input, dependencies.fetch ?? fetch)
   await dependencies.writeConfig(config)
-  await dependencies.installService()
+  try {
+    await dependencies.installService()
+  } catch (error) {
+    if (!dependencies.rollbackConfig) throw error
+    try {
+      await dependencies.rollbackConfig()
+    } catch (rollbackError) {
+      throw mergeInstallRollbackError(error, [rollbackError])
+    }
+    throw error
+  }
 }

@@ -135,6 +135,37 @@ describe('daemon install orchestration', () => {
     ).rejects.toThrow('systemd failed')
   })
 
+  it('restores the previous configuration when service installation fails', async () => {
+    const calls: string[] = []
+    await expect(
+      installDaemon(input, {
+        writeConfig: async () => calls.push('write-new-config'),
+        installService: async () => {
+          calls.push('install-service')
+          throw new Error('launchd failed')
+        },
+        rollbackConfig: async () => calls.push('restore-old-config'),
+        fetch: enrollmentSuccess(),
+      }),
+    ).rejects.toThrow('launchd failed')
+    expect(calls).toEqual(['write-new-config', 'install-service', 'restore-old-config'])
+  })
+
+  it('keeps service and rollback failures in one error', async () => {
+    await expect(
+      installDaemon(input, {
+        writeConfig: vi.fn(),
+        installService: async () => {
+          throw new Error('launchd failed')
+        },
+        rollbackConfig: async () => {
+          throw new Error('config restore failed')
+        },
+        fetch: enrollmentSuccess(),
+      }),
+    ).rejects.toThrow(/launchd failed; rollback failed: config restore failed/)
+  })
+
   it('keeps the original failure and exposes rollback failures', () => {
     const result = mergeInstallRollbackError(new Error('service failed'), [
       new Error('restore failed'),
