@@ -251,6 +251,5 @@ function giteeMergeConditions(input: {
     })
   if (input.isDraft)
     conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
-  conditions.push({ level: 'warning', text: '平台未提供审批和 CI 信息' })
   return sortMergeConditions(conditions)
 }
