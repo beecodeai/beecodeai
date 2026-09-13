@@ -186,7 +186,6 @@ describe('daemon install orchestration', () => {
         },
         removePlist: async () => undefined,
         readActive: async () => false,
-        readLegacyActive: async () => true,
         tailLogs: async () => undefined,
       },
     )

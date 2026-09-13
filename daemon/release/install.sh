@@ -53,7 +53,7 @@ case "$(uname -s)" in
     printf '%s\n' "$SUDO_USER" > "$OWNER_FILE"
     chown root:wheel "$OWNER_FILE"
     chmod 0644 "$OWNER_FILE"
-    ln -s "$DESTINATION" "$SYSTEM_CLI"
+    ln -sfn "$DESTINATION" "$SYSTEM_CLI"
 
     env BEECODEAI_ENV=v6 "$DESTINATION" daemon install "$@"
     ;;

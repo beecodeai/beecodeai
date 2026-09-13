@@ -79,7 +79,7 @@ describe('macOS daemon service', () => {
     expect(calls).toEqual(['sign', 'write'])
   })
 
-  it('removes the legacy LaunchAgent only after the system job is active', async () => {
+  it('installs and starts a fresh system job', async () => {
     const calls: string[] = []
     let systemActive = false
     const service = new MacOSDaemonService(
@@ -115,7 +115,7 @@ describe('macOS daemon service', () => {
     ])
   })
 
-  it('restores the previous definition without restarting the legacy job', async () => {
+  it('restores the previous definition when system startup fails', async () => {
     const calls: string[] = []
     const service = new MacOSDaemonService(
       {
