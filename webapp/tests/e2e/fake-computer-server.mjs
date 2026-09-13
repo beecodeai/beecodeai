@@ -69,6 +69,8 @@ let searchRebuildFailed = false
 let sessionVisuals = false
 let prComputerVisuals = false
 let prMergeUnknown = false
+// 43293 Skills 页面验收开关：FAKE_SKILL_VISUALS=1 提供列表/正文数据
+const skillVisuals = process.env.FAKE_SKILL_VISUALS === '1'
 let pinnedVisualTaskIds = new Set([81, 82, 85])
 let gooseMessages = false
 let codeBuddyAuthenticated = false
@@ -1229,6 +1231,15 @@ const server = http
         },
       })
     }
+    if (req.url === '/api/computer/skillList' && skillVisuals)
+      return send(res, 200, {
+        items: Array.from({ length: 18 }, (_, i) => ({
+          name: `skill-${String(i + 1).padStart(2, '0')}`,
+          description: `滚动验收用技能 ${i + 1}：验证列表可滚动到底且末卡完整可见。`,
+        })),
+      })
+    if (req.url === '/api/computer/skillRead' && skillVisuals)
+      return sendBinary(res, 'text/markdown', Buffer.from(`# ${String(params.skillName)}\n\n正文占位。\n`, 'utf8'))
     if (req.url === '/api/computer/list')
       return send(res, 200, { items: computers.length ? computers : computer ? [computer] : [] })
     if (req.url === '/api/computer/create') {
