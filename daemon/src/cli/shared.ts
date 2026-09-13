@@ -1,7 +1,7 @@
 /** Pure/local CLI utilities retained outside the per-invocation runtime. */
 
 import { execSync } from 'node:child_process'
-import { DEPLOY_ENV, DEV_PORT, getEnvSuffixFor } from '../env-config'
+import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnv, getEnvSuffixFor } from '../env-config'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const DEFAULT_PORT = DEV_PORT
@@ -24,9 +24,10 @@ export function resolveServicePort(platform: NodeJS.Platform = process.platform)
 }
 
 export function resolveDaemonPort(env: Readonly<Record<string, string | undefined>>): number {
-  return env.BEECODEAI_PORT
-    ? parseInt(env.BEECODEAI_PORT, 10)
-    : (resolveServicePort() ?? DEFAULT_PORT)
+  if (env.BEECODEAI_PORT) return parseInt(env.BEECODEAI_PORT, 10)
+  // In deploy environment, always use the fixed deploy port
+  if (getEnv() === DEPLOY_ENV) return DEPLOY_PORT
+  return resolveServicePort() ?? DEFAULT_PORT
 }
 
 export function execSudo(cmd: string): void {
