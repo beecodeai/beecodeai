@@ -189,7 +189,7 @@ describe('macOS daemon service', () => {
     ])
   })
 
-  it('restores the previous definition and legacy job when system bootstrap fails', async () => {
+  it('restores the previous definition without restarting the legacy job', async () => {
     const calls: string[] = []
     const service = new MacOSDaemonService(
       {
@@ -206,6 +206,7 @@ describe('macOS daemon service', () => {
         readPlist: async () => null,
         writePlist: async () => calls.push('write-system'),
         restorePlist: async (content) => calls.push(`restore:${content ?? 'absent'}`),
+        restoreConfiguration: async () => calls.push('restore-config'),
         runLaunchctl: async (args) => {
           calls.push(args.join(' '))
           if (args[0] === 'bootstrap' && args[1] === 'system') throw new Error('bootstrap failed')
@@ -224,7 +225,131 @@ describe('macOS daemon service', () => {
       'bootout gui/501 /Users/alice/Library/LaunchAgents/com.beecodeai.daemon.v6.plist',
       'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
       'restore:absent',
-      'bootstrap gui/501 /Users/alice/Library/LaunchAgents/com.beecodeai.daemon.v6.plist',
+      'restore-config',
+    ])
+  })
+
+  it('does not restart the previous job when configuration restoration fails', async () => {
+    const bootstrapDomains: string[] = []
+    const service = new MacOSDaemonService(
+      {
+        home: '/Users/alice',
+        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        uid: 501,
+        gid: 20,
+        user: 'alice',
+        group: 'staff',
+        shell: '/bin/zsh',
+      },
+      {
+        ensureSignature: async () => undefined,
+        readPlist: async () => null,
+        writePlist: async () => undefined,
+        restorePlist: async () => undefined,
+        restoreConfiguration: async () => {
+          throw new Error('config restore failed')
+        },
+        runLaunchctl: async (args) => {
+          if (args[0] !== 'bootstrap') return
+          bootstrapDomains.push(args[1] ?? '')
+          if (args[1] === 'system') throw new Error('system bootstrap failed')
+        },
+        removePlist: async () => undefined,
+        readActive: async () => false,
+        readLegacyActive: async () => true,
+        tailLogs: async () => undefined,
+      },
+    )
+
+    await expect(service.install()).rejects.toThrow(/config restore failed/)
+    expect(bootstrapDomains).toEqual(['system'])
+  })
+
+  it('does not restart the previous job when definition restoration fails', async () => {
+    const calls: string[] = []
+    const service = new MacOSDaemonService(
+      {
+        home: '/Users/alice',
+        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        uid: 501,
+        gid: 20,
+        user: 'alice',
+        group: 'staff',
+        shell: '/bin/zsh',
+      },
+      {
+        ensureSignature: async () => undefined,
+        readPlist: async () => null,
+        writePlist: async () => undefined,
+        restorePlist: async () => {
+          throw new Error('definition restore failed')
+        },
+        restoreConfiguration: async () => calls.push('restore-config'),
+        runLaunchctl: async (args) => {
+          if (args[0] !== 'bootstrap') return
+          calls.push(`bootstrap:${args[1]}`)
+          if (args[1] === 'system') throw new Error('system bootstrap failed')
+        },
+        removePlist: async () => undefined,
+        readActive: async () => false,
+        readLegacyActive: async () => true,
+        tailLogs: async () => undefined,
+      },
+    )
+
+    await expect(service.install()).rejects.toThrow(/definition restore failed/)
+    expect(calls).toEqual(['bootstrap:system', 'restore-config'])
+  })
+
+  it('does not restart the previous job when the failed system job cannot be stopped', async () => {
+    const calls: string[] = []
+    let systemActive = false
+    const service = new MacOSDaemonService(
+      {
+        home: '/Users/alice',
+        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        uid: 501,
+        gid: 20,
+        user: 'alice',
+        group: 'staff',
+        shell: '/bin/zsh',
+      },
+      {
+        ensureSignature: async () => undefined,
+        readPlist: async () => null,
+        writePlist: async () => undefined,
+        restorePlist: async () => calls.push('restore-definition'),
+        restoreConfiguration: async () => calls.push('restore-config'),
+        runLaunchctl: async (args) => {
+          if (args[0] === 'bootstrap' && args[1] === 'system') {
+            calls.push('bootstrap-system')
+            systemActive = true
+            throw new Error('system bootstrap failed after loading')
+          }
+          if (args[0] === 'bootout') {
+            if (args[1] === 'system') {
+              calls.push('bootout-system')
+              throw new Error('system bootout failed')
+            }
+            calls.push('bootout-legacy')
+            return
+          }
+          if (args[0] === 'bootstrap') calls.push('bootstrap-legacy')
+        },
+        removePlist: async () => undefined,
+        readActive: async () => systemActive,
+        readLegacyActive: async () => true,
+        tailLogs: async () => undefined,
+      },
+    )
+
+    await expect(service.install()).rejects.toThrow(/system bootout failed/)
+    expect(calls).toEqual([
+      'bootout-legacy',
+      'bootstrap-system',
+      'bootout-system',
+      'restore-definition',
+      'restore-config',
     ])
   })
 
@@ -464,6 +589,49 @@ describe('macOS daemon service', () => {
       'remove-legacy-plist',
       'remove-system-artifacts',
     ])
+  })
+
+  it('does not stop or delete anything when uninstall provenance validation fails', async () => {
+    let active = true
+    let healthy = true
+    const runLaunchctl = vi.fn(async () => {
+      active = false
+      healthy = false
+    })
+    const removePlist = vi.fn()
+    const removeLegacyPlist = vi.fn()
+    const removeInstallation = vi.fn()
+    const service = new MacOSDaemonService(
+      {
+        home: '/Users/alice',
+        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        uid: 501,
+        gid: 20,
+        user: 'alice',
+        group: 'staff',
+        shell: '/bin/zsh',
+      },
+      {
+        ensureSignature: async () => undefined,
+        writePlist: async () => undefined,
+        runLaunchctl,
+        removePlist,
+        validateUninstall: async () => {
+          throw new Error('unknown canonical executable')
+        },
+        removeLegacyPlist,
+        removeInstallation,
+        readActive: async () => active,
+        readHealth: async () => healthy,
+        tailLogs: async () => undefined,
+      },
+    )
+
+    await expect(service.uninstall()).rejects.toThrow(/unknown canonical executable/)
+    expect(runLaunchctl).not.toHaveBeenCalled()
+    expect(removePlist).not.toHaveBeenCalled()
+    expect(removeLegacyPlist).not.toHaveBeenCalled()
+    expect(removeInstallation).not.toHaveBeenCalled()
   })
 
   it('fails install when bootstrap does not produce an active LaunchDaemon', async () => {

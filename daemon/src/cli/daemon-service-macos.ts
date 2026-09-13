@@ -106,6 +106,7 @@ export interface MacOSDaemonServiceDependencies {
   readPlist?(): Promise<string | null>
   writePlist(content: string): Promise<void>
   restorePlist?(content: string | null): Promise<void>
+  restoreConfiguration?(): Promise<void>
   runLaunchctl(args: string[]): Promise<void>
   removePlist(): Promise<void>
   readActive(): Promise<boolean>
@@ -116,6 +117,7 @@ export interface MacOSDaemonServiceDependencies {
   definitionExists?(): Promise<boolean>
   readLegacyActive?(): Promise<boolean>
   removeLegacyPlist?(): Promise<void>
+  validateUninstall?(): Promise<void>
   removeInstallation?(): Promise<void>
   tailLogs(lines: string, follow: boolean): Promise<void>
 }
@@ -179,15 +181,7 @@ export class MacOSDaemonService {
         rollbackErrors.push(rollbackError)
       }
       try {
-        if (legacyWasActive) {
-          await this.dependencies.runLaunchctl([
-            'bootstrap',
-            this.legacyDomain,
-            this.legacyPlistPath,
-          ])
-        } else if (wasActive && previousPlist !== null) {
-          await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
-        }
+        await this.dependencies.restoreConfiguration?.()
       } catch (rollbackError) {
         rollbackErrors.push(rollbackError)
       }
@@ -235,6 +229,7 @@ export class MacOSDaemonService {
   }
 
   async uninstall(): Promise<{ service: string; active: false }> {
+    await this.dependencies.validateUninstall?.()
     await this.bootoutIfLoaded()
     await this.dependencies.removePlist()
     await this.dependencies.removeLegacyPlist?.()

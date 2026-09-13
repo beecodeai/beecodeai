@@ -4,6 +4,7 @@ import {
   installDaemon,
   mergeInstallRollbackError,
 } from '../../src/cli/daemon-install'
+import { MacOSDaemonService } from '../../src/cli/daemon-service-macos'
 
 const input = {
   computerId: 248727,
@@ -149,6 +150,63 @@ describe('daemon install orchestration', () => {
       }),
     ).rejects.toThrow('launchd failed')
     expect(calls).toEqual(['write-new-config', 'install-service', 'restore-old-config'])
+  })
+
+  it('restores configuration before returning failure to the outer macOS installer', async () => {
+    const calls: string[] = []
+    let configurationRestored = false
+    const rollbackConfig = async () => {
+      if (configurationRestored) return
+      calls.push('restore-old-config')
+      configurationRestored = true
+    }
+    const service = new MacOSDaemonService(
+      {
+        home: '/Users/alice',
+        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        uid: 501,
+        gid: 20,
+        user: 'alice',
+        group: 'staff',
+        shell: '/bin/zsh',
+      },
+      {
+        ensureSignature: async () => undefined,
+        readPlist: async () => null,
+        writePlist: async () => calls.push('write-system-plist'),
+        restorePlist: async () => calls.push('restore-legacy-plist'),
+        restoreConfiguration: rollbackConfig,
+        runLaunchctl: async (args) => {
+          if (args[0] === 'bootstrap' && args[1] === 'system') {
+            calls.push('bootstrap-system')
+            throw new Error('system bootstrap failed')
+          }
+          if (args[0] === 'bootstrap') calls.push('bootstrap-legacy')
+          else calls.push('bootout-legacy')
+        },
+        removePlist: async () => undefined,
+        readActive: async () => false,
+        readLegacyActive: async () => true,
+        tailLogs: async () => undefined,
+      },
+    )
+
+    await expect(
+      installDaemon(input, {
+        fetch: enrollmentSuccess(),
+        writeConfig: async () => calls.push('write-new-config'),
+        installService: async () => service.install(),
+        rollbackConfig,
+      }),
+    ).rejects.toThrow(/system bootstrap failed/)
+    expect(calls).toEqual([
+      'write-new-config',
+      'write-system-plist',
+      'bootout-legacy',
+      'bootstrap-system',
+      'restore-legacy-plist',
+      'restore-old-config',
+    ])
   })
 
   it('keeps service and rollback failures in one error', async () => {

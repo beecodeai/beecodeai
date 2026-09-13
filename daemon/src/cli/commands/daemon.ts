@@ -173,21 +173,33 @@ function installedMacOSTarget(): MacOSInstallTarget {
   return { ...account, executablePath: MACOS_CANONICAL_EXECUTABLE }
 }
 
-function removeManagedSymlink(
-  path: string,
-  expectedTarget: string,
-  remove: (path: string) => void = (target) => rmSync(target),
-): void {
+function validateManagedSymlink(path: string, expectedTarget: string): boolean {
   try {
     const metadata = lstatSync(path)
     if (!metadata.isSymbolicLink() || readlinkSync(path) !== expectedTarget) {
       throw new Error(`refusing to remove unknown install path: ${path}`)
     }
-    remove(path)
+    return true
   } catch (error) {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')
+      return false
     throw error
   }
+}
+
+function validateManagedExecutable(path: string): void {
+  const executable = lstatSync(path)
+  if (!executable.isFile() || executable.isSymbolicLink() || executable.uid !== 0) {
+    throw new Error(`refusing to remove unknown install path: ${path}`)
+  }
+}
+
+function removeManagedSymlink(
+  path: string,
+  expectedTarget: string,
+  remove: (path: string) => void = (target) => rmSync(target),
+): void {
+  if (validateManagedSymlink(path, expectedTarget)) remove(path)
 }
 
 function installConfigPath(
@@ -275,6 +287,7 @@ function macOSInstallService(
   target: MacOSInstallTarget,
   privileged: boolean,
   fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response> = fetch,
+  restoreConfiguration?: () => Promise<void>,
 ) {
   const legacyPlist = legacyLaunchAgentPath(target.home)
   const runPrivileged = (command: string, args: string[]) => {
@@ -299,6 +312,7 @@ function macOSInstallService(
       if (content === null) rmSync(MACOS_SYSTEM_PLIST, { force: true })
       else writeRootFileAtomic(MACOS_SYSTEM_PLIST, content, 0o600)
     },
+    restoreConfiguration,
     runLaunchctl: async (args) => runPrivileged('launchctl', args),
     removePlist: async () => runPrivileged('rm', ['-f', MACOS_SYSTEM_PLIST]),
     definitionExists: async () => existsSync(MACOS_SYSTEM_PLIST),
@@ -343,6 +357,14 @@ function macOSInstallService(
       }
     },
     removeLegacyPlist: async () => runPrivileged('rm', ['-f', legacyPlist]),
+    validateUninstall: async () => {
+      if (readMacOSInstallOwner() !== target.user) {
+        throw new Error('macOS daemon install owner changed')
+      }
+      validateManagedSymlink(MACOS_SYSTEM_CLI, MACOS_CANONICAL_EXECUTABLE)
+      validateManagedSymlink(join(target.home, '.local', 'bin', 'beecodeai'), MACOS_SYSTEM_CLI)
+      validateManagedExecutable(MACOS_CANONICAL_EXECUTABLE)
+    },
     removeInstallation: async () => {
       if (readMacOSInstallOwner() !== target.user) {
         throw new Error('macOS daemon install owner changed')
@@ -354,10 +376,7 @@ function macOSInstallService(
         MACOS_SYSTEM_CLI,
         privilegedRemove,
       )
-      const executable = lstatSync(MACOS_CANONICAL_EXECUTABLE)
-      if (!executable.isFile() || executable.isSymbolicLink() || executable.uid !== 0) {
-        throw new Error(`refusing to remove unknown install path: ${MACOS_CANONICAL_EXECUTABLE}`)
-      }
+      validateManagedExecutable(MACOS_CANONICAL_EXECUTABLE)
       privilegedRemove(MACOS_CANONICAL_EXECUTABLE)
       privilegedRemove(MACOS_INSTALL_OWNER_PATH)
     },
@@ -448,16 +467,21 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         execFileSync('sudo', ['-u', target.user, 'test', '-r', dataRoot])
         execFileSync('sudo', ['-u', target.user, 'test', '-w', dataRoot])
         writeRootFileAtomic(MACOS_INSTALL_OWNER_PATH, `${target.user}\n`, 0o644)
-        service = macOSInstallService(target, true, fetchImpl)
         configPath = join(dataRoot, 'daemon-config.json')
         const configSnapshot = snapshotRegularFile(configPath)
+        let configurationRestored = false
         writeConfig = (config) =>
           writeCanonicalComputerConfig(configPath, config, {
             uid: target.uid,
             gid: target.gid,
             dataRoot,
           })
-        rollbackConfig = async () => restoreRegularFile(configPath, configSnapshot)
+        rollbackConfig = async () => {
+          if (configurationRestored) return
+          restoreRegularFile(configPath, configSnapshot)
+          configurationRestored = true
+        }
+        service = macOSInstallService(target, true, fetchImpl, rollbackConfig)
       } else {
         const home = homedir()
         service = windowsDaemonService()
