@@ -34,7 +34,7 @@ import { createWindowsDaemonService } from '../daemon-service-windows'
 import { ensureMacOSCodeSignature } from '../launch-agent'
 import { addPublicCommand } from '../public-command-metadata'
 import type { CliCommandServices } from '../runtime-services'
-import { resolveDaemonPort, resolveServicePort } from '../shared'
+import { resolveDaemonPort } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
 import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
 
