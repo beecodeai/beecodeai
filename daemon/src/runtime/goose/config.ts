@@ -1,5 +1,24 @@
-import { parseModelWithContextWindow } from '../../services/model-utils'
+import { type ParsedModelName, parseModelWithContextWindow } from '../../services/model-utils'
 import type { GooseConfig } from './client-connection'
+
+/**
+ * Goose caps models missing from its canonical catalog at 4,096 output tokens,
+ * and thinking tokens count against that budget, so reasoning models exhaust
+ * it before emitting any answer text (task 43288). Goose requires a concrete
+ * value, so pass 65,536 — the providers' own default output budget (Zhipu GLM
+ * default, Anthropic Sonnet max) — for every model.
+ */
+const GOOSE_MAX_OUTPUT_TOKENS = 65_536
+
+/** Shared goose env overrides derived from the parsed model name. */
+function gooseLimitEnv(parsed: ParsedModelName): Record<string, string> {
+  return {
+    GOOSE_MAX_TOKENS: String(GOOSE_MAX_OUTPUT_TOKENS),
+    ...(parsed.contextWindow === undefined
+      ? {}
+      : { GOOSE_CONTEXT_LIMIT: String(parsed.contextWindow) }),
+  }
+}
 
 /** Maps the daemon provider envelope to Goose's provider-specific environment. */
 export function mapGooseProviderEnv(providerEnv: Record<string, string>): GooseConfig {
@@ -14,7 +33,11 @@ export function mapGooseProviderEnv(providerEnv: Record<string, string>): GooseC
     return {
       provider: 'anthropic',
       model: parsed.clean,
-      env: { ANTHROPIC_API_KEY: anthropicKey, ANTHROPIC_HOST: baseURL },
+      env: {
+        ANTHROPIC_API_KEY: anthropicKey,
+        ANTHROPIC_HOST: baseURL,
+        ...gooseLimitEnv(parsed),
+      },
     }
   }
 
@@ -29,7 +52,11 @@ export function mapGooseProviderEnv(providerEnv: Record<string, string>): GooseC
     return {
       provider: 'openai',
       model: parsed.clean,
-      env: { OPENAI_API_KEY: openaiKey, OPENAI_HOST: normalizeGooseOpenAiHost(baseURL) },
+      env: {
+        OPENAI_API_KEY: openaiKey,
+        OPENAI_HOST: normalizeGooseOpenAiHost(baseURL),
+        ...gooseLimitEnv(parsed),
+      },
     }
   }
 
