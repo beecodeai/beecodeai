@@ -3,16 +3,23 @@ import type { GooseConfig } from './client-connection'
 
 /**
  * Goose caps models missing from its canonical catalog at 4,096 output tokens,
- * and thinking tokens count against that budget, so reasoning models exhaust it
- * before emitting any answer text. 65,536 matches the default output budget of
- * current providers (Zhipu GLM default, Anthropic Sonnet max).
+ * and thinking tokens count against that budget, so reasoning models exhaust
+ * it before emitting any answer text.
+ *
+ * GOOSE_MAX_TOKENS is a global default that Goose applies BEFORE its per-model
+ * catalog limits, so a blanket value would override catalog limits for
+ * lower-cap models and turn valid requests into provider rejections. Only
+ * inject it for model families we know need a large budget and can absorb it.
  */
+const GOOSE_HIGH_OUTPUT_MODEL_RE = /^glm-5/u
 const GOOSE_MAX_OUTPUT_TOKENS = 65_536
 
 /** Shared goose env overrides derived from the parsed model name. */
 function gooseLimitEnv(parsed: ParsedModelName): Record<string, string> {
   return {
-    GOOSE_MAX_TOKENS: String(GOOSE_MAX_OUTPUT_TOKENS),
+    ...(GOOSE_HIGH_OUTPUT_MODEL_RE.test(parsed.clean)
+      ? { GOOSE_MAX_TOKENS: String(GOOSE_MAX_OUTPUT_TOKENS) }
+      : {}),
     ...(parsed.contextWindow === undefined
       ? {}
       : { GOOSE_CONTEXT_LIMIT: String(parsed.contextWindow) }),

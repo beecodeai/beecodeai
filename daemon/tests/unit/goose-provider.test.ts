@@ -24,13 +24,25 @@ describe('mapProviderEnv', () => {
     expect(result.model).toBe('mimo-v2.5-pro')
   })
 
-  it('sets GOOSE_MAX_TOKENS so unknown models are not capped at 4096 output tokens', () => {
+  it('sets GOOSE_MAX_TOKENS for known high-output model families (glm-5)', () => {
     const result = mapProviderEnv({
       ANTHROPIC_AUTH_TOKEN: 'sk-ant-key',
       ANTHROPIC_BASE_URL: 'https://provider.test/v1',
       ANTHROPIC_MODEL: 'glm-5.3-flash[1m]',
     })
     expect(result.env.GOOSE_MAX_TOKENS).toBe('65536')
+  })
+
+  it('omits GOOSE_MAX_TOKENS for other models so catalog limits stay effective', () => {
+    // Goose applies GOOSE_MAX_TOKENS before its per-model catalog limits; a
+    // blanket value would send e.g. claude-3-haiku (4,096 max output) an
+    // invalid max_tokens. Verified against goose 1.47.0 (task 43288).
+    const result = mapProviderEnv({
+      ANTHROPIC_AUTH_TOKEN: 'sk-ant-key',
+      ANTHROPIC_BASE_URL: 'https://provider.test/v1',
+      ANTHROPIC_MODEL: 'claude-3-haiku-20240307',
+    })
+    expect(result.env.GOOSE_MAX_TOKENS).toBeUndefined()
   })
 
   it('passes the parsed context window as GOOSE_CONTEXT_LIMIT', () => {
@@ -49,7 +61,7 @@ describe('mapProviderEnv', () => {
       ANTHROPIC_MODEL: 'claude-sonnet-4-20250514',
     })
     expect(result.env.GOOSE_CONTEXT_LIMIT).toBeUndefined()
-    expect(result.env.GOOSE_MAX_TOKENS).toBe('65536')
+    expect(result.env.GOOSE_MAX_TOKENS).toBeUndefined()
   })
 
   it('includes ANTHROPIC_HOST when base URL is set', () => {
@@ -93,9 +105,19 @@ describe('mapProviderEnv', () => {
     const result = mapProviderEnv({
       OPENAI_API_KEY: 'sk-openai-key',
       OPENAI_BASE_URL: 'https://provider.test/v1',
-      OPENAI_MODEL: 'deepseek-v4-pro[128k]',
+      OPENAI_MODEL: 'glm-5.3-flash[128k]',
     })
     expect(result.env.GOOSE_MAX_TOKENS).toBe('65536')
+    expect(result.env.GOOSE_CONTEXT_LIMIT).toBe('128000')
+  })
+
+  it('omits GOOSE_MAX_TOKENS on the openai path for models outside high-output families', () => {
+    const result = mapProviderEnv({
+      OPENAI_API_KEY: 'sk-openai-key',
+      OPENAI_BASE_URL: 'https://provider.test/v1',
+      OPENAI_MODEL: 'deepseek-v4-pro[128k]',
+    })
+    expect(result.env.GOOSE_MAX_TOKENS).toBeUndefined()
     expect(result.env.GOOSE_CONTEXT_LIMIT).toBe('128000')
   })
 
