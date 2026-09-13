@@ -509,7 +509,7 @@ it('uses the shared Daemon timeout for runtimeInfo without a route override', as
 it('forwards the Computer Skill list and SKILL.md body without inventing metadata', async () => {
   daemonHandler = (path) => {
     if (path === '/api/daemon/skill/list')
-      return { body: { items: [{ name: 'review', title: '代码审查', description: '检查改动。' }] } }
+      return { body: { items: [{ name: 'review', description: '检查改动。' }] } }
     if (path === '/api/daemon/skill/read') {
       const body = '# 代码审查\n'
       return { body, raw: true, headers: { 'content-length': String(Buffer.byteLength(body)) } }
@@ -517,7 +517,7 @@ it('forwards the Computer Skill list and SKILL.md body without inventing metadat
     throw new Error(`unexpected Daemon call: ${path}`)
   }
   expect((await rpc('computer/skillList', { computerId: 1 })).body).toEqual({
-    items: [{ name: 'review', title: '代码审查', description: '检查改动。' }],
+    items: [{ name: 'review', description: '检查改动。' }],
   })
   const response = await fetch(`${base}/api/computer/skillRead`, {
     method: 'POST',

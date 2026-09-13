@@ -98,7 +98,9 @@ export async function dispatchRpc(
     const result = await router.dispatch(ctx, rpcMethod, (body ?? {}) as Record<string, unknown>)
     if (isBinaryResult(result)) {
       logHttpOut(requestId, httpMethod, path, 200, Date.now() - start, result.sizeBytes)
-      return new Response(result.body ?? result.stream, {
+      // Uint8Array 运行时是合法 BodyInit（Bun/undici 均接受且保留 Content-Length），类型收窄仅为通过 TS
+      const responseBody = (result.body as BodyInit | undefined) ?? result.stream
+      return new Response(responseBody, {
         status: 200,
         headers: {
           'Content-Length': String(result.sizeBytes),

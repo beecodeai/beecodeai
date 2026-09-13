@@ -160,7 +160,6 @@ const computerSkillList: RpcHandler = async (ctx, raw) => {
           z
             .object({
               name: z.string(),
-              title: z.string().nullable(),
               description: z.string().nullable(),
             })
             .strict(),

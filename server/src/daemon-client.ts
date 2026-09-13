@@ -21,7 +21,6 @@ const skillListResponse = z
       z
         .object({
           name: z.string(),
-          title: z.string().nullable(),
           description: z.string().nullable(),
         })
         .strict(),
