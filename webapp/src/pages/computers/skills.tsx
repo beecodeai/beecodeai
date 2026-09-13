@@ -1,12 +1,13 @@
 import { Copy, FileWarning, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { parse as parseYaml } from 'yaml'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { PageHeader } from '@/components/page-header'
+import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { SkillListItem } from '@/lib/schemas/computers-api'
-import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 
 export function ComputerSkillsPage() {
@@ -41,7 +42,7 @@ export function ComputerSkillsPage() {
   }, [load])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-muted/70">
+    <PageLayout className="bg-muted/70">
       <PageHeader title="Skills" backButton />
       <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-3.5">
         <p className="text-[13px] text-muted-foreground">这台电脑上的共享技能</p>
@@ -49,7 +50,10 @@ export function ComputerSkillsPage() {
           ~/.agents/skills
         </code>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-3 pb-5">
+      <div
+        className="min-h-0 flex-1 overflow-auto px-3"
+        style={{ paddingBottom: 'calc(1.25rem + var(--safe-area-bottom))' }}
+      >
         {loading && (
           <div className="space-y-2.5">
             {[0, 1, 2].map((i) => (
@@ -86,39 +90,53 @@ export function ComputerSkillsPage() {
               <button
                 key={item.name}
                 type="button"
-                aria-label={item.title ?? item.name}
+                aria-label={item.name}
                 className="block w-full rounded-2xl bg-background p-4 text-left shadow-sm transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() =>
                   navigate(`/computers/${computerId}/skills/${encodeURIComponent(item.name)}`)
                 }
               >
-                <div className="truncate text-[16px] font-medium text-foreground">
-                  {item.title ?? item.name}
-                </div>
+                <div className="truncate text-[16px] font-medium text-foreground">{item.name}</div>
                 {item.description && (
                   <div className="mt-1 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
                     {item.description}
                   </div>
                 )}
-                <div className="mt-2 font-mono text-[11px] text-muted-foreground/70">
-                  {item.name}
-                </div>
               </button>
             ))}
           </div>
         )}
       </div>
-    </div>
+    </PageLayout>
   )
+}
+
+/** 解析 SKILL.md 首段 frontmatter（Agent Skills 规范 YAML），取 description 并按精确边界剥离正文。 */
+function splitFrontmatter(raw: string): { description: string | null; body: string } {
+  // 与 daemon 同款：CRLF 先规范化，避免行尾 \r 混入 yaml 标量值
+  const text = raw.includes('\r\n') ? raw.replace(/\r\n/g, '\n') : raw
+  if (!text.startsWith('---')) return { description: null, body: raw }
+  const end = text.indexOf('\n---', 3)
+  if (end < 0) return { description: null, body: raw }
+  let description: string | null = null
+  try {
+    const data: unknown = parseYaml(text.slice(3, end))
+    if (typeof data === 'object' && data !== null && !Array.isArray(data)) {
+      const value = (data as Record<string, unknown>).description
+      if (typeof value === 'string' && value.length > 0) description = value
+    }
+  } catch {
+    // 坏 YAML 按无元数据处理，正文照常渲染
+  }
+  const body = raw.slice(end + 4).replace(/^\s+/, '')
+  return { description, body }
 }
 
 export function ComputerSkillDetailPage() {
   const { computerId, skillName = '' } = useParams()
   const displayName = decodeURIComponent(skillName)
   const [raw, setRaw] = useState('')
-  const [meta, setMeta] = useState<{ title: string | null; description: string | null } | null>(
-    null,
-  )
+  const [description, setDescription] = useState<string | null>(null)
   const [mode, setMode] = useState<'render' | 'raw'>('render')
   const [error, setError] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -145,39 +163,16 @@ export function ComputerSkillDetailPage() {
   useEffect(() => {
     void load()
   }, [load])
-  /* 原文 frontmatter 里的 title/description 用于页头展示；阅读模式只渲染正文 */
   const [body, setBody] = useState('')
   useEffect(() => {
-    if (!raw.startsWith('---')) {
-      setMeta(null)
-      setBody(raw)
-      return
-    }
-    const end = raw.indexOf('\n---', 3)
-    if (end < 0) {
-      setMeta(null)
-      setBody(raw)
-      return
-    }
-    const get = (key: string) => {
-      const line = raw
-        .slice(3, end)
-        .split(/\r?\n/)
-        .find((item) => item.startsWith(`${key}:`))
-      const value = line
-        ?.slice(key.length + 1)
-        .trim()
-        .replace(/^['"]|['"]$/g, '')
-      return value || null
-    }
-    setMeta({ title: get('title'), description: get('description') })
-    setBody(raw.slice(end + 4).replace(/^\s+/, ''))
+    const parsed = splitFrontmatter(raw)
+    setDescription(parsed.description)
+    setBody(parsed.body)
   }, [raw])
-  const displayTitle = meta?.title ?? displayName
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
-      <PageHeader title={displayTitle} backButton />
+    <PageLayout className="bg-background">
+      <PageHeader title={displayName} backButton />
       <div className="flex items-center gap-1 px-3 py-2">
         {(
           [
@@ -190,36 +185,35 @@ export function ComputerSkillDetailPage() {
             type="button"
             role="tab"
             aria-selected={mode === value}
-            className={cn(
-              'rounded-md px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              mode === value
+            className={
+              'rounded-md px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
+              (mode === value
                 ? 'bg-muted font-medium text-foreground'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
+                : 'text-muted-foreground hover:text-foreground')
+            }
             onClick={() => setMode(value)}
           >
             {label}
           </button>
         ))}
-        {mode === 'raw' && (
-          <Button
-            className="ml-auto"
-            variant="ghost"
-            size="sm"
-            onClick={() => copy(raw)}
-            aria-label="复制全文"
-          >
-            <Copy size={15} />
-            {copied ? '已复制' : '复制全文'}
-          </Button>
-        )}
+        <Button
+          className="ml-auto"
+          variant="ghost"
+          size="sm"
+          onClick={() => copy(raw)}
+          aria-label="复制全文"
+        >
+          <Copy size={15} />
+          {copied ? '已复制' : '复制全文'}
+        </Button>
       </div>
-      {meta?.description && (
-        <p className="px-4 pb-2.5 text-[13px] leading-5 text-muted-foreground">
-          {meta.description}
-        </p>
+      {description && (
+        <p className="px-4 pb-2.5 text-[13px] leading-5 text-muted-foreground">{description}</p>
       )}
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div
+        className="min-h-0 flex-1 overflow-auto"
+        style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
+      >
         {loading && <div className="p-4 text-sm text-muted-foreground">加载中...</div>}
         {!loading && error && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pt-20 text-center">
@@ -237,6 +231,6 @@ export function ComputerSkillDetailPage() {
           <MarkdownContent content={body} className="p-4" variant="document" />
         )}
       </div>
-    </div>
+    </PageLayout>
   )
 }
