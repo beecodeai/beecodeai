@@ -14,11 +14,19 @@ describe('release install.sh contract', () => {
 
   it('does not parse business arguments and forwards all arguments to daemon install', async () => {
     const script = await readFile(scriptPath, 'utf8')
-    expect(script).toContain(`daemon install "\${ORIGINAL_ARGS[@]}"`)
+    expect(script).toContain('daemon install "$@"')
+    expect(script).not.toContain('ORIGINAL_ARGS=')
     expect(script).not.toMatch(
       /--server-url|--computer-id|ACTION=|uninstall|systemctl|launchctl|config set-computer/,
     )
     expect(script).not.toMatch(/\bgit\s+clone\b|\bcurl\b|\bwget\b|download release/i)
+  })
+
+  it('forwards an empty argument list without nounset failure on Bash 3.2', async () => {
+    const script = await readFile(scriptPath, 'utf8')
+    expect(script).not.toMatch(/ORIGINAL_ARGS|\$\{ORIGINAL_ARGS\[@\]\}/)
+    expect(script).toContain('exec sudo -- "$0" "$@"')
+    expect(script).toContain('daemon install "$@"')
   })
 
   it('selects the v6 deployment environment for daemon install', async () => {

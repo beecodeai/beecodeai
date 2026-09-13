@@ -15,8 +15,29 @@ if [ -z "$images" ]; then
   exit 0
 fi
 
-echo "$images" | while IFS= read -r image; do
+references=$(docker ps -a --format '{{.Image}}\t{{.Names}}')
+
+removed=0
+skipped=0
+failed=0
+while IFS= read -r image; do
   [ -n "$image" ] || continue
+  owners=$(printf '%s\n' "$references" | awk -F '\t' -v image="$image" '$1 == image { print $2 }')
+  if [ -n "$owners" ]; then
+    echo "Skipping $image (referenced by: $(printf '%s\n' "$owners" | paste -sd ', ' -))"
+    skipped=$((skipped + 1))
+    continue
+  fi
   echo "Removing $image"
-  docker image rm "$image"
-done
+  if docker image rm "$image"; then
+    removed=$((removed + 1))
+  else
+    echo "Failed to remove $image" >&2
+    failed=$((failed + 1))
+  fi
+done <<EOF
+$images
+EOF
+
+echo "Cleanup summary: removed=$removed skipped_referenced=$skipped failed=$failed"
+[ "$failed" -eq 0 ]
