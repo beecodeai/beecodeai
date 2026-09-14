@@ -9,6 +9,20 @@ export interface ComputerOwnedAgent {
   order: number | null
 }
 
+export function sortAgentsByOrderAndName<T extends Pick<ComputerOwnedAgent, 'name' | 'order'>>(
+  agents: T[],
+): T[] {
+  return agents
+    .map((agent, index) => ({ agent, index }))
+    .sort(
+      (a, b) =>
+        (a.agent.order ?? Number.POSITIVE_INFINITY) - (b.agent.order ?? Number.POSITIVE_INFINITY) ||
+        a.agent.name.localeCompare(b.agent.name, 'zh-CN') ||
+        a.index - b.index,
+    )
+    .map(({ agent }) => agent)
+}
+
 export function getComputerLabel(computerId: number, computers: Computer[]): string {
   const computer = computers.find((item) => item.id === computerId)
   if (!computer) return '未知 Computer'

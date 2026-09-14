@@ -4,6 +4,7 @@ import {
   getComputerOwnedAgentLabel,
   getKnownComputerReachability,
   groupAgentsByComputer,
+  sortAgentsByOrderAndName,
 } from '@/services/computer-ownership'
 
 const computers = [
@@ -54,6 +55,19 @@ describe('Computer ownership labels', () => {
       ['未知 Computer', [13]],
     ])
     expect(localeCompare).toHaveBeenCalledWith('Alpha', 'en-US')
+  })
+
+  it('sorts Agents globally by order then name without using Computer or time', () => {
+    const input = [
+      { id: 21, name: '同名', computerId: 9, order: 2, updatedAt: 900 },
+      { id: 22, name: '乙', computerId: 1, order: null, updatedAt: 100 },
+      { id: 23, name: '甲', computerId: 8, order: 2, updatedAt: 800 },
+      { id: 24, name: '同名', computerId: 2, order: 2, updatedAt: 200 },
+      { id: 25, name: '丙', computerId: 7, order: 1, updatedAt: 700 },
+    ]
+
+    expect(sortAgentsByOrderAndName(input).map((agent) => agent.id)).toEqual([25, 23, 21, 24, 22])
+    expect(input.map((agent) => agent.id)).toEqual([21, 22, 23, 24, 25])
   })
 
   it('uses the central reachability fact and preserves deletion evidence', () => {

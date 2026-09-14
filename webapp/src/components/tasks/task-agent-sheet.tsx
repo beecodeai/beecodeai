@@ -5,7 +5,7 @@ import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { cn } from '@/lib/utils.js'
 import type { AgentConfig } from '@/services/agent-store.js'
-import { getComputerLabel } from '@/services/computer-ownership'
+import { getComputerLabel, sortAgentsByOrderAndName } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { cleanModelName } from '@/services/provider-manager.js'
 import { type ProviderConfig, useProviderStore } from '@/services/provider-store.js'
@@ -103,13 +103,18 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   const computers = useComputerStore((state) => state.computers)
   const providers = useProviderStore((state) => state.providers)
   const members = useMemo(() => new Set([...task.agentIds, ...task.pausedAgentIds]), [task])
-  const orderedAgents = useMemo(
-    () => [
-      ...agents.filter((agent) => members.has(agent.id)),
-      ...agents.filter((agent) => !members.has(agent.id)),
-    ],
-    [agents, members],
-  )
+  const orderedAgents = useMemo(() => {
+    const mentioned = new Set(mentionedAgentIds)
+    return [
+      ...sortAgentsByOrderAndName(agents.filter((agent) => mentioned.has(agent.id))),
+      ...sortAgentsByOrderAndName(
+        agents.filter((agent) => !mentioned.has(agent.id) && members.has(agent.id)),
+      ),
+      ...sortAgentsByOrderAndName(
+        agents.filter((agent) => !mentioned.has(agent.id) && !members.has(agent.id)),
+      ),
+    ]
+  }, [agents, members, mentionedAgentIds])
 
   useEffect(() => {
     if (open && task.status === 'closed') onClose()

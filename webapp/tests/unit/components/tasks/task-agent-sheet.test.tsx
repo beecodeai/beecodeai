@@ -217,7 +217,7 @@ describe('TaskAgentSheet', () => {
       screen
         .getAllByRole('button', { name: /引用/ })
         .map((node) => node.getAttribute('aria-label')),
-    ).toEqual(['引用 Beta', '引用 Alpha', '引用 Gamma'])
+    ).toEqual(['引用 Alpha', '引用 Beta', '引用 Gamma'])
     expect(screen.getByRole('button', { name: '设 Beta 为执行者' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '设 Alpha 为执行者' })).toHaveAttribute(
       'aria-pressed',
@@ -229,6 +229,25 @@ describe('TaskAgentSheet', () => {
     )
     expect(screen.getByRole('button', { name: '恢复 Beta' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '设 Gamma 为执行者' })).not.toBeInTheDocument()
+  })
+
+  it('puts mentioned Agents first and sorts each section by order then name', () => {
+    renderSheet({
+      agents: [
+        { ...agents[0], id: 6, name: '未成员', order: 1 },
+        { ...agents[0], id: 4, name: '已提乙', order: 2 },
+        { ...agents[0], id: 5, name: '已提甲', order: 2 },
+        { ...agents[1], order: 3 },
+        { ...agents[2], order: 1 },
+      ],
+      mentionedAgentIds: [4, 5],
+    })
+
+    expect(
+      screen
+        .getAllByRole('button', { name: /引用/ })
+        .map((node) => node.getAttribute('aria-label')),
+    ).toEqual(['引用 已提甲', '引用 已提乙', '引用 Alpha', '引用 Beta', '引用 未成员'])
   })
 
   it('shows role buttons only for a nonmember mentioned in the current draft', () => {

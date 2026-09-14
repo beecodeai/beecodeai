@@ -1,5 +1,5 @@
 import { Bot, ChevronRight, Plus } from 'lucide-react'
-import { Fragment, useEffect, useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { AgentAvatar } from '@/components/agent-avatar'
 import { PageHeader } from '@/components/page-header'
@@ -7,7 +7,7 @@ import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import { getAgentStatus, useAgentStore } from '@/services/agent-store'
-import { getComputerLabel, groupAgentsByComputer } from '@/services/computer-ownership'
+import { getComputerLabel, sortAgentsByOrderAndName } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
@@ -33,7 +33,7 @@ export function AgentsList() {
     for (const computerId of computerIds) void fetchRuntimeInfos(computerId)
   }, [computerIds, fetchRuntimeInfos])
 
-  const groups = groupAgentsByComputer(agents, computers)
+  const orderedAgents = sortAgentsByOrderAndName(agents)
 
   return (
     <PageLayout>
@@ -82,64 +82,64 @@ export function AgentsList() {
           </div>
         ) : (
           <div className="divide-y divide-border animate-page-enter">
-            {groups.map((group) => {
-              const runtimeInfos = itemsByComputerId[group.computerId]
-              const runtimeError = errorByComputerId[group.computerId]
+            {computerIds.map((computerId) => {
+              const runtimeError = errorByComputerId[computerId]
+              if (!runtimeError) return null
               return (
-                <Fragment key={group.computerId}>
-                  {runtimeError && (
-                    <div className="flex items-center justify-between gap-3 px-4 py-2 bg-red-50 text-xs text-red-700">
-                      <span>{runtimeError}</span>
-                      <button
-                        type="button"
-                        className="font-medium"
-                        aria-label={`重试 ${group.label} Runtime`}
-                        onClick={() => void fetchRuntimeInfos(group.computerId, { force: true })}
-                      >
-                        重试
-                      </button>
+                <div
+                  key={`runtime-error-${computerId}`}
+                  className="flex items-center justify-between gap-3 px-4 py-2 bg-red-50 text-xs text-red-700"
+                >
+                  <span>{runtimeError}</span>
+                  <button
+                    type="button"
+                    className="font-medium"
+                    aria-label={`重试 ${getComputerLabel(computerId, computers)} Runtime`}
+                    onClick={() => void fetchRuntimeInfos(computerId, { force: true })}
+                  >
+                    重试
+                  </button>
+                </div>
+              )
+            })}
+            {orderedAgents.map((agent) => {
+              const runtimeInfos = itemsByComputerId[agent.computerId]
+              const status = getAgentStatus(agent, providers, runtimeInfos)
+              return (
+                <div
+                  role="button"
+                  aria-label={`打开 Agent ${agent.name}`}
+                  tabIndex={0}
+                  key={agent.id}
+                  onClick={() => navigate(`/agents/${agent.id}`)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      navigate(`/agents/${agent.id}`)
+                    }
+                  }}
+                  className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
+                >
+                  <AgentAvatar name={agent.name} className="rounded-lg" />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[17px] font-medium text-foreground truncate">
+                      {agent.name}
+                      {agent.order != null && (
+                        <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
+                          顺序 {agent.order}
+                        </span>
+                      )}
                     </div>
-                  )}
-                  {group.agents.map((agent) => {
-                    const status = getAgentStatus(agent, providers, runtimeInfos)
-                    return (
-                      <div
-                        role="button"
-                        aria-label={`打开 Agent ${agent.name}`}
-                        tabIndex={0}
-                        key={agent.id}
-                        onClick={() => navigate(`/agents/${agent.id}`)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault()
-                            navigate(`/agents/${agent.id}`)
-                          }
-                        }}
-                        className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
-                      >
-                        <AgentAvatar name={agent.name} className="rounded-lg" />
-                        <div className="flex-1 min-w-0">
-                          <div className="text-[17px] font-medium text-foreground truncate">
-                            {agent.name}
-                            {agent.order != null && (
-                              <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
-                                顺序 {agent.order}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                            {getComputerLabel(agent.computerId, computers)} ·{' '}
-                            {getRuntimeLabel(agent.runtimeType, runtimeInfos)} · {status} ·{' '}
-                            {loadingByComputerId[group.computerId]
-                              ? 'Runtime 加载中'
-                              : formatDate(agent.updatedAt)}
-                          </div>
-                        </div>
-                        <ChevronRight size={18} className="text-muted-foreground shrink-0" />
-                      </div>
-                    )
-                  })}
-                </Fragment>
+                    <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                      {getComputerLabel(agent.computerId, computers)} ·{' '}
+                      {getRuntimeLabel(agent.runtimeType, runtimeInfos)} · {status} ·{' '}
+                      {loadingByComputerId[agent.computerId]
+                        ? 'Runtime 加载中'
+                        : formatDate(agent.updatedAt)}
+                    </div>
+                  </div>
+                  <ChevronRight size={18} className="text-muted-foreground shrink-0" />
+                </div>
               )
             })}
           </div>
