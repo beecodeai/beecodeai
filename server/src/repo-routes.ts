@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { deleteTemporaryCredentialContents } from './attachment-routes.js'
 import {
@@ -131,7 +131,7 @@ const repoList: RpcHandler = async (ctx, raw) => {
     .select()
     .from(repos)
     .where(and(ne(repos.repoType, 'systemTest'), isNull(repos.deletedAt)))
-    .orderBy(desc(repos.createdAt))
+    .orderBy(asc(sql`lower(${repos.name})`), asc(repos.id))
   return {
     items: rows.map((row) => ({
       ...repoRow(row),

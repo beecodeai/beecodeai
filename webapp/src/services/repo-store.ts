@@ -82,6 +82,13 @@ interface RepoActions {
 
 export type RepoStore = RepoState & RepoActions
 
+const repoNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
+
+/** 按名称稳定排序；比较相同时用 ID 保证结果与输入顺序无关。 */
+export function sortReposByName(repos: RepoConfig[]): RepoConfig[] {
+  return [...repos].sort((a, b) => repoNameCollator.compare(a.name, b.name) || a.id - b.id)
+}
+
 // ---------------------------------------------------------------------------
 // 字段映射
 // ---------------------------------------------------------------------------
@@ -133,7 +140,8 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
       const list = await client.repo.list()
-      if (options?.shouldCommit?.() !== false) set({ repos: list.map(fromApi), loading: false })
+      if (options?.shouldCommit?.() !== false)
+        set({ repos: sortReposByName(list.map(fromApi)), loading: false })
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       if (options?.shouldCommit?.() !== false) set({ error: message, loading: false })
@@ -159,7 +167,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       workdirCacheJson: data.workdirCacheJson,
     })
     const config = fromApi(res)
-    set((s) => ({ repos: [...s.repos, config] }))
+    set((s) => ({ repos: sortReposByName([...s.repos, config]) }))
     return config
   },
 
@@ -182,7 +190,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     })
     const config = fromApi(res)
     set((s) => ({
-      repos: s.repos.map((r) => (r.id === id ? config : r)),
+      repos: sortReposByName(s.repos.map((r) => (r.id === id ? config : r))),
     }))
   },
 
@@ -194,9 +202,11 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       set((s) =>
         config.deletedAt === null
           ? {
-              repos: s.repos.some((repo) => repo.id === id)
-                ? s.repos.map((repo) => (repo.id === id ? config : repo))
-                : [...s.repos, config],
+              repos: sortReposByName(
+                s.repos.some((repo) => repo.id === id)
+                  ? s.repos.map((repo) => (repo.id === id ? config : repo))
+                  : [...s.repos, config],
+              ),
             }
           : { historicalRepos: { ...s.historicalRepos, [id]: config } },
       )

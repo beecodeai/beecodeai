@@ -462,9 +462,9 @@ describe('legacy center API behavior', () => {
         .filter((item) => String(item.name).startsWith('zsource'))
         .map((item) => [item.name, item.initSource, item.workdirCacheSource]),
     ).toEqual([
-      ['zsource3', 'database', 'database'],
-      ['zsource2', 'repo_file', 'database'],
       ['zsource1', 'database', 'repo_file'],
+      ['zsource2', 'repo_file', 'database'],
+      ['zsource3', 'database', 'database'],
     ])
 
     for (const gitUrl of ['ext::sh -c bad', 'ftp://example/repo.git', '-uploader']) {
