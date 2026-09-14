@@ -18,6 +18,7 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
   if (event.type === 'UserPrompt') {
     store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
+      _timestamp: event.timestamp,
       type: 'user_prompt',
       text: (event.data as { text: string }).text,
     })
@@ -27,6 +28,7 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
   if (event.type === 'SDKMessage') {
     store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
+      _timestamp: event.timestamp,
       ...(event.data as Record<string, unknown>),
     })
     return
@@ -35,6 +37,7 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
   if (event.type === 'SessionTerminated') {
     store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
+      _timestamp: event.timestamp,
       type: 'SessionTerminated',
       data: event.data,
     })
@@ -44,14 +47,26 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
   if (event.type === 'session-terminal') {
     store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
+      _timestamp: event.timestamp,
       type: 'session-terminal',
       data: event.data,
     })
     return
   }
 
+  if (event.type === 'turn-ended') {
+    store.applySessionEvent(sid, event.seq, {
+      _seq: event.seq,
+      _timestamp: event.timestamp,
+      type: 'turn-ended',
+      ...(event.data as Record<string, unknown>),
+    })
+    return
+  }
+
   store.applySessionEvent(sid, event.seq, {
     _seq: event.seq,
+    _timestamp: event.timestamp,
     type: 'system',
     subtype: 'unknown_content',
     contentType: event.type,

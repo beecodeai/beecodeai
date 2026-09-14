@@ -17,6 +17,7 @@ export type StreamEventSDKMessage = {
   data: SDKMessage
   sessionId: number
   seq: number
+  timestamp?: number
 }
 
 export type StreamEventSessionTerminated = {
@@ -28,6 +29,7 @@ export type StreamEventSessionTerminated = {
   }
   sessionId: number
   seq: number
+  timestamp?: number
 }
 
 export type StreamEventUserPrompt = {
@@ -35,6 +37,7 @@ export type StreamEventUserPrompt = {
   data: { text: string }
   sessionId: number
   seq: number
+  timestamp?: number
 }
 
 /** Known events plus future relay event types with validated routing identity. */

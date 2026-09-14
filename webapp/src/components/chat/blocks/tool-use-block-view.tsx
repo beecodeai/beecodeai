@@ -69,7 +69,7 @@ export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockView
           />
         </button>
       )}
-      {block.elapsedSeconds != null && block.isRunning && (
+      {block.elapsedSeconds != null && (
         <span className="text-[12px] text-muted-foreground tabular-nums">
           {block.elapsedSeconds}s
         </span>

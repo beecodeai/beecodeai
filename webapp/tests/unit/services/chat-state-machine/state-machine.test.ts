@@ -5,6 +5,16 @@ import { buildStateFromEvents } from '@/services/chat-state-machine/index.js'
 vi.mock('sonner', () => ({ toast: { warning: vi.fn() } }))
 
 describe('chat-state-machine V4: flat block model', () => {
+  it('renders turn-ended as a terminal status and preserves event timestamp', () => {
+    const data = buildStateFromEvents([
+      { type: 'turn-ended', _seq: 7, _timestamp: 1_700_000_000_000, outcome: 'completed' },
+    ] as never)
+    expect(data.blocks[0]).toMatchObject({
+      type: 'system',
+      headline: '本轮已完成',
+      occurredAt: 1_700_000_000_000,
+    })
+  })
   it('user_prompt + assistant text → blocks in order', () => {
     const messages = [
       { type: 'user_prompt', text: 'hello' },

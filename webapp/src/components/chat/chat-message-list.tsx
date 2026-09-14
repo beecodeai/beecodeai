@@ -12,6 +12,7 @@ import type { LoadPhase, LoadTiming } from '@/pages/tasks/use-session-subscripti
 import type { SessionRelayState } from '@/services/subscription-registry.js'
 import type { ContentBlock } from '@/types/chat'
 import { BlockRenderer } from './blocks/block-renderer'
+import { TimelineEventRow } from './timeline-event-row'
 
 interface ChatMessageListProps {
   blocks: ContentBlock[]
@@ -190,13 +191,13 @@ export function ChatMessageList({
         initialTopMostItemIndex={blocks.length - 1}
         computeItemKey={(_index, block) => block.id}
         itemContent={(_index, block) => (
-          <div className="px-3 py-1">
+          <TimelineEventRow block={block}>
             <BlockRenderer
               block={block}
               expanded={expandedBlocks.has(block.id)}
               onToggle={() => onToggleExpand(block.id)}
             />
-          </div>
+          </TimelineEventRow>
         )}
       />
     </div>
