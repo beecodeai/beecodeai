@@ -15,6 +15,22 @@ describe('chat-state-machine V4: flat block model', () => {
       occurredAt: 1_700_000_000_000,
     })
   })
+  it('renders future event fallback as a system event', () => {
+    const data = buildStateFromEvents([
+      {
+        type: 'system',
+        subtype: 'unknown_content',
+        contentType: 'future-event',
+        content: '{"value":true}',
+        _seq: 8,
+      },
+    ] as never)
+    expect(data.blocks[0]).toMatchObject({
+      type: 'system',
+      headline: '系统事件：future-event',
+      variant: 'info',
+    })
+  })
   it('user_prompt + assistant text → blocks in order', () => {
     const messages = [
       { type: 'user_prompt', text: 'hello' },
