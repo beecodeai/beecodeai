@@ -67,6 +67,28 @@ function handleRuntimeTerminalFact(): void {
   // The adjacent SessionTerminated normalized event is the user-visible Runtime history fact.
 }
 
+function handleTurnEnded(
+  msg: Record<string, unknown>,
+  session: SessionData,
+  _ctx: StateMachineContext,
+): void {
+  const interrupted = msg.interrupted === true
+  const outcome = msg.outcome
+  const headline = interrupted
+    ? '本轮已中断'
+    : outcome === 'turn-error'
+      ? '本轮执行失败'
+      : '本轮已完成'
+  const seq = msg._seq as number | undefined
+  session.blocks.push({
+    type: 'system',
+    id: `sys:${seq!}`,
+    variant: outcome === 'turn-error' ? 'error' : interrupted ? 'warning' : 'info',
+    headline,
+    detail: JSON.stringify(msg, null, 2),
+  })
+}
+
 const eventHandlers: Record<string, EventHandler> = {
   user_prompt: handleUserPrompt as EventHandler,
   user: handleUserMessage,
@@ -77,6 +99,7 @@ const eventHandlers: Record<string, EventHandler> = {
   tool_progress: handleToolProgress,
   SessionTerminated: handleSessionTerminated,
   'session-terminal': handleRuntimeTerminalFact,
+  'turn-ended': handleTurnEnded,
 }
 
 export function applyEvent(
@@ -86,7 +109,14 @@ export function applyEvent(
 ): void {
   const type = (msg as { type: string }).type
   const handler = eventHandlers[type] ?? handleUnknown
+  const before = session.blocks.length
   handler(msg as Record<string, unknown>, session, ctx)
+  const occurredAt = (msg as Record<string, unknown>)._timestamp
+  if (typeof occurredAt === 'number') {
+    for (let index = before; index < session.blocks.length; index += 1) {
+      session.blocks[index].occurredAt = occurredAt
+    }
+  }
 }
 
 export function buildStateFromEvents(messages: SDKMessage[]): SessionData {

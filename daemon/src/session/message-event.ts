@@ -4,10 +4,11 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { BufferEvent, SequencedEvent } from './buffer'
 
 export type SessionMessageEvent =
-  | { sessionId: number; seq: number; type: 'SDKMessage'; data: SDKMessage }
+  | { sessionId: number; seq: number; timestamp?: number; type: 'SDKMessage'; data: SDKMessage }
   | {
       sessionId: number
       seq: number
+      timestamp?: number
       type: 'SessionTerminated'
       data: {
         reason: 'dead' | 'closed'
@@ -18,18 +19,21 @@ export type SessionMessageEvent =
   | {
       sessionId: number
       seq: number
+      timestamp?: number
       type: 'turn-ended'
       data: import('./message-projector').TurnEndedFact
     }
   | {
       sessionId: number
       seq: number
+      timestamp?: number
       type: 'session-terminal'
       data: import('./message-projector').SessionTerminalFact
     }
   | {
       sessionId: number
       seq: number
+      timestamp?: number
       type: 'UserPrompt'
       data: { text: string }
     }
@@ -38,8 +42,9 @@ export function bufferEventToSessionMessageEvent(
   event: BufferEvent,
   sessionId: number,
   seq: number,
+  timestamp?: number,
 ): SessionMessageEvent | null {
-  const base = { sessionId, seq }
+  const base = { sessionId, seq, ...(timestamp === undefined ? {} : { timestamp }) }
   switch (event.kind) {
     case 'sdk':
       return { ...base, type: 'SDKMessage', data: event.data }
@@ -70,5 +75,5 @@ export function bufferEventToSessionMessageEvent(
 export function sequencedEventToSessionMessageEvent(
   event: SequencedEvent,
 ): SessionMessageEvent | null {
-  return bufferEventToSessionMessageEvent(event.event, event.sessionId, event.seq)
+  return bufferEventToSessionMessageEvent(event.event, event.sessionId, event.seq, event.timestamp)
 }
