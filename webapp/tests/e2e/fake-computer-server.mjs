@@ -1242,7 +1242,22 @@ const server = http
       return sendBinary(
         res,
         'text/markdown',
-        Buffer.from(`# ${String(params.skillName)}\n\n正文占位。\n`, 'utf8'),
+        Buffer.from(
+          [
+            '---',
+            `name: ${String(params.skillName)}`,
+            'description: 这是用于验证 description 与 Markdown 正文共享滚动区域的说明文字，滚动后不应继续固定在页面顶部。',
+            '---',
+            `# ${String(params.skillName)}`,
+            '',
+            ...Array.from(
+              { length: 24 },
+              (_, index) => `## 正文段落 ${index + 1}\n\n滚动验收正文内容 ${index + 1}。`,
+            ),
+            '',
+          ].join('\n'),
+          'utf8',
+        ),
       )
     if (req.url === '/api/computer/list')
       return send(res, 200, { items: computers.length ? computers : computer ? [computer] : [] })

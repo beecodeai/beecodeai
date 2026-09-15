@@ -58,6 +58,7 @@ for (const [signal, exitCode] of [
 try {
   start(process.execPath, ['tests/e2e/fake-computer-server.mjs'], {
     FAKE_SERVER_PORT: String(serverPort),
+    FAKE_SKILL_VISUALS: '1',
   })
   start('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--port', String(webappPort)])
   await Promise.all([waitFor(`${serverUrl}/__test/requests`), waitFor(webappUrl)])
@@ -71,6 +72,7 @@ try {
       'tests/e2e/fixtures.spec.ts',
       'tests/e2e/strict-human-protocol.spec.ts',
       'tests/e2e/computers.spec.ts',
+      'tests/e2e/skills.spec.ts',
       'tests/e2e/agent-runtime-picker.spec.ts',
       'tests/e2e/ownership.spec.ts',
       'tests/e2e/task-session.spec.ts',
