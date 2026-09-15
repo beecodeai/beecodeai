@@ -3,6 +3,23 @@ import { describe, expect, it } from 'vitest'
 import { ToolUseBlockView } from '@/components/chat/blocks/tool-use-block-view'
 
 describe('ToolUseBlockView duration', () => {
+  it('does not reserve an empty metadata slot without a duration or image', () => {
+    render(
+      <ToolUseBlockView
+        block={{
+          type: 'tool_use',
+          id: 'tool-running',
+          toolName: 'Bash',
+          input: '{"command":"pwd"}',
+          isRunning: true,
+        }}
+        expanded={false}
+        onToggle={() => undefined}
+      />,
+    )
+    expect(screen.queryByTestId('event-metadata')).not.toBeInTheDocument()
+  })
+
   it('keeps elapsed duration visible after the tool completes', () => {
     render(
       <ToolUseBlockView

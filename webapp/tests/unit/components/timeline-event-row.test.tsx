@@ -1,44 +1,66 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { CollapsibleCard } from '@/components/chat/collapsible-card'
 import { formatTokenEstimate, TimelineEventRow } from '@/components/chat/timeline-event-row'
 
 describe('TimelineEventRow', () => {
-  it('shows event time and the timeline marker for a non-final event', () => {
-    const { getByTestId } = render(
+  it('puts the time inside the bubble header as its leftmost item', () => {
+    render(
       <TimelineEventRow
         block={{ type: 'text', id: 'text-1', content: '好'.repeat(81), occurredAt: 0 }}
-        isLast={false}
       >
-        <div>正文</div>
+        <CollapsibleCard
+          expanded={false}
+          onToggle={() => undefined}
+          icon={<span>图标</span>}
+          title="正文"
+        />
       </TimelineEventRow>,
     )
-    expect(screen.getByText('08:00:00')).toBeInTheDocument()
+    const header = screen.getByRole('button')
+    const time = screen.getByText('08:00:00')
+    expect(header).toContainElement(time)
+    expect(header.firstElementChild).toBe(time)
     expect(screen.queryByText('~61 tokens')).not.toBeInTheDocument()
-    expect(getByTestId('timeline-marker')).toBeInTheDocument()
-    expect(getByTestId('timeline-connector')).toBeInTheDocument()
+    expect(screen.queryByTestId('timeline-marker')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('timeline-connector')).not.toBeInTheDocument()
   })
 
   it('uses a dash when an old event has no timestamp', () => {
-    const { getByTestId, queryByTestId } = render(
-      <TimelineEventRow block={{ type: 'text', id: 'text-2', content: 'short' }} isLast>
-        <div>正文</div>
+    render(
+      <TimelineEventRow block={{ type: 'text', id: 'text-2', content: 'short' }}>
+        <CollapsibleCard
+          expanded={false}
+          onToggle={() => undefined}
+          icon={<span>图标</span>}
+          title="正文"
+        />
       </TimelineEventRow>,
     )
-    expect(screen.getByText('—')).toBeInTheDocument()
-    expect(getByTestId('timeline-marker')).toBeInTheDocument()
-    expect(queryByTestId('timeline-connector')).not.toBeInTheDocument()
+    expect(screen.getByRole('button')).toContainElement(screen.getByText('—'))
   })
 
-  it('renders the K estimate inside the event bubble when content exceeds 1000 tokens', () => {
+  it('puts right-side metadata before the arrow without overlaying the title', () => {
     render(
       <TimelineEventRow
         block={{ type: 'text', id: 'text-3', content: 'a'.repeat(4001), occurredAt: 0 }}
-        isLast
       >
-        <div>正文</div>
+        <CollapsibleCard
+          expanded={false}
+          onToggle={() => undefined}
+          icon={<span>图标</span>}
+          title="一段很长但只能在剩余空间内截断的标题"
+          badge={<span>3.7s</span>}
+        />
       </TimelineEventRow>,
     )
-    expect(screen.getByText('~1.0K')).toBeInTheDocument()
+    const header = screen.getByRole('button')
+    const metadata = screen.getByTestId('event-metadata')
+    expect(header).toContainElement(metadata)
+    expect(metadata).toHaveTextContent('3.7s')
+    expect(metadata).toHaveTextContent('~1.0K')
+    expect(metadata.nextElementSibling).toBe(header.lastElementChild)
+    expect(screen.getByTestId('event-title')).toHaveClass('min-w-0', 'truncate')
   })
 
   it('only shows token estimates above 1000 and formats them as K', () => {

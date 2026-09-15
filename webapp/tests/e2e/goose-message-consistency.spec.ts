@@ -18,6 +18,8 @@ test('renders Goose tool facts and Runtime recovery without claiming the Session
   await expect(page.getByText('运行实例因空闲已释放，后续消息会自动恢复')).toBeVisible()
   await expect(page.getByText('会话已关闭')).toHaveCount(0)
   await expect(page.getByText('会话终止')).toHaveCount(0)
+  await expect(page.getByText(/^\d{2}:\d{2}:\d{2}$/).first()).toBeVisible()
+  await expect(page.getByText('~1.6K', { exact: true })).toBeVisible()
 
   const timelinePath = testInfo.outputPath('goose-runtime-recovery-timeline.png')
   await page.screenshot({ path: timelinePath, fullPage: true })
@@ -26,8 +28,10 @@ test('renders Goose tool facts and Runtime recovery without claiming the Session
     contentType: 'image/png',
   })
 
-  const readCard = page.getByRole('button', { name: /^rg 'READ_MARKER' fixture\.txt/ })
+  const readCard = page.getByRole('button', { name: /rg 'READ_MARKER' fixture\.txt/ })
   await readCard.scrollIntoViewIfNeeded()
+  await expect(readCard.getByText('3.7s', { exact: true })).toBeVisible()
+  await expect(readCard.getByText('~1.3K', { exact: true })).toBeVisible()
   await readCard.click()
   await expect(page.getByText('READ_MARKER_614', { exact: false })).toBeVisible()
 
