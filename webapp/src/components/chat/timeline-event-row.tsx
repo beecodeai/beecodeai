@@ -29,6 +29,12 @@ function formatTime(timestamp: number | undefined): string {
   })
 }
 
+function formatTokenEstimate(tokens: number): string | null {
+  if (tokens <= 1000) return null
+  const kiloTokens = tokens / 1000
+  return `~${kiloTokens >= 10 ? kiloTokens.toFixed(0) : kiloTokens.toFixed(1)}K`
+}
+
 export function TimelineEventRow({
   block,
   children,
@@ -38,23 +44,16 @@ export function TimelineEventRow({
 }) {
   const text = textForBlock(block)
   const tokens = estimateTokens(text)
+  const tokenLabel = formatTokenEstimate(tokens)
   return (
-    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2 px-2 py-1">
-      <div className="relative pt-2 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
+    <div className="mx-2 my-1 min-w-0 overflow-hidden rounded-xl bg-white">
+      <div className="flex items-center justify-between px-3 pt-1.5 font-mono text-[10px] tabular-nums text-muted-foreground">
         <span>{formatTime(block.occurredAt)}</span>
-        <span className="absolute -right-[0.8rem] top-2.5 h-2 w-2 rounded-full border-2 border-muted/70 bg-background" />
-        <span className="absolute -right-[0.45rem] top-4 bottom-[-0.75rem] w-px bg-border/60 last:hidden" />
+        {tokenLabel && <span>{tokenLabel}</span>}
       </div>
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-start gap-1">
-          <div className="min-w-0 flex-1">{children}</div>
-          {tokens > 20 && (
-            <span className="shrink-0 pt-2 text-[10px] tabular-nums text-muted-foreground">
-              ~{tokens} tokens
-            </span>
-          )}
-        </div>
-      </div>
+      <div className="min-w-0">{children}</div>
     </div>
   )
 }
+
+export { formatTokenEstimate }

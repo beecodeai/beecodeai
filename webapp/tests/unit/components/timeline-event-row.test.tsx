@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { TimelineEventRow } from '@/components/chat/timeline-event-row'
+import { formatTokenEstimate, TimelineEventRow } from '@/components/chat/timeline-event-row'
 
 describe('TimelineEventRow', () => {
   it('shows event time and UTF-8 token estimate for long content', () => {
@@ -12,7 +12,7 @@ describe('TimelineEventRow', () => {
       </TimelineEventRow>,
     )
     expect(screen.getByText('08:00:00')).toBeInTheDocument()
-    expect(screen.getByText('~61 tokens')).toBeInTheDocument()
+    expect(screen.queryByText('~61 tokens')).not.toBeInTheDocument()
   })
 
   it('uses a dash when an old event has no timestamp', () => {
@@ -22,5 +22,11 @@ describe('TimelineEventRow', () => {
       </TimelineEventRow>,
     )
     expect(screen.getByText('—')).toBeInTheDocument()
+  })
+
+  it('only shows token estimates above 1000 and formats them as K', () => {
+    expect(formatTokenEstimate(1000)).toBeNull()
+    expect(formatTokenEstimate(1250)).toBe('~1.3K')
+    expect(formatTokenEstimate(12_500)).toBe('~13K')
   })
 })
