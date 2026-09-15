@@ -147,7 +147,7 @@ describe('central business HTTP API', () => {
       (await rpc('task/markReadThrough', { taskId: first.id, eventId: secondEventId })).body,
     ).toEqual(expect.objectContaining({ code: 'InvalidParams' }))
     expect(
-      (await rpc('task/markReadThrough', { taskId: first.id, eventId: firstEventId + 1 })).body,
+      (await rpc('task/markReadThrough', { taskId: first.id, eventId: latestFirstEventId + 1 })).body,
     ).toEqual(expect.objectContaining({ code: 'InvalidParams' }))
 
     expect(
