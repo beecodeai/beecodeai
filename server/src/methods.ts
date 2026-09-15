@@ -101,6 +101,7 @@ export const SERVER_METHODS = [
   'task/getEvents',
   'task/link',
   'task/list',
+  'task/markReadThrough',
   'task/reopen',
   'task/search',
   'task/setAutoFollowUp',

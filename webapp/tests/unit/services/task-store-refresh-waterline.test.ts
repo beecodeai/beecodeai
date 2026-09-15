@@ -53,6 +53,14 @@ afterEach(() => {
 })
 
 describe('task store refresh waterline', () => {
+  it('hydrates the server read watermark when a task is loaded', async () => {
+    getTask.mockResolvedValue(taskResponse({ lastEventId: 0, lastReadEventId: 8 }))
+
+    await useTaskStore.getState().loadTask(101)
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(8)
+  })
+
   it('does not let an older refresh overwrite a newer task event', async () => {
     useTaskStore.setState({
       taskById: {

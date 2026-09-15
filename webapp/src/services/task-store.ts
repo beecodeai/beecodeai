@@ -3,7 +3,7 @@
  *
  * Task 数据由 Server 中心持有，本 store 作为前端缓存。
  * 通过 SDK client.task.* 读写；启动时只同步 open Task 和一页 closed Task 摘要。
- * 未读状态持久化到 localStorage。
+ * 未读水位由 Server 持久化，前端仅缓存并派生展示状态。
  *
  * Event Sourcing：
  * - 所有 Task 变更都建模为不可变事件
@@ -26,7 +26,6 @@ import {
   applyTaskAgentChanges,
   validateTaskAgentComputerConstraint,
 } from '@/services/task-computer-constraint.js'
-import { loadLastRead } from '@/services/task-last-read.js'
 import { applyEvent } from '@/services/task-state-machine.js'
 import { createOptimisticActions } from '@/services/task-store-optimistic.js'
 import { createSelectorActions } from '@/services/task-store-selectors.js'
@@ -147,7 +146,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   closedQueryRepoIds: null,
   eventLogs: {},
   pullRequestStates: {},
-  lastReadEventId: loadLastRead(),
+  lastReadEventId: {},
   loading: false,
   error: null,
   errorDetail: null,
@@ -173,11 +172,15 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const previousOpenIds = get().openTaskIds
       const openIds: number[] = []
       const incoming: TaskConfig[] = []
+      const readWatermarkByTask = new Map<number, number>()
       let openCursor: string | undefined
       do {
         const page = await client.task.listPage({ status: 'open', cursor: openCursor })
         incoming.push(...page.items.map(fromApi))
         openIds.push(...page.items.map((task) => task.id))
+        for (const task of page.items)
+          if (task.lastReadEventId !== undefined)
+            readWatermarkByTask.set(task.id, task.lastReadEventId)
         openCursor = page.nextCursor ?? undefined
       } while (openCursor)
       const normalizedRepoIds = repoIds?.length ? [...new Set(repoIds)].sort() : null
@@ -186,16 +189,27 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         ...(normalizedRepoIds ? { repoIds: normalizedRepoIds } : {}),
       })
       incoming.push(...closedPage.items.map(fromApi))
+      for (const task of closedPage.items)
+        if (task.lastReadEventId !== undefined)
+          readWatermarkByTask.set(task.id, task.lastReadEventId)
       if (options?.shouldCommit?.() === false) return
       set((state) => {
         let taskById = state.taskById
+        let lastReadEventId = state.lastReadEventId
         for (const task of incoming) {
           const current = taskById[task.id]
           if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
           taskById = { ...taskById, [task.id]: task }
         }
+        for (const [taskId, serverWatermark] of readWatermarkByTask) {
+          lastReadEventId = {
+            ...lastReadEventId,
+            [taskId]: serverWatermark,
+          }
+        }
         return {
           taskById,
+          lastReadEventId,
           openTaskIds: sortTaskIds(openIds, taskById),
           closedPageIds: closedPage.items.map((task) => task.id),
           closedPageCursor: closedPage.nextCursor,
@@ -238,13 +252,20 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     })
     set((state) => {
       let taskById = state.taskById
+      let lastReadEventId = state.lastReadEventId
       for (const response of page.items) {
         const task = fromApi(response)
         if ((taskById[task.id]?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
         taskById = { ...taskById, [task.id]: task }
+        if (response.lastReadEventId !== undefined)
+          lastReadEventId = {
+            ...lastReadEventId,
+            [response.id]: response.lastReadEventId,
+          }
       }
       return {
         taskById,
+        lastReadEventId,
         closedPageIds: [...new Set([...state.closedPageIds, ...page.items.map((task) => task.id)])],
         closedPageCursor: page.nextCursor,
         closedHasMore: page.hasMore,
@@ -266,7 +287,17 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       if (!useRepoStore.getState().repos.some((repo) => repo.id === config.repoId))
         await useRepoStore.getState().fetchRepo(config.repoId, options)
       if (options?.shouldCommit?.() === false) return
-      set((state) => mergeTaskState(state, config))
+      set((state) => ({
+        ...mergeTaskState(state, config),
+        ...(response.lastReadEventId === undefined
+          ? {}
+          : {
+              lastReadEventId: {
+                ...state.lastReadEventId,
+                [taskId]: response.lastReadEventId,
+              },
+            }),
+      }))
     } catch (error) {
       if (options?.throwOnError) throw error
     }
@@ -319,6 +350,14 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         const mergedEvents = mergeTaskEvents(state.eventLogs[taskId] ?? [], events)
         return {
           ...mergeTaskState(state, config),
+          ...(taskResponse.lastReadEventId === undefined
+            ? {}
+            : {
+                lastReadEventId: {
+                  ...state.lastReadEventId,
+                  [taskId]: taskResponse.lastReadEventId,
+                },
+              }),
           eventLogs: {
             ...state.eventLogs,
             [taskId]: mergedEvents,

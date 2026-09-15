@@ -388,6 +388,18 @@ export const taskEvents = pgTable(
   (table) => [index('idx_taskEvents_taskId_id').on(table.taskId, table.id)],
 )
 
+export const taskReadStates = pgTable(
+  'taskReadStates',
+  {
+    id: id(),
+    userId: integer('userId').notNull(),
+    taskId: integer('taskId').notNull(),
+    lastReadEventId: integer('lastReadEventId').notNull().default(0),
+    updatedAt: timestamp('updatedAt').notNull(),
+  },
+  (table) => [uniqueIndex('idx_taskReadStates_user_task').on(table.userId, table.taskId)],
+)
+
 export const searchOutbox = pgTable(
   'searchOutbox',
   {

@@ -23,6 +23,7 @@ import {
   computers,
   repos,
   taskEvents as taskEventsTable,
+  taskReadStates,
   tasks,
 } from './db/schema.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
@@ -123,11 +124,56 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   return taskRow(task)
 }
 
+const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
+  const input = parse(
+    z.object({ taskId: IdSchema, eventId: z.number().int().positive() }).strict(),
+    raw,
+  )
+  const userId = ctx.humanPrincipal?.userId
+  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  const [task] = await ctx.deps.db.orm
+    .select({ lastEventId: tasks.lastEventId })
+    .from(tasks)
+    .where(eq(tasks.id, input.taskId))
+    .limit(1)
+  if (!task) objectNotFound('task', input.taskId)
+  const [event] = await ctx.deps.db.orm
+    .select({ id: taskEventsTable.id })
+    .from(taskEventsTable)
+    .where(and(eq(taskEventsTable.id, input.eventId), eq(taskEventsTable.taskId, input.taskId)))
+    .limit(1)
+  if (!event || input.eventId > (task.lastEventId ?? 0))
+    throw new RpcError('InvalidParams', 'eventId is not valid for task')
+  const [row] = await ctx.deps.db.orm
+    .insert(taskReadStates)
+    .values({ userId, taskId: input.taskId, lastReadEventId: input.eventId, updatedAt: Date.now() })
+    .onConflictDoUpdate({
+      target: [taskReadStates.userId, taskReadStates.taskId],
+      set: {
+        lastReadEventId: sql`GREATEST(${taskReadStates.lastReadEventId}, ${input.eventId})`,
+        updatedAt: Date.now(),
+      },
+    })
+    .returning({ lastReadEventId: taskReadStates.lastReadEventId })
+  return { taskId: input.taskId, lastReadEventId: row?.lastReadEventId ?? input.eventId }
+}
+
 export const taskGet: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive() }), raw)
   const [task] = await ctx.deps.db.orm.select().from(tasks).where(eq(tasks.id, input.id)).limit(1)
   if (!task) objectNotFound('task', input.id)
-  return taskRow(task)
+  if (!ctx.humanPrincipal) return taskRow(task)
+  const [read] = await ctx.deps.db.orm
+    .select({ lastReadEventId: taskReadStates.lastReadEventId })
+    .from(taskReadStates)
+    .where(
+      and(
+        eq(taskReadStates.userId, ctx.humanPrincipal.userId),
+        eq(taskReadStates.taskId, input.id),
+      ),
+    )
+    .limit(1)
+  return { ...taskRow(task), lastReadEventId: read?.lastReadEventId ?? 0 }
 }
 
 const taskList: RpcHandler = async (ctx, raw) => {
@@ -168,7 +214,23 @@ const taskList: RpcHandler = async (ctx, raw) => {
       .from(tasks)
       .where(and(...conditions))
       .orderBy(desc(tasks.createdAt))
-    return { items: rows.map(taskRow) }
+    if (!ctx.humanPrincipal || rows.length === 0) return { items: rows.map(taskRow) }
+    const reads = await ctx.deps.db.orm
+      .select({ taskId: taskReadStates.taskId, lastReadEventId: taskReadStates.lastReadEventId })
+      .from(taskReadStates)
+      .where(
+        and(
+          eq(taskReadStates.userId, ctx.humanPrincipal.userId),
+          inArray(
+            taskReadStates.taskId,
+            rows.map((row) => row.id),
+          ),
+        ),
+      )
+    const readByTask = new Map(reads.map((read) => [read.taskId, read.lastReadEventId]))
+    return {
+      items: rows.map((row) => ({ ...taskRow(row), lastReadEventId: readByTask.get(row.id) ?? 0 })),
+    }
   }
   const limit = input.limit ?? DEFAULT_PAGE_SIZE
   const filter = JSON.stringify({
@@ -199,8 +261,28 @@ const taskList: RpcHandler = async (ctx, raw) => {
     .select({ value: count() })
     .from(tasks)
     .where(and(...totalConditions))
+  const readByTask = new Map<number, number>()
+  if (ctx.humanPrincipal && pageRows.length > 0) {
+    const reads = await ctx.deps.db.orm
+      .select({ taskId: taskReadStates.taskId, lastReadEventId: taskReadStates.lastReadEventId })
+      .from(taskReadStates)
+      .where(
+        and(
+          eq(taskReadStates.userId, ctx.humanPrincipal.userId),
+          inArray(
+            taskReadStates.taskId,
+            pageRows.map((row) => row.id),
+          ),
+        ),
+      )
+    for (const read of reads) readByTask.set(read.taskId, read.lastReadEventId)
+  }
   return {
-    items: pageRows.map(taskRow),
+    items: pageRows.map((row) =>
+      ctx.humanPrincipal
+        ? { ...taskRow(row), lastReadEventId: readByTask.get(row.id) ?? 0 }
+        : taskRow(row),
+    ),
     nextCursor:
       hasMore && last
         ? encodePageCursor({ kind: 'task-list', filter, value: last.updatedAt, id: last.id })
@@ -350,6 +432,7 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
 export function registerTaskRoutes(register: Register) {
   register('task/create', taskCreate)
   register('task/get', taskGet)
+  register('task/markReadThrough', taskMarkReadThrough)
   register('task/list', taskList)
   register('task/getEvents', taskEvents)
   register('task/updateAgents', updateAgents)
