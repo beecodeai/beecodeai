@@ -18,6 +18,7 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
   if (event.type === 'UserPrompt') {
     store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
+      _timestamp: event.timestamp,
       type: 'user_prompt',
       text: (event.data as { text: string }).text,
     })
@@ -27,6 +28,7 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
   if (event.type === 'SDKMessage') {
     store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
+      _timestamp: event.timestamp,
       ...(event.data as Record<string, unknown>),
     })
     return
@@ -35,19 +37,29 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
   if (event.type === 'SessionTerminated') {
     store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
+      _timestamp: event.timestamp,
       type: 'SessionTerminated',
       data: event.data,
     })
     return
   }
 
-  // turn 生命周期事实由 runtime 产出、daemon 落库；客户端只记账，不渲染成消息块。
-  if (event.type === 'TurnStarted' || event.type === 'TurnEnded') {
+  // TurnEnded 渲染成时间线标记（#886）；TurnStarted 只是记账信号，不渲染。
+  if (event.type === 'TurnEnded') {
+    store.applySessionEvent(sid, event.seq, {
+      _seq: event.seq,
+      _timestamp: event.timestamp,
+      type: 'turn-ended',
+      ...(event.data as Record<string, unknown>),
+    })
     return
   }
 
+  if (event.type === 'TurnStarted') return
+
   store.applySessionEvent(sid, event.seq, {
     _seq: event.seq,
+    _timestamp: event.timestamp,
     type: 'system',
     subtype: 'unknown_content',
     contentType: event.type,

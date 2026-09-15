@@ -133,8 +133,20 @@ describe('daemon session messages HTTP', () => {
     expect(newest.status).toBe(200)
     expect(newest.body).toEqual({
       events: [
-        { sessionId: 335153, seq: 8, type: 'UserPrompt', data: { text: 'four' } },
-        { sessionId: 335153, seq: 10, type: 'UserPrompt', data: { text: 'five' } },
+        {
+          sessionId: 335153,
+          seq: 8,
+          timestamp: expect.any(Number),
+          type: 'UserPrompt',
+          data: { text: 'four' },
+        },
+        {
+          sessionId: 335153,
+          seq: 10,
+          timestamp: expect.any(Number),
+          type: 'UserPrompt',
+          data: { text: 'five' },
+        },
       ],
       nextCursor: 8,
       hasMore: true,
@@ -142,23 +154,55 @@ describe('daemon session messages HTTP', () => {
     const older = await post(port, { sessionId: 335153, beforeSeq: 8, limit: 2 })
     expect(older.body).toEqual({
       events: [
-        { sessionId: 335153, seq: 4, type: 'UserPrompt', data: { text: 'two' } },
-        { sessionId: 335153, seq: 6, type: 'UserPrompt', data: { text: 'three' } },
+        {
+          sessionId: 335153,
+          seq: 4,
+          timestamp: expect.any(Number),
+          type: 'UserPrompt',
+          data: { text: 'two' },
+        },
+        {
+          sessionId: 335153,
+          seq: 6,
+          timestamp: expect.any(Number),
+          type: 'UserPrompt',
+          data: { text: 'three' },
+        },
       ],
       nextCursor: 4,
       hasMore: true,
     })
     const oldest = await post(port, { sessionId: 335153, beforeSeq: 4, limit: 2 })
     expect(oldest.body).toEqual({
-      events: [{ sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'one' } }],
+      events: [
+        {
+          sessionId: 335153,
+          seq: 2,
+          timestamp: expect.any(Number),
+          type: 'UserPrompt',
+          data: { text: 'one' },
+        },
+      ],
       nextCursor: 2,
       hasMore: false,
     })
     const forward = await post(port, { sessionId: 335153, afterSeq: 0, limit: 2 })
     expect(forward.body).toEqual({
       events: [
-        { sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'one' } },
-        { sessionId: 335153, seq: 4, type: 'UserPrompt', data: { text: 'two' } },
+        {
+          sessionId: 335153,
+          seq: 2,
+          timestamp: expect.any(Number),
+          type: 'UserPrompt',
+          data: { text: 'one' },
+        },
+        {
+          sessionId: 335153,
+          seq: 4,
+          timestamp: expect.any(Number),
+          type: 'UserPrompt',
+          data: { text: 'two' },
+        },
       ],
       nextCursor: 4,
       hasMore: true,
@@ -171,8 +215,20 @@ describe('daemon session messages HTTP', () => {
     })
     expect(boundedForward.body).toEqual({
       events: [
-        { sessionId: 335153, seq: 6, type: 'UserPrompt', data: { text: 'three' } },
-        { sessionId: 335153, seq: 8, type: 'UserPrompt', data: { text: 'four' } },
+        {
+          sessionId: 335153,
+          seq: 6,
+          timestamp: expect.any(Number),
+          type: 'UserPrompt',
+          data: { text: 'three' },
+        },
+        {
+          sessionId: 335153,
+          seq: 8,
+          timestamp: expect.any(Number),
+          type: 'UserPrompt',
+          data: { text: 'four' },
+        },
       ],
       nextCursor: 8,
       hasMore: false,

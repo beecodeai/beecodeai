@@ -71,7 +71,6 @@ function makeCrashingRuntimeSession(crashAfterMs = 5): {
   }
 }
 
-
 /** Route S 的 turn 开始信号：adapter 产出的 framework envelope。 */
 const TURN_STARTED_OUTPUT = {
   raw: { type: 'TurnStarted' },

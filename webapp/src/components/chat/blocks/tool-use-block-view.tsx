@@ -51,31 +51,22 @@ export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockView
     }
   }
 
-  const badge = (
-    <>
-      {hasImages && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            setPreview({ kind: 'image', url: block.imageUrls![0], alt: '预览' })
-          }}
-          className="p-0 border-0 bg-transparent"
-        >
-          <img
-            src={block.imageUrls![0]}
-            alt="预览"
-            className="w-6 h-6 rounded object-cover shrink-0 cursor-pointer active:scale-95 transition-transform"
-          />
-        </button>
-      )}
-      {block.elapsedSeconds != null && block.isRunning && (
-        <span className="text-[12px] text-muted-foreground tabular-nums">
-          {block.elapsedSeconds}s
-        </span>
-      )}
-    </>
-  )
+  const badge = hasImages ? (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        setPreview({ kind: 'image', url: block.imageUrls![0], alt: '预览' })
+      }}
+      className="p-0 border-0 bg-transparent"
+    >
+      <img
+        src={block.imageUrls![0]}
+        alt="预览"
+        className="w-6 h-6 rounded object-cover shrink-0 cursor-pointer active:scale-95 transition-transform"
+      />
+    </button>
+  ) : undefined
 
   const icon = block.isRunning ? (
     <Loader2 size={14} className="text-primary animate-spin shrink-0" />

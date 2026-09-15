@@ -3,7 +3,7 @@
  *
  * 用户消息回显块，使用 CollapsibleCard 保持与其他 block 一致的交互体验。
  *
- * daemon: 用户发送给 Agent 的实际消息（bg-primary/10 浅蓝背景区分，对齐评论 user 气泡），默认展开
+ * daemon: 用户发送给 Agent 的实际消息（bg-primary/10 浅蓝背景区分，对齐评论 user 气泡）
  * echo:   Runtime 回显（Reply icon + "回显"标题），默认折叠
  */
 import { Reply, User } from 'lucide-react'
@@ -13,7 +13,7 @@ import { CollapsibleCard } from '../collapsible-card'
 
 export function UserMessageBlockView({ block }: { block: UserMessageBlock }) {
   const isDaemon = block.source === 'daemon'
-  const [expanded, setExpanded] = useState(isDaemon)
+  const [expanded, setExpanded] = useState(false)
   const preview = block.content.slice(0, 60).replace(/\n/g, ' ')
 
   return (

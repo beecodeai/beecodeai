@@ -279,6 +279,7 @@ describe('daemon session message SSE', () => {
       event: {
         sessionId: 335153,
         seq: turn.committedThrough,
+        timestamp: expect.any(Number),
         type: 'TurnEnded',
         data: { type: 'TurnEnded', outcome: 'completed' },
       },
@@ -297,6 +298,7 @@ describe('daemon session message SSE', () => {
       event: {
         sessionId: 335153,
         seq: turn.committedThrough + 1,
+        timestamp: expect.any(Number),
         type: 'TurnStarted',
         data: { type: 'TurnStarted', turnId: 1 },
       },
@@ -317,6 +319,7 @@ describe('daemon session message SSE', () => {
       event: {
         sessionId: 335153,
         seq: turn.committedThrough + 2,
+        timestamp: expect.any(Number),
         type: 'SessionTerminated',
         data: { reason: 'closed' },
       },

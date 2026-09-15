@@ -17,10 +17,11 @@ import {
 } from './control-facts'
 
 export type SessionMessageEvent =
-  | { sessionId: number; seq: number; type: 'SDKMessage'; data: SDKMessage }
+  | { sessionId: number; seq: number; timestamp?: number; type: 'SDKMessage'; data: SDKMessage }
   | {
       sessionId: number
       seq: number
+      timestamp?: number
       type: 'SessionTerminated'
       data: {
         reason: 'dead' | 'closed'
@@ -31,18 +32,21 @@ export type SessionMessageEvent =
   | {
       sessionId: number
       seq: number
+      timestamp?: number
       type: typeof TURN_STARTED
       data: import('./message-projector').TurnStartedFact
     }
   | {
       sessionId: number
       seq: number
+      timestamp?: number
       type: typeof TURN_ENDED
       data: import('./message-projector').TurnEndedFact
     }
   | {
       sessionId: number
       seq: number
+      timestamp?: number
       type: 'UserPrompt'
       data: { text: string }
     }
@@ -51,8 +55,9 @@ export function bufferEventToSessionMessageEvent(
   event: BufferEvent,
   sessionId: number,
   seq: number,
+  timestamp?: number,
 ): SessionMessageEvent | null {
-  const base = { sessionId, seq }
+  const base = { sessionId, seq, ...(timestamp === undefined ? {} : { timestamp }) }
   switch (event.kind) {
     case 'sdk':
       return { ...base, type: 'SDKMessage', data: event.data }
@@ -89,7 +94,7 @@ export function bufferEventToSessionMessageEvent(
 export function sequencedEventToSessionMessageEvent(
   event: SequencedEvent,
 ): SessionMessageEvent | null {
-  return bufferEventToSessionMessageEvent(event.event, event.sessionId, event.seq)
+  return bufferEventToSessionMessageEvent(event.event, event.sessionId, event.seq, event.timestamp)
 }
 
 const warnedControlFactTypes = new Set<string>()

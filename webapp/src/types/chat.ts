@@ -13,6 +13,7 @@ export interface UserMessageBlock {
   content: string
   /** daemon = canonical user prompt; echo = Runtime 回显 */
   source: 'daemon' | 'echo'
+  occurredAt?: number
 }
 
 // ─── Text / Thinking ───────────────────────────────────────────────────
@@ -21,12 +22,14 @@ export interface TextBlock {
   type: 'text'
   id: string
   content: string
+  occurredAt?: number
 }
 
 export interface ThinkingBlock {
   type: 'thinking'
   id: string
   content: string
+  occurredAt?: number
 }
 
 // ─── Tool Use ──────────────────────────────────────────────────────────
@@ -45,6 +48,7 @@ export interface ToolUseBlock {
   elapsedSeconds?: number
   /** 从 tool_result content 中提取的图片 data URL */
   imageUrls?: string[]
+  occurredAt?: number
 }
 
 // ─── Subagent ──────────────────────────────────────────────────────────
@@ -76,6 +80,7 @@ export interface SubagentBlock {
   blocks: SubBlock[]
   /** 从 tool_result 提取的 agentId */
   agentId?: string
+  occurredAt?: number
 }
 
 // ─── System（兜底） ────────────────────────────────────────────────────
@@ -88,6 +93,7 @@ export interface SystemBlock {
   headline: string
   /** 展开后的详细内容（JSON） */
   detail?: string
+  occurredAt?: number
 }
 
 // ─── Union ─────────────────────────────────────────────────────────────

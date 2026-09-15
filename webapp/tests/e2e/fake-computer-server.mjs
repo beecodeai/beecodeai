@@ -282,7 +282,14 @@ const gooseMessageEvents = [
     },
     parent_tool_use_id: null,
   }),
-  sdkEvent(7, toolResult('goose-shell-read', '2:READ_MARKER_614\nREAD_MARKER_614', false)),
+  sdkEvent(
+    7,
+    toolResult(
+      'goose-shell-read',
+      `2:READ_MARKER_614\nREAD_MARKER_614\n${'x'.repeat(5000)}`,
+      false,
+    ),
+  ),
   sdkEvent(8, {
     type: 'assistant',
     message: {
@@ -309,7 +316,7 @@ const gooseMessageEvents = [
     type: 'UserPrompt',
     sessionId: 41,
     seq: 11,
-    data: { text: '继续处理，验证同一 Session 自动恢复。' },
+    data: { text: '请继续处理并验证同一 Session 自动恢复。'.repeat(120) },
   },
   sdkEvent(12, {
     type: 'assistant',
@@ -319,7 +326,15 @@ const gooseMessageEvents = [
     },
     parent_tool_use_id: null,
   }),
-]
+  sdkEvent(13, {
+    type: 'tool_progress',
+    tool_use_id: 'goose-shell-read',
+    elapsed_time_seconds: 3.7,
+  }),
+].map((event) => ({
+  ...event,
+  timestamp: Date.UTC(2026, 8, 15, 8, 34, 20) + event.seq * 1000,
+}))
 
 function sdkEvent(seq, data) {
   return { type: 'SDKMessage', sessionId: 41, seq, data }

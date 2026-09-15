@@ -17,6 +17,7 @@ export type StreamEventSDKMessage = {
   data: SDKMessage
   sessionId: number
   seq: number
+  timestamp?: number
 }
 
 export type StreamEventSessionTerminated = {
@@ -28,21 +29,30 @@ export type StreamEventSessionTerminated = {
   }
   sessionId: number
   seq: number
+  timestamp?: number
 }
 
-/** turn 生命周期事实：只用于客户端记账/诊断，不渲染。 */
+/** turn 生命周期事实：TurnStarted 只记账，TurnEnded 渲染成时间线标记（#886）。 */
 export type StreamEventTurnStarted = {
   type: 'TurnStarted'
   data: { type: 'TurnStarted'; turnId: number }
   sessionId: number
   seq: number
+  timestamp?: number
 }
 
 export type StreamEventTurnEnded = {
   type: 'TurnEnded'
-  data: { type: 'TurnEnded'; outcome: 'completed' | 'turn-error'; turnId?: number }
+  data: {
+    type: 'TurnEnded'
+    outcome: 'completed' | 'turn-error'
+    turnId?: number
+    interrupted?: boolean
+    errorMessage?: string
+  }
   sessionId: number
   seq: number
+  timestamp?: number
 }
 
 export type StreamEventUserPrompt = {
@@ -50,6 +60,7 @@ export type StreamEventUserPrompt = {
   data: { text: string }
   sessionId: number
   seq: number
+  timestamp?: number
 }
 
 /** Known events plus future relay event types with validated routing identity. */

@@ -94,7 +94,7 @@ describe('handleSessionEvent', () => {
     expect(sessionStoreMock.applySessionEvent).not.toHaveBeenCalled()
   })
 
-  it('未知但 identity 合法的 event 完整保留为可见 unknown 消息', async () => {
+  it('未知但 identity 合法的 event 完整保留为可见系统事件', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     handleSessionEvent({ type: 'FutureEvent', sessionId: 'sess-1', seq: 8, data: { raw: true } })
     expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith('sess-1', 8, {

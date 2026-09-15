@@ -7,6 +7,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { useTimelineEventMeta } from './timeline-event-row'
 
 interface CollapsibleCardProps {
   /** 是否展开 */
@@ -46,6 +47,8 @@ export function CollapsibleCard({
   isError,
   showDivider,
 }: CollapsibleCardProps) {
+  const eventMeta = useTimelineEventMeta()
+
   return (
     <div
       className={cn(
@@ -70,11 +73,29 @@ export function CollapsibleCard({
           headerClassName,
         )}
       >
+        {eventMeta && (
+          <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+            {eventMeta.time}
+          </span>
+        )}
         {icon}
-        <span className="truncate text-foreground flex-1 text-left">
+        <span
+          data-testid="event-title"
+          className="min-w-0 flex-1 truncate text-left text-foreground"
+        >
           {expanded && expandedTitle ? expandedTitle : title}
         </span>
-        {badge}
+        {(badge || eventMeta?.tokenLabel) && (
+          <span
+            data-testid="event-metadata"
+            className="flex shrink-0 items-center gap-1.5 text-muted-foreground"
+          >
+            {badge}
+            {eventMeta?.tokenLabel && (
+              <span className="font-mono text-[10px] tabular-nums">{eventMeta.tokenLabel}</span>
+            )}
+          </span>
+        )}
         {expanded ? (
           <ChevronDown size={14} className="text-muted-foreground shrink-0" />
         ) : (
