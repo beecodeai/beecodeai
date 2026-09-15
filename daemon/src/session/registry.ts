@@ -12,6 +12,7 @@ import type { ScopeCleanupOutcome } from '../resources/interface'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
+import { canonicalControlFactContent, SESSION_TERMINATED } from './control-facts'
 import { IdleTimerManager } from './idle-timer'
 import { ControlFactSchema } from './message-projector'
 import { serializeRawForStore } from './message-store/schema'
@@ -390,8 +391,9 @@ export class SessionRegistry {
     const terminalCommitted =
       entry.messageReader?.listAfterUnbounded(entry.projector.observedThrough).some((row) => {
         if (row.kind !== 'raw' || row.contentType !== 'control_fact') return false
-        const fact = ControlFactSchema.safeParse(row.content)
-        if (!fact.success || fact.data.type !== 'session-terminal') return false
+        const fact = ControlFactSchema.safeParse(canonicalControlFactContent(row.content))
+        if (!fact.success) return false
+        if (fact.data.type !== SESSION_TERMINATED) return false
         return (
           fact.data.reason === 'dead' &&
           fact.data.code === code &&
@@ -441,7 +443,7 @@ export class SessionRegistry {
           contentType: 'control_fact',
           refSeq: null,
           content: JSON.stringify({
-            type: 'session-terminal',
+            type: SESSION_TERMINATED,
             reason: 'dead',
             code,
             message,
@@ -453,7 +455,7 @@ export class SessionRegistry {
           {
             runtimeType: entry.runtimeType,
             kind: 'normalized',
-            contentType: 'session_terminated',
+            contentType: SESSION_TERMINATED,
             refSeq: null,
             content: JSON.stringify({ reason: 'dead', code, message }),
             createdAt: timestamp,
@@ -546,8 +548,7 @@ export class SessionRegistry {
       sink,
     )
     entry.session = session
-    // 如果 SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景），
-    // markTurnRunning 可能已将状态设为 turn-running。不要覆盖为 idle。
+    // 如果 Runtime 在 createSession 期间已经宣告 turn 开始（reopen 竞态），不要覆盖为 idle。
     if (entry.status !== 'turn-running') {
       entry.status = 'idle'
     }
@@ -685,7 +686,7 @@ export class SessionRegistry {
       let result: ReturnType<SessionMessageWriter['append']>
       try {
         const terminalFact = {
-          type: 'session-terminal' as const,
+          type: SESSION_TERMINATED,
           reason: 'closed' as const,
           closeInfo,
           details: terminalDetails,
@@ -707,7 +708,7 @@ export class SessionRegistry {
             {
               runtimeType: entry.runtimeType,
               kind: 'normalized',
-              contentType: 'session_terminated',
+              contentType: SESSION_TERMINATED,
               refSeq: null,
               content: terminalContent,
               createdAt: timestamp,
@@ -822,27 +823,6 @@ export class SessionRegistry {
     }
   }
 
-  /** 标记 turn 开始 — 更新 entry 状态并广播（Route S 路径用）。 */
-  markTurnRunning(sessionId: number): void {
-    const entry = this.entries.get(sessionId)
-    if (!entry) return
-    // 允许从任何活跃状态转换到 turn-running：
-    // - idle / turn-error：正常 turn 开始
-    // - opening / preparing：SDK 在 startSession 设 idle 之前就开始消费 prompt（reopen 场景竞态）
-    if (
-      entry.status === 'idle' ||
-      entry.status === 'turn-error' ||
-      entry.status === 'opening' ||
-      entry.status === 'preparing'
-    ) {
-      entry.status = 'turn-running'
-      entry.lastTurnAt = this.now()
-    }
-    entry.lastActiveAt = this.now()
-    this.scheduleIdleCheck(sessionId)
-    this.publishStatus(sessionId, entry.status)
-  }
-
   /** 注册 prompt driver handle，供生命周期管理 */
   setPromptDriver(sessionId: number, handle: PromptDriverHandle): void {
     this.promptDrivers.set(sessionId, handle)
@@ -873,7 +853,7 @@ export class SessionRegistry {
     if (entry.messageWriter) {
       try {
         const terminalFact = {
-          type: 'session-terminal' as const,
+          type: SESSION_TERMINATED,
           reason: 'dead' as const,
           code: 'SESSION_FAILED',
           message: reason,
@@ -897,7 +877,7 @@ export class SessionRegistry {
             {
               runtimeType: entry.runtimeType,
               kind: 'normalized',
-              contentType: 'session_terminated',
+              contentType: SESSION_TERMINATED,
               refSeq: null,
               content: terminalContent,
               createdAt: timestamp,

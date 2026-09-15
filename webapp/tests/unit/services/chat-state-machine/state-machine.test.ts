@@ -273,8 +273,8 @@ describe('chat-state-machine V4: flat block model', () => {
     const state = buildStateFromEvents([
       {
         _seq: 98,
-        type: 'session-terminal',
-        data: { type: 'session-terminal', reason: 'closed' },
+        type: 'SessionTerminated',
+        data: { type: 'SessionTerminated', reason: 'closed' },
       },
     ] as unknown as SDKMessage[])
 

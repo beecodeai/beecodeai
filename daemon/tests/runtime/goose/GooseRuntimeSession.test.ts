@@ -66,6 +66,21 @@ function makeSession(
   }
 }
 
+
+/** framework 的 turn 开始标记不参与 Runtime L1 断言；单独在标记断言里检查。 */
+async function nextOutput(
+  iterator: AsyncIterator<RuntimeOutput>,
+): Promise<IteratorResult<RuntimeOutput>> {
+  for (;;) {
+    const result = await iterator.next()
+    if (result.done || result.value.turnStarted !== true) return result
+  }
+}
+
+function withoutTurnMarkers(outputs: RuntimeOutput[]): RuntimeOutput[] {
+  return outputs.filter((output) => output.turnStarted !== true)
+}
+
 describe('GooseRuntimeSession close', () => {
   it('persists non-final tool updates as durable raw facts', async () => {
     const fixture = makeSession()
@@ -84,7 +99,7 @@ describe('GooseRuntimeSession close', () => {
         }),
     )
     const messages = fixture.session.messages()[Symbol.asyncIterator]()
-    const first = messages.next()
+    const first = nextOutput(messages)
 
     await fixture.session.prompt({ text: 'run tool' })
 
@@ -119,7 +134,7 @@ describe('GooseRuntimeSession close', () => {
         }),
     )
     const messages = fixture.session.messages()[Symbol.asyncIterator]()
-    const first = messages.next()
+    const first = nextOutput(messages)
 
     await fixture.session.prompt({ text: 'run tool' })
 
@@ -170,6 +185,7 @@ describe('GooseRuntimeSession close', () => {
     const outputs: RuntimeOutput[] = []
     const consumer = (async () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
+      outputs.splice(0, outputs.length, ...withoutTurnMarkers(outputs))
     })()
 
     await fixture.session.prompt({ text: 'inspect the file' })
@@ -351,7 +367,7 @@ describe('GooseRuntimeSession close', () => {
           }),
       ),
     })
-    const consumerNext = session.messages().next()
+    const consumerNext = nextOutput(session.messages())
     await session.prompt({ text: 'long-running turn' })
     await vi.waitFor(() => expect(conn.prompt).toHaveBeenCalledOnce())
 
@@ -424,7 +440,7 @@ describe('GooseRuntimeSession close', () => {
         cancel: vi.fn(() => new Promise<void>(() => undefined)),
         prompt: vi.fn(() => new Promise(() => undefined)),
       })
-      const consumerNext = session.messages().next()
+      const consumerNext = nextOutput(session.messages())
       await session.prompt({ text: 'long-running turn' })
       await vi.advanceTimersByTimeAsync(0)
       const interrupting = session.interrupt()
@@ -555,7 +571,7 @@ describe('GooseRuntimeSession close', () => {
             }),
         ),
       })
-      const consumer = session.messages().next()
+      const consumer = nextOutput(session.messages())
       await session.prompt({ text: 'long-running turn' })
       await vi.advanceTimersByTimeAsync(0)
 
@@ -576,7 +592,7 @@ describe('GooseRuntimeSession close', () => {
   it('turns an unexpected Goose process exit into a consumer failure after preserving termination output', async () => {
     const { session, proc } = makeSession()
     const messages = session.messages()[Symbol.asyncIterator]()
-    const first = messages.next()
+    const first = nextOutput(messages)
     await new Promise<void>((resolve) => setImmediate(resolve))
 
     proc.emit('exit', 137, 'SIGKILL')

@@ -6,11 +6,13 @@
  */
 
 import { buildReplyReminder } from '../services/reply-reminder'
+import { SESSION_TERMINATED, TURN_ENDED, TURN_STARTED, TurnIdAllocator } from './control-facts'
 import {
   MessageProjector,
   type ProjectionEffects,
   type SessionTerminalFact,
   type TurnEndedFact,
+  type TurnStartedFact,
 } from './message-projector'
 import { serializeRawForStore } from './message-store/schema'
 import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
@@ -57,6 +59,26 @@ export interface BufferSinkCleanup {
 
 function rawValue(value: unknown): unknown {
   return JSON.parse(serializeRawForStore(value))
+}
+
+/** 一个 turn 真正开始：状态、活跃时间与空闲计时都从这里推进（唯一的 turn 开始驱动）。 */
+function applyTurnStarted(
+  entry: SessionEntry,
+  cleanup: BufferSinkCleanup,
+  _fact: TurnStartedFact,
+): void {
+  if (
+    entry.status === 'idle' ||
+    entry.status === 'turn-error' ||
+    entry.status === 'opening' ||
+    entry.status === 'preparing'
+  ) {
+    entry.status = 'turn-running'
+    entry.lastTurnAt = Date.now()
+  }
+  entry.lastActiveAt = Date.now()
+  cleanup.scheduleIdleTimer?.(entry.sessionId)
+  cleanup.onStatusChange?.(entry.sessionId, entry.status)
 }
 
 function applyTurnEnded(
@@ -151,6 +173,7 @@ function createProjectionEffects(
       entry.lastRuntimeOutputAt = Date.now()
       entry.runtimeOutputCount++
     },
+    onTurnStarted: (fact) => applyTurnStarted(entry, cleanup, fact),
     onTurnEnded: (fact) => applyTurnEnded(entry, cleanup, fact),
     onTerminal: (fact) => applyTerminal(entry, cleanup, fact),
     onControlFact: (fact, seq) => {
@@ -166,11 +189,13 @@ function createProjectionEffects(
         agentId: entry.agentId,
         seq,
       }
-      cleanup.onProjectedLifecycle?.(
-        fact.type === 'turn-ended'
-          ? { type: 'turn-ended', ...identity, fact }
-          : { type: 'session-terminal', ...identity, fact },
-      )
+      if (fact.type === TURN_STARTED) {
+        cleanup.onProjectedLifecycle?.({ type: TURN_STARTED, ...identity, fact })
+      } else if (fact.type === TURN_ENDED) {
+        cleanup.onProjectedLifecycle?.({ type: TURN_ENDED, ...identity, fact })
+      } else {
+        cleanup.onProjectedLifecycle?.({ type: SESSION_TERMINATED, ...identity, fact })
+      }
     },
   }
 }
@@ -213,7 +238,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         if (info.status === 'error') {
           const errorInfo = { code: String(info.error.code), message: info.error.message }
           applyTerminal(entry, cleanup, {
-            type: 'session-terminal',
+            type: SESSION_TERMINATED,
             reason: 'dead',
             ...errorInfo,
           })
@@ -221,7 +246,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
           return
         }
         applyTurnEnded(entry, cleanup, {
-          type: 'turn-ended',
+          type: TURN_ENDED,
           outcome: info.status,
           ...(info.status === 'turn-error' && info.errorMessage
             ? { errorMessage: info.errorMessage }
@@ -231,10 +256,18 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
     }
   }
   const projector = attachMessageProjection(entry, cleanup)
+  // Route S（进程内）路径的 turn 编号：与 worker 路径同一分配器实现，避免两处记账漂移。
+  const turnIds = new TurnIdAllocator()
 
   return {
     onRuntimeOutput: (output) => {
       if (entry.status === 'closing') return
+      // Runtime 宣告「turn 真正开始」：进程内路径不落事实行（与本路径不落 turn 终态事实一致），
+      // 直接推进状态；worker 路径由 worker 落 TurnStarted 事实后经 projector 走同一函数。
+      if (output.turnStarted === true) {
+        applyTurnStarted(entry, cleanup, { type: TURN_STARTED, turnId: turnIds.allocate() })
+        return
+      }
       const rawContent = serializeRawForStore(output.raw)
 
       // 序列化 normalized entries
@@ -276,7 +309,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
           code: String(info.error.code),
           message: info.error.message,
         }
-        const fact = { type: 'session-terminal' as const, reason: 'dead' as const, ...errorInfo }
+        const fact = { type: SESSION_TERMINATED, reason: 'dead' as const, ...errorInfo }
         if (info.cause !== undefined) Object.assign(fact, { cause: rawValue(info.cause) })
         const normalized = JSON.stringify({ reason: fact.reason, ...errorInfo })
         try {
@@ -292,7 +325,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
               {
                 runtimeType,
                 kind: 'normalized',
-                contentType: 'session_terminated',
+                contentType: SESSION_TERMINATED,
                 refSeq: null,
                 content: normalized,
               },
@@ -321,7 +354,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         cleanup.onSessionDead?.(entry.sessionId, errorInfo)
       } else {
         const fact = {
-          type: 'turn-ended' as const,
+          type: TURN_ENDED,
           outcome: info.status,
           ...(info.status === 'turn-error' && info.errorMessage
             ? { errorMessage: info.errorMessage }

@@ -41,12 +41,8 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
     return
   }
 
-  if (event.type === 'session-terminal') {
-    store.applySessionEvent(sid, event.seq, {
-      _seq: event.seq,
-      type: 'session-terminal',
-      data: event.data,
-    })
+  // turn 生命周期事实由 runtime 产出、daemon 落库；客户端只记账，不渲染成消息块。
+  if (event.type === 'TurnStarted' || event.type === 'TurnEnded') {
     return
   }
 

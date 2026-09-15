@@ -2,7 +2,8 @@
  * #190 driver integration test: real startPromptDriver
  *
  * 覆盖生产函数 startPromptDriver 对 PromptResult 每种 disposition 的处理：
- * started/steered → commit 水位 + markTurnRunning；
+ * started/steered/queued → commit 水位（turn 状态由 Runtime 的 TurnStarted/TurnEnded 事实驱动，
+ * driver 不再推断）；
  * dropped / failed / prompt() throw → 不 commit + fail closed。
  *
  * markSessionFailed 本身产生的 terminal error 事件（{code:'SESSION_FAILED'}）
@@ -40,11 +41,8 @@ const DRIVER_REPO = {
 }
 
 function makeMockRegistry() {
-  const calls: { marked: string[]; failed: string[] } = { marked: [], failed: [] }
+  const calls: { failed: string[] } = { failed: [] }
   return {
-    markTurnRunning: vi.fn((sid: string) => {
-      calls.marked.push(sid)
-    }),
     markSessionFailed: vi.fn((sid: string, reason: string) => {
       calls.failed.push(`${sid}:${reason}`)
       return true
@@ -94,14 +92,13 @@ describe('startPromptDriver (production)', () => {
     }
   })
 
-  it('started-turn → commit + markTurnRunning', async () => {
+  it('started-turn → commit 水位（turn 状态不再由 driver 推断）', async () => {
     const registry = makeMockRegistry()
     session.prompt.mockResolvedValue({ disposition: 'started-turn' })
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
     expect(advanceConsumedEventId).toHaveBeenCalled() // commit called
-    expect(registry.markTurnRunning).toHaveBeenCalledWith('s1')
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
@@ -114,7 +111,6 @@ describe('startPromptDriver (production)', () => {
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',
       expect.stringContaining('sqlite disk full'),
@@ -122,14 +118,23 @@ describe('startPromptDriver (production)', () => {
     )
   })
 
-  it('steered-turn → commit + markTurnRunning', async () => {
+  it('steered-turn → commit 水位', async () => {
     const registry = makeMockRegistry()
     session.prompt.mockResolvedValue({ disposition: 'steered-turn' })
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
     expect(advanceConsumedEventId).toHaveBeenCalled()
-    expect(registry.markTurnRunning).toHaveBeenCalledWith('s1')
+    expect(registry.markSessionFailed).not.toHaveBeenCalled()
+  })
+
+  it('queued → commit 水位（排队输入也算已接受，稍后由 adapter 宣告 turn 开始）', async () => {
+    const registry = makeMockRegistry()
+    session.prompt.mockResolvedValue({ disposition: 'queued' })
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    await handle.done
+
+    expect(advanceConsumedEventId).toHaveBeenCalled()
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
@@ -169,7 +174,6 @@ describe('startPromptDriver (production)', () => {
 
     expect(session.prompt).toHaveBeenCalledTimes(1)
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
-    expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',
       'prompt() dropped before acceptance: session-closing',
@@ -187,7 +191,6 @@ describe('startPromptDriver (production)', () => {
     await handle.done
 
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
-    expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',
       expect.stringContaining('401 unauthorized'),
@@ -210,7 +213,6 @@ describe('startPromptDriver (production)', () => {
     await handle.done
 
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
-    expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',
       'prompt() failed: runtime rejected input',
@@ -249,7 +251,6 @@ describe('startPromptDriver (production)', () => {
     await handle.done
 
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
-    expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',
       expect.stringContaining('connection broken'),

@@ -125,10 +125,10 @@ function sendTurnEnded(sendFrame: SendFrame, sessionId: number, seq: number) {
   return sendFrame({
     type: 'session-event',
     event: {
-      type: 'turn-ended',
+      type: 'TurnEnded',
       sessionId,
       seq,
-      data: { type: 'turn-ended', outcome: 'completed' },
+      data: { type: 'TurnEnded', outcome: 'completed' },
     },
   })
 }
@@ -142,10 +142,10 @@ function sendControlFactTerminal(
   return sendFrame({
     type: 'session-event',
     event: {
-      type: 'session-terminal',
+      type: 'SessionTerminated',
       sessionId,
       seq,
-      data: { type: 'session-terminal', ...data },
+      data: { type: 'SessionTerminated', ...data },
     },
   })
 }
@@ -420,10 +420,10 @@ it('keeps Runtime failure when partial success evidence arrived before the dead 
   expect(client.stop).not.toHaveBeenCalled()
 })
 
-it.each(['session-terminal', 'SessionTerminated'] as const)(
+it.each(['SessionTerminated', 'SessionTerminated'] as const)(
   'classifies the %s wire form for both closed and dead terminals',
   async (wire) => {
-    const send = wire === 'session-terminal' ? sendControlFactTerminal : sendRealtimeTerminal
+    const send = wire === 'SessionTerminated' ? sendControlFactTerminal : sendRealtimeTerminal
     const { target } = await setupTestDatabase(`agent_self_test_wire_${wire.toLowerCase()}`)
     const client = daemonClient()
     const successRelay = vi.fn<RelayFn>(
@@ -449,7 +449,7 @@ it.each(['session-terminal', 'SessionTerminated'] as const)(
           sendFrame,
           sessionId,
           1,
-          wire === 'session-terminal'
+          wire === 'SessionTerminated'
             ? { reason: 'dead', code: DEAD_CODE, message: RUNTIME_MESSAGE }
             : { reason: 'dead', error: { code: DEAD_CODE, message: RUNTIME_MESSAGE } },
         )

@@ -32,7 +32,7 @@ function parseStreamEvent(value: unknown) {
   return identity.data
 }
 function isSessionTerminal(event: ReturnType<typeof parseStreamEvent>): boolean {
-  return event.type === 'session-terminal' || event.type === 'SessionTerminated'
+  return event.type === 'SessionTerminated'
 }
 const errorFrame = (type: string, requestId: string, code: string, message: string) => ({
   type,

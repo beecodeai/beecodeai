@@ -55,9 +55,9 @@ describe('runtime verification message observer', () => {
         is_error: false,
         terminal_reason: 'aborted_tools',
       }),
-      message(6, 'raw', 'control_fact', { type: 'turn-ended', outcome: 'completed' }),
+      message(6, 'raw', 'control_fact', { type: 'TurnEnded', outcome: 'completed' }),
       message(7, 'raw', 'control_fact', {
-        type: 'session-terminal',
+        type: 'SessionTerminated',
         reason: 'dead',
         workerInstanceId: 'worker-1',
       }),
@@ -97,7 +97,7 @@ describe('runtime verification message observer', () => {
         reads++
         return reads < 2
           ? []
-          : [message(1, 'raw', 'control_fact', { type: 'turn-ended', outcome: 'completed' })]
+          : [message(1, 'raw', 'control_fact', { type: 'TurnEnded', outcome: 'completed' })]
       },
       accept: (current) => current.turnEnded.length === 1,
       timeoutMs: 100,

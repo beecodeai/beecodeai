@@ -37,7 +37,7 @@ function assistant(seq: number, token: string): SessionMessage {
 }
 
 function completed(seq: number): SessionMessage {
-  return row(seq, 'control_fact', { type: 'turn-ended', outcome: 'completed' })
+  return row(seq, 'control_fact', { type: 'TurnEnded', outcome: 'completed' })
 }
 
 describe('runtime verification scenarios', () => {
@@ -254,7 +254,7 @@ describe('runtime verification scenarios', () => {
           if (readsAfterCrash === 3) {
             firstMessages.push(
               row(4, 'control_fact', {
-                type: 'session-terminal',
+                type: 'SessionTerminated',
                 reason: 'dead',
                 workerInstanceId: 'worker-1',
               }),
@@ -267,7 +267,7 @@ describe('runtime verification scenarios', () => {
         readsAfterCrash = 1
         firstMessages.push(
           row(3, 'control_fact', {
-            type: 'session-terminal',
+            type: 'SessionTerminated',
             reason: 'dead',
             workerInstanceId: 'another-worker',
           }),
@@ -379,7 +379,7 @@ describe('runtime verification scenarios', () => {
       forceKill: async () => {
         firstMessages.push(
           row(3, 'control_fact', {
-            type: 'session-terminal',
+            type: 'SessionTerminated',
             reason: 'dead',
             workerInstanceId: 'worker-1',
           }),
@@ -469,7 +469,7 @@ describe('runtime verification scenarios', () => {
       },
       readMessages: () => messages,
       close: async () => {
-        messages.push(row(3, 'control_fact', { type: 'session-terminal', reason: 'closed' }))
+        messages.push(row(3, 'control_fact', { type: 'SessionTerminated', reason: 'closed' }))
       },
     }
 

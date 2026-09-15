@@ -7,8 +7,8 @@
 
 // ─── ContentType ─────────────────────────────────────────────────────
 
-/** normalized 类 contentType */
-export type NormalizedContentType = 'sdk_message' | 'session_terminated' | 'user_prompt'
+/** normalized 类 contentType（生命周期终态与事实 type、wire 事件名同串） */
+export type NormalizedContentType = 'sdk_message' | 'SessionTerminated' | 'user_prompt'
 
 /** raw 类 contentType */
 export type RawContentType =
@@ -29,7 +29,7 @@ export type RawContentType =
 export type ContentType = NormalizedContentType | RawContentType
 
 export const CONTENT_TYPE = {
-  NORMALIZED: ['sdk_message', 'session_terminated', 'user_prompt'] as const,
+  NORMALIZED: ['sdk_message', 'SessionTerminated', 'user_prompt'] as const,
   RAW: [
     'sdk_message',
     'thread_item',

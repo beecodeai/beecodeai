@@ -130,7 +130,7 @@ function replacer(_key: string, value: unknown): unknown {
 
 const VALID_CONTENT_TYPES = new Set([
   'sdk_message',
-  'session_terminated',
+  'SessionTerminated',
   'thread_item',
   'durable_event',
   'part',

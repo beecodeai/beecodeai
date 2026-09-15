@@ -15,6 +15,7 @@ export interface RuntimeVerificationMessageSnapshot {
     readonly isError: boolean
   }>
   readonly interruptedResultSeqs: readonly number[]
+  readonly turnStartedCount: number
   readonly turnEnded: ReadonlyArray<{
     readonly seq: number
     readonly outcome: 'completed' | 'turn-error'
@@ -57,6 +58,7 @@ export function inspectRuntimeVerificationMessages(
   const toolResults: Array<{ toolUseId: string; seq: number; isError: boolean }> = []
   const interruptedResultSeqs: number[] = []
   const turnEnded: Array<{ seq: number; outcome: 'completed' | 'turn-error' }> = []
+  let turnStartedCount = 0
   const terminals: Array<{
     seq: number
     reason: 'closed' | 'dead'
@@ -72,14 +74,17 @@ export function inspectRuntimeVerificationMessages(
       userPromptSeqs.push(row.seq)
     }
     if (row.kind === 'raw' && row.contentType === 'control_fact') {
+      if (value.type === 'TurnStarted') {
+        turnStartedCount += 1
+      }
       if (
-        value.type === 'turn-ended' &&
+        value.type === 'TurnEnded' &&
         (value.outcome === 'completed' || value.outcome === 'turn-error')
       ) {
         turnEnded.push({ seq: row.seq, outcome: value.outcome })
       }
       if (
-        value.type === 'session-terminal' &&
+        value.type === 'SessionTerminated' &&
         (value.reason === 'closed' || value.reason === 'dead')
       ) {
         terminals.push({
@@ -138,6 +143,7 @@ export function inspectRuntimeVerificationMessages(
     toolUses,
     toolResults,
     interruptedResultSeqs,
+    turnStartedCount,
     turnEnded,
     terminals,
     invariantViolations,

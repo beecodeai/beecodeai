@@ -12,6 +12,7 @@ import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RawContentType } from '../../session/message-store/types'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
 import { InputInbox } from '../shared/input-inbox'
+import { turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
 import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
 import { ChunkAggregator } from './chunk-aggregator'
@@ -79,7 +80,8 @@ export class GooseRuntimeSession implements IRuntimeSession {
         reason: this.currentDropReason(),
       }
     }
-    return { disposition: 'started-turn' }
+    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产出 turnStarted。
+    return { disposition: 'queued' }
   }
 
   async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
@@ -114,6 +116,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
         if (!text) continue
 
         this._status = 'turn-running'
+        yield turnStartedOutput()
         let resolveSettled!: () => void
         const activeTurn: ActiveTurn = {
           interruptRequested: false,

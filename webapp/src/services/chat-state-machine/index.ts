@@ -63,10 +63,6 @@ function handleUnknown(
   })
 }
 
-function handleRuntimeTerminalFact(): void {
-  // The adjacent SessionTerminated normalized event is the user-visible Runtime history fact.
-}
-
 const eventHandlers: Record<string, EventHandler> = {
   user_prompt: handleUserPrompt as EventHandler,
   user: handleUserMessage,
@@ -76,7 +72,6 @@ const eventHandlers: Record<string, EventHandler> = {
   system: handleSystemMessage,
   tool_progress: handleToolProgress,
   SessionTerminated: handleSessionTerminated,
-  'session-terminal': handleRuntimeTerminalFact,
 }
 
 export function applyEvent(

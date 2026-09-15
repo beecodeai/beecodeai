@@ -26,6 +26,7 @@ interface TerminalEvent {
 interface ControlFactEvent {
   kind: 'control_fact'
   data:
+    | import('./message-projector').TurnStartedFact
     | import('./message-projector').TurnEndedFact
     | import('./message-projector').SessionTerminalFact
 }

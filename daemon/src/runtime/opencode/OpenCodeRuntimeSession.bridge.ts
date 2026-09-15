@@ -12,6 +12,7 @@ import { buildSystemPrompt } from '../../services/system-prompt'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
 import { InputInbox } from '../shared/input-inbox'
+import { turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
 import { convertPart } from './converter'
 
@@ -101,7 +102,8 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
       message: { role: 'user', content: input.text },
       parent_tool_use_id: null,
     } as unknown as SDKUserMessage)
-    return { disposition: 'started-turn' }
+    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产出 turnStarted。
+    return { disposition: 'queued' }
   }
 
   async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
@@ -114,6 +116,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         const text = extractTextContent(userMsg)
         if (!text) continue
         this._status = 'turn-running'
+        yield turnStartedOutput()
         this._lastTurnAt = Date.now()
 
         const { stream } = await this.client.event.subscribe()

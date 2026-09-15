@@ -142,6 +142,11 @@ export interface RuntimeOutput {
   rawContentType: RawContentType
   /** Framework synthetic prompt to enqueue only after this turn reaches the terminal sink. */
   continuationPrompt?: string
+  /**
+   * Runtime 宣告「一个 turn 真正开始」的 framework 标记（不是「输入被接受」）。
+   * 只有 adapter 在真正开始 turn 的位置产出；排队的输入必须等它被取出时才产出。
+   */
+  turnStarted?: true
 }
 
 // ─── Prompt 输入/输出类型 ───────────────────────────────────────
@@ -156,8 +161,13 @@ export interface RuntimeInput {
 
 /** prompt() 返回结果——仅用于可观测性（log/telemetry），daemon 不据此分支。 */
 export type PromptResult =
+  /** 本次输入**真正开始**了一个 turn（由 prompt 直接驱动的 runtime，接受即开始）。 */
   | { disposition: 'started-turn' }
+  /** 输入被 steer 进正在运行的 turn，不产生新 turn。 */
   | { disposition: 'steered-turn' }
+  /** 输入被接受但只是**排队**：runtime 会在稍后从自己的队列取出并真正开始一个 turn，
+   *  届时由 adapter 产出 `turnStarted` envelope。排队型 runtime 用它替代 started-turn。 */
+  | { disposition: 'queued' }
   | { disposition: 'dropped'; reason: 'session-closing' | 'session-dead' }
   | { disposition: 'failed'; reason: string }
 

@@ -123,8 +123,8 @@ const terminalSse = (seq: number) => {
   const terminal = {
     sessionId: 1,
     seq,
-    type: 'session-terminal',
-    data: { type: 'session-terminal', reason: 'closed' },
+    type: 'SessionTerminated',
+    data: { type: 'SessionTerminated', reason: 'closed' },
   }
   return `id: ${seq}\nevent: session-message\ndata: ${JSON.stringify(terminal)}\n\n`
 }
@@ -132,8 +132,8 @@ const deadTerminalSse = (seq: number) => {
   const terminal = {
     sessionId: 1,
     seq,
-    type: 'session-terminal',
-    data: { type: 'session-terminal', reason: 'dead', code: 'RUNTIME_WORKER_EXITED' },
+    type: 'SessionTerminated',
+    data: { type: 'SessionTerminated', reason: 'dead', code: 'RUNTIME_WORKER_EXITED' },
   }
   return `id: ${seq}\nevent: session-message\ndata: ${JSON.stringify(terminal)}\n\n`
 }

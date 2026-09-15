@@ -8,6 +8,7 @@ import type {
   RuntimeInput,
 } from '../interface'
 import { InputInbox } from '../shared/input-inbox'
+import { turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
 import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
 import { DeepSeekHarnessChunkAggregator } from './chunk-aggregator'
@@ -75,7 +76,8 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       parent_tool_use_id: null,
     } as unknown as SDKUserMessage)
     if (!accepted) return { disposition: 'dropped', reason: this.currentDropReason() }
-    return { disposition: 'started-turn' }
+    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产出 turnStarted。
+    return { disposition: 'queued' }
   }
 
   async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
@@ -104,6 +106,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         if (!text) continue
 
         this.status = 'turn-running'
+        yield turnStartedOutput()
         let resolveCancelSettled!: () => void
         let resolveSettled!: () => void
         const activeTurn: ActiveTurn = {

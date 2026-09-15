@@ -6,6 +6,7 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SequencedEvent } from './buffer'
+import { canonicalLifecycleName, LIFECYCLE_CONTENT_TYPE } from './control-facts'
 import type { NormalizedSessionMessage } from './message-store/types'
 
 function objectContent(content: unknown, contentType: string): Record<string, unknown> {
@@ -54,7 +55,9 @@ export function normalizedSessionMessageToSequencedEvent(
 ): SequencedEvent {
   let event: SequencedEvent['event']
 
-  switch (message.contentType) {
+  // 历史 store 的改名前行按当前名字投影（读取容错只在这个入口）。
+  const contentType: string = canonicalLifecycleName(message.contentType) as string
+  switch (contentType) {
     case 'sdk_message':
       event = { kind: 'sdk', data: message.content as SDKMessage }
       break
@@ -66,13 +69,11 @@ export function normalizedSessionMessageToSequencedEvent(
       event = { kind: 'user_prompt', data: { text: content.text } }
       break
     }
-    case 'session_terminated':
+    case LIFECYCLE_CONTENT_TYPE:
       event = terminalEvent(message)
       break
-    default: {
-      const exhaustive: never = message.contentType
-      throw new Error(`Unsupported normalized content type: ${exhaustive}`)
-    }
+    default:
+      throw new Error(`Unsupported normalized content type: ${contentType}`)
   }
 
   return {

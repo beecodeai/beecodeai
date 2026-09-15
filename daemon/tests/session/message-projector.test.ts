@@ -63,7 +63,7 @@ describe('MessageProjector', () => {
         kind: 'raw',
         contentType: 'control_fact',
         refSeq: null,
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed' }),
       },
       [],
     )
@@ -80,7 +80,7 @@ describe('MessageProjector', () => {
 
     expect(onRawActivity.mock.calls.map(([row]) => row.seq)).toEqual([1])
     expect(broadcast.mock.calls.map(([row]) => row.seq)).toEqual([2])
-    expect(onTurnEnded).toHaveBeenCalledWith({ type: 'turn-ended', outcome: 'completed' })
+    expect(onTurnEnded).toHaveBeenCalledWith({ type: 'TurnEnded', outcome: 'completed' })
     expect(projector.observedThrough).toBe(3)
   })
 
@@ -93,7 +93,7 @@ describe('MessageProjector', () => {
         kind: 'raw',
         contentType: 'control_fact',
         refSeq: null,
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed', futureField: true }),
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed', futureField: true }),
       },
       [],
     )
@@ -139,7 +139,7 @@ describe('MessageProjector', () => {
         contentType: 'control_fact',
         refSeq: null,
         content: JSON.stringify({
-          type: 'session-terminal',
+          type: 'SessionTerminated',
           reason: 'dead',
           code: 'RUNTIME_DEAD',
           message: 'runtime exited',
@@ -150,7 +150,7 @@ describe('MessageProjector', () => {
         {
           runtimeType: 'claude',
           kind: 'normalized',
-          contentType: 'session_terminated',
+          contentType: 'SessionTerminated',
           refSeq: null,
           content: JSON.stringify({
             reason: 'dead',
@@ -175,5 +175,96 @@ describe('MessageProjector', () => {
     expect(broadcast).toHaveBeenCalledOnce()
     expect(broadcast.mock.calls[0]?.[0].content).not.toHaveProperty('cause')
     expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ cause }))
+  })
+
+  it('projects TurnStarted and keeps the turn-id pairing visible', () => {
+    const fixture = makeStore()
+    stores.push(fixture)
+    const committed = fixture.store.append(
+      {
+        runtimeType: 'deepseekharness',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'TurnStarted', turnId: 1 }),
+      },
+      [],
+    )
+    const onTurnStarted = vi.fn()
+    const projector = new MessageProjector({
+      store: fixture.store,
+      effects: {
+        broadcast: vi.fn(),
+        onRawActivity: vi.fn(),
+        onTurnStarted,
+        onTurnEnded: vi.fn(),
+        onTerminal: vi.fn(),
+      },
+    })
+
+    projector.projectThrough(committed.committedThrough)
+
+    expect(onTurnStarted).toHaveBeenCalledWith({ type: 'TurnStarted', turnId: 1 })
+  })
+
+  it('reads legacy lifecycle names from old stores without writing them back', () => {
+    const fixture = makeStore()
+    stores.push(fixture)
+    const legacyFact = fixture.store.append(
+      {
+        runtimeType: 'deepseekharness',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        // 改名前的历史事实名（无 turnId）
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+      },
+      [],
+    )
+    const onTurnEnded = vi.fn()
+    const projector = new MessageProjector({
+      store: fixture.store,
+      effects: {
+        broadcast: vi.fn(),
+        onRawActivity: vi.fn(),
+        onTurnStarted: vi.fn(),
+        onTurnEnded,
+        onTerminal: vi.fn(),
+      },
+    })
+
+    projector.projectThrough(legacyFact.committedThrough)
+
+    expect(onTurnEnded).toHaveBeenCalledWith({ type: 'TurnEnded', outcome: 'completed' })
+  })
+
+  it('fails closed on an unknown control fact type', () => {
+    const fixture = makeStore()
+    stores.push(fixture)
+    const committed = fixture.store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'SomethingElse', detail: 1 }),
+      },
+      [],
+    )
+    const onTerminal = vi.fn()
+    const projector = new MessageProjector({
+      store: fixture.store,
+      effects: {
+        broadcast: vi.fn(),
+        onRawActivity: vi.fn(),
+        onTurnStarted: vi.fn(),
+        onTurnEnded: vi.fn(),
+        onTerminal,
+      },
+    })
+
+    expect(() => projector.projectThrough(committed.committedThrough)).toThrow()
+    expect(onTerminal).not.toHaveBeenCalled()
+    expect(projector.observedThrough).toBe(0)
   })
 })

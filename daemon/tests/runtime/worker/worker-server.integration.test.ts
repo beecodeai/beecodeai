@@ -242,7 +242,7 @@ describe('managed Runtime Worker HTTP server', () => {
     expect(reader.listNormalizedAfter(0).map((row) => row.contentType)).toEqual([
       'user_prompt',
       'sdk_message',
-      'session_terminated',
+      'SessionTerminated',
     ])
     expect(
       reader
@@ -251,10 +251,10 @@ describe('managed Runtime Worker HTTP server', () => {
           (row) =>
             row.kind === 'raw' &&
             row.contentType === 'control_fact' &&
-            row.content.type === 'session-terminal',
+            row.content.type === 'SessionTerminated',
         )?.content,
     ).toEqual({
-      type: 'session-terminal',
+      type: 'SessionTerminated',
       reason: 'closed',
       closeInfo: {
         closeCause: 'manual',
@@ -345,7 +345,7 @@ describe('managed Runtime Worker HTTP server', () => {
         message.contentType === 'control_fact' &&
         typeof message.content === 'object' &&
         message.content !== null &&
-        (message.content as { type?: unknown }).type === 'session-terminal',
+        (message.content as { type?: unknown }).type === 'SessionTerminated',
     )
     expect(terminals).toHaveLength(1)
     expect(terminals[0]?.content).toMatchObject({
@@ -445,7 +445,7 @@ describe('managed Runtime Worker HTTP server', () => {
         kind: 'raw',
         contentType: 'control_fact',
         content: expect.objectContaining({
-          type: 'session-terminal',
+          type: 'SessionTerminated',
           reason: 'dead',
           code: 'RUNTIME_WORKER_START_FAILED',
           message: error.message,
@@ -458,7 +458,7 @@ describe('managed Runtime Worker HTTP server', () => {
       expect.objectContaining({
         runtimeType: 'codex',
         kind: 'normalized',
-        contentType: 'session_terminated',
+        contentType: 'SessionTerminated',
         content: {
           reason: 'dead',
           code: 'RUNTIME_WORKER_START_FAILED',
@@ -710,7 +710,7 @@ describe('managed Runtime Worker HTTP server', () => {
         kind: 'raw',
         contentType: 'control_fact',
         content: expect.objectContaining({
-          type: 'session-terminal',
+          type: 'SessionTerminated',
           reason: 'dead',
           code: 'RUNTIME_WORKER_CLOSE_FAILED',
           message: expect.stringContaining('mimo close exploded'),
@@ -739,7 +739,7 @@ describe('managed Runtime Worker HTTP server', () => {
     expect(messages).toContainEqual(
       expect.objectContaining({
         kind: 'normalized',
-        contentType: 'session_terminated',
+        contentType: 'SessionTerminated',
         content: expect.objectContaining({
           reason: 'dead',
           code: 'RUNTIME_WORKER_CLOSE_FAILED',

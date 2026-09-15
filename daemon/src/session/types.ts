@@ -9,7 +9,12 @@ import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import type { ReplyReminderState } from '../services/reply-reminder'
 import type { SessionStreamBuffer } from './buffer'
-import type { MessageProjector, SessionTerminalFact, TurnEndedFact } from './message-projector'
+import type {
+  MessageProjector,
+  SessionTerminalFact,
+  TurnEndedFact,
+  TurnStartedFact,
+} from './message-projector'
 import type { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
 import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 
@@ -49,7 +54,15 @@ export type ProjectedSessionLifecycleEvent =
       data: unknown
     }
   | {
-      type: 'turn-ended'
+      type: 'TurnStarted'
+      sessionId: number
+      taskId: number
+      agentId: number
+      seq: number
+      fact: TurnStartedFact
+    }
+  | {
+      type: 'TurnEnded'
       sessionId: number
       taskId: number
       agentId: number
@@ -57,7 +70,7 @@ export type ProjectedSessionLifecycleEvent =
       fact: TurnEndedFact
     }
   | {
-      type: 'session-terminal'
+      type: 'SessionTerminated'
       sessionId: number
       taskId: number
       agentId: number
