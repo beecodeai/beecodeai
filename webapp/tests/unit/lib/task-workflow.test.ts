@@ -27,12 +27,10 @@ describe('task workflow UI rules', () => {
     expect(getBossWorkflowActions('done')).toEqual(['rediscuss'])
   })
 
-  it('only lets Boss confirmation and privilege actions omit comment content', () => {
-    expect(isHumanWorkflowContentOptional('approve-proposal')).toBe(true)
-    expect(isHumanWorkflowContentOptional('accept')).toBe(true)
-    expect(isHumanWorkflowContentOptional('end')).toBe(true)
-    expect(isHumanWorkflowContentOptional('enter-privileged')).toBe(true)
-    expect(isHumanWorkflowContentOptional('reject')).toBe(false)
+  it('lets every Human workflow action omit comment content', () => {
+    for (const action of WORKFLOW_ACTIONS) {
+      expect(isHumanWorkflowContentOptional(action)).toBe(true)
+    }
   })
 
   it('appends the privilege action without changing workflow stage', () => {
