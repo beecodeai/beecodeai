@@ -48,17 +48,19 @@ export function TimelineEventRow({
   const tokens = estimateTokens(text)
   const tokenLabel = formatTokenEstimate(tokens)
   return (
-    <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-1 px-2 py-1">
-      <div className="relative z-10 pt-2 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
+    <div className="grid grid-cols-[3.5rem_0.75rem_minmax(0,1fr)] px-2 py-1">
+      <div className="pt-2 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
         {formatTime(block.occurredAt)}
+      </div>
+      <div className="relative" aria-hidden="true">
         <span
-          aria-hidden="true"
-          className="absolute -right-[0.5rem] top-[0.7rem] h-2 w-2 rounded-full border-2 border-muted/70 bg-background"
+          data-testid="timeline-marker"
+          className="absolute left-1/2 top-[0.7rem] h-2 w-2 -translate-x-1/2 rounded-full bg-muted-foreground"
         />
         {!isLast && (
           <span
-            aria-hidden="true"
-            className="absolute -right-[0.25rem] top-[1.2rem] bottom-[-0.75rem] w-px bg-border/60"
+            data-testid="timeline-connector"
+            className="absolute left-1/2 top-[1.2rem] bottom-[-0.75rem] w-px -translate-x-1/2 bg-muted-foreground/45"
           />
         )}
       </div>
