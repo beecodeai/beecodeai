@@ -110,7 +110,10 @@ export class TaskModule {
     return this.#http.post('task/setPinned', { ...params })
   }
 
-  markReadThrough(params: { taskId: number; eventId: number }): Promise<{ taskId: number; lastReadEventId: number }> {
+  markReadThrough(params: {
+    taskId: number
+    eventId: number
+  }): Promise<{ taskId: number; lastReadEventId: number }> {
     return this.#http.post('task/markReadThrough', params)
   }
 

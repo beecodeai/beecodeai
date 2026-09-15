@@ -62,6 +62,30 @@ afterEach(() => {
 })
 
 describe('Task central mutation wiring', () => {
+  it('hydrates read watermarks returned with Task list pages', async () => {
+    listTaskPage
+      .mockResolvedValueOnce({
+        items: [{ ...taskResponse(101), lastReadEventId: 8 }],
+        nextCursor: null,
+        hasMore: false,
+        total: 1,
+      })
+      .mockResolvedValueOnce({ items: [], nextCursor: null, hasMore: false, total: 0 })
+
+    await useTaskStore.getState().refreshTaskLists()
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(8)
+  })
+
+  it('never marks a closed task unread', () => {
+    useTaskStore.setState({
+      taskById: { 101: { ...taskResponse(101), status: 'closed', lastEventId: 10 } },
+      lastReadEventId: { 101: 0 },
+    })
+
+    expect(useTaskStore.getState().isUnread(101)).toBe(false)
+  })
+
   it('stores the pinned Task snapshot returned by the central mutation', async () => {
     setPinned.mockResolvedValue({ ...taskResponse(101), isPinned: true })
 

@@ -4,9 +4,9 @@
  * 从 task-store.ts 拆分，保持主文件低于 300 行。
  */
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import { getClient } from '@/services/agent-client.js'
 import type { CollectionConfig } from '@/services/collection-store.js'
 import { DEFAULT_COLLECTION_ID, useCollectionStore } from '@/services/collection-store.js'
-import { getClient } from '@/services/agent-client.js'
 import type { GroupedTasks, TaskState } from '@/services/task-store-types.js'
 
 type SetFn = (
@@ -23,7 +23,9 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
     if (eventId <= current) return
     const lastRead = { ...get().lastReadEventId, [taskId]: eventId }
     set({ lastReadEventId: lastRead })
-    void getClient()?.task.markReadThrough({ taskId, eventId }).catch(() => undefined)
+    void getClient()
+      ?.task.markReadThrough({ taskId, eventId })
+      .catch(() => undefined)
   }
 
   return {

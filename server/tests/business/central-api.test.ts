@@ -128,6 +128,42 @@ async function getAttachment(path: string) {
 }
 
 describe('central business HTTP API', () => {
+  it('stores a Human task read watermark and rejects events outside that task waterline', async () => {
+    const repo = (
+      await rpc('repo/create', {
+        name: 'Read state repo',
+        repoType: 'git',
+        gitUrl: 'git@example/read-state.git',
+      })
+    ).body
+    const first = (await rpc('task/create', { repoId: repo.id, title: 'First' })).body
+    const second = (await rpc('task/create', { repoId: repo.id, title: 'Second' })).body
+    const firstEventId = Number((await rpc('task/get', { id: first.id })).body.lastEventId)
+    const secondEventId = Number((await rpc('task/get', { id: second.id })).body.lastEventId)
+    await rpc('comment/create', { taskId: first.id, content: 'New activity' })
+    const latestFirstEventId = Number((await rpc('task/get', { id: first.id })).body.lastEventId)
+
+    expect(
+      (await rpc('task/markReadThrough', { taskId: first.id, eventId: secondEventId })).body,
+    ).toEqual(expect.objectContaining({ code: 'InvalidParams' }))
+    expect(
+      (await rpc('task/markReadThrough', { taskId: first.id, eventId: firstEventId + 1 })).body,
+    ).toEqual(expect.objectContaining({ code: 'InvalidParams' }))
+
+    expect(
+      (await rpc('task/markReadThrough', { taskId: first.id, eventId: latestFirstEventId })).body,
+    ).toEqual({ taskId: first.id, lastReadEventId: latestFirstEventId })
+    expect(
+      (await rpc('task/markReadThrough', { taskId: first.id, eventId: firstEventId })).body,
+    ).toEqual({ taskId: first.id, lastReadEventId: latestFirstEventId })
+    expect((await rpc('task/get', { id: first.id })).body).toEqual(
+      expect.objectContaining({ lastReadEventId: latestFirstEventId }),
+    )
+    expect((await rpc('task/list')).body.items).toContainEqual(
+      expect.objectContaining({ id: first.id, lastReadEventId: latestFirstEventId }),
+    )
+  })
+
   it('soft deletes a Repo, closes its Task, and hides it from active lists', async () => {
     const repo = (
       await rpc('repo/create', {
