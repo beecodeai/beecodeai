@@ -190,8 +190,8 @@ export function ChatMessageList({
         data={blocks}
         initialTopMostItemIndex={blocks.length - 1}
         computeItemKey={(_index, block) => block.id}
-        itemContent={(_index, block) => (
-          <TimelineEventRow block={block}>
+        itemContent={(index, block) => (
+          <TimelineEventRow block={block} isLast={index === blocks.length - 1}>
             <BlockRenderer
               block={block}
               expanded={expandedBlocks.has(block.id)}

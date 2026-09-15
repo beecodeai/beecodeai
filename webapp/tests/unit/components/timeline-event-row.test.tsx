@@ -7,6 +7,7 @@ describe('TimelineEventRow', () => {
     render(
       <TimelineEventRow
         block={{ type: 'text', id: 'text-1', content: '好'.repeat(81), occurredAt: 0 }}
+        isLast={false}
       >
         <div>正文</div>
       </TimelineEventRow>,
@@ -17,7 +18,7 @@ describe('TimelineEventRow', () => {
 
   it('uses a dash when an old event has no timestamp', () => {
     render(
-      <TimelineEventRow block={{ type: 'text', id: 'text-2', content: 'short' }}>
+      <TimelineEventRow block={{ type: 'text', id: 'text-2', content: 'short' }} isLast>
         <div>正文</div>
       </TimelineEventRow>,
     )
@@ -28,6 +29,7 @@ describe('TimelineEventRow', () => {
     render(
       <TimelineEventRow
         block={{ type: 'text', id: 'text-3', content: 'a'.repeat(4001), occurredAt: 0 }}
+        isLast
       >
         <div>正文</div>
       </TimelineEventRow>,

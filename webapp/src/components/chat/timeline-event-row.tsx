@@ -38,17 +38,29 @@ function formatTokenEstimate(tokens: number): string | null {
 export function TimelineEventRow({
   block,
   children,
+  isLast,
 }: {
   block: ContentBlock
   children: ReactNode
+  isLast: boolean
 }) {
   const text = textForBlock(block)
   const tokens = estimateTokens(text)
   const tokenLabel = formatTokenEstimate(tokens)
   return (
     <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-1 px-2 py-1">
-      <div className="pt-2 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
+      <div className="relative pt-2 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
         {formatTime(block.occurredAt)}
+        <span
+          aria-hidden="true"
+          className="absolute -right-[0.5rem] top-[0.7rem] h-2 w-2 rounded-full border-2 border-muted/70 bg-background"
+        />
+        {!isLast && (
+          <span
+            aria-hidden="true"
+            className="absolute -right-[0.25rem] top-[1.2rem] bottom-[-0.75rem] w-px bg-border/60"
+          />
+        )}
       </div>
       <div className="relative min-w-0 overflow-hidden rounded-xl bg-white [&>div>div:first-child]:pr-16">
         {tokenLabel && (
