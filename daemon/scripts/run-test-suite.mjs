@@ -16,6 +16,7 @@ const commands = {
       'scripts/run-test-suite.test.mjs',
       'scripts/build-production.test.mjs',
       'scripts/copy-source-assets.test.mjs',
+      'scripts/check-deleted-path-references.test.mjs',
     ],
   ],
   unit: [
