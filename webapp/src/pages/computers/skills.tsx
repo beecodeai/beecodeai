@@ -207,9 +207,6 @@ export function ComputerSkillDetailPage() {
           {copied ? '已复制' : '复制全文'}
         </Button>
       </div>
-      {description && (
-        <p className="px-4 pb-2.5 text-[13px] leading-5 text-muted-foreground">{description}</p>
-      )}
       <div
         className="min-h-0 flex-1 overflow-auto"
         style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
@@ -228,7 +225,14 @@ export function ComputerSkillDetailPage() {
           <pre className="whitespace-pre-wrap break-words p-4 font-mono text-sm">{raw}</pre>
         )}
         {!loading && !error && mode === 'render' && (
-          <MarkdownContent content={body} className="p-4" variant="document" />
+          <>
+            {description && (
+              <p className="px-4 pb-2.5 text-[13px] leading-5 text-muted-foreground">
+                {description}
+              </p>
+            )}
+            <MarkdownContent content={body} className="p-4" variant="document" />
+          </>
         )}
       </div>
     </PageLayout>
