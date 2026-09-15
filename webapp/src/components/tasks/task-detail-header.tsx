@@ -67,8 +67,12 @@ export function TaskDetailHeader({
 
           {/* 标题区域（水平居中，点击弹出 sheet） */}
           <div
+            data-task-title-slot="true"
             className={cn(
-              'flex min-h-[39px] min-w-0 flex-1 flex-col justify-center text-center',
+              // Keep the title slot fixed while close feedback swaps in. The
+              // normal title has two rows; letting the feedback's single row
+              // determine height makes the header visibly jump during a hold.
+              'flex h-[42px] min-w-0 flex-1 flex-col justify-center text-center',
               !closeFeedbackActive && 'cursor-pointer transition-opacity active:opacity-70',
             )}
             onClick={closeFeedbackActive ? undefined : onClick}

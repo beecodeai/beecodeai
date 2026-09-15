@@ -107,6 +107,28 @@ describe('TaskDetailHeader workflow badge', () => {
       expect(screen.queryByText('五阶段流程')).not.toBeInTheDocument()
     },
   )
+
+  it('keeps the title slot height stable while close feedback is shown', () => {
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <TaskDetailHeader task={TASK} onTogglePinned={vi.fn()} />
+      </MemoryRouter>,
+    )
+    const idleSlot = container.querySelector('[data-task-title-slot="true"]')
+    expect(idleSlot).toHaveClass('h-[42px]')
+
+    rerender(
+      <MemoryRouter>
+        <TaskDetailHeader
+          task={{ ...TASK, agentIds: [1, 2] }}
+          onTogglePinned={vi.fn()}
+          closeHoldState="holding"
+          closeAgentCount={2}
+        />
+      </MemoryRouter>,
+    )
+    expect(container.querySelector('[data-task-title-slot="true"]')).toHaveClass('h-[42px]')
+  })
 })
 
 it('returns Task detail to the Task list even when history contains another detail entry', async () => {
