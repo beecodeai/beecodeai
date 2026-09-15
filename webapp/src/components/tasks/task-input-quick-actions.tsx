@@ -1,4 +1,4 @@
-import { AtSign, GitBranch, Loader2, Play, XCircle } from 'lucide-react'
+import { AtSign, GitBranch, Loader2, Play, RotateCcw, XCircle } from 'lucide-react'
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -224,6 +224,7 @@ export function TaskInputQuickActions({
           disabled={reopening || reopenBlocked}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
         >
+          {reopening ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}
           重新打开
         </button>
       ) : (
@@ -242,12 +243,11 @@ export function TaskInputQuickActions({
             disabled={closing || closeHoldState === 'submitting'}
             className={cn(
               'inline-flex touch-none select-none items-center gap-1.5 rounded-full bg-[#F5F5F5] px-3 py-1.5 text-[14px] font-medium text-[#333] transition-all [-webkit-touch-callout:none] disabled:opacity-50',
-              closeHoldState === 'holding' &&
-                'scale-[0.97] text-[#DC3545] shadow-[inset_0_0_0_1px_rgba(220,53,69,0.72)]',
+              closeHoldState === 'holding' && 'scale-[0.97] text-[#DC3545]',
             )}
           >
             {closing ? <Loader2 size={13} className="animate-spin" /> : <XCircle size={13} />}
-            {closeHoldState === 'holding' ? '保持按住' : '关闭任务'}
+            {closeHoldState === 'holding' ? '按住关闭' : '关闭任务'}
           </button>
         )
       )}
