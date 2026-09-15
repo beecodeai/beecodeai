@@ -57,10 +57,6 @@ export class SessionRegistry {
   private readonly statusListeners = new Set<
     (sessionId: number, status: SessionEntryStatus) => void
   >()
-  private readonly closedListeners = new Set<(sessionId: number, info: SessionCloseInfo) => void>()
-  private readonly deadListeners = new Set<
-    (sessionId: number, error: { code: string; message: string }) => void
-  >()
   private readonly turnErrorListeners = new Set<
     (sessionId: number, error: { code: string; message: string }) => void
   >()
@@ -99,23 +95,11 @@ export class SessionRegistry {
     return () => this.statusListeners.delete(listener)
   }
 
-  subscribeClosed(listener: (sessionId: number, info: SessionCloseInfo) => void): () => void {
-    this.closedListeners.add(listener)
-    return () => this.closedListeners.delete(listener)
-  }
-
   subscribeTurnError(
     listener: (sessionId: number, error: { code: string; message: string }) => void,
   ): () => void {
     this.turnErrorListeners.add(listener)
     return () => this.turnErrorListeners.delete(listener)
-  }
-
-  subscribeDead(
-    listener: (sessionId: number, error: { code: string; message: string }) => void,
-  ): () => void {
-    this.deadListeners.add(listener)
-    return () => this.deadListeners.delete(listener)
   }
 
   private publishStatus(sessionId: number, status: SessionEntryStatus): void {
@@ -125,12 +109,10 @@ export class SessionRegistry {
 
   private publishClosed(sessionId: number, info: SessionCloseInfo): void {
     this.onSessionClosed?.(sessionId, info)
-    for (const listener of this.closedListeners) listener(sessionId, info)
   }
 
   private publishDead(sessionId: number, error: { code: string; message: string }): void {
     this.onSessionDead?.(sessionId, error)
-    for (const listener of this.deadListeners) listener(sessionId, error)
   }
 
   private publishTurnError(sessionId: number, error: { code: string; message: string }): void {

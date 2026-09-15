@@ -265,9 +265,20 @@ describe('managed Runtime Worker HTTP server', () => {
       },
       details: { source: 'cli' },
     })
+    expect(
+      reader
+        .listAfter(0, reader.maxSeq())
+        .filter(
+          (row) =>
+            row.kind === 'raw' &&
+            row.contentType === 'control_fact' &&
+            row.content.type === 'TurnStarted',
+        ),
+    ).toHaveLength(1)
     reader.close()
+    // user_prompt + TurnStarted 事实 + 该 turn 的原始输出 + SessionTerminated 事实
     expect(callbacks.filter((callback) => callback.path.endsWith('/messageCommitted')).length).toBe(
-      3,
+      4,
     )
   })
 

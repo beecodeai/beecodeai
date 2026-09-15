@@ -12,7 +12,7 @@
  *  - onSessionDead 在 SDK 死亡时回调
  *  - idle TTL
  *  - registerPlaceholder + attachTurnQueue
- *  - markTurnRunning 状态转换
+ *  - TurnStarted 标记驱动的状态转换（旧的 markTurnRunning 已删除）
  */
 
 // mock DB（consumeEvents 用 getLastConsumedEventId + updateConsumedEventId）
@@ -71,6 +71,24 @@ function makeCrashingRuntimeSession(crashAfterMs = 5): {
   }
 }
 
+
+/** Route S 的 turn 开始信号：adapter 产出的 framework envelope。 */
+const TURN_STARTED_OUTPUT = {
+  raw: { type: 'TurnStarted' },
+  normalized: [],
+  rawContentType: 'control_fact' as const,
+  turnStarted: true as const,
+}
+
+function makeTurnStartingRuntimeSession(): IRuntimeSession {
+  return makeMockRuntimeSession({
+    messages: async function* () {
+      yield TURN_STARTED_OUTPUT as never
+      await new Promise(() => {})
+    },
+  })
+}
+
 describe('SessionRegistry (Route S)', () => {
   it('openSession creates an entry with idle status', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
@@ -120,30 +138,18 @@ describe('SessionRegistry (Route S)', () => {
     expect(onStatusChange).toHaveBeenCalledWith(335153, 'idle')
   })
 
-  it('markTurnRunning 更新状态并广播 onStatusChange（idle → turn-running）', () => {
+  it('Runtime 宣告 turn 开始后状态推进到 turn-running 并广播 onStatusChange', async () => {
     const onStatusChange = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onStatusChange })
     registry.openSession({
       sessionId: 335153,
-      runtimeSession: makeMockRuntimeSession(),
+      runtimeSession: makeTurnStartingRuntimeSession(),
     })
     onStatusChange.mockClear()
 
-    registry.markTurnRunning(335153)
-    expect(registry.get(335153)!.status).toBe('turn-running')
+    await vi.waitFor(() => expect(registry.get(335153)!.status).toBe('turn-running'))
     expect(onStatusChange).toHaveBeenCalledWith(335153, 'turn-running')
-  })
-
-  it('markTurnRunning 只更新 Registry 状态，不访问 Handle 内部状态', () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.openSession({
-      sessionId: 335153,
-      runtimeSession: makeMockRuntimeSession(),
-    })
-    registry.markTurnRunning(335153)
-    const entry = registry.get(335153)!
-    expect(entry.status).toBe('turn-running')
-    expect(entry.lastTurnAt).toBeDefined()
+    expect(registry.get(335153)!.lastTurnAt).toBeDefined()
   })
 
   it('close appends SessionTerminated{closed} and removes entry', async () => {
@@ -503,17 +509,13 @@ describe('SessionRegistry (Route S)', () => {
   })
 
   it('does not close a turn-running session when the idle TTL elapses', async () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 50 })
-    registry.openSession({
-      sessionId: 335153,
-      runtimeSession: makeMockRuntimeSession(),
-    })
-
-    registry.markTurnRunning(335153)
+    const running = new SessionRegistry({ idleTimeoutMs: 50 })
+    running.openSession({ sessionId: 335153, runtimeSession: makeTurnStartingRuntimeSession() })
+    await vi.waitFor(() => expect(running.get(335153)!.status).toBe('turn-running'))
     await new Promise((resolve) => setTimeout(resolve, 80))
 
-    expect(registry.get(335153)).toBeDefined()
-    expect(registry.get(335153)!.status).toBe('turn-running')
+    expect(running.get(335153)).toBeDefined()
+    expect(running.get(335153)!.status).toBe('turn-running')
   })
 
   it('starts idle TTL after a turn completes rather than when the turn starts', async () => {
@@ -526,6 +528,7 @@ describe('SessionRegistry (Route S)', () => {
       sessionId: 335153,
       runtimeSession: makeMockRuntimeSession({
         messages: async function* () {
+          yield TURN_STARTED_OUTPUT as never
           await turnCompleted
           yield {
             raw: { type: 'result', subtype: 'success', is_error: false, result: 'done' },
@@ -536,7 +539,7 @@ describe('SessionRegistry (Route S)', () => {
       }),
     })
 
-    registry.markTurnRunning(335153)
+    await vi.waitFor(() => expect(registry.get(335153)!.status).toBe('turn-running'))
     await new Promise((resolve) => setTimeout(resolve, 30))
     completeTurn()
     await new Promise((resolve) => setTimeout(resolve, 30))

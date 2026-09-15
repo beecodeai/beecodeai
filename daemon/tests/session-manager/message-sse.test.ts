@@ -242,7 +242,10 @@ describe('daemon session message SSE', () => {
       event: {
         seq: 4,
         type: 'SessionTerminated',
-        data: { reason: 'dead', error: { code: 'RUNTIME_WORKER_EXITED', message: 'worker exited' } },
+        data: {
+          reason: 'dead',
+          error: { code: 'RUNTIME_WORKER_EXITED', message: 'worker exited' },
+        },
       },
     })
     await expect(reader.read()).resolves.toMatchObject({ done: true })

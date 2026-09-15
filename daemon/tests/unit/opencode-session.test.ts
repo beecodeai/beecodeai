@@ -89,7 +89,6 @@ async function drainMessages(
   return messagesPromise
 }
 
-
 /** framework 的 turn 开始标记不参与 Runtime L1 断言。 */
 async function nextOutput(
   iterator: AsyncIterator<RuntimeOutput>,
@@ -245,7 +244,9 @@ describe('MiMo V1 native event L1 fixture', () => {
       'durable_event',
       'durable_event',
     ])
-    expect(withoutTurnMarkers(outputs).map((output) => (output.raw as { type: string }).type)).toEqual([
+    expect(
+      withoutTurnMarkers(outputs).map((output) => (output.raw as { type: string }).type),
+    ).toEqual([
       'message.part.updated',
       'message.part.updated',
       'message.part.updated',

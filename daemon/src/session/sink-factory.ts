@@ -226,11 +226,18 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
   const reader = entry.messageReader
   const runtimeType = entry.runtimeType
   let pendingContinuationPrompt: string | null = null
+  // Route S（进程内）路径的 turn 编号：与 worker 路径同一分配器实现，避免两处记账漂移。
+  const turnIds = new TurnIdAllocator()
   if (!writer || !reader) {
     // Defensive legacy/error path only: active production sessions always create a store.
     // Never fabricate an in-memory projector because history/realtime must remain same-source.
     return {
-      onRuntimeOutput: () => {
+      onRuntimeOutput: (output) => {
+        // turn 开始标记不携带消息内容，无需 store：与下面的 turn 终态一样在内存里收口状态。
+        if (output.turnStarted === true) {
+          applyTurnStarted(entry, cleanup, { type: TURN_STARTED, turnId: turnIds.allocate() })
+          return
+        }
         console.error(`[buffer-sink] session ${entry.sessionId} has no store, rejecting output`)
       },
       onTerminal: (info) => {
@@ -256,8 +263,6 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
     }
   }
   const projector = attachMessageProjection(entry, cleanup)
-  // Route S（进程内）路径的 turn 编号：与 worker 路径同一分配器实现，避免两处记账漂移。
-  const turnIds = new TurnIdAllocator()
 
   return {
     onRuntimeOutput: (output) => {

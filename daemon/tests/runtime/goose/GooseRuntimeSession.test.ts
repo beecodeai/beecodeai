@@ -66,7 +66,6 @@ function makeSession(
   }
 }
 
-
 /** framework 的 turn 开始标记不参与 Runtime L1 断言；单独在标记断言里检查。 */
 async function nextOutput(
   iterator: AsyncIterator<RuntimeOutput>,

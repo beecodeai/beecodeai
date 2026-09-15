@@ -227,11 +227,17 @@ export class Daemon {
           status === 'turn-running' ? 'turn_running' : 'idle',
         )
     })
-    runtimeHost.registry.subscribeClosed((sessionId, info) => {
-      sessionManager.observeRuntimeTerminal(sessionId, info.closeCause)
-    })
-    runtimeHost.registry.subscribeDead((sessionId, error) => {
-      sessionManager.observeRuntimeTerminal(sessionId, error.code, true)
+    // 终态的唯一驱动是已提交的 SessionTerminated 事实（worker 落库或 daemon 在 worker
+    // 死亡时落库），不再由 registry 的 in-process close/dead 事件直接推进状态。
+    // daemon 主动 stop 的路径仍由 session-manager.performStop 自己收口（entry 处于 stopping）。
+    runtimeHost.registry.subscribeProjectedLifecycle((event) => {
+      if (event.type !== 'SessionTerminated') return
+      const fact = event.fact
+      if (fact.reason === 'dead') {
+        sessionManager.observeRuntimeTerminal(event.sessionId, fact.code ?? 'runtime_failed', true)
+        return
+      }
+      sessionManager.observeRuntimeTerminal(event.sessionId, fact.closeInfo?.closeCause ?? 'closed')
     })
     runtimeHost.registry.subscribeTurnError((sessionId) => {
       sessionManager.observeRuntimeStatus(sessionId, 'turn_error')

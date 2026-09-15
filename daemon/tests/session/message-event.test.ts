@@ -16,7 +16,9 @@ function controlFactEvent(data: unknown) {
 
 describe('session message event projection', () => {
   it('projects TurnStarted and TurnEnded control facts under their canonical names', () => {
-    expect(bufferEventToSessionMessageEvent(controlFactEvent({ type: 'TurnStarted', turnId: 2 }), 1, 10)).toEqual({
+    expect(
+      bufferEventToSessionMessageEvent(controlFactEvent({ type: 'TurnStarted', turnId: 2 }), 1, 10),
+    ).toEqual({
       sessionId: 1,
       seq: 10,
       type: 'TurnStarted',
