@@ -51,7 +51,6 @@ const piRuntimeSources = [
   'src/runtime/pi/worker-adapter.ts',
   'src/runtime/pi/PiRuntimeSession.ts',
   'src/runtime/pi/config.ts',
-  'src/runtime/pi/hooks.ts',
   'src/runtime/pi/rpc-client.ts',
 ]
 const forbiddenPiSdkPatterns = ['@earendil-works/pi-coding-agent']
