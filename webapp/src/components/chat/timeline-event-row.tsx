@@ -49,7 +49,7 @@ export function TimelineEventRow({
   const tokenLabel = formatTokenEstimate(tokens)
   return (
     <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-1 px-2 py-1">
-      <div className="relative pt-2 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
+      <div className="relative z-10 pt-2 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
         {formatTime(block.occurredAt)}
         <span
           aria-hidden="true"
