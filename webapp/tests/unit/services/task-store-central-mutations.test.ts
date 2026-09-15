@@ -6,6 +6,7 @@ const getTask = vi.fn()
 const setPinned = vi.fn()
 const getEventsPage = vi.fn()
 const listTaskPage = vi.fn()
+const markReadThrough = vi.fn()
 
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
@@ -16,6 +17,7 @@ vi.mock('@/services/agent-client.js', () => ({
       setPinned,
       getEventsPage,
       listPage: listTaskPage,
+      markReadThrough,
     },
   }),
 }))
@@ -49,6 +51,7 @@ afterEach(() => {
   setPinned.mockReset()
   getEventsPage.mockReset().mockResolvedValue({ items: [], nextAfterEventId: 0, hasMore: false })
   listTaskPage.mockReset()
+  markReadThrough.mockReset()
   useTaskStore.setState({ taskById: {}, eventLogs: {}, loading: false })
   useSessionStore.setState({
     sessionById: {},
@@ -84,6 +87,32 @@ describe('Task central mutation wiring', () => {
     })
 
     expect(useTaskStore.getState().isUnread(101)).toBe(false)
+  })
+
+  it('keeps a failed read mark unread and lets the next server refresh restore the watermark', async () => {
+    const task = { ...taskResponse(101), lastEventId: 10 }
+    useTaskStore.setState({ taskById: { 101: task }, lastReadEventId: { 101: 0 } })
+    markReadThrough.mockRejectedValue(new Error('network unavailable'))
+
+    useTaskStore.getState().markReadThrough(101, 10)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(0)
+    expect(useTaskStore.getState().isUnread(101)).toBe(true)
+
+    listTaskPage
+      .mockResolvedValueOnce({
+        items: [{ ...task, lastReadEventId: 0 }],
+        nextCursor: null,
+        hasMore: false,
+        total: 1,
+      })
+      .mockResolvedValueOnce({ items: [], nextCursor: null, hasMore: false, total: 0 })
+    await useTaskStore.getState().refreshTaskLists()
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(0)
+    expect(useTaskStore.getState().isUnread(101)).toBe(true)
   })
 
   it('stores the pinned Task snapshot returned by the central mutation', async () => {

@@ -21,10 +21,16 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
   const markReadThrough = (taskId: number, eventId: number) => {
     const current = get().lastReadEventId[taskId] ?? 0
     if (eventId <= current) return
-    const lastRead = { ...get().lastReadEventId, [taskId]: eventId }
-    set({ lastReadEventId: lastRead })
     void getClient()
       ?.task.markReadThrough({ taskId, eventId })
+      .then((response) => {
+        set((state) => ({
+          lastReadEventId: {
+            ...state.lastReadEventId,
+            [taskId]: response.lastReadEventId,
+          },
+        }))
+      })
       .catch(() => undefined)
   }
 

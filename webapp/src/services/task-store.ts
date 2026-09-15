@@ -204,7 +204,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         for (const [taskId, serverWatermark] of readWatermarkByTask) {
           lastReadEventId = {
             ...lastReadEventId,
-            [taskId]: Math.max(lastReadEventId[taskId] ?? 0, serverWatermark),
+            [taskId]: serverWatermark,
           }
         }
         return {
@@ -260,7 +260,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         if (response.lastReadEventId !== undefined)
           lastReadEventId = {
             ...lastReadEventId,
-            [response.id]: Math.max(lastReadEventId[response.id] ?? 0, response.lastReadEventId),
+            [response.id]: response.lastReadEventId,
           }
       }
       return {
@@ -294,7 +294,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           : {
               lastReadEventId: {
                 ...state.lastReadEventId,
-                [taskId]: Math.max(state.lastReadEventId[taskId] ?? 0, response.lastReadEventId),
+                [taskId]: response.lastReadEventId,
               },
             }),
       }))
@@ -355,10 +355,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
             : {
                 lastReadEventId: {
                   ...state.lastReadEventId,
-                  [taskId]: Math.max(
-                    state.lastReadEventId[taskId] ?? 0,
-                    taskResponse.lastReadEventId,
-                  ),
+                  [taskId]: taskResponse.lastReadEventId,
                 },
               }),
           eventLogs: {
