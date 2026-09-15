@@ -8,6 +8,7 @@ const loadTask = vi.fn()
 const fetchSessions = vi.fn()
 const updateAutoFollowUp = vi.fn()
 const setPinned = vi.fn()
+const closeTask = vi.fn()
 
 vi.mock('react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -17,7 +18,7 @@ vi.mock('@/services/task-store', () => ({
   useTaskStore: () => ({
     addComment,
     removeOptimisticComment,
-    closeTask: vi.fn(),
+    closeTask,
     reopenTask: vi.fn(),
     updateAgents: vi.fn(),
     loadTask,
@@ -47,6 +48,7 @@ describe('useTaskDetailActions comment payloads', () => {
     fetchSessions.mockReset().mockResolvedValue(undefined)
     updateAutoFollowUp.mockReset().mockResolvedValue(undefined)
     setPinned.mockReset().mockResolvedValue(undefined)
+    closeTask.mockReset().mockResolvedValue(undefined)
   })
 
   it('sends mention markdown unchanged without the retired mentioned_agentIds field', async () => {
@@ -156,5 +158,22 @@ describe('useTaskDetailActions comment payloads', () => {
     await act(() => result.current.handlePinnedChange(true))
 
     expect(setPinned).toHaveBeenCalledWith(1, true)
+  })
+
+  it('exposes a close failure to the confirmation sheet', async () => {
+    closeTask.mockRejectedValueOnce(new Error('关闭任务失败'))
+    const { result } = renderHook(() => useTaskDetailActions(1))
+
+    let closeError: unknown
+    await act(async () => {
+      try {
+        await result.current.handleClose()
+      } catch (error) {
+        closeError = error
+      }
+    })
+
+    expect(closeError).toEqual(new Error('关闭任务失败'))
+    expect(closeTask).toHaveBeenCalledWith(1)
   })
 })

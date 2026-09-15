@@ -1,20 +1,17 @@
-import { AtSign, GitBranch, Loader2, Play, RotateCcw, XCircle } from 'lucide-react'
+import { AtSign, CircleCheck, GitBranch, Loader2, Play, RotateCcw } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  type KeyboardEvent,
-  type PointerEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
-import { toast } from 'sonner'
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui'
 import { WORKFLOW_ACTION_LABELS, type WorkflowAction } from '@/lib/task-workflow'
 import { cn } from '@/lib/utils'
-
-export type CloseHoldState = 'idle' | 'holding' | 'submitting'
-
-const CLOSE_HOLD_FEEDBACK_MS = 400
-const CLOSE_HOLD_TOTAL_MS = 1200
+import { isCapacitor } from '@/utils/platform'
 
 interface TaskInputQuickActionsProps {
   isRecurring: boolean
@@ -31,7 +28,6 @@ interface TaskInputQuickActionsProps {
   onOpenWorkflow: () => void
   onCloseTask: () => void | Promise<void>
   onReopenTask: () => void
-  onCloseHoldStateChange?: (state: CloseHoldState) => void
 }
 
 export function TaskInputQuickActions({
@@ -49,208 +45,204 @@ export function TaskInputQuickActions({
   onOpenWorkflow,
   onCloseTask,
   onReopenTask,
-  onCloseHoldStateChange,
 }: TaskInputQuickActionsProps) {
-  const [closeHoldState, setCloseHoldState] = useState<CloseHoldState>('idle')
-  const [reopenBlocked, setReopenBlocked] = useState(false)
-  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const reopenReleaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const holdingRef = useRef(false)
-  const feedbackStartedRef = useRef(false)
-  const submittingRef = useRef(false)
-  const reopenBlockedRef = useRef(false)
+  const [closeSheetOpen, setCloseSheetOpen] = useState(false)
+  const [closeSubmitting, setCloseSubmitting] = useState(false)
+  const [closeError, setCloseError] = useState<string | null>(null)
+  const closeTriggerRef = useRef<HTMLButtonElement>(null)
+  const closeSheetRef = useRef<HTMLDivElement>(null)
+  const closeSheetOpenRef = useRef(false)
+  const closeSubmittingRef = useRef(false)
+  const hasNativeHistoryRef = useRef(false)
 
-  const publishCloseHoldState = useCallback(
-    (state: CloseHoldState) => {
-      setCloseHoldState(state)
-      onCloseHoldStateChange?.(state)
-    },
-    [onCloseHoldStateChange],
-  )
-
-  const clearCloseTimers = useCallback(() => {
-    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current)
-    if (closeTimerRef.current) clearTimeout(closeTimerRef.current)
-    feedbackTimerRef.current = null
-    closeTimerRef.current = null
+  const restoreCloseTriggerFocus = useCallback(() => {
+    requestAnimationFrame(() => closeTriggerRef.current?.focus())
   }, [])
 
-  const finishCloseHold = useCallback(() => {
-    if (!holdingRef.current || submittingRef.current) return
-    holdingRef.current = false
-    submittingRef.current = true
-    reopenBlockedRef.current = true
-    setReopenBlocked(true)
-    clearCloseTimers()
-    publishCloseHoldState('submitting')
-    void Promise.resolve()
-      .then(onCloseTask)
-      .finally(() => {
-        submittingRef.current = false
-        feedbackStartedRef.current = false
-        publishCloseHoldState('idle')
-      })
-  }, [clearCloseTimers, onCloseTask, publishCloseHoldState])
+  const closeSheet = useCallback(
+    (removeNativeHistory: boolean) => {
+      closeSheetOpenRef.current = false
+      setCloseSheetOpen(false)
+      if (removeNativeHistory && isCapacitor() && hasNativeHistoryRef.current) {
+        hasNativeHistoryRef.current = false
+        window.history.back()
+      }
+      restoreCloseTriggerFocus()
+    },
+    [restoreCloseTriggerFocus],
+  )
 
-  const startCloseHold = useCallback(() => {
-    if (closing || holdingRef.current || submittingRef.current) return
-    holdingRef.current = true
-    feedbackStartedRef.current = false
-    clearCloseTimers()
-    feedbackTimerRef.current = setTimeout(() => {
-      if (!holdingRef.current) return
-      feedbackStartedRef.current = true
-      publishCloseHoldState('holding')
-    }, CLOSE_HOLD_FEEDBACK_MS)
-    closeTimerRef.current = setTimeout(finishCloseHold, CLOSE_HOLD_TOTAL_MS)
-  }, [clearCloseTimers, closing, finishCloseHold, publishCloseHoldState])
+  const openCloseSheet = useCallback(() => {
+    setCloseError(null)
+    closeSheetOpenRef.current = true
+    setCloseSheetOpen(true)
+    if (isCapacitor() && !hasNativeHistoryRef.current) {
+      window.history.pushState({ taskCloseSheet: true }, '')
+      hasNativeHistoryRef.current = true
+    }
+  }, [])
 
-  const cancelCloseHold = useCallback(() => {
-    if (!holdingRef.current || submittingRef.current) return
-    const showInstruction = !feedbackStartedRef.current
-    holdingRef.current = false
-    feedbackStartedRef.current = false
-    clearCloseTimers()
-    publishCloseHoldState('idle')
-    if (showInstruction) toast.info('长按关闭任务')
-  }, [clearCloseTimers, publishCloseHoldState])
+  const handleCloseSheetOpenChange = useCallback(
+    (open: boolean) => {
+      if (open) {
+        openCloseSheet()
+        return
+      }
+      if (closeSubmittingRef.current) return
+      closeSheet(true)
+    },
+    [closeSheet, openCloseSheet],
+  )
 
   useEffect(() => {
-    const unblockReopenAfterRelease = () => {
-      if (!reopenBlockedRef.current) return
-      if (reopenReleaseTimerRef.current) clearTimeout(reopenReleaseTimerRef.current)
-      reopenReleaseTimerRef.current = setTimeout(() => {
-        reopenBlockedRef.current = false
-        setReopenBlocked(false)
-        reopenReleaseTimerRef.current = null
-      }, 0)
-    }
-    const cancelOnWindowBlur = () => {
-      cancelCloseHold()
-      unblockReopenAfterRelease()
-    }
-    const cancelWhenHidden = () => {
-      if (document.hidden) {
-        cancelCloseHold()
-        unblockReopenAfterRelease()
+    if (!isCapacitor()) return
+    const handlePopState = () => {
+      if (!closeSheetOpenRef.current || !hasNativeHistoryRef.current) return
+      if (closeSubmittingRef.current) {
+        window.history.pushState({ taskCloseSheet: true }, '')
+        return
       }
+      hasNativeHistoryRef.current = false
+      closeSheet(false)
     }
-    window.addEventListener('blur', cancelOnWindowBlur)
-    window.addEventListener('pointerup', unblockReopenAfterRelease)
-    window.addEventListener('pointercancel', unblockReopenAfterRelease)
-    window.addEventListener('keyup', unblockReopenAfterRelease)
-    document.addEventListener('visibilitychange', cancelWhenHidden)
+    window.addEventListener('popstate', handlePopState)
     return () => {
-      window.removeEventListener('blur', cancelOnWindowBlur)
-      window.removeEventListener('pointerup', unblockReopenAfterRelease)
-      window.removeEventListener('pointercancel', unblockReopenAfterRelease)
-      window.removeEventListener('keyup', unblockReopenAfterRelease)
-      document.removeEventListener('visibilitychange', cancelWhenHidden)
-      clearCloseTimers()
-      if (reopenReleaseTimerRef.current) clearTimeout(reopenReleaseTimerRef.current)
-      if (!submittingRef.current) onCloseHoldStateChange?.('idle')
+      window.removeEventListener('popstate', handlePopState)
+      if (!hasNativeHistoryRef.current) return
+      hasNativeHistoryRef.current = false
+      window.history.back()
     }
-  }, [cancelCloseHold, clearCloseTimers, onCloseHoldStateChange])
+  }, [closeSheet])
 
-  const handleClosePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0) return
-    event.preventDefault()
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    startCloseHold()
-  }
-
-  const handleClosePointerUp = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
+  const submitClose = useCallback(async () => {
+    if (closeSubmittingRef.current) return
+    closeSubmittingRef.current = true
+    setCloseSubmitting(true)
+    setCloseError(null)
+    try {
+      await onCloseTask()
+      closeSubmittingRef.current = false
+      setCloseSubmitting(false)
+      closeSheet(true)
+    } catch (error) {
+      closeSubmittingRef.current = false
+      setCloseSubmitting(false)
+      setCloseError(error instanceof Error ? error.message : '关闭任务失败，请重试')
     }
-    cancelCloseHold()
-  }
+  }, [closeSheet, onCloseTask])
 
-  const handleCloseKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if ((event.key !== ' ' && event.key !== 'Enter') || event.repeat) return
-    event.preventDefault()
-    startCloseHold()
-  }
-
-  const handleCloseKeyUp = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== ' ' && event.key !== 'Enter') return
-    event.preventDefault()
-    cancelCloseHold()
-  }
+  const closeDescription = isRecurring
+    ? '关闭后将停止智能体，并清除临时凭证，同时生成下一个重复任务。'
+    : '关闭后将停止智能体，并清除临时凭证。'
 
   return (
-    <div className="flex items-center gap-2 px-4 pt-3 pb-2 overflow-x-auto">
-      {isRecurring && sessionsLoaded && !hasSessions && !isClosed && (
-        <button
-          type="button"
-          onClick={onTrigger}
-          disabled={triggering}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
-        >
-          {triggering ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
-          {triggering ? '触发中…' : '执行'}
-        </button>
-      )}
-
-      <button
-        type="button"
-        onClick={onOpenAgents}
-        disabled={sending || isClosed}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
-      >
-        <AtSign size={13} />
-        智能体
-      </button>
-
-      <button
-        type="button"
-        onClick={onOpenWorkflow}
-        className={cn(
-          'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[14px] font-medium transition-all active:scale-95',
-          selectedWorkflowAction
-            ? 'bg-primary text-primary-foreground'
-            : 'bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED]',
-        )}
-      >
-        <GitBranch size={13} />
-        {selectedWorkflowAction ? WORKFLOW_ACTION_LABELS[selectedWorkflowAction] : '流程'}
-      </button>
-
-      {isClosed ? (
-        <button
-          type="button"
-          onClick={onReopenTask}
-          disabled={reopening || reopenBlocked}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
-        >
-          {reopening ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}
-          重新打开
-        </button>
-      ) : (
-        (!isRecurring || !sessionsLoaded || hasSessions) && (
+    <>
+      <div className="flex items-center gap-2 px-4 pt-3 pb-2 overflow-x-auto">
+        {isRecurring && sessionsLoaded && !hasSessions && !isClosed && (
           <button
             type="button"
-            aria-label="长按关闭任务"
-            onPointerDown={handleClosePointerDown}
-            onPointerUp={handleClosePointerUp}
-            onPointerCancel={cancelCloseHold}
-            onLostPointerCapture={cancelCloseHold}
-            onContextMenu={(event) => event.preventDefault()}
-            onSelect={(event) => event.preventDefault()}
-            onKeyDown={handleCloseKeyDown}
-            onKeyUp={handleCloseKeyUp}
-            disabled={closing || closeHoldState === 'submitting'}
-            className={cn(
-              'inline-flex touch-none select-none items-center gap-1.5 rounded-full bg-[#F5F5F5] px-3 py-1.5 text-[14px] font-medium text-[#333] transition-all [-webkit-touch-callout:none] disabled:opacity-50',
-              closeHoldState === 'holding' && 'scale-[0.97] text-[#DC3545]',
-            )}
+            onClick={onTrigger}
+            disabled={triggering}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
           >
-            {closing ? <Loader2 size={13} className="animate-spin" /> : <XCircle size={13} />}
-            {closeHoldState === 'holding' ? '按住关闭' : '关闭任务'}
+            {triggering ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
+            {triggering ? '触发中…' : '执行'}
           </button>
-        )
-      )}
-    </div>
+        )}
+
+        <button
+          type="button"
+          onClick={onOpenAgents}
+          disabled={sending || isClosed}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
+        >
+          <AtSign size={13} />
+          智能体
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenWorkflow}
+          className={cn(
+            'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[14px] font-medium transition-all active:scale-95',
+            selectedWorkflowAction
+              ? 'bg-primary text-primary-foreground'
+              : 'bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED]',
+          )}
+        >
+          <GitBranch size={13} />
+          {selectedWorkflowAction ? WORKFLOW_ACTION_LABELS[selectedWorkflowAction] : '流程'}
+        </button>
+
+        {isClosed ? (
+          <button
+            type="button"
+            onClick={onReopenTask}
+            disabled={reopening}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
+          >
+            {reopening ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}
+            重新打开
+          </button>
+        ) : (
+          (!isRecurring || !sessionsLoaded || hasSessions) && (
+            <button
+              ref={closeTriggerRef}
+              type="button"
+              onClick={openCloseSheet}
+              disabled={closing}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F5F5] px-3 py-1.5 text-[14px] font-medium text-[#333] transition-all hover:bg-[#EDEDED] active:scale-95 disabled:opacity-50"
+            >
+              <CircleCheck size={13} />
+              关闭任务
+            </button>
+          )
+        )}
+      </div>
+
+      <Drawer
+        open={closeSheetOpen}
+        onOpenChange={handleCloseSheetOpenChange}
+        dismissible={!closeSubmitting}
+      >
+        <DrawerContent
+          ref={closeSheetRef}
+          tabIndex={-1}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            closeSheetRef.current?.focus()
+          }}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => {
+            if (closeSubmittingRef.current) event.preventDefault()
+          }}
+          onPointerDownOutside={(event) => {
+            if (closeSubmittingRef.current) event.preventDefault()
+          }}
+        >
+          <DrawerHeader>
+            <DrawerTitle>关闭任务</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">{closeDescription}</DrawerDescription>
+            {closeError && (
+              <p role="alert" className="mt-2 text-sm text-destructive">
+                {closeError}
+              </p>
+            )}
+          </DrawerHeader>
+          <DrawerFooter>
+            <Button
+              variant="ghost"
+              size="lg"
+              className="w-full bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive"
+              onClick={() => void submitClose()}
+              disabled={closeSubmitting}
+            >
+              {closeSubmitting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+              {closeSubmitting ? '正在关闭…' : '关闭任务'}
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+    </>
   )
 }
