@@ -57,6 +57,10 @@ export class SessionRegistry {
   private readonly statusListeners = new Set<
     (sessionId: number, status: SessionEntryStatus) => void
   >()
+  /** 仅在终态事实无法落库时触发的回退通道（正常路径不触发；见 failWorkerSessionWithCode）。 */
+  private readonly terminalFallbackListeners = new Set<
+    (sessionId: number, error: { code: string; message: string }) => void
+  >()
   private readonly turnErrorListeners = new Set<
     (sessionId: number, error: { code: string; message: string }) => void
   >()
@@ -95,6 +99,19 @@ export class SessionRegistry {
     return () => this.statusListeners.delete(listener)
   }
 
+  /**
+   * 订阅「worker 死亡且终态事实未能提交」的回退通知。
+   *
+   * 终态状态只由已提交的 SessionTerminated 事实驱动；只有当事实写入失败时才用这条回退
+   * 通道把会话收口为 failed，避免静默停留在旧状态。
+   */
+  subscribeTerminalFallback(
+    listener: (sessionId: number, error: { code: string; message: string }) => void,
+  ): () => void {
+    this.terminalFallbackListeners.add(listener)
+    return () => this.terminalFallbackListeners.delete(listener)
+  }
+
   subscribeTurnError(
     listener: (sessionId: number, error: { code: string; message: string }) => void,
   ): () => void {
@@ -113,6 +130,13 @@ export class SessionRegistry {
 
   private publishDead(sessionId: number, error: { code: string; message: string }): void {
     this.onSessionDead?.(sessionId, error)
+  }
+
+  private publishTerminalFallback(
+    sessionId: number,
+    error: { code: string; message: string },
+  ): void {
+    for (const listener of this.terminalFallbackListeners) listener(sessionId, error)
   }
 
   private publishTurnError(sessionId: number, error: { code: string; message: string }): void {
@@ -349,7 +373,9 @@ export class SessionRegistry {
       this.isManagedWorker(entry) &&
       !entry.messageWriter
     ) {
-      message = this.persistWorkerDeadTerminal(entry, code, message, workerInstanceId)
+      const persisted = this.persistWorkerDeadTerminal(entry, code, message, workerInstanceId)
+      message = persisted.message
+      terminalCommitted = persisted.committed
     }
     const releasedMessage = this.releaseFailedWorkerSession(
       sessionId,
@@ -360,6 +386,8 @@ export class SessionRegistry {
     if (releasedMessage !== undefined) message = releasedMessage
     if (message !== undefined) {
       this.publishDead(sessionId, { code, message })
+      // 事实已提交时由投影驱动终态；事实缺失（store 不可写）时走回退通道，fail closed。
+      if (!terminalCommitted) this.publishTerminalFallback(sessionId, { code, message })
     }
   }
 
@@ -411,11 +439,12 @@ export class SessionRegistry {
     code: string,
     message: string,
     workerInstanceId?: string,
-  ): string {
+  ): { message: string; committed: boolean } {
     const storePath = entry.messageStorePath
-    if (!storePath || !entry.projector) return message
+    if (!storePath || !entry.projector) return { message, committed: false }
     const timestamp = Date.now()
     let writer: SessionMessageWriter | undefined
+    let committed = false
     try {
       writer = new SessionMessageWriter(entry.sessionId, storePath)
       const result = writer.append(
@@ -445,19 +474,23 @@ export class SessionRegistry {
         ],
       )
       entry.projector.projectThrough(result.committedThrough)
+      committed = true
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('message writer lease is held:')) {
-        return message
+      if (!(error instanceof Error && error.message.startsWith('message writer lease is held:'))) {
+        message = `${message}; dead terminal persistence failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`
       }
-      return `${message}; dead terminal persistence failed: ${error instanceof Error ? error.message : String(error)}`
     } finally {
       try {
         writer?.close()
       } catch (error) {
-        message = `${message}; dead terminal writer close failed: ${error instanceof Error ? error.message : String(error)}`
+        message = `${message}; dead terminal writer close failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`
       }
     }
-    return message
+    return { message, committed }
   }
 
   private releaseFailedWorkerSession(

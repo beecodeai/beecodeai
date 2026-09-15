@@ -239,6 +239,10 @@ export class Daemon {
       }
       sessionManager.observeRuntimeTerminal(event.sessionId, fact.closeInfo?.closeCause ?? 'closed')
     })
+    // 仅在终态事实无法落库时触发的回退：把会话收口为 failed，避免静默停留旧状态。
+    runtimeHost.registry.subscribeTerminalFallback((sessionId, error) => {
+      sessionManager.observeRuntimeTerminal(sessionId, error.code, true)
+    })
     runtimeHost.registry.subscribeTurnError((sessionId) => {
       sessionManager.observeRuntimeStatus(sessionId, 'turn_error')
     })

@@ -569,4 +569,46 @@ describe('Pi Worker committed message projection', () => {
     expect(registry.get(335153)?.status).toBe('idle')
     expect(statuses).toEqual(['turn-running', 'idle'])
   })
+
+  it('does not use the terminal fallback when the dead-terminal fact is already committed', () => {
+    const { registry, writer } = setup(makeHandle(), undefined, 'worker-9')
+    const fallback = vi.fn()
+    registry.subscribeTerminalFallback(fallback)
+    const committed = writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'SessionTerminated',
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_EXITED',
+          message: 'worker died',
+          workerInstanceId: 'worker-9',
+        }),
+      },
+      [],
+    )
+    registry.projectWorkerMessages(335153, committed.committedThrough)
+
+    registry.failWorkerSession(335153, new Error('worker died'), 'worker-9')
+
+    expect(fallback).not.toHaveBeenCalled()
+    writer.close()
+  })
+
+  it('falls back to a terminal status when the dead-terminal fact cannot be persisted', () => {
+    // setup 持有的 writer 占住 store lease ⇒ worker 死亡时无法落终态事实
+    const { registry, writer } = setup(makeHandle(), undefined, 'worker-9')
+    const fallback = vi.fn()
+    registry.subscribeTerminalFallback(fallback)
+
+    registry.failWorkerSession(335153, new Error('worker died'), 'worker-9')
+
+    expect(fallback).toHaveBeenCalledTimes(1)
+    expect(fallback.mock.calls[0]?.[0]).toBe(335153)
+    expect(fallback.mock.calls[0]?.[1]).toMatchObject({ code: 'RUNTIME_WORKER_EXITED' })
+    writer.close()
+  })
 })
