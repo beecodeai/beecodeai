@@ -193,28 +193,10 @@ describe('Pi Worker adapter', () => {
     },
   )
 
-  it('writes the image-read-guard extension for no-vision models only', async () => {
-    const cfg = config({ modelId: 'deepseek-v4-pro' })
-    await createPiWorkerSession(cfg)
-    const guardPath = join(cfg.piAgentDir!, 'beecodeai-image-read-guard.mjs')
-    const guardSource = readFileSync(guardPath, 'utf8')
-    expect(guardSource).toContain("pi.on('tool_call'")
-    expect(guardSource).toContain('does not support visual understanding')
+  it('does not inject model-name image-read guards', async () => {
+    await createPiWorkerSession(config({ modelId: 'deepseek-v4-pro' }))
     const args = mocks.rpcOptions?.args as string[]
-    expect(args[args.indexOf('--extension') + 1]).toBe(guardPath)
-
-    const visionCfg = config({
-      sessionId: 335154,
-      provider: 'anthropic',
-      modelId: 'claude-opus-4-8',
-      providerEnv: { ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: 'https://a.example' },
-    })
-    await createPiWorkerSession(visionCfg)
-    const visionArgs = mocks.rpcOptions?.args as string[]
-    expect(visionArgs).not.toContain('--extension')
-    expect(() =>
-      readFileSync(join(visionCfg.piAgentDir!, 'beecodeai-image-read-guard.mjs'), 'utf8'),
-    ).toThrow()
+    expect(args).not.toContain('--extension')
   })
 
   it('verifies the rpc handshake echoes the bound session id', async () => {

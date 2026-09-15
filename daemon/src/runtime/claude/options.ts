@@ -100,7 +100,7 @@ export function resolveStaleEnvOverrides(
  *  - 当提供 context 时，追加静态 systemPrompt（BeeCodeAI 系统规则）
  *  - 设置 env 为 Worker 已完成 finalization 的 session 环境
  *  - 设置 stderr 回调把 SDK 子进程 stderr 流到 daemon 日志
- *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook（如 image-read-guard）
+ *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook
  *  - isResume（必填）由上层 computeSdkResume() 计算后传入，直接决策 resume/sessionId
  *  - baseEnv（Worker 注入）作为 CLI 环境基底，保证 session PATH/工具环境隔离
  */
@@ -264,7 +264,7 @@ export async function buildAgentSdkOptions(
     }
   }
 
-  // daemon 注入的 hooks（如 image-read-guard PreToolUse hook）
+  // daemon 注入的 hooks
   // TODO: 当前是覆盖而非合并。如果未来 wire 协议支持用户自定义 hooks，
   // 需要改为 merge 逻辑（daemon hooks 优先级更高），避免覆盖用户 hooks。
   if (hooks && Object.keys(hooks).length > 0) {

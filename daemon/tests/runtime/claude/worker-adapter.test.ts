@@ -174,7 +174,7 @@ describe('createClaudeWorkerSession', () => {
     expect(resumedQuery.initializationResult).toHaveBeenCalledOnce()
   })
 
-  it('wires the image-read guard into the Worker Query hooks', async () => {
+  it('does not inject model-name image-read guards', async () => {
     await createClaudeWorkerSession(
       config({
         providerEnv: {
@@ -185,28 +185,7 @@ describe('createClaudeWorkerSession', () => {
       }),
     )
 
-    const matcher = mocks.capturedOptions?.hooks?.PreToolUse?.[0]
-    expect(matcher?.matcher).toBe('Read')
-    const result = await matcher!.hooks[0](
-      {
-        hook_event_name: 'PreToolUse',
-        sessionId: 585616,
-        transcript_path: '/tmp/transcript.jsonl',
-        cwd: '/workspace/a',
-        permission_mode: 'bypassPermissions',
-        tool_name: 'Read',
-        tool_input: { file_path: '/workspace/a/blocked.png' },
-      },
-      'tool-use-id',
-      { signal: new AbortController().signal },
-    )
-
-    expect(result).toMatchObject({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'deny',
-      },
-    })
+    expect(mocks.capturedOptions?.hooks?.PreToolUse).toBeUndefined()
   })
 
   it.each([
