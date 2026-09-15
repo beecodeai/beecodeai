@@ -23,6 +23,7 @@ import {
   computers,
   repos,
   taskEvents as taskEventsTable,
+  taskReadStates,
   tasks,
 } from './db/schema.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
@@ -120,7 +121,21 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     return (await lockTaskRows(tx, [created.id]))[0] ?? created
   })
   ctx.deps.coordinator.wakeTask(task.id)
-  return taskRow(task)
+  if (!ctx.humanPrincipal) return taskRow(task)
+  const [read] = await ctx.deps.db.orm.select({ lastReadEventId: taskReadStates.lastReadEventId }).from(taskReadStates).where(and(eq(taskReadStates.userId, ctx.humanPrincipal.userId), eq(taskReadStates.taskId, input.id))).limit(1)
+  return { ...taskRow(task), lastReadEventId: read?.lastReadEventId ?? 0 }
+}
+
+const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
+  const input = parse(z.object({ taskId: IdSchema, eventId: z.number().int().positive() }).strict(), raw)
+  const userId = ctx.humanPrincipal?.userId
+  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  const [task] = await ctx.deps.db.orm.select({ lastEventId: tasks.lastEventId }).from(tasks).where(eq(tasks.id, input.taskId)).limit(1)
+  if (!task) objectNotFound('task', input.taskId)
+  const [event] = await ctx.deps.db.orm.select({ id: taskEventsTable.id }).from(taskEventsTable).where(and(eq(taskEventsTable.id, input.eventId), eq(taskEventsTable.taskId, input.taskId))).limit(1)
+  if (!event || input.eventId > (task.lastEventId ?? 0)) throw new RpcError('InvalidParams', 'eventId is not valid for task')
+  const [row] = await ctx.deps.db.orm.insert(taskReadStates).values({ userId, taskId: input.taskId, lastReadEventId: input.eventId, updatedAt: Date.now() }).onConflictDoUpdate({ target: [taskReadStates.userId, taskReadStates.taskId], set: { lastReadEventId: sql`GREATEST(${taskReadStates.lastReadEventId}, ${input.eventId})`, updatedAt: Date.now() } }).returning({ lastReadEventId: taskReadStates.lastReadEventId })
+  return { taskId: input.taskId, lastReadEventId: row?.lastReadEventId ?? input.eventId }
 }
 
 export const taskGet: RpcHandler = async (ctx, raw) => {
@@ -350,6 +365,7 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
 export function registerTaskRoutes(register: Register) {
   register('task/create', taskCreate)
   register('task/get', taskGet)
+  register('task/markReadThrough', taskMarkReadThrough)
   register('task/list', taskList)
   register('task/getEvents', taskEvents)
   register('task/updateAgents', updateAgents)

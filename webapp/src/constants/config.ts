@@ -14,7 +14,6 @@ export const ENTITY_ID_STORAGE_VERSION = 'numeric-v1'
 export const STORAGE_KEYS = {
   SERVER_URL: `beecodeai${KEY_SUFFIX}_server_url`,
   LAST_READ_AT: `beecodeai${KEY_SUFFIX}_last_read_at`,
-  TASK_LAST_READ: `beecodeai${KEY_SUFFIX}_task_last_read_${ENTITY_ID_STORAGE_VERSION}`,
 } as const
 
 /** 默认模型 & Provider — 兜底值，确保始终有 model 传给 SDK */

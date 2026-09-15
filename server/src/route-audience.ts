@@ -68,6 +68,7 @@ const HUMAN_OR_AGENT = new Set<string>([
   'task/getEvents',
   'task/link',
   'task/list',
+  'task/markReadThrough',
   'task/reopen',
   'task/search',
   'task/setAutoFollowUp',

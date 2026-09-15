@@ -26,7 +26,6 @@ import {
   applyTaskAgentChanges,
   validateTaskAgentComputerConstraint,
 } from '@/services/task-computer-constraint.js'
-import { loadLastRead } from '@/services/task-last-read.js'
 import { applyEvent } from '@/services/task-state-machine.js'
 import { createOptimisticActions } from '@/services/task-store-optimistic.js'
 import { createSelectorActions } from '@/services/task-store-selectors.js'
@@ -147,7 +146,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   closedQueryRepoIds: null,
   eventLogs: {},
   pullRequestStates: {},
-  lastReadEventId: loadLastRead(),
+  lastReadEventId: {},
   loading: false,
   error: null,
   errorDetail: null,

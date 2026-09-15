@@ -6,7 +6,7 @@
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { CollectionConfig } from '@/services/collection-store.js'
 import { DEFAULT_COLLECTION_ID, useCollectionStore } from '@/services/collection-store.js'
-import { saveLastRead } from '@/services/task-last-read.js'
+import { getClient } from '@/services/agent-client.js'
 import type { GroupedTasks, TaskState } from '@/services/task-store-types.js'
 
 type SetFn = (
@@ -22,8 +22,8 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
     const current = get().lastReadEventId[taskId] ?? 0
     if (eventId <= current) return
     const lastRead = { ...get().lastReadEventId, [taskId]: eventId }
-    saveLastRead(lastRead)
     set({ lastReadEventId: lastRead })
+    void getClient()?.task.markReadThrough({ taskId, eventId }).catch(() => undefined)
   }
 
   return {
@@ -37,7 +37,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
 
     isUnread: (taskId: number) => {
       const task = get().taskById[taskId]
-      if (!task?.lastEventId) return false
+      if (!task?.lastEventId || task.status === 'closed') return false
       const lastRead = get().lastReadEventId[taskId] ?? 0
       return lastRead < task.lastEventId
     },
