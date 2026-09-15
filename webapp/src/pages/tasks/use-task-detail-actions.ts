@@ -80,8 +80,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
     setClosing(true)
     try {
       await closeTask(taskId)
-    } catch (e) {
-      console.error('[TaskDetail] closeTask failed:', e)
     } finally {
       setClosing(false)
     }

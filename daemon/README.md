@@ -107,6 +107,20 @@ Git、外部命令、Worker 和进程生命周期测试；`test:full` 构建一�
 
 `db:check` 在隔离临时目录重新生成 migration 并与当前 `drizzle/` 逐文件比较，不依赖 Git merge-base。
 
+删除或重命名文件后，可在提交前检查仓库内是否仍有旧路径的固定字符串引用：
+
+```bash
+bun daemon/scripts/check-deleted-path-references.mjs --staged
+```
+
+CI 应传入明确的目标提交和变更提交：
+
+```bash
+bun daemon/scripts/check-deleted-path-references.mjs --base <target-sha> --head <source-sha>
+```
+
+命中会打印文件和行号并返回非零；普通修改、新增文件和未跟踪文件不会触发检查。
+
 Runtime/Worker、cgroup、resume 和 Message Store 的专项 verifier 见 `package.json` 的 `verify:*` scripts。新增 Runtime 的统一 definition、L1 fixture 与 L2 制品验证流程见 [docs/runtime-adapter-onboarding.md](docs/runtime-adapter-onboarding.md)。资源隔离说明见 [docs/resource-guard.md](docs/resource-guard.md)，Message Store 说明见 [docs/message-store.md](docs/message-store.md)，会话 turn/终态生命周期事实（TurnStarted / TurnEnded / SessionTerminated 与按代不变式）见 [docs/session-lifecycle-facts.md](docs/session-lifecycle-facts.md)。
 
 ## Task 存储与 Workdir Cache
