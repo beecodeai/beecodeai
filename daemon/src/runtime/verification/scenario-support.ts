@@ -13,7 +13,9 @@ export interface ScenarioOptions {
 
 export type AcceptedPromptResult = Extract<
   PromptResult,
-  { disposition: 'started-turn' | 'steered-turn' }
+  // queued 也是接受：排队型 runtime 会在稍后从自己的队列取出并真正开始 turn
+  // （turn 开始由 adapter 产出的 TurnStarted 事实宣告）。真正的拒绝只有 dropped/failed。
+  { disposition: 'started-turn' | 'steered-turn' | 'queued' }
 >
 
 export async function acceptedPrompt(
@@ -22,7 +24,11 @@ export async function acceptedPrompt(
   description: string,
 ): Promise<AcceptedPromptResult> {
   const result = await options.session.handle.prompt(input)
-  if (result.disposition !== 'started-turn' && result.disposition !== 'steered-turn') {
+  if (
+    result.disposition !== 'started-turn' &&
+    result.disposition !== 'steered-turn' &&
+    result.disposition !== 'queued'
+  ) {
     throw new Error(`${description} was not accepted: ${JSON.stringify(result)}`)
   }
   return result
