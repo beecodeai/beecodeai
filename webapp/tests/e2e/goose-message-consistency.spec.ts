@@ -28,6 +28,15 @@ test('renders Goose tool facts and Runtime recovery without claiming the Session
     contentType: 'image/png',
   })
 
+  await page.setViewportSize({ width: 768, height: 900 })
+  const wideTimelinePath = testInfo.outputPath('goose-runtime-recovery-timeline-768.png')
+  await page.screenshot({ path: wideTimelinePath, fullPage: true })
+  await testInfo.attach('goose-runtime-recovery-timeline-768', {
+    path: wideTimelinePath,
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+
   const readCard = page.getByRole('button', { name: /rg 'READ_MARKER' fixture\.txt/ })
   await readCard.scrollIntoViewIfNeeded()
   await expect(readCard.getByText('3.7s', { exact: true })).toBeVisible()
