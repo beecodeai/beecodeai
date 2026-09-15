@@ -46,13 +46,17 @@ export function TimelineEventRow({
   const tokens = estimateTokens(text)
   const tokenLabel = formatTokenEstimate(tokens)
   return (
-    <div className="mx-2 my-1 min-w-0 overflow-hidden rounded-xl bg-white">
-      <div className="relative min-w-0 [&>div>div:first-child]:pr-24">
-        <div className="pointer-events-none absolute right-8 top-2 z-10 flex items-center gap-2 font-mono text-[10px] tabular-nums text-muted-foreground">
-          <span>{formatTime(block.occurredAt)}</span>
-          {tokenLabel && <span>{tokenLabel}</span>}
-        </div>
-        {children}
+    <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-1 px-2 py-1">
+      <div className="pt-2 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
+        {formatTime(block.occurredAt)}
+      </div>
+      <div className="relative min-w-0 overflow-hidden rounded-xl bg-white [&>div>div:first-child]:pr-16">
+        {tokenLabel && (
+          <span className="pointer-events-none absolute right-8 top-2 z-10 font-mono text-[10px] tabular-nums text-muted-foreground">
+            {tokenLabel}
+          </span>
+        )}
+        <div className="min-w-0">{children}</div>
       </div>
     </div>
   )
