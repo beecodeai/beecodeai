@@ -23,6 +23,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
+import type { CloseHoldState } from '@/components/tasks/task-input-quick-actions.js'
 import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
 import {
   TaskMessageEditor,
@@ -54,7 +55,7 @@ interface TaskInputBarProps {
     workflowAction?: WorkflowAction,
     agentChanges?: TaskAgentChange[],
   ) => Promise<boolean>
-  onCloseTask: () => void
+  onCloseTask: () => void | Promise<void>
   onReopenTask: () => void
   onTrigger?: () => void
   sending: boolean
@@ -74,6 +75,7 @@ interface TaskInputBarProps {
   /** 任务所属代码库 ID（用于置灰当前代码库） */
   repoId?: number
   task?: TaskConfig
+  onCloseHoldStateChange?: (state: CloseHoldState) => void
 }
 
 /** 待发送操作 chip 的展示文案与图标 */
@@ -120,6 +122,7 @@ export function TaskInputBar({
   privilegedMode = false,
   repoId,
   task,
+  onCloseHoldStateChange,
 }: TaskInputBarProps) {
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
@@ -363,6 +366,7 @@ export function TaskInputBar({
           onOpenAgents={() => setMentionPickerOpen(true)}
           onOpenWorkflow={() => setWorkflowSheetOpen(true)}
           onCloseTask={onCloseTask}
+          onCloseHoldStateChange={onCloseHoldStateChange}
           onReopenTask={onReopenTask}
         />
 
