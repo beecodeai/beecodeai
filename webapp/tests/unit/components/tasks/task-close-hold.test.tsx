@@ -65,7 +65,9 @@ describe('Task close hold interaction', () => {
     act(() => vi.advanceTimersByTime(400))
 
     expect(onCloseHoldStateChange).toHaveBeenCalledWith('holding')
-    expect(button).toHaveTextContent('保持按住')
+    expect(button).toHaveTextContent('按住关闭')
+    expect(button).toHaveClass('text-[#DC3545]')
+    expect(button.className).not.toContain('shadow-[inset_')
     expect(onCloseTask).not.toHaveBeenCalled()
 
     await act(async () => {
@@ -77,6 +79,13 @@ describe('Task close hold interaction', () => {
 
     act(() => vi.advanceTimersByTime(1200))
     expect(onCloseTask).toHaveBeenCalledOnce()
+  })
+
+  it('shows a restore icon on the reopen action', () => {
+    render(<TaskInputQuickActions {...baseProps} isClosed />)
+
+    const button = screen.getByRole('button', { name: '重新打开' })
+    expect(button.querySelector('svg')).toBeInTheDocument()
   })
 
   it('cancels without closing when released after feedback starts', () => {
