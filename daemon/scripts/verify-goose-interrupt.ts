@@ -5,7 +5,7 @@
  *   1. Send prompt with barrier command → wait for command.pid/grandchild.pid
  *   2. Read PGID from /proc/pid/stat, verify terminal group alive
  *   3. Call interrupt → interrupt settles; terminal group stays alive
- *   4. Wait for turn-ended, verify session still usable (second prompt succeeds)
+ *   4. Wait for TurnEnded, verify session still usable (second prompt succeeds)
  *   5. Close session → assert terminal PGID gone (close kills terminal)
  *
  * Observed behavior: interrupt() cancels the Goose turn but does NOT kill the
@@ -98,12 +98,12 @@ async function waitForTurnEnded(
     const msgs = reader.listAfter(0, reader.maxSeq())
     reader.close()
     const turnEndeds = msgs.filter(
-      (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
+      (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('TurnEnded'),
     )
     if (turnEndeds.length >= minCount) return
     await new Promise((r) => setTimeout(r, 1000))
   }
-  throw new Error(`Timed out waiting for turn-ended (minCount=${minCount})`)
+  throw new Error(`Timed out waiting for TurnEnded (minCount=${minCount})`)
 }
 
 // --- Main ---
@@ -234,9 +234,9 @@ try {
   // Release barrier (cleanup — shell might already be dead)
   writeFileSync(releaseFile, '')
 
-  // Wait for turn-ended
+  // Wait for TurnEnded
   await waitForTurnEnded(sessionId, messageStorePath, 15_000)
-  console.log('[interrupt] turn-ended detected')
+  console.log('[interrupt] TurnEnded detected')
 
   // --- Turn 2: verify session still works ---
   console.log('[turn-2] prompting to verify session is usable')
@@ -249,7 +249,7 @@ try {
   )
 
   await waitForTurnEnded(sessionId, messageStorePath, 60_000, 2)
-  console.log('[turn-2] turn-ended detected')
+  console.log('[turn-2] TurnEnded detected')
 
   // Verify SQLite
   const reader = new SessionMessageReader(sessionId, messageStorePath)
@@ -260,12 +260,12 @@ try {
 
   const userPrompts = normalizedTypes.filter((t) => t === 'user_prompt')
   const turnEndeds = msgs.filter(
-    (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
+    (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('TurnEnded'),
   )
 
   // Assert
   assert.equal(userPrompts.length, 2, `Expected 2 user_prompts, got ${userPrompts.length}`)
-  assert(turnEndeds.length >= 2, `Expected >=2 turn-ended, got ${turnEndeds.length}`)
+  assert(turnEndeds.length >= 2, `Expected >=2 TurnEnded, got ${turnEndeds.length}`)
 
   // Close session — this should kill the terminal group
   await registry.close(sessionId)

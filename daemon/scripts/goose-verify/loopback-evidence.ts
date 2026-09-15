@@ -53,7 +53,7 @@ export function assertLoopbackEvidence(options: LoopbackEvidenceOptions): Loopba
     (message) =>
       message.kind === 'raw' &&
       message.contentType === 'control_fact' &&
-      JSON.stringify(message.content).includes('turn-ended'),
+      JSON.stringify(message.content).includes('TurnEnded'),
   )
   const hasSdkMessage = options.normalizedTypes.includes('sdk_message')
   const secondConversationVerified = options.recordedRequests
@@ -91,7 +91,7 @@ export function assertLoopbackEvidence(options: LoopbackEvidenceOptions): Loopba
       `Shell exit code 7 is missing from tool_result: ${normalizedToolOutput}`,
     )
   }
-  assert(turnEndedFact, 'Missing turn-ended control fact')
+  assert(turnEndedFact, 'Missing TurnEnded control fact')
   assert(hasToolCallEvent, 'Missing tool_call durable event')
   if (interrupted) {
     assert(normalizedMessages.includes('Turn interrupted'), 'Missing interrupted turn result')

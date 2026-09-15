@@ -181,7 +181,7 @@ export async function runGooseLoopbackScenario(options: LoopbackScenarioOptions)
     await waitFor(
       () => hasTurnEnded(SessionMessageReader, sessionId, messageStorePath!),
       30_000,
-      'turn-ended',
+      'TurnEnded',
     )
     residualBeforeClose = processTree.filter(({ pid }) => processExists(pid))
     const expectedCgroup = cgroupPath.slice('/sys/fs/cgroup'.length)
@@ -258,6 +258,6 @@ function hasTurnEnded(
     (message) =>
       message.kind === 'raw' &&
       message.contentType === 'control_fact' &&
-      JSON.stringify(message.content).includes('turn-ended'),
+      JSON.stringify(message.content).includes('TurnEnded'),
   )
 }

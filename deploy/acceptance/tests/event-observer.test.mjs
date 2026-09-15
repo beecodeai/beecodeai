@@ -37,7 +37,7 @@ test('subscribes from explicit task and session cursors and waits for matching e
     } else if (frame.type === 'subscribe') {
       socket.send(JSON.stringify({ type: 'subscribe-response', requestId: frame.requestId, ok: true }))
       socket.send(
-        JSON.stringify({ type: 'session-event', event: { sessionId: 4, seq: 12, type: 'turn-ended' } }),
+        JSON.stringify({ type: 'session-event', event: { sessionId: 4, seq: 12, type: 'TurnEnded' } }),
       )
     }
   })
@@ -52,7 +52,7 @@ test('subscribes from explicit task and session cursors and waits for matching e
   })
   assert.deepEqual(await observer.waitFor((frame) => frame.type === 'session-event'), {
     type: 'session-event',
-    event: { sessionId: 4, seq: 12, type: 'turn-ended' },
+    event: { sessionId: 4, seq: 12, type: 'TurnEnded' },
   })
   assert.deepEqual(
     received.map(({ type, taskId, sessionId, lastEventId, lastSeq }) => ({

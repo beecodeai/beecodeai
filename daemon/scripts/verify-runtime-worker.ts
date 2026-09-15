@@ -372,7 +372,7 @@ try {
       (message) =>
         message.kind === 'raw' &&
         message.contentType === 'control_fact' &&
-        JSON.stringify(message.content).includes('"session-terminal"') &&
+        JSON.stringify(message.content).includes('"SessionTerminated"') &&
         JSON.stringify(message.content).includes('"dead"'),
     )
     assert(rawProcessDied, 'Goose SIGKILL did not persist raw process_died output')
@@ -746,7 +746,7 @@ try {
           (message) =>
             message.kind === 'raw' &&
             message.contentType === 'control_fact' &&
-            JSON.stringify(message.content).includes('"session-terminal"') &&
+            JSON.stringify(message.content).includes('"SessionTerminated"') &&
             JSON.stringify(message.content).includes('"closed"'),
         ),
         'Codex active close did not persist the final closed terminal',
@@ -985,7 +985,7 @@ function countTurnEndedFacts(sessionId: string, storePath: string): number {
     return reader.listAfter(0, reader.maxSeq()).filter((message) => {
       if (message.kind !== 'raw' || message.contentType !== 'control_fact') return false
       const content = message.content as { type?: unknown }
-      return content?.type === 'turn-ended'
+      return content?.type === 'TurnEnded'
     }).length
   } finally {
     reader.close()

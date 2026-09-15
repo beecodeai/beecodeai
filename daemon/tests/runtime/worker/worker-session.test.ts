@@ -359,7 +359,7 @@ describe('WorkerSession', () => {
     })
   })
 
-  it('writes a durable turn-ended control fact after a Runtime result message', async () => {
+  it('writes a durable TurnEnded control fact after a Runtime result message', async () => {
     async function* messages() {
       yield {
         raw: { type: 'turn_end' },

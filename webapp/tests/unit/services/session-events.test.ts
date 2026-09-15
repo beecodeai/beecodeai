@@ -106,7 +106,7 @@ describe('handleSessionEvent', () => {
     })
   })
 
-  it('已知 session-terminal raw fact 进入专用路由，不伪装成未知消息', async () => {
+  it('已知 SessionTerminated 事件进入专用路由，不伪装成未知消息', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     handleSessionEvent({
       type: 'SessionTerminated',

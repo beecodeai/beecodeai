@@ -25,7 +25,7 @@ function append(writer: SessionMessageWriter, value: number): number {
       contentType: value % 3 === 0 ? 'control_fact' : 'unknown',
       refSeq: null,
       content: JSON.stringify(
-        value % 3 === 0 ? { type: 'turn-ended', outcome: 'completed' } : { value },
+        value % 3 === 0 ? { type: 'TurnEnded', outcome: 'completed' } : { value },
       ),
     },
     value % 2 === 0

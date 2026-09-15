@@ -2,7 +2,7 @@
  * Goose multi-turn verifier
  *
  * Sends two sequential prompts to the same Goose Worker session and verifies:
- * - Both turns complete (turn-ended in SQLite)
+ * - Both turns complete (TurnEnded in SQLite)
  * - Both user prompts persisted
  * - Session context preserved (model references first turn in second response)
  * - Resources cleaned up after close
@@ -143,9 +143,9 @@ try {
     `Turn 1 rejected: ${JSON.stringify(prompt1)}`,
   )
 
-  // Wait for turn-ended in SQLite (up to 60s)
+  // Wait for TurnEnded in SQLite (up to 60s)
   await waitForTurnEnded(messageStorePath, 60_000)
-  console.log('[turn-1] turn-ended detected')
+  console.log('[turn-1] TurnEnded detected')
 
   // --- Turn 2: ask model to recall the word ---
   console.log('[turn-2] prompting for recall')
@@ -157,17 +157,17 @@ try {
     `Turn 2 rejected: ${JSON.stringify(prompt2)}`,
   )
 
-  // Wait for second turn-ended
+  // Wait for second TurnEnded
   await waitForTurnEnded(messageStorePath, 60_000, 2)
-  console.log('[turn-2] turn-ended detected')
+  console.log('[turn-2] TurnEnded detected')
 
   // --- Verify SQLite ---
-  // Record turn-1 boundary: first turn-ended seq
+  // Record turn-1 boundary: first TurnEnded seq
   const reader1 = new SessionMessageReader(sessionId, messageStorePath)
   const turn1Msgs = reader1.listAfter(0, reader1.maxSeq())
   reader1.close()
   const turn1Endeds = turn1Msgs.filter(
-    (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
+    (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('TurnEnded'),
   )
   const turn1Boundary = turn1Endeds.length > 0 ? turn1Endeds[0].seq : 0
 
@@ -183,12 +183,12 @@ try {
 
   const userPrompts = normalizedTypes.filter((t) => t === 'user_prompt')
   const turnEndeds = allMsgs.filter(
-    (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
+    (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('TurnEnded'),
   )
 
   // Assertions
   assert.equal(userPrompts.length, 2, `Expected 2 user_prompts, got ${userPrompts.length}`)
-  assert(turnEndeds.length >= 2, `Expected >=2 turn-ended, got ${turnEndeds.length}`)
+  assert(turnEndeds.length >= 2, `Expected >=2 TurnEnded, got ${turnEndeds.length}`)
   assert(
     wordRecalledInTurn2,
     `Turn 2 response does not contain uniqueWord "${uniqueWord}" (context lost)`,
@@ -246,10 +246,10 @@ async function waitForTurnEnded(
     const msgs = reader.listAfter(0, reader.maxSeq())
     reader.close()
     const turnEndeds = msgs.filter(
-      (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
+      (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('TurnEnded'),
     )
     if (turnEndeds.length >= minCount) return
     await new Promise((r) => setTimeout(r, 1000))
   }
-  throw new Error(`Timed out waiting for turn-ended (minCount=${minCount})`)
+  throw new Error(`Timed out waiting for TurnEnded (minCount=${minCount})`)
 }

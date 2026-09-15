@@ -57,7 +57,7 @@ test('matches the real Pi sleep tool use and its aborted result', () => {
 test('matches Pi interrupted turn facts and delivered continuation prompts', () => {
   assert.equal(
     scenarioSupport.interruptedTurn({
-      type: 'turn-ended',
+      type: 'TurnEnded',
       data: { outcome: 'completed', interrupted: true },
     }),
     true,
@@ -143,7 +143,7 @@ test('does not hide a non-readiness session/status failure', async () => {
 })
 
 test('waits for a Session event only after the supplied observer frame cursor', async () => {
-  const event = { sessionId: 9, seq: 12, type: 'turn-ended', data: { outcome: 'completed' } }
+  const event = { sessionId: 9, seq: 12, type: 'TurnEnded', data: { outcome: 'completed' } }
   const observer = {
     waitFor: async (predicate, options) => {
       assert.equal(options.fromIndex, 7)
