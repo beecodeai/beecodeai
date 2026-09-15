@@ -18,16 +18,8 @@ import {
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
 
-const HUMAN_OPTIONAL_CONTENT_ACTIONS = new Set([
-  'approve-proposal',
-  'accept',
-  'end',
-  'enter-privileged',
-  'exit-privileged',
-])
-
-export function isHumanWorkflowContentOptional(action: string): boolean {
-  return HUMAN_OPTIONAL_CONTENT_ACTIONS.has(action)
+export function isHumanWorkflowContentOptional(_action: string): boolean {
+  return true
 }
 
 async function commentRow(
@@ -85,11 +77,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   )
   const author = await resolveRequestAuthor(ctx)
   const hasAgentChanges = input.agentChanges !== undefined
-  const humanMayOmitWorkflowContent =
-    author.type === 'human' &&
-    input.workflowAction !== undefined &&
-    isHumanWorkflowContentOptional(input.workflowAction)
-  // 纯成员指令（agentChanges）允许空正文；workflow 动作的正文要求保持既有规则
+  const humanMayOmitWorkflowContent = author.type === 'human' && input.workflowAction !== undefined
+  // 纯成员指令（agentChanges）允许空正文；Human 的 workflow 动作正文可选，Agent 仍必填。
   if (
     (!input.workflowAction && !hasAgentChanges && input.content.length === 0) ||
     (input.workflowAction && !input.content.trim() && !humanMayOmitWorkflowContent)

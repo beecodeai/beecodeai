@@ -608,13 +608,17 @@ describe('TaskInputBar — 回归测试', () => {
     await waitFor(() => expect(onSend).toHaveBeenCalledWith('', 'approve-proposal'))
   })
 
-  it('Boss 回退动作仍要求填写评论', () => {
-    render(<TaskInputBar {...PROPS} currentWorkflowStage="developing" />)
+  it('Boss 回退动作无需填写评论即可提交', async () => {
+    const onSend = vi.fn().mockResolvedValue(true)
+    render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="developing" />)
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
     fireEvent.click(screen.getByRole('button', { name: '回到讨论' }))
 
-    expect(screen.getByTitle(SEND_TITLE)).toBeDisabled()
+    expect(screen.getByTitle(SEND_TITLE)).toBeEnabled()
+    fireEvent.click(screen.getByTitle(SEND_TITLE))
+
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith('', 'rediscuss'))
   })
 
   it('Workflow 操作复用评论框提交', async () => {

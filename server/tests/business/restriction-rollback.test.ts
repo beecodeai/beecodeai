@@ -251,11 +251,21 @@ describe('legacy permissive inbound schemas', () => {
 })
 
 describe('legacy workflow and event query behavior', () => {
-  it('allows empty human content only for the five legacy optional workflow actions', async () => {
-    const allowed = ['approve-proposal', 'accept', 'end', 'enter-privileged', 'exit-privileged']
+  it('allows empty human content for every workflow action while preserving transition checks', async () => {
+    const allowed = [
+      'approve-proposal',
+      'request-review',
+      'request-changes',
+      'approve-for-acceptance',
+      'reject',
+      'accept',
+      'rediscuss',
+      'end',
+      'enter-privileged',
+      'exit-privileged',
+    ]
     const { isHumanWorkflowContentOptional } = await import('../../src/comment-routes.js')
     expect(allowed.filter(isHumanWorkflowContentOptional)).toEqual(allowed)
-    expect(isHumanWorkflowContentOptional('request-review')).toBe(false)
 
     const task = await createRepoAndTask()
     const ended = await rpc('comment/create', {
@@ -278,7 +288,7 @@ describe('legacy workflow and event query behavior', () => {
           workflowAction: 'request-review',
         })
       ).response.status,
-    ).toBe(400)
+    ).toBe(409)
     expect(
       (
         await rpc('comment/create', {
