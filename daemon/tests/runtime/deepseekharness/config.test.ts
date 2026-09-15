@@ -2,11 +2,21 @@ import { readFile, rm, stat } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildDeepSeekHarnessPatch,
+  isOfficialDeepSeekBaseURL,
   materializeDeepSeekHarnessLaunch,
   resolveDeepSeekHarnessProvider,
 } from '../../../src/runtime/deepseekharness/config'
 
 describe('DeepSeek Harness launch config', () => {
+  it.each([
+    ['https://api.deepseek.com', true],
+    ['https://api.deepseek.com/v1', true],
+    ['https://api.deepseek.com.evil.io', false],
+    ['https://my-deepseek.com-proxy.io', false],
+    ['https://api.deepseek.com.cn', false],
+  ])('uses strict DeepSeek hostname matching for %s', (baseURL, expected) => {
+    expect(isOfficialDeepSeekBaseURL(baseURL)).toBe(expected)
+  })
   it.each([
     [
       'anthropic.messages',
@@ -73,6 +83,70 @@ describe('DeepSeek Harness launch config', () => {
     expect(serialized).toContain('literal={{EXAMPLE}}')
   })
 
+  it('selects official DeepSeek adapter for openai.chat and declares image capability', () => {
+    const patch = buildDeepSeekHarnessPatch({
+      pluginUrl: 'file:///private/literal-system-prompt.mjs',
+      systemPrompt: 'prompt',
+      workdir: '/workspace',
+      provider: {
+        api: 'openai-completions',
+        baseURL: 'https://api.deepseek.com/v1',
+        model: 'deepseek-flash',
+        contextWindow: 1_000_000,
+      },
+    }) as Array<Record<string, any>>
+    const llm = patch.find((row) => row.id === 'llm-deepseek')
+    expect(llm?.config.apiKeyEnv).toBe('DSH_BEECODEAI_API_KEY')
+    expect(llm?.config.models[0].inputModalities).toEqual(['text', 'image'])
+    expect(patch.find((row) => row.id === 'acp')?.config.provider).toBe('deepseek-official')
+  })
+
+  it('falls back to pi-ai for non-chat APIs or non-DeepSeek hosts', () => {
+    for (const provider of [
+      { api: 'openai-responses' as const, baseURL: 'https://api.deepseek.com/v1' },
+      { api: 'openai-completions' as const, baseURL: 'https://provider.example/v1' },
+    ]) {
+      const patch = buildDeepSeekHarnessPatch({
+        pluginUrl: 'file:///private/prompt.mjs',
+        systemPrompt: 'prompt',
+        workdir: '/workspace',
+        provider: { ...provider, model: 'model-a' },
+      }) as Array<Record<string, any>>
+      expect(patch.find((row) => row.id === 'llm-pi-ai')).toBeTruthy()
+      expect(
+        patch.find((row) => row.id === 'llm-pi-ai')?.config.providers['beecodeai-runtime']
+          .defaultInput,
+      ).toEqual(['text', 'image'])
+      expect(
+        patch.find((row) => row.id === 'llm-pi-ai')?.config.providers['beecodeai-runtime'].models[0]
+          .inputModalities,
+      ).toEqual(['text', 'image'])
+      expect(patch.find((row) => row.id === 'acp')?.config.provider).toBe('beecodeai-runtime')
+    }
+  })
+
+  it('preserves the configured context window and enables image capability for every model', () => {
+    const patch = buildDeepSeekHarnessPatch({
+      pluginUrl: 'file:///private/prompt.mjs',
+      systemPrompt: 'prompt',
+      workdir: '/workspace',
+      provider: {
+        api: 'openai-completions',
+        baseURL: 'https://api.deepseek.com/v1',
+        model: 'deepseek-v4-flash',
+        contextWindow: 128_000,
+      },
+    }) as Array<Record<string, any>>
+    expect(patch.find((row) => row.id === 'llm-deepseek')?.config.models).toEqual([
+      {
+        id: 'deepseek-v4-flash',
+        contextWindow: 128_000,
+        inputModalities: ['text', 'image'],
+      },
+    ])
+    expect(patch.find((row) => row.id === 'acp')?.config.provider).toBe('deepseek-official')
+  })
+
   it('materializes JSON-compatible YAML and plugin as private files', async () => {
     vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-config-${process.pid}-${Date.now()}`)
     const prompt = `${'x'.repeat(33_000)}\n{{EXAMPLE}} 中文 "quote"`
@@ -102,6 +176,31 @@ describe('DeepSeek Harness launch config', () => {
     expect((await stat(launch.patchPath)).mode & 0o777).toBe(0o600)
     expect((await stat(pluginPath)).mode & 0o777).toBe(0o600)
     expect(patch).toHaveLength(7)
+    await rm(launch.directory, { recursive: true, force: true })
+  })
+
+  it('materializes the official DeepSeek adapter selection', async () => {
+    vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-official-${process.pid}-${Date.now()}`)
+    const launch = await materializeDeepSeekHarnessLaunch({
+      taskId: 43409,
+      sessionId: 9002,
+      workerInstanceId: 'worker-official',
+      workdir: '/workspace',
+      systemPrompt: 'prompt',
+      providerEnv: {
+        OPENAI_API_KEY: 'secret-canary',
+        OPENAI_BASE_URL: 'https://api.deepseek.com/v1',
+        OPENAI_MODEL: 'deepseek-flash[1m]',
+      },
+      modelApi: 'openai.chat',
+    })
+    const patch = JSON.parse(await readFile(launch.patchPath, 'utf8')) as Array<Record<string, any>>
+    expect(patch.find((row) => row.id === 'llm-deepseek')?.config.models[0]).toMatchObject({
+      id: 'deepseek-flash',
+      contextWindow: 1_000_000,
+      inputModalities: ['text', 'image'],
+    })
+    expect(patch.find((row) => row.id === 'acp')?.config.provider).toBe('deepseek-official')
     await rm(launch.directory, { recursive: true, force: true })
   })
 })

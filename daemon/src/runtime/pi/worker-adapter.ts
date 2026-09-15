@@ -8,7 +8,6 @@ import {
   type RuntimeWorkerResumeInvalidReason,
 } from '../worker/worker-protocol'
 import type { PiEvent } from './converter'
-import { writeImageReadGuardExtension } from './hooks'
 import { PiRuntimeSession } from './PiRuntimeSession'
 import { PiRpcClient } from './rpc-client'
 
@@ -53,15 +52,12 @@ export async function createPiWorkerSession(
     }
 
     writePiModelsJson(config.piAgentDir, config.provider, config.modelId, material.baseUrl)
-    const guard = writeImageReadGuardExtension(config.piAgentDir, config.modelId)
-
     const args = [
       '--mode',
       'rpc',
       '--no-extensions',
       '--no-prompt-templates',
       '--no-themes',
-      ...guard.extensionArgs,
       '--provider',
       config.provider,
       '--model',

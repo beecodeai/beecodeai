@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import { InputInbox } from '../shared/input-inbox'
 import {
   type ResolvedWorkerConfig,
@@ -28,9 +27,7 @@ export async function createClaudeWorkerSession(
     runtimeSessionId,
     config.agentId,
     config.taskId,
-    {
-      PreToolUse: [...buildImageReadGuardHooks(providerEnv)],
-    },
+    {},
     stripClaudeProviderEnv(config.runtimeEnv),
     config.systemPrompt,
   )

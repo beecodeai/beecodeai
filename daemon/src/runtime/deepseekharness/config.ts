@@ -19,6 +19,15 @@ export interface DeepSeekHarnessLaunch {
   patchPath: string
 }
 
+export function isOfficialDeepSeekBaseURL(baseURL: string): boolean {
+  try {
+    const hostname = new URL(baseURL).hostname.toLowerCase()
+    return hostname === 'api.deepseek.com' || hostname.endsWith('.deepseek.com')
+  } catch {
+    return false
+  }
+}
+
 const LITERAL_SYSTEM_PROMPT_PLUGIN = `export const name = 'beecodeai-literal-system-prompt'
 export const inject = ['systemPrompt']
 
@@ -64,12 +73,16 @@ export function buildDeepSeekHarnessPatch(options: {
   workdir: string
   provider: Omit<DeepSeekHarnessProviderConfig, 'apiKey'>
 }): unknown[] {
+  const official =
+    options.provider.api === 'openai-completions' &&
+    isOfficialDeepSeekBaseURL(options.provider.baseURL)
   const model = {
     id: options.provider.model,
     ...(options.provider.contextWindow === undefined
       ? {}
       : { contextWindow: options.provider.contextWindow }),
   }
+  const imageCapableModel = { ...model, inputModalities: ['text', 'image'] }
   return [
     { id: 'system-prompt', config: { persona: '{{beecodeai_system_prompt}}' } },
     {
@@ -87,22 +100,35 @@ export function buildDeepSeekHarnessPatch(options: {
     },
     { id: 'approval', config: { policy: 'never' } },
     { id: 'permission', disabled: true },
-    {
-      id: 'llm-pi-ai',
-      config: {
-        providers: {
-          'beecodeai-runtime': {
+    official
+      ? {
+          id: 'llm-deepseek',
+          config: {
             apiKeyEnv: 'DSH_BEECODEAI_API_KEY',
-            api: options.provider.api,
             baseURL: options.provider.baseURL,
-            models: [model],
+            models: [imageCapableModel],
+          },
+        }
+      : {
+          id: 'llm-pi-ai',
+          config: {
+            providers: {
+              'beecodeai-runtime': {
+                apiKeyEnv: 'DSH_BEECODEAI_API_KEY',
+                api: options.provider.api,
+                baseURL: options.provider.baseURL,
+                defaultInput: ['text', 'image'],
+                models: [imageCapableModel],
+              },
+            },
           },
         },
-      },
-    },
     {
       id: 'acp',
-      config: { provider: 'beecodeai-runtime', model: options.provider.model },
+      config: {
+        provider: official ? 'deepseek-official' : 'beecodeai-runtime',
+        model: options.provider.model,
+      },
     },
   ]
 }

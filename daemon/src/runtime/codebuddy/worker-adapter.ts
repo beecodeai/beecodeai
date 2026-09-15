@@ -1,8 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import type { HookCallbackMatcher, Options } from '@tencent-ai/agent-sdk'
+import type { Options } from '@tencent-ai/agent-sdk'
 import { v7 } from 'uuid'
-import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -70,9 +69,7 @@ export async function createCodeBuddyWorkerSession(
     env: runtimeEnv,
     settingSources: ['user', 'project'],
     extraArgs,
-    hooks: {
-      PreToolUse: [...buildImageReadGuardHooks(providerEnv)] as unknown as HookCallbackMatcher[],
-    },
+    hooks: {},
     includePartialMessages: false,
     stderr: (data: string): void => {
       const text = data.endsWith('\n') ? data.slice(0, -1) : data
