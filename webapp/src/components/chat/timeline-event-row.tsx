@@ -47,11 +47,13 @@ export function TimelineEventRow({
   const tokenLabel = formatTokenEstimate(tokens)
   return (
     <div className="mx-2 my-1 min-w-0 overflow-hidden rounded-xl bg-white">
-      <div className="flex items-center justify-between px-3 pt-1.5 font-mono text-[10px] tabular-nums text-muted-foreground">
-        <span>{formatTime(block.occurredAt)}</span>
-        {tokenLabel && <span>{tokenLabel}</span>}
+      <div className="relative min-w-0 [&>div>div:first-child]:pr-24">
+        <div className="pointer-events-none absolute right-8 top-2 z-10 flex items-center gap-2 font-mono text-[10px] tabular-nums text-muted-foreground">
+          <span>{formatTime(block.occurredAt)}</span>
+          {tokenLabel && <span>{tokenLabel}</span>}
+        </div>
+        {children}
       </div>
-      <div className="min-w-0">{children}</div>
     </div>
   )
 }
