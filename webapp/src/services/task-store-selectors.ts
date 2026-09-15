@@ -27,7 +27,10 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
         set((state) => ({
           lastReadEventId: {
             ...state.lastReadEventId,
-            [taskId]: response.lastReadEventId,
+            [taskId]: Math.max(
+              state.lastReadEventId[taskId] ?? 0,
+              response.lastReadEventId,
+            ),
           },
         }))
       })

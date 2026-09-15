@@ -115,6 +115,23 @@ describe('Task central mutation wiring', () => {
     expect(useTaskStore.getState().isUnread(101)).toBe(true)
   })
 
+  it('keeps mutation responses monotonic when concurrent responses arrive out of order', async () => {
+    const responses: Array<(value: { taskId: number; lastReadEventId: number }) => void> = []
+    markReadThrough.mockImplementation(
+      () => new Promise((resolve) => responses.push(resolve)),
+    )
+    useTaskStore.setState({ lastReadEventId: { 101: 0 } })
+
+    useTaskStore.getState().markReadThrough(101, 10)
+    useTaskStore.getState().markReadThrough(101, 12)
+    responses[1]?.({ taskId: 101, lastReadEventId: 12 })
+    await Promise.resolve()
+    responses[0]?.({ taskId: 101, lastReadEventId: 10 })
+    await Promise.resolve()
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(12)
+  })
+
   it('stores the pinned Task snapshot returned by the central mutation', async () => {
     setPinned.mockResolvedValue({ ...taskResponse(101), isPinned: true })
 
