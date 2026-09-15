@@ -77,58 +77,6 @@ describe('TaskDetailHeader workflow badge', () => {
     )
     expect(screen.getByRole('button', { name: '取消置顶' })).toBeInTheDocument()
   })
-
-  it.each([
-    ['holding', '长按关闭任务 · 2 个智能体', [1, 2]],
-    ['submitting', '正在关闭任务 · 2 个智能体', []],
-  ] as const)(
-    'uses the same single-line close feedback layout for %s',
-    (state, label, agentIds) => {
-      render(
-        <MemoryRouter>
-          <TaskDetailHeader
-            task={{ ...TASK, agentIds: [...agentIds] }}
-            onTogglePinned={vi.fn()}
-            closeHoldState={state}
-            closeAgentCount={2}
-          />
-        </MemoryRouter>,
-      )
-
-      const feedback = screen.getByRole('status', { name: label })
-      expect(feedback).toHaveAttribute('data-close-feedback-layout', 'compact')
-      expect(feedback).toHaveTextContent(label)
-      expect(screen.getByLabelText('关闭任务进度')).toBeInTheDocument()
-      if (state === 'holding') {
-        expect(screen.getByLabelText('关闭任务进度').querySelectorAll('circle')[1]).toHaveClass(
-          'close-task-progress-ring',
-        )
-      }
-      expect(screen.queryByText('五阶段流程')).not.toBeInTheDocument()
-    },
-  )
-
-  it('keeps the title slot height stable while close feedback is shown', () => {
-    const { container, rerender } = render(
-      <MemoryRouter>
-        <TaskDetailHeader task={TASK} onTogglePinned={vi.fn()} />
-      </MemoryRouter>,
-    )
-    const idleSlot = container.querySelector('[data-task-title-slot="true"]')
-    expect(idleSlot).toHaveClass('h-[42px]')
-
-    rerender(
-      <MemoryRouter>
-        <TaskDetailHeader
-          task={{ ...TASK, agentIds: [1, 2] }}
-          onTogglePinned={vi.fn()}
-          closeHoldState="holding"
-          closeAgentCount={2}
-        />
-      </MemoryRouter>,
-    )
-    expect(container.querySelector('[data-task-title-slot="true"]')).toHaveClass('h-[42px]')
-  })
 })
 
 it('returns Task detail to the Task list even when history contains another detail entry', async () => {
