@@ -52,10 +52,4 @@ export class TurnIdAllocator {
   allocate(): number {
     return this.next++
   }
-
-  /** 重启/续跑后按已知最大编号对齐，保持单调。 */
-  observe(turnId: number | undefined): void {
-    if (typeof turnId !== 'number' || !Number.isSafeInteger(turnId)) return
-    if (turnId >= this.next) this.next = turnId + 1
-  }
 }
