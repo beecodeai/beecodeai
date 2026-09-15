@@ -50,14 +50,14 @@ describe('TimelineEventRow', () => {
           onToggle={() => undefined}
           icon={<span>图标</span>}
           title="一段很长但只能在剩余空间内截断的标题"
-          badge={<span>3.7s</span>}
+          badge={<span>附件</span>}
         />
       </TimelineEventRow>,
     )
     const header = screen.getByRole('button')
     const metadata = screen.getByTestId('event-metadata')
     expect(header).toContainElement(metadata)
-    expect(metadata).toHaveTextContent('3.7s')
+    expect(metadata).toHaveTextContent('附件')
     expect(metadata).toHaveTextContent('~1.0K')
     expect(metadata.nextElementSibling).toBe(header.lastElementChild)
     expect(screen.getByTestId('event-title')).toHaveClass('min-w-0', 'truncate')

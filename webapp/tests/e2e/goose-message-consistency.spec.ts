@@ -39,7 +39,7 @@ test('renders Goose tool facts and Runtime recovery without claiming the Session
 
   const readCard = page.getByRole('button', { name: /rg 'READ_MARKER' fixture\.txt/ })
   await readCard.scrollIntoViewIfNeeded()
-  await expect(readCard.getByText('3.7s', { exact: true })).toBeVisible()
+  await expect(readCard.getByText('3.7s', { exact: true })).toHaveCount(0)
   await expect(readCard.getByText('~1.3K', { exact: true })).toBeVisible()
   await readCard.click()
   await expect(page.getByText('READ_MARKER_614', { exact: false })).toBeVisible()

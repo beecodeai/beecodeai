@@ -20,7 +20,7 @@ describe('ToolUseBlockView duration', () => {
     expect(screen.queryByTestId('event-metadata')).not.toBeInTheDocument()
   })
 
-  it('keeps elapsed duration visible after the tool completes', () => {
+  it('does not render elapsed duration after the tool completes', () => {
     render(
       <ToolUseBlockView
         block={{
@@ -35,6 +35,6 @@ describe('ToolUseBlockView duration', () => {
         onToggle={() => undefined}
       />,
     )
-    expect(screen.getByText('12s')).toBeInTheDocument()
+    expect(screen.queryByText('12s')).not.toBeInTheDocument()
   })
 })
