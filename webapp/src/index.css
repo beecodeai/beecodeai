@@ -360,6 +360,25 @@
   }
 }
 
+@keyframes close-task-progress {
+  from {
+    stroke-dashoffset: 29.33;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.close-task-progress-ring {
+  animation: close-task-progress 800ms linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .close-task-progress-ring {
+    animation: none;
+  }
+}
+
 .animate-indeterminate-bar {
   animation: indeterminate-bar 1.4s ease-in-out infinite;
 }

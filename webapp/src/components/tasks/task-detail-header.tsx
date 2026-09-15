@@ -14,6 +14,7 @@ import { formatTaskReference } from '@/lib/display-labels'
 import type { TaskConfig } from '@/lib/schemas/task-events'
 import { WORKFLOW_STAGE_LABELS } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils'
+import type { CloseHoldState } from './task-input-quick-actions.js'
 
 interface TaskDetailHeaderProps {
   task: TaskConfig
@@ -22,6 +23,8 @@ interface TaskDetailHeaderProps {
   backTarget?: string
   onTogglePinned: () => void
   pinning?: boolean
+  closeHoldState?: CloseHoldState
+  closeAgentCount?: number
 }
 
 export function TaskDetailHeader({
@@ -31,6 +34,8 @@ export function TaskDetailHeader({
   backTarget = '/home',
   onTogglePinned,
   pinning = false,
+  closeHoldState = 'idle',
+  closeAgentCount,
 }: TaskDetailHeaderProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
@@ -38,9 +43,16 @@ export function TaskDetailHeader({
     () => WORKFLOW_STAGE_LABELS[task.workflowStage],
     [task.workflowStage],
   )
+  const closeFeedbackActive = closeHoldState !== 'idle'
+  const closeFeedbackLabel = `${closeHoldState === 'submitting' ? '正在关闭任务' : '长按关闭任务'} · ${closeAgentCount ?? task.agentIds.length} 个智能体`
 
   return (
-    <div className="shrink-0 bg-white border-b border-slate-100 w-full">
+    <div
+      className={cn(
+        'w-full shrink-0 border-b border-slate-100 transition-colors',
+        closeFeedbackActive ? 'bg-[#FFF3F4]' : 'bg-white',
+      )}
+    >
       <div className="px-4 pt-2 pb-1.5">
         <div className="flex items-center">
           {/* 返回按钮 */}
@@ -55,53 +67,102 @@ export function TaskDetailHeader({
 
           {/* 标题区域（水平居中，点击弹出 sheet） */}
           <div
-            className="flex-1 min-w-0 text-center active:opacity-70 transition-opacity cursor-pointer"
-            onClick={onClick}
+            data-task-title-slot="true"
+            className={cn(
+              // Keep the title slot fixed while close feedback swaps in. The
+              // normal title has two rows; letting the feedback's single row
+              // determine height makes the header visibly jump during a hold.
+              'flex h-[42px] min-w-0 flex-1 flex-col justify-center text-center',
+              !closeFeedbackActive && 'cursor-pointer transition-opacity active:opacity-70',
+            )}
+            onClick={closeFeedbackActive ? undefined : onClick}
           >
-            {/* 第一行：状态图标 + 标题 */}
-            <div className="flex items-center justify-center gap-1.5">
-              <TaskStatusIcon status={task.status} />
-              <h1
-                className={cn(
-                  'text-[17px] font-semibold leading-tight truncate',
-                  isClosed ? 'text-slate-500' : 'text-slate-900',
-                )}
+            {closeFeedbackActive ? (
+              <div
+                role="status"
+                aria-label={closeFeedbackLabel}
+                data-close-feedback-layout="compact"
+                className="flex items-center justify-center gap-2 text-[16px] font-semibold text-[#DC3545]"
               >
-                {task.title}
-              </h1>
-              {task.isRecurring && <RotateCw size={14} className="text-slate-400 shrink-0" />}
-            </div>
+                <svg
+                  aria-label="关闭任务进度"
+                  role="img"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  className="shrink-0 -rotate-90"
+                >
+                  <circle
+                    cx="9"
+                    cy="9"
+                    r="7"
+                    fill="none"
+                    stroke="rgba(220,53,69,0.18)"
+                    strokeWidth="2.2"
+                  />
+                  <circle
+                    cx="9"
+                    cy="9"
+                    r="7"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeDasharray="44"
+                    strokeDashoffset={closeHoldState === 'submitting' ? 0 : 29.33}
+                    className={cn(closeHoldState === 'holding' && 'close-task-progress-ring')}
+                  />
+                </svg>
+                <span>{closeFeedbackLabel}</span>
+              </div>
+            ) : (
+              <>
+                {/* 第一行：状态图标 + 标题 */}
+                <div className="flex items-center justify-center gap-1.5">
+                  <TaskStatusIcon status={task.status} />
+                  <h1
+                    className={cn(
+                      'text-[17px] font-semibold leading-tight truncate',
+                      isClosed ? 'text-slate-500' : 'text-slate-900',
+                    )}
+                  >
+                    {task.title}
+                  </h1>
+                  {task.isRecurring && <RotateCw size={14} className="text-slate-400 shrink-0" />}
+                </div>
 
-            {/* 第二行：RepoName#TaskID + Workflow Badge + 特权/自动跟进标识 */}
-            <div className="flex items-center justify-center gap-1.5 mt-0.5">
-              <span className="text-[12px] text-slate-500 shrink-0">
-                {formatTaskReference(task.id, repoName)}
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
-                <WorkflowStageIcon stage={task.workflowStage} size={11} strokeWidth={2.4} />
-                {workflowLabel}
-              </span>
-              {task.privilegedMode && (
-                <span
-                  className="inline-flex shrink-0 text-amber-600"
-                  role="img"
-                  aria-label="特权模式已开启"
-                  title="特权模式已开启"
-                >
-                  <ShieldAlert size={13} strokeWidth={2.25} aria-hidden="true" />
-                </span>
-              )}
-              {task.autoFollowUpEnabled && (
-                <span
-                  className="inline-flex shrink-0 text-blue-600"
-                  role="img"
-                  aria-label="自动跟进已开启"
-                  title="自动跟进已开启"
-                >
-                  <TimerReset size={14} strokeWidth={2.25} aria-hidden="true" />
-                </span>
-              )}
-            </div>
+                {/* 第二行：RepoName#TaskID + Workflow Badge + 特权/自动跟进标识 */}
+                <div className="flex items-center justify-center gap-1.5 mt-0.5">
+                  <span className="text-[12px] text-slate-500 shrink-0">
+                    {formatTaskReference(task.id, repoName)}
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                    <WorkflowStageIcon stage={task.workflowStage} size={11} strokeWidth={2.4} />
+                    {workflowLabel}
+                  </span>
+                  {task.privilegedMode && (
+                    <span
+                      className="inline-flex shrink-0 text-amber-600"
+                      role="img"
+                      aria-label="特权模式已开启"
+                      title="特权模式已开启"
+                    >
+                      <ShieldAlert size={13} strokeWidth={2.25} aria-hidden="true" />
+                    </span>
+                  )}
+                  {task.autoFollowUpEnabled && (
+                    <span
+                      className="inline-flex shrink-0 text-blue-600"
+                      role="img"
+                      aria-label="自动跟进已开启"
+                      title="自动跟进已开启"
+                    >
+                      <TimerReset size={14} strokeWidth={2.25} aria-hidden="true" />
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
           </div>
 
           <button

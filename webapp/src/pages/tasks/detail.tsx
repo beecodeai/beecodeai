@@ -10,6 +10,7 @@ import { PullRequestDetailSheet } from '@/components/tasks/pull-request-detail-s
 import { TaskDetailHeader } from '@/components/tasks/task-detail-header'
 import { TaskDetailSheet } from '@/components/tasks/task-detail-sheet'
 import { TaskInputBar } from '@/components/tasks/task-input-bar'
+import type { CloseHoldState } from '@/components/tasks/task-input-quick-actions'
 import { Button } from '@/components/ui'
 import { PerformanceProfiler } from '@/lib/performance-profiler'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
@@ -33,6 +34,8 @@ interface PreviewEntry {
 }
 
 export function TaskDetail() {
+  const [closeHoldState, setCloseHoldState] = useState<CloseHoldState>('idle')
+  const [closeAgentCount, setCloseAgentCount] = useState(0)
   const { id: idParam } = useParams<{ id: string }>()
   const id = parseTaskIdParam(idParam)
   const navigate = useNavigate()
@@ -78,6 +81,12 @@ export function TaskDetail() {
   const currentScrollVisitTaskIdRef = useRef(id)
 
   const task = taskById[id ?? '']
+  const closeAgentCountRef = useRef(task?.agentIds.length ?? 0)
+  closeAgentCountRef.current = task?.agentIds.length ?? 0
+  const handleCloseHoldStateChange = useCallback((state: CloseHoldState) => {
+    if (state === 'holding') setCloseAgentCount(closeAgentCountRef.current)
+    setCloseHoldState(state)
+  }, [])
   const repoName = useRepoStore((state) => (task ? state.getRepo(task.repoId)?.name : null))
   const previewEntries = preview && preview.taskId === id ? preview.entries : []
   const activePreview = previewEntries.at(-1)?.target ?? null
@@ -282,6 +291,8 @@ export function TaskDetail() {
               onClick={() => setDetailSheetOpen(true)}
               onTogglePinned={() => void handlePinnedChange(!task.isPinned)}
               pinning={pinning}
+              closeHoldState={closeHoldState}
+              closeAgentCount={closeAgentCount}
             />
             <AgentButtonRow taskId={id ?? 0} onAgentClick={handleAgentClick} />
 
@@ -323,6 +334,7 @@ export function TaskDetail() {
           taskId={id!}
           onSend={handleSendAndScroll}
           onCloseTask={handleClose}
+          onCloseHoldStateChange={handleCloseHoldStateChange}
           onReopenTask={handleReopen}
           onTrigger={handleTrigger}
           sending={sending}
