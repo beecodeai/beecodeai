@@ -24,6 +24,17 @@ describe('TimelineEventRow', () => {
     expect(screen.getByText('—')).toBeInTheDocument()
   })
 
+  it('renders the K estimate inside the event bubble when content exceeds 1000 tokens', () => {
+    render(
+      <TimelineEventRow
+        block={{ type: 'text', id: 'text-3', content: 'a'.repeat(4001), occurredAt: 0 }}
+      >
+        <div>正文</div>
+      </TimelineEventRow>,
+    )
+    expect(screen.getByText('~1.0K')).toBeInTheDocument()
+  })
+
   it('only shows token estimates above 1000 and formats them as K', () => {
     expect(formatTokenEstimate(1000)).toBeNull()
     expect(formatTokenEstimate(1250)).toBe('~1.3K')
