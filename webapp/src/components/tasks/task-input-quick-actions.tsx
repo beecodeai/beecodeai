@@ -222,14 +222,14 @@ export function TaskInputQuickActions({
         >
           <DrawerHeader>
             <DrawerTitle>关闭任务</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">{closeDescription}</DrawerDescription>
+            <DrawerDescription className="mt-3 leading-6">{closeDescription}</DrawerDescription>
             {closeError && (
               <p role="alert" className="mt-2 text-sm text-destructive">
                 {closeError}
               </p>
             )}
           </DrawerHeader>
-          <DrawerFooter>
+          <DrawerFooter className="pt-4">
             <Button
               variant="ghost"
               size="lg"
