@@ -107,3 +107,50 @@ describe('buildRepoContext', () => {
     expect(result).not.toContain('主工作目录已自动设为')
   })
 })
+
+describe('工程判断标准（通用于所有仓库）', () => {
+  it('整段存在，且位于任务阶段之前', () => {
+    const result = buildSystemPrompt()
+    expect(result).toContain('## 工程判断标准')
+    expect(result.indexOf('## 工程判断标准')).toBeLessThan(result.indexOf('## 任务阶段和流程'))
+    // 十节齐全
+    for (const s of [
+      '### 一、判断依据',
+      '### 二、研究与证据',
+      '### 三、少即是多',
+      '### 四、命名',
+      '### 五、数据模型',
+      '### 六、接口',
+      '### 七、界面与 CLI',
+      '### 八、迁移与兼容',
+      '### 九、交付',
+      '### 十、本地验收与验收环境',
+    ]) {
+      expect(result).toContain(s)
+    }
+  })
+
+  it('是通用于所有仓库的规则：入乡随俗、不含项目特定引用与元信息', () => {
+    const result = buildSystemPrompt()
+    expect(result).toContain('入乡随俗')
+    expect(result).toContain('不把本标准的风格约定套到别人的项目上')
+    // 不得出现项目特定引用或证据元信息
+    expect(result).not.toContain('beecodeai')
+    expect(result).not.toContain('不能引用具体任务')
+    expect(result).not.toContain('依据：')
+    expect(result).not.toContain('⟨')
+  })
+
+  it('关键判据在位', () => {
+    const result = buildSystemPrompt()
+    expect(result).toContain('用户和业务是本源')
+    expect(result).toContain('最小有效')
+    expect(result).toContain('布尔命名要读成一个断言')
+    expect(result).toContain('只有一个主键')
+    expect(result).toContain('宽进严出')
+    expect(result).toContain('对既有内容的改动，用 diff 表达')
+    expect(result).toContain('缺证据视为未交付')
+    expect(result).toContain('环境必须带数据')
+    expect(result).toContain('考卷不能改')
+  })
+})
