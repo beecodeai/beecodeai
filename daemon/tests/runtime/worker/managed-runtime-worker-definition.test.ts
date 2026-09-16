@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
 import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
 import {
@@ -65,6 +66,7 @@ describe('ManagedRuntimeWorkerDefinition registry', () => {
         ...buildOptions,
         runtimeType: 'deepseekharness',
         modelApi: 'openai.chat',
+        reasoningEffort: 'high',
         providerEnv: {
           OPENAI_API_KEY: 'secret-canary',
           OPENAI_BASE_URL: 'https://provider.example/v1',
@@ -78,10 +80,18 @@ describe('ManagedRuntimeWorkerDefinition registry', () => {
     expect(config).toMatchObject({
       runtimeType: 'deepseekharness',
       modelApi: 'openai.chat',
+      reasoningEffort: 'high',
       deepseekHarnessDir: expect.any(String),
       deepseekHarnessPatch: expect.any(String),
     })
     expect(existsSync(config.deepseekHarnessPatch!)).toBe(true)
+    // The Agent's reasoning effort must reach the generated patch, not just the
+    // Worker start config (this link bypasses `materializeDeepSeekHarnessLaunch`).
+    const patch = JSON.parse(await readFile(config.deepseekHarnessPatch!, 'utf8')) as Array<
+      Record<string, any>
+    >
+    const route = patch.find((row) => row.id === 'llm-pi-ai')?.config.providers['beecodeai-runtime']
+    expect(route.reasoning).toBe('high')
     await definition.cleanPrivateFiles?.(config)
     expect(existsSync(config.deepseekHarnessDir!)).toBe(false)
   })

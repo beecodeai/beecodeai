@@ -12,6 +12,37 @@ export type DeepSeekHarnessModelApi = 'anthropic.messages' | 'openai.chat' | 'op
  */
 export type DeepSeekHarnessToolsMode = 'native' | 'ptc'
 
+/**
+ * DSH 可选推理强度。`off`（关闭思考）不暴露：官方适配器能真关，但非官方
+ * `llm-pi-ai` 路由只能把它映射成「不下发」，wire 与「默认」相同，属静默无效。
+ */
+export type DeepSeekHarnessReasoningEffort = 'low' | 'high' | 'max'
+
+const DEEPSEEK_HARNESS_REASONING_EFFORTS = new Set<DeepSeekHarnessReasoningEffort>([
+  'low',
+  'high',
+  'max',
+])
+
+/** `llm-pi-ai` 模型声明：把 DSH 档位映射到 provider wire 的拼写。 */
+const PI_AI_REASONING_EFFORTS: Record<DeepSeekHarnessReasoningEffort, string> = {
+  low: 'low',
+  high: 'high',
+  max: 'max',
+}
+
+function parseReasoningEffort(
+  value: string | undefined,
+): DeepSeekHarnessReasoningEffort | undefined {
+  if (value === undefined || value === '') return undefined
+  if (!DEEPSEEK_HARNESS_REASONING_EFFORTS.has(value as DeepSeekHarnessReasoningEffort)) {
+    throw new Error(
+      `DeepSeek Harness reasoning effort must be one of low, high, max (got "${value}")`,
+    )
+  }
+  return value as DeepSeekHarnessReasoningEffort
+}
+
 export interface DeepSeekHarnessProviderConfig {
   api: 'anthropic-messages' | 'openai-completions' | 'openai-responses'
   apiKey: string
@@ -101,11 +132,13 @@ export function buildDeepSeekHarnessPatch(options: {
   workdir: string
   provider: Omit<DeepSeekHarnessProviderConfig, 'apiKey'>
   toolsMode?: DeepSeekHarnessToolsMode
+  reasoningEffort?: string
 }): unknown[] {
   const official =
     options.provider.api === 'openai-completions' &&
     isOfficialDeepSeekBaseURL(options.provider.baseURL)
   const toolsMode = options.toolsMode ?? 'native'
+  const reasoningEffort = parseReasoningEffort(options.reasoningEffort)
   const model = {
     id: options.provider.model,
     ...(options.provider.contextWindow === undefined
@@ -113,6 +146,11 @@ export function buildDeepSeekHarnessPatch(options: {
       : { contextWindow: options.provider.contextWindow }),
   }
   const imageCapableModel = { ...model, inputModalities: ['text', 'image'] }
+  // 只有选中档位时才声明 pi-ai 的 reasoning 能力，保证「默认」的 patch 与现状逐字节一致。
+  const piAiModel =
+    reasoningEffort === undefined
+      ? imageCapableModel
+      : { ...imageCapableModel, reasoningEfforts: PI_AI_REASONING_EFFORTS }
   return [
     {
       insert: [
@@ -148,6 +186,7 @@ export function buildDeepSeekHarnessPatch(options: {
             apiKeyEnv: 'DSH_BEECODEAI_API_KEY',
             baseURL: options.provider.baseURL,
             models: [imageCapableModel],
+            ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
           },
         }
       : {
@@ -159,7 +198,8 @@ export function buildDeepSeekHarnessPatch(options: {
                 api: options.provider.api,
                 baseURL: options.provider.baseURL,
                 defaultInput: ['text', 'image'],
-                models: [imageCapableModel],
+                models: [piAiModel],
+                ...(reasoningEffort === undefined ? {} : { reasoning: reasoningEffort }),
               },
             },
           },
@@ -183,6 +223,7 @@ export async function materializeDeepSeekHarnessLaunch(options: {
   providerEnv: Record<string, string>
   modelApi: DeepSeekHarnessModelApi | undefined
   toolsMode?: DeepSeekHarnessToolsMode
+  reasoningEffort?: string
 }): Promise<DeepSeekHarnessLaunch> {
   const provider = resolveDeepSeekHarnessProvider(options.modelApi, options.providerEnv)
   const directory = join(
@@ -205,6 +246,9 @@ export async function materializeDeepSeekHarnessLaunch(options: {
         ...(provider.contextWindow === undefined ? {} : { contextWindow: provider.contextWindow }),
       },
       ...(options.toolsMode === undefined ? {} : { toolsMode: options.toolsMode }),
+      ...(options.reasoningEffort === undefined
+        ? {}
+        : { reasoningEffort: options.reasoningEffort }),
     })
     await writeFile(patchPath, JSON.stringify(patch), { encoding: 'utf8', mode: 0o600 })
     return { directory, patchPath }

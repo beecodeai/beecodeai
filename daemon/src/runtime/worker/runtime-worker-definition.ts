@@ -159,6 +159,7 @@ async function buildDeepSeekHarness(
     providerEnv: options.providerEnv,
     modelApi: options.modelApi,
     ...(options.toolsMode === undefined ? {} : { toolsMode: options.toolsMode }),
+    ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
   })
   return {
     ...config,

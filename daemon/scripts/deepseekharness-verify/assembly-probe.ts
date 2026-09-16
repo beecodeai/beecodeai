@@ -47,6 +47,14 @@ export interface DeepSeekHarnessAssemblyProbeOptions {
   modelApi: 'openai.chat'
   /** DSH tool presentation mode; omitted = the production default (`native`). */
   toolsMode?: 'native' | 'ptc'
+  /** Selected reasoning effort, passed through to the production launch patch. */
+  reasoningEffort?: string
+  /**
+   * Build the patch with an official `*.deepseek.com` Base URL so the production
+   * selector picks `llm-deepseek`, then point only that adapter row at the local
+   * mock. Test-only: the route choice must still be made on the real hostname.
+   */
+  officialDeepSeekRoute?: boolean
   executable: string
   nodeExecutable: string
   carrier?: DeepSeekHarnessAssemblyCarrier
@@ -60,6 +68,10 @@ export interface DeepSeekHarnessAssemblyResult {
   toolNames: string[]
   /** Number of provider requests the mock captured. */
   providerRequestCount: number
+  /** `reasoning_effort` the provider received in the first captured request. */
+  providerReasoningEffort: string | null
+  /** `thinking` object the provider received in the first captured request. */
+  providerThinking: unknown
 }
 
 export interface DeepSeekHarnessMockProvider {
@@ -154,22 +166,40 @@ export async function probeDeepSeekHarnessAssembly(
   options: DeepSeekHarnessAssemblyProbeOptions,
 ): Promise<DeepSeekHarnessAssemblyResult> {
   const provider = await startDeepSeekHarnessMockProvider()
+  // The production selector must see the real hostname; only after the route is
+  // chosen does the official adapter get redirected at the mock.
+  const materializeBaseURL = options.officialDeepSeekRoute
+    ? 'https://api.deepseek.com/v1'
+    : provider.baseUrl
   const providerEnv = {
     ...options.providerEnv,
-    OPENAI_BASE_URL: provider.baseUrl,
+    OPENAI_BASE_URL: materializeBaseURL,
   }
   let connection: Awaited<ReturnType<typeof createDeepSeekHarnessConnection>> | undefined
   try {
     const launch = await materializeDeepSeekHarnessLaunch({
       taskId: options.taskId,
       sessionId: options.sessionId,
-      workerInstanceId: `probe-${options.carrier ?? 'plugin'}-${options.toolsMode ?? 'default'}`,
+      workerInstanceId: `probe-${options.carrier ?? 'plugin'}-${options.toolsMode ?? 'default'}-${options.reasoningEffort ?? 'default'}`,
       workdir: options.workdir,
       systemPrompt: options.systemPrompt,
       providerEnv,
       modelApi: options.modelApi,
       ...(options.toolsMode === undefined ? {} : { toolsMode: options.toolsMode }),
+      ...(options.reasoningEffort === undefined
+        ? {}
+        : { reasoningEffort: options.reasoningEffort }),
     })
+    if (options.officialDeepSeekRoute) {
+      const patch = JSON.parse(await readFile(launch.patchPath, 'utf8')) as Array<
+        Record<string, unknown>
+      >
+      const llm = patch.find((row) => row.id === 'llm-deepseek')
+      const config = llm?.config as Record<string, unknown> | undefined
+      if (!config) throw new Error('official DeepSeek route did not select llm-deepseek')
+      config.baseURL = provider.baseUrl
+      await writeFile(launch.patchPath, JSON.stringify(patch), 'utf8')
+    }
     const carrier = options.carrier ?? 'plugin'
     if (carrier !== 'plugin') {
       await applyNegativeCarrier(carrier, launch.directory, launch.patchPath)
@@ -210,6 +240,9 @@ export async function probeDeepSeekHarnessAssembly(
       systemText,
       toolNames: tools.map((tool) => readToolName(tool)),
       providerRequestCount: provider.requests.length,
+      providerReasoningEffort:
+        typeof chatRequest?.reasoning_effort === 'string' ? chatRequest.reasoning_effort : null,
+      providerThinking: chatRequest?.thinking ?? null,
     }
   } finally {
     if (connection) {
