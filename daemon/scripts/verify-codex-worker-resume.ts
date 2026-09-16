@@ -225,10 +225,10 @@ async function runWorkerTurn(
   prompt: string,
   expectedText: string,
 ): Promise<void> {
-  const result = await worker.handle.prompt({ text: prompt })
+  const result = await worker.handle.prompt({ inputId: 'evt:verify-codex-resume', text: prompt })
   assert.equal(
     result.disposition,
-    'started-turn',
+    'accepted',
     `Codex Worker rejected prompt: ${JSON.stringify(result)}`,
   )
   await waitFor(

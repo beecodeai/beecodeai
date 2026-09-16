@@ -207,9 +207,11 @@ try {
 
   await Promise.all([
     entryA.session.prompt({
+      inputId: 'evt:verify-claude-isolation-a1',
       text: 'Use mcp__beecode_verifier__session_probe now. Reply with the exact tool response only.',
     }),
     entryB.session.prompt({
+      inputId: 'evt:verify-claude-isolation-b1',
       text: 'Use mcp__beecode_verifier__session_probe now. Reply with the exact tool response only.',
     }),
   ])
@@ -227,9 +229,11 @@ try {
 
   await Promise.all([
     entryA.session.prompt({
+      inputId: 'evt:verify-claude-isolation-a2',
       text: 'You must use the Bash tool now to execute exactly: sleep 30. Do not reply before it finishes.',
     }),
     entryB.session.prompt({
+      inputId: 'evt:verify-claude-isolation-b2',
       text: 'You must use the Bash tool now to execute exactly: sleep 30. Do not reply before it finishes.',
     }),
   ])

@@ -144,6 +144,62 @@ describe('QwenCodeRuntimeSession', () => {
     })
   })
 
+  describe('input signals', () => {
+    it('每条输入在对应的 system/init 处产 TurnStarted + InputConsumed（FIFO 顺序）', async () => {
+      const messages = [
+        { type: 'system', subtype: 'init', sessionId: 191205 },
+        { type: 'result', subtype: 'success', result: 'first', is_error: false },
+        { type: 'system', subtype: 'init', sessionId: 191205 },
+        { type: 'result', subtype: 'success', result: 'second', is_error: false },
+      ]
+      const { query } = makeMockQuery(messages)
+      const push = vi.fn().mockResolvedValue(true)
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 191205,
+        runtimeSessionId: 'qwen-native-001',
+        query: query as never,
+        inbox: { push, close: vi.fn() } as never,
+      })
+
+      await session.prompt({ inputId: 'evt:1', text: 'first' })
+      await session.prompt({ inputId: 'evt:2', text: 'second' })
+
+      const signals: Array<{ type: string; inputId?: string }> = []
+      const normalized: unknown[] = []
+      for await (const output of session.messages()) {
+        if (output.rawContentType === 'control_fact') {
+          signals.push(output.raw as { type: string; inputId?: string })
+        } else {
+          normalized.push(output.normalized[0])
+        }
+      }
+
+      // 两条输入 = 两个 system/init = 两组 TurnStarted + InputConsumed，顺序与提交一致。
+      expect(signals).toEqual([
+        { type: 'TurnStarted' },
+        { type: 'InputConsumed', inputId: 'evt:1' },
+        { type: 'TurnStarted' },
+        { type: 'InputConsumed', inputId: 'evt:2' },
+      ])
+      expect(normalized).toHaveLength(4)
+    })
+
+    it('没有待消费输入时 system/init 不产信号', async () => {
+      const messages = [{ type: 'system', subtype: 'init', sessionId: 191205 }]
+      const { query } = makeMockQuery(messages)
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 191205,
+        query: query as never,
+      })
+
+      const outputs = []
+      for await (const output of session.messages()) outputs.push(output)
+
+      expect(outputs.every((output) => output.rawContentType !== 'control_fact')).toBe(true)
+      expect(outputs).toHaveLength(1)
+    })
+  })
+
   describe('interrupt', () => {
     it('maps the Qwen cancellation result after an acknowledged interrupt to the canonical terminal', async () => {
       const cancelled = {

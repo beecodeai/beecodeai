@@ -196,8 +196,8 @@ async function promptUntilStored(
   prompt: string,
   expectedText: string,
 ): Promise<void> {
-  const result = await handle.prompt({ text: prompt })
-  assert.equal(result.disposition, 'started-turn')
+  const result = await handle.prompt({ inputId: 'evt:verify-pi-resume', text: prompt })
+  assert.equal(result.disposition, 'accepted', `Prompt rejected: ${JSON.stringify(result)}`)
   const deadline = Date.now() + 90_000
   let observed = ''
   let messages: ReturnType<SessionMessageReader['listNormalizedAfter']> = []

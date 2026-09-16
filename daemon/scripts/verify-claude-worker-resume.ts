@@ -219,7 +219,7 @@ async function runWorkerTurn(
     messageStorePath: worker.messageStorePath,
   })
   await worker.activate()
-  await worker.handle.prompt({ text: prompt })
+  await worker.handle.prompt({ inputId: 'evt:verify-claude-resume', text: prompt })
   await waitForStoredText(sessionId, worker.messageStorePath, expectedText, 90_000)
   await registry.close(sessionId)
 }

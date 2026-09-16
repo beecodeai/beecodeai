@@ -151,12 +151,11 @@ export async function runGooseLoopbackScenario(options: LoopbackScenarioOptions)
       messageStorePath,
     })
     await worker.activate()
-    const prompt = await worker.handle.prompt({ text: 'Run the loopback shell command.' })
-    assert.equal(
-      prompt.disposition,
-      'started-turn',
-      `Goose rejected prompt: ${JSON.stringify(prompt)}`,
-    )
+    const prompt = await worker.handle.prompt({
+      inputId: 'evt:verify-goose-loopback',
+      text: 'Run the loopback shell command.',
+    })
+    assert.equal(prompt.disposition, 'accepted', `Goose rejected prompt: ${JSON.stringify(prompt)}`)
     const firstConversation = await provider.waitForFirstConversation(30_000)
     assert(firstConversation.events.includes('tool_use'), 'First conversation should be tool_use')
 

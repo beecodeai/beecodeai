@@ -122,8 +122,11 @@ export async function runGooseSigkillScenario(
       messageStorePath,
     })
     await worker.activate()
-    const prompt = await worker.handle.prompt({ text: `SIGKILL ${target} test` })
-    assert.equal(prompt.disposition, 'started-turn', `Prompt rejected: ${JSON.stringify(prompt)}`)
+    const prompt = await worker.handle.prompt({
+      inputId: 'evt:verify-goose-sigkill',
+      text: `SIGKILL ${target} test`,
+    })
+    assert.equal(prompt.disposition, 'accepted', `Prompt rejected: ${JSON.stringify(prompt)}`)
     await provider.waitForFirstConversation(30_000)
 
     const commandPid = Number(await waitForFileContent(commandPidFile, 30_000))

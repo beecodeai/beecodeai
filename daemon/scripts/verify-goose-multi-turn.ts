@@ -136,12 +136,10 @@ try {
   // --- Turn 1: ask model to remember a word ---
   console.log(`[turn-1] prompting with unique word: ${uniqueWord}`)
   const prompt1 = await worker.handle.prompt({
+    inputId: 'evt:verify-goose-multi-turn-1',
     text: `Remember this word and reply with it: ${uniqueWord}`,
   })
-  assert(
-    prompt1.disposition === 'started-turn' || prompt1.disposition === 'steered-turn',
-    `Turn 1 rejected: ${JSON.stringify(prompt1)}`,
-  )
+  assert.equal(prompt1.disposition, 'accepted', `Turn 1 rejected: ${JSON.stringify(prompt1)}`)
 
   // Wait for TurnEnded in SQLite (up to 60s)
   await waitForTurnEnded(messageStorePath, 60_000)
@@ -150,12 +148,10 @@ try {
   // --- Turn 2: ask model to recall the word ---
   console.log('[turn-2] prompting for recall')
   const prompt2 = await worker.handle.prompt({
+    inputId: 'evt:verify-goose-multi-turn-2',
     text: 'What was the word I asked you to remember in my previous message?',
   })
-  assert(
-    prompt2.disposition === 'started-turn' || prompt2.disposition === 'steered-turn',
-    `Turn 2 rejected: ${JSON.stringify(prompt2)}`,
-  )
+  assert.equal(prompt2.disposition, 'accepted', `Turn 2 rejected: ${JSON.stringify(prompt2)}`)
 
   // Wait for second TurnEnded
   await waitForTurnEnded(messageStorePath, 60_000, 2)

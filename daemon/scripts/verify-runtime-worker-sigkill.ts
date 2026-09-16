@@ -566,10 +566,12 @@ async function scenarioRunningSigkill(): Promise<void> {
 
     // Prompt the managed Runtime so the Worker emits and commits output.
     const promptResult = await worker.handle.prompt({
+      inputId: 'evt:verify-sigkill-first',
       text: 'Reply with the single word OK and nothing else.',
     })
-    assert(
-      promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
+    assert.equal(
+      promptResult.disposition,
+      'accepted',
       `${runtimeType} rejected prompt: ${JSON.stringify(promptResult)}`,
     )
     await waitForCommitted(messageStorePath, 60_000)
@@ -678,10 +680,12 @@ async function scenarioClosingSigkill(): Promise<void> {
     // Send a long prompt so the Runtime stays mid-turn while /api/worker/close is in flight.
     // A short prompt may finish before SIGKILL can be injected.
     const promptResult = await worker.handle.prompt({
+      inputId: 'evt:verify-sigkill-long',
       text: 'Write a detailed essay about the history of computing. At least 300 words. Take your time and be thorough.',
     })
-    assert(
-      promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
+    assert.equal(
+      promptResult.disposition,
+      'accepted',
       `${runtimeType} rejected prompt: ${JSON.stringify(promptResult)}`,
     )
     await waitForCommitted(messageStorePath, 60_000)

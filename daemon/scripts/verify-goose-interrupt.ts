@@ -200,12 +200,10 @@ try {
 
   console.log('[turn-1] prompting with barrier command')
   const prompt1 = await worker.handle.prompt({
+    inputId: 'evt:verify-goose-interrupt-1',
     text: `Run this shell command: ${shellCommand}`,
   })
-  assert(
-    prompt1.disposition === 'started-turn' || prompt1.disposition === 'steered-turn',
-    `Turn 1 rejected: ${JSON.stringify(prompt1)}`,
-  )
+  assert.equal(prompt1.disposition, 'accepted', `Turn 1 rejected: ${JSON.stringify(prompt1)}`)
 
   // Wait for command.pid — proves terminal is running and shell started
   const commandPid = Number(await waitForFile(commandPidFile, 30_000))
@@ -241,12 +239,10 @@ try {
   // --- Turn 2: verify session still works ---
   console.log('[turn-2] prompting to verify session is usable')
   const prompt2 = await worker.handle.prompt({
+    inputId: 'evt:verify-goose-interrupt-2',
     text: 'Reply with the word "RECOVERED" exactly.',
   })
-  assert(
-    prompt2.disposition === 'started-turn' || prompt2.disposition === 'steered-turn',
-    `Turn 2 rejected: ${JSON.stringify(prompt2)}`,
-  )
+  assert.equal(prompt2.disposition, 'accepted', `Turn 2 rejected: ${JSON.stringify(prompt2)}`)
 
   await waitForTurnEnded(sessionId, messageStorePath, 60_000, 2)
   console.log('[turn-2] TurnEnded detected')
