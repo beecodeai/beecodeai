@@ -5,7 +5,16 @@
  * 根据 repoType 显示不同的字段集合。
  */
 
-import { Brain, FolderOpen, GitBranch, Loader2, Save, Trash2 } from 'lucide-react'
+import {
+  Brain,
+  ChevronRight,
+  FolderOpen,
+  GitBranch,
+  Key,
+  Loader2,
+  Save,
+  Trash2,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -32,7 +41,6 @@ import { tasksAffectedByRepo } from '@/services/deletion-impact'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
-import { RepoCredentialField } from './repo-credential-field'
 import { RepoSetupField } from './repo-setup-fields'
 import { useRepoOwnedCredentials } from './use-repo-credentials'
 
@@ -373,7 +381,22 @@ export function RepoDetail() {
             </>
           ) : null}
 
-          <RepoCredentialField state={ownedCredentials} />
+          <FormField label="凭证">
+            <button
+              type="button"
+              onClick={() => navigate(`/repos/${repo.id}/credentials`)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2.5 text-left active:bg-muted"
+            >
+              <span className="flex items-center gap-2 text-sm text-foreground">
+                <Key size={16} className="text-muted-foreground" />
+                {ownedCredentials.loading ? '加载中…' : `${ownedCredentials.owned.length} 个凭证`}
+              </span>
+              <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
+            </button>
+            {ownedCredentials.error && (
+              <p className="mt-1 text-xs text-destructive">{ownedCredentials.error}</p>
+            )}
+          </FormField>
         </div>
 
         {isLocalPath ? (

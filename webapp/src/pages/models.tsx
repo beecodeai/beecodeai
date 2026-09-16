@@ -145,18 +145,18 @@ export function Models() {
           </div>
         )}
 
-        {/* 访问外部系统所需的凭证在「凭证」页面配置 */}
+        {/* 访问外部系统所需的凭证在各代码库的「凭证」页配置 */}
         <div className="px-4 py-4">
           <p className="text-xs text-muted-foreground text-center">
             访问外部系统所需的凭证在{' '}
             <button
               type="button"
               className="text-primary underline"
-              onClick={() => navigate('/credentials')}
+              onClick={() => navigate('/repos')}
             >
-              凭证
+              代码库
             </button>{' '}
-            页面配置。
+            的「凭证」页配置。
           </p>
         </div>
       </div>
