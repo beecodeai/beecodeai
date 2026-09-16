@@ -25,6 +25,7 @@ const agent = {
   modelId: null,
   modelApi: null,
   reasoningEffort: null,
+  toolsMode: null,
   description: 'QA Agent',
   runtimeType: 'claude',
   order: null,
@@ -579,5 +580,73 @@ describe('AgentDetail Memory entry', () => {
     }
     expect(toast.success).toHaveBeenCalledTimes(1)
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('omits toolsMode when only the description changes on an Agent without one', async () => {
+    setMemoryPool()
+    const updateAgent = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(getClient).mockReturnValue({
+      agent: {
+        modelOptions: vi.fn().mockResolvedValue({
+          modelApis: ['anthropic.messages'],
+          reasoningEfforts: [null],
+          toolsModes: [],
+          builtinModels: {
+            supported: true,
+            loggedIn: true,
+            account: null,
+            items: [],
+            emptyMessage: '',
+          },
+        }),
+      },
+    } as never)
+    useAgentStore.setState({
+      agents: [agent],
+      updateAgent,
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [],
+      fetchProviders: vi.fn().mockResolvedValue(undefined),
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: {
+        11: [
+          {
+            type: 'claude',
+            name: 'Claude Runtime',
+            registered: true,
+            included: true,
+            execution: 'externalProduct',
+            availability: 'available',
+            installable: true,
+            installing: false,
+            supportsBuiltinModels: true,
+          },
+        ],
+      },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+    render(
+      <MemoryRouter initialEntries={['/agents/1']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // `toolsMode` 缺省与 `native` 同义：只改描述时不应带上该字段。
+    fireEvent.change(await screen.findByPlaceholderText('可选，Agent 的描述信息'), {
+      target: { value: 'changed' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
+    await waitFor(() => expect(updateAgent).toHaveBeenCalledWith(1, { description: 'changed' }))
   })
 })

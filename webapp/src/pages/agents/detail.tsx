@@ -242,8 +242,8 @@ export function AgentDetail() {
               reasoningEffort,
             }
           : {}),
-        // 工具模式独立于模型选择：`null` 与 `native` 行为一致，不产生无意义的写入。
-        ...(toolsMode !== (agent.toolsMode ?? 'native') ? { toolsMode } : {}),
+        // 工具模式独立于模型选择：`null` 与 `native` 行为一致，归一化后比较，避免多发字段。
+        ...((toolsMode ?? 'native') !== (agent.toolsMode ?? 'native') ? { toolsMode } : {}),
       })
       toast.success('保存成功')
       navigate(-1)
@@ -311,7 +311,7 @@ export function AgentDetail() {
     modelId !== agent.modelId ||
     modelApi !== agent.modelApi ||
     reasoningEffort !== agent.reasoningEffort ||
-    toolsMode !== (agent.toolsMode ?? 'native') ||
+    (toolsMode ?? 'native') !== (agent.toolsMode ?? 'native') ||
     order !== (agent.order != null ? String(agent.order) : '')
   const modelSelectionChanged =
     providerId !== agent.providerId ||
