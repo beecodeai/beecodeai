@@ -1,9 +1,49 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  assertNoLegacyMacOSInstallation,
   MacOSDaemonService,
   macosHealthPort,
   resolveMacOSInstallTarget,
 } from '../../src/cli/daemon-service-macos'
+
+describe('macOS legacy install detection', () => {
+  it('fails only for the same deployment scope and ignores other deployments', () => {
+    const home = mkdtempSync(join(tmpdir(), 'beecodeai-legacy-'))
+    try {
+      mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true })
+      writeFileSync(join(home, 'Library', 'LaunchAgents', 'com.beecodeai.daemon.v6.plist'), 'x')
+      expect(() =>
+        assertNoLegacyMacOSInstallation({
+          deployment: 'v6',
+          home,
+          isUserServiceLoaded: () => false,
+        }),
+      ).toThrow(/user LaunchAgent/)
+      expect(() =>
+        assertNoLegacyMacOSInstallation({
+          deployment: 'v7',
+          home,
+          isUserServiceLoaded: () => false,
+        }),
+      ).not.toThrow()
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('fails when the same deployment user service is loaded', () => {
+    expect(() =>
+      assertNoLegacyMacOSInstallation({
+        deployment: 'v6',
+        home: '/nonexistent',
+        isUserServiceLoaded: () => true,
+      }),
+    ).toThrow(/user service detected/)
+  })
+})
 
 describe('macOS install target', () => {
   const readAccount = (user: string) => ({

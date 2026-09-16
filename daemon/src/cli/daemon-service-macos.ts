@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import {
   DEPLOY_ENV,
@@ -45,6 +46,29 @@ export function macosHealthPort(
 ): number | undefined {
   if (explicitPort !== undefined) return explicitPort
   return deployment === DEPLOY_ENV ? fallbackPort : undefined
+}
+
+/**
+ * 安装前同部署 scope 的 legacy 检测：旧用户 LaunchAgent（
+ * `~/Library/LaunchAgents/<label>.plist`）存在、或 `gui/<uid>/<label>` 已加载即失败。
+ * 只检测本部署 label，不检测其他部署，保证 v6/v7 互不误伤。
+ */
+export function assertNoLegacyMacOSInstallation(options: {
+  deployment: string
+  home: string
+  isUserServiceLoaded(): boolean
+}): void {
+  const label = macosServiceLabel(options.deployment)
+  if (existsSync(join(options.home, 'Library', 'LaunchAgents', `${label}.plist`))) {
+    throw new Error(
+      `existing macOS user LaunchAgent detected for ${label}; uninstall it before installing this deployment`,
+    )
+  }
+  if (options.isUserServiceLoaded()) {
+    throw new Error(
+      `existing macOS user service detected for ${label}; uninstall it before installing this deployment`,
+    )
+  }
 }
 
 /** macOS LaunchDaemon label（默认部署）。 */

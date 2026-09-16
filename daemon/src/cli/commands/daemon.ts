@@ -51,6 +51,7 @@ import { resolveSelfInvocation } from '../../services/self-invocation'
 import { assertServiceInstallInvocation, installDaemon } from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import {
+  assertNoLegacyMacOSInstallation,
   type MacOSAccountRecord,
   MacOSDaemonService,
   type MacOSInstallTarget,
@@ -500,6 +501,23 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           readMacOSInstallOwner(deployment),
           deployment,
         )
+        // 在任何落盘副作用之前做同部署 scope 的 legacy 检测，避免半迁移状态。
+        assertNoLegacyMacOSInstallation({
+          deployment,
+          home: target.home,
+          isUserServiceLoaded: () => {
+            try {
+              execFileSync(
+                'launchctl',
+                ['print', `gui/${target.uid}/${macosServiceLabel(deployment)}`],
+                { stdio: 'ignore' },
+              )
+              return true
+            } catch {
+              return false
+            }
+          },
+        })
         const deploymentDir = getDeploymentDir(deployment, target.home)
         const binaryPath = getDeploymentExecutable(deployment, target.home)
         mkdirSync(deploymentDir, { recursive: true, mode: 0o700 })
