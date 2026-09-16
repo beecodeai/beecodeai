@@ -2,16 +2,16 @@
  * RepoCredentialList — 代码库的凭证列表
  *
  * 凭证归属由所属代码库决定，因此凭证管理收进代码库：代码库卡片上的「凭证」入口
- * 落到这里，只列归属本代码库的凭证，并提供新建与「任务启动时自动带上」开关。
- * 全量凭证列表与独立入口已移除。
+ * 落到这里，只列归属本代码库的凭证。每行是普通列表行，点整行进凭证编辑页操作；
+ * 已开启「任务启动时自动带上」的凭证用标签标出。全量凭证列表与独立入口已移除。
  */
 
-import { Key, Plus } from 'lucide-react'
+import { ChevronRight, Key, Plus } from 'lucide-react'
 import { useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button, Switch } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { useRepoStore } from '@/services/repo-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { useRepoOwnedCredentials } from '../use-repo-credentials'
@@ -23,7 +23,7 @@ export function RepoCredentialList() {
   const repos = useRepoStore((state) => state.repos)
   const fetchRepos = useRepoStore((state) => state.fetchRepos)
   const repo = repos.find((item) => item.id === repoId)
-  const { owned, loading, error, reload, toggleAutoMaterialize } = useRepoOwnedCredentials(repoId)
+  const { owned, loading, error, reload } = useRepoOwnedCredentials(repoId)
 
   useEffect(() => {
     void fetchRepos()
@@ -100,39 +100,39 @@ export function RepoCredentialList() {
         ) : (
           <div className="mt-2 animate-page-enter">
             {owned.map((credential) => (
-              <div key={credential.id} className="flex items-center gap-3 bg-background px-4 py-3">
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left active:opacity-70"
-                  onClick={() => navigate(`/credentials/${credential.id}/edit`)}
-                >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent">
-                    <Key size={18} className="text-accent-foreground" />
+              <button
+                type="button"
+                key={credential.id}
+                onClick={() => navigate(`/credentials/${credential.id}/edit`)}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/50"
+              >
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent">
+                  <Key size={18} className="text-accent-foreground" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[17px] font-medium text-foreground">
+                    {credential.name}
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[17px] font-medium text-foreground">
-                      {credential.name}
+                  {credential.description && (
+                    <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+                      {credential.description}
                     </div>
-                    {credential.description && (
-                      <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                        {credential.description}
-                      </div>
-                    )}
-                  </div>
-                </button>
-                <Switch
-                  checked={credential.autoMaterialize}
-                  aria-label={`任务启动时自动带上 ${credential.name}`}
-                  onCheckedChange={(checked) => void toggleAutoMaterialize(credential.id, checked)}
-                />
-              </div>
+                  )}
+                </div>
+                {credential.autoMaterialize && (
+                  <span className="shrink-0 rounded bg-accent px-1.5 py-0.5 text-[11px] text-accent-foreground">
+                    自动带上
+                  </span>
+                )}
+                <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+              </button>
             ))}
           </div>
         )}
 
         {owned.length > 0 && (
           <p className="px-4 py-4 text-center text-xs text-muted-foreground">
-            开启开关的凭证，会在该代码库的任务启动时自动带上。
+            标记「自动带上」的凭证，会在该代码库的任务启动时自动带上；进凭证详情可修改。
           </p>
         )}
       </div>

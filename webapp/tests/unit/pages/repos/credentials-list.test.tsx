@@ -1,23 +1,22 @@
 /**
  * RepoCredentialList 测试
  *
- * 覆盖：只列归属当前代码库的凭证、开关调用 credential/update、右上角新建跳转、空态。
+ * 覆盖：只列归属当前代码库的凭证、「自动带上」标签、无行内开关、右上角新建跳转、空态、进详情。
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRepoStore } from '@/services/repo-store'
 import { RepoCredentialList } from '../../../../src/pages/repos/credentials/list'
 
-const { listMock, updateMock, listReposMock } = vi.hoisted(() => ({
+const { listMock, listReposMock } = vi.hoisted(() => ({
   listMock: vi.fn(),
-  updateMock: vi.fn(),
   listReposMock: vi.fn(),
 }))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    credential: { list: listMock, update: updateMock },
+    credential: { list: listMock },
     repo: { list: listReposMock },
   }),
 }))
@@ -94,16 +93,16 @@ describe('RepoCredentialList', () => {
     expect(screen.queryByText('example-token')).not.toBeInTheDocument()
   })
 
-  it('切换「任务启动时自动带上」调用 credential/update', async () => {
-    listMock.mockResolvedValue([credential({ id: 1, name: 'sample-vendor-1', repoId: 7 })])
-    updateMock.mockResolvedValue(credential({ id: 1, name: 'sample-vendor-1', repoId: 7 }))
+  it('已开启「自动带上」的凭证显示标签，列表不放开关', async () => {
+    listMock.mockResolvedValue([
+      credential({ id: 1, name: 'sample-vendor-1', repoId: 7, autoMaterialize: true }),
+      credential({ id: 2, name: 'github-token', repoId: 7, autoMaterialize: false }),
+    ])
 
     renderPage('/repos/7/credentials')
 
-    const toggle = await screen.findByRole('switch', { name: '任务启动时自动带上 sample-vendor-1' })
-    fireEvent.click(toggle)
-
-    await waitFor(() => expect(updateMock).toHaveBeenCalledWith({ id: 1, autoMaterialize: true }))
+    expect(await screen.findByText('自动带上')).toBeInTheDocument()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 
   it('右上角新建跳转到该代码库的新建页', async () => {
