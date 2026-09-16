@@ -102,3 +102,84 @@ test('mobile: echoes the search config, masks the key and clears an override', a
   await expect(page.getByLabel('索引名称', { exact: true })).toHaveValue('tasks_demo')
   await expect(page.getByText('来自界面设置')).toHaveCount(3)
 })
+
+test('mobile: keeps an environment-sourced api key masked until revealed', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await request.post(`${serverUrl}/__test/reset`)
+  await request.post(`${serverUrl}/__test/server-config-env`, {
+    data: { url: 'http://meilisearch:7700', apiKey: 'env-secret-key' },
+  })
+  await page.goto('/search-service')
+
+  // 环境变量来源的密钥默认掩码，真实值只在 input value 里、不落到页面文本或 placeholder。
+  const apiKey = page.getByLabel('访问密钥', { exact: true })
+  await expect(apiKey).toHaveAttribute('type', 'password')
+  await expect(apiKey).toHaveValue('env-secret-key')
+  await expect(apiKey).toHaveAttribute('placeholder', '')
+  await expect(page.getByText('来自服务器配置')).toHaveCount(2)
+  await expect(page.getByText('env-secret-key')).toHaveCount(0)
+  // env/default 未修改态不显示"点了没作用"的清除按钮。
+  await expect(page.getByRole('button', { name: '清除访问密钥' })).toHaveCount(0)
+
+  await page.getByRole('button', { name: '显示密钥' }).click()
+  await expect(apiKey).toHaveAttribute('type', 'text')
+
+  // 手工删空回到服务器上的值（不会提交非法空值）。
+  await apiKey.fill('')
+  await expect(apiKey).toHaveValue('env-secret-key')
+})
+
+test('mobile: clearing a database api key falls back to the masked environment value', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await request.post(`${serverUrl}/__test/reset`)
+  await request.post(`${serverUrl}/__test/server-config`, { data: { apiKey: 'db-secret-key' } })
+  await request.post(`${serverUrl}/__test/server-config-env`, {
+    data: { url: 'http://meilisearch:7700', apiKey: 'env-secret-key' },
+  })
+  await page.goto('/search-service')
+
+  const apiKey = page.getByLabel('访问密钥', { exact: true })
+  await expect(apiKey).toHaveAttribute('type', 'password')
+  await expect(apiKey).toHaveValue('db-secret-key')
+
+  // 先看到明文，再清除界面设置：必须恢复默认掩码并显示回落值。
+  await page.getByRole('button', { name: '显示密钥' }).click()
+  await expect(apiKey).toHaveAttribute('type', 'text')
+  await page.getByRole('button', { name: '清除访问密钥' }).click()
+  await expect(apiKey).toHaveAttribute('type', 'password')
+  await expect(apiKey).toHaveValue('env-secret-key')
+  await expect(apiKey).toHaveAttribute('placeholder', '')
+
+  await page.getByRole('button', { name: '保存' }).click()
+  await expect(page.getByText('来自服务器配置')).toHaveCount(2)
+  await expect(apiKey).toHaveAttribute('type', 'password')
+})
+
+test('mobile: emptying a database api key saves as "use server config"', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await request.post(`${serverUrl}/__test/reset`)
+  await request.post(`${serverUrl}/__test/server-config`, { data: { apiKey: 'db-secret-key' } })
+  await request.post(`${serverUrl}/__test/server-config-env`, {
+    data: { url: 'http://meilisearch:7700', apiKey: 'env-secret-key' },
+  })
+  await page.goto('/search-service')
+
+  const apiKey = page.getByLabel('访问密钥', { exact: true })
+  await expect(apiKey).toHaveValue('db-secret-key')
+
+  // 手工删空 = 沿用服务器配置：可保存，且服务端不返回 empty-value。
+  await apiKey.fill('')
+  await page.getByRole('button', { name: '保存' }).click()
+  await expect(page.getByText('来自服务器配置')).toHaveCount(2)
+  await expect(apiKey).toHaveAttribute('type', 'password')
+  await expect(apiKey).toHaveValue('env-secret-key')
+})

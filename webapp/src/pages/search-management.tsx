@@ -341,17 +341,24 @@ function ConfigCard({
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
+  const [restored, setRestored] = useState<ReadonlySet<string>>(new Set())
   const items = config?.items ?? []
 
-  // 界面设置过的项把值灌进输入框；未设置过的留空，让服务器配置/默认值以占位符显示。
+  // 明文类字段只放"界面设置"的值，未设置时留空，让服务器配置/默认值以灰色占位符显示。
+  // 密钥类字段把当前生效值（含服务器配置/默认值）放进输入框，靠密码框默认掩码；
+  // **绝不**把密钥放 placeholder——密码框只掩码 value，placeholder 会明文泄露。
   useEffect(() => {
     if (!config) return
     setDrafts(
       Object.fromEntries(
-        config.items.map((item) => [item.key, item.source === 'database' ? item.value : '']),
+        config.items.map((item) => [
+          item.key,
+          item.kind === 'secret' || item.source === 'database' ? item.value : '',
+        ]),
       ),
     )
     setRevealed({})
+    setRestored(new Set())
   }, [config])
 
   function draft(key: string): string {
@@ -362,22 +369,43 @@ function ConfigCard({
     setDrafts((current) => ({ ...current, [key]: value }))
   }
 
-  // 改动 = 界面设置过的值被改写，或把界面设置清空（留空 ⇒ 恢复为服务器配置/默认值）。
-  const changed = items.filter((item) =>
-    item.source === 'database' ? draft(item.key) !== item.value : draft(item.key) !== '',
-  )
-
-  async function submit(): Promise<void> {
-    const entries: ServerConfigUpdateEntry[] = changed.map((item) =>
-      draft(item.key) === ''
-        ? { key: item.key, clear: true }
-        : { key: item.key, value: draft(item.key) },
-    )
-    if (entries.length === 0) return
-    await onSave(entries)
+  function clearField(item: ServerConfigEntry): void {
+    if (item.kind === 'secret') {
+      // 清除/回退密钥时恢复默认掩码，避免回落值被明文展示。
+      setRevealed((current) => ({ ...current, [item.key]: false }))
+    }
+    if (item.source === 'database') {
+      // 清除界面设置：明文类留空显示回落占位符；密钥类显示回落值（仍掩码）。
+      setRestored((current) => new Set(current).add(item.key))
+      setDraft(item.key, item.kind === 'secret' ? item.inheritedValue : '')
+    } else if (item.kind === 'secret') {
+      setDraft(item.key, item.value)
+    } else {
+      setDraft(item.key, '')
+    }
   }
 
-  const dirty = changed.length > 0
+  const pendingEntries: ServerConfigUpdateEntry[] = []
+  for (const item of items) {
+    if (restored.has(item.key)) {
+      pendingEntries.push({ key: item.key, clear: true })
+      continue
+    }
+    const value = draft(item.key)
+    if (value === '') {
+      // 留空 = 沿用服务器上的配置：界面设置过的清掉覆盖，其余不提交（密钥也不能提交空值）。
+      if (item.source === 'database') pendingEntries.push({ key: item.key, clear: true })
+      continue
+    }
+    if (value !== item.value) pendingEntries.push({ key: item.key, value })
+  }
+
+  async function submit(): Promise<void> {
+    if (pendingEntries.length === 0) return
+    await onSave(pendingEntries)
+  }
+
+  const dirty = pendingEntries.length > 0
 
   return (
     <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
@@ -405,7 +433,11 @@ function ConfigCard({
         const isSecret = item.kind === 'secret'
         const isRevealed = revealed[item.key] ?? false
         const value = draft(item.key)
-        const iconSlots = (isSecret ? 1 : 0) + (value !== '' ? 1 : 0)
+        // ✕ 只在"点了确实有变化"时才出现：密钥的 env/default 未修改态不显示无效清除。
+        const showClear = isSecret
+          ? item.source === 'database' || value !== item.value
+          : value !== ''
+        const iconSlots = (isSecret ? 1 : 0) + (showClear ? 1 : 0)
         const hint = fieldHints[item.key]
         return (
           <div key={item.key} className="border-t border-border px-4 py-3">
@@ -420,9 +452,23 @@ function ConfigCard({
                 autoComplete="off"
                 aria-label={item.label}
                 className={iconSlots === 2 ? 'pr-20' : iconSlots === 1 ? 'pr-11' : undefined}
-                placeholder={item.inheritedValue}
+                placeholder={isSecret ? (value === '' ? '未配置' : '') : item.inheritedValue}
                 value={value}
-                onChange={(event) => setDraft(item.key, event.target.value)}
+                onChange={(event) => {
+                  // 密钥留空 = 沿用服务器上的配置：env/default 来源直接回到当前值（仍掩码），
+                  // 避免出现可提交的空值；界面设置过的留空则提交 clear。
+                  const nextValue =
+                    isSecret && event.target.value === '' && item.source !== 'database'
+                      ? item.value
+                      : event.target.value
+                  setDraft(item.key, nextValue)
+                  setRestored((current) => {
+                    if (!current.has(item.key)) return current
+                    const nextRestored = new Set(current)
+                    nextRestored.delete(item.key)
+                    return nextRestored
+                  })
+                }}
               />
               <div className="absolute inset-y-0 right-0 flex items-center pr-1">
                 {isSecret && (
@@ -437,12 +483,12 @@ function ConfigCard({
                     {isRevealed ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 )}
-                {value !== '' && (
+                {showClear && (
                   <button
                     type="button"
                     aria-label={`清除${item.label}`}
                     className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground"
-                    onClick={() => setDraft(item.key, '')}
+                    onClick={() => clearField(item)}
                   >
                     <X size={18} />
                   </button>
