@@ -29,6 +29,7 @@ interface ControlFactEvent {
     | import('./message-projector').TurnStartedFact
     | import('./message-projector').TurnEndedFact
     | import('./message-projector').SessionTerminalFact
+    | import('./message-projector').InputConsumedFact
 }
 
 interface UserPromptEvent {

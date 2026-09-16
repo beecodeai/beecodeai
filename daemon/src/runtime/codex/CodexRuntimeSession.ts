@@ -11,6 +11,7 @@
 import type { ManagedAppServerClient, TurnStartResponse } from 'codex-app-server-client'
 import type { RuntimeContextUsageResult } from '../interface'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
+import { continuationRequestedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
 import type { AppServerThreadItem } from './message-mapper'
 import { convertThreadItem } from './message-mapper'
@@ -527,11 +528,12 @@ export class CodexRuntimeSession extends TurnOrientedSession {
                 },
         ),
       ]
+      // 续跑指令：先产信号，再产终态 result（顺序保证框架在终态前缓存到续跑文本）。
+      if (continuationPrompt) this.pushOutput(continuationRequestedOutput(continuationPrompt))
       this.pushOutput({
         raw,
         normalized,
         rawContentType: turn?.status === 'failed' ? 'error' : 'thread_item',
-        ...(continuationPrompt ? { continuationPrompt } : {}),
       })
       if (isCurrentTurn) this.#finishTurnCompleted(turn)
       return

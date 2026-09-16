@@ -1,6 +1,7 @@
 import type { Options, Query } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
+import { nextBusinessOutput } from '../../helpers/runtime-signals'
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -153,17 +154,17 @@ describe('createClaudeWorkerSession', () => {
     mocks.query.mockReset().mockReturnValueOnce(firstQuery).mockReturnValueOnce(resumedQuery)
 
     const session = await createClaudeWorkerSession(config())
-    await session.prompt({ text: 'run sleep 120' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run sleep 120' })
     const outputs = session.messages()
-    await outputs.next()
+    await nextBusinessOutput(outputs)
     await session.interrupt()
-    await expect(outputs.next()).resolves.toMatchObject({
+    await expect(nextBusinessOutput(outputs)).resolves.toMatchObject({
       value: { raw: { type: 'interrupted' } },
     })
 
     expect(mocks.query).toHaveBeenCalledOnce()
 
-    await session.prompt({ text: 'second turn' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'second turn' })
 
     expect(mocks.query).toHaveBeenCalledTimes(2)
     const firstCall = mocks.query.mock.calls[0]?.[0] as { prompt: unknown; options: Options }

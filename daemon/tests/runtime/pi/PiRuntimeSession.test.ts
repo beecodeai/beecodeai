@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as piConverter from '../../../src/runtime/pi/converter'
 import { PiRuntimeSession } from '../../../src/runtime/pi/PiRuntimeSession'
+import { nextBusinessOutput } from '../../helpers/runtime-signals'
 
 function makeMockRpcClient() {
   const request =
@@ -15,7 +16,9 @@ async function collect(session: PiRuntimeSession, timeout = 500): Promise<unknow
   const iter = session.messages()
   const t = setTimeout(() => iter.return(), timeout)
   try {
-    for await (const o of iter) r.push(o)
+    for await (const o of iter) {
+      if ((o as { rawContentType?: string }).rawContentType !== 'control_fact') r.push(o)
+    }
   } catch {
     // 死亡/关闭时队列以错误收尾，这里只回收已产出内容
   } finally {
@@ -40,29 +43,29 @@ describe('PiRuntimeSession', () => {
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
 
       const result = await Promise.race([
-        s.prompt({ text: 'slow turn' }),
+        s.prompt({ inputId: crypto.randomUUID(), text: 'slow turn' }),
         new Promise<'timed-out'>((resolve) => setTimeout(() => resolve('timed-out'), 20)),
       ])
 
-      expect(result).toEqual({ disposition: 'started-turn' })
+      expect(result).toEqual({ disposition: 'accepted' })
       await s.close()
     })
 
-    it('idle → rpc prompt → started-turn', async () => {
+    it('idle → rpc prompt → accepted', async () => {
       const { client, request } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
-      const r = await s.prompt({ text: 'hi' })
-      expect(r.disposition).toBe('started-turn')
+      const r = await s.prompt({ inputId: crypto.randomUUID(), text: 'hi' })
+      expect(r.disposition).toBe('accepted')
       expect(request).toHaveBeenCalledWith({ type: 'prompt', message: 'hi' })
       await s.close()
     })
 
-    it('turn-running → rpc steer → steered-turn', async () => {
+    it('turn-running → rpc steer → accepted', async () => {
       const { client, request } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
-      await s.prompt({ text: 'first' })
-      const r = await s.prompt({ text: 'second' })
-      expect(r.disposition).toBe('steered-turn')
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'first' })
+      const r = await s.prompt({ inputId: crypto.randomUUID(), text: 'second' })
+      expect(r.disposition).toBe('accepted')
       expect(request).toHaveBeenCalledWith({ type: 'steer', message: 'second' })
       await s.close()
     })
@@ -70,12 +73,15 @@ describe('PiRuntimeSession', () => {
     it('keeps steering after turn_end until the agent is fully settled', async () => {
       const { client, request } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
-      await s.prompt({ text: 'first' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'first' })
 
       s.handleRpcEvent({ type: 'turn_end', message: { stopReason: 'stop' } })
-      const result = await s.prompt({ text: 'comment created by the active agent' })
+      const result = await s.prompt({
+        inputId: crypto.randomUUID(),
+        text: 'comment created by the active agent',
+      })
 
-      expect(result).toEqual({ disposition: 'steered-turn' })
+      expect(result).toEqual({ disposition: 'accepted' })
       expect(request).toHaveBeenCalledWith({
         type: 'steer',
         message: 'comment created by the active agent',
@@ -87,12 +93,12 @@ describe('PiRuntimeSession', () => {
     it('starts a new turn after agent_settled', async () => {
       const { client, request } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
-      await s.prompt({ text: 'first' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'first' })
 
       s.handleRpcEvent({ type: 'agent_settled' })
-      const result = await s.prompt({ text: 'next turn' })
+      const result = await s.prompt({ inputId: crypto.randomUUID(), text: 'next turn' })
 
-      expect(result).toEqual({ disposition: 'started-turn' })
+      expect(result).toEqual({ disposition: 'accepted' })
       expect(request).toHaveBeenNthCalledWith(2, { type: 'prompt', message: 'next turn' })
       await s.close()
     })
@@ -101,10 +107,10 @@ describe('PiRuntimeSession', () => {
       const { client, request } = makeMockRpcClient()
       request.mockRejectedValueOnce(new Error('rpc process exited'))
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
-      await s.prompt({ text: 'boom' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'boom' })
       await new Promise((resolve) => setTimeout(resolve, 10))
 
-      await expect(s.messages().next()).rejects.toThrow('rpc process exited')
+      await expect(nextBusinessOutput(s.messages())).rejects.toThrow('rpc process exited')
       await s.close()
     })
   })
@@ -125,7 +131,7 @@ describe('PiRuntimeSession', () => {
       s.handleRpcEvent({ type: 'agent_settled' })
 
       // 首次 prompt 后事件才被记录
-      await s.prompt({ text: 'run' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'run' })
       s.handleRpcEvent({ type: 'agent_start' })
       setTimeout(() => s.close(), 20)
 
@@ -139,13 +145,13 @@ describe('PiRuntimeSession', () => {
     it('persists an event when conversion throws', async () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
-      await s.prompt({ text: 'run' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'run' })
       const converterSpy = vi
         .spyOn(piConverter, 'piEventToRuntimeMessages')
         .mockImplementationOnce(() => {
           throw new Error('converter failed')
         })
-      const output = s.messages().next()
+      const output = nextBusinessOutput(s.messages())
 
       s.handleRpcEvent({ type: 'agent_start' })
 
@@ -168,7 +174,7 @@ describe('PiRuntimeSession', () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       const p = collect(s)
-      await s.prompt({ text: 'run' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'run' })
       s.handleRpcEvent({ type: 'agent_start' })
       setTimeout(() => s.close(), 20)
       const outputs = await p
@@ -180,23 +186,23 @@ describe('PiRuntimeSession', () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       const iterator = s.messages()
-      await s.prompt({ text: 'run tools' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'run tools' })
 
       s.handleRpcEvent({
         type: 'turn_end',
         message: { stopReason: 'toolUse', usage: { total: 10 } },
       })
-      await expect(iterator.next()).resolves.toMatchObject({
+      await expect(nextBusinessOutput(iterator)).resolves.toMatchObject({
         value: { raw: { type: 'turn_end' }, normalized: [] },
       })
 
       s.handleRpcEvent({ type: 'turn_end', message: { stopReason: 'stop', usage: { total: 20 } } })
-      await expect(iterator.next()).resolves.toMatchObject({
+      await expect(nextBusinessOutput(iterator)).resolves.toMatchObject({
         value: { raw: { type: 'turn_end' }, normalized: [] },
       })
 
       s.handleRpcEvent({ type: 'agent_settled' })
-      const settled = await iterator.next()
+      const settled = await nextBusinessOutput(iterator)
       expect(settled.value).toMatchObject({
         raw: { type: 'agent_settled' },
         normalized: [
@@ -218,15 +224,15 @@ describe('PiRuntimeSession', () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       const iterator = s.messages()
-      await s.prompt({ text: 'fail' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'fail' })
       s.handleRpcEvent({
         type: 'turn_end',
         message: { stopReason: 'error', errorMessage: 'rate limit', usage: { total: 9 } },
       })
-      await iterator.next()
+      await nextBusinessOutput(iterator)
 
       s.handleRpcEvent({ type: 'agent_settled' })
-      const settled = await iterator.next()
+      const settled = await nextBusinessOutput(iterator)
       expect(settled.value).toMatchObject({
         normalized: [
           {
@@ -249,7 +255,7 @@ describe('PiRuntimeSession', () => {
     it('sends the rpc abort command', async () => {
       const { client, request } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
-      await s.prompt({ text: 'long turn' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'long turn' })
       await s.interrupt()
       expect(request).toHaveBeenCalledWith({ type: 'abort' })
       await s.close()
@@ -259,17 +265,17 @@ describe('PiRuntimeSession', () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       const iterator = s.messages()
-      await s.prompt({ text: 'long turn' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'long turn' })
 
       await s.interrupt()
       s.handleRpcEvent({
         type: 'turn_end',
         message: { stopReason: 'aborted', errorMessage: 'User aborted' },
       })
-      await iterator.next()
+      await nextBusinessOutput(iterator)
       s.handleRpcEvent({ type: 'agent_settled' })
 
-      await expect(iterator.next()).resolves.toMatchObject({
+      await expect(nextBusinessOutput(iterator)).resolves.toMatchObject({
         value: {
           normalized: [
             {
@@ -291,16 +297,16 @@ describe('PiRuntimeSession', () => {
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       const iterator = s.messages()
 
-      await s.prompt({ text: 'interrupt this run' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'interrupt this run' })
       await s.interrupt()
       s.handleRpcEvent({ type: 'agent_settled' })
-      await expect(iterator.next()).resolves.toMatchObject({
+      await expect(nextBusinessOutput(iterator)).resolves.toMatchObject({
         value: { normalized: [{ type: 'result', terminal_reason: 'aborted_streaming' }] },
       })
 
-      await s.prompt({ text: 'next run' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'next run' })
       s.handleRpcEvent({ type: 'agent_settled' })
-      const nextSettled = await iterator.next()
+      const nextSettled = await nextBusinessOutput(iterator)
       const nextResult = nextSettled.value?.normalized[0] as Record<string, unknown>
       expect(nextResult).toMatchObject({
         type: 'result',
@@ -348,7 +354,7 @@ describe('PiRuntimeSession', () => {
     it('fails the message queue with the exit info and stderr tail', async () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
-      const failure = s.messages().next()
+      const failure = nextBusinessOutput(s.messages())
 
       s.handleRpcExit({ code: 1, signal: null, stderrTail: 'FATAL: bad model\n' })
 
@@ -367,7 +373,7 @@ describe('PiRuntimeSession', () => {
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       await s.close()
       s.handleRpcExit({ code: 0, signal: null, stderrTail: '' })
-      await expect(s.messages().next()).resolves.toMatchObject({ done: true })
+      await expect(nextBusinessOutput(s.messages())).resolves.toMatchObject({ done: true })
     })
   })
 
@@ -376,7 +382,7 @@ describe('PiRuntimeSession', () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       const p = collect(s)
-      await s.prompt({ text: 'run' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'run' })
       s.handleRpcEvent({
         type: 'message_update',
         message: {
@@ -427,7 +433,7 @@ describe('PiRuntimeSession', () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       const p = collect(s)
-      await s.prompt({ text: 'run' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'run' })
       const rpcEvent = {
         type: 'message_update',
         usage: { totalTokens: 5 },
@@ -445,7 +451,7 @@ describe('PiRuntimeSession', () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       const p = collect(s)
-      await s.prompt({ text: 'run' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'run' })
       s.handleRpcEvent({
         type: 'message_end',
         message: {
@@ -469,7 +475,7 @@ describe('PiRuntimeSession', () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       const p = collect(s)
-      await s.prompt({ text: 'run' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'run' })
       const fullMessage = { role: 'assistant', content: [{ type: 'text', text: '完整' }] }
       s.handleRpcEvent({ type: 'message_end', message: fullMessage })
       setTimeout(() => s.close(), 20)
@@ -481,7 +487,7 @@ describe('PiRuntimeSession', () => {
       const { client } = makeMockRpcClient()
       const s = new PiRuntimeSession(1, client as never, 'runtime-id')
       const p = collect(s)
-      await s.prompt({ text: 'run' })
+      await s.prompt({ inputId: crypto.randomUUID(), text: 'run' })
       s.handleRpcEvent({
         type: 'tool_execution_start',
         toolCallId: 'c1',

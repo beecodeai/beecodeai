@@ -5,7 +5,7 @@ import { RUNTIME_INTERRUPT_FAILED_MESSAGE } from '../../../src/runtime/worker/wo
 describe('WorkerHttpClient', () => {
   it('rejects a malformed input success response instead of treating arbitrary JSON as accepted', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ disposition: 'accepted' }), {
+      new Response(JSON.stringify({ disposition: 'bogus' }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),

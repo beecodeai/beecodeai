@@ -26,7 +26,7 @@ describe('WorkerSession', () => {
       runtimeSessionId: 'pi-1',
       prompt: vi.fn(async () => {
         order.push('prompt')
-        return { disposition: 'started-turn' as const }
+        return { disposition: 'accepted' as const }
       }),
     }
     const notifyCommitted = vi.fn().mockResolvedValue(undefined)
@@ -37,11 +37,11 @@ describe('WorkerSession', () => {
       notifyCommitted,
     })
 
-    await expect(worker.input({ text: 'first prompt' })).resolves.toEqual({
-      disposition: 'started-turn',
+    await expect(worker.input({ inputId: 'test-input', text: 'first prompt' })).resolves.toEqual({
+      disposition: 'accepted',
     })
-    // prompt 被接受（started-turn）后立刻落 TurnStarted 事实，因此写入顺序为 写→prompt→写
-    expect(order).toEqual(['write', 'prompt', 'write'])
+    // 不再乐观落 TurnStarted：prompt() 只回答接受，故写入顺序为 写→prompt
+    expect(order).toEqual(['write', 'prompt'])
     expect(notifyCommitted).toHaveBeenCalledWith(7)
   })
 
@@ -58,7 +58,9 @@ describe('WorkerSession', () => {
       notifyCommitted: vi.fn(),
     })
 
-    await expect(worker.input({ text: 'must remain durable' })).rejects.toThrow('disk full')
+    await expect(
+      worker.input({ inputId: 'test-input', text: 'must remain durable' }),
+    ).rejects.toThrow('disk full')
     expect(session.prompt).not.toHaveBeenCalled()
   })
 
@@ -97,6 +99,58 @@ describe('WorkerSession', () => {
       delta: '__bigint__:1',
     })
     expect(notifyCommitted).toHaveBeenCalledWith(2)
+  })
+
+  it('folds ContinuationRequested into TurnEnded and clears it on every terminal', async () => {
+    async function* messages() {
+      yield {
+        raw: { type: 'TurnStarted' },
+        normalized: [],
+        rawContentType: 'control_fact' as const,
+      }
+      yield {
+        raw: { type: 'ContinuationRequested', text: 'continue 1' },
+        normalized: [],
+        rawContentType: 'control_fact' as const,
+      }
+      yield {
+        raw: { type: 'message_update', delta: 1n },
+        rawContentType: 'durable_event' as const,
+        normalized: [{ type: 'result', subtype: 'success', is_error: false }],
+      }
+      // 终态之后到达的续跑信号不得串到下一轮。
+      yield {
+        raw: { type: 'ContinuationRequested', text: 'stale' },
+        normalized: [],
+        rawContentType: 'control_fact' as const,
+      }
+      yield {
+        raw: { type: 'message_update', delta: 2n },
+        rawContentType: 'durable_event' as const,
+        normalized: [{ type: 'result', subtype: 'error_during_execution', is_error: true }],
+      }
+    }
+    let seq = 0
+    const writer = { append: vi.fn(() => ({ committedThrough: ++seq })) }
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'codex-1', messages } as never,
+      runtimeType: 'codex',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await worker.startOutputConsumer()
+
+    const turnEndedFacts = writer.append.mock.calls
+      .map(([raw]: [{ content: string }, unknown]) => JSON.parse(raw.content))
+      .filter((content: { type?: string }) => content.type === 'TurnEnded')
+    expect(turnEndedFacts).toHaveLength(2)
+    expect(turnEndedFacts[0]).toMatchObject({
+      outcome: 'completed',
+      continuationPrompt: 'continue 1',
+    })
+    expect(turnEndedFacts[1]).toMatchObject({ outcome: 'turn-error' })
+    expect(turnEndedFacts[1]).not.toHaveProperty('continuationPrompt')
   })
 
   it('persists exotic normalized data with explicit serialization markers instead of dropping raw', async () => {
@@ -197,6 +251,11 @@ describe('WorkerSession', () => {
       })
       const order: string[] = []
       async function* messages() {
+        yield {
+          raw: { type: 'TurnStarted' },
+          normalized: [],
+          rawContentType: 'control_fact' as const,
+        }
         await interrupted
         yield {
           raw: { type: 'turn/interrupted' },
@@ -223,7 +282,7 @@ describe('WorkerSession', () => {
       const session = {
         runtimeSessionId: 'pi-1',
         messages,
-        prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+        prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
         interrupt: vi.fn(async () => {
           order.push('interrupt')
           releaseInterruptedTurn()
@@ -240,7 +299,8 @@ describe('WorkerSession', () => {
         notifyCommitted: vi.fn().mockResolvedValue(undefined),
       })
       worker.startOutputConsumer()
-      await worker.input({ text: 'long turn' })
+      await worker.input({ inputId: 'w:close', text: 'long turn' })
+      await vi.waitFor(() => expect(writer.append).toHaveBeenCalledTimes(2))
 
       await expect(
         worker.close({
@@ -286,6 +346,11 @@ describe('WorkerSession', () => {
       releaseInterruptedTurn = resolve
     })
     async function* messages() {
+      yield {
+        raw: { type: 'TurnStarted' },
+        normalized: [],
+        rawContentType: 'control_fact' as const,
+      }
       await interrupted
       yield {
         raw: { type: 'turn/interrupted' },
@@ -316,7 +381,7 @@ describe('WorkerSession', () => {
     const session = {
       runtimeSessionId: 'opencode-1',
       messages,
-      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+      prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
       interrupt: vi.fn(async () => releaseInterruptedTurn()),
     }
     const worker = new WorkerSession({
@@ -326,7 +391,8 @@ describe('WorkerSession', () => {
       notifyCommitted,
     })
     worker.startOutputConsumer()
-    await worker.input({ text: 'long turn' })
+    await worker.input({ inputId: 'w:interrupt', text: 'long turn' })
+    await vi.waitFor(() => expect(writer.append).toHaveBeenCalledTimes(2))
 
     let interruptResolved = false
     const interrupting = (worker as unknown as { interrupt(): Promise<void> })

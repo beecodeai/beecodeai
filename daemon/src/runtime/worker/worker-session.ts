@@ -1,4 +1,5 @@
 import {
+  CONTINUATION_REQUESTED,
   SESSION_TERMINATED,
   TURN_ENDED,
   TURN_STARTED,
@@ -15,6 +16,22 @@ import type {
 } from '../interface'
 import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
 import { RUNTIME_INTERRUPT_FAILED_MESSAGE, RuntimeInterruptFailedError } from './worker-protocol'
+
+/** 读取适配器声明的 raw control fact 信号 type（非 control_fact / 非对象时返回 undefined）。 */
+function controlFactType(output: RuntimeOutput): string | undefined {
+  if (output.rawContentType !== 'control_fact') return undefined
+  const raw = output.raw
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const type = (raw as { type?: unknown }).type
+  return typeof type === 'string' ? type : undefined
+}
+
+function controlFactText(output: RuntimeOutput): string | undefined {
+  const raw = output.raw
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const text = (raw as { text?: unknown }).text
+  return typeof text === 'string' && text.length > 0 ? text : undefined
+}
 
 export interface WorkerSessionOptions {
   session: IRuntimeSession
@@ -91,6 +108,8 @@ export class WorkerSession {
   private currentTurnId: number | undefined
   private readonly inFlightInputs = new Set<Promise<PromptResult>>()
   private readonly turnTerminalWaiters = new Set<() => void>()
+  /** 本 turn 由适配器声明的续跑 prompt（ContinuationRequested 信号），随 TurnEnded 落库。 */
+  private pendingContinuationRequested: string | undefined
   private closePromise: Promise<{ committedThrough: number }> | undefined
   private failurePromise: Promise<{ committedThrough: number }> | undefined
 
@@ -136,11 +155,8 @@ export class WorkerSession {
     )
     this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
     await this.notifyCommitted(result.committedThrough)
-    const acceptance = await this.session.prompt(input)
-    // prompt 直接驱动的 runtime（claude/pi/codex/qwencode/opencode…）接受即开始 ⇒ 立刻落事实；
-    // 排队型 runtime 返回 queued，稍后由 adapter 的 turnStarted envelope 落同一事实。
-    if (acceptance.disposition === 'started-turn') await this.persistTurnStarted()
-    return acceptance
+    // 只回答「接受/拒绝」；turn 开始与输入消费由适配器的 raw control fact 信号给出。
+    return this.session.prompt(input)
   }
 
   startOutputConsumer(): Promise<void> {
@@ -165,6 +181,7 @@ export class WorkerSession {
     options: RuntimeSessionCloseContext,
   ): Promise<{ committedThrough: number }> {
     this.closing = true
+    this.pendingContinuationRequested = undefined
     const errors: unknown[] = []
     if (this.inFlightInputs.size > 0) {
       await Promise.allSettled([...this.inFlightInputs])
@@ -299,6 +316,7 @@ export class WorkerSession {
     code: WorkerFailureCode,
     message: string,
   ): Promise<void> {
+    this.pendingContinuationRequested = undefined
     const committedThrough = appendWorkerFailureTerminal({
       writer: this.writer,
       runtimeType: this.runtimeType,
@@ -325,9 +343,16 @@ export class WorkerSession {
   }
 
   private async persistOutput(output: RuntimeOutput): Promise<void> {
-    // Runtime 宣告一个 turn 真正开始：落一条 TurnStarted 事实（daemon 侧状态的唯一 turn 开始来源）。
-    if (output.turnStarted === true) {
+    const factType = controlFactType(output)
+    // 适配器宣告一个 turn 真正开始：框架分配 turnId 并落 TurnStarted 事实（唯一 turn 开始来源）。
+    if (factType === TURN_STARTED) {
       await this.persistTurnStarted()
+      return
+    }
+    // 续跑信号：缓存到本轮终态，随 TurnEnded 落 continuationPrompt（不单独落库）。
+    if (factType === CONTINUATION_REQUESTED) {
+      const text = controlFactText(output)
+      if (text !== undefined) this.pendingContinuationRequested = text
       return
     }
     const result = this.writer.append(
@@ -381,6 +406,9 @@ export class WorkerSession {
       }
       if (resultMessage.type !== 'result') continue
       const failed = resultMessage.is_error === true || resultMessage.subtype !== 'success'
+      // 续跑只在本轮 completed 时并入；无论结果如何，每个终态后都清空缓存，禁止串到下一轮。
+      const continuation = failed ? undefined : this.pendingContinuationRequested
+      this.pendingContinuationRequested = undefined
       const fact: Record<string, unknown> = {
         type: TURN_ENDED,
         outcome: failed ? 'turn-error' : 'completed',
@@ -396,8 +424,8 @@ export class WorkerSession {
       if (failed) {
         const errorMessage = this.resultErrorMessage(resultMessage)
         if (errorMessage) fact.errorMessage = errorMessage
-      } else if (output.continuationPrompt) {
-        fact.continuationPrompt = output.continuationPrompt
+      } else if (continuation !== undefined) {
+        fact.continuationPrompt = continuation
       }
       const committed = this.writer.append(
         {

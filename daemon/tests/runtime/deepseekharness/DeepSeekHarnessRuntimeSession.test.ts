@@ -96,7 +96,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
     })()
 
-    await fixture.session.prompt({ text: 'hello' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
     await vi.waitFor(() =>
       expect(
         outputs
@@ -128,7 +128,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
     })().catch((error) => error)
 
-    await fixture.session.prompt({ text: 'write file' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'write file' })
     await expect(consumerFailure).resolves.toMatchObject({
       message: 'unexpected permission request',
     })
@@ -136,7 +136,9 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     expect(outputs.flatMap((output) => output.normalized)).not.toContainEqual(
       expect.objectContaining({ terminal_reason: 'aborted_streaming' }),
     )
-    await expect(fixture.session.prompt({ text: 'must be rejected' })).resolves.toEqual({
+    await expect(
+      fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'must be rejected' }),
+    ).resolves.toEqual({
       disposition: 'dropped',
       reason: 'session-dead',
     })
@@ -162,7 +164,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
     })()
 
-    await fixture.session.prompt({ text: 'long task' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'long task' })
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
     await fixture.session.interrupt()
     await vi.waitFor(() => expect(JSON.stringify(outputs)).toContain('interrupted'))
@@ -173,8 +175,10 @@ describe('DeepSeekHarnessRuntimeSession', () => {
           (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
         ),
     ).toHaveLength(1)
-    await expect(fixture.session.prompt({ text: 'continue' })).resolves.toEqual({
-      disposition: 'queued',
+    await expect(
+      fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'continue' }),
+    ).resolves.toEqual({
+      disposition: 'accepted',
     })
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(2))
     await fixture.session.close()
@@ -197,7 +201,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
     })().catch((error) => error)
 
-    await fixture.session.prompt({ text: 'long task' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'long task' })
     await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledOnce())
     await expect(fixture.session.interrupt()).rejects.toBeInstanceOf(RuntimeInterruptFailedError)
     await expect(consumerFailure).resolves.toBeInstanceOf(RuntimeInterruptFailedError)
@@ -227,7 +231,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
     })().catch((error) => error)
 
-    await fixture.session.prompt({ text: 'long task' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'long task' })
     await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledOnce())
     await expect(fixture.session.interrupt()).rejects.toBeInstanceOf(RuntimeInterruptFailedError)
     await expect(consumerFailure).resolves.toBeInstanceOf(Error)
@@ -240,7 +244,9 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     expect(normalized).not.toContainEqual(
       expect.objectContaining({ subtype: 'success', result: 'Turn interrupted' }),
     )
-    await expect(fixture.session.prompt({ text: 'must be rejected' })).resolves.toEqual({
+    await expect(
+      fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'must be rejected' }),
+    ).resolves.toEqual({
       disposition: 'dropped',
       reason: 'session-dead',
     })
@@ -263,7 +269,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
     })().catch((error) => error)
 
-    await fixture.session.prompt({ text: 'long task' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'long task' })
     await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledOnce())
     await expect(fixture.session.interrupt()).rejects.toMatchObject({
       name: 'RuntimeInterruptFailedError',
@@ -292,7 +298,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
         for await (const output of fixture.session.messages()) outputs.push(output)
       })().catch((error) => error)
 
-      await fixture.session.prompt({ text: 'long task' })
+      await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'long task' })
       await vi.advanceTimersByTimeAsync(0)
       const interruptFailure = fixture.session.interrupt().catch((error) => error)
       await vi.advanceTimersByTimeAsync(DEEPSEEK_HARNESS_ACP_REQUEST_TIMEOUT_MS)
@@ -318,7 +324,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
         for await (const output of fixture.session.messages()) outputs.push(output)
       })().catch((error) => error)
 
-      await fixture.session.prompt({ text: 'long task' })
+      await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'long task' })
       await vi.advanceTimersByTimeAsync(0)
       const interruptFailure = fixture.session.interrupt().catch((error) => error)
       await vi.advanceTimersByTimeAsync(DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS)

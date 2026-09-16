@@ -28,7 +28,6 @@
 | `verify-codex.ts` | Codex runtime 三场景（normal/badkey/badmodel）错误格式验证 |
 | `verify-runtime-worker-sigkill.ts` | 九类受管 Runtime Worker 的 start/running/closing SIGKILL 清理验证 |
 | `verify-runtime-worker-bootstrap.ts` | 通用 Worker bootstrap 与 cgroup attach 边界验证 |
-| `verify-codex-worker-resume.ts` | Codex local/Worker 双向 resume 与 Worker restart 兼容验证 |
 | `verify-codex-history.ts` | Codex history 能否读到失败 turn 错误（已知限制验证）|
 | `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
 | `verify-deepseekharness-latest.ts` | 装 `@deepseek-ai/dsh@latest` 到临时 prefix，用 mock provider 断言规则真的到达模型请求（升级兼容性闸）|
@@ -46,8 +45,8 @@ beecodeai daemon verify-runtime --runtime opencode --provider-config /secure/pro
 beecodeai daemon verify-runtime --runtime codex --provider-config /secure/provider.json
 
 # Worker/SIGKILL 清理等专项入口保留
-pnpm verify:opencode-worker-sigkill
-pnpm verify:codex-worker-resume
+pnpm verify:pi-worker-resume
+pnpm verify:pi-worker-sigkill
 pnpm verify:codex-worker-sigkill
 
 # codex history（用 verify-codex badkey 运行日志里的 threadId）

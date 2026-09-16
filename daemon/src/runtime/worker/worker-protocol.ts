@@ -49,7 +49,7 @@ export const WorkerStartConfigSchema = z
   })
   .strict()
 
-export const WorkerInputSchema = z.object({ text: z.string() }).strict()
+export const WorkerInputSchema = z.object({ text: z.string(), inputId: z.string().min(1) }).strict()
 export const EmptyWorkerControlSchema = z.union([z.null(), z.object({}).strict()])
 export const WorkerCloseSchema = z
   .union([

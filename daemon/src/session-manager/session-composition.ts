@@ -12,6 +12,7 @@ import {
 import { RpcError } from '../errors'
 import { getGitStatus } from '../handlers/git-status'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
+import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
 import {
   formatCredentialContext,
@@ -63,6 +64,15 @@ export interface SessionCompositionOptions {
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
   onStatusChanged?(sessionId: number): void
+}
+
+/**
+ * 该 runtime 是否支持 turn 运行中投递（steer）。来自 manifest 数据字段 `midTurnInput`，
+ * 供 driver 决定是否保留 turn-terminal hold（非 steer 型才 hold 以合并批）。
+ */
+function runtimeSupportsMidTurnInput(runtimeType: string): boolean {
+  const entry = (MANAGED_RUNTIME_MANIFEST as Record<string, { midTurnInput?: string }>)[runtimeType]
+  return entry?.midTurnInput === 'steer'
 }
 
 function configuredClient(options: SessionCompositionOptions): SessionServerClient {
@@ -521,6 +531,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               false,
               (maxEventId) => coordinator.committed(sessionId, maxEventId),
               () => manager.failRuntime(sessionId),
+              runtimeSupportsMidTurnInput(materialization.context.agent.runtimeType),
             )
           },
           request,

@@ -15,6 +15,7 @@ import type {
   RuntimeInput,
 } from '../interface'
 import { InputInbox } from '../shared/input-inbox'
+import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
 
 /** QwenCodeRuntimeSession 初始化参数 */
@@ -34,6 +35,8 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   private _dead = false
   private interruptedResultPending = false
   private closePromise: Promise<void> | undefined
+  /** 已提交但尚未在 native turn 起点被消费的输入 id（FIFO，与 SDK 队列顺序一致）。 */
+  private readonly pendingInputIds: string[] = []
 
   constructor(init: QwenCodeSessionInit) {
     this.sessionId = init.sessionId
@@ -62,8 +65,11 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
     if (!accepted) {
       return { disposition: 'dropped', reason: 'session-closing' }
     }
+    // SDK 会立即拉走并自行排队；真正的 native turn 起点在 messages() 的 system/init 处，
+    // 届时按 FIFO 取 inputId 产 TurnStarted + InputConsumed（实测：两条输入 = 两个串行 turn）。
+    this.pendingInputIds.push(input.inputId)
 
-    return { disposition: 'started-turn' }
+    return { disposition: 'accepted' }
   }
 
   // ─── IRuntimeSession: messages() ──────────────────────────────
@@ -86,6 +92,14 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
       // Note: system/init is kept — it marks turn boundaries and carries
       // model/tools/permission context.
       const m = qmsg as { type?: string; subtype?: string }
+      if (m.type === 'system' && m.subtype === 'init') {
+        // native turn 起点：消费 FIFO 队首输入，产 TurnStarted + InputConsumed。
+        const inputId = this.pendingInputIds.shift()
+        if (inputId !== undefined) {
+          yield turnStartedOutput()
+          yield inputConsumedOutput(inputId)
+        }
+      }
       if (m.type === 'system') {
         if (m.subtype === 'thinking_tokens') {
           yield { raw: qmsg, normalized: [], rawContentType: 'sdk_message' }

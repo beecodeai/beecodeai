@@ -434,9 +434,24 @@ describe('successful production Daemon Session composition', () => {
         return {
           handle: {
             runtimeSessionId: 'runtime-1',
-            prompt: vi.fn(async ({ text }: { text: string }) => {
+            prompt: vi.fn(async ({ text, inputId }: { text: string; inputId?: string }) => {
               acceptedPrompts.push(text)
-              return { disposition: 'started-turn' as const }
+              if (inputId) {
+                const consumed = new SessionMessageWriter(options.sessionId, storePath)
+                const result = consumed.append(
+                  {
+                    runtimeType: 'claude',
+                    kind: 'raw',
+                    contentType: 'control_fact',
+                    refSeq: null,
+                    content: JSON.stringify({ type: 'InputConsumed', inputId }),
+                  },
+                  [],
+                )
+                consumed.close()
+                options.registry.projectWorkerMessages(options.sessionId, result.committedThrough)
+              }
+              return { disposition: 'accepted' as const }
             }),
             interrupt: vi.fn(async () => undefined),
             close: vi.fn(async () => undefined),

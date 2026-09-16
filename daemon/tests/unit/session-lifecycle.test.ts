@@ -17,7 +17,7 @@ function mockRuntime(messages: RuntimeOutput[]): IRuntimeSession {
     async *messages() {
       for (const m of messages) yield m
     },
-    prompt: vi.fn(async (): Promise<PromptResult> => ({ disposition: 'started-turn' })),
+    prompt: vi.fn(async (): Promise<PromptResult> => ({ disposition: 'accepted' })),
     interrupt: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
   }
@@ -56,7 +56,7 @@ describe('LongLivedSession + TurnSink (v4.3)', () => {
         yield { raw: {}, normalized: [] } as RuntimeOutput
         throw new Error('SDK crash')
       },
-      prompt: vi.fn(async (): Promise<PromptResult> => ({ disposition: 'started-turn' })),
+      prompt: vi.fn(async (): Promise<PromptResult> => ({ disposition: 'accepted' })),
       interrupt: vi.fn(async () => {}),
       close: vi.fn(async () => {}),
     }

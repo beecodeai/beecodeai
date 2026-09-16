@@ -74,9 +74,9 @@ describe('KimiCodeRuntimeSession', () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
     })()
 
-    await fixture.session.prompt({ text: 'first' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'first' })
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
-    await fixture.session.prompt({ text: 'second' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'second' })
     expect(prompt).toHaveBeenCalledTimes(1)
     fixture.emitUpdate({
       sessionUpdate: 'agent_message_chunk',
@@ -109,7 +109,7 @@ describe('KimiCodeRuntimeSession', () => {
   it('reports an empty end_turn as an explicit error', async () => {
     const fixture = makeSession()
     const pending = collectUntil(fixture.session, 1)
-    await fixture.session.prompt({ text: 'empty' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'empty' })
     const { outputs, consumer } = await pending
 
     expect(outputs.flatMap((output) => output.normalized)).toContainEqual(
@@ -137,7 +137,7 @@ describe('KimiCodeRuntimeSession', () => {
     const consumer = (async () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
     })()
-    await fixture.session.prompt({ text: 'usage' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'usage' })
     await vi.waitFor(() => expect(resolvePrompt).toBeTypeOf('function'))
     fixture.emitUpdate({
       sessionUpdate: 'agent_message_chunk',
@@ -202,7 +202,7 @@ describe('KimiCodeRuntimeSession', () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
     })()
 
-    await fixture.session.prompt({ text: 'first' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'first' })
     await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledTimes(1))
     fixture.emitUpdate({ sessionUpdate: 'usage_update', used: 123, size: 1_000 })
     fixture.emitUpdate({
@@ -218,7 +218,7 @@ describe('KimiCodeRuntimeSession', () => {
       ).toHaveLength(1),
     )
 
-    await fixture.session.prompt({ text: 'second' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'second' })
     await vi.waitFor(() => expect(fixture.conn.prompt).toHaveBeenCalledTimes(2))
     fixture.emitUpdate({
       sessionUpdate: 'agent_message_chunk',
@@ -255,7 +255,7 @@ describe('KimiCodeRuntimeSession', () => {
     const consumer = (async () => {
       for await (const output of fixture.session.messages()) outputs.push(output)
     })()
-    await fixture.session.prompt({ text: 'sleep' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'sleep' })
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledOnce())
 
     let interruptSettled = false

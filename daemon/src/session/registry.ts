@@ -68,15 +68,15 @@ export class SessionRegistry {
     (event: ProjectedSessionLifecycleEvent) => void
   >()
   /**
-   * 会话内 `TurnStarted` / `TurnEnded` 事实的单调计数，供 prompt driver 等待 turn 边界。
-   * 由 `applyTurnStarted` / `applyTurnEnded`（sink）驱动；worker 与进程内两条路径共用。
+   * 会话内已消费的输入 id 集合，以及等待某条输入回执的 waiter。
+   * 由 `InputConsumed` 事实（sink/projector）驱动；worker 与进程内两条路径共用。
    */
-  private readonly turnStartedCounts = new Map<number, number>()
-  private readonly turnSettledCounts = new Map<number, number>()
-  private readonly turnStartedWaiters = new Map<
+  private readonly inputConsumedIds = new Map<number, Set<string>>()
+  private readonly inputConsumedWaiters = new Map<
     number,
-    Set<{ observed: number; resolve: (began: boolean) => void }>
+    Map<string, Set<(consumed: boolean) => void>>
   >()
+  private readonly turnSettledCounts = new Map<number, number>()
   private readonly turnSettledWaiters = new Map<
     number,
     Set<{ observed: number; resolve: () => void }>
@@ -113,30 +113,35 @@ export class SessionRegistry {
     return () => this.statusListeners.delete(listener)
   }
 
-  /** 会话内已发生的 `TurnStarted` 事实数（单调，按 sessionId）。 */
-  turnStartedCount(sessionId: number): number {
-    return this.turnStartedCounts.get(sessionId) ?? 0
-  }
-
   /** 会话内已发生的 `TurnEnded` 事实数（单调，按 sessionId）。 */
   turnSettledCount(sessionId: number): number {
     return this.turnSettledCounts.get(sessionId) ?? 0
   }
 
   /**
-   * 等待该 session 的下一个 `TurnStarted` 事实（相对 `observed` 计数）。
+   * 等待某条输入（`inputId`）的消费回执。
    *
-   * 返回 `false` 表示会话在 turn 开始前已不可用（close/dead）——调用方**不得**据此认定
+   * 返回 `false` 表示会话在回执前已不可用（close/dead）——调用方**不得**据此认定
    * 输入已被消费，应保留 durable 水位让恢复后重投。
    */
-  waitForTurnStarted(sessionId: number, observed: number): Promise<boolean> {
-    if (this.turnStartedCount(sessionId) > observed) return Promise.resolve(true)
+  waitForInputConsumed(sessionId: number, inputId: string): Promise<boolean> {
+    if (this.inputConsumedIds.get(sessionId)?.has(inputId)) return Promise.resolve(true)
     if (!this.entries.has(sessionId)) return Promise.resolve(false)
     return new Promise<boolean>((resolve) => {
-      const waiters = this.turnStartedWaiters.get(sessionId) ?? new Set()
-      waiters.add({ observed, resolve })
-      this.turnStartedWaiters.set(sessionId, waiters)
+      const byInput = this.inputConsumedWaiters.get(sessionId) ?? new Map()
+      const waiters = byInput.get(inputId) ?? new Set()
+      waiters.add(resolve)
+      byInput.set(inputId, waiters)
+      this.inputConsumedWaiters.set(sessionId, byInput)
     })
+  }
+
+  /** 释放一个不再需要的 input 回执 waiter（例如 prompt 被 dropped/failed）。 */
+  abandonInputConsumed(sessionId: number, inputId: string): void {
+    const byInput = this.inputConsumedWaiters.get(sessionId)
+    if (!byInput) return
+    byInput.delete(inputId)
+    if (byInput.size === 0) this.inputConsumedWaiters.delete(sessionId)
   }
 
   /** 等待该 session 的下一轮 turn 终态（相对 `observed` 计数）；会话不可用时立即返回。 */
@@ -150,12 +155,16 @@ export class SessionRegistry {
     })
   }
 
-  private recordTurnStarted(sessionId: number): void {
-    this.turnStartedCounts.set(sessionId, this.turnStartedCount(sessionId) + 1)
-    const waiters = this.turnStartedWaiters.get(sessionId)
+  private recordInputConsumed(sessionId: number, inputId: string): void {
+    const consumed = this.inputConsumedIds.get(sessionId) ?? new Set<string>()
+    consumed.add(inputId)
+    this.inputConsumedIds.set(sessionId, consumed)
+    const byInput = this.inputConsumedWaiters.get(sessionId)
+    const waiters = byInput?.get(inputId)
     if (!waiters) return
-    this.turnStartedWaiters.delete(sessionId)
-    for (const waiter of waiters) waiter.resolve(true)
+    byInput?.delete(inputId)
+    if (byInput?.size === 0) this.inputConsumedWaiters.delete(sessionId)
+    for (const resolve of waiters) resolve(true)
   }
 
   private recordTurnSettled(sessionId: number): void {
@@ -166,12 +175,14 @@ export class SessionRegistry {
     for (const waiter of waiters) waiter.resolve()
   }
 
-  /** 会话不可用时释放全部等待者；`started` 用 `false` 明确「turn 未开始」。 */
+  /** 会话不可用时释放全部等待者；input 回执用 `false` 明确「未被消费」。 */
   private releaseTurnWaiters(sessionId: number): void {
-    const started = this.turnStartedWaiters.get(sessionId)
-    if (started) {
-      this.turnStartedWaiters.delete(sessionId)
-      for (const waiter of started) waiter.resolve(false)
+    const consumed = this.inputConsumedWaiters.get(sessionId)
+    if (consumed) {
+      this.inputConsumedWaiters.delete(sessionId)
+      for (const waiters of consumed.values()) {
+        for (const resolve of waiters) resolve(false)
+      }
     }
     const settled = this.turnSettledWaiters.get(sessionId)
     if (settled) {
@@ -1108,7 +1119,8 @@ export class SessionRegistry {
         this.publishTurnError(sessionId, error),
       onStatusChange: (sessionId: number, status: SessionEntryStatus) =>
         this.publishStatus(sessionId, status),
-      onTurnStarted: (sessionId: number) => this.recordTurnStarted(sessionId),
+      onInputConsumed: (sessionId: number, inputId: string) =>
+        this.recordInputConsumed(sessionId, inputId),
       onTurnEnded: (sessionId: number) => this.recordTurnSettled(sessionId),
       scheduleIdleTimer: (sessionId: number) => this.scheduleIdleCheck(sessionId),
       onProjectedLifecycle: (event: ProjectedSessionLifecycleEvent) => {

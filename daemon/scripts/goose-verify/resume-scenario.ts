@@ -73,6 +73,7 @@ export async function runGooseResumeScenario(options: ResumeScenarioOptions): Pr
           registry,
           scope,
           serverUrl: `http://127.0.0.1:${callback.port}`,
+          computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           sessionId: options.sessionId,
           taskId: options.taskId,
           agentId: options.taskId,
@@ -95,7 +96,10 @@ export async function runGooseResumeScenario(options: ResumeScenarioOptions): Pr
           messageStorePath,
         })
         await worker.activate()
-        await worker.handle.prompt({ text: 'Run the resume verification command.' })
+        await worker.handle.prompt({
+          inputId: 'evt:verify-goose-resume-1',
+          text: 'Run the resume verification command.',
+        })
         await waitForTurnEnded(SessionMessageReader, options.sessionId, messageStorePath, 1)
       } finally {
         if (registry.get(options.sessionId)) await registry.close(options.sessionId)
@@ -123,6 +127,7 @@ export async function runGooseResumeScenario(options: ResumeScenarioOptions): Pr
           registry,
           scope,
           serverUrl: `http://127.0.0.1:${callback.port}`,
+          computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           sessionId: options.sessionId,
           taskId: options.taskId,
           agentId: options.taskId,
@@ -152,7 +157,10 @@ export async function runGooseResumeScenario(options: ResumeScenarioOptions): Pr
           'session/load replay wrote duplicate Bee messages',
         )
 
-        await worker.handle.prompt({ text: 'Verify the resumed Goose session.' })
+        await worker.handle.prompt({
+          inputId: 'evt:verify-goose-resume-2',
+          text: 'Verify the resumed Goose session.',
+        })
         await waitForTurnEnded(SessionMessageReader, options.sessionId, messageStorePath, 2)
         assert(provider.resumeHistoryVerified(), 'Resumed provider request is missing tool history')
       } finally {

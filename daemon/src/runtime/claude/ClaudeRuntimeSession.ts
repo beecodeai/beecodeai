@@ -15,6 +15,7 @@ import type {
   RuntimeInput,
 } from '../interface'
 import type { InputInbox } from '../shared/input-inbox'
+import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
 import { normalizeClaudeMessage } from './message-normalizer'
 
@@ -87,6 +88,9 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   private _lastTurnAt: number | undefined
   private _closing = false
   private _interrupting = false
+  /** 生命周期信号（TurnStarted / InputConsumed）暂存，随 messages() 就近产出。 */
+  private readonly lifecycleQueue: Array<import('../../runtime/interface').RuntimeOutput> = []
+  private lifecyclePull: (() => void) | null = null
   private readonly queryClosePromises = new WeakMap<Query, Promise<void>>()
 
   constructor(init: ClaudeSessionInit) {
@@ -103,6 +107,20 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
 
   get lastTurnStartedAt(): number | undefined {
     return this._lastTurnAt
+  }
+
+  private enqueueLifecycle(output: import('../../runtime/interface').RuntimeOutput): void {
+    this.lifecycleQueue.push(output)
+    const pull = this.lifecyclePull
+    this.lifecyclePull = null
+    pull?.()
+  }
+
+  private nextLifecycle(): Promise<void> {
+    if (this.lifecycleQueue.length > 0) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      this.lifecyclePull = resolve
+    })
   }
 
   // ─── IRuntimeSession: prompt() ────────────────────────────────
@@ -130,13 +148,16 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
       ...(!wasIdle && { priority: 'next' as const }),
     } as unknown as SDKUserMessage)
 
-    // 立即置状态为非 idle，确保连续 prompt() 在首输出前到达时也能正确报 disposition
+    // 立即置状态为非 idle，确保连续 prompt() 在首输出前到达时也能正确处理
     if (this._status === 'idle') {
       this._status = 'turn-running'
       this._lastTurnAt = Date.now()
+      this.enqueueLifecycle(turnStartedOutput())
     }
+    // 注入当前 turn 或起新 turn，两种都按输入回执。
+    this.enqueueLifecycle(inputConsumedOutput(input.inputId))
 
-    return { disposition: wasIdle ? 'started-turn' : 'steered-turn' }
+    return { disposition: 'accepted' }
   }
 
   // ─── IRuntimeSession: messages() ─────────────────────────────────
@@ -163,7 +184,25 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
         return { ...output, raw }
       }
       try {
-        for await (const msg of activeQuery) {
+        const queryIterator = activeQuery[Symbol.asyncIterator]()
+        let pendingNext: Promise<IteratorResult<SDKMessage>> | null = null
+        while (true) {
+          // 生命周期信号（TurnStarted / InputConsumed）优先就近产出，不等 SDK 下一条消息。
+          while (this.lifecycleQueue.length > 0) {
+            yield this.lifecycleQueue.shift()!
+          }
+          // 关键：queryIterator.next() 必须只保留一个 in-flight promise；
+          // 生命周期信号赢得 race 时不能丢弃尚未解析的 next 结果。
+          if (!pendingNext) pendingNext = queryIterator.next()
+          const raced = await Promise.race([
+            pendingNext.then((r) => ({ kind: 'msg' as const, r })),
+            this.nextLifecycle().then(() => ({ kind: 'lifecycle' as const })),
+          ])
+          if (raced.kind === 'lifecycle') continue
+          pendingNext = null
+          const { done } = raced.r
+          if (done) break
+          const msg = raced.r.value as SDKMessage
           const m = msg as { type: string; subtype?: string; message?: { id?: string } }
           const assistantId = m.type === 'assistant' ? m.message?.id : undefined
           if (assistantId) {
@@ -200,6 +239,13 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
           if (this._interrupting && m.type === 'result') {
             interrupted = true
             interruptionRaw = msg
+            // 复刻 `for await` 的 abrupt-exit 语义：退出迭代时调用 iterator.return()。
+            try {
+              await queryIterator.return?.(undefined)
+            } catch {
+              // output consumer owns the authoritative stream error
+            }
+            this.queryClosePromises.set(activeQuery, Promise.resolve())
             break
           }
           if (m.type === 'result') {
@@ -212,6 +258,11 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
           yield normalizeClaudeMessage(msg)
           if (this._closing && m.type === 'result') {
             receivedCloseResult = true
+            try {
+              await queryIterator.return?.(undefined)
+            } catch {
+              // output consumer owns the authoritative stream error
+            }
             this.queryClosePromises.set(activeQuery, Promise.resolve())
             return
           }

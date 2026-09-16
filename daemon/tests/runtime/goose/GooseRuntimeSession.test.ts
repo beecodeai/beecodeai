@@ -66,18 +66,24 @@ function makeSession(
   }
 }
 
-/** framework 的 turn 开始标记不参与 Runtime L1 断言；单独在标记断言里检查。 */
+/** 框架生命周期信号（TurnStarted / InputConsumed）不参与 Runtime L1 断言。 */
+function isLifecycleSignal(output: RuntimeOutput): boolean {
+  if (output.rawContentType !== 'control_fact') return false
+  const raw = output.raw as { type?: unknown } | null
+  return raw?.type === 'TurnStarted' || raw?.type === 'InputConsumed'
+}
+
 async function nextOutput(
   iterator: AsyncIterator<RuntimeOutput>,
 ): Promise<IteratorResult<RuntimeOutput>> {
   for (;;) {
     const result = await iterator.next()
-    if (result.done || result.value.turnStarted !== true) return result
+    if (result.done || !isLifecycleSignal(result.value)) return result
   }
 }
 
 function withoutTurnMarkers(outputs: RuntimeOutput[]): RuntimeOutput[] {
-  return outputs.filter((output) => output.turnStarted !== true)
+  return outputs.filter((output) => !isLifecycleSignal(output))
 }
 
 describe('GooseRuntimeSession close', () => {
@@ -100,7 +106,7 @@ describe('GooseRuntimeSession close', () => {
     const messages = fixture.session.messages()[Symbol.asyncIterator]()
     const first = nextOutput(messages)
 
-    await fixture.session.prompt({ text: 'run tool' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'run tool' })
 
     await expect(first).resolves.toMatchObject({
       value: {
@@ -135,7 +141,7 @@ describe('GooseRuntimeSession close', () => {
     const messages = fixture.session.messages()[Symbol.asyncIterator]()
     const first = nextOutput(messages)
 
-    await fixture.session.prompt({ text: 'run tool' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'run tool' })
 
     await expect(first).resolves.toMatchObject({
       value: {
@@ -187,7 +193,7 @@ describe('GooseRuntimeSession close', () => {
       outputs.splice(0, outputs.length, ...withoutTurnMarkers(outputs))
     })()
 
-    await fixture.session.prompt({ text: 'inspect the file' })
+    await fixture.session.prompt({ inputId: crypto.randomUUID(), text: 'inspect the file' })
     await vi.waitFor(() => {
       const terminals = outputs
         .flatMap((output) => output.normalized)
@@ -367,7 +373,7 @@ describe('GooseRuntimeSession close', () => {
       ),
     })
     const consumerNext = nextOutput(session.messages())
-    await session.prompt({ text: 'long-running turn' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'long-running turn' })
     await vi.waitFor(() => expect(conn.prompt).toHaveBeenCalledOnce())
 
     const interrupting = session.interrupt()
@@ -394,11 +400,11 @@ describe('GooseRuntimeSession close', () => {
       for await (const output of session.messages()) outputs.push(output)
     })()
 
-    await session.prompt({ text: 'long-running turn' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'long-running turn' })
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
     const interrupting = session.interrupt()
     await vi.waitFor(() => expect(conn.cancel).toHaveBeenCalledOnce())
-    await session.prompt({ text: 'continue after interrupt' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'continue after interrupt' })
 
     await new Promise<void>((resolve) => setTimeout(resolve, 30))
     expect(prompt).toHaveBeenCalledTimes(1)
@@ -440,7 +446,7 @@ describe('GooseRuntimeSession close', () => {
         prompt: vi.fn(() => new Promise(() => undefined)),
       })
       const consumerNext = nextOutput(session.messages())
-      await session.prompt({ text: 'long-running turn' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'long-running turn' })
       await vi.advanceTimersByTimeAsync(0)
       const interrupting = session.interrupt()
       const interruptFailure = expect(interrupting).rejects.toMatchObject({
@@ -487,14 +493,17 @@ describe('GooseRuntimeSession close', () => {
         }
       })()
 
-      await session.prompt({ text: 'long-running turn' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'long-running turn' })
       await vi.advanceTimersByTimeAsync(0)
       const interrupting = session.interrupt()
       const interruptFailure = expect(interrupting).rejects.toBeInstanceOf(
         RuntimeInterruptFailedError,
       )
       await vi.advanceTimersByTimeAsync(0)
-      await session.prompt({ text: 'must not overlap the cancelled turn' })
+      await session.prompt({
+        inputId: crypto.randomUUID(),
+        text: 'must not overlap the cancelled turn',
+      })
       await vi.advanceTimersByTimeAsync(GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS)
       await vi.advanceTimersByTimeAsync(80)
       await interruptFailure
@@ -531,7 +540,7 @@ describe('GooseRuntimeSession close', () => {
         for await (const output of session.messages()) outputs.push(output)
       })().catch((error) => error)
 
-      await session.prompt({ text: 'long-running turn' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'long-running turn' })
       await vi.advanceTimersByTimeAsync(0)
       const interrupting = session.interrupt().catch((error) => error)
       await vi.advanceTimersByTimeAsync(GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS)
@@ -549,7 +558,9 @@ describe('GooseRuntimeSession close', () => {
       expect(outputs.flatMap((output) => output.normalized)).toEqual([
         expect.objectContaining({ status: 'process_died' }),
       ])
-      await expect(session.prompt({ text: 'must be rejected' })).resolves.toEqual({
+      await expect(
+        session.prompt({ inputId: crypto.randomUUID(), text: 'must be rejected' }),
+      ).resolves.toEqual({
         disposition: 'dropped',
         reason: 'session-dead',
       })
@@ -571,7 +582,7 @@ describe('GooseRuntimeSession close', () => {
         ),
       })
       const consumer = nextOutput(session.messages())
-      await session.prompt({ text: 'long-running turn' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'long-running turn' })
       await vi.advanceTimersByTimeAsync(0)
 
       const interrupting = session.interrupt()
@@ -605,7 +616,9 @@ describe('GooseRuntimeSession close', () => {
   it('drops input after close instead of acknowledging an undeliverable ACP prompt', async () => {
     const { session } = makeSession()
     await session.close()
-    await expect(session.prompt({ text: 'late input' })).resolves.toEqual({
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'late input' }),
+    ).resolves.toEqual({
       disposition: 'dropped',
       reason: 'session-dead',
     })
@@ -614,10 +627,13 @@ describe('GooseRuntimeSession close', () => {
   it('drops a prompt that was waiting on a full inbox when close wins the race', async () => {
     const { session } = makeSession()
     for (let index = 0; index < 64; index++) {
-      await session.prompt({ text: `queued-${index}` })
+      await session.prompt({ inputId: crypto.randomUUID(), text: `queued-${index}` })
     }
 
-    const pendingPrompt = session.prompt({ text: 'must-not-be-acknowledged' })
+    const pendingPrompt = session.prompt({
+      inputId: crypto.randomUUID(),
+      text: 'must-not-be-acknowledged',
+    })
     await new Promise<void>((resolve) => setImmediate(resolve))
     await session.close()
 

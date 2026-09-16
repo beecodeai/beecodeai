@@ -82,23 +82,6 @@ describe('Runtime Worker verification scripts', () => {
     expect(sigkill).toContain("targetCommand.includes('serve')")
   })
 
-  it('provides a real MiMo local-to-worker and worker-to-local resume verifier', () => {
-    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
-      scripts: Record<string, string>
-    }
-    const source = readFileSync(`${daemonRoot}/scripts/verify-mimo-worker-resume.ts`, 'utf8')
-
-    expect(pkg.scripts['verify:mimo-worker-resume']).toContain('verify-mimo-worker-resume.ts')
-    expect(source).toContain("createPerSessionServer('mimo'")
-    expect(source).toContain('local-to-worker')
-    expect(source).toContain('worker-to-local')
-    expect(source).toContain('runtimeSessionId')
-    expect(source).toContain('real-not-found-classification')
-    expect(source).toContain("reason === 'not_found'")
-    expect(source).not.toContain('registry.entries()')
-    expect(source).toContain('activeWorkerSessionIds')
-  })
-
   it('provides Qwen managed runtime and SIGKILL verification commands', () => {
     const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
       scripts: Record<string, string>
@@ -108,8 +91,8 @@ describe('Runtime Worker verification scripts', () => {
     expect(pkg.scripts['verify:qwencode-worker-sigkill']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=qwencode',
     )
-    expect(source).toContain("runtimeType === 'qwencode' || runtimeType === 'claude'")
-    expect(source).toContain('? randomUUID()')
+    expect(source).toContain('function verifierSessionId(): number')
+    expect(source).toContain('randomInt(100_000_000, 900_000_000)')
     expect(source).toContain('if (hasManagedServe) assert(terminal')
   })
 
@@ -130,9 +113,6 @@ describe('Runtime Worker verification scripts', () => {
 
     expect(pkg.scripts['verify:claude-worker-sigkill']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=claude',
-    )
-    expect(pkg.scripts['verify:claude-worker-resume']).toBe(
-      'bun scripts/verify-claude-worker-resume.ts',
     )
   })
 
@@ -155,55 +135,16 @@ describe('Runtime Worker verification scripts', () => {
     expect(dedicated).toContain('{{EXAMPLE}}')
   })
 
-  it('keeps Codex SIGKILL and resume compatibility in dedicated verifiers', () => {
+  it('keeps Codex SIGKILL compatibility in the managed-runtime verifier', () => {
     const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
       scripts: Record<string, string>
     }
     const sigkill = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker-sigkill.ts`, 'utf8')
-    const resume = readFileSync(`${daemonRoot}/scripts/verify-codex-worker-resume.ts`, 'utf8')
 
     expect(pkg.scripts['verify:codex-worker-runtime']).toBeUndefined()
     expect(pkg.scripts['verify:codex-worker-sigkill']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=codex',
     )
-    expect(pkg.scripts['verify:codex-worker-resume']).toBe(
-      'bun scripts/verify-codex-worker-resume.ts',
-    )
     expect(sigkill).toContain('ACCEPTANCE_OPENAI_RESPONSE_API_KEY')
-    expect(resume).toContain('ACCEPTANCE_OPENAI_RESPONSE_API_KEY')
-    expect(resume).toContain('readWorkerMessages')
-    expect(resume).toContain('project codename')
-    expect(resume).not.toContain('Remember this exact token')
-    expect(resume).toContain('real-not-found-classification')
-    expect(resume).toContain('worker-to-worker-restart')
-    expect(resume).toContain('worker-to-local')
-    expect(resume).toContain('local-to-worker')
-    expect(resume).toContain("reason === 'not_found'")
-  })
-
-  it('provides a real concurrent Claude session isolation verifier', () => {
-    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
-      scripts: Record<string, string>
-    }
-    const source = readFileSync(`${daemonRoot}/scripts/verify-claude-worker-isolation.ts`, 'utf8')
-    const fixture = readFileSync(`${daemonRoot}/scripts/fixtures/claude-mcp-server.mjs`, 'utf8')
-
-    expect(pkg.scripts['verify:claude-worker-isolation']).toBe(
-      'bun scripts/verify-claude-worker-isolation.ts',
-    )
-    expect(source).toContain('Promise.all')
-    expect(source).toContain('CLAUDE_SESSION_MARKER')
-    expect(fixture).toContain("key.startsWith('BEECODEAI_')")
-    expect(fixture).not.toContain('process.env.BEECODEAI_AGENT_ID')
-    expect(fixture).not.toContain('process.env.BEECODEAI_TASK_ID')
-    expect(source).toContain('BEECODEAI_WORKER_SEED_CANARY')
-    expect(source).toContain('daemon-path-canary')
-    expect(source).toContain("entry.startsWith('ACCEPTANCE_')")
-    expect(source).toContain("entry.startsWith('DEEPSEEK_')")
-    expect(source).not.toContain(`text.includes('"beecodeaiEnvKeys":[]')`)
-    expect(source).toContain('PATH')
-    expect(source).toContain('workdir')
-    expect(source).toContain('activeWorkerSessionIds')
-    expect(fixture).toContain("name: 'session_probe'")
   })
 })

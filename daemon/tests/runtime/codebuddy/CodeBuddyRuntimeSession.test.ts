@@ -135,9 +135,9 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
     const session = makeSession()
     const drained = drainOutputs(session)
 
-    await session.prompt({ text: 'turn 1' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'turn 1' })
     await tick()
-    await session.prompt({ text: 'turn 2' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'turn 2' })
     await tick()
     await session.close()
     await drained
@@ -152,7 +152,7 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
   it('resumes the persisted native session once, then keeps the same live session', async () => {
     const session = makeSession({ initialMode: 'resume' })
     const drained = drainOutputs(session)
-    await session.prompt({ text: 'continued input' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'continued input' })
     await tick()
     await session.close()
     await drained
@@ -183,9 +183,9 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
     ]
     const session = makeSession()
     const drained = drainOutputs(session)
-    await session.prompt({ text: 'one' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'one' })
     await tick()
-    await session.prompt({ text: 'two' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'two' })
     await tick()
     await session.close()
     const outputs = (await drained) as Array<{ normalized: Array<Record<string, unknown>> }>
@@ -219,9 +219,11 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
     const session = makeSession()
     const drained = drainOutputs(session)
 
-    await session.prompt({ text: 'first' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'first' })
     await tick()
-    expect(await session.prompt({ text: 'steered' })).toEqual({ disposition: 'steered-turn' })
+    expect(await session.prompt({ inputId: crypto.randomUUID(), text: 'steered' })).toEqual({
+      disposition: 'accepted',
+    })
     expect(fake.sent).toEqual(['first'])
     releaseResult()
     await tick()
@@ -258,7 +260,7 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
     ]
     const session = makeSession()
     const drained = drainOutputs(session)
-    await session.prompt({ text: 'tool' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'tool' })
     await tick()
     await session.close()
     const outputs = (await drained) as Array<{ raw: { type?: string }; normalized: unknown[] }>
@@ -291,12 +293,15 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
       const session = makeSession()
       const drained = drainOutputs(session)
 
-      await session.prompt({ text: 'Remember 7209 and run a long tool' })
+      await session.prompt({
+        inputId: crypto.randomUUID(),
+        text: 'Remember 7209 and run a long tool',
+      })
       await tick()
       await session.interrupt()
       await tick()
-      expect(await session.prompt({ text: 'What number?' })).toEqual({
-        disposition: 'started-turn',
+      expect(await session.prompt({ inputId: crypto.randomUUID(), text: 'What number?' })).toEqual({
+        disposition: 'accepted',
       })
       await tick()
       await session.close()
@@ -349,7 +354,7 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
     config.interruptMessages = [{ type: 'error', error: 'Agent run startup was cancelled' }]
     const session = makeSession()
     const drained = drainOutputs(session)
-    await session.prompt({ text: 'long tool' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'long tool' })
 
     const interrupting = session.interrupt()
     await tick()
@@ -383,7 +388,7 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
     const session = makeSession()
     const drained = drainOutputs(session)
 
-    await session.prompt({ text: 'long tool' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'long tool' })
     await tick()
     await session.interrupt()
     expect(fake.interrupt).toHaveBeenCalledOnce()
@@ -429,7 +434,7 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
     config.streamThrows = new Error('CLI crashed: ECONNRESET')
     const session = makeSession()
     const drained = drainOutputs(session)
-    await session.prompt({ text: 'turn' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'turn' })
     await tick(60)
     const outputs = (await drained) as Array<{
       normalized: Array<{ type?: string; subtype?: string; terminal_reason?: string }>

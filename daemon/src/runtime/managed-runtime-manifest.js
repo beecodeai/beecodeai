@@ -12,6 +12,7 @@
 export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   deepseekharness: {
     deliveryLevel: 'required',
+    midTurnInput: 'queue',
     included: true,
     execution: 'externalProduct',
     command: 'dsh',
@@ -29,6 +30,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   },
   pi: {
     deliveryLevel: 'required',
+    midTurnInput: 'steer',
     included: true,
     execution: 'externalProduct',
     command: 'pi',
@@ -46,6 +48,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   },
   claude: {
     deliveryLevel: 'required',
+    midTurnInput: 'steer',
     included: true,
     execution: 'externalProduct',
     command: 'claude',
@@ -63,6 +66,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   },
   codex: {
     deliveryLevel: 'required',
+    midTurnInput: 'steer',
     included: true,
     execution: 'externalProduct',
     command: 'codex',
@@ -80,6 +84,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   },
   codebuddy: {
     deliveryLevel: 'required',
+    midTurnInput: 'steer',
     included: true,
     execution: 'externalProduct',
     command: 'codebuddy',
@@ -97,6 +102,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   },
   opencode: {
     deliveryLevel: 'required',
+    midTurnInput: 'steer',
     included: true,
     execution: 'externalProduct',
     command: 'opencode',
@@ -114,6 +120,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   },
   goose: {
     deliveryLevel: 'required',
+    midTurnInput: 'queue',
     included: true,
     execution: 'externalProduct',
     command: 'goose',
@@ -132,6 +139,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   },
   kimicode: {
     deliveryLevel: 'required',
+    midTurnInput: 'queue',
     included: true,
     execution: 'externalProduct',
     command: 'kimi',
@@ -149,6 +157,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   },
   mimocode: {
     deliveryLevel: 'required',
+    midTurnInput: 'queue',
     included: true,
     execution: 'externalProduct',
     command: 'mimo',
@@ -166,6 +175,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   },
   qwencode: {
     deliveryLevel: 'required',
+    midTurnInput: 'queue',
     included: true,
     execution: 'externalProduct',
     command: 'qwen',

@@ -99,7 +99,7 @@ export function assertLoopbackEvidence(options: LoopbackEvidenceOptions): Loopba
     assert(hasExpectedToolCallUpdate, `Missing tool_call_update with status=${expectedStatus}`)
     assert(hasToolOutputInNormalized, 'Missing tool output in normalized messages')
   }
-  assert(options.normalizedTypes.includes('session_terminated'), 'Missing session_terminated')
+  assert(options.normalizedTypes.includes('SessionTerminated'), 'Missing SessionTerminated')
   assert(hasSdkMessage, 'Missing normalized sdk_message')
 
   return {

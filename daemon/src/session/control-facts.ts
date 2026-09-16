@@ -10,6 +10,13 @@
 export const TURN_STARTED = 'TurnStarted' as const
 export const TURN_ENDED = 'TurnEnded' as const
 export const SESSION_TERMINATED = 'SessionTerminated' as const
+/** 按输入的消费回执（durable control fact）。 */
+export const INPUT_CONSUMED = 'InputConsumed' as const
+/**
+ * 适配器 → 框架的续跑信号（transient）。**不落库为独立事实**：其 durable 表示是
+ * `TurnEnded.continuationPrompt`（一个语义只留一条事实）。
+ */
+export const CONTINUATION_REQUESTED = 'ContinuationRequested' as const
 
 export type LifecycleFactType = typeof TURN_STARTED | typeof TURN_ENDED | typeof SESSION_TERMINATED
 

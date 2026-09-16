@@ -16,6 +16,7 @@ export function startDriver(
   writeUserPrompt: boolean,
   onCommitted?: (maxEventId: number) => void,
   onFailure?: (error: unknown) => void | Promise<void>,
+  runtimeSupportsSteer = false,
 ): void {
   const promptStream = consumeEvents({
     sessionId,
@@ -31,6 +32,7 @@ export function startDriver(
     registry,
     writeUserPrompt,
     onFailure,
+    runtimeSupportsSteer,
   )
   registry.setPromptDriver(sessionId, driverHandle)
   void driverHandle.done.catch(async (err) => {
@@ -49,15 +51,16 @@ export interface PromptDriverHandle {
 }
 
 /**
- * 受控 driver 任务：消费 consumeEvents → session.prompt() → 水位提交。
- * turn 状态由 Runtime 的 TurnStarted / TurnEnded 事实驱动，driver 不推断。
+ * 受控 driver 任务：消费 consumeEvents → session.prompt() → 按消费回执提交水位。
  *
- * prompt 驱动型（started-turn / steered-turn）接受即开始，prompt 返回后即 commit；
- * 排队型（queued）只入队，driver 等到该批输入真正开始 turn 才 commit，并等本轮终态
- * 再 drain 下一批，把期间累积的事件合并成一条 prompt。
+ * 契约：`prompt()` 只回答 accepted/dropped/failed；「输入被消费」由适配器产
+ * raw control fact `InputConsumed(inputId)` 给出（经 worker/projector 到 registry）。
+ * driver 先注册 `waitForInputConsumed(inputId)` 再 prompt，避免回执先到被漏掉；
+ * 回执前 close/dead → 不 commit，恢复后按 at-least-once 重投。
  *
- * 返回 handle，close 时可通过 cancel() 优雅停止。
- * driver 异常时通过 handle.done reject 传播，调用方可追踪。
+ * turn-terminal hold 只为非 steer 型 runtime 保留：commit 后等本轮终态再 drain 下一批，
+ * 以维持 #43425 的「turn 运行期多个事件合并成一条 prompt」；steer 型 runtime 不 hold，
+ * 保证运行中投递仍立即注入（不削掉已有 steer）。
  */
 export function startPromptDriver(
   promptStream: AsyncGenerator<EventBatch>,
@@ -66,11 +69,17 @@ export function startPromptDriver(
   registry: SessionRegistry,
   writeUserPrompt = true,
   onFailure?: (error: unknown) => void | Promise<void>,
+  runtimeSupportsSteer = false,
 ): PromptDriverHandle {
   let cancelled = false
   const abort = new AbortController()
 
   const done = (async (): Promise<void> => {
+    const fail = async (message: string, error: unknown): Promise<void> => {
+      if (registry.markSessionFailed(sessionId, message, error)) {
+        await onFailure?.(error)
+      }
+    }
     try {
       for await (const batch of promptStream) {
         if (cancelled || abort.signal.aborted) return
@@ -78,44 +87,31 @@ export function startPromptDriver(
         // Write user prompt + broadcast before any runtime output
         if (writeUserPrompt) registry.writeUserPrompt(sessionId, batch.text)
 
-        // 发 prompt 之前记下 turn 计数：即使 turn 在「开始等待之前」就已经开始/结束，
-        // 用相对计数也能正确判定，裸 promise 会漏掉这种竞态。
-        const startedBefore = registry.turnStartedCount(sessionId)
         const settledBefore = registry.turnSettledCount(sessionId)
-        const result = await session.prompt({ text: batch.text })
+        // 先注册回执 waiter（防适配器回执在 prompt() 返回前已提交）。
+        const consumed = registry.waitForInputConsumed(sessionId, batch.inputId)
+        const result = await session.prompt({ text: batch.text, inputId: batch.inputId })
 
-        if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
-          // prompt 驱动的 runtime 接受即开始（steer 型还会插进当前 turn）：维持既有语义。
+        if (result.disposition === 'accepted') {
+          const ok = await consumed
+          if (!ok) return
           batch.commit()
-        } else if (result.disposition === 'queued') {
-          // 排队型 runtime 只把输入入队 ——「接受输入 ≠ 开始 turn」。
-          // B：水位等到该批输入真正开始 turn 才推进；close/dead 先于开始则返回 false，
-          //    不 commit，恢复后按 at-least-once 重投。
-          const began = await registry.waitForTurnStarted(sessionId, startedBefore)
-          if (!began) return
-          batch.commit()
-          // A：等本轮终态再回到 drainAll()，把期间累积的事件合并成一条 prompt。
-          await registry.waitForTurnSettled(sessionId, settledBefore)
+          // 非 steer 型 runtime：等本轮终态再回到 drainAll()，把期间累积的事件合并成一条 prompt。
+          if (!runtimeSupportsSteer) await registry.waitForTurnSettled(sessionId, settledBefore)
+          continue
         }
 
-        // dropped 仍未被 Runtime 接受。必须 fail closed，避免 generator 的内存水位和
-        // admission ledger 让后续 Event 越过这个未 commit batch；恢复时从 durable cursor 重投。
+        registry.abandonInputConsumed(sessionId, batch.inputId)
         if (result.disposition === 'dropped') {
+          // dropped 仍未被 Runtime 接受。fail closed，避免后续 Event 越过未 commit batch。
           const error = new Error(`prompt() dropped before acceptance: ${result.reason}`)
-          if (registry.markSessionFailed(sessionId, error.message, error)) {
-            await onFailure?.(error)
-          }
+          await fail(error.message, error)
           return
         }
-
         // failed → 标记 session failed，通知 registry 清理
-        if (result.disposition === 'failed') {
-          const error = new Error(`prompt() failed: ${result.reason}`)
-          if (registry.markSessionFailed(sessionId, error.message, error)) {
-            await onFailure?.(error)
-          }
-          return
-        }
+        const error = new Error(`prompt() failed: ${result.reason}`)
+        await fail(error.message, error)
+        return
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)

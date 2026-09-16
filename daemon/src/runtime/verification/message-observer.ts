@@ -16,6 +16,7 @@ export interface RuntimeVerificationMessageSnapshot {
   }>
   readonly interruptedResultSeqs: readonly number[]
   readonly turnStartedCount: number
+  readonly consumedInputIds: readonly string[]
   readonly turnEnded: ReadonlyArray<{
     readonly seq: number
     readonly outcome: 'completed' | 'turn-error'
@@ -59,6 +60,7 @@ export function inspectRuntimeVerificationMessages(
   const interruptedResultSeqs: number[] = []
   const turnEnded: Array<{ seq: number; outcome: 'completed' | 'turn-error' }> = []
   let turnStartedCount = 0
+  const consumedInputIds: string[] = []
   const terminals: Array<{
     seq: number
     reason: 'closed' | 'dead'
@@ -76,6 +78,9 @@ export function inspectRuntimeVerificationMessages(
     if (row.kind === 'raw' && row.contentType === 'control_fact') {
       if (value.type === 'TurnStarted') {
         turnStartedCount += 1
+      }
+      if (value.type === 'InputConsumed' && typeof value.inputId === 'string') {
+        consumedInputIds.push(value.inputId)
       }
       if (
         value.type === 'TurnEnded' &&
@@ -144,6 +149,7 @@ export function inspectRuntimeVerificationMessages(
     toolResults,
     interruptedResultSeqs,
     turnStartedCount,
+    consumedInputIds,
     turnEnded,
     terminals,
     invariantViolations,
