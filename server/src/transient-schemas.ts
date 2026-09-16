@@ -148,7 +148,18 @@ const tokenUsage = {
   cacheCreationTokens: nonnegative,
   totalTokens: nonnegative,
   cacheHitRate: z.number().min(0).max(1).nullable(),
+  reasoningTokens: nonnegative.optional(),
 }
+const usageSource = z.enum([
+  'claude',
+  'codex',
+  'opencode',
+  'goose',
+  'pi',
+  'qwen',
+  'kimi',
+  'deepseekharness',
+])
 export const usageResponse = strict({
   generatedAt: z.number().int().nonnegative(),
   durationMs: z.number().int().nonnegative(),
@@ -159,18 +170,21 @@ export const usageResponse = strict({
   sources: z.array(
     z.discriminatedUnion('status', [
       strict({
-        source: z.enum(['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi']),
+        source: usageSource,
         status: z.literal('ok'),
         totals: strict(tokenUsage),
-        daily: z.array(strict({ ...tokenUsage, date: z.string() })),
+        daily: z.array(
+          strict({ ...tokenUsage, date: z.string(), callCount: z.number().optional() }),
+        ),
         models: z.array(strict({ ...tokenUsage, model: z.string() })),
+        callCount: z.number().int().nonnegative().optional(),
       }),
       strict({
-        source: z.enum(['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi']),
+        source: usageSource,
         status: z.literal('unavailable'),
       }),
       strict({
-        source: z.enum(['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi']),
+        source: usageSource,
         status: z.literal('error'),
         error: z.string(),
       }),
@@ -194,6 +208,7 @@ export const usageResponse = strict({
     totalSessionTokens: nonnegative,
     sessionTokenCoverage: z.number().min(0).max(1).nullable(),
   }),
+  warnings: z.array(z.string()).optional(),
 })
 export const runtimeInfoResponse = strict({
   items: z.array(

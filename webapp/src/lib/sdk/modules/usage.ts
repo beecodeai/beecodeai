@@ -7,17 +7,27 @@ export interface TokenUsage {
   cacheCreationTokens: number
   totalTokens: number
   cacheHitRate: number | null
+  reasoningTokens?: number
 }
 
 export interface UsageDailyRow extends TokenUsage {
   date: string
+  callCount?: number
 }
 
 export interface UsageModelRow extends TokenUsage {
   model: string
 }
 
-export type UsageSource = 'claude' | 'codex' | 'opencode' | 'goose' | 'pi' | 'qwen' | 'kimi'
+export type UsageSource =
+  | 'claude'
+  | 'codex'
+  | 'opencode'
+  | 'goose'
+  | 'pi'
+  | 'qwen'
+  | 'kimi'
+  | 'deepseekharness'
 
 export type UsageSourceReport =
   | {
@@ -26,6 +36,7 @@ export type UsageSourceReport =
       totals: TokenUsage
       daily: UsageDailyRow[]
       models: UsageModelRow[]
+      callCount?: number
     }
   | { source: UsageSource; status: 'unavailable' }
   | { source: UsageSource; status: 'error'; error: string }
@@ -55,6 +66,7 @@ export interface UsageReport {
     totalSessionTokens: number
     sessionTokenCoverage: number | null
   }
+  warnings?: string[]
 }
 
 export interface CcusageStatus {

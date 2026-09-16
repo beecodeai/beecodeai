@@ -7,17 +7,28 @@ export const TokenUsageSchema = z.object({
   cacheCreationTokens: z.number().nonnegative(),
   totalTokens: z.number().nonnegative(),
   cacheHitRate: z.number().min(0).max(1).nullable(),
+  reasoningTokens: z.number().nonnegative().optional(),
 })
 
-const UsageSourceSchema = z.enum(['claude', 'codex', 'opencode', 'goose', 'pi', 'qwen', 'kimi'])
+const UsageSourceSchema = z.enum([
+  'claude',
+  'codex',
+  'opencode',
+  'goose',
+  'pi',
+  'qwen',
+  'kimi',
+  'deepseekharness',
+])
 
 export const UsageSourceReportSchema = z.discriminatedUnion('status', [
   z.object({
     source: UsageSourceSchema,
     status: z.literal('ok'),
     totals: TokenUsageSchema,
-    daily: z.array(TokenUsageSchema.extend({ date: z.string() })),
+    daily: z.array(TokenUsageSchema.extend({ date: z.string(), callCount: z.number().optional() })),
     models: z.array(TokenUsageSchema.extend({ model: z.string() })),
+    callCount: z.number().int().nonnegative().optional(),
   }),
   z.object({ source: UsageSourceSchema, status: z.literal('unavailable') }),
   z.object({ source: UsageSourceSchema, status: z.literal('error'), error: z.string() }),
@@ -48,6 +59,7 @@ export const UsageReportSchema = z.object({
     totalSessionTokens: z.number().nonnegative(),
     sessionTokenCoverage: z.number().min(0).max(1).nullable(),
   }),
+  warnings: z.array(z.string()).optional(),
 })
 
 export type UsageReportOut = z.infer<typeof UsageReportSchema>

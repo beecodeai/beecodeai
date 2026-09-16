@@ -25,6 +25,7 @@ const ModelRow: FC<{ model: UsageModelRow & { source: UsageSource } }> = ({ mode
               pi: 'Pi',
               qwen: 'Qwen Code',
               kimi: 'Kimi Code',
+              deepseekharness: 'DeepSeek Harness',
             } as Record<UsageSource, string>
           )[model.source]
         }{' '}

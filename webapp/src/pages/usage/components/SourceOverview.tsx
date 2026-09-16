@@ -15,6 +15,7 @@ const SourceCard: FC<{ source: UsageSourceReport }> = ({ source }) => {
     pi: 'Pi',
     qwen: 'Qwen Code',
     kimi: 'Kimi Code',
+    deepseekharness: 'DeepSeek Harness',
   }[source.source]
   if (source.status === 'unavailable') {
     return (
@@ -45,6 +46,14 @@ const SourceCard: FC<{ source: UsageSourceReport }> = ({ source }) => {
         输入 {formatTokens(source.totals.inputTokens)} · 输出{' '}
         {formatTokens(source.totals.outputTokens)}
       </p>
+      {(source.callCount !== undefined || source.totals.reasoningTokens !== undefined) && (
+        <p className="mt-1 text-[11px] text-muted-foreground/70">
+          {source.callCount !== undefined && `调用 ${source.callCount.toLocaleString()} 次`}
+          {source.callCount !== undefined && source.totals.reasoningTokens !== undefined && ' · '}
+          {source.totals.reasoningTokens !== undefined &&
+            `思考 ${formatTokens(source.totals.reasoningTokens)}`}
+        </p>
+      )}
     </div>
   )
 }

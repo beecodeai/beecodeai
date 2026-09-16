@@ -39,6 +39,10 @@ export function combineDailyUsage(sources: UsageSourceReport[]): UsageDailyRow[]
       current.cacheReadTokens += row.cacheReadTokens
       current.cacheCreationTokens += row.cacheCreationTokens
       current.totalTokens += row.totalTokens
+      if (row.callCount !== undefined) current.callCount = (current.callCount ?? 0) + row.callCount
+      if (row.reasoningTokens !== undefined) {
+        current.reasoningTokens = (current.reasoningTokens ?? 0) + row.reasoningTokens
+      }
       rows.set(row.date, current)
     }
   }
@@ -57,7 +61,7 @@ function cacheHitRate(usage: Pick<TokenUsage, 'inputTokens' | 'cacheReadTokens'>
   return total > 0 ? usage.cacheReadTokens / total : null
 }
 
-function emptyUsage() {
+function emptyUsage(): Omit<UsageDailyRow, 'date' | 'cacheHitRate'> {
   return {
     inputTokens: 0,
     outputTokens: 0,

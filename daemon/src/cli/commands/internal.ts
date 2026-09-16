@@ -48,5 +48,22 @@ export function registerInternalCommands(program: Command): void {
       },
     )
 
+  // 供 Daemon 分片调用：stdin 读会话文件清单，stdout 输出分片扫描结果。
+  internal
+    .command('dsh-usage-scan')
+    .requiredOption('--timezone <timezone>')
+    .option('--max-file-bytes <bytes>')
+    .action(async (options: { timezone: string; maxFileBytes?: string }) => {
+      const { runDeepSeekHarnessUsageScanCli } = await import(
+        '../../services/deepseekharness-usage'
+      )
+      const maxFileBytes =
+        options.maxFileBytes === undefined ? undefined : Number(options.maxFileBytes)
+      await runDeepSeekHarnessUsageScanCli(process.stdin, process.stdout, {
+        timezone: options.timezone,
+        ...(maxFileBytes === undefined || !Number.isFinite(maxFileBytes) ? {} : { maxFileBytes }),
+      })
+    })
+
   program.addCommand(internal, { hidden: true })
 }

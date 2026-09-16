@@ -153,7 +153,46 @@ beforeEach(async () => {
           until: '2026-01-02',
           timezone: 'UTC',
           ccusageVersion: '1',
-          sources: [{ source: 'claude', status: 'unavailable' }],
+          sources: [
+            { source: 'claude', status: 'unavailable' },
+            {
+              source: 'deepseekharness',
+              status: 'ok',
+              totals: {
+                inputTokens: 1,
+                outputTokens: 2,
+                cacheReadTokens: 3,
+                cacheCreationTokens: 0,
+                totalTokens: 6,
+                cacheHitRate: 0.75,
+                reasoningTokens: 1,
+              },
+              daily: [
+                {
+                  date: '2026-01-01',
+                  inputTokens: 1,
+                  outputTokens: 2,
+                  cacheReadTokens: 3,
+                  cacheCreationTokens: 0,
+                  totalTokens: 6,
+                  cacheHitRate: 0.75,
+                  callCount: 1,
+                },
+              ],
+              models: [
+                {
+                  model: 'deepseek-v4-flash',
+                  inputTokens: 1,
+                  outputTokens: 2,
+                  cacheReadTokens: 3,
+                  cacheCreationTokens: 0,
+                  totalTokens: 6,
+                  cacheHitRate: 0.75,
+                },
+              ],
+              callCount: 1,
+            },
+          ],
           taskUsage: [],
           attribution: {
             matchedSessions: 0,
@@ -162,6 +201,7 @@ beforeEach(async () => {
             totalSessionTokens: 0,
             sessionTokenCoverage: null,
           },
+          warnings: ['deepseekharness: 1 条 assistant 消息缺少 usage，已跳过'],
         },
       }
     return {

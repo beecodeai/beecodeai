@@ -16,6 +16,7 @@ import {
   UsageReportSchema,
 } from '../schemas/wire-outbound/usage'
 import { CCUSAGE_SOURCES, CCUSAGE_VERSION, createCcusageRunner } from '../services/ccusage-runner'
+import { createDeepSeekHarnessUsageCollector } from '../services/deepseekharness-usage'
 import { getToolInstaller } from '../services/tool-installer'
 import {
   type GenerateUsageDependencies,
@@ -34,6 +35,7 @@ interface UsageHandlerDependencies {
     dependencies: GenerateUsageDependencies,
   ) => Promise<UsageReport>
   runCommand: UsageCommandRunner
+  nativeCollectors?: GenerateUsageDependencies['nativeCollectors']
 }
 
 export function createUsageGenerateHandler(
@@ -53,8 +55,11 @@ export function createUsageGenerateHandler(
         { days: params.days, timezone: 'Asia/Shanghai' },
         {
           runCommand: dependencies.runCommand,
+          nativeCollectors: dependencies.nativeCollectors ?? {
+            deepseekharness: createDeepSeekHarnessUsageCollector(),
+          },
           sessions: dependencies.listSessions(dependencies.getDatabase()),
-          sources: [...CCUSAGE_SOURCES],
+          sources: [...CCUSAGE_SOURCES, 'deepseekharness'],
           tasks: [],
           agents: [],
           ccusageVersion: CCUSAGE_VERSION,

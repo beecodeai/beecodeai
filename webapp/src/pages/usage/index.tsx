@@ -45,12 +45,12 @@ export const UsagePage: FC = () => {
   }, [ccusageStatus?.installing, computerId, refreshCcusage])
 
   useEffect(() => {
-    if (!ccusageStatus?.available || ccusageStatus.installing || loading) return
+    if (!computerId || loading) return
     if (!report || wasInstalling.current) {
       wasInstalling.current = false
       void refresh(days)
     }
-  }, [ccusageStatus, days, loading, refresh, report])
+  }, [computerId, days, loading, refresh, report])
 
   const daily = combineDailyUsage(report?.sources ?? [])
   const models = (report?.sources ?? []).flatMap((source) =>
@@ -65,8 +65,9 @@ export const UsagePage: FC = () => {
 
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         {computerId !== 0 &&
-          ((ccusageLoading && !ccusageStatus) ||
-            (ccusageStatus?.available && !report && !error && loading)) && <FirstLoadSkeleton />}
+          ((ccusageLoading && !ccusageStatus) || (!report && !error && loading)) && (
+            <FirstLoadSkeleton />
+          )}
 
         {computerId === 0 && (
           <div className="px-6 py-10 text-center">
@@ -124,6 +125,19 @@ export const UsagePage: FC = () => {
 
         {report && (
           <div className="animate-page-enter space-y-6 pb-6 px-4">
+            {report.warnings && report.warnings.length > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <p className="text-sm font-semibold text-amber-800">
+                  用量统计有 {report.warnings.length} 条告警
+                </p>
+                <ul className="mt-1 space-y-0.5 text-xs leading-5 text-amber-700">
+                  {report.warnings.slice(0, 3).map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <SectionHeader title="各 Runtime 用量" />
             <SourceOverview sources={report.sources} />
 
