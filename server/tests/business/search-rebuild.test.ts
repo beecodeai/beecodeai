@@ -68,6 +68,7 @@ async function database() {
 }
 
 class FakeSearchClient implements SearchIndexClient {
+  readonly indexName = 'tasks'
   calls: Array<{ name: string; value?: unknown }> = []
   activeExists = true
   failAdd = false

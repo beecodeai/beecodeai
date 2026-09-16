@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { repos, searchRebuilds, taskEvents, tasks } from '../db/schema.js'
+import { buildIndexName } from './index-name.js'
 import { MeilisearchError } from './meilisearch-client.js'
 import { eventSearchDocument, type SearchDocument, taskSearchDocument } from './search-documents.js'
 import type { SearchIndexClient } from './search-service.js'
@@ -11,7 +12,8 @@ export async function runSearchRebuild(
   operation: typeof searchRebuilds.$inferSelect,
   now: () => number,
 ): Promise<void> {
-  const buildIndex = `tasks_build_${operation.id}`
+  const activeIndex = client.indexName
+  const buildIndex = buildIndexName(activeIndex, operation.id)
   let phase: 'bulk' | 'switch' = 'bulk'
   try {
     const historicalOperations = await db
@@ -19,7 +21,7 @@ export async function runSearchRebuild(
       .from(searchRebuilds)
       .where(ne(searchRebuilds.id, operation.id))
     for (const historical of historicalOperations) {
-      const staleIndex = `tasks_build_${historical.id}`
+      const staleIndex = buildIndexName(activeIndex, historical.id)
       try {
         if (await client.indexExists(staleIndex)) await client.deleteIndex(staleIndex)
       } catch {
@@ -137,11 +139,11 @@ export async function runSearchRebuild(
       .update(searchRebuilds)
       .set({ phase: 'switch', updatedAt: now() })
       .where(eq(searchRebuilds.id, operation.id))
-    if (!(await client.indexExists('tasks'))) {
-      await client.createIndex('tasks')
-      await client.updateSettings('tasks')
+    if (!(await client.indexExists(activeIndex))) {
+      await client.createIndex(activeIndex)
+      await client.updateSettings(activeIndex)
     }
-    await client.swapIndexes('tasks', buildIndex)
+    await client.swapIndexes(activeIndex, buildIndex)
     await db
       .update(searchRebuilds)
       .set({ status: 'succeeded', finishedAt: now(), updatedAt: now() })

@@ -24,6 +24,7 @@ export interface ServerConfig {
   taskTtlMs?: number
   meilisearchUrl?: string
   meilisearchApiKey?: string
+  meilisearchIndex?: string
   searchSyncIntervalMs?: number
   searchRequestTimeoutMs?: number
   searchTaskTimeoutMs?: number
@@ -78,6 +79,11 @@ export class BeeCodeAIServer {
         const meilisearchApiKey =
           this.config.meilisearchApiKey ?? process.env.BEECODEAI_SERVER_MEILISEARCH_API_KEY
         return meilisearchApiKey ? { meilisearchApiKey } : {}
+      })(),
+      ...(() => {
+        const meilisearchIndex =
+          this.config.meilisearchIndex ?? process.env.BEECODEAI_SERVER_MEILISEARCH_INDEX
+        return meilisearchIndex ? { meilisearchIndex } : {}
       })(),
       searchSyncIntervalMs:
         this.config.searchSyncIntervalMs ??

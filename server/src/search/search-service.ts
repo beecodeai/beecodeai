@@ -1,12 +1,16 @@
 import { asc, count, desc, eq, gt, min, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { searchOutbox, searchRebuilds } from '../db/schema.js'
+import { resolveIndexName } from './index-name.js'
 import { MeilisearchClient, type MeilisearchSearchResult } from './meilisearch-client.js'
 import type { SearchDocument } from './search-documents.js'
 import { runSearchRebuild } from './search-rebuild.js'
 import { SearchOutboxWorker } from './search-worker.js'
 
 export type SearchState = 'normal' | 'degraded' | 'rebuilding' | 'unavailable'
+
+/** 配置错误的可区分原因：`missing` = 未提供 URL/KEY，`invalid` = 索引名非法。 */
+export type SearchConfigError = 'invalid' | 'missing'
 
 export type SearchStatus = {
   state: SearchState
@@ -15,6 +19,10 @@ export type SearchStatus = {
     version: string | null
     activeIndex: boolean
     documentCount: number
+    /** 当前生效的索引名（未配置时为默认 `tasks`）。 */
+    indexName: string
+    /** 非空表示配置有问题：搜索不可用，且原因可区分。 */
+    configError: SearchConfigError | null
   }
   outbox: {
     pendingDocuments: number
@@ -44,6 +52,8 @@ export interface SearchSystem {
 }
 
 export interface SearchIndexClient {
+  /** 活跃索引名：重建与 outbox 均从此读取，避免各处硬编码。 */
+  readonly indexName: string
   search(input: Parameters<SearchSystem['search']>[0]): Promise<MeilisearchSearchResult>
   addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number>
   enqueueDocuments(indexUid: string, documents: SearchDocument[]): Promise<number>
@@ -58,6 +68,9 @@ export interface SearchIndexClient {
 
 export class SearchService implements SearchSystem {
   readonly configured: boolean
+  /** 解析后的活跃索引名；非法配置时回落默认名但整体视为未配置。 */
+  private readonly indexName: string
+  private readonly configError: SearchConfigError | null
   private readonly client: SearchIndexClient | null
   private readonly worker: SearchOutboxWorker | null
   private timer: NodeJS.Timeout | null = null
@@ -74,6 +87,8 @@ export class SearchService implements SearchSystem {
     private readonly options: {
       url?: string
       apiKey?: string
+      /** 原始配置值（可为未配置）；解析与校验见 `resolveIndexName`。 */
+      indexName?: string
       syncIntervalMs: number
       requestTimeoutMs: number
       taskTimeoutMs: number
@@ -81,18 +96,26 @@ export class SearchService implements SearchSystem {
       now?: () => number
     },
   ) {
-    this.configured = Boolean(options.client || (options.url && options.apiKey))
+    const resolved = resolveIndexName(options.indexName)
+    const transportConfigured = Boolean(options.client || (options.url && options.apiKey))
+    this.indexName = resolved.indexName
+    this.configError = resolved.ok ? (transportConfigured ? null : 'missing') : 'invalid'
+    // 索引名非法时不静默回落到默认名去读写：整体视为未配置，由 status() 暴露 configError。
+    this.configured = transportConfigured && resolved.ok
     this.client =
       options.client ??
       (this.configured
         ? new MeilisearchClient({
             url: options.url as string,
             apiKey: options.apiKey as string,
+            indexName: this.indexName,
             timeoutMs: options.requestTimeoutMs,
             taskTimeoutMs: options.taskTimeoutMs,
           })
         : null)
-    this.worker = this.client ? new SearchOutboxWorker(db, this.client) : null
+    this.worker = this.client
+      ? new SearchOutboxWorker(db, this.client, { indexName: this.indexName })
+      : null
   }
 
   async start(): Promise<void> {
@@ -107,7 +130,7 @@ export class SearchService implements SearchSystem {
       })
       .where(eq(searchRebuilds.status, 'running'))
     try {
-      this.activeIndex = await this.client.indexExists('tasks')
+      this.activeIndex = await this.client.indexExists(this.indexName)
     } catch {
       this.activeIndex = false
     }
@@ -138,7 +161,14 @@ export class SearchService implements SearchSystem {
     if (!this.client)
       return {
         state: 'unavailable',
-        meilisearch: { available: false, version: null, activeIndex: false, documentCount: 0 },
+        meilisearch: {
+          available: false,
+          version: null,
+          activeIndex: false,
+          documentCount: 0,
+          indexName: this.indexName,
+          configError: this.configError,
+        },
         outbox,
         rebuild: rebuild ?? null,
       }
@@ -155,14 +185,26 @@ export class SearchService implements SearchSystem {
             : outbox.failedDocuments > 0 || delayed
               ? 'degraded'
               : 'normal',
-        meilisearch: { available: true, ...meilisearch },
+        meilisearch: {
+          available: true,
+          ...meilisearch,
+          indexName: this.indexName,
+          configError: this.configError,
+        },
         outbox,
         rebuild: rebuild ?? null,
       }
     } catch {
       return {
         state: 'unavailable',
-        meilisearch: { available: false, version: null, activeIndex: false, documentCount: 0 },
+        meilisearch: {
+          available: false,
+          version: null,
+          activeIndex: false,
+          documentCount: 0,
+          indexName: this.indexName,
+          configError: this.configError,
+        },
         outbox,
         rebuild: rebuild ?? null,
       }

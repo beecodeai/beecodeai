@@ -199,4 +199,36 @@ describe('Meilisearch HTTP client', () => {
       ]),
     ).rejects.toMatchObject({ code: 'invalid_document_id', explicitTaskFailure: true })
   })
+  it('routes search and status to the configured index name instead of the default', async () => {
+    const paths: string[] = []
+    const url = await fakeMeilisearch(async (request) => {
+      const { pathname } = new URL(request.url)
+      paths.push(pathname)
+      if (pathname === '/version') return Response.json({ pkgVersion: '1.2.3' })
+      if (pathname.endsWith('/stats')) return Response.json({ numberOfDocuments: 7 })
+      if (pathname === '/indexes/tasks_staging') return Response.json({ uid: 'tasks_staging' })
+      return Response.json({ hits: [], offset: 0, limit: 10, estimatedTotalHits: 0 })
+    })
+    const client = new MeilisearchClient({
+      url,
+      apiKey: 'test-key',
+      indexName: 'tasks_staging',
+      timeoutMs: 1_000,
+    })
+
+    await client.search({
+      query: 'staging',
+      offset: 0,
+      highlightStart: '__START__',
+      highlightEnd: '__END__',
+    })
+    const status = await client.status()
+
+    expect(paths).toContain('/indexes/tasks_staging/search')
+    expect(paths).toContain('/indexes/tasks_staging/stats')
+    expect(paths).toContain('/indexes/tasks_staging')
+    expect(paths.some((path) => path.includes('/indexes/tasks/'))).toBe(false)
+    expect(client.indexName).toBe('tasks_staging')
+    expect(status).toEqual({ version: '1.2.3', documentCount: 7, activeIndex: true })
+  })
 })

@@ -27,6 +27,7 @@ export interface ServerDependencyOptions {
   search?: SearchSystem
   meilisearchUrl?: string
   meilisearchApiKey?: string
+  meilisearchIndex?: string
   searchSyncIntervalMs?: number
   searchRequestTimeoutMs?: number
   searchTaskTimeoutMs?: number
@@ -126,6 +127,11 @@ export function createServerDependencies(
       ...(() => {
         const apiKey = options.meilisearchApiKey ?? process.env.BEECODEAI_SERVER_MEILISEARCH_API_KEY
         return apiKey ? { apiKey } : {}
+      })(),
+      ...(() => {
+        const indexName =
+          options.meilisearchIndex ?? process.env.BEECODEAI_SERVER_MEILISEARCH_INDEX
+        return indexName ? { indexName } : {}
       })(),
       syncIntervalMs: options.searchSyncIntervalMs ?? 500,
       requestTimeoutMs: options.searchRequestTimeoutMs ?? 5_000,
