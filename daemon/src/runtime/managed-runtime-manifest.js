@@ -5,8 +5,45 @@
  * Keep this module data-only: it must not import Runtime SDKs, Worker adapters,
  * or process-local handlers. Those live in exhaustive maps keyed by
  * ManagedRuntimeType at their respective process boundaries.
+ *
+ * Key order is the canonical user-facing Runtime order (Agent runtime picker,
+ * computer runtime list, CLI `runtime info`). Keep it aligned across packages.
  */
 export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
+  deepseekharness: {
+    deliveryLevel: 'required',
+    included: true,
+    execution: 'externalProduct',
+    command: 'dsh',
+    name: 'DeepSeek Harness',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: {
+        kind: 'executable',
+        command: 'dsh',
+        remediation: 'Install DeepSeek Harness from the BeeCodeAI Runtime installer',
+      },
+      providerProfile: 'anthropic',
+      compiledAdapter: 'runtime/deepseekharness/worker-adapter.js',
+    },
+  },
+  pi: {
+    deliveryLevel: 'required',
+    included: true,
+    execution: 'externalProduct',
+    command: 'pi',
+    name: 'Pi',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: {
+        kind: 'executable',
+        command: 'pi',
+        remediation: 'Install Pi from the BeeCodeAI Runtime installer',
+      },
+      providerProfile: 'openai',
+      compiledAdapter: 'runtime/pi/worker-adapter.js',
+    },
+  },
   claude: {
     deliveryLevel: 'required',
     included: true,
@@ -41,23 +78,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       compiledAdapter: 'runtime/codex/worker-adapter.js',
     },
   },
-  opencode: {
-    deliveryLevel: 'required',
-    included: true,
-    execution: 'externalProduct',
-    command: 'opencode',
-    name: 'OpenCode',
-    supportsBuiltinModels: false,
-    acceptance: {
-      probe: {
-        kind: 'executable',
-        command: 'opencode',
-        remediation: 'curl -fsSL https://opencode.ai/install | bash',
-      },
-      providerProfile: 'openai',
-      compiledAdapter: 'runtime/opencode/worker-adapter.js',
-    },
-  },
   codebuddy: {
     deliveryLevel: 'required',
     included: true,
@@ -73,6 +93,23 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       },
       providerProfile: 'openai',
       compiledAdapter: 'runtime/codebuddy/worker-adapter.js',
+    },
+  },
+  opencode: {
+    deliveryLevel: 'required',
+    included: true,
+    execution: 'externalProduct',
+    command: 'opencode',
+    name: 'OpenCode',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: {
+        kind: 'executable',
+        command: 'opencode',
+        remediation: 'curl -fsSL https://opencode.ai/install | bash',
+      },
+      providerProfile: 'openai',
+      compiledAdapter: 'runtime/opencode/worker-adapter.js',
     },
   },
   goose: {
@@ -91,6 +128,23 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/goose/worker-adapter.js',
+    },
+  },
+  kimicode: {
+    deliveryLevel: 'required',
+    included: true,
+    execution: 'externalProduct',
+    command: 'kimi',
+    name: 'Kimi Code',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: {
+        kind: 'executable',
+        command: 'kimi',
+        remediation: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
+      },
+      providerProfile: 'anthropic',
+      compiledAdapter: 'runtime/kimicode/worker-adapter.js',
     },
   },
   mimocode: {
@@ -125,57 +179,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/qwencode/worker-adapter.js',
-    },
-  },
-  kimicode: {
-    deliveryLevel: 'required',
-    included: true,
-    execution: 'externalProduct',
-    command: 'kimi',
-    name: 'Kimi Code',
-    supportsBuiltinModels: false,
-    acceptance: {
-      probe: {
-        kind: 'executable',
-        command: 'kimi',
-        remediation: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
-      },
-      providerProfile: 'anthropic',
-      compiledAdapter: 'runtime/kimicode/worker-adapter.js',
-    },
-  },
-  deepseekharness: {
-    deliveryLevel: 'required',
-    included: true,
-    execution: 'externalProduct',
-    command: 'dsh',
-    name: 'DeepSeek Harness',
-    supportsBuiltinModels: false,
-    acceptance: {
-      probe: {
-        kind: 'executable',
-        command: 'dsh',
-        remediation: 'Install DeepSeek Harness from the BeeCodeAI Runtime installer',
-      },
-      providerProfile: 'anthropic',
-      compiledAdapter: 'runtime/deepseekharness/worker-adapter.js',
-    },
-  },
-  pi: {
-    deliveryLevel: 'required',
-    included: true,
-    execution: 'externalProduct',
-    command: 'pi',
-    name: 'Pi',
-    supportsBuiltinModels: false,
-    acceptance: {
-      probe: {
-        kind: 'executable',
-        command: 'pi',
-        remediation: 'Install Pi from the BeeCodeAI Runtime installer',
-      },
-      providerProfile: 'openai',
-      compiledAdapter: 'runtime/pi/worker-adapter.js',
     },
   },
 })

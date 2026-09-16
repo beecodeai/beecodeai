@@ -225,16 +225,16 @@ it('keeps the Drizzle schema enum sourced from the canonical runtime types', asy
   expect(schemaSource).toContain('import { AGENT_RUNTIME_TYPES }')
   expect(schemaSource).not.toMatch(/'claude'.*'codex'.*'opencode'/s)
   expect(runtimeTypes.AGENT_RUNTIME_TYPES).toEqual([
-    'claude',
-    'codex',
-    'opencode',
-    'codebuddy',
-    'goose',
-    'mimocode',
-    'qwencode',
-    'kimicode',
     'deepseekharness',
     'pi',
+    'claude',
+    'codex',
+    'codebuddy',
+    'opencode',
+    'goose',
+    'kimicode',
+    'mimocode',
+    'qwencode',
   ])
 })
 

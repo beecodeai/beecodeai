@@ -90,6 +90,16 @@ export function ProviderFormFields({ values, onChange, nameError }: ProviderForm
         className="px-4 py-3"
         required
       />
+      <label htmlFor="provider-openai-url" className="block px-4 py-3">
+        <span className="mb-2 block text-xs text-muted-foreground">OpenAI API 地址</span>
+        <Input
+          id="provider-openai-url"
+          value={values.openaiUrl}
+          onChange={(event) => onChange('openaiUrl', event.target.value)}
+          autoCapitalize="none"
+          placeholder="https://..."
+        />
+      </label>
       <label htmlFor="provider-anthropic-url" className="block px-4 py-3">
         <span className="mb-2 block text-xs text-muted-foreground">Anthropic API 地址</span>
         <Input
@@ -101,17 +111,7 @@ export function ProviderFormFields({ values, onChange, nameError }: ProviderForm
         />
       </label>
       <div className="px-4 py-3">
-        <label htmlFor="provider-openai-url">
-          <span className="mb-2 block text-xs text-muted-foreground">OpenAI API 地址</span>
-          <Input
-            id="provider-openai-url"
-            value={values.openaiUrl}
-            onChange={(event) => onChange('openaiUrl', event.target.value)}
-            autoCapitalize="none"
-            placeholder="https://..."
-          />
-        </label>
-        <label htmlFor="provider-responses-api" className="mt-3 flex items-center gap-3 text-sm">
+        <label htmlFor="provider-responses-api" className="flex items-center gap-3 text-sm">
           <Checkbox
             id="provider-responses-api"
             checked={values.isSupportResponsesApi}

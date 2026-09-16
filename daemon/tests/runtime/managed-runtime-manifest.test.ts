@@ -9,16 +9,16 @@ import {
 } from '../../src/runtime/managed-runtime-manifest'
 
 const EXPECTED_RUNTIME_TYPES = [
-  'claude',
-  'codex',
-  'opencode',
-  'codebuddy',
-  'goose',
-  'mimocode',
-  'qwencode',
-  'kimicode',
   'deepseekharness',
   'pi',
+  'claude',
+  'codex',
+  'codebuddy',
+  'opencode',
+  'goose',
+  'kimicode',
+  'mimocode',
+  'qwencode',
 ] as const
 
 describe('managed runtime manifest', () => {
