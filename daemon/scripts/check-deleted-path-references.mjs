@@ -31,7 +31,8 @@ function parseArgs(argv) {
     throw new Error('--staged cannot be combined with --base or --head')
   }
   if (options.head && !options.base) throw new Error('--head requires --base')
-  if (!options.staged && !options.base) throw new Error('--base is required unless --staged is used')
+  if (!options.staged && !options.base)
+    throw new Error('--base is required unless --staged is used')
   return options
 }
 

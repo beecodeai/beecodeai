@@ -107,7 +107,11 @@ test('CLI returns failure and prints the hit location', (t) => {
 test('#43413 stale production manifest is detected and the merged fix passes', (t) => {
   const cwd = repository(t)
   write(cwd, 'daemon/src/runtime/pi/hooks.ts', 'export const retired = true\n')
-  write(cwd, 'daemon/scripts/build-production.mjs', "const piRuntimeSources = ['src/runtime/pi/hooks.ts']\n")
+  write(
+    cwd,
+    'daemon/scripts/build-production.mjs',
+    "const piRuntimeSources = ['src/runtime/pi/hooks.ts']\n",
+  )
   const base = commit(cwd, 'base')
   execFileSync('rm', [join(cwd, 'daemon/src/runtime/pi/hooks.ts')])
   const broken = commit(cwd, 'delete hooks without manifest update')
