@@ -58,6 +58,18 @@ describe('buildSystemPrompt', () => {
     expect(result).toContain('提案必须详细周全')
     expect(result).toContain('最小有效/KISS 约束的是方案设计，不是提案文档的内容完整度')
     expect(result).toContain('提案文档以附件交付')
+    expect(result).toContain('提案里的合同类信息用 diff 格式表达')
+    expect(result).toContain('CLI 参数与输出')
+    expect(result).toContain('含协议与错误码')
+    expect(result).toContain('不要只用文字描述')
+    expect(result).not.toContain('对既有内容的改动，用 diff 表达')
+    // 该判据位于讨论阶段（写提案的场景），不是交付/PR 场景
+    expect(result.indexOf('提案里的合同类信息用 diff 格式表达')).toBeGreaterThan(
+      result.indexOf('### 讨论阶段'),
+    )
+    expect(result.indexOf('提案里的合同类信息用 diff 格式表达')).toBeLessThan(
+      result.indexOf('### 实施阶段'),
+    )
     expect(result).toContain('Boss 执行 `approve-proposal` 后进入 developing')
     expect(result).toContain('此前不得进行实现性改动')
     expect(result).toContain('进入 developing 后')
@@ -148,7 +160,6 @@ describe('工程判断标准（通用于所有仓库）', () => {
     expect(result).toContain('布尔命名要读成一个断言')
     expect(result).toContain('只有一个主键')
     expect(result).toContain('宽进严出')
-    expect(result).toContain('对既有内容的改动，用 diff 表达')
     expect(result).toContain('缺证据视为未交付')
     expect(result).toContain('环境必须带数据')
     expect(result).toContain('考卷不能改')
