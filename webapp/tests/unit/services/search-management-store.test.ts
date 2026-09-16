@@ -42,6 +42,7 @@ function configResponse(indexName = 'tasks'): ServerConfigListResponse {
         kind: 'plain',
         source: 'database',
         value: 'http://127.0.0.1:7700',
+        inheritedValue: '',
       },
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
@@ -49,6 +50,7 @@ function configResponse(indexName = 'tasks'): ServerConfigListResponse {
         kind: 'secret',
         source: 'database',
         value: 'database-secret',
+        inheritedValue: '',
       },
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
@@ -56,6 +58,7 @@ function configResponse(indexName = 'tasks'): ServerConfigListResponse {
         kind: 'plain',
         source: 'database',
         value: indexName,
+        inheritedValue: 'tasks',
       },
     ],
   }
@@ -212,7 +215,7 @@ describe('remote configuration', () => {
 
     expect(ok).toBe(true)
     expect(useSearchManagementStore.getState().saveNotice).toBe(
-      '以下键本来就没有配置，无需清除：BEECODEAI_SERVER_MEILISEARCH_API_KEY',
+      '部分项本来就没有自定义值，无需清除。',
     )
   })
 

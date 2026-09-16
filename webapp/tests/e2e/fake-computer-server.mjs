@@ -1404,6 +1404,7 @@ const server = http
             kind: 'plain',
             source: config.url === undefined ? 'default' : 'database',
             value: config.url ?? '',
+            inheritedValue: '',
           },
           {
             key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
@@ -1411,6 +1412,7 @@ const server = http
             kind: 'secret',
             source: config.apiKey === undefined ? 'default' : 'database',
             value: config.apiKey ?? '',
+            inheritedValue: '',
           },
           {
             key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
@@ -1418,6 +1420,7 @@ const server = http
             kind: 'plain',
             source: config.indexName === undefined ? 'default' : 'database',
             value: config.indexName ?? 'tasks',
+            inheritedValue: 'tasks',
           },
         ],
       })

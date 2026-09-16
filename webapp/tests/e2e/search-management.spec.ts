@@ -54,7 +54,7 @@ test('confirms a rebuild and retries a failed rebuild', async ({ page, request }
   await expect(page.getByRole('heading', { name: '重建中' })).toBeVisible()
 })
 
-test('mobile: echoes the search connection, masks the key and restores a default', async ({
+test('mobile: echoes the search config, masks the key and clears an override', async ({
   page,
   request,
 }) => {
@@ -69,11 +69,11 @@ test('mobile: echoes the search connection, masks the key and restores a default
   })
   await page.goto('/search-service')
 
-  await expect(page.getByRole('heading', { name: '搜索连接' })).toBeVisible()
-  await expect(page.getByLabel('服务地址')).toHaveValue('http://meilisearch:7700')
-  await expect(page.getByLabel('索引名称')).toHaveValue('tasks_staging')
+  await expect(page.getByRole('heading', { name: '搜索配置' })).toBeVisible()
+  await expect(page.getByLabel('服务地址', { exact: true })).toHaveValue('http://meilisearch:7700')
+  await expect(page.getByLabel('索引名称', { exact: true })).toHaveValue('tasks_staging')
   // 密钥默认以密码框回显真实值（不是掩码字符串）。
-  const apiKey = page.getByLabel('访问密钥')
+  const apiKey = page.getByLabel('访问密钥', { exact: true })
   await expect(apiKey).toHaveAttribute('type', 'password')
   await expect(apiKey).toHaveValue('super-secret-key')
   await expect(page.getByText('来自界面设置')).toHaveCount(3)
@@ -88,14 +88,17 @@ test('mobile: echoes the search connection, masks the key and restores a default
 
   await page.screenshot({ path: '/tmp/43418-mobile-config-revealed.png', fullPage: true })
 
-  // 改索引名保存后界面回显新值。
-  await page.getByLabel('索引名称').fill('tasks_demo')
+  // 点清除后输入框清空，占位符显示清除后会沿用的值。
+  await page.getByRole('button', { name: '清除索引名称' }).click()
+  await expect(page.getByLabel('索引名称', { exact: true })).toHaveValue('')
+  await expect(page.getByLabel('索引名称', { exact: true })).toHaveAttribute('placeholder', 'tasks')
   await page.getByRole('button', { name: '保存' }).click()
-  await expect(page.getByLabel('索引名称')).toHaveValue('tasks_demo')
-
-  // 显式恢复默认后回落，并显示"来自默认值"。
-  await page.getByRole('button', { name: '恢复默认' }).nth(2).click()
-  await page.getByRole('button', { name: '恢复', exact: true }).click()
-  await expect(page.getByLabel('索引名称')).toHaveValue('tasks')
   await expect(page.getByText('来自默认值')).toBeVisible()
+  await page.screenshot({ path: '/tmp/43418-mobile-config-cleared.png', fullPage: true })
+
+  // 再写一个值，保存后回显。
+  await page.getByLabel('索引名称', { exact: true }).fill('tasks_demo')
+  await page.getByRole('button', { name: '保存' }).click()
+  await expect(page.getByLabel('索引名称', { exact: true })).toHaveValue('tasks_demo')
+  await expect(page.getByText('来自界面设置')).toHaveCount(3)
 })

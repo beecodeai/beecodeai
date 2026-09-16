@@ -10,6 +10,7 @@ import {
   RotateCcw,
   SearchX,
   SlidersHorizontal,
+  X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { PageHeader } from '@/components/page-header'
@@ -302,15 +303,16 @@ function RebuildDetails({ rebuild }: { rebuild: SearchRebuildOperation }) {
 
 const sourceLabel: Record<ServerConfigSource, string> = {
   database: '界面设置',
-  environment: '服务器设置',
+  environment: '服务器配置',
   default: '默认值',
 }
 
-/** 每个字段一句人话说明（键即环境变量名）。 */
+/** 每个配置项给用户看的一句说明：它是什么、什么时候需要改。 */
 const fieldHints: Record<string, string> = {
-  BEECODEAI_SERVER_MEILISEARCH_URL: '搜索服务的访问地址',
-  BEECODEAI_SERVER_MEILISEARCH_API_KEY: '访问搜索服务所需的密钥，默认隐藏',
-  BEECODEAI_SERVER_MEILISEARCH_INDEX: '默认 tasks；多个环境共用同一搜索服务时请用不同名称',
+  BEECODEAI_SERVER_MEILISEARCH_URL: '搜索服务在哪里。只有换了搜索服务才需要修改。',
+  BEECODEAI_SERVER_MEILISEARCH_API_KEY: '搜索服务的访问密码，由搜索服务提供；填错会连不上。',
+  BEECODEAI_SERVER_MEILISEARCH_INDEX:
+    '这批数据在搜索服务里的名字。多套环境共用一个搜索服务时，请填不同的名字。',
 }
 
 /** 远程配置卡：字段只在被改动时才提交，未改动的键保持"缺席 = 不修改"。 */
@@ -339,15 +341,17 @@ function ConfigCard({
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
-  const [clearing, setClearing] = useState<string | null>(null)
   const items = config?.items ?? []
 
-  // 配置回读后把真实值灌进输入框；密钥按 `kind` 默认以密码框掩码显示、可切换查看。
+  // 界面设置过的项把值灌进输入框；未设置过的留空，让服务器配置/默认值以占位符显示。
   useEffect(() => {
     if (!config) return
-    setDrafts(Object.fromEntries(config.items.map((item) => [item.key, item.value])))
+    setDrafts(
+      Object.fromEntries(
+        config.items.map((item) => [item.key, item.source === 'database' ? item.value : '']),
+      ),
+    )
     setRevealed({})
-    setClearing(null)
   }, [config])
 
   function draft(key: string): string {
@@ -358,44 +362,41 @@ function ConfigCard({
     setDrafts((current) => ({ ...current, [key]: value }))
   }
 
-  const changed = items.filter((item) => draft(item.key) !== item.value)
-  const emptyChanged = changed.filter((item) => draft(item.key) === '')
+  // 改动 = 界面设置过的值被改写，或把界面设置清空（留空 ⇒ 恢复为服务器配置/默认值）。
+  const changed = items.filter((item) =>
+    item.source === 'database' ? draft(item.key) !== item.value : draft(item.key) !== '',
+  )
 
   async function submit(): Promise<void> {
-    if (emptyChanged.length > 0) return
-    const entries = changed.map((item) => ({ key: item.key, value: draft(item.key) }))
+    const entries: ServerConfigUpdateEntry[] = changed.map((item) =>
+      draft(item.key) === ''
+        ? { key: item.key, clear: true }
+        : { key: item.key, value: draft(item.key) },
+    )
     if (entries.length === 0) return
-    const ok = await onSave(entries)
-    // 保存成功后 store 会重新拉取配置，useEffect 会按服务端值重灌输入框；
-    // 这里不再 setDrafts({})，否则会在 effect 之后清空，导致输入框变空。
-    if (ok) setClearing(null)
-  }
-
-  async function clearOverride(key: string): Promise<void> {
-    const ok = await onSave([{ key, clear: true }])
-    if (ok) setClearing(null)
+    await onSave(entries)
   }
 
   const dirty = changed.length > 0
 
   return (
     <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
-      <SectionTitle icon={SlidersHorizontal} title="搜索连接" />
+      <SectionTitle icon={SlidersHorizontal} title="搜索配置" />
       <p className="px-4 pb-3 text-xs leading-5 text-muted-foreground">
-        填写搜索服务地址、密钥和索引名称，保存后立即生效。
+        填写搜索服务地址、密钥和索引名称，保存后立即生效；输入框留空表示沿用服务器上的配置。
       </p>
       {searchConfigError && (
         <div className="border-t border-border bg-rose-50 px-4 py-3 text-sm text-rose-800">
           当前生效的索引名是 <span className="font-mono">{effectiveIndexName}</span>
           {searchConfigError === 'invalid'
             ? '：已配置的索引名非法，搜索已停用，请改为只含字母、数字、下划线或连字符的名称。'
-            : '：还没有可用的 Meilisearch 地址或密钥，搜索不可用。'}
+            : '：还没有可用的搜索服务地址或访问密钥，搜索不可用。'}
         </div>
       )}
       {configLoading && !config ? (
         <div className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
           <Loader2 size={16} className="animate-spin" />
-          正在读取搜索连接
+          正在读取搜索配置
         </div>
       ) : null}
       {configError && <ErrorDetail title="读取配置失败" value={configError} />}
@@ -403,7 +404,8 @@ function ConfigCard({
       {items.map((item) => {
         const isSecret = item.kind === 'secret'
         const isRevealed = revealed[item.key] ?? false
-        const isRestoring = clearing === item.key
+        const value = draft(item.key)
+        const iconSlots = (isSecret ? 1 : 0) + (value !== '' ? 1 : 0)
         const hint = fieldHints[item.key]
         return (
           <div key={item.key} className="border-t border-border px-4 py-3">
@@ -417,62 +419,41 @@ function ConfigCard({
                 inputMode={isSecret ? undefined : 'text'}
                 autoComplete="off"
                 aria-label={item.label}
-                className={isSecret ? 'pr-11' : undefined}
-                placeholder={item.key === 'BEECODEAI_SERVER_MEILISEARCH_INDEX' ? 'tasks' : ''}
-                value={draft(item.key)}
-                disabled={isRestoring}
+                className={iconSlots === 2 ? 'pr-20' : iconSlots === 1 ? 'pr-11' : undefined}
+                placeholder={item.inheritedValue}
+                value={value}
                 onChange={(event) => setDraft(item.key, event.target.value)}
               />
-              {isSecret && (
-                <button
-                  type="button"
-                  aria-label={isRevealed ? '隐藏密钥' : '显示密钥'}
-                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted-foreground"
-                  onClick={() =>
-                    setRevealed((current) => ({ ...current, [item.key]: !isRevealed }))
-                  }
-                >
-                  {isRevealed ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              )}
+              <div className="absolute inset-y-0 right-0 flex items-center pr-1">
+                {isSecret && (
+                  <button
+                    type="button"
+                    aria-label={isRevealed ? '隐藏密钥' : '显示密钥'}
+                    className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground"
+                    onClick={() =>
+                      setRevealed((current) => ({ ...current, [item.key]: !isRevealed }))
+                    }
+                  >
+                    {isRevealed ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                )}
+                {value !== '' && (
+                  <button
+                    type="button"
+                    aria-label={`清除${item.label}`}
+                    className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground"
+                    onClick={() => setDraft(item.key, '')}
+                  >
+                    <X size={18} />
+                  </button>
+                )}
+              </div>
             </div>
-            {hint && <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
-            {isRestoring ? (
-              <p className="mt-2 text-xs text-amber-700">
-                恢复后此项将使用服务器设置或默认值。
-                <button
-                  type="button"
-                  className="ml-2 underline-offset-2 hover:underline"
-                  onClick={() => void clearOverride(item.key)}
-                >
-                  恢复
-                </button>
-                <button
-                  type="button"
-                  className="ml-2 underline-offset-2 hover:underline"
-                  onClick={() => setClearing(null)}
-                >
-                  取消
-                </button>
-              </p>
-            ) : item.source === 'database' ? (
-              <button
-                type="button"
-                className="mt-2 text-xs text-muted-foreground underline-offset-2 hover:underline"
-                onClick={() => setClearing(item.key)}
-              >
-                恢复默认
-              </button>
-            ) : null}
+            {hint && <p className="mt-1.5 text-xs leading-4 text-muted-foreground">{hint}</p>}
           </div>
         )
       })}
 
-      {emptyChanged.length > 0 && (
-        <p className="border-t border-border bg-rose-50 px-4 py-3 text-sm text-rose-800">
-          内容不能为空；想改回默认配置，请点该项的「恢复默认」。
-        </p>
-      )}
       {saveError && <ErrorDetail title="保存失败" value={saveError} />}
       {notice && (
         <p className="border-t border-border bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -480,11 +461,7 @@ function ConfigCard({
         </p>
       )}
       <div className="border-t border-border p-4">
-        <Button
-          className="w-full"
-          disabled={!dirty || emptyChanged.length > 0 || saving}
-          onClick={() => void submit()}
-        >
+        <Button className="w-full" disabled={!dirty || saving} onClick={() => void submit()}>
           {saving ? <Loader2 size={16} className="mr-2 animate-spin" /> : null}
           {saving ? '正在保存' : '保存'}
         </Button>

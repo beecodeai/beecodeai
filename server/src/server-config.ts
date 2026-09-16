@@ -54,6 +54,11 @@ export type ServerConfigEntry = {
   kind: ServerConfigKind
   source: ServerConfigSource
   value: string
+  /**
+   * 忽略数据库行后的回落值（环境变量 > 默认值）。界面在"本项未在界面设置"时用它做占位提示，
+   * 用户清除界面设置后也能立刻看到会生效的值。
+   */
+  inheritedValue: string
 }
 
 /** 已登记键的数据库行（只含数据库中真实存在的行）。 */
@@ -112,6 +117,7 @@ export function listServerConfigs(
       kind: definition.kind,
       source,
       value,
+      inheritedValue: serverConfigEnvValue(env, definition.key) ?? definition.fallback,
     } satisfies ServerConfigEntry
   })
   return { items }

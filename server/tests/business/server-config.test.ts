@@ -60,6 +60,7 @@ describe('server config listing', () => {
         kind: 'plain',
         source: 'default',
         value: '',
+        inheritedValue: '',
       },
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
@@ -67,6 +68,7 @@ describe('server config listing', () => {
         kind: 'secret',
         source: 'default',
         value: '',
+        inheritedValue: '',
       },
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
@@ -74,6 +76,7 @@ describe('server config listing', () => {
         kind: 'plain',
         source: 'default',
         value: 'tasks',
+        inheritedValue: 'tasks',
       },
     ])
 
@@ -95,6 +98,7 @@ describe('server config listing', () => {
       kind: 'secret',
       source: 'database',
       value: 'database-secret-key',
+      inheritedValue: '',
     })
     // 来源是环境变量时同样回显真实值。
     expect(

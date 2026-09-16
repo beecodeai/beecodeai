@@ -93,17 +93,14 @@ export const useSearchManagementStore = create<SearchManagementState>()((set) =>
         const receipts = await client.search.updateConfig(entries)
         const config = await client.search.config()
         const status = await client.search.status()
-        const clearedNothing = receipts.items
-          .filter((receipt) => 'cleared' in receipt && receipt.cleared === false)
-          .map((receipt) => receipt.key)
+        const clearedNothing = receipts.items.some(
+          (receipt) => 'cleared' in receipt && receipt.cleared === false,
+        )
         set({
           config,
           status,
           savingConfig: false,
-          saveNotice:
-            clearedNothing.length > 0
-              ? `以下键本来就没有配置，无需清除：${clearedNothing.join('、')}`
-              : null,
+          saveNotice: clearedNothing ? '部分项本来就没有自定义值，无需清除。' : null,
         })
         return true
       } catch (error) {

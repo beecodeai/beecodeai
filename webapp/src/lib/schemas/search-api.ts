@@ -82,6 +82,8 @@ export interface ServerConfigEntry {
   source: ServerConfigSource
   /** 当前生效的真实值（密钥同样回显；界面按 `kind` 默认掩码呈现）。 */
   value: string
+  /** 忽略界面设置后的回落值（服务器配置或默认值），用于占位提示。 */
+  inheritedValue: string
 }
 
 export interface ServerConfigListResponse {

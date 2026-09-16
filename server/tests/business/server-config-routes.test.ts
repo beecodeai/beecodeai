@@ -74,6 +74,7 @@ describe('serverConfig/list', () => {
         kind: 'plain',
         source: 'default',
         value: '',
+        inheritedValue: '',
       },
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
@@ -81,6 +82,7 @@ describe('serverConfig/list', () => {
         kind: 'secret',
         source: 'default',
         value: '',
+        inheritedValue: '',
       },
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
@@ -88,6 +90,7 @@ describe('serverConfig/list', () => {
         kind: 'plain',
         source: 'environment',
         value: 'tasks_from_env',
+        inheritedValue: 'tasks_from_env',
       },
     ])
   })
@@ -153,6 +156,7 @@ describe('serverConfig/update', () => {
       kind: 'secret',
       source: 'database',
       value: 'secret-from-app',
+      inheritedValue: '',
     })
   })
 
