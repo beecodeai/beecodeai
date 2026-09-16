@@ -183,7 +183,7 @@ export const CommentCard = memo(function CommentCard({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation()
-                  navigate(`/tasks/${comment.authorTaskId}`)
+                  navigate(`/home/tasks/${comment.authorTaskId}`)
                 }}
                 className="text-[12px] text-blue-500 hover:text-blue-600 active:text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-full font-medium cursor-pointer transition-colors"
               >
