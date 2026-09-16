@@ -83,6 +83,7 @@ let pinnedVisualTaskIds = new Set([81, 82, 85])
 let gooseMessages = false
 let codeBuddyAuthenticated = false
 let taskEventVersion = 1
+let crossTaskComment = false
 let humanInitialized = true
 let rejectNextAuthenticated = false
 let humanUsers = [
@@ -578,6 +579,75 @@ function taskListPage(items, params) {
   return { items: filtered, nextCursor: null, hasMore: false, total: filtered.length }
 }
 
+function enableTaskSessionFixtures() {
+  taskSession = true
+  computers = [
+    {
+      id: 1,
+      name: 'Alpha',
+      ownerUserId: 1,
+      ownerDisplayName: 'Human Tester',
+      reachability: 'online',
+      lastSeenAt: 1,
+      deletedAt: null,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 2,
+      name: 'Beta',
+      ownerUserId: 1,
+      ownerDisplayName: 'Human Tester',
+      reachability: 'online',
+      lastSeenAt: 1,
+      deletedAt: null,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ]
+  agents = [
+    {
+      id: 11,
+      computerId: 1,
+      name: 'Agent A',
+      runtimeType: 'claude',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 12,
+      computerId: 2,
+      name: 'Agent B',
+      runtimeType: 'claude',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ]
+  repos = [
+    {
+      id: 21,
+      name: 'Git Repo',
+      repoType: 'git',
+      computerId: null,
+      gitUrl: 'git@example/repo.git',
+      branch: 'main',
+      credentialIds: [],
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 22,
+      name: 'Local Repo',
+      repoType: 'local_path',
+      computerId: 1,
+      localPath: '/srv/repo',
+      credentialIds: [],
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ]
+}
+
 function taskEventPage(items, params) {
   const afterEventId = params.afterEventId ?? 0
   const throughEventId = params.throughEventId ?? Number.POSITIVE_INFINITY
@@ -654,6 +724,7 @@ const server = http
       gooseMessages = false
       codeBuddyAuthenticated = false
       taskEventVersion = 1
+      crossTaskComment = false
       humanInitialized = true
       rejectNextAuthenticated = false
       humanUsers = [
@@ -743,72 +814,13 @@ const server = http
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/task-session') {
-      taskSession = true
-      computers = [
-        {
-          id: 1,
-          name: 'Alpha',
-          ownerUserId: 1,
-          ownerDisplayName: 'Human Tester',
-          reachability: 'online',
-          lastSeenAt: 1,
-          deletedAt: null,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-        {
-          id: 2,
-          name: 'Beta',
-          ownerUserId: 1,
-          ownerDisplayName: 'Human Tester',
-          reachability: 'online',
-          lastSeenAt: 1,
-          deletedAt: null,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ]
-      agents = [
-        {
-          id: 11,
-          computerId: 1,
-          name: 'Agent A',
-          runtimeType: 'claude',
-          createdAt: 1,
-          updatedAt: 1,
-        },
-        {
-          id: 12,
-          computerId: 2,
-          name: 'Agent B',
-          runtimeType: 'claude',
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ]
-      repos = [
-        {
-          id: 21,
-          name: 'Git Repo',
-          repoType: 'git',
-          computerId: null,
-          gitUrl: 'git@example/repo.git',
-          branch: 'main',
-          credentialIds: [],
-          createdAt: 1,
-          updatedAt: 1,
-        },
-        {
-          id: 22,
-          name: 'Local Repo',
-          repoType: 'local_path',
-          computerId: 1,
-          localPath: '/srv/repo',
-          credentialIds: [],
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ]
+      enableTaskSessionFixtures()
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/cross-task-comment') {
+      enableTaskSessionFixtures()
+      crossTaskComment = true
+      taskEventVersion = 3
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/task-search') {
@@ -1687,6 +1699,20 @@ const server = http
                 authorType: 'human',
                 createdAt: 2,
                 content: 'central event two',
+              },
+            ]
+          : []),
+        ...(crossTaskComment
+          ? [
+              {
+                id: 3,
+                taskId: params.taskId,
+                type: 'comment',
+                authorId: 11,
+                authorType: 'agent',
+                authorTaskId: params.taskId === 32 ? 31 : 32,
+                createdAt: 3,
+                content: '跨任务回复内容',
               },
             ]
           : []),

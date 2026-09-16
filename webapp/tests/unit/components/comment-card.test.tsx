@@ -2,7 +2,7 @@
  * comment-card.test.tsx — 评论气泡样式回归测试 & 跨任务标签测试
  */
 import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router'
+import { MemoryRouter, matchPath, useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { CommentCard } from '@/components/tasks/comment-card'
 import type { CommentEvent } from '@/lib/schemas/task-events'
@@ -183,7 +183,7 @@ describe('CommentCard', () => {
       authorTaskId: 'task-cross-42',
     }
     render(
-      <MemoryRouter initialEntries={['/tasks/current-task']}>
+      <MemoryRouter initialEntries={['/home/tasks/current-task']}>
         <CommentCard
           comment={crossTaskComment}
           agentDisplayName="glm52"
@@ -195,9 +195,12 @@ describe('CommentCard', () => {
     // 标签可见
     const tag = screen.getByText('via 未知代码库#task-cross-42')
     expect(tag).toBeInTheDocument()
-    // 点击后路由变为 /tasks/task-cross-42
+    // 点击后路由变为来源任务详情页
     fireEvent.click(tag)
-    expect(screen.getByTestId('location').textContent).toBe('/tasks/task-cross-42')
+    const pathname = screen.getByTestId('location').textContent
+    expect(pathname).toBe('/home/tasks/task-cross-42')
+    // 落点必须是已注册的任务详情路由；若跳去首页（catch-all 兜底）则匹配失败
+    expect(matchPath('/home/tasks/:id', pathname!)).not.toBeNull()
   })
 
   it('同任务 agent 评论不显示跨任务标签', () => {

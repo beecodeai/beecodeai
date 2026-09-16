@@ -131,3 +131,20 @@ test('rejects an attachment over 25 MiB before upload', async ({ page }, testInf
   await expect(page.getByText('oversized.bin: 附件超过 25 MiB 上限')).toBeVisible()
   expect(uploads).toEqual([])
 })
+
+test('cross-task via tag navigates to the source task detail page', async ({ page }) => {
+  const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
+  await page.request.post(`${serverUrl}/__test/cross-task-comment`)
+  await page.goto('/')
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
+
+  const eventList = page.getByTestId('virtuoso-item-list')
+  const viaTag = eventList.getByRole('button', { name: /#32/ })
+  await expect(viaTag).toBeVisible()
+  await viaTag.click()
+
+  // 必须落在来源任务详情页，而不是被 catch-all 重定向回首页
+  await expect(page).toHaveURL(/\/home\/tasks\/32$/)
+  await expect(eventList.getByText('central event one')).toBeVisible()
+})
