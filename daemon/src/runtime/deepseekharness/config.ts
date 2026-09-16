@@ -28,6 +28,15 @@ export function isOfficialDeepSeekBaseURL(baseURL: string): boolean {
   }
 }
 
+/**
+ * DSH 内置的 persona 文案，逐字取自 `@deepseek-ai/dsh-acp-app` 的 `cordis.patch.yml`。
+ *
+ * launch patch 里 `system-prompt.config` 是**整块替换**（不是逐键合并）：只写我们要的键，
+ * 就会静默顶掉这两行内置文案，所以必须原样写回。
+ */
+const DSH_BUILTIN_PERSONA_PREFIX = 'You are a coding agent powered by the {{model}} model.'
+const DSH_BUILTIN_PERSONA_SUFFIX = 'Your working directory is {{cwd}}.'
+
 const LITERAL_SYSTEM_PROMPT_PLUGIN = `export const name = 'beecodeai-literal-system-prompt'
 export const inject = ['systemPrompt']
 
@@ -84,7 +93,15 @@ export function buildDeepSeekHarnessPatch(options: {
   }
   const imageCapableModel = { ...model, inputModalities: ['text', 'image'] }
   return [
-    { id: 'system-prompt', config: { persona: '{{beecodeai_system_prompt}}' } },
+    {
+      id: 'system-prompt',
+      // `persona` 不是 `@deepseek-ai/dsh-system-prompt` 的 Config 键（zod 非 strict 会静默剥离未知键），
+      // 规则的承载键是 `personaSuffix`；config 整块替换，内置两行必须逐字写回。
+      config: {
+        personaPrefix: DSH_BUILTIN_PERSONA_PREFIX,
+        personaSuffix: `{{beecodeai_system_prompt}}\n\n${DSH_BUILTIN_PERSONA_SUFFIX}`,
+      },
+    },
     {
       insert: [
         {
@@ -92,8 +109,16 @@ export function buildDeepSeekHarnessPatch(options: {
           name: options.pluginUrl,
           config: { text: options.systemPrompt },
         },
+        // native + PTC 同时开启。worker-thread 自己 provision `codeRuntime`，
+        // 不要再插 `@deepseek-ai/dsh-code-runtime`（两行都在会 boot 失败：service "codeRuntime" has been registered）。
+        {
+          id: 'beecodeai-code-runtime-worker-thread',
+          name: '@deepseek-ai/dsh-code-runtime-worker-thread',
+        },
       ],
     },
+    // `both` = 25 个原生工具 schema 与 PTC 的 `run_code`（+ 生成的 TS SDK）同时可见。
+    { id: 'tools', config: { mode: 'both' } },
     {
       id: 'sandbox-policy',
       config: { mode: 'danger-full-access', workspaceRoot: options.workdir },

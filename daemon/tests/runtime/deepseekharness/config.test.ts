@@ -70,7 +70,14 @@ describe('DeepSeek Harness launch config', () => {
     expect(serialized).not.toContain('secret-canary')
     expect(patch).toEqual(
       expect.arrayContaining([
-        { id: 'system-prompt', config: { persona: '{{beecodeai_system_prompt}}' } },
+        {
+          id: 'system-prompt',
+          config: {
+            personaPrefix: 'You are a coding agent powered by the {{model}} model.',
+            personaSuffix: '{{beecodeai_system_prompt}}\n\nYour working directory is {{cwd}}.',
+          },
+        },
+        { id: 'tools', config: { mode: 'both' } },
         {
           id: 'sandbox-policy',
           config: { mode: 'danger-full-access', workspaceRoot: '/workspace' },
@@ -81,6 +88,50 @@ describe('DeepSeek Harness launch config', () => {
     )
     expect(serialized).toContain('DSH_BEECODEAI_API_KEY')
     expect(serialized).toContain('literal={{EXAMPLE}}')
+  })
+
+  it('carries the deployment prompt through personaSuffix and never through the unknown persona key', () => {
+    const patch = buildDeepSeekHarnessPatch({
+      pluginUrl: 'file:///private/literal-system-prompt.mjs',
+      systemPrompt: 'prompt',
+      workdir: '/workspace',
+      provider: {
+        api: 'openai-responses',
+        baseURL: 'https://provider.example/v1',
+        model: 'model-a',
+      },
+    }) as Array<Record<string, any>>
+    const systemPrompt = patch.find((entry) => entry.id === 'system-prompt')
+
+    // `persona` 不是 @deepseek-ai/dsh-system-prompt 的 Config 键：zod 非 strict 会静默剥离，
+    // 规则将永远送不到模型（本任务修复的根因）。
+    expect(Object.hasOwn(systemPrompt?.config ?? {}, 'persona')).toBe(false)
+    expect(systemPrompt?.config.personaSuffix).toContain('{{beecodeai_system_prompt}}')
+    // `config` 是整块替换：DSH 内置的模型名行与 cwd 行必须逐字写回，否则被静默顶掉。
+    expect(systemPrompt?.config.personaPrefix).toBe(
+      'You are a coding agent powered by the {{model}} model.',
+    )
+    expect(systemPrompt?.config.personaSuffix).toContain('Your working directory is {{cwd}}.')
+  })
+
+  it('enables native and PTC together through the worker-thread code runtime', () => {
+    const patch = buildDeepSeekHarnessPatch({
+      pluginUrl: 'file:///private/literal-system-prompt.mjs',
+      systemPrompt: 'prompt',
+      workdir: '/workspace',
+      provider: {
+        api: 'openai-responses',
+        baseURL: 'https://provider.example/v1',
+        model: 'model-a',
+      },
+    }) as Array<Record<string, any>>
+    const inserted = patch.flatMap((entry) => entry.insert ?? [])
+    const names = inserted.map((entry: { name: string }) => entry.name)
+
+    expect(names).toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
+    // worker-thread 自己 provision `codeRuntime`；两行都在会 boot 失败（service already registered）。
+    expect(names).not.toContain('@deepseek-ai/dsh-code-runtime')
+    expect(patch.find((entry) => entry.id === 'tools')?.config).toEqual({ mode: 'both' })
   })
 
   it('selects official DeepSeek adapter for openai.chat and declares image capability', () => {
@@ -175,7 +226,9 @@ describe('DeepSeek Harness launch config', () => {
     expect((await stat(launch.directory)).mode & 0o777).toBe(0o700)
     expect((await stat(launch.patchPath)).mode & 0o777).toBe(0o600)
     expect((await stat(pluginPath)).mode & 0o777).toBe(0o600)
-    expect(patch).toHaveLength(7)
+    // system-prompt / insert(字面量插件 + worker-thread) / tools /
+    // sandbox-policy / approval / permission / llm-* / acp
+    expect(patch).toHaveLength(8)
     await rm(launch.directory, { recursive: true, force: true })
   })
 
