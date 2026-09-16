@@ -101,9 +101,9 @@ describe('server config listing', () => {
       BEECODEAI_SERVER_MEILISEARCH_INDEX: 'tasks_env',
     }).items
     // 数据库行优先于环境变量。
-    expect(listed.find((entry) => entry.key === 'BEECODEAI_SERVER_MEILISEARCH_INDEX')).toMatchObject(
-      { value: 'tasks_staging', source: 'database' },
-    )
+    expect(
+      listed.find((entry) => entry.key === 'BEECODEAI_SERVER_MEILISEARCH_INDEX'),
+    ).toMatchObject({ value: 'tasks_staging', source: 'database' })
     // API Key 回显真实值；`kind: 'secret'` 只告诉界面默认掩码。
     expect(listed.find((entry) => entry.key === 'BEECODEAI_SERVER_MEILISEARCH_API_KEY')).toEqual({
       key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',

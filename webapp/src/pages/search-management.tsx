@@ -377,7 +377,8 @@ function ConfigCard({
     <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
       <SectionTitle icon={SlidersHorizontal} title="远程配置" />
       <p className="px-4 pb-3 text-xs leading-5 text-muted-foreground">
-        配置保存在 Server 数据库里，改完立即生效、重启仍在。未配置的键依次使用环境变量与默认值；密钥默认掩码显示，可点「显示」查看。
+        配置保存在 Server
+        数据库里，改完立即生效、重启仍在。未配置的键依次使用环境变量与默认值；密钥默认掩码显示，可点「显示」查看。
       </p>
       {searchConfigError && (
         <div className="border-t border-border bg-rose-50 px-4 py-3 text-sm text-rose-800">

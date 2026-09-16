@@ -203,7 +203,9 @@ describe('remote configuration', () => {
   it('keeps the last configuration visible when saving fails', async () => {
     config.mockResolvedValueOnce(configResponse())
     await useSearchManagementStore.getState().loadConfig()
-    updateConfig.mockRejectedValueOnce(new Error('InvalidParams: BEECODEAI_SERVER_MEILISEARCH_INDEX'))
+    updateConfig.mockRejectedValueOnce(
+      new Error('InvalidParams: BEECODEAI_SERVER_MEILISEARCH_INDEX'),
+    )
 
     const ok = await useSearchManagementStore
       .getState()

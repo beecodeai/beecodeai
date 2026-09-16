@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { repos, searchRebuilds, taskEvents, tasks } from '../db/schema.js'
-import { LEGACY_INDEX_NAME, buildIndexName } from './index-name.js'
+import { buildIndexName, LEGACY_INDEX_NAME } from './index-name.js'
 import { MeilisearchError } from './meilisearch-client.js'
 import { eventSearchDocument, type SearchDocument, taskSearchDocument } from './search-documents.js'
 import type { SearchIndexClient } from './search-service.js'
