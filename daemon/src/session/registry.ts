@@ -538,6 +538,7 @@ export class SessionRegistry {
     const storePath = entry.messageStorePath
     if (!storePath || !entry.projector) return { message, committed: false }
     const timestamp = Date.now()
+    const notice = entry.closingNotice
     let writer: SessionMessageWriter | undefined
     let committed = false
     try {
@@ -553,6 +554,7 @@ export class SessionRegistry {
             reason: 'dead',
             code,
             message,
+            ...(notice ? { notice } : {}),
             ...(workerInstanceId ? { workerInstanceId } : {}),
           }),
           createdAt: timestamp,
@@ -563,7 +565,12 @@ export class SessionRegistry {
             kind: 'normalized',
             contentType: SESSION_TERMINATED,
             refSeq: null,
-            content: JSON.stringify({ reason: 'dead', code, message }),
+            content: JSON.stringify({
+              reason: 'dead',
+              code,
+              message,
+              ...(notice ? { notice } : {}),
+            }),
             createdAt: timestamp,
           },
         ],
@@ -714,6 +721,12 @@ export class SessionRegistry {
     sessionId: number,
     terminalDetails: Record<string, unknown> & { closeCause?: SessionCloseCause },
   ): Promise<ScopeCleanupOutcome | undefined> {
+    const closingNotice =
+      typeof terminalDetails.notice === 'string' && terminalDetails.notice.length > 0
+        ? terminalDetails.notice
+        : undefined
+    // worker close 失败时终态由 Daemon 兜底写；暂存 notice 让兜底路径也能带上原因。
+    entry.closingNotice = closingNotice
     if (entry.status === 'preparing' || entry.status === 'opening') {
       console.log(
         `[session-registry] closing ${entry.status} session ${sessionId} (SDK not yet started)`,
@@ -800,10 +813,12 @@ export class SessionRegistry {
           reason: 'closed' as const,
           closeInfo,
           details: terminalDetails,
+          ...(closingNotice ? { notice: closingNotice } : {}),
         }
         const terminalContent = JSON.stringify({
           reason: 'closed',
           closeCause: closeInfo.closeCause,
+          ...(closingNotice ? { notice: closingNotice } : {}),
         })
         result = entry.messageWriter.append(
           {
@@ -889,6 +904,45 @@ export class SessionRegistry {
     if (!entry) return
     entry.lastActiveAt = this.now()
     this.scheduleIdleCheck(sessionId)
+  }
+
+  /**
+   * 上一代终态携带的熔断诊断（Task 43445）。
+   *
+   * 次代在 `startEventDriver` 之前不写 normalized 行，因此最近一条
+   * `SessionTerminated` 就是上一代的结束原因；只读取它、不回退到更早的终态，
+   * 避免把陈旧 notice 当成本次熔断。读取失败按 best-effort 返回 null。
+   */
+  lastTerminalNotice(sessionId: number): string | null {
+    const entry = this.entries.get(sessionId)
+    const reader = entry?.messageReader
+    if (!reader) return null
+    try {
+      const page = reader.listNormalizedPage({ beforeSeq: reader.maxSeq() + 1, limit: 5 })
+      for (let i = page.messages.length - 1; i >= 0; i -= 1) {
+        const message = page.messages[i]
+        if (message.contentType !== SESSION_TERMINATED) continue
+        const content = message.content as { notice?: unknown } | null
+        return typeof content?.notice === 'string' && content.notice.length > 0
+          ? content.notice
+          : null
+      }
+      return null
+    } catch (error) {
+      console.error(`[session-registry] lastTerminalNotice failed for ${sessionId}:`, error)
+      return null
+    }
+  }
+
+  /** 把系统合成提醒排入 turn 队列；best-effort，不改 close/kill 结果（Task 43445）。 */
+  enqueueSessionNotice(sessionId: number, text: string): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry?.turnQueue || entry.turnQueue.isClosed()) return
+    try {
+      entry.turnQueue.push({ kind: 'synthetic-prompt', text, source: 'session-notice' })
+    } catch (error) {
+      console.error(`[session-registry] enqueueSessionNotice failed for ${sessionId}:`, error)
+    }
   }
 
   /** 将用户输入写入 store + 广播（入 turn 队列前同步完成） */

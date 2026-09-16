@@ -22,8 +22,15 @@ vi.mock('../../src/db/sessions.js', () => ({
   getLastConsumedEventId: vi.fn(() => 0),
 }))
 
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { IRuntimeSession } from '../../src/runtime/interface'
+import {
+  SessionMessageReader,
+  SessionMessageWriter,
+} from '../../src/session/message-store/sqlite-store'
 import { SessionRegistry } from '../../src/session/registry'
 
 /** 创建 mock runtimeSession */
@@ -284,6 +291,31 @@ describe('SessionRegistry (Route S)', () => {
   it('close on unknown session is a no-op', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     await expect(registry.close('unknown')).resolves.toBeUndefined()
+  })
+
+  it('persists a supplied circuit-breaker notice into raw and normalized terminals', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const entry = registry.openSession({
+      sessionId: 335153,
+      runtimeSession: makeMockRuntimeSession(),
+    })
+    const append = vi.fn().mockReturnValue({ normalizedMessages: [] })
+    entry.messageWriter = { append, close: vi.fn() } as never
+
+    await registry.close(335153, {
+      closeCause: 'resource_killed',
+      dimension: 'pids',
+      notice: '⚠️ 系统提醒：pids 触顶',
+    })
+
+    const rawCall = append.mock.calls[0] as unknown as [
+      { content: string },
+      Array<{ content: string }>,
+    ]
+    expect(rawCall[0].content).toContain('"notice":"⚠️ 系统提醒：pids 触顶"')
+    expect(rawCall[1][0].content).toContain('"notice":"⚠️ 系统提醒：pids 触顶"')
+    // 暂存的 notice 供 worker close 失败时的兜底终态使用
+    expect(entry.closingNotice).toBe('⚠️ 系统提醒：pids 触顶')
   })
 
   it('close persists supplied terminal diagnostics without changing reopen semantics', async () => {
@@ -687,6 +719,98 @@ describe('SessionRegistry (Route S)', () => {
     const registry = new SessionRegistry()
     registry.registerPlaceholder(335153)
     await expect(registry.interrupt(335153)).rejects.toThrow('Session 335153 is still preparing')
+  })
+
+  // ─── 资源熔断合成提示（Task 43445） ─────────────────────────────
+
+  it('enqueueSessionNotice pushes a session-notice synthetic prompt', async () => {
+    const registry = new SessionRegistry()
+    registry.registerPlaceholder(335153)
+    const turnQueue = registry.attachTurnQueue(335153)
+    registry.enqueueSessionNotice(335153, 'notice-text')
+    await expect(turnQueue.drainAll()).resolves.toEqual([
+      { kind: 'synthetic-prompt', text: 'notice-text', source: 'session-notice' },
+    ])
+  })
+
+  it('enqueueSessionNotice is a no-op when the session is absent', () => {
+    const registry = new SessionRegistry()
+    expect(() => registry.enqueueSessionNotice(999, 'x')).not.toThrow()
+  })
+
+  it('lastTerminalNotice returns the most recent terminal notice', () => {
+    const registry = new SessionRegistry()
+    registry.registerPlaceholder(335153)
+    registry.get(335153)!.messageReader = {
+      maxSeq: () => 30,
+      listNormalizedPage: () => ({
+        messages: [
+          { contentType: 'user_prompt', content: { text: 'hi' } },
+          { contentType: 'SessionTerminated', content: { reason: 'closed' } },
+          { contentType: 'SessionTerminated', content: { reason: 'dead', notice: 'BOOM' } },
+        ],
+        hasMore: false,
+      }),
+    } as any
+
+    expect(registry.lastTerminalNotice(335153)).toBe('BOOM')
+  })
+
+  it('lastTerminalNotice does not fall back to a stale older notice', () => {
+    const registry = new SessionRegistry()
+    registry.registerPlaceholder(335153)
+    registry.get(335153)!.messageReader = {
+      maxSeq: () => 30,
+      listNormalizedPage: () => ({
+        messages: [
+          { contentType: 'SessionTerminated', content: { reason: 'dead', notice: 'OLD' } },
+          { contentType: 'SessionTerminated', content: { reason: 'closed' } },
+        ],
+        hasMore: false,
+      }),
+    } as any
+
+    expect(registry.lastTerminalNotice(335153)).toBeNull()
+  })
+
+  it('lastTerminalNotice returns null without a reader', () => {
+    const registry = new SessionRegistry()
+    registry.registerPlaceholder(335153)
+    expect(registry.lastTerminalNotice(335153)).toBeNull()
+  })
+
+  it('persistWorkerDeadTerminal falls back to the stashed closing notice', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cb-notice-'))
+    try {
+      const storePath = join(dir, 'session.sqlite')
+      const seed = new SessionMessageWriter(308836, storePath)
+      seed.close()
+
+      const registry = new SessionRegistry()
+      const entry = registry.registerPlaceholder(308836)
+      entry.runtimeType = 'claude'
+      entry.messageStorePath = storePath
+      entry.projector = { projectThrough: vi.fn() } as never
+      entry.closingNotice = '⚠️ 系统提醒：pids 触顶'
+
+      const result = (registry as any).persistWorkerDeadTerminal(
+        entry,
+        'RUNTIME_WORKER_CLOSE_FAILED',
+        'runtime close failed',
+      )
+      expect(result.committed).toBe(true)
+
+      const reader = new SessionMessageReader(308836, storePath)
+      const page = reader.listNormalizedPage({ beforeSeq: reader.maxSeq() + 1, limit: 5 })
+      reader.close()
+      expect(page.messages.at(-1)?.content).toMatchObject({
+        reason: 'dead',
+        code: 'RUNTIME_WORKER_CLOSE_FAILED',
+        notice: '⚠️ 系统提醒：pids 触顶',
+      })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('openSession reuses preparing entry', () => {

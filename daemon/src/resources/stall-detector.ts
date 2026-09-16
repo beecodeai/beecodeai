@@ -9,6 +9,7 @@
  */
 
 import type { SessionRegistry } from '../session/registry'
+import { buildCircuitBreakerNotice } from './circuit-breaker-notice'
 import type { ActionProposal } from './coordinator'
 import type { ResourceGuard } from './resource-guard'
 
@@ -69,6 +70,8 @@ export class StallDetector {
   private timer: ReturnType<typeof setInterval> | null = null
   private log: (msg: string) => void
   private onKillAudit?: (sessionId: number, metrics: Record<string, number | string>) => void
+  /** interrupt 已执行时投递预警（Task 43445）；best-effort。 */
+  private onInterrupt?: (info: { sessionId: number; notice: string }) => void
 
   constructor(
     registry: SessionRegistry,
@@ -106,6 +109,11 @@ export class StallDetector {
     cb: (sessionId: number, metrics: Record<string, number | string>) => Promise<void>,
   ): void {
     this.onKillAudit = cb
+  }
+
+  /** 设置 interrupt 预警回调（Task 43445）。 */
+  setOnInterrupt(cb: (info: { sessionId: number; notice: string }) => void): void {
+    this.onInterrupt = cb
   }
 
   stop(): void {
@@ -282,6 +290,14 @@ export class StallDetector {
             : 'interrupt'
 
     const isKill = action === 'kill'
+    const sustainedMs = now - (state.activeSince ?? now)
+    const notice = buildCircuitBreakerNotice({
+      dimension: 'progress',
+      metrics: { stallType: type, strikes: nextStrikes, turnAgeMs: sustainedMs },
+      sustainedMs,
+      action,
+      stallType: type,
+    })
 
     return {
       sessionId: state.sessionId,
@@ -292,15 +308,17 @@ export class StallDetector {
       metrics: {
         stallType: type,
         strikes: nextStrikes,
-        turnAgeMs: now - (state.activeSince ?? now),
+        turnAgeMs: sustainedMs,
       },
       onAccepted: async () => {
         // 只在被 Coordinator accept 后才推进 strike/cooldown
         state.strikesByType[type] = nextStrikes
         state.interruptedAtByType[type] = now
-        // 如果 proposal 是 kill，执行真实 kill 流程（await 完成）
+        // kill 执行真实 kill 流程；interrupt 只投预警，不落终态（Task 43445）
         if (isKill) {
-          await this.executeKill(state.sessionId, type)
+          await this.executeKill(state.sessionId, type, notice)
+        } else {
+          this.onInterrupt?.({ sessionId: state.sessionId, notice })
         }
       },
     }
@@ -320,7 +338,7 @@ export class StallDetector {
   }
 
   /** 执行真实的 kill 流程：registry.close 负责 scope drain 后的 hard-kill fallback。 */
-  private async executeKill(sessionId: number, type: StallType): Promise<void> {
+  private async executeKill(sessionId: number, type: StallType, notice?: string): Promise<void> {
     const entry = this.registry.get(sessionId)
     const lastRuntimeOutputAt = entry?.lastRuntimeOutputAt ?? 0
     const outputAgeMs = lastRuntimeOutputAt > 0 ? Date.now() - lastRuntimeOutputAt : -1
@@ -332,6 +350,7 @@ export class StallDetector {
         stallType: type,
         lastRuntimeOutputAt,
         outputAgeMs,
+        ...(notice ? { notice } : {}),
       })
     } catch {
       cleanupOutcome = undefined
@@ -348,6 +367,7 @@ export class StallDetector {
           lastRuntimeOutputAt,
           outputAgeMs,
           source: 'stall-detector',
+          ...(notice ? { notice } : {}),
         })
       } catch {
         /* best-effort */

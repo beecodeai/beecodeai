@@ -104,6 +104,8 @@ export interface SessionEntry {
   openingPromise?: Promise<void>
   /** First close owns the durable cause and cleanup; concurrent callers share this promise. */
   closePromise?: Promise<import('../resources/interface').ScopeCleanupOutcome | undefined>
+  /** 本次 close 携带的诊断文案；worker close 失败时供 persistWorkerDeadTerminal 兜底写入（Task 43445）。 */
+  closingNotice?: string
   /** 最近一次 turn 开始的时间戳 */
   lastTurnAt?: number
   /** 最近一次成功提交 RuntimeOutput raw 的时间戳（运行态活动水位） */
