@@ -6,7 +6,8 @@
  */
 
 import { homedir } from 'node:os'
-import { basename, dirname, join, normalize } from 'node:path'
+import { join, normalize } from 'node:path'
+import { resolveSelfInvocation } from './services/self-invocation'
 
 // ─── 环境 & 部署配置 ──────────────────────────────────────────────
 
@@ -134,41 +135,31 @@ export function getDeploymentExecutable(deployment: string, home: string = homed
 }
 
 /**
- * 从二进制路径解析部署代号：<home>/.beecodeai[-<code>]/bin/beecodeai。
- * 不匹配时返回 undefined（legacy /usr/local/bin、开发态等）。
+ * 从二进制绝对路径后缀解析部署代号：`/.beecodeai-<code>/bin/beecodeai`。
+ *
+ * 只匹配路径后缀，不要求当前 `homedir()`（sudo/跨用户调用也能命中），
+ * `<code>` 必须通过部署代号正则；不匹配时返回 undefined
+ * （legacy `/usr/local/bin/beecodeai`、开发态等）。
  */
 export function deploymentFromExecutable(
   executablePath: string = process.execPath,
-  home: string = homedir(),
 ): string | undefined {
   const resolved = normalize(executablePath)
-  if (basename(resolved) !== 'beecodeai') return undefined
-  const binDir = dirname(resolved)
-  if (basename(binDir) !== 'bin') return undefined
-  const root = dirname(binDir)
-  if (dirname(root) !== normalize(home)) return undefined
-  const name = basename(root)
-  if (name === '.beecodeai') return 'prod'
-  if (!name.startsWith('.beecodeai-')) return undefined
-  const code = name.slice('.beecodeai-'.length)
-  return code.length > 0 ? code : undefined
+  const match = /\/\.beecodeai-([a-z0-9][a-z0-9-]{0,30})\/bin\/beecodeai$/.exec(resolved)
+  return match?.[1]
 }
 
 /**
- * CLI 服务命令的「当前部署」：优先二进制自身路径，其次 BEECODEAI_ENV，
- * 最后编译期 DEPLOY_ENV（legacy 布局）。
+ * CLI 服务命令的「当前部署」：优先二进制自身路径（复用
+ * `resolveSelfInvocation().executable`，含 `BEECODEAI_SELF_EXECUTABLE` 覆盖），
+ * 不匹配时回落**编译期 `DEPLOY_ENV`**。
  *
- * 不默认读 getEnv()：操作者漏设 BEECODEAI_ENV 时 getEnv() 会回落 dev，
+ * 不回落 `getEnv()`：操作者漏设 `BEECODEAI_ENV` 时 `getEnv()` 会回落 dev，
  * 那会把服务命令指向开发数据根，比串台更危险。
  */
-export function getDeployment(
-  env: NodeJS.ProcessEnv = process.env,
-  executablePath: string = process.execPath,
-): string {
+export function getDeployment(executablePath: string = resolveSelfInvocation().executable): string {
   const fromPath = deploymentFromExecutable(executablePath)
   if (fromPath) return fromPath
-  const fromEnv = env.BEECODEAI_ENV?.trim().toLowerCase()
-  if (fromEnv) return fromEnv
   return DEPLOY_ENV
 }
 

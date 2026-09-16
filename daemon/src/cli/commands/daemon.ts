@@ -569,7 +569,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         write(JSON.stringify(result))
         return
       }
-      const deployment = getDeployment(runtime.env)
+      const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
         await macOSInstallService(
           installedMacOSTarget(deployment),
@@ -599,7 +599,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         write(JSON.stringify(result))
         return
       }
-      const deployment = getDeployment(runtime.env)
+      const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
         await macOSInstallService(
           installedMacOSTarget(deployment),
@@ -625,7 +625,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         write(JSON.stringify(result))
         return
       }
-      const deployment = getDeployment(runtime.env)
+      const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
         await macOSInstallService(
           installedMacOSTarget(deployment),
@@ -651,7 +651,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         write(JSON.stringify(result))
         return
       }
-      const deployment = getDeployment(runtime.env)
+      const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
         await macOSInstallService(
           installedMacOSTarget(deployment),
@@ -672,7 +672,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .command('status')
     .description('查看 daemon 状态')
     .action(async () => {
-      const deployment = getDeployment(runtime.env)
+      const deployment = getDeployment()
       if (runtime.platform === 'win32') {
         const statusData = await windowsDaemonService().status()
         const config = await readComputerConfig(
@@ -814,7 +814,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         if (result) write(result)
         return
       }
-      const deployment = getDeployment(runtime.env)
+      const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
         await macOSInstallService(
           installedMacOSTarget(deployment),

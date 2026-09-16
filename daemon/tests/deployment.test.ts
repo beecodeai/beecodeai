@@ -1,4 +1,3 @@
-import { homedir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 import {
   DEPLOY_ENV,
@@ -13,30 +12,31 @@ import {
 
 const HOME = '/Users/alice'
 const bin = (deployment: string) => `${HOME}/.beecodeai-${deployment}/bin/beecodeai`
-const realBin = (deployment: string) => getDeploymentExecutable(deployment, homedir())
 
 describe('deployment accessor', () => {
-  it('derives the deployment from the per-deployment binary path', () => {
-    expect(deploymentFromExecutable(bin('v6'), HOME)).toBe('v6')
-    expect(deploymentFromExecutable(bin('v6-test1'), HOME)).toBe('v6-test1')
-    expect(deploymentFromExecutable(`${HOME}/.beecodeai/bin/beecodeai`, HOME)).toBe('prod')
+  it('derives the deployment from the per-deployment binary path suffix', () => {
+    expect(deploymentFromExecutable(bin('v6'))).toBe('v6')
+    expect(deploymentFromExecutable(bin('v6-test1'))).toBe('v6-test1')
   })
 
-  it('returns undefined for legacy or unrelated paths', () => {
-    expect(deploymentFromExecutable('/usr/local/bin/beecodeai', HOME)).toBeUndefined()
-    // 缺少 bin/ 层的不是部署二进制
-    expect(deploymentFromExecutable(`${HOME}/.beecodeai-v6/beecodeai`, HOME)).toBeUndefined()
-    // 不在本用户 HOME 下的 .beecodeai-* 不算
-    expect(deploymentFromExecutable('/Users/bob/.beecodeai-v6/bin/beecodeai', HOME)).toBeUndefined()
-    expect(deploymentFromExecutable('/usr/local/bin/node', HOME)).toBeUndefined()
+  it('matches cross-user/sudo paths without requiring the current homedir', () => {
+    expect(deploymentFromExecutable('/Users/bob/.beecodeai-v6/bin/beecodeai')).toBe('v6')
+    expect(deploymentFromExecutable('/home/other/.beecodeai-other/bin/beecodeai')).toBe('other')
   })
 
-  it('prefers the binary path, then BEECODEAI_ENV, then the compiled default', () => {
-    expect(getDeployment({ BEECODEAI_ENV: 'other' }, realBin('v6'))).toBe('v6')
-    expect(getDeployment({ BEECODEAI_ENV: 'v6-test1' }, '/usr/local/bin/beecodeai')).toBe(
-      'v6-test1',
-    )
-    expect(getDeployment({}, '/usr/local/bin/beecodeai')).toBe(DEPLOY_ENV)
+  it('rejects legacy, unrelated and invalid-code paths', () => {
+    expect(deploymentFromExecutable('/usr/local/bin/beecodeai')).toBeUndefined()
+    // 缺少 bin/ 层
+    expect(deploymentFromExecutable(`${HOME}/.beecodeai-v6/beecodeai`)).toBeUndefined()
+    // 代号不合法（大写 / 空）
+    expect(deploymentFromExecutable(`${HOME}/.beecodeai-V6/bin/beecodeai`)).toBeUndefined()
+    expect(deploymentFromExecutable(`${HOME}/.beecodeai-/bin/beecodeai`)).toBeUndefined()
+    expect(deploymentFromExecutable('/usr/local/bin/node')).toBeUndefined()
+  })
+
+  it('falls back to the compiled DEPLOY_ENV, never getEnv()/dev', () => {
+    expect(getDeployment(bin('v6-test1'))).toBe('v6-test1')
+    expect(getDeployment('/usr/local/bin/beecodeai')).toBe(DEPLOY_ENV)
   })
 
   it('rejects malformed and reserved deployment codes', () => {

@@ -16,7 +16,7 @@ const DEFAULT_PORT = DEV_PORT
  */
 export function resolveDaemonPort(
   env: Readonly<Record<string, string | undefined>>,
-  deployment: string = getDeployment(env),
+  deployment: string = getDeployment(),
 ): number {
   const explicit = env.BEECODEAI_PORT
   if (explicit) {
