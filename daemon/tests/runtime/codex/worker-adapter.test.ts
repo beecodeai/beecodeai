@@ -151,6 +151,7 @@ describe('createCodexWorkerSession', () => {
         args: expect.arrayContaining([
           'sandbox_mode="danger-full-access"',
           'approval_policy="never"',
+          'projects={ "/workspace/a" = { trust_level = "trusted" } }',
         ]),
         env: expect.objectContaining({
           HOME: '/home/session-a',

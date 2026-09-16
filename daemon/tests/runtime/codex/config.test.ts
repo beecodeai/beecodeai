@@ -37,6 +37,7 @@ describe('Codex runtime configuration', () => {
   it('uses canonical Codex snake-case TOML keys and escapes string values', () => {
     const args = buildCodexArgs({
       appServerProviderId: 'beecodeai',
+      trustedProjectPath: '/workspace/a',
       baseUrl: 'https://example.test/a"\\b',
       model: 'model"name',
     })
@@ -56,6 +57,19 @@ describe('Codex runtime configuration', () => {
       args.some((arg) => arg.includes('modelProviders') || arg.startsWith('modelProvider=')),
     ).toBe(false)
     expect(args.filter((arg) => arg === 'allow_login_shell=false')).toHaveLength(1)
+  })
+
+  it('trusts the current project through a process-local Codex config override', () => {
+    const args = buildCodexArgs({
+      appServerProviderId: 'beecodeai',
+      trustedProjectPath: '/opt/beecodeai/tasks/43436/workdirs/53',
+    })
+
+    expect(args).toEqual(
+      expect.arrayContaining([
+        'projects={ "/opt/beecodeai/tasks/43436/workdirs/53" = { trust_level = "trusted" } }',
+      ]),
+    )
   })
 
   it('builds new-thread params with non-empty developer instructions only', () => {
