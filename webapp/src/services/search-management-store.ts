@@ -45,34 +45,37 @@ function message(error: unknown, fallback: string): string {
 }
 
 export const useSearchManagementStore = create<SearchManagementState>()((set) => {
-  let latestRequestId = 0
+  // 状态与配置各自一个代次：两者在同一屏并发加载，共用一个计数器会让后发的请求
+  // 把先发请求的响应丢弃（页面会一直停在"正在读取"）。
+  let statusRequestId = 0
+  let configRequestId = 0
 
   async function refresh(): Promise<void> {
-    const requestId = ++latestRequestId
+    const requestId = ++statusRequestId
     set({ loading: true, error: null })
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
       const status = await client.search.status()
-      if (requestId !== latestRequestId) return
+      if (requestId !== statusRequestId) return
       set({ status, loading: false })
     } catch (error) {
-      if (requestId !== latestRequestId) return
+      if (requestId !== statusRequestId) return
       set({ loading: false, error: message(error, '读取搜索服务状态失败') })
     }
   }
 
   async function loadConfig(): Promise<void> {
-    const requestId = ++latestRequestId
+    const requestId = ++configRequestId
     set({ configLoading: true, configError: null })
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
       const config = await client.search.config()
-      if (requestId !== latestRequestId) return
+      if (requestId !== configRequestId) return
       set({ config, configLoading: false })
     } catch (error) {
-      if (requestId !== latestRequestId) return
+      if (requestId !== configRequestId) return
       set({ configLoading: false, configError: message(error, '读取远程配置失败') })
     }
   }
@@ -121,7 +124,8 @@ export const useSearchManagementStore = create<SearchManagementState>()((set) =>
       }
     },
     reset: () => {
-      latestRequestId += 1
+      statusRequestId += 1
+      configRequestId += 1
       set(initialState)
     },
   }

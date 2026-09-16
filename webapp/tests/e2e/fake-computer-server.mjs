@@ -66,6 +66,12 @@ let taskSearch = false
 let searchManagement = false
 let searchManagementState = 'normal'
 let searchRebuildFailed = false
+let searchConfig = null
+const serverConfigFields = {
+  BEECODEAI_SERVER_MEILISEARCH_URL: 'url',
+  BEECODEAI_SERVER_MEILISEARCH_API_KEY: 'apiKey',
+  BEECODEAI_SERVER_MEILISEARCH_INDEX: 'indexName',
+}
 let sessionVisuals = false
 let prComputerVisuals = false
 let prMergeUnknown = false
@@ -637,6 +643,7 @@ const server = http
       searchManagement = false
       searchManagementState = 'normal'
       searchRebuildFailed = false
+      searchConfig = null
       sessionVisuals = false
       prComputerVisuals = false
       prMergeUnknown = false
@@ -843,6 +850,15 @@ const server = http
       searchManagement = true
       searchManagementState = String(params.state ?? 'normal')
       searchRebuildFailed = Boolean(params.rebuildFailed)
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/server-config') {
+      searchManagement = true
+      searchConfig = {
+        ...(params.url === undefined ? {} : { url: String(params.url) }),
+        ...(params.apiKey === undefined ? {} : { apiKey: String(params.apiKey) }),
+        ...(params.indexName === undefined ? {} : { indexName: String(params.indexName) }),
+      }
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/goose-messages') {
@@ -1329,6 +1345,8 @@ const server = http
           version: searchManagementState === 'unavailable' ? null : '1.53.1',
           activeIndex: searchManagementState !== 'unavailable',
           documentCount: searchManagementState === 'unavailable' ? 0 : 64_382,
+          indexName: searchConfig?.indexName ?? 'tasks',
+          configError: null,
         },
         outbox: {
           pendingDocuments: searchManagementState === 'degraded' ? 27 : rebuilding ? 12 : 0,
@@ -1374,6 +1392,51 @@ const server = http
         startedAt: null,
         finishedAt: null,
         lastError: null,
+      })
+    }
+    if (searchManagement && req.url === '/api/serverConfig/list') {
+      const config = searchConfig ?? {}
+      return send(res, 200, {
+        items: [
+          {
+            key: 'BEECODEAI_SERVER_MEILISEARCH_URL',
+            label: 'Meilisearch 地址',
+            kind: 'plain',
+            source: config.url === undefined ? 'default' : 'database',
+            value: config.url ?? '',
+          },
+          {
+            key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
+            label: 'Meilisearch 密钥',
+            kind: 'secret',
+            source: config.apiKey === undefined ? 'default' : 'database',
+            value: config.apiKey ?? '',
+          },
+          {
+            key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
+            label: '搜索索引名',
+            kind: 'plain',
+            source: config.indexName === undefined ? 'default' : 'database',
+            value: config.indexName ?? 'tasks',
+          },
+        ],
+      })
+    }
+    if (searchManagement && req.url === '/api/serverConfig/update') {
+      searchConfig = { ...(searchConfig ?? {}) }
+      const entries = Array.isArray(params.entries) ? params.entries : []
+      return send(res, 200, {
+        items: entries.map((entry) => {
+          const field = serverConfigFields[entry.key]
+          if (field === undefined) return { key: entry.key, cleared: false }
+          if (entry.clear === true) {
+            const had = searchConfig[field] !== undefined
+            delete searchConfig[field]
+            return { key: entry.key, cleared: had }
+          }
+          searchConfig[field] = String(entry.value)
+          return { key: entry.key, updatedAt: Date.now() }
+        }),
       })
     }
 

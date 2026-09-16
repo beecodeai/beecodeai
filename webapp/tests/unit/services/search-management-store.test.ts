@@ -103,6 +103,22 @@ describe('search management status', () => {
       error: '网络超时',
     })
   })
+
+  it('does not let a config load cancel a pending status refresh', async () => {
+    let resolveStatus!: (value: SearchStatusResponse) => void
+    status.mockReturnValueOnce(new Promise((resolve) => (resolveStatus = resolve)))
+    config.mockResolvedValueOnce(configResponse())
+
+    const pending = useSearchManagementStore.getState().refresh()
+    await useSearchManagementStore.getState().loadConfig()
+    resolveStatus(response('degraded'))
+    await pending
+
+    expect(useSearchManagementStore.getState()).toMatchObject({
+      status: response('degraded'),
+      loading: false,
+    })
+  })
 })
 
 describe('search rebuild', () => {

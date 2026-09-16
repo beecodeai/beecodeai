@@ -357,18 +357,14 @@ function ConfigCard({
     const entries = changed.map((item) => ({ key: item.key, value: draft(item.key) }))
     if (entries.length === 0) return
     const ok = await onSave(entries)
-    if (ok) {
-      setDrafts({})
-      setClearing(null)
-    }
+    // 保存成功后 store 会重新拉取配置，useEffect 会按服务端值重灌输入框；
+    // 这里不再 setDrafts({})，否则会在 effect 之后清空，导致输入框变空。
+    if (ok) setClearing(null)
   }
 
   async function clearOverride(key: string): Promise<void> {
     const ok = await onSave([{ key, clear: true }])
-    if (ok) {
-      setDrafts({})
-      setClearing(null)
-    }
+    if (ok) setClearing(null)
   }
 
   const dirty = changed.length > 0
@@ -413,6 +409,7 @@ function ConfigCard({
                 type={isSecret && !isRevealed ? 'password' : 'text'}
                 inputMode={isSecret ? undefined : 'text'}
                 autoComplete="off"
+                aria-label={item.label}
                 placeholder={item.key === 'BEECODEAI_SERVER_MEILISEARCH_INDEX' ? 'tasks' : ''}
                 value={draft(item.key)}
                 disabled={isClearing}
