@@ -253,7 +253,9 @@ export function TaskInputBar({
           setDraft(taskId, input, resolvedAttachments)
         }
       } catch {
-        await Promise.allSettled(uploadedTemporaryIds.map((id) => client.attachment.delete(id)))
+        await Promise.allSettled(
+          uploadedTemporaryIds.map((id) => client.attachment.deleteTemporaryContent(id)),
+        )
         setDraft(taskId, input, originalAttachments)
         setIsSendingTemporaryCredentials(false)
         toast.error('临时凭证上传失败，请重试')
@@ -284,7 +286,9 @@ export function TaskInputBar({
     } else if (uploadedTemporaryIds.length > 0) {
       const client = getClient()
       if (client)
-        await Promise.allSettled(uploadedTemporaryIds.map((id) => client.attachment.delete(id)))
+        await Promise.allSettled(
+          uploadedTemporaryIds.map((id) => client.attachment.deleteTemporaryContent(id)),
+        )
       setDraft(taskId, input, originalAttachments)
     }
     setIsSendingTemporaryCredentials(false)
