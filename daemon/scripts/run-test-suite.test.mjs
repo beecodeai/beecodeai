@@ -27,23 +27,23 @@ test('runSequence stops after the first non-zero command', async () => {
   assert.deepEqual(calls, ['first'])
 })
 
-test('full builds once before running every test layer', () => {
+test('build-dependent runner contracts stay out of unit and follow the integration build', () => {
   assert.deepEqual(
     createSuiteCommands('full').map(({ name }) => name),
     ['build', 'runner contracts', 'unit', 'integration'],
   )
   assert.deepEqual(
     createSuiteCommands('unit').map(({ name }) => name),
-    ['runner contracts', 'unit'],
+    ['unit'],
   )
   assert.deepEqual(
     createSuiteCommands('integration').map(({ name }) => name),
-    ['build', 'integration'],
+    ['build', 'runner contracts', 'integration'],
   )
 })
 
 test('runner contracts cover the production build runtime gate', () => {
-  const runnerContracts = createSuiteCommands('unit').at(0)
+  const runnerContracts = createSuiteCommands('integration').at(1)
   assert.deepEqual(runnerContracts.args, [
     'test',
     'scripts/run-test-suite.test.mjs',

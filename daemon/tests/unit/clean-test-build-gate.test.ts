@@ -11,13 +11,11 @@ describe('clean-checkout test build gate', () => {
     for (const config of configs) expect(config).not.toContain('globalSetup')
   })
 
-  it('builds full and integration once while unit remains build-free', () => {
-    expect(createSuiteCommands('unit').map(({ name }) => name)).toEqual([
-      'runner contracts',
-      'unit',
-    ])
+  it('runs build contracts after one build while unit remains build-free', () => {
+    expect(createSuiteCommands('unit').map(({ name }) => name)).toEqual(['unit'])
     expect(createSuiteCommands('integration').map(({ name }) => name)).toEqual([
       'build',
+      'runner contracts',
       'integration',
     ])
     expect(createSuiteCommands('full').map(({ name }) => name)).toEqual([
