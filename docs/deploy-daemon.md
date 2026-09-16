@@ -6,7 +6,8 @@ Daemon 使用对应平台独立制品部署。构建使用现有 `bun deploy/bui
 
 ```text
 beecodeai daemon install [--config <beecodeai_配置码>] [--deployment <代号>] [--port <端口>]
-beecodeai daemon start|stop|restart|status
+beecodeai daemon start|stop|restart
+beecodeai daemon status [--port <端口>]
 beecodeai daemon logs [-n N] [-f]
 ```
 
@@ -14,22 +15,25 @@ CLI 会按平台选择 systemd、system LaunchDaemon 或 Windows Scheduled Task 
 
 ## 同一主机多个部署
 
-一个物理主机可以并存多个「部署」。每个部署 = 一台逻辑电脑（Server 侧仍是既有 Computer），拥有独立的代号、systemd 服务 / launchd plist、数据根（`~/.beecodeai-<代号>/`）、DB、端口与二进制（`~/.beecodeai-<代号>/bin/beecodeai`）。部署自包含：新装不再写 `/usr/local/bin`、`/usr/local/libexec`、`~/.local/bin`，唯一留在系统目录的是服务定义。
+一个物理主机可以并存多个「部署」。每个部署 = 一台逻辑电脑（Server 侧仍是既有 Computer），拥有独立的代号、systemd 服务 / launchd plist、数据根（`~/.beecodeai-<代号>/`）、DB、随机监听端口与二进制（`~/.beecodeai-<代号>/bin/beecodeai`）。部署自包含：新装不再写 `/usr/local/bin`、`/usr/local/libexec`、`~/.local/bin`，唯一留在系统目录的是服务定义。
+
+Daemon 不再使用固定端口：启动缺省 `listen(0)`，由 OS 分配随机可用端口；实际端口写入本部署数据根的运行期发布文件 `~/.beecodeai-<代号>/daemon.runtime.json`（不含 secret）。同一主机多个部署各写自己的文件，无需人工规划端口。
 
 ```bash
-# 默认部署（代号 = 构建代号 v6）：行为与今天一致
+# 默认部署（代号 = 构建代号 v6）
 ./install.sh --config 'beecodeai_...'
 
-# 再起一个 v7 部署
-./install.sh --deployment v7 --port 9691 --config 'beecodeai_...'
+# 再起一个 v7 部署（自动分配端口，无需 --port）
+./install.sh --deployment v7 --config 'beecodeai_...'
 
-# 同版本再起一个测试部署
+# 严格防火墙/固定复现场景：显式指定端口
 ./install.sh --deployment v6-test1 --port 9701 --config 'beecodeai_...'
 ```
 
 - 部署代号 `^[a-z0-9][a-z0-9-]{0,30}$`；保留 `dev`、`acceptance`、`prod`；默认取构建的 V 代号。
-- 非默认部署必须显式 `--port`（缺失 fail-closed，避免静默撞口）。端口写入服务定义的 `Environment=BEECODEAI_PORT`。
-- 运维按部署操作：`systemctl status beecodeai-daemon-<代号>`、`journalctl -u beecodeai-daemon-<代号>`；调用 `~/.beecodeai-<代号>/bin/beecodeai daemon ...` 会按二进制路径**自动识别本部署**，无需设置任何环境变量。macOS 用 `launchctl` 与 `~/Library/LaunchDaemons`/系统 plist 对应的 label `com.beecodeai.daemon.<代号>`。
+- 缺省不写 `Environment=BEECODEAI_PORT`；显式 `--port` 才写入服务定义并固定监听端口（撞口则启动失败，不静默换口）。
+- 运维按部署操作：`systemctl status beecodeai-daemon-<代号>`、`journalctl -u beecodeai-daemon-<代号>`；调用 `~/.beecodeai-<代号>/bin/beecodeai daemon ...` 会按二进制路径**自动识别本部署**，`status` 缺省读本部署 `daemon.runtime.json` 取实际端口，无需设置任何环境变量。为核对端口属于当前进程，`status` 会请求本机 `/api/daemon/status` 并比对发布文件中的 `instanceId`；发布文件缺失或过期时明确显示「运行端口未发布/已过期」，不会去猜端口。macOS 用 `launchctl` 与系统 plist 对应的 label `com.beecodeai.daemon.<代号>`。
+- 显式逃生门：`beecodeai daemon status --port <端口>` 可绕过发布文件直接探测指定端口。
 - Agent 会话内的 `beecodeai` 由 Daemon 自动注入、指向本部署二进制，Agent 侧无需配置。
 - 升级/卸载只影响本部署。存量 legacy v6（`/usr/local/bin/beecodeai` + `~/.beecodeai-v6`）保持不动；用新版安装包重装/升级 v6 时二进制会迁移到 `~/.beecodeai-v6/bin/beecodeai` 并改写 `ExecStart`。
 
@@ -67,6 +71,20 @@ macOS 安装必须由目标普通用户启动并授权 sudo。安装器把二进
 
 system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不保证登录钥匙串、GUI session、登录后 ssh-agent、网络盘或 VPN 可用。相关 Runtime 必须以实际 `runtimeInfo`、self-test 或启动错误为准，不得因 Daemon 在线而宣称可执行。
 
+## 端口与防火墙放行
+
+Daemon 监听端口由 OS 随机分配（OS 临时端口段，Linux 默认 `32768–60999`），因此**不能按固定端口配置放行**。按部署环境选择放行口径：
+
+| 场景 | 放行方式 |
+|---|---|
+| Server 与 Daemon 都在同一 Tailscale 内网（推荐，现网默认） | 信任 tailnet 内互访，不按端口建规则；主机防火墙按接口限制时，放行 tailscale 接口入站 |
+| Windows 主机 | 安装器建**程序级**入站规则（绑定 `beecodeai.exe`，不限制端口）；升级时会移除旧规则上的固定端口过滤器 |
+| 主机防火墙（ufw/firewalld）启用且 Server 不在 tailnet | 在受信接口放行 Daemon 的 OS 临时端口段；或改用显式 `--port` 固定端口并只放行该口 |
+| 云安全组且 Server 走公网直连 | 需放行 Daemon 临时端口段来自 Server 出口 IP 的入站；**更推荐改用 Tailscale**；安全组无法放开宽段时用显式 `--port` |
+| macOS | system LaunchDaemon 由 launchd 启动，按应用防火墙策略放行（无逐端口规则） |
+
+显式 `--port` 是严格防火墙环境下的逃生门：端口固定后即可只放行该端口，代价是同一主机需要人工避免撞口。
+
 ## V 代号切代
 
-V 代号是部署隔离代，不等同于 package.json semver 或 Android versionCode/versionName。切代时先在零改动 origin/main 创建并推送基线 tag，再同步 daemon DEPLOY_ENV、顺延生产端口、数据目录/DB/systemd 派生命名、Web APP_ENV 与 Gradle appEnv；旧代生产端口/env 的安全拒绝清单必须 additive 保留，历史提案和原始 fixture 不得盲目替换。验证包含默认契约测试、全量 daemon/webapp 检查和实际 prod APK 的 package/label。
+V 代号是部署隔离代，不等同于 package.json semver 或 Android versionCode/versionName。切代时先在零改动 origin/main 创建并推送基线 tag，再同步 daemon DEPLOY_ENV、数据目录/DB/systemd 派生命名、Web APP_ENV 与 Gradle appEnv；旧代生产端口/env 的安全拒绝清单必须 additive 保留，历史提案和原始 fixture 不得盲目替换。验证包含默认契约测试、全量 daemon/webapp 检查和实际 prod APK 的 package/label。

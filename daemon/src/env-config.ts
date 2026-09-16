@@ -17,12 +17,6 @@ const DEFAULT_ENV = 'dev'
 /** 当前部署的环境值，切版本改这里 */
 export const DEPLOY_ENV = 'v6'
 
-/** 当前部署端口，切版本共存改这里 */
-export const DEPLOY_PORT = 9690
-
-/** 开发端口 */
-export const DEV_PORT = 9628
-
 /**
  * 检查路径是否为生产数据路径（~/.beecodeai*），排除 workdir 子路径。
  *
@@ -174,20 +168,24 @@ export function macosServiceLabel(deployment: string): string {
 }
 
 /**
- * Daemon 监听端口：显式 BEECODEAI_PORT 优先（安装器对非默认部署强制注入）；
- * 默认部署（getEnv()===DEPLOY_ENV）回落编译期 DEPLOY_PORT；其余回落 PORT/DEV_PORT。
+ * Daemon 监听端口：显式 BEECODEAI_PORT > PORT > 0（由 OS 在 bind 时分配随机可用端口）。
+ *
+ * 不再有按部署/按 env/平台的编译期默认端口；端口是运行期事实，不是配置。
  */
 export function resolveListenerPort(): number {
   const explicit = process.env.BEECODEAI_PORT
-  if (explicit !== undefined && explicit !== '') {
-    const parsed = Number(explicit)
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-      throw new Error(`[env-config] invalid BEECODEAI_PORT="${explicit}"`)
-    }
-    return parsed
+  if (explicit !== undefined && explicit !== '') return parsePortValue('BEECODEAI_PORT', explicit)
+  const fromPort = process.env.PORT
+  if (fromPort !== undefined && fromPort !== '') return parsePortValue('PORT', fromPort)
+  return 0
+}
+
+function parsePortValue(name: string, raw: string): number {
+  const parsed = Number(raw)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    throw new Error(`[env-config] invalid ${name}="${raw}"`)
   }
-  if (getEnv() === DEPLOY_ENV) return DEPLOY_PORT
-  return Number.parseInt(process.env.PORT ?? String(DEV_PORT), 10)
+  return parsed
 }
 
 /** 附件上传客户端超时；默认 10 分钟。 */

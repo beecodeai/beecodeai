@@ -23,7 +23,7 @@ async function main(): Promise<void> {
     env: { ...process.env },
     cwd: process.cwd(),
     runDaemon: async (port) => {
-      process.env.PORT = port
+      if (port !== undefined) process.env.PORT = port
       await import('../index')
     },
     fetch,

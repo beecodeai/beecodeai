@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   assertNoLegacyMacOSInstallation,
   MacOSDaemonService,
-  macosHealthPort,
   resolveMacOSInstallTarget,
 } from '../../src/cli/daemon-service-macos'
 
@@ -605,14 +604,6 @@ describe('macOS daemon service', () => {
       'remove-legacy-plist',
       'remove-system-artifacts',
     ])
-  })
-
-  it('does not fall back to the default port for a non-default deployment', () => {
-    expect(macosHealthPort('v6', undefined)).toBe(9690)
-    expect(macosHealthPort('v6', 9699)).toBe(9699)
-    // 非默认部署端口未知时返回 undefined：不探测，避免误用 v6 的 9690
-    expect(macosHealthPort('mac-test1', undefined)).toBeUndefined()
-    expect(macosHealthPort('mac-test1', 9702)).toBe(9702)
   })
 
   it('does not stop or delete anything when uninstall provenance validation fails', async () => {

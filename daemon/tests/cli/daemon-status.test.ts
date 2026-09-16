@@ -5,8 +5,34 @@ import { runWithJsonResponse } from './run-cli-test-helpers'
 
 vi.mock('node:child_process', () => ({ execSync: vi.fn() }))
 
+const runtimeState = vi.hoisted(() => ({
+  current: null as {
+    port: number
+    instanceId: string
+    pid: number
+    buildId: string
+    startedAt: number
+  } | null,
+}))
+vi.mock('../../src/cli/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/cli/shared')>()
+  return { ...actual, readDeploymentRuntimeState: () => runtimeState.current }
+})
+
+function mockSystemdActive(active: boolean): void {
+  vi.mocked(execSync).mockImplementation((command: string) => {
+    if (command.startsWith('systemctl is-active')) {
+      return `${active ? 'active' : 'inactive'}\n` as never
+    }
+    throw new Error(`unexpected ${command}`)
+  })
+}
+
 describe('daemon status', () => {
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    runtimeState.current = null
+  })
 
   it('preserves the saved Windows configuration in the status contract', () => {
     expect(
@@ -25,42 +51,65 @@ describe('daemon status', () => {
     })
   })
 
-  it('prefers an explicit BEECODEAI_PORT over the deployment default', async () => {
-    vi.mocked(execSync).mockImplementation((command: string) => {
-      if (command.startsWith('systemctl is-active')) return 'active\n' as never
-      throw new Error(`unexpected ${command}`)
-    })
+  it('queries the explicit --port', async () => {
+    mockSystemdActive(true)
     const { result, requests } = await runWithJsonResponse(
-      ['daemon', 'status'],
-      { buildId: 'build-1', sdkVersion: 'test', activeQueries: 0 },
-      { env: { BEECODEAI_SESSION_CONTEXT: undefined, BEECODEAI_PORT: '9688' } },
-    )
-
-    expect(requests[0].request.url).toBe('http://localhost:9688/api/daemon/status')
-    expect(result.stdout).toContain('构建: build-1')
-  })
-
-  it('falls back to the deployment port on Linux with no env vars', async () => {
-    vi.mocked(execSync).mockImplementation((command: string) => {
-      if (command.startsWith('systemctl is-active')) return 'active\n' as never
-      throw new Error(`unexpected ${command}`)
-    })
-    const { result, requests } = await runWithJsonResponse(
-      ['daemon', 'status'],
+      ['daemon', 'status', '--port', '9688'],
       { buildId: 'build-1', sdkVersion: 'test', activeQueries: 0 },
       { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
     )
 
-    // Linux status always queries the V6 daemon at 9690, no env vars needed
-    expect(requests[0].request.url).toBe('http://localhost:9690/api/daemon/status')
+    expect(requests[0].request.url).toBe('http://127.0.0.1:9688/api/daemon/status')
     expect(result.stdout).toContain('构建: build-1')
   })
 
+  it('uses the published runtime state port when no --port is given', async () => {
+    mockSystemdActive(true)
+    runtimeState.current = { port: 43210, instanceId: 'inst-1', pid: 1, buildId: 'b', startedAt: 0 }
+    const { result, requests } = await runWithJsonResponse(
+      ['daemon', 'status'],
+      { instanceId: 'inst-1', buildId: 'build-1', sdkVersion: 'test', activeQueries: 0 },
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
+    )
+
+    expect(requests[0].request.url).toBe('http://127.0.0.1:43210/api/daemon/status')
+    expect(result.stdout).toContain('端口: 43210')
+    expect(result.stdout).toContain('构建: build-1')
+  })
+
+  it('reports a stale published port instead of a wrong daemon', async () => {
+    mockSystemdActive(true)
+    runtimeState.current = {
+      port: 43210,
+      instanceId: 'inst-current',
+      pid: 1,
+      buildId: 'b',
+      startedAt: 0,
+    }
+    const { result } = await runWithJsonResponse(
+      ['daemon', 'status'],
+      { instanceId: 'inst-old', buildId: 'build-old' },
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
+    )
+
+    expect(result.stdout).toContain('运行端口已过期')
+    expect(result.stdout).not.toContain('构建: build-old')
+  })
+
+  it('does not probe when no runtime state is published', async () => {
+    mockSystemdActive(true)
+    const { result, requests } = await runWithJsonResponse(
+      ['daemon', 'status'],
+      {},
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
+    )
+
+    expect(requests).toEqual([])
+    expect(result.stdout).toContain('运行端口未发布')
+  })
+
   it('does not query when daemon is not active', async () => {
-    vi.mocked(execSync).mockImplementation((command: string) => {
-      if (command.startsWith('systemctl is-active')) return 'inactive\n' as never
-      throw new Error(`unexpected ${command}`)
-    })
+    mockSystemdActive(false)
     const { result, requests } = await runWithJsonResponse(['daemon', 'status'], {})
 
     expect(result.exitCode).toBe(0)

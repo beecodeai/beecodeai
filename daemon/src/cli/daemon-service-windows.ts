@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
 import { promisify } from 'node:util'
+import { DEPLOY_ENV } from '../env-config'
+import { probeDaemonStatus } from './shared'
 
 export const WINDOWS_TASK_NAME = 'BeeCodeAI Daemon v6'
 
@@ -111,6 +113,9 @@ export function createWindowsDaemonService(
 ): WindowsDaemonService {
   const root = `${process.env.LOCALAPPDATA ?? `${home}\\AppData\\Local`}\\BeeCodeAI`
   const logPath = `${root}\\logs\\daemon.log`
+  // Windows 上单用户只有 v6 部署，运行期发布文件在 ~/.beecodeai-v6/。
+  const probePublishedStatus = async (): Promise<Record<string, unknown> | null> =>
+    (await probeDaemonStatus({ deployment: DEPLOY_ENV, home, fetchImpl: fetch }))?.body ?? null
   return new WindowsDaemonService({
     executablePath,
     hostExecutablePath,
@@ -134,29 +139,12 @@ export function createWindowsDaemonService(
       )
       return output.trim() === 'True'
     },
-    readHealth: async () => {
-      try {
-        const response = await fetch('http://127.0.0.1:9690/api/daemon/status', {
-          signal: AbortSignal.timeout(1500),
-        })
-        return response.ok
-      } catch {
-        return false
-      }
-    },
+    readHealth: async () => (await probePublishedStatus()) !== null,
     readRegistered: async () => {
-      try {
-        const response = await fetch('http://127.0.0.1:9690/api/daemon/status', {
-          signal: AbortSignal.timeout(1500),
-        })
-        if (!response.ok) return false
-        const body = (await response.json()) as {
-          computerControl?: { register?: { state?: string } }
-        }
-        return body.computerControl?.register?.state === 'registered'
-      } catch {
-        return false
-      }
+      const body = await probePublishedStatus()
+      const register = (body?.computerControl as { register?: { state?: string } } | undefined)
+        ?.register
+      return register?.state === 'registered'
     },
     readInstallationProcessIds: async () => {
       if (process.platform !== 'win32') return []

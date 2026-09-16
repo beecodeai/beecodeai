@@ -2,7 +2,7 @@
  * beecodeai-daemon 入口 — 启动 HTTP/SSE execution service
  *
  * 环境变量：
- *   PORT — 监听端口（默认 9628）
+ *   BEECODEAI_PORT / PORT — 显式监听端口；都不设时由 OS 随机分配
  *   HOST — 绑定地址（默认 0.0.0.0）
  */
 
@@ -30,9 +30,16 @@ if (!process.stdout.isTTY) {
 
 import { Daemon } from './daemon'
 import { runDaemonProcess } from './daemon-process'
-import { resolveListenerPort } from './env-config'
+import { daemonRuntimeStatePath } from './daemon-runtime-state'
+import { getBeecodeaiDir, resolveListenerPort } from './env-config'
 
 const port = resolveListenerPort()
 const host = process.env.HOST ?? '0.0.0.0'
 
-runDaemonProcess(new Daemon({ port, host }))
+runDaemonProcess(
+  new Daemon({
+    port,
+    host,
+    runtimeStatePath: daemonRuntimeStatePath(getBeecodeaiDir()),
+  }),
+)

@@ -91,7 +91,6 @@ fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
         "BEECODEAI_ENV={}",
         hosted_beecodeai_env(beecodeai_env.as_deref())
     ));
-    values.push("PORT=9690".to_owned());
     if let Some(pid) = owner_pid {
         values.push(format!("BEECODEAI_WORKER_OWNER_PID={pid}"));
     }
@@ -258,12 +257,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         };
         worker_args
     } else {
-        vec![
-            "daemon".to_owned(),
-            "run".to_owned(),
-            "--port".to_owned(),
-            "9690".to_owned(),
-        ]
+        // 不传端口：Daemon 由 OS 在 bind 时分配随机端口，并发布到部署数据根。
+        vec!["daemon".to_owned(), "run".to_owned()]
     };
     if mode.is_empty() {
         return Err("worker arguments are empty".to_owned());

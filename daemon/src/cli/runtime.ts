@@ -11,7 +11,8 @@ export interface CliInvocation {
   cwd?: string
   platform?: NodeJS.Platform
   uid?: number
-  runDaemon?: (port: string) => Promise<void>
+  /** 显式端口；省略时由 OS 在 bind 时分配随机可用端口。 */
+  runDaemon?: (port?: string) => Promise<void>
   fetch?: typeof fetch
   attachmentFetch?: (url: string, init?: RequestInit) => Promise<AttachmentFetchResponse>
   signal?: AbortSignal
@@ -76,7 +77,7 @@ export class CliRuntime {
   private readonly fetchImpl: typeof fetch
   private readonly attachmentFetchImpl?: CliInvocation['attachmentFetch']
   private readonly signal?: AbortSignal
-  private readonly runDaemonImpl?: (port: string) => Promise<void>
+  private readonly runDaemonImpl?: (port?: string) => Promise<void>
 
   result(stdout: string, stderr: string): CliRunResult {
     return { exitCode: this.code, stdout, stderr, requests: this.requests }
@@ -86,7 +87,7 @@ export class CliRuntime {
     this.code = 1
   }
 
-  async runDaemon(port: string): Promise<void> {
+  async runDaemon(port?: string): Promise<void> {
     if (!this.runDaemonImpl) throw new Error('当前 CLI invocation 不支持启动 daemon')
     await this.runDaemonImpl(port)
   }
