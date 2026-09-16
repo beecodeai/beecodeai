@@ -105,6 +105,20 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
+    method: 'skill/list',
+    validRequest: {},
+    invalidRequest: { cached: true },
+    validResponse: { items: [{ name: 'review', description: '检查改动。' }] },
+    invalidResponse: { items: {} },
+  },
+  {
+    method: 'skill/read',
+    validRequest: { skillName: 'review' },
+    invalidRequest: {},
+    validResponse: { stream: 'text/markdown' },
+    invalidResponse: { stream: 'application/json' },
+  },
+  {
     method: 'usage/ccusageInstall',
     validRequest: {},
     invalidRequest: { cached: true },

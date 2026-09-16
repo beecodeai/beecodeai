@@ -12,12 +12,10 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
-import { AGENT_RUNTIME_TYPES } from '../schemas/runtime-types.js'
 
 const id = (name = 'id') => integer(name).primaryKey().generatedByDefaultAsIdentity()
 const timestamp = (name: string) => bigint(name, { mode: 'number' })
 const bytes = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
-const runtimeTypesSql = sql.raw(AGENT_RUNTIME_TYPES.map((value) => `'${value}'`).join(','))
 const caseInsensitiveName = (name: string, column: { getSQL(): unknown }) =>
   uniqueIndex(name).on(sql`lower(${column})`)
 
@@ -216,7 +214,6 @@ export const agents = pgTable(
   },
   (table) => [
     check('agents_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    check('agents_runtimeType', sql`${table.runtimeType} IN (${runtimeTypesSql})`),
     check(
       'agents_modelApi',
       sql`${table.modelApi} IS NULL OR ${table.modelApi} IN ('anthropic.messages', 'openai.chat', 'openai.responses')`,

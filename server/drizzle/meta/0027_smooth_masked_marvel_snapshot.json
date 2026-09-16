@@ -1,6 +1,6 @@
 {
-  "id": "2320f1d1-9cf3-4a51-be3d-db51cecb5edf",
-  "prevId": "ec8fcc7b-1d4e-442d-bef5-f6956f2923da",
+  "id": "5e931371-9752-49d0-b3c4-21268edf3999",
+  "prevId": "2320f1d1-9cf3-4a51-be3d-db51cecb5edf",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -344,10 +344,6 @@
         "agents_name_nonempty": {
           "name": "agents_name_nonempty",
           "value": "length(trim(\"agents\".\"name\")) > 0"
-        },
-        "agents_runtimeType": {
-          "name": "agents_runtimeType",
-          "value": "\"agents\".\"runtimeType\" IN ('claude','codex','opencode','codebuddy','goose','mimocode','qwencode','kimicode','deepseekharness','pi')"
         },
         "agents_modelApi": {
           "name": "agents_modelApi",
@@ -2798,13 +2794,13 @@
   },
   "enums": {},
   "schemas": {},
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
+    "tables": {}
   }
 }

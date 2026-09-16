@@ -219,10 +219,9 @@ it('publishes canonical fields and enums without daemon execution concepts', asy
   )
 })
 
-it('keeps the Drizzle schema enum sourced from the canonical runtime types', async () => {
+it('keeps runtime types sourced from the canonical types module without a Drizzle enum', async () => {
   const runtimeTypes = await import('../../src/schemas/runtime-types.js')
   const schemaSource = readFileSync(new URL('../../src/db/schema.ts', import.meta.url), 'utf8')
-  expect(schemaSource).toContain('import { AGENT_RUNTIME_TYPES }')
   expect(schemaSource).not.toMatch(/'claude'.*'codex'.*'opencode'/s)
   expect(runtimeTypes.AGENT_RUNTIME_TYPES).toEqual([
     'deepseekharness',

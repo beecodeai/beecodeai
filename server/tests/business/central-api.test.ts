@@ -147,7 +147,8 @@ describe('central business HTTP API', () => {
       (await rpc('task/markReadThrough', { taskId: first.id, eventId: secondEventId })).body,
     ).toEqual(expect.objectContaining({ code: 'InvalidParams' }))
     expect(
-      (await rpc('task/markReadThrough', { taskId: first.id, eventId: latestFirstEventId + 1 })).body,
+      (await rpc('task/markReadThrough', { taskId: first.id, eventId: latestFirstEventId + 1 }))
+        .body,
     ).toEqual(expect.objectContaining({ code: 'InvalidParams' }))
 
     expect(
@@ -1460,14 +1461,15 @@ describe('central business HTTP API', () => {
       pausedAgentIds: [1],
     })
 
-    // agentChanges 不豁免 workflow 动作的正文要求（rediscuss 内容必填）
-    const workflowRequired = await rpc('comment/create', {
+    // agentChanges 不豁免 Agent 的 workflow 动作正文要求（Agent 空正文仍 InvalidParams）
+    const workflowRequired = await agentRpc({
       taskId: task.id,
       content: '',
       workflowAction: 'rediscuss',
       agentChanges: [{ action: 'pause_agent', agentId: 1 }],
     })
-    expect(workflowRequired.response.status).toBe(400)
+    expect(workflowRequired.status).toBe(400)
+    expect(((await workflowRequired.json()) as Record<string, unknown>).code).toBe('InvalidParams')
 
     // 已关闭任务拒绝成员指令
     await rpc('task/close', { id: task.id })
@@ -2848,9 +2850,7 @@ describe('CRUD completeness and Task copy protection', () => {
         resetRequired: false,
         task: { id: task.id, repoId: 2, agentIds: [] },
       })
-      expect(calls).toEqual([
-        { path: '/api/daemon/task/cleanup', body: { taskId: task.id } },
-      ])
+      expect(calls).toEqual([{ path: '/api/daemon/task/cleanup', body: { taskId: task.id } }])
       expect(
         await target.query(
           'SELECT "id","desiredState","desiredReason","desiredEndedAt" FROM "sessions" WHERE "taskId"=$1 ORDER BY "id"',
