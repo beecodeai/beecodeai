@@ -29,6 +29,11 @@ export function formatTable(
   columns: TableColumn[],
   write: (value: string) => void,
 ): void {
+  // fail-loud：传错类型（例如把列表信封 { items: [...] } 直接传入）不能被
+  // `rows.length === 0` 静默放行，否则会在 reduce 处以 minify 后的报错崩溃。
+  if (!Array.isArray(rows) || rows.some((row) => row === null || typeof row !== 'object')) {
+    throw new Error('formatTable: 期望数据行数组，实际收到非数组或非对象行')
+  }
   if (rows.length === 0) {
     write('(无数据)')
     return
