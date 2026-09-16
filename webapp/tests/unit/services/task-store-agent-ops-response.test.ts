@@ -8,9 +8,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskEvent } from '@/lib/schemas/task-events'
 import { useTaskStore } from '@/services/task-store'
 
-const mockClient: { value: { comment: { create: ReturnType<typeof vi.fn> } } | undefined } = {
-  value: undefined,
-}
+const markReadThrough = vi.fn()
+const mockClient: {
+  value:
+    | {
+        comment: { create: ReturnType<typeof vi.fn> }
+        task: { markReadThrough: ReturnType<typeof vi.fn> }
+      }
+    | undefined
+} = { value: undefined }
 vi.mock('@/services/agent-client', () => ({ getClient: () => mockClient.value }))
 
 vi.mock('@/services/repo-store', () => ({ useRepoStore: { getState: () => ({ repos: [] }) } }))
@@ -56,6 +62,10 @@ function seedLogs(events: TaskEvent[]) {
 
 describe('comment create agent-ops response handling', () => {
   beforeEach(() => {
+    markReadThrough.mockReset()
+    markReadThrough.mockImplementation(({ taskId, eventId }: { taskId: number; eventId: number }) =>
+      Promise.resolve({ taskId, lastReadEventId: eventId }),
+    )
     useTaskStore.setState({
       eventLogs: { 101: [] },
       taskById: {},
@@ -89,7 +99,7 @@ describe('comment create agent-ops response handling', () => {
         { action: 'assign_role', role: 'reviewer', fromAgentId: 2, toAgentId: 1 },
       ],
     })
-    mockClient.value = { comment: { create } }
+    mockClient.value = { comment: { create }, task: { markReadThrough } }
     const { createOptimisticActions } = await import('@/services/task-store-optimistic')
     const actions = createOptimisticActions(useTaskStore.setState, useTaskStore.getState as never)
 
@@ -142,7 +152,7 @@ describe('comment create agent-ops response handling', () => {
       },
     ])
     const create = vi.fn().mockResolvedValue({})
-    mockClient.value = { comment: { create } }
+    mockClient.value = { comment: { create }, task: { markReadThrough } }
     const { createOptimisticActions } = await import('@/services/task-store-optimistic')
     const actions = createOptimisticActions(useTaskStore.setState, useTaskStore.getState as never)
 
@@ -179,7 +189,7 @@ describe('comment create agent-ops response handling', () => {
       createdAt: 10,
       agentChanges: [{ action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 }],
     })
-    mockClient.value = { comment: { create } }
+    mockClient.value = { comment: { create }, task: { markReadThrough } }
     const { createOptimisticActions } = await import('@/services/task-store-optimistic')
     const actions = createOptimisticActions(useTaskStore.setState, useTaskStore.getState as never)
 
@@ -228,7 +238,7 @@ describe('comment create agent-ops response handling', () => {
       newStage: 'reviewing',
       agentChanges: [{ action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 }],
     })
-    mockClient.value = { comment: { create } }
+    mockClient.value = { comment: { create }, task: { markReadThrough } }
     const { createOptimisticActions } = await import('@/services/task-store-optimistic')
     const actions = createOptimisticActions(useTaskStore.setState, useTaskStore.getState as never)
 
@@ -265,7 +275,7 @@ describe('comment create agent-ops response handling', () => {
       content: '较早完成的请求',
       createdAt: 10,
     })
-    mockClient.value = { comment: { create } }
+    mockClient.value = { comment: { create }, task: { markReadThrough } }
     const { createOptimisticActions } = await import('@/services/task-store-optimistic')
     const actions = createOptimisticActions(useTaskStore.setState, useTaskStore.getState as never)
 

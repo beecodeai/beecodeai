@@ -115,7 +115,7 @@ describe('Task close sheet interaction', () => {
 
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveAttribute('data-state', 'closed'))
     expect(window.history.back).not.toHaveBeenCalled()
-    expect(trigger).toHaveFocus()
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 
   it('dismisses with Escape or the overlay without closing the task', async () => {
@@ -134,7 +134,7 @@ describe('Task close sheet interaction', () => {
 
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveAttribute('data-state', 'closed'))
     expect(baseProps.onCloseTask).not.toHaveBeenCalled()
-    expect(trigger).toHaveFocus()
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 
   it('keeps the Android history guard while close submission is pending', async () => {
