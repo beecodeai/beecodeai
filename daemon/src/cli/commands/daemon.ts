@@ -329,11 +329,13 @@ function macOSInstallService(
         ),
       readPlist: async () => (existsSync(plistPath) ? readFileSync(plistPath, 'utf8') : null),
       writePlist: async (content) => {
-        writeRootFileAtomic(plistPath, content, 0o600)
+        // 0644：plist 不含 secret（只有 label/程序路径/环境变量），非 root 的 CLI 需要
+        // 读它来解析本部署端口（B1）；运行凭据只在 daemon-config.json。
+        writeRootFileAtomic(plistPath, content, 0o644)
       },
       restorePlist: async (content) => {
         if (content === null) rmSync(plistPath, { force: true })
-        else writeRootFileAtomic(plistPath, content, 0o600)
+        else writeRootFileAtomic(plistPath, content, 0o644)
       },
       runLaunchctl: async (args) => runPrivileged('launchctl', args),
       removePlist: async () => runPrivileged('rm', ['-f', plistPath]),
