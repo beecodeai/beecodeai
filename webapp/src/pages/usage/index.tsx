@@ -61,16 +61,16 @@ export const UsagePage: FC = () => {
       <UsageHeader onRefresh={() => void refresh()} />
 
       <div
-        className="flex-1 overflow-auto px-4 pt-3"
+        className="flex-1 overflow-auto"
         style={{ paddingBottom: 'calc(var(--safe-area-bottom) + 24px)' }}
       >
-        <div className="space-y-4">
-          {/* 筛选与报告信息都在滚动区内，只有标题栏固定 */}
-          <div className="space-y-2.5">
-            <UsageFilters onRefresh={() => void refresh()} />
-            <UsageMeta />
-          </div>
+        {/* 筛选与报告信息沿用原版整块白底样式，随内容一起滚动 */}
+        <div className="space-y-3 bg-background px-4 py-3">
+          <UsageFilters onRefresh={() => void refresh()} />
+          <UsageMeta />
+        </div>
 
+        <div className="space-y-4 px-4 pt-4">
           {computerId !== 0 &&
             ((ccusageLoading && !ccusageStatus) || (!report && !error && loading)) && (
               <FirstLoadSkeleton />

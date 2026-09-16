@@ -2,6 +2,7 @@ import { ChevronRight, Wifi, WifiOff } from 'lucide-react'
 import { type FC, useEffect, useState } from 'react'
 import type { PickerItem } from '@/components/picker-modal'
 import { PickerModal } from '@/components/picker-modal'
+import { Button } from '@/components/ui'
 import { useComputerStore } from '@/services/computer-store'
 import { useUsageStore } from '@/services/usage-store'
 
@@ -11,7 +12,7 @@ interface UsageFiltersProps {
   onRefresh: () => void
 }
 
-/** 统计对象筛选：电脑选择 + 天数范围。随内容一起滚动，不固定在顶部。 */
+/** 统计对象筛选：电脑选择 + 天数范围，沿用原版控件样式。 */
 export const UsageFilters: FC<UsageFiltersProps> = ({ onRefresh }) => {
   const [computerPickerOpen, setComputerPickerOpen] = useState(false)
   const computers = useComputerStore((state) => state.computers)
@@ -52,53 +53,48 @@ export const UsageFilters: FC<UsageFiltersProps> = ({ onRefresh }) => {
 
   return (
     <>
-      <section className="rounded-2xl bg-background shadow-sm">
-        <button
-          type="button"
-          className="flex w-full items-center gap-2 px-4 py-3.5 text-left"
-          onClick={() => setComputerPickerOpen(true)}
-        >
-          <div className="min-w-0">
-            <div className="text-xs text-muted-foreground">统计电脑</div>
-            <div className="mt-0.5 flex items-center gap-2 text-base font-semibold text-foreground">
-              <span className="truncate">{selectedComputer?.name ?? '选择电脑'}</span>
-              {computerId !== 0 && (
-                <span className="flex shrink-0 items-center gap-1 text-[11px] font-normal">
-                  {isOnline ? (
-                    <Wifi size={10} className="text-green-500" />
-                  ) : (
-                    <WifiOff size={10} className="text-muted-foreground" />
-                  )}
-                  <span className={isOnline ? 'text-green-500' : 'text-muted-foreground'}>
-                    {isOnline ? '在线' : '离线'}
-                  </span>
-                </span>
+      <Button
+        className="w-full justify-between"
+        variant="outline"
+        onClick={() => setComputerPickerOpen(true)}
+      >
+        <div className="flex items-center gap-2">
+          <span>{selectedComputer?.name ?? '选择电脑'}</span>
+          {computerId !== 0 && (
+            <span className="flex items-center gap-1 text-[11px]">
+              {isOnline ? (
+                <Wifi size={10} className="text-green-500" />
+              ) : (
+                <WifiOff size={10} className="text-muted-foreground" />
               )}
-            </div>
-          </div>
-          <ChevronRight size={18} className="ml-auto shrink-0 text-muted-foreground/60" />
-        </button>
+              <span className={isOnline ? 'text-green-500' : 'text-muted-foreground'}>
+                {isOnline ? '在线' : '离线'}
+              </span>
+            </span>
+          )}
+        </div>
+        <ChevronRight size={16} />
+      </Button>
 
-        {computerId !== 0 && (
-          <div className="mx-3.5 mb-3.5 grid grid-cols-3 gap-0.5 rounded-[11px] bg-muted p-[3px]">
-            {DAY_OPTIONS.map((option) => (
-              <button
-                key={option}
-                type="button"
-                disabled={loading || ccusageStatus?.installing}
-                onClick={() => handleDaySelect(option)}
-                className={`rounded-lg py-1.5 text-sm font-medium transition-colors ${
-                  effectiveDays === option
-                    ? 'bg-background font-semibold text-primary shadow-sm'
-                    : 'text-muted-foreground'
-                }`}
-              >
-                {option} 天
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
+      {computerId !== 0 && (
+        <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
+          {DAY_OPTIONS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              disabled={loading || ccusageStatus?.installing}
+              onClick={() => handleDaySelect(option)}
+              className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
+                effectiveDays === option
+                  ? 'bg-background text-foreground shadow-sm'
+                  : 'text-muted-foreground'
+              }`}
+            >
+              {option} 天
+            </button>
+          ))}
+        </div>
+      )}
 
       <PickerModal
         visible={computerPickerOpen}
