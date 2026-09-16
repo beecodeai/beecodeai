@@ -34,17 +34,19 @@ const NOT_SUPPORTED: BuiltinModels = {
   emptyMessage: '当前 Runtime 不支持内置模型，请使用自配模型',
 }
 
+// 数组顺序即 Agent 创建页「接口协议」候选顺序与默认选中优先级：
+// OpenAI 兼容（openai.chat）优先，其次 Anthropic，最后 OpenAI Responses。
 const MODEL_APIS = {
   claude: ['anthropic.messages'],
   codex: ['openai.responses'],
-  opencode: ['anthropic.messages', 'openai.chat'],
+  opencode: ['openai.chat', 'anthropic.messages'],
   codebuddy: ['openai.chat'],
-  goose: ['anthropic.messages', 'openai.chat'],
-  mimocode: ['anthropic.messages', 'openai.chat'],
-  qwencode: ['anthropic.messages', 'openai.chat'],
-  kimicode: ['anthropic.messages', 'openai.chat'],
-  deepseekharness: ['anthropic.messages', 'openai.chat', 'openai.responses'],
-  pi: ['anthropic.messages', 'openai.chat'],
+  goose: ['openai.chat', 'anthropic.messages'],
+  mimocode: ['openai.chat', 'anthropic.messages'],
+  qwencode: ['openai.chat', 'anthropic.messages'],
+  kimicode: ['openai.chat', 'anthropic.messages'],
+  deepseekharness: ['openai.chat', 'anthropic.messages', 'openai.responses'],
+  pi: ['openai.chat', 'anthropic.messages'],
 } as const
 
 const REASONING_EFFORTS = {

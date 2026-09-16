@@ -164,6 +164,23 @@ describe('handleAgentModelOptions — unsupported builtin models', () => {
   })
 })
 
+describe('handleAgentModelOptions — model API order', () => {
+  it('orders DeepSeek Harness protocols as OpenAI-compatible first, then Anthropic, then OpenAI Responses', async () => {
+    const result = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
+
+    expect(result.modelApis).toEqual(['openai.chat', 'anthropic.messages', 'openai.responses'])
+  })
+
+  it.each(['opencode', 'goose', 'mimocode', 'qwencode', 'kimicode', 'pi'])(
+    'prefers the OpenAI-compatible protocol for %s',
+    async (runtimeType) => {
+      const result = await handleAgentModelOptions(makeCtx(), { runtimeType })
+
+      expect(result.modelApis).toEqual(['openai.chat', 'anthropic.messages'])
+    },
+  )
+})
+
 describe('handleRuntimeInfo — strict wire contract', () => {
   it('rejects unknown inbound fields before reading the Runtime manager', async () => {
     await expect(handleRuntimeInfo(makeCtx(), { unexpected: true })).rejects.toMatchObject({

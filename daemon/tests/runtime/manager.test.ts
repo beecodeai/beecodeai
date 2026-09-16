@@ -79,16 +79,16 @@ describe('RuntimeManager', () => {
     const mgr = new RuntimeManager()
     const supported = mgr.listSupported()
     expect(supported).toEqual([
-      'claude',
-      'codex',
-      'opencode',
-      'codebuddy',
-      'goose',
-      'mimocode',
-      'qwencode',
-      'kimicode',
       'deepseekharness',
       'pi',
+      'claude',
+      'codex',
+      'codebuddy',
+      'opencode',
+      'goose',
+      'kimicode',
+      'mimocode',
+      'qwencode',
     ])
   })
 

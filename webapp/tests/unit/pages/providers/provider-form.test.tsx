@@ -33,6 +33,15 @@ describe('Provider form', () => {
     expect(onChange).toHaveBeenCalledWith('order', '-1')
   })
 
+  it('orders protocol fields OpenAI first, then Anthropic, then OpenAI Responses', () => {
+    render(<ProviderFormFields values={values} onChange={vi.fn()} />)
+
+    const labels = screen
+      .getAllByText(/API 地址|支持 OpenAI Responses API/)
+      .map((element) => element.textContent)
+    expect(labels).toEqual(['OpenAI API 地址', 'Anthropic API 地址', '支持 OpenAI Responses API'])
+  })
+
   it('self-tests a selected unsaved model and shows the raw response', async () => {
     const selfTest = vi.fn().mockResolvedValue({
       results: [
