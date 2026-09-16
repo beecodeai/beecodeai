@@ -28,6 +28,7 @@ export const integrationTestFiles = [
   'tests/services/heavy-operations.test.ts',
   'tests/services/worker-initialization.test.ts',
   'tests/services/workdir-resolve.test.ts',
+  'tests/services/self-invocation-eval.integration.test.ts',
   'tests/session-manager/daemon-composition-success.integration.test.ts',
   'tests/session-manager/daemon-composition.integration.test.ts',
   'tests/session-manager/session-git-status-production.test.ts',
