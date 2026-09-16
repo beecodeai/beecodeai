@@ -1400,21 +1400,21 @@ const server = http
         items: [
           {
             key: 'BEECODEAI_SERVER_MEILISEARCH_URL',
-            label: 'Meilisearch 地址',
+            label: '服务地址',
             kind: 'plain',
             source: config.url === undefined ? 'default' : 'database',
             value: config.url ?? '',
           },
           {
             key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
-            label: 'Meilisearch 密钥',
+            label: '访问密钥',
             kind: 'secret',
             source: config.apiKey === undefined ? 'default' : 'database',
             value: config.apiKey ?? '',
           },
           {
             key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
-            label: '搜索索引名',
+            label: '索引名称',
             kind: 'plain',
             source: config.indexName === undefined ? 'default' : 'database',
             value: config.indexName ?? 'tasks',

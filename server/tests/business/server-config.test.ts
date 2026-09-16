@@ -56,21 +56,21 @@ describe('server config listing', () => {
     expect(listServerConfigs(emptyRows, {}).items).toEqual([
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_URL',
-        label: 'Meilisearch 地址',
+        label: '服务地址',
         kind: 'plain',
         source: 'default',
         value: '',
       },
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
-        label: 'Meilisearch 密钥',
+        label: '访问密钥',
         kind: 'secret',
         source: 'default',
         value: '',
       },
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
-        label: '搜索索引名',
+        label: '索引名称',
         kind: 'plain',
         source: 'default',
         value: 'tasks',
@@ -91,7 +91,7 @@ describe('server config listing', () => {
     // API Key 回显真实值；`kind: 'secret'` 只告诉界面默认掩码。
     expect(listed.find((entry) => entry.key === 'BEECODEAI_SERVER_MEILISEARCH_API_KEY')).toEqual({
       key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
-      label: 'Meilisearch 密钥',
+      label: '访问密钥',
       kind: 'secret',
       source: 'database',
       value: 'database-secret-key',

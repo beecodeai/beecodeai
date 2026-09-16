@@ -54,10 +54,11 @@ test('confirms a rebuild and retries a failed rebuild', async ({ page, request }
   await expect(page.getByRole('heading', { name: '重建中' })).toBeVisible()
 })
 
-test('echoes remote config, masks the api key, saves and clears an override', async ({
+test('mobile: echoes the search connection, masks the key and restores a default', async ({
   page,
   request,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
   await request.post(`${serverUrl}/__test/reset`)
   await request.post(`${serverUrl}/__test/server-config`, {
     data: {
@@ -68,32 +69,33 @@ test('echoes remote config, masks the api key, saves and clears an override', as
   })
   await page.goto('/search-service')
 
-  await expect(page.getByRole('heading', { name: '远程配置' })).toBeVisible()
-  await expect(page.getByLabel('Meilisearch 地址')).toHaveValue('http://meilisearch:7700')
-  await expect(page.getByLabel('搜索索引名')).toHaveValue('tasks_staging')
+  await expect(page.getByRole('heading', { name: '搜索连接' })).toBeVisible()
+  await expect(page.getByLabel('服务地址')).toHaveValue('http://meilisearch:7700')
+  await expect(page.getByLabel('索引名称')).toHaveValue('tasks_staging')
   // 密钥默认以密码框回显真实值（不是掩码字符串）。
-  const apiKey = page.getByLabel('Meilisearch 密钥')
+  const apiKey = page.getByLabel('访问密钥')
   await expect(apiKey).toHaveAttribute('type', 'password')
   await expect(apiKey).toHaveValue('super-secret-key')
-  await expect(page.getByText('数据库', { exact: true })).toHaveCount(3)
+  await expect(page.getByText('来自界面设置')).toHaveCount(3)
 
-  // 默认掩码态：密钥以密码框呈现。
-  await page.screenshot({ path: '/tmp/43418-search-config-masked.png', fullPage: true })
+  // 手机端默认掩码态：密钥只显示圆点，右侧是小眼睛。
+  await page.screenshot({ path: '/tmp/43418-mobile-config-masked.png', fullPage: true })
 
-  // 「显示」切换后明文可见。
-  await page.getByRole('button', { name: '显示' }).click()
+  // 点小眼睛后明文可见，图标切换为"隐藏"。
+  await page.getByRole('button', { name: '显示密钥' }).click()
   await expect(apiKey).toHaveAttribute('type', 'text')
+  await expect(page.getByRole('button', { name: '隐藏密钥' })).toBeVisible()
 
-  await page.screenshot({ path: '/tmp/43418-search-config.png', fullPage: true })
+  await page.screenshot({ path: '/tmp/43418-mobile-config-revealed.png', fullPage: true })
 
   // 改索引名保存后界面回显新值。
-  await page.getByLabel('搜索索引名').fill('tasks_demo')
-  await page.getByRole('button', { name: '保存配置' }).click()
-  await expect(page.getByLabel('搜索索引名')).toHaveValue('tasks_demo')
+  await page.getByLabel('索引名称').fill('tasks_demo')
+  await page.getByRole('button', { name: '保存' }).click()
+  await expect(page.getByLabel('索引名称')).toHaveValue('tasks_demo')
 
-  // 显式清除数据库覆盖后回落到默认值。
-  await page.getByRole('button', { name: '清除数据库覆盖' }).nth(2).click()
-  await page.getByRole('button', { name: '确认清除' }).click()
-  await expect(page.getByLabel('搜索索引名')).toHaveValue('tasks')
-  await expect(page.getByText('默认值', { exact: true })).toBeVisible()
+  // 显式恢复默认后回落，并显示"来自默认值"。
+  await page.getByRole('button', { name: '恢复默认' }).nth(2).click()
+  await page.getByRole('button', { name: '恢复', exact: true }).click()
+  await expect(page.getByLabel('索引名称')).toHaveValue('tasks')
+  await expect(page.getByText('来自默认值')).toBeVisible()
 })

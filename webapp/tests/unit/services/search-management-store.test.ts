@@ -38,21 +38,21 @@ function configResponse(indexName = 'tasks'): ServerConfigListResponse {
     items: [
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_URL',
-        label: 'Meilisearch 地址',
+        label: '服务地址',
         kind: 'plain',
         source: 'database',
         value: 'http://127.0.0.1:7700',
       },
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
-        label: 'Meilisearch 密钥',
+        label: '访问密钥',
         kind: 'secret',
         source: 'database',
         value: 'database-secret',
       },
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
-        label: '搜索索引名',
+        label: '索引名称',
         kind: 'plain',
         source: 'database',
         value: indexName,

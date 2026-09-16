@@ -3,6 +3,8 @@ import {
   CheckCircle2,
   CircleGauge,
   Database,
+  Eye,
+  EyeOff,
   Loader2,
   RefreshCw,
   RotateCcw,
@@ -12,7 +14,7 @@ import {
 import { useEffect, useState } from 'react'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Badge, Button, Input } from '@/components/ui'
+import { Button, Input } from '@/components/ui'
 import type {
   SearchRebuildOperation,
   SearchState,
@@ -299,9 +301,16 @@ function RebuildDetails({ rebuild }: { rebuild: SearchRebuildOperation }) {
 }
 
 const sourceLabel: Record<ServerConfigSource, string> = {
-  database: '数据库',
-  environment: '环境变量',
+  database: '界面设置',
+  environment: '服务器设置',
   default: '默认值',
+}
+
+/** 每个字段一句人话说明（键即环境变量名）。 */
+const fieldHints: Record<string, string> = {
+  BEECODEAI_SERVER_MEILISEARCH_URL: '搜索服务的访问地址',
+  BEECODEAI_SERVER_MEILISEARCH_API_KEY: '访问搜索服务所需的密钥，默认隐藏',
+  BEECODEAI_SERVER_MEILISEARCH_INDEX: '默认 tasks；多个环境共用同一搜索服务时请用不同名称',
 }
 
 /** 远程配置卡：字段只在被改动时才提交，未改动的键保持"缺席 = 不修改"。 */
@@ -371,10 +380,9 @@ function ConfigCard({
 
   return (
     <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
-      <SectionTitle icon={SlidersHorizontal} title="远程配置" />
+      <SectionTitle icon={SlidersHorizontal} title="搜索连接" />
       <p className="px-4 pb-3 text-xs leading-5 text-muted-foreground">
-        配置保存在 Server
-        数据库里，改完立即生效、重启仍在。未配置的键依次使用环境变量与默认值；密钥默认掩码显示，可点「显示」查看。
+        填写搜索服务地址、密钥和索引名称，保存后立即生效。
       </p>
       {searchConfigError && (
         <div className="border-t border-border bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -387,7 +395,7 @@ function ConfigCard({
       {configLoading && !config ? (
         <div className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
           <Loader2 size={16} className="animate-spin" />
-          正在读取远程配置
+          正在读取搜索连接
         </div>
       ) : null}
       {configError && <ErrorDetail title="读取配置失败" value={configError} />}
@@ -395,47 +403,49 @@ function ConfigCard({
       {items.map((item) => {
         const isSecret = item.kind === 'secret'
         const isRevealed = revealed[item.key] ?? false
-        const isClearing = clearing === item.key
+        const isRestoring = clearing === item.key
+        const hint = fieldHints[item.key]
         return (
           <div key={item.key} className="border-t border-border px-4 py-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-sm text-muted-foreground">{item.label}</span>
-              <Badge variant={item.source === 'database' ? 'default' : 'secondary'}>
-                {sourceLabel[item.source]}
-              </Badge>
+            <div className="mb-2 flex items-baseline justify-between gap-2">
+              <span className="text-sm font-medium">{item.label}</span>
+              <span className="text-xs text-muted-foreground">来自{sourceLabel[item.source]}</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="relative">
               <Input
                 type={isSecret && !isRevealed ? 'password' : 'text'}
                 inputMode={isSecret ? undefined : 'text'}
                 autoComplete="off"
                 aria-label={item.label}
+                className={isSecret ? 'pr-11' : undefined}
                 placeholder={item.key === 'BEECODEAI_SERVER_MEILISEARCH_INDEX' ? 'tasks' : ''}
                 value={draft(item.key)}
-                disabled={isClearing}
+                disabled={isRestoring}
                 onChange={(event) => setDraft(item.key, event.target.value)}
               />
               {isSecret && (
                 <button
                   type="button"
-                  className="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:underline"
+                  aria-label={isRevealed ? '隐藏密钥' : '显示密钥'}
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted-foreground"
                   onClick={() =>
                     setRevealed((current) => ({ ...current, [item.key]: !isRevealed }))
                   }
                 >
-                  {isRevealed ? '隐藏' : '显示'}
+                  {isRevealed ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               )}
             </div>
-            {isClearing ? (
+            {hint && <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
+            {isRestoring ? (
               <p className="mt-2 text-xs text-amber-700">
-                将删除数据库里的覆盖，回落环境变量 / 默认值。
+                恢复后此项将使用服务器设置或默认值。
                 <button
                   type="button"
                   className="ml-2 underline-offset-2 hover:underline"
                   onClick={() => void clearOverride(item.key)}
                 >
-                  确认清除
+                  恢复
                 </button>
                 <button
                   type="button"
@@ -448,10 +458,10 @@ function ConfigCard({
             ) : item.source === 'database' ? (
               <button
                 type="button"
-                className="mt-2 text-xs text-rose-700 underline-offset-2 hover:underline"
+                className="mt-2 text-xs text-muted-foreground underline-offset-2 hover:underline"
                 onClick={() => setClearing(item.key)}
               >
-                清除数据库覆盖
+                恢复默认
               </button>
             ) : null}
           </div>
@@ -460,7 +470,7 @@ function ConfigCard({
 
       {emptyChanged.length > 0 && (
         <p className="border-t border-border bg-rose-50 px-4 py-3 text-sm text-rose-800">
-          配置值不能为空；要清除数据库里的覆盖，请点对应键的「清除数据库覆盖」。
+          内容不能为空；想改回默认配置，请点该项的「恢复默认」。
         </p>
       )}
       {saveError && <ErrorDetail title="保存失败" value={saveError} />}
@@ -476,7 +486,7 @@ function ConfigCard({
           onClick={() => void submit()}
         >
           {saving ? <Loader2 size={16} className="mr-2 animate-spin" /> : null}
-          {saving ? '正在保存' : '保存配置'}
+          {saving ? '正在保存' : '保存'}
         </Button>
         <button
           type="button"

@@ -27,19 +27,19 @@ export type ServerConfigKeyDefinition = {
 export const SERVER_CONFIG_KEYS: readonly ServerConfigKeyDefinition[] = [
   {
     key: 'BEECODEAI_SERVER_MEILISEARCH_URL',
-    label: 'Meilisearch 地址',
+    label: '服务地址',
     kind: 'plain',
     fallback: '',
   },
   {
     key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
-    label: 'Meilisearch 密钥',
+    label: '访问密钥',
     kind: 'secret',
     fallback: '',
   },
   {
     key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
-    label: '搜索索引名',
+    label: '索引名称',
     kind: 'plain',
     fallback: DEFAULT_INDEX_NAME,
   },
