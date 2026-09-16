@@ -183,6 +183,13 @@
       "when": 1789437000000,
       "tag": "0025_task-read-states",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1789541300000,
+      "tag": "0026_model-provider-columns-not-null",
+      "breakpoints": true
     }
   ]
 }

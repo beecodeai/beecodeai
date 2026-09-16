@@ -122,7 +122,7 @@ export const computers = pgTable(
     ),
     check(
       'computers_computerToken',
-      sql`${table.computerToken} IS NULL OR ${table.computerToken} ~ '^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$'`,
+      sql`${table.computerToken} IS NULL OR ${table.computerToken} ~ '^[1-9][0-9]*\\.[A-Za-z0-9_-]{43}$'`,
     ),
     check(
       'computers_computerToken_identity',
