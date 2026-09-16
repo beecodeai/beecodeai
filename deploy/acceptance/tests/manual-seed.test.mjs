@@ -61,6 +61,37 @@ test('writeProviderEnv writes a 0600 file with only accepted Provider keys', asy
   }
 })
 
+test('accepts the explicit DeepSeek URL template and normalizes dsurl', () => {
+  const { dsurl: _dsurl, ...rest } = providerValues
+  const values = buildProviderEnvValues({
+    ...rest,
+    dsurl_anthropic: 'deepseek-anthropic-url',
+    dsurl_openai: 'deepseek-openai-url',
+  })
+  assert.equal(values.dsurl, 'deepseek-anthropic-url')
+  assert.equal(values.dsurl_anthropic, 'deepseek-anthropic-url')
+  assert.equal(values.dsurl_openai, 'deepseek-openai-url')
+})
+
+test('writeProviderEnv + loadManualProviderConfigs carry explicit DeepSeek URLs', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'manual-seed-'))
+  try {
+    const { dsurl: _dsurl, ...rest } = providerValues
+    const path = await writeProviderEnv(root, {
+      ...rest,
+      dsurl_anthropic: 'https://ds.invalid/anthropic',
+      dsurl_openai: 'https://ds.invalid/v1',
+    })
+    const configs = await loadManualProviderConfigs(path)
+    const claude = configs.find((config) => config.profile === 'anthropic')
+    const deepSeek = configs.find((config) => config.profile === 'deepseek')
+    assert.equal(claude.anthropicUrl, 'https://ds.invalid/anthropic')
+    assert.equal(deepSeek.openaiUrl, 'https://ds.invalid/v1')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 const providerConfigs = [
   { apiKey: 'a', anthropicUrl: 'https://a.invalid', modelId: 'a-model', modelApi: 'anthropic.messages' },
   { apiKey: 'o', openaiUrl: 'https://o.invalid', modelId: 'o-model', modelApi: 'openai.chat' },

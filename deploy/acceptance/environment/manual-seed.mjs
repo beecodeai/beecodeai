@@ -19,9 +19,11 @@ const acceptanceEnvKeys = Object.freeze([
   'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL',
   'ACCEPTANCE_OPENAI_RESPONSE_MODEL',
   'dskey',
-  'dsurl',
   'dsmodel',
 ])
+
+/** DeepSeek Provider 的 Base URL 键：旧模板只有 dsurl（Anthropic 形态），新模板给出两种显式形态。 */
+const deepseekUrlKeys = Object.freeze(['dsurl', 'dsurl_anthropic', 'dsurl_openai'])
 
 /** 从人工验收 env 提取 Provider 所需键；未知键忽略，缺键报错。 */
 export function buildProviderEnvValues(values) {
@@ -30,6 +32,14 @@ export function buildProviderEnvValues(values) {
     const value = values[key]
     if (!value) throw new Error(`Acceptance env is missing key: ${key}`)
     result[key] = value
+  }
+  if (!deepseekUrlKeys.some((key) => values[key])) {
+    throw new Error('Acceptance env is missing key: dsurl')
+  }
+  // 兼容：旧加载器按 dsurl 取 Anthropic 形态；新模板用 dsurl_anthropic 表达同一值。
+  result.dsurl = values.dsurl ?? values.dsurl_anthropic ?? values.dsurl_openai
+  for (const key of ['dsurl_anthropic', 'dsurl_openai']) {
+    if (values[key]) result[key] = values[key]
   }
   return result
 }
@@ -40,7 +50,9 @@ export async function writeProviderEnv(environmentRoot, values) {
   const providerValues = buildProviderEnvValues(values)
   await writeFile(
     path,
-    `${acceptanceEnvKeys.map((key) => `${key}=${providerValues[key]}`).join('\n')}\n`,
+    `${Object.entries(providerValues)
+      .map(([key, value]) => `${key}=${value}`)
+      .join('\n')}\n`,
     { mode: 0o600 },
   )
   await chmod(path, 0o600)
