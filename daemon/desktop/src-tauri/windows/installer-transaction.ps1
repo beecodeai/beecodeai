@@ -74,7 +74,11 @@ function Configure-Firewall {
   foreach ($match in $matches) {
     Set-NetFirewallRule -Name ([string]$match.rule.Name) -Action Allow -Enabled True -ErrorAction Stop
     # 旧规则可能带固定端口过滤器；随机端口策略下必须移除端口限制（程序级放行）。
-    Set-NetFirewallPortFilter -AssociatedNetFirewallRule $match.rule -Protocol TCP -LocalPort Any -ErrorAction SilentlyContinue
+    # 注意：Set-NetFirewallPortFilter 只接受 -InputObject（管道），不接受 -AssociatedNetFirewallRule。
+    $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $match.rule -ErrorAction SilentlyContinue
+    if ($null -ne $portFilter -and ($portFilter.LocalPort -join ',') -ne 'Any') {
+      $portFilter | Set-NetFirewallPortFilter -LocalPort Any -ErrorAction Stop
+    }
   }
   Set-Content -LiteralPath $firewallCreated -Value 'False' -Encoding ASCII
 }
@@ -89,7 +93,10 @@ function Restore-Firewall {
       if ([string]$item.localPort) {
         $rule = Get-NetFirewallRule -Name ([string]$item.name) -ErrorAction SilentlyContinue
         if ($null -ne $rule) {
-          Set-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -LocalPort ([string]$item.localPort) -ErrorAction SilentlyContinue
+          $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
+          if ($null -ne $portFilter) {
+            $portFilter | Set-NetFirewallPortFilter -LocalPort ([string]$item.localPort) -ErrorAction SilentlyContinue
+          }
         }
       }
     }

@@ -18,7 +18,8 @@ test('stop phase force-stops the exact installed Desktop process tree', () => {
 test('installer owns a program-level inbound allow rule for the random daemon port', () => {
   assert.match(script, /New-NetFirewallRule[\s\S]*Direction Inbound[\s\S]*Protocol TCP[\s\S]*Action Allow/)
   assert.doesNotMatch(script, /LocalPort 9690/)
-  assert.match(script, /Set-NetFirewallPortFilter[\s\S]*LocalPort Any/)
+  assert.match(script, /Get-NetFirewallPortFilter[\s\S]*\| Set-NetFirewallPortFilter -LocalPort Any/)
+  assert.doesNotMatch(script, /Set-NetFirewallPortFilter -AssociatedNetFirewallRule/)
   assert.match(script, /Set-NetFirewallRule[\s\S]*-Action Allow/)
   assert.match(script, /Get-NetFirewallApplicationFilter[\s\S]*GetFullPath\(\[string\]\$filter\.Program\)/)
   assert.match(script, /Remove-NetFirewallRule[\s\S]*Get-BeeCodeAiFirewallRules/)
