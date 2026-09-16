@@ -142,6 +142,33 @@ describe('deepseekharness usage collector', () => {
     expect(result.warnings).toEqual([])
   })
 
+  it('parses legacy v0 session logs stored as session.jsonl.zstd', async () => {
+    const root = makeRoot()
+    writeSession(
+      root,
+      'legacy-session',
+      [
+        sessionHeader('legacy-session', { version: 0 }),
+        assistantMessage(1, Date.parse('2026-09-15T10:00:00+08:00'), {
+          inputTokens: 5,
+          outputTokens: 6,
+          totalTokens: 11,
+        }),
+      ],
+      { fileName: 'session.jsonl.zstd' },
+    )
+
+    const collector = createDeepSeekHarnessUsageCollector({
+      sessionsRoot: root,
+      shardRunner: inlineShard,
+    })
+    const result = await collector(RANGE)
+    expect(result.warnings).toEqual([])
+    expect(result.sessions).toEqual([
+      expect.objectContaining({ sessionId: 'legacy-session', totalTokens: 11 }),
+    ])
+  })
+
   it('ignores the seeded prefix of a fork child when seedLength is present', async () => {
     const root = makeRoot()
     writeSession(root, 'fork-child', [
