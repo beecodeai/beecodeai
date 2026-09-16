@@ -2,7 +2,6 @@ import { ChevronRight } from 'lucide-react'
 import type { FC } from 'react'
 import { useNavigate } from 'react-router'
 import type { UsageReport, UsageTaskRow } from '@/lib/sdk/modules/usage'
-import { cn } from '@/lib/utils'
 import { formatPercent, formatTokens } from '../usage-format'
 
 interface TaskUsageProps {
@@ -10,18 +9,11 @@ interface TaskUsageProps {
   attribution: UsageReport['attribution']
 }
 
-const TaskRow: FC<{ task: UsageTaskRow; onClick: () => void; showDivider: boolean }> = ({
-  task,
-  onClick,
-  showDivider,
-}) => (
+const TaskRow: FC<{ task: UsageTaskRow; onClick: () => void }> = ({ task, onClick }) => (
   <button
     type="button"
     onClick={onClick}
-    className={cn(
-      'flex w-full items-center gap-3 px-4 py-3 text-left active:bg-muted/50',
-      showDivider && 'border-t border-border',
-    )}
+    className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-muted/50"
   >
     <div className="min-w-0 flex-1">
       <div className="truncate text-sm font-medium text-foreground">{task.taskTitle}</div>
@@ -44,16 +36,15 @@ export const TaskUsage: FC<TaskUsageProps> = ({ taskUsage, attribution }) => {
           没有匹配到 BeeCodeAI 管理的会话
         </p>
       ) : (
-        taskUsage.map((task, index) => (
+        taskUsage.map((task) => (
           <TaskRow
             key={`${task.taskId}:${task.agentId}:${task.runtimeType}`}
             task={task}
-            showDivider={index > 0}
             onClick={() => navigate(`/home/tasks/${task.taskId}`)}
           />
         ))
       )}
-      <p className="border-t border-border px-4 py-3 text-xs leading-5 text-muted-foreground">
+      <p className="px-4 py-3 text-xs leading-5 text-muted-foreground">
         已归因 {attribution.matchedSessions}/{attribution.totalSessions}{' '}
         个会话。按会话统计，可能与每日总览的去重口径不同。
       </p>

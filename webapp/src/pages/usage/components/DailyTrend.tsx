@@ -13,11 +13,10 @@ const DailyRow: FC<{
   row: UsageDailyRow
   max: number
   isToday: boolean
-  showDivider: boolean
-}> = ({ row, max, isToday, showDivider }) => {
+}> = ({ row, max, isToday }) => {
   const percent = max > 0 ? (row.totalTokens / max) * 100 : 0
   return (
-    <div className={cn('py-2.5', showDivider && 'border-t border-border')}>
+    <div className="py-2.5">
       <div className="flex items-center gap-2.5">
         <span className="w-10 shrink-0 text-[11px] tabular-nums text-muted-foreground">
           {row.date.slice(5)}
@@ -68,14 +67,8 @@ export const DailyTrend: FC<DailyTrendProps> = ({ daily, until }) => {
         {peak.date.slice(5)}）
       </p>
       <div className="px-4 pb-1">
-        {rows.map((row, index) => (
-          <DailyRow
-            key={row.date}
-            row={row}
-            max={max}
-            isToday={row.date === until}
-            showDivider={index > 0}
-          />
+        {rows.map((row) => (
+          <DailyRow key={row.date} row={row} max={max} isToday={row.date === until} />
         ))}
       </div>
     </div>

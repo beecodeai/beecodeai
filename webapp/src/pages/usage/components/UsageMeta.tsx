@@ -21,7 +21,7 @@ export const UsageMeta: FC = () => {
   const ccusageVersion = ccusageStatus?.version?.replace(/^ccusage\s+v?/i, '')
 
   return (
-    <div className="border-t border-border pt-3 text-xs text-muted-foreground">
+    <div className="pt-1 text-xs text-muted-foreground">
       {ccusageStatus?.available && (
         <div className="flex min-h-8 items-center justify-between gap-3">
           <span className={ccusageStatus.error ? 'text-destructive' : undefined}>

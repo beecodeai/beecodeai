@@ -1,5 +1,4 @@
 import type { FC } from 'react'
-import { cn } from '@/lib/utils'
 import type { UsageModelWithSource } from '../usage-format'
 import { formatPercent, formatTokens } from '../usage-format'
 import { SOURCE_LABELS } from '../usage-labels'
@@ -24,11 +23,8 @@ export const ModelUsage: FC<ModelUsageProps> = ({ models }) => {
 
   return (
     <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
-      {models.map((model, index) => (
-        <div
-          key={`${model.source}:${model.model}`}
-          className={cn('px-4 py-3', index > 0 && 'border-t border-border')}
-        >
+      {models.map((model) => (
+        <div key={`${model.source}:${model.model}`} className="px-4 py-3">
           <div className="flex items-baseline gap-2">
             <span className="min-w-0 truncate text-sm font-semibold text-foreground">
               {model.model}
