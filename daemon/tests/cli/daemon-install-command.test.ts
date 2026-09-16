@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { allocateDeploymentPort } from '../../src/cli/commands/daemon'
 import { runCli } from '../../src/cli/run-cli'
 
 const mocks = vi.hoisted(() => ({
@@ -151,7 +152,7 @@ describe('daemon install command', () => {
     expect(mocks.install).not.toHaveBeenCalled()
   })
 
-  it('requires an explicit --port for a non-default deployment', async () => {
+  it('auto-allocates a port for a non-default deployment without --port', async () => {
     const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
     temporaryDirectories.push(dataRoot)
 
@@ -161,9 +162,15 @@ describe('daemon install command', () => {
       platform: 'win32',
     })
 
-    expect(result.exitCode).toBe(1)
-    expect(result.stderr).toContain('requires an explicit --port')
-    expect(mocks.install).not.toHaveBeenCalled()
+    expect(result.exitCode).toBe(0)
+    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+  })
+
+  it('allocates a bindable port inside the deployment range and skips the default port', async () => {
+    const port = await allocateDeploymentPort()
+    expect(port).toBeGreaterThanOrEqual(9690)
+    expect(port).toBeLessThanOrEqual(9799)
+    expect(port).not.toBe(9690)
   })
 
   it('rejects reserved deployment codes', async () => {

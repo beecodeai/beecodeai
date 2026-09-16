@@ -25,6 +25,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Command } from 'commander'
@@ -39,6 +40,7 @@ import {
 } from '../../computer/config'
 import {
   DEPLOY_ENV,
+  DEPLOY_PORT,
   DEV_PORT,
   getDeployment,
   getDeploymentDir,
@@ -409,6 +411,33 @@ function parseDeploymentPort(raw: string | undefined): number | undefined {
   return parsed
 }
 
+/** 自动分配端口的专用范围（避开 OS ephemeral 32768–60999）。 */
+const DEPLOYMENT_AUTO_PORT_START = 9690
+const DEPLOYMENT_AUTO_PORT_END = 9799
+
+function isPortBindable(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer()
+    server.once('error', () => resolve(false))
+    server.once('listening', () => server.close(() => resolve(true)))
+    server.listen(port, '0.0.0.0')
+  })
+}
+
+/**
+ * 非默认部署未显式给 `--port` 时，在专用范围内逐个候选 bind 探测，
+ * 取第一个可绑定者。不使用 `listen(0)`（会落到 OS ephemeral）。
+ */
+export async function allocateDeploymentPort(): Promise<number> {
+  for (let port = DEPLOYMENT_AUTO_PORT_START; port <= DEPLOYMENT_AUTO_PORT_END; port += 1) {
+    if (port === DEPLOY_PORT) continue
+    if (await isPortBindable(port)) return port
+  }
+  throw new Error(
+    `no free deployment port in ${DEPLOYMENT_AUTO_PORT_START}-${DEPLOYMENT_AUTO_PORT_END}`,
+  )
+}
+
 /** 把当前二进制原子放入部署目录，owner 为安装用户。 */
 function placeDeploymentBinary(
   source: string,
@@ -458,10 +487,9 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         options.deployment === undefined
           ? DEPLOY_ENV
           : validateDeploymentCode(options.deployment.trim().toLowerCase())
-      const port = parseDeploymentPort(options.port)
-      if (deployment !== DEPLOY_ENV && port === undefined) {
-        throw new Error(`--deployment ${deployment} requires an explicit --port`)
-      }
+      const port =
+        parseDeploymentPort(options.port) ??
+        (deployment === DEPLOY_ENV ? undefined : await allocateDeploymentPort())
       let service: { install(options?: { start?: boolean }): Promise<unknown> }
       let configPath: string
       let writeConfig: (config: {
