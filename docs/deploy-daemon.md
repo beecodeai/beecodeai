@@ -5,12 +5,33 @@ Daemon 使用对应平台独立制品部署。构建使用现有 `bun deploy/bui
 所有平台使用同一 CLI 操作语义：
 
 ```text
-beecodeai daemon install [--config <beecodeai_配置码>]
+beecodeai daemon install [--config <beecodeai_配置码>] [--deployment <代号>] [--port <端口>]
 beecodeai daemon start|stop|restart|status
 beecodeai daemon logs [-n N] [-f]
 ```
 
 CLI 会按平台选择 systemd、system LaunchDaemon 或 Windows Scheduled Task backend；服务名和日志位置由平台实现决定，不要在手册中复制另一套控制命令。
+
+## 同一主机多个部署
+
+一个物理主机可以并存多个「部署」。每个部署 = 一台逻辑电脑（Server 侧仍是既有 Computer），拥有独立的代号、systemd 服务 / launchd plist、数据根（`~/.beecodeai-<代号>/`）、DB、端口与二进制（`~/.beecodeai-<代号>/bin/beecodeai`）。部署自包含：新装不再写 `/usr/local/bin`、`/usr/local/libexec`、`~/.local/bin`，唯一留在系统目录的是服务定义。
+
+```bash
+# 默认部署（代号 = 构建代号 v6）：行为与今天一致
+./install.sh --config 'beecodeai_...'
+
+# 再起一个 v7 部署
+./install.sh --deployment v7 --port 9691 --config 'beecodeai_...'
+
+# 同版本再起一个测试部署
+./install.sh --deployment v6-test1 --port 9701 --config 'beecodeai_...'
+```
+
+- 部署代号 `^[a-z0-9][a-z0-9-]{0,30}$`；保留 `dev`、`acceptance`、`prod`；默认取构建的 V 代号。
+- 非默认部署必须显式 `--port`（缺失 fail-closed，避免静默撞口）。端口写入服务定义的 `Environment=BEECODEAI_PORT`。
+- 运维按部署操作：`systemctl status beecodeai-daemon-<代号>`、`journalctl -u beecodeai-daemon-<代号>`；调用 `~/.beecodeai-<代号>/bin/beecodeai daemon ...` 会按二进制路径**自动识别本部署**，无需设置任何环境变量。macOS 用 `launchctl` 与 `~/Library/LaunchDaemons`/系统 plist 对应的 label `com.beecodeai.daemon.<代号>`。
+- Agent 会话内的 `beecodeai` 由 Daemon 自动注入、指向本部署二进制，Agent 侧无需配置。
+- 升级/卸载只影响本部署。存量 legacy v6（`/usr/local/bin/beecodeai` + `~/.beecodeai-v6`）保持不动；用新版安装包重装/升级 v6 时二进制会迁移到 `~/.beecodeai-v6/bin/beecodeai` 并改写 `ExecStart`。
 
 Server 的 `computer/installConfig` 返回 `serverUrl`、`computerId` 和 `daemonInstallConfig`。安装入口统一只接收 `daemonInstallConfig`（格式为 `beecodeai_<无填充 Base64URL JSON>`），不分别传 Server URL 和 Computer ID。完整安装配置包含 24 小时有效的短期安装授权，在有效期内可重复 enrollment 并取得该 Computer 的长期 Token，因此必须按敏感凭据处理：不要写入日志、公共工单、聊天记录或长期保留的 Shell history；安装和失败重试期间只在受控位置临时保存，安装成功或决定放弃且不再重试后立即清理。`serverUrl` 和 `computerId` 本身不是秘密。安装配置过期后失效，Computer 删除后也立即失效；不要修改、拆分或重新编码。更新后等待注册完成，再通过 Server 的 `computer/status` 检查在线状态和当前 Build ID；不要手填会随重启变化的 instanceId，也不要直调内部 Daemon health 作为常规验收命令。
 
@@ -26,7 +47,7 @@ Linux/macOS 解压发布包后执行：
 ./install.sh
 ```
 
-全新机器也可先无配置安装。macOS 此时只安装 binary 与 CLI symlink，不写 system plist；必须再次通过发布包 `./install.sh --config <配置码>` 完成 enrollment、安装定义并启动，不能绕过发布安装器直接改写系统服务。Linux 保持其现有未配置安装语义。如已存在的配置文件无法读取、JSON 无效或字段内容无效，无配置安装会明确失败，不会将其当作全新安装。
+全新机器也可先无配置安装。macOS 此时把二进制放进部署目录、不写 system plist；必须再次通过发布包 `./install.sh --config <配置码>` 完成 enrollment、安装定义并启动，不能绕过发布安装器直接改写系统服务。Linux 保持其现有未配置安装语义。如已存在的配置文件无法读取、JSON 无效或字段内容无效，无配置安装会明确失败，不会将其当作全新安装。
 
 Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴同一个配置码。自动化安装直接执行：
 
@@ -40,9 +61,9 @@ Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴
 
 macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复；`invalid signature` 后出现 `replacing existing signature` 且最终 `valid on disk` 属于预期输出，不代表 Developer ID 公证。
 
-macOS 安装必须由目标普通用户启动并授权 sudo。安装器将 binary 固定到 `/usr/local/libexec/beecodeai-v6/beecodeai`，CLI 固定为 `/usr/local/bin/beecodeai`，system definition 固定为 `/Library/LaunchDaemons/com.beecodeai.daemon.v6.plist`；LaunchDaemon 使用 `UserName`/`GroupName` 降权到安装用户，并使用该用户 HOME、shell 和日志目录。另一管理员不能静默接管既有安装。
+macOS 安装必须由目标普通用户启动并授权 sudo。安装器把二进制放进 `~/.beecodeai-<代号>/bin/beecodeai`（owner = 安装用户），system definition 为 `/Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist`（root-owned，由 system domain 承载）；LaunchDaemon 使用 `UserName`/`GroupName` 降权到安装用户，并使用该用户 HOME、shell 和 `~/.beecodeai-<代号>/logs/`。不再安装共享 CLI symlink。另一管理员不能静默接管既有安装。
 
-`beecodeai daemon start|restart` 会等待 system job、本机 health 和 Server register 收敛后才成功；`stop` 只停止当前启动周期。长期停用使用 `beecodeai daemon uninstall`，它移除 system definition、固定 binary、受管 symlink，并保留安装用户数据。macOS 安装仅支持全新部署；检测到旧 LaunchAgent 或旧入口时会失败，先由运维卸载后再安装。
+`beecodeai daemon start|restart` 会等待 system job、本机 health 和 Server register 收敛后才成功；`stop` 只停止当前启动周期。长期停用使用 `beecodeai daemon uninstall`，它移除本部署的 system definition 与二进制，保留配置、DB 与 tasks。每个部署独立安装/卸载，互不影响。
 
 system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不保证登录钥匙串、GUI session、登录后 ssh-agent、网络盘或 VPN 可用。相关 Runtime 必须以实际 `runtimeInfo`、self-test 或启动错误为准，不得因 Daemon 在线而宣称可执行。
 
