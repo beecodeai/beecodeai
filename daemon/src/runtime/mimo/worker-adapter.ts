@@ -102,8 +102,10 @@ function isMimoSessionNotFound(error: unknown): boolean {
  * mimo 不读 opencode 的 `permission` config 键（`opencode-server.ts` 只给 opencode 写该键），
  * 无条件 ask 会让 `external_directory` 之类的请求在无人值守下永久挂起。mimo server
  * 提供 `POST /permission/skip-all {enabled}`（server OpenAPI `permission.skipAll`），
- * 失败时抛错让 Worker startup fail-closed，不静默降级。
+ * 失败或超时都抛错让 Worker startup fail-closed，不静默降级。
  */
+export const MIMO_PERMISSION_TIMEOUT_MS = 5000
+
 export async function enableUnattendedMimoPermissions(
   baseUrl: string,
   workdir: string,
@@ -114,6 +116,7 @@ export async function enableUnattendedMimoPermissions(
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ enabled: true }),
+    signal: AbortSignal.timeout(MIMO_PERMISSION_TIMEOUT_MS),
   })
   if (!response.ok) {
     throw new Error(`MiMo permission/skip-all failed: HTTP ${response.status}`)
