@@ -131,11 +131,11 @@ export class SearchService implements SearchSystem {
 
   /**
    * 把一组传输参数变成生效状态。索引名非法或缺少 URL/KEY 时整体视为未配置，
-   * 而不是拿默认名去读写别人的索引。
+   * 而不是拿默认名去读写别人的索引。返回是否真的发生了变化。
    */
-  private applySettings(settings: { url?: string; apiKey?: string; indexName?: string }): void {
+  private applySettings(settings: { url?: string; apiKey?: string; indexName?: string }): boolean {
     const signature = `${settings.url ?? ''}\u0000${settings.apiKey ?? ''}\u0000${settings.indexName ?? ''}`
-    if (signature === this.settingsSignature) return
+    if (signature === this.settingsSignature) return false
     const resolved = resolveIndexName(settings.indexName)
     const transportConfigured =
       this.injectedClient !== null || Boolean(settings.url && settings.apiKey)
@@ -158,19 +158,21 @@ export class SearchService implements SearchSystem {
       this.activeIndex = false
     }
     this.settingsSignature = signature
+    return true
   }
 
   async reloadConfig(): Promise<void> {
     if (!this.options.configSource) return
-    await this.refreshConfigFromSource()
-    if (this.client && !this.timer) {
-      // 未配置 → 已配置：探测索引并开始消费 outbox；不补这条就是"界面改完没反应、
-      // outbox 永不消费"的静默缺陷。
-      if (this.started) {
+    const changed = await this.refreshConfigFromSource()
+    if (this.client && this.started) {
+      if (changed) {
+        // 配置真的变了（含"已配置 → 已配置"：只换 URL/密钥/索引名）：必须重探活跃索引
+        // 并唤醒一次消费。只在"未配置 → 已配置"时探测，会让运行中的热切换把 outbox
+        // 永久停住，直到有人读取 status 或重启。
         await this.probeActiveIndex()
-        this.beginTimer()
-        this.tick()
+        await this.wake()
       }
+      this.beginTimer()
     } else if (!this.client && this.timer) {
       // 已配置 → 未配置：停 timer、状态回 unavailable。
       clearInterval(this.timer)
@@ -180,16 +182,16 @@ export class SearchService implements SearchSystem {
     await this.refreshHealth()
   }
 
-  /** 从运行时配置来源重新解析设置；读取失败按"未配置"降级，不抛出。 */
-  private async refreshConfigFromSource(): Promise<void> {
-    if (!this.options.configSource) return
+  /** 从运行时配置来源重新解析设置；读取失败按"未配置"降级，不抛出。返回是否变化。 */
+  private async refreshConfigFromSource(): Promise<boolean> {
+    if (!this.options.configSource) return false
     let settings: { url?: string; apiKey?: string; indexName?: string } = {}
     try {
       settings = await this.options.configSource()
     } catch {
       settings = {}
     }
-    this.applySettings(settings)
+    return this.applySettings(settings)
   }
 
   private beginTimer(): void {
@@ -227,7 +229,8 @@ export class SearchService implements SearchSystem {
     await this.probeActiveIndex()
     await this.refreshHealth()
     this.beginTimer()
-    this.tick()
+    // 启动时先完成一次消费，保证 start() 返回后 outbox 已被处理（也让回归可确定断言）。
+    await this.wake()
   }
 
   async stop(): Promise<void> {
@@ -359,12 +362,19 @@ export class SearchService implements SearchSystem {
   }
 
   private tick(): void {
-    if (this.running || !this.client) return
-    this.running = this.processOnce()
-      .catch(() => this.refreshHealth('unavailable'))
-      .finally(() => {
-        this.running = null
-      })
+    void this.wake()
+  }
+
+  /** 单飞消费：与 timer 共用 `running` 守卫，避免并发处理 outbox。 */
+  private async wake(): Promise<void> {
+    if (this.running) return this.running
+    if (!this.client) return
+    this.running = this.processOnce().catch(() => this.refreshHealth('unavailable'))
+    try {
+      await this.running
+    } finally {
+      this.running = null
+    }
   }
 
   private async refreshHealth(forcedState?: SearchState): Promise<void> {

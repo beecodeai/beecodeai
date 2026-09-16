@@ -67,6 +67,7 @@ let searchManagement = false
 let searchManagementState = 'normal'
 let searchRebuildFailed = false
 let searchConfig = null
+let searchConfigEnv = {}
 const serverConfigFields = {
   BEECODEAI_SERVER_MEILISEARCH_URL: 'url',
   BEECODEAI_SERVER_MEILISEARCH_API_KEY: 'apiKey',
@@ -644,6 +645,7 @@ const server = http
       searchManagementState = 'normal'
       searchRebuildFailed = false
       searchConfig = null
+      searchConfigEnv = {}
       sessionVisuals = false
       prComputerVisuals = false
       prMergeUnknown = false
@@ -855,6 +857,15 @@ const server = http
     if (req.url === '/__test/server-config') {
       searchManagement = true
       searchConfig = {
+        ...(params.url === undefined ? {} : { url: String(params.url) }),
+        ...(params.apiKey === undefined ? {} : { apiKey: String(params.apiKey) }),
+        ...(params.indexName === undefined ? {} : { indexName: String(params.indexName) }),
+      }
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/server-config-env') {
+      searchManagement = true
+      searchConfigEnv = {
         ...(params.url === undefined ? {} : { url: String(params.url) }),
         ...(params.apiKey === undefined ? {} : { apiKey: String(params.apiKey) }),
         ...(params.indexName === undefined ? {} : { indexName: String(params.indexName) }),
@@ -1396,32 +1407,36 @@ const server = http
     }
     if (searchManagement && req.url === '/api/serverConfig/list') {
       const config = searchConfig ?? {}
+      const env = searchConfigEnv ?? {}
+      const entry = (key, label, kind, fallback) => {
+        const field = serverConfigFields[key]
+        if (config[field] !== undefined) {
+          return {
+            key,
+            label,
+            kind,
+            source: 'database',
+            value: config[field],
+            inheritedValue: env[field] ?? fallback,
+          }
+        }
+        if (env[field] !== undefined) {
+          return {
+            key,
+            label,
+            kind,
+            source: 'environment',
+            value: env[field],
+            inheritedValue: env[field],
+          }
+        }
+        return { key, label, kind, source: 'default', value: fallback, inheritedValue: fallback }
+      }
       return send(res, 200, {
         items: [
-          {
-            key: 'BEECODEAI_SERVER_MEILISEARCH_URL',
-            label: '服务地址',
-            kind: 'plain',
-            source: config.url === undefined ? 'default' : 'database',
-            value: config.url ?? '',
-            inheritedValue: '',
-          },
-          {
-            key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
-            label: '访问密钥',
-            kind: 'secret',
-            source: config.apiKey === undefined ? 'default' : 'database',
-            value: config.apiKey ?? '',
-            inheritedValue: '',
-          },
-          {
-            key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
-            label: '索引名称',
-            kind: 'plain',
-            source: config.indexName === undefined ? 'default' : 'database',
-            value: config.indexName ?? 'tasks',
-            inheritedValue: 'tasks',
-          },
+          entry('BEECODEAI_SERVER_MEILISEARCH_URL', '服务地址', 'plain', ''),
+          entry('BEECODEAI_SERVER_MEILISEARCH_API_KEY', '访问密钥', 'secret', ''),
+          entry('BEECODEAI_SERVER_MEILISEARCH_INDEX', '索引名称', 'plain', 'tasks'),
         ],
       })
     }
