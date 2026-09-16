@@ -71,6 +71,7 @@ export interface OpenManagedRuntimeOptions {
     modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
     modelProviderId?: number
     reasoningEffort?: string
+    toolsMode?: 'native' | 'ptc'
     runtimeSessionId: string | undefined
     runtimeType: ManagedRuntimeType
     onScopeCleanup(sessionId: number): void
@@ -148,6 +149,7 @@ export async function openManagedRuntime(
       modelApi: modelConfig.modelApi,
       modelProviderId: modelConfig.modelProviderId,
       reasoningEffort: modelConfig.reasoningEffort,
+      toolsMode: modelConfig.toolsMode,
       runtimeSessionId: options.runtimeSessionId ?? undefined,
       runtimeType: options.materialization.context.agent.runtimeType,
       onScopeCleanup: options.unregisterScope,

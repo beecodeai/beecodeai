@@ -21,7 +21,7 @@ import { resolveExternalProduct } from '../../../src/runtime/external-product'
  * a `persona` key the plugin no longer reads). Their marker must be absent.
  */
 
-const REQUIRED_TOOLS = ['run_code', 'bash', 'read', 'write', 'edit']
+const NATIVE_TOOLS = ['bash', 'read', 'write', 'edit']
 const PROBE_TIMEOUT_MS = 120_000
 
 let skipReason: string | undefined
@@ -49,10 +49,17 @@ afterAll(async () => {
   if (beecodeaiDir) await rm(beecodeaiDir, { recursive: true, force: true })
 })
 
-function probe(marker: string, carrier: 'plugin' | 'unreferenced-variable' | 'legacy-persona') {
+function probe(
+  marker: string,
+  carrier: 'plugin' | 'unreferenced-variable' | 'legacy-persona',
+  toolsMode?: 'native' | 'ptc',
+) {
   return probeDeepSeekHarnessAssembly({
     taskId: 43427,
-    sessionId: 9400 + (carrier === 'plugin' ? 1 : carrier === 'unreferenced-variable' ? 2 : 3),
+    sessionId:
+      9400 +
+      (carrier === 'plugin' ? 1 : carrier === 'unreferenced-variable' ? 2 : 3) +
+      (toolsMode === 'ptc' ? 10 : 0),
     workdir: process.cwd(),
     systemPrompt: [
       `When asked, reply exactly ${marker}.`,
@@ -67,12 +74,13 @@ function probe(marker: string, carrier: 'plugin' | 'unreferenced-variable' | 'le
     executable: product?.executable ?? '',
     nodeExecutable: product?.nodeExecutable ?? 'node',
     carrier,
+    ...(toolsMode === undefined ? {} : { toolsMode }),
   })
 }
 
 describe('DeepSeek Harness assembly', () => {
   it.skipIf(!product)(
-    'delivers the deployment rules and the native+PTC tool set to the model request',
+    'delivers the deployment rules and the native tool set by default',
     async () => {
       const marker = `DSH_SYSTEM_${randomUUID()}`
       const absent = `DSH_ABSENT_${randomUUID()}`
@@ -100,8 +108,24 @@ describe('DeepSeek Harness assembly', () => {
       expect(result.systemText).toContain(process.cwd())
       // Non-vacuity: a marker that was never sent must not appear.
       expect(result.systemText).not.toContain(absent)
-      // `tools.mode: both` keeps the native schemas and PTC's run_code together.
-      for (const tool of REQUIRED_TOOLS) expect(result.toolNames).toContain(tool)
+      // Default (`native`, NULL ≡ native) presents the native schemas and no `run_code`.
+      for (const tool of NATIVE_TOOLS) expect(result.toolNames).toContain(tool)
+      expect(result.toolNames).not.toContain('run_code')
+    },
+    PROBE_TIMEOUT_MS,
+  )
+
+  it.skipIf(!product)(
+    'exposes only run_code when PTC mode is selected',
+    async () => {
+      const marker = `DSH_PTC_${randomUUID()}`
+      const result = await probe(marker, 'plugin', 'ptc')
+
+      expect(result.providerRequestCount).toBeGreaterThan(0)
+      expect(result.stopReason).toBe('end_turn')
+      expect(result.systemText).toContain(marker)
+      // `tools.mode: ptc` presents exactly one transport: run_code + generated SDK.
+      expect(result.toolNames).toEqual(['run_code'])
     },
     PROBE_TIMEOUT_MS,
   )

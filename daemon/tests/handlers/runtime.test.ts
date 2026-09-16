@@ -63,6 +63,7 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
     expect(result).toEqual({
       modelApis: ['openai.chat'],
       reasoningEfforts: [null],
+      toolsModes: [],
       builtinModels: {
         supported: true,
         loggedIn: true,
@@ -152,6 +153,7 @@ describe('handleAgentModelOptions — unsupported builtin models', () => {
     expect(result).toEqual({
       modelApis: ['anthropic.messages'],
       reasoningEfforts: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
+      toolsModes: [],
       builtinModels: {
         supported: false,
         loggedIn: false,
@@ -179,6 +181,26 @@ describe('handleAgentModelOptions — model API order', () => {
       expect(result.modelApis).toEqual(['openai.chat', 'anthropic.messages'])
     },
   )
+
+  it('exposes tools modes only for DeepSeek Harness, native first', async () => {
+    const dsh = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
+    expect(dsh.toolsModes).toEqual(['native', 'ptc'])
+
+    for (const runtimeType of [
+      'claude',
+      'codex',
+      'opencode',
+      'codebuddy',
+      'goose',
+      'mimocode',
+      'qwencode',
+      'kimicode',
+      'pi',
+    ]) {
+      const result = await handleAgentModelOptions(makeCtx(), { runtimeType })
+      expect(result.toolsModes, runtimeType).toEqual([])
+    }
+  })
 })
 
 describe('handleRuntimeInfo — strict wire contract', () => {

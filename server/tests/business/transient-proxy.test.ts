@@ -48,6 +48,7 @@ beforeEach(async () => {
         body: {
           modelApis: ['anthropic.messages'],
           reasoningEfforts: [null, 'high'],
+          toolsModes: ['native', 'ptc'],
           builtinModels: {
             supported: true,
             loggedIn: true,
@@ -328,6 +329,31 @@ it('validates canonical relations then routes transient calls with exact bodies 
     })
   }
   expect(await snapshotDatabase()).toStrictEqual(before)
+})
+
+it('passes through the Daemon tools-mode candidates and tolerates an older Daemon without them', async () => {
+  const withCandidates = await rpc('agent/modelOptions', {
+    computerId: 1,
+    runtimeType: 'deepseekharness',
+  })
+  expect(withCandidates.response.status).toBe(200)
+  expect(withCandidates.body.toolsModes).toEqual(['native', 'ptc'])
+
+  const base = daemonHandler
+  daemonHandler = (path, body) => {
+    if (path !== '/api/daemon/agent/modelOptions') return base(path, body)
+    const response = base(path, body)
+    if (response instanceof Promise) throw new Error('unexpected async base handler')
+    const payload = { ...(response.body as Record<string, unknown>) }
+    delete payload.toolsModes
+    return { ...response, body: payload }
+  }
+  const withoutCandidates = await rpc('agent/modelOptions', {
+    computerId: 1,
+    runtimeType: 'claude',
+  })
+  expect(withoutCandidates.response.status).toBe(200)
+  expect(withoutCandidates.body).not.toHaveProperty('toolsModes')
 })
 
 it('forwards a canonical Daemon buildId and omits a malformed optional value', async () => {

@@ -1,6 +1,6 @@
 {
-  "id": "118a4d92-c6f5-4fca-bff7-6f59269220e8",
-  "prevId": "5e931371-9752-49d0-b3c4-21268edf3999",
+  "id": "7a01645b-942e-4408-a6eb-6ff1d7580897",
+  "prevId": "118a4d92-c6f5-4fca-bff7-6f59269220e8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -263,6 +263,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "toolsMode": {
+          "name": "toolsMode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "order": {
           "name": "order",
           "type": "integer",
@@ -348,6 +354,10 @@
         "agents_modelApi": {
           "name": "agents_modelApi",
           "value": "\"agents\".\"modelApi\" IS NULL OR \"agents\".\"modelApi\" IN ('anthropic.messages', 'openai.chat', 'openai.responses')"
+        },
+        "agents_toolsMode": {
+          "name": "agents_toolsMode",
+          "value": "\"agents\".\"toolsMode\" IS NULL OR \"agents\".\"toolsMode\" IN ('native', 'ptc')"
         }
       },
       "isRLSEnabled": false

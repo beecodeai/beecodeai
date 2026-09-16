@@ -44,6 +44,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
   modelProviderId?: number
   reasoningEffort?: string
+  toolsMode?: 'native' | 'ptc'
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: number): void
   runtimeType: ManagedRuntimeType

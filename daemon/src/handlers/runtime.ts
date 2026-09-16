@@ -62,6 +62,21 @@ const REASONING_EFFORTS = {
   pi: [null],
 } as const
 
+// 数组顺序即 Agent 编辑页「工具模式」候选顺序与默认选中优先级（native 在前）。
+// 只有实现了该概念的 runtime 有候选；前端按候选列表是否非空决定是否显示选择器。
+const TOOLS_MODES = {
+  claude: [],
+  codex: [],
+  opencode: [],
+  codebuddy: [],
+  goose: [],
+  mimocode: [],
+  qwencode: [],
+  kimicode: [],
+  deepseekharness: ['native', 'ptc'],
+  pi: [],
+} as const
+
 export const handleAgentModelOptions: RpcHandler<
   Record<string, unknown>,
   AgentModelOptionsResponse
@@ -71,6 +86,7 @@ export const handleAgentModelOptions: RpcHandler<
   const base = {
     modelApis: [...MODEL_APIS[params.runtimeType]],
     reasoningEfforts: [...REASONING_EFFORTS[params.runtimeType]],
+    toolsModes: [...TOOLS_MODES[params.runtimeType]],
   }
 
   // 不支持的 runtime → 直接返回

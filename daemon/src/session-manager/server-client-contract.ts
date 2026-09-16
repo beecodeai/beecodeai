@@ -32,6 +32,8 @@ const agentSchema = z.object({
   modelId: z.string().max(1_000).nullable(),
   modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
   reasoningEffort: z.string().max(100).nullable(),
+  // additive：老 Server 不投影该字段，缺省即 native。
+  toolsMode: z.enum(['native', 'ptc']).nullable().optional(),
   order: z.number().int().nullable(),
   createdAt: timestamp,
   updatedAt: timestamp,

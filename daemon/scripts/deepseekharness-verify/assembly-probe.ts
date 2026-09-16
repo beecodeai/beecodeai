@@ -45,6 +45,8 @@ export interface DeepSeekHarnessAssemblyProbeOptions {
   providerEnv: Record<string, string>
   /** The mock provider speaks the OpenAI chat-completions wire protocol. */
   modelApi: 'openai.chat'
+  /** DSH tool presentation mode; omitted = the production default (`native`). */
+  toolsMode?: 'native' | 'ptc'
   executable: string
   nodeExecutable: string
   carrier?: DeepSeekHarnessAssemblyCarrier
@@ -161,11 +163,12 @@ export async function probeDeepSeekHarnessAssembly(
     const launch = await materializeDeepSeekHarnessLaunch({
       taskId: options.taskId,
       sessionId: options.sessionId,
-      workerInstanceId: `probe-${options.carrier ?? 'plugin'}`,
+      workerInstanceId: `probe-${options.carrier ?? 'plugin'}-${options.toolsMode ?? 'default'}`,
       workdir: options.workdir,
       systemPrompt: options.systemPrompt,
       providerEnv,
       modelApi: options.modelApi,
+      ...(options.toolsMode === undefined ? {} : { toolsMode: options.toolsMode }),
     })
     const carrier = options.carrier ?? 'plugin'
     if (carrier !== 'plugin') {

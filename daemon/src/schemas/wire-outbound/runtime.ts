@@ -40,6 +40,7 @@ export const AgentModelOptionsResponseSchema = z.object({
   modelApis: z.array(ModelApiSchema),
   builtinModels: BuiltinModelsSchema,
   reasoningEfforts: z.array(z.string().nullable()),
+  toolsModes: z.array(z.enum(['native', 'ptc'])),
 })
 export type AgentModelOptionsResponse = z.infer<typeof AgentModelOptionsResponseSchema>
 

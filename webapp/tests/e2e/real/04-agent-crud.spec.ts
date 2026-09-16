@@ -19,6 +19,7 @@ interface AgentWireBody {
   modelId: string | null
   modelApi: 'anthropic.messages' | 'openai.chat' | 'openai.responses' | null
   reasoningEffort: string | null
+  toolsMode: 'native' | 'ptc' | null
   memoryPoolId: number
   description: string
   runtimeType: string
@@ -48,6 +49,7 @@ async function expectAgentResponse(
     modelId: expected.modelId,
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
+    toolsMode: null,
     memoryPoolId: expect.any(Number),
     runtimeType: 'claude',
     createdAt: expect.any(Number),
@@ -152,6 +154,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     modelId: providerConfig.modelId,
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
+    toolsMode: null,
     description: initialDescription,
     runtimeType: 'claude',
     order: null,
@@ -314,6 +317,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     modelId: providerConfig.modelId,
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
+    toolsMode: null,
     description: updatedDescription,
     runtimeType: 'claude',
     order: null,

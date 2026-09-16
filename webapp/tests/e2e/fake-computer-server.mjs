@@ -35,6 +35,7 @@ let agents = acceptance
         modelId: null,
         modelApi: null,
         reasoningEffort: null,
+        toolsMode: null,
         order: 1,
         createdAt: 1,
         updatedAt: 1,
@@ -914,6 +915,7 @@ const server = http
         modelId: null,
         modelApi: null,
         reasoningEffort: null,
+        toolsMode: null,
         description: '',
         runtimeType: 'claude',
         order: index + 1,
@@ -1981,6 +1983,7 @@ const server = http
         modelId: params.modelId ?? null,
         modelApi: params.modelApi ?? null,
         reasoningEffort: params.reasoningEffort ?? null,
+        toolsMode: params.toolsMode ?? null,
         description: params.description ?? '',
         runtimeType: params.runtimeType ?? 'claude',
         order: params.order ?? null,
@@ -2091,10 +2094,25 @@ const server = http
       if (offline || (ownership && params.computerId === 2)) {
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       }
+      if (params.runtimeType === 'deepseekharness') {
+        return send(res, 200, {
+          modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
+          reasoningEfforts: [null],
+          toolsModes: ['native', 'ptc'],
+          builtinModels: {
+            supported: false,
+            loggedIn: false,
+            account: null,
+            items: [],
+            emptyMessage: '请使用自配模型',
+          },
+        })
+      }
       if (params.runtimeType === 'codebuddy') {
         return send(res, 200, {
           modelApis: ['openai.chat'],
           reasoningEfforts: [null],
+          toolsModes: [],
           builtinModels: {
             supported: true,
             loggedIn: codeBuddyAuthenticated,
@@ -2116,6 +2134,7 @@ const server = http
       return send(res, 200, {
         modelApis: ['anthropic.messages'],
         reasoningEfforts: [null, 'high'],
+        toolsModes: [],
         builtinModels: {
           supported: true,
           loggedIn: true,

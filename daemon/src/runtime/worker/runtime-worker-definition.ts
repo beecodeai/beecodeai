@@ -158,6 +158,7 @@ async function buildDeepSeekHarness(
     systemPrompt: config.systemPrompt ?? '',
     providerEnv: options.providerEnv,
     modelApi: options.modelApi,
+    ...(options.toolsMode === undefined ? {} : { toolsMode: options.toolsMode }),
   })
   return {
     ...config,

@@ -27,6 +27,7 @@ import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
 import type { SelfTestResult } from '@/lib/sdk/index.js'
+import { formatToolsMode, type ToolsMode } from '@/lib/tools-mode-labels'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { getComputerLabel } from '@/services/computer-ownership'
@@ -76,6 +77,7 @@ export function AgentDetail() {
   const [reasoningEffort, setReasoningEffort] = useState<string | null>(
     () => agent?.reasoningEffort ?? null,
   )
+  const [toolsMode, setToolsMode] = useState<ToolsMode | null>(() => agent?.toolsMode ?? null)
   const [order, setOrder] = useState(() => (agent?.order != null ? String(agent.order) : ''))
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -106,6 +108,7 @@ export function AgentDetail() {
   const modelRequestGeneration = useRef(0)
   const [modelApiPickerOpen, setModelApiPickerOpen] = useState(false)
   const [reasoningPickerOpen, setReasoningPickerOpen] = useState(false)
+  const [toolsModePickerOpen, setToolsModePickerOpen] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testDrawerOpen, setTestDrawerOpen] = useState(false)
   const [testResult, setTestResult] = useState<SelfTestResult | null>(null)
@@ -162,6 +165,7 @@ export function AgentDetail() {
     setModelId(agent.modelId)
     setModelApi(agent.modelApi)
     setReasoningEffort(agent.reasoningEffort)
+    setToolsMode(agent.toolsMode)
     setOrder(agent.order != null ? String(agent.order) : '')
     setModelValue(
       agent.providerId
@@ -238,6 +242,8 @@ export function AgentDetail() {
               reasoningEffort,
             }
           : {}),
+        // 工具模式独立于模型选择：`null` 与 `native` 行为一致，不产生无意义的写入。
+        ...(toolsMode !== (agent.toolsMode ?? 'native') ? { toolsMode } : {}),
       })
       toast.success('保存成功')
       navigate(-1)
@@ -305,6 +311,7 @@ export function AgentDetail() {
     modelId !== agent.modelId ||
     modelApi !== agent.modelApi ||
     reasoningEffort !== agent.reasoningEffort ||
+    toolsMode !== (agent.toolsMode ?? 'native') ||
     order !== (agent.order != null ? String(agent.order) : '')
   const modelSelectionChanged =
     providerId !== agent.providerId ||
@@ -533,6 +540,19 @@ export function AgentDetail() {
               </button>
             </div>
           </div>
+          {(modelOptions?.toolsModes?.length ?? 0) > 0 && (
+            <div className="px-4 pb-3">
+              <span className="mb-2 block text-xs text-muted-foreground">工具模式</span>
+              <button
+                type="button"
+                className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm"
+                onClick={() => setToolsModePickerOpen(true)}
+              >
+                <span className="truncate">{formatToolsMode(toolsMode)}</span>
+                <span aria-hidden="true">›</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
       <PickerModal
@@ -558,6 +578,18 @@ export function AgentDetail() {
         selectedId={reasoningEffort ?? 'default'}
         onSelect={(item) => setReasoningEffort(item.id === 'default' ? null : String(item.id))}
         onClose={() => setReasoningPickerOpen(false)}
+      />
+      <PickerModal
+        visible={toolsModePickerOpen}
+        title="选择工具模式"
+        items={(modelOptions?.toolsModes ?? []).map((mode) => ({
+          id: mode,
+          label: formatToolsMode(mode),
+          subtitle: mode === 'ptc' ? '只暴露 run_code，模型用程序组合多步' : '只暴露 DSH 原生工具',
+        }))}
+        selectedId={toolsMode ?? 'native'}
+        onSelect={(item) => setToolsMode(item.id as ToolsMode)}
+        onClose={() => setToolsModePickerOpen(false)}
       />
       <PickerModal
         visible={memoryPoolPickerOpen}
