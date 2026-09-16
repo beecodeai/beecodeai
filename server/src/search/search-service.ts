@@ -166,11 +166,12 @@ export class SearchService implements SearchSystem {
     const changed = await this.refreshConfigFromSource()
     if (this.client && this.started) {
       if (changed) {
-        // 配置真的变了（含"已配置 → 已配置"：只换 URL/密钥/索引名）：必须重探活跃索引
-        // 并唤醒一次消费。只在"未配置 → 已配置"时探测，会让运行中的热切换把 outbox
-        // 永久停住，直到有人读取 status 或重启。
+        // 配置真的变了（含"已配置 → 已配置"：只换 URL/密钥/索引名）：必须重探活跃索引。
+        // 只在"未配置 → 已配置"时探测，会让运行中的热切换把 outbox 永久停住，
+        // 直到有人读取 status 或重启。消费用非阻塞 tick：不把一次长重建/慢写入
+        // 变成配置接口的等待时间。
         await this.probeActiveIndex()
-        await this.wake()
+        this.tick()
       }
       this.beginTimer()
     } else if (!this.client && this.timer) {
@@ -229,8 +230,8 @@ export class SearchService implements SearchSystem {
     await this.probeActiveIndex()
     await this.refreshHealth()
     this.beginTimer()
-    // 启动时先完成一次消费，保证 start() 返回后 outbox 已被处理（也让回归可确定断言）。
-    await this.wake()
+    // 非阻塞消费：搜索是可降级能力，start() 不能被一次重建/慢写入拖住 Server 启动。
+    this.tick()
   }
 
   async stop(): Promise<void> {
@@ -362,19 +363,12 @@ export class SearchService implements SearchSystem {
   }
 
   private tick(): void {
-    void this.wake()
-  }
-
-  /** 单飞消费：与 timer 共用 `running` 守卫，避免并发处理 outbox。 */
-  private async wake(): Promise<void> {
-    if (this.running) return this.running
-    if (!this.client) return
-    this.running = this.processOnce().catch(() => this.refreshHealth('unavailable'))
-    try {
-      await this.running
-    } finally {
-      this.running = null
-    }
+    if (this.running || !this.client) return
+    this.running = this.processOnce()
+      .catch(() => this.refreshHealth('unavailable'))
+      .finally(() => {
+        this.running = null
+      })
   }
 
   private async refreshHealth(forcedState?: SearchState): Promise<void> {

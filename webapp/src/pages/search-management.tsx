@@ -370,6 +370,10 @@ function ConfigCard({
   }
 
   function clearField(item: ServerConfigEntry): void {
+    if (item.kind === 'secret') {
+      // 清除/回退密钥时恢复默认掩码，避免回落值被明文展示。
+      setRevealed((current) => ({ ...current, [item.key]: false }))
+    }
     if (item.source === 'database') {
       // 清除界面设置：明文类留空显示回落占位符；密钥类显示回落值（仍掩码）。
       setRestored((current) => new Set(current).add(item.key))
@@ -388,13 +392,12 @@ function ConfigCard({
       continue
     }
     const value = draft(item.key)
-    const changed =
-      item.kind === 'secret'
-        ? value !== item.value
-        : item.source === 'database'
-          ? value !== item.value
-          : value !== ''
-    if (changed) pendingEntries.push({ key: item.key, value })
+    if (value === '') {
+      // 留空 = 沿用服务器上的配置：界面设置过的清掉覆盖，其余不提交（密钥也不能提交空值）。
+      if (item.source === 'database') pendingEntries.push({ key: item.key, clear: true })
+      continue
+    }
+    if (value !== item.value) pendingEntries.push({ key: item.key, value })
   }
 
   async function submit(): Promise<void> {
@@ -430,7 +433,11 @@ function ConfigCard({
         const isSecret = item.kind === 'secret'
         const isRevealed = revealed[item.key] ?? false
         const value = draft(item.key)
-        const iconSlots = (isSecret ? 1 : 0) + (value !== '' ? 1 : 0)
+        // ✕ 只在"点了确实有变化"时才出现：密钥的 env/default 未修改态不显示无效清除。
+        const showClear = isSecret
+          ? item.source === 'database' || value !== item.value
+          : value !== ''
+        const iconSlots = (isSecret ? 1 : 0) + (showClear ? 1 : 0)
         const hint = fieldHints[item.key]
         return (
           <div key={item.key} className="border-t border-border px-4 py-3">
@@ -448,12 +455,18 @@ function ConfigCard({
                 placeholder={isSecret ? (value === '' ? '未配置' : '') : item.inheritedValue}
                 value={value}
                 onChange={(event) => {
-                  setDraft(item.key, event.target.value)
+                  // 密钥留空 = 沿用服务器上的配置：env/default 来源直接回到当前值（仍掩码），
+                  // 避免出现可提交的空值；界面设置过的留空则提交 clear。
+                  const nextValue =
+                    isSecret && event.target.value === '' && item.source !== 'database'
+                      ? item.value
+                      : event.target.value
+                  setDraft(item.key, nextValue)
                   setRestored((current) => {
                     if (!current.has(item.key)) return current
-                    const next = new Set(current)
-                    next.delete(item.key)
-                    return next
+                    const nextRestored = new Set(current)
+                    nextRestored.delete(item.key)
+                    return nextRestored
                   })
                 }}
               />
@@ -470,7 +483,7 @@ function ConfigCard({
                     {isRevealed ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 )}
-                {value !== '' && (
+                {showClear && (
                   <button
                     type="button"
                     aria-label={`清除${item.label}`}

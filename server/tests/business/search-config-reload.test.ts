@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { repos, searchOutbox, taskEvents, tasks } from '../../src/db/schema.js'
 import { SearchService } from '../../src/search/search-service.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -65,10 +66,11 @@ async function fakeMeilisearch(): Promise<{ url: string; paths: string[] }> {
 function service(
   target: OpenTestDatabase,
   settings: { url: string; apiKey: string; indexName: string },
+  syncIntervalMs = 60_000,
 ) {
   return new SearchService(target.database.orm, {
     configSource: async () => settings,
-    syncIntervalMs: 60_000,
+    syncIntervalMs,
     requestTimeoutMs: 1_000,
     taskTimeoutMs: 1_000,
   })
@@ -139,16 +141,19 @@ describe('search runtime configuration reload', () => {
     })
     const meilisearch = await fakeMeilisearch()
     const settings = { url: meilisearch.url, apiKey: 'test-key', indexName: 'tasks' }
-    const search = service(target, settings)
+    const search = service(target, settings, 25)
 
-    // 先 start() 建立 timer（Server 正常运行），此时 outbox 为空。
+    // outbox 先设为"未来可用"，避免启动时的后台消费把它带走（start 不阻塞、不 await 消费）。
+    const [outbox] = await target.database.orm
+      .insert(searchOutbox)
+      .values({ kind: 'task', sourceId: 1, availableAt: Date.now() + 3_600_000, createdAt: 1 })
+      .returning()
+
+    // start() 建立 timer，且不被一次消费阻塞。
     await search.start()
     expect(search.configured).toBe(true)
 
     // 运行中改配置，然后**只调 reloadConfig()、不调 status()**。
-    await target.database.orm
-      .insert(searchOutbox)
-      .values({ kind: 'task', sourceId: 1, availableAt: 1, createdAt: 1 })
     settings.indexName = 'tasks_staging'
     const switchedAt = meilisearch.paths.length
     await search.reloadConfig()
@@ -157,8 +162,18 @@ describe('search runtime configuration reload', () => {
     await expect(
       search.search({ query: 'x', offset: 0, highlightStart: '<em>', highlightEnd: '</em>' }),
     ).resolves.toMatchObject({ hits: [] })
-    // outbox 继续被消费，并且写到了新索引。
-    expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(0)
+
+    // 让 outbox 可用，等待后台消费完成；必须落到新索引。
+    await target.database.orm
+      .update(searchOutbox)
+      .set({ availableAt: 1 })
+      .where(eq(searchOutbox.id, outbox?.id ?? 0))
+    await vi.waitFor(
+      async () => {
+        expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(0)
+      },
+      { timeout: 2_000, interval: 20 },
+    )
     expect(meilisearch.paths.slice(switchedAt)).toContain('/indexes/tasks_staging/documents')
 
     await search.stop()
