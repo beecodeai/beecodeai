@@ -30,21 +30,7 @@ if (!process.stdout.isTTY) {
 
 import { Daemon } from './daemon'
 import { runDaemonProcess } from './daemon-process'
-import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnv } from './env-config'
-
-export function resolveListenerPort(): number {
-  // 显式部署端口优先（安装器对非默认部署强制注入，见 getDeployment 与 install）
-  const explicit = process.env.BEECODEAI_PORT
-  if (explicit !== undefined && explicit !== '') {
-    const parsed = Number(explicit)
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-      throw new Error(`[env-config] invalid BEECODEAI_PORT="${explicit}"`)
-    }
-    return parsed
-  }
-  if (getEnv() === DEPLOY_ENV) return DEPLOY_PORT
-  return Number.parseInt(process.env.PORT ?? String(DEV_PORT), 10)
-}
+import { resolveListenerPort } from './env-config'
 
 const port = resolveListenerPort()
 const host = process.env.HOST ?? '0.0.0.0'

@@ -182,6 +182,23 @@ export function macosServiceLabel(deployment: string): string {
   return `com.beecodeai.daemon.${deployment}`
 }
 
+/**
+ * Daemon 监听端口：显式 BEECODEAI_PORT 优先（安装器对非默认部署强制注入）；
+ * 默认部署（getEnv()===DEPLOY_ENV）回落编译期 DEPLOY_PORT；其余回落 PORT/DEV_PORT。
+ */
+export function resolveListenerPort(): number {
+  const explicit = process.env.BEECODEAI_PORT
+  if (explicit !== undefined && explicit !== '') {
+    const parsed = Number(explicit)
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+      throw new Error(`[env-config] invalid BEECODEAI_PORT="${explicit}"`)
+    }
+    return parsed
+  }
+  if (getEnv() === DEPLOY_ENV) return DEPLOY_PORT
+  return Number.parseInt(process.env.PORT ?? String(DEV_PORT), 10)
+}
+
 /** 附件上传客户端超时；默认 10 分钟。 */
 export function getUploadTimeoutMs(): number {
   return readInt('BEECODEAI_UPLOAD_TIMEOUT_MS', DEFAULT_UPLOAD_TIMEOUT_MS, 1)
