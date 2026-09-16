@@ -329,9 +329,17 @@ function ConfigCard({
   onReload: () => Promise<void>
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const [clearingApiKey, setClearingApiKey] = useState(false)
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({})
+  const [clearing, setClearing] = useState<string | null>(null)
   const items = config?.items ?? []
-  const byKey = new Map(items.map((item) => [item.key, item]))
+
+  // 配置回读后把真实值灌进输入框；密钥按 `kind` 默认以密码框掩码显示、可切换查看。
+  useEffect(() => {
+    if (!config) return
+    setDrafts(Object.fromEntries(config.items.map((item) => [item.key, item.value])))
+    setRevealed({})
+    setClearing(null)
+  }, [config])
 
   function draft(key: string): string {
     return drafts[key] ?? ''
@@ -341,33 +349,35 @@ function ConfigCard({
     setDrafts((current) => ({ ...current, [key]: value }))
   }
 
+  const changed = items.filter((item) => draft(item.key) !== item.value)
+  const emptyChanged = changed.filter((item) => draft(item.key) === '')
+
   async function submit(): Promise<void> {
-    const entries: ServerConfigUpdateEntry[] = []
-    for (const item of items) {
-      if (item.kind === 'secret') continue
-      const value = drafts[item.key]
-      if (value === undefined || value === '') continue
-      entries.push({ key: item.key, value })
-    }
-    const apiKeyDraft = drafts['meilisearch.apiKey']
-    if (clearingApiKey) entries.push({ key: 'meilisearch.apiKey', clear: true })
-    else if (apiKeyDraft !== undefined && apiKeyDraft !== '')
-      entries.push({ key: 'meilisearch.apiKey', value: apiKeyDraft })
+    if (emptyChanged.length > 0) return
+    const entries = changed.map((item) => ({ key: item.key, value: draft(item.key) }))
     if (entries.length === 0) return
     const ok = await onSave(entries)
     if (ok) {
       setDrafts({})
-      setClearingApiKey(false)
+      setClearing(null)
     }
   }
 
-  const dirty = Object.values(drafts).some((value) => value !== '') || clearingApiKey
+  async function clearOverride(key: string): Promise<void> {
+    const ok = await onSave([{ key, clear: true }])
+    if (ok) {
+      setDrafts({})
+      setClearing(null)
+    }
+  }
+
+  const dirty = changed.length > 0
 
   return (
     <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
       <SectionTitle icon={SlidersHorizontal} title="远程配置" />
       <p className="px-4 pb-3 text-xs leading-5 text-muted-foreground">
-        配置保存在 Server 数据库里，改完立即生效、重启仍在。未配置的键依次使用环境变量与默认值。
+        配置保存在 Server 数据库里，改完立即生效、重启仍在。未配置的键依次使用环境变量与默认值；密钥默认掩码显示，可点「显示」查看。
       </p>
       {searchConfigError && (
         <div className="border-t border-border bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -387,11 +397,8 @@ function ConfigCard({
 
       {items.map((item) => {
         const isSecret = item.kind === 'secret'
-        const placeholder = isSecret
-          ? item.hasValue
-            ? `已配置${item.maskedValue ? `（尾号 ${item.maskedValue}）` : ''}，留空则不修改`
-            : '尚未配置'
-          : item.value || '未配置'
+        const isRevealed = revealed[item.key] ?? false
+        const isClearing = clearing === item.key
         return (
           <div key={item.key} className="border-t border-border px-4 py-3">
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -400,34 +407,64 @@ function ConfigCard({
                 {sourceLabel[item.source]}
               </Badge>
             </div>
-            <Input
-              type={isSecret ? 'password' : 'text'}
-              inputMode={isSecret ? undefined : 'text'}
-              autoComplete="off"
-              placeholder={placeholder}
-              value={isSecret ? draft(item.key) : draft(item.key) || (item.value ?? '')}
-              disabled={isSecret && clearingApiKey}
-              onChange={(event) => {
-                setDraft(item.key, event.target.value)
-                if (isSecret) setClearingApiKey(false)
-              }}
-            />
-            {isSecret && byKey.get(item.key)?.hasValue ? (
+            <div className="flex items-center gap-2">
+              <Input
+                type={isSecret && !isRevealed ? 'password' : 'text'}
+                inputMode={isSecret ? undefined : 'text'}
+                autoComplete="off"
+                placeholder={item.key === 'BEECODEAI_SERVER_MEILISEARCH_INDEX' ? 'tasks' : ''}
+                value={draft(item.key)}
+                disabled={isClearing}
+                onChange={(event) => setDraft(item.key, event.target.value)}
+              />
+              {isSecret && (
+                <button
+                  type="button"
+                  className="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:underline"
+                  onClick={() =>
+                    setRevealed((current) => ({ ...current, [item.key]: !isRevealed }))
+                  }
+                >
+                  {isRevealed ? '隐藏' : '显示'}
+                </button>
+              )}
+            </div>
+            {isClearing ? (
+              <p className="mt-2 text-xs text-amber-700">
+                将删除数据库里的覆盖，回落环境变量 / 默认值。
+                <button
+                  type="button"
+                  className="ml-2 underline-offset-2 hover:underline"
+                  onClick={() => void clearOverride(item.key)}
+                >
+                  确认清除
+                </button>
+                <button
+                  type="button"
+                  className="ml-2 underline-offset-2 hover:underline"
+                  onClick={() => setClearing(null)}
+                >
+                  取消
+                </button>
+              </p>
+            ) : item.source === 'database' ? (
               <button
                 type="button"
                 className="mt-2 text-xs text-rose-700 underline-offset-2 hover:underline"
-                onClick={() => {
-                  setClearingApiKey((current) => !current)
-                  setDraft(item.key, '')
-                }}
+                onClick={() => setClearing(item.key)}
               >
-                {clearingApiKey ? '取消清除' : '清除已保存的密钥'}
+                清除数据库覆盖
               </button>
             ) : null}
           </div>
         )
       })}
 
+      {emptyChanged.length > 0 && (
+        <p className="border-t border-border bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          配置值不能为空；要清除数据库里的覆盖，请点对应键的「清除数据库覆盖」。
+        </p>
+      )}
       {saveError && <ErrorDetail title="保存失败" value={saveError} />}
       {notice && (
         <p className="border-t border-border bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -435,7 +472,11 @@ function ConfigCard({
         </p>
       )}
       <div className="border-t border-border p-4">
-        <Button className="w-full" disabled={!dirty || saving} onClick={() => void submit()}>
+        <Button
+          className="w-full"
+          disabled={!dirty || emptyChanged.length > 0 || saving}
+          onClick={() => void submit()}
+        >
           {saving ? <Loader2 size={16} className="mr-2 animate-spin" /> : null}
           {saving ? '正在保存' : '保存配置'}
         </Button>

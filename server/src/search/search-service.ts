@@ -83,6 +83,7 @@ export class SearchService implements SearchSystem {
   /** 注入的客户端（测试/嵌入场景）：存在时不参与重建，且视为已配置。 */
   private readonly injectedClient: SearchIndexClient | null
   private timer: NodeJS.Timeout | null = null
+  private started = false
   private running: Promise<void> | null = null
   private activeIndex = false
   private healthSnapshot: ReturnType<SearchSystem['health']> = {
@@ -161,12 +162,58 @@ export class SearchService implements SearchSystem {
 
   async reloadConfig(): Promise<void> {
     if (!this.options.configSource) return
-    const settings = await this.options.configSource()
-    this.applySettings(settings)
+    await this.refreshConfigFromSource()
+    if (this.client && !this.timer) {
+      // 未配置 → 已配置：探测索引并开始消费 outbox；不补这条就是"界面改完没反应、
+      // outbox 永不消费"的静默缺陷。
+      if (this.started) {
+        await this.probeActiveIndex()
+        this.beginTimer()
+        this.tick()
+      }
+    } else if (!this.client && this.timer) {
+      // 已配置 → 未配置：停 timer、状态回 unavailable。
+      clearInterval(this.timer)
+      this.timer = null
+      this.activeIndex = false
+    }
     await this.refreshHealth()
   }
 
+  /** 从运行时配置来源重新解析设置；读取失败按"未配置"降级，不抛出。 */
+  private async refreshConfigFromSource(): Promise<void> {
+    if (!this.options.configSource) return
+    let settings: { url?: string; apiKey?: string; indexName?: string } = {}
+    try {
+      settings = await this.options.configSource()
+    } catch {
+      settings = {}
+    }
+    this.applySettings(settings)
+  }
+
+  private beginTimer(): void {
+    if (!this.client || this.timer) return
+    this.timer = setInterval(() => this.tick(), this.options.syncIntervalMs)
+    this.timer.unref()
+  }
+
+  private async probeActiveIndex(): Promise<void> {
+    if (!this.client) {
+      this.activeIndex = false
+      return
+    }
+    try {
+      this.activeIndex = await this.client.indexExists(this.indexName)
+    } catch {
+      this.activeIndex = false
+    }
+  }
+
   async start(): Promise<void> {
+    this.started = true
+    // 先加载运行时配置（数据库 > 环境 > 默认）：DB 里配置好、env 为空时也必须生效。
+    await this.refreshConfigFromSource()
     if (!this.client || this.timer) return
     await this.db
       .update(searchRebuilds)
@@ -177,18 +224,14 @@ export class SearchService implements SearchSystem {
         lastError: 'server_restarted',
       })
       .where(eq(searchRebuilds.status, 'running'))
-    try {
-      this.activeIndex = await this.client.indexExists(this.indexName)
-    } catch {
-      this.activeIndex = false
-    }
+    await this.probeActiveIndex()
     await this.refreshHealth()
-    this.timer = setInterval(() => this.tick(), this.options.syncIntervalMs)
-    this.timer.unref()
+    this.beginTimer()
     this.tick()
   }
 
   async stop(): Promise<void> {
+    this.started = false
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     await this.running
@@ -265,7 +308,7 @@ export class SearchService implements SearchSystem {
     try {
       const [created] = await this.db
         .insert(searchRebuilds)
-        .values({ status: 'queued', createdAt: at, updatedAt: at })
+        .values({ status: 'queued', indexName: this.indexName, createdAt: at, updatedAt: at })
         .returning()
       if (!created) throw new Error('Search rebuild insert returned no row')
       if (this.timer) this.tick()
@@ -294,11 +337,14 @@ export class SearchService implements SearchSystem {
     if (rebuild) {
       await runSearchRebuild(this.db, this.client, rebuild, () => this.now())
       const [finished] = await this.db
-        .select({ status: searchRebuilds.status })
+        .select({ status: searchRebuilds.status, indexName: searchRebuilds.indexName })
         .from(searchRebuilds)
         .where(eq(searchRebuilds.id, rebuild.id))
         .limit(1)
-      if (finished?.status === 'succeeded') this.activeIndex = true
+      // 只有"该次重建写入的索引名 == 当前配置索引名"时才认为活跃索引可用，否则会把
+      // 换名后"新索引不存在"误判为可用，搜索打到不存在的索引而不是干净的 SearchUnavailable。
+      if (finished?.status === 'succeeded' && finished.indexName === this.indexName)
+        this.activeIndex = true
       await this.refreshHealth()
       return
     }

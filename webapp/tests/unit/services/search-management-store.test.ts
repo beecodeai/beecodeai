@@ -37,30 +37,25 @@ function configResponse(indexName = 'tasks'): ServerConfigListResponse {
   return {
     items: [
       {
-        key: 'meilisearch.url',
+        key: 'BEECODEAI_SERVER_MEILISEARCH_URL',
         label: 'Meilisearch 地址',
         kind: 'plain',
         source: 'database',
         value: 'http://127.0.0.1:7700',
-        hasValue: true,
-        maskedValue: null,
       },
       {
-        key: 'meilisearch.apiKey',
+        key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
         label: 'Meilisearch 密钥',
         kind: 'secret',
         source: 'database',
-        hasValue: true,
-        maskedValue: 'abcd',
+        value: 'database-secret',
       },
       {
-        key: 'meilisearch.indexName',
+        key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
         label: '搜索索引名',
         kind: 'plain',
         source: 'database',
         value: indexName,
-        hasValue: true,
-        maskedValue: null,
       },
     ],
   }
@@ -156,7 +151,7 @@ describe('remote configuration', () => {
 
   it('submits the update, then re-reads configuration and status in order', async () => {
     const receipts: ServerConfigUpdateResponse = {
-      items: [{ key: 'meilisearch.indexName', updatedAt: 42 }],
+      items: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', updatedAt: 42 }],
     }
     updateConfig.mockImplementationOnce(async () => {
       calls.push('update')
@@ -173,12 +168,12 @@ describe('remote configuration', () => {
 
     const ok = await useSearchManagementStore
       .getState()
-      .saveConfig([{ key: 'meilisearch.indexName', value: 'tasks_staging' }])
+      .saveConfig([{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_staging' }])
 
     expect(ok).toBe(true)
     expect(calls).toEqual(['update', 'config', 'status'])
     expect(updateConfig).toHaveBeenCalledWith([
-      { key: 'meilisearch.indexName', value: 'tasks_staging' },
+      { key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_staging' },
     ])
     expect(useSearchManagementStore.getState()).toMatchObject({
       config: configResponse('tasks_staging'),
@@ -190,35 +185,35 @@ describe('remote configuration', () => {
 
   it('reports a clear that had nothing to clear instead of pretending it worked', async () => {
     updateConfig.mockResolvedValueOnce({
-      items: [{ key: 'meilisearch.apiKey', cleared: false }],
+      items: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', cleared: false }],
     })
     config.mockResolvedValueOnce(configResponse())
     status.mockResolvedValueOnce(response())
 
     const ok = await useSearchManagementStore
       .getState()
-      .saveConfig([{ key: 'meilisearch.apiKey', clear: true }])
+      .saveConfig([{ key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', clear: true }])
 
     expect(ok).toBe(true)
     expect(useSearchManagementStore.getState().saveNotice).toBe(
-      '以下键本来就没有配置，无需清除：meilisearch.apiKey',
+      '以下键本来就没有配置，无需清除：BEECODEAI_SERVER_MEILISEARCH_API_KEY',
     )
   })
 
   it('keeps the last configuration visible when saving fails', async () => {
     config.mockResolvedValueOnce(configResponse())
     await useSearchManagementStore.getState().loadConfig()
-    updateConfig.mockRejectedValueOnce(new Error('InvalidParams: meilisearch.indexName'))
+    updateConfig.mockRejectedValueOnce(new Error('InvalidParams: BEECODEAI_SERVER_MEILISEARCH_INDEX'))
 
     const ok = await useSearchManagementStore
       .getState()
-      .saveConfig([{ key: 'meilisearch.indexName', value: 'tasks/staging' }])
+      .saveConfig([{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks/staging' }])
 
     expect(ok).toBe(false)
     expect(useSearchManagementStore.getState()).toMatchObject({
       config: configResponse(),
       savingConfig: false,
-      saveConfigError: 'InvalidParams: meilisearch.indexName',
+      saveConfigError: 'InvalidParams: BEECODEAI_SERVER_MEILISEARCH_INDEX',
     })
     expect(status).not.toHaveBeenCalled()
   })

@@ -40,6 +40,7 @@ afterEach(async () => {
   rmSync(attachmentDir, { recursive: true, force: true })
   delete process.env.BEECODEAI_SERVER_MEILISEARCH_INDEX
   delete process.env.BEECODEAI_SERVER_MEILISEARCH_API_KEY
+  delete process.env.BEECODEAI_SERVER_MEILISEARCH_URL
 })
 
 async function rpc(method: string, params: unknown = {}, headers: Record<string, string> = {}) {
@@ -59,7 +60,7 @@ function items(body: Record<string, unknown>): Array<Record<string, unknown>> {
 }
 
 describe('serverConfig/list', () => {
-  it('returns the list envelope with sources and never returns the secret value', async () => {
+  it('returns the list envelope with sources and real values', async () => {
     process.env.BEECODEAI_SERVER_MEILISEARCH_INDEX = 'tasks_from_env'
 
     const { response, body } = await rpc('serverConfig/list')
@@ -68,29 +69,24 @@ describe('serverConfig/list', () => {
     expect(Object.keys(body)).toEqual(['items'])
     expect(items(body)).toEqual([
       {
-        key: 'meilisearch.url',
+        key: 'BEECODEAI_SERVER_MEILISEARCH_URL',
         label: 'Meilisearch 地址',
         kind: 'plain',
         source: 'default',
-        hasValue: false,
-        maskedValue: null,
         value: '',
       },
       {
-        key: 'meilisearch.apiKey',
+        key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
         label: 'Meilisearch 密钥',
         kind: 'secret',
         source: 'default',
-        hasValue: false,
-        maskedValue: null,
+        value: '',
       },
       {
-        key: 'meilisearch.indexName',
+        key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
         label: '搜索索引名',
         kind: 'plain',
         source: 'environment',
-        hasValue: true,
-        maskedValue: null,
         value: 'tasks_from_env',
       },
     ])
@@ -111,54 +107,73 @@ describe('serverConfig/list', () => {
 })
 
 describe('serverConfig/update', () => {
-  it('writes one key, returns receipts in entry order, and makes the value effective', async () => {
+  it('writes keys, returns receipts in entry order, and reports effective sources', async () => {
     const first = await rpc('serverConfig/update', {
       entries: [
-        { key: 'meilisearch.indexName', value: 'tasks_staging' },
-        { key: 'meilisearch.url', value: 'http://127.0.0.1:7700' },
+        { key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_staging' },
+        { key: 'BEECODEAI_SERVER_MEILISEARCH_URL', value: 'http://127.0.0.1:7700' },
       ],
     })
 
     expect(first.response.status).toBe(200)
     expect(items(first.body)).toHaveLength(2)
-    expect(items(first.body)[0]).toMatchObject({ key: 'meilisearch.indexName' })
-    expect(items(first.body)[1]).toMatchObject({ key: 'meilisearch.url' })
+    expect(items(first.body)[0]).toMatchObject({ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX' })
+    expect(items(first.body)[1]).toMatchObject({ key: 'BEECODEAI_SERVER_MEILISEARCH_URL' })
     for (const receipt of items(first.body)) {
       expect(typeof receipt.updatedAt).toBe('number')
     }
 
     const rows = await target.database.orm.select().from(serverConfigs)
-    expect(rows.map((row) => row.key).sort()).toEqual(['meilisearch.indexName', 'meilisearch.url'])
+    expect(rows.map((row) => row.key).sort()).toEqual([
+      'BEECODEAI_SERVER_MEILISEARCH_INDEX',
+      'BEECODEAI_SERVER_MEILISEARCH_URL',
+    ])
     expect(rows.every((row) => row.updatedByUserId > 0 && row.updatedAt > 0)).toBe(true)
 
-    const listed = await rpc('serverConfig/list')
-    const indexName = items(listed.body).find((item) => item.key === 'meilisearch.indexName')
     // 数据库行优先于环境变量，且来源标为 database。
     process.env.BEECODEAI_SERVER_MEILISEARCH_INDEX = 'tasks_from_env'
-    const afterEnv = await rpc('serverConfig/list')
-    expect(items(afterEnv.body).find((item) => item.key === 'meilisearch.indexName')).toMatchObject(
-      {
-        value: 'tasks_staging',
-        source: 'database',
-      },
-    )
-    expect(indexName).toMatchObject({ value: 'tasks_staging', source: 'database' })
+    const listed = await rpc('serverConfig/list')
+    expect(
+      items(listed.body).find((item) => item.key === 'BEECODEAI_SERVER_MEILISEARCH_INDEX'),
+    ).toMatchObject({ value: 'tasks_staging', source: 'database' })
+  })
+
+  it('returns the api key value on list after it is saved', async () => {
+    const saved = await rpc('serverConfig/update', {
+      entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', value: 'secret-from-app' }],
+    })
+    expect(saved.response.status).toBe(200)
+
+    const listed = await rpc('serverConfig/list')
+    expect(
+      items(listed.body).find((item) => item.key === 'BEECODEAI_SERVER_MEILISEARCH_API_KEY'),
+    ).toEqual({
+      key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
+      label: 'Meilisearch 密钥',
+      kind: 'secret',
+      source: 'database',
+      value: 'secret-from-app',
+    })
   })
 
   it('clears a key by deleting the row and reports whether anything was cleared', async () => {
     await rpc('serverConfig/update', {
-      entries: [{ key: 'meilisearch.indexName', value: 'tasks_staging' }],
+      entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_staging' }],
     })
 
     const cleared = await rpc('serverConfig/update', {
-      entries: [{ key: 'meilisearch.indexName', clear: true }],
+      entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', clear: true }],
     })
-    expect(items(cleared.body)).toEqual([{ key: 'meilisearch.indexName', cleared: true }])
+    expect(items(cleared.body)).toEqual([
+      { key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', cleared: true },
+    ])
 
     const again = await rpc('serverConfig/update', {
-      entries: [{ key: 'meilisearch.indexName', clear: true }],
+      entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', clear: true }],
     })
-    expect(items(again.body)).toEqual([{ key: 'meilisearch.indexName', cleared: false }])
+    expect(items(again.body)).toEqual([
+      { key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', cleared: false },
+    ])
 
     const rows = await target.database.orm.select().from(serverConfigs)
     expect(rows).toHaveLength(0)
@@ -167,11 +182,11 @@ describe('serverConfig/update', () => {
   it('rejects empty entries, empty values, unknown keys, and both shapes at once', async () => {
     for (const entries of [
       [],
-      [{ key: 'meilisearch.indexName', value: '' }],
+      [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: '' }],
       [{ key: 'meilisearch.unknown', value: 'x' }],
-      [{ key: 'meilisearch.indexName', value: 'tasks', clear: true }],
-      [{ key: 'meilisearch.indexName', clear: false }],
-      [{ key: 'meilisearch.indexName' }],
+      [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks', clear: true }],
+      [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', clear: false }],
+      [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX' }],
     ]) {
       const { response, body } = await rpc('serverConfig/update', { entries })
       expect(response.status, JSON.stringify(entries)).toBe(400)
@@ -181,19 +196,22 @@ describe('serverConfig/update', () => {
     expect(rows).toHaveLength(0)
   })
 
-  it('refuses to clear the key that still comes from the environment while the url lives in the database', async () => {
+  it('clears the api key even when the url lives in the database and the key comes from env', async () => {
+    // 不做额外防御（Boss 决定）：这条路径允许执行，不返回 InvalidParams。
     process.env.BEECODEAI_SERVER_MEILISEARCH_API_KEY = 'env-key'
     await rpc('serverConfig/update', {
-      entries: [{ key: 'meilisearch.url', value: 'http://127.0.0.1:7700' }],
+      entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_URL', value: 'http://127.0.0.1:7700' }],
     })
 
-    const denied = await rpc('serverConfig/update', {
-      entries: [{ key: 'meilisearch.apiKey', clear: true }],
+    const cleared = await rpc('serverConfig/update', {
+      entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', clear: true }],
     })
 
-    expect(denied.response.status).toBe(400)
-    expect(denied.body.code).toBe('InvalidParams')
+    expect(cleared.response.status).toBe(200)
+    expect(items(cleared.body)).toEqual([
+      { key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', cleared: false },
+    ])
     const rows = await target.database.orm.select().from(serverConfigs)
-    expect(rows.map((row) => row.key)).toEqual(['meilisearch.url'])
+    expect(rows.map((row) => row.key)).toEqual(['BEECODEAI_SERVER_MEILISEARCH_URL'])
   })
 })

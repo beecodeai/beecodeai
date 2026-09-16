@@ -80,10 +80,8 @@ export interface ServerConfigEntry {
   label: string
   kind: 'plain' | 'secret'
   source: ServerConfigSource
-  /** 仅非密钥回读；密钥永远只给 maskedValue。 */
-  value?: string
-  hasValue: boolean
-  maskedValue: string | null
+  /** 当前生效的真实值（密钥同样回显；界面按 `kind` 默认掩码呈现）。 */
+  value: string
 }
 
 export interface ServerConfigListResponse {

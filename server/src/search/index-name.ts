@@ -8,6 +8,14 @@
 /** 未配置时的索引名，与历史硬编码值一致：不配置 = 行为不变。 */
 export const DEFAULT_INDEX_NAME = 'tasks'
 
+/**
+ * `0028` 迁移之前的历史重建行没有 `indexName`：当时所有构建索引都叫 `tasks_build_*`。
+ *
+ * 这个常量是**历史事实**，不是"当前默认值"——不可替换为 `DEFAULT_INDEX_NAME`：默认值
+ * 将来若变更，用它清理会把旧名下的构建索引错认成另一个索引的孤儿。
+ */
+export const LEGACY_INDEX_NAME = 'tasks'
+
 /** 与 `serverConfigs_key_length` 的上界一致，避免配置合法但索引名无法表达。 */
 export const MAX_INDEX_NAME_LENGTH = 120
 
