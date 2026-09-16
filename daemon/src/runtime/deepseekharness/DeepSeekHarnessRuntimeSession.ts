@@ -1,22 +1,18 @@
 import type { ChildProcess } from 'node:child_process'
-import type { ClientSideConnection } from '@agentclientprotocol/sdk'
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type {
   IRuntimeSession,
   PromptResult,
   RuntimeContextUsageResult,
   RuntimeInput,
+  RuntimeOutput,
 } from '../interface'
-import { InputInbox, type QueuedInput } from '../shared/input-inbox'
 import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
-import { toSDKMessage } from '../types'
+import { type RuntimeMessage, toSDKMessage } from '../types'
 import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
-import { DeepSeekHarnessChunkAggregator } from './chunk-aggregator'
-import type { DeepSeekHarnessSessionUpdateHandler } from './client-connection'
+import type { DeepSeekHarnessClient, DeepSeekHarnessNotification } from './client-connection'
 import {
   DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS,
   DEEPSEEK_HARNESS_PROCESS_SIGNAL_GRACE_MS,
-  DeepSeekHarnessRequestTimeoutError,
   terminateDeepSeekHarnessProcess,
   withDeepSeekHarnessTimeout,
 } from './process-cleanup'
@@ -24,241 +20,139 @@ import {
 export interface DeepSeekHarnessSessionInit {
   sessionId: number
   runtimeSessionId: string
-  conn: ClientSideConnection
+  client: DeepSeekHarnessClient
   proc: ChildProcess
-  onUpdate(handler: DeepSeekHarnessSessionUpdateHandler): void
-  takePermissionFailure(): Error | undefined
+  /** Resolved model context window, when the provider declares one (for example a [1m] suffix). */
+  contextWindow?: number
 }
 
 interface ActiveTurn {
-  interruptRequested: boolean
-  cancelConfirmed: boolean
-  cancelSettled: Promise<void>
-  resolveCancelSettled(): void
-  interruptionCompleted: boolean
-  settled: Promise<void>
-  resolveSettled(): void
+  turn: number
+  ended: Promise<void>
+  resolveEnded(): void
 }
 
+interface DshSessionEvent {
+  type?: string
+  data?: Record<string, unknown>
+}
+
+/**
+ * Event-driven DeepSeek Harness session over the BeeCodeAI-owned app surface (S).
+ *
+ * DSH durable session events are the single source of turn lifecycle and
+ * assistant/tool content. The adapter translates them into RuntimeOutput:
+ *   - session/prompt returns a messageId; the plugin echoes the daemon inputId
+ *     on input.consumed, which becomes the InputConsumed control fact.
+ *   - turn/start (any turn, including tool-jobs autonomous turns) becomes the
+ *     TurnStarted control fact and drives running status.
+ *   - turn/end becomes the terminal result that the framework materializes as
+ *     TurnEnded.
+ *   - assistant/message and tool/call|result become normalized RuntimeMessages.
+ *   - step/turn boundaries also land as best-effort system messages so they are
+ *     visible in the session detail page; a mapping failure never blocks a turn.
+ */
 export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   readonly sessionId: number
   readonly runtimeSessionId: string
-  private readonly conn: ClientSideConnection
+  private readonly client: DeepSeekHarnessClient
   private readonly proc: ChildProcess
-  private readonly onUpdateConnection: (handler: DeepSeekHarnessSessionUpdateHandler) => void
-  private readonly takePermissionFailure: () => Error | undefined
-  readonly #inputQueue = new InputInbox<QueuedInput<SDKUserMessage>>()
 
   private status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private activeTurn: ActiveTurn | null = null
+  private agentRunning = false
+  private dead = false
   private closeRequested = false
   private closePromise: Promise<void> | undefined
   private cleanupPromise: Promise<void> | undefined
   private interruptFailure: RuntimeInterruptFailedError | undefined
   private runtimeFailure: Error | undefined
+  private contextWindow: number | undefined
   private usage: { used?: number; size?: number } | undefined
+  private readonly outputs: RuntimeOutput[] = []
+  private readonly waiters: Array<() => void> = []
 
   constructor(init: DeepSeekHarnessSessionInit) {
     this.sessionId = init.sessionId
     this.runtimeSessionId = init.runtimeSessionId
-    this.conn = init.conn
+    this.client = init.client
     this.proc = init.proc
-    this.onUpdateConnection = init.onUpdate
-    this.takePermissionFailure = init.takePermissionFailure
+    this.contextWindow = init.contextWindow
+    this.client.onNotification((notification) => {
+      this.onNotification(notification)
+    })
+    this.client.onClose((error) => {
+      this.onProcessClosed(error)
+    })
   }
 
   async prompt(input: RuntimeInput): Promise<PromptResult> {
     if (this.status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
     if (this.status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
-    const accepted = await this.#inputQueue.push({
-      inputId: input.inputId,
-      message: {
-        type: 'user',
-        message: { role: 'user', content: input.text },
-        parent_tool_use_id: null,
-      } as unknown as SDKUserMessage,
-    })
-    if (!accepted) return { disposition: 'dropped', reason: this.currentDropReason() }
-    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产 TurnStarted + InputConsumed。
-    return { disposition: 'accepted' }
-  }
-
-  async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
-    let resolveShutdown: (() => void) | undefined
-    const shutdown = new Promise<void>((resolve) => {
-      resolveShutdown = resolve
-    })
-    const onProcessEnd = (): void => {
-      if (this.status !== 'dead') {
-        this.status = 'dead'
-        resolveShutdown?.()
+    const delivery = this.decideDelivery(input.inputId)
+    try {
+      const result = await withDeepSeekHarnessTimeout(
+        this.client.request('session/prompt', {
+          sessionId: this.runtimeSessionId,
+          inputId: input.inputId,
+          text: input.text,
+          delivery,
+        }),
+        'session/prompt',
+      )
+      if (typeof result.messageId !== 'string' || result.messageId.length === 0) {
+        return {
+          disposition: 'failed',
+          reason: 'DeepSeek Harness session/prompt returned no messageId',
+        }
+      }
+      return { disposition: 'accepted' }
+    } catch (error) {
+      if (this.dead) return { disposition: 'dropped', reason: 'session-dead' }
+      return {
+        disposition: 'failed',
+        reason: error instanceof Error ? error.message : String(error),
       }
     }
-    this.proc.on('exit', onProcessEnd)
-    this.proc.on('error', onProcessEnd)
-    this.conn.signal.addEventListener('abort', onProcessEnd)
+  }
 
-    try {
-      while (this.status !== 'dead') {
-        const { value: queued, done } = await Promise.race([
-          this.#inputQueue[Symbol.asyncIterator]().next(),
-          shutdown.then(() => ({ value: undefined, done: true as const })),
-        ])
-        if (done) break
-        if (!queued) continue
-        const text = extractTextContent(queued.message)
-        if (!text) continue
-
-        this.status = 'turn-running'
-        yield turnStartedOutput()
-        yield inputConsumedOutput(queued.inputId)
-        let resolveCancelSettled!: () => void
-        let resolveSettled!: () => void
-        const activeTurn: ActiveTurn = {
-          interruptRequested: false,
-          cancelConfirmed: false,
-          cancelSettled: new Promise<void>((resolve) => {
-            resolveCancelSettled = resolve
-          }),
-          resolveCancelSettled: () => resolveCancelSettled(),
-          interruptionCompleted: false,
-          settled: new Promise<void>((resolve) => {
-            resolveSettled = resolve
-          }),
-          resolveSettled: () => resolveSettled(),
-        }
-        this.activeTurn = activeTurn
-        const aggregator = new DeepSeekHarnessChunkAggregator()
-        const pending: import('../interface').RuntimeOutput[] = []
-        let turnUsage: { used?: number; size?: number } | undefined
-        let completed = false
-        this.onUpdateConnection((update) => {
-          aggregator.put(update)
-          if (update.sessionUpdate === 'usage_update') {
-            turnUsage = {
-              ...(typeof update.used === 'number' ? { used: update.used } : {}),
-              ...(typeof update.size === 'number' ? { size: update.size } : {}),
-            }
-            this.usage = turnUsage
-          }
-        })
-
-        this.conn
-          .prompt({ sessionId: this.runtimeSessionId, prompt: [{ type: 'text', text }] })
-          .then(async (result) => {
-            if (activeTurn.interruptRequested) await activeTurn.cancelSettled
-            for (const output of aggregator.flushAndDrain()) pending.push(output)
-            const permissionFailure = this.takePermissionFailure()
-            const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
-            if (permissionFailure) {
-              pending.push(errorOutput(permissionFailure.message))
-              await this.failForPermissionRequest(permissionFailure, activeTurn.interruptRequested)
-            } else if (
-              activeTurn.interruptRequested &&
-              activeTurn.cancelConfirmed &&
-              stopReason === 'cancelled'
-            ) {
-              for (const output of aggregator.finalizeInterrupted()) pending.push(output)
-              pending.push(messageOutput(toSDKMessage({ type: 'interrupted' })))
-              activeTurn.interruptionCompleted = true
-            } else if (activeTurn.interruptRequested) {
-              // interrupt() owns the fail-closed terminal for rejected, timed out,
-              // or non-cancelled prompt settlement.
-            } else if (stopReason === 'end_turn' && aggregator.hasAssistantText()) {
-              pending.push(
-                messageOutput(
-                  toSDKMessage({
-                    type: 'result',
-                    status: 'success',
-                    text: 'Turn completed',
-                    usage: turnUsage,
-                  }),
-                ),
-              )
-            } else if (stopReason === 'end_turn') {
-              pending.push(errorOutput('DeepSeek Harness 未返回回答', turnUsage))
-            } else {
-              pending.push(errorOutput(stopReason ?? 'unknown stop reason', turnUsage))
-            }
-            completed = true
-          })
-          .catch(async (error) => {
-            if (activeTurn.interruptRequested) await activeTurn.cancelSettled
-            for (const output of aggregator.flushAndDrain()) pending.push(output)
-            const permissionFailure = this.takePermissionFailure()
-            if (permissionFailure) {
-              pending.push(errorOutput(permissionFailure.message))
-              await this.failForPermissionRequest(permissionFailure, activeTurn.interruptRequested)
-            } else if (!activeTurn.interruptRequested) {
-              pending.push(errorOutput(error instanceof Error ? error.message : String(error)))
-            }
-            completed = true
-          })
-          .finally(() => activeTurn.resolveSettled())
-
-        while (this.status === 'turn-running') {
-          for (const output of aggregator.takeReady()) pending.push(output)
-          while (pending.length > 0) yield pending.shift()!
-          if (completed) break
-          await new Promise((resolve) => setTimeout(resolve, 20))
-        }
-        if (activeTurn.interruptRequested && !completed) {
-          try {
-            await withDeepSeekHarnessTimeout(
-              activeTurn.settled,
-              'interrupted session/prompt shutdown',
-              DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS,
-            )
-          } catch (error) {
-            if (!(error instanceof DeepSeekHarnessRequestTimeoutError)) throw error
-          }
-        }
-        for (const output of aggregator.flushAndDrain()) yield output
-        while (pending.length > 0) yield pending.shift()!
-        if (this.status === 'turn-running') this.status = 'idle'
-        if (this.activeTurn === activeTurn) this.activeTurn = null
+  async *messages(): AsyncGenerator<RuntimeOutput> {
+    while (true) {
+      if (this.outputs.length > 0) {
+        yield this.outputs.shift() as RuntimeOutput
+        continue
       }
-
-      if (this.status === 'dead' && !this.closeRequested) {
-        const terminated = toSDKMessage({ type: 'terminated', reason: 'process_died' })
-        yield { raw: terminated, normalized: [terminated], rawContentType: 'error' }
-        throw (
-          this.interruptFailure ??
-          this.runtimeFailure ??
-          new Error('DeepSeek Harness ACP process terminated unexpectedly')
-        )
-      }
-    } finally {
-      this.proc.off('exit', onProcessEnd)
-      this.proc.off('error', onProcessEnd)
-      this.conn.signal.removeEventListener('abort', onProcessEnd)
-      if (!this.closeRequested) await this.cleanup()
+      if (this.dead) break
+      await new Promise<void>((resolve) => {
+        this.waiters.push(resolve)
+      })
+    }
+    while (this.outputs.length > 0) yield this.outputs.shift() as RuntimeOutput
+    if (this.dead && !this.closeRequested) {
+      const terminated = toSDKMessage({ type: 'terminated', reason: 'process_died' })
+      yield { raw: terminated, normalized: [terminated], rawContentType: 'error' }
+      throw (
+        this.interruptFailure ??
+        this.runtimeFailure ??
+        new Error('DeepSeek Harness process terminated unexpectedly')
+      )
     }
   }
 
   async interrupt(): Promise<void> {
-    const activeTurn = this.activeTurn
-    if (this.status !== 'turn-running' || !activeTurn) return
-    activeTurn.interruptRequested = true
-    let cancelConfirmed = false
+    const active = this.activeTurn
+    if (this.status !== 'turn-running' || active === null) return
     try {
       await withDeepSeekHarnessTimeout(
-        this.conn.cancel({ sessionId: this.runtimeSessionId }),
+        this.client.request('session/cancel', { sessionId: this.runtimeSessionId }),
         'session/cancel',
       )
-      activeTurn.cancelConfirmed = true
-      cancelConfirmed = true
-      activeTurn.resolveCancelSettled()
       await withDeepSeekHarnessTimeout(
-        activeTurn.settled,
-        'session/prompt cancellation',
+        active.ended,
+        'session/cancel settle',
         DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS,
       )
-      if (!activeTurn.interruptionCompleted) {
-        throw new Error('DeepSeek Harness prompt did not settle with stopReason=cancelled')
-      }
     } catch (error) {
-      if (!cancelConfirmed) activeTurn.resolveCancelSettled()
       const failure = this.interruptFailure ?? new RuntimeInterruptFailedError(error)
       this.interruptFailure = failure
       try {
@@ -278,7 +172,9 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   }
 
   async getContextUsage(): Promise<RuntimeContextUsageResult> {
-    if (!this.usage || typeof this.usage.used !== 'number' || typeof this.usage.size !== 'number') {
+    const used = this.usage?.used
+    const size = this.usage?.size
+    if (typeof used !== 'number' || typeof size !== 'number' || size <= 0) {
       return {
         status: 'unavailable',
         reason: 'no_data',
@@ -289,37 +185,260 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       status: 'available',
       level: 'basic',
       usage: {
-        totalTokens: this.usage.used,
-        maxTokens: this.usage.size,
-        rawMaxTokens: this.usage.size,
-        percentage: this.usage.size > 0 ? (this.usage.used / this.usage.size) * 100 : 0,
-        source: 'deepseekharness.acp.usage_update',
+        totalTokens: used,
+        maxTokens: size,
+        rawMaxTokens: size,
+        percentage: (used / size) * 100,
+        source: 'deepseekharness.session.usage',
       },
     }
   }
 
-  private async performClose(): Promise<void> {
-    if (this.status === 'dead') {
-      await this.cleanup()
+  private decideDelivery(inputId: string): 'queue' | 'steer' {
+    if (inputId.startsWith('syn:')) return 'queue'
+    if (inputId.startsWith('evt:') && (this.activeTurn !== null || this.agentRunning))
+      return 'steer'
+    return 'queue'
+  }
+
+  private onNotification(notification: DeepSeekHarnessNotification): void {
+    const params = notification.params
+    if (typeof params.sessionId === 'string' && params.sessionId !== this.runtimeSessionId) return
+    if (notification.method === 'session.event') {
+      this.onSessionEvent(params.event)
       return
     }
+    if (notification.method === 'input.consumed') {
+      this.onInputConsumed(params)
+      return
+    }
+    if (notification.method === 'session.status') {
+      this.onStatus(params)
+    }
+  }
+
+  private onSessionEvent(raw: unknown): void {
+    if (raw === null || typeof raw !== 'object') return
+    const event = raw as DshSessionEvent
+    const type = event.type
+    const data = (event.data ?? {}) as Record<string, unknown>
+    try {
+      switch (type) {
+        case 'turn/start':
+          this.beginTurn(typeof data.turn === 'number' ? data.turn : undefined, raw)
+          return
+        case 'turn/end':
+          this.endTurn(data, raw)
+          return
+        case 'step/start':
+          this.pushSystem('dsh_step_started', { turn: data.turn, step: data.step }, raw)
+          return
+        case 'step/end':
+          this.pushSystem('dsh_step_ended', { turn: data.turn, step: data.step }, raw)
+          return
+        case 'assistant/message':
+          this.pushAssistantMessage(data, raw)
+          return
+        case 'tool/call':
+          this.pushToolCall(data, raw)
+          return
+        case 'tool/result':
+          this.pushToolResult(data, raw)
+          return
+        case 'request/context':
+          if (typeof data.contextWindow === 'number') this.contextWindow = data.contextWindow
+          return
+        default:
+          return
+      }
+    } catch (error) {
+      // Turn/step detail projection is best effort: a malformed event must never
+      // take down the session's output stream.
+      console.error(
+        '[deepseekharness] failed to project session event ' +
+          String(type) +
+          ': ' +
+          (error instanceof Error ? error.message : String(error)),
+      )
+    }
+  }
+
+  private beginTurn(turn: number | undefined, raw: unknown): void {
+    this.status = 'turn-running'
+    let resolveEnded: () => void = () => undefined
+    const ended = new Promise<void>((resolve) => {
+      resolveEnded = resolve
+    })
+    this.activeTurn = { turn: turn ?? 0, ended, resolveEnded }
+    this.push(turnStartedOutput())
+    this.pushSystem('dsh_turn_started', { turn: turn ?? null }, raw)
+  }
+
+  private endTurn(data: Record<string, unknown>, raw: unknown): void {
+    const active = this.activeTurn
+    this.activeTurn = null
+    if (this.status !== 'closing' && this.status !== 'dead') this.status = 'idle'
+    if (active) active.resolveEnded()
+    const reason = data.reason
+    const kind =
+      reason !== null &&
+      typeof reason === 'object' &&
+      typeof (reason as { kind?: unknown }).kind === 'string'
+        ? ((reason as { kind: string }).kind as string)
+        : 'completed'
+    const turn = typeof data.turn === 'number' ? data.turn : undefined
+    if (active) this.push(turnTerminalOutput(kind, reason, raw))
+    this.pushSystem('dsh_turn_ended', { turn: turn ?? null, reason: kind }, raw)
+  }
+
+  private onInputConsumed(params: Record<string, unknown>): void {
+    const inputId = params.inputId
+    if (typeof inputId !== 'string' || inputId.length === 0) return
+    this.push(inputConsumedOutput(inputId))
+  }
+
+  private onStatus(params: Record<string, unknown>): void {
+    if (params.status === 'running') this.agentRunning = true
+    else if (params.status === 'idle') this.agentRunning = false
+  }
+
+  private pushAssistantMessage(data: Record<string, unknown>, raw: unknown): void {
+    const message = data.message
+    const content =
+      message !== null &&
+      typeof message === 'object' &&
+      Array.isArray((message as { content?: unknown }).content)
+        ? ((message as { content: unknown[] }).content as unknown[])
+        : []
+    const runtimeMessages: RuntimeMessage[] = []
+    for (const block of content) {
+      if (block === null || typeof block !== 'object') continue
+      const record = block as Record<string, unknown>
+      if (record.type === 'text' && typeof record.text === 'string' && record.text.length > 0) {
+        runtimeMessages.push({ type: 'text', content: record.text })
+      } else if (
+        record.type === 'reasoning' &&
+        typeof record.text === 'string' &&
+        record.text.length > 0
+      ) {
+        runtimeMessages.push({ type: 'thinking', content: record.text })
+      }
+    }
+    this.updateUsage(data.usage)
+    this.push({
+      raw,
+      normalized: runtimeMessages.map((message) => toSDKMessage(message)),
+      rawContentType: 'durable_event',
+    })
+  }
+
+  private pushToolCall(data: Record<string, unknown>, raw: unknown): void {
+    const id = typeof data.callId === 'string' ? data.callId : undefined
+    if (id === undefined) {
+      this.push({ raw, normalized: [], rawContentType: 'durable_event' })
+      return
+    }
+    const name = typeof data.name === 'string' && data.name.length > 0 ? data.name : 'unknown'
+    let input: unknown = data.arguments
+    if (typeof data.arguments === 'string') {
+      try {
+        input = JSON.parse(data.arguments)
+      } catch {
+        input = data.arguments
+      }
+    }
+    this.push({
+      raw,
+      normalized: [toSDKMessage({ type: 'tool_use', id, name, input })],
+      rawContentType: 'durable_event',
+    })
+  }
+
+  private pushToolResult(data: Record<string, unknown>, raw: unknown): void {
+    const message = data.message
+    const content =
+      message !== null &&
+      typeof message === 'object' &&
+      Array.isArray((message as { content?: unknown }).content)
+        ? ((message as { content: unknown[] }).content as unknown[])
+        : []
+    const block =
+      content.length > 0 && content[0] !== null && typeof content[0] === 'object'
+        ? (content[0] as Record<string, unknown>)
+        : undefined
+    const toolUseId = typeof block?.toolCallId === 'string' ? block.toolCallId : undefined
+    if (toolUseId === undefined) {
+      this.push({ raw, normalized: [], rawContentType: 'durable_event' })
+      return
+    }
+    const resultText = extractToolResultText(block?.content)
+    this.push({
+      raw,
+      normalized: [
+        toSDKMessage({
+          type: 'tool_result',
+          tool_use_id: toolUseId,
+          content: resultText,
+          is_error: block?.isError === true,
+        }),
+      ],
+      rawContentType: 'durable_event',
+    })
+  }
+
+  private updateUsage(usage: unknown): void {
+    if (usage === null || typeof usage !== 'object') return
+    const record = usage as Record<string, unknown>
+    const input = typeof record.inputTokens === 'number' ? record.inputTokens : undefined
+    const output = typeof record.outputTokens === 'number' ? record.outputTokens : undefined
+    const total =
+      typeof record.totalTokens === 'number'
+        ? record.totalTokens
+        : input !== undefined && output !== undefined
+          ? input + output
+          : undefined
+    if (total === undefined) return
+    this.usage = { used: total, size: this.contextWindow }
+  }
+
+  private pushSystem(subtype: string, data: Record<string, unknown>, raw: unknown): void {
+    const message = toSDKMessage({ type: 'system', subtype, data })
+    this.push({ raw, normalized: [message], rawContentType: 'durable_event' })
+  }
+
+  private push(output: RuntimeOutput): void {
+    this.outputs.push(output)
+    const waiter = this.waiters.shift()
+    if (waiter !== undefined) waiter()
+  }
+
+  private wakeAll(): void {
+    const waiters = this.waiters.splice(0)
+    for (const waiter of waiters) waiter()
+  }
+
+  private onProcessClosed(error: Error | undefined): void {
+    this.dead = true
+    if (this.status !== 'closing') this.status = 'dead'
+    if (error && !this.closeRequested && this.interruptFailure === undefined) {
+      this.runtimeFailure = error
+    }
+    this.wakeAll()
+  }
+
+  private async performClose(): Promise<void> {
     this.closeRequested = true
-    this.status = 'closing'
-    this.#inputQueue.close()
+    if (this.status !== 'dead') this.status = 'closing'
     const errors: unknown[] = []
     try {
-      await withDeepSeekHarnessTimeout(
-        this.conn.closeSession({ sessionId: this.runtimeSessionId }),
-        'session/close',
-      )
+      await withDeepSeekHarnessTimeout(this.client.request('shutdown', {}), 'shutdown')
     } catch (error) {
       errors.push(error)
     }
     try {
       await this.cleanup()
     } catch (error) {
-      if (error instanceof AggregateError) errors.push(...error.errors)
-      else errors.push(error)
+      errors.push(error)
     }
     if (errors.length === 1) throw errors[0]
     if (errors.length > 1) throw new AggregateError(errors, 'DeepSeek Harness session close failed')
@@ -330,58 +449,61 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     return this.cleanupPromise
   }
 
-  private async failForPermissionRequest(
-    permissionFailure: Error,
-    interruptRequested: boolean,
-  ): Promise<void> {
-    this.runtimeFailure = permissionFailure
-    if (interruptRequested) {
-      this.interruptFailure ??= new RuntimeInterruptFailedError(permissionFailure)
-    }
-    try {
-      await this.cleanup()
-    } catch (cleanupError) {
-      this.runtimeFailure = new AggregateError(
-        [permissionFailure, cleanupError],
-        'DeepSeek Harness permission failure cleanup failed',
-      )
-    }
-  }
-
   private async performCleanup(): Promise<void> {
     this.status = 'dead'
-    this.#inputQueue.close()
     await terminateDeepSeekHarnessProcess(this.proc, DEEPSEEK_HARNESS_PROCESS_SIGNAL_GRACE_MS)
+    // Safety net: if the exit notification was already consumed, still end the
+    // output stream so the worker consumer can finish.
+    this.dead = true
+    this.wakeAll()
   }
+}
 
-  private currentDropReason(): 'session-closing' | 'session-dead' {
-    return this.status === 'dead' ? 'session-dead' : 'session-closing'
+function turnTerminalOutput(kind: string, reason: unknown, raw: unknown): RuntimeOutput {
+  if (kind === 'aborted' || kind === 'interrupted') {
+    const message = toSDKMessage({ type: 'interrupted' })
+    return { raw, normalized: [message], rawContentType: 'durable_event' }
   }
+  if (kind === 'completed') {
+    const message = toSDKMessage({ type: 'result', status: 'success', text: 'Turn completed' })
+    return { raw, normalized: [message], rawContentType: 'durable_event' }
+  }
+  const failureMessage = readTurnFailureMessage(reason)
+  const text =
+    kind === 'blocked'
+      ? 'DeepSeek Harness turn blocked'
+      : kind === 'max-tokens'
+        ? 'DeepSeek Harness hit the output token ceiling'
+        : (failureMessage ?? 'DeepSeek Harness turn ended: ' + kind)
+  const message = toSDKMessage({ type: 'result', status: 'error', text })
+  return { raw, normalized: [message], rawContentType: 'durable_event' }
 }
 
-function messageOutput(
-  message: ReturnType<typeof toSDKMessage>,
-): import('../interface').RuntimeOutput {
-  return { raw: message, normalized: [message], rawContentType: 'sdk_message' }
+function readTurnFailureMessage(reason: unknown): string | undefined {
+  if (reason === null || typeof reason !== 'object') return undefined
+  const error = (reason as { error?: unknown }).error
+  if (error !== null && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message
+    if (typeof message === 'string' && message.length > 0) return message
+  }
+  const message = (reason as { message?: unknown }).message
+  return typeof message === 'string' && message.length > 0 ? message : undefined
 }
 
-function errorOutput(text: string, usage?: unknown): import('../interface').RuntimeOutput {
-  const message = toSDKMessage({ type: 'result', status: 'error', text, usage })
-  return { raw: message, normalized: [message], rawContentType: 'error' }
-}
-
-function extractTextContent(message: SDKUserMessage): string {
-  const envelope = (message as unknown as Record<string, unknown>).message as
-    | Record<string, unknown>
-    | undefined
-  const content = envelope?.content
+function extractToolResultText(content: unknown): string {
   if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
+  if (!Array.isArray(content)) return content == null ? '' : JSON.stringify(content)
   return content
-    .flatMap((block) =>
-      block && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string'
-        ? [block.text]
-        : [],
-    )
+    .map((block) => {
+      if (
+        block !== null &&
+        typeof block === 'object' &&
+        (block as { type?: unknown }).type === 'text'
+      ) {
+        const text = (block as { text?: unknown }).text
+        return typeof text === 'string' ? text : ''
+      }
+      return JSON.stringify(block)
+    })
     .join('\n')
 }

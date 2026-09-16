@@ -19,6 +19,7 @@ vi.mock('../../../src/runtime/deepseekharness/process-cleanup.js', async (import
   terminateDeepSeekHarnessProcess: (...args: unknown[]) => terminate(...args),
 }))
 
+import { DeepSeekHarnessRpcError } from '../../../src/runtime/deepseekharness/rpc'
 import {
   classifyDeepSeekHarnessResumeFailure,
   createDeepSeekHarnessWorkerSession,
@@ -52,15 +53,11 @@ function makeConfig(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWork
 
 function makeConnection() {
   const proc = new EventEmitter()
-  const conn = {
-    newSession: vi.fn().mockResolvedValue({ sessionId: 'native-new' }),
-    resumeSession: vi.fn().mockResolvedValue(undefined),
-    prompt: vi.fn(),
-    cancel: vi.fn(),
-    closeSession: vi.fn(),
-    signal: new AbortController().signal,
+  const request = vi.fn().mockResolvedValue({})
+  return {
+    proc,
+    client: { request, onNotification: vi.fn(), onClose: vi.fn() },
   }
-  return { conn, proc, onUpdate: vi.fn(), takePermissionFailure: vi.fn() }
 }
 
 describe('DeepSeek Harness Worker adapter', () => {
@@ -69,41 +66,33 @@ describe('DeepSeek Harness Worker adapter', () => {
     resolveProduct.mockResolvedValue({
       executable: '/usr/bin/dsh',
       nodeExecutable: '/usr/bin/node',
-      version: '0.1.2-rc.1',
+      version: '0.1.5-rc.1',
     })
     createConnection.mockResolvedValue(makeConnection())
     terminate.mockResolvedValue(undefined)
   })
 
-  it('creates a new native session and passes only the key through connection options', async () => {
+  it('creates a new native session through the plugin surface', async () => {
+    const connection = makeConnection()
+    createConnection.mockResolvedValue(connection)
+
     const session = await createDeepSeekHarnessWorkerSession(makeConfig())
-
-    expect(session.runtimeSessionId).toBe('native-new')
-    expect(createConnection).toHaveBeenCalledWith({
-      env: { HOME: '/home/user', PATH: '/usr/bin' },
-      workdir: '/work',
-      executable: '/usr/bin/dsh',
-      nodeExecutable: '/usr/bin/node',
-      patchPath: '/private/dsh/launch.yml',
-      apiKey: 'secret-canary',
-    })
-  })
-
-  it('passes the resolved Windows Node executable with the npm DSH shim', async () => {
-    resolveProduct.mockResolvedValue({
-      executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\dsh.cmd',
-      nodeExecutable: 'C:\\Program Files\\nodejs\\node.exe',
-      version: '0.1.2-rc.1',
-    })
-
-    await createDeepSeekHarnessWorkerSession(makeConfig())
 
     expect(createConnection).toHaveBeenCalledWith(
       expect.objectContaining({
-        executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\dsh.cmd',
-        nodeExecutable: 'C:\\Program Files\\nodejs\\node.exe',
+        env: { HOME: '/home/user', PATH: '/usr/bin' },
+        workdir: '/work',
+        executable: '/usr/bin/dsh',
+        nodeExecutable: '/usr/bin/node',
+        patchPath: '/private/dsh/launch.yml',
+        apiKey: 'secret-canary',
+        initialize: { provider: 'beecodeai-runtime', model: 'model-a', cwd: '/work' },
       }),
     )
+    expect(connection.client.request).toHaveBeenCalledWith('session/create', {
+      sessionId: expect.any(String),
+    })
+    expect(session.runtimeSessionId).toEqual(expect.any(String))
   })
 
   it('resumes the exact native session without falling back to create', async () => {
@@ -115,12 +104,20 @@ describe('DeepSeek Harness Worker adapter', () => {
     )
 
     expect(session.runtimeSessionId).toBe('native-existing')
-    expect(connection.conn.resumeSession).toHaveBeenCalledWith({
+    expect(connection.client.request).toHaveBeenCalledWith('session/resume', {
       sessionId: 'native-existing',
-      cwd: '/work',
-      mcpServers: [],
     })
-    expect(connection.conn.newSession).not.toHaveBeenCalled()
+    expect(connection.client.request).not.toHaveBeenCalledWith('session/create', expect.anything())
+  })
+
+  it.each([
+    [-32011, 'not_found'],
+    [-32012, 'corrupt'],
+    [-32013, 'incompatible'],
+  ] as const)('classifies resume code %s as %s', (code, reason) => {
+    expect(
+      classifyDeepSeekHarnessResumeFailure(new DeepSeekHarnessRpcError(code, 'resume failed')),
+    ).toBe(reason)
   })
 
   it.each([
@@ -128,7 +125,7 @@ describe('DeepSeek Harness Worker adapter', () => {
     ['Invalid params: session is not resumable: 20991231_1234', 'not_found'],
     ['invalid log data is corrupt', 'corrupt'],
     ['unsupported version is incompatible', 'incompatible'],
-  ] as const)('classifies %s as %s', (message, reason) => {
+  ] as const)('classifies message %s as %s', (message, reason) => {
     expect(classifyDeepSeekHarnessResumeFailure({ message })).toBe(reason)
   })
 
@@ -142,13 +139,13 @@ describe('DeepSeek Harness Worker adapter', () => {
 
   it('keeps unknown resume failures fatal and cleans the process', async () => {
     const connection = makeConnection()
-    connection.conn.resumeSession.mockRejectedValue(new Error('transport failed'))
+    connection.client.request.mockRejectedValue(new Error('transport failed'))
     createConnection.mockResolvedValue(connection)
 
     await expect(
       createDeepSeekHarnessWorkerSession(makeConfig({ runtimeSessionId: 'native-existing' })),
     ).rejects.toThrow('transport failed')
-    expect(connection.conn.newSession).not.toHaveBeenCalled()
+    expect(connection.client.request).not.toHaveBeenCalledWith('session/create', expect.anything())
     expect(terminate).toHaveBeenCalledWith(connection.proc)
   })
 })

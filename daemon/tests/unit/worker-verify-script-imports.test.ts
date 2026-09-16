@@ -131,7 +131,7 @@ describe('Runtime Worker verification scripts', () => {
       'RUNTIME_WORKER_VERIFY_MODEL_API=openai.responses',
     )
     const dedicated = readFileSync(`${daemonRoot}/scripts/verify-deepseekharness.ts`, 'utf8')
-    expect(dedicated).toContain('resumeSession')
+    expect(dedicated).toContain('session/resume')
     expect(dedicated).toContain('{{EXAMPLE}}')
   })
 

@@ -101,7 +101,7 @@ describe('DeepSeek Harness assembly', () => {
       )
 
       expect(result.providerRequestCount).toBeGreaterThan(0)
-      expect(result.stopReason).toBe('end_turn')
+      expect(result.stopReason).toBe('completed')
       // The deployment rules must be present in the system message.
       expect(result.systemText).toContain(marker)
       // Literal `{{...}}` in the rules survives (variable values are not rescanned by DSH).
@@ -132,7 +132,7 @@ describe('DeepSeek Harness assembly', () => {
       const result = await probe(marker, 'plugin', { toolsMode: 'ptc' })
 
       expect(result.providerRequestCount).toBeGreaterThan(0)
-      expect(result.stopReason).toBe('end_turn')
+      expect(result.stopReason).toBe('completed')
       expect(result.systemText).toContain(marker)
       // `tools.mode: ptc` presents exactly one transport: run_code + generated SDK.
       expect(result.toolNames).toEqual(['run_code'])
@@ -146,7 +146,7 @@ describe('DeepSeek Harness assembly', () => {
       const marker = `DSH_UNREFERENCED_${randomUUID()}`
       const result = await probe(marker, 'unreferenced-variable')
 
-      expect(result.stopReason).toBe('end_turn')
+      expect(result.stopReason).toBe('completed')
       expect(result.systemText).not.toContain(marker)
     },
     PROBE_TIMEOUT_MS,
@@ -158,7 +158,7 @@ describe('DeepSeek Harness assembly', () => {
       const marker = `DSH_LEGACY_${randomUUID()}`
       const result = await probe(marker, 'legacy-persona')
 
-      expect(result.stopReason).toBe('end_turn')
+      expect(result.stopReason).toBe('completed')
       expect(result.systemText).not.toContain(marker)
     },
     PROBE_TIMEOUT_MS,

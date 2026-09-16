@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { taskSessionsDir } from '../../services/task-paths'
+import { DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE } from './app-plugin'
 
 export type DeepSeekHarnessModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses'
 
@@ -126,17 +127,30 @@ export function resolveDeepSeekHarnessProvider(
   }
 }
 
+/**
+ * The LLM route id the app plugin must select. Official DeepSeek chat routes use
+ * the bundled llm-deepseek provider id; everything else uses our pi-ai route.
+ */
+export function resolveDeepSeekHarnessProviderId(provider: {
+  api: DeepSeekHarnessProviderConfig['api']
+  baseURL: string
+}): string {
+  return provider.api === 'openai-completions' && isOfficialDeepSeekBaseURL(provider.baseURL)
+    ? 'deepseek-official'
+    : 'beecodeai-runtime'
+}
+
 export function buildDeepSeekHarnessPatch(options: {
   pluginUrl: string
+  appPluginUrl: string
   systemPrompt: string
   workdir: string
   provider: Omit<DeepSeekHarnessProviderConfig, 'apiKey'>
   toolsMode?: DeepSeekHarnessToolsMode
   reasoningEffort?: string
 }): unknown[] {
-  const official =
-    options.provider.api === 'openai-completions' &&
-    isOfficialDeepSeekBaseURL(options.provider.baseURL)
+  const providerId = resolveDeepSeekHarnessProviderId(options.provider)
+  const official = providerId === 'deepseek-official'
   const toolsMode = options.toolsMode ?? 'native'
   const reasoningEffort = parseReasoningEffort(options.reasoningEffort)
   const model = {
@@ -152,12 +166,20 @@ export function buildDeepSeekHarnessPatch(options: {
       ? imageCapableModel
       : { ...imageCapableModel, reasoningEfforts: PI_AI_REASONING_EFFORTS }
   return [
+    // 官方 ACP app 行整体停用：单条 stdio 由我们自己的 app 插件持有。
+    { id: 'acp-app-startup', disabled: true },
+    { id: 'acp', disabled: true },
     {
       insert: [
         {
           id: 'beecodeai-literal-system-prompt',
           name: options.pluginUrl,
           config: { text: options.systemPrompt },
+        },
+        {
+          id: 'beecodeai-dsh',
+          name: options.appPluginUrl,
+          config: { provider: providerId, model: options.provider.model, cwd: options.workdir },
         },
         // PTC 需要 composed `codeRuntime`；worker-thread 自己 provision `codeRuntime`，
         // 不要再插 `@deepseek-ai/dsh-code-runtime`（两行都在会 boot 失败：service "codeRuntime" has been registered）。
@@ -204,13 +226,6 @@ export function buildDeepSeekHarnessPatch(options: {
             },
           },
         },
-    {
-      id: 'acp',
-      config: {
-        provider: official ? 'deepseek-official' : 'beecodeai-runtime',
-        model: options.provider.model,
-      },
-    },
   ]
 }
 
@@ -231,12 +246,18 @@ export async function materializeDeepSeekHarnessLaunch(options: {
     `deepseekharness-${options.sessionId}-${options.workerInstanceId}`,
   )
   const pluginPath = join(directory, 'literal-system-prompt.mjs')
+  const appPluginPath = join(directory, 'beecodeai-dsh.mjs')
   const patchPath = join(directory, 'launch.yml')
   try {
     await mkdir(directory, { recursive: true, mode: 0o700 })
     await writeFile(pluginPath, LITERAL_SYSTEM_PROMPT_PLUGIN, { encoding: 'utf8', mode: 0o600 })
+    await writeFile(appPluginPath, DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE, {
+      encoding: 'utf8',
+      mode: 0o600,
+    })
     const patch = buildDeepSeekHarnessPatch({
       pluginUrl: pathToFileURL(pluginPath).href,
+      appPluginUrl: pathToFileURL(appPluginPath).href,
       systemPrompt: options.systemPrompt,
       workdir: options.workdir,
       provider: {

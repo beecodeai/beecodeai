@@ -51,12 +51,12 @@ describe('DeepSeek Harness process cleanup', () => {
     expect(proc.kill.mock.calls.map((call) => call[0])).toEqual(['SIGTERM', 'SIGKILL'])
   })
 
-  it('keeps normal ACP requests on the 2 second budget', async () => {
+  it('keeps normal requests on the 2 second budget', async () => {
     vi.useFakeTimers()
     const result = withDeepSeekHarnessTimeout(new Promise(() => undefined), 'test')
     const rejection = expect(result).rejects.toMatchObject({
       name: 'DeepSeekHarnessRequestTimeoutError',
-      message: 'DeepSeek Harness ACP test timed out after 2000ms',
+      message: 'DeepSeek Harness test timed out after 2000ms',
     })
 
     await vi.advanceTimersByTimeAsync(2_000)
@@ -64,7 +64,7 @@ describe('DeepSeek Harness process cleanup', () => {
     vi.useRealTimers()
   })
 
-  it('allows 30 seconds for ACP initialize cold startup', async () => {
+  it('allows 30 seconds for initialize cold startup', async () => {
     vi.useFakeTimers()
     let settled = false
     const result = withDeepSeekHarnessInitializeTimeout(new Promise(() => undefined))
@@ -80,7 +80,7 @@ describe('DeepSeek Harness process cleanup', () => {
     await rejection
     expect(settled).toBe(true)
     await expect(result).rejects.toMatchObject({
-      message: 'DeepSeek Harness ACP initialize timed out after 30000ms',
+      message: 'DeepSeek Harness initialize timed out after 30000ms',
     })
     vi.useRealTimers()
   })

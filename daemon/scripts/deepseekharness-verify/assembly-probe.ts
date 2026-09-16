@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
@@ -216,16 +217,30 @@ export async function probeDeepSeekHarnessAssembly(
       patchPath: launch.patchPath,
       apiKey: providerEnv.OPENAI_API_KEY ?? 'unused',
     })
-    const created = await connection.conn.newSession({ cwd: options.workdir, mcpServers: [] })
-    const response = await withDeepSeekHarnessTimeout(
-      connection.conn.prompt({
-        sessionId: created.sessionId,
-        prompt: [{ type: 'text', text: 'Reply with the single word ok.' }],
-      }),
-      'prompt',
-      60_000,
-    )
-    await connection.conn.closeSession({ sessionId: created.sessionId })
+    let stopReason = 'unknown'
+    let resolveTurnEnd: () => void = () => undefined
+    const turnEnd = new Promise<void>((resolve) => {
+      resolveTurnEnd = resolve
+    })
+    connection.client.onNotification((notification) => {
+      if (notification.method !== 'session.event') return
+      const event = notification.params.event as
+        | { type?: unknown; data?: { reason?: { kind?: unknown } } }
+        | undefined
+      if (event?.type !== 'turn/end') return
+      stopReason = typeof event.data?.reason?.kind === 'string' ? event.data.reason.kind : 'unknown'
+      resolveTurnEnd()
+    })
+    const sessionId = randomUUID()
+    await connection.client.request('session/create', { sessionId })
+    await connection.client.request('session/prompt', {
+      sessionId,
+      inputId: 'evt:1',
+      text: 'Reply with the single word ok.',
+      delivery: 'queue',
+    })
+    await withDeepSeekHarnessTimeout(turnEnd, 'turn/end', 60_000)
+    await connection.client.request('shutdown', {})
     const chatRequest = provider.requests.find((request) => Array.isArray(request.messages))
     const messages = (chatRequest?.messages ?? []) as Array<{ role?: unknown; content?: unknown }>
     const systemText = messages
@@ -236,7 +251,7 @@ export async function probeDeepSeekHarnessAssembly(
       .join('\n\n')
     const tools = (chatRequest?.tools ?? []) as Array<Record<string, unknown>>
     return {
-      stopReason: response.stopReason,
+      stopReason,
       systemText,
       toolNames: tools.map((tool) => readToolName(tool)),
       providerRequestCount: provider.requests.length,

@@ -12,7 +12,7 @@
 export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   deepseekharness: {
     deliveryLevel: 'required',
-    midTurnInput: 'queue',
+    midTurnInput: 'steer',
     included: true,
     execution: 'externalProduct',
     command: 'dsh',

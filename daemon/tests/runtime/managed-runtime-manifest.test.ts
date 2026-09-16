@@ -242,7 +242,7 @@ describe('managed runtime manifest', () => {
       codebuddy: 'steer',
       opencode: 'steer',
       pi: 'steer',
-      deepseekharness: 'queue',
+      deepseekharness: 'steer',
       goose: 'queue',
       kimicode: 'queue',
       mimocode: 'queue',

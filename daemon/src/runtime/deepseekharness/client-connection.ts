@@ -1,21 +1,146 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { win32 } from 'node:path'
-import { Readable, Writable } from 'node:stream'
-import * as acp from '@agentclientprotocol/sdk'
 import {
   terminateDeepSeekHarnessProcess,
   withDeepSeekHarnessInitializeTimeout,
 } from './process-cleanup'
+import { DeepSeekHarnessCapabilityError, DeepSeekHarnessRpcError } from './rpc'
 
-export type DeepSeekHarnessSessionUpdate = Record<string, unknown>
-export type DeepSeekHarnessSessionUpdateHandler = (update: DeepSeekHarnessSessionUpdate) => void
+export interface DeepSeekHarnessNotification {
+  method: string
+  params: Record<string, unknown>
+}
+
+export type DeepSeekHarnessNotificationHandler = (notification: DeepSeekHarnessNotification) => void
 
 export interface DeepSeekHarnessConnection {
-  conn: acp.ClientSideConnection
+  client: DeepSeekHarnessClient
   proc: ChildProcess
-  onUpdate(handler: DeepSeekHarnessSessionUpdateHandler): void
-  takePermissionFailure(): Error | undefined
+}
+
+/**
+ * Minimal JSON-RPC 2.0 / NDJSON client for the BeeCodeAI-owned DSH surface.
+ *
+ * Stdout carries protocol frames only. Requests are keyed by numeric id;
+ * method-only frames are notifications (session.event / session.status /
+ * input.consumed / session.created). Process death rejects every in-flight
+ * request and notifies the close listener exactly once.
+ */
+export class DeepSeekHarnessClient {
+  private readonly proc: ChildProcess
+  private nextId = 1
+  private readonly pending = new Map<
+    number,
+    { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }
+  >()
+  private notificationHandler: DeepSeekHarnessNotificationHandler | undefined
+  private closeHandler: ((error: Error | undefined) => void) | undefined
+  private closedError: Error | undefined
+  private closeNotified = false
+  private buffer = ''
+
+  constructor(proc: ChildProcess) {
+    this.proc = proc
+    proc.stdout?.on('data', (chunk: Buffer | string) => {
+      this.onData(String(chunk))
+    })
+    proc.on('error', (error) => {
+      this.close(new Error(`dsh process error: ${error.message}`))
+    })
+    proc.on('exit', (code, signal) => {
+      this.close(new Error(`dsh process exited: code=${code ?? 'null'} signal=${signal ?? 'null'}`))
+    })
+  }
+
+  onNotification(handler: DeepSeekHarnessNotificationHandler): void {
+    this.notificationHandler = handler
+  }
+
+  onClose(handler: (error: Error | undefined) => void): void {
+    this.closeHandler = handler
+    if (this.closeNotified) handler(this.closedError)
+  }
+
+  request(method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    if (this.closedError) return Promise.reject(this.closedError)
+    const id = this.nextId++
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject })
+      this.write({ jsonrpc: '2.0', id, method, params })
+    })
+  }
+
+  /** Mark the client closed without treating the exit as a failure (normal shutdown). */
+  releaseOnExit(): void {
+    this.closeNotified = true
+    this.closedError = undefined
+  }
+
+  private write(frame: Record<string, unknown>): void {
+    this.proc.stdin?.write(`${JSON.stringify(frame)}\n`)
+  }
+
+  private onData(chunk: string): void {
+    this.buffer += chunk
+    let index = this.buffer.indexOf('\n')
+    while (index >= 0) {
+      const line = this.buffer.slice(0, index).trim()
+      this.buffer = this.buffer.slice(index + 1)
+      if (line.length > 0) this.onLine(line)
+      index = this.buffer.indexOf('\n')
+    }
+  }
+
+  private onLine(line: string): void {
+    let frame: unknown
+    try {
+      frame = JSON.parse(line)
+    } catch {
+      return
+    }
+    if (frame === null || typeof frame !== 'object') return
+    const record = frame as Record<string, unknown>
+    if (typeof record.id === 'number') {
+      const entry = this.pending.get(record.id)
+      if (entry === undefined) return
+      this.pending.delete(record.id)
+      const error = record.error as
+        | { code?: unknown; message?: unknown; data?: unknown }
+        | undefined
+      if (error !== undefined && error !== null) {
+        entry.reject(
+          new DeepSeekHarnessRpcError(
+            typeof error.code === 'number' ? error.code : -32000,
+            typeof error.message === 'string' ? error.message : 'DeepSeek Harness RPC error',
+            error.data,
+          ),
+        )
+        return
+      }
+      const result = record.result
+      entry.resolve(
+        result !== null && typeof result === 'object' ? (result as Record<string, unknown>) : {},
+      )
+      return
+    }
+    if (typeof record.method === 'string') {
+      const params =
+        record.params !== null && typeof record.params === 'object'
+          ? (record.params as Record<string, unknown>)
+          : {}
+      this.notificationHandler?.({ method: record.method, params })
+    }
+  }
+
+  private close(error: Error | undefined): void {
+    if (this.closeNotified) return
+    this.closeNotified = true
+    this.closedError = error
+    for (const entry of this.pending.values()) entry.reject(error ?? new Error('dsh client closed'))
+    this.pending.clear()
+    this.closeHandler?.(error)
+  }
 }
 
 export function buildDeepSeekHarnessSpawnOptions(options: {
@@ -58,6 +183,15 @@ export function buildDeepSeekHarnessSpawnOptions(options: {
   }
 }
 
+const REQUIRED_CAPABILITIES = [
+  'resume',
+  'cancel',
+  'steer',
+  'followup',
+  'events',
+  'durableUserMessage',
+]
+
 export async function createDeepSeekHarnessConnection(options: {
   env: Readonly<Record<string, string>>
   workdir: string
@@ -65,6 +199,7 @@ export async function createDeepSeekHarnessConnection(options: {
   nodeExecutable: string
   patchPath: string
   apiKey: string
+  initialize?: Record<string, unknown>
 }): Promise<DeepSeekHarnessConnection> {
   const spawnOptions = buildDeepSeekHarnessSpawnOptions(options)
   const proc = spawn(spawnOptions.executable, spawnOptions.args, {
@@ -83,68 +218,33 @@ export async function createDeepSeekHarnessConnection(options: {
   }
   const onSpawnExit = (code: number | null): void => {
     if (code !== null && code !== 0) {
-      const error = new Error(`dsh ACP exited with code ${code}`)
+      const error = new Error(`dsh exited with code ${code}`)
       spawnErrors.push(error)
       rejectSpawnFailure(error)
     }
   }
   proc.on('error', onSpawnError)
   proc.on('exit', onSpawnExit)
+  const client = new DeepSeekHarnessClient(proc)
 
   try {
-    // biome-ignore lint/suspicious/noExplicitAny: Node stream and WHATWG stream types differ.
-    const stdinWeb = Writable.toWeb(proc.stdin) as any
-    // biome-ignore lint/suspicious/noExplicitAny: Node stream and WHATWG stream types differ.
-    const stdoutWeb = Readable.toWeb(proc.stdout) as any
-    const stream = acp.ndJsonStream(stdinWeb, stdoutWeb)
-    let updateHandler: DeepSeekHarnessSessionUpdateHandler | null = null
-    let permissionFailure: Error | undefined
-    const conn = new acp.ClientSideConnection(
-      () => ({
-        sessionUpdate(params) {
-          const update = (params as Record<string, unknown>).update as
-            | DeepSeekHarnessSessionUpdate
-            | undefined
-          if (update) updateHandler?.(update)
-        },
-        requestPermission() {
-          permissionFailure = new Error(
-            'DeepSeek Harness requested permission despite BeeCodeAI approval policy',
-          )
-          return { outcome: { outcome: 'cancelled' as const } }
-        },
-      }),
-      stream,
-    )
     const initialized = await withDeepSeekHarnessInitializeTimeout(
-      Promise.race([
-        conn.initialize({ protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} }),
-        spawnFailure,
-      ]),
+      Promise.race([client.request('initialize', options.initialize ?? {}), spawnFailure]),
     )
-    const capabilities = initialized.agentCapabilities?.sessionCapabilities
-    if (!capabilities?.resume || !capabilities.close) {
-      throw new Error('DeepSeek Harness ACP does not advertise session resume and close')
-    }
+    const capabilities = initialized.capabilities as Record<string, unknown> | undefined
+    const missing =
+      capabilities === undefined
+        ? [...REQUIRED_CAPABILITIES]
+        : REQUIRED_CAPABILITIES.filter((name) => capabilities[name] !== true)
+    if (missing.length > 0) throw new DeepSeekHarnessCapabilityError(missing)
     if (proc.exitCode != null || proc.signalCode != null) {
       throw new Error(
-        `dsh ACP exited during initialize: code=${proc.exitCode ?? 'null'} signal=${proc.signalCode ?? 'null'}`,
+        `dsh exited during initialize: code=${proc.exitCode ?? 'null'} signal=${proc.signalCode ?? 'null'}`,
       )
     }
     proc.off('error', onSpawnError)
     proc.off('exit', onSpawnExit)
-    return {
-      conn,
-      proc,
-      onUpdate(handler) {
-        updateHandler = handler
-      },
-      takePermissionFailure() {
-        const failure = permissionFailure
-        permissionFailure = undefined
-        return failure
-      },
-    }
+    return { client, proc }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     const spawnDetail = spawnErrors.map((item) => item.message).join('; ')
@@ -156,7 +256,7 @@ export async function createDeepSeekHarnessConnection(options: {
     } catch (cleanupError) {
       throw new AggregateError(
         [primary, cleanupError],
-        'DeepSeek Harness ACP connection failed and cleanup failed',
+        'DeepSeek Harness connection failed and cleanup failed',
       )
     }
     throw primary
