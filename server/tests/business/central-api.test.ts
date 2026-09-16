@@ -3,7 +3,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -2020,9 +2019,21 @@ describe('center secrets, workflow, context, and attachments', () => {
     ).toEqual({ taskId: owner.id })
   })
 
-  it('quarantines Attachment bytes until delete commit and restores them on rollback', async () => {
-    const upload = async (filename: string) => {
+  it('deletes only temporary credential content and keeps the attachment row', async () => {
+    await rpc('repo/create', {
+      name: 'Temporary credential cleanup repo',
+      repoType: 'git',
+      gitUrl: 'git@example/temporary-cleanup.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Cleanup' })).body as {
+      id: number
+    }
+    const upload = async (filename: string, temporary: boolean) => {
       const form = new FormData()
+      if (temporary) {
+        form.set('taskId', String(task.id))
+        form.set('isTemporaryCredential', 'true')
+      }
       form.set('file', new File([new Uint8Array([1, 2, 3])], filename))
       return (await (await uploadAttachment(form)).json()) as {
         id: string
@@ -2030,37 +2041,38 @@ describe('center secrets, workflow, context, and attachments', () => {
       }
     }
 
-    const deleted = await upload('deleted.bin')
-    const deletedPath = join(root, 'attachments', rawAttachmentRef(deleted.attachmentRef))
-    expect(existsSync(deletedPath)).toBe(true)
-    expect((await rpc('attachment/delete', { id: deleted.id })).body).toEqual({
+    const temporary = await upload('secret.env', true)
+    const temporaryPath = join(root, 'attachments', rawAttachmentRef(temporary.attachmentRef))
+    expect(existsSync(temporaryPath)).toBe(true)
+    expect((await rpc('attachment/deleteTemporaryContent', { id: temporary.id })).body).toEqual({
       deleted: true,
     })
-    expect(existsSync(deletedPath)).toBe(false)
-    expect(
-      await target.one('SELECT "id" FROM "attachments" WHERE "id"=$1', [deleted.id]),
-    ).toBeUndefined()
+    expect(existsSync(temporaryPath)).toBe(false)
+    const stored = await target.one<{ contentDeletedAt: string | null }>(
+      'SELECT "contentDeletedAt" FROM "attachments" WHERE "id"=$1',
+      [temporary.id],
+    )
+    expect(Number(stored?.contentDeletedAt)).toBeGreaterThan(0)
+    expect((await getAttachment(rawAttachmentRef(temporary.attachmentRef))).status).toBe(409)
+    expect((await rpc('attachment/deleteTemporaryContent', { id: temporary.id })).body).toEqual({
+      deleted: true,
+    })
 
-    const retained = await upload('retained.bin')
-    const retainedPath = join(root, 'attachments', rawAttachmentRef(retained.attachmentRef))
-    await target.client.query(`
-      CREATE TABLE "attachmentDeleteBlocker" (
-        "attachmentId" text REFERENCES "attachments"("id")
-      )
-    `)
-    await target.client.query(`INSERT INTO "attachmentDeleteBlocker" VALUES ($1)`, [retained.id])
-    const failed = await rpc('attachment/delete', { id: retained.id })
-    expect(failed.response.status).toBe(404)
-    expect(failed.body.code).toBe('ObjectNotFound')
-    expect(existsSync(retainedPath)).toBe(true)
-    expect(await target.one('SELECT "id" FROM "attachments" WHERE "id"=$1', [retained.id])).toEqual(
-      {
-        id: retained.id,
-      },
-    )
-    expect(readdirSync(dirname(retainedPath)).some((name) => name.includes('.quarantine-'))).toBe(
-      false,
-    )
+    const durable = await upload('durable.bin', false)
+    const durablePath = join(root, 'attachments', rawAttachmentRef(durable.attachmentRef))
+    const rejected = await rpc('attachment/deleteTemporaryContent', { id: durable.id })
+    expect(rejected.response.status).toBe(400)
+    expect(rejected.body.code).toBe('InvalidParams')
+    expect(existsSync(durablePath)).toBe(true)
+    expect(
+      await target.one('SELECT "contentDeletedAt" FROM "attachments" WHERE "id"=$1', [durable.id]),
+    ).toEqual({ contentDeletedAt: null })
+
+    const unknown = await rpc('attachment/deleteTemporaryContent', {
+      id: '0198a123-4567-7890-abcd-ef0123456789',
+    })
+    expect(unknown.response.status).toBe(404)
+    expect(unknown.body.code).toBe('ObjectNotFound')
   })
 
   it('downloads an empty attachment from the direct path', async () => {
@@ -2074,7 +2086,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect((await response.arrayBuffer()).byteLength).toBe(0)
   })
 
-  it('reports a missing stored attachment file as an internal read failure', async () => {
+  it('reports a missing stored attachment file as not found', async () => {
     const form = new FormData()
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'missing.bin'))
     const attachment = (await (await uploadAttachment(form)).json()) as {
@@ -2085,7 +2097,87 @@ describe('center secrets, workflow, context, and attachments', () => {
 
     const response = await getAttachment(path)
 
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({
+      code: 'ObjectNotFound',
+      message: 'Attachment not found',
+    })
+  })
+
+  it('rejects a reference whose date or extension does not match metadata', async () => {
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'canonical.bin'))
+    const attachment = (await (await uploadAttachment(form)).json()) as {
+      attachmentRef: string
+    }
+    const path = rawAttachmentRef(attachment.attachmentRef)
+    const slash = path.indexOf('/')
+    const date = path.slice(0, slash)
+    const file = path.slice(slash + 1)
+    const id = file.slice(0, file.indexOf('.'))
+
+    const wrongDate = await getAttachment(`20200101/${file}`)
+    expect(wrongDate.status).toBe(404)
+    expect(await wrongDate.json()).toMatchObject({
+      code: 'ObjectNotFound',
+      message: 'Attachment not found',
+    })
+
+    const wrongExtension = await getAttachment(`${date}/${id}.png`)
+    expect(wrongExtension.status).toBe(404)
+
+    const canonical = await getAttachment(path)
+    expect(canonical.status).toBe(200)
+    expect((await canonical.arrayBuffer()).byteLength).toBe(3)
+  })
+
+  it('reports an Attachment metadata probe over missing bytes as not found', async () => {
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'probe.xyzzy'))
+    const attachment = (await (await uploadAttachment(form)).json()) as {
+      id: string
+      attachmentRef: string
+    }
+    rmSync(join(root, 'attachments', rawAttachmentRef(attachment.attachmentRef)))
+
+    const missing = await rpc('attachment/get', { id: attachment.id })
+    expect(missing.response.status).toBe(404)
+    expect(missing.body.code).toBe('ObjectNotFound')
+  })
+
+  it('keeps known-extension Attachment metadata readable without reading missing bytes', async () => {
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'known.bin'))
+    const attachment = (await (await uploadAttachment(form)).json()) as {
+      id: string
+      attachmentRef: string
+      mediaType: string
+    }
+    rmSync(join(root, 'attachments', rawAttachmentRef(attachment.attachmentRef)))
+
+    const metadata = await rpc('attachment/get', { id: attachment.id })
+    expect(metadata.response.status).toBe(200)
+    expect(metadata.body).toMatchObject({
+      id: attachment.id,
+      mediaType: 'application/octet-stream',
+    })
+  })
+
+  it('reports a non-missing storage read error as an internal failure', async () => {
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'broken.xyzzy'))
+    const attachment = (await (await uploadAttachment(form)).json()) as {
+      attachmentRef: string
+    }
+    const path = rawAttachmentRef(attachment.attachmentRef)
+    const stored = join(root, 'attachments', path)
+    rmSync(stored)
+    mkdirSync(stored)
+
+    const response = await getAttachment(path)
+
     expect(response.status).toBe(500)
+    expect(response.headers.get('content-type')).toContain('application/json')
     expect(await response.json()).toEqual({
       code: 'InternalError',
       message: 'Internal error',

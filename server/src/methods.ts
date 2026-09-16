@@ -17,7 +17,7 @@ export const SERVER_METHODS = [
   'codebuddy/authCancel',
   'codebuddy/authStart',
   'codebuddy/authStatus',
-  'attachment/delete',
+  'attachment/deleteTemporaryContent',
   'attachment/get',
   'collection/create',
   'collection/delete',

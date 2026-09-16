@@ -66,8 +66,9 @@ export class AttachmentModule {
     )
   }
 
-  async delete(attachmentId: string): Promise<void> {
-    await this.#http.post('attachment/delete', { id: attachmentId })
+  /** 只清除临时凭证附件的内容（保留元数据），用于「上传后未提交」的清理。 */
+  async deleteTemporaryContent(attachmentId: string): Promise<void> {
+    await this.#http.post('attachment/deleteTemporaryContent', { id: attachmentId })
   }
 
   downloadUrl(attachmentRef: string): string {

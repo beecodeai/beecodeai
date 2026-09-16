@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
+import { attachmentReadError } from './attachment-binary.js'
 import { createAttachmentId } from './attachment-id.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
 import {
@@ -32,7 +32,9 @@ async function publicAttachment(
       ? await resolveFileContentType(
           row.filename,
           attachmentFilePath(deps.attachmentDir, location(row)),
-        )
+        ).catch((error) => {
+          throw attachmentReadError(error)
+        })
       : (resolveKnownContentType(row.filename) ?? 'application/octet-stream')
   return {
     id: row.id,
@@ -163,43 +165,26 @@ const attachmentGet: RpcHandler = async (ctx, raw) => {
   return publicAttachment(ctx.deps, row)
 }
 
-const attachmentDelete: RpcHandler = async (ctx, raw) => {
+/** 只删除临时凭证附件的内容（字节 + contentDeletedAt），保留 row；由 DB CHECK 保证只对临时凭证生效。 */
+const attachmentDeleteTemporaryContent: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: z.string() }), raw)
-  let original = ''
-  let quarantine = ''
-  let renamed = false
-  try {
-    await ctx.deps.db.orm.transaction(async (tx) => {
-      const [row] = await tx
-        .select()
-        .from(attachments)
-        .where(eq(attachments.id, p.id))
-        .for('update')
-      if (!row) notFound('attachment', p.id)
-      original = attachmentFilePath(ctx.deps.attachmentDir, location(row))
-      quarantine = `${original}.quarantine-${randomUUID()}`
-      await rename(original, quarantine)
-      renamed = true
-      await tx.delete(attachments).where(eq(attachments.id, p.id))
-    })
-  } catch (error) {
-    if (renamed) {
-      try {
-        await rename(quarantine, original)
-      } catch (restoreError) {
-        throw new AggregateError([error, restoreError], 'Attachment rollback restore failed')
-      }
-    }
-    throw error
-  }
-  await rm(quarantine)
+  const at = Date.now()
+  await ctx.deps.db.orm.transaction(async (tx) => {
+    const [row] = await tx.select().from(attachments).where(eq(attachments.id, p.id)).for('update')
+    if (!row) notFound('attachment', p.id)
+    if (!row.isTemporaryCredential)
+      throw new RpcError('InvalidParams', 'Only temporary credential content can be deleted')
+    if (row.contentDeletedAt !== null) return
+    await rm(attachmentFilePath(ctx.deps.attachmentDir, location(row)), { force: true })
+    await tx.update(attachments).set({ contentDeletedAt: at }).where(eq(attachments.id, p.id))
+  })
   return { deleted: true }
 }
 
 export function registerAttachmentRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'attachment/get': attachmentGet,
-    'attachment/delete': attachmentDelete,
+    'attachment/deleteTemporaryContent': attachmentDeleteTemporaryContent,
   }))
     register(method, handler)
 }

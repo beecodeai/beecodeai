@@ -184,18 +184,4 @@ export function registerAttachmentCommands(program: Command, services: CliComman
         await downloadAttachment(opts.ref, opts.output, services)
       }),
     )
-
-  attachment
-    .command('delete')
-    .description('删除附件')
-    .requiredOption('--id <id>', '附件 ID')
-    .action(
-      withErrorHandling(async (opts: { id: string }) => {
-        const result = await serverApiCall('attachment/delete', {
-          ...attachmentContext(services),
-          id: opts.id,
-        })
-        output(result, () => write(`已删除附件: ${opts.id}`))
-      }),
-    )
 }

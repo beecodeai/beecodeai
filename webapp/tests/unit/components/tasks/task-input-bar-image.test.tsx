@@ -97,12 +97,12 @@ vi.mock('@/components/mention-editor.js', () => {
 
 // ── Mock SDK client ──
 const mockUpload = vi.fn()
-const mockDelete = vi.fn()
+const mockDeleteTemporaryContent = vi.fn()
 const mockCredentialList = vi.fn().mockResolvedValue([])
 const mockRepoList = vi.fn().mockResolvedValue([])
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
-    attachment: { upload: mockUpload, delete: mockDelete },
+    attachment: { upload: mockUpload, deleteTemporaryContent: mockDeleteTemporaryContent },
     credential: { list: mockCredentialList },
     repo: { list: mockRepoList },
   }),
@@ -255,7 +255,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     vi.clearAllMocks()
     useTaskDraftStore.setState({ drafts: {} })
     mockUpload.mockImplementation(({ file }) => Promise.resolve(uploaded(file)))
-    mockDelete.mockResolvedValue(undefined)
+    mockDeleteTemporaryContent.mockResolvedValue(undefined)
   })
 
   it('uploads a staged temporary credential only when sending and compensates a failed comment', async () => {
@@ -287,7 +287,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith('请排查\n\n[🎫 account.env](mention://attachment/att-1)'),
     )
-    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('att-1'))
+    await waitFor(() => expect(mockDeleteTemporaryContent).toHaveBeenCalledWith('att-1'))
     expect(useTaskDraftStore.getState().getDraft(1).attachments[0]).toMatchObject({
       status: 'staged-temporary-credential',
       file,
