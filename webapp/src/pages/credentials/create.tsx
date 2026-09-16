@@ -4,9 +4,11 @@
  * 表单页风格：Header + 表单区域 + 底部保存按钮。
  * 支持 create 和 edit 两种模式；编辑模式 get 返回完整内容（envText + 文件 content），
  * 内容默认折叠隐藏，统一保存提交完整快照。
+ *
+ * 归属：每张凭证归属一个代码库；「任务启动时自动带上该凭证」开关只在该代码库生效。
  */
 
-import { Loader2, Trash2 } from 'lucide-react'
+import { Copy, Loader2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -25,6 +27,7 @@ import {
   DrawerTitle,
   FormField,
   Input,
+  Switch,
   Textarea,
 } from '@/components/ui'
 import type { CredentialDetail } from '@/lib/sdk/modules/credential.js'
@@ -51,12 +54,19 @@ export function CredentialCreate() {
   const [description, setDescription] = useState('')
   const [instructions, setInstructions] = useState('')
   const [envText, setEnvText] = useState('')
+  const [repoId, setRepoId] = useState<number | null>(null)
+  const [autoMaterialize, setAutoMaterialize] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
   const [impactLoading, setImpactLoading] = useState(false)
   const [impactError, setImpactError] = useState('')
+  const [copyOpen, setCopyOpen] = useState(false)
+  const [copyRepoId, setCopyRepoId] = useState<number | null>(null)
+  const [copyName, setCopyName] = useState('')
+  const [copyAuto, setCopyAuto] = useState(false)
+  const [copying, setCopying] = useState(false)
   const {
     files,
     setFiles,
@@ -64,6 +74,10 @@ export function CredentialCreate() {
     toSubmit,
     validate: validateFiles,
   } = useCredentialFiles()
+
+  useEffect(() => {
+    void fetchRepos()
+  }, [fetchRepos])
 
   // Load existing data for edit mode
   useEffect(() => {
@@ -78,6 +92,9 @@ export function CredentialCreate() {
         setDescription(ds.description || '')
         setInstructions(ds.instructions || '')
         setEnvText(ds.envText || '')
+        setRepoId(ds.repoId)
+        setAutoMaterialize(ds.autoMaterialize)
+        setCopyName(`${ds.name} (副本)`)
         loadFromDetail(ds)
       })
       .catch((e: Error) => {
@@ -97,6 +114,11 @@ export function CredentialCreate() {
 
     if (!name.trim()) {
       setError('名称不能为空')
+      return
+    }
+
+    if (!isEdit && repoId === null) {
+      setError('请选择归属代码库')
       return
     }
 
@@ -120,7 +142,9 @@ export function CredentialCreate() {
         description: description.trim(),
         instructions,
         envText: envText,
+        autoMaterialize,
         files: toSubmit(),
+        ...(repoId !== null ? { repoId } : {}),
       }
       if (isEdit && id) {
         await client.credential.update({ id, ...base })
@@ -134,6 +158,27 @@ export function CredentialCreate() {
       setError(e instanceof Error ? e.message : '保存失败')
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleCopy() {
+    if (!id || copyRepoId === null || !copyName.trim()) return
+    const client = getClient()
+    if (!client) return
+    setCopying(true)
+    try {
+      await client.credential.copy({
+        id,
+        repoId: copyRepoId,
+        name: copyName.trim(),
+        autoMaterialize: copyAuto,
+      })
+      toast.success('凭证已复制')
+      setCopyOpen(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '复制失败')
+    } finally {
+      setCopying(false)
     }
   }
 
@@ -170,6 +215,8 @@ export function CredentialCreate() {
   }
 
   const canSave = !!name.trim() && !saving
+  const selectClass =
+    'w-full rounded-lg border border-border bg-background px-3 py-2.5 text-[15px] leading-[22px] disabled:opacity-50'
 
   return (
     <PageLayout>
@@ -196,6 +243,38 @@ export function CredentialCreate() {
               disabled={saving}
             />
             <p className="text-xs text-muted-foreground mt-1">凭证显示名称</p>
+          </FormField>
+
+          <FormField label="归属代码库" required>
+            <select
+              value={repoId ?? ''}
+              onChange={(e) => setRepoId(e.target.value ? Number(e.target.value) : null)}
+              disabled={saving}
+              className={selectClass}
+            >
+              <option value="" disabled>
+                请选择代码库
+              </option>
+              {repos.map((repo) => (
+                <option key={repo.id} value={repo.id}>
+                  {repo.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground mt-1">这张凭证归属的代码库。</p>
+          </FormField>
+
+          <FormField label="任务启动时自动带上该凭证">
+            <div className="flex items-center gap-3">
+              <Switch
+                checked={autoMaterialize}
+                onCheckedChange={setAutoMaterialize}
+                disabled={saving}
+              />
+              <span className="text-sm text-muted-foreground">
+                开启后，归属代码库的任务启动时会自动带上该凭证。
+              </span>
+            </div>
           </FormField>
 
           <FormField label="描述">
@@ -273,6 +352,21 @@ export function CredentialCreate() {
           <Button
             variant="ghost"
             size="lg"
+            className="w-full mt-2"
+            onClick={() => {
+              setCopyRepoId(null)
+              setCopyOpen(true)
+            }}
+            disabled={saving || deleting}
+          >
+            <Copy size={16} className="mr-1.5" />
+            复制到其他代码库
+          </Button>
+        )}
+        {isEdit && (
+          <Button
+            variant="ghost"
+            size="lg"
             className="w-full mt-2 text-destructive hover:text-destructive"
             onClick={() => void openDeleteSheet()}
             disabled={saving || deleting}
@@ -300,10 +394,11 @@ export function CredentialCreate() {
               error={impactError}
               sections={(() => {
                 const impact = id
-                  ? credentialImpact(id, repos, Object.values(taskById))
-                  : { repos: [], tasks: [] }
+                  ? credentialImpact(id, repoId, repos, Object.values(taskById))
+                  : { owner: [], repos: [], tasks: [] }
                 return [
-                  { title: '关联此凭证的代码库', items: impact.repos },
+                  { title: '归属代码库', items: impact.owner },
+                  { title: '自动带上此凭证的代码库', items: impact.repos },
                   { title: '直接引用此凭证的开放任务', items: impact.tasks },
                 ]
               })()}
@@ -318,6 +413,63 @@ export function CredentialCreate() {
             >
               {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {deleting ? '删除中…' : '删除'}
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+
+      <Drawer open={copyOpen} onOpenChange={setCopyOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>复制「{name || 'Credential'}」到其他代码库</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              复制包含环境变量与全部文件，两份凭证之后互不影响。
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="px-4 flex flex-col gap-4">
+            <FormField label="目标代码库" required>
+              <select
+                value={copyRepoId ?? ''}
+                onChange={(e) => setCopyRepoId(e.target.value ? Number(e.target.value) : null)}
+                disabled={copying}
+                className={selectClass}
+              >
+                <option value="" disabled>
+                  请选择代码库
+                </option>
+                {repos.map((repo) => (
+                  <option key={repo.id} value={repo.id}>
+                    {repo.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="新名称" required>
+              <Input
+                type="text"
+                value={copyName}
+                onChange={(e) => setCopyName(e.target.value)}
+                disabled={copying}
+              />
+            </FormField>
+            <FormField label="任务启动时自动带上该凭证">
+              <div className="flex items-center gap-3">
+                <Switch checked={copyAuto} onCheckedChange={setCopyAuto} disabled={copying} />
+                <span className="text-sm text-muted-foreground">
+                  开启后，目标代码库的任务启动时会自动带上该凭证。
+                </span>
+              </div>
+            </FormField>
+          </div>
+          <DrawerFooter>
+            <Button
+              variant="primary"
+              size="lg"
+              onClick={() => void handleCopy()}
+              disabled={copying || copyRepoId === null || !copyName.trim()}
+            >
+              {copying && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+              {copying ? '复制中…' : '复制'}
             </Button>
           </DrawerFooter>
         </DrawerContent>

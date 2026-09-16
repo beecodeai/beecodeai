@@ -5,6 +5,7 @@ import {
   numberArray,
   parse,
   type Register,
+  repoCredentialIdsMap,
   repoRow,
   sql,
   taskRow,
@@ -140,10 +141,14 @@ const context: RpcHandler = async (ctx, raw) => {
     ? await db.select().from(repos).where(inArray(repos.id, referencedRepoIds))
     : []
   const referencedById = new Map(referencedRows.map((repo) => [repo.id, repo]))
+  const credentialIdsByRepo = await repoCredentialIdsMap(db, [
+    Number(authority.repo.id),
+    ...referencedRepoIds,
+  ])
   const referencedRepos = referencedRepoIds.map((repoId) => {
     const repo = referencedById.get(repoId)
     if (!repo) throw new RpcError('InternalError', 'Referenced repo is missing')
-    return repoRow(repo)
+    return repoRow(repo, credentialIdsByRepo.get(Number(repo.id)) ?? [])
   })
   const state = await listAgentMemoryState(db, {
     actor: {
@@ -183,7 +188,7 @@ const context: RpcHandler = async (ctx, raw) => {
       updatedAt: Number(authority.agent.updatedAt),
     },
     task: taskRow(authority.task),
-    repo: repoRow(authority.repo),
+    repo: repoRow(authority.repo, credentialIdsByRepo.get(Number(authority.repo.id)) ?? []),
     referencedRepos,
     agentMemory: renderEffectiveAgentMemory(memories),
     memories: memories.map((memory) => ({

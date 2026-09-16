@@ -28,7 +28,7 @@ export interface RepoConfig {
   workdirCacheJson: string | null
   initSource: 'repo_file' | 'database'
   workdirCacheSource: 'repo_file' | 'database'
-  /** 关联的凭证 ID 列表（无需在任务中 @ 即默认可用） */
+  /** 该代码库的、任务启动时自动带上的凭证 ID（由归属 + 开关反投影） */
   credentialIds: number[]
   createdAt: number
   updatedAt: number
@@ -54,7 +54,6 @@ interface RepoActions {
     subdirectory?: string | null
     localPath?: string | null
     allowInitScript?: boolean
-    credentialIds?: number[]
     initSh?: string | null
     workdirCacheJson?: string | null
   }) => Promise<RepoConfig>
@@ -69,7 +68,6 @@ interface RepoActions {
       subdirectory?: string | null
       localPath?: string | null
       allowInitScript?: boolean
-      credentialIds?: number[]
       initSh?: string | null
       workdirCacheJson?: string | null
     },
@@ -162,7 +160,6 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       subdirectory: data.subdirectory,
       localPath: data.localPath,
       allowInitScript: data.allowInitScript,
-      credentialIds: data.credentialIds,
       initSh: data.initSh,
       workdirCacheJson: data.workdirCacheJson,
     })
@@ -184,7 +181,6 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       subdirectory: updates.subdirectory,
       localPath: updates.localPath,
       allowInitScript: updates.allowInitScript,
-      credentialIds: updates.credentialIds,
       initSh: updates.initSh,
       workdirCacheJson: updates.workdirCacheJson,
     })

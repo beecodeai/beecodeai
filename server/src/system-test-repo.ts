@@ -18,7 +18,6 @@ export async function ensureSystemTestRepo(db: ServerOrm): Promise<number> {
       name: SYSTEM_TEST_REPO_NAME,
       repoType: 'systemTest',
       description: 'System self-test',
-      credentialIds: [],
       createdAt: at,
       updatedAt: at,
     })

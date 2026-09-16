@@ -3,10 +3,12 @@
  *
  * beecodeai credential list
  * beecodeai credential get --id <id>
- * beecodeai credential create --name <name> [--description <desc>]
- *   [--instructions <text>] [--env-file <path>] [--file <path>...]
- * beecodeai credential update --id <id> [--name <name>] [--description <desc>]
- *   [--instructions <text>] [--env-file <path>] [--file <path>...] [--delete-file <name>...]
+ * beecodeai credential create --name <name> [--repo-id <id>] [--auto-materialize true|false]
+ *   [--description <desc>] [--instructions <text>] [--env-file <path>] [--file <path>...]
+ * beecodeai credential update --id <id> [--repo-id <id>] [--auto-materialize true|false]
+ *   [--name <name>] [--description <desc>] [--instructions <text>]
+ *   [--env-file <path>] [--file <path>...] [--delete-file <name>...]
+ * beecodeai credential copy --id <id> --repo-id <id> --name <name> [--auto-materialize true|false]
  *
  * 安全边界：
  * - 文件内容只从本地文件读取（--file），不经过 argv；CLI 不向终端输出文件内容
@@ -27,9 +29,21 @@ function collect(value: string, previous: string[]): string[] {
   return previous.concat([value])
 }
 
+function parseBooleanOption(value: string): boolean {
+  if (value === 'true') return true
+  if (value === 'false') return false
+  throw new Error('--auto-materialize 只接受 true 或 false')
+}
+
 const CREDENTIAL_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
   { header: 'NAME', key: 'name' },
+  {
+    header: 'REPO',
+    key: 'repoName',
+    format: (v: unknown) => truncate(String(v ?? '-'), 24),
+  },
+  { header: 'AUTO', key: 'autoMaterializeText' },
   {
     header: 'DESCRIPTION',
     key: 'description',
@@ -42,6 +56,28 @@ const CREDENTIAL_LIST_COLUMNS = [
   },
   { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
 ]
+
+async function repoNameById(
+  serverApiCall: CliCommandServices['serverApiCall'],
+): Promise<Map<number, string>> {
+  const result = (await serverApiCall('repo/list')) as { items?: Array<Record<string, unknown>> }
+  const map = new Map<number, string>()
+  for (const repo of result.items ?? []) map.set(Number(repo.id), String(repo.name))
+  return map
+}
+
+function decorateCredential(
+  result: Record<string, unknown>,
+  repoNames: Map<number, string>,
+): Record<string, unknown> {
+  const repoId =
+    result.repoId === null || result.repoId === undefined ? null : Number(result.repoId)
+  return {
+    ...result,
+    repoName: repoId === null ? '-' : (repoNames.get(repoId) ?? String(repoId)),
+    autoMaterializeText: result.autoMaterialize === true ? '是' : '否',
+  }
+}
 
 /**
  * 详情输出。
@@ -67,6 +103,8 @@ function formatCredentialDetail(
     ['description', '描述'],
     ['instructions', '使用说明'],
   ]
+  fields.push(['repoName', '归属代码库'])
+  fields.push(['autoMaterializeText', '任务启动时自动带上该凭证'])
   fields.push(withEnvText ? ['envText', '环境变量'] : ['envConfigured', '环境变量'])
   fields.push(['files', '文件'])
   fields.push(['createdAt', '创建时间'])
@@ -88,10 +126,17 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .description('列出所有 Credential')
     .action(
       withErrorHandling(async () => {
-        const result = await serverApiCall('credential/list')
+        const [result, repoNames] = await Promise.all([
+          serverApiCall('credential/list'),
+          repoNameById(serverApiCall),
+        ])
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, CREDENTIAL_LIST_COLUMNS, write)
+          formatTable(
+            items.map((item) => decorateCredential(item, repoNames)),
+            CREDENTIAL_LIST_COLUMNS,
+            write,
+          )
         })
       }),
     )
@@ -102,9 +147,16 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
     .action(
       withErrorHandling(async (opts: { id: number }) => {
-        const result = await serverApiCall('credential/get', { id: opts.id })
+        const [result, repoNames] = await Promise.all([
+          serverApiCall('credential/get', { id: opts.id }),
+          repoNameById(serverApiCall),
+        ])
         output(result, (data) => {
-          formatCredentialDetail(data as Record<string, unknown>, true, write)
+          formatCredentialDetail(
+            decorateCredential(data as Record<string, unknown>, repoNames),
+            true,
+            write,
+          )
         })
       }),
     )
@@ -113,6 +165,8 @@ export function registerCredentialCommands(program: Command, services: CliComman
   ds.command('create')
     .description('创建 Credential')
     .requiredOption('--name <name>', '名称')
+    .option('--repo-id <id>', '归属代码库 ID', parsePositiveId)
+    .option('--auto-materialize <bool>', '归属代码库的任务启动时是否自动带上（true/false）')
     .option('--description <desc>', '描述')
     .option('--instructions <text>', '使用说明（AI 可见）')
     .option('--env-file <path>', '从文件读取环境变量文本（.env 格式，内容不进 argv）')
@@ -122,6 +176,8 @@ export function registerCredentialCommands(program: Command, services: CliComman
       withErrorHandling(
         async (opts: {
           name: string
+          repoId?: number
+          autoMaterialize?: string
           description?: string
           instructions?: string
           envText?: string
@@ -129,6 +185,9 @@ export function registerCredentialCommands(program: Command, services: CliComman
           file?: string[]
         }) => {
           const params: Record<string, unknown> = { name: opts.name }
+          if (opts.repoId !== undefined) params.repoId = opts.repoId
+          if (opts.autoMaterialize !== undefined)
+            params.autoMaterialize = parseBooleanOption(opts.autoMaterialize)
           if (opts.description !== undefined) params.description = opts.description
           if (opts.instructions !== undefined) params.instructions = opts.instructions
           if (opts.envFile !== undefined) params.envText = readFileSync(opts.envFile, 'utf8')
@@ -140,9 +199,16 @@ export function registerCredentialCommands(program: Command, services: CliComman
               contentEncoding: f.contentEncoding,
             }))
           }
-          const result = await serverApiCall('credential/create', params)
+          const [result, repoNames] = await Promise.all([
+            serverApiCall('credential/create', params),
+            repoNameById(serverApiCall),
+          ])
           output(result, (data) => {
-            formatCredentialDetail(data as Record<string, unknown>, false, write)
+            formatCredentialDetail(
+              decorateCredential(data as Record<string, unknown>, repoNames),
+              false,
+              write,
+            )
           })
         },
       ),
@@ -152,6 +218,8 @@ export function registerCredentialCommands(program: Command, services: CliComman
   ds.command('update')
     .description('更新 Credential（文件为增量语义，未指定的文件保持不变）')
     .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
+    .option('--repo-id <id>', '改为归属该代码库（移动）', parsePositiveId)
+    .option('--auto-materialize <bool>', '归属代码库的任务启动时是否自动带上（true/false）')
     .option('--name <name>', '名称')
     .option('--description <desc>', '描述')
     .option('--instructions <text>', '使用说明（AI 可见）')
@@ -163,6 +231,8 @@ export function registerCredentialCommands(program: Command, services: CliComman
       withErrorHandling(
         async (opts: {
           id: number
+          repoId?: number
+          autoMaterialize?: string
           name?: string
           description?: string
           instructions?: string
@@ -172,6 +242,9 @@ export function registerCredentialCommands(program: Command, services: CliComman
           deleteFile?: string[]
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
+          if (opts.repoId !== undefined) params.repoId = opts.repoId
+          if (opts.autoMaterialize !== undefined)
+            params.autoMaterialize = parseBooleanOption(opts.autoMaterialize)
           if (opts.name !== undefined) params.name = opts.name
           if (opts.description !== undefined) params.description = opts.description
           if (opts.instructions !== undefined) params.instructions = opts.instructions
@@ -203,9 +276,48 @@ export function registerCredentialCommands(program: Command, services: CliComman
             throw new Error('请至少指定一个要更新的字段')
           }
 
-          const result = await serverApiCall('credential/update', params)
+          const [result, repoNames] = await Promise.all([
+            serverApiCall('credential/update', params),
+            repoNameById(serverApiCall),
+          ])
           output(result, (data) => {
-            formatCredentialDetail(data as Record<string, unknown>, false, write)
+            formatCredentialDetail(
+              decorateCredential(data as Record<string, unknown>, repoNames),
+              false,
+              write,
+            )
+          })
+        },
+      ),
+    )
+
+  // credential copy
+  ds.command('copy')
+    .description('复制凭证到另一个代码库（含环境变量与文件）。')
+    .requiredOption('--id <id>', '源 Credential ID', parsePositiveId)
+    .requiredOption('--repo-id <id>', '目标代码库 ID', parsePositiveId)
+    .requiredOption('--name <name>', '新名称')
+    .option('--auto-materialize <bool>', '目标代码库的任务启动时是否自动带上（true/false）')
+    .action(
+      withErrorHandling(
+        async (opts: { id: number; repoId: number; name: string; autoMaterialize?: string }) => {
+          const params: Record<string, unknown> = {
+            id: opts.id,
+            repoId: opts.repoId,
+            name: opts.name,
+          }
+          if (opts.autoMaterialize !== undefined)
+            params.autoMaterialize = parseBooleanOption(opts.autoMaterialize)
+          const [result, repoNames] = await Promise.all([
+            serverApiCall('credential/copy', params),
+            repoNameById(serverApiCall),
+          ])
+          output(result, (data) => {
+            formatCredentialDetail(
+              decorateCredential(data as Record<string, unknown>, repoNames),
+              false,
+              write,
+            )
           })
         },
       ),

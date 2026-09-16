@@ -70,10 +70,6 @@ describe('resource routes on PostgreSQL', () => {
       models: [{ id: 'model-a[1m]' }],
     })
 
-    const credential = await rpc('credential/create', {
-      name: 'Resource credential',
-      files: [{ name: 'token.txt', content: 'abc', contentEncoding: 'utf8' }],
-    })
     const repo = await rpc('repo/create', {
       name: 'Resource repo',
       repoType: 'git',
@@ -81,13 +77,20 @@ describe('resource routes on PostgreSQL', () => {
       gitUrl: 'https://example.test/resource-repo.git',
       allowInitScript: true,
       workdirCacheJson: '{"version":1,"entries":[]}',
-      credentialIds: [credential.id, credential.id],
     })
     expect(repo).toMatchObject({
       allowInitScript: true,
       workdirCacheJson: '{"version":1,"entries":[]}',
-      credentialIds: [credential.id],
+      credentialIds: [],
     })
+    const credential = await rpc('credential/create', {
+      name: 'Resource credential',
+      repoId: repo.id,
+      autoMaterialize: true,
+      files: [{ name: 'token.txt', content: 'abc', contentEncoding: 'utf8' }],
+    })
+    expect(credential).toMatchObject({ repoId: repo.id, autoMaterialize: true })
+    expect((await rpc('repo/get', { id: repo.id })).credentialIds).toEqual([credential.id])
 
     const collection = await rpc('collection/create', {
       name: 'Resource collection',

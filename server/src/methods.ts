@@ -38,6 +38,7 @@ export const SERVER_METHODS = [
   'computer/skillList',
   'computer/skillRead',
   'computer/status',
+  'credential/copy',
   'credential/create',
   'credential/delete',
   'credential/get',

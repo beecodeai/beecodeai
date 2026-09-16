@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { deleteTemporaryCredentialContents } from './attachment-routes.js'
 import {
@@ -8,13 +8,13 @@ import {
   IdSchema,
   NameSchema,
   stamp as now,
-  numberArray,
   objectNotFound,
   parse,
   type Register,
+  repoCredentialIdsMap,
   repoRow,
 } from './business-shared.js'
-import { credentials, repos, tasks } from './db/schema.js'
+import { repos, tasks } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import { resolveRequestAuthor } from './request-author-context.js'
@@ -28,18 +28,6 @@ function validateGitUrl(url: string): string | null {
   if (!allowedSchemes.some((scheme) => url.startsWith(scheme)))
     return `Unsupported gitUrl format. Allowed: ${allowedSchemes.join(', ')}, or an absolute path`
   return null
-}
-
-async function credentialIds(orm: ReturnType<typeof db>, input: number[]) {
-  const ids = [...new Set(input)]
-  if (ids.length === 0) return ids
-  const existing = await orm
-    .select({ id: credentials.id })
-    .from(credentials)
-    .where(and(inArray(credentials.id, ids), isNull(credentials.deletedAt)))
-  const found = new Set(existing.map((row) => row.id))
-  for (const id of ids) if (!found.has(id)) objectNotFound('credential', id)
-  return ids
 }
 
 const repoCreate: RpcHandler = async (ctx, raw) => {
@@ -56,7 +44,6 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       allowInitScript: z.boolean().optional(),
       initSh: z.string().nullable().optional(),
       workdirCacheJson: z.string().nullable().optional(),
-      credentialIds: z.array(IdSchema).optional(),
     }),
     raw,
   )
@@ -96,7 +83,6 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       )
     if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
   }
-  const validatedCredentialIds = await credentialIds(orm, p.credentialIds ?? [])
   const time = now()
   try {
     const [created] = await orm
@@ -113,13 +99,12 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
         allowInitScript: p.allowInitScript ?? false,
         initSh: p.initSh ?? null,
         workdirCacheJson: p.workdirCacheJson ?? null,
-        credentialIds: validatedCredentialIds,
         createdAt: time,
         updatedAt: time,
       })
       .returning()
     if (!created) throw new Error('Repo insert returned no row')
-    return repoRow(created)
+    return repoRow(created, [])
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -127,14 +112,19 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
 
 const repoList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
-  const rows = await db(ctx)
+  const orm = db(ctx)
+  const rows = await orm
     .select()
     .from(repos)
     .where(and(ne(repos.repoType, 'systemTest'), isNull(repos.deletedAt)))
     .orderBy(asc(sql`lower(${repos.name})`), asc(repos.id))
+  const credentialIdsByRepo = await repoCredentialIdsMap(
+    orm,
+    rows.map((row) => Number(row.id)),
+  )
   return {
     items: rows.map((row) => ({
-      ...repoRow(row),
+      ...repoRow(row, credentialIdsByRepo.get(Number(row.id)) ?? []),
       initSource: row.initSh === null ? 'repo_file' : 'database',
       workdirCacheSource: row.workdirCacheJson === null ? 'repo_file' : 'database',
     })),
@@ -143,9 +133,11 @@ const repoList: RpcHandler = async (ctx, raw) => {
 
 const repoGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  const row = await getRow(db(ctx), 'repos', p.id)
+  const orm = db(ctx)
+  const row = await getRow(orm, 'repos', p.id)
   if (!row || row.repoType === 'systemTest') objectNotFound('repo', p.id)
-  return repoRow(row)
+  const credentialIdsByRepo = await repoCredentialIdsMap(orm, [p.id])
+  return repoRow(row, credentialIdsByRepo.get(p.id) ?? [])
 }
 
 const repoUpdate: RpcHandler = async (ctx, raw) => {
@@ -163,7 +155,6 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       allowInitScript: z.boolean().optional(),
       initSh: z.string().nullable().optional(),
       workdirCacheJson: z.string().nullable().optional(),
-      credentialIds: z.array(IdSchema).optional(),
     }),
     raw,
   )
@@ -224,13 +215,6 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     )
   }
   if (targetComputerId !== null) await assertComputer(orm, targetComputerId)
-  let validatedCredentialIds: number[] | undefined
-  if (p.credentialIds !== undefined) {
-    const currentCredentialIds = new Set(numberArray(current.credentialIds))
-    const addedCredentialIds = p.credentialIds.filter((id) => !currentCredentialIds.has(id))
-    await credentialIds(orm, addedCredentialIds)
-    validatedCredentialIds = [...new Set(p.credentialIds)]
-  }
   const [updated] = await orm
     .update(repos)
     .set({
@@ -250,12 +234,13 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       ...(p.allowInitScript !== undefined ? { allowInitScript: p.allowInitScript } : {}),
       ...(p.initSh !== undefined ? { initSh: p.initSh } : {}),
       ...(p.workdirCacheJson !== undefined ? { workdirCacheJson: p.workdirCacheJson } : {}),
-      ...(validatedCredentialIds !== undefined ? { credentialIds: validatedCredentialIds } : {}),
       updatedAt: now(),
     })
     .where(eq(repos.id, p.id))
     .returning()
-  return repoRow(updated ?? objectNotFound('repo', p.id))
+  if (!updated) objectNotFound('repo', p.id)
+  const credentialIdsByRepo = await repoCredentialIdsMap(orm, [p.id])
+  return repoRow(updated, credentialIdsByRepo.get(p.id) ?? [])
 }
 
 const repoDelete: RpcHandler = async (ctx, raw) => {

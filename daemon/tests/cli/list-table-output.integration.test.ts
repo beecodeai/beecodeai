@@ -48,7 +48,7 @@ const LIST_CASES: ListCase[] = [
     args: ['credential', 'list'],
     path: '/api/credential/list',
     body: {},
-    headers: ['ID', 'NAME', 'DESCRIPTION', 'FILES', 'UPDATED'],
+    headers: ['ID', 'NAME', 'REPO', 'AUTO', 'DESCRIPTION', 'FILES', 'UPDATED'],
   },
   {
     name: 'model-provider list',
@@ -131,7 +131,12 @@ async function runListCli(
 }
 
 function expectRequest(endpoint: Endpoint, testCase: ListCase): void {
-  expect(endpoint.requests).toEqual([{ method: 'POST', path: testCase.path, body: testCase.body }])
+  const expected = [{ method: 'POST', path: testCase.path, body: testCase.body }]
+  // credential list 额外解析归属代码库名称
+  if (testCase.name === 'credential list')
+    expected.push({ method: 'POST', path: '/api/repo/list', body: {} })
+  const byPath = (a: { path: string }, b: { path: string }) => a.path.localeCompare(b.path)
+  expect([...endpoint.requests].sort(byPath)).toEqual([...expected].sort(byPath))
 }
 
 afterEach(async () => {
