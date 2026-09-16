@@ -84,6 +84,8 @@ export const SERVER_METHODS = [
   'search/rebuild',
   'search/status',
   'server/health',
+  'serverConfig/list',
+  'serverConfig/update',
   'session/abandon',
   'session/close',
   'session/contextUsage',
