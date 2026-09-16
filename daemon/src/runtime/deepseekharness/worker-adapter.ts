@@ -99,7 +99,15 @@ export function classifyDeepSeekHarnessResumeFailure(
     .filter((value): value is string => typeof value === 'string')
     .join(' ')
     .toLowerCase()
-  if (message.includes('not found') || message.includes('unknown session')) return 'not_found'
+  if (
+    message.includes('not found') ||
+    message.includes('unknown session') ||
+    // DSH 的 session/resume 对「persisted 不存在 / subagent / 有 parentSession」统一抛
+    // invalidParams('session is not resumable: <id>')，语义是 not_found。
+    message.includes('not resumable')
+  ) {
+    return 'not_found'
+  }
   if (message.includes('corrupt') || message.includes('invalid log')) return 'corrupt'
   if (message.includes('incompatible') || message.includes('unsupported version')) {
     return 'incompatible'
