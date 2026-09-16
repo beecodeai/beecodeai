@@ -39,7 +39,6 @@ import {
 } from '../../computer/config'
 import {
   DEPLOY_ENV,
-  DEPLOY_PORT,
   DEV_PORT,
   getDeployment,
   getDeploymentDir,
@@ -56,6 +55,7 @@ import {
   MacOSDaemonService,
   type MacOSInstallTarget,
   macosExecutablePath,
+  macosHealthPort,
   macosInstallOwnerPath,
   macosLogName,
   macosLogsDir,
@@ -309,7 +309,9 @@ function macOSInstallService(
   const logsDir = macosLogsDir(deployment, target.home)
   const logName = macosLogName(deployment)
   const legacyPlist = join(target.home, 'Library', 'LaunchAgents', `${label}.plist`)
-  const daemonPort = port ?? DEPLOY_PORT
+  // 非默认部署的端口只在 plist/env 显式给出时已知；未知就不探测 health，
+  // 避免误把默认部署（如 v6:9690）的存活当成当前部署的 health。
+  const daemonPort = macosHealthPort(deployment, port)
   const runPrivileged = (command: string, args: string[]) => {
     if (privileged) execFileSync(command, args, { stdio: 'inherit' })
     else execFileSync('sudo', [command, ...args], { stdio: 'inherit' })
@@ -345,6 +347,7 @@ function macOSInstallService(
         }
       },
       readHealth: async () => {
+        if (daemonPort === undefined) return false
         try {
           const response = await fetchImpl(`http://127.0.0.1:${daemonPort}/api/daemon/status`, {
             signal: AbortSignal.timeout(1500),
@@ -355,6 +358,7 @@ function macOSInstallService(
         }
       },
       readRegistered: async () => {
+        if (daemonPort === undefined) return false
         try {
           const response = await fetchImpl(`http://127.0.0.1:${daemonPort}/api/daemon/status`, {
             signal: AbortSignal.timeout(1500),
@@ -572,6 +576,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           deployment,
           runtime.uid === 0,
           fetchImpl,
+          readMacOSPlistPort(deployment),
         ).uninstall()
         write('服务已卸载')
         return
@@ -601,6 +606,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           deployment,
           runtime.uid === 0,
           fetchImpl,
+          readMacOSPlistPort(deployment),
         ).start()
         write('服务已启动')
         return
@@ -626,6 +632,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           deployment,
           runtime.uid === 0,
           fetchImpl,
+          readMacOSPlistPort(deployment),
         ).stop()
         write('服务已停止')
         return
@@ -651,6 +658,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           deployment,
           runtime.uid === 0,
           fetchImpl,
+          readMacOSPlistPort(deployment),
         ).restart()
         write('服务已重启')
         return
@@ -688,7 +696,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       }
       if (runtime.platform === 'darwin') {
         const target = installedMacOSTarget(deployment)
-        const macPort = readMacOSPlistPort(deployment) ?? DEPLOY_PORT
+        const macPort = macosHealthPort(deployment, readMacOSPlistPort(deployment))
         const serviceStatus = await macOSInstallService(
           target,
           deployment,
@@ -696,11 +704,9 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           fetchImpl,
           macPort,
         ).status()
-        const statusData: Record<string, unknown> = {
-          ...serviceStatus,
-          port: macPort,
-        }
-        if (serviceStatus.active) {
+        const statusData: Record<string, unknown> = { ...serviceStatus }
+        if (macPort !== undefined) statusData.port = macPort
+        if (serviceStatus.active && macPort !== undefined) {
           try {
             const response = await fetchImpl(`http://localhost:${macPort}/api/daemon/status`, {
               signal: AbortSignal.timeout(3000),
@@ -720,7 +726,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           write(`状态: ${d.active ? '运行中' : '未运行'}`)
           write(`健康: ${d.health ? '正常' : '不可用'}`)
           write(`注册: ${d.registered ? '已注册' : '未注册'}`)
-          write(`端口: ${d.port}`)
+          if (d.port !== undefined) write(`端口: ${d.port}`)
           if (d.buildId) write(`构建: ${d.buildId}`)
           if (d.http_error) write(`HTTP: ${d.http_error}`)
           if (d.httpStatus) write(`HTTP 状态: ${d.httpStatus}`)
@@ -815,6 +821,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           deployment,
           runtime.uid === 0,
           fetchImpl,
+          readMacOSPlistPort(deployment),
         ).logs(opts.lines, opts.follow ?? false)
         return
       }

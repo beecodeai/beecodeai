@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { MacOSDaemonService, resolveMacOSInstallTarget } from '../../src/cli/daemon-service-macos'
+import {
+  MacOSDaemonService,
+  macosHealthPort,
+  resolveMacOSInstallTarget,
+} from '../../src/cli/daemon-service-macos'
 
 describe('macOS install target', () => {
   const readAccount = (user: string) => ({
@@ -113,6 +117,58 @@ describe('macOS daemon service', () => {
       'write-system',
       'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
     ])
+  })
+
+  it('derives label, plist path and plist environment from the deployment', async () => {
+    const calls: string[] = []
+    let plist = ''
+    let systemActive = false
+    const service = new MacOSDaemonService(
+      {
+        home: '/Users/alice',
+        executablePath: '/Users/alice/.beecodeai-mac-test1/bin/beecodeai',
+        uid: 501,
+        gid: 20,
+        user: 'alice',
+        group: 'staff',
+        shell: '/bin/zsh',
+      },
+      {
+        ensureSignature: async () => calls.push('sign'),
+        readPlist: async () => null,
+        writePlist: async (content) => {
+          plist = content
+          calls.push('write-system')
+        },
+        runLaunchctl: async (args) => {
+          calls.push(args.join(' '))
+          if (args[0] === 'bootstrap' && args[1] === 'system') systemActive = true
+        },
+        removePlist: async () => undefined,
+        readActive: async () => systemActive,
+        removeLegacyPlist: async () => calls.push('remove-legacy'),
+        tailLogs: async () => undefined,
+      },
+      'mac-test1',
+      9702,
+    )
+
+    await expect(service.install()).resolves.toEqual({
+      service: 'com.beecodeai.daemon.mac-test1',
+      active: true,
+    })
+    expect(calls).toEqual([
+      'sign',
+      'write-system',
+      'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.mac-test1.plist',
+    ])
+    expect(plist).toContain('<string>com.beecodeai.daemon.mac-test1</string>')
+    expect(plist).toContain('<string>/Users/alice/.beecodeai-mac-test1/bin/beecodeai</string>')
+    expect(plist).toContain('<key>BEECODEAI_ENV</key>\n\t\t\t<string>mac-test1</string>')
+    expect(plist).toContain('<key>BEECODEAI_PORT</key>\n\t\t\t<string>9702</string>')
+    expect(plist).toContain(
+      '/Users/alice/.beecodeai-mac-test1/logs/beecodeai-daemon-mac-test1.out.log',
+    )
   })
 
   it('restores the previous definition when system startup fails', async () => {
@@ -509,6 +565,14 @@ describe('macOS daemon service', () => {
       'remove-legacy-plist',
       'remove-system-artifacts',
     ])
+  })
+
+  it('does not fall back to the default port for a non-default deployment', () => {
+    expect(macosHealthPort('v6', undefined)).toBe(9690)
+    expect(macosHealthPort('v6', 9699)).toBe(9699)
+    // 非默认部署端口未知时返回 undefined：不探测，避免误用 v6 的 9690
+    expect(macosHealthPort('mac-test1', undefined)).toBeUndefined()
+    expect(macosHealthPort('mac-test1', 9702)).toBe(9702)
   })
 
   it('does not stop or delete anything when uninstall provenance validation fails', async () => {

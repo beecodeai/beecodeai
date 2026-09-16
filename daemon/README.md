@@ -20,7 +20,7 @@ bun start
 bun run dev
 ```
 
-开发模式固定监听 `0.0.0.0:9628`；production 安装固定监听 `0.0.0.0:9690`。端口不从配置、环境变量或命令行参数读取。`HOST` 可覆盖绑定地址；`BEECODEAI_ENV` 选择隔离的数据目录，`BEECODEAI_DIR` 仅用于开发与测试中的明确数据目录覆盖。
+开发模式固定监听 `0.0.0.0:9628`；默认部署安装监听编译期 `0.0.0.0:9690`。同一主机可并存多个部署：`daemon install --deployment <代号> [--port <n>]` 为每个部署派生独立的 systemd 服务/launchd plist、数据根、二进制与端口（`Environment=BEECODEAI_PORT`）；非默认部署必须显式给 `--port`。`HOST` 可覆盖绑定地址；`BEECODEAI_ENV` 标识当前部署并选择隔离的数据目录，`BEECODEAI_DIR` 仅用于开发与测试中的明确数据目录覆盖。
 
 Computer 身份和 Server 地址只在 Daemon 启动时从数据目录的 `daemon-config.json` 读取；修改后需要重新执行安装或重启 Daemon，不支持运行期热加载。
 
@@ -83,11 +83,11 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 
 配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux 安装 systemd 服务；macOS 通过 root-owned system LaunchDaemon 以安装用户身份运行；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成后在主界面粘贴配置码，也可用 `BeeCodeAI-Setup.exe /S --config <配置码>` 自动完成安装和配置。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
 
-已有有效配置时，Linux/macOS 无参数重跑 `./install.sh`，Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。macOS 全新无配置安装只安装 binary 与 CLI symlink，不写 `/Library/LaunchDaemons` 定义，避免重启后无配置 crash loop；之后再次通过正式 `install.sh --config <配置码>` 完成配置、安装定义并启动。现有配置内容无效时无参数安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
+已有有效配置时，Linux/macOS 无参数重跑 `./install.sh`，Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。macOS 全新无配置安装只把二进制放进部署目录、不写 `/Library/LaunchDaemons` 定义，避免重启后无配置 crash loop；之后再次通过正式 `install.sh --config <配置码>` 完成配置、安装定义并启动。现有配置内容无效时无参数安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
 
 Windows Desktop 控制面、native host 和 NSIS 安装器是此 Daemon 的独立子工程，源码位于 [`desktop/`](./desktop/)。它不构成仓库的第四个产品，也不与 Daemon 主工程的 Bun 工具链合并。
 
-Linux 安装固定 systemd 服务；macOS 安装 `/Library/LaunchDaemons/com.beecodeai.daemon.v6.plist`，由 system domain 开机加载，即使安装用户未图形登录也以该用户身份运行。`stop` 只停止当前启动周期，重启系统后恢复自启；长期停用使用 `uninstall`，卸载系统定义与制品但保留用户数据。依赖已解锁登录钥匙串、GUI session、登录后 ssh-agent 或挂载卷的 Runtime 能力仍按真实探测报告，Daemon 在线不代表这些能力可用。Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，登录后由当前用户 Scheduled Task 常驻运行。完整构建、路径、Windows 命令和安装后验收见 [`../docs/release-build.md`](../docs/release-build.md)。
+每个部署安装一个 systemd 服务（`beecodeai-daemon-<部署代号>`）或 macOS LaunchDaemon（`/Library/LaunchDaemons/com.beecodeai.daemon.<部署代号>.plist`），由 system domain 开机加载，即使安装用户未图形登录也以该用户身份运行。`stop` 只停止当前启动周期，重启系统后恢复自启；长期停用使用 `beecodeai daemon uninstall`，卸载系统定义与部署目录内的二进制但保留配置、DB 与 tasks。依赖已解锁登录钥匙串、GUI session、登录后 ssh-agent 或挂载卷的 Runtime 能力仍按真实探测报告，Daemon 在线不代表这些能力可用。Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，登录后由当前用户 Scheduled Task 常驻运行。完整构建、路径、Windows 命令和安装后验收见 [`../docs/release-build.md`](../docs/release-build.md)。
 
 ## 开发与验证
 

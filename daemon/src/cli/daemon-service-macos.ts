@@ -1,5 +1,11 @@
 import { isAbsolute, join } from 'node:path'
-import { DEPLOY_ENV, getDeploymentDir, getEnvSuffixFor, macosServiceLabel } from '../env-config'
+import {
+  DEPLOY_ENV,
+  DEPLOY_PORT,
+  getDeploymentDir,
+  getEnvSuffixFor,
+  macosServiceLabel,
+} from '../env-config'
 import { buildLaunchDaemonEnvironment, generateLaunchDaemonPlist } from './launch-daemon'
 
 /** 部署 system plist 路径。 */
@@ -25,6 +31,20 @@ export function macosLogsDir(deployment: string, home: string): string {
 /** 部署日志文件名前缀。 */
 export function macosLogName(deployment: string): string {
   return `beecodeai-daemon${getEnvSuffixFor(deployment)}`
+}
+
+/**
+ * macOS health/registration 探测端口：显式端口（plist/env）优先；默认部署回落
+ * DEPLOY_PORT；非默认部署在端口未知时返回 undefined —— 不探测，避免把默认部署
+ * 的存活误当成当前部署的 health。
+ */
+export function macosHealthPort(
+  deployment: string,
+  explicitPort?: number,
+  fallbackPort: number = DEPLOY_PORT,
+): number | undefined {
+  if (explicitPort !== undefined) return explicitPort
+  return deployment === DEPLOY_ENV ? fallbackPort : undefined
 }
 
 /** macOS LaunchDaemon label（默认部署）。 */
@@ -138,11 +158,11 @@ export class MacOSDaemonService {
       if (wasActive) await this.bootout(this.domain, this.plistPath)
       await this.waitForStopped()
       await this.dependencies.removePlist()
-      return { service: MACOS_SERVICE_LABEL, active: false }
+      return { service: this.label, active: false }
     }
     await this.dependencies.writePlist(this.plist())
     if (previousPlist !== null && !wasActive) {
-      return { service: MACOS_SERVICE_LABEL, active: false }
+      return { service: this.label, active: false }
     }
     try {
       if (wasActive) await this.bootout(this.domain, this.plistPath)
@@ -177,7 +197,7 @@ export class MacOSDaemonService {
       }
       throw withInstallGuidance('启动', error)
     }
-    return { service: MACOS_SERVICE_LABEL, active: true }
+    return { service: this.label, active: true }
   }
 
   async start(): Promise<{ service: string; active: true }> {
@@ -189,7 +209,7 @@ export class MacOSDaemonService {
       }
     }
     await this.waitForReady()
-    return { service: MACOS_SERVICE_LABEL, active: true }
+    return { service: this.label, active: true }
   }
 
   async stop(): Promise<{ service: string; active: false }> {
@@ -198,7 +218,7 @@ export class MacOSDaemonService {
     } catch (error) {
       throw withInstallGuidance('停止', error)
     }
-    return { service: MACOS_SERVICE_LABEL, active: false }
+    return { service: this.label, active: false }
   }
 
   async restart(): Promise<{ service: string; active: true }> {
@@ -207,7 +227,7 @@ export class MacOSDaemonService {
     } catch (error) {
       throw withInstallGuidance('重启', error)
     }
-    return { service: MACOS_SERVICE_LABEL, active: true }
+    return { service: this.label, active: true }
   }
 
   async uninstall(): Promise<{ service: string; active: false }> {
@@ -216,7 +236,7 @@ export class MacOSDaemonService {
     await this.dependencies.removePlist()
     await this.dependencies.removeLegacyPlist?.()
     await this.dependencies.removeInstallation?.()
-    return { service: MACOS_SERVICE_LABEL, active: false }
+    return { service: this.label, active: false }
   }
 
   async status(): Promise<{
