@@ -58,7 +58,7 @@ const REASONING_EFFORTS = {
   mimocode: [null],
   qwencode: [null],
   kimicode: [null],
-  deepseekharness: [null],
+  deepseekharness: [null, 'low', 'high', 'max'],
   pi: [null],
 } as const
 

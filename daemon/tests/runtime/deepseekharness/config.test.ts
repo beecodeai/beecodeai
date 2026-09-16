@@ -336,3 +336,84 @@ describe('DeepSeek Harness launch config', () => {
     await rm(launch.directory, { recursive: true, force: true })
   })
 })
+
+describe('DeepSeek Harness reasoning effort', () => {
+  const officialProvider = {
+    api: 'openai-completions' as const,
+    baseURL: 'https://api.deepseek.com/v1',
+    model: 'deepseek-v4-flash',
+  }
+  const piAiProvider = {
+    api: 'openai-completions' as const,
+    baseURL: 'https://provider.example/v1',
+    model: 'model-a',
+  }
+
+  function build(provider: typeof officialProvider, reasoningEffort?: string) {
+    return buildDeepSeekHarnessPatch({
+      pluginUrl: 'file:///private/prompt.mjs',
+      systemPrompt: 'prompt',
+      workdir: '/workspace',
+      provider,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    }) as Array<Record<string, any>>
+  }
+
+  it.each(['low', 'high', 'max'])('passes %s to the official llm-deepseek adapter', (effort) => {
+    const llm = build(officialProvider, effort).find((row) => row.id === 'llm-deepseek')
+    expect(llm?.config.reasoningEffort).toBe(effort)
+  })
+
+  it('omits reasoningEffort on the official path when no effort is selected', () => {
+    const llm = build(officialProvider).find((row) => row.id === 'llm-deepseek')
+    expect(llm?.config).not.toHaveProperty('reasoningEffort')
+  })
+
+  it.each(['low', 'high', 'max'])(
+    'declares %s on the llm-pi-ai route with the matching wire spelling',
+    (effort) => {
+      const route = build(piAiProvider, effort).find((row) => row.id === 'llm-pi-ai')?.config
+        .providers['beecodeai-runtime']
+      expect(route.reasoning).toBe(effort)
+      expect(route.models[0].reasoningEfforts).toEqual({ low: 'low', high: 'high', max: 'max' })
+    },
+  )
+
+  it('leaves the llm-pi-ai route untouched when no effort is selected', () => {
+    const route = build(piAiProvider).find((row) => row.id === 'llm-pi-ai')?.config.providers[
+      'beecodeai-runtime'
+    ]
+    expect(route).not.toHaveProperty('reasoning')
+    expect(route.models[0]).not.toHaveProperty('reasoningEfforts')
+  })
+
+  it.each(['medium', 'off', 'minimal'])('rejects the unsupported effort %s', (effort) => {
+    expect(() => build(officialProvider, effort)).toThrow(
+      'DeepSeek Harness reasoning effort must be one of low, high, max',
+    )
+    expect(() => build(piAiProvider, effort)).toThrow(
+      'DeepSeek Harness reasoning effort must be one of low, high, max',
+    )
+  })
+
+  it('materializes the selected effort into the launch patch', async () => {
+    vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-effort-${process.pid}-${Date.now()}`)
+    const launch = await materializeDeepSeekHarnessLaunch({
+      taskId: 43433,
+      sessionId: 9003,
+      workerInstanceId: 'worker-effort',
+      workdir: '/workspace',
+      systemPrompt: 'prompt',
+      providerEnv: {
+        OPENAI_API_KEY: 'secret-canary',
+        OPENAI_BASE_URL: 'https://api.deepseek.com/v1',
+        OPENAI_MODEL: 'deepseek-v4-flash',
+      },
+      modelApi: 'openai.chat',
+      reasoningEffort: 'low',
+    })
+    const patch = JSON.parse(await readFile(launch.patchPath, 'utf8')) as Array<Record<string, any>>
+    expect(patch.find((row) => row.id === 'llm-deepseek')?.config.reasoningEffort).toBe('low')
+    await rm(launch.directory, { recursive: true, force: true })
+  })
+})

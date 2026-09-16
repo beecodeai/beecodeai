@@ -52,14 +52,22 @@ afterAll(async () => {
 function probe(
   marker: string,
   carrier: 'plugin' | 'unreferenced-variable' | 'legacy-persona',
-  toolsMode?: 'native' | 'ptc',
+  options: {
+    toolsMode?: 'native' | 'ptc'
+    reasoningEffort?: string
+    officialDeepSeekRoute?: boolean
+  } = {},
 ) {
+  const { toolsMode, reasoningEffort, officialDeepSeekRoute } = options
+  const effortOffset = reasoningEffort === 'low' ? 1 : reasoningEffort === 'high' ? 2 : 0
   return probeDeepSeekHarnessAssembly({
     taskId: 43427,
     sessionId:
       9400 +
       (carrier === 'plugin' ? 1 : carrier === 'unreferenced-variable' ? 2 : 3) +
-      (toolsMode === 'ptc' ? 10 : 0),
+      (toolsMode === 'ptc' ? 10 : 0) +
+      (officialDeepSeekRoute === true ? 100 : 0) +
+      effortOffset,
     workdir: process.cwd(),
     systemPrompt: [
       `When asked, reply exactly ${marker}.`,
@@ -75,6 +83,8 @@ function probe(
     nodeExecutable: product?.nodeExecutable ?? 'node',
     carrier,
     ...(toolsMode === undefined ? {} : { toolsMode }),
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    ...(officialDeepSeekRoute === true ? { officialDeepSeekRoute: true } : {}),
   })
 }
 
@@ -119,7 +129,7 @@ describe('DeepSeek Harness assembly', () => {
     'exposes only run_code when PTC mode is selected',
     async () => {
       const marker = `DSH_PTC_${randomUUID()}`
-      const result = await probe(marker, 'plugin', 'ptc')
+      const result = await probe(marker, 'plugin', { toolsMode: 'ptc' })
 
       expect(result.providerRequestCount).toBeGreaterThan(0)
       expect(result.stopReason).toBe('end_turn')
@@ -172,4 +182,45 @@ describe('DeepSeek Harness assembly', () => {
   it('reports no installed API when the dsh executable cannot be introspected', async () => {
     expect(await resolveInstalledSystemPromptApi('/nonexistent/dsh')).toBeUndefined()
   })
+
+  it.skipIf(!product)(
+    'honors the selected reasoning effort on the pi-ai route and sends none by default',
+    async () => {
+      // No selection: the patch must stay byte-identical to before the feature,
+      // so the provider must receive neither `reasoning_effort` nor `thinking`.
+      const fallback = await probe(`DSH_PI_DEFAULT_${randomUUID()}`, 'plugin')
+      expect(fallback.providerReasoningEffort).toBeNull()
+      expect(fallback.providerThinking).toBeNull()
+
+      const low = await probe(`DSH_PI_LOW_${randomUUID()}`, 'plugin', {
+        reasoningEffort: 'low',
+      })
+      expect(low.providerReasoningEffort).toBe('low')
+
+      const max = await probe(`DSH_PI_MAX_${randomUUID()}`, 'plugin', {
+        reasoningEffort: 'max',
+      })
+      expect(max.providerReasoningEffort).toBe('max')
+    },
+    PROBE_TIMEOUT_MS,
+  )
+
+  it.skipIf(!product)(
+    'honors the selected reasoning effort on the official route and keeps high by default',
+    async () => {
+      const fallback = await probe(`DSH_OFFICIAL_DEFAULT_${randomUUID()}`, 'plugin', {
+        officialDeepSeekRoute: true,
+      })
+      expect(fallback.providerReasoningEffort).toBe('high')
+      expect(fallback.providerThinking).toEqual({ type: 'enabled' })
+
+      const low = await probe(`DSH_OFFICIAL_LOW_${randomUUID()}`, 'plugin', {
+        officialDeepSeekRoute: true,
+        reasoningEffort: 'low',
+      })
+      expect(low.providerReasoningEffort).toBe('low')
+      expect(low.providerThinking).toEqual({ type: 'enabled' })
+    },
+    PROBE_TIMEOUT_MS,
+  )
 })

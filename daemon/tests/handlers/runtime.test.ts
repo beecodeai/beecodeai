@@ -201,6 +201,24 @@ describe('handleAgentModelOptions — model API order', () => {
       expect(result.toolsModes, runtimeType).toEqual([])
     }
   })
+
+  it('exposes DeepSeek Harness reasoning efforts with the default first', async () => {
+    const dsh = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
+    expect(dsh.reasoningEfforts).toEqual([null, 'low', 'high', 'max'])
+
+    for (const runtimeType of [
+      'opencode',
+      'codebuddy',
+      'goose',
+      'mimocode',
+      'qwencode',
+      'kimicode',
+      'pi',
+    ]) {
+      const result = await handleAgentModelOptions(makeCtx(), { runtimeType })
+      expect(result.reasoningEfforts, runtimeType).toEqual([null])
+    }
+  })
 })
 
 describe('handleRuntimeInfo — strict wire contract', () => {
