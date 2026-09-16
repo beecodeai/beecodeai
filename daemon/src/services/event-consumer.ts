@@ -27,6 +27,9 @@ import { buildFirstPrompt, type FirstPromptContext } from './event-first-prompt'
 import { type AttachmentDelivery, formatBatch } from './event-formatter'
 import type { OpeningHistoryOmission } from './opening-history-selector'
 
+/** 合成输入来源（非 Task Event）。永不推进 Task Event 水位，session-local best-effort。 */
+export type SyntheticInputSource = 'reply-reminder' | 'background-command-continuation'
+
 /** consumeEvents 产出的一批事件 */
 export interface EventBatch {
   /** 格式化后的提示词文本 */
@@ -34,7 +37,14 @@ export interface EventBatch {
   /** 本批次最大 event ID（含被过滤的事件） */
   maxEventId: number
   /**
-   * 提交水位：只在 prompt() 返回 accepted disposition 后调用。
+   * 输入标识（命名空间化）：含真实事件时 `evt:<maxEventId>`（全局单调、可对账）；
+   * 仅合成 prompt（无 event id）时 `syn:<n>`。消费回执按它配对。
+   */
+  inputId: string
+  /** 本批包含的合成输入来源（无合成项时为空数组）。 */
+  syntheticSources: readonly SyntheticInputSource[]
+  /**
+   * 提交水位：只在收到该 `inputId` 的消费回执后调用。
    * 调用后 advanceConsumedEventId 推进本地 durable checkpoint。
    */
   commit(): void
@@ -77,6 +87,7 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
   const { sessionId, agentId, turnQueue, firstPromptContext, onCommitted } = opts
   let hasDeliveredFirst = firstPromptContext?.isResume ?? false
   let lastConsumed = getOrCreateSessionCheckpoint(getDatabase(), sessionId).lastConsumedEventId
+  let syntheticInputCounter = 0
 
   while (true) {
     const batch = await turnQueue.drainAll()
@@ -89,10 +100,12 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
 
     // 分离合成 prompt 和真实事件
     const syntheticTexts: string[] = []
+    const syntheticSources: SyntheticInputSource[] = []
     const realItems: Extract<QueuedTaskEvent, { kind: 'task-event' }>[] = []
     for (const item of batch) {
       if (item.kind === 'synthetic-prompt') {
         syntheticTexts.push(item.text)
+        syntheticSources.push(item.source)
       } else {
         realItems.push(item)
       }
@@ -163,7 +176,7 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
       prompt = prompt ? prompt + syntheticSuffix : syntheticSuffix.slice(2) // 去掉开头的 \n\n
     }
 
-    // 有 prompt 的 batch 延迟 commit：只在 Runtime accepted 后推进 durable checkpoint。
+    // 有 prompt 的 batch 延迟 commit：只在收到该 inputId 的消费回执后推进 durable checkpoint。
     // synthetic-only batch 的 maxEventId === previousLastConsumed → 跳过。
     let committed = false
     const commit = (): void => {
@@ -175,6 +188,9 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
       committed = true
     }
 
-    yield { text: prompt, maxEventId, commit }
+    // 命名空间化 inputId：真实事件批用 `evt:<maxEventId>`；纯合成批用 `syn:<n>`（避免与上一批同号）。
+    const inputId = realItems.length > 0 ? `evt:${maxEventId}` : `syn:${++syntheticInputCounter}`
+
+    yield { text: prompt, maxEventId, inputId, syntheticSources, commit }
   }
 }

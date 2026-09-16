@@ -1,38 +1,66 @@
-# Session 生命周期事实（TurnStarted / TurnEnded / SessionTerminated）
+# Session 生命周期事实与运行时信号（TurnStarted / InputConsumed / TurnEnded / SessionTerminated）
 
-本文件是 daemon 会话「turn 开始 / turn 结束 / 会话终态」三个状态的权威说明（任务 43414）。
-权威实现见 `src/session/control-facts.ts`、`src/session/message-projector.ts`、`src/runtime/worker/worker-session.ts`。
+本文件是 daemon 会话「turn 开始 / 输入消费 / turn 结束 / 会话终态」的权威说明（任务 43414、43439）。
+权威实现见 `src/session/control-facts.ts`、`src/session/message-projector.ts`、
+`src/runtime/worker/worker-session.ts`、`src/runtime/shared/turn-started.ts`。
+
+## 运行时信号：RuntimeOutput 只有 3 个字段
+
+`RuntimeOutput`（`src/runtime/interface.ts`）**只有 `raw` / `normalized` / `rawContentType`
+三个字段，禁止再加字段**（历史教训：`turnStarted` / `continuationPrompt` 曾作为信封字段）。
+
+生命周期/框架信号一律以 **raw control fact** 形式挂在 `raw` 上
+（`rawContentType: 'control_fact'`），框架在 worker / 进程内 sink 边界按 `raw.type` 识别并物化 durable 事实：
+
+| 信号 | 含义 | 框架动作 |
+|---|---|---|
+| `TurnStarted` | 一个 turn 真正开始 | 分配 `turnId`，落 durable `TurnStarted` 事实 |
+| `InputConsumed(inputId)` | 某条输入被真实取队/送达 | 落 durable `InputConsumed` 事实，driver 据此提交水位 |
+| `ContinuationRequested(text)` | 本 turn 终态后要入队的合成 prompt | 缓存后并入本轮 `TurnEnded.continuationPrompt` |
+
+`TurnEnded` **仍是框架单点物化**：由 adapter 产出的终态 `result` 归一化消息驱动
+（`worker-session` 映射 outcome / error / interrupted），不让各 adapter 直产事实——
+outcome 映射只留一个家，避免声明漂移。
+
+**以后新增信号**：先定义 SignalType（Pascal，与事实/概念同名），在 `turn-started.ts` 登记构造器，
+并在 `worker-session` 与 `sink-factory` 的边界识别处加分支；**不得给 `RuntimeOutput` 加字段**。
 
 ## 命名规则：一个概念一个字符串
 
-同一个字符串同时用作 **control fact 的 `type`**、**normalized 行的 `contentType`**、**client 事件名**，
-且与 TS 类型名逐字一致：
+同一个字符串同时用作 **control fact 的 `type`**、**normalized 行的 `contentType`**、
+**client 事件名**，且与 TS 类型名逐字一致：
 
 | 概念 | 字符串 |
 |---|---|
 | turn 开始 | `TurnStarted` |
+| 输入消费回执 | `InputConsumed` |
 | turn 结束 | `TurnEnded` |
 | 会话终态 | `SessionTerminated` |
 
 `terminal` / `terminated` 不再有两种写法；`terminal` 只作为说明文字出现。
 
+`ContinuationRequested` 是 **transient 信号，不落库为独立事实**：它的 durable 表示是
+`TurnEnded.continuationPrompt`（一个语义只留一条事实）。
+
 ## 生产者：谁真正知道，就由谁产出
 
 | 事实 | 生产者 | 触发点 |
 |---|---|---|
-| `TurnStarted` | prompt 直接驱动的 runtime → **worker**（`started-turn` 即真正开始） | `WorkerSession.performInput` |
-| `TurnStarted` | 排队型 runtime（deepseekharness / kimicode / goose / mimocode）→ **adapter** | 从 `InputInbox` 取出输入、即将发起上游调用处，产出 `turnStarted` envelope（`src/runtime/shared/turn-started.ts`） |
+| `TurnStarted` | **adapter** 产信号，**框架**物化事实 | adapter 在其 turn 真正开始处产出 `turnStartedOutput()`（prompt 直接驱动的 runtime 在接受即开始；排队型 runtime 在从 `InputInbox` 取队、即将发起上游调用处）；worker / sink 分配 `turnId` 并落 durable 事实 |
+| `InputConsumed` | adapter 产信号，框架落 durable 事实 | adapter 真正取队/送达某条输入处产出 `inputConsumedOutput(inputId)`；driver 已提前 `waitForInputConsumed(inputId)` |
 | `TurnEnded` | worker | 该 turn 的 `result` 消息落库时，带上会话内单调 `turnId` |
 | `SessionTerminated` | worker（优雅关闭 / 启动失败）或 daemon（worker 死亡 / driver fatal） | 与 normalized 行同一次 `append` 原子写出 |
 
-排队型 runtime 的 `prompt()` 返回 `{ disposition: 'queued' }`：**接受输入 ≠ 开始 turn**，
-daemon 不再用「提交了 prompt」推断状态。`PromptResult`
-（`daemon/src/runtime/interface.ts`）的四种 disposition：
+`prompt()`（`src/runtime/interface.ts`）只回答三种结果：
 
-- `started-turn`：本次输入真正开始了一个 turn（prompt 驱动的 runtime，接受即开始）
-- `steered-turn`：输入被 steer 进正在运行的 turn，不产生新 turn
-- `queued`：输入被接受但排队，稍后由 adapter 的 `turnStarted` 宣告真正开始
-- `dropped` / `failed`：未被接受（fail closed）
+- `accepted`：已被接受，**不代表已被消费**；消费回执由 `InputConsumed(inputId)` 给出
+- `dropped`：未被接受（`session-closing` / `session-dead`），fail closed，不提交水位
+- `failed`：执行失败，fail closed（`markSessionFailed`）
+
+driver（`src/services/runtime-session-factory.ts`）先注册 `waitForInputConsumed(inputId)`
+再调 `prompt()`，避免回执先到被漏掉；收到回执后才 commit 水位。回执前 close / dead → 不 commit，
+恢复后按 at-least-once 重投。turn-terminal hold 只为非 steer 型 runtime 保留：
+commit 后等本轮终态再 drain 下一批；steer 型 runtime 不等。
 
 ## 状态驱动
 
@@ -40,6 +68,7 @@ daemon 不再用「提交了 prompt」推断状态。`PromptResult`
 
 - `TurnStarted` → `entry.status = 'turn-running'`，更新 `lastTurnAt`
 - `TurnEnded` → `'idle'`（`turn-error` 时 `'turn-error'`）
+- `InputConsumed` → 内部回执，只推进事件水位，**不进 Webapp 消息流**
 - `SessionTerminated` 事实 → `SessionManager.observeRuntimeTerminal`（`src/daemon.ts` 的 `subscribeProjectedLifecycle`）；
   daemon 主动 stop 的路径仍由 `SessionManager.performStop` 收口
 
@@ -59,6 +88,7 @@ daemon **不再**在提交 prompt 时乐观置 running（旧的 `registry.markTu
 ## 客户端事件与 fail-closed
 
 - `TurnStarted` / `TurnEnded` 投影成同名 client 事件；Webapp **显式忽略**它们（不渲染）
+- `InputConsumed` 不投影、不广播（`src/session/message-event.ts` 返回 `null`，且不产生 warning）
 - 终态只有一个 client 事件 `SessionTerminated`（由 normalized 行派生，payload `{reason, closeCause?, error?}`）
 - `SessionTerminated` 事实**不**再投影成第二个终态事件
 - 未知 control fact：**不投影**、丢弃 + 有界 warning（`src/session/message-event.ts`），

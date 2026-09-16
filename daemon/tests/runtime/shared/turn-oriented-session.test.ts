@@ -59,7 +59,7 @@ describe('TurnOrientedSession death paths → doClose exactly-once', () => {
   it('markDead() triggers doClose once', async () => {
     const session = new TestableSession()
     // 启动一个 turn 使状态变为 turn-running
-    await session.prompt({ text: 'start' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start' })
 
     // 通过 pushOutput + markDead 模拟死亡
     session.pushOutput({ type: 'result', subtype: 'error' } as unknown as SDKMessage)
@@ -78,14 +78,14 @@ describe('TurnOrientedSession death paths → doClose exactly-once', () => {
   it('steer throw → markDead → doClose once', async () => {
     const session = new TestableSession()
     // 第一次 prompt 成功
-    await session.prompt({ text: 'start' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start' })
 
     // steer 抛错
     session.steer = async () => {
       throw new Error('steer failed')
     }
 
-    const result = await session.prompt({ text: 'inject' })
+    const result = await session.prompt({ inputId: crypto.randomUUID(), text: 'inject' })
     expect(result).toEqual({ disposition: 'failed', reason: 'steer failed' })
 
     // 等待 queueMicrotask
@@ -104,7 +104,7 @@ describe('TurnOrientedSession death paths → doClose exactly-once', () => {
       throw new Error('launch failed')
     }
 
-    const result = await session.prompt({ text: 'start' })
+    const result = await session.prompt({ inputId: crypto.randomUUID(), text: 'start' })
     expect(result).toEqual({ disposition: 'failed', reason: 'launch failed' })
 
     await vi.waitFor(
@@ -171,7 +171,7 @@ describe('TurnOrientedSession death paths → doClose exactly-once', () => {
   // ── 场景 7: markDead(error) 后 messages() 先 drain 再抛 deathError ──
   it('markDead(error) → messages() drains pushed messages then throws deathError', async () => {
     const session = new TestableSession()
-    await session.prompt({ text: 'start' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start' })
 
     // push 一条消息再 markDead
     session.pushOutput({
@@ -185,7 +185,9 @@ describe('TurnOrientedSession death paths → doClose exactly-once', () => {
     let deathErr: unknown = null
     try {
       for await (const msg of session.messages()) {
-        collected.push(msg)
+        if ((msg as { rawContentType?: string }).rawContentType !== 'control_fact') {
+          collected.push(msg)
+        }
       }
     } catch (err) {
       deathErr = err
@@ -200,7 +202,7 @@ describe('TurnOrientedSession death paths → doClose exactly-once', () => {
   // ── 场景 8: 显式 close() 后 messages() 正常结束 ────────────────
   it('explicit close() → messages() ends normally, no throw', async () => {
     const session = new TestableSession()
-    await session.prompt({ text: 'start' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start' })
 
     // 先 close
     session.close().catch(() => {})
@@ -209,7 +211,9 @@ describe('TurnOrientedSession death paths → doClose exactly-once', () => {
     let threw = false
     try {
       for await (const msg of session.messages()) {
-        collected.push(msg)
+        if ((msg as { rawContentType?: string }).rawContentType !== 'control_fact') {
+          collected.push(msg)
+        }
       }
     } catch {
       threw = true
@@ -222,10 +226,10 @@ describe('TurnOrientedSession death paths → doClose exactly-once', () => {
   // ── 场景 9: prompt dropped after dead ──────────────────────────
   it('prompt returns dropped after markDead', async () => {
     const session = new TestableSession()
-    await session.prompt({ text: 'start' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start' })
     session.markDead('dead')
 
-    const result = await session.prompt({ text: 'after dead' })
+    const result = await session.prompt({ inputId: crypto.randomUUID(), text: 'after dead' })
     expect(result).toEqual({ disposition: 'dropped', reason: 'session-dead' })
   })
 

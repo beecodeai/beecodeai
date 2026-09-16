@@ -2,12 +2,21 @@
  * session/sink-factory — LongLivedSession 与 TurnSink 工厂 (v4.3)
  *
  * sink 接收 RuntimeOutput，写入 store（事务提交后广播）。
- * 无 store 时直接拒绝——store 是 history/realtime 同源的基础设施。
+ * store 是 history/realtime 同源的基础设施，生产会话永远创建 store；无 store 的兜底路径
+ * 仍按 raw control fact 识别 TurnStarted / InputConsumed / ContinuationRequested，其余输出明确报错拒绝。
  */
 
 import { buildReplyReminder } from '../services/reply-reminder'
-import { SESSION_TERMINATED, TURN_ENDED, TURN_STARTED, TurnIdAllocator } from './control-facts'
 import {
+  CONTINUATION_REQUESTED,
+  INPUT_CONSUMED,
+  SESSION_TERMINATED,
+  TURN_ENDED,
+  TURN_STARTED,
+  TurnIdAllocator,
+} from './control-facts'
+import {
+  type InputConsumedFact,
   MessageProjector,
   type ProjectionEffects,
   type SessionTerminalFact,
@@ -55,12 +64,29 @@ export interface BufferSinkCleanup {
   onStatusChange?: (sessionId: number, newStatus: SessionEntry['status']) => void
   onTurnStarted?: (sessionId: number) => void
   onTurnEnded?: (sessionId: number) => void
+  onInputConsumed?: (sessionId: number, inputId: string) => void
   scheduleIdleTimer?: (sessionId: number) => void
   onProjectedLifecycle?: (event: ProjectedSessionLifecycleEvent) => void
 }
 
 function rawValue(value: unknown): unknown {
   return JSON.parse(serializeRawForStore(value))
+}
+
+/** 读取适配器声明的 raw control fact 信号 type（非 control_fact / 非对象时 undefined）。 */
+function controlFactType(output: { raw: unknown; rawContentType: string }): string | undefined {
+  if (output.rawContentType !== 'control_fact') return undefined
+  const raw = output.raw
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const type = (raw as { type?: unknown }).type
+  return typeof type === 'string' ? type : undefined
+}
+
+function controlFactText(output: { raw: unknown }): string | undefined {
+  const raw = output.raw
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const text = (raw as { text?: unknown }).text
+  return typeof text === 'string' && text.length > 0 ? text : undefined
 }
 
 /** 一个 turn 真正开始：状态、活跃时间与空闲计时都从这里推进（唯一的 turn 开始驱动）。 */
@@ -191,13 +217,18 @@ function createProjectionEffects(
     onTurnStarted: (fact) => applyTurnStarted(entry, cleanup, fact),
     onTurnEnded: (fact) => applyTurnEnded(entry, cleanup, fact),
     onTerminal: (fact) => applyTerminal(entry, cleanup, fact),
+    onInputConsumed: (fact: InputConsumedFact) =>
+      cleanup.onInputConsumed?.(entry.sessionId, fact.inputId),
     onControlFact: (fact, seq) => {
-      entry.buffer.broadcast({
-        sessionId: entry.sessionId,
-        seq,
-        timestamp: Date.now(),
-        event: { kind: 'control_fact', data: fact },
-      })
+      // InputConsumed 是内部回执，不进 Webapp 消息流。
+      if (fact.type !== INPUT_CONSUMED) {
+        entry.buffer.broadcast({
+          sessionId: entry.sessionId,
+          seq,
+          timestamp: Date.now(),
+          event: { kind: 'control_fact', data: fact },
+        })
+      }
       const identity = {
         sessionId: entry.sessionId,
         taskId: entry.taskId,
@@ -208,7 +239,7 @@ function createProjectionEffects(
         cleanup.onProjectedLifecycle?.({ type: TURN_STARTED, ...identity, fact })
       } else if (fact.type === TURN_ENDED) {
         cleanup.onProjectedLifecycle?.({ type: TURN_ENDED, ...identity, fact })
-      } else {
+      } else if (fact.type === SESSION_TERMINATED) {
         cleanup.onProjectedLifecycle?.({ type: SESSION_TERMINATED, ...identity, fact })
       }
     },
@@ -249,10 +280,18 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
     return {
       onRuntimeOutput: (output) => {
         // turn 开始标记不携带消息内容，无需 store：与下面的 turn 终态一样在内存里收口状态。
-        if (output.turnStarted === true) {
+        if (controlFactType(output) === TURN_STARTED) {
           applyTurnStarted(entry, cleanup, { type: TURN_STARTED, turnId: turnIds.allocate() })
           return
         }
+        // 消费回执在无 store 时无处投影，直接转给 registry（driver 据此提交水位）。
+        if (controlFactType(output) === INPUT_CONSUMED) {
+          const inputId = (output.raw as { inputId?: unknown } | null)?.inputId
+          if (typeof inputId === 'string') cleanup.onInputConsumed?.(entry.sessionId, inputId)
+          return
+        }
+        // 续跑信号无落点，忽略（该路径不支持合成续跑）。
+        if (controlFactType(output) === CONTINUATION_REQUESTED) return
         console.error(`[buffer-sink] session ${entry.sessionId} has no store, rejecting output`)
       },
       onTerminal: (info) => {
@@ -282,10 +321,17 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
   return {
     onRuntimeOutput: (output) => {
       if (entry.status === 'closing') return
-      // Runtime 宣告「turn 真正开始」：进程内路径不落事实行（与本路径不落 turn 终态事实一致），
+      const factType = controlFactType(output)
+      // 适配器宣告「turn 真正开始」：进程内路径不落事实行（与本路径不落 turn 终态事实一致），
       // 直接推进状态；worker 路径由 worker 落 TurnStarted 事实后经 projector 走同一函数。
-      if (output.turnStarted === true) {
+      if (factType === TURN_STARTED) {
         applyTurnStarted(entry, cleanup, { type: TURN_STARTED, turnId: turnIds.allocate() })
+        return
+      }
+      // 续跑信号：缓存到本轮终态，随 TurnEnded 落 continuationPrompt（不单独落库）。
+      if (factType === CONTINUATION_REQUESTED) {
+        const text = controlFactText(output)
+        if (text !== undefined) pendingContinuationPrompt = text
         return
       }
       const rawContent = serializeRawForStore(output.raw)
@@ -311,7 +357,6 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         })),
       )
 
-      if (output.continuationPrompt) pendingContinuationPrompt = output.continuationPrompt
       try {
         projector.projectThrough(result.committedThrough)
       } catch (error) {

@@ -47,7 +47,7 @@ describe('runtime verification scenarios', () => {
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
       messages.push(assistant(messages.length + 1, text.includes('1001') ? '1001' : '1002'))
       messages.push(completed(messages.length + 1))
-      return { disposition: 'started-turn' as const }
+      return { disposition: 'accepted' as const }
     })
 
     const evidence = await runOpenFirstTurnScenario({
@@ -86,7 +86,7 @@ describe('runtime verification scenarios', () => {
         assistant(4, '1002'),
         completed(5),
       )
-      return { disposition: 'started-turn' as const }
+      return { disposition: 'accepted' as const }
     })
 
     const evidence = await runToolCallScenario({
@@ -104,22 +104,21 @@ describe('runtime verification scenarios', () => {
   it('accepts and consumes active-turn input, then keeps the session usable', async () => {
     const messages: SessionMessage[] = []
     let promptIndex = 0
-    const prompt = vi.fn(async ({ text }: { text: string }) => {
+    const prompt = vi.fn(async ({ text, inputId }: { text: string; inputId: string }) => {
       promptIndex++
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
       if (promptIndex === 1) {
         messages.push(completed(messages.length + 1))
-        return { disposition: 'started-turn' as const }
+        return { disposition: 'accepted' as const }
       }
       if (promptIndex === 2) {
+        messages.push(row(messages.length + 1, 'control_fact', { type: 'InputConsumed', inputId }))
         setTimeout(() => messages.push(completed(messages.length + 1)), 1)
       }
       const token = promptIndex === 2 ? '1003' : '1004'
       messages.push(assistant(messages.length + 1, token))
       messages.push(completed(messages.length + 1))
-      return promptIndex === 2
-        ? { disposition: 'steered-turn' as const }
-        : { disposition: 'started-turn' as const }
+      return { disposition: 'accepted' as const }
     })
     const waitStarted = vi.fn(async () => undefined)
 
@@ -131,7 +130,7 @@ describe('runtime verification scenarios', () => {
     })
 
     expect(waitStarted).toHaveBeenCalledOnce()
-    expect(evidence.activeInputDisposition).toBe('steered-turn')
+    expect(evidence.activeInputMode).toBe('steer')
     expect(prompt.mock.calls[0][0].text).toBe(
       'Run the command `sleep 30` and wait for it to finish.',
     )
@@ -147,21 +146,22 @@ describe('runtime verification scenarios', () => {
   it('fails steer when the model does not answer with the incremented number', async () => {
     const messages: SessionMessage[] = []
     let promptIndex = 0
-    const prompt = vi.fn(async ({ text }: { text: string }) => {
+    const prompt = vi.fn(async ({ text, inputId }: { text: string; inputId: string }) => {
       promptIndex++
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
       if (promptIndex === 1) {
         messages.push(completed(messages.length + 1))
-        return { disposition: 'started-turn' as const }
+        return { disposition: 'accepted' as const }
       }
       if (promptIndex === 2) {
+        messages.push(row(messages.length + 1, 'control_fact', { type: 'InputConsumed', inputId }))
         messages.push(assistant(messages.length + 1, 'active command finished'))
         messages.push(completed(messages.length + 1))
-        return { disposition: 'steered-turn' as const }
+        return { disposition: 'accepted' as const }
       }
       messages.push(assistant(messages.length + 1, 'The session can continue.'))
       messages.push(completed(messages.length + 1))
-      return { disposition: 'started-turn' as const }
+      return { disposition: 'accepted' as const }
     })
 
     await expect(
@@ -182,7 +182,7 @@ describe('runtime verification scenarios', () => {
         messages.push(assistant(messages.length + 1, 'The session can continue.'))
         messages.push(completed(messages.length + 1))
       }
-      return { disposition: 'started-turn' as const }
+      return { disposition: 'accepted' as const }
     })
     const interrupt = vi.fn(async () => {
       messages.push(
@@ -227,14 +227,14 @@ describe('runtime verification scenarios', () => {
     let readsAfterCrash = 0
     const firstPrompt = vi.fn(async () => {
       firstMessages.push(assistant(1, '1005'), completed(2))
-      return { disposition: 'started-turn' as const }
+      return { disposition: 'accepted' as const }
     })
     const resumedPrompt = vi.fn(async () => {
       resumedMessages.push(
         assistant(1, 'You asked me to remember 1005, so the answer is 1006.'),
         completed(2),
       )
-      return { disposition: 'started-turn' as const }
+      return { disposition: 'accepted' as const }
     })
     const firstSession = {
       sessionId: 11,
@@ -373,7 +373,7 @@ describe('runtime verification scenarios', () => {
       runtimeSessionId: 'runtime-history-9',
       workerInstanceId: 'worker-1',
       handle: {
-        prompt: async () => ({ disposition: 'started-turn' as const }),
+        prompt: async () => ({ disposition: 'accepted' as const }),
       },
       readMessages: () => firstMessages,
       forceKill: async () => {
@@ -396,7 +396,7 @@ describe('runtime verification scenarios', () => {
       runtimeSessionId: 'runtime-history-9',
       workerInstanceId: 'worker-2',
       handle: {
-        prompt: async () => ({ disposition: 'started-turn' as const }),
+        prompt: async () => ({ disposition: 'accepted' as const }),
       },
       readMessages: () => resumedMessages,
       close: vi.fn(async () => {
@@ -463,7 +463,7 @@ describe('runtime verification scenarios', () => {
       handle: {
         prompt: async () => {
           messages.push(assistant(1, '1006'), completed(2))
-          return { disposition: 'started-turn' as const }
+          return { disposition: 'accepted' as const }
         },
         getCleanupOutcome: () => 'drained',
       },

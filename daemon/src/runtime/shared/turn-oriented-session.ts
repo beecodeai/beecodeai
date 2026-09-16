@@ -14,6 +14,7 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RawContentType } from '../../session/message-store/types'
 import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
+import { inputConsumedOutput, turnStartedOutput } from './turn-started'
 
 type SessionStatus = 'idle' | 'turn-running' | 'closing' | 'dead'
 
@@ -61,7 +62,11 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
     if (this.status === 'turn-running') {
       try {
         const ok = await this.steer(input.text)
-        if (ok) return { disposition: 'steered-turn' }
+        if (ok) {
+          // 注入当前 turn：只产消费回执，不产生新 turn。
+          this.pushOutput(inputConsumedOutput(input.inputId))
+          return { disposition: 'accepted' }
+        }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
         this.markDead(message)
@@ -72,7 +77,10 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
     try {
       this.status = 'turn-running'
       await this.launchTurn(input.text)
-      return { disposition: 'started-turn' }
+      // 真正开始一个 turn：框架据此分配 turnId 落 durable 事实。
+      this.pushOutput(turnStartedOutput())
+      this.pushOutput(inputConsumedOutput(input.inputId))
+      return { disposition: 'accepted' }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       this.markDead(message)

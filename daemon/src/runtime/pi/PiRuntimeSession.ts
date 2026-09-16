@@ -2,6 +2,7 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
+import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { type RuntimeMessage, toSDKMessage } from '../types'
 import { type PiEvent, type PiTurnEndEvent, piEventToRuntimeMessages } from './converter'
 import type { PiRpcClient } from './rpc-client'
@@ -151,10 +152,13 @@ export class PiRuntimeSession implements IRuntimeSession {
         void this.client
           .request({ type: 'prompt', message: input.text })
           .catch((error: unknown) => this.markDead(error))
-        return { disposition: 'started-turn' }
+        this.pushOutput(turnStartedOutput())
+        this.pushOutput(inputConsumedOutput(input.inputId))
+        return { disposition: 'accepted' }
       }
       await this.client.request({ type: 'steer', message: input.text })
-      return { disposition: 'steered-turn' }
+      this.pushOutput(inputConsumedOutput(input.inputId))
+      return { disposition: 'accepted' }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       this.markDead(message)

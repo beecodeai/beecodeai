@@ -11,8 +11,8 @@ import type { ClientSideConnection } from '@agentclientprotocol/sdk'
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RawContentType } from '../../session/message-store/types'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
-import { InputInbox } from '../shared/input-inbox'
-import { turnStartedOutput } from '../shared/turn-started'
+import { InputInbox, type QueuedInput } from '../shared/input-inbox'
+import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
 import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
 import { ChunkAggregator } from './chunk-aggregator'
@@ -47,7 +47,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private readonly conn: ClientSideConnection
   private readonly proc: ChildProcess
   private readonly onUpdateConnection: (handler: SessionUpdateHandler) => void
-  readonly #inputQueue = new InputInbox<SDKUserMessage>()
+  readonly #inputQueue = new InputInbox<QueuedInput<SDKUserMessage>>()
 
   private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private activeTurn: ActiveTurn | null = null
@@ -70,18 +70,21 @@ export class GooseRuntimeSession implements IRuntimeSession {
     if (this._status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
     if (this._status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
     const accepted = await this.#inputQueue.push({
-      type: 'user',
-      message: { role: 'user', content: input.text },
-      parent_tool_use_id: null,
-    } as unknown as SDKUserMessage)
+      inputId: input.inputId,
+      message: {
+        type: 'user',
+        message: { role: 'user', content: input.text },
+        parent_tool_use_id: null,
+      } as unknown as SDKUserMessage,
+    })
     if (!accepted) {
       return {
         disposition: 'dropped',
         reason: this.currentDropReason(),
       }
     }
-    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产出 turnStarted。
-    return { disposition: 'queued' }
+    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产 TurnStarted + InputConsumed。
+    return { disposition: 'accepted' }
   }
 
   async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
@@ -112,11 +115,12 @@ export class GooseRuntimeSession implements IRuntimeSession {
         if (done) break
         if (!userMsg) continue
 
-        const text = extractTextContent(userMsg)
+        const text = extractTextContent(userMsg.message)
         if (!text) continue
 
         this._status = 'turn-running'
         yield turnStartedOutput()
+        yield inputConsumedOutput(userMsg.inputId)
         let resolveSettled!: () => void
         const activeTurn: ActiveTurn = {
           interruptRequested: false,

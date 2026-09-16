@@ -3,7 +3,7 @@
  *
  * 覆盖场景：
  * 1. pre-start buffer: start resolve 前收到 item/completed → 不丢
- * 2. steer 成功: running 态 prompt() → steer → steered-turn
+ * 2. steer 成功: running 态 prompt() → steer → accepted
  * 3. stale expectedTurnId → steer false → fallback 新 turn
  * 4. steer RPC 错误(非 stale) → failed + dead
  * 5. interrupt → status=interrupted → markTurnEnded
@@ -15,6 +15,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { CodexRuntimeSession } from '../../../src/runtime/codex/CodexRuntimeSession'
+import { nextBusinessOutput, withoutLifecycleSignals } from '../../helpers/runtime-signals'
 
 interface StoredListener {
   method: string
@@ -132,6 +133,16 @@ async function collectThenClose(
   return done
 }
 
+/** 取本会话产出的续跑信号文本（raw control fact `ContinuationRequested`）。 */
+function continuationTexts(outputs: unknown[]): string[] {
+  return outputs
+    .filter((output) => {
+      const o = output as { rawContentType?: string; raw?: { type?: string } }
+      return o.rawContentType === 'control_fact' && o.raw?.type === 'ContinuationRequested'
+    })
+    .map((output) => (output as { raw: { text: string } }).raw.text)
+}
+
 describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   it('persists buffered and live app-server stderr as raw error output', async () => {
     const { mock } = makeMockClient()
@@ -178,7 +189,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       effort: 'medium',
     })
 
-    await session.prompt({ text: 'task' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task' })
 
     expect(turnStart).toHaveBeenCalledWith(expect.objectContaining({ effort: 'medium' }))
     await session.close()
@@ -195,7 +206,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    await session.prompt({ text: 'task' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task' })
 
     expect(turnStart.mock.calls[0][0]).not.toHaveProperty('effort')
     await session.close()
@@ -218,7 +229,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       for await (const output of session.messages()) outputs.push(output)
     })()
 
-    await session.prompt({ text: 'task' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task' })
     fireNotification(notificationListeners, 'item/reasoning/textDelta', {
       threadId: 'thread-1',
       turnId: 'turn-1',
@@ -353,7 +364,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       for await (const output of session.messages()) outputs.push(output)
     })()
 
-    await session.prompt({ text: 'task' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task' })
     fireNotification(notificationListeners, 'turn/completed', {
       threadId: 'thread-1',
       turn: { id: 'continuation-turn', status: 'completed', error: null },
@@ -365,8 +376,10 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       normalized: [expect.objectContaining({ type: 'result', subtype: 'success' })],
       rawContentType: 'thread_item',
     })
-    await expect(session.prompt({ text: 'steer current turn' })).resolves.toEqual({
-      disposition: 'steered-turn',
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'steer current turn' }),
+    ).resolves.toEqual({
+      disposition: 'accepted',
     })
     expect(mock.turn.steer).toHaveBeenCalledWith(
       expect.objectContaining({ expectedTurnId: 'controlled-turn' }),
@@ -391,7 +404,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       for await (const output of session.messages()) outputs.push(output)
     })()
 
-    await session.prompt({ text: 'task' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task' })
     fireEvent(listeners, 'item/completed', {
       threadId: 'thread-1',
       turnId: 'turn-1',
@@ -432,7 +445,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    const promptPromise = session.prompt({ text: 'hello' })
+    const promptPromise = session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
 
     fireEvent(listeners, 'item/completed', {
       item: { type: 'userMessage', id: 'msg-pre', content: [] },
@@ -482,7 +495,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    const firstPrompt = session.prompt({ text: 'first' })
+    const firstPrompt = session.prompt({ inputId: crypto.randomUUID(), text: 'first' })
     fireNotification(notificationListeners, 'turn/started', {
       threadId: 'thread-1',
       turn: { id: 'turn-notification', status: 'inProgress' },
@@ -490,8 +503,10 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     resolveStart({ turn: { id: 'turn-response', status: 'inProgress', items: [] } })
     await firstPrompt
 
-    await expect(session.prompt({ text: 'follow-up' })).resolves.toEqual({
-      disposition: 'steered-turn',
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'follow-up' }),
+    ).resolves.toEqual({
+      disposition: 'accepted',
     })
     expect(turnSteer).toHaveBeenCalledWith(
       expect.objectContaining({ expectedTurnId: 'turn-notification' }),
@@ -515,10 +530,12 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     })
 
     let firstPromptSettled = false
-    const firstPrompt = session.prompt({ text: 'first' }).then((result) => {
-      firstPromptSettled = true
-      return result
-    })
+    const firstPrompt = session
+      .prompt({ inputId: crypto.randomUUID(), text: 'first' })
+      .then((result) => {
+        firstPromptSettled = true
+        return result
+      })
 
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(firstPromptSettled).toBe(false)
@@ -528,9 +545,11 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       turn: { id: 'turn-1', status: 'inProgress' },
     })
 
-    await expect(firstPrompt).resolves.toEqual({ disposition: 'started-turn' })
-    await expect(session.prompt({ text: 'follow-up' })).resolves.toEqual({
-      disposition: 'steered-turn',
+    await expect(firstPrompt).resolves.toEqual({ disposition: 'accepted' })
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'follow-up' }),
+    ).resolves.toEqual({
+      disposition: 'accepted',
     })
     expect(turnStart).toHaveBeenCalledTimes(1)
     expect(turnSteer).toHaveBeenCalledWith(expect.objectContaining({ expectedTurnId: 'turn-1' }))
@@ -550,7 +569,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       })
 
       const output = session.messages().next()
-      const prompt = session.prompt({ text: 'first' })
+      const prompt = session.prompt({ inputId: crypto.randomUUID(), text: 'first' })
       let promptResult: Awaited<typeof prompt> | undefined
       void prompt.then((result) => {
         promptResult = result
@@ -591,7 +610,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    const prompt = session.prompt({ text: 'first' })
+    const prompt = session.prompt({ inputId: crypto.randomUUID(), text: 'first' })
     let promptResult: Awaited<typeof prompt> | undefined
     void prompt.then((result) => {
       promptResult = result
@@ -622,7 +641,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         threadId: 'thread-1',
       })
 
-      const prompt = session.prompt({ text: 'first' })
+      const prompt = session.prompt({ inputId: crypto.randomUUID(), text: 'first' })
       let promptResult: Awaited<typeof prompt> | undefined
       void prompt.then((result) => {
         promptResult = result
@@ -640,7 +659,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   })
 
   // ── 场景 2: steer 成功 ────────────────────────────────────────
-  it('steer success: running prompt() → steer → steered-turn', async () => {
+  it('steer success: running prompt() → steer → accepted', async () => {
     const { listeners, turnStart, turnSteer, mock } = makeMockClient()
 
     turnStart.mockResolvedValueOnce({
@@ -654,11 +673,11 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    const r1 = await session.prompt({ text: 'task 1' })
-    expect(r1).toEqual({ disposition: 'started-turn' })
+    const r1 = await session.prompt({ inputId: crypto.randomUUID(), text: 'task 1' })
+    expect(r1).toEqual({ disposition: 'accepted' })
 
-    const r2 = await session.prompt({ text: 'inject mid-turn' })
-    expect(r2).toEqual({ disposition: 'steered-turn' })
+    const r2 = await session.prompt({ inputId: crypto.randomUUID(), text: 'inject mid-turn' })
+    expect(r2).toEqual({ disposition: 'accepted' })
     expect(turnSteer).toHaveBeenCalledWith(expect.objectContaining({ expectedTurnId: 'turn-1' }))
 
     // Complete turn and collect
@@ -689,10 +708,12 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    await session.prompt({ text: 'first' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'first' })
 
-    await expect(session.prompt({ text: 'follow-up' })).resolves.toEqual({
-      disposition: 'steered-turn',
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'follow-up' }),
+    ).resolves.toEqual({
+      disposition: 'accepted',
     })
     expect(turnSteer).toHaveBeenNthCalledWith(
       1,
@@ -726,15 +747,15 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    await session.prompt({ text: 'first' })
-    const followUp = session.prompt({ text: 'follow-up' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'first' })
+    const followUp = session.prompt({ inputId: crypto.randomUUID(), text: 'follow-up' })
     fireNotification(notificationListeners, 'turn/started', {
       threadId: 'thread-1',
       turn: { id: 'turn-active', status: 'inProgress' },
     })
     rejectFirstSteer(new Error('expected active turn id `turn-stale` but found `turn-active`'))
 
-    await expect(followUp).resolves.toEqual({ disposition: 'steered-turn' })
+    await expect(followUp).resolves.toEqual({ disposition: 'accepted' })
     expect(turnSteer).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ expectedTurnId: 'turn-stale' }),
@@ -760,7 +781,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    await session.prompt({ text: 'task 1' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task 1' })
     expect(turnStart).toHaveBeenCalledTimes(1)
 
     // Session is still turn-running — steer will be called and fail
@@ -769,14 +790,14 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
     })
 
-    const r2 = await session.prompt({ text: 'task 2' })
+    const r2 = await session.prompt({ inputId: crypto.randomUUID(), text: 'task 2' })
 
     // steer WAS called with stale expectedTurnId
     expect(turnSteer).toHaveBeenCalledTimes(1)
     expect(turnSteer).toHaveBeenCalledWith(expect.objectContaining({ expectedTurnId: 'turn-1' }))
 
     // steer returned false → base fallback launchTurn
-    expect(r2).toEqual({ disposition: 'started-turn' })
+    expect(r2).toEqual({ disposition: 'accepted' })
     expect(turnStart).toHaveBeenCalledTimes(2)
     expect(turnStart.mock.calls[1][0]).toMatchObject({ threadId: 'thread-1' })
 
@@ -798,15 +819,17 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    await session.prompt({ text: 'task 1' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task 1' })
 
-    const r2 = await session.prompt({ text: 'inject' })
+    const r2 = await session.prompt({ inputId: crypto.randomUUID(), text: 'inject' })
     expect(r2).toEqual({ disposition: 'failed', reason: 'RPC timeout' })
 
     await vi.waitFor(() => {
       expect(clientClose).toHaveBeenCalledTimes(1)
     })
-    await expect(session.prompt({ text: 'another task' })).resolves.toEqual({
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'another task' }),
+    ).resolves.toEqual({
       disposition: 'dropped',
       reason: 'session-dead',
     })
@@ -832,7 +855,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
       interruptDescendants,
     })
-    await session.prompt({ text: 'run sleep 120' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run sleep 120' })
 
     let acknowledged = false
     const interrupt = session.interrupt().then(() => {
@@ -859,7 +882,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    await session.prompt({ text: 'task 1' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task 1' })
 
     await session.interrupt()
     expect(turnInterrupt).toHaveBeenCalledWith(expect.objectContaining({ turnId: 'turn-1' }))
@@ -877,8 +900,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
     })
-    const r2 = await session.prompt({ text: 'task 2' })
-    expect(r2).toEqual({ disposition: 'started-turn' })
+    const r2 = await session.prompt({ inputId: crypto.randomUUID(), text: 'task 2' })
+    expect(r2).toEqual({ disposition: 'accepted' })
     expect(turnStart).toHaveBeenCalledTimes(2)
 
     session.close().catch(() => {})
@@ -898,7 +921,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    await session.prompt({ text: 'task 1' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task 1' })
 
     await session.close()
     expect(clientClose).toHaveBeenCalled()
@@ -909,7 +932,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     for await (const msg of session.messages()) {
       msgs.push(msg)
     }
-    expect(msgs).toEqual([
+    expect(withoutLifecycleSignals(msgs)).toEqual([
       expect.objectContaining({ raw: expect.objectContaining({ method: 'turn/started' }) }),
     ])
   })
@@ -930,7 +953,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       client: mock as never,
       threadId: 'thread-1',
     })
-    await session.prompt({ text: 'task 1' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task 1' })
 
     await session.close()
 
@@ -968,12 +991,12 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     })
     const messages = session.messages()
 
-    await session.prompt({ text: 'task 1' })
-    const startedOutput = await messages.next()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task 1' })
+    const startedOutput = await nextBusinessOutput(messages)
     expect(startedOutput.value).toEqual(
       expect.objectContaining({ raw: expect.objectContaining({ method: 'turn/started' }) }),
     )
-    const failedOutput = messages.next()
+    const failedOutput = nextBusinessOutput(messages)
     fireEvent(listeners, 'turn/completed', {
       threadId: 'thread-1',
       turn: { id: 'turn-1', status: 'failed', error: { message: '402 quota exceeded' } },
@@ -982,9 +1005,11 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     expect((await failedOutput).value).toEqual(expect.objectContaining({ rawContentType: 'error' }))
     expect(clientClose).not.toHaveBeenCalled()
 
-    await expect(session.prompt({ text: 'task 2' })).resolves.toEqual({
-      disposition: 'started-turn',
-    })
+    await expect(session.prompt({ inputId: crypto.randomUUID(), text: 'task 2' })).resolves.toEqual(
+      {
+        disposition: 'accepted',
+      },
+    )
     expect(turnStart).toHaveBeenCalledTimes(2)
     expect(turnStart.mock.calls[1][0]).toMatchObject({ threadId: 'thread-1' })
 
@@ -1003,7 +1028,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         threadId: 'thread-1',
       })
 
-      await session.prompt({ text: 'start work' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'start work' })
       const outputs = await collectThenClose(session, () => {
         fireNotification(notificationListeners, 'item/started', {
           threadId: 'thread-1',
@@ -1023,12 +1048,10 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         })
       })
 
-      const terminal = outputs.find(
-        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
-      ) as { continuationPrompt?: string }
-      expect(terminal.continuationPrompt).toContain('请继续完成刚才的工作')
-      expect(terminal.continuationPrompt).toContain('sessionId: 37814')
-      expect(terminal.continuationPrompt).toContain('sleep 60')
+      const continuations = continuationTexts(outputs)
+      expect(continuations[0]).toContain('请继续完成刚才的工作')
+      expect(continuations[0]).toContain('sessionId: 37814')
+      expect(continuations[0]).toContain('sleep 60')
     })
 
     it('continues again when the continuation turn starts another unfinished command', async () => {
@@ -1046,7 +1069,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         threadId: 'thread-1',
       })
 
-      await session.prompt({ text: 'start work' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'start work' })
       fireNotification(notificationListeners, 'item/started', {
         threadId: 'thread-1',
         turnId: 'turn-1',
@@ -1063,7 +1086,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         turn: { id: 'turn-1', status: 'completed', error: null },
       })
 
-      await session.prompt({ text: 'continue work' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'continue work' })
       const outputs = await collectThenClose(session, () => {
         fireNotification(notificationListeners, 'item/started', {
           threadId: 'thread-1',
@@ -1082,12 +1105,10 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         })
       })
 
-      const terminals = outputs.filter(
-        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
-      ) as Array<{ continuationPrompt?: string }>
-      expect(terminals).toHaveLength(2)
-      expect(terminals[0].continuationPrompt).toContain('sessionId: 101')
-      expect(terminals[1].continuationPrompt).toContain('sessionId: 202')
+      const continuations = continuationTexts(outputs)
+      expect(continuations).toHaveLength(2)
+      expect(continuations[0]).toContain('sessionId: 101')
+      expect(continuations[1]).toContain('sessionId: 202')
     })
 
     it('does not continue again when the continuation turn starts no new command', async () => {
@@ -1105,7 +1126,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         threadId: 'thread-1',
       })
 
-      await session.prompt({ text: 'start work' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'start work' })
       fireNotification(notificationListeners, 'item/started', {
         threadId: 'thread-1',
         turnId: 'turn-1',
@@ -1122,7 +1143,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         turn: { id: 'turn-1', status: 'completed', error: null },
       })
 
-      await session.prompt({ text: 'continue work' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'continue work' })
       const outputs = await collectThenClose(session, () => {
         fireNotification(notificationListeners, 'turn/completed', {
           threadId: 'thread-1',
@@ -1130,12 +1151,9 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         })
       })
 
-      const terminals = outputs.filter(
-        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
-      ) as Array<{ continuationPrompt?: string }>
-      expect(terminals).toHaveLength(2)
-      expect(terminals[0].continuationPrompt).toContain('sessionId: 101')
-      expect(terminals[1].continuationPrompt).toBeUndefined()
+      const continuations = continuationTexts(outputs)
+      expect(continuations).toHaveLength(1)
+      expect(continuations[0]).toContain('sessionId: 101')
     })
 
     it('does not attach continuation when the command completed before the turn', async () => {
@@ -1149,7 +1167,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         threadId: 'thread-1',
       })
 
-      await session.prompt({ text: 'start work' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'start work' })
       const outputs = await collectThenClose(session, () => {
         fireNotification(notificationListeners, 'item/started', {
           threadId: 'thread-1',
@@ -1181,10 +1199,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         })
       })
 
-      const terminal = outputs.find(
-        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
-      ) as { continuationPrompt?: string }
-      expect(terminal.continuationPrompt).toBeUndefined()
+      const continuations = continuationTexts(outputs)
+      expect(continuations).toHaveLength(0)
     })
 
     it('ignores command items that have no process id', async () => {
@@ -1198,7 +1214,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         threadId: 'thread-1',
       })
 
-      await session.prompt({ text: 'start work' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'start work' })
       const outputs = await collectThenClose(session, () => {
         fireNotification(notificationListeners, 'item/started', {
           threadId: 'thread-1',
@@ -1217,10 +1233,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         })
       })
 
-      const terminal = outputs.find(
-        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
-      ) as { continuationPrompt?: string }
-      expect(terminal.continuationPrompt).toBeUndefined()
+      const continuations = continuationTexts(outputs)
+      expect(continuations).toHaveLength(0)
     })
 
     it('batches multiple running commands from the same turn into one continuation', async () => {
@@ -1234,7 +1248,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         threadId: 'thread-1',
       })
 
-      await session.prompt({ text: 'start work' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'start work' })
       const outputs = await collectThenClose(session, () => {
         for (const [id, processId, command] of [
           ['command-1', '101', 'sleep 10'],
@@ -1252,13 +1266,11 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         })
       })
 
-      const terminal = outputs.find(
-        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
-      ) as { continuationPrompt?: string }
-      expect(terminal.continuationPrompt).toContain('sessionId: 101')
-      expect(terminal.continuationPrompt).toContain('sessionId: 102')
-      expect(terminal.continuationPrompt).toContain('sleep 10')
-      expect(terminal.continuationPrompt).toContain('make test')
+      const continuations = continuationTexts(outputs)
+      expect(continuations[0]).toContain('sessionId: 101')
+      expect(continuations[0]).toContain('sessionId: 102')
+      expect(continuations[0]).toContain('sleep 10')
+      expect(continuations[0]).toContain('make test')
     })
 
     it('clears unfinished commands without continuation when the turn is interrupted', async () => {
@@ -1272,7 +1284,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         threadId: 'thread-1',
       })
 
-      await session.prompt({ text: 'start work' })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'start work' })
       const outputs = await collectThenClose(session, () => {
         fireNotification(notificationListeners, 'item/started', {
           threadId: 'thread-1',
@@ -1291,10 +1303,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         })
       })
 
-      const terminal = outputs.find(
-        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
-      ) as { continuationPrompt?: string }
-      expect(terminal.continuationPrompt).toBeUndefined()
+      const continuations = continuationTexts(outputs)
+      expect(continuations).toHaveLength(0)
     })
   })
 
@@ -1315,7 +1325,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    const promptPromise = session.prompt({ text: 'hello' })
+    const promptPromise = session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
 
     fireEvent(listeners, 'item/completed', {
       item: {
@@ -1380,7 +1390,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    const promptPromise = session.prompt({ text: 'hello' })
+    const promptPromise = session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
 
     // Fast turn: fire completed event before start resolves
     fireEvent(listeners, 'turn/completed', {
@@ -1401,8 +1411,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
     })
-    const r2 = await session.prompt({ text: 'task 2' })
-    expect(r2).toEqual({ disposition: 'started-turn' })
+    const r2 = await session.prompt({ inputId: crypto.randomUUID(), text: 'task 2' })
+    expect(r2).toEqual({ disposition: 'accepted' })
     expect(turnStart).toHaveBeenCalledTimes(2)
 
     session.close().catch(() => {})

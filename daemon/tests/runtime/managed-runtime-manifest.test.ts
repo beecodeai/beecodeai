@@ -228,6 +228,28 @@ describe('managed runtime manifest', () => {
     })
   })
 
+  it('classifies mid-turn input capability per runtime', () => {
+    expect(
+      Object.fromEntries(
+        MANAGED_RUNTIME_TYPES.map((runtimeType) => [
+          runtimeType,
+          MANAGED_RUNTIME_MANIFEST[runtimeType].midTurnInput,
+        ]),
+      ),
+    ).toEqual({
+      claude: 'steer',
+      codex: 'steer',
+      codebuddy: 'steer',
+      opencode: 'steer',
+      pi: 'steer',
+      deepseekharness: 'queue',
+      goose: 'queue',
+      kimicode: 'queue',
+      mimocode: 'queue',
+      qwencode: 'queue',
+    })
+  })
+
   it('rejects unknown runtimes with the runtime value in the error', () => {
     expect(isManagedRuntimeType('future-runtime')).toBe(false)
     expect(() => assertManagedRuntimeType('future-runtime')).toThrow(/future-runtime/)

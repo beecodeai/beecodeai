@@ -7,8 +7,8 @@ import type {
   RuntimeContextUsageResult,
   RuntimeInput,
 } from '../interface'
-import { InputInbox } from '../shared/input-inbox'
-import { turnStartedOutput } from '../shared/turn-started'
+import { InputInbox, type QueuedInput } from '../shared/input-inbox'
+import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
 import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
 import { DeepSeekHarnessChunkAggregator } from './chunk-aggregator'
@@ -47,7 +47,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private readonly proc: ChildProcess
   private readonly onUpdateConnection: (handler: DeepSeekHarnessSessionUpdateHandler) => void
   private readonly takePermissionFailure: () => Error | undefined
-  readonly #inputQueue = new InputInbox<SDKUserMessage>()
+  readonly #inputQueue = new InputInbox<QueuedInput<SDKUserMessage>>()
 
   private status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private activeTurn: ActiveTurn | null = null
@@ -71,13 +71,16 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (this.status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
     if (this.status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
     const accepted = await this.#inputQueue.push({
-      type: 'user',
-      message: { role: 'user', content: input.text },
-      parent_tool_use_id: null,
-    } as unknown as SDKUserMessage)
+      inputId: input.inputId,
+      message: {
+        type: 'user',
+        message: { role: 'user', content: input.text },
+        parent_tool_use_id: null,
+      } as unknown as SDKUserMessage,
+    })
     if (!accepted) return { disposition: 'dropped', reason: this.currentDropReason() }
-    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产出 turnStarted。
-    return { disposition: 'queued' }
+    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产 TurnStarted + InputConsumed。
+    return { disposition: 'accepted' }
   }
 
   async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
@@ -97,16 +100,18 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
 
     try {
       while (this.status !== 'dead') {
-        const { value: userMessage, done } = await Promise.race([
+        const { value: queued, done } = await Promise.race([
           this.#inputQueue[Symbol.asyncIterator]().next(),
           shutdown.then(() => ({ value: undefined, done: true as const })),
         ])
         if (done) break
-        const text = userMessage ? extractTextContent(userMessage) : ''
+        if (!queued) continue
+        const text = extractTextContent(queued.message)
         if (!text) continue
 
         this.status = 'turn-running'
         yield turnStartedOutput()
+        yield inputConsumedOutput(queued.inputId)
         let resolveCancelSettled!: () => void
         let resolveSettled!: () => void
         const activeTurn: ActiveTurn = {

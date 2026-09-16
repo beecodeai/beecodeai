@@ -4,6 +4,7 @@ import { createOpencodeClient } from '@opencode-ai/sdk'
 import { describe, expect, it, vi } from 'vitest'
 import type { RuntimeOutput } from '../../../src/runtime/interface'
 import { OpenCodeRuntimeSession } from '../../../src/runtime/opencode/OpenCodeRuntimeSession'
+import { nextBusinessOutput } from '../../helpers/runtime-signals'
 
 class MockEventStream implements AsyncGenerator<unknown> {
   private readonly queued: unknown[] = []
@@ -67,7 +68,7 @@ function createFixture() {
 }
 
 async function nextOutput(session: OpenCodeRuntimeSession): Promise<RuntimeOutput> {
-  const result = await session.messages().next()
+  const result = await nextBusinessOutput(session.messages())
   expect(result.done).toBe(false)
   return result.value
 }
@@ -169,12 +170,14 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
     const { promptAsync, session } = createFixture()
     await session.ready()
 
-    await expect(session.prompt({ text: 'first' })).resolves.toEqual({
-      disposition: 'started-turn',
+    await expect(session.prompt({ inputId: crypto.randomUUID(), text: 'first' })).resolves.toEqual({
+      disposition: 'accepted',
     })
-    await expect(session.prompt({ text: 'second' })).resolves.toEqual({
-      disposition: 'steered-turn',
-    })
+    await expect(session.prompt({ inputId: crypto.randomUUID(), text: 'second' })).resolves.toEqual(
+      {
+        disposition: 'accepted',
+      },
+    )
 
     expect(promptAsync).toHaveBeenNthCalledWith(1, {
       path: { id: 'ses-current' },
@@ -200,7 +203,7 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
   it('ignores foreign and unowned events, then completes the current session turn once', async () => {
     const { session, stream } = createFixture()
     await session.ready()
-    await session.prompt({ text: 'run' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const output = nextOutput(session)
 
     stream.push({ type: 'session.idle', properties: { sessionID: 'ses-foreign' } })
@@ -212,8 +215,8 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
       raw: currentIdle,
       normalized: [expect.objectContaining({ type: 'result', subtype: 'success' })],
     })
-    await expect(session.prompt({ text: 'next' })).resolves.toEqual({
-      disposition: 'started-turn',
+    await expect(session.prompt({ inputId: crypto.randomUUID(), text: 'next' })).resolves.toEqual({
+      disposition: 'accepted',
     })
     await session.close()
   })
@@ -221,7 +224,7 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
   it('converts terminal text and tool parts before the idle terminal', async () => {
     const { session, stream } = createFixture()
     await session.ready()
-    await session.prompt({ text: 'inspect' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'inspect' })
     const messages = session.messages()
 
     stream.push({
@@ -246,9 +249,9 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
     })
     stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
 
-    const text = await messages.next()
-    const tool = await messages.next()
-    const terminal = await messages.next()
+    const text = await nextBusinessOutput(messages)
+    const tool = await nextBusinessOutput(messages)
+    const terminal = await nextBusinessOutput(messages)
     expect(text.value.normalized).toEqual([expect.objectContaining({ type: 'assistant' })])
     expect(tool.value.normalized).toHaveLength(2)
     expect(tool.value.normalized).toEqual([
@@ -264,7 +267,7 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
   it('preserves a non-interrupt session error result before making the session fatal', async () => {
     const { session, stream } = createFixture()
     await session.ready()
-    await session.prompt({ text: 'run' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const messages = session.messages()
 
     stream.push({
@@ -272,16 +275,16 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
       properties: { sessionID: 'ses-current', error: { message: 'provider exploded' } },
     })
 
-    await expect(messages.next()).resolves.toMatchObject({
+    await expect(nextBusinessOutput(messages)).resolves.toMatchObject({
       value: { normalized: [expect.objectContaining({ type: 'result', is_error: true })] },
     })
-    await expect(messages.next()).rejects.toThrow('provider exploded')
+    await expect(nextBusinessOutput(messages)).rejects.toThrow('provider exploded')
   })
 
   it('maps the terminal event after abort to one interrupt and keeps the session reusable', async () => {
     const { abort, session, stream } = createFixture()
     await session.ready()
-    await session.prompt({ text: 'long run' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'long run' })
     const messages = session.messages()
 
     await session.interrupt()
@@ -294,13 +297,13 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
       properties: { sessionID: 'ses-current', error: { message: 'Request aborted' } },
     })
 
-    await expect(messages.next()).resolves.toMatchObject({
+    await expect(nextBusinessOutput(messages)).resolves.toMatchObject({
       value: {
         normalized: [expect.objectContaining({ terminal_reason: 'aborted_streaming' })],
       },
     })
-    await expect(session.prompt({ text: 'next' })).resolves.toEqual({
-      disposition: 'started-turn',
+    await expect(session.prompt({ inputId: crypto.randomUUID(), text: 'next' })).resolves.toEqual({
+      disposition: 'accepted',
     })
     await session.close()
   })
@@ -313,9 +316,11 @@ describe('OpenCodeRuntimeSession standard V1 event pump', () => {
 
     exitListener(null, 'SIGKILL')
 
-    await expect(messages.next()).resolves.toMatchObject({
+    await expect(nextBusinessOutput(messages)).resolves.toMatchObject({
       value: { rawContentType: 'error', raw: { signal: 'SIGKILL' } },
     })
-    await expect(messages.next()).rejects.toThrow('OpenCode server exited unexpectedly')
+    await expect(nextBusinessOutput(messages)).rejects.toThrow(
+      'OpenCode server exited unexpectedly',
+    )
   })
 })

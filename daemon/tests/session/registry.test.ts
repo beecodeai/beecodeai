@@ -71,12 +71,18 @@ function makeCrashingRuntimeSession(crashAfterMs = 5): {
   }
 }
 
-/** Route S 的 turn 开始信号：adapter 产出的 framework envelope。 */
+/** Route S 的 turn 开始信号：adapter 产出的 raw control fact（不再有 envelope 字段）。 */
 const TURN_STARTED_OUTPUT = {
   raw: { type: 'TurnStarted' },
   normalized: [],
   rawContentType: 'control_fact' as const,
-  turnStarted: true as const,
+}
+
+/** 按输入的消费回执信号。 */
+const INPUT_CONSUMED_OUTPUT = {
+  raw: { type: 'InputConsumed', inputId: 'test-input' },
+  normalized: [],
+  rawContentType: 'control_fact' as const,
 }
 
 function makeTurnStartingRuntimeSession(): IRuntimeSession {
@@ -151,15 +157,20 @@ describe('SessionRegistry (Route S)', () => {
     expect(registry.get(335153)!.lastTurnAt).toBeDefined()
   })
 
-  it('turnStartedCount 随 TurnStarted 推进，waitForTurnStarted 对已发生的边界立即返回', async () => {
+  it('waitForInputConsumed 对已提交的回执立即返回（turnStartedCount 不再存在）', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({
       sessionId: 335153,
-      runtimeSession: makeTurnStartingRuntimeSession(),
+      runtimeSession: makeMockRuntimeSession({
+        messages: async function* () {
+          yield TURN_STARTED_OUTPUT as never
+          yield INPUT_CONSUMED_OUTPUT as never
+          await new Promise(() => {})
+        },
+      }),
     })
 
-    await vi.waitFor(() => expect(registry.turnStartedCount(335153)).toBe(1))
-    await expect(registry.waitForTurnStarted(335153, 0)).resolves.toBe(true)
+    await expect(registry.waitForInputConsumed(335153, 'test-input')).resolves.toBe(true)
     expect(registry.turnSettledCount(335153)).toBe(0)
   })
 
@@ -184,17 +195,17 @@ describe('SessionRegistry (Route S)', () => {
       }),
     })
 
-    await vi.waitFor(() => expect(registry.turnStartedCount(335153)).toBe(1))
+    await vi.waitFor(() => expect(registry.get(335153)!.status).toBe('turn-running'))
     const settled = registry.waitForTurnSettled(335153, 0)
     endTurn()
     await expect(settled).resolves.toBeUndefined()
     expect(registry.turnSettledCount(335153)).toBe(1)
   })
 
-  it('会话在 turn 开始前 close ⇒ waitForTurnStarted 解析 false（driver 不 commit）', async () => {
+  it('会话在回执前 close ⇒ waitForInputConsumed 解析 false（driver 不 commit）', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
-    const pending = registry.waitForTurnStarted(335153, 0)
+    const pending = registry.waitForInputConsumed(335153, 'never-consumed')
     await registry.close(335153)
     await expect(pending).resolves.toBe(false)
   })

@@ -3,13 +3,16 @@ import { WorkerRuntimeSessionHandle } from '../../../src/runtime/worker/worker-r
 
 describe('WorkerRuntimeSessionHandle', () => {
   it('forwards input and preserves the worker accepted disposition', async () => {
-    const request = vi.fn().mockResolvedValue({ disposition: 'steered-turn' })
+    const request = vi.fn().mockResolvedValue({ disposition: 'accepted' })
     const handle = new WorkerRuntimeSessionHandle('pi-native-id', request)
 
-    await expect(handle.prompt({ text: 'continue from the committed event' })).resolves.toEqual({
-      disposition: 'steered-turn',
+    await expect(
+      handle.prompt({ inputId: 'handle:1', text: 'continue from the committed event' }),
+    ).resolves.toEqual({
+      disposition: 'accepted',
     })
     expect(request).toHaveBeenCalledWith('/api/worker/input', {
+      inputId: 'handle:1',
       text: 'continue from the committed event',
     })
   })

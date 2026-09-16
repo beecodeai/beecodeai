@@ -8,13 +8,18 @@
 
  */
 
+/** 队列条目：`inputId` 用于消费回执配对，`message` 是该 Runtime 的原生输入。 */
+export interface QueuedInput<T> {
+  readonly inputId: string
+  readonly message: T
+}
+
 export class InputInbox<T> {
   private queue: T[] = []
   private pullWaiter: ((r: IteratorResult<T>) => void) | null = null
   private pushWaiters: Array<() => void> = []
   private closed = false
   private readonly cap: number
-
   constructor(cap = 64) {
     this.cap = cap
   }

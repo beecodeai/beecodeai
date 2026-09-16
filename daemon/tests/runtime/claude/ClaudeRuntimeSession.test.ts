@@ -9,6 +9,7 @@ import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-age
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClaudeRuntimeSession } from '../../../src/runtime/claude/ClaudeRuntimeSession'
 import { InputInbox } from '../../../src/runtime/shared/input-inbox'
+import { nextBusinessOutput } from '../../helpers/runtime-signals'
 
 // ─── mock SDK query ────────────────────────────────────────────────────
 
@@ -140,12 +141,12 @@ describe('ClaudeRuntimeSession', () => {
   it('messages() 收到 result 后 _status 应恢复 idle', async () => {
     mockMessages = [makeAssistantMsg('hello'), makeResultMsg('success')]
     const session = makeSession()
-    await session.prompt({ text: 'start turn' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start turn' })
 
     const gen = session.messages()
-    await gen.next() // assistant
+    await nextBusinessOutput(gen) // assistant
     expect(session.status).toBe('turn-running')
-    await gen.next() // result
+    await nextBusinessOutput(gen) // result
     expect(session.status).toBe('idle')
   })
 
@@ -155,11 +156,11 @@ describe('ClaudeRuntimeSession', () => {
       { type: 'system', subtype: 'future_post_turn_metadata' } as SDKMessage,
     ]
     const session = makeSession()
-    await session.prompt({ text: 'start turn' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start turn' })
     const gen = session.messages()
 
-    await gen.next()
-    await gen.next()
+    await nextBusinessOutput(gen)
+    await nextBusinessOutput(gen)
     expect(session.status).toBe('idle')
     await session.close()
 
@@ -175,17 +176,17 @@ describe('ClaudeRuntimeSession', () => {
       makeResultMsg('success'),
     ]
     const session = makeSession()
-    await session.prompt({ text: 'start turn 1' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start turn 1' })
 
     const gen = session.messages()
-    await gen.next() // t1 assistant → turn-running
+    await nextBusinessOutput(gen) // t1 assistant → turn-running
     expect(session.status).toBe('turn-running')
-    await gen.next() // t1 result → idle
+    await nextBusinessOutput(gen) // t1 result → idle
     expect(session.status).toBe('idle')
-    await session.prompt({ text: 'start turn 2' })
-    await gen.next() // t2 assistant → turn-running
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start turn 2' })
+    await nextBusinessOutput(gen) // t2 assistant → turn-running
     expect(session.status).toBe('turn-running')
-    await gen.next() // t2 result → idle
+    await nextBusinessOutput(gen) // t2 result → idle
     expect(session.status).toBe('idle')
   })
 
@@ -209,15 +210,19 @@ describe('ClaudeRuntimeSession', () => {
     })
     const inputs = inbox[Symbol.asyncIterator]()
 
-    await expect(session.prompt({ text: 'first prompt' })).resolves.toEqual({
-      disposition: 'started-turn',
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'first prompt' }),
+    ).resolves.toEqual({
+      disposition: 'accepted',
     })
     const firstInput = await inputs.next()
     expect(firstInput.value).toMatchObject({ message: { content: 'first prompt' } })
     expect(firstInput.value).not.toHaveProperty('priority')
 
-    await expect(session.prompt({ text: 'steer prompt' })).resolves.toEqual({
-      disposition: 'steered-turn',
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'steer prompt' }),
+    ).resolves.toEqual({
+      disposition: 'accepted',
     })
     const steerInput = await inputs.next()
     expect(steerInput).toMatchObject({
@@ -241,7 +246,7 @@ describe('ClaudeRuntimeSession', () => {
     // 用一个无限等待的消息，让 query 不会自然结束
     mockMessages = [makeAssistantMsg('processing')]
     const session = makeSession()
-    await session.prompt({ text: 'start turn' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start turn' })
 
     const gen = session.messages()
     await gen.next() // 触发 turn-running
@@ -294,14 +299,14 @@ describe('ClaudeRuntimeSession', () => {
       recreateQuery,
     })
 
-    await session.prompt({ text: 'run sleep 120' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run sleep 120' })
     const outputs = session.messages()
-    await expect(outputs.next()).resolves.toMatchObject({
+    await expect(nextBusinessOutput(outputs)).resolves.toMatchObject({
       value: { raw: { type: 'assistant' } },
     })
 
     await session.interrupt()
-    await expect(outputs.next()).resolves.toMatchObject({
+    await expect(nextBusinessOutput(outputs)).resolves.toMatchObject({
       value: {
         raw: { type: 'interrupted' },
         normalized: [{ type: 'result', subtype: 'success' }],
@@ -310,8 +315,10 @@ describe('ClaudeRuntimeSession', () => {
     expect(recreateQuery).not.toHaveBeenCalled()
     expect(session.status).toBe('idle')
 
-    await expect(session.prompt({ text: 'answer SECOND_TURN_OK' })).resolves.toEqual({
-      disposition: 'started-turn',
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'answer SECOND_TURN_OK' }),
+    ).resolves.toEqual({
+      disposition: 'accepted',
     })
     expect(recreateQuery).toHaveBeenCalledOnce()
     const resumedInput = await resumedInbox[Symbol.asyncIterator]().next()
@@ -320,10 +327,10 @@ describe('ClaudeRuntimeSession', () => {
       message: { content: 'answer SECOND_TURN_OK' },
     })
     resumedMessages.resolve()
-    await expect(outputs.next()).resolves.toMatchObject({
+    await expect(nextBusinessOutput(outputs)).resolves.toMatchObject({
       value: { raw: { type: 'assistant' } },
     })
-    await expect(outputs.next()).resolves.toMatchObject({
+    await expect(nextBusinessOutput(outputs)).resolves.toMatchObject({
       value: { raw: { type: 'result', subtype: 'success' } },
     })
     expect(session.status).toBe('idle')
@@ -356,12 +363,12 @@ describe('ClaudeRuntimeSession', () => {
       recreateQuery,
     })
 
-    await session.prompt({ text: 'run sleep 120' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run sleep 120' })
     const outputs = session.messages()
-    await outputs.next()
+    await nextBusinessOutput(outputs)
     await session.interrupt()
 
-    await expect(outputs.next()).resolves.toMatchObject({
+    await expect(nextBusinessOutput(outputs)).resolves.toMatchObject({
       value: {
         raw: { type: 'result', subtype: 'error' },
         normalized: [{ type: 'result', subtype: 'success' }],
@@ -394,12 +401,12 @@ describe('ClaudeRuntimeSession', () => {
       recreateQuery,
     })
 
-    await session.prompt({ text: 'run sleep 120' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run sleep 120' })
     const outputs = session.messages()
-    await outputs.next()
+    await nextBusinessOutput(outputs)
     await session.interrupt()
 
-    await expect(outputs.next()).rejects.toBe(streamError)
+    await expect(nextBusinessOutput(outputs)).rejects.toBe(streamError)
     expect(recreateQuery).not.toHaveBeenCalled()
   })
 
@@ -454,7 +461,10 @@ describe('ClaudeRuntimeSession', () => {
     const session = makeSession()
 
     const outputs = []
-    for await (const output of session.messages()) outputs.push(output)
+    for await (const output of session.messages()) {
+      if ((output as { rawContentType?: string }).rawContentType !== 'control_fact')
+        outputs.push(output)
+    }
 
     expect(outputs).toHaveLength(2)
     expect(mockQueryReturn).toHaveBeenCalledOnce()
@@ -469,7 +479,10 @@ describe('ClaudeRuntimeSession', () => {
     const session = makeSession()
 
     const outputs = []
-    for await (const output of session.messages()) outputs.push(output)
+    for await (const output of session.messages()) {
+      if ((output as { rawContentType?: string }).rawContentType !== 'control_fact')
+        outputs.push(output)
+    }
 
     expect(outputs).toEqual([
       {
@@ -519,7 +532,10 @@ describe('ClaudeRuntimeSession', () => {
     const session = makeSession()
 
     const outputs = []
-    for await (const output of session.messages()) outputs.push(output)
+    for await (const output of session.messages()) {
+      if ((output as { rawContentType?: string }).rawContentType !== 'control_fact')
+        outputs.push(output)
+    }
 
     expect(outputs).toEqual([
       { raw: thinking, normalized: [], rawContentType: 'delta_chunk' },
@@ -559,7 +575,10 @@ describe('ClaudeRuntimeSession', () => {
     const session = makeSession()
 
     const outputs = []
-    for await (const output of session.messages()) outputs.push(output)
+    for await (const output of session.messages()) {
+      if ((output as { rawContentType?: string }).rawContentType !== 'control_fact')
+        outputs.push(output)
+    }
     const normalizedAssistant = outputs
       .flatMap((output) => output.normalized)
       .filter((message) => message.type === 'assistant')
@@ -579,7 +598,10 @@ describe('ClaudeRuntimeSession', () => {
 
     await expect(
       (async () => {
-        for await (const output of session.messages()) outputs.push(output)
+        for await (const output of session.messages()) {
+          if ((output as { rawContentType?: string }).rawContentType !== 'control_fact')
+            outputs.push(output)
+        }
       })(),
     ).rejects.toBe(streamError)
 
@@ -609,18 +631,18 @@ describe('ClaudeRuntimeSession', () => {
   it('close() interrupts an active turn and releases the Query only after its result is yielded', async () => {
     mockMessages = [makeAssistantMsg('processing'), makeResultMsg('error')]
     const session = makeSession()
-    await session.prompt({ text: 'start turn' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start turn' })
     const gen = session.messages()
-    await gen.next()
+    await nextBusinessOutput(gen)
 
     await session.close()
 
     expect(mockInterrupt).toHaveBeenCalledOnce()
     expect(mockQueryReturn).not.toHaveBeenCalled()
-    const result = await gen.next()
+    const result = await nextBusinessOutput(gen)
     expect(result.value?.raw).toMatchObject({ type: 'result' })
     expect(mockQueryReturn).not.toHaveBeenCalled()
-    await gen.next()
+    await nextBusinessOutput(gen)
     expect(mockQueryReturn).toHaveBeenCalled()
   })
 
@@ -651,11 +673,14 @@ describe('ClaudeRuntimeSession', () => {
       new Error('Claude Code returned an error result: interrupted while closing the session'),
     )
     const session = makeSession()
-    await session.prompt({ text: 'start turn' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'start turn' })
     await session.close()
 
     const outputs = []
-    for await (const output of session.messages()) outputs.push(output)
+    for await (const output of session.messages()) {
+      if ((output as { rawContentType?: string }).rawContentType !== 'control_fact')
+        outputs.push(output)
+    }
 
     expect(outputs).toHaveLength(1)
     expect(mockQueryReturn).toHaveBeenCalledOnce()

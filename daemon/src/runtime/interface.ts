@@ -130,7 +130,21 @@ export type SessionContextUsage =
 // ─── RuntimeOutput ──────────────────────────────────────────────
 
 /**
- * Runtime adapter 产出的 envelope。
+ * 适配器 → 框架的运行期输出信封。
+ *
+ * **只有这三个字段（raw / normalized / rawContentType），禁止再加字段。**
+ * 生命周期/框架信号一律走 raw control fact：
+ *   rawContentType: 'control_fact'，raw = { type: <SignalType>, ... }
+ * 现有信号（框架在 worker / 进程内 sink 边界按 raw.type 识别）：
+ *   - TurnStarted          → 框架分配 turnId，落 durable TurnStarted 事实（adapter 不产 turnId）
+ *   - InputConsumed        → 直接作为 durable InputConsumed 事实落库（按输入回执）
+ *   - ContinuationRequested → 框架缓存，随本轮 TurnEnded 事实写 continuationPrompt 并入队合成 prompt
+ * **TurnEnded 仍是框架单点物化**：由 adapter 产出的终态 `result` 归一化消息驱动
+ * （worker-session 映射 outcome/error/interrupted），不改成各 adapter 直产事实——
+ * outcome 映射只留一个家，避免声明漂移。
+ * 以后新增信号：先定义 SignalType（Pascal，与事实/概念同名），在此清单登记，
+ * 并在 worker-session 与 sink-factory 的边界识别处加分支；**不得加字段**。
+ *
  * raw: 单条原始事实（上游 ThreadItem/Part/delta/Error 等）
  * normalized: 0..N 条对外 SDKMessage（dropped/delta-only 时空数组）
  * rawContentType: raw 的类型标签，与 message-store/types.ts 的 RawContentType 对齐。
@@ -140,13 +154,6 @@ export interface RuntimeOutput {
   raw: unknown
   normalized: SDKMessage[]
   rawContentType: RawContentType
-  /** Framework synthetic prompt to enqueue only after this turn reaches the terminal sink. */
-  continuationPrompt?: string
-  /**
-   * Runtime 宣告「一个 turn 真正开始」的 framework 标记（不是「输入被接受」）。
-   * 只有 adapter 在真正开始 turn 的位置产出；排队的输入必须等它被取出时才产出。
-   */
-  turnStarted?: true
 }
 
 // ─── Prompt 输入/输出类型 ───────────────────────────────────────
@@ -157,21 +164,17 @@ export interface RuntimeOutput {
  */
 export interface RuntimeInput {
   text: string
+  /** 输入标识（命名空间化）：event 批 `evt:<maxEventId>`；合成批 `syn:<n>`。禁止裸 id。 */
+  inputId: string
 }
 
 /**
- * prompt() 返回结果。driver 据此决定水位提交时机与是否等待 turn 边界
- * （`queued` 等 `TurnStarted` 才 commit、等 turn 终态才 drain 下一批；见
- * `services/runtime-session-factory.ts`）；`dropped`/`failed` 仍 fail-closed。
+ * prompt() 返回结果。`accepted` 只表示「已被接受」，不代表「已被消费」；
+ * 消费回执由 adapter 产 raw control fact `InputConsumed(inputId)` 给出，框架据此提交水位。
+ * `dropped`/`failed` fail-closed（markSessionFailed，不提交水位）。
  */
 export type PromptResult =
-  /** 本次输入**真正开始**了一个 turn（由 prompt 直接驱动的 runtime，接受即开始）。 */
-  | { disposition: 'started-turn' }
-  /** 输入被 steer 进正在运行的 turn，不产生新 turn。 */
-  | { disposition: 'steered-turn' }
-  /** 输入被接受但只是**排队**：runtime 会在稍后从自己的队列取出并真正开始一个 turn，
-   *  届时由 adapter 产出 `turnStarted` envelope。排队型 runtime 用它替代 started-turn。 */
-  | { disposition: 'queued' }
+  | { disposition: 'accepted' }
   | { disposition: 'dropped'; reason: 'session-closing' | 'session-dead' }
   | { disposition: 'failed'; reason: string }
 
@@ -213,15 +216,11 @@ export interface IRuntimeSession {
   readonly runtimeSessionId: string
 
   /**
-   * 提交一条输入。语义由 session 内部状态决定：
-   *  - idle → 起新 turn → 返回 started-turn
-   *  - turn-running → steer 进当前 turn → 返回 steered-turn
-   *  - 排队型 runtime → 接受但只入队 → 返回 queued（稍后由 adapter 的 turnStarted 宣告真正开始）
+   * 提交一条输入。只回答「接受 / 拒绝」；「怎么执行」（何时起 turn、是否 steer）由适配器
+   * 内部状态决定，并在**真实取队/送达点**产 `InputConsumed(inputId)` 消费回执：
    *  - closing / dead → 返回 dropped（不抛异常）
    *  - 原生调用失败 → 返回 failed
-   *
-   * driver 据此决定水位提交时机与是否等待 turn 边界（见 `services/runtime-session-factory.ts`），
-   * 不是仅供观测。
+   *  - 其余 → accepted（消费回执走 raw control fact，异步给框架）
    */
   prompt(input: RuntimeInput): Promise<PromptResult>
 

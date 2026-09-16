@@ -1,4 +1,8 @@
 import {
+  inspectRuntimeVerificationMessages,
+  waitForRuntimeVerificationMessages,
+} from './message-observer'
+import {
   acceptedPrompt,
   type ScenarioOptions,
   waitForCompletedToken,
@@ -57,7 +61,7 @@ export async function runSteerActiveTurnScenario(
     readonly waitStarted: () => Promise<void>
   },
 ): Promise<{
-  readonly activeInputDisposition: 'started-turn' | 'steered-turn' | 'queued'
+  readonly activeInputMode: 'steer' | 'queued'
   readonly contextNumberRemembered: true
   readonly userPromptCount: number
   readonly sessionContinued: boolean
@@ -71,13 +75,25 @@ export async function runSteerActiveTurnScenario(
   )
   await options.waitStarted()
 
-  const activeInputResult = await acceptedPrompt(
+  const before = inspectRuntimeVerificationMessages(options.session.readMessages())
+  const activeInput = await acceptedPrompt(
     options,
     {
       text: `Remember the number ${options.num}. Reply with ${options.num} only.`,
     },
     'active-turn input',
   )
+  // 等该输入的消费回执；再按期间是否新增 TurnStarted 判定它是 steer 还是排队起新 turn。
+  await waitForRuntimeVerificationMessages({
+    read: options.session.readMessages,
+    accept: (current) => current.consumedInputIds.includes(activeInput.inputId),
+    timeoutMs: options.timeoutMs,
+    description: `consumption of ${activeInput.inputId}`,
+  })
+  const after = inspectRuntimeVerificationMessages(options.session.readMessages())
+  const activeInputMode: 'steer' | 'queued' =
+    after.turnStartedCount > before.turnStartedCount ? 'queued' : 'steer'
+
   await waitForDeliveredInputCompletion(options, 2)
 
   await acceptedPrompt(
@@ -90,7 +106,7 @@ export async function runSteerActiveTurnScenario(
   const continuationToken = String(options.num + 1)
   const snapshot = await waitForCompletedToken(options, continuationToken, 2)
   return {
-    activeInputDisposition: activeInputResult.disposition,
+    activeInputMode,
     contextNumberRemembered: true,
     userPromptCount: snapshot.userPromptCount,
     sessionContinued: true,

@@ -1,14 +1,16 @@
 /**
- * turn-started — 「turn 真正开始」的 framework envelope。
+ * turn-started — 适配器 → 框架的运行时信号构造器。
  *
- * 只有 Runtime adapter 在真正开始一个 turn 的位置产出它：
- * - 排队型 runtime 在从自己的输入队列取出输入、即将发起上游调用时产出（不能提前到输入被接受时）；
- * - 由 prompt() 驱动、接受即开始的 runtime 不做处理（worker 依据 `started-turn` 产出同一事实）。
+ * 信号一律以 raw control fact 形式挂在 RuntimeOutput 的 `raw` 上
+ * （`rawContentType: 'control_fact'`），框架在 worker / 进程内 sink 边界按 `raw.type` 识别：
+ * - `TurnStarted`：一个 turn 真正开始；框架分配 turnId 并落 durable 事实。
+ * - `InputConsumed`：某条输入被真实取队/送达；框架落 durable 回执，driver 据此提交水位。
+ * - `ContinuationRequested`：本 turn 终态后要入队的合成 prompt；框架缓存后并入 `TurnEnded`。
  *
- * worker 路径据此落 `TurnStarted` 事实；进程内（Route S）路径据此直接推进状态。
+ * **不要给 RuntimeOutput 加字段**（历史教训：turnStarted / continuationPrompt 曾作为信封字段）。
  */
 
-import { TURN_STARTED } from '../../session/control-facts'
+import { CONTINUATION_REQUESTED, INPUT_CONSUMED, TURN_STARTED } from '../../session/control-facts'
 import type { RuntimeOutput } from '../interface'
 
 export function turnStartedOutput(): RuntimeOutput {
@@ -16,6 +18,21 @@ export function turnStartedOutput(): RuntimeOutput {
     raw: { type: TURN_STARTED },
     normalized: [],
     rawContentType: 'control_fact',
-    turnStarted: true,
+  }
+}
+
+export function inputConsumedOutput(inputId: string): RuntimeOutput {
+  return {
+    raw: { type: INPUT_CONSUMED, inputId },
+    normalized: [],
+    rawContentType: 'control_fact',
+  }
+}
+
+export function continuationRequestedOutput(text: string): RuntimeOutput {
+  return {
+    raw: { type: CONTINUATION_REQUESTED, text },
+    normalized: [],
+    rawContentType: 'control_fact',
   }
 }

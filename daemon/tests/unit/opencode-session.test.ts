@@ -83,24 +83,30 @@ async function drainMessages(
     return msgs
   })()
   for (const text of inputs) {
-    await session.prompt({ text })
+    await session.prompt({ inputId: crypto.randomUUID(), text })
   }
   await session.close()
   return messagesPromise
 }
 
-/** framework 的 turn 开始标记不参与 Runtime L1 断言。 */
+/** 框架生命周期信号（TurnStarted / InputConsumed）不参与 Runtime L1 断言。 */
+function isLifecycleSignal(output: RuntimeOutput): boolean {
+  if (output.rawContentType !== 'control_fact') return false
+  const raw = output.raw as { type?: unknown } | null
+  return raw?.type === 'TurnStarted' || raw?.type === 'InputConsumed'
+}
+
 async function nextOutput(
   iterator: AsyncIterator<RuntimeOutput>,
 ): Promise<IteratorResult<RuntimeOutput>> {
   for (;;) {
     const result = await iterator.next()
-    if (result.done || result.value.turnStarted !== true) return result
+    if (result.done || !isLifecycleSignal(result.value)) return result
   }
 }
 
 function withoutTurnMarkers(outputs: RuntimeOutput[]): RuntimeOutput[] {
-  return outputs.filter((output) => output.turnStarted !== true)
+  return outputs.filter((output) => !isLifecycleSignal(output))
 }
 
 describe('OpenCodeRuntimeSession — system prompt injection', () => {
@@ -114,7 +120,7 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
       agentContext: dummyContext,
     })
 
-    await session.prompt({ text: 'hello' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
     await session.close()
     for await (const _ of session.messages()) {
       // drain
@@ -138,8 +144,8 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
       agentContext: dummyContext,
     })
 
-    await session.prompt({ text: 'turn 1' })
-    await session.prompt({ text: 'turn 2' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'turn 1' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'turn 2' })
     await session.close()
     for await (const _ of session.messages()) {
       // drain all turns
@@ -168,7 +174,7 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
       // agentContext 未提供
     })
 
-    await session.prompt({ text: 'hello' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
     await session.close()
     for await (const _ of session.messages()) {
       // drain
@@ -228,7 +234,7 @@ describe('MiMo V1 native event L1 fixture', () => {
       for await (const output of session.messages()) outputs.push(output)
     })()
 
-    await session.prompt({ text: 'inspect the fixture' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'inspect the fixture' })
     await vi.waitFor(() => {
       const terminals = outputs
         .flatMap((output) => output.normalized)
@@ -426,7 +432,9 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
     })
     expect(first.value.normalized[0]).toMatchObject({ type: 'result', is_error: true })
     await expect(nextOutput(iterator)).rejects.toThrow(/MiMo server exited unexpectedly.*SIGKILL/)
-    await expect(session.prompt({ text: 'after death' })).resolves.toEqual({
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'after death' }),
+    ).resolves.toEqual({
       disposition: 'dropped',
       reason: 'session-dead',
     })
@@ -460,7 +468,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       client: client as never,
       serverInstance: server,
     })
-    await session.prompt({ text: 'run' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
     const first = nextOutput(iterator)
     await vi.waitFor(() => expect(subscribe).toHaveBeenCalledOnce())
@@ -504,7 +512,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       client: client as never,
       serverInstance: server,
     })
-    await session.prompt({ text: 'run' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const consumer = nextOutput(session.messages()[Symbol.asyncIterator]())
     await vi.waitFor(() => expect(client.event.subscribe).toHaveBeenCalledOnce())
 
@@ -537,7 +545,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       client: client as never,
       serverInstance: { close: vi.fn(), onExit: vi.fn(() => vi.fn()) },
     })
-    await session.prompt({ text: 'run' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
     const next = nextOutput(iterator)
     await vi.waitFor(() => expect(client.event.subscribe).toHaveBeenCalledOnce())
@@ -561,7 +569,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       opencodeSessionId: 'ses_test',
       client: client as never,
     })
-    await session.prompt({ text: 'run' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
 
     await expect(nextOutput(iterator)).resolves.toMatchObject({
@@ -595,7 +603,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       opencodeSessionId: 'ses_test',
       client: client as never,
     })
-    await session.prompt({ text: 'run' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
     const interrupted = nextOutput(iterator)
     await vi.waitFor(() => expect(client.event.subscribe).toHaveBeenCalledOnce())
@@ -618,8 +626,10 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
         ],
       },
     })
-    await expect(session.prompt({ text: 'next turn' })).resolves.toEqual({
-      disposition: 'queued',
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'next turn' }),
+    ).resolves.toEqual({
+      disposition: 'accepted',
     })
     await session.close()
   })
@@ -650,7 +660,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       opencodeSessionId: 'ses_test',
       client: client as never,
     })
-    await session.prompt({ text: 'run' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
     const output = nextOutput(iterator)
     await vi.waitFor(() => expect(stream.next).toHaveBeenCalledOnce())
@@ -760,9 +770,9 @@ describe('OpenCodeRuntimeSession legacy bridge — unknown raw durability', () =
     })
     worker.startOutputConsumer()
 
-    await worker.input({ text: 'exercise unknown raw preservation' })
-    // 1 次 user_prompt + 1 次 TurnStarted 事实 + 3 条 durable raw + 1 次 TurnEnded 事实
-    await vi.waitFor(() => expect(notifyCommitted).toHaveBeenCalledTimes(6))
+    await worker.input({ inputId: 'mimo:unknown-raw', text: 'exercise unknown raw preservation' })
+    // user_prompt + TurnStarted + InputConsumed + 3 durable raw + TurnEnded
+    await vi.waitFor(() => expect(notifyCommitted).toHaveBeenCalledTimes(7))
     await worker.close()
 
     const reader = new SessionMessageReader('s_unknown_raw', storePath)

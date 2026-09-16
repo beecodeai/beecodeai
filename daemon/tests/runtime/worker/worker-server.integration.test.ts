@@ -42,11 +42,17 @@ function makeSession(): IRuntimeSession {
     runtimeSessionId: 'pi-native-1',
     prompt: vi.fn(async () => {
       activeTurn = true
-      return { disposition: 'started-turn' }
+      return { disposition: 'accepted' }
     }),
     interrupt: vi.fn(async () => interrupt()),
     close: vi.fn(async () => close()),
     async *messages(): AsyncIterable<RuntimeOutput> {
+      // 适配器声明 turn 真正开始（框架据此落 TurnStarted 事实、打开 activeTurn）。
+      yield {
+        raw: { type: 'TurnStarted' },
+        normalized: [],
+        rawContentType: 'control_fact',
+      }
       const signal = await Promise.race([
         interrupted.then(() => 'interrupted' as const),
         closed.then(() => 'closed' as const),
@@ -196,9 +202,9 @@ describe('managed Runtime Worker HTTP server', () => {
     const inputResponse = await fetch(`${baseUrl}/api/worker/input`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: 'hello' }),
+      body: JSON.stringify({ text: 'hello', inputId: 'worker-server:1' }),
     })
-    await expect(inputResponse.json()).resolves.toEqual({ disposition: 'started-turn' })
+    await expect(inputResponse.json()).resolves.toEqual({ disposition: 'accepted' })
 
     const usageResponse = await fetch(`${baseUrl}/api/worker/contextUsage`, { method: 'POST' })
     await expect(usageResponse.json()).resolves.toMatchObject({ status: 'unavailable' })
@@ -293,7 +299,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const runtime: IRuntimeSession = {
       sessionId: 335153,
       runtimeSessionId: 'goose-native-1',
-      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+      prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
       interrupt: vi
         .fn()
         .mockRejectedValue(
@@ -301,6 +307,11 @@ describe('managed Runtime Worker HTTP server', () => {
         ),
       close: vi.fn(async () => releaseMessages()),
       async *messages(): AsyncIterable<RuntimeOutput> {
+        yield {
+          raw: { type: 'TurnStarted' },
+          normalized: [],
+          rawContentType: 'control_fact',
+        }
         await messagesReleased
         yield* [] as RuntimeOutput[]
       },
@@ -333,7 +344,7 @@ describe('managed Runtime Worker HTTP server', () => {
     await fetch(`${baseUrl}/api/worker/input`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: 'sleep 30' }),
+      body: JSON.stringify({ text: 'sleep 30', inputId: 'goose:interrupt' }),
     })
 
     const response = await fetch(`${baseUrl}/api/worker/interrupt`, { method: 'POST' })
@@ -510,7 +521,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const input = await fetch(`http://127.0.0.1:${port}/api/worker/input`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: 'hello' }),
+      body: JSON.stringify({ text: 'hello', inputId: 'worker-server:1' }),
     })
     expect(input.status).toBe(200)
     await fetch(`http://127.0.0.1:${port}/api/worker/close`, { method: 'POST' })
@@ -553,7 +564,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const input = await fetch(`http://127.0.0.1:${port}/api/worker/input`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: 'hello' }),
+      body: JSON.stringify({ text: 'hello', inputId: 'worker-server:1' }),
     })
     expect(input.status).toBe(200)
     await fetch(`http://127.0.0.1:${port}/api/worker/close`, { method: 'POST' })
@@ -624,8 +635,8 @@ describe('managed Runtime Worker HTTP server', () => {
       messageStorePath: storePath,
     })
 
-    await expect(handle.prompt({ text: 'hello' })).resolves.toEqual({
-      disposition: 'started-turn',
+    await expect(handle.prompt({ inputId: crypto.randomUUID(), text: 'hello' })).resolves.toEqual({
+      disposition: 'accepted',
     })
     await registry.close(335153)
     await worker.closed
@@ -674,7 +685,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const runtime: IRuntimeSession = {
       sessionId: 335153,
       runtimeSessionId: 'mimo-native-1',
-      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+      prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
       close: vi.fn().mockRejectedValue(closeError),
       async *messages(): AsyncIterable<RuntimeOutput> {
         yield* [] as RuntimeOutput[]

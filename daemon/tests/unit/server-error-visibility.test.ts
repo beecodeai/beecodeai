@@ -18,7 +18,7 @@ function mockRunOnce(output: RuntimeOutput): IRuntimeSession {
     async *messages() {
       yield output
     },
-    prompt: vi.fn(async () => ({ disposition: 'started-turn' }) as const),
+    prompt: vi.fn(async () => ({ disposition: 'accepted' }) as const),
     interrupt: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
   }
@@ -31,7 +31,7 @@ function errorRuntime(): IRuntimeSession {
       yield { raw: {}, normalized: [] }
       throw new Error('crash')
     },
-    prompt: vi.fn(async () => ({ disposition: 'started-turn' }) as const),
+    prompt: vi.fn(async () => ({ disposition: 'accepted' }) as const),
     interrupt: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
   }

@@ -8,6 +8,7 @@ import { z } from 'zod'
 import {
   canonicalControlFactContent,
   canonicalLifecycleName,
+  INPUT_CONSUMED,
   LIFECYCLE_CONTENT_TYPE,
   SESSION_TERMINATED,
   TURN_ENDED,
@@ -62,15 +63,24 @@ const SessionTerminalFactSchema = z
   })
   .strict()
 
+const InputConsumedFactSchema = z
+  .object({
+    type: z.literal(INPUT_CONSUMED),
+    inputId: z.string().min(1),
+  })
+  .strict()
+
 export const ControlFactSchema = z.discriminatedUnion('type', [
   TurnStartedFactSchema,
   TurnEndedFactSchema,
   SessionTerminalFactSchema,
+  InputConsumedFactSchema,
 ])
 
 export type TurnStartedFact = z.infer<typeof TurnStartedFactSchema>
 export type TurnEndedFact = z.infer<typeof TurnEndedFactSchema>
 export type SessionTerminalFact = z.infer<typeof SessionTerminalFactSchema>
+export type InputConsumedFact = z.infer<typeof InputConsumedFactSchema>
 
 export interface ProjectionEffects {
   broadcast(message: NormalizedSessionMessage): void
@@ -78,7 +88,11 @@ export interface ProjectionEffects {
   onTurnStarted(fact: TurnStartedFact): void
   onTurnEnded(fact: TurnEndedFact): void
   onTerminal(fact: SessionTerminalFact): void
-  onControlFact?(fact: TurnStartedFact | TurnEndedFact | SessionTerminalFact, seq: number): void
+  onInputConsumed?(fact: InputConsumedFact): void
+  onControlFact?(
+    fact: TurnStartedFact | TurnEndedFact | SessionTerminalFact | InputConsumedFact,
+    seq: number,
+  ): void
 }
 
 export interface MessageProjectorOptions {
@@ -148,6 +162,8 @@ export class MessageProjector {
         this.effects.onTurnStarted(fact)
       } else if (fact.type === TURN_ENDED) {
         this.effects.onTurnEnded(fact)
+      } else if (fact.type === INPUT_CONSUMED) {
+        this.effects.onInputConsumed?.(fact)
       } else {
         this.effects.onTerminal(fact)
       }

@@ -58,7 +58,7 @@ describe('QwenCodeRuntimeSession', () => {
       inbox: { push, close: vi.fn() } as never,
     })
 
-    await session.prompt({ text: 'hello' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
 
     expect(push).toHaveBeenCalledWith({
       type: 'user',
@@ -76,7 +76,7 @@ describe('QwenCodeRuntimeSession', () => {
       inbox: { push: vi.fn().mockResolvedValue(false), close: vi.fn() } as never,
     })
 
-    await expect(session.prompt({ text: 'late' })).resolves.toEqual({
+    await expect(session.prompt({ inputId: crypto.randomUUID(), text: 'late' })).resolves.toEqual({
       disposition: 'dropped',
       reason: 'session-closing',
     })

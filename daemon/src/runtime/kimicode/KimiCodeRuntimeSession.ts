@@ -7,8 +7,8 @@ import type {
   RuntimeContextUsageResult,
   RuntimeInput,
 } from '../interface'
-import { InputInbox } from '../shared/input-inbox'
-import { turnStartedOutput } from '../shared/turn-started'
+import { InputInbox, type QueuedInput } from '../shared/input-inbox'
+import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
 import { KimiChunkAggregator } from './chunk-aggregator'
 import type { KimiSessionUpdateHandler } from './client-connection'
@@ -46,7 +46,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
   private readonly proc: ChildProcess
   private readonly onUpdateConnection: (handler: KimiSessionUpdateHandler) => void
   private readonly systemPrompt?: string
-  readonly #inputQueue = new InputInbox<SDKUserMessage>()
+  readonly #inputQueue = new InputInbox<QueuedInput<SDKUserMessage>>()
 
   private status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private activeTurn: ActiveTurn | null = null
@@ -70,13 +70,16 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
     if (this.status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
     if (this.status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
     const accepted = await this.#inputQueue.push({
-      type: 'user',
-      message: { role: 'user', content: input.text },
-      parent_tool_use_id: null,
-    } as unknown as SDKUserMessage)
+      inputId: input.inputId,
+      message: {
+        type: 'user',
+        message: { role: 'user', content: input.text },
+        parent_tool_use_id: null,
+      } as unknown as SDKUserMessage,
+    })
     if (!accepted) return { disposition: 'dropped', reason: this.currentDropReason() }
-    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产出 turnStarted。
-    return { disposition: 'queued' }
+    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产 TurnStarted + InputConsumed。
+    return { disposition: 'accepted' }
   }
 
   async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
@@ -101,11 +104,13 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
           shutdown.then(() => ({ value: undefined, done: true as const })),
         ])
         if (done) break
-        const text = userMessage ? extractTextContent(userMessage) : ''
+        if (!userMessage) continue
+        const text = extractTextContent(userMessage.message)
         if (!text) continue
 
         this.status = 'turn-running'
         yield turnStartedOutput()
+        yield inputConsumedOutput(userMessage.inputId)
         let resolveSettled!: () => void
         const activeTurn: ActiveTurn = {
           interruptRequested: false,

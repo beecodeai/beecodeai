@@ -112,7 +112,7 @@ describe('createCodeBuddyWorkerSession', () => {
       ...config,
       runtimeExecutable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\codebuddy.cmd',
     })
-    await session.prompt({ text: 'windows hello' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'windows hello' })
 
     expect(mockCreateSession).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -126,7 +126,7 @@ describe('createCodeBuddyWorkerSession', () => {
 
   it('keeps self-configured provider credentials inside the Worker Query options', async () => {
     const session = await createCodeBuddyWorkerSession(config)
-    await session.prompt({ text: 'hello' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
 
     expect(mockCreateSession).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -177,7 +177,7 @@ describe('createCodeBuddyWorkerSession', () => {
       },
       providerEnv: { CODEBUDDY_MODEL: 'builtin-model' },
     })
-    await session.prompt({ text: 'builtin hello' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'builtin hello' })
 
     const options = mockCreateSession.mock.calls[0][0] as {
       extraArgs?: unknown
@@ -211,7 +211,7 @@ describe('createCodeBuddyWorkerSession', () => {
 
   it('does not leak PATH or provider settings between Worker sessions', async () => {
     const sessionA = await createCodeBuddyWorkerSession(config)
-    await sessionA.prompt({ text: 'a' })
+    await sessionA.prompt({ inputId: crypto.randomUUID(), text: 'a' })
     const sessionB = await createCodeBuddyWorkerSession({
       ...config,
       sessionId: 239891,
@@ -228,7 +228,7 @@ describe('createCodeBuddyWorkerSession', () => {
         CODEBUDDY_MODEL: 'model-b',
       },
     })
-    await sessionB.prompt({ text: 'b' })
+    await sessionB.prompt({ inputId: crypto.randomUUID(), text: 'b' })
 
     const optionsA = mockCreateSession.mock.calls[0][0] as {
       env: Record<string, string>
@@ -265,7 +265,7 @@ describe('createCodeBuddyWorkerSession', () => {
       ...config,
       runtimeSessionId: 'codebuddy-native-id',
     })
-    await session.prompt({ text: 'resume hello' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'resume hello' })
 
     expect(mockResumeSession).toHaveBeenCalledWith(
       'codebuddy-native-id',
@@ -288,7 +288,7 @@ describe('createCodeBuddyWorkerSession', () => {
       codebuddyIdentityEnv: { HOME: `${sessionRoot}/identity-home` },
       runtimeSessionId,
     })
-    await session.prompt({ text: 'resume identity home hello' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'resume identity home hello' })
 
     expect(session.runtimeSessionId).toBe(runtimeSessionId)
     await session.close()
@@ -310,7 +310,7 @@ describe('createCodeBuddyWorkerSession', () => {
       workdir: linkedWorkdir,
       runtimeSessionId: 'canonical-native-id',
     })
-    await session.prompt({ text: 'resume canonical hello' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'resume canonical hello' })
 
     expect(session.runtimeSessionId).toBe('canonical-native-id')
     await session.close()

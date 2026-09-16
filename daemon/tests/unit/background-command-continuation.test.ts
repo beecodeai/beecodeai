@@ -81,11 +81,16 @@ function makeCleanup() {
   }
 }
 
-const outputWithContinuation: RuntimeOutput = {
-  raw: { method: 'turn/completed' },
+const turnStartedSignal: RuntimeOutput = {
+  raw: { type: 'TurnStarted' },
   normalized: [],
-  rawContentType: 'thread_item',
-  continuationPrompt: 'continue command 123',
+  rawContentType: 'control_fact',
+}
+
+const outputWithContinuation: RuntimeOutput = {
+  raw: { type: 'ContinuationRequested', text: 'continue command 123' },
+  normalized: [],
+  rawContentType: 'control_fact',
 }
 
 describe('background command continuation queue', () => {
@@ -243,8 +248,9 @@ describe('background command continuation queue', () => {
     entry.messageReader = store.reader as never
     const sink = createBufferSink(entry, makeCleanup())
 
-    sink.onRuntimeOutput(outputWithContinuation)
+    sink.onRuntimeOutput(turnStartedSignal)
     expect(entry.status).toBe('turn-running')
+    sink.onRuntimeOutput(outputWithContinuation)
 
     sink.onTerminal({ status: 'completed' })
 
@@ -264,6 +270,7 @@ describe('background command continuation queue', () => {
     entry.messageReader = store.reader as never
     const sink = createBufferSink(entry, makeCleanup())
 
+    sink.onRuntimeOutput(turnStartedSignal)
     sink.onRuntimeOutput(outputWithContinuation)
     sink.onTerminal({ status: 'turn-error', errorMessage: 'failed' })
 

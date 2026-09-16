@@ -11,8 +11,8 @@ import type { AgentContext } from '../../services/system-prompt'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
-import { InputInbox } from '../shared/input-inbox'
-import { turnStartedOutput } from '../shared/turn-started'
+import { InputInbox, type QueuedInput } from '../shared/input-inbox'
+import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
 import { convertPart } from './converter'
 
@@ -46,7 +46,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   private readonly modelConfig?: { providerID: string; modelID: string }
   private readonly systemPrompt?: string
   private readonly serverInstance?: LegacySessionInit['serverInstance']
-  readonly #inputQueue = new InputInbox<SDKUserMessage>()
+  readonly #inputQueue = new InputInbox<QueuedInput<SDKUserMessage>>()
 
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
@@ -98,25 +98,29 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
       }
     }
     await this.#inputQueue.push({
-      type: 'user',
-      message: { role: 'user', content: input.text },
-      parent_tool_use_id: null,
-    } as unknown as SDKUserMessage)
-    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产出 turnStarted。
-    return { disposition: 'queued' }
+      inputId: input.inputId,
+      message: {
+        type: 'user',
+        message: { role: 'user', content: input.text },
+        parent_tool_use_id: null,
+      } as unknown as SDKUserMessage,
+    })
+    // 输入只是入队；真正开始 turn 的位置在 messages() 取队处，那里产 TurnStarted + InputConsumed。
+    return { disposition: 'accepted' }
   }
 
   async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
     try {
-      for await (const userMsg of this.#inputQueue) {
+      for await (const queued of this.#inputQueue) {
         if (this._serverExitError) {
           yield this.serverExitOutput()
           throw this._serverExitError
         }
-        const text = extractTextContent(userMsg)
+        const text = extractTextContent(queued.message)
         if (!text) continue
         this._status = 'turn-running'
         yield turnStartedOutput()
+        yield inputConsumedOutput(queued.inputId)
         this._lastTurnAt = Date.now()
 
         const { stream } = await this.client.event.subscribe()

@@ -1,4 +1,3 @@
-import type { PromptResult, RuntimeInput } from '../interface'
 import type { RuntimeVerificationSession } from './host'
 import {
   type RuntimeVerificationMessageSnapshot,
@@ -11,27 +10,30 @@ export interface ScenarioOptions {
   readonly timeoutMs: number
 }
 
-export type AcceptedPromptResult = Extract<
-  PromptResult,
-  // queued 也是接受：排队型 runtime 会在稍后从自己的队列取出并真正开始 turn
-  // （turn 开始由 adapter 产出的 TurnStarted 事实宣告）。真正的拒绝只有 dropped/failed。
-  { disposition: 'started-turn' | 'steered-turn' | 'queued' }
->
+export interface AcceptedPromptResult {
+  readonly disposition: 'accepted'
+  /** 本次投递的输入 id，用于在消息事实里核对消费回执。 */
+  readonly inputId: string
+}
+
+let verificationInputCounter = 0
+
+export function nextVerificationInputId(): string {
+  verificationInputCounter += 1
+  return `verification:${verificationInputCounter}`
+}
 
 export async function acceptedPrompt(
   options: ScenarioOptions,
-  input: RuntimeInput,
+  input: { text: string },
   description: string,
 ): Promise<AcceptedPromptResult> {
-  const result = await options.session.handle.prompt(input)
-  if (
-    result.disposition !== 'started-turn' &&
-    result.disposition !== 'steered-turn' &&
-    result.disposition !== 'queued'
-  ) {
+  const inputId = nextVerificationInputId()
+  const result = await options.session.handle.prompt({ text: input.text, inputId })
+  if (result.disposition !== 'accepted') {
     throw new Error(`${description} was not accepted: ${JSON.stringify(result)}`)
   }
-  return result
+  return { disposition: 'accepted', inputId }
 }
 
 export async function waitForCompletedToken(

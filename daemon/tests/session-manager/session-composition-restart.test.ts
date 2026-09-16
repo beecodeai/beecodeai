@@ -421,6 +421,33 @@ describe('Session composition restart boundary', () => {
   })
 })
 
+/** 模拟 worker 落一条 InputConsumed 事实并通知 daemon 投影（driver 据此提交水位）。 */
+async function emitInputConsumed(
+  registry: { projectWorkerMessages(sessionId: number, committedThrough: number): void },
+  sessionId: number,
+  storePath: string,
+  inputId: string,
+  runtimeType = 'pi',
+): Promise<void> {
+  const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+  const writer = new SessionMessageWriter(sessionId, storePath)
+  try {
+    const result = writer.append(
+      {
+        runtimeType,
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'InputConsumed', inputId }),
+      },
+      [],
+    )
+    registry.projectWorkerMessages(sessionId, result.committedThrough)
+  } finally {
+    writer.close()
+  }
+}
+
 describe('Session composition accepted checkpoint boundary', () => {
   async function waitFor(check: () => boolean | Promise<boolean>): Promise<void> {
     for (let attempt = 0; attempt < 500; attempt++) {
@@ -522,9 +549,10 @@ describe('Session composition accepted checkpoint boundary', () => {
       return {
         handle: {
           runtimeSessionId: 'runtime-accepted',
-          prompt: vi.fn(async ({ text }: { text: string }) => {
+          prompt: vi.fn(async ({ text, inputId }: { text: string; inputId?: string }) => {
             prompts.push(text)
-            return { disposition: 'started-turn' as const }
+            if (inputId) await emitInputConsumed(registry, 335153, storePath, inputId)
+            return { disposition: 'accepted' as const }
           }),
           interrupt: vi.fn(async () => undefined),
           close: vi.fn(async () => undefined),
@@ -585,6 +613,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     vi.stubGlobal('fetch', catchUpFetch(validContext(dir), requestedAfter))
     const prompts: string[] = []
     const runtimeClose = vi.fn(async () => undefined)
+    let activeRegistry: SessionRegistry | undefined
     const createWorker = vi.fn(async () => {
       const storePath = join(dir, 'failed-store.sqlite')
       const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
@@ -592,9 +621,10 @@ describe('Session composition accepted checkpoint boundary', () => {
       return {
         handle: {
           runtimeSessionId: 'runtime-failed',
-          prompt: vi.fn(async ({ text }: { text: string }) => {
+          prompt: vi.fn(async ({ text, inputId }: { text: string; inputId?: string }) => {
             prompts.push(text)
-            return { disposition: 'started-turn' as const }
+            if (inputId) await emitInputConsumed(activeRegistry!, 335153, storePath, inputId)
+            return { disposition: 'accepted' as const }
           }),
           interrupt: vi.fn(async () => undefined),
           close: runtimeClose,
@@ -606,6 +636,7 @@ describe('Session composition accepted checkpoint boundary', () => {
       }
     })
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    activeRegistry = registry
     const materialize = vi.fn()
     const built = createSessionComposition({
       db,
@@ -647,6 +678,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     // start from cursor 0 and may deliver the same Event again (the allowed at-least-once window).
     db.$client.exec('DROP TRIGGER reject_event_checkpoint')
     const restartedRegistry = new SessionRegistry({ idleTimeoutMs: 0 })
+    activeRegistry = restartedRegistry
     const restarted = createSessionComposition({
       db,
       registry: restartedRegistry,
@@ -684,6 +716,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     vi.stubGlobal('fetch', catchUpFetch(validContext(dir), requestedAfter))
     const prompts: string[] = []
     let workerCount = 0
+    let activeRegistry: SessionRegistry | undefined
     const createWorker = vi.fn(async (options: { runtimeSessionId?: string }) => {
       workerCount += 1
       const droppedWorker = workerCount === 1
@@ -693,11 +726,13 @@ describe('Session composition accepted checkpoint boundary', () => {
       return {
         handle: {
           runtimeSessionId: options.runtimeSessionId ?? 'runtime-dropped-1',
-          prompt: vi.fn(async ({ text }: { text: string }) => {
+          prompt: vi.fn(async ({ text, inputId }: { text: string; inputId?: string }) => {
             prompts.push(text)
-            return droppedWorker
-              ? { disposition: 'dropped' as const, reason: 'runtime closing' }
-              : { disposition: 'started-turn' as const }
+            if (droppedWorker) {
+              return { disposition: 'dropped' as const, reason: 'runtime closing' }
+            }
+            if (inputId) await emitInputConsumed(activeRegistry!, 335153, storePath, inputId)
+            return { disposition: 'accepted' as const }
           }),
           interrupt: vi.fn(async () => undefined),
           close: vi.fn(async () => undefined),
@@ -708,9 +743,11 @@ describe('Session composition accepted checkpoint boundary', () => {
         warnings: [],
       }
     })
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    activeRegistry = registry
     const first = createSessionComposition({
       db,
-      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      registry,
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
       rollback: vi.fn(),
@@ -732,9 +769,11 @@ describe('Session composition accepted checkpoint boundary', () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(requestedAfter).toHaveLength(fetchCountAfterDrop)
 
+    const restartedRegistry = new SessionRegistry({ idleTimeoutMs: 0 })
+    activeRegistry = restartedRegistry
     const restarted = createSessionComposition({
       db,
-      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      registry: restartedRegistry,
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
       rollback: vi.fn(),

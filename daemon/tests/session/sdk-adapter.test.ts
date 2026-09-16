@@ -27,7 +27,7 @@ function createMockRuntimeSession(
     sessionId: 740913,
     prompt: vi.fn(
       async (_input: RuntimeInput): Promise<PromptResult> => ({
-        disposition: 'started-turn',
+        disposition: 'accepted',
       }),
     ),
     interrupt: vi.fn(async () => {}),
