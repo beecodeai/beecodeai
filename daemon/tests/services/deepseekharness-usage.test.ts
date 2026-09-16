@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
@@ -171,6 +171,56 @@ describe('deepseekharness usage collector', () => {
     expect(result.sessions).toEqual([
       expect.objectContaining({ sessionId: 'fork-child', totalTokens: 3 }),
     ])
+    expect(result.warnings).toEqual([])
+  })
+
+  it('does not warn on a self-contained fork child that lacks seedLength', async () => {
+    const root = makeRoot()
+    // 本版本的 fork 子会话日志自包含：有 parentSession、isSeeded 为 false、没有 seedLength。
+    writeSession(root, 'self-contained-child', [
+      sessionHeader('self-contained-child', { parentSession: 'parent-id', isSeeded: false }),
+      assistantMessage(1, Date.parse('2026-09-15T10:00:00+08:00'), {
+        inputTokens: 10,
+        outputTokens: 20,
+        totalTokens: 30,
+      }),
+    ])
+
+    const collector = createDeepSeekHarnessUsageCollector({
+      sessionsRoot: root,
+      shardRunner: inlineShard,
+    })
+    const result = await collector(RANGE)
+    expect(result.warnings).toEqual([])
+    expect(result.sessions).toEqual([
+      expect.objectContaining({ sessionId: 'self-contained-child', totalTokens: 30 }),
+    ])
+  })
+
+  it('surfaces an unreadable session directory as a warning', async () => {
+    const root = makeRoot()
+    writeSession(root, 'readable', [
+      sessionHeader('readable'),
+      assistantMessage(1, Date.parse('2026-09-15T10:00:00+08:00'), {
+        inputTokens: 1,
+        outputTokens: 1,
+        totalTokens: 2,
+      }),
+    ])
+    const blocked = join(root, '--cwd-block--', 'blocked')
+    mkdirSync(blocked, { recursive: true })
+    chmodSync(blocked, 0o000)
+
+    try {
+      const collector = createDeepSeekHarnessUsageCollector({
+        sessionsRoot: root,
+        shardRunner: inlineShard,
+      })
+      const result = await collector(RANGE)
+      expect(result.warnings.join('\n')).toContain('无法解析的会话日志')
+    } finally {
+      chmodSync(blocked, 0o700)
+    }
   })
 
   it('degrades to warnings instead of failing on broken logs', async () => {
@@ -225,7 +275,7 @@ describe('deepseekharness usage collector', () => {
       }),
     ])
     writeSession(root, 'session-seeded', [
-      sessionHeader('session-seeded', { parentSession: 'parent-id' }),
+      sessionHeader('session-seeded', { parentSession: 'parent-id', isSeeded: true }),
       assistantMessage(1, Date.parse('2026-09-15T10:00:00+08:00'), {
         inputTokens: 3,
         outputTokens: 3,

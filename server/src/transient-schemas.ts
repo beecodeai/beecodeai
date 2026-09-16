@@ -174,7 +174,11 @@ export const usageResponse = strict({
         status: z.literal('ok'),
         totals: strict(tokenUsage),
         daily: z.array(
-          strict({ ...tokenUsage, date: z.string(), callCount: z.number().optional() }),
+          strict({
+            ...tokenUsage,
+            date: z.string(),
+            callCount: z.number().int().nonnegative().optional(),
+          }),
         ),
         models: z.array(strict({ ...tokenUsage, model: z.string() })),
         callCount: z.number().int().nonnegative().optional(),

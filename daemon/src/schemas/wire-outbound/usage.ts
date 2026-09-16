@@ -26,7 +26,12 @@ export const UsageSourceReportSchema = z.discriminatedUnion('status', [
     source: UsageSourceSchema,
     status: z.literal('ok'),
     totals: TokenUsageSchema,
-    daily: z.array(TokenUsageSchema.extend({ date: z.string(), callCount: z.number().optional() })),
+    daily: z.array(
+      TokenUsageSchema.extend({
+        date: z.string(),
+        callCount: z.number().int().nonnegative().optional(),
+      }),
+    ),
     models: z.array(TokenUsageSchema.extend({ model: z.string() })),
     callCount: z.number().int().nonnegative().optional(),
   }),

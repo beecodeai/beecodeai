@@ -127,6 +127,12 @@ export function emptyScanStats(): ScanStats {
   }
 }
 
+/** 把 source 的计数并入 target；分片合并与 listing 阶段统计都用它。 */
+export function mergeScanStats(target: ScanStats, source: ScanStats): ScanStats {
+  for (const key of Object.keys(target) as (keyof ScanStats)[]) target[key] += source[key]
+  return target
+}
+
 function emptyCounter(): TokenCounter {
   return {
     inputTokens: 0,
@@ -216,10 +222,11 @@ function scanSessionFile(
   const formatVersion = typeof header.version === 'number' ? header.version : 0
   if (formatVersion > SUPPORTED_FORMAT_VERSION) stats.unknownVersion += 1
 
-  const isForkChild = header.parentSession !== undefined
   const seedLength = typeof header.seedLength === 'number' ? header.seedLength : undefined
-  if (isForkChild && seedLength === undefined) stats.seededWithoutSeedLength += 1
-  const firstOwnSeq = isForkChild ? (seedLength ?? 0) : 0
+  // 只有真正被 seed 的会话（`isSeeded === true`）才需要种子边界；本版本 fork 子会话
+  // 日志是自包含的（`parentSession` 有值但 `isSeeded` 为 false），不能据此报警。
+  if (header.isSeeded === true && seedLength === undefined) stats.seededWithoutSeedLength += 1
+  const firstOwnSeq = header.parentSession !== undefined ? (seedLength ?? 0) : 0
 
   const daily: Record<string, SessionDayData> = {}
   for (let index = headerLineIndex + 1; index < lines.length; index += 1) {
@@ -465,7 +472,7 @@ async function scanFiles(
     const stats = emptyScanStats()
     for (const outcome of outcomes) {
       sessions.push(...outcome.sessions)
-      for (const key of Object.keys(stats) as (keyof ScanStats)[]) stats[key] += outcome.stats[key]
+      mergeScanStats(stats, outcome.stats)
     }
     return { sessions, stats }
   } catch (error) {
@@ -539,6 +546,7 @@ export function createDeepSeekHarnessUsageCollector(
     const sinceEpochMs = startOfDayEpochMs(range.since, range.timezone)
     const inWindow = allFiles.filter((file) => file.mtimeMs >= sinceEpochMs)
     const outcome = await scanFiles(inWindow, range, resolved, warnings)
+    mergeScanStats(outcome.stats, listingStats)
 
     const days = new Map<string, { counter: TokenCounter; models: Map<string, TokenCounter> }>()
     const sessions: UsageSessionUsage[] = []
