@@ -65,7 +65,7 @@ export function RepoCredentialList() {
         {repo && <p className="px-4 pt-3 text-xs text-muted-foreground">代码库：{repo.name}</p>}
 
         {loading && owned.length === 0 ? (
-          <div className="mt-2 divide-y divide-border">
+          <div className="mt-2">
             {[0, 1, 2].map((i) => (
               <div key={i} className="flex items-center gap-3 px-4 py-3 animate-pulse">
                 <div className="h-10 w-10 shrink-0 rounded-lg bg-muted" />
@@ -98,7 +98,7 @@ export function RepoCredentialList() {
             </Button>
           </div>
         ) : (
-          <div className="mt-2 divide-y divide-border animate-page-enter">
+          <div className="mt-2 animate-page-enter">
             {owned.map((credential) => (
               <div key={credential.id} className="flex items-center gap-3 bg-background px-4 py-3">
                 <button

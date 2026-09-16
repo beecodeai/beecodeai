@@ -107,7 +107,7 @@ export function ReposList() {
               const total = credentialCounts?.[repo.id] ?? 0
               const autoCount = repo.credentialIds.length
               return (
-                <article key={repo.id} className="rounded-2xl bg-background p-4 shadow-sm">
+                <article key={repo.id} className="rounded-2xl bg-background p-4">
                   <div className="flex items-start gap-2.5">
                     <span
                       className="mt-0.5 shrink-0"
@@ -142,7 +142,7 @@ export function ReposList() {
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border pt-3">
+                  <div className="mt-4 grid grid-cols-2 gap-2">
                     <Button
                       variant="outline"
                       size="default"
