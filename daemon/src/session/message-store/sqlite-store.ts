@@ -68,7 +68,7 @@ class SessionSqliteStore {
   private readonly listAfterStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly maxSeqStmt: Statement<unknown, SQLQueryBindings[]>
 
-  constructor(sessionId: number, dbPath: string) {
+  constructor(sessionId: number, dbPath: string, busyTimeoutMs = 5000) {
     this.sessionId = sessionId
 
     // 确保目录存在
@@ -76,6 +76,10 @@ class SessionSqliteStore {
     mkdirSync(dir, { recursive: true })
 
     this.db = new Database(dbPath, { strict: true })
+    // 先设置 busy_timeout 再切 journal_mode：Session close 后立即重开时，新连接可能
+    // 撞上旧连接的 WAL 恢复锁；默认 busy_timeout=0 会立刻抛 SQLITE_BUSY_RECOVERY，
+    // 让 Worker startup 失败。与只读 SessionMessageReader 的做法一致（其默认 250ms）。
+    this.db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`)
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
 
     // 自举建表

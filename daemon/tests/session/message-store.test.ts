@@ -615,3 +615,34 @@ describe('serializeRawForStore', () => {
     expect(parsed.__serialization_error__).toBe(true)
   })
 })
+
+describe('SessionMessageWriter busy_timeout', () => {
+  it('并发独占锁下等待而不是立即失败（close→resume 重开竞态）', async () => {
+    const dir = tempDir()
+    const dbPath = join(dir, 'busy.sqlite')
+    const holder = Bun.spawn(
+      [
+        'bun',
+        '-e',
+        `const { Database } = require('bun:sqlite')
+const db = new Database(${JSON.stringify(dbPath)})
+db.exec('PRAGMA journal_mode = WAL;')
+db.exec('BEGIN EXCLUSIVE')
+setTimeout(() => { db.exec('COMMIT'); db.close(); process.exit(0) }, 400)`,
+      ],
+      { stdout: 'ignore', stderr: 'ignore' },
+    )
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      const startedAt = Date.now()
+      const writer = new SessionMessageWriter(1, dbPath)
+      const waitedMs = Date.now() - startedAt
+      writer.close()
+      // 没有 busy_timeout 时这里会在 0ms 抛 SQLITE_BUSY；有则会等锁释放后成功。
+      expect(waitedMs).toBeGreaterThan(100)
+    } finally {
+      await holder.exited
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

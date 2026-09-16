@@ -6,7 +6,7 @@
  */
 
 import { join } from 'node:path'
-import { getIdleTimeoutMs } from '../env-config'
+import { getIdleTimeoutMs, getInputConsumptionTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { ScopeCleanupOutcome } from '../resources/interface'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
@@ -37,6 +37,16 @@ export type {
   SessionEntryStatus,
   SessionRegistryOptions,
 } from './types'
+
+/**
+ * 一条输入的消费等待结果：
+ * - `consumed`：runtime 在真实取队点产出了 `InputConsumed`，可以提交 durable 水位；
+ * - `unavailable`：会话在回执前已不可用（close/dead）——不得据此提交，恢复后重投；
+ * - `timeout`：等待超过上界仍未回执——显式失败，不提交水位。
+ */
+export type InputConsumptionOutcome = 'consumed' | 'unavailable' | 'timeout'
+
+type InputConsumptionWaiter = (outcome: InputConsumptionOutcome) => void
 
 export class SessionRegistry {
   private readonly entries = new Map<number, SessionEntry>()
@@ -74,7 +84,7 @@ export class SessionRegistry {
   private readonly inputConsumedIds = new Map<number, Set<string>>()
   private readonly inputConsumedWaiters = new Map<
     number,
-    Map<string, Set<(consumed: boolean) => void>>
+    Map<string, Set<InputConsumptionWaiter>>
   >()
   private readonly turnSettledCounts = new Map<number, number>()
   private readonly turnSettledWaiters = new Map<
@@ -82,9 +92,14 @@ export class SessionRegistry {
     Set<{ observed: number; resolve: () => void }>
   >()
 
+  /** 等待消费回执的上界；<=0 关闭看门狗。driver 用它组织超时错误信息。 */
+  readonly inputConsumptionTimeoutMs: number
+
   constructor(opts: SessionRegistryOptions = {}) {
     this.buffers = new SessionStreamBufferManager()
     this.idleTimers = new IdleTimerManager(opts.idleTimeoutMs ?? getIdleTimeoutMs())
+    this.inputConsumptionTimeoutMs =
+      opts.inputConsumptionTimeoutMs ?? getInputConsumptionTimeoutMs()
     this.now = opts.now ?? Date.now
     this.onSessionDead = opts.onSessionDead
     this.onTurnError = opts.onTurnError
@@ -121,16 +136,30 @@ export class SessionRegistry {
   /**
    * 等待某条输入（`inputId`）的消费回执。
    *
-   * 返回 `false` 表示会话在回执前已不可用（close/dead）——调用方**不得**据此认定
-   * 输入已被消费，应保留 durable 水位让恢复后重投。
+   * `unavailable` 表示会话在回执前已不可用（close/dead）——调用方**不得**据此认定
+   * 输入已被消费，应保留 durable 水位让恢复后重投；`timeout` 表示超过
+   * `inputConsumptionTimeoutMs` 仍无回执，调用方应显式失败（不提交水位）。
    */
-  waitForInputConsumed(sessionId: number, inputId: string): Promise<boolean> {
-    if (this.inputConsumedIds.get(sessionId)?.has(inputId)) return Promise.resolve(true)
-    if (!this.entries.has(sessionId)) return Promise.resolve(false)
-    return new Promise<boolean>((resolve) => {
+  waitForInputConsumed(sessionId: number, inputId: string): Promise<InputConsumptionOutcome> {
+    if (this.inputConsumedIds.get(sessionId)?.has(inputId)) return Promise.resolve('consumed')
+    if (!this.entries.has(sessionId)) return Promise.resolve('unavailable')
+    const timeoutMs = this.inputConsumptionTimeoutMs
+    return new Promise<InputConsumptionOutcome>((resolve) => {
+      let settled = false
+      let timer: ReturnType<typeof setTimeout> | undefined
       const byInput = this.inputConsumedWaiters.get(sessionId) ?? new Map()
-      const waiters = byInput.get(inputId) ?? new Set()
-      waiters.add(resolve)
+      const waiters = byInput.get(inputId) ?? new Set<InputConsumptionWaiter>()
+      const settle = (outcome: InputConsumptionOutcome) => {
+        if (settled) return
+        settled = true
+        if (timer !== undefined) clearTimeout(timer)
+        waiters.delete(settle)
+        if (waiters.size === 0) byInput.delete(inputId)
+        if (byInput.size === 0) this.inputConsumedWaiters.delete(sessionId)
+        resolve(outcome)
+      }
+      if (timeoutMs > 0) timer = setTimeout(() => settle('timeout'), timeoutMs)
+      waiters.add(settle)
       byInput.set(inputId, waiters)
       this.inputConsumedWaiters.set(sessionId, byInput)
     })
@@ -138,10 +167,9 @@ export class SessionRegistry {
 
   /** 释放一个不再需要的 input 回执 waiter（例如 prompt 被 dropped/failed）。 */
   abandonInputConsumed(sessionId: number, inputId: string): void {
-    const byInput = this.inputConsumedWaiters.get(sessionId)
-    if (!byInput) return
-    byInput.delete(inputId)
-    if (byInput.size === 0) this.inputConsumedWaiters.delete(sessionId)
+    const waiters = this.inputConsumedWaiters.get(sessionId)?.get(inputId)
+    if (!waiters) return
+    for (const settle of [...waiters]) settle('unavailable')
   }
 
   /** 等待该 session 的下一轮 turn 终态（相对 `observed` 计数）；会话不可用时立即返回。 */
@@ -159,12 +187,9 @@ export class SessionRegistry {
     const consumed = this.inputConsumedIds.get(sessionId) ?? new Set<string>()
     consumed.add(inputId)
     this.inputConsumedIds.set(sessionId, consumed)
-    const byInput = this.inputConsumedWaiters.get(sessionId)
-    const waiters = byInput?.get(inputId)
+    const waiters = this.inputConsumedWaiters.get(sessionId)?.get(inputId)
     if (!waiters) return
-    byInput?.delete(inputId)
-    if (byInput?.size === 0) this.inputConsumedWaiters.delete(sessionId)
-    for (const resolve of waiters) resolve(true)
+    for (const settle of [...waiters]) settle('consumed')
   }
 
   private recordTurnSettled(sessionId: number): void {
@@ -175,14 +200,14 @@ export class SessionRegistry {
     for (const waiter of waiters) waiter.resolve()
   }
 
-  /** 会话不可用时释放全部等待者；input 回执用 `false` 明确「未被消费」。 */
+  /** 会话不可用时释放全部等待者；input 回执用 `unavailable` 明确「未被消费」。 */
   private releaseTurnWaiters(sessionId: number): void {
     const consumed = this.inputConsumedWaiters.get(sessionId)
     if (consumed) {
-      this.inputConsumedWaiters.delete(sessionId)
       for (const waiters of consumed.values()) {
-        for (const resolve of waiters) resolve(false)
+        for (const settle of [...waiters]) settle('unavailable')
       }
+      this.inputConsumedWaiters.delete(sessionId)
     }
     const settled = this.turnSettledWaiters.get(sessionId)
     if (settled) {
