@@ -439,11 +439,24 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await expect(
     page.getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`),
   ).toBeVisible()
-  await page.getByPlaceholder('可选，Agent 的描述信息').fill('坏引用仍可编辑非模型字段')
-  const brokenAgentUpdate = await captureMutation(page, 'agent/update', async () => {
-    await page.getByRole('button', { name: '保存', exact: true }).click()
-  })
-  expect(brokenAgentUpdate.request().postDataJSON()).toEqual({
+  const descriptionInput = page.getByPlaceholder('可选，Agent 的描述信息')
+  const saveButton = page.getByRole('button', { name: '保存', exact: true })
+  let brokenAgentUpdate: APIResponse | undefined
+  // Page load fetches Computer / MemoryPool, which re-triggers agent/list and re-syncs the
+  // form state. Retry the edit until agent/update is actually dispatched so a background
+  // refresh landing mid-edit cannot leave Save disabled forever.
+  await expect(async () => {
+    await descriptionInput.fill('坏引用仍可编辑非模型字段')
+    await expect(descriptionInput).toHaveValue('坏引用仍可编辑非模型字段')
+    const updateResponse = page.waitForResponse(
+      (response) => response.url() === `${serverUrl}/api/agent/update`,
+      { timeout: 5_000 },
+    )
+    await saveButton.click({ timeout: 3_000 })
+    brokenAgentUpdate = await updateResponse
+    expect(brokenAgentUpdate.status()).toBe(200)
+  }).toPass({ timeout: 30_000 })
+  expect(brokenAgentUpdate!.request().postDataJSON()).toEqual({
     id: brokenAgent.id,
     description: '坏引用仍可编辑非模型字段',
   })
