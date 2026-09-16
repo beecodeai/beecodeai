@@ -1,14 +1,15 @@
 import type { FC } from 'react'
 
-/** 首次加载骨架：对齐「筛选卡 + 信息行 + Runtime 小卡片」的最终布局。 */
+const PLACEHOLDERS = ['a', 'b', 'c', 'd', 'e', 'f'] as const
+
+/**
+ * 首次加载骨架：只覆盖内容区。
+ * 筛选卡与报告信息行是真实控件，已经在骨架上方渲染，这里不再重复占位。
+ */
 export const FirstLoadSkeleton: FC = () => (
-  <div className="animate-pulse space-y-4">
-    <div className="h-32 rounded-2xl bg-background shadow-sm" />
-    <div className="grid grid-cols-2 gap-2.5">
-      <div className="h-28 rounded-2xl bg-background shadow-sm" />
-      <div className="h-28 rounded-2xl bg-background shadow-sm" />
-      <div className="h-28 rounded-2xl bg-background shadow-sm" />
-      <div className="h-28 rounded-2xl bg-background shadow-sm" />
-    </div>
+  <div className="grid animate-pulse grid-cols-2 gap-2.5">
+    {PLACEHOLDERS.map((key) => (
+      <div key={key} className="h-28 rounded-2xl bg-background shadow-sm" />
+    ))}
   </div>
 )
