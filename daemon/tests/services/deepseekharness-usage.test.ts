@@ -250,6 +250,55 @@ describe('deepseekharness usage collector', () => {
     }
   })
 
+  it('does not warn for interrupted messages that lack usage', async () => {
+    const root = makeRoot()
+    writeSession(root, 'interrupted', [
+      sessionHeader('interrupted'),
+      {
+        type: 'assistant/message',
+        seq: 1,
+        time: Date.parse('2026-09-15T10:00:00+08:00'),
+        data: { interrupted: true, message: { source: { model: 'deepseek-v4-flash' } } },
+      },
+      assistantMessage(2, Date.parse('2026-09-15T10:01:00+08:00'), {
+        inputTokens: 1,
+        outputTokens: 1,
+        totalTokens: 2,
+      }),
+    ])
+
+    const collector = createDeepSeekHarnessUsageCollector({
+      sessionsRoot: root,
+      shardRunner: inlineShard,
+    })
+    const result = await collector(RANGE)
+    expect(result.warnings).toEqual([])
+    expect(result.sessions).toEqual([
+      expect.objectContaining({ sessionId: 'interrupted', totalTokens: 2 }),
+    ])
+  })
+
+  it('warns for a non-interrupted message that lacks usage', async () => {
+    const root = makeRoot()
+    writeSession(root, 'missing-usage', [
+      sessionHeader('missing-usage'),
+      {
+        type: 'assistant/message',
+        seq: 1,
+        time: Date.parse('2026-09-15T10:00:00+08:00'),
+        data: { message: { source: { model: 'deepseek-v4-flash' } } },
+      },
+    ])
+
+    const collector = createDeepSeekHarnessUsageCollector({
+      sessionsRoot: root,
+      shardRunner: inlineShard,
+    })
+    const result = await collector(RANGE)
+    expect(result.warnings.join('\n')).toContain('缺少 usage')
+    expect(result.sessions).toEqual([])
+  })
+
   it('degrades to warnings instead of failing on broken logs', async () => {
     const root = makeRoot()
     writeSession(root, 'session-good', [

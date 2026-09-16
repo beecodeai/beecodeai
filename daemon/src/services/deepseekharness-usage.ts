@@ -247,7 +247,9 @@ function scanSessionFile(
     const time = typeof event.time === 'number' ? event.time : null
     const usage = asRecord(data.usage)
     if (usage === null) {
-      stats.missingUsage += 1
+      // 被中断的调用本就没有 provider usage（turn 中止的半成品），属预期内、不可恢复，
+      // 不计入漂移告警；只有「非 interrupted 却无 usage」才是真正的解析异常信号。
+      if (data.interrupted !== true) stats.missingUsage += 1
       continue
     }
     if (time === null) {
