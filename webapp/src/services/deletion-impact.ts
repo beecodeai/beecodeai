@@ -46,14 +46,6 @@ export function credentialImpact(
   const toItem = (repo: RepoConfig) => ({ id: repo.id, name: repo.name })
   return {
     owner: repos.filter((repo) => repo.deletedAt === null && repo.id === ownerRepoId).map(toItem),
-    repos: repos
-      .filter(
-        (repo) =>
-          repo.deletedAt === null &&
-          repo.id !== ownerRepoId &&
-          repo.credentialIds.includes(credentialId),
-      )
-      .map(toItem),
     tasks: openTasks(tasks)
       .filter((task) => task.credentialIds?.includes(credentialId))
       .map((task) => ({ id: task.id, name: task.title })),

@@ -17,8 +17,8 @@ import { ComputerDetail } from './pages/computers/detail'
 import { ComputersList } from './pages/computers/list'
 import { ComputerResourcesPage } from './pages/computers/resources'
 import { ComputerSkillDetailPage, ComputerSkillsPage } from './pages/computers/skills'
-import { CredentialCreate } from './pages/credentials/create'
-import { CredentialList } from './pages/credentials/list'
+import { CredentialCopy } from './pages/credentials/copy'
+import { CredentialForm } from './pages/credentials/create'
 import { MemoryPoolCreate } from './pages/memory-pools/create'
 import { MemoryPoolDetail } from './pages/memory-pools/detail'
 import { MemoryPoolsList } from './pages/memory-pools/list'
@@ -27,6 +27,7 @@ import { PersonalSettings } from './pages/personal-settings'
 import { ProviderCreate } from './pages/providers/create'
 import { ProviderEdit } from './pages/providers/edit'
 import { RepoCreate } from './pages/repos/create'
+import { RepoCredentialList } from './pages/repos/credentials/list'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
 import { SearchManagementPage } from './pages/search-management'
@@ -60,12 +61,13 @@ export function ProductRoutes() {
       <Route path="/repos/create" element={<RepoCreate />} />
       <Route path="/repos/:id" element={<RepoDetail />} />
       <Route path="/repos/:id/memories" element={<RepoMemories />} />
+      <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
+      <Route path="/repos/:repoId/credentials/create" element={<CredentialForm />} />
       <Route path="/models" element={<Models />} />
       <Route path="/models/create" element={<ProviderCreate />} />
       <Route path="/models/:id/edit" element={<ProviderEdit />} />
-      <Route path="/credentials" element={<CredentialList />} />
-      <Route path="/credentials/create" element={<CredentialCreate />} />
-      <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
+      <Route path="/credentials/:id/edit" element={<CredentialForm />} />
+      <Route path="/credentials/:id/copy" element={<CredentialCopy />} />
       <Route path="/collections" element={<CollectionsList />} />
       <Route path="/collections/create" element={<CollectionCreate />} />
       <Route path="/collections/:id" element={<CollectionDetail />} />

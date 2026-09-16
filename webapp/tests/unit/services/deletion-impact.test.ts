@@ -97,7 +97,6 @@ describe('deletion impact projections', () => {
     expect(agentsAffectedByProvider(20, agents)).toEqual([{ id: 1, name: 'Agent 1' }])
     expect(credentialImpact(40, 30, repos, tasks)).toEqual({
       owner: [{ id: 30, name: 'Repo 30' }],
-      repos: [{ id: 32, name: 'Other' }],
       tasks: [{ id: 50, name: 'Task 50' }],
     })
     expect(tasksAffectedByRepo(30, tasks)).toEqual([{ id: 50, name: 'Task 50' }])

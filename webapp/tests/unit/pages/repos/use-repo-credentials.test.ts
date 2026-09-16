@@ -3,35 +3,27 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 
 const list = vi.fn()
-const update = vi.fn()
-const toastError = vi.fn()
-
-vi.mock('sonner', () => ({
-  toast: { error: (...args: unknown[]) => toastError(...args) },
-}))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    credential: {
-      list: () => list(),
-      update: (params: unknown) => update(params),
-    },
+    credential: { list: () => list() },
   }),
 }))
 
 import { useRepoOwnedCredentials } from '@/pages/repos/use-repo-credentials'
 
-const credential = (autoMaterialize: boolean): CredentialSummary => ({
+const credential = (overrides: Partial<CredentialSummary>): CredentialSummary => ({
   id: 1,
   name: 'Cred',
   description: '',
   instructions: '',
   envConfigured: false,
   repoId: 7,
-  autoMaterialize,
+  autoMaterialize: false,
   files: [],
   createdAt: 1,
   updatedAt: 1,
+  ...overrides,
 })
 
 describe('useRepoOwnedCredentials', () => {
@@ -39,22 +31,27 @@ describe('useRepoOwnedCredentials', () => {
     vi.clearAllMocks()
   })
 
-  it('只在成功后更新本地开关；失败时提示并保持原值', async () => {
-    list.mockResolvedValue([credential(false)])
-    update.mockRejectedValueOnce(new Error('boom'))
+  it('只返回归属当前 Repo 的凭证', async () => {
+    list.mockResolvedValue([
+      credential({ id: 1, name: 'A', repoId: 7 }),
+      credential({ id: 2, name: 'B', repoId: 8 }),
+      credential({ id: 3, name: 'C', repoId: null }),
+    ])
     const { result } = renderHook(() => useRepoOwnedCredentials(7))
     await waitFor(() => expect(result.current.owned).toHaveLength(1))
+    expect(result.current.owned[0]?.name).toBe('A')
+  })
 
-    await act(async () => {
-      await result.current.toggleAutoMaterialize(1, true)
-    })
-    expect(toastError).toHaveBeenCalledWith('boom')
-    expect(result.current.owned[0]?.autoMaterialize).toBe(false)
+  it('加载失败给出错误，reload 后可恢复', async () => {
+    list.mockRejectedValueOnce(new Error('boom'))
+    const { result } = renderHook(() => useRepoOwnedCredentials(7))
+    await waitFor(() => expect(result.current.error).toBe('boom'))
 
-    update.mockResolvedValueOnce(credential(true))
+    list.mockResolvedValueOnce([credential({ id: 1, repoId: 7 })])
     await act(async () => {
-      await result.current.toggleAutoMaterialize(1, true)
+      await result.current.reload()
     })
-    expect(result.current.owned[0]?.autoMaterialize).toBe(true)
+    expect(result.current.error).toBe('')
+    expect(result.current.owned).toHaveLength(1)
   })
 })

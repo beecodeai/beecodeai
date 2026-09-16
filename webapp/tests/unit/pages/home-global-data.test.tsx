@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   listCollections: vi.fn(),
   listUsers: vi.fn(),
   listMemoryPools: vi.fn(),
-  listCredentials: vi.fn(),
   listTasks: vi.fn(),
   refreshAppData: vi.fn(),
   refreshComputerHealthList: vi.fn(),
@@ -38,7 +37,6 @@ vi.mock('@/services/agent-client', () => ({
     collection: { list: mocks.listCollections },
     user: { list: mocks.listUsers },
     memoryPool: { list: mocks.listMemoryPools },
-    credential: { list: mocks.listCredentials },
     task: { list: mocks.listTasks },
   }),
   getServerUrl: () => 'http://server.test',
@@ -75,7 +73,6 @@ beforeEach(() => {
   mocks.listCollections.mockResolvedValue([])
   mocks.listUsers.mockResolvedValue([])
   mocks.listMemoryPools.mockResolvedValue([])
-  mocks.listCredentials.mockResolvedValue([])
   mocks.listTasks.mockResolvedValue([])
   mocks.refreshAppData.mockResolvedValue(undefined)
   mocks.refreshComputerHealthList.mockResolvedValue(undefined)
@@ -135,13 +132,11 @@ describe('Home pages consume App-owned global data', () => {
     expect(mocks.listCollections).not.toHaveBeenCalled()
     expect(mocks.listUsers).not.toHaveBeenCalled()
     expect(mocks.listMemoryPools).not.toHaveBeenCalled()
-    expect(mocks.listCredentials).not.toHaveBeenCalled()
   })
 
   it('loads Profile-only counts on activation and keeps zero visible', async () => {
     mocks.listUsers.mockResolvedValue([{ id: 1 }, { id: 2 }])
     mocks.listMemoryPools.mockResolvedValue([])
-    mocks.listCredentials.mockResolvedValue([{ id: 1 }])
 
     render(
       <MemoryRouter>
@@ -151,10 +146,8 @@ describe('Home pages consume App-owned global data', () => {
 
     expect(await screen.findByRole('button', { name: '用户' })).toHaveTextContent('2')
     expect(screen.getByRole('button', { name: '记忆池' })).toHaveTextContent('0')
-    expect(screen.getByRole('button', { name: '凭证' })).toHaveTextContent('1')
     expect(mocks.listUsers).toHaveBeenCalledOnce()
     expect(mocks.listMemoryPools).toHaveBeenCalledOnce()
-    expect(mocks.listCredentials).toHaveBeenCalledOnce()
   })
 
   it('keeps every management entry in the approved continuous order', () => {
@@ -172,7 +165,6 @@ describe('Home pages consume App-owned global data', () => {
       '电脑',
       '模型',
       '代码库',
-      '凭证',
       '记忆池',
       '清单',
       '用户',

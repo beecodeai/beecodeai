@@ -13,7 +13,6 @@ import {
   FolderOpen,
   GitBranch,
   Info,
-  Key,
   SearchCheck,
   Server,
   User,
@@ -49,7 +48,6 @@ export function Profile({ active }: ProfileProps) {
   const [counts, setCounts] = useState<{
     users?: number
     memoryPools?: number
-    credentials?: number
   }>({})
 
   const modelCount = providers.length
@@ -72,9 +70,6 @@ export function Profile({ active }: ProfileProps) {
       }),
       client.memoryPool.list().then((pools) => {
         if (!cancelled) setCounts((current) => ({ ...current, memoryPools: pools.length }))
-      }),
-      client.credential.list().then((credentials) => {
-        if (!cancelled) setCounts((current) => ({ ...current, credentials: credentials.length }))
       }),
     ])
     return () => {
@@ -153,12 +148,6 @@ export function Profile({ active }: ProfileProps) {
           label="代码库"
           count={repos.filter((repo) => repo.deletedAt === null).length}
           onClick={() => navigate('/repos')}
-        />
-        <ListItem
-          icon={Key}
-          label="凭证"
-          count={counts.credentials}
-          onClick={() => navigate('/credentials')}
         />
         <ListItem
           icon={Brain}
