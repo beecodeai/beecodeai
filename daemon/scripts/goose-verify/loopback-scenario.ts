@@ -126,6 +126,7 @@ export async function runGooseLoopbackScenario(options: LoopbackScenarioOptions)
       registry,
       scope,
       serverUrl: `http://127.0.0.1:${callback.port}`,
+      computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       sessionId,
       taskId: sessionId,
       agentId: 1,

@@ -162,6 +162,7 @@ async function openWorker(sessionId: number, runtimeSessionId?: string) {
       registry,
       scope,
       serverUrl: 'http://127.0.0.1:1',
+      computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       sessionId,
       taskId,
       agentId,

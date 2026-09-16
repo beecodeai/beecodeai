@@ -100,6 +100,7 @@ export async function runGooseSigkillScenario(
       taskId: sessionId,
       agentId: scenarioNumber,
       serverUrl: `http://127.0.0.1:${callback.port}`,
+      computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       workdir,
       context: undefined,
       providerEnv: {
@@ -193,7 +194,7 @@ export async function runGooseSigkillScenario(
     const readerAfter = new SessionMessageReader(sessionId, messageStorePath)
     const typesAfter = readerAfter.listNormalizedAfter(0).map((message) => message.contentType)
     readerAfter.close()
-    assert(typesAfter.includes('session_terminated'), 'Missing session_terminated after close')
+    assert(typesAfter.includes('SessionTerminated'), 'Missing SessionTerminated after close')
     const workerControlPort = callback.getWorkerControlPort()
     assert(workerControlPort, 'Worker did not report control port')
     assert(await portIsClosed(workerControlPort), `Worker port ${workerControlPort} remains open`)

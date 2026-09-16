@@ -30,7 +30,7 @@
  *   进程注入 + lease + reader + port 断言仍然完整执行。
  */
 import { strict as assert } from 'node:assert'
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -187,9 +187,9 @@ const [
 ])
 
 /** 每个 sessionId 的 worker port（callback server 收到 /ready 时填入） */
-const workerPorts = new Map<string, number>()
+const workerPorts = new Map<number, number>()
 /** 收到 messageCommitted 的最高水位（per sessionId） */
-const committedThrough = new Map<string, number>()
+const committedThrough = new Map<number, number>()
 /** 已 dead 的 session ID 列表 */
 const deadSessions: string[] = []
 
@@ -198,7 +198,7 @@ const callbackServer = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-      sessionId: string
+      sessionId: number
       workerInstanceId: string
       pid?: number
       port?: number
@@ -265,14 +265,14 @@ const registry = new SessionRegistry({
 // ─── helpers ─────────────────────────────────────────────────────────────
 
 /** 在 cgroup.procs 中找 Worker 根 PID（cgroup-ready 时用） */
-function findWorkerPidInCgroup(cgroupPath: string): number | undefined {
+function findWorkerPidInCgroup(sessionId: number, cgroupPath: string): number | undefined {
   const procsFile = join(cgroupPath, 'cgroup.procs')
   if (!existsSync(procsFile)) return undefined
   const pids = readFileSync(procsFile, 'utf8').trim().split(/\s+/).filter(Boolean).map(Number)
   for (const pid of pids) {
     try {
       const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
-      if (cmd.includes('worker-entry')) return pid
+      if (cmd.includes('__internal worker') && cmd.includes(String(sessionId))) return pid
     } catch {
       // 进程可能已退出
     }
@@ -281,7 +281,7 @@ function findWorkerPidInCgroup(cgroupPath: string): number | undefined {
 }
 
 /** 在 /proc 中按 sessionId 扫描 Worker 根 PID（host NoopScope 时用） */
-function findWorkerPidBySessionId(sessionId: string): number | undefined {
+function findWorkerPidBySessionId(sessionId: number): number | undefined {
   let entries: string[]
   try {
     entries = readdirSync('/proc')
@@ -294,7 +294,7 @@ function findWorkerPidBySessionId(sessionId: string): number | undefined {
     if (pid === process.pid) continue
     try {
       const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
-      if (cmd.includes('worker-entry') && cmd.includes(sessionId)) {
+      if (cmd.includes('__internal worker') && cmd.includes(String(sessionId))) {
         return pid
       }
     } catch {
@@ -305,15 +305,15 @@ function findWorkerPidBySessionId(sessionId: string): number | undefined {
 }
 
 /** 统一的 PID 发现：cgroup-ready 用 cgroup.procs，否则用 /proc 扫描 */
-function findWorkerPid(sessionId: string, cgroupPath: string): number | undefined {
+function findWorkerPid(sessionId: number, cgroupPath: string): number | undefined {
   if (cgroupReady) {
-    return findWorkerPidInCgroup(cgroupPath)
+    return findWorkerPidInCgroup(sessionId, cgroupPath)
   }
   return findWorkerPidBySessionId(sessionId)
 }
 
 /** OpenCode-family running fault: kill serve only, leaving the Worker to observe transport death. */
-function findManagedServePid(sessionId: string, cgroupPath: string): number | undefined {
+function findManagedServePid(sessionId: number, cgroupPath: string): number | undefined {
   const workerPid = findWorkerPid(sessionId, cgroupPath)
   const pids = cgroupReady ? readCgroupPids(cgroupPath) : workerPid ? descendantPids(workerPid) : []
   const serveCommand = runtimeType === 'mimocode' ? 'mimo' : 'opencode'
@@ -369,7 +369,7 @@ async function waitFor(
   throw new Error(`timed out waiting for ${label} after ${timeoutMs}ms`)
 }
 
-let currentSessionId: string | undefined
+let currentSessionId: number | undefined
 
 async function waitForCommitted(storePath: string, timeoutMs: number): Promise<void> {
   await waitFor(
@@ -404,14 +404,12 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms))
 }
 
-function verifierSessionId(prefix: string): string {
-  return runtimeType === 'qwencode' || runtimeType === 'claude'
-    ? randomUUID()
-    : `${prefix}-${randomUUID()}`
+function verifierSessionId(): number {
+  return randomInt(100_000_000, 900_000_000)
 }
 
 /** 创建一个场景的 per-session scope（cgroup-ready 时建真 cgroup，否则 NoopScope） */
-async function setupScope(sessionId: string): Promise<{
+async function setupScope(sessionId: number): Promise<{
   scope: import('../src/resources/interface').RuntimeResourceScope
   cgroupPath: string
 }> {
@@ -445,9 +443,9 @@ async function assertWorkerCleanedUp(
 // ─── 场景 1: start 阶段 SIGKILL ──────────────────────────────────────────
 
 async function scenarioStartSigkill(): Promise<void> {
-  const sessionId = verifierSessionId('sigkill-start')
-  const taskId = `sigkill-start-task-${process.pid}`
-  const workdir = join(tempRoot, 'start', sessionId)
+  const sessionId = verifierSessionId()
+  const taskId = randomInt(100_000_000, 900_000_000)
+  const workdir = join(tempRoot, 'start', String(sessionId))
   mkdirSync(workdir, { recursive: true })
   currentSessionId = sessionId
 
@@ -456,7 +454,13 @@ async function scenarioStartSigkill(): Promise<void> {
   registry.registerPlaceholder(sessionId)
   registry.attachTurnQueue(sessionId, [])
 
-  const messageStorePath = join(tempRoot, 'tasks', taskId, 'sessions', `${sessionId}.sqlite`)
+  const messageStorePath = join(
+    tempRoot,
+    'tasks',
+    String(taskId),
+    'sessions',
+    `${sessionId}.sqlite`,
+  )
 
   try {
     // 不 await factory — 保持 Runtime startup 进行中
@@ -465,7 +469,9 @@ async function scenarioStartSigkill(): Promise<void> {
       scope,
       sessionId,
       taskId,
-      agentId: `${runtimeType}-sigkill-start`,
+      agentId: 1,
+      serverUrl: 'http://127.0.0.1:1',
+      computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       workdir,
       context: undefined,
       providerEnv,
@@ -525,9 +531,9 @@ async function scenarioStartSigkill(): Promise<void> {
 // ─── 场景 2: running 阶段 SIGKILL（原有） ────────────────────────────────
 
 async function scenarioRunningSigkill(): Promise<void> {
-  const sessionId = verifierSessionId('sigkill-run')
-  const taskId = `sigkill-run-task-${process.pid}`
-  const workdir = join(tempRoot, 'run', sessionId)
+  const sessionId = verifierSessionId()
+  const taskId = randomInt(100_000_000, 900_000_000)
+  const workdir = join(tempRoot, 'run', String(sessionId))
   mkdirSync(workdir, { recursive: true })
   currentSessionId = sessionId
 
@@ -542,7 +548,9 @@ async function scenarioRunningSigkill(): Promise<void> {
       scope,
       sessionId,
       taskId,
-      agentId: `${runtimeType}-sigkill-run`,
+      agentId: 2,
+      serverUrl: 'http://127.0.0.1:1',
+      computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       workdir,
       context: undefined,
       providerEnv,
@@ -555,7 +563,7 @@ async function scenarioRunningSigkill(): Promise<void> {
     registry.openWorkerSession({
       sessionId,
       taskId,
-      agentId: `${runtimeType}-sigkill-run`,
+      agentId: 2,
       runtimeType,
       runtimeSession: worker.handle,
       messageStorePath,
@@ -615,7 +623,7 @@ async function scenarioRunningSigkill(): Promise<void> {
       .find(
         (message) =>
           message.kind === 'normalized' &&
-          message.contentType === 'session_terminated' &&
+          message.contentType === 'SessionTerminated' &&
           (message.content as { reason?: unknown })?.reason === 'dead',
       )
     reader.close()
@@ -638,9 +646,9 @@ async function scenarioRunningSigkill(): Promise<void> {
 // ─── 场景 3: closing 阶段 SIGKILL ────────────────────────────────────────
 
 async function scenarioClosingSigkill(): Promise<void> {
-  const sessionId = verifierSessionId('sigkill-close')
-  const taskId = `sigkill-close-task-${process.pid}`
-  const workdir = join(tempRoot, 'close', sessionId)
+  const sessionId = verifierSessionId()
+  const taskId = randomInt(100_000_000, 900_000_000)
+  const workdir = join(tempRoot, 'close', String(sessionId))
   mkdirSync(workdir, { recursive: true })
   currentSessionId = sessionId
 
@@ -655,7 +663,9 @@ async function scenarioClosingSigkill(): Promise<void> {
       scope,
       sessionId,
       taskId,
-      agentId: `${runtimeType}-sigkill-close`,
+      agentId: 3,
+      serverUrl: 'http://127.0.0.1:1',
+      computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       workdir,
       context: undefined,
       providerEnv,
@@ -668,7 +678,7 @@ async function scenarioClosingSigkill(): Promise<void> {
     registry.openWorkerSession({
       sessionId,
       taskId,
-      agentId: `${runtimeType}-sigkill-close`,
+      agentId: 3,
       runtimeType,
       runtimeSession: worker.handle,
       messageStorePath,
