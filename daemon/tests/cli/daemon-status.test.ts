@@ -77,6 +77,26 @@ describe('daemon status', () => {
     expect(result.stdout).toContain('构建: build-1')
   })
 
+  it('explicit --port wins over a stale runtime state file', async () => {
+    mockSystemdActive(true)
+    runtimeState.current = {
+      port: 43210,
+      instanceId: 'inst-current',
+      pid: 1,
+      buildId: 'b',
+      startedAt: 0,
+    }
+    const { result, requests } = await runWithJsonResponse(
+      ['daemon', 'status', '--port', '45555'],
+      { instanceId: 'inst-old', buildId: 'build-explicit', sdkVersion: 'test', activeQueries: 0 },
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
+    )
+
+    expect(requests[0].request.url).toBe('http://127.0.0.1:45555/api/daemon/status')
+    expect(result.stdout).toContain('构建: build-explicit')
+    expect(result.stdout).not.toContain('运行端口已过期')
+  })
+
   it('reports a stale published port instead of a wrong daemon', async () => {
     mockSystemdActive(true)
     runtimeState.current = {

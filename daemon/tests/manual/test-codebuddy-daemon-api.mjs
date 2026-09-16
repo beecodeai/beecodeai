@@ -4,7 +4,7 @@
  *
  * 验证完整链路：daemon HTTP API → session-lifecycle → CodeBuddyRuntime → WebSocket 推流
  *
- * 安全前置：只连本机 dev daemon（默认 http://127.0.0.1:9628），并拒绝生产 env/db path。
+ * 安全前置：只连本机 dev daemon（缺省读 <repo>/data/daemon.runtime.json 的随机端口，或显式 DAEMON_URL），并拒绝生产 env/db path。
  * 若 provider 不存在，可通过环境变量创建：
  *   CODEBUDDY_API_KEY=... CODEBUDDY_BASE_URL=... CODEBUDDY_MODEL=... node tests/manual/test-codebuddy-daemon-api.mjs
  */

@@ -381,6 +381,18 @@ function parseDeploymentPort(raw: string | undefined): number | undefined {
   return parsed
 }
 
+/**
+ * 显式 `--port` 优先：给出时绝不读发布文件，避免过期 `daemon.runtime.json`
+ * （旧 instanceId）打败显式逃生门。只有未显式给端口时才读本部署发布文件。
+ */
+function publishedRuntimeStateFor(
+  explicitPort: number | undefined,
+  deployment: string,
+  home?: string,
+): ReturnType<typeof readDeploymentRuntimeState> {
+  return explicitPort === undefined ? readDeploymentRuntimeState(deployment, home) : null
+}
+
 /** 把当前二进制原子放入部署目录，owner 为安装用户。 */
 function placeDeploymentBinary(
   source: string,
@@ -667,7 +679,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           statusData,
           config,
         )
-        const published = readDeploymentRuntimeState(deployment, homedir())
+        const published = publishedRuntimeStateFor(explicitPort, deployment, homedir())
         const port = explicitPort ?? published?.port
         if (port === undefined) {
           enrichedStatus.port_error = '运行端口未发布（daemon.runtime.json 不存在）'
@@ -703,7 +715,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           fetchImpl,
         ).status()
         const statusData: Record<string, unknown> = { ...serviceStatus }
-        const published = readDeploymentRuntimeState(deployment, target.home)
+        const published = publishedRuntimeStateFor(explicitPort, deployment, target.home)
         const port = explicitPort ?? published?.port
         if (port !== undefined) statusData.port = port
         if (serviceStatus.active && port !== undefined) {
@@ -761,7 +773,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       }
 
       if (isActive) {
-        const published = readDeploymentRuntimeState(deployment)
+        const published = publishedRuntimeStateFor(explicitPort, deployment)
         const port = explicitPort ?? published?.port
         if (port === undefined) {
           statusData.port_error = '运行端口未发布（daemon.runtime.json 不存在）'

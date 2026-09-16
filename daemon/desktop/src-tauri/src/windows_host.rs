@@ -78,11 +78,26 @@ pub(super) fn quote_arg(value: &str) -> String {
 }
 
 fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
-    let beecodeai_env = std::env::var("BEECODEAI_ENV").ok();
-    let mut values: Vec<String> = std::env::vars()
+    let source = std::env::vars().collect::<Vec<_>>();
+    environment_block_from(owner_pid, &source)
+}
+
+/// 从给定环境构造 child environment block：保留调用方 PATH 等，但过滤掉所有
+/// 端口来源（`PORT`/`BEECODEAI_PORT`），使 Daemon 由 OS 随机分配端口。
+pub(super) fn environment_block_from(
+    owner_pid: Option<u32>,
+    source: &[(String, String)],
+) -> Vec<u16> {
+    let beecodeai_env = source
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("BEECODEAI_ENV"))
+        .map(|(_, value)| value.clone());
+    let mut values: Vec<String> = source
+        .iter()
         .filter(|(key, _)| {
             !key.eq_ignore_ascii_case("BEECODEAI_ENV")
                 && !key.eq_ignore_ascii_case("PORT")
+                && !key.eq_ignore_ascii_case("BEECODEAI_PORT")
                 && !key.eq_ignore_ascii_case("BEECODEAI_WORKER_OWNER_PID")
         })
         .map(|(key, value)| format!("{key}={value}"))
@@ -99,6 +114,11 @@ fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
     let mut result = values.join("\0").encode_utf16().collect::<Vec<_>>();
     result.extend([0, 0]);
     result
+}
+
+/// Daemon host mode arguments：不传端口，由 Daemon 自己随机绑定并发布。
+pub(super) fn daemon_host_args() -> Vec<String> {
+    vec!["daemon".to_owned(), "run".to_owned()]
 }
 
 fn log_handles(path: &Path) -> Result<(File, File), String> {
@@ -257,8 +277,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         };
         worker_args
     } else {
-        // 不传端口：Daemon 由 OS 在 bind 时分配随机端口，并发布到部署数据根。
-        vec!["daemon".to_owned(), "run".to_owned()]
+        daemon_host_args()
     };
     if mode.is_empty() {
         return Err("worker arguments are empty".to_owned());

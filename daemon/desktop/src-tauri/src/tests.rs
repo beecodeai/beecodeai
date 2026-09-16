@@ -1,6 +1,34 @@
 use super::{daemon_health_ready, parse_host_mode, HostMode};
 use serde_json::json;
 
+#[cfg(windows)]
+#[test]
+fn daemon_host_arguments_do_not_pin_a_port() {
+    assert_eq!(
+        super::windows_host::daemon_host_args(),
+        vec!["daemon".to_owned(), "run".to_owned()]
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn daemon_host_environment_drops_port_overrides() {
+    let source = vec![
+        ("PATH".to_owned(), "/usr/bin".to_owned()),
+        ("PORT".to_owned(), "9690".to_owned()),
+        ("BEECODEAI_PORT".to_owned(), "9690".to_owned()),
+        ("BEECODEAI_ENV".to_owned(), "development".to_owned()),
+        ("BEECODEAI_WORKER_OWNER_PID".to_owned(), "999".to_owned()),
+    ];
+    let block = super::windows_host::environment_block_from(None, &source);
+    let text = String::from_utf16(&block).expect("environment block must be valid UTF-16");
+    assert!(text.contains("PATH=/usr/bin"));
+    assert!(text.contains("BEECODEAI_ENV=v6"));
+    assert!(!text.contains("PORT="));
+    assert!(!text.contains("BEECODEAI_PORT="));
+    assert!(!text.contains("BEECODEAI_WORKER_OWNER_PID="));
+}
+
 #[test]
 fn daemon_host_mode_keeps_the_daemon_entrypoint_private() {
     assert_eq!(

@@ -1,15 +1,45 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
 
 const libPath = new URL('./codebuddy-daemon-api-lib.mjs', import.meta.url).href
+const temporaryDirectories: string[] = []
+
+function writeRuntimeState(port: number): string {
+  const dir = mkdtempSync(join(tmpdir(), 'beecodeai-dev-runtime-'))
+  temporaryDirectories.push(dir)
+  const path = join(dir, 'daemon.runtime.json')
+  writeFileSync(
+    path,
+    JSON.stringify({ port, instanceId: 'dev', pid: 1, buildId: 'dev', startedAt: 0 }),
+  )
+  return path
+}
+
+afterEach(() => {
+  for (const dir of temporaryDirectories.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
 
 describe('CodeBuddy daemon API e2e script helpers', () => {
-  it('uses the local dev daemon URL and derives the websocket URL by default', async () => {
+  it('reads the OS-assigned dev port from daemon.runtime.json', async () => {
     const { buildConfig } = await import(libPath)
 
-    const config = buildConfig({})
+    const config = buildConfig({}, writeRuntimeState(45678))
 
-    expect(config.daemonUrl).toBe('http://127.0.0.1:9628')
-    expect(config.wsUrl).toBe('ws://127.0.0.1:9628/ws/stream')
+    expect(config.daemonUrl).toBe('http://127.0.0.1:45678')
+    expect(config.wsUrl).toBe('ws://127.0.0.1:45678/ws/stream')
+  })
+
+  it('accepts an explicit random dev port and rejects a missing default', async () => {
+    const { buildConfig } = await import(libPath)
+
+    expect(buildConfig({ DAEMON_URL: 'http://127.0.0.1:45679' }).daemonUrl).toBe(
+      'http://127.0.0.1:45679',
+    )
+    expect(() => buildConfig({}, '/nonexistent/beecodeai/daemon.runtime.json')).toThrow(
+      /DAEMON_URL is required/,
+    )
   })
 
   it('rejects production daemon ports by default', async () => {
