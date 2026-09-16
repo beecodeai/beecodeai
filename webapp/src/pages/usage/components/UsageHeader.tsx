@@ -47,7 +47,7 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
     }
   })
 
-  const isGenerating = loading || (!!computerId && ccusageStatus?.available && !report && !error)
+  const isGenerating = loading || (!!computerId && !report && !error)
   const effectiveDays = pendingDays ?? days
   const ccusageVersion = ccusageStatus?.version?.replace(/^ccusage\s+v?/i, '')
 
@@ -73,12 +73,7 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
         backButton="/home?tab=profile"
         rightAction={
           computerId !== 0 ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={isGenerating || !ccusageStatus?.available}
-              onClick={onRefresh}
-            >
+            <Button size="sm" variant="ghost" disabled={isGenerating} onClick={onRefresh}>
               {isGenerating ? (
                 <Loader2 size={15} className="mr-1.5 animate-spin" />
               ) : (
@@ -121,7 +116,7 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
                 <button
                   key={option}
                   type="button"
-                  disabled={loading || !ccusageStatus?.available || ccusageStatus.installing}
+                  disabled={loading || ccusageStatus?.installing}
                   onClick={() => handleDaySelect(option)}
                   className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
                     effectiveDays === option
@@ -134,29 +129,31 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
               ))}
             </div>
 
-            {ccusageStatus?.available && (
+            {(ccusageStatus?.available || pendingDays || report) && (
               <div className="border-t border-border pt-3 text-xs text-muted-foreground">
-                <div className="flex min-h-8 items-center justify-between gap-3">
-                  <span className={ccusageStatus.error ? 'text-destructive' : undefined}>
-                    {ccusageStatus.error
-                      ? `升级失败：${ccusageStatus.error}`
-                      : `ccusage ${ccusageVersion ? `v${ccusageVersion}` : ''}`}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={ccusageStatus.installing || ccusageLoading}
-                    onClick={() => void installCcusage()}
-                  >
-                    {ccusageStatus.installing ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : ccusageStatus.error ? (
-                      '重试'
-                    ) : (
-                      '升级'
-                    )}
-                  </Button>
-                </div>
+                {ccusageStatus?.available && (
+                  <div className="flex min-h-8 items-center justify-between gap-3">
+                    <span className={ccusageStatus.error ? 'text-destructive' : undefined}>
+                      {ccusageStatus.error
+                        ? `升级失败：${ccusageStatus.error}`
+                        : `ccusage ${ccusageVersion ? `v${ccusageVersion}` : ''}`}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={ccusageStatus.installing || ccusageLoading}
+                      onClick={() => void installCcusage()}
+                    >
+                      {ccusageStatus.installing ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : ccusageStatus.error ? (
+                        '重试'
+                      ) : (
+                        '升级'
+                      )}
+                    </Button>
+                  </div>
+                )}
                 {pendingDays ? (
                   <p className="min-h-7 leading-7 text-primary">正在生成 {pendingDays} 天报告…</p>
                 ) : report ? (

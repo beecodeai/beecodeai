@@ -36,7 +36,7 @@ afterEach(() => {
 })
 
 describe('UsagePage', () => {
-  it('installs ccusage in place instead of attempting a report', async () => {
+  it('keeps the ccusage install card visible without blocking the DSH report', async () => {
     ccusageStatus.mockResolvedValue({
       installable: true,
       available: false,
@@ -54,6 +54,41 @@ describe('UsagePage', () => {
       ],
     })
     act(() => useUsageStore.getState().selectComputer(1))
+    generate.mockResolvedValue({
+      generatedAt: Date.now(),
+      durationMs: 100,
+      since: '2026-09-10',
+      until: '2026-09-16',
+      timezone: 'Asia/Shanghai',
+      ccusageVersion: '1.0.0',
+      sources: [
+        {
+          source: 'deepseekharness',
+          status: 'ok',
+          totals: {
+            inputTokens: 10,
+            outputTokens: 5,
+            cacheReadTokens: 90,
+            cacheCreationTokens: 0,
+            totalTokens: 105,
+            cacheHitRate: 0.9,
+            reasoningTokens: 2,
+          },
+          daily: [],
+          models: [],
+          callCount: 3,
+        },
+      ],
+      taskUsage: [],
+      attribution: {
+        matchedSessions: 0,
+        totalSessions: 0,
+        matchedTokens: 0,
+        totalSessionTokens: 0,
+        sessionTokenCoverage: null,
+      },
+      warnings: ['deepseekharness: 跳过 1 个无法解析的会话日志'],
+    })
 
     render(
       <MemoryRouter>
@@ -62,7 +97,10 @@ describe('UsagePage', () => {
     )
 
     const install = await screen.findByRole('button', { name: '安装 ccusage' })
-    expect(generate).not.toHaveBeenCalled()
+    await waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 7 }))
+    expect(await screen.findByText('DeepSeek Harness')).toBeInTheDocument()
+    expect(screen.getByText('用量统计有 1 条告警')).toBeInTheDocument()
+    expect(screen.getByText('调用 3 次 · 思考 2')).toBeInTheDocument()
     await act(async () => install.click())
     expect(ccusageInstall).toHaveBeenCalledWith({ computerId: 1 })
     expect(screen.getByText('正在安装 ccusage…')).toBeInTheDocument()

@@ -1,4 +1,6 @@
 import { CcusageUnavailableError } from './ccusage-runner'
+import { DeepSeekHarnessUsageUnavailableError } from './deepseekharness-usage'
+import { formatDateInTimezone, subtractCalendarDays } from './usage-date'
 import {
   ClaudeDailySchema,
   CodexDailySchema,
@@ -6,6 +8,7 @@ import {
   type TokenFieldsInput,
 } from './usage-report-schemas'
 import type {
+  CcusageSource,
   GenerateUsageDependencies,
   GenerateUsageParams,
   LocalUsageSession,
@@ -13,7 +16,8 @@ import type {
   UsageAgent,
   UsageModelRow,
   UsageReport,
-  UsageSource,
+  UsageSessionUsage,
+  UsageSourceCollection,
   UsageSourceReport,
   UsageTask,
   UsageTaskRow,
@@ -21,10 +25,7 @@ import type {
 
 export type * from './usage-report-types'
 
-interface NormalizedSession extends TokenUsage {
-  source: UsageSource
-  sessionId: string
-}
+type NormalizedSession = UsageSessionUsage
 
 const EMPTY_USAGE: TokenUsage = {
   inputTokens: 0,
@@ -46,16 +47,26 @@ export async function generateUsageReport(
   const range = { since, until, timezone: params.timezone }
   const sources: UsageSourceReport[] = []
   const normalizedSessions: NormalizedSession[] = []
+  const warnings: string[] = []
 
   for (const source of dependencies.sources ?? ['claude', 'codex']) {
     try {
-      const dailyRaw = await dependencies.runCommand(source, 'daily', range)
-      const sessionRaw = await dependencies.runCommand(source, 'session', range)
-      const normalized = normalizeSource(source, dailyRaw, sessionRaw)
-      sources.push(normalized.source)
-      normalizedSessions.push(...normalized.sessions)
+      const collector = dependencies.nativeCollectors?.[source]
+      const collection = collector
+        ? await collector(range)
+        : normalizeSource(
+            source as CcusageSource,
+            await dependencies.runCommand(source as CcusageSource, 'daily', range),
+            await dependencies.runCommand(source as CcusageSource, 'session', range),
+          )
+      sources.push(collection.report)
+      normalizedSessions.push(...collection.sessions)
+      warnings.push(...collection.warnings)
     } catch (error) {
-      if (error instanceof CcusageUnavailableError) {
+      if (
+        error instanceof CcusageUnavailableError ||
+        error instanceof DeepSeekHarnessUsageUnavailableError
+      ) {
         sources.push({ source, status: 'unavailable' })
       } else {
         sources.push({
@@ -84,14 +95,15 @@ export async function generateUsageReport(
     sources,
     taskUsage: attribution.taskUsage,
     attribution: attribution.summary,
+    warnings,
   }
 }
 
 function normalizeSource(
-  source: UsageSource,
+  source: CcusageSource,
   dailyRaw: unknown,
   sessionRaw: unknown,
-): { source: UsageSourceReport; sessions: NormalizedSession[] } {
+): UsageSourceCollection {
   const sessionReport = SessionReportSchema.parse(sessionRaw)
   const sessions = sessionReport.sessions.map((row) => ({
     source,
@@ -102,7 +114,7 @@ function normalizeSource(
   if (source === 'claude') {
     const dailyReport = ClaudeDailySchema.parse(dailyRaw)
     return {
-      source: {
+      report: {
         source,
         status: 'ok',
         totals: dailyReport.totals ? toTokenUsage(dailyReport.totals) : { ...EMPTY_USAGE },
@@ -124,12 +136,13 @@ function normalizeSource(
         ),
       },
       sessions,
+      warnings: [],
     }
   }
 
   const dailyReport = CodexDailySchema.parse(dailyRaw)
   return {
-    source: {
+    report: {
       source,
       status: 'ok',
       totals: dailyReport.totals ? toTokenUsage(dailyReport.totals) : { ...EMPTY_USAGE },
@@ -155,6 +168,7 @@ function normalizeSource(
       ),
     },
     sessions,
+    warnings: [],
   }
 }
 
@@ -273,21 +287,4 @@ function extractCodexThreadId(sessionId: string): string {
 function cacheHitRate(inputTokens: number, cacheReadTokens: number): number | null {
   const total = inputTokens + cacheReadTokens
   return total > 0 ? cacheReadTokens / total : null
-}
-
-function formatDateInTimezone(date: Date, timezone: string): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date)
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
-  return `${values.year}-${values.month}-${values.day}`
-}
-
-function subtractCalendarDays(date: string, days: number): string {
-  const [year, month, day] = date.split('-').map(Number)
-  const value = new Date(Date.UTC(year!, month! - 1, day! - days))
-  return value.toISOString().slice(0, 10)
 }

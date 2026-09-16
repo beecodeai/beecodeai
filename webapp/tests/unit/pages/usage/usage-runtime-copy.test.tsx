@@ -26,6 +26,7 @@ describe('用量页 Runtime 文案', () => {
       'pi',
       'qwen',
       'kimi',
+      'deepseekharness',
     ].map((source) => ({
       source: source as UsageSourceReport['source'],
       status: 'ok',
@@ -44,6 +45,7 @@ describe('用量页 Runtime 文案', () => {
       'Pi',
       'Qwen Code',
       'Kimi Code',
+      'DeepSeek Harness',
     ]) {
       expect(screen.getByText(name)).toBeInTheDocument()
     }

@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UsageReport } from '@/lib/sdk/modules/usage'
 
 const generate = vi.fn()
+const ccusageStatus = vi.fn()
 
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ usage: { generate } }),
+  getClient: () => ({ usage: { generate, ccusageStatus } }),
 }))
 
 import { useUsageStore } from '@/services/usage-store'
@@ -41,6 +42,7 @@ function report(since: string): UsageReport {
 
 afterEach(() => {
   generate.mockReset()
+  ccusageStatus.mockReset()
   useUsageStore.getState().reset()
 })
 
@@ -148,5 +150,57 @@ describe('useUsageStore request ordering', () => {
 
     currentReport.resolve(report('current'))
     await vi.waitFor(() => expect(useUsageStore.getState().report?.since).toBe('current'))
+  })
+})
+
+describe('useUsageStore concurrent first load', () => {
+  it('lands both the report and the ccusage status when a computer is selected', async () => {
+    // 选电脑会同时触发 report 与 ccusageStatus：两条响应都必须落地，报告刷新不能取消状态请求。
+    const pendingReport = deferred<UsageReport>()
+    const pendingStatus = deferred<{
+      installable: boolean
+      available: boolean
+      installing: boolean
+    }>()
+    generate.mockReturnValue(pendingReport.promise)
+    ccusageStatus.mockReturnValue(pendingStatus.promise)
+
+    useUsageStore.getState().selectComputer(1)
+    const reportPromise = useUsageStore.getState().refresh(7)
+    const statusPromise = useUsageStore.getState().refreshCcusage()
+
+    pendingReport.resolve(report('fresh'))
+    pendingStatus.resolve({ installable: true, available: false, installing: false })
+    await Promise.all([reportPromise, statusPromise])
+
+    expect(useUsageStore.getState().report?.since).toBe('fresh')
+    expect(useUsageStore.getState().ccusageStatus).toEqual({
+      installable: true,
+      available: false,
+      installing: false,
+    })
+    expect(useUsageStore.getState().error).toBeNull()
+  })
+
+  it('still lands the report when the ccusage status resolves first', async () => {
+    const pendingReport = deferred<UsageReport>()
+    const pendingStatus = deferred<{
+      installable: boolean
+      available: boolean
+      installing: boolean
+    }>()
+    generate.mockReturnValue(pendingReport.promise)
+    ccusageStatus.mockReturnValue(pendingStatus.promise)
+
+    useUsageStore.getState().selectComputer(1)
+    const statusPromise = useUsageStore.getState().refreshCcusage()
+    const reportPromise = useUsageStore.getState().refresh(7)
+
+    pendingStatus.resolve({ installable: true, available: true, installing: false })
+    pendingReport.resolve(report('later'))
+    await Promise.all([reportPromise, statusPromise])
+
+    expect(useUsageStore.getState().report?.since).toBe('later')
+    expect(useUsageStore.getState().ccusageStatus?.available).toBe(true)
   })
 })

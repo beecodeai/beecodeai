@@ -87,6 +87,7 @@ export function listUsageSessionBindings(db: DrizzleDb): UsageSessionBinding[] {
           'pi',
           'qwencode',
           'kimicode',
+          'deepseekharness',
         ]),
         isNotNull(sessionCheckpoints.runtimeSessionId),
       ),

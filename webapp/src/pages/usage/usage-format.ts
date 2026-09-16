@@ -39,6 +39,11 @@ export function combineDailyUsage(sources: UsageSourceReport[]): UsageDailyRow[]
       current.cacheReadTokens += row.cacheReadTokens
       current.cacheCreationTokens += row.cacheCreationTokens
       current.totalTokens += row.totalTokens
+      // callCount 只有 DeepSeek Harness 会上报：token 是全来源合计，调用数只能是 DSH 的
+      // 局部值，因此只累加 DSH 一个来源，界面按「DSH 调用 N 次」标注，不冒充全天总调用数。
+      if (source.source === 'deepseekharness' && row.callCount !== undefined) {
+        current.callCount = (current.callCount ?? 0) + row.callCount
+      }
       rows.set(row.date, current)
     }
   }
@@ -57,7 +62,7 @@ function cacheHitRate(usage: Pick<TokenUsage, 'inputTokens' | 'cacheReadTokens'>
   return total > 0 ? usage.cacheReadTokens / total : null
 }
 
-function emptyUsage() {
+function emptyUsage(): Omit<UsageDailyRow, 'date' | 'cacheHitRate'> {
   return {
     inputTokens: 0,
     outputTokens: 0,

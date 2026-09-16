@@ -17,6 +17,7 @@ const DailyRow: FC<{ row: UsageDailyRow }> = ({ row }) => (
       <div className="text-sm text-foreground">{formatTokens(row.totalTokens)}</div>
       <div className="mt-0.5 text-xs text-muted-foreground">
         输入 {formatTokens(row.inputTokens)} · 输出 {formatTokens(row.outputTokens)}
+        {row.callCount !== undefined ? ` · DSH 调用 ${row.callCount.toLocaleString()} 次` : ''}
       </div>
     </div>
     <div className="text-right">

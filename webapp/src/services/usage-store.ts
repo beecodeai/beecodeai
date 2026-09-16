@@ -95,7 +95,8 @@ export const useUsageStore = create<UsageState>()((set, get) => {
       }
     },
     refreshCcusage: async () => {
-      const requestId = ++latestRequestId
+      // ccusage 状态与报告是两条独立请求：报告刷新不能取消它，否则并发首屏会把状态吞掉。
+      // 过期判断只按 computerId，切换电脑时旧响应自然被丢弃。
       const computerId = get().computerId
       if (!computerId) return
       set({ ccusageLoading: true, ccusageError: null })
@@ -103,10 +104,10 @@ export const useUsageStore = create<UsageState>()((set, get) => {
         const client = getClient()
         if (!client) throw new Error('未连接 Server')
         const status = await client.usage.ccusageStatus({ computerId })
-        if (get().computerId !== computerId || requestId !== latestRequestId) return
+        if (get().computerId !== computerId) return
         set({ ccusageStatus: status, ccusageLoading: false })
       } catch (error) {
-        if (get().computerId !== computerId || requestId !== latestRequestId) return
+        if (get().computerId !== computerId) return
         set({
           ccusageLoading: false,
           ccusageError: error instanceof Error ? error.message : '无法读取 ccusage 状态',
