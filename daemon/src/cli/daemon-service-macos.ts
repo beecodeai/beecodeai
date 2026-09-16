@@ -1,13 +1,79 @@
+import { existsSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { DEPLOY_ENV, getEnvSuffixFor } from '../env-config'
+import {
+  DEPLOY_ENV,
+  DEPLOY_PORT,
+  getDeploymentDir,
+  getEnvSuffixFor,
+  macosServiceLabel,
+} from '../env-config'
 import { buildLaunchDaemonEnvironment, generateLaunchDaemonPlist } from './launch-daemon'
 
-export const MACOS_SERVICE_LABEL = `com.beecodeai.daemon.${DEPLOY_ENV}`
-export const MACOS_CANONICAL_EXECUTABLE = `/usr/local/libexec/beecodeai-${DEPLOY_ENV}/beecodeai`
-export const MACOS_SYSTEM_CLI = '/usr/local/bin/beecodeai'
-export const MACOS_INSTALL_OWNER_PATH = `/usr/local/libexec/beecodeai-${DEPLOY_ENV}/install-owner`
-export const MACOS_SYSTEM_PLIST = `/Library/LaunchDaemons/${MACOS_SERVICE_LABEL}.plist`
-const LOG_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
+/** 部署 system plist 路径。 */
+export function macosPlistPath(deployment: string): string {
+  return `/Library/LaunchDaemons/${macosServiceLabel(deployment)}.plist`
+}
+
+/** 部署二进制路径：<deploymentDir>/bin/beecodeai。 */
+export function macosExecutablePath(deployment: string, home: string): string {
+  return join(getDeploymentDir(deployment, home), 'bin', 'beecodeai')
+}
+
+/** 部署 owner 记录路径（root 写入，用于识别安装用户）。 */
+export function macosInstallOwnerPath(deployment: string, home: string): string {
+  return join(getDeploymentDir(deployment, home), 'install-owner')
+}
+
+/** 部署日志目录。 */
+export function macosLogsDir(deployment: string, home: string): string {
+  return join(getDeploymentDir(deployment, home), 'logs')
+}
+
+/** 部署日志文件名前缀。 */
+export function macosLogName(deployment: string): string {
+  return `beecodeai-daemon${getEnvSuffixFor(deployment)}`
+}
+
+/**
+ * macOS health/registration 探测端口：显式端口（plist/env）优先；默认部署回落
+ * DEPLOY_PORT；非默认部署在端口未知时返回 undefined —— 不探测，避免把默认部署
+ * 的存活误当成当前部署的 health。
+ */
+export function macosHealthPort(
+  deployment: string,
+  explicitPort?: number,
+  fallbackPort: number = DEPLOY_PORT,
+): number | undefined {
+  if (explicitPort !== undefined) return explicitPort
+  return deployment === DEPLOY_ENV ? fallbackPort : undefined
+}
+
+/**
+ * 安装前同部署 scope 的 legacy 检测：旧用户 LaunchAgent（
+ * `~/Library/LaunchAgents/<label>.plist`）存在、或 `gui/<uid>/<label>` 已加载即失败。
+ * 只检测本部署 label，不检测其他部署，保证 v6/v7 互不误伤。
+ */
+export function assertNoLegacyMacOSInstallation(options: {
+  deployment: string
+  home: string
+  isUserServiceLoaded(): boolean
+}): void {
+  const label = macosServiceLabel(options.deployment)
+  if (existsSync(join(options.home, 'Library', 'LaunchAgents', `${label}.plist`))) {
+    throw new Error(
+      `existing macOS user LaunchAgent detected for ${label}; uninstall it before installing this deployment`,
+    )
+  }
+  if (options.isUserServiceLoaded()) {
+    throw new Error(
+      `existing macOS user service detected for ${label}; uninstall it before installing this deployment`,
+    )
+  }
+}
+
+/** macOS LaunchDaemon label（默认部署）。 */
+export const MACOS_SERVICE_LABEL = macosServiceLabel(DEPLOY_ENV)
+export const MACOS_SYSTEM_PLIST = macosPlistPath(DEPLOY_ENV)
 
 function withInstallGuidance(action: string, error: unknown): Error {
   const detail = error instanceof Error ? error.message : String(error)
@@ -46,6 +112,7 @@ export function resolveMacOSInstallTarget(
   env: NodeJS.ProcessEnv,
   readAccount: (user: string) => MacOSAccountRecord,
   existingOwner?: string,
+  deployment: string = DEPLOY_ENV,
 ): MacOSInstallTarget {
   const user = env.SUDO_USER?.trim()
   if (!user || user === 'root') throw new Error('SUDO_USER must identify the non-root install user')
@@ -64,7 +131,7 @@ export function resolveMacOSInstallTarget(
   if (!isAbsolute(account.home)) throw new Error('invalid home')
   if (!isAbsolute(account.shell)) throw new Error('invalid shell')
   if (!account.group) throw new Error('invalid group')
-  return { ...account, executablePath: MACOS_CANONICAL_EXECUTABLE }
+  return { ...account, executablePath: macosExecutablePath(deployment, account.home) }
 }
 
 export interface MacOSDaemonServiceDependencies {
@@ -89,14 +156,22 @@ export interface MacOSDaemonServiceDependencies {
 
 export class MacOSDaemonService {
   private readonly domain: string
+  private readonly label: string
   private readonly plistPath: string
+  private readonly deployment: string
+  private readonly port?: number
 
   constructor(
     private readonly target: MacOSInstallTarget,
     private readonly dependencies: MacOSDaemonServiceDependencies,
+    deployment: string = DEPLOY_ENV,
+    port?: number,
   ) {
     this.domain = 'system'
-    this.plistPath = MACOS_SYSTEM_PLIST
+    this.deployment = deployment
+    this.port = port
+    this.label = macosServiceLabel(deployment)
+    this.plistPath = macosPlistPath(deployment)
   }
 
   async install(options: { start?: boolean } = {}): Promise<{ service: string; active: boolean }> {
@@ -107,11 +182,11 @@ export class MacOSDaemonService {
       if (wasActive) await this.bootout(this.domain, this.plistPath)
       await this.waitForStopped()
       await this.dependencies.removePlist()
-      return { service: MACOS_SERVICE_LABEL, active: false }
+      return { service: this.label, active: false }
     }
     await this.dependencies.writePlist(this.plist())
     if (previousPlist !== null && !wasActive) {
-      return { service: MACOS_SERVICE_LABEL, active: false }
+      return { service: this.label, active: false }
     }
     try {
       if (wasActive) await this.bootout(this.domain, this.plistPath)
@@ -146,7 +221,7 @@ export class MacOSDaemonService {
       }
       throw withInstallGuidance('启动', error)
     }
-    return { service: MACOS_SERVICE_LABEL, active: true }
+    return { service: this.label, active: true }
   }
 
   async start(): Promise<{ service: string; active: true }> {
@@ -158,7 +233,7 @@ export class MacOSDaemonService {
       }
     }
     await this.waitForReady()
-    return { service: MACOS_SERVICE_LABEL, active: true }
+    return { service: this.label, active: true }
   }
 
   async stop(): Promise<{ service: string; active: false }> {
@@ -167,7 +242,7 @@ export class MacOSDaemonService {
     } catch (error) {
       throw withInstallGuidance('停止', error)
     }
-    return { service: MACOS_SERVICE_LABEL, active: false }
+    return { service: this.label, active: false }
   }
 
   async restart(): Promise<{ service: string; active: true }> {
@@ -176,7 +251,7 @@ export class MacOSDaemonService {
     } catch (error) {
       throw withInstallGuidance('重启', error)
     }
-    return { service: MACOS_SERVICE_LABEL, active: true }
+    return { service: this.label, active: true }
   }
 
   async uninstall(): Promise<{ service: string; active: false }> {
@@ -185,7 +260,7 @@ export class MacOSDaemonService {
     await this.dependencies.removePlist()
     await this.dependencies.removeLegacyPlist?.()
     await this.dependencies.removeInstallation?.()
-    return { service: MACOS_SERVICE_LABEL, active: false }
+    return { service: this.label, active: false }
   }
 
   async status(): Promise<{
@@ -198,7 +273,7 @@ export class MacOSDaemonService {
     registered: boolean
   }> {
     return {
-      service: MACOS_SERVICE_LABEL,
+      service: this.label,
       mode: 'launch-daemon',
       domain: 'system',
       defined: (await this.dependencies.definitionExists?.()) ?? false,
@@ -257,19 +332,24 @@ export class MacOSDaemonService {
   }
 
   private plist(): string {
+    const logsDir = macosLogsDir(this.deployment, this.target.home)
+    const logName = macosLogName(this.deployment)
     return generateLaunchDaemonPlist({
-      label: MACOS_SERVICE_LABEL,
+      label: this.label,
       cwd: this.target.home,
       home: this.target.home,
       executablePath: this.target.executablePath,
       user: this.target.user,
       group: this.target.group,
-      stdoutPath: join(this.target.home, 'Library', 'Logs', `${LOG_NAME}.out.log`),
-      stderrPath: join(this.target.home, 'Library', 'Logs', `${LOG_NAME}.err.log`),
-      environment: buildLaunchDaemonEnvironment(process.env, this.target.home, DEPLOY_ENV, {
-        user: this.target.user,
-        shell: this.target.shell,
-      }),
+      stdoutPath: join(logsDir, `${logName}.out.log`),
+      stderrPath: join(logsDir, `${logName}.err.log`),
+      environment: buildLaunchDaemonEnvironment(
+        process.env,
+        this.target.home,
+        this.deployment,
+        { user: this.target.user, shell: this.target.shell },
+        this.port,
+      ),
     })
   }
 }

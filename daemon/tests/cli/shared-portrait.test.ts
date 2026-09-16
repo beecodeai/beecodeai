@@ -39,9 +39,8 @@ describe('CliRuntime session routing', () => {
     expect(() => runtime.requireAgentId()).toThrow(/session context/)
   })
 
-  it('always returns deploy port 9690 on Linux regardless of BEECODEAI_PORT', () => {
-    // On Linux, resolveDaemonPort always returns DEPLOY_PORT (9690) for the V6 daemon service
-    expect(resolveDaemonPort({ BEECODEAI_PORT: '9999' })).toBe(9690)
+  it('prefers explicit BEECODEAI_PORT, else the deployment unit/default port', () => {
+    expect(resolveDaemonPort({ BEECODEAI_PORT: '9999' })).toBe(9999)
     expect(resolveDaemonPort({})).toBe(9690)
   })
 })

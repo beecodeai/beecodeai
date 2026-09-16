@@ -94,9 +94,11 @@ export function buildLaunchDaemonEnvironment(
   home: string,
   deployEnv: string,
   identity: { user: string; shell: string },
+  port?: number,
 ): Record<string, string> {
   return {
     BEECODEAI_ENV: deployEnv,
+    ...(port === undefined ? {} : { BEECODEAI_PORT: String(port) }),
     BUN_FEATURE_FLAG_NO_ORPHANS: '1',
     ...(source.BEECODEAI_DIR ? { BEECODEAI_DIR: source.BEECODEAI_DIR } : {}),
     HOME: home,

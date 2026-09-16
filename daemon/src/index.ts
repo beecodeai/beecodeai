@@ -30,12 +30,7 @@ if (!process.stdout.isTTY) {
 
 import { Daemon } from './daemon'
 import { runDaemonProcess } from './daemon-process'
-import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnv } from './env-config'
-
-export function resolveListenerPort(): number {
-  if (getEnv() === DEPLOY_ENV) return DEPLOY_PORT
-  return Number.parseInt(process.env.PORT ?? String(DEV_PORT), 10)
-}
+import { resolveListenerPort } from './env-config'
 
 const port = resolveListenerPort()
 const host = process.env.HOST ?? '0.0.0.0'

@@ -6,7 +6,8 @@
  */
 
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, normalize } from 'node:path'
+import { resolveSelfInvocation } from './services/self-invocation'
 
 // ─── 环境 & 部署配置 ──────────────────────────────────────────────
 
@@ -98,6 +99,95 @@ export function getBeecodeaiDir(): string {
   if (envDir) return envDir
   if (isDevEnv()) return join(import.meta.dirname, '../../data')
   return join(homedir(), `.beecodeai${getEnvSuffix()}`)
+}
+
+// ─── 本机部署（deployment）访问器 ─────────────────────────────────
+//
+// 一个物理主机可以并存多个「部署」：不同代（v6/v7）或同代不同用途。
+// 部署代号是运维/安装层的身份，落到数据根/服务名/端口/二进制路径。
+// 运行时数据根仍由 BEECODEAI_ENV 决定；CLI 服务命令的「当前部署」优先
+// 从二进制自身路径解析（见 getDeployment）。
+
+/** 保留代号：dev/acceptance 有既有语义；prod 会落回 legacy ~/.beecodeai。 */
+export const RESERVED_DEPLOYMENTS = new Set(['dev', 'acceptance', 'prod'])
+
+const DEPLOYMENT_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
+
+/** 校验安装时显式给出的部署代号。 */
+export function validateDeploymentCode(code: string): string {
+  if (!DEPLOYMENT_CODE_PATTERN.test(code)) {
+    throw new Error(`invalid deployment code "${code}" (expected ${DEPLOYMENT_CODE_PATTERN})`)
+  }
+  if (RESERVED_DEPLOYMENTS.has(code)) {
+    throw new Error(`reserved deployment code "${code}"`)
+  }
+  return code
+}
+
+/** 部署根目录：~/.beecodeai-<deployment>（prod 无后缀，仅供 legacy 识别）。 */
+export function getDeploymentDir(deployment: string, home: string = homedir()): string {
+  return join(home, `.beecodeai${getEnvSuffixFor(deployment)}`)
+}
+
+/** 部署二进制路径：<deploymentDir>/bin/beecodeai。 */
+export function getDeploymentExecutable(deployment: string, home: string = homedir()): string {
+  return join(getDeploymentDir(deployment, home), 'bin', 'beecodeai')
+}
+
+/**
+ * 从二进制绝对路径后缀解析部署代号：`/.beecodeai-<code>/bin/beecodeai`。
+ *
+ * 只匹配路径后缀，不要求当前 `homedir()`（sudo/跨用户调用也能命中），
+ * `<code>` 必须通过部署代号正则；不匹配时返回 undefined
+ * （legacy `/usr/local/bin/beecodeai`、开发态等）。
+ */
+export function deploymentFromExecutable(
+  executablePath: string = process.execPath,
+): string | undefined {
+  const resolved = normalize(executablePath)
+  const match = /\/\.beecodeai-([a-z0-9][a-z0-9-]{0,30})\/bin\/beecodeai$/.exec(resolved)
+  return match?.[1]
+}
+
+/**
+ * CLI 服务命令的「当前部署」：优先二进制自身路径（复用
+ * `resolveSelfInvocation().executable`，含 `BEECODEAI_SELF_EXECUTABLE` 覆盖），
+ * 不匹配时回落**编译期 `DEPLOY_ENV`**。
+ *
+ * 不回落 `getEnv()`：操作者漏设 `BEECODEAI_ENV` 时 `getEnv()` 会回落 dev，
+ * 那会把服务命令指向开发数据根，比串台更危险。
+ */
+export function getDeployment(executablePath: string = resolveSelfInvocation().executable): string {
+  const fromPath = deploymentFromExecutable(executablePath)
+  if (fromPath) return fromPath
+  return DEPLOY_ENV
+}
+
+/** Linux systemd 服务名：beecodeai-daemon[-<deployment>]。 */
+export function linuxServiceName(deployment: string): string {
+  return `beecodeai-daemon${getEnvSuffixFor(deployment)}`
+}
+
+/** macOS LaunchDaemon label：com.beecodeai.daemon.<deployment>。 */
+export function macosServiceLabel(deployment: string): string {
+  return `com.beecodeai.daemon.${deployment}`
+}
+
+/**
+ * Daemon 监听端口：显式 BEECODEAI_PORT 优先（安装器对非默认部署强制注入）；
+ * 默认部署（getEnv()===DEPLOY_ENV）回落编译期 DEPLOY_PORT；其余回落 PORT/DEV_PORT。
+ */
+export function resolveListenerPort(): number {
+  const explicit = process.env.BEECODEAI_PORT
+  if (explicit !== undefined && explicit !== '') {
+    const parsed = Number(explicit)
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+      throw new Error(`[env-config] invalid BEECODEAI_PORT="${explicit}"`)
+    }
+    return parsed
+  }
+  if (getEnv() === DEPLOY_ENV) return DEPLOY_PORT
+  return Number.parseInt(process.env.PORT ?? String(DEV_PORT), 10)
 }
 
 /** 附件上传客户端超时；默认 10 分钟。 */
