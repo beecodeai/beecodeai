@@ -1,0 +1,281 @@
+import { realpathSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createServer, type Server } from 'node:http'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createDeepSeekHarnessConnection } from '../../src/runtime/deepseekharness/client-connection'
+import { materializeDeepSeekHarnessLaunch } from '../../src/runtime/deepseekharness/config'
+import {
+  terminateDeepSeekHarnessProcess,
+  withDeepSeekHarnessTimeout,
+} from '../../src/runtime/deepseekharness/process-cleanup'
+import { getLoginEnvironment } from '../../src/services/login-shell'
+
+/**
+ * Registers the rules variable but never references it: no prompt section is
+ * registered, so assembly drops the variable and the rules stay out of the
+ * model request while boot still succeeds. This is the exact #43424 failure
+ * mode (rules not referenced), independent of any DSH version's config keys.
+ */
+const UNREFERENCED_VARIABLE_PLUGIN = `export const name = 'beecodeai-unreferenced-variable-probe'
+export const inject = ['systemPrompt']
+
+export function apply(ctx, config) {
+  ctx.effect(
+    () => ctx.systemPrompt.variable('beecodeai_system_prompt', () => config.text),
+    'beecodeai unreferenced variable probe',
+  )
+}
+`
+
+export type DeepSeekHarnessAssemblyCarrier =
+  /** Production patch: our plugin registers a section that references our variable. */
+  | 'plugin'
+  /** Negative control: variable registered but never referenced. */
+  | 'unreferenced-variable'
+  /** Historical #43424 shape: variable + `system-prompt.config.persona` override. */
+  | 'legacy-persona'
+
+export interface DeepSeekHarnessAssemblyProbeOptions {
+  taskId: number
+  sessionId: number
+  workdir: string
+  systemPrompt: string
+  providerEnv: Record<string, string>
+  /** The mock provider speaks the OpenAI chat-completions wire protocol. */
+  modelApi: 'openai.chat'
+  executable: string
+  nodeExecutable: string
+  carrier?: DeepSeekHarnessAssemblyCarrier
+}
+
+export interface DeepSeekHarnessAssemblyResult {
+  stopReason: string
+  /** The rendered system message(s) the mock provider actually received. */
+  systemText: string
+  /** Tool names the model was offered in the first captured provider request. */
+  toolNames: string[]
+  /** Number of provider requests the mock captured. */
+  providerRequestCount: number
+}
+
+export interface DeepSeekHarnessMockProvider {
+  baseUrl: string
+  requests: Array<Record<string, unknown>>
+  close(): Promise<void>
+}
+
+/**
+ * Minimal OpenAI-compatible SSE provider. It never reaches a real model: it
+ * records each request body and answers with a fixed assistant turn, so the
+ * probe can inspect exactly what DSH sent without spending tokens.
+ */
+export async function startDeepSeekHarnessMockProvider(
+  replyText = 'ok',
+): Promise<DeepSeekHarnessMockProvider> {
+  const requests: Array<Record<string, unknown>> = []
+  const server: Server = createServer((request, response) => {
+    let body = ''
+    request.on('data', (chunk) => {
+      body += chunk
+    })
+    request.on('end', () => {
+      try {
+        requests.push(JSON.parse(body) as Record<string, unknown>)
+      } catch {
+        requests.push({ unparsed: body })
+      }
+      const id = `chatcmpl-mock-${requests.length}`
+      const created = Math.floor(Date.now() / 1000)
+      const chunks = [
+        {
+          id,
+          object: 'chat.completion.chunk',
+          created,
+          model: 'mock',
+          choices: [
+            { index: 0, delta: { role: 'assistant', content: replyText }, finish_reason: null },
+          ],
+        },
+        {
+          id,
+          object: 'chat.completion.chunk',
+          created,
+          model: 'mock',
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+        },
+        {
+          id,
+          object: 'chat.completion.chunk',
+          created,
+          model: 'mock',
+          choices: [],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        },
+      ]
+      response.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+      })
+      for (const chunk of chunks) response.write(`data: ${JSON.stringify(chunk)}\n\n`)
+      response.write('data: [DONE]\n\n')
+      response.end()
+    })
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => resolve())
+  })
+  const address = server.address()
+  if (address === null || typeof address === 'string') {
+    throw new Error('mock provider failed to bind a loopback port')
+  }
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}/v1`,
+    requests,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()))
+      }),
+  }
+}
+
+/**
+ * Materializes the production launch patch, drives `dsh --profile acp` through
+ * initialize -> session/new -> session/prompt against a local mock provider,
+ * and returns what the provider actually received. The assertion is on the
+ * captured request, not on the assistant reply, so a mock cannot fake delivery.
+ */
+export async function probeDeepSeekHarnessAssembly(
+  options: DeepSeekHarnessAssemblyProbeOptions,
+): Promise<DeepSeekHarnessAssemblyResult> {
+  const provider = await startDeepSeekHarnessMockProvider()
+  const providerEnv = {
+    ...options.providerEnv,
+    OPENAI_BASE_URL: provider.baseUrl,
+  }
+  let connection: Awaited<ReturnType<typeof createDeepSeekHarnessConnection>> | undefined
+  try {
+    const launch = await materializeDeepSeekHarnessLaunch({
+      taskId: options.taskId,
+      sessionId: options.sessionId,
+      workerInstanceId: `probe-${options.carrier ?? 'plugin'}`,
+      workdir: options.workdir,
+      systemPrompt: options.systemPrompt,
+      providerEnv,
+      modelApi: options.modelApi,
+    })
+    const carrier = options.carrier ?? 'plugin'
+    if (carrier !== 'plugin') {
+      await applyNegativeCarrier(carrier, launch.directory, launch.patchPath)
+    }
+    // Resolve the same login environment the daemon uses for a session: a test
+    // runner's own PATH can shadow `node` with its shims, which the dsh shebang
+    // would then pick up.
+    const env = await getLoginEnvironment(options.workdir)
+    connection = await createDeepSeekHarnessConnection({
+      env,
+      workdir: options.workdir,
+      executable: options.executable,
+      nodeExecutable: options.nodeExecutable,
+      patchPath: launch.patchPath,
+      apiKey: providerEnv.OPENAI_API_KEY ?? 'unused',
+    })
+    const created = await connection.conn.newSession({ cwd: options.workdir, mcpServers: [] })
+    const response = await withDeepSeekHarnessTimeout(
+      connection.conn.prompt({
+        sessionId: created.sessionId,
+        prompt: [{ type: 'text', text: 'Reply with the single word ok.' }],
+      }),
+      'prompt',
+      60_000,
+    )
+    await connection.conn.closeSession({ sessionId: created.sessionId })
+    const chatRequest = provider.requests.find((request) => Array.isArray(request.messages))
+    const messages = (chatRequest?.messages ?? []) as Array<{ role?: unknown; content?: unknown }>
+    const systemText = messages
+      .filter((message) => message.role === 'system')
+      .map((message) =>
+        typeof message.content === 'string' ? message.content : JSON.stringify(message.content),
+      )
+      .join('\n\n')
+    const tools = (chatRequest?.tools ?? []) as Array<Record<string, unknown>>
+    return {
+      stopReason: response.stopReason,
+      systemText,
+      toolNames: tools.map((tool) => readToolName(tool)),
+      providerRequestCount: provider.requests.length,
+    }
+  } finally {
+    if (connection) {
+      try {
+        await terminateDeepSeekHarnessProcess(connection.proc)
+      } catch (error) {
+        console.warn(`[deepseekharness assembly] failed to terminate dsh: ${String(error)}`)
+      }
+    }
+    await provider.close()
+  }
+}
+
+function readToolName(tool: Record<string, unknown>): string {
+  const fn = tool.function as { name?: unknown } | undefined
+  if (typeof fn?.name === 'string') return fn.name
+  if (typeof tool.name === 'string') return tool.name
+  return ''
+}
+
+async function applyNegativeCarrier(
+  carrier: Exclude<DeepSeekHarnessAssemblyCarrier, 'plugin'>,
+  directory: string,
+  patchPath: string,
+): Promise<void> {
+  const pluginPath = join(directory, 'literal-system-prompt.mjs')
+  await mkdir(directory, { recursive: true })
+  await writeFile(pluginPath, UNREFERENCED_VARIABLE_PLUGIN, { encoding: 'utf8', mode: 0o600 })
+  if (carrier !== 'legacy-persona') return
+  const patch = JSON.parse(await readFile(patchPath, 'utf8')) as unknown[]
+  const legacy = [
+    { id: 'system-prompt', config: { persona: '{{beecodeai_system_prompt}}' } },
+    ...patch,
+  ]
+  await writeFile(patchPath, JSON.stringify(legacy), { encoding: 'utf8', mode: 0o600 })
+}
+
+export interface InstalledSystemPromptApi {
+  packagePath: string
+  declaredKeys: string[]
+  hasSection: boolean
+  hasVariable: boolean
+}
+
+/**
+ * Introspect the `@deepseek-ai/dsh-system-prompt` package installed alongside the
+ * given dsh executable. Returns `undefined` when it cannot be resolved (foreign
+ * install layout, Windows shim, ...); callers must then skip, never assume.
+ */
+export async function resolveInstalledSystemPromptApi(
+  executable: string,
+): Promise<InstalledSystemPromptApi | undefined> {
+  try {
+    const require = createRequire(realpathSync(executable))
+    const resolved = require.resolve('@deepseek-ai/dsh-system-prompt')
+    const module = (await import(pathToFileURL(resolved).href)) as { default?: unknown }
+    const service = module.default as
+      | { Config?: { dict?: Record<string, unknown> }; prototype?: Record<string, unknown> }
+      | undefined
+    const dict = service?.Config?.dict
+    const prototype = service?.prototype
+    if (!dict || !prototype) return undefined
+    return {
+      packagePath: resolved,
+      declaredKeys: Object.keys(dict),
+      hasSection: typeof prototype.section === 'function',
+      hasVariable: typeof prototype.variable === 'function',
+    }
+  } catch {
+    return undefined
+  }
+}

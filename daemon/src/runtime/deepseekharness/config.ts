@@ -29,14 +29,19 @@ export function isOfficialDeepSeekBaseURL(baseURL: string): boolean {
 }
 
 /**
- * DSH 内置的 persona 文案，逐字取自 `@deepseek-ai/dsh-acp-app` 的 `cordis.patch.yml`。
+ * 提示词承载：由我们自己的插件注册 prompt section + variable，**不覆盖**
+ * `system-prompt` 插件的 `config`。
  *
- * launch patch 里 `system-prompt.config` 是**整块替换**（不是逐键合并）：只写我们要的键，
- * 就会静默顶掉这两行内置文案，所以必须原样写回。
+ * 原因（#43427 实测）：`@deepseek-ai/dsh-system-prompt` 的 config 键跨版本改过名
+ * （0.1.2-rc.1 是 `persona`，0.1.3-alpha.2 起是 `personaPrefix`/`personaSuffix`）。
+ * 写它不认识的键不会报错、也不会被剥离，只是插件从不读它 ⇒ 规则静默丢失。
+ * `ctx.systemPrompt.section()/variable()` 两个版本都在，且该 API 一旦变化会在插件
+ * 加载时抛错（fail-loud），不会静默。
+ *
+ * section 文本只放 `{{beecodeai_system_prompt}}`，规则正文走 variable 值：section
+ * 文本会被 `{{...}}` 插值（DSH 没有大括号转义），而替换值不会被二次扫描，因此规则里
+ * 出现字面 `{{...}}` 也安全。
  */
-const DSH_BUILTIN_PERSONA_PREFIX = 'You are a coding agent powered by the {{model}} model.'
-const DSH_BUILTIN_PERSONA_SUFFIX = 'Your working directory is {{cwd}}.'
-
 const LITERAL_SYSTEM_PROMPT_PLUGIN = `export const name = 'beecodeai-literal-system-prompt'
 export const inject = ['systemPrompt']
 
@@ -44,6 +49,14 @@ export function apply(ctx, config) {
   ctx.effect(
     () => ctx.systemPrompt.variable('beecodeai_system_prompt', () => config.text),
     'beecodeai literal system prompt variable',
+  )
+  ctx.effect(
+    () => ctx.systemPrompt.section({
+      name: 'beecodeai:system-prompt',
+      order: 10200,
+      text: '{{beecodeai_system_prompt}}',
+    }),
+    'beecodeai system prompt section',
   )
 }
 `
@@ -94,15 +107,6 @@ export function buildDeepSeekHarnessPatch(options: {
   const imageCapableModel = { ...model, inputModalities: ['text', 'image'] }
   return [
     {
-      id: 'system-prompt',
-      // `persona` 不是 `@deepseek-ai/dsh-system-prompt` 的 Config 键（zod 非 strict 会静默剥离未知键），
-      // 规则的承载键是 `personaSuffix`；config 整块替换，内置两行必须逐字写回。
-      config: {
-        personaPrefix: DSH_BUILTIN_PERSONA_PREFIX,
-        personaSuffix: `{{beecodeai_system_prompt}}\n\n${DSH_BUILTIN_PERSONA_SUFFIX}`,
-      },
-    },
-    {
       insert: [
         {
           id: 'beecodeai-literal-system-prompt',
@@ -117,7 +121,7 @@ export function buildDeepSeekHarnessPatch(options: {
         },
       ],
     },
-    // `both` = 25 个原生工具 schema 与 PTC 的 `run_code`（+ 生成的 TS SDK）同时可见。
+    // `both` = 原生工具 schema 与 PTC 的 `run_code`（+ 生成的 TS SDK）同时可见。
     { id: 'tools', config: { mode: 'both' } },
     {
       id: 'sandbox-policy',

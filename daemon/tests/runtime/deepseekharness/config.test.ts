@@ -70,13 +70,14 @@ describe('DeepSeek Harness launch config', () => {
     expect(serialized).not.toContain('secret-canary')
     expect(patch).toEqual(
       expect.arrayContaining([
-        {
-          id: 'system-prompt',
-          config: {
-            personaPrefix: 'You are a coding agent powered by the {{model}} model.',
-            personaSuffix: '{{beecodeai_system_prompt}}\n\nYour working directory is {{cwd}}.',
-          },
-        },
+        expect.objectContaining({
+          insert: expect.arrayContaining([
+            expect.objectContaining({
+              id: 'beecodeai-literal-system-prompt',
+              config: { text: 'line one\nliteral={{EXAMPLE}} 中文 "quote"' },
+            }),
+          ]),
+        }),
         { id: 'tools', config: { mode: 'both' } },
         {
           id: 'sandbox-policy',
@@ -90,7 +91,7 @@ describe('DeepSeek Harness launch config', () => {
     expect(serialized).toContain('literal={{EXAMPLE}}')
   })
 
-  it('carries the deployment prompt through personaSuffix and never through the unknown persona key', () => {
+  it('delivers the deployment prompt through our own plugin and never through another plugin config key', () => {
     const patch = buildDeepSeekHarnessPatch({
       pluginUrl: 'file:///private/literal-system-prompt.mjs',
       systemPrompt: 'prompt',
@@ -101,17 +102,22 @@ describe('DeepSeek Harness launch config', () => {
         model: 'model-a',
       },
     }) as Array<Record<string, any>>
-    const systemPrompt = patch.find((entry) => entry.id === 'system-prompt')
 
-    // `persona` 不是 @deepseek-ai/dsh-system-prompt 的 Config 键：zod 非 strict 会静默剥离，
-    // 规则将永远送不到模型（本任务修复的根因）。
-    expect(Object.hasOwn(systemPrompt?.config ?? {}, 'persona')).toBe(false)
-    expect(systemPrompt?.config.personaSuffix).toContain('{{beecodeai_system_prompt}}')
-    // `config` 是整块替换：DSH 内置的模型名行与 cwd 行必须逐字写回，否则被静默顶掉。
-    expect(systemPrompt?.config.personaPrefix).toBe(
-      'You are a coding agent powered by the {{model}} model.',
-    )
-    expect(systemPrompt?.config.personaSuffix).toContain('Your working directory is {{cwd}}.')
+    // 不再覆盖 `system-prompt` 插件的 config：它的键跨版本改过名
+    // （0.1.2-rc.1 的 persona → 0.1.3-alpha.2 起的 personaPrefix/personaSuffix），
+    // 写它不认识的键不会报错、也不会被剥离，只是插件从不读它 ⇒ 规则静默丢失。
+    expect(patch.some((entry) => entry.id === 'system-prompt')).toBe(false)
+    const serialized = JSON.stringify(patch)
+    expect(serialized).not.toContain('personaPrefix')
+    expect(serialized).not.toContain('personaSuffix')
+    expect(serialized).not.toContain('"persona"')
+
+    const inserted = patch.flatMap((entry) => entry.insert ?? [])
+    expect(inserted[0]).toEqual({
+      id: 'beecodeai-literal-system-prompt',
+      name: 'file:///private/literal-system-prompt.mjs',
+      config: { text: 'prompt' },
+    })
   })
 
   it('enables native and PTC together through the worker-thread code runtime', () => {
@@ -220,15 +226,16 @@ describe('DeepSeek Harness launch config', () => {
     const pluginPath = `${launch.directory}/literal-system-prompt.mjs`
     expect(patchText).not.toContain('secret-canary')
     expect(JSON.stringify(patch)).toContain(JSON.stringify(prompt).slice(1, -1))
-    expect(await readFile(pluginPath, 'utf8')).toContain(
-      "ctx.systemPrompt.variable('beecodeai_system_prompt'",
-    )
+    const pluginSource = await readFile(pluginPath, 'utf8')
+    expect(pluginSource).toContain("ctx.systemPrompt.variable('beecodeai_system_prompt'")
+    expect(pluginSource).toContain('ctx.systemPrompt.section({')
+    expect(pluginSource).toContain("text: '{{beecodeai_system_prompt}}'")
     expect((await stat(launch.directory)).mode & 0o777).toBe(0o700)
     expect((await stat(launch.patchPath)).mode & 0o777).toBe(0o600)
     expect((await stat(pluginPath)).mode & 0o777).toBe(0o600)
-    // system-prompt / insert(字面量插件 + worker-thread) / tools /
-    // sandbox-policy / approval / permission / llm-* / acp
-    expect(patch).toHaveLength(8)
+    // insert(字面量插件 + worker-thread) / tools / sandbox-policy / approval /
+    // permission / llm-* / acp
+    expect(patch).toHaveLength(7)
     await rm(launch.directory, { recursive: true, force: true })
   })
 

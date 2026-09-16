@@ -31,6 +31,7 @@
 | `verify-codex-worker-resume.ts` | Codex local/Worker 双向 resume 与 Worker restart 兼容验证 |
 | `verify-codex-history.ts` | Codex history 能否读到失败 turn 错误（已知限制验证）|
 | `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
+| `verify-deepseekharness-latest.ts` | 装 `@deepseek-ai/dsh@latest` 到临时 prefix，用 mock provider 断言规则真的到达模型请求（升级兼容性闸）|
 
 ## 用法
 
@@ -57,6 +58,10 @@ npx tsx scripts/verify-claude-result.ts normal
 npx tsx scripts/verify-claude-result.ts interrupt
 npx tsx scripts/verify-claude-result.ts badkey
 npx tsx scripts/verify-claude-result.ts badmodel
+
+# DSH 升级兼容性：默认测 npm latest，也可指定 next/alpha 做早期预警
+pnpm verify:deepseekharness-latest
+DSH_VERIFY_SPEC=@deepseek-ai/dsh@next pnpm verify:deepseekharness-latest
 ```
 
 ## 环境变量

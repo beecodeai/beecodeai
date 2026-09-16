@@ -25,6 +25,7 @@
     "verify:deepseekharness-anthropic": "RUNTIME_WORKER_VERIFY_MODEL_API=anthropic.messages bun scripts/verify-deepseekharness.ts",
     "verify:deepseekharness-chat": "RUNTIME_WORKER_VERIFY_MODEL_API=openai.chat bun scripts/verify-deepseekharness.ts",
     "verify:deepseekharness-responses": "RUNTIME_WORKER_VERIFY_MODEL_API=openai.responses bun scripts/verify-deepseekharness.ts",
+    "verify:deepseekharness-latest": "bun scripts/verify-deepseekharness-latest.ts",
     "verify:claude-worker-isolation": "bun scripts/verify-claude-worker-isolation.ts",
     "verify:claude-worker-resume": "bun scripts/verify-claude-worker-resume.ts",
     "verify:codex-worker-resume": "bun scripts/verify-codex-worker-resume.ts",

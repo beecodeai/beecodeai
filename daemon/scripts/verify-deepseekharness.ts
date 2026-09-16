@@ -132,6 +132,7 @@ async function openConnection(label: string) {
     env: process.env as Record<string, string>,
     workdir: process.cwd(),
     executable: product.executable,
+    nodeExecutable: product.nodeExecutable,
     patchPath: launch.patchPath,
     apiKey: provider.apiKey,
   })
