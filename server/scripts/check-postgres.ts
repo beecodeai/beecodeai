@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api'
 import { Client } from 'pg'
@@ -126,7 +126,9 @@ try {
   if (catalogDiff(driftedCatalog, schemaCatalog).onlyReference.length === 0)
     fail('positive control did not detect an injected column (comparison is blind)')
 
-  // 5. The tip snapshot must match schema.ts, otherwise `drizzle-kit generate` is stale.
+  // 5. `drizzle-kit generate` only reads the last snapshot, so meta keeps just the tip. Keeping
+  //    older snapshots would add a full ~3k line file to every migration commit; replacing the tip
+  //    lets git show the change incrementally. The tip must still match schema.ts.
   const metaDirectory = join(import.meta.dirname, '../drizzle/meta')
   const journal = JSON.parse(await readFile(join(metaDirectory, '_journal.json'), 'utf8')) as {
     entries: Array<{ tag: string }>
@@ -135,13 +137,22 @@ try {
   if (!tipTag) {
     fail('drizzle journal has no entries')
   } else {
-    const tip = JSON.parse(await readFile(join(metaDirectory, `${tipTag}_snapshot.json`), 'utf8'))
-    const current = generateDrizzleJson(schemaModule, tip.id)
-    const staleStatements = await generateMigration(tip as never, current as never)
-    if (staleStatements.length)
+    const snapshotFiles = (await readdir(metaDirectory)).filter((file) =>
+      file.endsWith('_snapshot.json'),
+    )
+    if (snapshotFiles.length !== 1 || snapshotFiles[0] !== `${tipTag}_snapshot.json`)
       fail(
-        `tip snapshot ${tipTag}_snapshot.json is stale (drizzle-kit generate would emit ${staleStatements.length} statements)`,
+        `drizzle meta must keep only the tip snapshot ${tipTag}_snapshot.json (found: ${snapshotFiles.join(', ') || 'none'})`,
       )
+    else {
+      const tip = JSON.parse(await readFile(join(metaDirectory, snapshotFiles[0]), 'utf8'))
+      const current = generateDrizzleJson(schemaModule, tip.id)
+      const staleStatements = await generateMigration(tip as never, current as never)
+      if (staleStatements.length)
+        fail(
+          `tip snapshot ${snapshotFiles[0]} is stale (drizzle-kit generate would emit ${staleStatements.length} statements)`,
+        )
+    }
   }
 } finally {
   await dropManagedDatabase({ adminUrl, databaseName: schemaDatabase })

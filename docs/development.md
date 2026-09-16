@@ -35,10 +35,11 @@
 ## 数据库迁移（server）
 
 - 已应用迁移 `server/drizzle/0000`–`0026*.sql` 与 `_journal.json` 的既有条目**不可修改**。migrator 按 `created_at` 跳过已应用迁移、**不校验文件 hash**：改已应用迁移对线上库是 no-op，只会让全新库与已部署库结构分叉；`0000` canonical 尤不可变。
-- 结构变更只改 `server/src/db/schema.ts`，再在 `server/` 下执行 `npx drizzle-kit generate`，它产出新迁移 SQL 并自动更新链尾快照 `drizzle/meta/<tag>_snapshot.json`。
+- 结构变更只改 `server/src/db/schema.ts`，再在 `server/` 下执行 `npx drizzle-kit generate`，它产出新迁移 SQL 并写入链尾快照 `drizzle/meta/<tag>_snapshot.json`。
 - `drizzle-kit generate` 只读 `meta/` 下文件名排序最后一个快照作为基线（缺中间号不影响）；链尾快照必须与 `schema.ts` 一致，否则会生成伪迁移。
+- **`meta/` 只保留链尾一份快照**：generate 产出新的 `<新tag>_snapshot.json` 后，删除上一版 `<旧tag>_snapshot.json`。保留历史快照会让每次迁移提交多出约 3k 行全量文件；只留链尾时 git 以 rename 识别，diff 只显示相对上一版的变化。`npm run db:check` 会校验 `meta/` 恰好只有链尾一份。
 - 仅"对账/数据迁移"允许手写 SQL，且必须 `npm run db:check` 全绿并经 review 明确认可。
-- `npm run db:check`（属于 `npm run check`）：从 `0000` 顺序迁移到最新，与 `schema.ts` 直接建库的结果做 `pg_catalog` **结构级比对**；同时校验链尾快照新鲜度，并内置阳性对照（注入一处差异必须报错）。有差异即失败并打印 `only-migrations` / `only-schema` 行。
+- `npm run db:check`（属于 `npm run check`）：从 `0000` 顺序迁移到最新，与 `schema.ts` 直接建库的结果做 `pg_catalog` **结构级比对**；同时校验链尾快照唯一且新鲜，并内置阳性对照（注入一处差异必须报错）。有差异即失败并打印 `only-migrations` / `only-schema` 行。
 - 命令（env 变量不带 export）：`set -a; source <PG17 env>; set +a; npm run db:check`。
 
 ## 提交
