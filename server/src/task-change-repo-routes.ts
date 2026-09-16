@@ -115,7 +115,7 @@ async function resetTaskExecution(
     daemonEndpoint: session.daemonEndpoint,
     computerToken: session.computerToken,
     computerDeletedAt: session.computerDeletedAt,
-    }))
+  }))
   const computerTargets = new Map<number, ComputerTarget>()
   for (const session of resetSessions) computerTargets.set(session.computerId, session)
   if (memberIds.length > 0) {

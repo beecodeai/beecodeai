@@ -190,6 +190,13 @@
       "when": 1789541300000,
       "tag": "0026_model-provider-columns-not-null",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1789543775033,
+      "tag": "0027_smooth_masked_marvel",
+      "breakpoints": true
     }
   ]
 }
