@@ -2163,6 +2163,27 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
   })
 
+  it('reports a non-missing storage read error as an internal failure', async () => {
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'broken.xyzzy'))
+    const attachment = (await (await uploadAttachment(form)).json()) as {
+      attachmentRef: string
+    }
+    const path = rawAttachmentRef(attachment.attachmentRef)
+    const stored = join(root, 'attachments', path)
+    rmSync(stored)
+    mkdirSync(stored)
+
+    const response = await getAttachment(path)
+
+    expect(response.status).toBe(500)
+    expect(response.headers.get('content-type')).toContain('application/json')
+    expect(await response.json()).toEqual({
+      code: 'InternalError',
+      message: 'Internal error',
+    })
+  })
+
   it('rejects an oversized stored attachment before opening its file', async () => {
     const id = '0198a123-4567-7890-abcd-ef0123456789'
     await target.client.query(
