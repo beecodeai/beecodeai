@@ -40,7 +40,7 @@ const DRIVER_REPO = {
   localPath: null,
 }
 
-function makeMockRegistry() {
+function makeMockRegistry(overrides: Record<string, unknown> = {}) {
   const calls: { failed: string[] } = { failed: [] }
   return {
     markSessionFailed: vi.fn((sid: string, reason: string) => {
@@ -51,6 +51,33 @@ function makeMockRegistry() {
     writeUserPrompt: vi.fn(),
     openSession: vi.fn(),
     setPromptDriver: vi.fn(),
+    turnStartedCount: vi.fn(() => 0),
+    turnSettledCount: vi.fn(() => 0),
+    waitForTurnStarted: vi.fn(async () => true),
+    waitForTurnSettled: vi.fn(async () => {}),
+    ...overrides,
+  }
+}
+
+/** 可控 turn 边界：每次 wait 调用挂起，由测试显式释放，用来观察批处理窗口。 */
+function makeControllableRegistry() {
+  const startedWaiters: Array<(began: boolean) => void> = []
+  const settledWaiters: Array<() => void> = []
+  return {
+    ...makeMockRegistry(),
+    waitForTurnStarted: vi.fn(
+      () => new Promise<boolean>((resolve) => startedWaiters.push(resolve)),
+    ),
+    waitForTurnSettled: vi.fn(() => new Promise<void>((resolve) => settledWaiters.push(resolve))),
+    releaseStarted(began = true): void {
+      startedWaiters.shift()?.(began)
+    },
+    releaseSettled(): void {
+      settledWaiters.shift()?.()
+    },
+    pendingStarted(): number {
+      return startedWaiters.length
+    },
   }
 }
 
@@ -128,14 +155,91 @@ describe('startPromptDriver (production)', () => {
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
-  it('queued → commit 水位（排队输入也算已接受，稍后由 adapter 宣告 turn 开始）', async () => {
-    const registry = makeMockRegistry()
+  it('queued → 只在该批输入真正开始 turn（TurnStarted）后才 commit 水位', async () => {
+    const registry = makeControllableRegistry()
+    session.prompt.mockResolvedValue({ disposition: 'queued' })
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+
+    await vi.waitFor(() => expect(session.prompt).toHaveBeenCalledTimes(1))
+    expect(registry.pendingStarted()).toBe(1)
+    expect(advanceConsumedEventId).not.toHaveBeenCalled() // 入队 ≠ 开始 turn
+
+    registry.releaseStarted(true)
+    await vi.waitFor(() => expect(advanceConsumedEventId).toHaveBeenCalledTimes(1))
+    registry.releaseSettled()
+    await handle.done
+
+    expect(registry.markSessionFailed).not.toHaveBeenCalled()
+  })
+
+  it('queued 但会话在 turn 开始前不可用 → 不 commit 水位（留待恢复后重投）', async () => {
+    const registry = makeMockRegistry({ waitForTurnStarted: vi.fn(async () => false) })
     session.prompt.mockResolvedValue({ disposition: 'queued' })
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(advanceConsumedEventId).toHaveBeenCalled()
+    expect(session.prompt).toHaveBeenCalledTimes(1)
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
+    expect(registry.waitForTurnSettled).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
+  })
+
+  it('turn 运行期间到达的多个事件合并成一条 prompt，turn 终态后才再次 drain', async () => {
+    const registry = makeControllableRegistry()
+    session.prompt.mockResolvedValue({ disposition: 'queued' })
+    const tq = new TurnQueue<QueuedTaskEvent>()
+    const push = (id: number, content: string) =>
+      tq.push({
+        event: {
+          id,
+          taskId: 1013,
+          authorId: 114423,
+          authorType: 'human',
+          authorTaskId: null,
+          createdAt: NOW + id,
+          type: 'comment',
+          content,
+        } as TaskEvent,
+        source: 'history',
+      })
+    push(1, 'event-alpha')
+    const stream = consumeEvents({
+      sessionId: 335153,
+      agentId: 603396,
+      turnQueue: tq,
+      firstPromptContext: {
+        task: { id: 1013, title: 'T' },
+        agent: DRIVER_AGENT,
+        repo: DRIVER_REPO,
+      },
+    })
+    const handle = startPromptDriver(stream, session, 's1', registry as any)
+
+    await vi.waitFor(() => expect(session.prompt).toHaveBeenCalledTimes(1))
+    expect(session.prompt.mock.calls[0][0].text).toContain('event-alpha')
+
+    // 第 1 个 turn 仍在运行：期间到达两条事件，不应各自成 turn
+    push(2, 'event-beta')
+    push(3, 'event-gamma')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(session.prompt).toHaveBeenCalledTimes(1)
+
+    registry.releaseStarted(true) // TurnStarted：水位推进
+    await vi.waitFor(() => expect(advanceConsumedEventId).toHaveBeenCalledTimes(1))
+    registry.releaseSettled() // TurnEnded：才回 drainAll
+    await vi.waitFor(() => expect(session.prompt).toHaveBeenCalledTimes(2))
+
+    const merged = session.prompt.mock.calls[1][0].text
+    expect(merged).toContain('event-beta')
+    expect(merged).toContain('event-gamma')
+
+    // 合并批次的 turn 边界：等 driver 挂上 waiter 后再逐个释放
+    registry.releaseStarted(true)
+    await vi.waitFor(() => expect(advanceConsumedEventId).toHaveBeenCalledTimes(2))
+    tq.close()
+    registry.releaseSettled()
+    await handle.done
+    expect(session.prompt).toHaveBeenCalledTimes(2)
   })
 
   it('dropped Worker prompt admission fails closed without committing or requesting a later batch', async () => {

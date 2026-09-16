@@ -53,6 +53,8 @@ export interface BufferSinkCleanup {
   onMessageStoreError?: (entry: SessionEntry, error: unknown) => void
   onTurnError?: (sessionId: number, error: { code: string; message: string }) => void
   onStatusChange?: (sessionId: number, newStatus: SessionEntry['status']) => void
+  onTurnStarted?: (sessionId: number) => void
+  onTurnEnded?: (sessionId: number) => void
   scheduleIdleTimer?: (sessionId: number) => void
   onProjectedLifecycle?: (event: ProjectedSessionLifecycleEvent) => void
 }
@@ -79,6 +81,7 @@ function applyTurnStarted(
   entry.lastActiveAt = Date.now()
   cleanup.scheduleIdleTimer?.(entry.sessionId)
   cleanup.onStatusChange?.(entry.sessionId, entry.status)
+  cleanup.onTurnStarted?.(entry.sessionId)
 }
 
 function applyTurnEnded(
@@ -86,50 +89,62 @@ function applyTurnEnded(
   cleanup: BufferSinkCleanup,
   fact: TurnEndedFact,
 ): void {
-  if (fact.outcome === 'turn-error') {
-    entry.status = 'turn-error'
-    cleanup.onStatusChange?.(entry.sessionId, 'turn-error')
+  // 无论 outcome/中断如何都要记录终态边界；放在 finally 保证排在下面 synthetic-prompt
+  // push 之后执行，driver 被唤醒时这些 prompt 已在 TurnQueue 里。
+  try {
+    if (fact.outcome === 'turn-error') {
+      entry.status = 'turn-error'
+      cleanup.onStatusChange?.(entry.sessionId, 'turn-error')
+      cleanup.scheduleIdleTimer?.(entry.sessionId)
+      if (fact.errorMessage) {
+        cleanup.onTurnError?.(entry.sessionId, {
+          code: 'TURN_ERROR',
+          message: fact.errorMessage,
+        })
+      }
+      return
+    }
+
+    entry.status = 'idle'
+    cleanup.onStatusChange?.(entry.sessionId, entry.status)
     cleanup.scheduleIdleTimer?.(entry.sessionId)
-    if (fact.errorMessage) {
-      cleanup.onTurnError?.(entry.sessionId, {
-        code: 'TURN_ERROR',
-        message: fact.errorMessage,
-      })
-    }
-    return
-  }
 
-  entry.status = 'idle'
-  cleanup.onStatusChange?.(entry.sessionId, entry.status)
-  cleanup.scheduleIdleTimer?.(entry.sessionId)
-
-  if (fact.continuationPrompt && !entry.turnQueue.isClosed()) {
-    try {
-      entry.turnQueue.push({
-        kind: 'synthetic-prompt',
-        text: fact.continuationPrompt,
-        source: 'background-command-continuation',
-      })
-      console.log(`[buffer-sink] session ${entry.sessionId} queued background command continuation`)
-    } catch {
-      // turnQueue raced with close; the consumed continuation is intentionally not retried.
-    }
-  }
-
-  if (fact.interrupted === true) return
-
-  if (entry.replyReminderSent) {
-    entry.replyReminderSent = false
-  } else if (!entry.turnQueue.isClosed()) {
-    const reminder = buildReplyReminder(entry)
-    if (reminder) {
-      entry.replyReminderSent = true
+    if (fact.continuationPrompt && !entry.turnQueue.isClosed()) {
       try {
-        entry.turnQueue.push({ kind: 'synthetic-prompt', text: reminder, source: 'reply-reminder' })
+        entry.turnQueue.push({
+          kind: 'synthetic-prompt',
+          text: fact.continuationPrompt,
+          source: 'background-command-continuation',
+        })
+        console.log(
+          `[buffer-sink] session ${entry.sessionId} queued background command continuation`,
+        )
       } catch {
-        // turnQueue raced with close; reminder is best-effort.
+        // turnQueue raced with close; the consumed continuation is intentionally not retried.
       }
     }
+
+    if (fact.interrupted === true) return
+
+    if (entry.replyReminderSent) {
+      entry.replyReminderSent = false
+    } else if (!entry.turnQueue.isClosed()) {
+      const reminder = buildReplyReminder(entry)
+      if (reminder) {
+        entry.replyReminderSent = true
+        try {
+          entry.turnQueue.push({
+            kind: 'synthetic-prompt',
+            text: reminder,
+            source: 'reply-reminder',
+          })
+        } catch {
+          // turnQueue raced with close; reminder is best-effort.
+        }
+      }
+    }
+  } finally {
+    cleanup.onTurnEnded?.(entry.sessionId)
   }
 }
 
