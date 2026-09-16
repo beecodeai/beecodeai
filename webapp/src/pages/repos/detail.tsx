@@ -34,7 +34,7 @@ import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { RepoCredentialField } from './repo-credential-field'
 import { RepoSetupField } from './repo-setup-fields'
-import { sameArray, useRepoCredentials } from './use-repo-credentials'
+import { useRepoOwnedCredentials } from './use-repo-credentials'
 
 export function RepoDetail() {
   const { id: idParam } = useParams<{ id: string }>()
@@ -72,8 +72,8 @@ export function RepoDetail() {
   const [impactError, setImpactError] = useState('')
   const hydratedRepoId = useRef<number | null>(null)
 
-  // 关联凭证（加载列表 / 多选 / 移除逻辑在 hook 内复用）
-  const dsPicker = useRepoCredentials(repo?.credentialIds ?? [])
+  // 该代码库的凭证：归属本 Repo 的凭证 + 「任务启动时自动带上」开关
+  const ownedCredentials = useRepoOwnedCredentials(repo?.id)
 
   useEffect(() => {
     if (id) fetchRepo(id).catch(() => undefined)
@@ -98,9 +98,8 @@ export function RepoDetail() {
       setInitSh(repo.initSh ?? '')
       setWorkdirCacheSource(repo.workdirCacheSource)
       setWorkdirCacheJson(repo.workdirCacheJson ?? '')
-      dsPicker.setCredentialIds(repo.credentialIds ?? [])
     }
-  }, [repo, dsPicker.setCredentialIds])
+  }, [repo])
 
   if (!repo) {
     return (
@@ -147,7 +146,6 @@ export function RepoDetail() {
             ...base,
             computerId: computerId as number,
             localPath: localPath || null,
-            credentialIds: dsPicker.credentialIds,
           }
         : isGit
           ? {
@@ -158,9 +156,8 @@ export function RepoDetail() {
               allowInitScript,
               initSh: initSource === 'database' ? initSh : null,
               workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
-              credentialIds: dsPicker.credentialIds,
             }
-          : { ...base, credentialIds: dsPicker.credentialIds },
+          : base,
     )
       .then(() => {
         toast.success('保存成功')
@@ -208,8 +205,7 @@ export function RepoDetail() {
     ? name.trim() !== repo.name ||
       computerId !== repo.computerId ||
       localPath !== (repo.localPath ?? '') ||
-      description !== (repo.description ?? '') ||
-      !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
+      description !== (repo.description ?? '')
     : isGit
       ? name.trim() !== repo.name ||
         description !== (repo.description ?? '') ||
@@ -220,11 +216,8 @@ export function RepoDetail() {
         initSource !== repo.initSource ||
         (initSource === 'database' && initSh !== (repo.initSh ?? '')) ||
         workdirCacheSource !== repo.workdirCacheSource ||
-        (workdirCacheSource === 'database' && workdirCacheJson !== (repo.workdirCacheJson ?? '')) ||
-        !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
-      : name.trim() !== repo.name ||
-        description !== (repo.description ?? '') ||
-        !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
+        (workdirCacheSource === 'database' && workdirCacheJson !== (repo.workdirCacheJson ?? ''))
+      : name.trim() !== repo.name || description !== (repo.description ?? '')
 
   return (
     <PageLayout>
@@ -380,7 +373,7 @@ export function RepoDetail() {
             </>
           ) : null}
 
-          <RepoCredentialField picker={dsPicker} />
+          <RepoCredentialField state={ownedCredentials} />
         </div>
 
         {isLocalPath ? (

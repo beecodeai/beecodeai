@@ -1,10 +1,10 @@
 /**
  * repo 子命令组 — 项目管理
  *
- * beecodeai repo create --name <name> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
+ * beecodeai repo create --name <name> [--repo-type <type>] [--git-url <url>] [--local-path <path>]
  * beecodeai repo list
  * beecodeai repo get --id <id>
- * beecodeai repo update --id <id> [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
+ * beecodeai repo update --id <id> [--git-url <url>] [--local-path <path>]
  */
 
 import { readFileSync } from 'node:fs'
@@ -78,7 +78,6 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .option('--allow-init-script', '允许执行 .beecodeai/init.sh 初始化脚本（默认关闭）')
     .option('--init-sh-file <path>', '使用文件内容作为 Repo init.sh 配置')
     .option('--workdir-cache-json-file <path>', '使用文件内容作为 Repo Workdir Cache 配置')
-    .option('--credential-ids <ids>', '关联 Credential ID（逗号分隔）')
     .action(
       withErrorHandling(
         async (opts: {
@@ -92,7 +91,6 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           allowInitScript?: boolean
           initShFile?: string
           workdirCacheJsonFile?: string
-          credentialIds?: string
         }) => {
           const params: Record<string, unknown> = {
             name: opts.name,
@@ -107,10 +105,6 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           if (opts.initShFile) params.initSh = readFileSync(opts.initShFile, 'utf8')
           if (opts.workdirCacheJsonFile)
             params.workdirCacheJson = readFileSync(opts.workdirCacheJsonFile, 'utf8')
-          if (opts.credentialIds) {
-            params.credentialIds = opts.credentialIds.split(',').map(parsePositiveId)
-          }
-
           const result = await serverApiCall('repo/create', params)
           output(result, (data) => {
             formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS, write)
@@ -164,7 +158,6 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .option('--workdir-cache-json-file <path>', '使用文件内容作为 Repo Workdir Cache 配置')
     .option('--clear-init-sh', '切回仓库中的 .beecodeai/init.sh')
     .option('--clear-workdir-cache-json', '切回仓库中的 .beecodeai/workdir-cache.json')
-    .option('--credential-ids <ids>', '关联 Credential ID（逗号分隔）')
     .action(
       withErrorHandling(
         async (opts: {
@@ -180,7 +173,6 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           workdirCacheJsonFile?: string
           clearInitSh?: boolean
           clearWorkdirCacheJson?: boolean
-          credentialIds?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
           if (opts.name !== undefined) params.name = opts.name
@@ -199,10 +191,6 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           if (opts.workdirCacheJsonFile)
             params.workdirCacheJson = readFileSync(opts.workdirCacheJsonFile, 'utf8')
           else if (opts.clearWorkdirCacheJson) params.workdirCacheJson = null
-          if (opts.credentialIds) {
-            params.credentialIds = opts.credentialIds.split(',').map(parsePositiveId)
-          }
-
           const result = await serverApiCall('repo/update', params)
           output(result, (data) => {
             formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS, write)

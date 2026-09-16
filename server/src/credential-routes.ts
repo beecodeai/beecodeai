@@ -1,6 +1,7 @@
 import { and, asc, sql as dbSql, desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import {
+  assertRepo,
   getRow as get,
   IdSchema,
   NameSchema,
@@ -97,6 +98,8 @@ async function credentialSummary(db: ServerOrm, id: number) {
     description: String(credential.description),
     instructions: String(credential.instructions),
     envConfigured: String(credential.envText).length > 0,
+    repoId: credential.repoId === null ? null : Number(credential.repoId),
+    autoMaterialize: credential.autoMaterialize === true,
     files: await fileMeta(db, id),
     createdAt: Number(credential.createdAt),
     updatedAt: Number(credential.updatedAt),
@@ -163,10 +166,23 @@ async function replaceFiles(
 }
 
 const credentialCreate: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ ...credentialSchema, name: NameSchema }), raw)
+  const p = parse(
+    z.object({
+      ...credentialSchema,
+      name: NameSchema,
+      repoId: IdSchema.optional(),
+      autoMaterialize: z.boolean().optional(),
+    }),
+    raw,
+  )
   validateEnvText(p.envText)
   const files = fileWrites(p.files) ?? []
   const db = sql(ctx)
+  const repoId = p.repoId ?? null
+  if (repoId !== null) await assertRepo(db, repoId)
+  const autoMaterialize = p.autoMaterialize ?? false
+  if (autoMaterialize && repoId === null)
+    throw new RpcError('InvalidParams', 'autoMaterialize requires repoId')
   const time = stamp()
   let credentialId: number
   try {
@@ -178,6 +194,8 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
           description: p.description ?? '',
           instructions: p.instructions ?? '',
           envText: p.envText ?? '',
+          repoId,
+          autoMaterialize,
           createdAt: time,
           updatedAt: time,
         })
@@ -209,13 +227,23 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema, ...credentialSchema }), raw)
+  const p = parse(
+    z.object({
+      id: IdSchema,
+      ...credentialSchema,
+      repoId: IdSchema.nullable().optional(),
+      autoMaterialize: z.boolean().optional(),
+    }),
+    raw,
+  )
   if (
     p.name === undefined &&
     p.description === undefined &&
     p.instructions === undefined &&
     p.envText === undefined &&
-    p.files === undefined
+    p.files === undefined &&
+    p.repoId === undefined &&
+    p.autoMaterialize === undefined
   )
     throw new RpcError('InvalidParams', 'Empty request body')
   validateEnvText(p.envText)
@@ -223,6 +251,14 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   const db = sql(ctx)
   const current = await get(db, 'credentials', p.id)
   if (!current || current.deletedAt !== null) nf('credential', p.id)
+  const currentRepoId = current.repoId === null ? null : Number(current.repoId)
+  const nextRepoId = p.repoId === undefined ? currentRepoId : p.repoId
+  const nextAutoMaterialize =
+    p.autoMaterialize === undefined ? current.autoMaterialize === true : p.autoMaterialize
+  if (p.repoId !== undefined && p.repoId !== null && p.repoId !== currentRepoId)
+    await assertRepo(db, p.repoId)
+  if (nextAutoMaterialize && nextRepoId === null)
+    throw new RpcError('InvalidParams', 'autoMaterialize requires repoId')
   const time = stamp()
   try {
     await db.transaction(async (tx) => {
@@ -233,6 +269,8 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
           ...(p.description !== undefined ? { description: p.description } : {}),
           ...(p.instructions !== undefined ? { instructions: p.instructions } : {}),
           ...(p.envText !== undefined ? { envText: p.envText } : {}),
+          ...(p.repoId !== undefined ? { repoId: p.repoId } : {}),
+          ...(p.autoMaterialize !== undefined ? { autoMaterialize: p.autoMaterialize } : {}),
           updatedAt: time,
         })
         .where(and(eq(credentials.id, p.id), isNull(credentials.deletedAt)))
@@ -244,6 +282,64 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
     throw mapPostgresError(error)
   }
   return credentialSummary(db, p.id)
+}
+
+const credentialCopy: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({
+      id: IdSchema,
+      repoId: IdSchema,
+      name: NameSchema,
+      autoMaterialize: z.boolean().optional(),
+    }),
+    raw,
+  )
+  const db = sql(ctx)
+  const source = await get(db, 'credentials', p.id)
+  if (!source || source.deletedAt !== null) nf('credential', p.id)
+  await assertRepo(db, p.repoId)
+  const autoMaterialize = p.autoMaterialize ?? false
+  const sourceFiles = await db
+    .select({
+      name: credentialFiles.name,
+      content: credentialFiles.content,
+      contentEncoding: credentialFiles.contentEncoding,
+      sizeBytes: credentialFiles.sizeBytes,
+    })
+    .from(credentialFiles)
+    .where(eq(credentialFiles.credentialId, p.id))
+    .orderBy(asc(credentialFiles.name))
+  const files: FileWrite[] = sourceFiles.map((file) => ({
+    name: file.name,
+    content: file.content,
+    contentEncoding: file.contentEncoding === 'base64' ? 'base64' : 'utf8',
+    sizeBytes: Number(file.sizeBytes),
+  }))
+  const time = stamp()
+  let credentialId: number
+  try {
+    credentialId = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(credentials)
+        .values({
+          name: p.name,
+          description: String(source.description),
+          instructions: String(source.instructions),
+          envText: String(source.envText),
+          repoId: p.repoId,
+          autoMaterialize,
+          createdAt: time,
+          updatedAt: time,
+        })
+        .returning({ id: credentials.id })
+      if (!created) throw new Error('Credential insert returned no row')
+      await replaceFiles(tx, created.id, files, time)
+      return created.id
+    })
+  } catch (error) {
+    throw mapPostgresError(error)
+  }
+  return credentialSummary(db, credentialId)
 }
 
 const credentialDelete: RpcHandler = async (ctx, raw) => {
@@ -279,6 +375,7 @@ export function registerCredentialRoutes(register: Register) {
     'credential/get': credentialGet,
     'credential/update': credentialUpdate,
     'credential/delete': credentialDelete,
+    'credential/copy': credentialCopy,
   }))
     register(method, handler)
 }

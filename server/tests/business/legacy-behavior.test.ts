@@ -158,6 +158,8 @@ describe('legacy center API behavior', () => {
         'description',
         'instructions',
         'envConfigured',
+        'repoId',
+        'autoMaterialize',
         'files',
         'createdAt',
         'updatedAt',

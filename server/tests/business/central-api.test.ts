@@ -2721,20 +2721,21 @@ describe('CRUD completeness and Task copy protection', () => {
         })
       ).response.status,
     ).toBe(200)
+    await rpc('repo/create', {
+      name: 'Fixture repo r',
+      repoType: 'git',
+      gitUrl: 'git@example/r.git',
+    })
     await rpc('credential/create', {
       name: 'Fixture credential c',
       description: 'kept description',
       instructions: 'kept instructions',
       envText: 'A=B',
       files: [{ name: 'token.txt', content: 'secret', contentEncoding: 'utf8' }],
+      repoId: 1,
+      autoMaterialize: true,
     })
-    await rpc('repo/create', {
-      name: 'Fixture repo r',
-
-      repoType: 'git',
-      gitUrl: 'git@example/r.git',
-      credentialIds: [1],
-    })
+    expect((await rpc('repo/get', { id: 1 })).body.credentialIds).toEqual([1])
     const taskUsingCredential = (await rpc('task/create', { repoId: 1, title: 'Uses credential' }))
       .body
     await target.client.query('UPDATE "tasks" SET "credentialIds"=\'[1]\'::jsonb WHERE "id"=$1', [
@@ -2770,8 +2771,9 @@ describe('CRUD completeness and Task copy protection', () => {
       sizeBytes: 0,
     })
     expect(await target.one('SELECT "credentialIds" FROM "repos" WHERE "id"=1')).toEqual({
-      credentialIds: [1],
+      credentialIds: [],
     })
+    expect((await rpc('repo/get', { id: 1 })).body.credentialIds).toEqual([])
     expect(
       await target.one('SELECT "credentialIds" FROM "tasks" WHERE "id"=$1', [
         taskUsingCredential.id,
@@ -2782,17 +2784,20 @@ describe('CRUD completeness and Task copy protection', () => {
         await rpc('repo/update', {
           id: 1,
           description: 'still editable',
-          credentialIds: [1],
         })
       ).response.status,
     ).toBe(200)
+    await rpc('repo/create', {
+      name: 'Deleted repo rejected',
+      repoType: 'git',
+      gitUrl: 'git@example/deleted-repo.git',
+    })
+    expect((await rpc('repo/delete', { id: 2 })).body).toEqual({ deleted: true })
     expect(
       (
-        await rpc('repo/create', {
-          name: 'Deleted credential rejected',
-          repoType: 'git',
-          gitUrl: 'git@example/deleted-credential.git',
-          credentialIds: [1],
+        await rpc('credential/create', {
+          name: 'Deleted repo rejected',
+          repoId: 2,
         })
       ).body.code,
     ).toBe('ObjectNotFound')

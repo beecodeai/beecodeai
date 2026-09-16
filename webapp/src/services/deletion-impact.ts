@@ -37,11 +37,23 @@ export function agentsAffectedByProvider(providerId: number, agents: AgentConfig
     .map((agent) => ({ id: agent.id, name: agent.name }))
 }
 
-export function credentialImpact(credentialId: number, repos: RepoConfig[], tasks: TaskConfig[]) {
+export function credentialImpact(
+  credentialId: number,
+  ownerRepoId: number | null,
+  repos: RepoConfig[],
+  tasks: TaskConfig[],
+) {
+  const toItem = (repo: RepoConfig) => ({ id: repo.id, name: repo.name })
   return {
+    owner: repos.filter((repo) => repo.deletedAt === null && repo.id === ownerRepoId).map(toItem),
     repos: repos
-      .filter((repo) => repo.deletedAt === null && repo.credentialIds.includes(credentialId))
-      .map((repo) => ({ id: repo.id, name: repo.name })),
+      .filter(
+        (repo) =>
+          repo.deletedAt === null &&
+          repo.id !== ownerRepoId &&
+          repo.credentialIds.includes(credentialId),
+      )
+      .map(toItem),
     tasks: openTasks(tasks)
       .filter((task) => task.credentialIds?.includes(credentialId))
       .map((task) => ({ id: task.id, name: task.title })),

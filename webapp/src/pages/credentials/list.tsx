@@ -13,12 +13,15 @@ import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client.js'
+import { useRepoStore } from '@/services/repo-store'
 
 export function CredentialList() {
   const navigate = useNavigate()
   const [credentials, setCredentials] = useState<CredentialSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const repos = useRepoStore((state) => state.repos)
+  const fetchRepos = useRepoStore((state) => state.fetchRepos)
 
   const fetchCredentials = useCallback(async () => {
     setLoading(true)
@@ -42,6 +45,16 @@ export function CredentialList() {
   useEffect(() => {
     fetchCredentials()
   }, [fetchCredentials])
+
+  useEffect(() => {
+    void fetchRepos()
+  }, [fetchRepos])
+
+  const repoName = (repoId: number | null) => {
+    if (repoId === null) return '未归属代码库'
+    const repo = repos.find((item) => item.id === repoId)
+    return `归属：${repo?.name ?? `#${repoId}`}`
+  }
 
   return (
     <PageLayout>
@@ -111,6 +124,10 @@ export function CredentialList() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[17px] font-medium text-foreground truncate">{ds.name}</div>
+                  <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                    {repoName(ds.repoId)}
+                    {ds.autoMaterialize ? ' · 任务启动时自动带上' : ''}
+                  </div>
                   {(ds.description || ds.instructions) && (
                     <div className="text-xs text-muted-foreground mt-0.5 truncate">
                       {(ds.description || ds.instructions || '').slice(0, 50)}

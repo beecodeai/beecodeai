@@ -1,71 +1,54 @@
 /**
- * 代码库关联凭证的选中状态与 Picker 逻辑（create/detail 复用）。
+ * 代码库的凭证（归属该代码库）——列表 + 「任务启动时自动带上」开关。
  *
- * 只管理「已关联哪些凭证」的前端状态 + 加载可选列表，不涉及表单提交；
- * 提交时由父页面读取 credentialIds 拼入 repo 保存参数。
+ * 凭证归属与开关都在凭证侧维护（`credentials.repoId` / `credentials.autoMaterialize`）；
+ * 这里只读取归属该 Repo 的凭证，切换开关直接调 `credential/update`。
  */
 
-import { useEffect, useState } from 'react'
-import type { PickerItem } from '@/components/picker-modal'
+import { useCallback, useEffect, useState } from 'react'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
 
-export interface SelectedCredential {
-  id: number
-  name: string
-  description: string
-}
-
-export function useRepoCredentials(initialIds: number[] = []) {
-  const [credentialIds, setCredentialIds] = useState<number[]>(initialIds)
+export function useRepoOwnedCredentials(repoId: number | undefined) {
   const [credentials, setCredentials] = useState<CredentialSummary[]>([])
-  const [pickerOpen, setPickerOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
-  useEffect(() => {
+  const reload = useCallback(async () => {
     const client = getClient()
     if (!client) return
-    client.credential
-      .list()
-      .then(setCredentials)
-      .catch(() => {
-        // 忽略错误
-      })
+    setLoading(true)
+    setError('')
+    try {
+      setCredentials(await client.credential.list())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '加载凭证失败')
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
-  const selectedCredentials: SelectedCredential[] = credentialIds.map((id) => {
-    const ds = credentials.find((d) => d.id === id)
-    return { id, name: ds?.name ?? '已删除 Credential', description: ds?.description ?? '' }
-  })
+  useEffect(() => {
+    void reload()
+  }, [reload])
 
-  const pickerItems: PickerItem[] = credentials.map((ds) => ({
-    id: ds.id,
-    label: ds.name,
-    subtitle: ds.description || undefined,
-  }))
+  const owned = credentials.filter(
+    (credential) => repoId !== undefined && credential.repoId === repoId,
+  )
 
-  const toggle = (item: PickerItem) => {
-    if (typeof item.id !== 'number') return
-    const id = item.id
-    setCredentialIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
-  }
+  const toggleAutoMaterialize = useCallback(
+    async (credentialId: number, autoMaterialize: boolean) => {
+      const client = getClient()
+      if (!client) return
+      await client.credential.update({ id: credentialId, autoMaterialize })
+      setCredentials((prev) =>
+        prev.map((credential) =>
+          credential.id === credentialId ? { ...credential, autoMaterialize } : credential,
+        ),
+      )
+    },
+    [],
+  )
 
-  const remove = (id: number) => {
-    setCredentialIds((prev) => prev.filter((x) => x !== id))
-  }
-
-  return {
-    credentialIds,
-    setCredentialIds,
-    selectedCredentials,
-    pickerItems,
-    pickerOpen,
-    setPickerOpen,
-    toggle,
-    remove,
-  }
-}
-
-/** 顺序敏感地比较两个数字数组是否相等，用于判断表单是否有改动 */
-export function sameArray(a: number[], b: number[]): boolean {
-  return a.length === b.length && a.every((v, i) => v === b[i])
+  return { owned, loading, error, reload, toggleAutoMaterialize }
 }

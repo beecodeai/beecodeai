@@ -17,9 +17,7 @@ import { Button, FormField, Input, Textarea } from '@/components/ui'
 import type { RepoType } from '@/lib/schemas/repos-api'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
-import { RepoCredentialField } from './repo-credential-field'
 import { RepoSetupField } from './repo-setup-fields'
-import { useRepoCredentials } from './use-repo-credentials'
 
 function validateLocalPathFormat(value: string): string | null {
   return value.trim() ? null : '请输入本地路径'
@@ -54,9 +52,6 @@ export function RepoCreate() {
   useEffect(() => {
     if (computers.length === 0) void fetchComputers()
   }, [computers.length, fetchComputers])
-
-  // 关联凭证（加载列表 / 多选 / 移除逻辑在 hook 内复用）
-  const dsPicker = useRepoCredentials()
 
   const normalizedName = name.trim()
   const nameDuplicate = repos.some(
@@ -110,7 +105,6 @@ export function RepoCreate() {
       name: normalizedName,
       repoType,
       description: description || undefined,
-      credentialIds: dsPicker.credentialIds,
     }
 
     addRepo(
@@ -338,8 +332,6 @@ export function RepoCreate() {
               </div>
             </FormField>
           ) : null}
-
-          <RepoCredentialField picker={dsPicker} />
         </div>
 
         {repoType === 'git' ? (

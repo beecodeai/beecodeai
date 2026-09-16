@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import type { ServerOrm } from './db/database.js'
 import {
@@ -70,7 +70,7 @@ export function numberArray(value: unknown): number[] {
   return value
 }
 
-export function repoRow(row: Record<string, unknown>) {
+export function repoRow(row: Record<string, unknown>, credentialIds: number[]) {
   const workdirCacheJson = row.workdirCacheJson
   if (workdirCacheJson !== null && typeof workdirCacheJson !== 'string')
     throw new Error('InvalidCanonicalWorkdirCacheJson')
@@ -87,11 +87,36 @@ export function repoRow(row: Record<string, unknown>) {
     allowInitScript: row.allowInitScript === true,
     initSh: row.initSh === null ? null : String(row.initSh),
     workdirCacheJson,
-    credentialIds: numberArray(row.credentialIds),
+    credentialIds,
     deletedAt: row.deletedAt === null ? null : Number(row.deletedAt),
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
   }
+}
+
+export async function repoCredentialIdsMap(
+  db: ServerOrm,
+  repoIds: number[],
+): Promise<Map<number, number[]>> {
+  const result = new Map<number, number[]>()
+  for (const repoId of repoIds) result.set(repoId, [])
+  if (repoIds.length === 0) return result
+  const rows = await db
+    .select({ id: credentials.id, repoId: credentials.repoId })
+    .from(credentials)
+    .where(
+      and(
+        inArray(credentials.repoId, repoIds),
+        eq(credentials.autoMaterialize, true),
+        isNull(credentials.deletedAt),
+      ),
+    )
+    .orderBy(asc(credentials.id))
+  for (const row of rows) {
+    if (row.repoId === null) continue
+    result.get(Number(row.repoId))?.push(Number(row.id))
+  }
+  return result
 }
 
 export function taskRow(row: Record<string, unknown>) {
@@ -138,6 +163,13 @@ export async function assertComputer(db: ServerOrm, computerId: number) {
       computerId,
     })
   return computer
+}
+
+export async function assertRepo(db: ServerOrm, repoId: number) {
+  const repo = await getRow(db, 'repos', repoId)
+  if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
+    objectNotFound('repo', repoId)
+  return repo
 }
 
 export type Register = (method: string, handler: RpcHandler) => void
