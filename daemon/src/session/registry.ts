@@ -67,6 +67,20 @@ export class SessionRegistry {
   private readonly projectedLifecycleListeners = new Set<
     (event: ProjectedSessionLifecycleEvent) => void
   >()
+  /**
+   * 会话内 `TurnStarted` / `TurnEnded` 事实的单调计数，供 prompt driver 等待 turn 边界。
+   * 由 `applyTurnStarted` / `applyTurnEnded`（sink）驱动；worker 与进程内两条路径共用。
+   */
+  private readonly turnStartedCounts = new Map<number, number>()
+  private readonly turnSettledCounts = new Map<number, number>()
+  private readonly turnStartedWaiters = new Map<
+    number,
+    Set<{ observed: number; resolve: (began: boolean) => void }>
+  >()
+  private readonly turnSettledWaiters = new Map<
+    number,
+    Set<{ observed: number; resolve: () => void }>
+  >()
 
   constructor(opts: SessionRegistryOptions = {}) {
     this.buffers = new SessionStreamBufferManager()
@@ -99,6 +113,73 @@ export class SessionRegistry {
     return () => this.statusListeners.delete(listener)
   }
 
+  /** 会话内已发生的 `TurnStarted` 事实数（单调，按 sessionId）。 */
+  turnStartedCount(sessionId: number): number {
+    return this.turnStartedCounts.get(sessionId) ?? 0
+  }
+
+  /** 会话内已发生的 `TurnEnded` 事实数（单调，按 sessionId）。 */
+  turnSettledCount(sessionId: number): number {
+    return this.turnSettledCounts.get(sessionId) ?? 0
+  }
+
+  /**
+   * 等待该 session 的下一个 `TurnStarted` 事实（相对 `observed` 计数）。
+   *
+   * 返回 `false` 表示会话在 turn 开始前已不可用（close/dead）——调用方**不得**据此认定
+   * 输入已被消费，应保留 durable 水位让恢复后重投。
+   */
+  waitForTurnStarted(sessionId: number, observed: number): Promise<boolean> {
+    if (this.turnStartedCount(sessionId) > observed) return Promise.resolve(true)
+    if (!this.entries.has(sessionId)) return Promise.resolve(false)
+    return new Promise<boolean>((resolve) => {
+      const waiters = this.turnStartedWaiters.get(sessionId) ?? new Set()
+      waiters.add({ observed, resolve })
+      this.turnStartedWaiters.set(sessionId, waiters)
+    })
+  }
+
+  /** 等待该 session 的下一轮 turn 终态（相对 `observed` 计数）；会话不可用时立即返回。 */
+  waitForTurnSettled(sessionId: number, observed: number): Promise<void> {
+    if (this.turnSettledCount(sessionId) > observed) return Promise.resolve()
+    if (!this.entries.has(sessionId)) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      const waiters = this.turnSettledWaiters.get(sessionId) ?? new Set()
+      waiters.add({ observed, resolve })
+      this.turnSettledWaiters.set(sessionId, waiters)
+    })
+  }
+
+  private recordTurnStarted(sessionId: number): void {
+    this.turnStartedCounts.set(sessionId, this.turnStartedCount(sessionId) + 1)
+    const waiters = this.turnStartedWaiters.get(sessionId)
+    if (!waiters) return
+    this.turnStartedWaiters.delete(sessionId)
+    for (const waiter of waiters) waiter.resolve(true)
+  }
+
+  private recordTurnSettled(sessionId: number): void {
+    this.turnSettledCounts.set(sessionId, this.turnSettledCount(sessionId) + 1)
+    const waiters = this.turnSettledWaiters.get(sessionId)
+    if (!waiters) return
+    this.turnSettledWaiters.delete(sessionId)
+    for (const waiter of waiters) waiter.resolve()
+  }
+
+  /** 会话不可用时释放全部等待者；`started` 用 `false` 明确「turn 未开始」。 */
+  private releaseTurnWaiters(sessionId: number): void {
+    const started = this.turnStartedWaiters.get(sessionId)
+    if (started) {
+      this.turnStartedWaiters.delete(sessionId)
+      for (const waiter of started) waiter.resolve(false)
+    }
+    const settled = this.turnSettledWaiters.get(sessionId)
+    if (settled) {
+      this.turnSettledWaiters.delete(sessionId)
+      for (const waiter of settled) waiter.resolve()
+    }
+  }
+
   /**
    * 订阅「worker 死亡且终态事实未能提交」的回退通知。
    *
@@ -120,6 +201,8 @@ export class SessionRegistry {
   }
 
   private publishStatus(sessionId: number, status: SessionEntryStatus): void {
+    // 会话进入 closing 后不会再有新的 turn 边界事实：释放 driver 的 turn 等待，避免悬挂。
+    if (status === 'closing') this.releaseTurnWaiters(sessionId)
     this.onStatusChange?.(sessionId, status)
     for (const listener of this.statusListeners) listener(sessionId, status)
   }
@@ -129,6 +212,7 @@ export class SessionRegistry {
   }
 
   private publishDead(sessionId: number, error: { code: string; message: string }): void {
+    this.releaseTurnWaiters(sessionId)
     this.onSessionDead?.(sessionId, error)
   }
 
@@ -1024,6 +1108,8 @@ export class SessionRegistry {
         this.publishTurnError(sessionId, error),
       onStatusChange: (sessionId: number, status: SessionEntryStatus) =>
         this.publishStatus(sessionId, status),
+      onTurnStarted: (sessionId: number) => this.recordTurnStarted(sessionId),
+      onTurnEnded: (sessionId: number) => this.recordTurnSettled(sessionId),
       scheduleIdleTimer: (sessionId: number) => this.scheduleIdleCheck(sessionId),
       onProjectedLifecycle: (event: ProjectedSessionLifecycleEvent) => {
         for (const listener of this.projectedLifecycleListeners) {
@@ -1039,6 +1125,7 @@ export class SessionRegistry {
 
   /** Stops all reader-side activity before closing the only writer and releasing its lease. */
   private releaseMessageResources(entry: SessionEntry): void {
+    this.releaseTurnWaiters(entry.sessionId)
     const errors: unknown[] = []
     entry.projector = undefined
     try {

@@ -151,6 +151,62 @@ describe('SessionRegistry (Route S)', () => {
     expect(registry.get(335153)!.lastTurnAt).toBeDefined()
   })
 
+  it('turnStartedCount 随 TurnStarted 推进，waitForTurnStarted 对已发生的边界立即返回', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.openSession({
+      sessionId: 335153,
+      runtimeSession: makeTurnStartingRuntimeSession(),
+    })
+
+    await vi.waitFor(() => expect(registry.turnStartedCount(335153)).toBe(1))
+    await expect(registry.waitForTurnStarted(335153, 0)).resolves.toBe(true)
+    expect(registry.turnSettledCount(335153)).toBe(0)
+  })
+
+  it('TurnEnded 推进 turnSettledCount 并释放 waitForTurnSettled', async () => {
+    let endTurn!: () => void
+    const turnEnded = new Promise<void>((resolve) => {
+      endTurn = resolve
+    })
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.openSession({
+      sessionId: 335153,
+      runtimeSession: makeMockRuntimeSession({
+        messages: async function* () {
+          yield TURN_STARTED_OUTPUT as never
+          await turnEnded
+          yield {
+            raw: { type: 'result', subtype: 'success', is_error: false, result: 'done' },
+            normalized: [{ type: 'result', subtype: 'success', is_error: false, result: 'done' }],
+          } as any
+          await new Promise(() => {})
+        },
+      }),
+    })
+
+    await vi.waitFor(() => expect(registry.turnStartedCount(335153)).toBe(1))
+    const settled = registry.waitForTurnSettled(335153, 0)
+    endTurn()
+    await expect(settled).resolves.toBeUndefined()
+    expect(registry.turnSettledCount(335153)).toBe(1)
+  })
+
+  it('会话在 turn 开始前 close ⇒ waitForTurnStarted 解析 false（driver 不 commit）', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
+    const pending = registry.waitForTurnStarted(335153, 0)
+    await registry.close(335153)
+    await expect(pending).resolves.toBe(false)
+  })
+
+  it('会话 close ⇒ waitForTurnSettled 立即释放，driver 不悬挂', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
+    const pending = registry.waitForTurnSettled(335153, 0)
+    await registry.close(335153)
+    await expect(pending).resolves.toBeUndefined()
+  })
+
   it('close appends SessionTerminated{closed} and removes entry', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     let closed = false

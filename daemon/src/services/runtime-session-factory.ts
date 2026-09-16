@@ -73,16 +73,25 @@ export function startPromptDriver(
 
         // Write user prompt + broadcast before any runtime output
         if (writeUserPrompt) registry.writeUserPrompt(sessionId, batch.text)
+
+        // 发 prompt 之前记下 turn 计数：即使 turn 在「开始等待之前」就已经开始/结束，
+        // 用相对计数也能正确判定，裸 promise 会漏掉这种竞态。
+        const startedBefore = registry.turnStartedCount(sessionId)
+        const settledBefore = registry.turnSettledCount(sessionId)
         const result = await session.prompt({ text: batch.text })
 
-        // 只提交事件水位：状态由 Runtime 自己的 turn 事实（TurnStarted / TurnEnded）驱动。
-        // 「提交 prompt」不等于「turn 开始」（排队型 runtime 会稍后才开始）。
-        if (
-          result.disposition === 'started-turn' ||
-          result.disposition === 'steered-turn' ||
-          result.disposition === 'queued'
-        ) {
+        if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
+          // prompt 驱动的 runtime 接受即开始（steer 型还会插进当前 turn）：维持既有语义。
           batch.commit()
+        } else if (result.disposition === 'queued') {
+          // 排队型 runtime 只把输入入队 ——「接受输入 ≠ 开始 turn」。
+          // B：水位等到该批输入真正开始 turn 才推进；close/dead 先于开始则返回 false，
+          //    不 commit，恢复后按 at-least-once 重投。
+          const began = await registry.waitForTurnStarted(sessionId, startedBefore)
+          if (!began) return
+          batch.commit()
+          // A：等本轮终态再回到 drainAll()，把期间累积的事件合并成一条 prompt。
+          await registry.waitForTurnSettled(sessionId, settledBefore)
         }
 
         // dropped 仍未被 Runtime 接受。必须 fail closed，避免 generator 的内存水位和
