@@ -78,7 +78,7 @@ describe('DeepSeek Harness launch config', () => {
             }),
           ]),
         }),
-        { id: 'tools', config: { mode: 'both' } },
+        { id: 'tools', config: { mode: 'native' } },
         {
           id: 'sandbox-policy',
           config: { mode: 'danger-full-access', workspaceRoot: '/workspace' },
@@ -120,7 +120,7 @@ describe('DeepSeek Harness launch config', () => {
     })
   })
 
-  it('enables native and PTC together through the worker-thread code runtime', () => {
+  it('defaults to native and omits the worker-thread code runtime', () => {
     const patch = buildDeepSeekHarnessPatch({
       pluginUrl: 'file:///private/literal-system-prompt.mjs',
       systemPrompt: 'prompt',
@@ -134,10 +134,48 @@ describe('DeepSeek Harness launch config', () => {
     const inserted = patch.flatMap((entry) => entry.insert ?? [])
     const names = inserted.map((entry: { name: string }) => entry.name)
 
+    // native 不需要 composed `codeRuntime`，少一个 boot 依赖。
+    expect(names).toEqual(['file:///private/literal-system-prompt.mjs'])
+    expect(names).not.toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
+    expect(patch.find((entry) => entry.id === 'tools')?.config).toEqual({ mode: 'native' })
+  })
+
+  it('selects ptc through the worker-thread code runtime', () => {
+    const patch = buildDeepSeekHarnessPatch({
+      pluginUrl: 'file:///private/literal-system-prompt.mjs',
+      systemPrompt: 'prompt',
+      workdir: '/workspace',
+      provider: {
+        api: 'openai-responses',
+        baseURL: 'https://provider.example/v1',
+        model: 'model-a',
+      },
+      toolsMode: 'ptc',
+    }) as Array<Record<string, any>>
+    const inserted = patch.flatMap((entry) => entry.insert ?? [])
+    const names = inserted.map((entry: { name: string }) => entry.name)
+
     expect(names).toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
     // worker-thread 自己 provision `codeRuntime`；两行都在会 boot 失败（service already registered）。
     expect(names).not.toContain('@deepseek-ai/dsh-code-runtime')
-    expect(patch.find((entry) => entry.id === 'tools')?.config).toEqual({ mode: 'both' })
+    expect(patch.find((entry) => entry.id === 'tools')?.config).toEqual({ mode: 'ptc' })
+  })
+
+  it('keeps native explicit selection free of the code runtime', () => {
+    const patch = buildDeepSeekHarnessPatch({
+      pluginUrl: 'file:///private/prompt.mjs',
+      systemPrompt: 'prompt',
+      workdir: '/workspace',
+      provider: {
+        api: 'openai-responses',
+        baseURL: 'https://provider.example/v1',
+        model: 'model-a',
+      },
+      toolsMode: 'native',
+    }) as Array<Record<string, any>>
+    const names = patch.flatMap((entry) => entry.insert ?? []).map((entry) => entry.name)
+    expect(names).toEqual(['file:///private/prompt.mjs'])
+    expect(patch.find((entry) => entry.id === 'tools')?.config).toEqual({ mode: 'native' })
   })
 
   it('selects official DeepSeek adapter for openai.chat and declares image capability', () => {
@@ -233,9 +271,43 @@ describe('DeepSeek Harness launch config', () => {
     expect((await stat(launch.directory)).mode & 0o777).toBe(0o700)
     expect((await stat(launch.patchPath)).mode & 0o777).toBe(0o600)
     expect((await stat(pluginPath)).mode & 0o777).toBe(0o600)
-    // insert(字面量插件 + worker-thread) / tools / sandbox-policy / approval /
-    // permission / llm-* / acp
+    // insert(字面量插件) / tools / sandbox-policy / approval / permission / llm-* / acp
+    // 默认 native ⇒ insert 里不含 worker-thread。
     expect(patch).toHaveLength(7)
+    expect(patch.find((row) => (row as { id?: string }).id === 'tools')).toEqual({
+      id: 'tools',
+      config: { mode: 'native' },
+    })
+    expect(
+      patch
+        .flatMap((row) => (row as { insert?: Array<{ name?: string }> }).insert ?? [])
+        .map((row) => row.name),
+    ).not.toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
+    await rm(launch.directory, { recursive: true, force: true })
+  })
+
+  it('materializes ptc with the worker-thread code runtime', async () => {
+    vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-ptc-${process.pid}-${Date.now()}`)
+    const launch = await materializeDeepSeekHarnessLaunch({
+      taskId: 43437,
+      sessionId: 9003,
+      workerInstanceId: 'worker-ptc',
+      workdir: '/workspace',
+      systemPrompt: 'prompt',
+      providerEnv: {
+        OPENAI_API_KEY: 'secret-canary',
+        OPENAI_BASE_URL: 'https://provider.example/v1',
+        OPENAI_MODEL: 'model-a',
+      },
+      modelApi: 'openai.responses',
+      toolsMode: 'ptc',
+    })
+    const patch = JSON.parse(await readFile(launch.patchPath, 'utf8')) as Array<Record<string, any>>
+    expect(patch.find((row) => row.id === 'tools')?.config).toEqual({ mode: 'ptc' })
+    const names = patch
+      .flatMap((row) => (row.insert as Array<{ name?: string }>) ?? [])
+      .map((row) => row.name)
+    expect(names).toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
     await rm(launch.directory, { recursive: true, force: true })
   })
 

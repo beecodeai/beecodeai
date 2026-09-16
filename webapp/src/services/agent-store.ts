@@ -26,6 +26,7 @@ export interface AgentConfig {
   modelId: string | null
   modelApi: ModelApi | null
   reasoningEffort: string | null
+  toolsMode: AgentResponse['toolsMode']
   description: string
   runtimeType: string
   order: number | null
@@ -50,6 +51,7 @@ interface AgentActions {
     modelId?: string | null
     modelApi?: ModelApi | null
     reasoningEffort?: string | null
+    toolsMode?: AgentResponse['toolsMode']
     description?: string
     runtimeType?: string
     order?: number | null
@@ -64,6 +66,7 @@ interface AgentActions {
       modelId?: string | null
       modelApi?: ModelApi | null
       reasoningEffort?: string | null
+      toolsMode?: AgentResponse['toolsMode']
       description?: string
       order?: number | null
     },
@@ -91,6 +94,7 @@ export function fromApi(api: AgentResponse): AgentConfig {
     modelId: api.modelId,
     modelApi: api.modelApi,
     reasoningEffort: api.reasoningEffort,
+    toolsMode: api.toolsMode,
     description: api.description,
     runtimeType: api.runtimeType,
     order: api.order,
@@ -141,6 +145,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       modelId: data.modelId,
       modelApi: data.modelApi,
       reasoningEffort: data.reasoningEffort,
+      toolsMode: data.toolsMode,
       description: data.description,
       runtimeType: data.runtimeType,
       order: data.order,
@@ -169,6 +174,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       modelId: updates.modelId,
       modelApi: updates.modelApi,
       reasoningEffort: updates.reasoningEffort,
+      toolsMode: updates.toolsMode,
       description: updates.description,
       order: updates.order,
     })

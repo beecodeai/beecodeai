@@ -6,6 +6,12 @@ import { taskSessionsDir } from '../../services/task-paths'
 
 export type DeepSeekHarnessModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses'
 
+/**
+ * DSH `tools` 插件的呈现模式：`native` 只暴露原生工具 schema，`ptc` 只暴露 `run_code`
+ * 与生成的 SDK。NULL/缺省 = `native`（现网默认）。
+ */
+export type DeepSeekHarnessToolsMode = 'native' | 'ptc'
+
 export interface DeepSeekHarnessProviderConfig {
   api: 'anthropic-messages' | 'openai-completions' | 'openai-responses'
   apiKey: string
@@ -94,10 +100,12 @@ export function buildDeepSeekHarnessPatch(options: {
   systemPrompt: string
   workdir: string
   provider: Omit<DeepSeekHarnessProviderConfig, 'apiKey'>
+  toolsMode?: DeepSeekHarnessToolsMode
 }): unknown[] {
   const official =
     options.provider.api === 'openai-completions' &&
     isOfficialDeepSeekBaseURL(options.provider.baseURL)
+  const toolsMode = options.toolsMode ?? 'native'
   const model = {
     id: options.provider.model,
     ...(options.provider.contextWindow === undefined
@@ -113,16 +121,20 @@ export function buildDeepSeekHarnessPatch(options: {
           name: options.pluginUrl,
           config: { text: options.systemPrompt },
         },
-        // native + PTC 同时开启。worker-thread 自己 provision `codeRuntime`，
+        // PTC 需要 composed `codeRuntime`；worker-thread 自己 provision `codeRuntime`，
         // 不要再插 `@deepseek-ai/dsh-code-runtime`（两行都在会 boot 失败：service "codeRuntime" has been registered）。
-        {
-          id: 'beecodeai-code-runtime-worker-thread',
-          name: '@deepseek-ai/dsh-code-runtime-worker-thread',
-        },
+        // `native` 不需要 code runtime，少一个 boot 依赖。
+        ...(toolsMode === 'ptc'
+          ? [
+              {
+                id: 'beecodeai-code-runtime-worker-thread',
+                name: '@deepseek-ai/dsh-code-runtime-worker-thread',
+              },
+            ]
+          : []),
       ],
     },
-    // `both` = 原生工具 schema 与 PTC 的 `run_code`（+ 生成的 TS SDK）同时可见。
-    { id: 'tools', config: { mode: 'both' } },
+    { id: 'tools', config: { mode: toolsMode } },
     {
       id: 'sandbox-policy',
       config: { mode: 'danger-full-access', workspaceRoot: options.workdir },
@@ -170,6 +182,7 @@ export async function materializeDeepSeekHarnessLaunch(options: {
   systemPrompt: string
   providerEnv: Record<string, string>
   modelApi: DeepSeekHarnessModelApi | undefined
+  toolsMode?: DeepSeekHarnessToolsMode
 }): Promise<DeepSeekHarnessLaunch> {
   const provider = resolveDeepSeekHarnessProvider(options.modelApi, options.providerEnv)
   const directory = join(
@@ -191,6 +204,7 @@ export async function materializeDeepSeekHarnessLaunch(options: {
         model: provider.model,
         ...(provider.contextWindow === undefined ? {} : { contextWindow: provider.contextWindow }),
       },
+      ...(options.toolsMode === undefined ? {} : { toolsMode: options.toolsMode }),
     })
     await writeFile(patchPath, JSON.stringify(patch), { encoding: 'utf8', mode: 0o600 })
     return { directory, patchPath }

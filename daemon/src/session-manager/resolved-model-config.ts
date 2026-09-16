@@ -5,17 +5,20 @@ export interface RuntimeModelConfig {
   modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
   modelProviderId?: number
   reasoningEffort?: string
+  toolsMode?: 'native' | 'ptc'
 }
 
 export function resolveRuntimeModelConfig(
   materialization: SessionMaterialization,
 ): RuntimeModelConfig {
   const provider = materialization.provider
+  const toolsMode = materialization.context.agent.toolsMode ?? undefined
   if (!provider) {
     const builtinModel = materialization.context.agent.builtinModel
     return {
       providerEnv: builtinModel ? { CODEBUDDY_MODEL: builtinModel } : {},
       reasoningEffort: materialization.context.agent.reasoningEffort ?? undefined,
+      ...(toolsMode === undefined ? {} : { toolsMode }),
     }
   }
 
@@ -30,6 +33,7 @@ export function resolveRuntimeModelConfig(
       modelApi: provider.modelApi,
       modelProviderId: provider.providerId,
       reasoningEffort: provider.reasoningEffort ?? undefined,
+      ...(toolsMode === undefined ? {} : { toolsMode }),
     }
   }
 
@@ -45,5 +49,6 @@ export function resolveRuntimeModelConfig(
     modelApi: provider.modelApi,
     modelProviderId: provider.providerId,
     reasoningEffort: provider.reasoningEffort ?? undefined,
+    ...(toolsMode === undefined ? {} : { toolsMode }),
   }
 }

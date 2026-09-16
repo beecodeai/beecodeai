@@ -162,6 +162,7 @@ describe('Agent copy through create page', () => {
         modelId: 'provider-model',
         modelApi: 'openai.chat',
         reasoningEffort: 'high',
+        toolsMode: null,
         runtimeType: 'codebuddy',
         order: 4,
       }),
@@ -249,6 +250,132 @@ describe('Agent copy through create page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Codex.*v1\.2\.3/ }))
     await waitFor(() =>
       expect(modelOptions).toHaveBeenCalledWith({ computerId: 11, runtimeType: 'codex' }),
+    )
+  })
+
+  it('offers the DSH tools mode, defaults to 标准模式 and saves PTC', async () => {
+    const dshSource = {
+      ...source,
+      id: 5,
+      name: 'DeepSeek Source',
+      runtimeType: 'deepseekharness',
+      toolsMode: 'native' as const,
+    }
+    const addAgent = vi.fn().mockResolvedValue({ ...dshSource, id: 6, name: 'DeepSeek Agent' })
+    const modelOptions = vi.fn().mockResolvedValue({
+      modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
+      reasoningEfforts: [null],
+      toolsModes: ['native', 'ptc'],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '请使用自配模型',
+      },
+    })
+    vi.mocked(getClient).mockReturnValue({
+      computer: {
+        runtimeInfo: vi.fn().mockResolvedValue({
+          items: [
+            {
+              type: 'deepseekharness',
+              name: 'DeepSeek Harness',
+              registered: true,
+              included: true,
+              execution: 'externalProduct',
+              deliveryLevel: 'required',
+              availability: 'available',
+              installable: true,
+              installing: false,
+              supportsBuiltinModels: false,
+            },
+          ],
+        }),
+      },
+      agent: { modelOptions },
+    } as never)
+    useAgentStore.setState({
+      agents: [dshSource],
+      addAgent,
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useMemoryPoolStore.setState({
+      pools: [
+        {
+          id: 21,
+          name: 'Shared Memory',
+          mergedIntoPoolId: null,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      fetchPools: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 31,
+          name: 'Provider QA',
+          modelApis: ['openai.chat'],
+          models: [{ id: 'provider-model' }],
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: {
+        11: [
+          {
+            type: 'deepseekharness',
+            name: 'DeepSeek Harness',
+            registered: true,
+            included: true,
+            execution: 'externalProduct',
+            deliveryLevel: 'required',
+            availability: 'available',
+            installable: true,
+            installing: false,
+            supportsBuiltinModels: false,
+          },
+        ],
+      },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/5']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+          <Route path="/agents/create" element={<AgentCreate />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '复制 Agent' }))
+
+    // 复制源已是 DSH 且 toolsMode=native：默认显示「标准模式」。
+    fireEvent.click(await screen.findByRole('button', { name: '标准模式' }))
+    fireEvent.click(screen.getByRole('button', { name: /只暴露 run_code/ }))
+    expect(screen.getByRole('button', { name: 'PTC 模式' })).toBeInTheDocument()
+
+    const nameInput = await screen.findByPlaceholderText('例如：代码助手')
+    fireEvent.change(nameInput, { target: { value: 'DeepSeek Agent' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: '创建' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() =>
+      expect(addAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ runtimeType: 'deepseekharness', toolsMode: 'ptc' }),
+      ),
     )
   })
 })

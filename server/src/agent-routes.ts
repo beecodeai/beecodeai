@@ -20,6 +20,15 @@ import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
 const NullableIdSchema = IdSchema.nullable()
 const NullableStringSchema = z.string().nullable()
 
+/** 工具呈现模式目前只由 DeepSeek Harness 实现；其余 runtime 不接受该字段。 */
+const ToolsModeSchema = z.enum(['native', 'ptc'])
+const TOOLS_MODE_RUNTIME_TYPE = 'deepseekharness'
+
+function assertToolsModeRuntime(runtimeType: string, toolsMode: string | null | undefined): void {
+  if (toolsMode !== null && toolsMode !== undefined && runtimeType !== TOOLS_MODE_RUNTIME_TYPE)
+    throw new RpcError('InvalidParams', 'Tools mode is only supported for DeepSeek Harness')
+}
+
 interface ModelSelection {
   providerId: number | null
   builtinModel: string
@@ -82,10 +91,12 @@ async function createAgent(
       modelId: NullableStringSchema.optional(),
       modelApi: ModelApiSchema.nullable().optional(),
       reasoningEffort: NullableStringSchema.optional(),
+      toolsMode: ToolsModeSchema.nullable().optional(),
       order: z.number().int().nullable().optional(),
     }),
     raw,
   )
+  assertToolsModeRuntime(p.runtimeType, p.toolsMode)
   const orm = db(ctx)
   const time = now()
   try {
@@ -129,6 +140,7 @@ async function createAgent(
           modelId: selection.modelId,
           modelApi: selection.modelApi,
           reasoningEffort: selection.reasoningEffort,
+          toolsMode: p.toolsMode ?? null,
           order: p.order ?? null,
           createdAt: time,
           updatedAt: time,
@@ -175,6 +187,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
       modelId: NullableStringSchema.optional(),
       modelApi: ModelApiSchema.nullable().optional(),
       reasoningEffort: NullableStringSchema.optional(),
+      toolsMode: ToolsModeSchema.nullable().optional(),
       order: z.number().int().nullable().optional(),
     }),
     raw,
@@ -186,6 +199,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const current = await ordinaryAgent(orm, p.id)
   if (!current) objectNotFound('agent', p.id)
+  assertToolsModeRuntime(current.runtimeType, p.toolsMode)
   let modelSelection: ModelSelection | undefined
   if (
     p.name === undefined &&
@@ -195,6 +209,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     p.modelId === undefined &&
     p.modelApi === undefined &&
     p.reasoningEffort === undefined &&
+    p.toolsMode === undefined &&
     p.order === undefined
   )
     throw new RpcError('InvalidParams', 'Empty request body')
@@ -234,6 +249,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
               reasoningEffort: modelSelection.reasoningEffort,
             }
           : {}),
+        ...(p.toolsMode !== undefined ? { toolsMode: p.toolsMode } : {}),
         ...(p.order !== undefined ? { order: p.order } : {}),
         updatedAt: now(),
       })
@@ -273,6 +289,7 @@ const agentCopy: RpcHandler = async (ctx, raw) => {
       modelId: source.modelId,
       modelApi: source.modelApi,
       reasoningEffort: source.reasoningEffort,
+      toolsMode: source.toolsMode,
       order: source.order,
       memoryPoolId: source.memoryPoolId,
     },

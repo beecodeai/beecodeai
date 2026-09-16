@@ -21,7 +21,7 @@ import {
  *   DSH_VERIFY_SPEC=@deepseek-ai/dsh@next bun scripts/verify-deepseekharness-latest.ts
  */
 
-const REQUIRED_TOOLS = ['run_code', 'bash', 'read', 'write', 'edit']
+const NATIVE_TOOLS = ['bash', 'read', 'write', 'edit']
 const spec = process.env.DSH_VERIFY_SPEC?.trim() || '@deepseek-ai/dsh@latest'
 const cwd = process.cwd()
 const env = await getLoginEnvironment(cwd)
@@ -68,10 +68,14 @@ try {
     OPENAI_BASE_URL: 'http://127.0.0.1:1/v1',
     OPENAI_MODEL: 'mock-model',
   }
-  const probe = (marker: string, carrier: 'plugin' | 'legacy-persona') =>
+  const probe = (
+    marker: string,
+    carrier: 'plugin' | 'legacy-persona',
+    toolsMode?: 'native' | 'ptc',
+  ) =>
     probeDeepSeekHarnessAssembly({
       taskId: 43427,
-      sessionId: carrier === 'plugin' ? 9501 : 9502,
+      sessionId: (carrier === 'plugin' ? 9501 : 9502) + (toolsMode === 'ptc' ? 10 : 0),
       workdir: cwd,
       systemPrompt: [
         `When asked, reply exactly ${marker}.`,
@@ -82,6 +86,7 @@ try {
       executable,
       nodeExecutable: node.executable,
       carrier,
+      ...(toolsMode === undefined ? {} : { toolsMode }),
     })
 
   const marker = `DSH_LATEST_${randomUUID()}`
@@ -100,9 +105,23 @@ try {
     !delivered.systemText.includes('{{beecodeai_system_prompt}}'),
     'unresolved {{beecodeai_system_prompt}} reference',
   )
-  for (const tool of REQUIRED_TOOLS) {
+  for (const tool of NATIVE_TOOLS) {
     assert(delivered.toolNames.includes(tool), `tool ${tool} missing from the provider request`)
   }
+  assert(
+    !delivered.toolNames.includes('run_code'),
+    'the default tools mode must be native and must not expose run_code',
+  )
+
+  const ptcMarker = `DSH_PTC_${randomUUID()}`
+  const ptc = await probe(ptcMarker, 'plugin', 'ptc')
+  assert(ptc.providerRequestCount > 0, 'no provider request was captured for ptc mode')
+  assert(ptc.stopReason === 'end_turn', `unexpected ptc stopReason ${ptc.stopReason}`)
+  assert(ptc.systemText.includes(ptcMarker), 'ptc deployment rules did not reach the provider')
+  assert(
+    ptc.toolNames.length === 1 && ptc.toolNames[0] === 'run_code',
+    `ptc must expose only run_code, got ${ptc.toolNames.join(',')}`,
+  )
 
   const legacyMarker = `DSH_LEGACY_${randomUUID()}`
   const legacy = await probe(legacyMarker, 'legacy-persona')

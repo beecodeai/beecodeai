@@ -15,6 +15,8 @@ export const agentModelOptionsResponse = strict({
   modelApis: z.array(z.enum(['anthropic.messages', 'openai.chat', 'openai.responses'])),
   builtinModels: builtinModelsResponse,
   reasoningEfforts: z.array(z.string().nullable()),
+  // 老 Daemon 不返回该字段：缺省即「该 runtime 没有工具模式候选」，不能整体判失败。
+  toolsModes: z.array(z.enum(['native', 'ptc'])).optional(),
 })
 export const codeBuddyAuthStartResponse = strict({
   attemptId: z.string().uuid(),

@@ -14,6 +14,7 @@ import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
 import { isSdkError } from '@/lib/sdk/errors'
+import { formatToolsMode, type ToolsMode } from '@/lib/tools-mode-labels'
 import { getClient } from '@/services/agent-client'
 import { type AgentConfig, useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
@@ -83,8 +84,10 @@ export function AgentCreate() {
   const [reasoningEffort, setReasoningEffort] = useState<string | null>(
     copySource?.reasoningEffort ?? null,
   )
+  const [toolsMode, setToolsMode] = useState<ToolsMode | null>(copySource?.toolsMode ?? null)
   const [showModelApiPicker, setShowModelApiPicker] = useState(false)
   const [showReasoningPicker, setShowReasoningPicker] = useState(false)
+  const [showToolsModePicker, setShowToolsModePicker] = useState(false)
 
   useEffect(() => {
     if (computers.length === 0) void fetchComputers()
@@ -103,6 +106,7 @@ export function AgentCreate() {
         setRuntimeType('')
         setModelApi(null)
         setReasoningEffort(null)
+        setToolsMode(null)
         setModelValue((current) =>
           current.type === 'builtin'
             ? { type: 'provider', providerId: null, modelId: null, builtinModel: '' }
@@ -143,7 +147,10 @@ export function AgentCreate() {
         })
         if (generation !== modelRequestGeneration.current) return
         setModelOptions(info)
-        if (!preserveSelection) setReasoningEffort(info.reasoningEfforts[0] ?? null)
+        if (!preserveSelection) {
+          setReasoningEffort(info.reasoningEfforts[0] ?? null)
+          setToolsMode(info.toolsModes?.[0] ?? null)
+        }
       } catch (cause) {
         if (generation !== modelRequestGeneration.current) return
         setRuntimeError(getRuntimeErrorMessage(cause))
@@ -242,6 +249,7 @@ export function AgentCreate() {
         modelId: modelValue.type === 'provider' ? modelValue.modelId : null,
         modelApi: modelValue.type === 'provider' ? modelApi : null,
         reasoningEffort,
+        toolsMode,
         runtimeType,
         order: order.trim() ? Number(order) : null,
       })
@@ -442,6 +450,19 @@ export function AgentCreate() {
               </button>
             </div>
           </div>
+          {(modelOptions?.toolsModes?.length ?? 0) > 0 && (
+            <div className="px-4 pb-3">
+              <span className="mb-2 block text-xs text-muted-foreground">工具模式</span>
+              <button
+                type="button"
+                className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm"
+                onClick={() => setShowToolsModePicker(true)}
+              >
+                <span className="truncate">{formatToolsMode(toolsMode)}</span>
+                <span aria-hidden="true">›</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -481,6 +502,18 @@ export function AgentCreate() {
         selectedId={reasoningEffort ?? 'default'}
         onSelect={(item) => setReasoningEffort(item.id === 'default' ? null : String(item.id))}
         onClose={() => setShowReasoningPicker(false)}
+      />
+      <PickerModal
+        visible={showToolsModePicker}
+        title="选择工具模式"
+        items={(modelOptions?.toolsModes ?? []).map((mode) => ({
+          id: mode,
+          label: formatToolsMode(mode),
+          subtitle: mode === 'ptc' ? '只暴露 run_code，模型用程序组合多步' : '只暴露 DSH 原生工具',
+        }))}
+        selectedId={toolsMode ?? 'native'}
+        onSelect={(item) => setToolsMode(item.id as ToolsMode)}
+        onClose={() => setShowToolsModePicker(false)}
       />
       <PickerModal
         visible={showComputerPicker}

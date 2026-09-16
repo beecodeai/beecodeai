@@ -208,6 +208,7 @@ export const agents = pgTable(
     modelId: text('modelId'),
     modelApi: text('modelApi'),
     reasoningEffort: text('reasoningEffort'),
+    toolsMode: text('toolsMode'),
     order: integer('order'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
@@ -218,6 +219,10 @@ export const agents = pgTable(
     check(
       'agents_modelApi',
       sql`${table.modelApi} IS NULL OR ${table.modelApi} IN ('anthropic.messages', 'openai.chat', 'openai.responses')`,
+    ),
+    check(
+      'agents_toolsMode',
+      sql`${table.toolsMode} IS NULL OR ${table.toolsMode} IN ('native', 'ptc')`,
     ),
     uniqueIndex('idx_agents_active_name')
       .on(sql`lower(${table.name})`)

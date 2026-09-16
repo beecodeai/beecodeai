@@ -44,4 +44,6 @@ export interface AgentModelOptions {
   modelApis: import('./provider-api').ModelApi[]
   builtinModels: BuiltinModels
   reasoningEfforts: Array<string | null>
+  /** 老 Daemon 不返回该字段；缺省即没有工具模式候选。 */
+  toolsModes?: Array<'native' | 'ptc'>
 }
