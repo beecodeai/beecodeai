@@ -1,6 +1,14 @@
+import { DEFAULT_INDEX_NAME } from './index-name.js'
 import type { SearchDocument } from './search-documents.js'
 
-type ClientOptions = { url: string; apiKey: string; timeoutMs: number; taskTimeoutMs?: number }
+type ClientOptions = {
+  url: string
+  apiKey: string
+  /** 省略时使用默认索引名（不配置 = 行为不变）。 */
+  indexName?: string
+  timeoutMs: number
+  taskTimeoutMs?: number
+}
 
 type TaskResponse = {
   taskUid?: number
@@ -38,8 +46,15 @@ export class MeilisearchError extends Error {
 
 export class MeilisearchClient {
   private readonly baseUrl: string
+  private readonly index: string
   constructor(private readonly options: ClientOptions) {
     this.baseUrl = options.url.replace(/\/+$/, '')
+    this.index = options.indexName ?? DEFAULT_INDEX_NAME
+  }
+
+  /** 活跃索引名（由 `resolveIndexName` 解析后注入），重建与 outbox 均从此读，避免各自硬编码。 */
+  get indexName(): string {
+    return this.index
   }
 
   async search(input: {
@@ -70,12 +85,15 @@ export class MeilisearchClient {
       highlightPreTag: input.highlightStart,
       highlightPostTag: input.highlightEnd,
     }
-    return this.request<MeilisearchSearchResult>('/indexes/tasks/search', {
-      method: 'POST',
-      // Fresh connections avoid the keep-alive latency spikes observed with this HTTP/1.1 service.
-      headers: { connection: 'close' },
-      body: JSON.stringify(body),
-    })
+    return this.request<MeilisearchSearchResult>(
+      `/indexes/${encodeURIComponent(this.index)}/search`,
+      {
+        method: 'POST',
+        // Fresh connections avoid the keep-alive latency spikes observed with this HTTP/1.1 service.
+        headers: { connection: 'close' },
+        body: JSON.stringify(body),
+      },
+    )
   }
 
   async addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number> {
@@ -161,9 +179,12 @@ export class MeilisearchClient {
 
   async status(): Promise<{ version: string; documentCount: number; activeIndex: boolean }> {
     const version = await this.request<{ pkgVersion: string }>('/version', { method: 'GET' })
-    const activeIndex = await this.indexExists('tasks')
+    const activeIndex = await this.indexExists(this.index)
     const stats = activeIndex
-      ? await this.request<{ numberOfDocuments: number }>('/indexes/tasks/stats', { method: 'GET' })
+      ? await this.request<{ numberOfDocuments: number }>(
+          `/indexes/${encodeURIComponent(this.index)}/stats`,
+          { method: 'GET' },
+        )
       : { numberOfDocuments: 0 }
     return {
       version: version.pkgVersion,

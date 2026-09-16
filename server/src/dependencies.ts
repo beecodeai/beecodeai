@@ -10,6 +10,7 @@ import { HumanAuthService } from './human-auth.js'
 import { HumanSessionRevocations } from './human-session-revocations.js'
 import { Scheduler } from './scheduler.js'
 import { SearchService, type SearchSystem } from './search/search-service.js'
+import { readServerConfigRows, resolveServerConfigValue } from './server-config.js'
 import { SessionCoordinator } from './session-coordinator.js'
 import { StatusProjector } from './status-projector.js'
 import { TaskEventPublisher } from './task-event-publisher.js'
@@ -27,6 +28,7 @@ export interface ServerDependencyOptions {
   search?: SearchSystem
   meilisearchUrl?: string
   meilisearchApiKey?: string
+  meilisearchIndex?: string
   searchSyncIntervalMs?: number
   searchRequestTimeoutMs?: number
   searchTaskTimeoutMs?: number
@@ -119,14 +121,21 @@ export function createServerDependencies(
   const search =
     options.search ??
     new SearchService(db.orm, {
-      ...(() => {
-        const url = options.meilisearchUrl ?? process.env.BEECODEAI_SERVER_MEILISEARCH_URL
-        return url ? { url } : {}
-      })(),
-      ...(() => {
-        const apiKey = options.meilisearchApiKey ?? process.env.BEECODEAI_SERVER_MEILISEARCH_API_KEY
-        return apiKey ? { apiKey } : {}
-      })(),
+      // 显式构造参数（测试/嵌入）优先；env 由配置注册表统一读取，这里不再另读一遍。
+      ...(options.meilisearchUrl === undefined ? {} : { url: options.meilisearchUrl }),
+      ...(options.meilisearchApiKey === undefined ? {} : { apiKey: options.meilisearchApiKey }),
+      ...(options.meilisearchIndex === undefined ? {} : { indexName: options.meilisearchIndex }),
+      // 运行时配置来源：数据库行 > 环境变量 > 默认；显式构造参数最优先。
+      // 存在这一来源后，APP 改配置只需一次 serverConfig/update 就能立即生效。
+      configSource: async () => {
+        const rows = await readServerConfigRows(db.orm)
+        const read = (key: string) => resolveServerConfigValue(key, rows, process.env).value
+        return {
+          url: options.meilisearchUrl ?? read('BEECODEAI_SERVER_MEILISEARCH_URL'),
+          apiKey: options.meilisearchApiKey ?? read('BEECODEAI_SERVER_MEILISEARCH_API_KEY'),
+          indexName: options.meilisearchIndex ?? read('BEECODEAI_SERVER_MEILISEARCH_INDEX'),
+        }
+      },
       syncIntervalMs: options.searchSyncIntervalMs ?? 500,
       requestTimeoutMs: options.searchRequestTimeoutMs ?? 5_000,
       taskTimeoutMs: options.searchTaskTimeoutMs ?? 300_000,

@@ -57,6 +57,10 @@ export interface SearchStatusResponse {
     version: string | null
     activeIndex: boolean
     documentCount: number
+    /** 当前生效的搜索索引名；未配置时为默认 `tasks`。 */
+    indexName: string
+    /** 非空表示配置有问题（索引名非法 / 缺少地址或密钥）。 */
+    configError: SearchConfigError | null
   }
   outbox: {
     pendingDocuments: number
@@ -65,4 +69,33 @@ export interface SearchStatusResponse {
     lastError: string | null
   }
   rebuild: SearchRebuildOperation | null
+}
+
+export type SearchConfigError = 'invalid' | 'missing'
+
+export type ServerConfigSource = 'database' | 'environment' | 'default'
+
+export interface ServerConfigEntry {
+  key: string
+  label: string
+  kind: 'plain' | 'secret'
+  source: ServerConfigSource
+  /** 当前生效的真实值（密钥同样回显；界面按 `kind` 默认掩码呈现）。 */
+  value: string
+  /** 忽略界面设置后的回落值（服务器配置或默认值），用于占位提示。 */
+  inheritedValue: string
+}
+
+export interface ServerConfigListResponse {
+  items: ServerConfigEntry[]
+}
+
+export type ServerConfigUpdateEntry = { key: string; value: string } | { key: string; clear: true }
+
+export type ServerConfigReceipt =
+  | { key: string; updatedAt: number }
+  | { key: string; cleared: boolean }
+
+export interface ServerConfigUpdateResponse {
+  items: ServerConfigReceipt[]
 }

@@ -13,8 +13,8 @@ esac
 : "${SERVER_ENV_FILE:?SERVER_ENV_FILE is required}"
 [ -f "$SERVER_ENV_FILE" ] || { echo "SERVER_ENV_FILE does not exist: $SERVER_ENV_FILE" >&2; exit 2; }
 grep -q '^BEECODEAI_SERVER_DATABASE_URL=.' "$SERVER_ENV_FILE" || { echo "SERVER_ENV_FILE must define BEECODEAI_SERVER_DATABASE_URL" >&2; exit 2; }
-grep -q '^BEECODEAI_SERVER_MEILISEARCH_URL=.' "$SERVER_ENV_FILE" || { echo "SERVER_ENV_FILE must define BEECODEAI_SERVER_MEILISEARCH_URL" >&2; exit 2; }
-grep -q '^BEECODEAI_SERVER_MEILISEARCH_API_KEY=.' "$SERVER_ENV_FILE" || { echo "SERVER_ENV_FILE must define BEECODEAI_SERVER_MEILISEARCH_API_KEY" >&2; exit 2; }
+# Meilisearch 连接不再是部署期硬要求：三个 BEECODEAI_SERVER_MEILISEARCH_* 值可以由 App
+# 在运行期写入 serverConfigs；缺省时搜索降级，Server 仍会 ready。
 
 CONTAINER_NAME=${CONTAINER_NAME:-beecodeai-server}
 ATTACHMENT_VOLUME=${ATTACHMENT_VOLUME:-beecodeai-server-attachments}

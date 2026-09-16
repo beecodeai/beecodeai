@@ -68,6 +68,7 @@ async function database() {
 }
 
 class FakeSearchClient implements SearchIndexClient {
+  readonly indexName = 'tasks'
   calls: Array<{ name: string; value?: unknown }> = []
   activeExists = true
   failAdd = false
@@ -119,10 +120,11 @@ class FakeSearchClient implements SearchIndexClient {
   }
 }
 
-function service(target: OpenTestDatabase, client: FakeSearchClient) {
+function service(target: OpenTestDatabase, client: FakeSearchClient, indexName = 'tasks') {
   return new SearchService(target.database.orm, {
     url: 'http://example.test',
     apiKey: 'key',
+    indexName,
     syncIntervalMs: 60_000,
     requestTimeoutMs: 1_000,
     taskTimeoutMs: 1_000,
@@ -246,5 +248,59 @@ describe('search index rebuild', () => {
 
     expect(operation.id).toBe(2)
     expect(client.calls).toContainEqual({ name: 'delete', value: 'tasks_build_1' })
+  })
+
+  it('records the configured index name and drives each rebuild from its own operation row', async () => {
+    const target = await database()
+    // 历史操作行记着旧索引名；当前配置已换成 tasks_staging。
+    await target.database.orm.insert(searchRebuilds).values({
+      status: 'failed',
+      indexName: 'tasks',
+      totalTasks: 2,
+      processedTasks: 1,
+      indexedDocuments: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      finishedAt: 1,
+      lastError: 'rebuild_failed',
+    })
+    const client = new FakeSearchClient()
+    client.existingIndexes.add('tasks_build_1')
+    const search = service(target, client, 'tasks_staging')
+
+    const operation = await search.requestRebuild()
+    expect(operation.indexName).toBe('tasks_staging')
+    await search.processOnce()
+
+    // 旧名下的构建索引按历史操作行清理，当前重建全程用新名。
+    expect(client.calls).toContainEqual({ name: 'delete', value: 'tasks_build_1' })
+    const enqueued = client.calls.find((call) => call.name === 'enqueue')?.value as {
+      indexUid: string
+    }
+    expect(enqueued.indexUid).toBe(`tasks_staging_build_${operation.id}`)
+    expect(client.calls).toContainEqual({
+      name: 'swap',
+      value: ['tasks_staging', `tasks_staging_build_${operation.id}`],
+    })
+  })
+
+  it('does not mark the active index when the finished rebuild belongs to another index', async () => {
+    const target = await database()
+    // 队列里是一条换名前的旧操作（indexName=tasks），当前配置是 tasks_staging。
+    await target.database.orm.insert(searchRebuilds).values({
+      status: 'queued',
+      indexName: 'tasks',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    const client = new FakeSearchClient()
+    const search = service(target, client, 'tasks_staging')
+
+    await search.processOnce()
+
+    // 新索引并不存在 ⇒ 搜索必须报 SearchUnavailable，而不是打到不存在的索引。
+    await expect(
+      search.search({ query: 'x', offset: 0, highlightStart: '<em>', highlightEnd: '</em>' }),
+    ).rejects.toThrow('SearchUnavailable')
   })
 })

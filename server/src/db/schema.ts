@@ -11,6 +11,7 @@ import {
   primaryKey,
   text,
   uniqueIndex,
+  varchar,
 } from 'drizzle-orm/pg-core'
 
 const id = (name = 'id') => integer(name).primaryKey().generatedByDefaultAsIdentity()
@@ -422,6 +423,9 @@ export const searchRebuilds = pgTable(
     id: id(),
     status: text('status').notNull(),
     phase: text('phase'),
+    // 该次重建"当时"的索引名：换配置后仍按各自操作行清理 ${indexName}_build_* 孤儿索引。
+    // 索引名契约上限 120（见 server-config），列宽与契约同宽。
+    indexName: varchar('indexName', { length: 120 }),
     totalTasks: integer('totalTasks').notNull().default(0),
     processedTasks: integer('processedTasks').notNull().default(0),
     indexedDocuments: bigint('indexedDocuments', { mode: 'number' }).notNull().default(0),
@@ -556,4 +560,13 @@ export const pullRequests = pgTable('pullRequests', {
   platformUpdatedAt: timestamp('platformUpdatedAt').notNull(),
   createdAt: timestamp('createdAt').notNull(),
   lastRefreshedAt: timestamp('lastRefreshedAt').notNull(),
+})
+
+// 运行时远程配置：单键一行。清除覆盖 = 删行（无 deletedAt），故 value 必非空。
+// key 是主键（被索引）且即环境变量名，长度承重 ⇒ varchar(120)；value 是任意值（URL/密钥）⇒ text。
+export const serverConfigs = pgTable('serverConfigs', {
+  key: varchar('key', { length: 120 }).primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: timestamp('updatedAt').notNull(),
+  updatedByUserId: integer('updatedByUserId').notNull(),
 })

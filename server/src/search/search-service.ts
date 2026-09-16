@@ -1,12 +1,16 @@
 import { asc, count, desc, eq, gt, min, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { searchOutbox, searchRebuilds } from '../db/schema.js'
+import { LEGACY_INDEX_NAME, resolveIndexName } from './index-name.js'
 import { MeilisearchClient, type MeilisearchSearchResult } from './meilisearch-client.js'
 import type { SearchDocument } from './search-documents.js'
 import { runSearchRebuild } from './search-rebuild.js'
 import { SearchOutboxWorker } from './search-worker.js'
 
 export type SearchState = 'normal' | 'degraded' | 'rebuilding' | 'unavailable'
+
+/** 配置错误的可区分原因：`missing` = 未提供 URL/KEY，`invalid` = 索引名非法。 */
+export type SearchConfigError = 'invalid' | 'missing'
 
 export type SearchStatus = {
   state: SearchState
@@ -15,6 +19,10 @@ export type SearchStatus = {
     version: string | null
     activeIndex: boolean
     documentCount: number
+    /** 当前生效的索引名（未配置时为默认 `tasks`）。 */
+    indexName: string
+    /** 非空表示配置有问题：搜索不可用，且原因可区分。 */
+    configError: SearchConfigError | null
   }
   outbox: {
     pendingDocuments: number
@@ -27,6 +35,11 @@ export type SearchStatus = {
 
 export interface SearchSystem {
   readonly configured: boolean
+  /**
+   * 重新解析运行时配置（数据库 > 环境 > 默认）并在变化时重建客户端。
+   * 由 `serverConfig/update` 在提交成功后调用，做到"APP 改完立即生效"。
+   */
+  reloadConfig(): Promise<void>
   start(): Promise<void>
   stop(): Promise<void>
   search(input: {
@@ -44,6 +57,8 @@ export interface SearchSystem {
 }
 
 export interface SearchIndexClient {
+  /** 活跃索引名：重建与 outbox 均从此读取，避免各处硬编码。 */
+  readonly indexName: string
   search(input: Parameters<SearchSystem['search']>[0]): Promise<MeilisearchSearchResult>
   addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number>
   enqueueDocuments(indexUid: string, documents: SearchDocument[]): Promise<number>
@@ -57,10 +72,18 @@ export interface SearchIndexClient {
 }
 
 export class SearchService implements SearchSystem {
-  readonly configured: boolean
-  private readonly client: SearchIndexClient | null
-  private readonly worker: SearchOutboxWorker | null
+  private configuredValue: boolean
+  /** 解析后的活跃索引名；非法配置时回落默认名但整体视为未配置。 */
+  private indexName: string
+  private configError: SearchConfigError | null
+  private client: SearchIndexClient | null
+  private worker: SearchOutboxWorker | null
+  /** 当前生效的传输参数签名，用于判断重载后是否真的需要重建客户端。 */
+  private settingsSignature: string | null = null
+  /** 注入的客户端（测试/嵌入场景）：存在时不参与重建，且视为已配置。 */
+  private readonly injectedClient: SearchIndexClient | null
   private timer: NodeJS.Timeout | null = null
+  private started = false
   private running: Promise<void> | null = null
   private activeIndex = false
   private healthSnapshot: ReturnType<SearchSystem['health']> = {
@@ -74,28 +97,123 @@ export class SearchService implements SearchSystem {
     private readonly options: {
       url?: string
       apiKey?: string
+      /** 原始配置值（可为未配置）；解析与校验见 `resolveIndexName`。 */
+      indexName?: string
       syncIntervalMs: number
       requestTimeoutMs: number
       taskTimeoutMs: number
       client?: SearchIndexClient
+      /** 运行时配置来源（数据库 + 环境变量）；省略时只用构造参数。 */
+      configSource?: () => Promise<{ url?: string; apiKey?: string; indexName?: string }>
       now?: () => number
     },
   ) {
-    this.configured = Boolean(options.client || (options.url && options.apiKey))
-    this.client =
-      options.client ??
-      (this.configured
+    this.indexName = resolveIndexName(options.indexName).indexName
+    this.configuredValue = false
+    this.configError = null
+    this.injectedClient = options.client ?? null
+    this.client = this.injectedClient
+    this.worker = this.injectedClient
+      ? new SearchOutboxWorker(db, this.injectedClient, {
+          indexName: this.injectedClient.indexName,
+        })
+      : null
+    this.applySettings({
+      ...(options.url === undefined ? {} : { url: options.url }),
+      ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+      ...(options.indexName === undefined ? {} : { indexName: options.indexName }),
+    })
+  }
+
+  get configured(): boolean {
+    return this.configuredValue
+  }
+
+  /**
+   * 把一组传输参数变成生效状态。索引名非法或缺少 URL/KEY 时整体视为未配置，
+   * 而不是拿默认名去读写别人的索引。
+   */
+  private applySettings(settings: { url?: string; apiKey?: string; indexName?: string }): void {
+    const signature = `${settings.url ?? ''}\u0000${settings.apiKey ?? ''}\u0000${settings.indexName ?? ''}`
+    if (signature === this.settingsSignature) return
+    const resolved = resolveIndexName(settings.indexName)
+    const transportConfigured =
+      this.injectedClient !== null || Boolean(settings.url && settings.apiKey)
+    this.indexName = resolved.indexName
+    this.configError = resolved.ok ? (transportConfigured ? null : 'missing') : 'invalid'
+    this.configuredValue = transportConfigured && resolved.ok
+    if (this.client instanceof MeilisearchClient || this.client === null) {
+      this.client = this.configuredValue
         ? new MeilisearchClient({
-            url: options.url as string,
-            apiKey: options.apiKey as string,
-            timeoutMs: options.requestTimeoutMs,
-            taskTimeoutMs: options.taskTimeoutMs,
+            url: settings.url as string,
+            apiKey: settings.apiKey as string,
+            indexName: this.indexName,
+            timeoutMs: this.options.requestTimeoutMs,
+            taskTimeoutMs: this.options.taskTimeoutMs,
           })
-        : null)
-    this.worker = this.client ? new SearchOutboxWorker(db, this.client) : null
+        : null
+      this.worker = this.client
+        ? new SearchOutboxWorker(this.db, this.client, { indexName: this.indexName })
+        : null
+      this.activeIndex = false
+    }
+    this.settingsSignature = signature
+  }
+
+  async reloadConfig(): Promise<void> {
+    if (!this.options.configSource) return
+    await this.refreshConfigFromSource()
+    if (this.client && !this.timer) {
+      // 未配置 → 已配置：探测索引并开始消费 outbox；不补这条就是"界面改完没反应、
+      // outbox 永不消费"的静默缺陷。
+      if (this.started) {
+        await this.probeActiveIndex()
+        this.beginTimer()
+        this.tick()
+      }
+    } else if (!this.client && this.timer) {
+      // 已配置 → 未配置：停 timer、状态回 unavailable。
+      clearInterval(this.timer)
+      this.timer = null
+      this.activeIndex = false
+    }
+    await this.refreshHealth()
+  }
+
+  /** 从运行时配置来源重新解析设置；读取失败按"未配置"降级，不抛出。 */
+  private async refreshConfigFromSource(): Promise<void> {
+    if (!this.options.configSource) return
+    let settings: { url?: string; apiKey?: string; indexName?: string } = {}
+    try {
+      settings = await this.options.configSource()
+    } catch {
+      settings = {}
+    }
+    this.applySettings(settings)
+  }
+
+  private beginTimer(): void {
+    if (!this.client || this.timer) return
+    this.timer = setInterval(() => this.tick(), this.options.syncIntervalMs)
+    this.timer.unref()
+  }
+
+  private async probeActiveIndex(): Promise<void> {
+    if (!this.client) {
+      this.activeIndex = false
+      return
+    }
+    try {
+      this.activeIndex = await this.client.indexExists(this.indexName)
+    } catch {
+      this.activeIndex = false
+    }
   }
 
   async start(): Promise<void> {
+    this.started = true
+    // 先加载运行时配置（数据库 > 环境 > 默认）：DB 里配置好、env 为空时也必须生效。
+    await this.refreshConfigFromSource()
     if (!this.client || this.timer) return
     await this.db
       .update(searchRebuilds)
@@ -106,18 +224,14 @@ export class SearchService implements SearchSystem {
         lastError: 'server_restarted',
       })
       .where(eq(searchRebuilds.status, 'running'))
-    try {
-      this.activeIndex = await this.client.indexExists('tasks')
-    } catch {
-      this.activeIndex = false
-    }
+    await this.probeActiveIndex()
     await this.refreshHealth()
-    this.timer = setInterval(() => this.tick(), this.options.syncIntervalMs)
-    this.timer.unref()
+    this.beginTimer()
     this.tick()
   }
 
   async stop(): Promise<void> {
+    this.started = false
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     await this.running
@@ -138,7 +252,14 @@ export class SearchService implements SearchSystem {
     if (!this.client)
       return {
         state: 'unavailable',
-        meilisearch: { available: false, version: null, activeIndex: false, documentCount: 0 },
+        meilisearch: {
+          available: false,
+          version: null,
+          activeIndex: false,
+          documentCount: 0,
+          indexName: this.indexName,
+          configError: this.configError,
+        },
         outbox,
         rebuild: rebuild ?? null,
       }
@@ -155,14 +276,26 @@ export class SearchService implements SearchSystem {
             : outbox.failedDocuments > 0 || delayed
               ? 'degraded'
               : 'normal',
-        meilisearch: { available: true, ...meilisearch },
+        meilisearch: {
+          available: true,
+          ...meilisearch,
+          indexName: this.indexName,
+          configError: this.configError,
+        },
         outbox,
         rebuild: rebuild ?? null,
       }
     } catch {
       return {
         state: 'unavailable',
-        meilisearch: { available: false, version: null, activeIndex: false, documentCount: 0 },
+        meilisearch: {
+          available: false,
+          version: null,
+          activeIndex: false,
+          documentCount: 0,
+          indexName: this.indexName,
+          configError: this.configError,
+        },
         outbox,
         rebuild: rebuild ?? null,
       }
@@ -175,7 +308,7 @@ export class SearchService implements SearchSystem {
     try {
       const [created] = await this.db
         .insert(searchRebuilds)
-        .values({ status: 'queued', createdAt: at, updatedAt: at })
+        .values({ status: 'queued', indexName: this.indexName, createdAt: at, updatedAt: at })
         .returning()
       if (!created) throw new Error('Search rebuild insert returned no row')
       if (this.timer) this.tick()
@@ -204,11 +337,16 @@ export class SearchService implements SearchSystem {
     if (rebuild) {
       await runSearchRebuild(this.db, this.client, rebuild, () => this.now())
       const [finished] = await this.db
-        .select({ status: searchRebuilds.status })
+        .select({ status: searchRebuilds.status, indexName: searchRebuilds.indexName })
         .from(searchRebuilds)
         .where(eq(searchRebuilds.id, rebuild.id))
         .limit(1)
-      if (finished?.status === 'succeeded') this.activeIndex = true
+      // 只有"该次重建写入的索引名 == 当前配置索引名"时才认为活跃索引可用，否则会把
+      // 换名后"新索引不存在"误判为可用，搜索打到不存在的索引而不是干净的 SearchUnavailable。
+      // 迁移前的历史操作行没有 indexName，实际按 LEGACY_INDEX_NAME 构建，故一并回落。
+      const finishedIndex = finished?.indexName ?? LEGACY_INDEX_NAME
+      if (finished?.status === 'succeeded' && finishedIndex === this.indexName)
+        this.activeIndex = true
       await this.refreshHealth()
       return
     }

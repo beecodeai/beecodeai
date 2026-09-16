@@ -3,16 +3,26 @@ import {
   CheckCircle2,
   CircleGauge,
   Database,
+  Eye,
+  EyeOff,
   Loader2,
   RefreshCw,
   RotateCcw,
   SearchX,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button } from '@/components/ui'
-import type { SearchRebuildOperation, SearchState } from '@/lib/schemas/search-api'
+import { Button, Input } from '@/components/ui'
+import type {
+  SearchRebuildOperation,
+  SearchState,
+  ServerConfigEntry,
+  ServerConfigSource,
+  ServerConfigUpdateEntry,
+} from '@/lib/schemas/search-api'
 import { cn } from '@/lib/utils'
 import { useSearchManagementStore } from '@/services/search-management-store'
 import { formatDateTime } from '@/utils/time-format'
@@ -73,10 +83,19 @@ export function SearchManagementPage() {
   const rebuildError = useSearchManagementStore((state) => state.rebuildError)
   const refresh = useSearchManagementStore((state) => state.refresh)
   const requestRebuild = useSearchManagementStore((state) => state.requestRebuild)
+  const config = useSearchManagementStore((state) => state.config)
+  const configLoading = useSearchManagementStore((state) => state.configLoading)
+  const configError = useSearchManagementStore((state) => state.configError)
+  const savingConfig = useSearchManagementStore((state) => state.savingConfig)
+  const saveConfigError = useSearchManagementStore((state) => state.saveConfigError)
+  const saveNotice = useSearchManagementStore((state) => state.saveNotice)
+  const loadConfig = useSearchManagementStore((state) => state.loadConfig)
+  const saveConfig = useSearchManagementStore((state) => state.saveConfig)
 
   useEffect(() => {
     void refresh()
-  }, [refresh])
+    void loadConfig()
+  }, [loadConfig, refresh])
 
   useEffect(() => {
     if (status?.state !== 'rebuilding') return
@@ -136,6 +155,19 @@ export function SearchManagementPage() {
                 刷新失败：{error}。下方显示上一次成功状态。
               </div>
             )}
+
+            <ConfigCard
+              config={config}
+              configLoading={configLoading}
+              configError={configError}
+              saving={savingConfig}
+              saveError={saveConfigError}
+              notice={saveNotice}
+              effectiveIndexName={status.meilisearch.indexName}
+              searchConfigError={status.meilisearch.configError}
+              onSave={saveConfig}
+              onReload={loadConfig}
+            />
 
             <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
               <SectionTitle icon={Database} title="索引与同步" />
@@ -266,5 +298,181 @@ function RebuildDetails({ rebuild }: { rebuild: SearchRebuildOperation }) {
       <DetailRow label="最近更新" value={formatDateTime(rebuild.updatedAt)} />
       {rebuild.lastError && <ErrorDetail title="重建错误" value={rebuild.lastError} />}
     </div>
+  )
+}
+
+const sourceLabel: Record<ServerConfigSource, string> = {
+  database: '界面设置',
+  environment: '服务器配置',
+  default: '默认值',
+}
+
+/** 每个配置项给用户看的一句说明：它是什么、什么时候需要改。 */
+const fieldHints: Record<string, string> = {
+  BEECODEAI_SERVER_MEILISEARCH_URL: '搜索服务在哪里。只有换了搜索服务才需要修改。',
+  BEECODEAI_SERVER_MEILISEARCH_API_KEY: '搜索服务的访问密码，由搜索服务提供；填错会连不上。',
+  BEECODEAI_SERVER_MEILISEARCH_INDEX:
+    '这批数据在搜索服务里的名字。多套环境共用一个搜索服务时，请填不同的名字。',
+}
+
+/** 远程配置卡：字段只在被改动时才提交，未改动的键保持"缺席 = 不修改"。 */
+function ConfigCard({
+  config,
+  configLoading,
+  configError,
+  saving,
+  saveError,
+  notice,
+  effectiveIndexName,
+  searchConfigError,
+  onSave,
+  onReload,
+}: {
+  config: { items: ServerConfigEntry[] } | null
+  configLoading: boolean
+  configError: string | null
+  saving: boolean
+  saveError: string | null
+  notice: string | null
+  effectiveIndexName: string
+  searchConfigError: 'invalid' | 'missing' | null
+  onSave: (entries: ServerConfigUpdateEntry[]) => Promise<boolean>
+  onReload: () => Promise<void>
+}) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({})
+  const items = config?.items ?? []
+
+  // 界面设置过的项把值灌进输入框；未设置过的留空，让服务器配置/默认值以占位符显示。
+  useEffect(() => {
+    if (!config) return
+    setDrafts(
+      Object.fromEntries(
+        config.items.map((item) => [item.key, item.source === 'database' ? item.value : '']),
+      ),
+    )
+    setRevealed({})
+  }, [config])
+
+  function draft(key: string): string {
+    return drafts[key] ?? ''
+  }
+
+  function setDraft(key: string, value: string): void {
+    setDrafts((current) => ({ ...current, [key]: value }))
+  }
+
+  // 改动 = 界面设置过的值被改写，或把界面设置清空（留空 ⇒ 恢复为服务器配置/默认值）。
+  const changed = items.filter((item) =>
+    item.source === 'database' ? draft(item.key) !== item.value : draft(item.key) !== '',
+  )
+
+  async function submit(): Promise<void> {
+    const entries: ServerConfigUpdateEntry[] = changed.map((item) =>
+      draft(item.key) === ''
+        ? { key: item.key, clear: true }
+        : { key: item.key, value: draft(item.key) },
+    )
+    if (entries.length === 0) return
+    await onSave(entries)
+  }
+
+  const dirty = changed.length > 0
+
+  return (
+    <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
+      <SectionTitle icon={SlidersHorizontal} title="搜索配置" />
+      <p className="px-4 pb-3 text-xs leading-5 text-muted-foreground">
+        填写搜索服务地址、密钥和索引名称，保存后立即生效；输入框留空表示沿用服务器上的配置。
+      </p>
+      {searchConfigError && (
+        <div className="border-t border-border bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          当前生效的索引名是 <span className="font-mono">{effectiveIndexName}</span>
+          {searchConfigError === 'invalid'
+            ? '：已配置的索引名非法，搜索已停用，请改为只含字母、数字、下划线或连字符的名称。'
+            : '：还没有可用的搜索服务地址或访问密钥，搜索不可用。'}
+        </div>
+      )}
+      {configLoading && !config ? (
+        <div className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
+          <Loader2 size={16} className="animate-spin" />
+          正在读取搜索配置
+        </div>
+      ) : null}
+      {configError && <ErrorDetail title="读取配置失败" value={configError} />}
+
+      {items.map((item) => {
+        const isSecret = item.kind === 'secret'
+        const isRevealed = revealed[item.key] ?? false
+        const value = draft(item.key)
+        const iconSlots = (isSecret ? 1 : 0) + (value !== '' ? 1 : 0)
+        const hint = fieldHints[item.key]
+        return (
+          <div key={item.key} className="border-t border-border px-4 py-3">
+            <div className="mb-2 flex items-baseline justify-between gap-2">
+              <span className="text-sm font-medium">{item.label}</span>
+              <span className="text-xs text-muted-foreground">来自{sourceLabel[item.source]}</span>
+            </div>
+            <div className="relative">
+              <Input
+                type={isSecret && !isRevealed ? 'password' : 'text'}
+                inputMode={isSecret ? undefined : 'text'}
+                autoComplete="off"
+                aria-label={item.label}
+                className={iconSlots === 2 ? 'pr-20' : iconSlots === 1 ? 'pr-11' : undefined}
+                placeholder={item.inheritedValue}
+                value={value}
+                onChange={(event) => setDraft(item.key, event.target.value)}
+              />
+              <div className="absolute inset-y-0 right-0 flex items-center pr-1">
+                {isSecret && (
+                  <button
+                    type="button"
+                    aria-label={isRevealed ? '隐藏密钥' : '显示密钥'}
+                    className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground"
+                    onClick={() =>
+                      setRevealed((current) => ({ ...current, [item.key]: !isRevealed }))
+                    }
+                  >
+                    {isRevealed ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                )}
+                {value !== '' && (
+                  <button
+                    type="button"
+                    aria-label={`清除${item.label}`}
+                    className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground"
+                    onClick={() => setDraft(item.key, '')}
+                  >
+                    <X size={18} />
+                  </button>
+                )}
+              </div>
+            </div>
+            {hint && <p className="mt-1.5 text-xs leading-4 text-muted-foreground">{hint}</p>}
+          </div>
+        )
+      })}
+
+      {saveError && <ErrorDetail title="保存失败" value={saveError} />}
+      {notice && (
+        <p className="border-t border-border bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          {notice}
+        </p>
+      )}
+      <div className="border-t border-border p-4">
+        <Button className="w-full" disabled={!dirty || saving} onClick={() => void submit()}>
+          {saving ? <Loader2 size={16} className="mr-2 animate-spin" /> : null}
+          {saving ? '正在保存' : '保存'}
+        </Button>
+        <button
+          type="button"
+          className="mt-2 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
+          onClick={() => void onReload()}
+        >
+          放弃修改并重新读取
+        </button>
+      </div>
+    </section>
   )
 }

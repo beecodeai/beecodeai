@@ -41,12 +41,14 @@ docker build \
 
 Model Provider 迁移必须在停机窗口由运维先执行 `deploy/model-provider-migration.sql`，再启动新版 Server。该 SQL 复用 `server/drizzle/0014_model-provider-config.sql` 并登记 Drizzle 台账；不要让新版 Server 首次启动承担生产迁移。运维使用受保护的数据库连接环境执行 `psql --file deploy/model-provider-migration.sql`（SQL 文件自带事务），不把连接串或密钥写入命令、日志或评论。
 
-准备只含 Server 运行配置的 env 文件，其中必须提供外部 PostgreSQL 17 和 Meilisearch 连接信息：
+准备只含 Server 运行配置的 env 文件。**部署期只要求外部 PostgreSQL 17**；Meilisearch 连接可以留空，之后在 App「我的 → 搜索服务 → 远程配置」里填写（存入 `serverConfigs`，改完立即生效、重启仍在），也可以照旧用环境变量提供：
 
 ```dotenv
 BEECODEAI_SERVER_DATABASE_URL=postgresql://...
+# 以下三项可选；留空时搜索降级为不可用，Server 仍会 ready。
 BEECODEAI_SERVER_MEILISEARCH_URL=http://meilisearch:7700
 BEECODEAI_SERVER_MEILISEARCH_API_KEY=...
+BEECODEAI_SERVER_MEILISEARCH_INDEX=tasks
 # 可选：
 BEECODEAI_SERVER_DATABASE_POOL_MAX=5
 BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS=500

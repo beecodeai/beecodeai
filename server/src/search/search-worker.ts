@@ -5,6 +5,8 @@ import { MeilisearchError } from './meilisearch-client.js'
 import { eventSearchDocument, type SearchDocument, taskSearchDocument } from './search-documents.js'
 
 export interface SearchWriter {
+  /** 活跃索引名（与 client 同源），worker 不再自带硬编码。 */
+  readonly indexName: string
   addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number>
 }
 
@@ -16,14 +18,22 @@ export class SearchOutboxWorker {
   private readonly retryBaseMs: number
   private readonly retryMaxMs: number
 
+  private readonly indexName: string
+
   constructor(
     private readonly db: ServerOrm,
     private readonly writer: SearchWriter,
-    options: { now?: () => number; retryBaseMs?: number; retryMaxMs?: number } = {},
+    options: {
+      indexName?: string
+      now?: () => number
+      retryBaseMs?: number
+      retryMaxMs?: number
+    } = {},
   ) {
     this.now = options.now ?? Date.now
     this.retryBaseMs = options.retryBaseMs ?? 1_000
     this.retryMaxMs = options.retryMaxMs ?? 60_000
+    this.indexName = options.indexName ?? writer.indexName
   }
 
   async processOnce(): Promise<number> {
@@ -45,7 +55,7 @@ export class SearchOutboxWorker {
     }
 
     try {
-      await this.writer.addDocuments('tasks', documents)
+      await this.writer.addDocuments(this.indexName, documents)
       await Promise.all(prepared.map((item) => this.complete(item.work)))
     } catch (error) {
       if (error instanceof MeilisearchError && error.explicitTaskFailure) {
@@ -57,7 +67,7 @@ export class SearchOutboxWorker {
             continue
           }
           try {
-            await this.writer.addDocuments('tasks', [item.document])
+            await this.writer.addDocuments(this.indexName, [item.document])
             await this.complete(item.work)
           } catch (itemError) {
             const code = errorCode(itemError)

@@ -47,6 +47,7 @@ function writer(
 ): SearchWriter & { calls: unknown[][] } {
   const calls: unknown[][] = []
   return {
+    indexName: 'tasks',
     calls,
     async addDocuments(indexUid, documents) {
       calls.push([indexUid, documents])

@@ -24,6 +24,7 @@ export interface ServerConfig {
   taskTtlMs?: number
   meilisearchUrl?: string
   meilisearchApiKey?: string
+  meilisearchIndex?: string
   searchSyncIntervalMs?: number
   searchRequestTimeoutMs?: number
   searchTaskTimeoutMs?: number
@@ -69,16 +70,17 @@ export class BeeCodeAIServer {
       cleanerIntervalMs:
         this.config.cleanerIntervalMs ?? integerEnv('BEECODEAI_SERVER_CLEANER_INTERVAL_MS', 60000),
       taskTtlMs: this.config.taskTtlMs ?? integerEnv('BEECODEAI_SERVER_TASK_TTL_MS', 0, false),
-      ...(() => {
-        const meilisearchUrl =
-          this.config.meilisearchUrl ?? process.env.BEECODEAI_SERVER_MEILISEARCH_URL
-        return meilisearchUrl ? { meilisearchUrl } : {}
-      })(),
-      ...(() => {
-        const meilisearchApiKey =
-          this.config.meilisearchApiKey ?? process.env.BEECODEAI_SERVER_MEILISEARCH_API_KEY
-        return meilisearchApiKey ? { meilisearchApiKey } : {}
-      })(),
+      // Meilisearch 三个值不在这里读 env：env 由配置注册表统一解析（DB > env > 默认），
+      // 这里只透传显式构造参数。
+      ...(this.config.meilisearchUrl === undefined
+        ? {}
+        : { meilisearchUrl: this.config.meilisearchUrl }),
+      ...(this.config.meilisearchApiKey === undefined
+        ? {}
+        : { meilisearchApiKey: this.config.meilisearchApiKey }),
+      ...(this.config.meilisearchIndex === undefined
+        ? {}
+        : { meilisearchIndex: this.config.meilisearchIndex }),
       searchSyncIntervalMs:
         this.config.searchSyncIntervalMs ??
         integerEnv('BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS', 500),

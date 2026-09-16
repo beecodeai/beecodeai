@@ -1,6 +1,6 @@
 {
-  "id": "5e931371-9752-49d0-b3c4-21268edf3999",
-  "prevId": "2320f1d1-9cf3-4a51-be3d-db51cecb5edf",
+  "id": "118a4d92-c6f5-4fca-bff7-6f59269220e8",
+  "prevId": "5e931371-9752-49d0-b3c4-21268edf3999",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1830,6 +1830,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "indexName": {
+          "name": "indexName",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "totalTasks": {
           "name": "totalTasks",
           "type": "integer",
@@ -1918,6 +1924,43 @@
           "value": "\"searchRebuilds\".\"totalTasks\" >= 0 AND \"searchRebuilds\".\"processedTasks\" >= 0 AND \"searchRebuilds\".\"indexedDocuments\" >= 0"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.serverConfigs": {
+      "name": "serverConfigs",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "varchar(120)",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updatedByUserId": {
+          "name": "updatedByUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.sessions": {
