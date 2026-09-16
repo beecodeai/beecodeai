@@ -2131,6 +2131,38 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect((await canonical.arrayBuffer()).byteLength).toBe(3)
   })
 
+  it('reports an Attachment metadata probe over missing bytes as not found', async () => {
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'probe.xyzzy'))
+    const attachment = (await (await uploadAttachment(form)).json()) as {
+      id: string
+      attachmentRef: string
+    }
+    rmSync(join(root, 'attachments', rawAttachmentRef(attachment.attachmentRef)))
+
+    const missing = await rpc('attachment/get', { id: attachment.id })
+    expect(missing.response.status).toBe(404)
+    expect(missing.body.code).toBe('ObjectNotFound')
+  })
+
+  it('keeps known-extension Attachment metadata readable without reading missing bytes', async () => {
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'known.bin'))
+    const attachment = (await (await uploadAttachment(form)).json()) as {
+      id: string
+      attachmentRef: string
+      mediaType: string
+    }
+    rmSync(join(root, 'attachments', rawAttachmentRef(attachment.attachmentRef)))
+
+    const metadata = await rpc('attachment/get', { id: attachment.id })
+    expect(metadata.response.status).toBe(200)
+    expect(metadata.body).toMatchObject({
+      id: attachment.id,
+      mediaType: 'application/octet-stream',
+    })
+  })
+
   it('rejects an oversized stored attachment before opening its file', async () => {
     const id = '0198a123-4567-7890-abcd-ef0123456789'
     await target.client.query(
