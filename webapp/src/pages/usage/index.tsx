@@ -2,15 +2,21 @@ import { AlertCircle, Loader2 } from 'lucide-react'
 import { type FC, useEffect, useRef } from 'react'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
-import { useComputerStore } from '@/services/computer-store'
 import { useUsageStore } from '@/services/usage-store'
 import { DailyTrend } from './components/DailyTrend'
 import { ModelUsage } from './components/ModelUsage'
-import { SectionHeader } from './components/SectionHeader'
+import { SectionLabel } from './components/SectionLabel'
 import { SourceOverview } from './components/SourceOverview'
 import { TaskUsage } from './components/TaskUsage'
+import { UsageFilters } from './components/UsageFilters'
 import { UsageHeader } from './components/UsageHeader'
-import { combineDailyUsage, formatPercent } from './usage-format'
+import { UsageMeta } from './components/UsageMeta'
+import {
+  combineDailyUsage,
+  combineUsageModels,
+  formatPercent,
+  sortUsageSources,
+} from './usage-format'
 import { FirstLoadSkeleton } from './usage-skeleton'
 
 export const UsagePage: FC = () => {
@@ -26,12 +32,6 @@ export const UsagePage: FC = () => {
   const refreshCcusage = useUsageStore((state) => state.refreshCcusage)
   const installCcusage = useUsageStore((state) => state.installCcusage)
   const wasInstalling = useRef(false)
-  const computers = useComputerStore((state) => state.computers)
-  const fetchComputers = useComputerStore((state) => state.fetchComputers)
-
-  useEffect(() => {
-    if (computers.length === 0) void fetchComputers()
-  }, [computers.length, fetchComputers])
 
   useEffect(() => {
     if (computerId) void refreshCcusage()
@@ -52,108 +52,122 @@ export const UsagePage: FC = () => {
     }
   }, [computerId, days, loading, refresh, report])
 
+  const sources = sortUsageSources(report?.sources ?? [])
+  const models = combineUsageModels(report?.sources ?? [])
   const daily = combineDailyUsage(report?.sources ?? [])
-  const models = (report?.sources ?? []).flatMap((source) =>
-    source.status === 'ok'
-      ? source.models.map((model) => ({ ...model, source: source.source }))
-      : [],
-  )
 
   return (
     <PageLayout className="bg-muted/30">
       <UsageHeader onRefresh={() => void refresh()} />
 
-      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
-        {computerId !== 0 &&
-          ((ccusageLoading && !ccusageStatus) || (!report && !error && loading)) && (
-            <FirstLoadSkeleton />
+      <div
+        className="flex-1 overflow-auto"
+        style={{ paddingBottom: 'calc(var(--safe-area-bottom) + 24px)' }}
+      >
+        {/* 筛选与报告信息沿用原版整块白底样式，随内容一起滚动 */}
+        <div className="space-y-3 bg-background px-4 py-3">
+          <UsageFilters onRefresh={() => void refresh()} />
+          <UsageMeta />
+        </div>
+
+        <div className="space-y-4 px-4 pt-4">
+          {computerId !== 0 &&
+            ((ccusageLoading && !ccusageStatus) || (!report && !error && loading)) && (
+              <FirstLoadSkeleton />
+            )}
+
+          {computerId === 0 && (
+            <div className="rounded-2xl bg-background px-6 py-10 text-center shadow-sm">
+              <p className="text-sm font-medium text-foreground">先选择一台电脑</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                选择后会自动读取这台电脑的 Runtime 用量
+              </p>
+            </div>
           )}
 
-        {computerId === 0 && (
-          <div className="px-6 py-10 text-center">
-            <p className="text-sm font-medium text-foreground">先选择一台电脑</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              选择后会自动读取这台电脑的 Runtime 用量
-            </p>
-          </div>
-        )}
+          {error && (
+            <div className="flex items-start gap-2 rounded-2xl border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+              <AlertCircle size={17} className="mt-0.5 shrink-0" />
+              <span>
+                {error}。{report ? '下方仍显示上一次成功结果。' : ''}
+              </span>
+            </div>
+          )}
 
-        {error && (
-          <div className="mx-4 mt-3 flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
-            <AlertCircle size={17} className="mt-0.5 shrink-0" />
-            <span>
-              {error}。{report ? '下方仍显示上一次成功结果。' : ''}
-            </span>
-          </div>
-        )}
+          {computerId !== 0 && ccusageError && (
+            <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+              {ccusageError}
+            </div>
+          )}
 
-        {computerId !== 0 && ccusageError && (
-          <div className="mx-4 mt-3 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
-            {ccusageError}
-          </div>
-        )}
+          {computerId !== 0 && ccusageStatus && !ccusageStatus.available && (
+            <div className="rounded-2xl bg-background p-6 text-center shadow-sm">
+              {ccusageStatus.installing ? (
+                <>
+                  <Loader2 className="mx-auto animate-spin text-primary" size={24} />
+                  <p className="mt-3 font-medium">正在安装 ccusage…</p>
+                  <p className="mt-1 text-sm text-muted-foreground">完成后会自动生成本页报告</p>
+                </>
+              ) : ccusageStatus.error ? (
+                <>
+                  <p className="font-medium">ccusage 安装失败</p>
+                  <p className="mt-1 text-sm text-destructive">{ccusageStatus.error}</p>
+                  <Button className="mt-4" onClick={() => void installCcusage()}>
+                    重试
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p className="font-medium">尚未安装用量提取工具</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    安装 ccusage 后即可读取这台电脑的 Agent Runtime 用量
+                  </p>
+                  <Button className="mt-4" onClick={() => void installCcusage()}>
+                    安装 ccusage
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
 
-        {computerId !== 0 && ccusageStatus && !ccusageStatus.available && (
-          <div className="mx-4 mt-5 rounded-xl border border-border bg-background p-6 text-center shadow-sm">
-            {ccusageStatus.installing ? (
-              <>
-                <Loader2 className="mx-auto animate-spin text-primary" size={24} />
-                <p className="mt-3 font-medium">正在安装 ccusage…</p>
-                <p className="mt-1 text-sm text-muted-foreground">完成后会自动生成本页报告</p>
-              </>
-            ) : ccusageStatus.error ? (
-              <>
-                <p className="font-medium">ccusage 安装失败</p>
-                <p className="mt-1 text-sm text-destructive">{ccusageStatus.error}</p>
-                <Button className="mt-4" onClick={() => void installCcusage()}>
-                  重试
-                </Button>
-              </>
-            ) : (
-              <>
-                <p className="font-medium">尚未安装用量提取工具</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  安装 ccusage 后即可读取这台电脑的 Agent Runtime 用量
-                </p>
-                <Button className="mt-4" onClick={() => void installCcusage()}>
-                  安装 ccusage
-                </Button>
-              </>
-            )}
-          </div>
-        )}
+          {report && (
+            <div className="animate-page-enter space-y-5">
+              {report.warnings && report.warnings.length > 0 && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-sm font-semibold text-amber-800">
+                    用量统计有 {report.warnings.length} 条告警
+                  </p>
+                  <ul className="mt-1 space-y-0.5 text-xs leading-5 text-amber-700">
+                    {report.warnings.slice(0, 3).map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
-        {report && (
-          <div className="animate-page-enter space-y-6 pb-6 px-4">
-            {report.warnings && report.warnings.length > 0 && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-                <p className="text-sm font-semibold text-amber-800">
-                  用量统计有 {report.warnings.length} 条告警
-                </p>
-                <ul className="mt-1 space-y-0.5 text-xs leading-5 text-amber-700">
-                  {report.warnings.slice(0, 3).map((warning) => (
-                    <li key={warning}>{warning}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
+              {/* 各 Runtime 独立小卡片，不加分区标题 */}
+              <SourceOverview sources={sources} />
 
-            <SectionHeader title="各 Runtime 用量" />
-            <SourceOverview sources={report.sources} />
+              <section>
+                <SectionLabel title="每日趋势" subtitle={`近 ${days} 天`} />
+                <DailyTrend daily={daily} until={report.until} />
+              </section>
 
-            <SectionHeader title="每日趋势" />
-            <DailyTrend daily={daily} />
+              <section>
+                <SectionLabel title="模型用量" subtitle={`${models.length} 个`} />
+                <ModelUsage models={models} />
+              </section>
 
-            <SectionHeader title="模型用量" subtitle={`${models.length} 个`} />
-            <ModelUsage models={models} />
-
-            <SectionHeader
-              title="任务用量明细"
-              subtitle={`按会话统计 · 覆盖 ${formatPercent(report.attribution.sessionTokenCoverage)}`}
-            />
-            <TaskUsage taskUsage={report.taskUsage} attribution={report.attribution} />
-          </div>
-        )}
+              <section>
+                <SectionLabel
+                  title="任务用量明细"
+                  subtitle={`按会话统计 · 覆盖 ${formatPercent(report.attribution.sessionTokenCoverage)}`}
+                />
+                <TaskUsage taskUsage={report.taskUsage} attribution={report.attribution} />
+              </section>
+            </div>
+          )}
+        </div>
       </div>
     </PageLayout>
   )

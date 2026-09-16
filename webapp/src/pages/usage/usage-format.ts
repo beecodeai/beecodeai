@@ -1,4 +1,12 @@
-import type { TokenUsage, UsageDailyRow, UsageSourceReport } from '@/lib/sdk/modules/usage'
+import type {
+  TokenUsage,
+  UsageDailyRow,
+  UsageModelRow,
+  UsageSource,
+  UsageSourceReport,
+} from '@/lib/sdk/modules/usage'
+
+export type UsageModelWithSource = UsageModelRow & { source: UsageSource }
 
 export function formatTokens(value: number): string {
   if (value >= 1_000_000_000) return `${trim(value / 1_000_000_000)}B`
@@ -15,17 +23,36 @@ export function formatDuration(durationMs: number): string {
   return durationMs < 1_000 ? `${durationMs}ms` : `${(durationMs / 1_000).toFixed(1)} 秒`
 }
 
-export function formatRelativeTime(timestamp: number, now = Date.now()): string {
-  const ageSeconds = Math.floor((now - timestamp) / 1_000)
-  if (ageSeconds < 1) return '刚刚'
-  if (ageSeconds < 60) return `${ageSeconds} 秒前`
+/** Runtime 卡片按各自总 Token 降序；不可用/错误的来源垫底并保持原有相对顺序。 */
+export function sortUsageSources(sources: UsageSourceReport[]): UsageSourceReport[] {
+  return [...sources].sort((a, b) => {
+    const aOk = a.status === 'ok'
+    const bOk = b.status === 'ok'
+    if (aOk !== bOk) return aOk ? -1 : 1
+    if (!aOk || !bOk) return 0
+    return b.totals.totalTokens - a.totals.totalTokens
+  })
+}
 
-  const ageMinutes = Math.floor(ageSeconds / 60)
-  if (ageMinutes < 60) return `${ageMinutes} 分钟前`
+/**
+ * 跨来源合并模型用量并做全局降序。
+ *
+ * 同名模型不跨 Runtime 合并：同一模型名在不同来源各保留一行，用 source 区分。
+ * 排序按 totalTokens 降序，同值依次按 model、source 升序，保证结果稳定可复现。
+ */
+export function combineUsageModels(sources: UsageSourceReport[]): UsageModelWithSource[] {
+  const models: UsageModelWithSource[] = []
+  for (const source of sources) {
+    if (source.status !== 'ok') continue
+    for (const model of source.models) models.push({ ...model, source: source.source })
+  }
 
-  const ageHours = Math.floor(ageMinutes / 60)
-  if (ageHours < 24) return `${ageHours} 小时前`
-  return '一天前'
+  return models.sort((a, b) => {
+    if (b.totalTokens !== a.totalTokens) return b.totalTokens - a.totalTokens
+    if (a.model !== b.model) return a.model < b.model ? -1 : 1
+    if (a.source === b.source) return 0
+    return a.source < b.source ? -1 : 1
+  })
 }
 
 export function combineDailyUsage(sources: UsageSourceReport[]): UsageDailyRow[] {

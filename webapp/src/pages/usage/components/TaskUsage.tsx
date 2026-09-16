@@ -9,14 +9,7 @@ interface TaskUsageProps {
   attribution: UsageReport['attribution']
 }
 
-const EmptyRow: FC<{ text: string }> = ({ text }) => (
-  <p className="bg-background px-4 py-8 text-center text-sm text-muted-foreground">{text}</p>
-)
-
-const TaskRow: FC<{
-  task: UsageTaskRow
-  onClick: () => void
-}> = ({ task, onClick }) => (
+const TaskRow: FC<{ task: UsageTaskRow; onClick: () => void }> = ({ task, onClick }) => (
   <button
     type="button"
     onClick={onClick}
@@ -36,30 +29,22 @@ const TaskRow: FC<{
 export const TaskUsage: FC<TaskUsageProps> = ({ taskUsage, attribution }) => {
   const navigate = useNavigate()
 
-  if (taskUsage.length === 0) {
-    return (
-      <div className="bg-background">
-        <EmptyRow text="没有匹配到 BeeCodeAI 管理的会话" />
-        <p className="border-t border-border px-4 py-3 text-xs leading-5 text-muted-foreground">
-          已归因 {attribution.matchedSessions}/{attribution.totalSessions}{' '}
-          个会话。按会话统计，可能与每日总览的去重口径不同。
-        </p>
-      </div>
-    )
-  }
-
   return (
-    <div className="bg-background">
-      <div className="divide-y divide-border">
-        {taskUsage.map((task) => (
+    <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
+      {taskUsage.length === 0 ? (
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+          没有匹配到 BeeCodeAI 管理的会话
+        </p>
+      ) : (
+        taskUsage.map((task) => (
           <TaskRow
             key={`${task.taskId}:${task.agentId}:${task.runtimeType}`}
             task={task}
             onClick={() => navigate(`/home/tasks/${task.taskId}`)}
           />
-        ))}
-      </div>
-      <p className="border-t border-border px-4 py-3 text-xs leading-5 text-muted-foreground">
+        ))
+      )}
+      <p className="px-4 py-3 text-xs leading-5 text-muted-foreground">
         已归因 {attribution.matchedSessions}/{attribution.totalSessions}{' '}
         个会话。按会话统计，可能与每日总览的去重口径不同。
       </p>
