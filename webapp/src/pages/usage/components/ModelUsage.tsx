@@ -1,51 +1,58 @@
 import type { FC } from 'react'
-import type { UsageModelRow, UsageSource } from '@/lib/sdk/modules/usage'
+import { cn } from '@/lib/utils'
+import type { UsageModelWithSource } from '../usage-format'
 import { formatPercent, formatTokens } from '../usage-format'
+import { SOURCE_LABELS } from '../usage-labels'
 
 interface ModelUsageProps {
-  models: (UsageModelRow & { source: UsageSource })[]
+  models: UsageModelWithSource[]
 }
 
-const EmptyRow: FC<{ text: string }> = ({ text }) => (
-  <p className="bg-background px-4 py-8 text-center text-sm text-muted-foreground">{text}</p>
-)
-
-const ModelRow: FC<{ model: UsageModelRow & { source: UsageSource } }> = ({ model }) => (
-  <div className="flex items-center gap-3 px-4 py-3">
-    <div className="min-w-0 flex-1">
-      <div className="truncate text-sm font-medium text-foreground">{model.model}</div>
-      <div className="mt-0.5 text-xs text-muted-foreground">
-        {
-          (
-            {
-              claude: 'Claude Code',
-              codex: 'Codex',
-              opencode: 'OpenCode',
-              goose: 'Goose',
-              pi: 'Pi',
-              qwen: 'Qwen Code',
-              kimi: 'Kimi Code',
-              deepseekharness: 'DeepSeek Harness',
-            } as Record<UsageSource, string>
-          )[model.source]
-        }{' '}
-        · 缓存命中 {formatPercent(model.cacheHitRate)}
-      </div>
-    </div>
-    <div className="text-right">
-      <div className="text-sm tabular-nums text-foreground">{formatTokens(model.totalTokens)}</div>
-      <div className="text-[11px] text-muted-foreground">总 Token</div>
-    </div>
-  </div>
-)
-
+/**
+ * 模型用量：跨 Runtime 全局按总 Token 降序，同名模型不合并，来源用标签区分。
+ */
 export const ModelUsage: FC<ModelUsageProps> = ({ models }) => {
-  if (models.length === 0) return <EmptyRow text="没有可用的模型数据" />
+  if (models.length === 0) {
+    return (
+      <p className="rounded-2xl bg-background px-4 py-8 text-center text-sm text-muted-foreground shadow-sm">
+        没有可用的模型数据
+      </p>
+    )
+  }
+
+  const max = models.reduce((value, model) => Math.max(value, model.totalTokens), 0)
 
   return (
-    <div className="divide-y divide-border bg-background">
-      {models.map((model) => (
-        <ModelRow key={`${model.source}:${model.model}`} model={model} />
+    <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
+      {models.map((model, index) => (
+        <div
+          key={`${model.source}:${model.model}`}
+          className={cn('px-4 py-3', index > 0 && 'border-t border-border')}
+        >
+          <div className="flex items-baseline gap-2">
+            <span className="min-w-0 truncate text-sm font-semibold text-foreground">
+              {model.model}
+            </span>
+            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+              {SOURCE_LABELS[model.source]}
+            </span>
+            <span className="ml-auto shrink-0 text-[15px] font-bold tabular-nums text-foreground">
+              {formatTokens(model.totalTokens)}
+            </span>
+          </div>
+          <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-primary"
+              style={{
+                width: `${max > 0 ? (model.totalTokens / max) * 100 : 0}%`,
+                minWidth: model.totalTokens > 0 ? 3 : 0,
+              }}
+            />
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            缓存命中 {formatPercent(model.cacheHitRate)}
+          </p>
+        </div>
       ))}
     </div>
   )
