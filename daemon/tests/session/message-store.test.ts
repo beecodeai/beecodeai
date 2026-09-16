@@ -699,7 +699,7 @@ setInterval(() => {}, 1000)`,
         caught = error
       }
       expect((caught as { code?: string } | undefined)?.code).toMatch(/^SQLITE_BUSY/)
-      // 3 次尝试 + 2×200ms 延迟，远小于持锁时间，证明重试有界。
+      // busy_timeout=0 时每次尝试立即失败，总耗时只有 2×200ms 延迟。
       expect(Date.now() - startedAt).toBeLessThan(2000)
     } finally {
       holder.kill()
