@@ -49,8 +49,12 @@ export interface PromptDriverHandle {
 }
 
 /**
- * 受控 driver 任务：消费 consumeEvents → session.prompt() → accepted → commit 水位。
+ * 受控 driver 任务：消费 consumeEvents → session.prompt() → 水位提交。
  * turn 状态由 Runtime 的 TurnStarted / TurnEnded 事实驱动，driver 不推断。
+ *
+ * prompt 驱动型（started-turn / steered-turn）接受即开始，prompt 返回后即 commit；
+ * 排队型（queued）只入队，driver 等到该批输入真正开始 turn 才 commit，并等本轮终态
+ * 再 drain 下一批，把期间累积的事件合并成一条 prompt。
  *
  * 返回 handle，close 时可通过 cancel() 优雅停止。
  * driver 异常时通过 handle.done reject 传播，调用方可追踪。
