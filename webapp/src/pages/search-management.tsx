@@ -7,12 +7,19 @@ import {
   RefreshCw,
   RotateCcw,
   SearchX,
+  SlidersHorizontal,
 } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button } from '@/components/ui'
-import type { SearchRebuildOperation, SearchState } from '@/lib/schemas/search-api'
+import { Badge, Button, Input } from '@/components/ui'
+import type {
+  SearchRebuildOperation,
+  SearchState,
+  ServerConfigEntry,
+  ServerConfigSource,
+  ServerConfigUpdateEntry,
+} from '@/lib/schemas/search-api'
 import { cn } from '@/lib/utils'
 import { useSearchManagementStore } from '@/services/search-management-store'
 import { formatDateTime } from '@/utils/time-format'
@@ -73,10 +80,19 @@ export function SearchManagementPage() {
   const rebuildError = useSearchManagementStore((state) => state.rebuildError)
   const refresh = useSearchManagementStore((state) => state.refresh)
   const requestRebuild = useSearchManagementStore((state) => state.requestRebuild)
+  const config = useSearchManagementStore((state) => state.config)
+  const configLoading = useSearchManagementStore((state) => state.configLoading)
+  const configError = useSearchManagementStore((state) => state.configError)
+  const savingConfig = useSearchManagementStore((state) => state.savingConfig)
+  const saveConfigError = useSearchManagementStore((state) => state.saveConfigError)
+  const saveNotice = useSearchManagementStore((state) => state.saveNotice)
+  const loadConfig = useSearchManagementStore((state) => state.loadConfig)
+  const saveConfig = useSearchManagementStore((state) => state.saveConfig)
 
   useEffect(() => {
     void refresh()
-  }, [refresh])
+    void loadConfig()
+  }, [loadConfig, refresh])
 
   useEffect(() => {
     if (status?.state !== 'rebuilding') return
@@ -136,6 +152,19 @@ export function SearchManagementPage() {
                 刷新失败：{error}。下方显示上一次成功状态。
               </div>
             )}
+
+            <ConfigCard
+              config={config}
+              configLoading={configLoading}
+              configError={configError}
+              saving={savingConfig}
+              saveError={saveConfigError}
+              notice={saveNotice}
+              effectiveIndexName={status.meilisearch.indexName}
+              searchConfigError={status.meilisearch.configError}
+              onSave={saveConfig}
+              onReload={loadConfig}
+            />
 
             <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
               <SectionTitle icon={Database} title="索引与同步" />
@@ -266,5 +295,158 @@ function RebuildDetails({ rebuild }: { rebuild: SearchRebuildOperation }) {
       <DetailRow label="最近更新" value={formatDateTime(rebuild.updatedAt)} />
       {rebuild.lastError && <ErrorDetail title="重建错误" value={rebuild.lastError} />}
     </div>
+  )
+}
+
+const sourceLabel: Record<ServerConfigSource, string> = {
+  database: '数据库',
+  environment: '环境变量',
+  default: '默认值',
+}
+
+/** 远程配置卡：字段只在被改动时才提交，未改动的键保持"缺席 = 不修改"。 */
+function ConfigCard({
+  config,
+  configLoading,
+  configError,
+  saving,
+  saveError,
+  notice,
+  effectiveIndexName,
+  searchConfigError,
+  onSave,
+  onReload,
+}: {
+  config: { items: ServerConfigEntry[] } | null
+  configLoading: boolean
+  configError: string | null
+  saving: boolean
+  saveError: string | null
+  notice: string | null
+  effectiveIndexName: string
+  searchConfigError: 'invalid' | 'missing' | null
+  onSave: (entries: ServerConfigUpdateEntry[]) => Promise<boolean>
+  onReload: () => Promise<void>
+}) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [clearingApiKey, setClearingApiKey] = useState(false)
+  const items = config?.items ?? []
+  const byKey = new Map(items.map((item) => [item.key, item]))
+
+  function draft(key: string): string {
+    return drafts[key] ?? ''
+  }
+
+  function setDraft(key: string, value: string): void {
+    setDrafts((current) => ({ ...current, [key]: value }))
+  }
+
+  async function submit(): Promise<void> {
+    const entries: ServerConfigUpdateEntry[] = []
+    for (const item of items) {
+      if (item.kind === 'secret') continue
+      const value = drafts[item.key]
+      if (value === undefined || value === '') continue
+      entries.push({ key: item.key, value })
+    }
+    const apiKeyDraft = drafts['meilisearch.apiKey']
+    if (clearingApiKey) entries.push({ key: 'meilisearch.apiKey', clear: true })
+    else if (apiKeyDraft !== undefined && apiKeyDraft !== '')
+      entries.push({ key: 'meilisearch.apiKey', value: apiKeyDraft })
+    if (entries.length === 0) return
+    const ok = await onSave(entries)
+    if (ok) {
+      setDrafts({})
+      setClearingApiKey(false)
+    }
+  }
+
+  const dirty = Object.values(drafts).some((value) => value !== '') || clearingApiKey
+
+  return (
+    <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
+      <SectionTitle icon={SlidersHorizontal} title="远程配置" />
+      <p className="px-4 pb-3 text-xs leading-5 text-muted-foreground">
+        配置保存在 Server 数据库里，改完立即生效、重启仍在。未配置的键依次使用环境变量与默认值。
+      </p>
+      {searchConfigError && (
+        <div className="border-t border-border bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          当前生效的索引名是 <span className="font-mono">{effectiveIndexName}</span>
+          {searchConfigError === 'invalid'
+            ? '：已配置的索引名非法，搜索已停用，请改为只含字母、数字、下划线或连字符的名称。'
+            : '：还没有可用的 Meilisearch 地址或密钥，搜索不可用。'}
+        </div>
+      )}
+      {configLoading && !config ? (
+        <div className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
+          <Loader2 size={16} className="animate-spin" />
+          正在读取远程配置
+        </div>
+      ) : null}
+      {configError && <ErrorDetail title="读取配置失败" value={configError} />}
+
+      {items.map((item) => {
+        const isSecret = item.kind === 'secret'
+        const placeholder = isSecret
+          ? item.hasValue
+            ? `已配置${item.maskedValue ? `（尾号 ${item.maskedValue}）` : ''}，留空则不修改`
+            : '尚未配置'
+          : item.value || '未配置'
+        return (
+          <div key={item.key} className="border-t border-border px-4 py-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-sm text-muted-foreground">{item.label}</span>
+              <Badge variant={item.source === 'database' ? 'default' : 'secondary'}>
+                {sourceLabel[item.source]}
+              </Badge>
+            </div>
+            <Input
+              type={isSecret ? 'password' : 'text'}
+              inputMode={isSecret ? undefined : 'text'}
+              autoComplete="off"
+              placeholder={placeholder}
+              value={isSecret ? draft(item.key) : draft(item.key) || (item.value ?? '')}
+              disabled={isSecret && clearingApiKey}
+              onChange={(event) => {
+                setDraft(item.key, event.target.value)
+                if (isSecret) setClearingApiKey(false)
+              }}
+            />
+            {isSecret && byKey.get(item.key)?.hasValue ? (
+              <button
+                type="button"
+                className="mt-2 text-xs text-rose-700 underline-offset-2 hover:underline"
+                onClick={() => {
+                  setClearingApiKey((current) => !current)
+                  setDraft(item.key, '')
+                }}
+              >
+                {clearingApiKey ? '取消清除' : '清除已保存的密钥'}
+              </button>
+            ) : null}
+          </div>
+        )
+      })}
+
+      {saveError && <ErrorDetail title="保存失败" value={saveError} />}
+      {notice && (
+        <p className="border-t border-border bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          {notice}
+        </p>
+      )}
+      <div className="border-t border-border p-4">
+        <Button className="w-full" disabled={!dirty || saving} onClick={() => void submit()}>
+          {saving ? <Loader2 size={16} className="mr-2 animate-spin" /> : null}
+          {saving ? '正在保存' : '保存配置'}
+        </Button>
+        <button
+          type="button"
+          className="mt-2 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
+          onClick={() => void onReload()}
+        >
+          放弃修改并重新读取
+        </button>
+      </div>
+    </section>
   )
 }

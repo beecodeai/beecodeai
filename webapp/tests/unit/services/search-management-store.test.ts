@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { SearchStatusResponse } from '@/lib/schemas/search-api'
+import type {
+  SearchStatusResponse,
+  ServerConfigListResponse,
+  ServerConfigUpdateResponse,
+} from '@/lib/schemas/search-api'
 
 const status = vi.fn()
 const rebuild = vi.fn()
+const config = vi.fn()
+const updateConfig = vi.fn()
+const calls: string[] = []
 
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ search: { status, rebuild } }),
+  getClient: () => ({ search: { status, rebuild, config, updateConfig } }),
 }))
 
 import { useSearchManagementStore } from '@/services/search-management-store'
@@ -13,15 +20,58 @@ import { useSearchManagementStore } from '@/services/search-management-store'
 function response(state: SearchStatusResponse['state'] = 'normal'): SearchStatusResponse {
   return {
     state,
-    meilisearch: { available: true, version: '1.53.1', activeIndex: true, documentCount: 123 },
+    meilisearch: {
+      available: true,
+      version: '1.53.1',
+      activeIndex: true,
+      documentCount: 123,
+      indexName: 'tasks',
+      configError: null,
+    },
     outbox: { pendingDocuments: 0, oldestPendingAt: null, failedDocuments: 0, lastError: null },
     rebuild: null,
+  }
+}
+
+function configResponse(indexName = 'tasks'): ServerConfigListResponse {
+  return {
+    items: [
+      {
+        key: 'meilisearch.url',
+        label: 'Meilisearch 地址',
+        kind: 'plain',
+        source: 'database',
+        value: 'http://127.0.0.1:7700',
+        hasValue: true,
+        maskedValue: null,
+      },
+      {
+        key: 'meilisearch.apiKey',
+        label: 'Meilisearch 密钥',
+        kind: 'secret',
+        source: 'database',
+        hasValue: true,
+        maskedValue: 'abcd',
+      },
+      {
+        key: 'meilisearch.indexName',
+        label: '搜索索引名',
+        kind: 'plain',
+        source: 'database',
+        value: indexName,
+        hasValue: true,
+        maskedValue: null,
+      },
+    ],
   }
 }
 
 afterEach(() => {
   status.mockReset()
   rebuild.mockReset()
+  config.mockReset()
+  updateConfig.mockReset()
+  calls.length = 0
   useSearchManagementStore.getState().reset()
 })
 
@@ -87,5 +137,89 @@ describe('search rebuild', () => {
       rebuilding: false,
       rebuildError: null,
     })
+  })
+})
+
+describe('remote configuration', () => {
+  it('reads the configuration without touching search status', async () => {
+    config.mockResolvedValueOnce(configResponse())
+
+    await useSearchManagementStore.getState().loadConfig()
+
+    expect(useSearchManagementStore.getState()).toMatchObject({
+      config: configResponse(),
+      configLoading: false,
+      configError: null,
+    })
+    expect(status).not.toHaveBeenCalled()
+  })
+
+  it('submits the update, then re-reads configuration and status in order', async () => {
+    const receipts: ServerConfigUpdateResponse = {
+      items: [{ key: 'meilisearch.indexName', updatedAt: 42 }],
+    }
+    updateConfig.mockImplementationOnce(async () => {
+      calls.push('update')
+      return receipts
+    })
+    config.mockImplementationOnce(async () => {
+      calls.push('config')
+      return configResponse('tasks_staging')
+    })
+    status.mockImplementationOnce(async () => {
+      calls.push('status')
+      return response()
+    })
+
+    const ok = await useSearchManagementStore
+      .getState()
+      .saveConfig([{ key: 'meilisearch.indexName', value: 'tasks_staging' }])
+
+    expect(ok).toBe(true)
+    expect(calls).toEqual(['update', 'config', 'status'])
+    expect(updateConfig).toHaveBeenCalledWith([
+      { key: 'meilisearch.indexName', value: 'tasks_staging' },
+    ])
+    expect(useSearchManagementStore.getState()).toMatchObject({
+      config: configResponse('tasks_staging'),
+      savingConfig: false,
+      saveConfigError: null,
+      saveNotice: null,
+    })
+  })
+
+  it('reports a clear that had nothing to clear instead of pretending it worked', async () => {
+    updateConfig.mockResolvedValueOnce({
+      items: [{ key: 'meilisearch.apiKey', cleared: false }],
+    })
+    config.mockResolvedValueOnce(configResponse())
+    status.mockResolvedValueOnce(response())
+
+    const ok = await useSearchManagementStore
+      .getState()
+      .saveConfig([{ key: 'meilisearch.apiKey', clear: true }])
+
+    expect(ok).toBe(true)
+    expect(useSearchManagementStore.getState().saveNotice).toBe(
+      '以下键本来就没有配置，无需清除：meilisearch.apiKey',
+    )
+  })
+
+  it('keeps the last configuration visible when saving fails', async () => {
+    config.mockResolvedValueOnce(configResponse())
+    await useSearchManagementStore.getState().loadConfig()
+    updateConfig.mockRejectedValueOnce(new Error('InvalidParams: meilisearch.indexName'))
+
+    const ok = await useSearchManagementStore
+      .getState()
+      .saveConfig([{ key: 'meilisearch.indexName', value: 'tasks/staging' }])
+
+    expect(ok).toBe(false)
+    expect(useSearchManagementStore.getState()).toMatchObject({
+      config: configResponse(),
+      savingConfig: false,
+      saveConfigError: 'InvalidParams: meilisearch.indexName',
+    })
+    expect(status).not.toHaveBeenCalled()
   })
 })
