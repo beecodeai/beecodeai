@@ -20,6 +20,8 @@ interface TerminalEvent {
   reason: 'dead' | 'closed'
   sessionId: number
   closeCause?: string
+  /** 资源熔断/停滞诊断文案（Task 43445）。 */
+  notice?: string
   error?: { code: string; message: string }
 }
 

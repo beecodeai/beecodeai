@@ -1,8 +1,57 @@
 import { describe, expect, it, vi } from 'vitest'
 import { toSDKMessage } from '../../../src/runtime/types'
-import { WorkerSession } from '../../../src/runtime/worker/worker-session'
+import {
+  appendWorkerFailureTerminal,
+  WorkerSession,
+} from '../../../src/runtime/worker/worker-session'
 
 describe('WorkerSession', () => {
+  it('carries a circuit-breaker notice through the worker failure terminal', () => {
+    const append = vi.fn(() => ({ committedThrough: 3 }))
+    appendWorkerFailureTerminal({
+      writer: { append } as never,
+      runtimeType: 'claude',
+      error: new Error('close timed out'),
+      code: 'RUNTIME_WORKER_CLOSE_FAILED',
+      message: 'runtime close failed',
+      notice: '⚠️ 系统提醒：pids 触顶',
+    })
+
+    const [raw, normalized] = append.mock.calls[0] as unknown as [
+      { content: string },
+      Array<{ content: string }>,
+    ]
+    expect(raw.content).toContain('"notice":"⚠️ 系统提醒：pids 触顶"')
+    expect(normalized[0].content).toContain('"notice":"⚠️ 系统提醒：pids 触顶"')
+  })
+
+  it('writes a supplied close notice into the normalized terminal', async () => {
+    const writer = { append: vi.fn(() => ({ committedThrough: 1 })), close: vi.fn() }
+    const worker = new WorkerSession({
+      session: {
+        runtimeSessionId: 'pi-1',
+        messages: async function* () {},
+        close: vi.fn(async () => {}),
+      } as never,
+      runtimeType: 'pi',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await worker.close({
+      closeInfo: {
+        closeCause: 'resource_killed',
+        status: 'turn-running',
+        lastActiveAt: 1,
+        lastRuntimeOutputAt: 1,
+      },
+      details: { notice: '⚠️ 系统提醒：pids 触顶' },
+    })
+
+    const normalized = writer.append.mock.calls[0][1] as Array<{ content: string }>
+    expect(normalized[0].content).toContain('"notice":"⚠️ 系统提醒：pids 触顶"')
+  })
+
   it('requires an explicit managed runtime type instead of using a hidden default', () => {
     expect(
       () =>

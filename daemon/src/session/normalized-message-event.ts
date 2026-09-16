@@ -26,8 +26,12 @@ function terminalEvent(message: NormalizedSessionMessage): SequencedEvent['event
   const code = content.code
   const errorMessage = content.message
   const closeCause = content.closeCause
+  const notice = content.notice
   if (closeCause !== undefined && typeof closeCause !== 'string') {
     throw new TypeError('Invalid session_terminated closeCause')
+  }
+  if (notice !== undefined && typeof notice !== 'string') {
+    throw new TypeError('Invalid session_terminated notice')
   }
   if (code === undefined && errorMessage === undefined) {
     return {
@@ -35,6 +39,7 @@ function terminalEvent(message: NormalizedSessionMessage): SequencedEvent['event
       reason,
       sessionId: message.sessionId,
       ...(closeCause === undefined ? {} : { closeCause }),
+      ...(notice === undefined ? {} : { notice }),
     }
   }
   if (typeof code !== 'string' || typeof errorMessage !== 'string') {
@@ -45,6 +50,7 @@ function terminalEvent(message: NormalizedSessionMessage): SequencedEvent['event
     reason,
     sessionId: message.sessionId,
     ...(closeCause === undefined ? {} : { closeCause }),
+    ...(notice === undefined ? {} : { notice }),
     error: { code, message: errorMessage },
   }
 }

@@ -67,11 +67,13 @@ function makeFakeRegistry() {
   >()
   const interrupted = new Set<number>()
   const closed = new Set<number>()
+  const closeCalls: Array<{ sessionId: number; details?: Record<string, unknown> }> = []
 
   return {
     entries,
     interrupted,
     closed,
+    closeCalls,
     get(sessionId: number) {
       return entries.get(sessionId)
     },
@@ -84,8 +86,9 @@ function makeFakeRegistry() {
       entry.status = 'closing'
       return true
     },
-    async close(sessionId: number) {
+    async close(sessionId: number, details?: Record<string, unknown>) {
       closed.add(sessionId)
+      closeCalls.push({ sessionId, details })
       entries.delete(sessionId)
     },
     registerEntry(
@@ -317,6 +320,59 @@ describe('ResourceMonitor', () => {
       expect(audits[0].sessionId).toBe(434159)
       expect(audits[0].dimension).toBe('cpu')
       expect(audits[0].runtimeType).toBe('claude')
+    })
+
+    it('queues an interrupt warning and carries a kill notice into close details', async () => {
+      const interrupts: Array<{ sessionId: number; dimension: string; notice: string }> = []
+      let lastCpuUsec = 0
+      const scope: RuntimeResourceScope = {
+        sessionId: 434160,
+        async attachPid() {},
+        async stats() {
+          lastCpuUsec += 9000
+          return makeStats({
+            cpuUsageUsec: lastCpuUsec,
+            cpuNrThrottled: Math.floor(lastCpuUsec / 5000),
+            cpuNrPeriods: Math.floor(lastCpuUsec / 5000),
+          })
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(434160)
+      const monitor = new ResourceMonitor(
+        makeFakeGuard([scope]),
+        registry,
+        {
+          cpuSustainedWindowMs: 50,
+          graceMs: 20,
+          cpuMaxQuotaCores: 1,
+          cpuSaturationRatio: 0.9,
+          cpuOutputStallMs: 10,
+        },
+        { onLog: () => {}, onInterrupt: (info) => interrupts.push(info) },
+      )
+
+      await driveRounds(monitor, {
+        rounds: 200,
+        gapMs: 5,
+        until: () => registry.closed.has(434160),
+      })
+
+      expect(interrupts.length).toBeGreaterThanOrEqual(1)
+      expect(interrupts[0].dimension).toBe('cpu')
+      expect(interrupts[0].notice).toContain('CPU 持续满载')
+      expect(interrupts[0].notice).toContain('触发资源熔断预警')
+
+      const killCall = registry.closeCalls.find((call: any) => call.sessionId === 434160)
+      expect(killCall).toBeDefined()
+      expect(killCall.details?.closeCause).toBe('resource_killed')
+      expect(String(killCall.details?.notice)).toContain('CPU 持续满载')
+      expect(String(killCall.details?.notice)).toContain('被资源熔断终止')
     })
 
     it('selects top consumer when multiple sessions are saturated', async () => {
@@ -670,6 +726,11 @@ describe('ResourceMonitor', () => {
       expect(audits[0].dimension).toBe('memory')
       expect(audits[0].sessionId).toBe(572364)
       expect(audits[0].metrics.victimAnonBytes).toBe(500_000_000)
+
+      const killCall = registry.closeCalls.find((call: any) => call.sessionId === 572364)
+      expect(killCall).toBeDefined()
+      expect(killCall.details?.closeCause).toBe('resource_killed')
+      expect(String(killCall.details?.notice)).toContain('内存持续高压')
     })
 
     it('completes the interrupted IO shutdown without waiting for another monitor tick', async () => {

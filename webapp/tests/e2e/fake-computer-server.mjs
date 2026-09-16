@@ -81,6 +81,7 @@ let prMergeUnknown = false
 const skillVisuals = process.env.FAKE_SKILL_VISUALS === '1'
 let pinnedVisualTaskIds = new Set([81, 82, 85])
 let gooseMessages = false
+let circuitBreakerNotice = false
 let codeBuddyAuthenticated = false
 let taskEventVersion = 1
 let crossTaskComment = false
@@ -722,6 +723,7 @@ const server = http
       prMergeUnknown = false
       pinnedVisualTaskIds = new Set([81, 82, 85])
       gooseMessages = false
+      circuitBreakerNotice = false
       codeBuddyAuthenticated = false
       taskEventVersion = 1
       crossTaskComment = false
@@ -887,6 +889,12 @@ const server = http
     }
     if (req.url === '/__test/goose-messages') {
       gooseMessages = true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/circuit-breaker-notice') {
+      // 复用 goose 事件流，只把终态替换成资源熔断 notice（Task 43445 界面验收）
+      gooseMessages = true
+      circuitBreakerNotice = true
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/session-visuals') {
@@ -2249,7 +2257,24 @@ wsServer.on('connection', (socket, request) => {
         }),
       )
       if (gooseMessages && frame.sessionId === 41) {
-        for (const event of gooseMessageEvents) {
+        const events = circuitBreakerNotice
+          ? gooseMessageEvents.map((event) =>
+              event.type === 'SessionTerminated'
+                ? {
+                    ...event,
+                    data: {
+                      reason: 'dead',
+                      code: 'RUNTIME_WORKER_CLOSE_FAILED',
+                      message:
+                        'runtime close failed: DeepSeek Harness ACP session/close timed out after 2000ms',
+                      notice:
+                        '⚠️ 系统提醒：你的会话因「进程数接近上限」被资源熔断终止。\n- 触发指标: pidsCurrent=1022, pidsMax=1024\n- 持续: 25.0s\n\n请先确认并停止会持续消耗该资源的行为（死循环、无限递归、无限派生子进程、内存泄漏等），改好后再继续；否则该会话会被再次终止。',
+                    },
+                  }
+                : event,
+            )
+          : gooseMessageEvents
+        for (const event of events) {
           if (event.seq > (frame.lastSeq ?? 0)) {
             socket.send(JSON.stringify({ type: 'session-event', event }))
           }

@@ -284,6 +284,15 @@ describe('chat-state-machine V4: flat block model', () => {
       '运行实例异常终止 · RUNTIME_EXITED: process exited',
       'error',
     ],
+    [
+      {
+        reason: 'dead',
+        notice:
+          '⚠️ 系统提醒：你的会话因「进程数接近上限」被资源熔断终止。\n- 触发指标: pidsCurrent=1022, pidsMax=1024',
+      },
+      '⚠️ 系统提醒：你的会话因「进程数接近上限」被资源熔断终止。',
+      'warning',
+    ],
   ] as const)(
     'renders Runtime terminal history without claiming the Session ended',
     (data, headline, variant) => {
@@ -294,6 +303,21 @@ describe('chat-state-machine V4: flat block model', () => {
       expect(state.blocks[0]).toMatchObject({ type: 'system', headline, variant })
     },
   )
+
+  it('renders the full circuit-breaker notice as the terminal detail', () => {
+    const notice =
+      '⚠️ 系统提醒：你的会话因「进程数接近上限」被资源熔断终止。\n- 触发指标: pidsCurrent=1022, pidsMax=1024\n- 持续: 25.0s'
+    const state = buildStateFromEvents([
+      { type: 'SessionTerminated', data: { reason: 'dead', notice }, _seq: 99 },
+    ] as unknown as SDKMessage[])
+
+    expect(state.blocks[0]).toMatchObject({
+      type: 'system',
+      headline: '⚠️ 系统提醒：你的会话因「进程数接近上限」被资源熔断终止。',
+      variant: 'warning',
+      detail: notice,
+    })
+  })
 
   it('renders exactly one Runtime terminal block per terminal event (single wire form)', () => {
     const state = buildStateFromEvents([

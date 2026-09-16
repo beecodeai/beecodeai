@@ -312,6 +312,92 @@ describe('Session composition restart boundary', () => {
     database.closeDatabase()
   })
 
+  it('delivers the previous generation circuit-breaker notice as a synthetic prompt on re-ensure', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-notice-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    checkpoints.bindSessionCheckpoint(db, {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+    })
+    checkpoints.advanceConsumedEventId(db, 335153, 12)
+    vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
+
+    const notice = '⚠️ 系统提醒：你的会话因「进程数接近上限」被资源熔断终止。'
+    const prompt = vi.fn(async () => ({ disposition: 'accepted' as const }))
+    const createWorker = vi.fn(async () => {
+      // 上一代因资源熔断结束：store 末尾留下带 notice 的终态
+      const storePath = join(dir, 'previous-generation.sqlite')
+      const writer = new SessionMessageWriter(335153, storePath)
+      writer.append(
+        {
+          runtimeType: 'claude',
+          kind: 'raw',
+          contentType: 'control_fact',
+          refSeq: null,
+          content: JSON.stringify({
+            type: 'SessionTerminated',
+            reason: 'dead',
+            code: 'RUNTIME_WORKER_CLOSE_FAILED',
+            message: 'runtime close failed',
+            notice,
+          }),
+        },
+        [
+          {
+            runtimeType: 'claude',
+            kind: 'normalized',
+            contentType: 'SessionTerminated',
+            refSeq: null,
+            content: JSON.stringify({
+              reason: 'dead',
+              code: 'RUNTIME_WORKER_CLOSE_FAILED',
+              message: 'runtime close failed',
+              notice,
+            }),
+          },
+        ],
+      )
+      writer.close()
+      return {
+        handle: { runtimeSessionId: 'runtime-1', prompt, close: vi.fn(async () => undefined) },
+        messageStorePath: storePath,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
+    const built = createSessionComposition({
+      db,
+      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      getComputerConfig: configuredComputer,
+      materialize: vi.fn(),
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
+
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalled())
+    expect(prompt.mock.calls[0][0].text).toContain(notice)
+    database.closeDatabase()
+  })
+
   it('fails before Worker creation when the immutable checkpoint ownership differs', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-binding-conflict-'))
     dirs.push(dir)

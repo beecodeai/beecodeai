@@ -27,6 +27,7 @@ export type SessionMessageEvent =
       data: {
         reason: 'dead' | 'closed'
         closeCause?: string
+        notice?: string
         error?: { code: string; message: string }
       }
     }
@@ -69,6 +70,7 @@ export function bufferEventToSessionMessageEvent(
         data: {
           reason: event.reason,
           ...(event.closeCause === undefined ? {} : { closeCause: event.closeCause }),
+          ...(event.notice === undefined ? {} : { notice: event.notice }),
           ...(event.error
             ? {
                 error: { code: event.error.code, message: event.error.message },

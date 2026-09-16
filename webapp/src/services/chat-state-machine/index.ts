@@ -27,23 +27,32 @@ function handleSessionTerminated(
   _ctx: StateMachineContext,
 ): void {
   const data = msg.data as
-    | { reason?: string; closeCause?: string; error?: { code: string; message: string } }
+    | {
+        reason?: string
+        closeCause?: string
+        notice?: string
+        error?: { code: string; message: string }
+      }
     | undefined
   const reason = data?.reason ?? 'closed'
   const err = data?.error
+  const notice =
+    typeof data?.notice === 'string' && data.notice.length > 0 ? data.notice : undefined
+  const noticeHeadline = notice?.split('\n')[0]?.trim()
   const headline =
-    reason === 'dead'
+    noticeHeadline ||
+    (reason === 'dead'
       ? `运行实例异常终止 · ${err?.code ?? 'UNKNOWN'}: ${err?.message ?? ''}`
       : data?.closeCause === 'idle_timeout'
         ? '运行实例因空闲已释放，后续消息会自动恢复'
-        : '运行实例已结束'
+        : '运行实例已结束')
   const seq = msg._seq as number | undefined
   session.blocks.push({
     type: 'system',
     id: `sys:${seq!}`,
-    variant: reason === 'dead' ? 'error' : 'info',
+    variant: notice ? 'warning' : reason === 'dead' ? 'error' : 'info',
     headline,
-    detail: JSON.stringify(msg, null, 2),
+    detail: notice ?? JSON.stringify(msg, null, 2),
   })
 }
 

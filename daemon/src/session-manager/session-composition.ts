@@ -521,6 +521,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               referencedRepoIds: context.task.referencedRepoIds,
               deliveryContext,
             }
+            const notice = options.registry.lastTerminalNotice(sessionId)
+            if (notice) options.registry.enqueueSessionNotice(sessionId, notice)
             startDriver(
               options.registry,
               sessionId,

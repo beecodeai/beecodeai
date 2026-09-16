@@ -25,6 +25,7 @@ import {
   getCpuThrottleRatioThreshold,
 } from '../env-config'
 import type { SessionRegistry } from '../session/registry'
+import { buildCircuitBreakerNotice } from './circuit-breaker-notice'
 import type { ActionProposal } from './coordinator'
 import type { ResourceStats, RuntimeResourceScope } from './interface'
 import type { ResourceGuard } from './resource-guard'
@@ -171,6 +172,12 @@ export interface ResourceMonitorCallbacks {
   onAudit?: (info: AuditInfo) => Promise<void>
   onLog?: (message: string) => void
   getRuntimeType?: (sessionId: number) => string
+  /** interrupt 已执行时投递预警（Task 43445）；best-effort，不改 interrupt 结果。 */
+  onInterrupt?: (info: {
+    sessionId: number
+    dimension: CircuitBreakerDimension
+    notice: string
+  }) => void
 }
 
 // ─── 纯函数 ────────────────────────────────────────────────────────
@@ -1001,6 +1008,12 @@ export class ResourceMonitor {
       )
 
       // Collection mode: push proposal instead of executing
+      const notice = buildCircuitBreakerNotice({
+        dimension,
+        metrics,
+        sustainedMs,
+        action: 'interrupt',
+      })
       if (this.collectionMode) {
         this.pendingProposals.push({
           sessionId,
@@ -1017,6 +1030,7 @@ export class ResourceMonitor {
             if (dimension === 'cpu') {
               state.cpuStrikes++
             }
+            this.callbacks.onInterrupt?.({ sessionId, dimension, notice })
           },
         })
         return
@@ -1030,6 +1044,7 @@ export class ResourceMonitor {
 
       dimState.interruptedAt = now
       dimState.wasInterrupted = true
+      this.callbacks.onInterrupt?.({ sessionId, dimension, notice })
       return
     }
 
@@ -1078,11 +1093,15 @@ export class ResourceMonitor {
   ): Promise<void> {
     const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
     const entry = this.registry.get(sessionId)
+    const notice = buildCircuitBreakerNotice({ dimension, metrics, sustainedMs, action: 'kill' })
     let cleanupOutcome: AuditInfo['cleanupOutcome']
     try {
       cleanupOutcome = await this.registry.close(sessionId, {
         closeCause: 'resource_killed',
         dimension,
+        metrics,
+        sustainedMs,
+        notice,
       })
     } catch {
       cleanupOutcome = undefined

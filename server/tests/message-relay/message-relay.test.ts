@@ -177,6 +177,34 @@ describe('message relay', () => {
       result: { status: 'turn-error' },
     })
   })
+  it('relays a SessionTerminated notice through the passthrough schema', async () => {
+    const endpoint = await fake(async (req, res) => {
+      for await (const _ of req) {
+      }
+      const terminal = {
+        sessionId: 1,
+        seq: 1,
+        type: 'SessionTerminated',
+        data: {
+          type: 'SessionTerminated',
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_CLOSE_FAILED',
+          notice: '⚠️ 资源熔断：进程数接近上限',
+        },
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(`id: 1\nevent: session-message\ndata: ${JSON.stringify(terminal)}\n\n`)
+    })
+    await fixture(endpoint)
+    const ws = await connect(),
+      got = frames(ws)
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'notice', sessionId: 1, lastSeq: 0 }))
+    await waitFor(() => got.some((frame) => (frame.event as { seq?: number })?.seq === 1))
+    const relayed = got.find((frame) => (frame.event as { seq?: number })?.seq === 1) as
+      | { event: { data: { notice?: string } } }
+      | undefined
+    expect(relayed?.event.data.notice).toBe('⚠️ 资源熔断：进程数接近上限')
+  })
   it('relays byte-split UTF-8 and preserves gappy seq', async () => {
     const requests: unknown[] = []
     const endpoint = await fake(async (req, res) => {

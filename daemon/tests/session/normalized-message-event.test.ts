@@ -87,4 +87,45 @@ describe('normalizedSessionMessageToSequencedEvent', () => {
       closeCause: 'idle_timeout',
     })
   })
+
+  it('passes a circuit-breaker notice through the terminal wire payload', () => {
+    expect(
+      normalizedSessionMessageToSequencedEvent({
+        sessionId: 434159,
+        runtimeType: 'claude',
+        seq: 23,
+        kind: 'normalized',
+        contentType: 'SessionTerminated',
+        refSeq: 22,
+        content: {
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_CLOSE_FAILED',
+          message: 'runtime close failed',
+          notice: '⚠️ 系统提醒：你的会话因「进程数接近上限」被资源熔断终止。',
+        },
+        createdAt: 1_784_251_200_300,
+      }).event,
+    ).toEqual({
+      kind: 'terminal',
+      reason: 'dead',
+      sessionId: 434159,
+      notice: '⚠️ 系统提醒：你的会话因「进程数接近上限」被资源熔断终止。',
+      error: { code: 'RUNTIME_WORKER_CLOSE_FAILED', message: 'runtime close failed' },
+    })
+  })
+
+  it('rejects a non-string notice', () => {
+    expect(() =>
+      normalizedSessionMessageToSequencedEvent({
+        sessionId: 434159,
+        runtimeType: 'claude',
+        seq: 25,
+        kind: 'normalized',
+        contentType: 'SessionTerminated',
+        refSeq: 24,
+        content: { reason: 'closed', notice: 42 },
+        createdAt: 1_784_251_200_400,
+      }),
+    ).toThrowError('Invalid session_terminated notice')
+  })
 })

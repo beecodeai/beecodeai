@@ -48,6 +48,8 @@ const SessionTerminalFactSchema = z
     reason: z.enum(['dead', 'closed']),
     code: z.string().optional(),
     message: z.string().optional(),
+    /** 资源熔断/停滞诊断文案（additive，Task 43445）；普通 close 不携带。 */
+    notice: z.string().optional(),
     workerInstanceId: z.string().optional(),
     cause: z.unknown().optional(),
     closeInfo: z

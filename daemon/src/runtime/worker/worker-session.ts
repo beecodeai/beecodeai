@@ -56,6 +56,8 @@ export function appendWorkerFailureTerminal(options: {
   workerInstanceId?: string
   /** 终态时仍未收口的 turn（崩溃路径来不及写它的 TurnEnded），用于离线不变式核对。 */
   inFlightTurnId?: number
+  /** 资源熔断/停滞诊断文案（Task 43445）；只有熔断相关的 close 失败才携带。 */
+  notice?: string
 }): number {
   const timestamp = Date.now()
   const result = options.writer.append(
@@ -69,6 +71,7 @@ export function appendWorkerFailureTerminal(options: {
         reason: 'dead',
         code: options.code,
         message: options.message,
+        ...(options.notice ? { notice: options.notice } : {}),
         ...(options.workerInstanceId ? { workerInstanceId: options.workerInstanceId } : {}),
         ...(options.inFlightTurnId === undefined ? {} : { inFlightTurnId: options.inFlightTurnId }),
         cause: JSON.parse(serializeRawForStore(options.error)),
@@ -85,6 +88,7 @@ export function appendWorkerFailureTerminal(options: {
           reason: 'dead',
           code: options.code,
           message: options.message,
+          ...(options.notice ? { notice: options.notice } : {}),
         }),
         createdAt: timestamp,
       },
@@ -183,6 +187,10 @@ export class WorkerSession {
     this.closing = true
     this.pendingContinuationRequested = undefined
     const errors: unknown[] = []
+    const closingNotice =
+      typeof options.details?.notice === 'string' && options.details.notice.length > 0
+        ? options.details.notice
+        : undefined
     if (this.inFlightInputs.size > 0) {
       await Promise.allSettled([...this.inFlightInputs])
     }
@@ -236,6 +244,7 @@ export class WorkerSession {
                 ...(options.closeInfo?.closeCause
                   ? { closeCause: options.closeInfo.closeCause }
                   : {}),
+                ...(closingNotice ? { notice: closingNotice } : {}),
               }),
               createdAt: timestamp,
             },
@@ -253,6 +262,7 @@ export class WorkerSession {
           closeFailure,
           'RUNTIME_WORKER_CLOSE_FAILED',
           `runtime close failed: ${errors.map((error) => this.errorMessage(error)).join('; ')}`,
+          closingNotice,
         )
       } catch (persistError) {
         errors.push(persistError)
@@ -315,6 +325,7 @@ export class WorkerSession {
     error: unknown,
     code: WorkerFailureCode,
     message: string,
+    notice?: string,
   ): Promise<void> {
     this.pendingContinuationRequested = undefined
     const committedThrough = appendWorkerFailureTerminal({
@@ -324,6 +335,7 @@ export class WorkerSession {
       code,
       message,
       workerInstanceId: this.workerInstanceId,
+      ...(notice ? { notice } : {}),
       ...(this.activeTurn && this.currentTurnId !== undefined
         ? { inFlightTurnId: this.currentTurnId }
         : {}),

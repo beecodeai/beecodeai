@@ -15,6 +15,7 @@ import {
   getStallDetectorSpamHotWindowMs,
   getStallDetectorSpamRateThreshold,
 } from '../env-config'
+import { buildCircuitBreakerNotice } from '../resources/circuit-breaker-notice'
 import { CircuitBreakerCoordinator } from '../resources/coordinator'
 import type { ResourceGuard } from '../resources/resource-guard'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
@@ -97,53 +98,23 @@ export class DaemonRuntimeHost {
     const resourceGuard = getResourceGuard()
 
     const auditCallback = async (info: AuditInfo): Promise<void> => {
-      const dimensionLabels: Record<string, string> = {
-        cpu: 'CPU 持续满载',
-        memory: '内存持续高压',
-        io: 'IO 持续高压',
-        pids: '进程数接近上限',
-      }
-      const label = dimensionLabels[info.dimension] || info.dimension
-
-      const metricLines = Object.entries(info.metrics)
-        .map(([k, v]) => `- ${k}: ${typeof v === 'number' ? v.toFixed(1) : v}`)
-        .join('\n')
-
       const cleanupLabel =
         info.cleanupOutcome === 'drained'
-          ? '未执行（drain 窗口内自行退出）'
+          ? 'drained'
           : info.cleanupOutcome === 'hard-kill-succeeded'
-            ? '是'
+            ? 'hard-kill-succeeded'
             : info.cleanupOutcome === 'hard-kill-failed'
-              ? '否'
-              : '未知'
-      const sectionHeader = `⚠️ 资源熔断：你的会话因 **${label}** 被系统终止。`
-      const actionLines = [`**处置动作**`, `- 动作: ${info.action}`, `- hard kill: ${cleanupLabel}`]
-      const footerLines = [
-        `请检查是否有死循环、无限递归、内存泄漏、或资源密集型操作未正常结束。`,
-        `修复后重新启动会话即可继续。`,
-      ]
-
-      const msg = [
-        sectionHeader,
-        ``,
-        `**会话信息**`,
-        `- sessionId: ${info.sessionId}`,
-        `- taskId: ${info.taskId}`,
-        `- agentId: ${info.agentId}`,
-        `- runtime: ${info.runtimeType}`,
-        ``,
-        `**触发指标**`,
-        `- 维度: ${info.dimension}`,
-        metricLines,
-        `- 持续时长: ${(info.sustainedMs / 1000).toFixed(1)}s`,
-        ``,
-        ...actionLines,
-        ``,
-        ...footerLines,
-      ].join('\n')
-
-      console.warn(msg)
+              ? 'hard-kill-failed'
+              : 'unknown'
+      const notice = buildCircuitBreakerNotice({
+        dimension: info.dimension,
+        metrics: info.metrics,
+        sustainedMs: info.sustainedMs,
+        action: 'kill',
+      })
+      console.warn(
+        `[resource-breaker] session=${info.sessionId} task=${info.taskId} agent=${info.agentId} dimension=${info.dimension} action=${info.action} cleanup=${cleanupLabel}\n${notice}`,
+      )
     }
 
     this.resourceMonitor = new ResourceMonitor(
@@ -157,6 +128,8 @@ export class DaemonRuntimeHost {
         onAudit: auditCallback,
         onLog: (msg) => console.log(msg),
         getRuntimeType: (sessionId) => this.getRuntimeType(sessionId),
+        onInterrupt: ({ sessionId, notice }) =>
+          this.registry.enqueueSessionNotice(sessionId, notice),
       },
     )
 
@@ -177,6 +150,9 @@ export class DaemonRuntimeHost {
     })
     this.stallDetector.setOnKillAudit(async (sessionId, metrics) => {
       console.warn(`[stall-detector] session ${sessionId} terminated: ${JSON.stringify(metrics)}`)
+    })
+    this.stallDetector.setOnInterrupt(({ sessionId, notice }) => {
+      this.registry.enqueueSessionNotice(sessionId, notice)
     })
 
     // 创建 Coordinator 并注册两个检测器

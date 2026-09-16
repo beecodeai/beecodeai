@@ -28,7 +28,10 @@ import { type AttachmentDelivery, formatBatch } from './event-formatter'
 import type { OpeningHistoryOmission } from './opening-history-selector'
 
 /** 合成输入来源（非 Task Event）。永不推进 Task Event 水位，session-local best-effort。 */
-export type SyntheticInputSource = 'reply-reminder' | 'background-command-continuation'
+export type SyntheticInputSource =
+  | 'reply-reminder'
+  | 'background-command-continuation'
+  | 'session-notice'
 
 /** consumeEvents 产出的一批事件 */
 export interface EventBatch {

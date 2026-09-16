@@ -28,19 +28,22 @@ function makeFakeRegistry() {
   >()
   const interrupted = new Set<number>()
   const closed = new Set<number>()
+  const closeCalls: Array<{ sessionId: number; details?: Record<string, unknown> }> = []
 
   return {
     entries,
     interrupted,
     closed,
+    closeCalls,
     get(sessionId: number) {
       return entries.get(sessionId)
     },
     async interrupt(sessionId: number) {
       interrupted.add(sessionId)
     },
-    async close(sessionId: number) {
+    async close(sessionId: number, details?: Record<string, unknown>) {
       closed.add(sessionId)
+      closeCalls.push({ sessionId, details })
       entries.delete(sessionId)
     },
     beginClose(sessionId: number) {
@@ -328,6 +331,30 @@ describe('StallDetector', () => {
       const kills = quietHot.filter((p) => p.action === 'kill')
       expect(kills).toHaveLength(1)
     })
+    it('carries the stall diagnosis notice into registry.close', async () => {
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(335153, {
+        status: 'turn-running',
+        lastTurnAt: Date.now() - 900_000,
+        lastAppendAt: 0,
+      })
+      const sd = new StallDetector(
+        registry,
+        makeFakeGuard(),
+        makeTestConfig({ quietHotOutputStallMs: 1, graceMs: 10_000 }),
+      )
+      await sd.evaluate()
+      await new Promise((r) => setTimeout(r, 10))
+      const proposals = await sd.evaluate()
+      const kill = proposals.find((p) => p.metrics.stallType === 'quiet-hot' && p.action === 'kill')
+      expect(kill).toBeDefined()
+      await kill!.onAccepted?.()
+
+      const call = registry.closeCalls.find((c: any) => c.sessionId === 335153)
+      expect(call?.details?.closeCause).toBe('stalled')
+      expect(String(call?.details?.notice)).toContain('长时间无新输出但持续占用 CPU')
+      expect(String(call?.details?.notice)).toContain('被资源熔断终止')
+    })
   })
 
   describe('spam-hot', () => {
@@ -349,6 +376,40 @@ describe('StallDetector', () => {
       for (const p of spam) {
         expect(p.action).toBe('interrupt')
       }
+    })
+
+    it('delivers an interrupt warning notice when spam-hot interrupt is accepted', async () => {
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(335153, {
+        status: 'turn-running',
+        lastTurnAt: Date.now() - 900_000,
+        lastRuntimeOutputAt: Date.now(),
+        runtimeOutputCount: 0,
+      })
+      const notices: Array<{ sessionId: number; notice: string }> = []
+      const sd = new StallDetector(
+        registry,
+        makeFakeGuard(),
+        makeTestConfig({ spamHotWindowMs: 50, spamRateThreshold: 50, graceMs: 10_000 }),
+      )
+      sd.setOnInterrupt((info) => notices.push(info))
+
+      let proposal: ActionProposal | undefined
+      for (let i = 0; i < 12 && !proposal; i += 1) {
+        registry.get(335153).runtimeOutputCount += 5
+        const proposals = await sd.evaluate()
+        proposal = proposals.find(
+          (p: ActionProposal) => p.metrics.stallType === 'spam-hot' && p.action === 'interrupt',
+        )
+        await new Promise((r) => setTimeout(r, 20))
+      }
+
+      expect(proposal).toBeDefined()
+      await proposal!.onAccepted?.()
+      expect(notices).toHaveLength(1)
+      expect(notices[0].sessionId).toBe(335153)
+      expect(notices[0].notice).toContain('持续高频空转输出')
+      expect(notices[0].notice).toContain('触发资源熔断预警')
     })
 
     it('can enable auto-kill with config', async () => {
