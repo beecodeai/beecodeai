@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
 
@@ -39,13 +40,21 @@ export function useRepoOwnedCredentials(repoId: number | undefined) {
   const toggleAutoMaterialize = useCallback(
     async (credentialId: number, autoMaterialize: boolean) => {
       const client = getClient()
-      if (!client) return
-      await client.credential.update({ id: credentialId, autoMaterialize })
-      setCredentials((prev) =>
-        prev.map((credential) =>
-          credential.id === credentialId ? { ...credential, autoMaterialize } : credential,
-        ),
-      )
+      if (!client) {
+        toast.error('未连接 Server')
+        return
+      }
+      try {
+        await client.credential.update({ id: credentialId, autoMaterialize })
+        setCredentials((prev) =>
+          prev.map((credential) =>
+            credential.id === credentialId ? { ...credential, autoMaterialize } : credential,
+          ),
+        )
+      } catch (e) {
+        // 开关是受控状态：失败时本地不改，界面自然回退
+        toast.error(e instanceof Error ? e.message : '保存失败')
+      }
     },
     [],
   )
