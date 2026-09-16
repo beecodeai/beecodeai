@@ -117,9 +117,7 @@ describe('Task central mutation wiring', () => {
 
   it('keeps mutation responses monotonic when concurrent responses arrive out of order', async () => {
     const responses: Array<(value: { taskId: number; lastReadEventId: number }) => void> = []
-    markReadThrough.mockImplementation(
-      () => new Promise((resolve) => responses.push(resolve)),
-    )
+    markReadThrough.mockImplementation(() => new Promise((resolve) => responses.push(resolve)))
     useTaskStore.setState({ lastReadEventId: { 101: 0 } })
 
     useTaskStore.getState().markReadThrough(101, 10)

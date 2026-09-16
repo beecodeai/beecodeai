@@ -1,18 +1,29 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createInitialTaskConfig } from '@/services/task-state-machine.js'
 
 const createComment = vi.fn()
 const taskGet = vi.fn()
 const getEventsPage = vi.fn()
+const markReadThrough = vi.fn()
 
 vi.mock('@/services/agent-client.js', () => ({
-  getClient: () => ({ comment: { create: createComment }, task: { get: taskGet, getEventsPage } }),
+  getClient: () => ({
+    comment: { create: createComment },
+    task: { get: taskGet, getEventsPage, markReadThrough },
+  }),
 }))
 vi.mock('@/services/repo-store.js', () => ({
   useRepoStore: { getState: () => ({ repos: [{ id: 'repo' }] }) },
 }))
 
 import { useTaskStore } from '@/services/task-store.js'
+
+beforeEach(() => {
+  markReadThrough.mockReset()
+  markReadThrough.mockImplementation(({ taskId, eventId }: { taskId: number; eventId: number }) =>
+    Promise.resolve({ taskId, lastReadEventId: eventId }),
+  )
+})
 
 afterEach(() => {
   createComment.mockReset()
