@@ -6,7 +6,7 @@
  */
 
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join, normalize } from 'node:path'
 
 // ─── 环境 & 部署配置 ──────────────────────────────────────────────
 
@@ -98,6 +98,88 @@ export function getBeecodeaiDir(): string {
   if (envDir) return envDir
   if (isDevEnv()) return join(import.meta.dirname, '../../data')
   return join(homedir(), `.beecodeai${getEnvSuffix()}`)
+}
+
+// ─── 本机部署（deployment）访问器 ─────────────────────────────────
+//
+// 一个物理主机可以并存多个「部署」：不同代（v6/v7）或同代不同用途。
+// 部署代号是运维/安装层的身份，落到数据根/服务名/端口/二进制路径。
+// 运行时数据根仍由 BEECODEAI_ENV 决定；CLI 服务命令的「当前部署」优先
+// 从二进制自身路径解析（见 getDeployment）。
+
+/** 保留代号：dev/acceptance 有既有语义；prod 会落回 legacy ~/.beecodeai。 */
+export const RESERVED_DEPLOYMENTS = new Set(['dev', 'acceptance', 'prod'])
+
+const DEPLOYMENT_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
+
+/** 校验安装时显式给出的部署代号。 */
+export function validateDeploymentCode(code: string): string {
+  if (!DEPLOYMENT_CODE_PATTERN.test(code)) {
+    throw new Error(`invalid deployment code "${code}" (expected ${DEPLOYMENT_CODE_PATTERN})`)
+  }
+  if (RESERVED_DEPLOYMENTS.has(code)) {
+    throw new Error(`reserved deployment code "${code}"`)
+  }
+  return code
+}
+
+/** 部署根目录：~/.beecodeai-<deployment>（prod 无后缀，仅供 legacy 识别）。 */
+export function getDeploymentDir(deployment: string, home: string = homedir()): string {
+  return join(home, `.beecodeai${getEnvSuffixFor(deployment)}`)
+}
+
+/** 部署二进制路径：<deploymentDir>/bin/beecodeai。 */
+export function getDeploymentExecutable(deployment: string, home: string = homedir()): string {
+  return join(getDeploymentDir(deployment, home), 'bin', 'beecodeai')
+}
+
+/**
+ * 从二进制路径解析部署代号：<home>/.beecodeai[-<code>]/bin/beecodeai。
+ * 不匹配时返回 undefined（legacy /usr/local/bin、开发态等）。
+ */
+export function deploymentFromExecutable(
+  executablePath: string = process.execPath,
+  home: string = homedir(),
+): string | undefined {
+  const resolved = normalize(executablePath)
+  if (basename(resolved) !== 'beecodeai') return undefined
+  const binDir = dirname(resolved)
+  if (basename(binDir) !== 'bin') return undefined
+  const root = dirname(binDir)
+  if (dirname(root) !== normalize(home)) return undefined
+  const name = basename(root)
+  if (name === '.beecodeai') return 'prod'
+  if (!name.startsWith('.beecodeai-')) return undefined
+  const code = name.slice('.beecodeai-'.length)
+  return code.length > 0 ? code : undefined
+}
+
+/**
+ * CLI 服务命令的「当前部署」：优先二进制自身路径，其次 BEECODEAI_ENV，
+ * 最后编译期 DEPLOY_ENV（legacy 布局）。
+ *
+ * 不默认读 getEnv()：操作者漏设 BEECODEAI_ENV 时 getEnv() 会回落 dev，
+ * 那会把服务命令指向开发数据根，比串台更危险。
+ */
+export function getDeployment(
+  env: NodeJS.ProcessEnv = process.env,
+  executablePath: string = process.execPath,
+): string {
+  const fromPath = deploymentFromExecutable(executablePath)
+  if (fromPath) return fromPath
+  const fromEnv = env.BEECODEAI_ENV?.trim().toLowerCase()
+  if (fromEnv) return fromEnv
+  return DEPLOY_ENV
+}
+
+/** Linux systemd 服务名：beecodeai-daemon[-<deployment>]。 */
+export function linuxServiceName(deployment: string): string {
+  return `beecodeai-daemon${getEnvSuffixFor(deployment)}`
+}
+
+/** macOS LaunchDaemon label：com.beecodeai.daemon.<deployment>。 */
+export function macosServiceLabel(deployment: string): string {
+  return `com.beecodeai.daemon.${deployment}`
 }
 
 /** 附件上传客户端超时；默认 10 分钟。 */

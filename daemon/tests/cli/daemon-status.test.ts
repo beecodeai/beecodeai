@@ -25,7 +25,7 @@ describe('daemon status', () => {
     })
   })
 
-  it('always uses deploy port 9690 on Linux regardless of BEECODEAI_PORT', async () => {
+  it('prefers an explicit BEECODEAI_PORT over the deployment default', async () => {
     vi.mocked(execSync).mockImplementation((command: string) => {
       if (command.startsWith('systemctl is-active')) return 'active\n' as never
       throw new Error(`unexpected ${command}`)
@@ -36,12 +36,11 @@ describe('daemon status', () => {
       { env: { BEECODEAI_SESSION_CONTEXT: undefined, BEECODEAI_PORT: '9688' } },
     )
 
-    // Linux status always queries the V6 daemon at 9690, ignoring BEECODEAI_PORT
-    expect(requests[0].request.url).toBe('http://localhost:9690/api/daemon/status')
+    expect(requests[0].request.url).toBe('http://localhost:9688/api/daemon/status')
     expect(result.stdout).toContain('构建: build-1')
   })
 
-  it('always uses deploy port 9690 on Linux with no env vars', async () => {
+  it('falls back to the deployment port on Linux with no env vars', async () => {
     vi.mocked(execSync).mockImplementation((command: string) => {
       if (command.startsWith('systemctl is-active')) return 'active\n' as never
       throw new Error(`unexpected ${command}`)

@@ -150,4 +150,48 @@ describe('daemon install command', () => {
     expect(result.stderr).toContain('install config must start with beecodeai_')
     expect(mocks.install).not.toHaveBeenCalled()
   })
+
+  it('requires an explicit --port for a non-default deployment', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+
+    const result = await runCli({
+      argv: ['daemon', 'install', '--deployment', 'v6-test1'],
+      env: { BEECODEAI_DIR: dataRoot },
+      platform: 'win32',
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('requires an explicit --port')
+    expect(mocks.install).not.toHaveBeenCalled()
+  })
+
+  it('rejects reserved deployment codes', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+
+    const result = await runCli({
+      argv: ['daemon', 'install', '--deployment', 'prod', '--port', '9701'],
+      env: { BEECODEAI_DIR: dataRoot },
+      platform: 'win32',
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('reserved deployment code')
+    expect(mocks.install).not.toHaveBeenCalled()
+  })
+
+  it('accepts an explicit deployment with a port', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+
+    const result = await runCli({
+      argv: ['daemon', 'install', '--deployment', 'v6-test1', '--port', '9701'],
+      env: { BEECODEAI_DIR: dataRoot },
+      platform: 'win32',
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+  })
 })

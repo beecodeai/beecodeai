@@ -72,6 +72,19 @@ describe('generateServiceFile', () => {
     expect(content).not.toMatch(/^Environment=(?:PORT|BEECODEAI_PORT|BEECODEAI_DIR)=/m)
   })
 
+  it('binds an explicit deployment and port for a non-default deployment', () => {
+    const content = generateServiceFile({ deployment: 'v6-test1', port: 9701 })
+    expect(content).toMatch(/^Environment=BEECODEAI_ENV=v6-test1$/m)
+    expect(content).toMatch(/^Environment=BEECODEAI_PORT=9701$/m)
+    expect(content).toMatch(/^SyslogIdentifier=beecodeai-daemon-v6-test1$/m)
+  })
+
+  it('keeps the default deployment unit free of a port variable', () => {
+    const content = generateServiceFile({ deployment: 'v6' })
+    expect(content).toMatch(/^Environment=BEECODEAI_ENV=v6$/m)
+    expect(content).not.toMatch(/^Environment=BEECODEAI_PORT=/m)
+  })
+
   it('保留关键 systemd 进程管理配置', () => {
     const content = generateServiceFile()
     expect(content).toMatch(/^Restart=always$/m)

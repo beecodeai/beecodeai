@@ -6,6 +6,7 @@ import {
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
   getEnvSuffixFor,
+  linuxServiceName,
 } from '../env-config'
 
 export const LINUX_SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
@@ -24,10 +25,16 @@ export interface ServiceFileRuntime {
   executablePath: string
   user: string
   group: string
+  /** 部署代号；默认编译期 DEPLOY_ENV（默认部署行为不变）。 */
+  deployment?: string
+  /** 显式监听端口；设置时写入 Environment=BEECODEAI_PORT。 */
+  port?: number
 }
 
 export interface LinuxDaemonServiceDependencies {
   executablePath: string
+  deployment?: string
+  port?: number
   writeUnit(content: string): Promise<void>
   runSystemctl(args: string[]): Promise<void>
   runSudo(args: string[]): Promise<void>
@@ -96,12 +103,16 @@ export function generateServiceFile(runtime: Partial<ServiceFileRuntime> = {}): 
     executablePath: runtime.executablePath ?? process.execPath,
     user: runtime.user ?? process.env.USER ?? 'root',
     group: runtime.group ?? runtime.user ?? process.env.USER ?? 'root',
+    deployment: runtime.deployment ?? DEPLOY_ENV,
+    port: runtime.port,
   }
   if (!isAbsolute(resolved.cwd) || !isAbsolute(resolved.executablePath)) {
     throw new Error('daemon service bootstrap requires absolute cwd and executable paths')
   }
   const cpuQuota = computeDaemonCpuQuotaPercent(getDaemonCpuQuotaPercent(), cpus().length)
   const ioWeight = process.env.BEECODEAI_DAEMON_IO_WEIGHT ?? '80'
+  const portLine =
+    resolved.port === undefined ? '' : `Environment=BEECODEAI_PORT=${resolved.port}\n`
   return `[Unit]
 Description=BeeCodeAI Daemon — single-machine execution service
 After=network-online.target
@@ -116,8 +127,8 @@ Group=${resolved.group}
 WorkingDirectory=${escapeSystemdPath(resolved.cwd)}
 Environment=${quoteSystemdWord(`HOME=${resolved.home}`)}
 Environment=HOST=0.0.0.0
-Environment=BEECODEAI_ENV=${DEPLOY_ENV}
-Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
+Environment=BEECODEAI_ENV=${resolved.deployment}
+${portLine}Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
 Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000
 ExecStart=${[resolved.executablePath, 'daemon', 'run'].map(quoteSystemdWord).join(' ')}
 KillMode=mixed
@@ -138,7 +149,7 @@ TasksMax=100000
 OOMPolicy=continue
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=${LINUX_SERVICE_NAME}
+SyslogIdentifier=${linuxServiceName(resolved.deployment)}
 
 [Install]
 WantedBy=multi-user.target
@@ -146,10 +157,15 @@ WantedBy=multi-user.target
 }
 
 export class LinuxDaemonService {
+  private readonly serviceName: string
+
   constructor(
     private readonly target: LinuxInstallTarget | undefined,
     private readonly dependencies: LinuxDaemonServiceDependencies,
-  ) {}
+    serviceName: string = LINUX_SERVICE_NAME,
+  ) {
+    this.serviceName = serviceName
+  }
 
   async install(options: { start?: boolean } = {}): Promise<{ service: string; active: boolean }> {
     if (!this.target) throw new Error('Linux daemon install target is required')
@@ -160,60 +176,62 @@ export class LinuxDaemonService {
         executablePath: this.dependencies.executablePath,
         user: this.target.user,
         group: this.target.group,
+        deployment: this.dependencies.deployment,
+        port: this.dependencies.port,
       }),
     )
     await this.dependencies.runSystemctl(['daemon-reload'])
     if (options.start === false) {
-      await this.dependencies.runSystemctl(['disable', '--now', LINUX_SERVICE_NAME])
-      return { service: LINUX_SERVICE_NAME, active: false }
+      await this.dependencies.runSystemctl(['disable', '--now', this.serviceName])
+      return { service: this.serviceName, active: false }
     }
-    await this.dependencies.runSystemctl(['enable', LINUX_SERVICE_NAME])
-    await this.dependencies.runSystemctl(['restart', LINUX_SERVICE_NAME])
+    await this.dependencies.runSystemctl(['enable', this.serviceName])
+    await this.dependencies.runSystemctl(['restart', this.serviceName])
     if (!(await this.dependencies.readActive()))
-      throw new Error(`${LINUX_SERVICE_NAME} did not start`)
-    return { service: LINUX_SERVICE_NAME, active: true }
+      throw new Error(`${this.serviceName} did not start`)
+    return { service: this.serviceName, active: true }
   }
 
   async start(): Promise<{ service: string; active: true }> {
     try {
-      await this.dependencies.runSudo(['systemctl', 'start', LINUX_SERVICE_NAME])
+      await this.dependencies.runSudo(['systemctl', 'start', this.serviceName])
     } catch (error) {
       throw withInstallGuidance('启动', error)
     }
-    return { service: LINUX_SERVICE_NAME, active: true }
+    return { service: this.serviceName, active: true }
   }
 
   async stop(): Promise<{ service: string; active: false }> {
     try {
-      await this.dependencies.runSudo(['systemctl', 'stop', LINUX_SERVICE_NAME])
+      await this.dependencies.runSudo(['systemctl', 'stop', this.serviceName])
     } catch (error) {
       throw withInstallGuidance('停止', error)
     }
-    return { service: LINUX_SERVICE_NAME, active: false }
+    return { service: this.serviceName, active: false }
   }
 
   async restart(): Promise<{ service: string; active: true }> {
     try {
-      await this.dependencies.runSudo(['systemctl', 'restart', LINUX_SERVICE_NAME])
+      await this.dependencies.runSudo(['systemctl', 'restart', this.serviceName])
     } catch (error) {
       throw withInstallGuidance('重启', error)
     }
-    return { service: LINUX_SERVICE_NAME, active: true }
+    return { service: this.serviceName, active: true }
   }
 
   async uninstall(): Promise<{ service: string; active: false }> {
     try {
-      await this.dependencies.runSudo(['systemctl', 'disable', '--now', LINUX_SERVICE_NAME])
+      await this.dependencies.runSudo(['systemctl', 'disable', '--now', this.serviceName])
     } catch (error) {
       throw withInstallGuidance('卸载', error)
     }
     await this.dependencies.removeUnit()
     await this.dependencies.runSudo(['systemctl', 'daemon-reload'])
-    return { service: LINUX_SERVICE_NAME, active: false }
+    return { service: this.serviceName, active: false }
   }
 
   async status(): Promise<{ service: string; active: boolean }> {
-    return { service: LINUX_SERVICE_NAME, active: await this.dependencies.readActive() }
+    return { service: this.serviceName, active: await this.dependencies.readActive() }
   }
 
   async logs(lines: string, follow: boolean): Promise<void> {

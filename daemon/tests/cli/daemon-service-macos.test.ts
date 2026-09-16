@@ -19,7 +19,7 @@ describe('macOS install target', () => {
       gid: 20,
       home: '/Users/alice',
       shell: '/bin/zsh',
-      executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+      executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
     })
   })
 
@@ -52,7 +52,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -85,7 +85,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -120,7 +120,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -158,7 +158,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -193,7 +193,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -229,7 +229,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -279,7 +279,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -315,7 +315,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -344,7 +344,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -376,7 +376,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -410,7 +410,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -437,7 +437,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -475,7 +475,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -524,7 +524,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -558,7 +558,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -587,7 +587,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
@@ -618,7 +618,7 @@ describe('macOS daemon service', () => {
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
-        executablePath: '/usr/local/libexec/beecodeai-v6/beecodeai',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
         uid: 501,
         gid: 20,
         user: 'alice',
