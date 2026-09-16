@@ -50,10 +50,10 @@ async function fixture() {
   await target.client.query(`
     INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,'C','http://127.0.0.1:1','${computerToken}',NULL,1,1);
     INSERT INTO "modelProviders" ("id","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,'Provider 1','provider-canary','https://provider-1.test','[]'::jsonb,NULL,1,1),(2,'Provider 2','other-provider-canary','https://provider-2.test','[]'::jsonb,NULL,1,1);
-    INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","autoMaterialize","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,true,1,1),(2,'Referenced','','','TOKEN=referenced-canary',2,true,1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',NULL,false,1,1);
+    INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","autoMaterialize","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,true,1,1),(2,'Referenced','','','TOKEN=referenced-canary',2,true,1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',2,false,1,1);
     INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,'key','file-canary','utf8',11,1,1);
     INSERT INTO "agents" ("id","computerId","memoryPoolId","name","description","providerId","runtimeType","builtinModel","modelApi","order","createdAt","updatedAt") VALUES (1,1,1,'Agent','Desc',1,'claude','','anthropic.messages',NULL,1,1);
-    INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","credentialIds","createdAt","updatedAt") VALUES (1,'Repo 1','local_path',1,NULL,NULL,'/canonical/path','Repo',NULL,false,NULL,'{"version":1,"entries":[]}','[1]'::jsonb,1,1),(2,'Repo 2','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,'[2]'::jsonb,1,1);
+    INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","createdAt","updatedAt") VALUES (1,'Repo 1','local_path',1,NULL,NULL,'/canonical/path','Repo',NULL,false,NULL,'{"version":1,"entries":[]}',1,1),(2,'Repo 2','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (1,1,'Task','Description','open','[1]'::jsonb,'[]'::jsonb,NULL,NULL,3,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[]'::jsonb,'[2]'::jsonb,false,NULL),(2,1,'Other','','open','[]'::jsonb,'[]'::jsonb,NULL,NULL,2,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[]'::jsonb,'[]'::jsonb,false,NULL);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (1,1,1,1,'active',NULL,NULL,NULL,1,1,NULL);
     INSERT INTO "taskEvents" ("id","taskId","type","authorId","authorType","authorTaskId","createdAt","content") VALUES (1,1,'comment',NULL,'human',NULL,1,'one'),(2,2,'comment',NULL,'human',NULL,2,'SECRET OTHER'),(3,1,'comment',NULL,'human',NULL,3,'two');
@@ -426,7 +426,7 @@ it('applies ordered Computer heartbeats without letting duplicates overwrite new
 it('materializes assets by ID and redacts their secrets from logs', async () => {
   await fixture()
   await target.client.query(
-    `INSERT INTO "credentials" ("id","name","description","instructions","envText","createdAt","updatedAt") VALUES (4,'Foreign','','','DO_NOT_LOG',1,1)`,
+    `INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES (4,'Foreign','','','DO_NOT_LOG',1,1,1)`,
   )
   const lines: string[] = []
   const original = console.log

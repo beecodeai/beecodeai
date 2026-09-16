@@ -50,7 +50,6 @@ async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>):
             repoType: 'git',
             gitUrl: 'https://example.invalid/search-capacity.git',
             branch: 'main',
-            credentialIds: [],
             createdAt: now,
             updatedAt: now,
           })

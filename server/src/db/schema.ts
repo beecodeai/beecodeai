@@ -164,7 +164,7 @@ export const credentials = pgTable(
     description: text('description').notNull().default(''),
     instructions: text('instructions').notNull().default(''),
     envText: text('envText').notNull().default(''),
-    repoId: integer('repoId'),
+    repoId: integer('repoId').notNull(),
     autoMaterialize: boolean('autoMaterialize').notNull().default(false),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
@@ -172,10 +172,6 @@ export const credentials = pgTable(
   },
   (table) => [
     check('credentials_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    check(
-      'credentials_autoMaterialize_repo',
-      sql`${table.autoMaterialize} = false OR ${table.repoId} IS NOT NULL`,
-    ),
     uniqueIndex('idx_credentials_active_name')
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
@@ -277,7 +273,6 @@ export const repos = pgTable(
     allowInitScript: boolean('allowInitScript').notNull().default(false),
     initSh: text('initSh'),
     workdirCacheJson: text('workdirCacheJson'),
-    credentialIds: jsonb('credentialIds').$type<number[]>().notNull().default([]),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),

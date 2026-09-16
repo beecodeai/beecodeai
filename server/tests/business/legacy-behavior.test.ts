@@ -141,9 +141,11 @@ describe('legacy center API behavior', () => {
 
   it('uses legacy Credential Summary/Detail shapes and createdAt-desc ordering', async () => {
     await target.client.query(`
-      INSERT INTO "credentials" ("id","name","description","instructions","envText","createdAt","updatedAt") VALUES
-        (4,'Older','','','',10,10),
-        (5,'Newer','','','TOKEN=x',20,20);
+      INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES
+        (1,'Fixture repo','git','git@example.com:fixture.git',1,1);
+      INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES
+        (4,'Older','','','',1,10,10),
+        (5,'Newer','','','TOKEN=x',1,20,20);
       INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES
         (5,'b.txt','hello','utf8',5,21,22);
     `)
@@ -190,6 +192,7 @@ describe('legacy center API behavior', () => {
 
     const created = await rpc('credential/create', {
       name: 'Created',
+      repoId: 1,
       envText: 'SECRET=y',
       files: [{ name: 'a.txt', content: 'secret-file', contentEncoding: 'utf8' }],
     })
@@ -204,8 +207,14 @@ describe('legacy center API behavior', () => {
   })
 
   it('preserves unchanged credential file identity and counts strict base64 decoded bytes', async () => {
+    const ownerRepo = await rpc('repo/create', {
+      name: 'Binary credential repo',
+      repoType: 'git',
+      gitUrl: 'git@example.com:binary-credential.git',
+    })
     await rpc('credential/create', {
       name: 'Binary credential',
+      repoId: ownerRepo.body.id,
       files: [
         { name: 'same.bin', content: 'AQID', contentEncoding: 'base64' },
         { name: 'remove.txt', content: 'x', contentEncoding: 'utf8' },
@@ -272,9 +281,18 @@ describe('legacy center API behavior', () => {
     expect((await rpc('credential/update', { id: 999999, name: 'x' })).body.code).toBe(
       'ObjectNotFound',
     )
-    await rpc('credential/create', { name: 'Fixture credential cred', envText: ' A=  value  \n' })
+    const ownerRepo = await rpc('repo/create', {
+      name: 'Validation repo',
+      repoType: 'git',
+      gitUrl: 'git@example.com:validation.git',
+    })
+    await rpc('credential/create', {
+      name: 'Fixture credential cred',
+      repoId: ownerRepo.body.id,
+      envText: ' A=  value  \n',
+    })
     expect((await rpc('credential/get', { id: 1 })).body.envText).toBe(' A=  value  \n')
-    const badId = await rpc('credential/create', { name: '   ' })
+    const badId = await rpc('credential/create', { name: '   ', repoId: ownerRepo.body.id })
     expect(badId.response.status).toBe(400)
     expect(badId.body.code).toBe('InvalidParams')
     const empty = await rpc('credential/update', { id: 2 })
@@ -483,7 +501,7 @@ describe('legacy center API behavior', () => {
   it('filters task lists and projects only Markdown AST credential/repo mentions on create', async () => {
     const repo = await createGitRepo('repo')
     await target.client.query(
-      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","credentialIds","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,'[]'::jsonb,1,1)`,
+      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,1,1)`,
     )
     const normal = await rpc('task/create', {
       repoId: repo.id,

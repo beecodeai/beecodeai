@@ -170,7 +170,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
     z.object({
       ...credentialSchema,
       name: NameSchema,
-      repoId: IdSchema.optional(),
+      repoId: IdSchema,
       autoMaterialize: z.boolean().optional(),
     }),
     raw,
@@ -178,11 +178,9 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   validateEnvText(p.envText)
   const files = fileWrites(p.files) ?? []
   const db = sql(ctx)
-  const repoId = p.repoId ?? null
-  if (repoId !== null) await assertRepo(db, repoId)
+  const repoId = p.repoId
+  await assertRepo(db, repoId)
   const autoMaterialize = p.autoMaterialize ?? false
-  if (autoMaterialize && repoId === null)
-    throw new RpcError('InvalidParams', 'autoMaterialize requires repoId')
   const time = stamp()
   let credentialId: number
   try {
@@ -231,7 +229,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
     z.object({
       id: IdSchema,
       ...credentialSchema,
-      repoId: IdSchema.nullable().optional(),
+      repoId: IdSchema.optional(),
       autoMaterialize: z.boolean().optional(),
     }),
     raw,
@@ -251,14 +249,8 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   const db = sql(ctx)
   const current = await get(db, 'credentials', p.id)
   if (!current || current.deletedAt !== null) nf('credential', p.id)
-  const currentRepoId = current.repoId === null ? null : Number(current.repoId)
-  const nextRepoId = p.repoId === undefined ? currentRepoId : p.repoId
-  const nextAutoMaterialize =
-    p.autoMaterialize === undefined ? current.autoMaterialize === true : p.autoMaterialize
-  if (p.repoId !== undefined && p.repoId !== null && p.repoId !== currentRepoId)
-    await assertRepo(db, p.repoId)
-  if (nextAutoMaterialize && nextRepoId === null)
-    throw new RpcError('InvalidParams', 'autoMaterialize requires repoId')
+  const currentRepoId = Number(current.repoId)
+  if (p.repoId !== undefined && p.repoId !== currentRepoId) await assertRepo(db, p.repoId)
   const time = stamp()
   try {
     await db.transaction(async (tx) => {
