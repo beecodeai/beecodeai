@@ -58,6 +58,43 @@ function rowToSessionMessage(row: MessageRow, sessionId: number): SessionMessage
 
 // ─── Writer-private SQLite implementation ──────────────────────────────
 
+/**
+ * 打开可写的 per-session SQLite。
+ *
+ * Session close 后立即重开时，新连接可能撞上旧连接的 WAL 恢复：
+ * - `PRAGMA busy_timeout` 让普通 `SQLITE_BUSY` / 大部分锁竞争等待而不是立刻失败；
+ * - 但 `SQLITE_BUSY_RECOVERY`（errno 261，另一进程正在做 crash 后 WAL 恢复）在部分
+ *   SQLite 版本上不被 busy handler 覆盖，所以再做**有界同步重试**兜底。
+ * 重试仍失败才向上抛，让 Worker startup 明确失败而不是静默降级。
+ */
+const BUSY_OPEN_RETRIES = 3
+const BUSY_OPEN_RETRY_DELAY_MS = 200
+
+export function openSessionDatabase(dbPath: string, busyTimeoutMs: number): Database {
+  let lastError: unknown
+  for (let attempt = 1; attempt <= BUSY_OPEN_RETRIES; attempt++) {
+    let db: Database | undefined
+    try {
+      db = new Database(dbPath, { strict: true })
+      db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`)
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+      return db
+    } catch (error) {
+      try {
+        db?.close()
+      } catch {
+        // best-effort
+      }
+      lastError = error
+      const code = (error as { code?: unknown }).code
+      const isBusy = typeof code === 'string' && code.startsWith('SQLITE_BUSY')
+      if (!isBusy || attempt === BUSY_OPEN_RETRIES) throw error
+      Bun.sleepSync(BUSY_OPEN_RETRY_DELAY_MS)
+    }
+  }
+  throw lastError
+}
+
 class SessionSqliteStore {
   private db: Database
   private readonly sessionId: number
@@ -75,12 +112,10 @@ class SessionSqliteStore {
     const dir = dirname(dbPath)
     mkdirSync(dir, { recursive: true })
 
-    this.db = new Database(dbPath, { strict: true })
     // 先设置 busy_timeout 再切 journal_mode：Session close 后立即重开时，新连接可能
     // 撞上旧连接的 WAL 恢复锁；默认 busy_timeout=0 会立刻抛 SQLITE_BUSY_RECOVERY，
     // 让 Worker startup 失败。与只读 SessionMessageReader 的做法一致（其默认 250ms）。
-    this.db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`)
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+    this.db = openSessionDatabase(dbPath, busyTimeoutMs)
 
     // 自举建表
     this.db.exec(MESSAGES_TABLE_DDL)
