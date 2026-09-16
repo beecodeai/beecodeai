@@ -123,11 +123,6 @@ export type ServerConfigReceipt =
   | { key: string; updatedAt: number }
   | { key: string; cleared: boolean }
 
-export type ServerConfigSnapshot = {
-  rows: ServerConfigRows
-  env: NodeJS.ProcessEnv
-}
-
 export type ServerConfigPlan =
   | { ok: true; at: number; entries: ServerConfigUpdateEntry[] }
   | { ok: false; reason: 'unknown-key' | 'empty-value' }
@@ -138,7 +133,6 @@ export type ServerConfigPlan =
  */
 export function planServerConfigUpdate(
   entries: ServerConfigUpdateEntry[],
-  _snapshot: ServerConfigSnapshot,
   at: number,
 ): ServerConfigPlan {
   for (const entry of entries) {

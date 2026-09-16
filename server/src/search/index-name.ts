@@ -16,7 +16,7 @@ export const DEFAULT_INDEX_NAME = 'tasks'
  */
 export const LEGACY_INDEX_NAME = 'tasks'
 
-/** 与 `serverConfigs_key_length` 的上界一致，避免配置合法但索引名无法表达。 */
+/** 与 `serverConfigs.key` 的列宽一致（varchar(120)），避免配置合法但索引名无法表达。 */
 export const MAX_INDEX_NAME_LENGTH = 120
 
 /** Meilisearch uid 允许的字符集（本仓库进一步收紧到 120 字符）。 */

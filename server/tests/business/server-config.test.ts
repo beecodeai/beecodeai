@@ -23,29 +23,17 @@ async function database() {
 
 describe('server config planning', () => {
   it('rejects unknown keys and empty values and applies no extra guards', () => {
-    const rows = new Map<string, { value: string; updatedAt: number }>()
-    expect(planServerConfigUpdate([{ key: 'nope', value: 'x' }], { rows, env: {} }, 1)).toEqual({
+    expect(planServerConfigUpdate([{ key: 'nope', value: 'x' }], 1)).toEqual({
       ok: false,
       reason: 'unknown-key',
     })
     expect(
-      planServerConfigUpdate(
-        [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: '' }],
-        { rows, env: {} },
-        1,
-      ),
+      planServerConfigUpdate([{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: '' }], 1),
     ).toEqual({ ok: false, reason: 'empty-value' })
 
     // 不做额外防御（Boss 决定）：地址来自数据库、密钥来自环境变量时，仍允许清除密钥。
-    const guardedRows = new Map([
-      ['BEECODEAI_SERVER_MEILISEARCH_URL', { value: 'http://meili', updatedAt: 1 }],
-    ])
     expect(
-      planServerConfigUpdate(
-        [{ key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', clear: true }],
-        { rows: guardedRows, env: { BEECODEAI_SERVER_MEILISEARCH_API_KEY: 'env-key' } },
-        2,
-      ),
+      planServerConfigUpdate([{ key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', clear: true }], 2),
     ).toEqual({
       ok: true,
       at: 2,
@@ -58,11 +46,7 @@ describe('server config planning', () => {
       { key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_staging' },
       { key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', clear: true as const },
     ]
-    expect(planServerConfigUpdate(entries, { rows: new Map(), env: {} }, 9)).toEqual({
-      ok: true,
-      at: 9,
-      entries,
-    })
+    expect(planServerConfigUpdate(entries, 9)).toEqual({ ok: true, at: 9, entries })
   })
 })
 
@@ -127,7 +111,6 @@ describe('server config persistence', () => {
 
     const first = planServerConfigUpdate(
       [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_staging' }],
-      { rows: new Map(), env: {} },
       10,
     )
     if (!first.ok) throw new Error('expected plan')
@@ -138,7 +121,6 @@ describe('server config persistence', () => {
     // 同值重写仍推进 updatedAt（APP 用它判断"这次保存生效了"）。
     const second = planServerConfigUpdate(
       [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_staging' }],
-      { rows: await readServerConfigRows(orm), env: {} },
       20,
     )
     if (!second.ok) throw new Error('expected plan')
@@ -152,7 +134,6 @@ describe('server config persistence', () => {
 
     const clearPlan = planServerConfigUpdate(
       [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', clear: true }],
-      { rows, env: {} },
       30,
     )
     if (!clearPlan.ok) throw new Error('expected plan')
@@ -172,7 +153,6 @@ describe('server config persistence', () => {
         { key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks' },
         { key: 'BEECODEAI_SERVER_MEILISEARCH_URL', value: 'http://127.0.0.1:7700' },
       ],
-      { rows: new Map(), env: {} },
       40,
     )
     if (!mixed.ok) throw new Error('expected plan')

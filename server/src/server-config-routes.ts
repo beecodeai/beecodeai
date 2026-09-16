@@ -15,8 +15,9 @@ import {
 /**
  * 运行时远程配置的读写入口。
  *
- * `list` 永不回读密钥；`update` 的每个条目只有三种合法形状：写 `{key,value}`、
- * 清 `{key,clear:true}`、或缺席（不修改）。空串既不是"清除"也不是合法值。
+ * `list` 回传每个键的真实值（`kind=secret` 只要求界面默认掩码显示）；`update` 的每个
+ * 条目只有三种合法形状：写 `{key,value}`、清 `{key,clear:true}`、或缺席（不修改）。
+ * 空串既不是"清除"也不是合法值。不做额外防御（Boss 决定）。
  */
 
 const entrySchema = z.union([
@@ -42,9 +43,8 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
     throw new RpcError('PermissionDenied', 'Only Human may update Server configuration')
   const byUserId = author.id
   const entries = input.entries as ServerConfigUpdateEntry[]
-  const rows = await readServerConfigRows(ctx.deps.db.orm)
   const now = Date.now()
-  const plan = planServerConfigUpdate(entries, { rows, env: process.env }, now)
+  const plan = planServerConfigUpdate(entries, now)
   if (!plan.ok) throw new RpcError('InvalidParams', `Server config update rejected: ${plan.reason}`)
   const result = await applyServerConfigPlan(ctx.deps.db.orm, plan, byUserId)
   // 提交成功后立刻让搜索服务重读配置：APP 改完立即生效，无需重启。
