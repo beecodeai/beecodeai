@@ -1,9 +1,185 @@
 {
-  "id": "4b5296a6-2687-4adc-8b69-aeb3c955fade",
-  "prevId": "6839d466-260e-4977-aed7-5dd7330a2e02",
+  "id": "2320f1d1-9cf3-4a51-be3d-db51cecb5edf",
+  "prevId": "ec8fcc7b-1d4e-442d-bef5-f6956f2923da",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.accountActions": {
+      "name": "accountActions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "accountActions_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "actionType": {
+          "name": "actionType",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "userId": {
+          "name": "userId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "codeHash": {
+          "name": "codeHash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expiresAt": {
+          "name": "expiresAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "consumedAt": {
+          "name": "consumedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revokedAt": {
+          "name": "revokedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "createdByUserId": {
+          "name": "createdByUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_accountActions_codeHash": {
+          "name": "idx_accountActions_codeHash",
+          "columns": [
+            {
+              "expression": "codeHash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_accountActions_email_type": {
+          "name": "idx_accountActions_email_type",
+          "columns": [
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "actionType",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_accountActions_userId_type": {
+          "name": "idx_accountActions_userId_type",
+          "columns": [
+            {
+              "expression": "userId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "actionType",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_accountActions_createdAt_id": {
+          "name": "idx_accountActions_createdAt_id",
+          "columns": [
+            {
+              "expression": "createdAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "accountActions_actionType": {
+          "name": "accountActions_actionType",
+          "value": "\"accountActions\".\"actionType\" IN ('invite', 'password_reset')"
+        },
+        "accountActions_email_canonical": {
+          "name": "accountActions_email_canonical",
+          "value": "\"accountActions\".\"email\" = lower(trim(\"accountActions\".\"email\"))"
+        },
+        "accountActions_target": {
+          "name": "accountActions_target",
+          "value": "(\"accountActions\".\"actionType\" = 'invite' AND \"accountActions\".\"userId\" IS NULL) OR (\"accountActions\".\"actionType\" = 'password_reset' AND \"accountActions\".\"userId\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.agents": {
       "name": "agents",
       "schema": "",
@@ -30,6 +206,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "memoryPoolId": {
+          "name": "memoryPoolId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "name": {
           "name": "name",
@@ -63,9 +245,33 @@
           "notNull": true,
           "default": "''"
         },
+        "modelId": {
+          "name": "modelId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "modelApi": {
+          "name": "modelApi",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reasoningEffort": {
+          "name": "reasoningEffort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "order": {
           "name": "order",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletedAt": {
+          "name": "deletedAt",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },
@@ -83,8 +289,8 @@
         }
       },
       "indexes": {
-        "idx_agents_name": {
-          "name": "idx_agents_name",
+        "idx_agents_active_name": {
+          "name": "idx_agents_active_name",
           "columns": [
             {
               "expression": "lower(\"name\")",
@@ -94,6 +300,7 @@
             }
           ],
           "isUnique": true,
+          "where": "\"agents\".\"deletedAt\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -103,6 +310,21 @@
           "columns": [
             {
               "expression": "computerId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_agents_memoryPoolId": {
+          "name": "idx_agents_memoryPoolId",
+          "columns": [
+            {
+              "expression": "memoryPoolId",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -125,7 +347,11 @@
         },
         "agents_runtimeType": {
           "name": "agents_runtimeType",
-          "value": "\"agents\".\"runtimeType\" IN ('claude','codex','opencode','codebuddy','goose','mimocode','qwencode','kimicode','pi')"
+          "value": "\"agents\".\"runtimeType\" IN ('claude','codex','opencode','codebuddy','goose','mimocode','qwencode','kimicode','deepseekharness','pi')"
+        },
+        "agents_modelApi": {
+          "name": "agents_modelApi",
+          "value": "\"agents\".\"modelApi\" IS NULL OR \"agents\".\"modelApi\" IN ('anthropic.messages', 'openai.chat', 'openai.responses')"
         }
       },
       "isRLSEnabled": false
@@ -158,17 +384,24 @@
           "primaryKey": false,
           "notNull": true
         },
-        "mediaType": {
-          "name": "mediaType",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "sizeBytes": {
           "name": "sizeBytes",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "isTemporaryCredential": {
+          "name": "isTemporaryCredential",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "contentDeletedAt": {
+          "name": "contentDeletedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "createdAt": {
           "name": "createdAt",
@@ -178,6 +411,106 @@
         }
       },
       "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "attachments_temporary_credential_has_task": {
+          "name": "attachments_temporary_credential_has_task",
+          "value": "NOT \"attachments\".\"isTemporaryCredential\" OR \"attachments\".\"taskId\" IS NOT NULL"
+        },
+        "attachments_deleted_content_is_temporary_credential": {
+          "name": "attachments_deleted_content_is_temporary_credential",
+          "value": "\"attachments\".\"contentDeletedAt\" IS NULL OR \"attachments\".\"isTemporaryCredential\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.authSessions": {
+      "name": "authSessions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "authSessions_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "userId": {
+          "name": "userId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tokenHash": {
+          "name": "tokenHash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revokedAt": {
+          "name": "revokedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_authSessions_tokenHash": {
+          "name": "idx_authSessions_tokenHash",
+          "columns": [
+            {
+              "expression": "tokenHash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_authSessions_userId_revokedAt": {
+          "name": "idx_authSessions_userId_revokedAt",
+          "columns": [
+            {
+              "expression": "userId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "revokedAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -289,11 +622,35 @@
             "cycle": false
           }
         },
+        "ownerUserId": {
+          "name": "ownerUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "name": {
           "name": "name",
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "enrollmentCode": {
+          "name": "enrollmentCode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enrollmentExpiresAt": {
+          "name": "enrollmentExpiresAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "computerToken": {
+          "name": "computerToken",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "daemonEndpoint": {
           "name": "daemonEndpoint",
@@ -303,6 +660,18 @@
         },
         "instanceId": {
           "name": "instanceId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "arch": {
+          "name": "arch",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -340,8 +709,8 @@
         }
       },
       "indexes": {
-        "idx_computers_name": {
-          "name": "idx_computers_name",
+        "idx_computers_active_name": {
+          "name": "idx_computers_active_name",
           "columns": [
             {
               "expression": "lower(\"name\")",
@@ -351,6 +720,7 @@
             }
           ],
           "isUnique": true,
+          "where": "\"computers\".\"deletedAt\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -368,6 +738,22 @@
         "computers_lastReportSeq": {
           "name": "computers_lastReportSeq",
           "value": "\"computers\".\"lastReportSeq\" >= 0"
+        },
+        "computers_enrollment_pair": {
+          "name": "computers_enrollment_pair",
+          "value": "(\"computers\".\"enrollmentCode\" IS NULL) = (\"computers\".\"enrollmentExpiresAt\" IS NULL)"
+        },
+        "computers_enrollmentCode": {
+          "name": "computers_enrollmentCode",
+          "value": "\"computers\".\"enrollmentCode\" IS NULL OR \"computers\".\"enrollmentCode\" ~ '^[A-Za-z0-9_-]{12}$'"
+        },
+        "computers_computerToken": {
+          "name": "computers_computerToken",
+          "value": "\"computers\".\"computerToken\" IS NULL OR \"computers\".\"computerToken\" ~ '^[1-9][0-9]*\\.[A-Za-z0-9_-]{43}$'"
+        },
+        "computers_computerToken_identity": {
+          "name": "computers_computerToken_identity",
+          "value": "\"computers\".\"computerToken\" IS NULL OR split_part(\"computers\".\"computerToken\", '.', 1)::integer = \"computers\".\"id\""
         }
       },
       "isRLSEnabled": false
@@ -529,6 +915,12 @@
           "notNull": true,
           "default": "''"
         },
+        "deletedAt": {
+          "name": "deletedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "createdAt": {
           "name": "createdAt",
           "type": "bigint",
@@ -543,8 +935,8 @@
         }
       },
       "indexes": {
-        "idx_credentials_name": {
-          "name": "idx_credentials_name",
+        "idx_credentials_active_name": {
+          "name": "idx_credentials_active_name",
           "columns": [
             {
               "expression": "lower(\"name\")",
@@ -554,6 +946,7 @@
             }
           ],
           "isUnique": true,
+          "where": "\"credentials\".\"deletedAt\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -598,8 +991,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "agentId": {
-          "name": "agentId",
+        "memoryPoolId": {
+          "name": "memoryPoolId",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -610,14 +1003,14 @@
           "primaryKey": false,
           "notNull": false
         },
-        "content": {
-          "name": "content",
+        "name": {
+          "name": "name",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "maintainedBy": {
-          "name": "maintainedBy",
+        "content": {
+          "name": "content",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -673,11 +1066,11 @@
         }
       },
       "indexes": {
-        "idx_memories_agentId": {
-          "name": "idx_memories_agentId",
+        "idx_memories_memoryPoolId": {
+          "name": "idx_memories_memoryPoolId",
           "columns": [
             {
-              "expression": "agentId",
+              "expression": "memoryPoolId",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -715,11 +1108,112 @@
         },
         "memories_owner": {
           "name": "memories_owner",
-          "value": "(\"memories\".\"agentId\" IS NULL) <> (\"memories\".\"repoId\" IS NULL)"
+          "value": "(\"memories\".\"scope\" = 'agent' AND \"memories\".\"memoryPoolId\" IS NOT NULL AND \"memories\".\"repoId\" IS NULL) OR (\"memories\".\"scope\" = 'repo' AND \"memories\".\"memoryPoolId\" IS NULL AND \"memories\".\"repoId\" IS NOT NULL)"
         },
         "memories_usedTaskCount": {
           "name": "memories_usedTaskCount",
           "value": "\"memories\".\"usedTaskCount\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.memoryPools": {
+      "name": "memoryPools",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "memoryPools_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mergedIntoPoolId": {
+          "name": "mergedIntoPoolId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletedAt": {
+          "name": "deletedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_memoryPools_active_name": {
+          "name": "idx_memoryPools_active_name",
+          "columns": [
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"memoryPools\".\"deletedAt\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_memoryPools_mergedIntoPoolId": {
+          "name": "idx_memoryPools_mergedIntoPoolId",
+          "columns": [
+            {
+              "expression": "mergedIntoPoolId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "memoryPools_name_nonempty": {
+          "name": "memoryPools_name_nonempty",
+          "value": "length(trim(\"memoryPools\".\"name\")) > 0"
+        },
+        "memoryPools_merge_state": {
+          "name": "memoryPools_merge_state",
+          "value": "\"memoryPools\".\"mergedIntoPoolId\" IS NULL OR (\"memoryPools\".\"deletedAt\" IS NOT NULL AND \"memoryPools\".\"mergedIntoPoolId\" <> \"memoryPools\".\"id\")"
         }
       },
       "isRLSEnabled": false
@@ -739,6 +1233,18 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "agentId": {
+          "name": "agentId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "createdAt": {
           "name": "createdAt",
@@ -790,16 +1296,48 @@
           "primaryKey": false,
           "notNull": true
         },
-        "env": {
-          "name": "env",
+        "apiKey": {
+          "name": "apiKey",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "anthropicUrl": {
+          "name": "anthropicUrl",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "openaiUrl": {
+          "name": "openaiUrl",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "isSupportResponsesApi": {
+          "name": "isSupportResponsesApi",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "models": {
+          "name": "models",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": "'{}'::jsonb"
+          "default": "'[]'::jsonb"
         },
         "order": {
           "name": "order",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletedAt": {
+          "name": "deletedAt",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },
@@ -817,8 +1355,8 @@
         }
       },
       "indexes": {
-        "idx_modelProviders_name": {
-          "name": "idx_modelProviders_name",
+        "idx_modelProviders_active_name": {
+          "name": "idx_modelProviders_active_name",
           "columns": [
             {
               "expression": "lower(\"name\")",
@@ -828,6 +1366,7 @@
             }
           ],
           "isUnique": true,
+          "where": "\"modelProviders\".\"deletedAt\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1068,6 +1607,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "deletedAt": {
+          "name": "deletedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "createdAt": {
           "name": "createdAt",
           "type": "bigint",
@@ -1082,8 +1627,8 @@
         }
       },
       "indexes": {
-        "idx_repos_name": {
-          "name": "idx_repos_name",
+        "idx_repos_active_name": {
+          "name": "idx_repos_active_name",
           "columns": [
             {
               "expression": "lower(\"name\")",
@@ -1093,6 +1638,7 @@
             }
           ],
           "isUnique": true,
+          "where": "\"repos\".\"deletedAt\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1122,6 +1668,258 @@
         "repos_name_nonempty": {
           "name": "repos_name_nonempty",
           "value": "length(trim(\"repos\".\"name\")) > 0"
+        },
+        "repos_git_no_computer": {
+          "name": "repos_git_no_computer",
+          "value": "\"repos\".\"repoType\" <> 'git' OR \"repos\".\"computerId\" IS NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.searchOutbox": {
+      "name": "searchOutbox",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "searchOutbox_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sourceId": {
+          "name": "sourceId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "availableAt": {
+          "name": "availableAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "lastError": {
+          "name": "lastError",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_searchOutbox_ready": {
+          "name": "idx_searchOutbox_ready",
+          "columns": [
+            {
+              "expression": "availableAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_searchOutbox_source": {
+          "name": "idx_searchOutbox_source",
+          "columns": [
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sourceId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "searchOutbox_kind": {
+          "name": "searchOutbox_kind",
+          "value": "\"searchOutbox\".\"kind\" IN ('task', 'event')"
+        },
+        "searchOutbox_attempts": {
+          "name": "searchOutbox_attempts",
+          "value": "\"searchOutbox\".\"attempts\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.searchRebuilds": {
+      "name": "searchRebuilds",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "searchRebuilds_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "phase": {
+          "name": "phase",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "totalTasks": {
+          "name": "totalTasks",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "processedTasks": {
+          "name": "processedTasks",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "indexedDocuments": {
+          "name": "indexedDocuments",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "startedAt": {
+          "name": "startedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finishedAt": {
+          "name": "finishedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lastError": {
+          "name": "lastError",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_searchRebuilds_active": {
+          "name": "idx_searchRebuilds_active",
+          "columns": [
+            {
+              "expression": "(1)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"searchRebuilds\".\"status\" IN ('queued', 'running')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "searchRebuilds_status": {
+          "name": "searchRebuilds_status",
+          "value": "\"searchRebuilds\".\"status\" IN ('queued', 'running', 'succeeded', 'failed')"
+        },
+        "searchRebuilds_phase": {
+          "name": "searchRebuilds_phase",
+          "value": "\"searchRebuilds\".\"phase\" IS NULL OR \"searchRebuilds\".\"phase\" IN ('bulk', 'switch')"
+        },
+        "searchRebuilds_progress": {
+          "name": "searchRebuilds_progress",
+          "value": "\"searchRebuilds\".\"totalTasks\" >= 0 AND \"searchRebuilds\".\"processedTasks\" >= 0 AND \"searchRebuilds\".\"indexedDocuments\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -1236,6 +2034,66 @@
           "columns": [
             {
               "expression": "computerId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_sessions_task_created_id": {
+          "name": "idx_sessions_task_created_id",
+          "columns": [
+            {
+              "expression": "taskId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "createdAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_sessions_task_agent_created_id": {
+          "name": "idx_sessions_task_agent_created_id",
+          "columns": [
+            {
+              "expression": "taskId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agentId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "createdAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1378,6 +2236,83 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.taskReadStates": {
+      "name": "taskReadStates",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "taskReadStates_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "userId": {
+          "name": "userId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "taskId": {
+          "name": "taskId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lastReadEventId": {
+          "name": "lastReadEventId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_taskReadStates_user_task": {
+          "name": "idx_taskReadStates_user_task",
+          "columns": [
+            {
+              "expression": "userId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "taskId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.tasks": {
       "name": "tasks",
       "schema": "",
@@ -1488,6 +2423,13 @@
           "notNull": true,
           "default": false
         },
+        "isPinned": {
+          "name": "isPinned",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "recurrenceRule": {
           "name": "recurrenceRule",
           "type": "text",
@@ -1561,12 +2503,178 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "idx_tasks_status_updated_id": {
+          "name": "idx_tasks_status_updated_id",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updatedAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tasks_repo_status_updated_id": {
+          "name": "idx_tasks_repo_status_updated_id",
+          "columns": [
+            {
+              "expression": "repoId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updatedAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.users": {
+      "name": "users",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "users_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "displayName": {
+          "name": "displayName",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "passwordHash": {
+          "name": "passwordHash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lastPullRequestComputerId": {
+          "name": "lastPullRequestComputerId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_users_email": {
+          "name": "idx_users_email",
+          "columns": [
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "users_email_canonical": {
+          "name": "users_email_canonical",
+          "value": "\"users\".\"email\" = lower(trim(\"users\".\"email\"))"
+        },
+        "users_email_length": {
+          "name": "users_email_length",
+          "value": "char_length(\"users\".\"email\") BETWEEN 3 AND 254"
+        },
+        "users_displayName_nonempty": {
+          "name": "users_displayName_nonempty",
+          "value": "char_length(trim(\"users\".\"displayName\")) BETWEEN 1 AND 80"
+        },
+        "users_status": {
+          "name": "users_status",
+          "value": "\"users\".\"status\" IN ('active', 'disabled')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.workfiles": {
@@ -1690,13 +2798,13 @@
   },
   "enums": {},
   "schemas": {},
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
-    "columns": {},
     "schemas": {},
-    "tables": {}
+    "tables": {},
+    "columns": {}
   }
 }
