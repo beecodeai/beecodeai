@@ -216,10 +216,12 @@ export interface IRuntimeSession {
    * 提交一条输入。语义由 session 内部状态决定：
    *  - idle → 起新 turn → 返回 started-turn
    *  - turn-running → steer 进当前 turn → 返回 steered-turn
+   *  - 排队型 runtime → 接受但只入队 → 返回 queued（稍后由 adapter 的 turnStarted 宣告真正开始）
    *  - closing / dead → 返回 dropped（不抛异常）
    *  - 原生调用失败 → 返回 failed
    *
-   * 返回值仅用于可观测性，daemon 不据此分支控制流。
+   * driver 据此决定水位提交时机与是否等待 turn 边界（见 `services/runtime-session-factory.ts`），
+   * 不是仅供观测。
    */
   prompt(input: RuntimeInput): Promise<PromptResult>
 
