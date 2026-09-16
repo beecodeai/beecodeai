@@ -46,6 +46,7 @@ function tomlString(value: string): string {
 
 export function buildCodexArgs({
   appServerProviderId,
+  trustedProjectPath,
   baseUrl,
   model,
   catalogPath,
@@ -53,6 +54,7 @@ export function buildCodexArgs({
   modelAutoCompactTokenLimit,
 }: {
   appServerProviderId: string
+  trustedProjectPath: string
   baseUrl?: string
   model?: string
   catalogPath?: string
@@ -80,6 +82,8 @@ export function buildCodexArgs({
     'allow_login_shell=false',
     '--config',
     `web_search=${tomlString('disabled')}`,
+    '--config',
+    `projects={ ${tomlString(trustedProjectPath)} = { trust_level = ${tomlString('trusted')} } }`,
   ]
   if (baseUrl) {
     args.push('--config', `${provider}.base_url=${tomlString(baseUrl)}`)

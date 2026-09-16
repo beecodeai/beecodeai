@@ -203,6 +203,7 @@ async function withLocalClient<T>(
     env: { ...process.env, CODEX_API_KEY: config.apiKey },
     args: buildCodexArgs({
       appServerProviderId: 'beecodeai',
+      trustedProjectPath: workdir,
       baseUrl: config.baseUrl,
       model: config.model,
     }),

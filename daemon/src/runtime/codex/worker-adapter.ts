@@ -105,6 +105,7 @@ export async function createCodexWorkerSession(
 
   const args = buildCodexArgs({
     appServerProviderId: 'beecodeai',
+    trustedProjectPath: workerConfig.workdir,
     baseUrl: config.baseUrl,
     model: config.model,
     catalogPath,
