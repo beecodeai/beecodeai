@@ -90,7 +90,7 @@ describe('Pi Worker committed message projection', () => {
         kind: 'raw',
         contentType: 'control_fact',
         refSeq: null,
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed' }),
       },
       [],
     )
@@ -109,12 +109,12 @@ describe('Pi Worker committed message projection', () => {
         data: expect.objectContaining({ type: 'result', subtype: 'success' }),
       }),
       {
-        type: 'turn-ended',
+        type: 'TurnEnded',
         sessionId: 335153,
         taskId: 1013,
         agentId: 603396,
         seq: terminal.committedThrough,
-        fact: { type: 'turn-ended', outcome: 'completed' },
+        fact: { type: 'TurnEnded', outcome: 'completed' },
       },
     ])
 
@@ -198,13 +198,13 @@ describe('Pi Worker committed message projection', () => {
           kind: 'raw',
           contentType: 'control_fact',
           refSeq: null,
-          content: JSON.stringify({ type: 'session-terminal', reason: 'closed' }),
+          content: JSON.stringify({ type: 'SessionTerminated', reason: 'closed' }),
         },
         [
           {
             runtimeType: 'pi',
             kind: 'normalized',
-            contentType: 'session_terminated',
+            contentType: 'SessionTerminated',
             refSeq: null,
             content: JSON.stringify({ reason: 'closed' }),
           },
@@ -239,13 +239,13 @@ describe('Pi Worker committed message projection', () => {
           kind: 'raw',
           contentType: 'control_fact',
           refSeq: null,
-          content: JSON.stringify({ type: 'session-terminal', reason: 'closed' }),
+          content: JSON.stringify({ type: 'SessionTerminated', reason: 'closed' }),
         },
         [
           {
             runtimeType: 'kimicode',
             kind: 'normalized',
-            contentType: 'session_terminated',
+            contentType: 'SessionTerminated',
             refSeq: null,
             content: JSON.stringify({ reason: 'closed' }),
           },
@@ -365,11 +365,11 @@ describe('Pi Worker committed message projection', () => {
             ? JSON.parse(message.content)
             : message.content) as Record<string, unknown>,
       )
-      .filter((message) => message.type === 'session-terminal')
+      .filter((message) => message.type === 'SessionTerminated')
     reader.close()
     expect(terminals).toEqual([
       expect.objectContaining({
-        type: 'session-terminal',
+        type: 'SessionTerminated',
         reason: 'dead',
         code: 'RUNTIME_WORKER_EXITED',
       }),
@@ -387,7 +387,7 @@ describe('Pi Worker committed message projection', () => {
         contentType: 'control_fact',
         refSeq: null,
         content: JSON.stringify({
-          type: 'session-terminal',
+          type: 'SessionTerminated',
           reason: 'dead',
           code: 'RUNTIME_WORKER_EXITED',
           message: 'worker exited',
@@ -398,7 +398,7 @@ describe('Pi Worker committed message projection', () => {
         {
           runtimeType: 'pi',
           kind: 'normalized',
-          contentType: 'session_terminated',
+          contentType: 'SessionTerminated',
           refSeq: null,
           content: JSON.stringify({
             reason: 'dead',
@@ -421,7 +421,7 @@ describe('Pi Worker committed message projection', () => {
         (message) =>
           typeof message.content === 'object' &&
           message.content !== null &&
-          (message.content as { type?: unknown }).type === 'session-terminal',
+          (message.content as { type?: unknown }).type === 'SessionTerminated',
       )
     reader.close()
     expect(terminals).toHaveLength(1)
@@ -438,7 +438,7 @@ describe('Pi Worker committed message projection', () => {
         contentType: 'control_fact',
         refSeq: null,
         content: JSON.stringify({
-          type: 'session-terminal',
+          type: 'SessionTerminated',
           reason: 'dead',
           code: 'RUNTIME_WORKER_EXITED',
           message: 'worker exited',
@@ -449,7 +449,7 @@ describe('Pi Worker committed message projection', () => {
         {
           runtimeType: 'pi',
           kind: 'normalized',
-          contentType: 'session_terminated',
+          contentType: 'SessionTerminated',
           refSeq: null,
           content: JSON.stringify({
             reason: 'dead',
@@ -472,7 +472,7 @@ describe('Pi Worker committed message projection', () => {
         (message) =>
           typeof message.content === 'object' &&
           message.content !== null &&
-          (message.content as { type?: unknown }).type === 'session-terminal',
+          (message.content as { type?: unknown }).type === 'SessionTerminated',
       )
     reader.close()
     expect(terminals).toHaveLength(1)
@@ -533,6 +533,82 @@ describe('Pi Worker committed message projection', () => {
       code: 'SESSION_FAILED',
       message: 'prompt transport failed',
     })
+    writer.close()
+  })
+
+  it('drives the session status from TurnStarted and TurnEnded facts', () => {
+    const { registry, writer } = setup()
+    const statuses: string[] = []
+    registry.subscribeStatus((_sessionId, status) => statuses.push(status))
+
+    const started = writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'TurnStarted', turnId: 1 }),
+      },
+      [],
+    )
+    registry.projectWorkerMessages(335153, started.committedThrough)
+    expect(registry.get(335153)?.status).toBe('turn-running')
+    expect(registry.get(335153)?.lastTurnAt).toBeGreaterThan(0)
+
+    const ended = writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed', turnId: 1 }),
+      },
+      [],
+    )
+    registry.projectWorkerMessages(335153, ended.committedThrough)
+    expect(registry.get(335153)?.status).toBe('idle')
+    expect(statuses).toEqual(['turn-running', 'idle'])
+  })
+
+  it('does not use the terminal fallback when the dead-terminal fact is already committed', () => {
+    const { registry, writer } = setup(makeHandle(), undefined, 'worker-9')
+    const fallback = vi.fn()
+    registry.subscribeTerminalFallback(fallback)
+    const committed = writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'SessionTerminated',
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_EXITED',
+          message: 'worker died',
+          workerInstanceId: 'worker-9',
+        }),
+      },
+      [],
+    )
+    registry.projectWorkerMessages(335153, committed.committedThrough)
+
+    registry.failWorkerSession(335153, new Error('worker died'), 'worker-9')
+
+    expect(fallback).not.toHaveBeenCalled()
+    writer.close()
+  })
+
+  it('falls back to a terminal status when the dead-terminal fact cannot be persisted', () => {
+    // setup 持有的 writer 占住 store lease ⇒ worker 死亡时无法落终态事实
+    const { registry, writer } = setup(makeHandle(), undefined, 'worker-9')
+    const fallback = vi.fn()
+    registry.subscribeTerminalFallback(fallback)
+
+    registry.failWorkerSession(335153, new Error('worker died'), 'worker-9')
+
+    expect(fallback).toHaveBeenCalledTimes(1)
+    expect(fallback.mock.calls[0]?.[0]).toBe(335153)
+    expect(fallback.mock.calls[0]?.[1]).toMatchObject({ code: 'RUNTIME_WORKER_EXITED' })
     writer.close()
   })
 })

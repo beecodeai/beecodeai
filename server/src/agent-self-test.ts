@@ -23,23 +23,21 @@ type TerminalObservation =
 function parseTerminalObservation(event: unknown, sessionId: number): TerminalObservation {
   if (!event || typeof event !== 'object') return { kind: 'none' }
   const e = event as Record<string, unknown>
-  const controlFact = e.type === 'session-terminal'
-  const realtime = e.type === 'SessionTerminated'
-  if (!controlFact && !realtime) return { kind: 'none' }
+  // 终态只有一个 wire 形态：由 normalized 行派生的 SessionTerminated。
+  if (e.type !== 'SessionTerminated') return { kind: 'none' }
   // Events for another Session or without a valid sequence never belong to this self-test.
   if (e.sessionId !== sessionId) return { kind: 'none' }
   if (!Number.isSafeInteger(e.seq) || Number(e.seq) <= 0) return { kind: 'none' }
   const data = e.data
   if (!data || typeof data !== 'object') return { kind: 'none' }
   const fact = data as Record<string, unknown>
-  if (controlFact && fact.type !== 'session-terminal') return { kind: 'none' }
   if (fact.reason === 'closed') return { kind: 'closed' }
   if (fact.reason !== 'dead') return { kind: 'none' }
   const error = fact.error
   const errorFact =
     error && typeof error === 'object' ? (error as Record<string, unknown>) : undefined
-  const code = controlFact ? fact.code : errorFact?.code
-  const message = controlFact ? fact.message : errorFact?.message
+  const code = errorFact?.code
+  const message = errorFact?.message
   const hasCode = typeof code === 'string' && code.length > 0
   const hasMessage = typeof message === 'string' && message.length > 0
   return {
@@ -63,10 +61,10 @@ function isTurnCompleted(event: unknown, sessionId: number): boolean {
     e.sessionId === sessionId &&
     Number.isSafeInteger(e.seq) &&
     Number(e.seq) > 0 &&
-    e.type === 'turn-ended' &&
+    e.type === 'TurnEnded' &&
     typeof fact === 'object' &&
     fact !== null &&
-    (fact as Record<string, unknown>).type === 'turn-ended' &&
+    (fact as Record<string, unknown>).type === 'TurnEnded' &&
     (fact as Record<string, unknown>).outcome === 'completed'
   )
 }

@@ -58,7 +58,7 @@ export async function run(context, prompts) {
       observer,
       state.sessionId,
       context.runtimeType === 'pi' ? interruptedTurn : completedTurn,
-      'interrupted turn-ended',
+      'interrupted TurnEnded',
     )
 
     const continueFromIndex = observer.frames.length
@@ -82,7 +82,7 @@ export async function run(context, prompts) {
       observer,
       state.sessionId,
       completedTurn,
-      'continued turn-ended',
+      'continued TurnEnded',
       { fromIndex: continueFromIndex },
     )
     if (context.runtimeType === 'pi') {

@@ -174,7 +174,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
         ),
     ).toHaveLength(1)
     await expect(fixture.session.prompt({ text: 'continue' })).resolves.toEqual({
-      disposition: 'started-turn',
+      disposition: 'queued',
     })
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(2))
     await fixture.session.close()
@@ -373,7 +373,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       persisted.filter(
         (entry) =>
           entry.contentType === 'control_fact' &&
-          JSON.parse(entry.content).type === 'session-terminal',
+          JSON.parse(entry.content).type === 'SessionTerminated',
       ),
     ).toEqual([
       expect.objectContaining({
@@ -423,7 +423,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       persisted.filter(
         (entry) =>
           entry.contentType === 'control_fact' &&
-          JSON.parse(entry.content).type === 'session-terminal',
+          JSON.parse(entry.content).type === 'SessionTerminated',
       ),
     ).toEqual([
       expect.objectContaining({

@@ -1,3 +1,9 @@
+import {
+  SESSION_TERMINATED,
+  TURN_ENDED,
+  TURN_STARTED,
+  TurnIdAllocator,
+} from '../../session/control-facts'
 import { serializeRawForStore } from '../../session/message-store/schema'
 import type { SessionMessageWriter } from '../../session/message-store/sqlite-store'
 import type {
@@ -31,6 +37,8 @@ export function appendWorkerFailureTerminal(options: {
   code: WorkerFailureCode
   message: string
   workerInstanceId?: string
+  /** 终态时仍未收口的 turn（崩溃路径来不及写它的 TurnEnded），用于离线不变式核对。 */
+  inFlightTurnId?: number
 }): number {
   const timestamp = Date.now()
   const result = options.writer.append(
@@ -40,11 +48,12 @@ export function appendWorkerFailureTerminal(options: {
       contentType: 'control_fact',
       refSeq: null,
       content: JSON.stringify({
-        type: 'session-terminal',
+        type: SESSION_TERMINATED,
         reason: 'dead',
         code: options.code,
         message: options.message,
         ...(options.workerInstanceId ? { workerInstanceId: options.workerInstanceId } : {}),
+        ...(options.inFlightTurnId === undefined ? {} : { inFlightTurnId: options.inFlightTurnId }),
         cause: JSON.parse(serializeRawForStore(options.error)),
       }),
       createdAt: timestamp,
@@ -53,7 +62,7 @@ export function appendWorkerFailureTerminal(options: {
       {
         runtimeType: options.runtimeType,
         kind: 'normalized',
-        contentType: 'session_terminated',
+        contentType: SESSION_TERMINATED,
         refSeq: null,
         content: JSON.stringify({
           reason: 'dead',
@@ -78,6 +87,8 @@ export class WorkerSession {
   private committedThrough = 0
   private closing = false
   private activeTurn = false
+  private readonly turnIds = new TurnIdAllocator()
+  private currentTurnId: number | undefined
   private readonly inFlightInputs = new Set<Promise<PromptResult>>()
   private readonly turnTerminalWaiters = new Set<() => void>()
   private closePromise: Promise<{ committedThrough: number }> | undefined
@@ -126,9 +137,9 @@ export class WorkerSession {
     this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
     await this.notifyCommitted(result.committedThrough)
     const acceptance = await this.session.prompt(input)
-    if (acceptance.disposition === 'started-turn' || acceptance.disposition === 'steered-turn') {
-      this.activeTurn = true
-    }
+    // prompt 直接驱动的 runtime（claude/pi/codex/qwencode/opencode…）接受即开始 ⇒ 立刻落事实；
+    // 排队型 runtime 返回 queued，稍后由 adapter 的 turnStarted envelope 落同一事实。
+    if (acceptance.disposition === 'started-turn') await this.persistTurnStarted()
     return acceptance
   }
 
@@ -187,8 +198,11 @@ export class WorkerSession {
             contentType: 'control_fact',
             refSeq: null,
             content: JSON.stringify({
-              type: 'session-terminal',
+              type: SESSION_TERMINATED,
               reason: 'closed',
+              ...(this.activeTurn && this.currentTurnId !== undefined
+                ? { inFlightTurnId: this.currentTurnId }
+                : {}),
               ...(options.closeInfo ? { closeInfo: options.closeInfo } : {}),
               ...(options.details ? { details: options.details } : {}),
             }),
@@ -198,7 +212,7 @@ export class WorkerSession {
             {
               runtimeType: this.runtimeType,
               kind: 'normalized',
-              contentType: 'session_terminated',
+              contentType: SESSION_TERMINATED,
               refSeq: null,
               content: JSON.stringify({
                 reason: 'closed',
@@ -292,6 +306,9 @@ export class WorkerSession {
       code,
       message,
       workerInstanceId: this.workerInstanceId,
+      ...(this.activeTurn && this.currentTurnId !== undefined
+        ? { inFlightTurnId: this.currentTurnId }
+        : {}),
     })
     this.committedThrough = Math.max(this.committedThrough, committedThrough)
     await this.notifyCommitted(this.committedThrough)
@@ -308,6 +325,11 @@ export class WorkerSession {
   }
 
   private async persistOutput(output: RuntimeOutput): Promise<void> {
+    // Runtime 宣告一个 turn 真正开始：落一条 TurnStarted 事实（daemon 侧状态的唯一 turn 开始来源）。
+    if (output.turnStarted === true) {
+      await this.persistTurnStarted()
+      return
+    }
     const result = this.writer.append(
       {
         runtimeType: this.runtimeType,
@@ -329,6 +351,24 @@ export class WorkerSession {
     await this.persistTurnTerminal(output)
   }
 
+  private async persistTurnStarted(): Promise<void> {
+    const turnId = this.turnIds.allocate()
+    this.currentTurnId = turnId
+    this.activeTurn = true
+    const result = this.writer.append(
+      {
+        runtimeType: this.runtimeType,
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: TURN_STARTED, turnId }),
+      },
+      [],
+    )
+    this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+    await this.notifyCommitted(result.committedThrough)
+  }
+
   private async persistTurnTerminal(output: RuntimeOutput): Promise<void> {
     for (const message of output.normalized) {
       const resultMessage = message as unknown as {
@@ -342,8 +382,9 @@ export class WorkerSession {
       if (resultMessage.type !== 'result') continue
       const failed = resultMessage.is_error === true || resultMessage.subtype !== 'success'
       const fact: Record<string, unknown> = {
-        type: 'turn-ended',
+        type: TURN_ENDED,
         outcome: failed ? 'turn-error' : 'completed',
+        ...(this.currentTurnId === undefined ? {} : { turnId: this.currentTurnId }),
       }
       if (
         (this.runtimeType === 'pi' || this.runtimeType === 'codebuddy') &&

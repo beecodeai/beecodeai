@@ -57,7 +57,7 @@ export async function runSteerActiveTurnScenario(
     readonly waitStarted: () => Promise<void>
   },
 ): Promise<{
-  readonly activeInputDisposition: 'started-turn' | 'steered-turn'
+  readonly activeInputDisposition: 'started-turn' | 'steered-turn' | 'queued'
   readonly contextNumberRemembered: true
   readonly userPromptCount: number
   readonly sessionContinued: boolean

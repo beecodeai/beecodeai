@@ -105,7 +105,7 @@ describe('background command continuation queue', () => {
         kind: 'raw',
         contentType: 'control_fact',
         refSeq: null,
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed', interrupted: true }),
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed', interrupted: true }),
       },
       [],
     )
@@ -132,7 +132,7 @@ describe('background command continuation queue', () => {
         kind: 'raw',
         contentType: 'control_fact',
         refSeq: null,
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed', interrupted: true }),
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed', interrupted: true }),
       },
       [],
     )
@@ -169,7 +169,7 @@ describe('background command continuation queue', () => {
         kind: 'raw',
         contentType: 'control_fact',
         refSeq: null,
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed' }),
       },
       [],
     )
@@ -192,7 +192,7 @@ describe('background command continuation queue', () => {
         kind: 'raw',
         contentType: 'control_fact',
         refSeq: null,
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed' }),
       },
       [],
     )

@@ -4,6 +4,7 @@ import { RpcError } from '../../rpc'
 const PromptResultSchema = z.discriminatedUnion('disposition', [
   z.object({ disposition: z.literal('started-turn') }).strict(),
   z.object({ disposition: z.literal('steered-turn') }).strict(),
+  z.object({ disposition: z.literal('queued') }).strict(),
   z
     .object({
       disposition: z.literal('dropped'),

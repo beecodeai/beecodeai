@@ -295,15 +295,13 @@ describe('chat-state-machine V4: flat block model', () => {
     },
   )
 
-  it('does not render the raw terminal fact beside its normalized Runtime terminal block', () => {
+  it('renders exactly one Runtime terminal block per terminal event (single wire form)', () => {
     const state = buildStateFromEvents([
-      {
-        _seq: 98,
-        type: 'session-terminal',
-        data: { type: 'session-terminal', reason: 'closed' },
-      },
+      { _seq: 98, type: 'SessionTerminated', data: { reason: 'closed' } },
+      { _seq: 99, type: 'SessionTerminated', data: { reason: 'closed' } },
     ] as unknown as SDKMessage[])
 
-    expect(state.blocks).toEqual([])
+    // daemon 只发一个终态事件名（SessionTerminated）；每个事件渲染一个块，不叠加其它形态
+    expect(state.blocks.filter((block) => block.type === 'system')).toHaveLength(2)
   })
 })

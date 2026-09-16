@@ -44,17 +44,8 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
     return
   }
 
-  if (event.type === 'session-terminal') {
-    store.applySessionEvent(sid, event.seq, {
-      _seq: event.seq,
-      _timestamp: event.timestamp,
-      type: 'session-terminal',
-      data: event.data,
-    })
-    return
-  }
-
-  if (event.type === 'turn-ended') {
+  // TurnEnded 渲染成时间线标记（#886）；TurnStarted 只是记账信号，不渲染。
+  if (event.type === 'TurnEnded') {
     store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
       _timestamp: event.timestamp,
@@ -63,6 +54,8 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
     })
     return
   }
+
+  if (event.type === 'TurnStarted') return
 
   store.applySessionEvent(sid, event.seq, {
     _seq: event.seq,

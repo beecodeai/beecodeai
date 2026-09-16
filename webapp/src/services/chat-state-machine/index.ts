@@ -63,10 +63,6 @@ function handleUnknown(
   })
 }
 
-function handleRuntimeTerminalFact(): void {
-  // The adjacent SessionTerminated normalized event is the user-visible Runtime history fact.
-}
-
 function handleTurnEnded(
   msg: Record<string, unknown>,
   session: SessionData,
@@ -98,7 +94,6 @@ const eventHandlers: Record<string, EventHandler> = {
   system: handleSystemMessage,
   tool_progress: handleToolProgress,
   SessionTerminated: handleSessionTerminated,
-  'session-terminal': handleRuntimeTerminalFact,
   'turn-ended': handleTurnEnded,
 }
 

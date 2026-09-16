@@ -125,27 +125,10 @@ function sendTurnEnded(sendFrame: SendFrame, sessionId: number, seq: number) {
   return sendFrame({
     type: 'session-event',
     event: {
-      type: 'turn-ended',
+      type: 'TurnEnded',
       sessionId,
       seq,
-      data: { type: 'turn-ended', outcome: 'completed' },
-    },
-  })
-}
-
-function sendControlFactTerminal(
-  sendFrame: SendFrame,
-  sessionId: number,
-  seq: number,
-  data: Record<string, unknown>,
-) {
-  return sendFrame({
-    type: 'session-event',
-    event: {
-      type: 'session-terminal',
-      sessionId,
-      seq,
-      data: { type: 'session-terminal', ...data },
+      data: { type: 'TurnEnded', outcome: 'completed' },
     },
   })
 }
@@ -227,7 +210,7 @@ function successfulRelay(target: OpenTestDatabase): RelayFn {
     await sendSubscribe(sendFrame, requestId)
     await sendTurnEnded(sendFrame, sessionId, 1)
     await insertSelfTestComment(target, sessionId)
-    await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+    await sendRealtimeTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
     await projectEnded(target, sessionId)
   }
 }
@@ -235,10 +218,9 @@ function successfulRelay(target: OpenTestDatabase): RelayFn {
 function deadRelay(): RelayFn {
   return async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
     await sendSubscribe(sendFrame, requestId)
-    await sendControlFactTerminal(sendFrame, sessionId, 1, {
+    await sendRealtimeTerminal(sendFrame, sessionId, 1, {
       reason: 'dead',
-      code: DEAD_CODE,
-      message: RUNTIME_MESSAGE,
+      error: { code: DEAD_CODE, message: RUNTIME_MESSAGE },
     })
   }
 }
@@ -287,10 +269,9 @@ it('keeps a Runtime message with punctuation and Chinese intact', async () => {
   const relay = vi.fn<RelayFn>(
     async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
       await sendSubscribe(sendFrame, requestId)
-      await sendControlFactTerminal(sendFrame, sessionId, 1, {
+      await sendRealtimeTerminal(sendFrame, sessionId, 1, {
         reason: 'dead',
-        code: 'RUNTIME_WORKER_START_FAILED',
-        message,
+        error: { code: 'RUNTIME_WORKER_START_FAILED', message },
       })
     },
   )
@@ -311,7 +292,7 @@ it('accepts a self-test reply that only contains the expected text', async () =>
       await sendSubscribe(sendFrame, requestId)
       await sendTurnEnded(sendFrame, sessionId, 1)
       await insertSelfTestComment(target, sessionId, 1, '已收到，自检完成')
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      await sendRealtimeTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       await projectEnded(target, sessionId)
     },
   )
@@ -331,7 +312,7 @@ it('does not count a reply that contains no expected text', async () => {
       await sendSubscribe(sendFrame, requestId)
       await sendTurnEnded(sendFrame, sessionId, 1)
       await insertSelfTestComment(target, sessionId, 1, '知道了')
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      await sendRealtimeTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
     },
   )
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
@@ -350,7 +331,7 @@ it('does not count a reply from another Agent on the same Task', async () => {
       await sendSubscribe(sendFrame, requestId)
       await sendTurnEnded(sendFrame, sessionId, 1)
       await insertSelfTestComment(target, sessionId, 2)
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      await sendRealtimeTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
     },
   )
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
@@ -369,7 +350,7 @@ it('does not count a reply from another Task', async () => {
       await sendSubscribe(sendFrame, requestId)
       await sendTurnEnded(sendFrame, sessionId, 1)
       await insertCommentOnCopiedTask(target)
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      await sendRealtimeTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
     },
   )
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
@@ -405,10 +386,9 @@ it('keeps Runtime failure when partial success evidence arrived before the dead 
       await sendSubscribe(sendFrame, requestId)
       await sendTurnEnded(sendFrame, sessionId, 1)
       await insertSelfTestComment(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 2, {
+      await sendRealtimeTerminal(sendFrame, sessionId, 2, {
         reason: 'dead',
-        code: DEAD_CODE,
-        message: RUNTIME_MESSAGE,
+        error: { code: DEAD_CODE, message: RUNTIME_MESSAGE },
       })
     },
   )
@@ -420,10 +400,10 @@ it('keeps Runtime failure when partial success evidence arrived before the dead 
   expect(client.stop).not.toHaveBeenCalled()
 })
 
-it.each(['session-terminal', 'SessionTerminated'] as const)(
+it.each(['SessionTerminated'] as const)(
   'classifies the %s wire form for both closed and dead terminals',
   async (wire) => {
-    const send = wire === 'session-terminal' ? sendControlFactTerminal : sendRealtimeTerminal
+    const send = sendRealtimeTerminal
     const { target } = await setupTestDatabase(`agent_self_test_wire_${wire.toLowerCase()}`)
     const client = daemonClient()
     const successRelay = vi.fn<RelayFn>(
@@ -445,14 +425,10 @@ it.each(['session-terminal', 'SessionTerminated'] as const)(
     const deadRelayFn = vi.fn<RelayFn>(
       async (_deps, sessionId, _lastSeq, requestId, _controller, sendFrame) => {
         await sendSubscribe(sendFrame, requestId)
-        await send(
-          sendFrame,
-          sessionId,
-          1,
-          wire === 'session-terminal'
-            ? { reason: 'dead', code: DEAD_CODE, message: RUNTIME_MESSAGE }
-            : { reason: 'dead', error: { code: DEAD_CODE, message: RUNTIME_MESSAGE } },
-        )
+        await send(sendFrame, sessionId, 1, {
+          reason: 'dead',
+          error: { code: DEAD_CODE, message: RUNTIME_MESSAGE },
+        })
       },
     )
     await expect(
@@ -480,7 +456,7 @@ it.each([
         await sendSubscribe(sendFrame, requestId)
         if (withTurn) await sendTurnEnded(sendFrame, sessionId, 1)
         if (withComment) await insertSelfTestComment(target, sessionId)
-        await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+        await sendRealtimeTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       },
     )
     await expect(
@@ -524,7 +500,7 @@ it('tolerates an in-flight eventsAvailable failure once the terminal was merged'
       await entered.promise
       await sendTurnEnded(sendFrame, sessionId, 1)
       await insertSelfTestComment(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      await sendRealtimeTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       await projectEnded(target, sessionId)
       mayFail.resolve()
     },
@@ -553,15 +529,14 @@ it('seals a tolerated terminal so a late opposite frame cannot flip the result',
       await entered.promise
       await sendTurnEnded(sendFrame, sessionId, 1)
       await insertSelfTestComment(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      await sendRealtimeTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       await projectEnded(target, sessionId)
       mayFail.resolve()
       // Let the failure handler seal the snapshot before the contradictory frame arrives.
       await new Promise<void>((resolve) => setImmediate(resolve))
-      await sendControlFactTerminal(sendFrame, sessionId, 3, {
+      await sendRealtimeTerminal(sendFrame, sessionId, 3, {
         reason: 'dead',
-        code: DEAD_CODE,
-        message: RUNTIME_MESSAGE,
+        error: { code: DEAD_CODE, message: RUNTIME_MESSAGE },
       })
     },
   )
@@ -698,7 +673,7 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
       await relayGate
       await sendTurnEnded(sendFrame, sessionId, 1)
       await insertSelfTestComment(target, sessionId)
-      await sendControlFactTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
+      await sendRealtimeTerminal(sendFrame, sessionId, 2, { reason: 'closed' })
       await projectEnded(target, sessionId)
     },
   )

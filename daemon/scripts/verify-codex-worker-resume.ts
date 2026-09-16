@@ -440,7 +440,7 @@ function countWorkerTurnEnded(sessionId: string, storePath: string): number {
     return reader.listAfter(0, reader.maxSeq()).filter((message) => {
       if (message.kind !== 'raw' || message.contentType !== 'control_fact') return false
       const content = message.content as { type?: unknown }
-      return content?.type === 'turn-ended'
+      return content?.type === 'TurnEnded'
     }).length
   } finally {
     reader.close()

@@ -600,7 +600,9 @@ describe('successful production Daemon Session composition', () => {
             sessions: object[]
           }
         ).sessions[0],
-      ).toMatchObject({ runtimePresent: true, lastStatus: 'turn_running' })
+        // 该 mock 只提供 daemon 侧 handle：没有 worker 进程落 TurnStarted 事实，
+        // 因此状态保持 idle（状态完全由 Runtime 的 turn 事实驱动，见任务 43414）。
+      ).toMatchObject({ runtimePresent: true, lastStatus: 'idle' })
       failWorker(new Error('WORKER_EXIT_CANARY'))
       await waitFor(
         async () =>

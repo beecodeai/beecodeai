@@ -12,6 +12,7 @@ import type { ScopeCleanupOutcome } from '../resources/interface'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
+import { canonicalControlFactContent, SESSION_TERMINATED } from './control-facts'
 import { IdleTimerManager } from './idle-timer'
 import { ControlFactSchema } from './message-projector'
 import { serializeRawForStore } from './message-store/schema'
@@ -56,8 +57,8 @@ export class SessionRegistry {
   private readonly statusListeners = new Set<
     (sessionId: number, status: SessionEntryStatus) => void
   >()
-  private readonly closedListeners = new Set<(sessionId: number, info: SessionCloseInfo) => void>()
-  private readonly deadListeners = new Set<
+  /** 仅在终态事实无法落库时触发的回退通道（正常路径不触发；见 failWorkerSessionWithCode）。 */
+  private readonly terminalFallbackListeners = new Set<
     (sessionId: number, error: { code: string; message: string }) => void
   >()
   private readonly turnErrorListeners = new Set<
@@ -98,9 +99,17 @@ export class SessionRegistry {
     return () => this.statusListeners.delete(listener)
   }
 
-  subscribeClosed(listener: (sessionId: number, info: SessionCloseInfo) => void): () => void {
-    this.closedListeners.add(listener)
-    return () => this.closedListeners.delete(listener)
+  /**
+   * 订阅「worker 死亡且终态事实未能提交」的回退通知。
+   *
+   * 终态状态只由已提交的 SessionTerminated 事实驱动；只有当事实写入失败时才用这条回退
+   * 通道把会话收口为 failed，避免静默停留在旧状态。
+   */
+  subscribeTerminalFallback(
+    listener: (sessionId: number, error: { code: string; message: string }) => void,
+  ): () => void {
+    this.terminalFallbackListeners.add(listener)
+    return () => this.terminalFallbackListeners.delete(listener)
   }
 
   subscribeTurnError(
@@ -110,13 +119,6 @@ export class SessionRegistry {
     return () => this.turnErrorListeners.delete(listener)
   }
 
-  subscribeDead(
-    listener: (sessionId: number, error: { code: string; message: string }) => void,
-  ): () => void {
-    this.deadListeners.add(listener)
-    return () => this.deadListeners.delete(listener)
-  }
-
   private publishStatus(sessionId: number, status: SessionEntryStatus): void {
     this.onStatusChange?.(sessionId, status)
     for (const listener of this.statusListeners) listener(sessionId, status)
@@ -124,12 +126,17 @@ export class SessionRegistry {
 
   private publishClosed(sessionId: number, info: SessionCloseInfo): void {
     this.onSessionClosed?.(sessionId, info)
-    for (const listener of this.closedListeners) listener(sessionId, info)
   }
 
   private publishDead(sessionId: number, error: { code: string; message: string }): void {
     this.onSessionDead?.(sessionId, error)
-    for (const listener of this.deadListeners) listener(sessionId, error)
+  }
+
+  private publishTerminalFallback(
+    sessionId: number,
+    error: { code: string; message: string },
+  ): void {
+    for (const listener of this.terminalFallbackListeners) listener(sessionId, error)
   }
 
   private publishTurnError(sessionId: number, error: { code: string; message: string }): void {
@@ -366,7 +373,9 @@ export class SessionRegistry {
       this.isManagedWorker(entry) &&
       !entry.messageWriter
     ) {
-      message = this.persistWorkerDeadTerminal(entry, code, message, workerInstanceId)
+      const persisted = this.persistWorkerDeadTerminal(entry, code, message, workerInstanceId)
+      message = persisted.message
+      terminalCommitted = persisted.committed
     }
     const releasedMessage = this.releaseFailedWorkerSession(
       sessionId,
@@ -377,6 +386,8 @@ export class SessionRegistry {
     if (releasedMessage !== undefined) message = releasedMessage
     if (message !== undefined) {
       this.publishDead(sessionId, { code, message })
+      // 事实已提交时由投影驱动终态；事实缺失（store 不可写）时走回退通道，fail closed。
+      if (!terminalCommitted) this.publishTerminalFallback(sessionId, { code, message })
     }
   }
 
@@ -390,8 +401,9 @@ export class SessionRegistry {
     const terminalCommitted =
       entry.messageReader?.listAfterUnbounded(entry.projector.observedThrough).some((row) => {
         if (row.kind !== 'raw' || row.contentType !== 'control_fact') return false
-        const fact = ControlFactSchema.safeParse(row.content)
-        if (!fact.success || fact.data.type !== 'session-terminal') return false
+        const fact = ControlFactSchema.safeParse(canonicalControlFactContent(row.content))
+        if (!fact.success) return false
+        if (fact.data.type !== SESSION_TERMINATED) return false
         return (
           fact.data.reason === 'dead' &&
           fact.data.code === code &&
@@ -427,11 +439,12 @@ export class SessionRegistry {
     code: string,
     message: string,
     workerInstanceId?: string,
-  ): string {
+  ): { message: string; committed: boolean } {
     const storePath = entry.messageStorePath
-    if (!storePath || !entry.projector) return message
+    if (!storePath || !entry.projector) return { message, committed: false }
     const timestamp = Date.now()
     let writer: SessionMessageWriter | undefined
+    let committed = false
     try {
       writer = new SessionMessageWriter(entry.sessionId, storePath)
       const result = writer.append(
@@ -441,7 +454,7 @@ export class SessionRegistry {
           contentType: 'control_fact',
           refSeq: null,
           content: JSON.stringify({
-            type: 'session-terminal',
+            type: SESSION_TERMINATED,
             reason: 'dead',
             code,
             message,
@@ -453,7 +466,7 @@ export class SessionRegistry {
           {
             runtimeType: entry.runtimeType,
             kind: 'normalized',
-            contentType: 'session_terminated',
+            contentType: SESSION_TERMINATED,
             refSeq: null,
             content: JSON.stringify({ reason: 'dead', code, message }),
             createdAt: timestamp,
@@ -461,19 +474,23 @@ export class SessionRegistry {
         ],
       )
       entry.projector.projectThrough(result.committedThrough)
+      committed = true
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('message writer lease is held:')) {
-        return message
+      if (!(error instanceof Error && error.message.startsWith('message writer lease is held:'))) {
+        message = `${message}; dead terminal persistence failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`
       }
-      return `${message}; dead terminal persistence failed: ${error instanceof Error ? error.message : String(error)}`
     } finally {
       try {
         writer?.close()
       } catch (error) {
-        message = `${message}; dead terminal writer close failed: ${error instanceof Error ? error.message : String(error)}`
+        message = `${message}; dead terminal writer close failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`
       }
     }
-    return message
+    return { message, committed }
   }
 
   private releaseFailedWorkerSession(
@@ -546,8 +563,7 @@ export class SessionRegistry {
       sink,
     )
     entry.session = session
-    // 如果 SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景），
-    // markTurnRunning 可能已将状态设为 turn-running。不要覆盖为 idle。
+    // 如果 Runtime 在 createSession 期间已经宣告 turn 开始（reopen 竞态），不要覆盖为 idle。
     if (entry.status !== 'turn-running') {
       entry.status = 'idle'
     }
@@ -685,7 +701,7 @@ export class SessionRegistry {
       let result: ReturnType<SessionMessageWriter['append']>
       try {
         const terminalFact = {
-          type: 'session-terminal' as const,
+          type: SESSION_TERMINATED,
           reason: 'closed' as const,
           closeInfo,
           details: terminalDetails,
@@ -707,7 +723,7 @@ export class SessionRegistry {
             {
               runtimeType: entry.runtimeType,
               kind: 'normalized',
-              contentType: 'session_terminated',
+              contentType: SESSION_TERMINATED,
               refSeq: null,
               content: terminalContent,
               createdAt: timestamp,
@@ -822,27 +838,6 @@ export class SessionRegistry {
     }
   }
 
-  /** 标记 turn 开始 — 更新 entry 状态并广播（Route S 路径用）。 */
-  markTurnRunning(sessionId: number): void {
-    const entry = this.entries.get(sessionId)
-    if (!entry) return
-    // 允许从任何活跃状态转换到 turn-running：
-    // - idle / turn-error：正常 turn 开始
-    // - opening / preparing：SDK 在 startSession 设 idle 之前就开始消费 prompt（reopen 场景竞态）
-    if (
-      entry.status === 'idle' ||
-      entry.status === 'turn-error' ||
-      entry.status === 'opening' ||
-      entry.status === 'preparing'
-    ) {
-      entry.status = 'turn-running'
-      entry.lastTurnAt = this.now()
-    }
-    entry.lastActiveAt = this.now()
-    this.scheduleIdleCheck(sessionId)
-    this.publishStatus(sessionId, entry.status)
-  }
-
   /** 注册 prompt driver handle，供生命周期管理 */
   setPromptDriver(sessionId: number, handle: PromptDriverHandle): void {
     this.promptDrivers.set(sessionId, handle)
@@ -873,7 +868,7 @@ export class SessionRegistry {
     if (entry.messageWriter) {
       try {
         const terminalFact = {
-          type: 'session-terminal' as const,
+          type: SESSION_TERMINATED,
           reason: 'dead' as const,
           code: 'SESSION_FAILED',
           message: reason,
@@ -897,7 +892,7 @@ export class SessionRegistry {
             {
               runtimeType: entry.runtimeType,
               kind: 'normalized',
-              contentType: 'session_terminated',
+              contentType: SESSION_TERMINATED,
               refSeq: null,
               content: terminalContent,
               createdAt: timestamp,

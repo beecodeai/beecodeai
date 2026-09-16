@@ -10,6 +10,7 @@ import type {
 import { contextUsageFromRuntimeUsage, runtimeInfoFromContextUsage } from '../runtime/runtime-info'
 import { cleanupTaskStorage } from '../services/task-cleanup'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
+import { canonicalControlFactContent } from '../session/control-facts'
 import type { SessionMessageEvent } from '../session/message-event'
 import { sequencedEventToSessionMessageEvent } from '../session/message-event'
 import { ControlFactSchema } from '../session/message-projector'
@@ -515,12 +516,17 @@ export class SessionManager {
             sessionId: message.sessionId,
             seq: message.seq,
             timestamp: message.createdAt,
-            event: { kind: 'control_fact', data: ControlFactSchema.parse(message.content) },
+            event: {
+              kind: 'control_fact',
+              data: ControlFactSchema.parse(canonicalControlFactContent(message.content)),
+            },
           }
         }
         if (!sequenced) continue
         const event = sequencedEventToSessionMessageEvent(sequenced)
-        if (!event) throw new Error(`message ${message.seq} has no SessionMessageEvent`)
+        // fail-closed 投影：无法映射成 client 事件的 fact（终态事实、未知 fact 类型）直接跳过，
+        // 它仍然留在 store 里作为 durable 事实。
+        if (!event) continue
         push(event)
       }
       liveQueue.sort((a, b) => a.seq - b.seq)

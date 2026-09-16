@@ -131,7 +131,7 @@ export async function waitForSessionEvent(observer, sessionId, predicate, label,
 }
 
 export function completedTurn(event) {
-  return event.type === 'turn-ended' && isRecord(event.data) && event.data.outcome === 'completed'
+  return event.type === 'TurnEnded' && isRecord(event.data) && event.data.outcome === 'completed'
 }
 
 export function abortedResult(event) {
@@ -194,7 +194,7 @@ export function interruptedTurn(event) {
 }
 
 export function deadTerminal(event) {
-  return event.type === 'session-terminal' && isRecord(event.data) && event.data.reason === 'dead'
+  return event.type === 'SessionTerminated' && isRecord(event.data) && event.data.reason === 'dead'
 }
 
 export async function readIdentity(context, state) {

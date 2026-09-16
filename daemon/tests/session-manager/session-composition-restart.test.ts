@@ -556,9 +556,11 @@ describe('Session composition accepted checkpoint boundary', () => {
     expect(prompts[1]).toContain('event-2')
     expect(requestedAfter).toEqual(expect.arrayContaining([0, 1, 2]))
     expect(checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId).toBe(2)
+    // 该 mock 只提供 daemon 侧 handle：没有 worker 进程落 TurnStarted 事实，
+    // 因此状态保持 idle（状态完全由 Runtime 的 turn 事实驱动，见任务 43414）。
     expect(built.manager.status([335153]).sessions[0]).toMatchObject({
       runtimePresent: true,
-      lastStatus: 'turn_running',
+      lastStatus: 'idle',
     })
     database.closeDatabase()
   })

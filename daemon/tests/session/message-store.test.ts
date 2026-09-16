@@ -129,7 +129,7 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
         kind: 'raw',
         contentType: 'control_fact',
         refSeq: null,
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed' }),
       },
       [],
     )
@@ -146,7 +146,7 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
         seq: 2,
         kind: 'raw',
         contentType: 'control_fact',
-        content: { type: 'turn-ended', outcome: 'completed' },
+        content: { type: 'TurnEnded', outcome: 'completed' },
       },
     ])
   })

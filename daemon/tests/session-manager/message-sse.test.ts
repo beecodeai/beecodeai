@@ -209,6 +209,7 @@ describe('daemon session message SSE', () => {
     await expect(nextEvent(reader)).resolves.toMatchObject({ id: 2 })
     await expectListenerCount(buffer, 1)
 
+    // 终态事实本身不产生 client 事件（终态事件由 normalized 行派生，见 43414 命名统一）
     buffer.broadcast({
       sessionId: 335153,
       seq: 3,
@@ -216,21 +217,35 @@ describe('daemon session message SSE', () => {
       event: {
         kind: 'control_fact',
         data: {
-          type: 'session-terminal',
+          type: 'SessionTerminated',
           reason: 'dead',
           code: 'RUNTIME_WORKER_EXITED',
           message: 'worker exited',
         },
       },
     })
+    buffer.broadcast({
+      sessionId: 335153,
+      seq: 4,
+      timestamp: Date.now(),
+      event: {
+        kind: 'terminal',
+        reason: 'dead',
+        sessionId: 335153,
+        error: { code: 'RUNTIME_WORKER_EXITED', message: 'worker exited' },
+      },
+    })
     buffer.markCompleted()
 
     await expect(nextEvent(reader)).resolves.toMatchObject({
-      id: 3,
+      id: 4,
       event: {
-        seq: 3,
-        type: 'session-terminal',
-        data: { reason: 'dead', code: 'RUNTIME_WORKER_EXITED' },
+        seq: 4,
+        type: 'SessionTerminated',
+        data: {
+          reason: 'dead',
+          error: { code: 'RUNTIME_WORKER_EXITED', message: 'worker exited' },
+        },
       },
     })
     await expect(reader.read()).resolves.toMatchObject({ done: true })
@@ -249,7 +264,7 @@ describe('daemon session message SSE', () => {
         kind: 'raw',
         contentType: 'control_fact',
         refSeq: null,
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed' }),
       },
       [],
     )
@@ -265,8 +280,8 @@ describe('daemon session message SSE', () => {
         sessionId: 335153,
         seq: turn.committedThrough,
         timestamp: expect.any(Number),
-        type: 'turn-ended',
-        data: { type: 'turn-ended', outcome: 'completed' },
+        type: 'TurnEnded',
+        data: { type: 'TurnEnded', outcome: 'completed' },
       },
     })
     buffer.broadcast({
@@ -275,7 +290,7 @@ describe('daemon session message SSE', () => {
       timestamp: Date.now(),
       event: {
         kind: 'control_fact',
-        data: { type: 'session-terminal', reason: 'closed' },
+        data: { type: 'TurnStarted', turnId: 1 },
       },
     })
     await expect(nextEvent(reader)).resolves.toEqual({
@@ -284,8 +299,29 @@ describe('daemon session message SSE', () => {
         sessionId: 335153,
         seq: turn.committedThrough + 1,
         timestamp: expect.any(Number),
-        type: 'session-terminal',
-        data: { type: 'session-terminal', reason: 'closed' },
+        type: 'TurnStarted',
+        data: { type: 'TurnStarted', turnId: 1 },
+      },
+    })
+    // 终态事实不投影；client 终态事件由 normalized 行派生
+    buffer.broadcast({
+      sessionId: 335153,
+      seq: turn.committedThrough + 2,
+      timestamp: Date.now(),
+      event: {
+        kind: 'terminal',
+        reason: 'closed',
+        sessionId: 335153,
+      },
+    })
+    await expect(nextEvent(reader)).resolves.toEqual({
+      id: turn.committedThrough + 2,
+      event: {
+        sessionId: 335153,
+        seq: turn.committedThrough + 2,
+        timestamp: expect.any(Number),
+        type: 'SessionTerminated',
+        data: { reason: 'closed' },
       },
     })
     abort.abort()

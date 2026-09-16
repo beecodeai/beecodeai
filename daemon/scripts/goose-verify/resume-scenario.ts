@@ -200,12 +200,12 @@ async function waitForTurnEnded(
       return (
         messages.filter(
           (message) =>
-            message.kind === 'raw' && JSON.stringify(message.content).includes('turn-ended'),
+            message.kind === 'raw' && JSON.stringify(message.content).includes('TurnEnded'),
         ).length >= expectedCount
       )
     },
     30_000,
-    `${expectedCount} turn-ended facts`,
+    `${expectedCount} TurnEnded facts`,
   )
 }
 

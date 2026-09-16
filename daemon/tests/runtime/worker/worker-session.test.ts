@@ -40,7 +40,8 @@ describe('WorkerSession', () => {
     await expect(worker.input({ text: 'first prompt' })).resolves.toEqual({
       disposition: 'started-turn',
     })
-    expect(order).toEqual(['write', 'prompt'])
+    // prompt 被接受（started-turn）后立刻落 TurnStarted 事实，因此写入顺序为 写→prompt→写
+    expect(order).toEqual(['write', 'prompt', 'write'])
     expect(notifyCommitted).toHaveBeenCalledWith(7)
   })
 
@@ -164,7 +165,7 @@ describe('WorkerSession', () => {
     expect(writer.append.mock.calls[0][0]).toMatchObject({ contentType: 'durable_event' })
     expect(writer.append.mock.calls[1][0]).toMatchObject({ contentType: 'control_fact' })
     expect(writer.append.mock.calls[1][1]).toEqual([
-      expect.objectContaining({ contentType: 'session_terminated' }),
+      expect.objectContaining({ contentType: 'SessionTerminated' }),
     ])
     expect(writer.close).toHaveBeenCalledOnce()
     // The close response is the final-watermark barrier. Sending the terminal
@@ -207,7 +208,13 @@ describe('WorkerSession', () => {
       let seq = 0
       const writer = {
         append: vi.fn(() => {
-          const labels = ['user_prompt', 'turn/interrupted', 'turn-ended', 'session-terminal']
+          const labels = [
+            'user_prompt',
+            'TurnStarted',
+            'turn/interrupted',
+            'TurnEnded',
+            'SessionTerminated',
+          ]
           order.push(labels[seq])
           return { committedThrough: ++seq }
         }),
@@ -246,19 +253,20 @@ describe('WorkerSession', () => {
           },
           details: { source: 'task-close' },
         }),
-      ).resolves.toEqual({ committedThrough: 4 })
+      ).resolves.toEqual({ committedThrough: 5 })
 
       expect(order).toEqual([
         'user_prompt',
+        'TurnStarted',
         'interrupt',
         'turn/interrupted',
-        'turn-ended',
+        'TurnEnded',
         'native-close',
-        'session-terminal',
+        'SessionTerminated',
         'writer-close',
       ])
-      expect(JSON.parse(writer.append.mock.calls[3][0].content)).toEqual({
-        type: 'session-terminal',
+      expect(JSON.parse(writer.append.mock.calls[4][0].content)).toEqual({
+        type: 'SessionTerminated',
         reason: 'closed',
         closeInfo: {
           closeCause: 'task_lifecycle',
@@ -302,7 +310,8 @@ describe('WorkerSession', () => {
       releaseTurnEndedCommit = resolve
     })
     const notifyCommitted = vi.fn(async (committedThrough: number) => {
-      if (committedThrough === 3) await turnEndedCommit
+      // 第 4 次提交是 TurnEnded 事实（1=user_prompt、2=TurnStarted、3=turn/interrupted 原始输出）
+      if (committedThrough === 4) await turnEndedCommit
     })
     const session = {
       runtimeSessionId: 'opencode-1',
@@ -325,30 +334,32 @@ describe('WorkerSession', () => {
       .then(() => {
         interruptResolved = true
       })
-    await vi.waitFor(() => expect(writer.append).toHaveBeenCalledTimes(3))
+    await vi.waitFor(() => expect(writer.append).toHaveBeenCalledTimes(4))
     expect(interruptResolved).toBe(false)
     releaseTurnEndedCommit()
     await interrupting
 
     expect(writer.append.mock.calls.map(([raw]) => raw.contentType)).toEqual([
       'user_prompt',
+      'control_fact',
       'sdk_message',
       'control_fact',
     ])
     expect(
       writer.append.mock.calls.filter(
         ([raw]) =>
-          raw.contentType === 'control_fact' && JSON.parse(raw.content).type === 'turn-ended',
+          raw.contentType === 'control_fact' && JSON.parse(raw.content).type === 'TurnEnded',
       ),
     ).toHaveLength(1)
-    expect(JSON.parse(writer.append.mock.calls[2][0].content)).toEqual({
-      type: 'turn-ended',
+    expect(JSON.parse(writer.append.mock.calls[3][0].content)).toEqual({
+      type: 'TurnEnded',
       outcome: 'completed',
       interrupted: true,
+      turnId: 1,
     })
   })
 
-  it('writes a durable turn-ended control fact after a Runtime result message', async () => {
+  it('writes a durable TurnEnded control fact after a Runtime result message', async () => {
     async function* messages() {
       yield {
         raw: { type: 'turn_end' },
@@ -377,7 +388,7 @@ describe('WorkerSession', () => {
     expect(writer.append.mock.calls[1]).toEqual([
       expect.objectContaining({
         contentType: 'control_fact',
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed' }),
       }),
       [],
     ])
@@ -420,7 +431,7 @@ describe('WorkerSession', () => {
       await worker.startOutputConsumer()
 
       expect(JSON.parse(writer.append.mock.calls[1][0].content)).toEqual({
-        type: 'turn-ended',
+        type: 'TurnEnded',
         outcome: 'completed',
         interrupted: true,
       })
@@ -456,7 +467,7 @@ describe('WorkerSession', () => {
     await worker.startOutputConsumer()
 
     expect(JSON.parse(writer.append.mock.calls[1][0].content)).toEqual({
-      type: 'turn-ended',
+      type: 'TurnEnded',
       outcome: 'completed',
     })
   })
@@ -488,7 +499,7 @@ describe('WorkerSession', () => {
     expect(writer.append.mock.calls[0][0]).toMatchObject({ runtimeType: 'kimicode' })
     expect(writer.append.mock.calls[1][0]).toMatchObject({
       runtimeType: 'kimicode',
-      content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+      content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed' }),
     })
   })
 
@@ -523,7 +534,7 @@ describe('WorkerSession', () => {
     await worker.startOutputConsumer()
 
     expect(JSON.parse(writer.append.mock.calls[1][0].content)).toEqual({
-      type: 'turn-ended',
+      type: 'TurnEnded',
       outcome: 'turn-error',
       errorMessage: 'provider rejected request',
     })
@@ -551,7 +562,7 @@ describe('WorkerSession', () => {
         contentType: 'control_fact',
         content: expect.stringContaining('Runtime event stream broke'),
       }),
-      [expect.objectContaining({ contentType: 'session_terminated' })],
+      [expect.objectContaining({ contentType: 'SessionTerminated' })],
     )
     expect(writer.close).toHaveBeenCalledOnce()
   })

@@ -446,7 +446,7 @@ async function waitForTurnEnded(
   storePath: string,
   minimum: number,
 ): Promise<void> {
-  await waitFor(() => countTurnEnded(sessionId, storePath) >= minimum, 30_000, 'turn-ended')
+  await waitFor(() => countTurnEnded(sessionId, storePath) >= minimum, 30_000, 'TurnEnded')
   await waitFor(() => registry.get(sessionId)?.status === 'idle', 10_000, 'projector idle status')
 }
 
@@ -456,7 +456,7 @@ function countTurnEnded(sessionId: string, storePath: string): number {
   try {
     return reader.listAfter(0, reader.maxSeq()).filter((message) => {
       if (message.kind !== 'raw' || message.contentType !== 'control_fact') return false
-      return (message.content as { type?: unknown }).type === 'turn-ended'
+      return (message.content as { type?: unknown }).type === 'TurnEnded'
     }).length
   } finally {
     reader.close()

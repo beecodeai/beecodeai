@@ -360,7 +360,7 @@ function assertDurableClose(worker: OpenWorkerResult): number {
     })
     const turnTerminals = activeCloseMessages.filter((message) => {
       if (message.kind !== 'raw' || message.contentType !== 'control_fact') return false
-      return (message.content as { type?: unknown })?.type === 'turn-ended'
+      return (message.content as { type?: unknown })?.type === 'TurnEnded'
     })
     const terminals = messages.filter(
       (message) => message.kind === 'normalized' && message.contentType === 'session_terminated',

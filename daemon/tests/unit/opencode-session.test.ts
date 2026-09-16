@@ -89,6 +89,20 @@ async function drainMessages(
   return messagesPromise
 }
 
+/** framework 的 turn 开始标记不参与 Runtime L1 断言。 */
+async function nextOutput(
+  iterator: AsyncIterator<RuntimeOutput>,
+): Promise<IteratorResult<RuntimeOutput>> {
+  for (;;) {
+    const result = await iterator.next()
+    if (result.done || result.value.turnStarted !== true) return result
+  }
+}
+
+function withoutTurnMarkers(outputs: RuntimeOutput[]): RuntimeOutput[] {
+  return outputs.filter((output) => output.turnStarted !== true)
+}
+
 describe('OpenCodeRuntimeSession — system prompt injection', () => {
   it('首轮 promptAsync 携带 system 字段', async () => {
     const { client, promptAsyncSpy } = mockClient()
@@ -224,13 +238,15 @@ describe('MiMo V1 native event L1 fixture', () => {
     await session.close()
     await consumer
 
-    expect(outputs.map((output) => output.rawContentType)).toEqual([
+    expect(withoutTurnMarkers(outputs).map((output) => output.rawContentType)).toEqual([
       'durable_event',
       'durable_event',
       'durable_event',
       'durable_event',
     ])
-    expect(outputs.map((output) => (output.raw as { type: string }).type)).toEqual([
+    expect(
+      withoutTurnMarkers(outputs).map((output) => (output.raw as { type: string }).type),
+    ).toEqual([
       'message.part.updated',
       'message.part.updated',
       'message.part.updated',
@@ -402,14 +418,14 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
 
     onExit?.(null, 'SIGKILL')
 
-    const first = await iterator.next()
+    const first = await nextOutput(iterator)
     expect(first.done).toBe(false)
     expect(first.value).toMatchObject({
       raw: { code: null, signal: 'SIGKILL' },
       rawContentType: 'error',
     })
     expect(first.value.normalized[0]).toMatchObject({ type: 'result', is_error: true })
-    await expect(iterator.next()).rejects.toThrow(/MiMo server exited unexpectedly.*SIGKILL/)
+    await expect(nextOutput(iterator)).rejects.toThrow(/MiMo server exited unexpectedly.*SIGKILL/)
     await expect(session.prompt({ text: 'after death' })).resolves.toEqual({
       disposition: 'dropped',
       reason: 'session-dead',
@@ -446,7 +462,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
     })
     await session.prompt({ text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
-    const first = iterator.next()
+    const first = nextOutput(iterator)
     await vi.waitFor(() => expect(subscribe).toHaveBeenCalledOnce())
 
     onExit?.(1, null)
@@ -454,7 +470,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
     await expect(first).resolves.toMatchObject({
       value: { raw: { code: 1, signal: null }, rawContentType: 'error' },
     })
-    await expect(iterator.next()).rejects.toThrow(/MiMo server exited unexpectedly.*code 1/)
+    await expect(nextOutput(iterator)).rejects.toThrow(/MiMo server exited unexpectedly.*code 1/)
   })
 
   it('unsubscribes the server exit listener before normal close and exposes cleanup errors', async () => {
@@ -489,7 +505,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       serverInstance: server,
     })
     await session.prompt({ text: 'run' })
-    const consumer = session.messages()[Symbol.asyncIterator]().next()
+    const consumer = nextOutput(session.messages()[Symbol.asyncIterator]())
     await vi.waitFor(() => expect(client.event.subscribe).toHaveBeenCalledOnce())
 
     await expect(session.close()).rejects.toSatisfy(
@@ -523,7 +539,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
     })
     await session.prompt({ text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
-    const next = iterator.next()
+    const next = nextOutput(iterator)
     await vi.waitFor(() => expect(client.event.subscribe).toHaveBeenCalledOnce())
 
     await session.close()
@@ -548,10 +564,10 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
     await session.prompt({ text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
 
-    await expect(iterator.next()).resolves.toMatchObject({
+    await expect(nextOutput(iterator)).resolves.toMatchObject({
       value: { normalized: [expect.objectContaining({ type: 'result', is_error: true })] },
     })
-    await expect(iterator.next()).rejects.toThrow('provider exploded')
+    await expect(nextOutput(iterator)).rejects.toThrow('provider exploded')
   })
 
   it('treats the session.error emitted by abort as an interrupt and keeps the session reusable', async () => {
@@ -581,7 +597,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
     })
     await session.prompt({ text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
-    const interrupted = iterator.next()
+    const interrupted = nextOutput(iterator)
     await vi.waitFor(() => expect(client.event.subscribe).toHaveBeenCalledOnce())
 
     const interrupt = session.interrupt()
@@ -603,7 +619,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       },
     })
     await expect(session.prompt({ text: 'next turn' })).resolves.toEqual({
-      disposition: 'started-turn',
+      disposition: 'queued',
     })
     await session.close()
   })
@@ -636,7 +652,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
     })
     await session.prompt({ text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
-    const output = iterator.next()
+    const output = nextOutput(iterator)
     await vi.waitFor(() => expect(stream.next).toHaveBeenCalledOnce())
 
     const interrupt = session.interrupt()
@@ -745,7 +761,8 @@ describe('OpenCodeRuntimeSession legacy bridge — unknown raw durability', () =
     worker.startOutputConsumer()
 
     await worker.input({ text: 'exercise unknown raw preservation' })
-    await vi.waitFor(() => expect(notifyCommitted).toHaveBeenCalledTimes(5))
+    // 1 次 user_prompt + 1 次 TurnStarted 事实 + 3 条 durable raw + 1 次 TurnEnded 事实
+    await vi.waitFor(() => expect(notifyCommitted).toHaveBeenCalledTimes(6))
     await worker.close()
 
     const reader = new SessionMessageReader('s_unknown_raw', storePath)
@@ -772,7 +789,15 @@ describe('OpenCodeRuntimeSession legacy bridge — unknown raw durability', () =
         (message) =>
           message.kind === 'raw' &&
           message.contentType === 'control_fact' &&
-          (message.content as { type?: unknown }).type === 'turn-ended',
+          (message.content as { type?: unknown }).type === 'TurnEnded',
+      ),
+    ).toHaveLength(1)
+    expect(
+      messages.filter(
+        (message) =>
+          message.kind === 'raw' &&
+          message.contentType === 'control_fact' &&
+          (message.content as { type?: unknown }).type === 'TurnStarted',
       ),
     ).toHaveLength(1)
   })

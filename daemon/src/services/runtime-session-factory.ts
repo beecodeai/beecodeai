@@ -49,8 +49,8 @@ export interface PromptDriverHandle {
 }
 
 /**
- * 受控 driver 任务：消费 consumeEvents → session.prompt() →
- * accepted → commit 水位 + markTurnRunning。
+ * 受控 driver 任务：消费 consumeEvents → session.prompt() → accepted → commit 水位。
+ * turn 状态由 Runtime 的 TurnStarted / TurnEnded 事实驱动，driver 不推断。
  *
  * 返回 handle，close 时可通过 cancel() 优雅停止。
  * driver 异常时通过 handle.done reject 传播，调用方可追踪。
@@ -75,9 +75,14 @@ export function startPromptDriver(
         if (writeUserPrompt) registry.writeUserPrompt(sessionId, batch.text)
         const result = await session.prompt({ text: batch.text })
 
-        if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
+        // 只提交事件水位：状态由 Runtime 自己的 turn 事实（TurnStarted / TurnEnded）驱动。
+        // 「提交 prompt」不等于「turn 开始」（排队型 runtime 会稍后才开始）。
+        if (
+          result.disposition === 'started-turn' ||
+          result.disposition === 'steered-turn' ||
+          result.disposition === 'queued'
+        ) {
           batch.commit()
-          registry.markTurnRunning(sessionId)
         }
 
         // dropped 仍未被 Runtime 接受。必须 fail closed，避免 generator 的内存水位和

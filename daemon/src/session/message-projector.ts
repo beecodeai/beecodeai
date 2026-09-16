@@ -5,6 +5,14 @@
  */
 
 import { z } from 'zod'
+import {
+  canonicalControlFactContent,
+  canonicalLifecycleName,
+  LIFECYCLE_CONTENT_TYPE,
+  SESSION_TERMINATED,
+  TURN_ENDED,
+  TURN_STARTED,
+} from './control-facts'
 import type { NormalizedSessionMessage, SessionMessage } from './message-store/types'
 
 export interface SessionMessageReaderSource {
@@ -12,10 +20,19 @@ export interface SessionMessageReaderSource {
   listAfterUnbounded?(afterSeq: number): SessionMessage[]
 }
 
+const TurnStartedFactSchema = z
+  .object({
+    type: z.literal(TURN_STARTED),
+    turnId: z.number().int().nonnegative(),
+  })
+  .strict()
+
 const TurnEndedFactSchema = z
   .object({
-    type: z.literal('turn-ended'),
+    type: z.literal(TURN_ENDED),
     outcome: z.enum(['completed', 'turn-error']),
+    // 改名前的历史事实没有 turnId；新写入恒定携带。
+    turnId: z.number().int().nonnegative().optional(),
     interrupted: z.boolean().optional(),
     errorMessage: z.string().optional(),
     continuationPrompt: z.string().optional(),
@@ -24,7 +41,9 @@ const TurnEndedFactSchema = z
 
 const SessionTerminalFactSchema = z
   .object({
-    type: z.literal('session-terminal'),
+    type: z.literal(SESSION_TERMINATED),
+    /** 终态时若仍有在途 turn，标出它的编号（dead 终态来不及收口时使用）。 */
+    inFlightTurnId: z.number().int().nonnegative().optional(),
     reason: z.enum(['dead', 'closed']),
     code: z.string().optional(),
     message: z.string().optional(),
@@ -44,19 +63,22 @@ const SessionTerminalFactSchema = z
   .strict()
 
 export const ControlFactSchema = z.discriminatedUnion('type', [
+  TurnStartedFactSchema,
   TurnEndedFactSchema,
   SessionTerminalFactSchema,
 ])
 
+export type TurnStartedFact = z.infer<typeof TurnStartedFactSchema>
 export type TurnEndedFact = z.infer<typeof TurnEndedFactSchema>
 export type SessionTerminalFact = z.infer<typeof SessionTerminalFactSchema>
 
 export interface ProjectionEffects {
   broadcast(message: NormalizedSessionMessage): void
   onRawActivity(row: SessionMessage): void
+  onTurnStarted(fact: TurnStartedFact): void
   onTurnEnded(fact: TurnEndedFact): void
   onTerminal(fact: SessionTerminalFact): void
-  onControlFact?(fact: TurnEndedFact | SessionTerminalFact, seq: number): void
+  onControlFact?(fact: TurnStartedFact | TurnEndedFact | SessionTerminalFact, seq: number): void
 }
 
 export interface MessageProjectorOptions {
@@ -107,10 +129,12 @@ export class MessageProjector {
 
   private projectRow(row: SessionMessage): void {
     if (row.kind === 'normalized') {
+      // 历史 store 里的改名前行按当前名字投影；其余未知 normalized 类型仍然 fail-closed。
+      const contentType = canonicalLifecycleName(row.contentType)
       if (
-        row.contentType !== 'sdk_message' &&
-        row.contentType !== 'user_prompt' &&
-        row.contentType !== 'session_terminated'
+        contentType !== 'sdk_message' &&
+        contentType !== 'user_prompt' &&
+        contentType !== LIFECYCLE_CONTENT_TYPE
       ) {
         throw new Error(`unknown normalized content type: ${row.contentType}`)
       }
@@ -119,8 +143,10 @@ export class MessageProjector {
     }
 
     if (row.contentType === 'control_fact') {
-      const fact = ControlFactSchema.parse(row.content)
-      if (fact.type === 'turn-ended') {
+      const fact = ControlFactSchema.parse(canonicalControlFactContent(row.content))
+      if (fact.type === TURN_STARTED) {
+        this.effects.onTurnStarted(fact)
+      } else if (fact.type === TURN_ENDED) {
         this.effects.onTurnEnded(fact)
       } else {
         this.effects.onTerminal(fact)
