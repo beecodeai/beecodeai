@@ -38,9 +38,9 @@ for (const [key, [name, command, args]] of Object.entries(commands)) {
 export function createSuiteCommands(mode) {
   switch (mode) {
     case 'unit':
-      return [commands.runnerContracts, commands.unit]
+      return [commands.unit]
     case 'integration':
-      return [commands.build, commands.integration]
+      return [commands.build, commands.runnerContracts, commands.integration]
     case 'full':
       return [commands.build, commands.runnerContracts, commands.unit, commands.integration]
     default:
