@@ -56,7 +56,7 @@ const profileFields = Object.freeze({
     modelKey: 'OPENAI_MODEL',
     build: (values) => ({
       OPENAI_API_KEY: values.dskey,
-      OPENAI_BASE_URL: openAiBaseUrl(values.dsurl),
+      OPENAI_BASE_URL: deepseekOpenAiUrl(values),
       OPENAI_MODEL: values.dsmodel,
     }),
   },
@@ -67,7 +67,7 @@ const claudeFields = Object.freeze({
   modelKey: 'ANTHROPIC_MODEL',
   build: (values) => ({
     ANTHROPIC_AUTH_TOKEN: values.dskey,
-    ANTHROPIC_BASE_URL: values.dsurl,
+    ANTHROPIC_BASE_URL: deepseekAnthropicUrl(values),
     ANTHROPIC_MODEL: values.dsmodel,
     ANTHROPIC_DEFAULT_SONNET_MODEL: values.dsmodel,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: values.dsmodel,
@@ -78,6 +78,9 @@ const claudeFields = Object.freeze({
 const knownFields = new Set([
   ...Object.values(profileFields).flatMap(({ source }) => source),
   ...claudeFields.source,
+  // DeepSeek Provider 的显式协议 Base URL；旧模板只有 dsurl（Anthropic 形态）。
+  'dsurl_anthropic',
+  'dsurl_openai',
 ])
 
 function parseEnv(contents) {
@@ -94,11 +97,25 @@ function parseEnv(contents) {
     if (!value) throw new Error(`Acceptance env key is empty: ${name}`)
     values[name] = value
   }
+  // 兼容：新模板用 dsurl_anthropic 表达 dsurl 的同一值，旧代码路径仍按 dsurl 取。
+  if (!values.dsurl && (values.dsurl_anthropic || values.dsurl_openai)) {
+    values.dsurl = values.dsurl_anthropic ?? values.dsurl_openai
+  }
   return values
 }
 
 function openAiBaseUrl(anthropicUrl) {
   return anthropicUrl.replace(/\/+$/u, '').replace(/\/anthropic$/u, '')
+}
+
+/** DeepSeek Provider 的 Anthropic 形态 Base URL。 */
+function deepseekAnthropicUrl(values) {
+  return values.dsurl_anthropic ?? values.dsurl
+}
+
+/** DeepSeek Provider 的 OpenAI 形态 Base URL：优先用模板显式值，否则从 Anthropic 形态推导。 */
+function deepseekOpenAiUrl(values) {
+  return values.dsurl_openai ?? openAiBaseUrl(values.dsurl)
 }
 
 export async function loadAcceptanceEnvValues(path) {
@@ -122,15 +139,15 @@ function buildProviderConfig(values, runtimeType) {
     apiKey: values[definition.source[0]],
     ...(runtimeType === 'claude'
       ? {
-          anthropicUrl: values[definition.source[1]],
-          openaiUrl: openAiBaseUrl(values[definition.source[1]]),
+          anthropicUrl: deepseekAnthropicUrl(values),
+          openaiUrl: deepseekOpenAiUrl(values),
         }
       : profile === 'anthropic'
         ? { anthropicUrl: values[definition.source[1]] }
       : profile === 'openai' || profile === 'openaiResponses'
         ? { openaiUrl: values[profile === 'openai' ? 'ACCEPTANCE_OPENAI_BASE_URL' : 'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL'] }
         : profile === 'deepseek'
-          ? { openaiUrl: openAiBaseUrl(values.dsurl) }
+          ? { openaiUrl: deepseekOpenAiUrl(values) }
         : {}),
     modelId: values[definition.source[2]],
     modelApi:

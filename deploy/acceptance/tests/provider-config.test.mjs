@@ -223,3 +223,56 @@ dsmodel=deepseek-model
   assert.equal((await stat(outputDir)).mode & 0o077, 0)
   assert.equal((await stat(paths.mimocode)).mode & 0o077, 0)
 })
+
+test('accepts the explicit DeepSeek Anthropic/OpenAI URL template', async () => {
+  await writeEnv(`
+ACCEPTANCE_ANTHROPIC_API_KEY=anthropic-secret
+ACCEPTANCE_ANTHROPIC_BASE_URL=https://anthropic.invalid
+ACCEPTANCE_ANTHROPIC_MODEL=anthropic-model
+ACCEPTANCE_OPENAI_API_KEY=openai-secret
+ACCEPTANCE_OPENAI_BASE_URL=https://openai.invalid
+ACCEPTANCE_OPENAI_MODEL=openai-model
+ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-secret
+ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://response.invalid
+ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
+dskey=deepseek-secret
+dsmodel=deepseek-model
+dsurl_anthropic=https://deepseek.invalid/anthropic
+dsurl_openai=https://deepseek.invalid/v1
+`)
+
+  const claude = await loadProviderConfig(envFile, 'claude')
+  assert.equal(claude.apiKey, 'deepseek-secret')
+  assert.equal(claude.anthropicUrl, 'https://deepseek.invalid/anthropic')
+  assert.equal(claude.openaiUrl, 'https://deepseek.invalid/v1')
+  assert.equal(claude.env.ANTHROPIC_BASE_URL, 'https://deepseek.invalid/anthropic')
+
+  for (const runtimeType of ['deepseekharness', 'mimocode']) {
+    const provider = await loadProviderConfig(envFile, runtimeType)
+    assert.equal(provider.profile, 'deepseek')
+    assert.equal(provider.openaiUrl, 'https://deepseek.invalid/v1')
+    assert.equal(provider.env.OPENAI_BASE_URL, 'https://deepseek.invalid/v1')
+  }
+})
+
+test('derives the DeepSeek OpenAI URL when only dsurl_anthropic is present', async () => {
+  await writeEnv(`
+ACCEPTANCE_ANTHROPIC_API_KEY=anthropic-secret
+ACCEPTANCE_ANTHROPIC_BASE_URL=https://anthropic.invalid
+ACCEPTANCE_ANTHROPIC_MODEL=anthropic-model
+ACCEPTANCE_OPENAI_API_KEY=openai-secret
+ACCEPTANCE_OPENAI_BASE_URL=https://openai.invalid
+ACCEPTANCE_OPENAI_MODEL=openai-model
+ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-secret
+ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://response.invalid
+ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
+dskey=deepseek-secret
+dsmodel=deepseek-model
+dsurl_anthropic=https://deepseek.invalid/anthropic
+`)
+
+  assert.equal(
+    (await loadProviderConfig(envFile, 'deepseekharness')).openaiUrl,
+    'https://deepseek.invalid',
+  )
+})
