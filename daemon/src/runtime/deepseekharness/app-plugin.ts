@@ -8,8 +8,6 @@
  * Kept as an embedded source string (not a copied file) so the production
  * daemon bundle stays self-contained, matching the literal system prompt plugin.
  */
-export const DEEPSEEK_HARNESS_APP_PLUGIN_VERSION = '1.0.0'
-
 export const DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE = String.raw`
 // BeeCodeAI-owned DeepSeek Harness application surface (S).
 //
@@ -62,7 +60,6 @@ export function apply(ctx, config) {
   let model = cfg.model
   let cwd = cfg.cwd || process.cwd()
   const handles = new Map()
-  const childSessions = new Set()
   const currentTurn = new Map()
   const pendingByMessage = new Map()
   let initialized = false
@@ -349,7 +346,6 @@ export function apply(ctx, config) {
           return
         }
         if (parent !== null && handles.has(parent)) {
-          childSessions.add(sessionId)
           notify('session.created', { sessionId: sessionId, parentSessionId: parent })
         }
       }),

@@ -71,12 +71,6 @@ export class DeepSeekHarnessClient {
     })
   }
 
-  /** Mark the client closed without treating the exit as a failure (normal shutdown). */
-  releaseOnExit(): void {
-    this.closeNotified = true
-    this.closedError = undefined
-  }
-
   private write(frame: Record<string, unknown>): void {
     this.proc.stdin?.write(`${JSON.stringify(frame)}\n`)
   }

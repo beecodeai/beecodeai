@@ -50,7 +50,6 @@ function makeSession(overrides: { request?: RequestHandler; contextWindow?: numb
       closeHandler = handler
     },
     request,
-    releaseOnExit: vi.fn(),
   }
   const proc = makeProc()
   const session = new DeepSeekHarnessRuntimeSession({
