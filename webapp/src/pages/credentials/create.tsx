@@ -261,9 +261,7 @@ export function CredentialCreate() {
                 </option>
               ))}
             </select>
-            <p className="text-xs text-muted-foreground mt-1">
-              凭证归属哪个代码库；只有该代码库的任务会自动带上它。
-            </p>
+            <p className="text-xs text-muted-foreground mt-1">这张凭证归属的代码库。</p>
           </FormField>
 
           <FormField label="任务启动时自动带上该凭证">
@@ -274,7 +272,7 @@ export function CredentialCreate() {
                 disabled={saving}
               />
               <span className="text-sm text-muted-foreground">
-                开启后，归属代码库的任务启动时自动注入该凭证
+                开启后，归属代码库的任务启动时会自动带上该凭证。
               </span>
             </div>
           </FormField>
@@ -458,7 +456,7 @@ export function CredentialCreate() {
               <div className="flex items-center gap-3">
                 <Switch checked={copyAuto} onCheckedChange={setCopyAuto} disabled={copying} />
                 <span className="text-sm text-muted-foreground">
-                  开启后，目标代码库的任务启动时自动注入
+                  开启后，目标代码库的任务启动时会自动带上该凭证。
                 </span>
               </div>
             </FormField>

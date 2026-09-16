@@ -293,7 +293,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
 
   // credential copy
   ds.command('copy')
-    .description('复制 Credential 到另一个代码库（含 envText 与文件）')
+    .description('复制凭证到另一个代码库（含环境变量与文件）。')
     .requiredOption('--id <id>', '源 Credential ID', parsePositiveId)
     .requiredOption('--repo-id <id>', '目标代码库 ID', parsePositiveId)
     .requiredOption('--name <name>', '新名称')

@@ -53,7 +53,7 @@ export function CredentialList() {
   const repoName = (repoId: number | null) => {
     if (repoId === null) return '未归属代码库'
     const repo = repos.find((item) => item.id === repoId)
-    return `归属：${repo?.name ?? `#${repoId}`}`
+    return `归属：${repo?.name ?? `代码库已删除 #${repoId}`}`
   }
 
   return (
