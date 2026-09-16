@@ -68,7 +68,17 @@ it('creates named product objects with Server-generated numeric IDs', async () =
     anthropicUrl: 'https://anthropic.test',
     models: [{ id: 'model-a' }],
   })
-  const credential = await rpc('credential/create', { id: 'ignored', name: '凭证' })
+  const repo = await rpc('repo/create', {
+    id: 'ignored',
+    name: '代码库',
+    repoType: 'git',
+    gitUrl: 'git@example/repo.git',
+  })
+  const credential = await rpc('credential/create', {
+    id: 'ignored',
+    name: '凭证',
+    repoId: repo.body.id,
+  })
   const agent = await rpc('agent/create', {
     id: 'ignored',
     name: '助手',
@@ -78,12 +88,6 @@ it('creates named product objects with Server-generated numeric IDs', async () =
     modelId: 'model-a',
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
-  })
-  const repo = await rpc('repo/create', {
-    id: 'ignored',
-    name: '代码库',
-    repoType: 'git',
-    gitUrl: 'git@example/repo.git',
   })
   const collection = await rpc('collection/create', { name: '清单', repoIds: [repo.body.id] })
 
@@ -105,11 +109,18 @@ it('creates named product objects with Server-generated numeric IDs', async () =
 })
 
 it('enforces trimmed non-empty names and same-table case-insensitive uniqueness', async () => {
-  expect((await rpc('credential/create', { name: '  Main  ' })).response.status).toBe(200)
-  const duplicate = await rpc('credential/create', { name: 'main' })
+  const repo = await rpc('repo/create', {
+    name: 'Unique-name repo',
+    repoType: 'git',
+    gitUrl: 'git@example.com:unique-name.git',
+  })
+  expect(
+    (await rpc('credential/create', { name: '  Main  ', repoId: repo.body.id })).response.status,
+  ).toBe(200)
+  const duplicate = await rpc('credential/create', { name: 'main', repoId: repo.body.id })
   expect(duplicate.response.status).toBe(409)
   expect(duplicate.body.code).toBe('ObjectAlreadyExists')
-  const blank = await rpc('credential/create', { name: ' \n\t ' })
+  const blank = await rpc('credential/create', { name: ' \n\t ', repoId: repo.body.id })
   expect(blank.response.status).toBe(400)
   expect(blank.body.code).toBe('InvalidParams')
   expect((await rpc('credential/get', { id: 1 })).body).toMatchObject({ name: 'Main' })

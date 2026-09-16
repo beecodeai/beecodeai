@@ -206,7 +206,6 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
       repoType: 'local_path',
       computerId: computer.id,
       localPath: repositoryPath,
-      credentialIds: [],
     })
     const task = await rpc<{ id: number }>(request, 'task/create', {
       repoId: repo.id,

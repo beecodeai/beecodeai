@@ -3,7 +3,7 @@
  *
  * beecodeai credential list
  * beecodeai credential get --id <id>
- * beecodeai credential create --name <name> [--repo-id <id>] [--auto-materialize true|false]
+ * beecodeai credential create --name <name> --repo-id <id> [--auto-materialize true|false]
  *   [--description <desc>] [--instructions <text>] [--env-file <path>] [--file <path>...]
  * beecodeai credential update --id <id> [--repo-id <id>] [--auto-materialize true|false]
  *   [--name <name>] [--description <desc>] [--instructions <text>]
@@ -165,7 +165,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
   ds.command('create')
     .description('创建 Credential')
     .requiredOption('--name <name>', '名称')
-    .option('--repo-id <id>', '归属代码库 ID', parsePositiveId)
+    .requiredOption('--repo-id <id>', '归属代码库 ID（必填）', parsePositiveId)
     .option('--auto-materialize <bool>', '归属代码库的任务启动时是否自动带上（true/false）')
     .option('--description <desc>', '描述')
     .option('--instructions <text>', '使用说明（AI 可见）')
@@ -176,7 +176,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
       withErrorHandling(
         async (opts: {
           name: string
-          repoId?: number
+          repoId: number
           autoMaterialize?: string
           description?: string
           instructions?: string
@@ -184,8 +184,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
           envFile?: string
           file?: string[]
         }) => {
-          const params: Record<string, unknown> = { name: opts.name }
-          if (opts.repoId !== undefined) params.repoId = opts.repoId
+          const params: Record<string, unknown> = { name: opts.name, repoId: opts.repoId }
           if (opts.autoMaterialize !== undefined)
             params.autoMaterialize = parseBooleanOption(opts.autoMaterialize)
           if (opts.description !== undefined) params.description = opts.description

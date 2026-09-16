@@ -45,7 +45,7 @@ afterAll(async () => {
 })
 
 describe('Credential 归属与自动物化（BASE-01）', () => {
-  it('create 带归属与开关并回读；autoMaterialize=true 必须有归属', async () => {
+  it('create 归属必填并回读；缺 repoId 拒绝', async () => {
     const repoA = await createRepo('repo-a')
     const created = await rpc('credential/create', {
       name: 'Owned credential',
@@ -63,10 +63,21 @@ describe('Credential 归属与自动物化（BASE-01）', () => {
     })
 
     const rejected = await rpc('credential/create', {
-      name: 'Switch without owner',
+      name: 'Missing owner',
       autoMaterialize: true,
-    }).catch((error: Error) => error)
-    expect(String((rejected as Error).message)).toContain('autoMaterialize')
+    }).catch((error: { code?: string }) => error)
+    expect(rejected.code).toBe('InvalidParams')
+  })
+
+  it('update 拒绝清空归属 repoId: null，原归属保持不变', async () => {
+    const repoA = await createRepo('repo-update-null')
+    const credential = await rpc('credential/create', { name: 'Owned', repoId: repoA.id })
+    const rejected = await rpc('credential/update', {
+      id: credential.id,
+      repoId: null,
+    }).catch((error: { code?: string }) => error)
+    expect(rejected.code).toBe('InvalidParams')
+    expect((await rpc('credential/get', { id: credential.id })).repoId).toBe(repoA.id)
   })
 
   it('repo.credentialIds 入参被忽略；反投影由归属 + 开关生成', async () => {

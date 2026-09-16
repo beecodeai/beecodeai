@@ -66,7 +66,6 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     computerId: computer.id,
     description: `${runPrefix} central repository`,
     localPath: repoPath,
-    credentialIds: [],
   })
   const createdRepo = await repoCreateResponse.json()
   const repoId = createdRepo.id as number

@@ -61,7 +61,7 @@ export interface CreateCredentialParams {
   description?: string
   instructions?: string
   envText?: string
-  repoId?: number
+  repoId: number
   autoMaterialize?: boolean
   /** undefined=无文件，[]=空，非空=完整文件快照 */
   files?: CredentialFileWrite[]

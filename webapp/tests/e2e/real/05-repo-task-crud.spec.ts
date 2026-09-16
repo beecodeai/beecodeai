@@ -64,7 +64,6 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     computerId: computer.id,
     description: `${runPrefix} repository`,
     localPath: repoPath,
-    credentialIds: [],
   })
   const createdRepo = await repoCreateResponse.json()
   const repoId = createdRepo.id as number
@@ -92,7 +91,6 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     computerId: computer.id,
     localPath: updatedLocalPath,
     description: `${runPrefix} repository updated`,
-    credentialIds: [],
   })
   await expect(page).toHaveURL(/\/repos$/)
   const repoPageGetPromise = waitForPageRpc('repo/get')
@@ -138,7 +136,6 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     computerId: computer.id,
     description: `${runPrefix} task repository`,
     localPath: taskRepoPath,
-    credentialIds: [],
   })
   const createdTaskRepo = await taskRepoCreateResponse.json()
   const taskRepoId = createdTaskRepo.id as number

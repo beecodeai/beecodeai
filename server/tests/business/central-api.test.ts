@@ -1531,10 +1531,16 @@ describe('center secrets, workflow, context, and attachments', () => {
     const original = console.log
     console.log = (line?: unknown) => lines.push(String(line))
     try {
+      const credentialRepo = await rpc('repo/create', {
+        name: 'Credential canary repo',
+        repoType: 'git',
+        gitUrl: 'git@example.com:credential-canary.git',
+      })
       expect(
         (
           await rpc('credential/create', {
             name: 'Credential',
+            repoId: credentialRepo.body.id,
             envText: `TOKEN=${canary}`,
             files: [{ name: 'secret.txt', content: canary, contentEncoding: 'utf8' }],
           })
@@ -2770,9 +2776,6 @@ describe('CRUD completeness and Task copy protection', () => {
       contentEncoding: 'utf8',
       sizeBytes: 0,
     })
-    expect(await target.one('SELECT "credentialIds" FROM "repos" WHERE "id"=1')).toEqual({
-      credentialIds: [],
-    })
     expect((await rpc('repo/get', { id: 1 })).body.credentialIds).toEqual([])
     expect(
       await target.one('SELECT "credentialIds" FROM "tasks" WHERE "id"=$1', [
@@ -2805,6 +2808,7 @@ describe('CRUD completeness and Task copy protection', () => {
       (
         await rpc('credential/create', {
           name: 'Fixture credential c',
+          repoId: 1,
           envText: 'NEW=VALUE',
         })
       ).response.status,
