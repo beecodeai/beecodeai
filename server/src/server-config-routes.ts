@@ -47,6 +47,8 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
   const plan = planServerConfigUpdate(entries, { rows, env: process.env }, now)
   if (!plan.ok) throw new RpcError('InvalidParams', `Server config update rejected: ${plan.reason}`)
   const result = await applyServerConfigPlan(ctx.deps.db.orm, plan, byUserId)
+  // 提交成功后立刻让搜索服务重读配置：APP 改完立即生效，无需重启。
+  await ctx.deps.search.reloadConfig()
   // 审计日志只在事务提交成功之后写，且只含键与操作者。
   logServerConfigClear(
     entries

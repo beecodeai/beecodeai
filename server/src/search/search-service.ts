@@ -35,6 +35,11 @@ export type SearchStatus = {
 
 export interface SearchSystem {
   readonly configured: boolean
+  /**
+   * 重新解析运行时配置（数据库 > 环境 > 默认）并在变化时重建客户端。
+   * 由 `serverConfig/update` 在提交成功后调用，做到"APP 改完立即生效"。
+   */
+  reloadConfig(): Promise<void>
   start(): Promise<void>
   stop(): Promise<void>
   search(input: {
@@ -67,12 +72,16 @@ export interface SearchIndexClient {
 }
 
 export class SearchService implements SearchSystem {
-  readonly configured: boolean
+  private configuredValue: boolean
   /** 解析后的活跃索引名；非法配置时回落默认名但整体视为未配置。 */
-  private readonly indexName: string
-  private readonly configError: SearchConfigError | null
-  private readonly client: SearchIndexClient | null
-  private readonly worker: SearchOutboxWorker | null
+  private indexName: string
+  private configError: SearchConfigError | null
+  private client: SearchIndexClient | null
+  private worker: SearchOutboxWorker | null
+  /** 当前生效的传输参数签名，用于判断重载后是否真的需要重建客户端。 */
+  private settingsSignature: string | null = null
+  /** 注入的客户端（测试/嵌入场景）：存在时不参与重建，且视为已配置。 */
+  private readonly injectedClient: SearchIndexClient | null
   private timer: NodeJS.Timeout | null = null
   private running: Promise<void> | null = null
   private activeIndex = false
@@ -93,29 +102,68 @@ export class SearchService implements SearchSystem {
       requestTimeoutMs: number
       taskTimeoutMs: number
       client?: SearchIndexClient
+      /** 运行时配置来源（数据库 + 环境变量）；省略时只用构造参数。 */
+      configSource?: () => Promise<{ url?: string; apiKey?: string; indexName?: string }>
       now?: () => number
     },
   ) {
-    const resolved = resolveIndexName(options.indexName)
-    const transportConfigured = Boolean(options.client || (options.url && options.apiKey))
+    this.indexName = resolveIndexName(options.indexName).indexName
+    this.configuredValue = false
+    this.configError = null
+    this.injectedClient = options.client ?? null
+    this.client = this.injectedClient
+    this.worker = this.injectedClient
+      ? new SearchOutboxWorker(db, this.injectedClient, {
+          indexName: this.injectedClient.indexName,
+        })
+      : null
+    this.applySettings({
+      ...(options.url === undefined ? {} : { url: options.url }),
+      ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+      ...(options.indexName === undefined ? {} : { indexName: options.indexName }),
+    })
+  }
+
+  get configured(): boolean {
+    return this.configuredValue
+  }
+
+  /**
+   * 把一组传输参数变成生效状态。索引名非法或缺少 URL/KEY 时整体视为未配置，
+   * 而不是拿默认名去读写别人的索引。
+   */
+  private applySettings(settings: { url?: string; apiKey?: string; indexName?: string }): void {
+    const signature = `${settings.url ?? ''}\u0000${settings.apiKey ?? ''}\u0000${settings.indexName ?? ''}`
+    if (signature === this.settingsSignature) return
+    const resolved = resolveIndexName(settings.indexName)
+    const transportConfigured =
+      this.injectedClient !== null || Boolean(settings.url && settings.apiKey)
     this.indexName = resolved.indexName
     this.configError = resolved.ok ? (transportConfigured ? null : 'missing') : 'invalid'
-    // 索引名非法时不静默回落到默认名去读写：整体视为未配置，由 status() 暴露 configError。
-    this.configured = transportConfigured && resolved.ok
-    this.client =
-      options.client ??
-      (this.configured
+    this.configuredValue = transportConfigured && resolved.ok
+    if (this.client instanceof MeilisearchClient || this.client === null) {
+      this.client = this.configuredValue
         ? new MeilisearchClient({
-            url: options.url as string,
-            apiKey: options.apiKey as string,
+            url: settings.url as string,
+            apiKey: settings.apiKey as string,
             indexName: this.indexName,
-            timeoutMs: options.requestTimeoutMs,
-            taskTimeoutMs: options.taskTimeoutMs,
+            timeoutMs: this.options.requestTimeoutMs,
+            taskTimeoutMs: this.options.taskTimeoutMs,
           })
-        : null)
-    this.worker = this.client
-      ? new SearchOutboxWorker(db, this.client, { indexName: this.indexName })
-      : null
+        : null
+      this.worker = this.client
+        ? new SearchOutboxWorker(this.db, this.client, { indexName: this.indexName })
+        : null
+      this.activeIndex = false
+    }
+    this.settingsSignature = signature
+  }
+
+  async reloadConfig(): Promise<void> {
+    if (!this.options.configSource) return
+    const settings = await this.options.configSource()
+    this.applySettings(settings)
+    await this.refreshHealth()
   }
 
   async start(): Promise<void> {
