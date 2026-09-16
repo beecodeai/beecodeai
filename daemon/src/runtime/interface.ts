@@ -159,7 +159,11 @@ export interface RuntimeInput {
   text: string
 }
 
-/** prompt() 返回结果——仅用于可观测性（log/telemetry），daemon 不据此分支。 */
+/**
+ * prompt() 返回结果。driver 据此决定水位提交时机与是否等待 turn 边界
+ * （`queued` 等 `TurnStarted` 才 commit、等 turn 终态才 drain 下一批；见
+ * `services/runtime-session-factory.ts`）；`dropped`/`failed` 仍 fail-closed。
+ */
 export type PromptResult =
   /** 本次输入**真正开始**了一个 turn（由 prompt 直接驱动的 runtime，接受即开始）。 */
   | { disposition: 'started-turn' }
