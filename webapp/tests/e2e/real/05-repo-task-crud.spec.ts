@@ -205,6 +205,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   const closedTaskPageGetPromise = waitForPageRpc('task/get')
   const taskCloseResponse = await expectMutation(page, 'task/close', async () => {
     await page.getByRole('button', { name: '关闭任务' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '关闭任务' }).click()
   })
   expect(taskCloseResponse.request().postDataJSON()).toEqual({ id: task.id })
   const closedTaskPageGet = await closedTaskPageGetPromise

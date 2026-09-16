@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { STORAGE_KEYS } from '@/constants/config'
+import { InstallConfigResultSchema } from '@/lib/schemas/computers-api'
+import { parseDaemonInstallConfig } from '../../../../deploy/acceptance/environment/computer-identity.mjs'
 
 const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
 const webappUrl = process.env.PLAYWRIGHT_BASE_URL
@@ -96,19 +98,13 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   expect(Number.isSafeInteger(created.computerId) && created.computerId > 0).toBe(true)
   const installResponse = await installResponsePromise
   expect(installResponse.status()).toBe(200)
-  const installed = (await installResponse.json()) as {
-    computerId: number
-    serverUrl: string
-    daemonInstallConfig: string
-  }
-  const expectedInstallConfig = `beecodeai_${Buffer.from(
-    JSON.stringify({ serverUrl, computerId: created.computerId }),
-  ).toString('base64url')}`
-  expect(installed).toEqual({
-    computerId: created.computerId,
-    serverUrl,
-    daemonInstallConfig: expectedInstallConfig,
-  })
+  const installed = InstallConfigResultSchema.parse(await installResponse.json())
+  expect(installed.computerId).toBe(created.computerId)
+  expect(installed.serverUrl).toBe(serverUrl)
+  expect(installed.expiresAt).toBeGreaterThan(Date.now())
+  const install = parseDaemonInstallConfig(installed.daemonInstallConfig)
+  expect(install.serverUrl).toBe(serverUrl)
+  expect(install.computerId).toBe(created.computerId)
 
   await expect(page.getByRole('heading', { name: '1. 下载安装包' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '2. Linux / macOS：执行安装命令' })).toBeVisible()

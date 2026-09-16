@@ -345,14 +345,36 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(await deleteResponse.json()).toEqual({ deleted: true })
 
   await expect(page).toHaveURL(/\/agents$/)
-  const deletedListPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/agent/list`,
+  type DeletedListResult = { url: string; status: number; body: { items: AgentWireBody[] } }
+  let resolveDeletedList: (result: DeletedListResult) => void = () => undefined
+  let rejectDeletedList: (error: unknown) => void = () => undefined
+  const deletedListPromise = new Promise<DeletedListResult>((resolve, reject) => {
+    resolveDeletedList = resolve
+    rejectDeletedList = reject
+  })
+  await page.route(
+    `${serverUrl}/api/agent/list`,
+    async (route) => {
+      try {
+        const upstream = await route.fetch()
+        const text = await upstream.text()
+        await route.fulfill({ response: upstream, body: text })
+        resolveDeletedList({
+          url: upstream.url(),
+          status: upstream.status(),
+          body: JSON.parse(text) as { items: AgentWireBody[] },
+        })
+      } catch (error) {
+        rejectDeletedList(error)
+        await route.abort()
+      }
+    },
+    { times: 1 },
   )
   await page.reload()
   const deletedListResponse = await deletedListPromise
-  expect(deletedListResponse.status()).toBe(200)
-  const deletedListBody = await deletedListResponse.json()
-  expect(deletedListBody).toEqual({ items: [] })
+  expect(deletedListResponse.status).toBe(200)
+  expect(deletedListResponse.body).toEqual({ items: [] })
   await expect(page.getByText('还没有 Agent，点击右上角创建')).toBeVisible()
 
   await rpc(request, 'modelProvider/delete', { id: providerId })
@@ -409,9 +431,9 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
           },
           delete: { url: deleteResponse.url(), httpStatus: deleteResponse.status() },
           deletedList: {
-            url: deletedListResponse.url(),
-            httpStatus: deletedListResponse.status(),
-            body: deletedListBody,
+            url: deletedListResponse.url,
+            httpStatus: deletedListResponse.status,
+            body: deletedListResponse.body,
           },
         },
         null,
