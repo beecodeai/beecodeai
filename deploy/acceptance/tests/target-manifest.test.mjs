@@ -108,9 +108,20 @@ test('generates a formal target from dist artifact facts', async () => {
           target: 'windows-x64',
           platform: 'windows',
           arch: 'x64',
+          file: 'beecodeai-windows-x64.exe',
+          format: 'raw',
+          sha256: 'd'.repeat(64),
+          size: 1,
+        },
+        // The installer target shares platform/arch; the daemon manifest must
+        // still resolve the raw daemon entry above.
+        {
+          target: 'windows-x64-setup',
+          platform: 'windows',
+          arch: 'x64',
           file: 'BeeCodeAI-Setup.exe',
           format: 'exe',
-          sha256: 'd'.repeat(64),
+          sha256: 'e'.repeat(64),
           size: 1,
         },
       ],

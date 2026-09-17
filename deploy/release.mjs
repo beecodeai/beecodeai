@@ -32,6 +32,7 @@ const REQUIRED_TARGETS = Object.freeze([
 	"macos-x64",
 	"macos-arm64",
 	"windows-x64",
+	"windows-x64-setup",
 ]);
 const REQUIRED_APPS = Object.freeze(["prod", "dev"]);
 

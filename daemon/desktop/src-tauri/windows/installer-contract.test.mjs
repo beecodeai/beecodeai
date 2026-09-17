@@ -51,6 +51,17 @@ test('unconfigured Setup leaves the daemon task disabled while keeping Desktop s
   assert.match(acceptance, /Assert-TaskConfigurationState \$true/)
 })
 
+test('installer registers the task through the single daemon inspect definition', () => {
+  const start = script.indexOf('function Register-TaskIfMissing')
+  const end = script.indexOf('function Test-DaemonConfigured')
+  assert.ok(start >= 0 && end > start)
+  const body = script.slice(start, end)
+  assert.match(body, /daemon inspect --data-root/)
+  assert.match(body, /service\.content/)
+  assert.doesNotMatch(body, /New-ScheduledTaskAction/)
+  assert.doesNotMatch(body, /Register-ScheduledTask -TaskName \$TaskName -Action/)
+})
+
 test('rollback restores the daemon config file together with the installed binaries', () => {
   assert.match(script, /\.beecodeai-v6\\daemon-config\.json/)
   assert.match(script, /daemon-config-present\.txt/)

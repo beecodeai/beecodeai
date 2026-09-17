@@ -34,7 +34,8 @@ function targetFixtures() {
 		{ target: "linux-arm64", platform: "linux", arch: "arm64", file: "beecodeai-linux-arm64.tar.gz", format: "tar.gz" },
 		{ target: "macos-x64", platform: "macos", arch: "x64", file: "beecodeai-macos-x64.zip", format: "zip" },
 		{ target: "macos-arm64", platform: "macos", arch: "arm64", file: "beecodeai-macos-arm64.zip", format: "zip" },
-		{ target: "windows-x64", platform: "windows", arch: "x64", file: "BeeCodeAI-Setup.exe", format: "exe" },
+		{ target: "windows-x64", platform: "windows", arch: "x64", file: "beecodeai-windows-x64.exe", format: "raw" },
+		{ target: "windows-x64-setup", platform: "windows", arch: "x64", file: "BeeCodeAI-Setup.exe", format: "exe" },
 	];
 }
 
@@ -130,6 +131,7 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 		"beecodeai-linux-x64.tar.gz",
 		"beecodeai-macos-arm64.zip",
 		"beecodeai-macos-x64.zip",
+		"beecodeai-windows-x64.exe",
 		"install.ps1",
 		"install.sh",
 		"metadata.json",

@@ -1,26 +1,51 @@
-use super::{adjacent_daemon, app_root, hosted_beecodeai_env};
-use std::ffi::c_void;
-use std::fs::{File, OpenOptions};
+use super::{
+    adjacent_daemon, app_root, child_exit_result, hidden_command, hosted_beecodeai_env,
+    quit_marker_path, should_restart_daemon_host,
+};
+use beecodeai_host_protocol::{
+    decide_recovery, encode_powershell_command, healthy_build_id, is_stale_upgrade_entry,
+    parse_computer_config, parse_inspect, parse_local_status, parse_runtime_state,
+    parse_sync_response, parse_task_definition, powershell_quote, same_task_definition,
+    sync_endpoint, HealthGate, HostConnection, HostSyncRequest, InspectResult, RuntimeState,
+    StableHealth, SyncOutcome, SyncStatus, TaskDefinition, HEALTH_STABLE_MS, HEALTH_TIMEOUT_MS,
+};
+use sha2::{Digest, Sha256};
+use std::ffi::{c_void, OsStr};
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
 use std::os::windows::io::AsRawHandle;
-use std::path::Path;
-use std::ptr::null;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::ptr::{null, null_mut};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT,
+    CloseHandle, GetLastError, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0,
+};
+use windows_sys::Win32::Networking::WinHttp::{
+    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
+    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
+    WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_FLAG_SECURE,
+    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-    SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+    TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetExitCodeProcess, ResumeThread, WaitForSingleObject, CREATE_NO_WINDOW,
-    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION,
+    CreateProcessW, GetExitCodeProcess, ResumeThread, TerminateProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION,
     STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 
 const STILL_ACTIVE: u32 = 259;
 const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
+const SYNC_WAIT_MS: u32 = 10_000;
+const SYNC_MAX_RUN_MS: u64 = 8_000;
+const SYNC_REQUEST_TIMEOUT_MS: i32 = 2_500;
+const DOWNLOAD_RECEIVE_TIMEOUT_MS: i32 = 30_000;
+const STOP_TIMEOUT: Duration = Duration::from_secs(30);
+const RESTART_DELAY: Duration = Duration::from_secs(5);
 
 struct Job(HANDLE);
 
@@ -32,13 +57,64 @@ impl Drop for Job {
 
 struct Process {
     process: HANDLE,
-    _job: Job,
+    job: Job,
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
         unsafe { CloseHandle(self.process) };
     }
+}
+
+enum WaitResult {
+    Signaled(u32),
+    Timeout,
+}
+
+impl Process {
+    fn wait(&self, timeout_ms: u32) -> WaitResult {
+        let result = unsafe { WaitForSingleObject(self.process, timeout_ms) };
+        if result == WAIT_OBJECT_0 {
+            let mut code = STILL_ACTIVE;
+            unsafe { GetExitCodeProcess(self.process, &mut code) };
+            WaitResult::Signaled(code)
+        } else {
+            WaitResult::Timeout
+        }
+    }
+
+    fn terminate_job(&self) -> Result<(), String> {
+        let ok = unsafe { TerminateJobObject(self.job.0, 1) };
+        if ok == 0 {
+            return Err(format!(
+                "TerminateJobObject failed: Win32 error {}",
+                last_error()
+            ));
+        }
+        Ok(())
+    }
+
+    fn active_processes(&self) -> Option<u32> {
+        unsafe {
+            let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = std::mem::zeroed();
+            let ok = QueryInformationJobObject(
+                self.job.0,
+                JobObjectBasicAccountingInformation,
+                &mut info as *mut _ as *mut c_void,
+                std::mem::size_of_val(&info) as u32,
+                null_mut(),
+            );
+            if ok == 0 {
+                None
+            } else {
+                Some(info.ActiveProcesses)
+            }
+        }
+    }
+}
+
+fn last_error() -> u32 {
+    unsafe { GetLastError() }
 }
 
 fn wide(value: &str) -> Vec<u16> {
@@ -83,7 +159,7 @@ fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
 }
 
 /// 从给定环境构造 child environment block：保留调用方 PATH 等，但过滤掉所有
-/// 端口来源（`PORT`/`BEECODEAI_PORT`），使 Daemon 由 OS 随机分配端口。
+/// 端口来源（PORT / BEECODEAI_PORT），使 Daemon 由 OS 随机分配端口。
 pub(super) fn environment_block_from(
     owner_pid: Option<u32>,
     source: &[(String, String)],
@@ -151,8 +227,10 @@ fn create_job() -> Result<Job, String> {
     unsafe {
         let handle = CreateJobObjectW(null(), null());
         if handle.is_null() {
-            let error = windows_sys::Win32::Foundation::GetLastError();
-            return Err(format!("CreateJobObjectW failed: Win32 error {error}"));
+            return Err(format!(
+                "CreateJobObjectW failed: Win32 error {}",
+                last_error()
+            ));
         }
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -163,10 +241,10 @@ fn create_job() -> Result<Job, String> {
             std::mem::size_of_val(&limits) as u32,
         ) == 0
         {
-            let error = windows_sys::Win32::Foundation::GetLastError();
             CloseHandle(handle);
             return Err(format!(
-                "SetInformationJobObject failed: Win32 error {error}"
+                "SetInformationJobObject failed: Win32 error {}",
+                last_error()
             ));
         }
         Ok(Job(handle))
@@ -187,8 +265,10 @@ fn spawn_owned(
         || unsafe { SetHandleInformation(stderr_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) }
             == 0
     {
-        let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
-        return Err(format!("SetHandleInformation failed: Win32 error {error}"));
+        return Err(format!(
+            "SetHandleInformation failed: Win32 error {}",
+            last_error()
+        ));
     }
     let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
     startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
@@ -216,14 +296,16 @@ fn spawn_owned(
     drop(stdout);
     drop(stderr);
     if created == 0 {
-        let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
-        return Err(format!("CreateProcessW failed: Win32 error {error}"));
+        return Err(format!(
+            "CreateProcessW failed: Win32 error {}",
+            last_error()
+        ));
     }
     let assigned = unsafe { AssignProcessToJobObject(job.0, process_info.hProcess) };
     if assigned == 0 {
-        let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+        let error = last_error();
         unsafe {
-            windows_sys::Win32::System::Threading::TerminateProcess(process_info.hProcess, 1);
+            TerminateProcess(process_info.hProcess, 1);
             CloseHandle(process_info.hThread);
             CloseHandle(process_info.hProcess);
         }
@@ -232,9 +314,9 @@ fn spawn_owned(
         ));
     }
     if unsafe { ResumeThread(process_info.hThread) } == u32::MAX {
-        let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+        let error = last_error();
         unsafe {
-            windows_sys::Win32::System::Threading::TerminateProcess(process_info.hProcess, 1);
+            TerminateProcess(process_info.hProcess, 1);
             CloseHandle(process_info.hThread);
             CloseHandle(process_info.hProcess);
         }
@@ -243,64 +325,1029 @@ fn spawn_owned(
     unsafe { CloseHandle(process_info.hThread) };
     Ok(Process {
         process: process_info.hProcess,
-        _job: job,
+        job,
     })
 }
 
 fn wait(process: &Process) -> u32 {
-    unsafe {
-        WaitForSingleObject(process.process, INFINITE);
-        let mut code = STILL_ACTIVE;
-        let _ = GetExitCodeProcess(process.process, &mut code);
-        code
+    match process.wait(INFINITE) {
+        WaitResult::Signaled(code) => code,
+        WaitResult::Timeout => STILL_ACTIVE,
+    }
+}
+
+// daemon supervisor（host 持有并重启自己的 daemon 子进程）
+
+struct DaemonSupervisor {
+    daemon_path: PathBuf,
+    log_path: PathBuf,
+    process: Option<Process>,
+}
+
+impl DaemonSupervisor {
+    fn new(daemon_path: PathBuf, log_path: PathBuf) -> Self {
+        Self {
+            daemon_path,
+            log_path,
+            process: None,
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        self.process.is_some()
+    }
+
+    fn spawn(&mut self) -> Result<(), String> {
+        if self.process.is_some() {
+            return Ok(());
+        }
+        let process = spawn_owned(
+            &self.daemon_path,
+            &daemon_host_args(),
+            &self.log_path,
+            false,
+        )?;
+        self.process = Some(process);
+        Ok(())
+    }
+
+    fn wait_timeout(&self, timeout_ms: u32) -> Option<WaitResult> {
+        self.process
+            .as_ref()
+            .map(|process| process.wait(timeout_ms))
+    }
+
+    /// 终止 Job 并等到 Job 内进程全部退出、文件锁释放；超时也返回（替换走重试）。
+    fn stop(&mut self) -> Result<(), String> {
+        let Some(process) = self.process.take() else {
+            return Ok(());
+        };
+        let terminate_result = process.terminate_job();
+        let deadline = Instant::now() + STOP_TIMEOUT;
+        loop {
+            if process.active_processes() == Some(0) {
+                break;
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        drop(process);
+        terminate_result
+    }
+}
+
+// 路径
+
+struct HostPaths {
+    data_root: PathBuf,
+    bin_dir: PathBuf,
+    daemon_path: PathBuf,
+    backup_path: PathBuf,
+    task_xml_backup: PathBuf,
+    config_path: PathBuf,
+}
+
+impl HostPaths {
+    fn discover() -> Result<Self, String> {
+        let home = std::env::var("USERPROFILE")
+            .map_err(|_| "USERPROFILE is required for the Windows host".to_owned())?;
+        let deployment = match std::env::var("BEECODEAI_ENV").ok().as_deref() {
+            Some("acceptance") => "acceptance",
+            _ => "v6",
+        };
+        let data_root = Path::new(&home).join(format!(".beecodeai-{deployment}"));
+        let bin_dir = app_root();
+        let daemon_path = bin_dir.join("beecodeai.exe");
+        Ok(Self {
+            data_root: data_root.clone(),
+            bin_dir: bin_dir.clone(),
+            backup_path: PathBuf::from(format!("{}.bak", daemon_path.display())),
+            task_xml_backup: bin_dir.join("beecodeai-task.xml.bak"),
+            config_path: data_root.join("daemon-config.json"),
+            daemon_path,
+        })
+    }
+}
+
+fn unique_suffix() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    format!("{}-{}", std::process::id(), nanos)
+}
+
+fn cleanup_stale_upgrade_entries(bin_dir: &Path) {
+    let Ok(entries) = fs::read_dir(bin_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !is_stale_upgrade_entry(&name) {
+            continue;
+        }
+        let path = entry.path();
+        if fs::remove_dir_all(&path).is_err() {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+fn copy_atomic(source: &Path, destination: &Path) -> Result<(), String> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| format!("no parent for {}", destination.display()))?;
+    let temporary = parent.join(format!(".{}.tmp", unique_suffix()));
+    let result = (|| -> std::io::Result<()> {
+        fs::copy(source, &temporary)?;
+        fs::rename(&temporary, destination)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result.map_err(|error| {
+        format!(
+            "copy {} -> {} failed: {error}",
+            source.display(),
+            destination.display()
+        )
+    })
+}
+
+/// 原子替换（Windows MoveFileEx REPLACE_EXISTING），释放文件锁有延迟时重试。
+fn replace_file_with_retry(source: &Path, destination: &Path) -> Result<(), String> {
+    let deadline = Instant::now() + STOP_TIMEOUT;
+    loop {
+        match fs::rename(source, destination) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                if Instant::now() >= deadline {
+                    return Err(format!("replace {} failed: {error}", destination.display()));
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+    }
+}
+
+// WinHTTP 传输
+
+struct WinHttpHandle(*mut c_void);
+
+impl Drop for WinHttpHandle {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { WinHttpCloseHandle(self.0) };
+        }
+    }
+}
+
+struct HttpResponse {
+    _connect: WinHttpHandle,
+    request: WinHttpHandle,
+}
+
+struct HttpUrl {
+    secure: bool,
+    host: String,
+    port: u16,
+    path: String,
+}
+
+fn parse_http_url(url: &str) -> Result<HttpUrl, String> {
+    let (scheme, rest) = url
+        .split_once("://")
+        .ok_or_else(|| format!("invalid URL: {url}"))?;
+    let secure = match scheme.to_ascii_lowercase().as_str() {
+        "http" => false,
+        "https" => true,
+        other => return Err(format!("unsupported URL scheme: {other}")),
+    };
+    let (authority, path) = match rest.find('/') {
+        Some(index) => (&rest[..index], rest[index..].to_owned()),
+        None => (rest, "/".to_owned()),
+    };
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => (
+            host.to_owned(),
+            port.parse::<u16>()
+                .map_err(|error| format!("invalid URL port: {error}"))?,
+        ),
+        _ => (authority.to_owned(), if secure { 443 } else { 80 }),
+    };
+    if host.is_empty() {
+        return Err(format!("invalid URL host: {url}"));
+    }
+    Ok(HttpUrl {
+        secure,
+        host,
+        port,
+        path,
+    })
+}
+
+struct WinHttpClient {
+    session: WinHttpHandle,
+}
+
+impl WinHttpClient {
+    fn new() -> Result<Self, String> {
+        let session = unsafe {
+            WinHttpOpen(
+                wide("BeeCodeAI-Host").as_ptr(),
+                WINHTTP_ACCESS_TYPE_NO_PROXY,
+                null(),
+                null(),
+                0,
+            )
+        };
+        if session.is_null() {
+            return Err(format!("WinHttpOpen failed: Win32 error {}", last_error()));
+        }
+        let client = Self {
+            session: WinHttpHandle(session),
+        };
+        client.set_receive_timeout(SYNC_REQUEST_TIMEOUT_MS);
+        Ok(client)
+    }
+
+    fn set_receive_timeout(&self, receive_ms: i32) {
+        unsafe {
+            WinHttpSetTimeouts(self.session.0, 1_500, 1_500, 2_500, receive_ms);
+        }
+    }
+
+    fn send(
+        &self,
+        method: &str,
+        url: &str,
+        headers: Option<&str>,
+        body: Option<&[u8]>,
+    ) -> Result<HttpResponse, String> {
+        let parsed = parse_http_url(url)?;
+        let host = wide(&parsed.host);
+        let connect = unsafe { WinHttpConnect(self.session.0, host.as_ptr(), parsed.port, 0) };
+        if connect.is_null() {
+            return Err(format!(
+                "WinHttpConnect failed: Win32 error {}",
+                last_error()
+            ));
+        }
+        let connect = WinHttpHandle(connect);
+        let path = wide(&parsed.path);
+        let method_wide = wide(method);
+        let flags = if parsed.secure {
+            WINHTTP_FLAG_SECURE
+        } else {
+            0
+        };
+        let request = unsafe {
+            WinHttpOpenRequest(
+                connect.0,
+                method_wide.as_ptr(),
+                path.as_ptr(),
+                null(),
+                null(),
+                null(),
+                flags,
+            )
+        };
+        if request.is_null() {
+            return Err(format!(
+                "WinHttpOpenRequest failed: Win32 error {}",
+                last_error()
+            ));
+        }
+        let request = WinHttpHandle(request);
+        let headers_wide = headers.map(wide);
+        let (headers_ptr, headers_len) = match &headers_wide {
+            Some(value) => (value.as_ptr(), u32::MAX),
+            None => (null(), 0),
+        };
+        let (body_ptr, body_len) = match body {
+            Some(value) => (value.as_ptr() as *const c_void, value.len() as u32),
+            None => (null(), 0),
+        };
+        let sent = unsafe {
+            WinHttpSendRequest(
+                request.0,
+                headers_ptr,
+                headers_len,
+                body_ptr,
+                body_len,
+                body_len,
+                0,
+            )
+        };
+        if sent == 0 {
+            return Err(format!(
+                "WinHttpSendRequest failed: Win32 error {}",
+                last_error()
+            ));
+        }
+        let received = unsafe { WinHttpReceiveResponse(request.0, null_mut()) };
+        if received == 0 {
+            return Err(format!(
+                "WinHttpReceiveResponse failed: Win32 error {}",
+                last_error()
+            ));
+        }
+        Ok(HttpResponse {
+            _connect: connect,
+            request,
+        })
+    }
+
+    fn status_code(response: &HttpResponse) -> Result<u16, String> {
+        let mut status: u32 = 0;
+        let mut length = std::mem::size_of::<u32>() as u32;
+        let ok = unsafe {
+            WinHttpQueryHeaders(
+                response.request.0,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                null(),
+                &mut status as *mut u32 as *mut c_void,
+                &mut length,
+                null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(format!(
+                "WinHttpQueryHeaders failed: Win32 error {}",
+                last_error()
+            ));
+        }
+        Ok(status as u16)
+    }
+
+    fn read_all(response: &HttpResponse) -> Result<Vec<u8>, String> {
+        let mut output = Vec::new();
+        loop {
+            let mut available: u32 = 0;
+            let ok = unsafe { WinHttpQueryDataAvailable(response.request.0, &mut available) };
+            if ok == 0 {
+                return Err(format!(
+                    "WinHttpQueryDataAvailable failed: Win32 error {}",
+                    last_error()
+                ));
+            }
+            if available == 0 {
+                break;
+            }
+            let mut buffer = vec![0u8; available as usize];
+            let mut read: u32 = 0;
+            let ok = unsafe {
+                WinHttpReadData(
+                    response.request.0,
+                    buffer.as_mut_ptr() as *mut c_void,
+                    available,
+                    &mut read,
+                )
+            };
+            if ok == 0 {
+                return Err(format!(
+                    "WinHttpReadData failed: Win32 error {}",
+                    last_error()
+                ));
+            }
+            if read == 0 {
+                break;
+            }
+            output.extend_from_slice(&buffer[..read as usize]);
+        }
+        Ok(output)
+    }
+
+    fn get(&self, url: &str) -> Result<(u16, Vec<u8>), String> {
+        let response = self.send("GET", url, None, None)?;
+        let status = Self::status_code(&response)?;
+        let body = Self::read_all(&response)?;
+        Ok((status, body))
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        authorization: &str,
+        body: &str,
+    ) -> Result<(u16, Vec<u8>), String> {
+        let headers =
+            format!("Content-Type: application/json\r\nAuthorization: {authorization}\r\n");
+        let response = self.send("POST", url, Some(&headers), Some(body.as_bytes()))?;
+        let status = Self::status_code(&response)?;
+        let received = Self::read_all(&response)?;
+        Ok((status, received))
+    }
+
+    /// 下载到文件并流式计算 sha256，返回 hex 摘要。
+    fn download_to_file(&self, url: &str, destination: &Path) -> Result<String, String> {
+        self.set_receive_timeout(DOWNLOAD_RECEIVE_TIMEOUT_MS);
+        let result = (|| -> Result<String, String> {
+            let response = self.send("GET", url, None, None)?;
+            let status = Self::status_code(&response)?;
+            if !(200..300).contains(&status) {
+                return Err(format!("download failed: HTTP {status}"));
+            }
+            let mut file = File::create(destination)
+                .map_err(|error| format!("create {} failed: {error}", destination.display()))?;
+            let mut hasher = Sha256::new();
+            loop {
+                let mut available: u32 = 0;
+                let ok = unsafe { WinHttpQueryDataAvailable(response.request.0, &mut available) };
+                if ok == 0 {
+                    return Err(format!(
+                        "WinHttpQueryDataAvailable failed: Win32 error {}",
+                        last_error()
+                    ));
+                }
+                if available == 0 {
+                    break;
+                }
+                let mut buffer = vec![0u8; available as usize];
+                let mut read: u32 = 0;
+                let ok = unsafe {
+                    WinHttpReadData(
+                        response.request.0,
+                        buffer.as_mut_ptr() as *mut c_void,
+                        available,
+                        &mut read,
+                    )
+                };
+                if ok == 0 {
+                    return Err(format!(
+                        "WinHttpReadData failed: Win32 error {}",
+                        last_error()
+                    ));
+                }
+                if read == 0 {
+                    break;
+                }
+                let chunk = &buffer[..read as usize];
+                hasher.update(chunk);
+                file.write_all(chunk)
+                    .map_err(|error| format!("write {} failed: {error}", destination.display()))?;
+            }
+            Ok(hex_digest(hasher.finalize().as_slice()))
+        })();
+        self.set_receive_timeout(SYNC_REQUEST_TIMEOUT_MS);
+        result
+    }
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+// hostSync
+
+fn post_host_sync(
+    client: &WinHttpClient,
+    connection: &HostConnection,
+    installed_build_id: Option<String>,
+    status: SyncStatus,
+    last_error: Option<String>,
+) -> Result<SyncOutcome, String> {
+    let endpoint = sync_endpoint(&connection.server_url).map_err(|error| error.message)?;
+    let body = HostSyncRequest::new(installed_build_id, status, last_error).to_body();
+    let authorization = format!("Computer {}", connection.computer_token);
+    let started = Instant::now();
+    let mut attempts = 0;
+    let mut last_message = String::from("hostSync was never attempted");
+    while attempts < 2 {
+        if attempts > 0 {
+            if started.elapsed() >= Duration::from_millis(SYNC_MAX_RUN_MS) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1_000));
+        }
+        attempts += 1;
+        match client.post_json(&endpoint, &authorization, &body) {
+            Ok((status_code, response)) => {
+                if (200..300).contains(&status_code) {
+                    return parse_sync_response(&response, &connection.server_url)
+                        .map_err(|error| error.message);
+                }
+                let retriable = status_code >= 500 || status_code == 429;
+                last_message = format!("hostSync HTTP {status_code}");
+                if !retriable {
+                    return Err(last_message);
+                }
+            }
+            Err(error) => {
+                last_message = error;
+            }
+        }
+        if started.elapsed() >= Duration::from_millis(SYNC_MAX_RUN_MS) {
+            break;
+        }
+    }
+    Err(format!("hostSync failed: {last_message}"))
+}
+
+fn report_sync(
+    client: &WinHttpClient,
+    connection: &HostConnection,
+    installed_build_id: Option<String>,
+    status: SyncStatus,
+    last_error: Option<String>,
+) {
+    if let Err(error) = post_host_sync(client, connection, installed_build_id, status, last_error) {
+        eprintln!("BeeCodeAI host: result report failed: {error}");
+    }
+}
+
+// 本机健康探测
+
+fn read_runtime_state(data_root: &Path) -> Result<Option<RuntimeState>, String> {
+    let path = data_root.join("daemon.runtime.json");
+    match fs::read_to_string(&path) {
+        Ok(text) => parse_runtime_state(&text)
+            .map(Some)
+            .map_err(|error| error.message),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("read {} failed: {error}", path.display())),
+    }
+}
+
+fn probe_healthy_build_id(
+    client: &WinHttpClient,
+    data_root: &Path,
+) -> Result<Option<String>, String> {
+    let Some(state) = read_runtime_state(data_root)? else {
+        return Ok(None);
+    };
+    let url = format!("http://127.0.0.1:{}/api/daemon/status", state.port);
+    let Ok((status, body)) = client.get(&url) else {
+        return Ok(None);
+    };
+    if !(200..300).contains(&status) {
+        return Ok(None);
+    }
+    let parsed = parse_local_status(&body).map_err(|error| error.message)?;
+    Ok(healthy_build_id(&parsed, &state))
+}
+
+fn monitor_health(
+    client: &WinHttpClient,
+    data_root: &Path,
+    expected_build_id: Option<&str>,
+) -> bool {
+    let mut gate = StableHealth::new(0, HEALTH_STABLE_MS, HEALTH_TIMEOUT_MS);
+    let started = Instant::now();
+    loop {
+        let now = started.elapsed().as_millis() as u64;
+        let healthy = match probe_healthy_build_id(client, data_root) {
+            Ok(Some(build_id)) => expected_build_id.is_none_or(|expected| expected == build_id),
+            _ => false,
+        };
+        match gate.observe(now, healthy) {
+            HealthGate::Passed => return true,
+            HealthGate::TimedOut => return false,
+            HealthGate::Pending => std::thread::sleep(Duration::from_millis(1_000)),
+        }
+    }
+}
+
+// PowerShell（Task 定义单一来源的消费端）
+
+fn run_powershell(script: &str) -> Result<String, String> {
+    let encoded = encode_powershell_command(script);
+    let output = hidden_command(OsStr::new("powershell.exe"))
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-EncodedCommand",
+            &encoded,
+        ])
+        .output()
+        .map_err(|error| format!("powershell spawn failed: {error}"))?;
+    if !output.status.success() {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "powershell exited {}: {}{}",
+            output
+                .status
+                .code()
+                .map_or_else(|| "?".to_owned(), |code| code.to_string()),
+            stdout.trim(),
+            stderr.trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn export_task_definition(task_name: &str) -> Result<Option<TaskDefinition>, String> {
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\n$task = Get-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue\nif ($null -eq $task) {{ Write-Output 'null' }} else {{ $action = @($task.Actions)[0]; [ordered]@{{ taskName = [string]$task.TaskName; hostExecutablePath = [string]$action.Execute; arguments = [string]$action.Arguments; workingDirectory = [string]$action.WorkingDirectory; runLevel = [string]$task.Principal.RunLevel }} | ConvertTo-Json -Compress }}",
+        name = powershell_quote(task_name)
+    );
+    let output = run_powershell(&script)?;
+    parse_task_definition(output.trim().as_bytes()).map_err(|error| error.message)
+}
+
+fn export_task_xml(task_name: &str, path: &Path) -> Result<bool, String> {
+    let script = format!(
+        "$task = Get-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue\nif ($null -eq $task) {{ Write-Output 'absent' }} else {{ Export-ScheduledTask -TaskName {name} | Set-Content -LiteralPath {file} -Encoding UTF8; Write-Output 'saved' }}",
+        name = powershell_quote(task_name),
+        file = powershell_quote(&path.to_string_lossy())
+    );
+    let output = run_powershell(&script)?;
+    Ok(output.trim() == "saved")
+}
+
+fn restore_task_xml(task_name: &str, path: &Path) -> Result<(), String> {
+    let script = format!(
+        "$xml = Get-Content -Raw -LiteralPath {file}\nRegister-ScheduledTask -TaskName {name} -Xml $xml -Force | Out-Null",
+        name = powershell_quote(task_name),
+        file = powershell_quote(&path.to_string_lossy())
+    );
+    run_powershell(&script).map(|_| ())
+}
+
+fn register_task(content: &str) -> Result<(), String> {
+    run_powershell(content).map(|_| ())
+}
+
+// 候选二进制检查
+
+fn run_version(program: &Path) -> Result<String, String> {
+    let output = hidden_command(program.as_os_str())
+        .arg("--version")
+        .output()
+        .map_err(|error| format!("run {} --version failed: {error}", program.display()))?;
+    if !output.status.success() {
+        return Err(format!(
+            "{} --version exited {}",
+            program.display(),
+            output
+                .status
+                .code()
+                .map_or_else(|| "?".to_owned(), |code| code.to_string())
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn inspect_candidate(program: &Path, data_root: &Path) -> Result<InspectResult, String> {
+    let output = hidden_command(program.as_os_str())
+        .args(["daemon", "inspect", "--data-root"])
+        .arg(data_root)
+        .arg("--json")
+        .output()
+        .map_err(|error| format!("run {} daemon inspect failed: {error}", program.display()))?;
+    if !output.status.success() {
+        return Err(format!(
+            "{} daemon inspect exited {}",
+            program.display(),
+            output
+                .status
+                .code()
+                .map_or_else(|| "?".to_owned(), |code| code.to_string())
+        ));
+    }
+    parse_inspect(&output.stdout).map_err(|error| error.message)
+}
+
+// 升级事务
+
+fn load_connection(paths: &HostPaths) -> Result<HostConnection, String> {
+    let text = fs::read_to_string(&paths.config_path)
+        .map_err(|error| format!("read {} failed: {error}", paths.config_path.display()))?;
+    parse_computer_config(&text).map_err(|error| error.message)
+}
+
+fn report_failure(
+    client: &WinHttpClient,
+    connection: &HostConnection,
+    paths: &HostPaths,
+    message: String,
+) -> Result<(), String> {
+    let installed = probe_healthy_build_id(client, &paths.data_root)
+        .ok()
+        .flatten();
+    report_sync(
+        client,
+        connection,
+        installed,
+        SyncStatus::Failed,
+        Some(message.clone()),
+    );
+    Err(message)
+}
+
+fn perform_upgrade(
+    client: &WinHttpClient,
+    paths: &HostPaths,
+    supervisor: &mut DaemonSupervisor,
+    connection: &HostConnection,
+    plan: beecodeai_host_protocol::InstallPlan,
+) -> Result<(), String> {
+    let staging_dir = paths
+        .bin_dir
+        .join(format!(".beecodeai-upgrade-{}", unique_suffix()));
+    if let Err(error) = fs::create_dir_all(&staging_dir) {
+        return report_failure(
+            client,
+            connection,
+            paths,
+            format!("create staging dir failed: {error}"),
+        );
+    }
+    let candidate = staging_dir.join("beecodeai-windows-x64.exe");
+    let result = perform_upgrade_inner(client, paths, supervisor, connection, &plan, &candidate);
+    let _ = fs::remove_dir_all(&staging_dir);
+    result
+}
+
+fn perform_upgrade_inner(
+    client: &WinHttpClient,
+    paths: &HostPaths,
+    supervisor: &mut DaemonSupervisor,
+    connection: &HostConnection,
+    plan: &beecodeai_host_protocol::InstallPlan,
+    candidate: &Path,
+) -> Result<(), String> {
+    let digest = client.download_to_file(&plan.url, candidate)?;
+    if digest != plan.sha256 {
+        return report_failure(
+            client,
+            connection,
+            paths,
+            format!("checksum mismatch: expected {}, got {digest}", plan.sha256),
+        );
+    }
+    let version = run_version(candidate)?;
+    if version != plan.build_id {
+        return report_failure(
+            client,
+            connection,
+            paths,
+            format!(
+                "candidate --version {version} does not match target {}",
+                plan.build_id
+            ),
+        );
+    }
+    let inspect = inspect_candidate(candidate, &paths.data_root)?;
+    if inspect.build_id != plan.build_id {
+        return report_failure(
+            client,
+            connection,
+            paths,
+            format!(
+                "candidate inspect buildId {} does not match target {}",
+                inspect.build_id, plan.build_id
+            ),
+        );
+    }
+    if let Err(error) = supervisor.stop() {
+        return report_failure(
+            client,
+            connection,
+            paths,
+            format!("stop daemon failed: {error}"),
+        );
+    }
+    if let Err(error) = copy_atomic(&paths.daemon_path, &paths.backup_path) {
+        return report_failure(
+            client,
+            connection,
+            paths,
+            format!("create .bak failed: {error}"),
+        );
+    }
+    let task_name = inspect.service.name.clone();
+    let mut task_backup_saved = false;
+    if let Some(expected) = inspect.service.task_definition.as_ref() {
+        let current = export_task_definition(&task_name).ok().flatten();
+        let changed = current
+            .as_ref()
+            .is_none_or(|current| !same_task_definition(expected, current));
+        if changed {
+            task_backup_saved =
+                export_task_xml(&task_name, &paths.task_xml_backup).unwrap_or(false);
+        }
+    }
+    let outcome: Result<(), String> = (|| {
+        if task_backup_saved {
+            register_task(&inspect.service.content)?;
+        }
+        replace_file_with_retry(candidate, &paths.daemon_path)?;
+        supervisor.spawn()?;
+        if !monitor_health(client, &paths.data_root, Some(&plan.build_id)) {
+            return Err(format!("health gate failed for buildId {}", plan.build_id));
+        }
+        Ok(())
+    })();
+    match outcome {
+        Ok(()) => {
+            let _ = fs::remove_file(&paths.backup_path);
+            let _ = fs::remove_file(&paths.task_xml_backup);
+            report_sync(
+                client,
+                connection,
+                Some(plan.build_id.clone()),
+                SyncStatus::Ok,
+                None,
+            );
+            Ok(())
+        }
+        Err(message) => {
+            rollback(
+                client,
+                paths,
+                supervisor,
+                connection,
+                &task_name,
+                task_backup_saved,
+                &message,
+            );
+            Err(message)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rollback(
+    client: &WinHttpClient,
+    paths: &HostPaths,
+    supervisor: &mut DaemonSupervisor,
+    connection: &HostConnection,
+    task_name: &str,
+    task_backup_saved: bool,
+    message: &str,
+) {
+    let _ = supervisor.stop();
+    let _ = copy_atomic(&paths.backup_path, &paths.daemon_path);
+    if task_backup_saved {
+        let _ = restore_task_xml(task_name, &paths.task_xml_backup);
+    }
+    let _ = supervisor.spawn();
+    let _ = fs::remove_file(&paths.backup_path);
+    let _ = fs::remove_file(&paths.task_xml_backup);
+    let installed = probe_healthy_build_id(client, &paths.data_root)
+        .ok()
+        .flatten();
+    report_sync(
+        client,
+        connection,
+        installed,
+        SyncStatus::Failed,
+        Some(message.to_owned()),
+    );
+}
+
+/// 启动自愈：存在未提交 .bak 时，先健康检查当前二进制；健康则提交，否则回滚。
+fn recover(
+    client: &WinHttpClient,
+    paths: &HostPaths,
+    supervisor: &mut DaemonSupervisor,
+    connection: &HostConnection,
+) {
+    cleanup_stale_upgrade_entries(&paths.bin_dir);
+    if !paths.backup_path.exists() {
+        return;
+    }
+    let healthy = supervisor.spawn().is_ok() && monitor_health(client, &paths.data_root, None);
+    match decide_recovery(true, healthy) {
+        beecodeai_host_protocol::RecoveryDecision::CommitStaleBackup => {
+            let _ = fs::remove_file(&paths.backup_path);
+            let _ = fs::remove_file(&paths.task_xml_backup);
+            eprintln!("BeeCodeAI host: committed previous upgrade after successful health gate");
+        }
+        beecodeai_host_protocol::RecoveryDecision::RollbackPendingUpgrade => {
+            let task_name = inspect_candidate(&paths.backup_path, &paths.data_root)
+                .ok()
+                .map(|inspect| inspect.service.name);
+            let _ = supervisor.stop();
+            let _ = copy_atomic(&paths.backup_path, &paths.daemon_path);
+            if let Some(name) = task_name.as_deref() {
+                if paths.task_xml_backup.exists() {
+                    let _ = restore_task_xml(name, &paths.task_xml_backup);
+                }
+            }
+            let _ = supervisor.spawn();
+            let _ = fs::remove_file(&paths.backup_path);
+            let _ = fs::remove_file(&paths.task_xml_backup);
+            let message = "previous upgrade did not become healthy; rolled back";
+            eprintln!("BeeCodeAI host: {message}");
+            let installed = probe_healthy_build_id(client, &paths.data_root)
+                .ok()
+                .flatten();
+            report_sync(
+                client,
+                connection,
+                installed,
+                SyncStatus::Failed,
+                Some(message.to_owned()),
+            );
+        }
+        beecodeai_host_protocol::RecoveryDecision::NoPendingUpgrade => {}
+    }
+}
+
+fn sync_cycle(
+    client: &WinHttpClient,
+    paths: &HostPaths,
+    supervisor: &mut DaemonSupervisor,
+    connection: &HostConnection,
+) -> Result<(), String> {
+    let installed = probe_healthy_build_id(client, &paths.data_root)?;
+    let outcome = post_host_sync(client, connection, installed, SyncStatus::Ok, None)?;
+    match outcome {
+        SyncOutcome::None => Ok(()),
+        SyncOutcome::Install(plan) => perform_upgrade(client, paths, supervisor, connection, plan),
+    }
+}
+
+// 入口
+
+fn run_worker_host(args: &[String]) -> Result<(), String> {
+    let separator = args.iter().position(|arg| arg == "--");
+    let mut worker_args = separator
+        .map(|index| args[index + 1..].to_vec())
+        .ok_or_else(|| "--worker-host requires -- and worker arguments".to_owned())?;
+    if worker_args
+        .first()
+        .map(|arg| arg.ends_with("beecodeai.exe"))
+        == Some(true)
+    {
+        worker_args.remove(0);
+    }
+    if worker_args.is_empty() {
+        return Err("worker arguments are empty".to_owned());
+    }
+    let process = spawn_owned(
+        &adjacent_daemon(),
+        &worker_args,
+        &app_root().join("logs").join("daemon.log"),
+        true,
+    )?;
+    let code = wait(&process);
+    child_exit_result(code)
+}
+
+fn run_daemon_host() -> Result<(), String> {
+    let paths = HostPaths::discover()?;
+    let client = WinHttpClient::new()?;
+    let mut supervisor = DaemonSupervisor::new(
+        paths.daemon_path.clone(),
+        app_root().join("logs").join("daemon.log"),
+    );
+    let connection = match load_connection(&paths) {
+        Ok(connection) => connection,
+        Err(error) => {
+            eprintln!("BeeCodeAI host: connection config unavailable: {error}");
+            return Ok(());
+        }
+    };
+    recover(&client, &paths, &mut supervisor, &connection);
+    loop {
+        if std::fs::metadata(quit_marker_path()).is_ok() {
+            let _ = supervisor.stop();
+            return Ok(());
+        }
+        if !supervisor.is_running() {
+            if let Err(error) = supervisor.spawn() {
+                eprintln!("BeeCodeAI host: failed to spawn daemon: {error}");
+                std::thread::sleep(RESTART_DELAY);
+                continue;
+            }
+        }
+        match supervisor.wait_timeout(SYNC_WAIT_MS) {
+            Some(WaitResult::Signaled(code)) => {
+                let _ = supervisor.stop();
+                if std::fs::metadata(quit_marker_path()).is_ok() {
+                    return Ok(());
+                }
+                if !should_restart_daemon_host(false, code, false) {
+                    return child_exit_result(code);
+                }
+                std::thread::sleep(RESTART_DELAY);
+            }
+            Some(WaitResult::Timeout) => {
+                if let Err(error) = sync_cycle(&client, &paths, &mut supervisor, &connection) {
+                    eprintln!("BeeCodeAI host: {error}");
+                }
+            }
+            None => std::thread::sleep(Duration::from_secs(1)),
+        }
     }
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    if std::fs::metadata(super::quit_marker_path()).is_ok() {
+    if std::fs::metadata(quit_marker_path()).is_ok() {
         return Ok(());
     }
-    let worker_host = args.get(1).map(String::as_str) == Some("--worker-host");
-    let mode = if worker_host {
-        let separator = args.iter().position(|arg| arg == "--");
-        let worker_args = separator
-            .map(|index| args[index + 1..].to_vec())
-            .ok_or_else(|| "--worker-host requires -- and worker arguments".to_owned())?;
-        let worker_args = if worker_args
-            .first()
-            .map(|arg| arg.ends_with("beecodeai.exe"))
-            == Some(true)
-        {
-            worker_args[1..].to_vec()
-        } else {
-            worker_args
-        };
-        worker_args
-    } else {
-        daemon_host_args()
-    };
-    if mode.is_empty() {
-        return Err("worker arguments are empty".to_owned());
+    if args.get(1).map(String::as_str) == Some("--worker-host") {
+        return run_worker_host(args);
     }
-    loop {
-        let process = spawn_owned(
-            &adjacent_daemon(),
-            &mode,
-            &app_root().join("logs").join("daemon.log"),
-            worker_host,
-        )?;
-        let code = wait(&process);
-        drop(process);
-        let quit_requested = std::fs::metadata(super::quit_marker_path()).is_ok();
-        if quit_requested {
-            return Ok(());
-        }
-        if !super::should_restart_daemon_host(worker_host, code, quit_requested) {
-            return super::child_exit_result(code);
-        }
-        std::thread::sleep(Duration::from_secs(5));
-        if std::fs::metadata(super::quit_marker_path()).is_ok() {
-            return Ok(());
-        }
-    }
+    run_daemon_host()
 }

@@ -51,16 +51,40 @@ function quotePowerShell(value: string): string {
   return `'${value.replaceAll("'", "''")}'`
 }
 
+/** Windows Scheduled Task 定义的结构化事实（唯一生成源）。 */
+export interface WindowsTaskDefinition {
+  taskName: string
+  hostExecutablePath: string
+  arguments: string
+  workingDirectory: string
+  runLevel: string
+}
+
+/**
+ * 由 Task 脚本参数派生结构化定义；generateWindowsTaskScript 与 daemon inspect
+ * 的 definition 都从这里来，host 升级时用它比较是否「按需重注册」。
+ */
+export function windowsTaskDefinition(options: WindowsTaskScriptOptions): WindowsTaskDefinition {
+  return {
+    taskName: options.taskName,
+    hostExecutablePath: options.hostExecutablePath,
+    arguments: '--daemon-host',
+    workingDirectory: options.workingDirectory,
+    runLevel: 'Limited',
+  }
+}
+
 export function generateWindowsTaskScript(options: WindowsTaskScriptOptions): string {
-  const executable = quotePowerShell(options.hostExecutablePath)
-  const workingDirectory = quotePowerShell(options.workingDirectory)
+  const definition = windowsTaskDefinition(options)
+  const executable = quotePowerShell(definition.hostExecutablePath)
+  const workingDirectory = quotePowerShell(definition.workingDirectory)
   const logPath = quotePowerShell(options.logPath)
-  const taskName = quotePowerShell(options.taskName)
+  const taskName = quotePowerShell(definition.taskName)
   return `$ErrorActionPreference = 'Stop'
-$action = New-ScheduledTaskAction -Execute ${executable} -Argument '--daemon-host' -WorkingDirectory ${workingDirectory}
+$action = New-ScheduledTaskAction -Execute ${executable} -Argument '${definition.arguments}' -WorkingDirectory ${workingDirectory}
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel ${definition.runLevel}
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent ${logPath}) | Out-Null
 $task = New-ScheduledTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'BeeCodeAI user daemon'
 Register-ScheduledTask -TaskName ${taskName} -InputObject $task -Force | Out-Null

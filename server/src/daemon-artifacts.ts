@@ -82,7 +82,7 @@ export function listDaemonBuildIds(root: string): string[] {
   }
 }
 
-/** 按平台/架构把目标 build 解析成 host 可下载的相对路径与 sha256（§4.4）。 */
+/** 按 canonical target 名（如 windows-x64）把目标 build 解析成 host 可下载的相对路径与 sha256（§4.4）。 */
 export function resolveDaemonInstallPlan(
   root: string,
   buildId: string,
@@ -91,9 +91,10 @@ export function resolveDaemonInstallPlan(
 ): DaemonInstallPlan | null {
   const metadata = readDaemonArtifactMetadata(root, buildId)
   if (!metadata || platform === null || arch === null) return null
-  const target = metadata.targets.find(
-    (candidate) => candidate.platform === platform && candidate.arch === arch,
-  )
+  // Match the daemon artifact by canonical target name (e.g. windows-x64),
+  // never by platform+arch: Windows publishes both a raw daemon target and a
+  // `-setup` installer target that share platform/arch.
+  const target = metadata.targets.find((candidate) => candidate.target === `${platform}-${arch}`)
   if (!target) return null
   return {
     buildId,

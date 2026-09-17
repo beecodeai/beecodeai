@@ -1,4 +1,4 @@
-param(
+﻿param(
 [Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'register', 'configure', 'validate', 'launch', 'launch-silent', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Root,
   [string]$TaskName = 'BeeCodeAI Daemon v6',
@@ -267,11 +267,21 @@ function Restore-InstallationState {
 }
 
 function Register-TaskIfMissing {
-  $action = New-ScheduledTaskAction -Execute $desktop -Argument '--daemon-host' -WorkingDirectory $Root
-  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-  $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
-  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'BeeCodeAI user daemon' -Force | Out-Null
+  # Task 定义单一来源：消费已安装 beecodeai.exe 的 daemon inspect --json service.content，
+  # 不再在安装器里手写第二份 New/Register-ScheduledTask 定义。
+  $dataRoot = Join-Path $env:USERPROFILE '.beecodeai-v6'
+  $previousEnvironment = $env:BEECODEAI_ENV
+  try {
+    $env:BEECODEAI_ENV = 'v6'
+    $raw = (& $daemon daemon inspect --data-root $dataRoot --json 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw ('BeeCodeAI daemon inspect failed: ' + $raw) }
+    $service = ($raw | ConvertFrom-Json).service
+    if ([string]::IsNullOrWhiteSpace([string]$service.content)) { throw 'BeeCodeAI daemon inspect returned no task definition' }
+    Invoke-Expression ([string]$service.content)
+  } finally {
+    if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
+    else { $env:BEECODEAI_ENV = $previousEnvironment }
+  }
 }
 
 function Test-DaemonConfigured {

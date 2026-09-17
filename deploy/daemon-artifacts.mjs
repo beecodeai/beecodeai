@@ -109,7 +109,8 @@ function packageTarget({
 }) {
 	const definition = targetDefinition(target);
 	const extension = definition.platform === "windows" ? ".exe" : "";
-	const rawBinary = join(rawDir, `beecodeai-${definition.raw}${extension}`);
+	const rawDaemonName = `beecodeai-${definition.raw}${extension}`;
+	const rawBinary = join(rawDir, rawDaemonName);
 	const rawAudit = join(rawDir, `beecodeai-${definition.raw}.audit.json`);
 	const audit = JSON.parse(readFileSync(rawAudit, "utf8"));
 	if (audit.buildId !== buildId || audit.sha256 !== sha256(rawBinary)) {
@@ -154,40 +155,69 @@ function packageTarget({
 		chmodSync(join(packageDir, binaryName), 0o755);
 		chmodSync(join(packageDir, installerName), 0o755);
 	}
-	const bundleName = archiveName(target, definition);
-	let packagedPath;
-	let format;
-	if (bundleName) {
-		packagedPath = join(outputDir, bundleName);
-		packageArchive({
-			archive: definition.archive,
-			packageDir,
-			output: packagedPath,
-			files: [binaryName, installerName],
-		});
-		format = definition.archive === "tar" ? "tar.gz" : "zip";
-	} else {
-		packagedPath = join(outputDir, installerName);
-		format = "exe";
-	}
-	return {
-		audit: {
-			...audit,
-			target,
-			platform: definition.platform,
-			architecture: definition.architecture,
-			...(desktopAudit ? { desktop: desktopAudit } : {}),
-		},
-		metadata: {
-			target,
-			platform: definition.platform,
-			arch: definition.architecture,
-			file: bundleName ?? installerName,
-			format,
-			sha256: sha256(packagedPath),
-			size: statSync(packagedPath).size,
-		},
+	const baseAudit = {
+		...audit,
+		target,
+		platform: definition.platform,
+		architecture: definition.architecture,
+		...(desktopAudit ? { desktop: desktopAudit } : {}),
 	};
+	// Windows publishes two /dl artifacts with two distinct purposes: the raw
+	// daemon exe for the host's in-place replacement (hostSync) and the NSIS
+	// Setup for first install. Keep the daemon entry first for a stable order.
+	if (definition.platform === "windows") {
+		const daemonPath = join(outputDir, rawDaemonName);
+		copyFileSync(rawBinary, daemonPath);
+		const setupPublished = join(outputDir, installerName);
+		return [
+			{
+				audit: baseAudit,
+				metadata: {
+					target,
+					platform: definition.platform,
+					arch: definition.architecture,
+					file: rawDaemonName,
+					format: "raw",
+					sha256: sha256(daemonPath),
+					size: statSync(daemonPath).size,
+				},
+			},
+			{
+				audit: { ...baseAudit, target: `${target}-setup` },
+				metadata: {
+					target: `${target}-setup`,
+					platform: definition.platform,
+					arch: definition.architecture,
+					file: installerName,
+					format: "exe",
+					sha256: sha256(setupPublished),
+					size: statSync(setupPublished).size,
+				},
+			},
+		];
+	}
+	const bundleName = archiveName(target, definition);
+	const packagedPath = join(outputDir, bundleName);
+	packageArchive({
+		archive: definition.archive,
+		packageDir,
+		output: packagedPath,
+		files: [binaryName, installerName],
+	});
+	return [
+		{
+			audit: baseAudit,
+			metadata: {
+				target,
+				platform: definition.platform,
+				arch: definition.architecture,
+				file: bundleName,
+				format: definition.archive === "tar" ? "tar.gz" : "zip",
+				sha256: sha256(packagedPath),
+				size: statSync(packagedPath).size,
+			},
+		},
+	];
 }
 
 export function packageDaemonArtifacts({
@@ -207,7 +237,7 @@ export function packageDaemonArtifacts({
 	const packageRoot = mkdtempSync(join(dirname(outputDir), ".daemon-package-"));
 	let packaged;
 	try {
-		packaged = targets.map((target) =>
+		packaged = targets.flatMap((target) =>
 			packageTarget({
 				target,
 				buildId,

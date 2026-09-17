@@ -112,10 +112,12 @@ export async function generateFormalTargetManifest({
     daemonMetadata?.gitSha !== gitSha
   )
     throw new Error('Dist artifacts do not share buildId and gitSha')
+  // Match by canonical target name (e.g. windows-x64): Windows publishes both a
+  // raw daemon target and a `-setup` installer target that share platform/arch.
   const target = daemonMetadata.targets?.find(
-    (item) => item.platform === platform && item.arch === architecture,
+    (item) => item.target === `${platform}-${architecture}`,
   )
-  if (!target) throw new Error('Daemon target platform/architecture not found')
+  if (!target) throw new Error('Daemon target not found')
   if (!isCanonicalPlatform(target.platform)) {
     throw new Error('Daemon target platform must be linux, macos, or windows')
   }
