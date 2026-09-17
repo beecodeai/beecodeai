@@ -63,12 +63,13 @@ ARGS=()
 ARGS+=(--user "$INSTALL_USER")
 
 # 2. 按 root > sudo > su 提权，提权后重入本脚本。
+# 一行安装的脚本由 curl 下载，没有执行位，必须显式用 bash 执行，不能直接 exec 文件本身。
 if [[ $EUID -ne 0 ]]; then
   if command -v sudo >/dev/null 2>&1; then
-    exec sudo -- "$0" "${ARGS[@]}"
+    exec sudo -- bash "$0" "${ARGS[@]}"
   elif command -v su >/dev/null 2>&1; then
     echo '需要 root 权限，请输入 root 密码。' >&2
-    exec su -c "$(printf '%q ' "$0" "${ARGS[@]}")" root
+    exec su -c "$(printf '%q ' bash "$0" "${ARGS[@]}")" root
   else
     fail '需要 root 权限，但系统既没有 sudo 也没有 su'
   fi
