@@ -280,7 +280,7 @@ describe('failed report clears the target and user retry re-arms it (real HTTP)'
 })
 
 describe('real host CLI against the real Server', () => {
-  it('reports a healthy installed build and records the install target', async () => {
+  it('probes the installed build, receives the T6 install plan, and reports the failed upgrade back', async () => {
     writeMetadata(TARGET)
     await target.client.query(
       `UPDATE "computers" SET "daemonInstalledBuildId"=$1, "daemonTargetBuildId"=$2, "daemonSyncStatus"=NULL, "daemonLastError"=NULL, "daemonLastSyncAt"=NULL WHERE id=1`,
@@ -289,8 +289,11 @@ describe('real host CLI against the real Server', () => {
     const statusPort = await startStubDaemon()
     const dataRoot = createDataRoot()
     const report = await runHostCli(dataRoot, statusPort)
+    // T6 runs the real upgrade engine. This test Server has no /dl static mount (buildApp is
+    // built without artifactsRoot), so the download step fails before any system state changes
+    // and the host reports the failure back instead of silently recording the target.
     expect(report).toMatchObject({
-      ok: true,
+      ok: false,
       configSource: 'user',
       installedBuildId: INSTALLED,
       action: 'install',
@@ -300,18 +303,23 @@ describe('real host CLI against the real Server', () => {
         url: `${base}/dl/${TARGET}/${FIXTURE.packageFile}`,
         sha256: FIXTURE.sha256,
       },
+      upgrade: { ok: false, code: 'DownloadFailed' },
+      error: { code: 'DownloadFailed' },
     })
     expect(report.log).toEqual(
       expect.arrayContaining([
         expect.stringContaining(`installed buildId: ${INSTALLED} (healthy)`),
         expect.stringContaining(`hostSync action=install buildId=${TARGET}`),
-        'T5 records the target only; download/verify/replace is handled by T6',
       ]),
     )
+    // The failed upgrade is reported back: the Server drops the target, records the failure,
+    // and keeps the last known installed build (an unhealthy probe never fabricates one).
+    const error = report.error as { code: string; message: string }
     const state = await computerState()
     expect(state.daemonInstalledBuildId).toBe(INSTALLED)
-    expect(state.daemonTargetBuildId).toBe(TARGET)
-    expect(state.daemonSyncStatus).toBe('installing')
+    expect(state.daemonTargetBuildId).toBeNull()
+    expect(state.daemonSyncStatus).toBe('failed')
+    expect(state.daemonLastError).toBe(error.message)
     expect(state.daemonLastSyncAt).not.toBeNull()
   })
 
@@ -360,17 +368,28 @@ async function runHostCli(dataRoot: string, statusPort: number): Promise<Record<
     }),
   )
   const repoRoot = new URL('../../../', import.meta.url).pathname
-  const { stdout } = await execFileAsync(
-    process.env.BUN_BINARY ?? 'bun',
-    [
-      join(repoRoot, 'daemon/src/cli/index.ts'),
-      'daemon',
-      'host',
-      '--data-root',
-      dataRoot,
-      '--json',
-    ],
-    { cwd: repoRoot, env: { ...process.env }, encoding: 'utf8', timeout: 30_000 },
-  )
-  return JSON.parse(stdout) as Record<string, unknown>
+  // A T6 host run exits non-zero when the upgrade fails, but still prints the full report to
+  // stdout before the non-zero exit makes the failure observable to the timer/service. Parse
+  // that report instead of treating the exit code itself as a test failure.
+  try {
+    const { stdout } = await execFileAsync(
+      process.env.BUN_BINARY ?? 'bun',
+      [
+        join(repoRoot, 'daemon/src/cli/index.ts'),
+        'daemon',
+        'host',
+        '--data-root',
+        dataRoot,
+        '--json',
+      ],
+      { cwd: repoRoot, env: { ...process.env }, encoding: 'utf8', timeout: 30_000 },
+    )
+    return JSON.parse(stdout) as Record<string, unknown>
+  } catch (error) {
+    const stdout = (error as { stdout?: string }).stdout
+    if (typeof stdout === 'string' && stdout.trim().length > 0) {
+      return JSON.parse(stdout) as Record<string, unknown>
+    }
+    throw error
+  }
 }
