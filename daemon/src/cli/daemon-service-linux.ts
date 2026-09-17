@@ -68,13 +68,13 @@ export function resolveLinuxInstallTarget(
   return { user, group, uid, gid, home }
 }
 
-function assertValidSystemdValue(value: string): void {
+export function assertValidSystemdValue(value: string): void {
   if (value.includes('\n') || value.includes('\r') || value.includes('\0')) {
     throw new Error('systemd unit values cannot contain NUL or newlines')
   }
 }
 
-function quoteSystemdWord(value: string): string {
+export function quoteSystemdWord(value: string): string {
   assertValidSystemdValue(value)
   return `"${value.replaceAll('%', '%%').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 }
