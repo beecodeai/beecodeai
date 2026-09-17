@@ -514,10 +514,10 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       const report = await runHostOnce(opts.dataRoot)
       output(report, (value) => {
         const data = value as Awaited<ReturnType<typeof runHostOnce>>
-        write(
-          `host: deployment=${data.deployment} buildId=${data.buildId || '开发构建'} dataRoot=${data.dataRoot}`,
-        )
+        for (const line of data.log) write(line)
       })
+      // 本次 run 失败也照常退出（不阻塞下一个 10s tick），但以非零退出码保持可观测。
+      if (!report.ok) runtime.writeError(new Error(report.error?.message ?? 'host run failed'))
     })
 
   // daemon inspect --data-root <path> --json
