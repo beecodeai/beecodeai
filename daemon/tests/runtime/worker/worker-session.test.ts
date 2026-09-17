@@ -511,12 +511,28 @@ describe('WorkerSession', () => {
   })
 
   it.each([
+    ['deepseekharness', 'aborted_streaming'],
+    ['deepseekharness', 'aborted_tools'],
     ['pi', 'aborted_streaming'],
     ['pi', 'aborted_tools'],
+    ['claude', 'aborted_streaming'],
+    ['claude', 'aborted_tools'],
+    ['codex', 'aborted_streaming'],
+    ['codex', 'aborted_tools'],
     ['codebuddy', 'aborted_streaming'],
     ['codebuddy', 'aborted_tools'],
+    ['opencode', 'aborted_streaming'],
+    ['opencode', 'aborted_tools'],
+    ['goose', 'aborted_streaming'],
+    ['goose', 'aborted_tools'],
+    ['kimicode', 'aborted_streaming'],
+    ['kimicode', 'aborted_tools'],
+    ['mimocode', 'aborted_streaming'],
+    ['mimocode', 'aborted_tools'],
+    ['qwencode', 'aborted_streaming'],
+    ['qwencode', 'aborted_tools'],
   ] as const)(
-    'marks a %s %s result as an interrupted durable turn',
+    'marks a %s %s result as an interrupted durable turn regardless of runtime',
     async (runtimeType, terminalReason) => {
       async function* messages() {
         yield {
@@ -553,17 +569,17 @@ describe('WorkerSession', () => {
     },
   )
 
-  it('does not add the Pi-and-CodeBuddy-only interrupted fact to another Runtime', async () => {
+  it('does not treat an API error result as an interrupted turn', async () => {
     async function* messages() {
       yield {
-        raw: { type: 'turn/interrupted' },
-        rawContentType: 'durable_event' as const,
+        raw: { type: 'result' },
+        rawContentType: 'sdk_message' as const,
         normalized: [
           {
             type: 'result',
-            subtype: 'success',
-            is_error: false,
-            terminal_reason: 'aborted_streaming',
+            subtype: 'error_during_execution',
+            is_error: true,
+            errors: ['provider 500'],
           },
         ],
       }
@@ -573,8 +589,8 @@ describe('WorkerSession', () => {
       close: vi.fn(),
     }
     const worker = new WorkerSession({
-      session: { runtimeSessionId: 'opencode-1', messages } as never,
-      runtimeType: 'opencode',
+      session: { runtimeSessionId: 'claude-error-1', messages } as never,
+      runtimeType: 'claude',
       writer: writer as never,
       notifyCommitted: vi.fn().mockResolvedValue(undefined),
     })
@@ -583,7 +599,8 @@ describe('WorkerSession', () => {
 
     expect(JSON.parse(writer.append.mock.calls[1][0].content)).toEqual({
       type: 'TurnEnded',
-      outcome: 'completed',
+      outcome: 'turn-error',
+      errorMessage: 'provider 500',
     })
   })
 

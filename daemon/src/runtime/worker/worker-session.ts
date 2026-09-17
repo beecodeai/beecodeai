@@ -426,10 +426,11 @@ export class WorkerSession {
         outcome: failed ? 'turn-error' : 'completed',
         ...(this.currentTurnId === undefined ? {} : { turnId: this.currentTurnId }),
       }
+      // aborted_* 只由适配器在主动中断时产出（interrupted 映射，或 Claude SDK 原生 abort）；
+      // API 失败走 turn-error 且不带 terminal_reason。因此不按 runtime 白名单限定。
       if (
-        (this.runtimeType === 'pi' || this.runtimeType === 'codebuddy') &&
-        (resultMessage.terminal_reason === 'aborted_streaming' ||
-          resultMessage.terminal_reason === 'aborted_tools')
+        resultMessage.terminal_reason === 'aborted_streaming' ||
+        resultMessage.terminal_reason === 'aborted_tools'
       ) {
         fact.interrupted = true
       }
