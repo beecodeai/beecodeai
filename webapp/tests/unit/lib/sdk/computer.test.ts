@@ -114,7 +114,7 @@ describe('Computer SDK HTTP contract', () => {
     ['delete', { id: 31 }, { deleted: true }],
     [
       'status',
-      { computerId: 31 },
+      { id: 31 },
       {
         ok: true,
         computerId: 31,
@@ -124,7 +124,7 @@ describe('Computer SDK HTTP contract', () => {
     ],
     [
       'resource',
-      { computerId: 31 },
+      { id: 31 },
       {
         isolation: 'cgroup',
         fallbackReason: null,
@@ -151,7 +151,7 @@ describe('Computer SDK HTTP contract', () => {
         heavyWorkloads: [],
       },
     ],
-    ['runtimeInfo', { computerId: 31 }, { items: [] }],
+    ['runtimeInfo', { id: 31 }, { items: [] }],
   ] as const)('posts computer/%s with the exact body', async (action, body, response) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
     const client = createClient({ url: 'http://server.test:9630' })
@@ -218,7 +218,7 @@ describe('Computer SDK HTTP contract', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
     const client = createClient({ url: 'http://server.test:9630' })
 
-    const resource = await client.computer.resource({ computerId: 31 })
+    const resource = await client.computer.resource({ id: 31 })
 
     expect(resource.sessions[0]?.activity).toEqual(response.sessions[0]?.activity)
   })
@@ -237,7 +237,7 @@ describe('Computer SDK HTTP contract', () => {
   ])('rejects a non-canonical computer/status success body: %j', async (response) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
     const client = createClient({ url: 'http://server.test:9630' })
-    await expect(client.computer.status({ computerId: 31 })).rejects.toThrow()
+    await expect(client.computer.status({ id: 31 })).rejects.toThrow()
   })
 
   it('accepts additive computer/status and runtimeInstall response fields', async () => {
@@ -254,19 +254,19 @@ describe('Computer SDK HTTP contract', () => {
       .mockResolvedValueOnce(jsonResponse({ installing: true, futureInstallField: 'additive' }))
     const client = createClient({ url: 'http://server.test:9630' })
 
-    await expect(client.computer.status({ computerId: 31 })).resolves.toEqual({
+    await expect(client.computer.status({ id: 31 })).resolves.toEqual({
       ok: true,
       computerId: 31,
       instanceId: '11111111-1111-4111-8111-111111111111',
     })
     await expect(
-      client.computer.runtimeInstall({ computerId: 31, runtimeType: 'claude' }),
+      client.computer.runtimeInstall({ id: 31, runtimeType: 'claude' }),
     ).resolves.toEqual({ installing: true })
     expect(fetchMock).toHaveBeenLastCalledWith(
       'http://server.test:9630/api/computer/runtimeInstall',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ computerId: 31, runtimeType: 'claude' }),
+        body: JSON.stringify({ id: 31, runtimeType: 'claude' }),
       }),
     )
   })
@@ -293,7 +293,7 @@ describe('Computer SDK HTTP contract', () => {
     )
     const client = createClient({ url: 'http://server.test:9630' })
 
-    const error = await client.computer.status({ computerId: 31 }).catch((e) => e)
+    const error = await client.computer.status({ id: 31 }).catch((e) => e)
     expect(isSdkError(error)).toBe(true)
     expect(error).toMatchObject({
       code: 'ComputerOffline',

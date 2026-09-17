@@ -75,7 +75,7 @@ test('Agent Runtime models stay scoped to the selected Computer', async ({ page 
   expect(
     recorded
       .filter((request) => request.path === '/api/computer/runtimeInfo')
-      .map((request) => request.body.computerId),
+      .map((request) => request.body.id),
   ).toEqual([1, 2, 1])
   expect(
     recorded

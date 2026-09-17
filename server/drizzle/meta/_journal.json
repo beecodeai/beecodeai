@@ -232,6 +232,13 @@
       "when": 1789622412367,
       "tag": "0032_nostalgic_joseph",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1789648554630,
+      "tag": "0033_late_the_santerians",
+      "breakpoints": true
     }
   ]
 }

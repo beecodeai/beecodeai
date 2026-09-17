@@ -22,7 +22,7 @@ export function ComputerSkillsPage() {
     setLoading(true)
     setError(null)
     try {
-      setItems(await client.computer.skillList({ computerId: Number(computerId) }))
+      setItems(await client.computer.skillList({ id: Number(computerId) }))
     } catch (cause) {
       const code =
         typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined
@@ -150,7 +150,7 @@ export function ComputerSkillDetailPage() {
     setError(false)
     try {
       const value = await client.computer.skillRead({
-        computerId: Number(computerId),
+        id: Number(computerId),
         skillName: displayName,
       })
       if (generation === requestGeneration.current) setRaw(value)

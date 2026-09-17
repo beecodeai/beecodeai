@@ -161,7 +161,7 @@ describe('server session control', () => {
     })
     await target.client.query('UPDATE "computers" SET "lastSeenAt"=NULL WHERE id=$1', [c])
 
-    const result = await rpc('computer/status', { computerId: c })
+    const result = await rpc('computer/status', { id: c })
 
     expect(result.response.status).toBe(200)
     await until(async () =>

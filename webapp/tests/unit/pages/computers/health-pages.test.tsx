@@ -214,8 +214,8 @@ describe('Computer health pages', () => {
     expect(card).toHaveTextContent('内存正常 · IO正常')
     expect(card).toHaveTextContent('1 个')
     expect(screen.getByRole('button', { name: '资源监控 Workstation' })).toBeInTheDocument()
-    expect(api.resource).toHaveBeenCalledWith({ computerId: 1 })
-    expect(api.status).toHaveBeenCalledWith({ computerId: 1 })
+    expect(api.resource).toHaveBeenCalledWith({ id: 1 })
+    expect(api.status).toHaveBeenCalledWith({ id: 1 })
   })
 
   it('marks the resource snapshot as last-known when the Server connection drops', async () => {
@@ -254,7 +254,7 @@ describe('Computer health pages', () => {
     )
 
     expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
-    expect(api.status).toHaveBeenCalledWith({ computerId: 1 })
+    expect(api.status).toHaveBeenCalledWith({ id: 1 })
   })
 
   it('does not keep showing a stale Daemon build after the Server disconnects', async () => {
@@ -312,9 +312,9 @@ describe('Computer health pages', () => {
       name: id === 1 ? 'Workstation' : 'Second workstation',
     }))
     api.status.mockImplementation(
-      ({ computerId }: { computerId: number }) =>
+      ({ id }: { id: number }) =>
         new Promise((resolve) => {
-          resolvers.set(computerId, resolve)
+          resolvers.set(id, resolve)
         }),
     )
 

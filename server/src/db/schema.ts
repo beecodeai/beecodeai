@@ -104,6 +104,11 @@ export const computers = pgTable(
     arch: text('arch'),
     lastReportSeq: bigint('lastReportSeq', { mode: 'number' }).notNull().default(0),
     lastSeenAt: timestamp('lastSeenAt'),
+    daemonTargetBuildId: text('daemonTargetBuildId'),
+    daemonInstalledBuildId: text('daemonInstalledBuildId'),
+    daemonSyncStatus: text('daemonSyncStatus'),
+    daemonLastError: text('daemonLastError'),
+    daemonLastSyncAt: timestamp('daemonLastSyncAt'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
@@ -111,6 +116,10 @@ export const computers = pgTable(
   (table) => [
     check('computers_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check('computers_lastReportSeq', sql`${table.lastReportSeq} >= 0`),
+    check(
+      'computers_daemonSyncStatus',
+      sql`${table.daemonSyncStatus} IS NULL OR ${table.daemonSyncStatus} IN ('ok','installing','failed')`,
+    ),
     check(
       'computers_enrollment_pair',
       sql`(${table.enrollmentCode} IS NULL) = (${table.enrollmentExpiresAt} IS NULL)`,

@@ -217,7 +217,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
       }
 
       try {
-        const resource = await client.computer.resource({ computerId })
+        const resource = await client.computer.resource({ id: computerId })
         if (
           requestGeneration !== healthGeneration ||
           requestVersion !== (healthVersions.get(computerId) ?? 0)
@@ -245,7 +245,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
           message = '电脑离线'
         } else {
           try {
-            await client.computer.status({ computerId })
+            await client.computer.status({ id: computerId })
             reachability = 'online'
           } catch (statusError) {
             if (isComputerOffline(statusError)) {

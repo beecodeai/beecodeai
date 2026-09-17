@@ -117,7 +117,7 @@ export function AgentCreate() {
       try {
         const client = getClient()
         if (!client) throw new Error('未连接 Server')
-        const info = await client.computer.runtimeInfo({ computerId: targetComputerId })
+        const info = await client.computer.runtimeInfo({ id: targetComputerId })
         if (generation !== runtimeRequestGeneration.current) return null
         setRuntimeInfos(info.items)
         return info.items

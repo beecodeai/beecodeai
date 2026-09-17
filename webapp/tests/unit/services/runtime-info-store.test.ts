@@ -31,8 +31,8 @@ describe('runtime info store', () => {
   })
 
   it('isolates metadata for Computers that expose the same runtime type', async () => {
-    runtimeInfo.mockImplementation(async ({ computerId }: { computerId: string }) => ({
-      items: computerId === 'alpha' ? [alphaRuntime] : [betaRuntime],
+    runtimeInfo.mockImplementation(async ({ id }: { id: string }) => ({
+      items: id === 'alpha' ? [alphaRuntime] : [betaRuntime],
     }))
 
     await Promise.all([
@@ -71,8 +71,8 @@ describe('runtime info store', () => {
   })
 
   it('keeps one Computer usable when another fails and retries only the failed Computer', async () => {
-    runtimeInfo.mockImplementation(async ({ computerId }: { computerId: string }) => {
-      if (computerId === 'beta') throw new Error('Computer offline')
+    runtimeInfo.mockImplementation(async ({ id }: { id: string }) => {
+      if (id === 'beta') throw new Error('Computer offline')
       return { items: [alphaRuntime] }
     })
 
@@ -92,7 +92,7 @@ describe('runtime info store', () => {
     expect(state.itemsByComputerId.alpha).toEqual([alphaRuntime])
     expect(state.itemsByComputerId.beta).toEqual([betaRuntime])
     expect(state.errorByComputerId.beta).toBeNull()
-    expect(runtimeInfo).toHaveBeenLastCalledWith({ computerId: 'beta' })
+    expect(runtimeInfo).toHaveBeenLastCalledWith({ id: 'beta' })
 
     runtimeInfo.mockRejectedValueOnce(new Error('Computer offline again'))
     await useRuntimeInfoStore.getState().fetchRuntimeInfos('beta', { force: true })

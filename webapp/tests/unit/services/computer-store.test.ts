@@ -184,7 +184,7 @@ describe('Computer store', () => {
 
     await useComputerStore.getState().refreshComputerHealth(31)
 
-    expect(api.status).toHaveBeenCalledWith({ computerId: 31 })
+    expect(api.status).toHaveBeenCalledWith({ id: 31 })
     expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
       reachability: 'online',
       resource: null,
@@ -223,8 +223,8 @@ describe('Computer store', () => {
 
   it('keeps parallel Computer responses keyed by Computer', async () => {
     const secondResource = { ...resource, activeSessionCount: 2 }
-    api.resource.mockImplementation(({ computerId }: { computerId: string }) =>
-      Promise.resolve(computerId === 31 ? resource : secondResource),
+    api.resource.mockImplementation(({ id }: { id: string }) =>
+      Promise.resolve(id === 31 ? resource : secondResource),
     )
 
     await useComputerStore.getState().refreshComputerHealthList([31, 'computer-2'])

@@ -181,7 +181,7 @@ export function useComputerDetailData(computerId: number | undefined) {
         fetchRuntimeInfos(requestedComputerId, { force: forceRuntime }),
         client
           ? client.computer
-              .status({ computerId: requestedComputerId })
+              .status({ id: requestedComputerId })
               .then((status) => {
                 if (!isCurrent()) return
                 setDaemonBuild(
@@ -322,7 +322,7 @@ export function useComputerDetailData(computerId: number | undefined) {
       if (!client) return
       markRuntimeInstalling(computerId, runtimeType)
       try {
-        await client.computer.runtimeInstall({ computerId, runtimeType })
+        await client.computer.runtimeInstall({ id: computerId, runtimeType })
       } catch (error) {
         toast.error(errorMessage(error, '无法开始安装'))
       } finally {

@@ -31,6 +31,7 @@ let daemonHandler: (
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'transient-proxy-'))
+  process.env.BEECODEAI_SERVER_ARTIFACTS_DIR = join(root, 'artifacts')
   calls.length = 0
   daemonHandler = (path) => {
     if (path === '/api/daemon/computer/verify') return { body: { success: true } }
@@ -264,6 +265,7 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${address.port}`
 })
 afterEach(async () => {
+  delete process.env.BEECODEAI_SERVER_ARTIFACTS_DIR
   await new Promise<void>((resolve) => api.close(() => resolve()))
   await new Promise<void>((resolve) => daemon.close(() => resolve()))
   await target.cleanup()
@@ -331,7 +333,7 @@ it('validates canonical relations then routes transient calls with exact bodies 
     ],
     [
       'computer/runtimeInstall',
-      { computerId: 1, runtimeType: 'claude' },
+      { id: 1, runtimeType: 'claude' },
       '/api/daemon/runtime/install',
       { runtimeType: 'claude' },
     ],
@@ -349,7 +351,7 @@ it('validates canonical relations then routes transient calls with exact bodies 
     ['usage/ccusageStatus', { computerId: 1 }, '/api/daemon/usage/ccusageStatus', {}],
     ['usage/ccusageInstall', { computerId: 1 }, '/api/daemon/usage/ccusageInstall', {}],
   ] as const
-  const status = await rpc('computer/status', { computerId: 1 })
+  const status = await rpc('computer/status', { id: 1 })
   expect(status.response.status).toBe(200)
   expect(calls.slice(-2)).toMatchObject([
     {
@@ -397,13 +399,23 @@ it('passes through the Daemon tools-mode candidates and tolerates an older Daemo
 })
 
 it('forwards a canonical Daemon buildId and omits a malformed optional value', async () => {
-  const status = await rpc('computer/status', { computerId: 1 })
+  const status = await rpc('computer/status', { id: 1 })
   expect(status.response.status).toBe(200)
   expect(status.body).toEqual({
     ok: true,
     computerId: 1,
+    online: true,
     instanceId: INSTANCE_ID,
     buildId: '20260816051456-6a335a4155d9',
+    installedBuildId: null,
+    latestBuildId: null,
+    versions: [],
+    upToDate: false,
+    platform: null,
+    arch: null,
+    syncStatus: null,
+    lastError: null,
+    lastSyncAt: null,
   })
 
   daemonHandler = (path) =>
@@ -417,12 +429,22 @@ it('forwards a canonical Daemon buildId and omits a malformed optional value', a
             buildId: '20260230051456-6a335a4155d9',
           },
         }
-  const malformed = await rpc('computer/status', { computerId: 1 })
+  const malformed = await rpc('computer/status', { id: 1 })
   expect(malformed.response.status).toBe(200)
   expect(malformed.body).toEqual({
     ok: true,
     computerId: 1,
+    online: true,
     instanceId: INSTANCE_ID,
+    installedBuildId: null,
+    latestBuildId: null,
+    versions: [],
+    upToDate: false,
+    platform: null,
+    arch: null,
+    syncStatus: null,
+    lastError: null,
+    lastSyncAt: null,
   })
 })
 
@@ -566,7 +588,7 @@ it('maps a Session status Daemon timeout without retrying', async () => {
 it('uses the shared Daemon timeout for runtimeInfo without a route override', async () => {
   daemonHandler = () =>
     new Promise((resolve) => setTimeout(() => resolve({ body: { items: [] } }), 600))
-  const result = await rpc('computer/runtimeInfo', { computerId: 1 })
+  const result = await rpc('computer/runtimeInfo', { id: 1 })
   expect(result.response.status).toBe(504)
   expect(result.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(1)
@@ -582,20 +604,20 @@ it('forwards the Computer Skill list and SKILL.md body without inventing metadat
     }
     throw new Error(`unexpected Daemon call: ${path}`)
   }
-  expect((await rpc('computer/skillList', { computerId: 1 })).body).toEqual({
+  expect((await rpc('computer/skillList', { id: 1 })).body).toEqual({
     items: [{ name: 'review', description: '检查改动。' }],
   })
   const response = await fetch(`${base}/api/computer/skillRead`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
-    body: JSON.stringify({ computerId: 1, skillName: 'review' }),
+    body: JSON.stringify({ id: 1, skillName: 'review' }),
   })
   expect(response.status).toBe(200)
   expect(response.headers.get('content-type')).toBe('text/markdown')
   expect(await response.text()).toBe('# 代码审查\n')
 })
 
-it('preserves protected verify identity errors and does not read Public status', async () => {
+it('reports an unreachable or mismatched Daemon as offline without reading status', async () => {
   daemonHandler = (path) => {
     if (path === '/api/daemon/computer/verify')
       return {
@@ -608,13 +630,18 @@ it('preserves protected verify identity errors and does not read Public status',
       }
     throw new Error(`unexpected Daemon call: ${path}`)
   }
-  const result = await rpc('computer/status', { computerId: 1 })
-  expect(result.response.status).toBe(409)
-  expect(result.body).toEqual({
-    code: 'DaemonInstanceMismatch',
-    message: 'Daemon instance mismatch',
-    data: { expectedInstanceId: 'instance-other', actualInstanceId: INSTANCE_ID },
+  const result = await rpc('computer/status', { id: 1 })
+  expect(result.response.status).toBe(200)
+  expect(result.body).toMatchObject({
+    ok: true,
+    computerId: 1,
+    online: false,
+    installedBuildId: null,
+    latestBuildId: null,
+    versions: [],
   })
+  expect(result.body).not.toHaveProperty('instanceId')
+  expect(result.body).not.toHaveProperty('buildId')
   expect(calls.map((call) => call.path)).toEqual(['/api/daemon/computer/verify'])
 })
 
@@ -736,7 +763,7 @@ it('preserves the two installer concurrency and platform errors', async () => {
       body: { code, message: code },
     })
     const result = await rpc('computer/runtimeInstall', {
-      computerId: 1,
+      id: 1,
       runtimeType: 'claude',
     })
     expect(result.body.code).toBe(code)
@@ -789,11 +816,11 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
     }
   }
 
-  const runtimeInfo = await rpc('computer/runtimeInfo', { computerId: 1 })
+  const runtimeInfo = await rpc('computer/runtimeInfo', { id: 1 })
   expect(runtimeInfo.response.status).toBe(200)
   expect(runtimeInfo.body.items).toMatchObject([{ type: 'claude' }])
 
-  const resource = await rpc('computer/resource', { computerId: 1 })
+  const resource = await rpc('computer/resource', { id: 1 })
   expect(resource.response.status).toBe(200)
   expect(resource.body).toMatchObject({
     fallbackReason: 'not-delegated',
