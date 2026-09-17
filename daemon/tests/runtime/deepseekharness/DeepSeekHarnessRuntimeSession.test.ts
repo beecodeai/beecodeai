@@ -296,6 +296,43 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     await done
   })
 
+  it('settles an in-flight interrupt when the process dies before turn/end', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+    await f.session.prompt({ inputId: 'evt:1', text: 'long' })
+    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    const interrupting = f.session.interrupt()
+    await vi.waitFor(() => {
+      expect(f.request).toHaveBeenCalledWith('session/cancel', { sessionId: 'native-1' })
+    })
+    f.closeWith(new Error('dsh died'))
+    await expect(interrupting).resolves.toBeUndefined()
+    await done
+    expect(outputs.length).toBeGreaterThan(0)
+  })
+
+  it('collects an aborted terminal when cancel settles without turn/end', async () => {
+    vi.useFakeTimers()
+    try {
+      const f = makeSession()
+      const { outputs } = drain(f.session)
+      await f.session.prompt({ inputId: 'evt:1', text: 'long' })
+      f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+      const interrupting = f.session.interrupt()
+      await vi.advanceTimersByTimeAsync(4_000)
+      await expect(interrupting).resolves.toBeUndefined()
+      await Promise.resolve()
+      expect(
+        normalized(outputs).some((message) => message.terminal_reason === 'aborted_streaming'),
+      ).toBe(true)
+      expect(outputs.map((output) => output.raw)).toContainEqual(
+        expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:1' }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('fails closed when session/cancel rejects', async () => {
     const f = makeSession({
       request: async (method) => {

@@ -13,6 +13,7 @@ import type { DeepSeekHarnessClient, DeepSeekHarnessNotification } from './clien
 import {
   DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS,
   DEEPSEEK_HARNESS_PROCESS_SIGNAL_GRACE_MS,
+  DeepSeekHarnessRequestTimeoutError,
   terminateDeepSeekHarnessProcess,
   withDeepSeekHarnessTimeout,
 } from './process-cleanup'
@@ -158,23 +159,51 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         this.client.request('session/cancel', { sessionId: this.runtimeSessionId }),
         'session/cancel',
       )
+    } catch (error) {
+      return this.failInterrupt(error)
+    }
+    try {
       await withDeepSeekHarnessTimeout(
         active.ended,
         'session/cancel settle',
         DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS,
       )
     } catch (error) {
-      const failure = this.interruptFailure ?? new RuntimeInterruptFailedError(error)
-      this.interruptFailure = failure
-      try {
-        await this.cleanup()
-      } catch (cleanupError) {
-        throw new RuntimeInterruptFailedError(
-          new AggregateError([error, cleanupError], 'DeepSeek Harness interrupt cleanup failed'),
-        )
-      }
-      throw failure
+      // Process death settles the turn through onProcessClosed; nothing to collect.
+      if (this.dead || this.activeTurn !== active) return
+      // A non-timeout settle error is a real cancellation failure.
+      if (!(error instanceof DeepSeekHarnessRequestTimeoutError)) return this.failInterrupt(error)
+      // DSH acknowledged the cancel but skipped `turn/end` (observed when the
+      // abort lands during an in-flight model attempt). The turn is aborted;
+      // collect the terminal locally and keep the session usable for the
+      // continuation instead of fail-closing it after the settle timeout.
+      this.finalizeInterruptedTurn(active)
     }
+  }
+
+  private async failInterrupt(error: unknown): Promise<never> {
+    const failure = this.interruptFailure ?? new RuntimeInterruptFailedError(error)
+    this.interruptFailure = failure
+    try {
+      await this.cleanup()
+    } catch (cleanupError) {
+      throw new RuntimeInterruptFailedError(
+        new AggregateError([error, cleanupError], 'DeepSeek Harness interrupt cleanup failed'),
+      )
+    }
+    throw failure
+  }
+
+  /** Collect a cancelled-but-unreported turn as an explicit aborted terminal. */
+  private finalizeInterruptedTurn(active: ActiveTurn): void {
+    if (this.activeTurn !== active) return
+    this.activeTurn = null
+    if (this.status !== 'closing' && this.status !== 'dead') this.status = 'idle'
+    active.resolveEnded()
+    const reason = { kind: 'aborted', reason: { kind: 'user' } }
+    const raw = { type: 'turn/end', data: { turn: active.turn, reason } }
+    this.push(turnTerminalOutput('aborted', reason, raw))
+    this.pushSystem('dsh_turn_ended', { turn: active.turn, reason: 'aborted' }, raw)
   }
 
   async close(): Promise<void> {
@@ -445,6 +474,11 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (error && !this.closeRequested && this.interruptFailure === undefined) {
       this.runtimeFailure = error
     }
+    // A process that dies mid-turn must settle the pending turn so an in-flight
+    // interrupt cannot wait out its full settle timeout.
+    const active = this.activeTurn
+    this.activeTurn = null
+    if (active) active.resolveEnded()
     this.wakeAll()
   }
 
