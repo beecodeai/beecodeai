@@ -91,6 +91,11 @@ function packageArchive({
 	);
 }
 
+function archiveName(target, definition) {
+	if (!definition.archive) return undefined;
+	return `beecodeai-${target}.${definition.archive === "tar" ? "tar.gz" : "zip"}`;
+}
+
 function packageTarget({
 	target,
 	buildId,
@@ -105,7 +110,6 @@ function packageTarget({
 	const definition = targetDefinition(target);
 	const extension = definition.platform === "windows" ? ".exe" : "";
 	const rawBinary = join(rawDir, `beecodeai-${definition.raw}${extension}`);
-	const rawMetafile = join(rawDir, `beecodeai-${definition.raw}.metafile.json`);
 	const rawAudit = join(rawDir, `beecodeai-${definition.raw}.audit.json`);
 	const audit = JSON.parse(readFileSync(rawAudit, "utf8"));
 	if (audit.buildId !== buildId || audit.sha256 !== sha256(rawBinary)) {
@@ -150,27 +154,22 @@ function packageTarget({
 		chmodSync(join(packageDir, binaryName), 0o755);
 		chmodSync(join(packageDir, installerName), 0o755);
 	}
-	copyFileSync(rawMetafile, join(outputDir, "metafile", `${target}.json`));
-	const bundleName = definition.archive
-		? `${target}.${definition.archive === "tar" ? "tar.gz" : "zip"}`
-		: undefined;
-	const bundlePath = bundleName ? join(outputDir, bundleName) : undefined;
-	if (bundlePath) {
+	const bundleName = archiveName(target, definition);
+	let packagedPath;
+	let format;
+	if (bundleName) {
+		packagedPath = join(outputDir, bundleName);
 		packageArchive({
 			archive: definition.archive,
 			packageDir,
-			output: bundlePath,
+			output: packagedPath,
 			files: [binaryName, installerName],
 		});
+		format = definition.archive === "tar" ? "tar.gz" : "zip";
+	} else {
+		packagedPath = join(outputDir, installerName);
+		format = "exe";
 	}
-	const desktop = definition.platform === "windows"
-		? {
-			file: "beecodeai-desktop.exe",
-			sha256: desktopAudit.desktop.sha256,
-			size: desktopAudit.desktop.fileSize,
-			...(desktopAudit.toolchain ? { toolchain: desktopAudit.toolchain } : {}),
-		}
-		: undefined;
 	return {
 		audit: {
 			...audit,
@@ -179,30 +178,14 @@ function packageTarget({
 			architecture: definition.architecture,
 			...(desktopAudit ? { desktop: desktopAudit } : {}),
 		},
-		manifest: {
+		metadata: {
 			target,
 			platform: definition.platform,
-			architecture: definition.architecture,
-			binary: {
-				file: binaryName,
-				sha256: audit.sha256,
-				size: statSync(rawBinary).size,
-			},
-			...(bundlePath
-				? { bundle: { file: bundleName, sha256: sha256(bundlePath), size: statSync(bundlePath).size } }
-				: {}),
-			...(definition.platform === "windows"
-				? {
-					desktop,
-					setup: {
-						file: installerName,
-						sha256: sha256(setupPath),
-						size: statSync(setupPath).size,
-					},
-				}
-				: {}),
-			metafile: `metafile/${target}.json`,
-			audit: "audit.json",
+			arch: definition.architecture,
+			file: bundleName ?? installerName,
+			format,
+			sha256: sha256(packagedPath),
+			size: statSync(packagedPath).size,
 		},
 	};
 }
@@ -214,13 +197,13 @@ export function packageDaemonArtifacts({
 	outputDir,
 	releaseDir,
 	targets,
-	runtimeManifest,
 	windowsSetupPath,
 	windowsDesktopPath,
 	windowsDesktopAuditPath,
+	createdAt = Date.now(),
 }) {
 	rmSync(outputDir, { recursive: true, force: true });
-	mkdirSync(join(outputDir, "metafile"), { recursive: true });
+	mkdirSync(outputDir, { recursive: true });
 	const packageRoot = mkdtempSync(join(dirname(outputDir), ".daemon-package-"));
 	let packaged;
 	try {
@@ -230,10 +213,10 @@ export function packageDaemonArtifacts({
 				buildId,
 				rawDir,
 				outputDir,
-					releaseDir,
-					windowsSetupPath,
-					windowsDesktopPath,
-					windowsDesktopAuditPath,
+				releaseDir,
+				windowsSetupPath,
+				windowsDesktopPath,
+				windowsDesktopAuditPath,
 				packageRoot,
 			}),
 		);
@@ -244,24 +227,20 @@ export function packageDaemonArtifacts({
 	const bunVersions = [...new Set(audits.map((audit) => audit.bunVersion))];
 	if (bunVersions.length !== 1)
 		throw new Error("Daemon targets were built with different Bun versions");
-	const manifest = {
-		schemaVersion: 2,
+	// The published /dl/<buildId>/ directory carries a single metadata document
+	// (schema v1). APKs are packaged by deploy/release.mjs after buildApp, so
+	// "apps" starts empty and is finalized when the enterprise bundle is assembled.
+	const metadata = {
+		schemaVersion: 1,
 		buildId,
 		gitSha,
-		bunVersion: bunVersions[0],
-		runtimeManifest,
-		runtimeManifestSha256: createHash("sha256")
-			.update(JSON.stringify(runtimeManifest))
-			.digest("hex"),
-		targets: packaged.map((item) => item.manifest),
+		createdAt,
+		targets: packaged.map((item) => item.metadata),
+		apps: [],
 	};
 	writeFileSync(
-		join(outputDir, "audit.json"),
-		`${JSON.stringify({ buildId, targets: audits }, null, 2)}\n`,
+		join(outputDir, "metadata.json"),
+		`${JSON.stringify(metadata, null, 2)}\n`,
 	);
-	writeFileSync(
-		join(outputDir, "manifest.json"),
-		`${JSON.stringify(manifest, null, 2)}\n`,
-	);
-	return manifest;
+	return metadata;
 }

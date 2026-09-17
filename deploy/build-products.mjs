@@ -110,9 +110,6 @@ export async function buildDaemon(
 		run("bun", args, {
 			env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId },
 		});
-		const { MANAGED_RUNTIME_MANIFEST } = await import(
-			"../daemon/src/runtime/managed-runtime-manifest.js"
-		);
 		let windowsDesktopPath;
 		let windowsDesktopAuditPath;
 		if (targets.includes("windows-x64")) {
@@ -138,7 +135,6 @@ export async function buildDaemon(
 			windowsDesktopPath,
 			windowsDesktopAuditPath,
 			targets,
-			runtimeManifest: MANAGED_RUNTIME_MANIFEST,
 		});
 	} finally {
 		rmSync(rawDir, { recursive: true, force: true });

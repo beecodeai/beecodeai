@@ -88,33 +88,33 @@ test('generates a formal target from dist artifact facts', async () => {
     }),
   )
   await writeFile(
-    resolve(dist, 'daemon/manifest.json'),
+    resolve(dist, 'daemon/metadata.json'),
     JSON.stringify({
+      schemaVersion: 1,
       buildId: '20260825000000-123456789abc',
       gitSha: '123456789abcdef0123456789abcdef012345678',
+      createdAt: 1789000000000,
       targets: [
         {
           target: 'macos-arm64',
           platform: 'macos',
-          architecture: 'arm64',
-          bundle: { sha256: 'b'.repeat(64) },
+          arch: 'arm64',
+          file: 'beecodeai-macos-arm64.zip',
+          format: 'zip',
+          sha256: 'b'.repeat(64),
+          size: 1,
         },
         {
           target: 'windows-x64',
           platform: 'windows',
-          architecture: 'x64',
-          binary: { sha256: 'd'.repeat(64) },
+          arch: 'x64',
+          file: 'BeeCodeAI-Setup.exe',
+          format: 'exe',
+          sha256: 'd'.repeat(64),
+          size: 1,
         },
       ],
-    }),
-  )
-  await writeFile(
-    resolve(dist, 'daemon/audit.json'),
-    JSON.stringify({
-      targets: [
-        { target: 'macos-arm64', platform: 'darwin', architecture: 'arm64' },
-        { target: 'windows-x64', platform: 'win32', architecture: 'x64' },
-      ],
+      apps: [],
     }),
   )
   await writeFile(resolve(dist, 'server.docker'), 'server-image')

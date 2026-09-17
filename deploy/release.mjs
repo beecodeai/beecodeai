@@ -1,0 +1,251 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+	chmodSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const buildIdPattern = /^\d{14}-[0-9a-f]{12}$/;
+
+// Dependency images bundled into the offline package (Boss D1). Tags are fixed
+// by the proposal; the build host must already have them (no pull).
+export const IMAGE_ARTIFACTS = Object.freeze([
+	{ file: "images/postgres17.docker", image: "postgres:17.11-bookworm" },
+	{ file: "images/meilisearch.docker", image: "getmeili/meilisearch:v1.53.1" },
+]);
+
+// The enterprise bundle must ship every supported daemon target and both APKs.
+const REQUIRED_TARGETS = Object.freeze([
+	"linux-x64",
+	"linux-arm64",
+	"macos-x64",
+	"macos-arm64",
+	"windows-x64",
+]);
+const REQUIRED_APPS = Object.freeze(["prod", "dev"]);
+
+function sha256(path) {
+	return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function readJson(path) {
+	return JSON.parse(readFileSync(path, "utf8"));
+}
+
+function assertFile(path, label) {
+	if (!existsSync(path) || !statSync(path).isFile())
+		throw new Error(`${label} is required: ${path}`);
+}
+
+function listFiles(root) {
+	const files = [];
+	for (const entry of readdirSync(root, { withFileTypes: true })) {
+		const full = join(root, entry.name);
+		if (entry.isDirectory()) files.push(...listFiles(full));
+		else if (entry.isFile()) files.push(full);
+	}
+	return files;
+}
+
+function defaultWriteImage(image, output) {
+	const result = spawnSync("docker", ["image", "save", "--output", output, image], {
+		stdio: "inherit",
+	});
+	if (result.error) throw result.error;
+	if (result.status !== 0)
+		throw new Error(`docker image save failed for ${image} (exit ${result.status})`);
+}
+
+// Assembles the enterprise offline bundle from an already-built dist/ tree.
+// Never rebuilds the Server, daemon targets, or webapp; only clips the built
+// daemon/APK artifacts into the published /dl layout and saves dependency images.
+export function releaseEnterprise({
+	root = repoRoot,
+	distDir = join(root, "dist"),
+	deployScriptPath = join(root, "deploy", "enterprise", "deploy.sh"),
+	installScriptPath = join(root, "deploy", "enterprise", "install.sh"),
+	installPs1Path = join(root, "deploy", "enterprise", "install.ps1"),
+	runbookPath = join(root, "deploy", "enterprise", "RUNBOOK-enterprise.md"),
+	writeImage = defaultWriteImage,
+} = {}) {
+	const buildInfoPath = join(distDir, "build-info.json");
+	assertFile(buildInfoPath, "dist/build-info.json");
+	const { buildId } = readJson(buildInfoPath);
+	if (!buildIdPattern.test(buildId ?? ""))
+		throw new Error(`Invalid build id: ${buildId}`);
+
+	const distDaemonDir = join(distDir, "daemon");
+	const metadataPath = join(distDaemonDir, "metadata.json");
+	const serverDockerPath = join(distDir, "server.docker");
+	const appDir = join(distDir, "app");
+	assertFile(metadataPath, "dist/daemon/metadata.json");
+	assertFile(serverDockerPath, "dist/server.docker");
+	for (const [path, label] of [
+		[deployScriptPath, "deploy/enterprise/deploy.sh"],
+		[installScriptPath, "deploy/enterprise/install.sh"],
+		[installPs1Path, "deploy/enterprise/install.ps1"],
+		[runbookPath, "deploy/enterprise/RUNBOOK-enterprise.md"],
+	]) {
+		assertFile(path, label);
+	}
+
+	const baseMetadata = readJson(metadataPath);
+	if (baseMetadata.schemaVersion !== 1)
+		throw new Error("dist/daemon/metadata.json schemaVersion must be 1");
+	if (baseMetadata.buildId !== buildId)
+		throw new Error("dist/daemon/metadata.json buildId does not match build-info.json");
+	const targetsByTarget = new Map(
+		(baseMetadata.targets ?? []).map((entry) => [entry.target, entry]),
+	);
+	for (const target of REQUIRED_TARGETS) {
+		const entry = targetsByTarget.get(target);
+		if (!entry) throw new Error(`metadata.json is missing target: ${target}`);
+		const file = join(distDaemonDir, entry.file);
+		assertFile(file, `daemon target ${target}`);
+		if (entry.sha256 !== sha256(file))
+			throw new Error(`daemon target sha256 mismatch: ${target}`);
+		if (entry.size !== statSync(file).size)
+			throw new Error(`daemon target size mismatch: ${target}`);
+	}
+	if (targetsByTarget.size !== REQUIRED_TARGETS.length)
+		throw new Error(
+			`metadata.json must contain exactly ${REQUIRED_TARGETS.length} targets`,
+		);
+
+	const apps = [];
+	for (const name of REQUIRED_APPS) {
+		const source = join(appDir, `${name}.apk`);
+		assertFile(source, `dist/app/${name}.apk`);
+		apps.push({
+			name,
+			file: `BeeCodeAI-${name}-${buildId}.apk`,
+			sha256: sha256(source),
+			size: statSync(source).size,
+		});
+	}
+	const metadata = {
+		schemaVersion: 1,
+		buildId,
+		gitSha: baseMetadata.gitSha,
+		createdAt: baseMetadata.createdAt ?? Date.now(),
+		targets: baseMetadata.targets,
+		apps,
+	};
+
+	const enterpriseRoot = join(distDir, "enterprise");
+	const finalDir = join(enterpriseRoot, `beecodeai-enterprise-${buildId}`);
+	const stagingDir = join(enterpriseRoot, `.beecodeai-enterprise-${buildId}.staging`);
+	rmSync(stagingDir, { recursive: true, force: true });
+	mkdirSync(stagingDir, { recursive: true });
+	try {
+		cpSync(deployScriptPath, join(stagingDir, "deploy.sh"));
+		chmodSync(join(stagingDir, "deploy.sh"), 0o755);
+		cpSync(serverDockerPath, join(stagingDir, "server.docker"));
+		mkdirSync(join(stagingDir, "images"), { recursive: true });
+		for (const { file, image } of IMAGE_ARTIFACTS) {
+			writeImage(image, join(stagingDir, file));
+		}
+
+		const artifactsDir = join(stagingDir, "server-artifacts", buildId);
+		mkdirSync(artifactsDir, { recursive: true });
+		for (const entry of metadata.targets) {
+			cpSync(join(distDaemonDir, entry.file), join(artifactsDir, entry.file));
+		}
+		for (const [source, file, mode] of [
+			[installScriptPath, "install.sh", 0o755],
+			[installPs1Path, "install.ps1", undefined],
+		]) {
+			cpSync(source, join(artifactsDir, file));
+			if (mode !== undefined) chmodSync(join(artifactsDir, file), mode);
+		}
+		for (const app of apps) {
+			cpSync(join(appDir, `${app.name}.apk`), join(artifactsDir, app.file));
+		}
+		writeFileSync(
+			join(artifactsDir, "metadata.json"),
+			`${JSON.stringify(metadata, null, 2)}\n`,
+		);
+
+		// Re-read what actually landed on disk so the published bundle is
+		// self-verifying, not just the staging inputs.
+		for (const entry of metadata.targets) {
+			const file = join(artifactsDir, entry.file);
+			if (entry.sha256 !== sha256(file) || entry.size !== statSync(file).size)
+				throw new Error(`published daemon target mismatch: ${entry.target}`);
+		}
+		for (const app of apps) {
+			const file = join(artifactsDir, app.file);
+			if (app.sha256 !== sha256(file) || app.size !== statSync(file).size)
+				throw new Error(`published app mismatch: ${app.name}`);
+		}
+
+		const expectedFiles = [
+			"metadata.json",
+			"install.sh",
+			"install.ps1",
+			...metadata.targets.map((entry) => entry.file),
+			...apps.map((app) => app.file),
+		].sort();
+		const actualFiles = readdirSync(artifactsDir).sort();
+		if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles))
+			throw new Error(
+				`server-artifacts/${buildId}/ layout mismatch: ${actualFiles.join(", ")}`,
+			);
+
+		cpSync(runbookPath, join(stagingDir, "RUNBOOK.md"));
+
+		const sums = listFiles(stagingDir)
+			.map((file) => ({
+				rel: relative(stagingDir, file).split(sep).join("/"),
+				hash: sha256(file),
+			}))
+			.sort((left, right) => left.rel.localeCompare(right.rel));
+		writeFileSync(
+			join(stagingDir, "SHA256SUMS"),
+			`${sums.map((entry) => `${entry.hash}  ${entry.rel}`).join("\n")}\n`,
+		);
+
+		rmSync(finalDir, { recursive: true, force: true });
+		renameSync(stagingDir, finalDir);
+	} catch (error) {
+		rmSync(stagingDir, { recursive: true, force: true });
+		throw error;
+	}
+	return { buildId, directory: finalDir, metadata };
+}
+
+function printInstructions(result) {
+	console.log(`Enterprise bundle: ${result.directory}`);
+	console.log("");
+	console.log("Verify:");
+	console.log(`  cd ${result.directory} && sha256sum -c SHA256SUMS`);
+	console.log("");
+	console.log("Deliver (USB / preinstall):");
+	console.log(
+		"  1. Copy the whole bundle directory to the target machine (USB drive or preinstalled image).",
+	);
+	console.log(
+		"  2. On that machine run ./deploy.sh install from the copied directory (see RUNBOOK.md).",
+	);
+	console.log(
+		"No upload happens here: the bundle is only written under dist/enterprise/.",
+	);
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+	if (process.argv.length !== 2)
+		throw new Error("deploy/release.mjs does not accept arguments");
+	printInstructions(releaseEnterprise());
+}

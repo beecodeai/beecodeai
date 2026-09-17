@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { assertEnvironmentManifest } from './manifest.mjs'
-import { canonicalPlatform, isCanonicalPlatform } from './platform.mjs'
+import { isCanonicalPlatform } from './platform.mjs'
 
 function nonempty(value) {
   return typeof value === 'string' && value.length > 0
@@ -96,11 +96,10 @@ export async function generateFormalTargetManifest({
   if (!isAbsolute(reportRoot)) throw new Error('reportRoot must be an absolute controller path')
   if (!nonempty(fixtureRepoRoot)) throw new Error('fixtureRepoRoot is required')
   const root = resolve(distRoot)
-  const [buildInfo, verifierAudit, daemonManifest, daemonAudit, serverArchive] = await Promise.all([
+  const [buildInfo, verifierAudit, daemonMetadata, serverArchive] = await Promise.all([
     read(join(root, 'build-info.json'), 'utf8').then(JSON.parse),
     read(join(root, 'acceptance', 'beecodeai-runtime-test.audit.json'), 'utf8').then(JSON.parse),
-    read(join(root, 'daemon', 'manifest.json'), 'utf8').then(JSON.parse),
-    read(join(root, 'daemon', 'audit.json'), 'utf8').then(JSON.parse),
+    read(join(root, 'daemon', 'metadata.json'), 'utf8').then(JSON.parse),
     read(join(root, 'server.docker'), null),
   ])
   const buildId = buildInfo?.buildId
@@ -109,24 +108,18 @@ export async function generateFormalTargetManifest({
     !buildId ||
     !gitSha ||
     verifierAudit?.buildId !== buildId ||
-    daemonManifest?.buildId !== buildId ||
-    daemonManifest?.gitSha !== gitSha
+    daemonMetadata?.buildId !== buildId ||
+    daemonMetadata?.gitSha !== gitSha
   )
     throw new Error('Dist artifacts do not share buildId and gitSha')
-  const target = daemonManifest.targets?.find(
-    (item) => item.platform === platform && item.architecture === architecture,
+  const target = daemonMetadata.targets?.find(
+    (item) => item.platform === platform && item.arch === architecture,
   )
-  const auditTarget = target
-    ? daemonAudit.targets?.find((item) => item.target === target.target)
-    : undefined
-  if (!target || !auditTarget) throw new Error('Daemon target platform/architecture not found')
-  if (
-    canonicalPlatform(auditTarget.platform) !== platform ||
-    auditTarget.architecture !== architecture
-  ) {
-    throw new Error('Daemon target audit platform/architecture does not match manifest')
+  if (!target) throw new Error('Daemon target platform/architecture not found')
+  if (!isCanonicalPlatform(target.platform)) {
+    throw new Error('Daemon target platform must be linux, macos, or windows')
   }
-  const daemonSha256 = target.bundle?.sha256 ?? target.binary?.sha256
+  const daemonSha256 = target.sha256
   if (!daemonSha256) throw new Error('Daemon target has no packaged SHA-256')
   const manifest = {
     schemaVersion: 1,
