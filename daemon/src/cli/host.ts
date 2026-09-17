@@ -33,7 +33,12 @@ import {
   readMacOSAccount,
   resolveMacOSAccountByUid,
 } from './daemon-service-macos'
-import { generateWindowsTaskScript, WINDOWS_TASK_NAME } from './daemon-service-windows'
+import {
+  generateWindowsTaskScript,
+  WINDOWS_TASK_NAME,
+  type WindowsTaskDefinition,
+  windowsTaskDefinition,
+} from './daemon-service-windows'
 import {
   type HostSyncInstallPlan,
   type HostSyncOutcome,
@@ -293,6 +298,8 @@ export interface ServiceInspection {
   name: string
   path: string
   content: string
+  /** Windows 结构化 Task 定义（可选）；host 用它判断是否按需重注册。 */
+  definition?: WindowsTaskDefinition
 }
 
 export interface InspectAccount {
@@ -361,17 +368,19 @@ export function buildServiceInspection(options: {
   }
   if (platform === 'win32') {
     const root = join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'BeeCodeAI')
+    const options = {
+      executablePath: join(root, 'beecodeai.exe'),
+      hostExecutablePath: join(root, 'beecodeai-desktop.exe'),
+      workingDirectory: root,
+      logPath: join(root, 'logs', 'daemon.log'),
+      taskName: WINDOWS_TASK_NAME,
+    }
     return {
       kind: 'windows',
       name: WINDOWS_TASK_NAME,
       path: WINDOWS_TASK_NAME,
-      content: generateWindowsTaskScript({
-        executablePath: join(root, 'beecodeai.exe'),
-        hostExecutablePath: join(root, 'beecodeai-desktop.exe'),
-        workingDirectory: root,
-        logPath: join(root, 'logs', 'daemon.log'),
-        taskName: WINDOWS_TASK_NAME,
-      }),
+      content: generateWindowsTaskScript(options),
+      definition: windowsTaskDefinition(options),
     }
   }
   throw new Error(`daemon inspect is not supported on platform: ${platform}`)

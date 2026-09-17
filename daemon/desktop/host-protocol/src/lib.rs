@@ -1,0 +1,679 @@
+//! BeeCodeAI Windows native host —— 平台无关的 sync 协议与状态机。
+//!
+//! 本 crate 只包含纯逻辑（URL/JSON 解析、健康门禁、recover 状态机、Task 定义比较），
+//! 不依赖 Windows API / Tauri，可在任意平台 `cargo test`。Windows 专属的 HTTP 传输、
+//! Job 进程树、文件替换等在 `beecodeai-desktop` 的 `windows_host` 模块内实现。
+
+use serde::{Deserialize, Serialize};
+
+/// 后健康门禁默认参数（与 T6 host-upgrade.ts 对齐）。
+pub const HEALTH_STABLE_MS: u64 = 30_000;
+pub const HEALTH_TIMEOUT_MS: u64 = 60_000;
+
+/// hostSync 端点路径（§4.4）。
+pub const HOST_SYNC_PATH: &str = "/api/daemon/hostSync";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtocolError {
+    pub code: String,
+    pub message: String,
+}
+
+impl ProtocolError {
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_owned(),
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for ProtocolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for ProtocolError {}
+
+// ─── 连接事实（%USERPROFILE%\.beecodeai-v6\daemon-config.json） ─────────────
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostConnection {
+    pub server_url: String,
+    pub computer_id: u64,
+    pub computer_token: String,
+}
+
+/// 解析用户 daemon-config.json；缺失/损坏/字段不合法一律明确失败（A4）。
+pub fn parse_computer_config(text: &str) -> Result<HostConnection, ProtocolError> {
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|e| ProtocolError::new("InvalidConfig", e.to_string()))?;
+    let record = value
+        .as_object()
+        .ok_or_else(|| ProtocolError::new("InvalidConfig", "daemon config must be an object"))?;
+    let server_url = record
+        .get("serverUrl")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| ProtocolError::new("InvalidConfig", "daemon config has no serverUrl"))?;
+    let computer_id = record
+        .get("computerId")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|id| *id > 0)
+        .ok_or_else(|| ProtocolError::new("InvalidConfig", "daemon config has no computerId"))?;
+    let computer_token = record
+        .get("computerToken")
+        .and_then(serde_json::Value::as_str)
+        .filter(|token| !token.is_empty())
+        .ok_or_else(|| ProtocolError::new("InvalidConfig", "daemon config has no computerToken"))?;
+    let url = parse_url(server_url).ok_or_else(|| {
+        ProtocolError::new("InvalidConfig", "daemon config serverUrl is not a URL")
+    })?;
+    if url.scheme != "http" && url.scheme != "https" {
+        return Err(ProtocolError::new(
+            "InvalidConfig",
+            "daemon config serverUrl must be http or https",
+        ));
+    }
+    Ok(HostConnection {
+        server_url: server_url.to_owned(),
+        computer_id,
+        computer_token: computer_token.to_owned(),
+    })
+}
+
+// ─── 极简 URL 处理（避免为纯逻辑引入 url crate） ───────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedUrl {
+    pub scheme: String,
+    pub host: String,
+    pub port: Option<u16>,
+}
+
+impl ParsedUrl {
+    pub fn origin(&self) -> String {
+        match self.port {
+            Some(port) => format!("{}://{}:{}", self.scheme, self.host, port),
+            None => format!("{}://{}", self.scheme, self.host),
+        }
+    }
+}
+
+/// 解析 scheme://host[:port]/...；只要求提取 origin（path/query 忽略）。
+pub fn parse_url(value: &str) -> Option<ParsedUrl> {
+    let (scheme, rest) = value.split_once("://")?;
+    if scheme.is_empty() {
+        return None;
+    }
+    let scheme = scheme.to_ascii_lowercase();
+    if !scheme
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
+    {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() {
+        return None;
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
+            (host, Some(port.parse::<u16>().ok()?))
+        }
+        _ => (authority, None),
+    };
+    if host.is_empty() {
+        return None;
+    }
+    Some(ParsedUrl {
+        scheme,
+        host: host.to_ascii_lowercase(),
+        port,
+    })
+}
+
+/// hostSync 请求 URL：固定绝对路径，与 T5 的 `new URL(HOST_SYNC_PATH, serverUrl)` 对齐。
+pub fn sync_endpoint(server_url: &str) -> Result<String, ProtocolError> {
+    let url = parse_url(server_url)
+        .ok_or_else(|| ProtocolError::new("InvalidServerUrl", "serverUrl is not a valid URL"))?;
+    Ok(format!("{}{}", url.origin(), HOST_SYNC_PATH))
+}
+
+/// 解析安装计划里的相对路径；非同源/非法 URL 一律合同错误（A2、§4.4 规则 5）。
+pub fn resolve_same_origin(server_url: &str, path: &str) -> Result<String, ProtocolError> {
+    let server = parse_url(server_url)
+        .ok_or_else(|| ProtocolError::new("InvalidServerUrl", "serverUrl is not a valid URL"))?;
+    // 三种形态：绝对 URL / 以 / 开头的绝对路径 / 相对路径；都归一到可解析的绝对 URL。
+    let absolute = if parse_url(path).is_some() {
+        path.to_owned()
+    } else if path.starts_with('/') {
+        format!("{}{}", server.origin(), path)
+    } else {
+        let base = server_url.split(['?', '#']).next().unwrap_or(server_url);
+        let base = match base.rsplit_once('/') {
+            Some((prefix, _)) if !prefix.ends_with("://") => prefix,
+            _ => base,
+        };
+        format!("{base}/{path}")
+    };
+    let resolved = parse_url(&absolute)
+        .ok_or_else(|| ProtocolError::new("InvalidPlanPath", "install path is not a URL"))?;
+    if resolved.origin() != server.origin() {
+        return Err(ProtocolError::new(
+            "CrossOriginPlan",
+            "install path is not same-origin with the Server",
+        ));
+    }
+    if resolved.scheme != "http" && resolved.scheme != "https" {
+        return Err(ProtocolError::new(
+            "UnsupportedPlanProtocol",
+            "install path has an unsupported protocol",
+        ));
+    }
+    Ok(absolute)
+}
+
+// ─── hostSync 请求/响应 ───────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncStatus {
+    Ok,
+    Failed,
+}
+
+impl SyncStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SyncStatus::Ok => "ok",
+            SyncStatus::Failed => "failed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostSyncRequest {
+    #[serde(rename = "installedBuildId")]
+    pub installed_build_id: Option<String>,
+    pub status: String,
+    #[serde(rename = "lastError", skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+}
+
+impl HostSyncRequest {
+    pub fn new(
+        installed_build_id: Option<String>,
+        status: SyncStatus,
+        last_error: Option<String>,
+    ) -> Self {
+        Self {
+            installed_build_id,
+            status: status.as_str().to_owned(),
+            last_error,
+        }
+    }
+
+    pub fn to_body(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallPlan {
+    pub build_id: String,
+    pub path: String,
+    pub url: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SyncOutcome {
+    None,
+    Install(InstallPlan),
+}
+
+/// 解析 hostSync 成功响应；严格按合同，非法/跨域/未知 action 一律合同错误。
+pub fn parse_sync_response(body: &[u8], server_url: &str) -> Result<SyncOutcome, ProtocolError> {
+    let value: serde_json::Value = serde_json::from_slice(body)
+        .map_err(|e| ProtocolError::new("InvalidEndpointResponse", e.to_string()))?;
+    let record = value.as_object().ok_or_else(|| {
+        ProtocolError::new(
+            "InvalidEndpointResponse",
+            "hostSync response is not an object",
+        )
+    })?;
+    let action = record
+        .get("action")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| {
+            ProtocolError::new("InvalidEndpointResponse", "hostSync response has no action")
+        })?;
+    match action {
+        "none" => Ok(SyncOutcome::None),
+        "install" => {
+            let build_id = non_empty(record, "buildId")?;
+            let path = non_empty(record, "path")?;
+            let sha256 = non_empty(record, "sha256")?;
+            if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err(ProtocolError::new(
+                    "InvalidEndpointResponse",
+                    "hostSync install action has an invalid sha256",
+                ));
+            }
+            let url = resolve_same_origin(server_url, &path)?;
+            Ok(SyncOutcome::Install(InstallPlan {
+                build_id,
+                path,
+                url,
+                sha256: sha256.to_ascii_lowercase(),
+            }))
+        }
+        other => Err(ProtocolError::new(
+            "InvalidEndpointResponse",
+            format!("hostSync response has an unknown action: {other}"),
+        )),
+    }
+}
+
+fn non_empty(
+    record: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Result<String, ProtocolError> {
+    record
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            ProtocolError::new(
+                "InvalidEndpointResponse",
+                format!("hostSync install action is missing {key}"),
+            )
+        })
+}
+
+// ─── 本机状态探测（installedBuildId / 健康门禁） ──────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeState {
+    pub port: u16,
+    pub instance_id: String,
+}
+
+pub fn parse_runtime_state(text: &str) -> Result<RuntimeState, ProtocolError> {
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|e| ProtocolError::new("InvalidRuntimeState", e.to_string()))?;
+    let record = value.as_object().ok_or_else(|| {
+        ProtocolError::new("InvalidRuntimeState", "runtime state must be an object")
+    })?;
+    let port = record
+        .get("port")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|port| (1..=65535).contains(port))
+        .ok_or_else(|| {
+            ProtocolError::new("InvalidRuntimeState", "runtime state has no valid port")
+        })?;
+    let instance_id = record
+        .get("instanceId")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            ProtocolError::new("InvalidRuntimeState", "runtime state has no instanceId")
+        })?;
+    Ok(RuntimeState {
+        port: port as u16,
+        instance_id: instance_id.to_owned(),
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalDaemonStatus {
+    pub status: String,
+    pub instance_id: Option<String>,
+    pub build_id: Option<String>,
+    pub register_state: Option<String>,
+}
+
+pub fn parse_local_status(body: &[u8]) -> Result<LocalDaemonStatus, ProtocolError> {
+    let value: serde_json::Value = serde_json::from_slice(body)
+        .map_err(|e| ProtocolError::new("InvalidDaemonStatus", e.to_string()))?;
+    let record = value.as_object().ok_or_else(|| {
+        ProtocolError::new("InvalidDaemonStatus", "daemon status is not an object")
+    })?;
+    let status = record
+        .get("status")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let register_state = record
+        .get("computerControl")
+        .and_then(|value| value.get("register"))
+        .and_then(|value| value.get("state"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    Ok(LocalDaemonStatus {
+        status,
+        instance_id: record
+            .get("instanceId")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        build_id: record
+            .get("buildId")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        register_state,
+    })
+}
+
+/// installedBuildId 判定（A3）：status=ok + instanceId 与 runtime state 一致 + buildId + register 收敛。
+pub fn healthy_build_id(status: &LocalDaemonStatus, runtime: &RuntimeState) -> Option<String> {
+    if status.status != "ok" {
+        return None;
+    }
+    if status.instance_id.as_deref() != Some(runtime.instance_id.as_str()) {
+        return None;
+    }
+    let build_id = status.build_id.clone()?;
+    if status.register_state.as_deref() != Some("registered") {
+        return None;
+    }
+    Some(build_id)
+}
+
+// ─── 后健康门禁（连续稳定） ──────────────────────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HealthGate {
+    Pending,
+    Passed,
+    TimedOut,
+}
+
+/// 连续健康门禁状态机：首次健康后必须连续命中 stable_ms（不是单次命中）。
+#[derive(Debug, Clone)]
+pub struct StableHealth {
+    started_at: u64,
+    hard_deadline: u64,
+    stable_since: Option<u64>,
+    stable_ms: u64,
+}
+
+impl StableHealth {
+    pub fn new(now: u64, stable_ms: u64, timeout_ms: u64) -> Self {
+        Self {
+            started_at: now,
+            hard_deadline: now + timeout_ms + stable_ms,
+            stable_since: None,
+            stable_ms,
+        }
+    }
+
+    pub fn observe(&mut self, now: u64, healthy: bool) -> HealthGate {
+        if healthy {
+            let since = *self.stable_since.get_or_insert(now);
+            if now.saturating_sub(since) >= self.stable_ms {
+                return HealthGate::Passed;
+            }
+        } else {
+            self.stable_since = None;
+        }
+        if now >= self.hard_deadline {
+            return HealthGate::TimedOut;
+        }
+        HealthGate::Pending
+    }
+
+    pub fn started_at(&self) -> u64 {
+        self.started_at
+    }
+}
+
+// ─── recover 状态机（.bak 是唯一未提交升级载体） ─────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecoveryDecision {
+    /// 无 .bak：按实际健康状态上报，不臆造回滚。
+    NoPendingUpgrade,
+    /// 有 .bak 且健康：上次升级其实已完成，删除 .bak 提交。
+    CommitStaleBackup,
+    /// 有 .bak 且不健康：回滚并报 failed。
+    RollbackPendingUpgrade,
+}
+
+pub fn decide_recovery(backup_present: bool, healthy: bool) -> RecoveryDecision {
+    match (backup_present, healthy) {
+        (false, _) => RecoveryDecision::NoPendingUpgrade,
+        (true, true) => RecoveryDecision::CommitStaleBackup,
+        (true, false) => RecoveryDecision::RollbackPendingUpgrade,
+    }
+}
+
+/// 启动时需清理的崩溃残留：`.beecodeai-upgrade-*` 下载/解压临时项。
+pub fn is_stale_upgrade_entry(name: &str) -> bool {
+    name.starts_with(".beecodeai-upgrade-")
+}
+
+// ─── daemon inspect 服务定义 ─────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskDefinition {
+    pub task_name: String,
+    pub host_executable_path: String,
+    pub arguments: String,
+    pub working_directory: String,
+    pub run_level: String,
+    pub logon_type: String,
+    pub trigger_at_logon: bool,
+    pub start_when_available: bool,
+    pub allow_start_if_on_batteries: bool,
+    pub dont_stop_if_going_on_batteries: bool,
+    pub execution_time_limit_zero: bool,
+    pub restart_count: i64,
+    pub restart_interval_minutes: i64,
+    pub description: String,
+    pub user_id: String,
+    pub trigger_user_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceInspection {
+    pub kind: String,
+    pub name: String,
+    pub path: String,
+    pub content: String,
+    pub task_definition: Option<TaskDefinition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectResult {
+    pub build_id: String,
+    pub service: ServiceInspection,
+}
+
+pub fn parse_inspect(body: &[u8]) -> Result<InspectResult, ProtocolError> {
+    let value: serde_json::Value = serde_json::from_slice(body)
+        .map_err(|e| ProtocolError::new("InvalidInspectResult", e.to_string()))?;
+    let record = value.as_object().ok_or_else(|| {
+        ProtocolError::new("InvalidInspectResult", "inspect output is not an object")
+    })?;
+    let build_id = record
+        .get("buildId")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| ProtocolError::new("InvalidInspectResult", "inspect output has no buildId"))?
+        .to_owned();
+    let service = record
+        .get("service")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| {
+            ProtocolError::new("InvalidInspectResult", "inspect output has no service")
+        })?;
+    let field = |key: &str| -> Result<String, ProtocolError> {
+        service
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                ProtocolError::new(
+                    "InvalidInspectResult",
+                    format!("inspect service.{key} must be a non-empty string"),
+                )
+            })
+    };
+    let task_definition = service
+        .get("definition")
+        .and_then(serde_json::Value::as_object)
+        .map(parse_definition_object);
+    Ok(InspectResult {
+        build_id,
+        service: ServiceInspection {
+            kind: field("kind")?,
+            name: field("name")?,
+            path: field("path")?,
+            content: field("content")?,
+            task_definition,
+        },
+    })
+}
+
+/// 解析 PowerShell `Get-ScheduledTask` 导出的当前 Task 定义；任务不存在时返回 None。
+pub fn parse_task_definition(body: &[u8]) -> Result<Option<TaskDefinition>, ProtocolError> {
+    let value: serde_json::Value = serde_json::from_slice(body)
+        .map_err(|e| ProtocolError::new("InvalidTaskDefinition", e.to_string()))?;
+    if value.is_null() {
+        return Ok(None);
+    }
+    let record = value.as_object().ok_or_else(|| {
+        ProtocolError::new("InvalidTaskDefinition", "task definition is not an object")
+    })?;
+    Ok(Some(parse_definition_object(record)))
+}
+
+/// 从 JSON 对象解析结构化 Task 定义；字段缺失一律取默认值（比较时自然判为不一致，保守重注册）。
+fn parse_definition_object(record: &serde_json::Map<String, serde_json::Value>) -> TaskDefinition {
+    let text = |key: &str| -> String {
+        record
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let boolean = |key: &str| -> bool {
+        record
+            .get(key)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    };
+    let number = |key: &str| -> i64 {
+        record
+            .get(key)
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or_default()
+    };
+    TaskDefinition {
+        task_name: text("taskName"),
+        host_executable_path: text("hostExecutablePath"),
+        arguments: text("arguments"),
+        working_directory: text("workingDirectory"),
+        run_level: text("runLevel"),
+        logon_type: text("logonType"),
+        trigger_at_logon: boolean("triggerAtLogon"),
+        start_when_available: boolean("startWhenAvailable"),
+        allow_start_if_on_batteries: boolean("allowStartIfOnBatteries"),
+        dont_stop_if_going_on_batteries: boolean("dontStopIfGoingOnBatteries"),
+        execution_time_limit_zero: boolean("executionTimeLimitZero"),
+        restart_count: number("restartCount"),
+        restart_interval_minutes: number("restartIntervalMinutes"),
+        description: text("description"),
+        user_id: text("userId"),
+        trigger_user_id: text("triggerUserId"),
+    }
+}
+
+/// 单引号转义，供拼 PowerShell 字面量。
+pub fn powershell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+/// 生成 powershell.exe -EncodedCommand 需要的 base64(UTF-16LE) 载荷。
+pub fn encode_powershell_command(script: &str) -> String {
+    let bytes: Vec<u8> = script
+        .encode_utf16()
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect();
+    base64_encode(&bytes)
+}
+
+fn base64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let packed = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((packed >> 18) & 63) as usize] as char);
+        out.push(TABLE[((packed >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((packed >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(packed & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn normalize_windows_path(value: &str) -> String {
+    value.replace('/', "\\").to_ascii_lowercase()
+}
+
+fn user_matches(current_user: &str, actual: &str) -> bool {
+    if actual.is_empty() {
+        return false;
+    }
+    let strip = |value: &str| {
+        value
+            .rsplit('\\')
+            .next()
+            .unwrap_or(value)
+            .to_ascii_lowercase()
+    };
+    !current_user.is_empty() && strip(actual) == strip(current_user)
+}
+
+/// 「按需重注册」判据：覆盖生成器发出的全部字段；任一字段缺失/不一致即视为需要重注册。
+/// userId/triggerUserId 由生成器用当前用户动态写入，故与当前进程用户比较。
+pub fn same_task_definition(
+    expected: &TaskDefinition,
+    current: &TaskDefinition,
+    current_user: &str,
+) -> bool {
+    normalize_windows_path(&expected.host_executable_path)
+        == normalize_windows_path(&current.host_executable_path)
+        && expected.arguments == current.arguments
+        && normalize_windows_path(&expected.working_directory)
+            == normalize_windows_path(&current.working_directory)
+        && expected.run_level.eq_ignore_ascii_case(&current.run_level)
+        && expected
+            .logon_type
+            .eq_ignore_ascii_case(&current.logon_type)
+        && expected.trigger_at_logon == current.trigger_at_logon
+        && expected.start_when_available == current.start_when_available
+        && expected.allow_start_if_on_batteries == current.allow_start_if_on_batteries
+        && expected.dont_stop_if_going_on_batteries == current.dont_stop_if_going_on_batteries
+        && expected.execution_time_limit_zero == current.execution_time_limit_zero
+        && expected.restart_count == current.restart_count
+        && expected.restart_interval_minutes == current.restart_interval_minutes
+        && expected.description == current.description
+        && user_matches(current_user, &current.user_id)
+        && user_matches(current_user, &current.trigger_user_id)
+}
+
+#[cfg(test)]
+mod tests;

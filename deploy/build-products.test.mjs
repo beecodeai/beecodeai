@@ -140,7 +140,7 @@ test("publishes canonical macOS facts in metadata.json", () => {
 	assert.equal(metadata.targets[0].format, "zip");
 });
 
-test("publishes Windows as one Setup executable and validates the desktop audit", () => {
+test("publishes Windows as a raw daemon exe plus Setup and validates the desktop audit", () => {
 	rmSync(testRoot, { recursive: true, force: true });
 	const rawDir = join(testRoot, "raw");
 	const outputDir = join(testRoot, "dist", "daemon");
@@ -205,17 +205,31 @@ test("publishes Windows as one Setup executable and validates the desktop audit"
 	assert.equal(existsSync(join(outputDir, "windows-x64.zip")), false);
 	assert.deepEqual(readdirSync(outputDir).sort(), [
 		"BeeCodeAI-Setup.exe",
+		"beecodeai-windows-x64.exe",
 		"metadata.json",
 	]);
-	assert.deepEqual(metadata.targets[0], {
-		target: "windows-x64",
-		platform: "windows",
-		arch: "x64",
-		file: "BeeCodeAI-Setup.exe",
-		format: "exe",
-		sha256: sha256(join(releaseDir, "BeeCodeAI-Setup.exe")),
-		size: statSync(join(releaseDir, "BeeCodeAI-Setup.exe")).size,
-	});
+	// The daemon entry comes first so downstream consumers get a stable order;
+	// hostSync resolves it by target name, never by array position.
+	assert.deepEqual(metadata.targets, [
+		{
+			target: "windows-x64",
+			platform: "windows",
+			arch: "x64",
+			file: "beecodeai-windows-x64.exe",
+			format: "raw",
+			sha256: sha256(binary),
+			size: statSync(binary).size,
+		},
+		{
+			target: "windows-x64-setup",
+			platform: "windows",
+			arch: "x64",
+			file: "BeeCodeAI-Setup.exe",
+			format: "exe",
+			sha256: sha256(join(releaseDir, "BeeCodeAI-Setup.exe")),
+			size: statSync(join(releaseDir, "BeeCodeAI-Setup.exe")).size,
+		},
+	]);
 });
 
 test("builds the Windows Desktop from the Daemon subproject", () => {

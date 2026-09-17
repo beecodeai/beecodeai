@@ -43,6 +43,7 @@ dist/
     beecodeai-linux-arm64.tar.gz
     beecodeai-macos-x64.zip
     beecodeai-macos-arm64.zip
+    beecodeai-windows-x64.exe
     BeeCodeAI-Setup.exe
   acceptance/
     beecodeai-runtime-test.tar.gz
@@ -52,7 +53,7 @@ dist/
     dev.apk
 ```
 
-Linux/macOS 输出只含 `beecodeai`、`install.sh` 的压缩包；Windows 直接输出唯一的 `BeeCodeAI-Setup.exe`。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets` 记录平台/架构/文件/格式/SHA-256/体积，`apps` 记录两个 APK；构建期 audit 不进入发布目录。
+Linux/macOS 输出只含 `beecodeai`、`install.sh` 的压缩包；Windows 输出两个产物：`beecodeai-windows-x64.exe`（裸 daemon，供 hostSync 原地升级）与 `BeeCodeAI-Setup.exe`（NSIS 安装器，供首次安装）。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets` 记录平台/架构/文件/格式/SHA-256/体积，`apps` 记录两个 APK；构建期 audit 不进入发布目录。
 
 ## 企业离线包发布
 
@@ -74,6 +75,7 @@ server-artifacts/<buildId>/
   install.sh / install.ps1
   beecodeai-linux-x64.tar.gz / beecodeai-linux-arm64.tar.gz
   beecodeai-macos-x64.zip / beecodeai-macos-arm64.zip
+  beecodeai-windows-x64.exe
   BeeCodeAI-Setup.exe
   BeeCodeAI-prod-<buildId>.apk / BeeCodeAI-dev-<buildId>.apk
 SHA256SUMS
@@ -89,9 +91,9 @@ RUNBOOK.md
 
 Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b`（rustc/cargo 1.89.0、cargo-xwin 0.23.1、Clang 19.1.7）和 NSIS 3.10；构建脚本会拒绝版本漂移，并把工具链记录写入 Windows Desktop manifest。正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
 
-Linux/macOS 解压对应平台压缩包后执行；Windows 直接运行唯一的 `BeeCodeAI-Setup.exe`。
+Linux/macOS 解压对应平台压缩包后执行；Windows 首次安装运行 `BeeCodeAI-Setup.exe`，已装机器升级由 hostSync 使用 `beecodeai-windows-x64.exe`。
 
-Server 托管的一行安装入口是 `/dl/<buildId>/install.sh`：脚本读取 `metadata.json`、下载或读取同目录平台包、校验 SHA-256 后调用发布包内 `install.sh`。Windows 用同目录 `install.ps1`（下载并校验 `BeeCodeAI-Setup.exe` 后以 `/S --config` 静默安装）。
+Server 托管的一行安装入口是 `/dl/<buildId>/install.sh`：脚本读取 `metadata.json`、下载或读取同目录平台包、校验 SHA-256 后调用发布包内 `install.sh`。Windows 用同目录 `install.ps1`（按 metadata 中 target=`windows-x64-setup` 挑 `BeeCodeAI-Setup.exe`，校验 SHA-256 后以 `/S --config` 静默安装；hostSync 的裸 daemon 升级不走此入口）。
 
 Linux/macOS：
 
@@ -115,7 +117,7 @@ Windows 无人值守安装：
 
 `/S --config` 完成安装、配置和后台 Daemon 启动，不打开 Desktop 界面。仅使用 `/S` 时，已有有效配置保持字节不变并重启 Daemon；全新机器保持未配置，Daemon Scheduled Task 被禁用，Desktop 配置入口仍可用。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
 
-各平台的官方保配置升级入口都是重跑完整安装包；不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。
+Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `BeeCodeAI-Setup.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。
 
 Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI`，由当前用户 Scheduled Task 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中的 BeeCodeAI 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-v6`。
 

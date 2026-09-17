@@ -1,4 +1,4 @@
-# BeeCodeAI daemon installer, published at /dl/<buildId>/install.ps1.
+﻿# BeeCodeAI daemon installer, published at /dl/<buildId>/install.ps1.
 #
 # 在线: .\install.ps1 -Server <serverUrl> -Build <buildId> -Config <配置码>
 # 离线: .\install.ps1 -Config <配置码>   （脚本同目录有 metadata.json 与 BeeCodeAI-Setup.exe）
@@ -38,8 +38,9 @@ if ($Server) {
 if (-not $Build) { $Build = $metadata.buildId }
 if (-not $Config) { Fail '必须提供 -Config <配置码>' }
 
-$target = $metadata.targets | Where-Object { $_.target -eq 'windows-x64' } | Select-Object -First 1
-if (-not $target) { Fail 'metadata.json 不含 target: windows-x64' }
+# 安装必须使用 NSIS 安装器 target；裸 daemon exe（windows-x64）只供 hostSync 原地替换。
+$target = $metadata.targets | Where-Object { $_.target -eq 'windows-x64-setup' } | Select-Object -First 1
+if (-not $target) { Fail 'metadata.json 不含 target: windows-x64-setup' }
 
 $setup = Join-Path $env:TEMP ('BeeCodeAI-Setup-' + $Build + '.exe')
 if ($Server) {

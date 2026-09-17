@@ -37,6 +37,7 @@
         install.sh / install.ps1
         beecodeai-linux-x64.tar.gz / beecodeai-linux-arm64.tar.gz
         beecodeai-macos-x64.zip / beecodeai-macos-arm64.zip
+        beecodeai-windows-x64.exe
         BeeCodeAI-Setup.exe
         BeeCodeAI-prod-<buildId>.apk / BeeCodeAI-dev-<buildId>.apk
       SHA256SUMS
@@ -126,7 +127,7 @@ Windows（PowerShell）：
 
 界面：电脑详情 → 有新版本时出现「升级」→ 可选具体版本（新→旧，≤10，支持降级/修复）。所有已登录 human 都可点，可离开页面。
 
-机制：Server 置目标态 → root host 每 10s `POST /api/daemon/hostSync` 领取目标 → 下载校验/前检查/替换二进制/写服务定义/reload/重启/健康门禁 → 成功二次 sync 报 ok；失败自动回滚并报 failed。macOS 分支：reload = `launchctl bootout` + `bootstrap`，重启 = `launchctl kickstart -k`；候选二进制在 `--version` 之前以安装用户身份做 ad-hoc `codesign`（arm64 未签名二进制无法执行）。
+机制：Server 置目标态 → root host 每 10s `POST /api/daemon/hostSync` 领取目标 → 下载校验/前检查/替换二进制/写服务定义/reload/重启/健康门禁 → 成功二次 sync 报 ok；失败自动回滚并报 failed。Server 按 metadata 中 target=`${platform}-${arch}` 显式挑选裸 daemon 制品；Windows 用 `beecodeai-windows-x64.exe` 原地替换，只有首次安装才用 `install.ps1` 按 target=`windows-x64-setup` 挑 `BeeCodeAI-Setup.exe`。macOS 分支：reload = `launchctl bootout` + `bootstrap`，重启 = `launchctl kickstart -k`；候选二进制在 `--version` 之前以安装用户身份做 ad-hoc `codesign`（arm64 未签名二进制无法执行）。
 
 手动触发一次 host run（排障用）：
 
@@ -173,6 +174,46 @@ host 以 root 运行、每 10s 跑一次 `daemon host --data-root ~/.beecodeai-<
     codesign -dv --verbose=4 ~/.beecodeai-<代号>/bin/beecodeai      # 查看签名详情
     beecodeai daemon uninstall                                      # 移除 host + daemon 服务定义，保留数据与用户 config
 
+### 3.5 Windows 本部署文件与服务管理（native host）
+
+Windows 没有独立的 root host 进程，也没有 systemd/launchd：host 就是桌面 native host
+（`beecodeai-desktop.exe --daemon-host`），由当前用户 Scheduled Task `BeeCodeAI Daemon v6` 登录启动，
+用 Job Object 持有 daemon（`beecodeai.exe daemon run`）进程树。**host 固定、不随升级替换；升级只替换 `beecodeai.exe`。**
+
+本部署文件（Windows；安装用户 = 当前登录用户）：
+
+    %LOCALAPPDATA%\BeeCodeAI\beecodeai.exe            # daemon 二进制（升级只替换它）
+    %LOCALAPPDATA%\BeeCodeAI\beecodeai-desktop.exe    # native host（固定不升级）
+    %LOCALAPPDATA%\BeeCodeAI\logs\daemon.log          # daemon 与 host 日志
+    %LOCALAPPDATA%\BeeCodeAI\beecodeai.exe.bak        # 升级中未提交二进制（成功/回滚后删除）
+    %LOCALAPPDATA%\BeeCodeAI\beecodeai-task.xml.bak   # 升级前旧 Task 定义（仅按需重注册时存在）
+    %LOCALAPPDATA%\BeeCodeAI\.beecodeai-upgrade-*     # 升级临时目录（每次收尾清理）
+    %USERPROFILE%\.beecodeai-v6\daemon-config.json    # 连接配置（含 token）
+    %USERPROFILE%\.beecodeai-v6\daemon.runtime.json   # 运行期端口（无 secret）
+
+Scheduled Task：名称 `BeeCodeAI Daemon v6`；动作 `beecodeai-desktop.exe --daemon-host`；触发 AtLogOn；
+当前用户、LogonType Interactive、RunLevel Limited（不需要管理员）。Task 定义唯一来源是
+`beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-v6 --json` 的 `service.content`；
+native host 升级时对比当前 Task 的 Execute/Arguments/WorkingDirectory/RunLevel，一致则跳过重注册。
+
+查看与手动操作（PowerShell）：
+
+    Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6' | Select-Object TaskName,State
+    (Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6').Actions | Select-Object Execute,Arguments,WorkingDirectory
+    Start-ScheduledTask -TaskName 'BeeCodeAI Daemon v6'     # 若 host 未在运行
+    Get-Content "$env:LOCALAPPDATA\BeeCodeAI\logs\daemon.log" -Tail 200
+    & "$env:LOCALAPPDATA\BeeCodeAI\beecodeai.exe" daemon status --json
+    & "$env:LOCALAPPDATA\BeeCodeAI\beecodeai.exe" daemon inspect --data-root "$env:USERPROFILE\.beecodeai-v6" --json
+
+升级与回滚（与 Linux/macOS 共用 Server 控制面；native host 每 10s sync）：
+
+- 成功：下载 `beecodeai-windows-x64.exe` 校验 sha256 → 前检查 `--version`/`daemon inspect` → 停 Job 进程树并等到全部退出
+  → 备份 `beecodeai.exe.bak` → 原子替换 → 按需重注册 Task → 重启 daemon（host 重新拉起自己的子进程，
+  **不是** Stop/Start-ScheduledTask）→ 健康门禁（buildId==目标、register 收敛、连续约 30s）→ 删 `.bak`。
+- 失败/坏包：还原 `.bak` + 旧 Task XML + 重启，二次 sync 报 `failed`，界面保留到用户重试。
+- 升级全程不替换 `beecodeai-desktop.exe`、不跑 Setup、不需要管理员、不弹 UAC（首次安装的 Setup 才需要管理员）。
+- **支持的构建范围**：Windows 自助升级只支持发布物含裸 daemon 制品（`beecodeai-windows-x64.exe`）的构建，即本特性首版起的构建。pre-T8 构建的 `windows-x64` 是 NSIS `BeeCodeAI-Setup.exe`，没有 hostSync、也没有裸 daemon 制品，因此**不支持降级/修复到该版本之前**。Server 端按 canonical target 名取制品并校验 Windows 目标必须是 `format=raw`；非裸 daemon 时按「制品缺失」置 `failed`，界面显示「升级失败，请重试」，不会去执行 Setup。
+
 ---
 
 ## 4. 回滚与排障
@@ -212,6 +253,11 @@ macOS：
     launchctl print system/com.beecodeai.host.<代号>  # host 已加载
     launchctl print system/com.beecodeai.daemon.<代号> # daemon 已加载
 
+Windows：
+
+    Get-ChildItem "$env:LOCALAPPDATA\BeeCodeAI" -Force | Where-Object { $_.Name -like '*.bak' -or $_.Name -like '.beecodeai-upgrade-*' }   # 应为空
+    Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6' | Select-Object TaskName,State                                        # Task 存在
+
 ---
 
 ## 5. 验收（可复算）
@@ -235,5 +281,13 @@ macOS 客户端：
     codesign --verify --verbose=2 ~/.beecodeai-<代号>/bin/beecodeai
     stat -f '%Su %Sp' ~/.beecodeai-<代号>/bin/beecodeai        # owner=安装用户、可执行
     ps -o user= -p "$(pgrep -f 'daemon run' | head -1)"        # 非 root
+
+Windows 客户端：
+
+    Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6' | Select-Object TaskName,State        # Running
+    (Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6').Principal.RunLevel                  # Limited（不需要管理员）
+    & "$env:LOCALAPPDATA\BeeCodeAI\beecodeai.exe" --version                                # == 目标 buildId
+    Get-FileHash "$env:LOCALAPPDATA\BeeCodeAI\beecodeai-desktop.exe" -Algorithm SHA256      # host 前后一致（固定不变）
+    Get-ChildItem "$env:LOCALAPPDATA\BeeCodeAI" -Force | Where-Object { $_.Name -like '*.bak' -or $_.Name -like '.beecodeai-upgrade-*' }   # 应为空
 
 判据：`installedBuildId == 目标 buildId`、`syncStatus == ok`、`lastError == null`、daemon 进程非 root、`codesign --verify` 通过、无 `.bak`/临时文件残留。
