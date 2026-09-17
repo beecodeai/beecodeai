@@ -13,6 +13,7 @@ import type { DeepSeekHarnessClient, DeepSeekHarnessNotification } from './clien
 import {
   DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS,
   DEEPSEEK_HARNESS_PROCESS_SIGNAL_GRACE_MS,
+  DeepSeekHarnessRequestTimeoutError,
   terminateDeepSeekHarnessProcess,
   withDeepSeekHarnessTimeout,
 } from './process-cleanup'
@@ -60,6 +61,14 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
 
   private status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private activeTurn: ActiveTurn | null = null
+  /**
+   * `queue` 型输入在 `turn/start` 前暂存：一旦该输入真正开启 turn，就在 `turn/start`
+   * 处原子产 `InputConsumed`（与 ACP「取队即回执」一致），避免中断落在
+   * `turn/start` 与 `user/message` 之间时回执永不产生。
+   */
+  private pendingQueueInputId: string | undefined
+  /** 已产过 `InputConsumed` 的 inputId，保证同一输入只落一条 durable 回执。 */
+  private readonly consumedInputIds = new Set<string>()
   private agentRunning = false
   private dead = false
   private closeRequested = false
@@ -90,6 +99,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (this.status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
     if (this.status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
     const delivery = this.decideDelivery(input.inputId)
+    if (delivery === 'queue') this.pendingQueueInputId = input.inputId
     try {
       const result = await withDeepSeekHarnessTimeout(
         this.client.request('session/prompt', {
@@ -101,6 +111,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         'session/prompt',
       )
       if (typeof result.messageId !== 'string' || result.messageId.length === 0) {
+        if (this.pendingQueueInputId === input.inputId) this.pendingQueueInputId = undefined
         return {
           disposition: 'failed',
           reason: 'DeepSeek Harness session/prompt returned no messageId',
@@ -108,6 +119,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       }
       return { disposition: 'accepted' }
     } catch (error) {
+      if (this.pendingQueueInputId === input.inputId) this.pendingQueueInputId = undefined
       if (this.dead) return { disposition: 'dropped', reason: 'session-dead' }
       return {
         disposition: 'failed',
@@ -147,23 +159,51 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         this.client.request('session/cancel', { sessionId: this.runtimeSessionId }),
         'session/cancel',
       )
+    } catch (error) {
+      return this.failInterrupt(error)
+    }
+    try {
       await withDeepSeekHarnessTimeout(
         active.ended,
         'session/cancel settle',
         DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS,
       )
     } catch (error) {
-      const failure = this.interruptFailure ?? new RuntimeInterruptFailedError(error)
-      this.interruptFailure = failure
-      try {
-        await this.cleanup()
-      } catch (cleanupError) {
-        throw new RuntimeInterruptFailedError(
-          new AggregateError([error, cleanupError], 'DeepSeek Harness interrupt cleanup failed'),
-        )
-      }
-      throw failure
+      // Process death settles the turn through onProcessClosed; nothing to collect.
+      if (this.dead || this.activeTurn !== active) return
+      // A non-timeout settle error is a real cancellation failure.
+      if (!(error instanceof DeepSeekHarnessRequestTimeoutError)) return this.failInterrupt(error)
+      // DSH acknowledged the cancel but skipped `turn/end` (observed when the
+      // abort lands during an in-flight model attempt). The turn is aborted;
+      // collect the terminal locally and keep the session usable for the
+      // continuation instead of fail-closing it after the settle timeout.
+      this.finalizeInterruptedTurn(active)
     }
+  }
+
+  private async failInterrupt(error: unknown): Promise<never> {
+    const failure = this.interruptFailure ?? new RuntimeInterruptFailedError(error)
+    this.interruptFailure = failure
+    try {
+      await this.cleanup()
+    } catch (cleanupError) {
+      throw new RuntimeInterruptFailedError(
+        new AggregateError([error, cleanupError], 'DeepSeek Harness interrupt cleanup failed'),
+      )
+    }
+    throw failure
+  }
+
+  /** Collect a cancelled-but-unreported turn as an explicit aborted terminal. */
+  private finalizeInterruptedTurn(active: ActiveTurn): void {
+    if (this.activeTurn !== active) return
+    this.activeTurn = null
+    if (this.status !== 'closing' && this.status !== 'dead') this.status = 'idle'
+    active.resolveEnded()
+    const reason = { kind: 'aborted', reason: { kind: 'user' } }
+    const raw = { type: 'turn/end', data: { turn: active.turn, reason } }
+    this.push(turnTerminalOutput('aborted', reason, raw))
+    this.pushSystem('dsh_turn_ended', { turn: active.turn, reason: 'aborted' }, raw)
   }
 
   async close(): Promise<void> {
@@ -271,6 +311,9 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     })
     this.activeTurn = { turn: turn ?? 0, ended, resolveEnded }
     this.push(turnStartedOutput())
+    const queuedInputId = this.pendingQueueInputId
+    this.pendingQueueInputId = undefined
+    if (queuedInputId !== undefined) this.recordInputConsumed(queuedInputId)
     this.pushSystem('dsh_turn_started', { turn: turn ?? null }, raw)
   }
 
@@ -294,6 +337,14 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private onInputConsumed(params: Record<string, unknown>): void {
     const inputId = params.inputId
     if (typeof inputId !== 'string' || inputId.length === 0) return
+    if (this.pendingQueueInputId === inputId) this.pendingQueueInputId = undefined
+    this.recordInputConsumed(inputId)
+  }
+
+  /** 每个 inputId 只产一条 `InputConsumed` control fact（`turn/start` 与 `user/message` 两条路径会重复）。 */
+  private recordInputConsumed(inputId: string): void {
+    if (this.consumedInputIds.has(inputId)) return
+    this.consumedInputIds.add(inputId)
     this.push(inputConsumedOutput(inputId))
   }
 
@@ -423,6 +474,11 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (error && !this.closeRequested && this.interruptFailure === undefined) {
       this.runtimeFailure = error
     }
+    // A process that dies mid-turn must settle the pending turn so an in-flight
+    // interrupt cannot wait out its full settle timeout.
+    const active = this.activeTurn
+    this.activeTurn = null
+    if (active) active.resolveEnded()
     this.wakeAll()
   }
 
