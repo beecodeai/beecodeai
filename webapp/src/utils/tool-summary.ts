@@ -34,6 +34,15 @@ export function truncatePath(filePath: string, maxLen: number = MAX_PATH_LENGTH)
   return `.../${result}`
 }
 
+/** 取首个非空行（去掉行首尾空白） */
+function firstNonEmptyLine(text: string): string {
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed.length > 0) return trimmed
+  }
+  return ''
+}
+
 /** 安全解析 JSON input，失败时返回 null */
 function tryParseJSON(input: string): Record<string, unknown> | null {
   try {
@@ -131,6 +140,15 @@ export function getToolSummary(toolName: string, input: string): string {
       const url = typeof parsed.url === 'string' ? parsed.url : ''
       if (url.length <= MAX_PATH_LENGTH) return url
       return `${url.slice(0, MAX_PATH_LENGTH)}...`
+    }
+
+    // DSH（deepseekharness）PTC 工具：description 是官方声明的 UI 摘要字段
+    case 'run_code': {
+      const description = typeof parsed.description === 'string' ? parsed.description.trim() : ''
+      const code = typeof parsed.code === 'string' ? parsed.code : ''
+      const text = description || firstNonEmptyLine(code) || 'run_code'
+      if (text.length <= MAX_PATH_LENGTH) return text
+      return `${text.slice(0, MAX_PATH_LENGTH)}...`
     }
 
     default: {

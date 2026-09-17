@@ -4,6 +4,7 @@
 
 import type { SessionData, StateMachineContext } from '@/services/chat-agent-data.js'
 import type { SubagentBlock, ToolUseBlock } from '@/types/chat.js'
+import { canonicalToolName } from '@/utils/tool-name.js'
 import { blkId } from '../helpers.js'
 
 type RawBlock = Record<string, unknown>
@@ -70,7 +71,7 @@ export function handleAssistantMessage(
         type: 'tool_use',
         id,
         toolUseId,
-        toolName: (r.name as string) || 'unknown',
+        toolName: canonicalToolName((r.name as string) || 'unknown'),
         input: JSON.stringify(r.input ?? {}, null, 2),
         isRunning: true,
       } as ToolUseBlock)

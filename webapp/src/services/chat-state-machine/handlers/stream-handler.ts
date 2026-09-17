@@ -4,6 +4,7 @@
 
 import type { SessionData, StateMachineContext } from '@/services/chat-agent-data.js'
 import type { ContentBlock } from '@/types/chat.js'
+import { canonicalToolName } from '@/utils/tool-name.js'
 import { findBlockById } from '../helpers.js'
 
 type RawEvent = Record<string, unknown>
@@ -91,7 +92,7 @@ export function handleStreamEvent(
         type: 'tool_use',
         id,
         toolUseId,
-        toolName: (cb.name as string) || 'unknown',
+        toolName: canonicalToolName((cb.name as string) || 'unknown'),
         input: '',
         isRunning: true,
       }

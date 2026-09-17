@@ -81,6 +81,7 @@ try {
       'tests/e2e/session-state-visuals.spec.ts',
       'tests/e2e/task-card-visuals.spec.ts',
       'tests/e2e/goose-message-consistency.spec.ts',
+      'tests/e2e/dsh-run-code.spec.ts',
       'tests/e2e/markdown-typography.spec.ts',
       ...process.argv.slice(2),
     ],

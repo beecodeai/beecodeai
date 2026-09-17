@@ -12,6 +12,7 @@ import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachm
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { BashToolView } from '@/components/chat/bash-tool-view'
 import { EditToolView, ReadToolView, WriteToolView } from '@/components/chat/file-tool-views'
+import { RunCodeToolView } from '@/components/chat/run-code-tool-view'
 import { cn } from '@/lib/utils'
 import type { ToolUseBlock } from '@/types/chat'
 import { getToolSummary } from '@/utils/tool-summary'
@@ -46,6 +47,8 @@ export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockView
         return <EditToolView input={block.input} />
       case 'Bash':
         return <BashToolView input={block.input} result={block.result} />
+      case 'run_code':
+        return <RunCodeToolView input={block.input} result={block.result} />
       default:
         return <ToolUseJSONFallback block={block} variant="default" />
     }

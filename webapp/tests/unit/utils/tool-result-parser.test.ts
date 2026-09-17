@@ -5,7 +5,9 @@ import {
   parseEditInput,
   parseReadInput,
   parseReadResult,
+  parseRunCodeInput,
   parseWriteInput,
+  unwrapToolResultEnvelope,
 } from '@/utils/tool-result-parser'
 
 describe('parseReadInput', () => {
@@ -89,5 +91,55 @@ describe('parseReadResult', () => {
 
   it('returns null for whitespace-only string', () => {
     expect(parseReadResult('   \n  ')).toBeNull()
+  })
+})
+
+describe('parseRunCodeInput', () => {
+  it('extracts code and description', () => {
+    const input = JSON.stringify({ code: 'return 1', description: 'Count things' })
+    expect(parseRunCodeInput(input)).toEqual({ code: 'return 1', description: 'Count things' })
+  })
+
+  it('allows a missing description', () => {
+    expect(parseRunCodeInput('{"code":"return 1"}')).toEqual({
+      code: 'return 1',
+      description: undefined,
+    })
+  })
+
+  it('returns null when code is missing or invalid JSON', () => {
+    expect(parseRunCodeInput('{"description":"x"}')).toBeNull()
+    expect(parseRunCodeInput('not json')).toBeNull()
+  })
+})
+
+describe('unwrapToolResultEnvelope', () => {
+  it('unwraps the DSH content envelope', () => {
+    const envelope = JSON.stringify({
+      content: { text: 'HELLO\nworld', type: 'text' },
+      type: 'content',
+    })
+    expect(unwrapToolResultEnvelope(envelope)).toBe('HELLO\nworld')
+  })
+
+  it('returns plain text unchanged', () => {
+    expect(unwrapToolResultEnvelope('just text')).toBe('just text')
+  })
+
+  it('returns malformed JSON unchanged', () => {
+    expect(unwrapToolResultEnvelope('{not json')).toBe('{not json')
+  })
+
+  it('does not unwrap other content shapes', () => {
+    const arrayContent = '{"type":"content","content":[{"type":"text","text":"x"}]}'
+    expect(unwrapToolResultEnvelope(arrayContent)).toBe(arrayContent)
+    const notContent = '{"type":"tool","content":{"type":"text","text":"x"}}'
+    expect(unwrapToolResultEnvelope(notContent)).toBe(notContent)
+    expect(unwrapToolResultEnvelope('{"a":1}')).toBe('{"a":1}')
+  })
+
+  it('does not unwrap a Claude structured bash result', () => {
+    const structured = JSON.stringify({ stdout: 'ok', stderr: '', return_code: 0 })
+    expect(unwrapToolResultEnvelope(structured)).toBe(structured)
   })
 })

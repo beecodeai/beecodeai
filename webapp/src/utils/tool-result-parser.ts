@@ -106,3 +106,39 @@ export function parseReadResult(result: string): string | null {
   if (result.trim().length === 0) return null
   return result
 }
+
+// ─── DSH（deepseekharness）适配 ──────────────────────────────────────────
+
+export interface RunCodeInput {
+  code: string
+  description?: string
+}
+
+/** 解析 DSH `run_code` 输入：{ code, description? }。 */
+export function parseRunCodeInput(input: string): RunCodeInput | null {
+  const parsed = tryParseJSON(input)
+  if (!parsed) return null
+  const code = parsed.code
+  if (typeof code !== 'string') return null
+  const description = typeof parsed.description === 'string' ? parsed.description : undefined
+  return { code, description }
+}
+
+/**
+ * 解包 DSH 工具结果信封。
+ *
+ * DSH 的 normalized tool_result content 是 JSON 字符串：
+ *   {"type":"content","content":{"type":"text","text":"<正文>"}}
+ * 且外层是 `content`、内层是 `text` 时才解包；其余形态原样返回（对 canonical 结果幂等）。
+ */
+export function unwrapToolResultEnvelope(content: string): string {
+  if (!content.trimStart().startsWith('{')) return content
+  const parsed = tryParseJSON(content)
+  if (!parsed) return content
+  if (parsed.type !== 'content') return content
+  const inner = parsed.content
+  if (inner === null || typeof inner !== 'object' || Array.isArray(inner)) return content
+  const block = inner as Record<string, unknown>
+  if (block.type !== 'text' || typeof block.text !== 'string') return content
+  return block.text
+}

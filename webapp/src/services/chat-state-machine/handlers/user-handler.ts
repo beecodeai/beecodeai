@@ -4,6 +4,7 @@
 
 import type { SessionData, StateMachineContext } from '@/services/chat-agent-data.js'
 import type { SubagentBlock, ToolUseBlock, UserMessageBlock } from '@/types/chat.js'
+import { unwrapToolResultEnvelope } from '@/utils/tool-result-parser.js'
 import { blkId, findSubagentIndex, findToolUseBlock } from '../helpers.js'
 
 type RawBlock = Record<string, unknown>
@@ -57,7 +58,9 @@ function backfillToolResult(block: RawBlock, session: SessionData): void {
   if (!toolUseId) return
   const rawContent = block.content
   const resultContent =
-    typeof rawContent === 'string' ? rawContent : JSON.stringify(rawContent, null, 2)
+    typeof rawContent === 'string'
+      ? unwrapToolResultEnvelope(rawContent)
+      : JSON.stringify(rawContent, null, 2)
   const target = findToolUseBlock(session.blocks, toolUseId) as ToolUseBlock | undefined
   if (target) {
     target.result = resultContent
