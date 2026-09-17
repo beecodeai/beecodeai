@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Human-side computer/* RPC input contract. Consumed by deploy/check-rpc-contract.mjs (webapp + deploy consumers) and locked against the real Server handler schemas by server/tests/business/computer-rpc-input-contract.test.ts. Do not fork; edit one side only.",
+  "description": "Human-side computer/* RPC input contract. Consumed by deploy/check-rpc-contract.mjs (webapp + deploy consumers) and locked against the real Server handler schemas by server/tests/computer-rpc-input-contract.test.ts. Do not fork; edit one side only.",
   "methods": [
     {
       "method": "computer/create",

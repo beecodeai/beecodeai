@@ -6,7 +6,7 @@
  * fixtures/computer-rpc-inputs.contract.mjs 从 Server handler 真实 schema 机械派生并锁定；
  * server/tests/computer-rpc-input-contract.test.ts 在 Server 侧独立复核该一致性。
  *
- * 本文件扫描 webapp/ 与 deploy/ 的请求体构造与 body 断言：
+ * 本文件扫描 webapp（src / tests / scripts）与 deploy 的请求体构造与 body 断言：
  *   - webapp SDK 模块 http.post('computer/x', params) 的 params 类型注解键集合
  *   - webapp 调用点 .computer.<m>({ ... })
  *   - 字面量请求体/断言：'computer/x', {...} 与 '/api/computer/x', { data: {...} }
@@ -34,7 +34,7 @@ import {
   skipString,
 } from '../fixtures/computer-rpc-inputs.contract.mjs'
 
-const SCAN_ROOTS = ['webapp/src', 'webapp/tests', 'deploy']
+const SCAN_ROOTS = ['webapp/src', 'webapp/tests', 'webapp/scripts', 'deploy']
 const IGNORE_DIRS = new Set([
   'node_modules',
   'dist',
@@ -387,7 +387,7 @@ export function runCheck({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
   }
 }
 
-function formatHuman(result) {
+function formatHuman(result, { showPoints = false } = {}) {
   const lines = []
   lines.push('RPC input contract check (human-side computer/*)')
   lines.push('  source of truth: server handler schemas -> ' + result.fixturePath)
@@ -400,12 +400,17 @@ function formatHuman(result) {
   lines.push('fixture matches derived Server schema: ' + (result.fixtureMatchesDerived ? 'yes' : 'NO'))
   lines.push('scanned consumer points: ' + result.points.length)
   lines.push('excluded tooling files (self + adversarial fixtures): ' + result.excludedTooling.join(', '))
-  lines.push('')
-  lines.push('analyzed consumer points:')
-  for (const point of result.points) {
-    lines.push(
-      '  ' + point.file + ':' + point.line + '  ' + point.method + '  [' + point.source + '] { ' + point.keys.join(', ') + ' }',
-    )
+  if (showPoints) {
+    lines.push('')
+    lines.push('analyzed consumer points:')
+    for (const point of result.points) {
+      lines.push(
+        '  ' + point.file + ':' + point.line + '  ' + point.method + '  [' + point.source + '] { ' + point.keys.join(', ') + ' }',
+      )
+    }
+  } else {
+    lines.push('')
+    lines.push('analyzed consumer points: ' + result.points.length + ' (pass --points for the full file:line list)')
   }
   if (result.skipped.length > 0) {
     lines.push('')
@@ -452,11 +457,12 @@ function formatHuman(result) {
 
 export function main(argv = process.argv.slice(2)) {
   const json = argv.includes('--json')
+  const showPoints = argv.includes('--points')
   const rootIndex = argv.indexOf('--repo-root')
   const repoRoot = rootIndex === -1 ? DEFAULT_REPO_ROOT : resolve(argv[rootIndex + 1])
   const result = runCheck({ repoRoot })
   if (json) process.stdout.write(JSON.stringify(result, null, 2) + '\n')
-  else process.stdout.write(formatHuman(result) + '\n')
+  else process.stdout.write(formatHuman(result, { showPoints }) + '\n')
   return result.ok ? 0 : 1
 }
 

@@ -30,6 +30,20 @@ test('repository consumer scan is green and fixture is locked to the Server sche
   assert.equal(result.unresolved.length, 0)
   assert.equal(result.ok, true)
   assert.ok(result.points.length > 0, 'expected analyzed consumer points')
+  assert.ok(
+    result.points.some((point) => point.file.startsWith('webapp/scripts/') && point.method === 'computer/list'),
+    'expected the webapp/scripts consumer to be covered',
+  )
+})
+
+test('scans the webapp/scripts consumer root (st9 real-device runner)', () => {
+  const file = 'webapp/scripts/playwright-android/st9-real-device-ui.mjs'
+  const broken = scan(file, "const computers = await rpc.call('computer/list', { computerId: 1 })")
+  assert.equal(broken.violations.length, 1)
+  assert.deepEqual(broken.violations[0].forbidden, ['computerId'])
+
+  const fixed = scan(file, "const computers = await rpc.call('computer/list', {})")
+  assert.equal(fixed.violations.length, 0)
 })
 
 // --- T3 (7a04f62a): webapp SDK param type must send { id } -------------------
