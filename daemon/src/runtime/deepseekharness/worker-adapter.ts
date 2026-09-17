@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -7,9 +8,14 @@ import {
   createDeepSeekHarnessConnection,
   type DeepSeekHarnessConnection,
 } from './client-connection'
-import { resolveDeepSeekHarnessProvider } from './config'
+import { resolveDeepSeekHarnessProvider, resolveDeepSeekHarnessProviderId } from './config'
 import { DeepSeekHarnessRuntimeSession } from './DeepSeekHarnessRuntimeSession'
-import { terminateDeepSeekHarnessProcess, withDeepSeekHarnessTimeout } from './process-cleanup'
+import {
+  DEEPSEEK_HARNESS_SESSION_TIMEOUT_MS,
+  terminateDeepSeekHarnessProcess,
+  withDeepSeekHarnessTimeout,
+} from './process-cleanup'
+import { DEEPSEEK_HARNESS_RPC_ERROR, DeepSeekHarnessRpcError } from './rpc'
 import { resolveDeepSeekHarnessProduct } from './version'
 
 export async function createDeepSeekHarnessWorkerSession(
@@ -31,16 +37,20 @@ export async function createDeepSeekHarnessWorkerSession(
     nodeExecutable: product.nodeExecutable,
     patchPath: config.deepseekHarnessPatch,
     apiKey: provider.apiKey,
+    initialize: {
+      provider: resolveDeepSeekHarnessProviderId(provider),
+      model: provider.model,
+      cwd: config.workdir,
+    },
   })
   try {
     const runtimeSessionId = await createOrResumeSession(connection, config)
     return new DeepSeekHarnessRuntimeSession({
       sessionId: config.sessionId,
       runtimeSessionId,
-      conn: connection.conn,
+      client: connection.client,
       proc: connection.proc,
-      onUpdate: connection.onUpdate,
-      takePermissionFailure: connection.takePermissionFailure,
+      ...(provider.contextWindow === undefined ? {} : { contextWindow: provider.contextWindow }),
     })
   } catch (error) {
     try {
@@ -62,12 +72,9 @@ async function createOrResumeSession(
   if (config.runtimeSessionId) {
     try {
       await withDeepSeekHarnessTimeout(
-        connection.conn.resumeSession({
-          sessionId: config.runtimeSessionId,
-          cwd: config.workdir,
-          mcpServers: [],
-        }),
+        connection.client.request('session/resume', { sessionId: config.runtimeSessionId }),
         'session/resume',
+        DEEPSEEK_HARNESS_SESSION_TIMEOUT_MS,
       )
     } catch (error) {
       const reason = classifyDeepSeekHarnessResumeFailure(error)
@@ -82,17 +89,27 @@ async function createOrResumeSession(
     }
     return config.runtimeSessionId
   }
-  const session = await withDeepSeekHarnessTimeout(
-    connection.conn.newSession({ cwd: config.workdir, mcpServers: [] }),
-    'session/new',
+  const sessionId = randomUUID()
+  await withDeepSeekHarnessTimeout(
+    connection.client.request('session/create', { sessionId }),
+    'session/create',
+    DEEPSEEK_HARNESS_SESSION_TIMEOUT_MS,
   )
-  if (!session.sessionId) throw new Error('DeepSeek Harness session/new returned no sessionId')
-  return session.sessionId
+  return sessionId
 }
 
+/**
+ * Classify a resume failure by the plugin's stable JSON-RPC code, with a
+ * message fallback for foreign/older plugin builds.
+ */
 export function classifyDeepSeekHarnessResumeFailure(
   error: unknown,
 ): RuntimeWorkerResumeInvalidReason | undefined {
+  if (error instanceof DeepSeekHarnessRpcError) {
+    if (error.code === DEEPSEEK_HARNESS_RPC_ERROR.RESUME_NOT_FOUND) return 'not_found'
+    if (error.code === DEEPSEEK_HARNESS_RPC_ERROR.RESUME_CORRUPT) return 'corrupt'
+    if (error.code === DEEPSEEK_HARNESS_RPC_ERROR.RESUME_INCOMPATIBLE) return 'incompatible'
+  }
   if (!error || typeof error !== 'object') return undefined
   const record = error as { code?: unknown; message?: unknown; data?: unknown }
   const message = [record.message, record.data]

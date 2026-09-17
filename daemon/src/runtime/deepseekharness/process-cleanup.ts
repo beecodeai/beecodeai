@@ -1,13 +1,15 @@
 import type { ChildProcess } from 'node:child_process'
 
-export const DEEPSEEK_HARNESS_ACP_REQUEST_TIMEOUT_MS = 2_000
-export const DEEPSEEK_HARNESS_ACP_INITIALIZE_TIMEOUT_MS = 30_000
+export const DEEPSEEK_HARNESS_REQUEST_TIMEOUT_MS = 2_000
+export const DEEPSEEK_HARNESS_INITIALIZE_TIMEOUT_MS = 30_000
 export const DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS = 4_000
+/** Session load/create can touch durable storage; keep it well above the per-request control timeout. */
+export const DEEPSEEK_HARNESS_SESSION_TIMEOUT_MS = 30_000
 export const DEEPSEEK_HARNESS_PROCESS_SIGNAL_GRACE_MS = 2_000
 
 export class DeepSeekHarnessRequestTimeoutError extends Error {
   constructor(operation: string, timeoutMs: number) {
-    super(`DeepSeek Harness ACP ${operation} timed out after ${timeoutMs}ms`)
+    super(`DeepSeek Harness ${operation} timed out after ${timeoutMs}ms`)
     this.name = 'DeepSeekHarnessRequestTimeoutError'
   }
 }
@@ -15,7 +17,7 @@ export class DeepSeekHarnessRequestTimeoutError extends Error {
 export async function withDeepSeekHarnessTimeout<T>(
   promise: Promise<T>,
   operation: string,
-  timeoutMs = DEEPSEEK_HARNESS_ACP_REQUEST_TIMEOUT_MS,
+  timeoutMs = DEEPSEEK_HARNESS_REQUEST_TIMEOUT_MS,
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -34,11 +36,7 @@ export async function withDeepSeekHarnessTimeout<T>(
 }
 
 export function withDeepSeekHarnessInitializeTimeout<T>(promise: Promise<T>): Promise<T> {
-  return withDeepSeekHarnessTimeout(
-    promise,
-    'initialize',
-    DEEPSEEK_HARNESS_ACP_INITIALIZE_TIMEOUT_MS,
-  )
+  return withDeepSeekHarnessTimeout(promise, 'initialize', DEEPSEEK_HARNESS_INITIALIZE_TIMEOUT_MS)
 }
 
 export async function terminateDeepSeekHarnessProcess(
@@ -48,14 +46,14 @@ export async function terminateDeepSeekHarnessProcess(
   if (proc.exitCode != null || proc.signalCode != null) return
   proc.stdin?.destroy()
   if (!proc.kill('SIGTERM')) {
-    throw new Error('failed to deliver SIGTERM to DeepSeek Harness ACP process')
+    throw new Error('failed to deliver SIGTERM to DeepSeek Harness process')
   }
   if (await waitForExit(proc, signalGraceMs)) return
   if (!proc.kill('SIGKILL')) {
-    throw new Error('failed to deliver SIGKILL to DeepSeek Harness ACP process')
+    throw new Error('failed to deliver SIGKILL to DeepSeek Harness process')
   }
   if (!(await waitForExit(proc, signalGraceMs))) {
-    throw new Error('DeepSeek Harness ACP process did not exit after SIGKILL')
+    throw new Error('DeepSeek Harness process did not exit after SIGKILL')
   }
 }
 

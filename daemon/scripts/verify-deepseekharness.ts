@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { DeepSeekHarnessNotification } from '../src/runtime/deepseekharness/client-connection'
 import type { DeepSeekHarnessModelApi } from '../src/runtime/deepseekharness/config'
 
 const modelApi = process.env.RUNTIME_WORKER_VERIFY_MODEL_API as DeepSeekHarnessModelApi | undefined
@@ -20,7 +21,7 @@ process.env.BEECODEAI_DIR = tempRoot
 const [
   { materializeDeepSeekHarnessLaunch, resolveDeepSeekHarnessProvider },
   { createDeepSeekHarnessConnection },
-  { terminateDeepSeekHarnessProcess },
+  { terminateDeepSeekHarnessProcess, withDeepSeekHarnessTimeout },
   { resolveDeepSeekHarnessProduct },
 ] = await Promise.all([
   import('../src/runtime/deepseekharness/config'),
@@ -32,77 +33,59 @@ const [
 const product = await resolveDeepSeekHarnessProduct(process.env as Record<string, string>)
 assert(product, 'dsh is unavailable')
 const provider = resolveDeepSeekHarnessProvider(modelApi, providerEnv)
-const memoryMarker = `DSH_MEMORY_${randomUUID()}`
-const systemMarker = `DSH_SYSTEM_${randomUUID()}`
+const memoryMarker = 'DSH_MEMORY_' + randomUUID()
+const systemMarker = 'DSH_SYSTEM_' + randomUUID()
 const systemPrompt = [
-  `When asked for the system marker, reply exactly ${systemMarker}.`,
+  'When asked for the system marker, reply exactly ' + systemMarker + '.',
   'Preserve this literal text: {{EXAMPLE}}.',
 ].join('\n')
+const nativeSessionId = randomUUID()
 
-let nativeSessionId: string | undefined
 let usageSeen = false
-let permissionRequests = 0
 try {
-  const first = await openConnection('first')
+  const first = await openConnection('first', 9101)
   try {
-    const created = await first.connection.conn.newSession({ cwd: process.cwd(), mcpServers: [] })
-    nativeSessionId = created.sessionId
-    assert(nativeSessionId, 'session/new returned no sessionId')
-    first.connection.onUpdate((update) => {
-      if (update.sessionUpdate === 'usage_update') usageSeen = true
-    })
-    const response = await first.connection.conn.prompt({
+    await first.client.request('session/create', { sessionId: nativeSessionId })
+    const tracker = track(first)
+    await first.client.request('session/prompt', {
       sessionId: nativeSessionId,
-      prompt: [
-        {
-          type: 'text',
-          text: `Reply exactly ${memoryMarker}. The system marker is only for the next turn.`,
-        },
-      ],
+      inputId: 'evt:1',
+      text: 'Reply exactly ' + memoryMarker + '. The system marker is only for the next turn.',
+      delivery: 'queue',
     })
-    assert.equal(response.stopReason, 'end_turn')
-    await first.connection.conn.closeSession({ sessionId: nativeSessionId })
+    await withDeepSeekHarnessTimeout(tracker.turnEnd, 'turn/end', 120_000)
+    assert.equal(tracker.stopReason, 'completed')
+    usageSeen = usageSeen || tracker.usageSeen
+    await first.client.request('shutdown', {})
   } finally {
-    permissionRequests += first.connection.takePermissionFailure() ? 1 : 0
-    await terminateDeepSeekHarnessProcess(first.connection.proc)
+    await terminateDeepSeekHarnessProcess(first.proc)
   }
 
-  const second = await openConnection('resume')
+  const second = await openConnection('resume', 9102)
   try {
-    await second.connection.conn.resumeSession({
+    await second.client.request('session/resume', { sessionId: nativeSessionId })
+    const tracker = track(second)
+    await second.client.request('session/prompt', {
       sessionId: nativeSessionId,
-      cwd: process.cwd(),
-      mcpServers: [],
+      inputId: 'evt:2',
+      text: 'Reply with the exact token from your previous answer, then the exact system marker, then the literal double-brace token from the system instructions.',
+      delivery: 'queue',
     })
-    let answer = ''
-    second.connection.onUpdate((update) => {
-      if (update.sessionUpdate === 'agent_message_chunk') {
-        const content = update.content as { type?: unknown; text?: unknown } | undefined
-        if (content?.type === 'text' && typeof content.text === 'string') answer += content.text
-      }
-      if (update.sessionUpdate === 'usage_update') usageSeen = true
-    })
-    const response = await second.connection.conn.prompt({
-      sessionId: nativeSessionId,
-      prompt: [
-        {
-          type: 'text',
-          text: 'Reply with the exact token from your previous answer, then the exact system marker, then the literal double-brace token from the system instructions.',
-        },
-      ],
-    })
-    assert.equal(response.stopReason, 'end_turn')
-    assert(answer.includes(memoryMarker), 'resume did not retain the previous turn')
-    assert(answer.includes(systemMarker), 'system persona was not applied after resume')
-    assert(answer.includes('{{EXAMPLE}}'), 'system persona did not preserve literal double braces')
-    await second.connection.conn.closeSession({ sessionId: nativeSessionId })
+    await withDeepSeekHarnessTimeout(tracker.turnEnd, 'turn/end', 120_000)
+    assert.equal(tracker.stopReason, 'completed')
+    usageSeen = usageSeen || tracker.usageSeen
+    assert(tracker.answer.includes(memoryMarker), 'resume did not retain the previous turn')
+    assert(tracker.answer.includes(systemMarker), 'system persona was not applied after resume')
+    assert(
+      tracker.answer.includes('{{EXAMPLE}}'),
+      'system persona did not preserve literal double braces',
+    )
+    await second.client.request('shutdown', {})
   } finally {
-    permissionRequests += second.connection.takePermissionFailure() ? 1 : 0
-    await terminateDeepSeekHarnessProcess(second.connection.proc)
+    await terminateDeepSeekHarnessProcess(second.proc)
   }
 
   assert(usageSeen, 'DSH did not publish context usage')
-  assert.equal(permissionRequests, 0, 'DSH requested permission')
   console.log(
     JSON.stringify({
       runtime: 'deepseekharness',
@@ -111,17 +94,64 @@ try {
       create: 'passed',
       resume: 'passed',
       usage: 'passed',
-      permissionRequests,
     }),
   )
 } finally {
   await rm(tempRoot, { recursive: true, force: true })
 }
 
-async function openConnection(label: string) {
+interface TrackedConnection {
+  answer: string
+  usageSeen: boolean
+  stopReason: string
+  turnEnd: Promise<void>
+}
+
+interface TrackedEvent {
+  type?: unknown
+  data?: {
+    usage?: unknown
+    message?: { content?: Array<{ type?: unknown; text?: unknown }> }
+    reason?: { kind?: unknown }
+  }
+}
+
+function track(connection: {
+  client: { onNotification(handler: (n: DeepSeekHarnessNotification) => void): void }
+}): TrackedConnection {
+  const state: TrackedConnection = {
+    answer: '',
+    usageSeen: false,
+    stopReason: 'unknown',
+    turnEnd: Promise.resolve(),
+  }
+  let resolveTurnEnd: () => void = () => undefined
+  state.turnEnd = new Promise<void>((resolve) => {
+    resolveTurnEnd = resolve
+  })
+  connection.client.onNotification((notification) => {
+    if (notification.method !== 'session.event') return
+    const event = notification.params.event as TrackedEvent | undefined
+    if (event === null || typeof event !== 'object') return
+    if (event.type === 'assistant/message') {
+      if (event.data?.usage !== undefined) state.usageSeen = true
+      for (const block of event.data?.message?.content ?? []) {
+        if (block?.type === 'text' && typeof block.text === 'string') state.answer += block.text
+      }
+    }
+    if (event.type === 'turn/end') {
+      state.stopReason =
+        typeof event.data?.reason?.kind === 'string' ? event.data.reason.kind : 'unknown'
+      resolveTurnEnd()
+    }
+  })
+  return state
+}
+
+async function openConnection(label: string, sessionNumber: number) {
   const launch = await materializeDeepSeekHarnessLaunch({
     taskId: 43174,
-    sessionId: label === 'first' ? 9101 : 9102,
+    sessionId: sessionNumber,
     workerInstanceId: label,
     workdir: process.cwd(),
     systemPrompt,
@@ -136,7 +166,7 @@ async function openConnection(label: string) {
     patchPath: launch.patchPath,
     apiKey: provider.apiKey,
   })
-  return { connection, launch }
+  return connection
 }
 
 function resolveAcceptanceProvider(api: DeepSeekHarnessModelApi): Record<string, string> {
@@ -170,9 +200,9 @@ function resolveAcceptanceProvider(api: DeepSeekHarnessModelApi): Record<string,
   const key = process.env[mapping.key]
   const baseURL = process.env[mapping.baseURL]
   const model = process.env[mapping.model]
-  assert(key, `${mapping.key} is required`)
-  assert(baseURL, `${mapping.baseURL} is required`)
-  assert(model, `${mapping.model} is required`)
+  assert(key, mapping.key + ' is required')
+  assert(baseURL, mapping.baseURL + ' is required')
+  assert(model, mapping.model + ' is required')
   return {
     [mapping.targetKey]: key,
     [mapping.targetBaseURL]: baseURL,
