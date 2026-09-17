@@ -175,13 +175,12 @@ describe('mergeInstallTimeOverrides', () => {
     expect(merged).not.toContain('BEECODEAI_PORT')
   })
 
-  it('preserves env-derived resource lines from the installed unit', () => {
+  it('does not pin old env-derived resource values (candidate defaults apply)', () => {
     const existing = unitContent({ cpuQuota: '200%', ioWeight: '50' })
     const generated = unitContent({ cpuQuota: '400%', ioWeight: '80' })
     const merged = mergeInstallTimeOverrides(existing, generated)
-    expect(merged).toContain('CPUQuota=200%')
-    expect(merged).toContain('IOWeight=50')
-    expect(merged).toContain('MemoryHigh=70%')
+    expect(merged).toContain('CPUQuota=400%')
+    expect(merged).toContain('IOWeight=80')
   })
 
   it('returns the generated content when there is no existing definition', () => {

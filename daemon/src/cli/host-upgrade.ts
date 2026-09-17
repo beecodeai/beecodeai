@@ -50,22 +50,15 @@ export function serviceDefinitionBackupPath(servicePath: string): string {
 // ─── 安装期 override 保真 ─────────────────────────────────────────
 
 /**
- * generateServiceFile 会依据安装期环境变量把显式值写进 unit。host 的 systemd unit
- * 不携带这些 env（generateHostServiceFile 只写 ExecStart），因此候选二进制在 host
- * 环境里 inspect 出来的 content 会退回默认值。下面这些前缀的行在旧定义里存在时，
- * 一律以旧定义的值为准（A5/D）：
- * - Environment=BEECODEAI_PORT  ← daemon install --port
- * - CPUQuota / MemoryHigh / MemoryMax ← BEECODEAI_DAEMON_*_PERCENT
- * - IOWeight ← BEECODEAI_DAEMON_IO_WEIGHT
+ * generateServiceFile 只在一个安装期参数上「有则写、无则省略」——显式 `--port` 写出的
+ * `Environment=BEECODEAI_PORT`；其余 `CPUQuota/MemoryHigh/MemoryMax/IOWeight` 是生成器
+ * **每次都会写**的 systemd 资源档（值来自 env，但缺省也有默认值），仅凭旧 unit 无法区分
+ * 「安装期显式设置」与「旧版本默认值」。
+ *
+ * 因此升级写定义只保留端口这一项显式安装事实（A5/T4 绑定）：不保留旧资源行，避免把旧版本
+ * 默认资源档永久钉死、让新版本的默认调整无法生效（审查清单 D 的取舍）；这属于有意取舍，
+ * 安装期资源 env 不是受支持的跨升级合同（官方一行安装经 sudo，env 不随命令转发）。
  */
-const INSTALL_OVERRIDE_PREFIXES = [
-  'Environment=BEECODEAI_PORT=',
-  'CPUQuota=',
-  'MemoryHigh=',
-  'MemoryMax=',
-  'IOWeight=',
-] as const
-
 const PORT_PREFIX = 'Environment=BEECODEAI_PORT='
 
 function firstLineWithPrefix(content: string, prefix: string): string | null {
@@ -75,32 +68,29 @@ function firstLineWithPrefix(content: string, prefix: string): string | null {
   return null
 }
 
-/** 把旧服务定义里的安装期显式 override 合并进候选定义（旧值优先，缺失则保持候选默认）。 */
+/** 保留安装期显式端口：候选定义没有端口行时按生成器顺序插回，已有则沿用旧显式值。 */
 export function mergeInstallTimeOverrides(
   existingContent: string | null,
   generatedContent: string,
 ): string {
   if (!existingContent) return generatedContent
+  const existingPort = firstLineWithPrefix(existingContent, PORT_PREFIX)
+  if (!existingPort) return generatedContent
   const lines = generatedContent.split('\n')
-  for (const prefix of INSTALL_OVERRIDE_PREFIXES) {
-    const existingLine = firstLineWithPrefix(existingContent, prefix)
-    if (!existingLine) continue
-    const index = lines.findIndex((line) => line.startsWith(prefix))
-    if (index >= 0) {
-      lines[index] = existingLine
-      continue
-    }
-    if (prefix !== PORT_PREFIX) continue
-    // 候选定义没有端口行（inspect 不带 --port），按生成器顺序插回 IDLE 行之前。
-    const idleIndex = lines.findIndex((line) =>
-      line.startsWith('Environment=BEECODEAI_IDLE_TIMEOUT_MS='),
-    )
-    const anchor =
-      idleIndex >= 0
-        ? idleIndex
-        : lines.findIndex((line) => line.startsWith('Environment=BEECODEAI_ENV=')) + 1
-    lines.splice(anchor, 0, existingLine)
+  const index = lines.findIndex((line) => line.startsWith(PORT_PREFIX))
+  if (index >= 0) {
+    lines[index] = existingPort
+    return lines.join('\n')
   }
+  // 候选定义没有端口行（inspect 不带 --port），按生成器顺序插回 IDLE 行之前。
+  const idleIndex = lines.findIndex((line) =>
+    line.startsWith('Environment=BEECODEAI_IDLE_TIMEOUT_MS='),
+  )
+  const anchor =
+    idleIndex >= 0
+      ? idleIndex
+      : lines.findIndex((line) => line.startsWith('Environment=BEECODEAI_ENV=')) + 1
+  lines.splice(anchor, 0, existingPort)
   return lines.join('\n')
 }
 
