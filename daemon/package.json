@@ -35,7 +35,7 @@
     "verify:codebuddy-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=codebuddy bun scripts/verify-runtime-worker-sigkill.ts",
     "verify:claude-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=claude bun scripts/verify-runtime-worker-sigkill.ts",
     "verify:codex-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=codex bun scripts/verify-runtime-worker-sigkill.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",

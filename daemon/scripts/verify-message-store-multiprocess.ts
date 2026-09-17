@@ -16,6 +16,8 @@ import {
 
 const [role, dbPath, countArg] = process.argv.slice(2)
 const count = Number(countArg ?? 100_000)
+// Message Store keys rows by numeric sessionId; the isolated DB path already scopes this run.
+const verificationSessionId = 1
 
 function append(writer: SessionMessageWriter, value: number): number {
   return writer.append(
@@ -47,7 +49,7 @@ function send(value: unknown): void {
 }
 
 async function childReader(): Promise<void> {
-  const reader = new SessionMessageReader('verification', dbPath!)
+  const reader = new SessionMessageReader(verificationSessionId, dbPath!)
   let observed = 0
   send({ type: 'ready' })
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
@@ -62,7 +64,7 @@ async function childReader(): Promise<void> {
 }
 
 if (role === 'writer') {
-  const writer = new SessionMessageWriter('verification', dbPath!)
+  const writer = new SessionMessageWriter(verificationSessionId, dbPath!)
   const acknowledgements = createInterface({ input: process.stdin, crlfDelay: Infinity })
   const ackIterator = acknowledgements[Symbol.asyncIterator]()
   for (let value = 1; value <= count; value++) {
@@ -72,7 +74,7 @@ if (role === 'writer') {
   acknowledgements.close()
   writer.close()
 } else if (role === 'hold-writer') {
-  const writer = new SessionMessageWriter('verification', dbPath!)
+  const writer = new SessionMessageWriter(verificationSessionId, dbPath!)
   append(writer, 1)
   setInterval(() => undefined, 1_000)
 } else if (role === 'reader') {
@@ -109,7 +111,7 @@ if (role === 'writer') {
 
   try {
     // Bootstrap first; readers must never create schema or WAL state.
-    const bootstrap = new SessionMessageWriter('verification', path)
+    const bootstrap = new SessionMessageWriter(verificationSessionId, path)
     bootstrap.close()
 
     const uncommitted = start('crash-transaction', 1)
@@ -118,7 +120,7 @@ if (role === 'writer') {
     }
     uncommitted.kill('SIGKILL')
     await waitExit(uncommitted)
-    const rollbackReader = new SessionMessageReader('verification', path)
+    const rollbackReader = new SessionMessageReader(verificationSessionId, path)
     if (rollbackReader.maxSeq() !== 0)
       throw new Error('SIGKILL retained an uncommitted transaction')
     rollbackReader.close()
@@ -181,10 +183,10 @@ if (role === 'writer') {
     held.kill('SIGKILL')
     await waitExit(held)
 
-    const takeover = new SessionMessageWriter('verification', path)
+    const takeover = new SessionMessageWriter(verificationSessionId, path)
     const terminalWatermark = append(takeover, count + 1)
     takeover.close()
-    const handoffReader = new SessionMessageReader('verification', path)
+    const handoffReader = new SessionMessageReader(verificationSessionId, path)
     if (handoffReader.maxSeq() !== terminalWatermark)
       throw new Error('terminal handoff was not durable')
     const rows = handoffReader.listAfter(0, terminalWatermark)

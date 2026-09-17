@@ -37,17 +37,20 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assertManagedRuntimeType } from '../src/runtime/managed-runtime-manifest'
+import {
+  assertManagedRuntimeType,
+  type ManagedRuntimeType,
+} from '../src/runtime/managed-runtime-manifest'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const DAEMON_ROOT = join(__dirname, '..')
 
 // ─── 环境校验 ────────────────────────────────────────────────────────────
 
-const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
+const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT ?? ''
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
-const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
+const runtimeType = (process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi') as ManagedRuntimeType
 assertManagedRuntimeType(runtimeType)
 const modelApi = runtimeType === 'deepseekharness' ? ('openai.chat' as const) : undefined
 
@@ -191,7 +194,7 @@ const workerPorts = new Map<number, number>()
 /** 收到 messageCommitted 的最高水位（per sessionId） */
 const committedThrough = new Map<number, number>()
 /** 已 dead 的 session ID 列表 */
-const deadSessions: string[] = []
+const deadSessions: number[] = []
 
 const callbackServer = createServer(async (request, response) => {
   try {
@@ -387,7 +390,7 @@ async function waitForCommitted(storePath: string, timeoutMs: number): Promise<v
   )
 }
 
-async function waitForSessionDead(id: string, timeoutMs: number): Promise<void> {
+async function waitForSessionDead(id: number, timeoutMs: number): Promise<void> {
   await waitFor(() => registry.get(id) === undefined, timeoutMs, `session dead: ${id}`)
 }
 
@@ -452,7 +455,7 @@ async function scenarioStartSigkill(): Promise<void> {
   console.log(`\n[scenario 1: start-phase SIGKILL] session=${sessionId}`)
   const { scope, cgroupPath } = await setupScope(sessionId)
   registry.registerPlaceholder(sessionId)
-  registry.attachTurnQueue(sessionId, [])
+  registry.attachTurnQueue(sessionId)
 
   const messageStorePath = join(
     tempRoot,
@@ -540,7 +543,7 @@ async function scenarioRunningSigkill(): Promise<void> {
   console.log(`\n[scenario 2: running-phase SIGKILL] session=${sessionId}`)
   const { scope, cgroupPath } = await setupScope(sessionId)
   registry.registerPlaceholder(sessionId)
-  registry.attachTurnQueue(sessionId, [])
+  registry.attachTurnQueue(sessionId)
 
   try {
     const worker = await createRuntimeWorkerSession({
@@ -655,7 +658,7 @@ async function scenarioClosingSigkill(): Promise<void> {
   console.log(`\n[scenario 3: closing-phase SIGKILL] session=${sessionId}`)
   const { scope, cgroupPath } = await setupScope(sessionId)
   registry.registerPlaceholder(sessionId)
-  registry.attachTurnQueue(sessionId, [])
+  registry.attachTurnQueue(sessionId)
 
   try {
     const worker = await createRuntimeWorkerSession({

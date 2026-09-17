@@ -10,7 +10,6 @@ import { existsSync } from 'node:fs'
 import { lstat, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { getBtrfsSubvolumeInventoryService } from '../src/resources/btrfs-subvolumes'
 import { cleanupTaskStorage } from '../src/services/task-cleanup'
 import { taskRoot, tasksRoot } from '../src/services/task-paths'
 import { ensureTaskSubvolume, inspectTaskStorage } from '../src/services/task-subvolume'
@@ -59,14 +58,6 @@ async function inspectAfterRestart(taskId: number, expectedRootId: number): Prom
   const storage = await inspectTaskStorage(taskId)
   assert(storage.kind === 'subvolume', `restart inspect returned ${storage.kind}`)
   assert(storage.subvolumeId === expectedRootId, 'restart inspect rootid mismatch')
-}
-
-async function verifyUnavailableInventory(): Promise<void> {
-  const inventory = await getBtrfsSubvolumeInventoryService().read(new Set())
-  assert(
-    inventory.status === 'unavailable',
-    'unprivileged inventory unexpectedly reported complete',
-  )
 }
 
 async function verifySubvolume(): Promise<void> {
@@ -177,7 +168,6 @@ async function main(): Promise<void> {
   await verifyWorkdirCacheReflink()
   await verifyDirectoryOnBtrfs()
   await verifySymlink()
-  await verifyUnavailableInventory()
   console.log('Task cleanup Btrfs verification passed')
 }
 

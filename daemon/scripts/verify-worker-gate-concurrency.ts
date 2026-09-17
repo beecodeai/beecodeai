@@ -24,7 +24,7 @@ const gateEntry = fileURLToPath(
 const workload = fileURLToPath(
   new URL('./fixtures/worker-gate-stress-workload.mjs', import.meta.url),
 )
-const supervisors = new Map<string, RuntimeWorkerSupervisor>()
+const supervisors = new Map<number, RuntimeWorkerSupervisor>()
 const guard = new ResourceGuard(cgroupRoot)
 
 const callbackServer = createServer(async (request, response) => {
@@ -32,7 +32,7 @@ const callbackServer = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-      sessionId: string
+      sessionId: number
       pid: number
       port?: number
       status?: string
@@ -49,7 +49,7 @@ const callbackServer = createServer(async (request, response) => {
       return
     }
     if (request.url === '/api/daemon/runtimeWorker/startupResult') {
-      supervisor.reportStartupResult(body as WorkerStartupResult)
+      supervisor.reportStartupResult(body as unknown as WorkerStartupResult)
       sendJson(response, null)
       return
     }
@@ -69,7 +69,8 @@ assert(sentinel.pid)
 try {
   const records = await Promise.all(
     Array.from({ length: concurrency }, async (_, index) => {
-      const sessionId = `gate-stress-${process.pid}-${index}`
+      const sessionId = process.pid * 1000 + index
+      const workerInstanceId = `stress-${sessionId}`
       const outputPath = join(tempRoot, `${index}.json`)
       const scope = await guard.createScope(sessionId)
       const supervisor = new RuntimeWorkerSupervisor({
@@ -77,11 +78,16 @@ try {
         startConfig: {
           runtimeType: 'pi',
           sessionId,
-          taskId: 'gate-stress',
-          agentId: 'gate-stress',
+          workerInstanceId,
+          taskId: 1_000_001,
+          agentId: 1,
+          serverUrl: 'http://127.0.0.1:1',
+          daemonUrl,
+          computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+          cliBinDir: tempRoot,
+          wrappersDir: join(tempRoot, 'wrappers'),
           workdir: tempRoot,
           messageStorePath: join(tempRoot, `${index}.sqlite`),
-          runtimeEnv: {},
         },
         bootstrapTimeoutMs: 10_000,
         startupTimeoutMs: 10_000,
@@ -96,14 +102,16 @@ try {
             ...process.execArgv,
             gateEntry,
             '--session-id',
-            sessionId,
+            String(sessionId),
+            '--worker-instance-id',
+            workerInstanceId,
             '--daemon-url',
             daemonUrl,
             '--',
             process.execPath,
             workload,
             '--session-id',
-            sessionId,
+            String(sessionId),
             '--daemon-url',
             daemonUrl,
             '--output',

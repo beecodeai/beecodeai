@@ -25,21 +25,14 @@
 
 | 脚本 | 用途 |
 |---|---|
-| `verify-codex.ts` | Codex runtime 三场景（normal/badkey/badmodel）错误格式验证 |
 | `verify-runtime-worker-sigkill.ts` | 九类受管 Runtime Worker 的 start/running/closing SIGKILL 清理验证 |
 | `verify-runtime-worker-bootstrap.ts` | 通用 Worker bootstrap 与 cgroup attach 边界验证 |
-| `verify-codex-history.ts` | Codex history 能否读到失败 turn 错误（已知限制验证）|
 | `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
 | `verify-deepseekharness-latest.ts` | 装 `@deepseek-ai/dsh@latest` 到临时 prefix，用 mock provider 断言规则真的到达模型请求（升级兼容性闸）|
 
 ## 用法
 
 ```bash
-# codex 三场景
-npx tsx scripts/verify-codex.ts normal
-npx tsx scripts/verify-codex.ts badkey
-npx tsx scripts/verify-codex.ts badmodel
-
 # 正常 Worker 生命周期统一走产品化 L2（旧的 script 版 worker 验证主体已在任务 43414 按 Boss 要求删除）
 beecodeai daemon verify-runtime --runtime opencode --provider-config /secure/provider.json
 beecodeai daemon verify-runtime --runtime codex --provider-config /secure/provider.json
@@ -48,9 +41,6 @@ beecodeai daemon verify-runtime --runtime codex --provider-config /secure/provid
 pnpm verify:pi-worker-resume
 pnpm verify:pi-worker-sigkill
 pnpm verify:codex-worker-sigkill
-
-# codex history（用 verify-codex badkey 运行日志里的 threadId）
-npx tsx scripts/verify-codex-history.ts <threadId>
 
 # claude result 格式（4 场景，直接调 claude-agent-sdk）
 npx tsx scripts/verify-claude-result.ts normal

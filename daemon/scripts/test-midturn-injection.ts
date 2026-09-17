@@ -72,12 +72,13 @@ async function main() {
 
   for await (const msg of q) {
     const m = msg
-    const content = m.message?.content
+    const content = m.type === 'assistant' ? m.message.content : undefined
 
     if (m.type === 'assistant' && content) {
       for (const block of content) {
         if (block.type === 'tool_use' && block.name === 'Bash') {
-          const cmd: string = block.input?.command || ''
+          const input = block.input as { command?: unknown }
+          const cmd: string = typeof input.command === 'string' ? input.command : ''
           log(`TOOL_USE: ${cmd.slice(0, 100)}`)
 
           if (!injectDone) {
