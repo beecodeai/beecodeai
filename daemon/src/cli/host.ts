@@ -7,6 +7,8 @@
  * - host 服务定义与 root-owned 连接事实副本的生成
  * - `daemon inspect` 的服务定义组装（复用 daemon 服务定义生成器）
  * - host 安装/卸载（Linux）
+ * - 一次 run：读连接事实 → 取健康 installedBuildId → hostSync 上报/领取目标
+ *   （只记录目标，替换二进制由 T6 接）
  *
  * host 不读任何 BEECODEAI_* 环境变量：部署代号只从 data-root 目录名推导。
  */
@@ -15,12 +17,21 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
-import { parseComputerConfig } from '../../install-support/config-contract.mjs'
+import {
+  parseComputerConfig,
+  parseComputerConfigText,
+} from '../../install-support/config-contract.mjs'
 import { buildId } from '../build-id'
 import { getEnvSuffixFor, linuxServiceName, macosServiceLabel } from '../env-config'
 import { generateServiceFile, quoteSystemdWord } from './daemon-service-linux'
 import { macosLogName, macosLogsDir, macosPlistPath } from './daemon-service-macos'
 import { generateWindowsTaskScript, WINDOWS_TASK_NAME } from './daemon-service-windows'
+import {
+  type HostSyncInstallPlan,
+  type HostSyncOutcome,
+  postHostSync,
+  probeInstalledBuildId,
+} from './host-sync'
 import { buildLaunchDaemonEnvironment, generateLaunchDaemonPlist } from './launch-daemon'
 
 /** 部署数据根目录名前缀：`~/.beecodeai-<代号>`（prod 为 `~/.beecodeai`）。 */
@@ -191,7 +202,13 @@ export function readHostConfigAt(path: string): HostConnectionConfig {
   try {
     text = readFileSync(path, 'utf8')
   } catch (error) {
-    if (isEnoent(error)) throw new Error(`host connection config is missing: ${path}`)
+    if (isEnoent(error)) {
+      const missing = new Error(`host connection config is missing: ${path}`) as Error & {
+        code?: string
+      }
+      missing.code = 'ENOENT'
+      throw missing
+    }
     throw error
   }
   return parseHostConfig(text)
@@ -403,33 +420,176 @@ export class LinuxHostService {
   }
 }
 
-// ─── host 运行骨架 ───────────────────────────────────────────────
+// ─── host 连接事实与一次 run ─────────────────────────────────────
 
-export interface HostRunReport {
-  deployment: string
-  dataRoot: string
-  buildId: string
+export interface ResolvedHostConnection extends HostConnectionConfig {
+  /** 实际读取连接事实的文件路径。 */
   configPath: string
-  serverUrl: string
-  computerId: number
+  /** root-owned 副本优先；缺失才回退用户配置。 */
+  source: 'root' | 'user'
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 /**
- * 跑一次 host（骨架）：读取 root-owned 连接事实副本并报告本部署身份。
- *
- * sync 客户端与升级引擎由 T5/T6 在此基础上接入；本函数每次都跑一次并退出，
- * 由 systemd timer 每 10s 调用。
+ * 读取连接事实（§4.7 步骤 1）：主源是 root-owned 副本；缺失才回退用户
+ * `<dataRoot>/daemon-config.json`。root 副本存在但损坏、或与本次 data-root 不符时
+ * 明确失败，不静默改用可能指向别的部署的用户配置。
  */
-export async function runHostOnce(dataRoot: string): Promise<HostRunReport> {
-  const paths = resolveHostPaths(dataRoot)
-  const configPath = hostConfigFile(paths.deployment)
-  const config = readHostConfigAt(configPath)
+export function resolveHostConnection(paths: HostPaths): ResolvedHostConnection {
+  const rootPath = hostConfigFile(paths.deployment)
+  try {
+    const config = readHostConfigAt(rootPath)
+    if (config.deployment !== paths.deployment || resolve(config.dataRoot) !== paths.dataRoot) {
+      throw new Error(`host connection config does not match data root: ${rootPath}`)
+    }
+    return { ...config, configPath: rootPath, source: 'root' }
+  } catch (error) {
+    if (!isEnoent(error)) throw error
+  }
+
+  let text: string
+  try {
+    text = readFileSync(paths.userConfigPath, 'utf8')
+  } catch (error) {
+    throw new Error(
+      `host connection config unavailable: ${rootPath} (missing) and ${paths.userConfigPath} (${messageOf(error)})`,
+    )
+  }
+  let base: ReturnType<typeof parseComputerConfig>
+  try {
+    base = parseComputerConfigText(text)
+  } catch (error) {
+    throw new Error(`host user config is invalid: ${paths.userConfigPath}: ${messageOf(error)}`)
+  }
   return {
+    ...base,
+    deployment: paths.deployment,
+    dataRoot: paths.dataRoot,
+    configPath: paths.userConfigPath,
+    source: 'user',
+  }
+}
+
+export interface HostRunDependencies {
+  fetchImpl?: typeof fetch
+  now?: () => number
+  sleep?: (ms: number) => Promise<void>
+}
+
+export interface HostRunReport {
+  ok: boolean
+  deployment: string
+  dataRoot: string
+  /** host 二进制自身构建号；仅作诊断，不代表已装版本。 */
+  buildId: string
+  configPath: string | null
+  configSource: 'root' | 'user' | null
+  serverUrl: string | null
+  computerId: number | null
+  installedBuildId: string | null
+  installedReason: string
+  action: 'none' | 'install' | 'error'
+  target: HostSyncInstallPlan | null
+  attempts: number
+  error: { code: string; message: string } | null
+  log: string[]
+}
+
+function emptyHostRunReport(paths: HostPaths): HostRunReport {
+  return {
+    ok: false,
     deployment: paths.deployment,
     dataRoot: paths.dataRoot,
     buildId: buildId ?? '',
-    configPath,
-    serverUrl: config.serverUrl,
-    computerId: config.computerId,
+    configPath: null,
+    configSource: null,
+    serverUrl: null,
+    computerId: null,
+    installedBuildId: null,
+    installedReason: 'not probed',
+    action: 'error',
+    target: null,
+    attempts: 0,
+    error: null,
+    log: [],
   }
+}
+
+/**
+ * 跑一次 host：读连接事实 → 取健康 installedBuildId → hostSync 上报并领取目标。
+ *
+ * 本任务只记录目标，不下载/校验/替换二进制（升级引擎见 T6），且不写任何 JSON 状态（C3）。
+ * 预期失败（配置缺失/损坏、本机 status 不可达、Server 请求失败）都收敛为 `ok:false`
+ * 报告返回，不抛未捕获异常；由调用方记日志并以非零退出码结束本次 run。
+ * 每次 run 都是独立进程，由 systemd timer / launchd StartInterval 每 10s 再次调用。
+ */
+export async function runHostOnce(
+  dataRoot: string,
+  dependencies: HostRunDependencies = {},
+): Promise<HostRunReport> {
+  const fetchImpl = dependencies.fetchImpl ?? globalThis.fetch
+  const paths = resolveHostPaths(dataRoot)
+  const report = emptyHostRunReport(paths)
+  const log = (line: string): number => report.log.push(line)
+
+  let connection: ResolvedHostConnection
+  try {
+    connection = resolveHostConnection(paths)
+  } catch (error) {
+    const message = messageOf(error)
+    log(`host run failed: ${message}`)
+    report.error = { code: 'HostConfigUnavailable', message }
+    return report
+  }
+  report.configPath = connection.configPath
+  report.configSource = connection.source
+  report.serverUrl = connection.serverUrl
+  report.computerId = connection.computerId
+  log(`connection config: ${connection.configPath} (${connection.source})`)
+
+  const probe = await probeInstalledBuildId({ dataRoot: paths.dataRoot, fetchImpl })
+  report.installedBuildId = probe.installedBuildId
+  report.installedReason = probe.reason
+  log(`installed buildId: ${probe.installedBuildId ?? 'none'} (${probe.reason})`)
+
+  let outcome: HostSyncOutcome
+  try {
+    outcome = await postHostSync({
+      connection,
+      request: { installedBuildId: probe.installedBuildId, status: 'ok' },
+      fetchImpl,
+      ...(dependencies.now ? { now: dependencies.now } : {}),
+      ...(dependencies.sleep ? { sleep: dependencies.sleep } : {}),
+    })
+  } catch (error) {
+    const message = messageOf(error)
+    log(`hostSync failed: ${message}`)
+    report.error = { code: 'hostSyncFailed', message }
+    return report
+  }
+
+  if (outcome.kind === 'error') {
+    report.attempts = outcome.attempts
+    log(`hostSync failed: ${outcome.code}: ${outcome.message} (attempts=${outcome.attempts})`)
+    report.error = { code: outcome.code, message: outcome.message }
+    return report
+  }
+
+  report.attempts = 1
+  report.ok = true
+  if (outcome.kind === 'install') {
+    report.action = 'install'
+    report.target = outcome.plan
+    log(
+      `hostSync action=install buildId=${outcome.plan.buildId} url=${outcome.plan.url} sha256=${outcome.plan.sha256}`,
+    )
+    log('T5 records the target only; download/verify/replace is handled by T6')
+    return report
+  }
+  report.action = 'none'
+  log('hostSync action=none')
+  return report
 }

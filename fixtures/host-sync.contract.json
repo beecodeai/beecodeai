@@ -1,0 +1,249 @@
+{
+  "schemaVersion": 1,
+  "endpoint": "daemon/hostSync",
+  "description": "Shared contract fixture for the daemon upgrade control plane. Consumed by the real Server test (server/tests/business/daemon-host-sync-contract.test.ts) and the daemon host client test (daemon/tests/cli/host-sync.test.ts). Do not fork; edit one side only.",
+  "auth": {
+    "header": "authorization",
+    "scheme": "Computer",
+    "valueFormat": "Computer <computerId>.<43 Base64URL chars>"
+  },
+  "request": {
+    "required": [
+      "installedBuildId",
+      "status"
+    ],
+    "optional": [
+      "lastError"
+    ],
+    "installedBuildId": "string | null",
+    "status": [
+      "ok",
+      "failed"
+    ],
+    "lastError": "string | null"
+  },
+  "response": {
+    "none": {
+      "action": "none"
+    },
+    "install": {
+      "action": "install",
+      "buildId": "string",
+      "path": "/dl/<buildId>/<file>",
+      "sha256": "64 lowercase hex chars"
+    }
+  },
+  "errors": {
+    "InvalidParams": {
+      "httpStatus": 400,
+      "code": "InvalidParams"
+    },
+    "CredentialAudienceMismatch": {
+      "httpStatus": 401,
+      "code": "CredentialAudienceMismatch"
+    },
+    "ComputerTokenInvalid": {
+      "httpStatus": 401,
+      "code": "ComputerTokenInvalid"
+    }
+  },
+  "builds": {
+    "installed": "20260917000001-aaaaaaaaaaaa",
+    "target": "20260917000002-bbbbbbbbbbbb",
+    "missing": "20260917000003-cccccccccccc"
+  },
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "packageFile": "beecodeai-linux-x64.tar.gz",
+  "scenarios": [
+    {
+      "name": "not_installed",
+      "description": "从未安装：installedBuildId=null、无目标，只更新 lastSyncAt。",
+      "pre": {
+        "installedBuildId": null,
+        "targetBuildId": null,
+        "syncStatus": null,
+        "lastError": null,
+        "artifacts": []
+      },
+      "request": {
+        "installedBuildId": null,
+        "status": "ok"
+      },
+      "response": {
+        "action": "none"
+      },
+      "stored": {
+        "installedBuildId": null,
+        "targetBuildId": null,
+        "syncStatus": null,
+        "lastError": null
+      }
+    },
+    {
+      "name": "installed_same_build",
+      "description": "已装同版：无目标，installed 不变、syncStatus 保持空。",
+      "pre": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "targetBuildId": null,
+        "syncStatus": null,
+        "lastError": null,
+        "artifacts": [
+          "20260917000001-aaaaaaaaaaaa"
+        ]
+      },
+      "request": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "status": "ok"
+      },
+      "response": {
+        "action": "none"
+      },
+      "stored": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "targetBuildId": null,
+        "syncStatus": null,
+        "lastError": null
+      }
+    },
+    {
+      "name": "target_pending",
+      "description": "有目标且制品存在：返回安装计划并置 installing。",
+      "pre": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "targetBuildId": "20260917000002-bbbbbbbbbbbb",
+        "syncStatus": null,
+        "lastError": null,
+        "artifacts": [
+          "20260917000001-aaaaaaaaaaaa",
+          "20260917000002-bbbbbbbbbbbb"
+        ]
+      },
+      "request": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "status": "ok"
+      },
+      "response": {
+        "action": "install",
+        "buildId": "20260917000002-bbbbbbbbbbbb",
+        "path": "/dl/20260917000002-bbbbbbbbbbbb/beecodeai-linux-x64.tar.gz",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "stored": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "targetBuildId": "20260917000002-bbbbbbbbbbbb",
+        "syncStatus": "installing",
+        "lastError": null
+      }
+    },
+    {
+      "name": "target_artifact_missing",
+      "description": "有目标但制品缺失：清目标并置 failed + 固定错误。",
+      "pre": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "targetBuildId": "20260917000003-cccccccccccc",
+        "syncStatus": "installing",
+        "lastError": null,
+        "artifacts": [
+          "20260917000001-aaaaaaaaaaaa"
+        ]
+      },
+      "request": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "status": "ok"
+      },
+      "response": {
+        "action": "none"
+      },
+      "stored": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "targetBuildId": null,
+        "syncStatus": "failed",
+        "lastError": "Daemon artifact is missing for the target build"
+      }
+    },
+    {
+      "name": "report_failed",
+      "description": "failed 上报：清目标、记 lastError、保留 installed。",
+      "pre": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "targetBuildId": "20260917000002-bbbbbbbbbbbb",
+        "syncStatus": "installing",
+        "lastError": null,
+        "artifacts": [
+          "20260917000001-aaaaaaaaaaaa",
+          "20260917000002-bbbbbbbbbbbb"
+        ]
+      },
+      "request": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "status": "failed",
+        "lastError": "sha256 mismatch"
+      },
+      "response": {
+        "action": "none"
+      },
+      "stored": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "targetBuildId": null,
+        "syncStatus": "failed",
+        "lastError": "sha256 mismatch"
+      }
+    },
+    {
+      "name": "retry_after_failure",
+      "description": "用户重试重新置位后：再次返回安装计划并清 lastError。",
+      "pre": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "targetBuildId": "20260917000002-bbbbbbbbbbbb",
+        "syncStatus": "installing",
+        "lastError": null,
+        "artifacts": [
+          "20260917000001-aaaaaaaaaaaa",
+          "20260917000002-bbbbbbbbbbbb"
+        ]
+      },
+      "request": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "status": "ok"
+      },
+      "response": {
+        "action": "install",
+        "buildId": "20260917000002-bbbbbbbbbbbb",
+        "path": "/dl/20260917000002-bbbbbbbbbbbb/beecodeai-linux-x64.tar.gz",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "stored": {
+        "installedBuildId": "20260917000001-aaaaaaaaaaaa",
+        "targetBuildId": "20260917000002-bbbbbbbbbbbb",
+        "syncStatus": "installing",
+        "lastError": null
+      }
+    },
+    {
+      "name": "target_completed",
+      "description": "上报的 installed 等于刚完成的 target：清目标并置 ok。",
+      "pre": {
+        "installedBuildId": "20260917000002-bbbbbbbbbbbb",
+        "targetBuildId": "20260917000002-bbbbbbbbbbbb",
+        "syncStatus": "installing",
+        "lastError": "old failure",
+        "artifacts": [
+          "20260917000002-bbbbbbbbbbbb"
+        ]
+      },
+      "request": {
+        "installedBuildId": "20260917000002-bbbbbbbbbbbb",
+        "status": "ok"
+      },
+      "response": {
+        "action": "none"
+      },
+      "stored": {
+        "installedBuildId": "20260917000002-bbbbbbbbbbbb",
+        "targetBuildId": null,
+        "syncStatus": "ok",
+        "lastError": null
+      }
+    }
+  ]
+}
