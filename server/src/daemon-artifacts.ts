@@ -1,0 +1,103 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { isCanonicalBuildId } from './build-id-format.js'
+import type { CanonicalComputerPlatform } from './computer-platform.js'
+
+/** 宿主制品目录默认值；Server 部署脚本把 /dl 静态托管指向它（§4.1）。 */
+export const DEFAULT_SERVER_ARTIFACTS_DIR = '/var/lib/beecodeai-server/artifacts'
+/** computer/status 与选择版本列表只保留最近 N 个（§4.1）。 */
+export const MAX_DAEMON_VERSIONS = 10
+
+export function resolveServerArtifactsDir(): string {
+  const value = process.env.BEECODEAI_SERVER_ARTIFACTS_DIR?.trim()
+  return value ? value : DEFAULT_SERVER_ARTIFACTS_DIR
+}
+
+const artifactTargetSchema = z.object({
+  target: z.string(),
+  platform: z.string(),
+  arch: z.string(),
+  file: z.string(),
+  format: z.string(),
+  sha256: z.string(),
+  size: z.number(),
+})
+
+export const daemonArtifactMetadataSchema = z.object({
+  schemaVersion: z.number(),
+  buildId: z.string(),
+  gitSha: z.string(),
+  createdAt: z.number(),
+  targets: z.array(artifactTargetSchema),
+  apps: z.array(z.unknown()).optional(),
+})
+
+export type DaemonArtifactMetadata = z.infer<typeof daemonArtifactMetadataSchema>
+
+export interface DaemonInstallPlan {
+  buildId: string
+  path: string
+  sha256: string
+}
+
+/**
+ * 读取单个 build 的 metadata.json。只认「可解析且 metadata.buildId 等于目录名」的目录，
+ * 其余（缺失/坏 JSON/结构不符/buildId 不一致）一律视为不存在。
+ */
+export function readDaemonArtifactMetadata(
+  root: string,
+  buildId: string,
+): DaemonArtifactMetadata | null {
+  if (!isCanonicalBuildId(buildId)) return null
+  let raw: string
+  try {
+    raw = readFileSync(join(root, buildId, 'metadata.json'), 'utf8')
+  } catch {
+    return null
+  }
+  let json: unknown
+  try {
+    json = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  const parsed = daemonArtifactMetadataSchema.safeParse(json)
+  if (!parsed.success) return null
+  if (parsed.data.buildId !== buildId) return null
+  return parsed.data
+}
+
+/** 扫描制品目录得到可用 buildId，新→旧，最多 MAX_DAEMON_VERSIONS 个。目录缺失返回空数组。 */
+export function listDaemonBuildIds(root: string): string[] {
+  try {
+    return readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && isCanonicalBuildId(entry.name))
+      .map((entry) => entry.name)
+      .filter((buildId) => readDaemonArtifactMetadata(root, buildId) !== null)
+      .sort((left, right) => right.localeCompare(left))
+      .slice(0, MAX_DAEMON_VERSIONS)
+  } catch {
+    return []
+  }
+}
+
+/** 按平台/架构把目标 build 解析成 host 可下载的相对路径与 sha256（§4.4）。 */
+export function resolveDaemonInstallPlan(
+  root: string,
+  buildId: string,
+  platform: CanonicalComputerPlatform | null,
+  arch: string | null,
+): DaemonInstallPlan | null {
+  const metadata = readDaemonArtifactMetadata(root, buildId)
+  if (!metadata || platform === null || arch === null) return null
+  const target = metadata.targets.find(
+    (candidate) => candidate.platform === platform && candidate.arch === arch,
+  )
+  if (!target) return null
+  return {
+    buildId,
+    path: `/dl/${buildId}/${target.file}`,
+    sha256: target.sha256,
+  }
+}

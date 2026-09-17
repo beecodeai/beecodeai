@@ -1,6 +1,6 @@
 {
-  "id": "9fb10a34-3ec2-4011-ad40-a3780c623b58",
-  "prevId": "0e4e5814-4dcc-48b9-896e-f445b863d5fb",
+  "id": "ad8c0c73-e2be-4ff1-b1c3-7e8b127f6202",
+  "prevId": "9fb10a34-3ec2-4011-ad40-a3780c623b58",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -695,6 +695,36 @@
           "primaryKey": false,
           "notNull": false
         },
+        "daemonTargetBuildId": {
+          "name": "daemonTargetBuildId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "daemonInstalledBuildId": {
+          "name": "daemonInstalledBuildId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "daemonSyncStatus": {
+          "name": "daemonSyncStatus",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "daemonLastError": {
+          "name": "daemonLastError",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "daemonLastSyncAt": {
+          "name": "daemonLastSyncAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "deletedAt": {
           "name": "deletedAt",
           "type": "bigint",
@@ -744,6 +774,10 @@
         "computers_lastReportSeq": {
           "name": "computers_lastReportSeq",
           "value": "\"computers\".\"lastReportSeq\" >= 0"
+        },
+        "computers_daemonSyncStatus": {
+          "name": "computers_daemonSyncStatus",
+          "value": "\"computers\".\"daemonSyncStatus\" IS NULL OR \"computers\".\"daemonSyncStatus\" IN ('ok','installing','failed')"
         },
         "computers_enrollment_pair": {
           "name": "computers_enrollment_pair",

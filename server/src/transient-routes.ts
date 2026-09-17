@@ -10,6 +10,8 @@ import {
   type Register,
   sql,
 } from './business-shared.js'
+import { canonicalComputerPlatform } from './computer-platform.js'
+import { listDaemonBuildIds, resolveServerArtifactsDir } from './daemon-artifacts.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
 import { agents, computers, sessions, tasks } from './db/schema.js'
@@ -115,43 +117,64 @@ function rethrowDaemonError(error: unknown): never {
   throw new RpcError('OutcomeUnknown', 'Daemon operation outcome is unknown')
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
-  const target = await computerTarget(ctx, p.computerId)
-  if (!target.instanceId)
-    throw new RpcError('ComputerOffline', 'Computer has no registered Daemon instance', {
-      computerId: p.computerId,
-    })
-  try {
-    await ctx.deps.daemonClient.verify(
-      target.endpoint,
-      target.computerToken,
-      { computerId: target.computerId, instanceId: target.instanceId },
-      ctx.requestId,
-    )
-  } catch (error) {
-    rethrowDaemonError(error)
+  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  const row = await assertComputer(sql(ctx), p.id)
+  const versions = listDaemonBuildIds(resolveServerArtifactsDir())
+  const latestBuildId = versions[0] ?? null
+  const installedBuildId =
+    row.daemonInstalledBuildId === null ? null : String(row.daemonInstalledBuildId)
+  const endpoint = typeof row.daemonEndpoint === 'string' ? row.daemonEndpoint : null
+  const computerToken = typeof row.computerToken === 'string' ? row.computerToken : null
+  const registeredInstanceId = typeof row.instanceId === 'string' ? row.instanceId : null
+
+  let online = false
+  let instanceId: string | undefined
+  let buildId: string | undefined
+  if (endpoint !== null && computerToken !== null && registeredInstanceId !== null) {
+    try {
+      await ctx.deps.daemonClient.verify(
+        endpoint,
+        computerToken,
+        { computerId: p.id, instanceId: registeredInstanceId },
+        ctx.requestId,
+      )
+      online = true
+      instanceId = registeredInstanceId
+      try {
+        const result = await ctx.deps.daemonClient.daemonStatus(endpoint, ctx.requestId)
+        ctx.deps.daemonClient.recordSuccess(endpoint)
+        if (typeof result.buildId === 'string' && isCanonicalBuildId(result.buildId))
+          buildId = result.buildId
+      } catch {
+        // Daemon 可达但状态暂不可读：online 仍为 true，仅缺运行版本。
+      }
+    } catch {
+      online = false
+    }
   }
-  let result: Record<string, unknown>
-  try {
-    result = await ctx.deps.daemonClient.daemonStatus(target.endpoint, ctx.requestId)
-  } catch (error) {
-    rethrowDaemonError(error)
-  }
-  ctx.deps.daemonClient.recordSuccess(target.endpoint)
+
   return {
     ok: true,
-    computerId: p.computerId,
-    instanceId: target.instanceId,
-    ...(typeof result.buildId === 'string' && isCanonicalBuildId(result.buildId)
-      ? { buildId: result.buildId }
-      : {}),
+    computerId: p.id,
+    online,
+    ...(instanceId === undefined ? {} : { instanceId }),
+    ...(buildId === undefined ? {} : { buildId }),
+    installedBuildId,
+    latestBuildId,
+    versions,
+    upToDate: installedBuildId !== null && installedBuildId === latestBuildId,
+    platform: canonicalComputerPlatform(typeof row.platform === 'string' ? row.platform : null),
+    arch: row.arch === null ? null : String(row.arch),
+    syncStatus: row.daemonSyncStatus === null ? null : String(row.daemonSyncStatus),
+    lastError: row.daemonLastError === null ? null : String(row.daemonLastError),
+    lastSyncAt: row.daemonLastSyncAt === null ? null : Number(row.daemonLastSyncAt),
   }
 }
 const computerSkillList: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema }).strict(), raw)
   return call(
     ctx,
-    await computerTarget(ctx, p.computerId),
+    await computerTarget(ctx, p.id),
     'skill/list',
     {},
     z
@@ -169,11 +192,8 @@ const computerSkillList: RpcHandler = async (ctx, raw) => {
   )
 }
 const computerSkillRead: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z.object({ computerId: IdSchema, skillName: z.string().min(1).max(200) }).strict(),
-    raw,
-  )
-  const target = await computerTarget(ctx, p.computerId)
+  const p = parse(z.object({ id: IdSchema, skillName: z.string().min(1).max(200) }).strict(), raw)
+  const target = await computerTarget(ctx, p.id)
   try {
     const response = await ctx.deps.daemonClient.stream(
       target.endpoint,
@@ -205,30 +225,18 @@ const computerSkillRead: RpcHandler = async (ctx, raw) => {
   }
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
-  return call(
-    ctx,
-    await computerTarget(ctx, p.computerId),
-    'runtime/resource',
-    {},
-    resourceResponse,
-  )
+  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  return call(ctx, await computerTarget(ctx, p.id), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
-  return call(
-    ctx,
-    await computerTarget(ctx, p.computerId),
-    'runtime/runtimeInfo',
-    {},
-    runtimeInfoResponse,
-  )
+  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  return call(ctx, await computerTarget(ctx, p.id), 'runtime/runtimeInfo', {}, runtimeInfoResponse)
 }
 const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
   return call(
     ctx,
-    await computerTarget(ctx, p.computerId),
+    await computerTarget(ctx, p.id),
     'runtime/install',
     { runtimeType: p.runtimeType },
     toolInstallResponse,

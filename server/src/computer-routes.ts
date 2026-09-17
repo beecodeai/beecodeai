@@ -12,9 +12,14 @@ import {
 } from './business-shared.js'
 import { recordSessionChange } from './committed-changes.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
-import { assertComputerIdentity } from './computer-principal.js'
+import { assertComputerIdentity, requireComputerPrincipal } from './computer-principal.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonRegistrationSchema, registerDaemon } from './computer-registration.js'
+import {
+  listDaemonBuildIds,
+  resolveDaemonInstallPlan,
+  resolveServerArtifactsDir,
+} from './daemon-artifacts.js'
 import { DaemonClientError } from './daemon-client.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { agents, computers, sessions, users } from './db/schema.js'
@@ -26,6 +31,7 @@ const ENROLLMENT_TTL_MS = 24 * 60 * 60 * 1000
 function computerResponse(
   row: typeof computers.$inferSelect,
   ownerDisplayName: string | null = null,
+  daemonLatestBuildId: string | null = null,
 ) {
   return {
     id: row.id,
@@ -34,6 +40,9 @@ function computerResponse(
     arch: row.arch,
     reachability: deriveComputerReachability(row.lastSeenAt),
     lastSeenAt: row.lastSeenAt,
+    daemonInstalledBuildId: row.daemonInstalledBuildId,
+    daemonSyncStatus: row.daemonSyncStatus,
+    daemonLatestBuildId,
     deletedAt: row.deletedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -72,8 +81,11 @@ const computerList: RpcHandler = async (ctx, raw) => {
     .leftJoin(users, eq(users.id, computers.ownerUserId))
     .where(p.includeDeleted ? undefined : isNull(computers.deletedAt))
     .orderBy(asc(computers.createdAt), asc(computers.id))
+  const daemonLatestBuildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
   return {
-    items: rows.map((row) => computerResponse(row.computer, row.ownerDisplayName)),
+    items: rows.map((row) =>
+      computerResponse(row.computer, row.ownerDisplayName, daemonLatestBuildId),
+    ),
   }
 }
 
@@ -85,7 +97,8 @@ const computerGet: RpcHandler = async (ctx, raw) => {
     .leftJoin(users, eq(users.id, computers.ownerUserId))
     .where(eq(computers.id, p.id))
   if (!row) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-  return computerResponse(row.computer, row.ownerDisplayName)
+  const daemonLatestBuildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
+  return computerResponse(row.computer, row.ownerDisplayName, daemonLatestBuildId)
 }
 
 const computerRename: RpcHandler = async (ctx, raw) => {
@@ -97,7 +110,8 @@ const computerRename: RpcHandler = async (ctx, raw) => {
       .where(and(eq(computers.id, p.id), isNull(computers.deletedAt)))
       .returning()
     if (!updated) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-    return computerResponse(updated)
+    const daemonLatestBuildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
+    return computerResponse(updated, null, daemonLatestBuildId)
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -264,6 +278,130 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
   return { deleted: true }
 }
 
+const hostSyncRequestSchema = z
+  .object({
+    installedBuildId: z.string().min(1).nullable(),
+    status: z.enum(['ok', 'failed']),
+    lastError: z.string().nullable().optional(),
+  })
+  .strict()
+
+const DAEMON_ARTIFACT_MISSING_MESSAGE = 'Daemon artifact is missing for the target build'
+
+type HostSyncResult =
+  | { action: 'none' }
+  | { action: 'install'; buildId: string; path: string; sha256: string }
+
+const daemonHostSync: RpcHandler = async (ctx, raw) => {
+  const principal = requireComputerPrincipal(ctx)
+  const p = parse(hostSyncRequestSchema, raw)
+  const root = resolveServerArtifactsDir()
+  return db(ctx).transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(computers)
+      .where(and(eq(computers.id, principal.computerId), isNull(computers.deletedAt)))
+      .for('update')
+      .limit(1)
+    if (!row)
+      throw new RpcError('ComputerNotFound', 'Computer not found', {
+        computerId: principal.computerId,
+      })
+    const at = now()
+    const installed = p.installedBuildId
+    const patch: Partial<typeof computers.$inferInsert> = {
+      daemonLastSyncAt: at,
+      updatedAt: at,
+    }
+    if (installed !== null && installed !== row.daemonInstalledBuildId)
+      patch.daemonInstalledBuildId = installed
+    const target = row.daemonTargetBuildId
+    let result: HostSyncResult
+    if (p.status === 'failed') {
+      patch.daemonTargetBuildId = null
+      patch.daemonSyncStatus = 'failed'
+      patch.daemonLastError = p.lastError ?? null
+      result = { action: 'none' }
+    } else if (target !== null && target !== installed) {
+      const plan = resolveDaemonInstallPlan(
+        root,
+        target,
+        canonicalComputerPlatform(row.platform),
+        row.arch,
+      )
+      if (plan) {
+        patch.daemonSyncStatus = 'installing'
+        result = {
+          action: 'install',
+          buildId: plan.buildId,
+          path: plan.path,
+          sha256: plan.sha256,
+        }
+      } else {
+        patch.daemonTargetBuildId = null
+        patch.daemonSyncStatus = 'failed'
+        patch.daemonLastError = DAEMON_ARTIFACT_MISSING_MESSAGE
+        result = { action: 'none' }
+      }
+    } else if (target !== null && target === installed) {
+      patch.daemonTargetBuildId = null
+      patch.daemonSyncStatus = 'ok'
+      patch.daemonLastError = null
+      result = { action: 'none' }
+    } else {
+      result = { action: 'none' }
+    }
+    await tx.update(computers).set(patch).where(eq(computers.id, principal.computerId))
+    return result
+  })
+}
+
+const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema, buildId: z.string().min(1).optional() }).strict(), raw)
+  const root = resolveServerArtifactsDir()
+  return db(ctx).transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(computers)
+      .where(eq(computers.id, p.id))
+      .for('update')
+      .limit(1)
+    if (!row || row.deletedAt !== null)
+      throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+    if (row.daemonInstalledBuildId === null)
+      throw new RpcError(
+        'ComputerNeverInstalled',
+        'Daemon has never been installed on this computer',
+        { computerId: p.id },
+      )
+    const buildId = p.buildId ?? listDaemonBuildIds(root)[0] ?? null
+    if (buildId === null)
+      throw new RpcError('DaemonArtifactMissing', 'No Daemon artifact is available', {
+        computerId: p.id,
+      })
+    if (buildId === row.daemonInstalledBuildId)
+      throw new RpcError('AlreadyUpToDate', 'Daemon is already at the requested build', {
+        computerId: p.id,
+        buildId,
+      })
+    if (!resolveDaemonInstallPlan(root, buildId, canonicalComputerPlatform(row.platform), row.arch))
+      throw new RpcError('DaemonArtifactMissing', 'Daemon artifact is missing for this computer', {
+        computerId: p.id,
+        buildId,
+      })
+    await tx
+      .update(computers)
+      .set({
+        daemonTargetBuildId: buildId,
+        daemonSyncStatus: 'installing',
+        daemonLastError: null,
+        updatedAt: now(),
+      })
+      .where(eq(computers.id, p.id))
+    return { accepted: true, buildId }
+  })
+}
+
 export function registerComputerRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'computer/create': computerCreate,
@@ -271,8 +409,10 @@ export function registerComputerRoutes(register: Register) {
     'computer/get': computerGet,
     'computer/rename': computerRename,
     'computer/installConfig': computerInstall,
+    'computer/upgradeDaemon': computerUpgradeDaemon,
     'daemon/computer/enroll': computerEnroll,
     'daemon/computer/register': computerRegister,
+    'daemon/hostSync': daemonHostSync,
     'computer/delete': computerDelete,
   }))
     register(method, handler)
