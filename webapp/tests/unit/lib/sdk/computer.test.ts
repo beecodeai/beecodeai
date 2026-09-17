@@ -18,7 +18,27 @@ const computer = {
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
+  daemonInstalledBuildId: null,
+  daemonSyncStatus: null,
+  daemonLatestBuildId: null,
   daemonEndpoint: 'http://must-not-leak:9628',
+}
+
+const statusBody = {
+  ok: true,
+  computerId: 31,
+  online: true,
+  instanceId: '11111111-1111-4111-8111-111111111111',
+  buildId: '20260816051456-6a335a4155d9',
+  installedBuildId: '20260816051456-6a335a4155d9',
+  latestBuildId: '20260816051456-6a335a4155d9',
+  versions: ['20260816051456-6a335a4155d9'],
+  upToDate: true,
+  platform: 'linux',
+  arch: 'x64',
+  syncStatus: null,
+  lastError: null,
+  lastSyncAt: 1_800_000_000_000,
 }
 
 describe('Computer SDK HTTP contract', () => {
@@ -112,15 +132,11 @@ describe('Computer SDK HTTP contract', () => {
     ],
     ['rename', { id: 31, name: 'Renamed' }, { ...computer, name: 'Renamed' }],
     ['delete', { id: 31 }, { deleted: true }],
+    ['status', { id: 31 }, statusBody],
     [
-      'status',
-      { id: 31 },
-      {
-        ok: true,
-        computerId: 31,
-        instanceId: '11111111-1111-4111-8111-111111111111',
-        buildId: '20260816051456-6a335a4155d9',
-      },
+      'upgradeDaemon',
+      { id: 31, buildId: '20260816051457-bbbbbbbbbbbb' },
+      { accepted: true, buildId: '20260816051457-bbbbbbbbbbbb' },
     ],
     [
       'resource',
@@ -226,14 +242,11 @@ describe('Computer SDK HTTP contract', () => {
   it.each([
     { online: true },
     { ok: true },
-    { ok: true, computerId: 32 },
     { ok: true, computerId: 31 },
-    {
-      ok: true,
-      computerId: 31,
-      instanceId: '11111111-1111-4111-8111-111111111111',
-      buildId: '20260230051456-6a335a4155d9',
-    },
+    { ...statusBody, computerId: 32 },
+    { ...statusBody, buildId: '20260230051456-6a335a4155d9' },
+    { ...statusBody, versions: ['not-a-build-id'] },
+    { ...statusBody, online: 'yes' },
   ])('rejects a non-canonical computer/status success body: %j', async (response) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
     const client = createClient({ url: 'http://server.test:9630' })
@@ -243,22 +256,11 @@ describe('Computer SDK HTTP contract', () => {
   it('accepts additive computer/status and runtimeInstall response fields', async () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(
-        jsonResponse({
-          ok: true,
-          computerId: 31,
-          instanceId: '11111111-1111-4111-8111-111111111111',
-          futureStatusField: 'additive',
-        }),
-      )
+      .mockResolvedValueOnce(jsonResponse({ ...statusBody, futureStatusField: 'additive' }))
       .mockResolvedValueOnce(jsonResponse({ installing: true, futureInstallField: 'additive' }))
     const client = createClient({ url: 'http://server.test:9630' })
 
-    await expect(client.computer.status({ id: 31 })).resolves.toEqual({
-      ok: true,
-      computerId: 31,
-      instanceId: '11111111-1111-4111-8111-111111111111',
-    })
+    await expect(client.computer.status({ id: 31 })).resolves.toEqual(statusBody)
     await expect(
       client.computer.runtimeInstall({ id: 31, runtimeType: 'claude' }),
     ).resolves.toEqual({ installing: true })
@@ -284,6 +286,9 @@ describe('Computer SDK HTTP contract', () => {
       deletedAt: null,
       createdAt: 1,
       updatedAt: 2,
+      daemonInstalledBuildId: null,
+      daemonSyncStatus: null,
+      daemonLatestBuildId: null,
     })
   })
 

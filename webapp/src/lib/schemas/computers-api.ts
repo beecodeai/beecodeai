@@ -2,6 +2,10 @@ import { z } from 'zod'
 import { BuildIdSchema } from './build-id'
 import { DaemonResourceSchema, RuntimeInfoSchema } from './computer-capabilities'
 
+/** daemon 升级态：ok 最近一次成功；installing 已置目标等待 host；failed 最近一次失败。 */
+export const DaemonSyncStatusSchema = z.enum(['ok', 'installing', 'failed'])
+export type DaemonSyncStatus = z.infer<typeof DaemonSyncStatusSchema>
+
 export const ComputerSchema = z.object({
   id: z.number().int().positive().safe(),
   name: z.string(),
@@ -12,6 +16,9 @@ export const ComputerSchema = z.object({
   deletedAt: z.number().nullable(),
   createdAt: z.number(),
   updatedAt: z.number(),
+  daemonInstalledBuildId: z.string().nullable(),
+  daemonSyncStatus: DaemonSyncStatusSchema.nullable(),
+  daemonLatestBuildId: z.string().nullable(),
 })
 export type Computer = z.infer<typeof ComputerSchema>
 export const SkillListItemSchema = z
@@ -36,13 +43,33 @@ export type InstallConfigResult = z.infer<typeof InstallConfigResultSchema>
 export const DeleteComputerResultSchema = z.object({ deleted: z.literal(true) })
 export type DeleteComputerResult = z.infer<typeof DeleteComputerResultSchema>
 
+/**
+ * computer/status 是「这台电脑当前状态」的唯一读接口：
+ * daemon 不在线时不再抛 ComputerOffline，而是返回 online:false + 持久化升级态。
+ */
 export const ComputerStatusSchema = z.object({
   ok: z.literal(true),
   computerId: z.number().int().positive().safe(),
-  instanceId: z.string().min(1),
+  online: z.boolean(),
+  instanceId: z.string().min(1).optional(),
   buildId: BuildIdSchema.optional(),
+  installedBuildId: z.string().nullable(),
+  latestBuildId: z.string().nullable(),
+  versions: z.array(BuildIdSchema),
+  upToDate: z.boolean(),
+  platform: z.string().nullable(),
+  arch: z.string().nullable(),
+  syncStatus: DaemonSyncStatusSchema.nullable(),
+  lastError: z.string().nullable(),
+  lastSyncAt: z.number().nullable(),
 })
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>
+
+export const UpgradeDaemonResultSchema = z.object({
+  accepted: z.literal(true),
+  buildId: z.string().min(1),
+})
+export type UpgradeDaemonResult = z.infer<typeof UpgradeDaemonResultSchema>
 
 export const ComputerResourceSchema = DaemonResourceSchema
 export type ComputerResource = z.infer<typeof ComputerResourceSchema>

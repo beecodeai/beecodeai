@@ -1,9 +1,9 @@
-import { Activity, Monitor, Plus, Settings2 } from 'lucide-react'
+import { Activity, ArrowUpCircle, Monitor, Plus, Settings2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button } from '@/components/ui'
+import { Badge, Button } from '@/components/ui'
 import type { PsiLevel } from '@/lib/schemas/computer-capabilities'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
@@ -19,7 +19,7 @@ import {
 
 type BuildEntry =
   | { state: 'loading' }
-  | { state: 'ready'; buildId: string | null }
+  | { state: 'ready'; buildId: string | null; online: boolean }
   | { state: 'unavailable' }
 
 const STATUS_PILL_CLASS: Record<StatusTone, string> = {
@@ -36,10 +36,20 @@ function pressureText(level: PsiLevel): string {
   return '正常'
 }
 
-function buildText(entry: BuildEntry | undefined, connected: boolean): string {
+function buildText(
+  entry: BuildEntry | undefined,
+  connected: boolean,
+  installedBuildId: string | null,
+): string {
   if (!connected || entry?.state === 'unavailable') return '不可用'
   if (!entry || entry.state === 'loading') return '正在读取…'
-  return entry.buildId ?? '开发构建'
+  if (!entry.online) return installedBuildId ?? '不可用'
+  return entry.buildId ?? installedBuildId ?? '开发构建'
+}
+
+/** 有新版本才显示「可升级」；从未安装不算升级。 */
+function hasNewerVersion(installedBuildId: string | null, latestBuildId: string | null): boolean {
+  return installedBuildId !== null && latestBuildId !== null && installedBuildId !== latestBuildId
 }
 
 export function ComputersList() {
@@ -88,7 +98,11 @@ export function ComputersList() {
           if (!active) return
           setBuildByComputerId((current) => ({
             ...current,
-            [computerId]: { state: 'ready', buildId: status.buildId ?? null },
+            [computerId]: {
+              state: 'ready',
+              buildId: status.buildId ?? null,
+              online: status.online,
+            },
           }))
         })
         .catch(() => {
@@ -158,6 +172,11 @@ export function ComputersList() {
               const version = buildText(
                 buildByComputerId[computer.id],
                 connectionStatus === 'connected',
+                computer.daemonInstalledBuildId,
+              )
+              const upgradeAvailable = hasNewerVersion(
+                computer.daemonInstalledBuildId,
+                computer.daemonLatestBuildId,
               )
 
               return (
@@ -168,7 +187,7 @@ export function ComputersList() {
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">
                         归属：{computer.ownerDisplayName ?? '未设置'}
                       </p>
-                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                         <span
                           className={cn(
                             'h-1.5 w-1.5 shrink-0 rounded-full',
@@ -182,7 +201,16 @@ export function ComputersList() {
                         <span className="truncate" title={version}>
                           {`版本 ${version}`}
                         </span>
-                      </p>
+                        {upgradeAvailable && (
+                          <Badge
+                            variant="outline"
+                            className="shrink-0 gap-1 border-primary/30 px-1.5 text-[10px] font-medium text-primary"
+                          >
+                            <ArrowUpCircle size={11} />
+                            可升级
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                     <span
                       className={cn(

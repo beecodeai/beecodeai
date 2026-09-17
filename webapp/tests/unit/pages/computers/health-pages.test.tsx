@@ -10,6 +10,26 @@ const computer = {
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
+  daemonInstalledBuildId: null as string | null,
+  daemonSyncStatus: null as 'ok' | 'installing' | 'failed' | null,
+  daemonLatestBuildId: null as string | null,
+}
+
+const status = {
+  ok: true as const,
+  computerId: 1,
+  online: true,
+  instanceId: '11111111-1111-4111-8111-111111111111',
+  buildId: '20260816051456-6a335a4155d9',
+  installedBuildId: null as string | null,
+  latestBuildId: null as string | null,
+  versions: [] as string[],
+  upToDate: false,
+  platform: 'linux',
+  arch: 'x64',
+  syncStatus: null as 'ok' | 'installing' | 'failed' | null,
+  lastError: null as string | null,
+  lastSyncAt: null as number | null,
 }
 
 const session = {
@@ -175,11 +195,7 @@ describe('Computer health pages', () => {
     useComputerStore.setState({ computers: [computer] })
     api.get.mockResolvedValue(computer)
     api.resource.mockResolvedValue(resource)
-    api.status.mockResolvedValue({
-      ok: true,
-      computerId: 1,
-      buildId: '20260816051456-6a335a4155d9',
-    })
+    api.status.mockResolvedValue(status)
     api.runtimeInfo.mockResolvedValue({
       items: [
         {
@@ -302,10 +318,7 @@ describe('Computer health pages', () => {
   })
 
   it('ignores a stale Daemon build response after navigating to another Computer', async () => {
-    const resolvers = new Map<
-      number,
-      (value: { ok: true; computerId: number; buildId: string }) => void
-    >()
+    const resolvers = new Map<number, (value: typeof status) => void>()
     api.get.mockImplementation(async ({ id }: { id: number }) => ({
       ...computer,
       id,
@@ -332,20 +345,12 @@ describe('Computer health pages', () => {
     await waitFor(() => expect(resolvers.has(2)).toBe(true))
 
     await act(async () => {
-      resolvers.get(2)?.({
-        ok: true,
-        computerId: 2,
-        buildId: '20260816051457-bbbbbbbbbbbb',
-      })
+      resolvers.get(2)?.({ ...status, computerId: 2, buildId: '20260816051457-bbbbbbbbbbbb' })
     })
     expect(await screen.findByText('20260816051457-bbbbbbbbbbbb')).toBeInTheDocument()
 
     await act(async () => {
-      resolvers.get(1)?.({
-        ok: true,
-        computerId: 1,
-        buildId: '20260816051456-aaaaaaaaaaaa',
-      })
+      resolvers.get(1)?.({ ...status, computerId: 1, buildId: '20260816051456-aaaaaaaaaaaa' })
     })
     expect(screen.getByText('20260816051457-bbbbbbbbbbbb')).toBeInTheDocument()
     expect(screen.queryByText('20260816051456-aaaaaaaaaaaa')).not.toBeInTheDocument()

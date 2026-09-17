@@ -26,11 +26,12 @@ import { computerImpact } from '@/services/deletion-impact'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
-import { useComputerDetailData } from './detail-data'
+import { canUpgrade, useComputerDetailData } from './detail-data'
 import type { ComputerPageState } from './detail-navigation'
 import { ComputerPageGate, type ComputerReadyView } from './detail-state'
 import { InstallPanel } from './install-panel'
 import { RuntimeSection } from './runtime-section'
+import { UpgradeDrawer } from './upgrade-drawer'
 
 export function ComputerDetail() {
   const { computerId: computerIdParam } = useParams()
@@ -110,6 +111,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   const navigate = useNavigate()
   const [renaming, setRenaming] = useState(false)
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [impactLoading, setImpactLoading] = useState(false)
   const [impactError, setImpactError] = useState('')
@@ -173,6 +175,28 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
 
   const impact = computerImpact(data.computerId, agents, repos, Object.values(taskById))
 
+  const daemonStatus = data.daemonStatus
+  // computer/status 是实时权威：升级完成后 get 的旧字段可能还没回读
+  const installedBuildId = daemonStatus?.installedBuildId ?? data.computer.daemonInstalledBuildId
+  const latestBuildId = daemonStatus?.latestBuildId ?? data.computer.daemonLatestBuildId
+  const versions = daemonStatus?.versions ?? []
+  const canUpgradeNow = canUpgrade(installedBuildId, latestBuildId)
+  const serverFailed = daemonStatus?.syncStatus === 'failed'
+  const installing = data.upgrade.phase === 'pending' || daemonStatus?.syncStatus === 'installing'
+  const upgradeDone = data.upgrade.phase === 'done'
+  const upgradeFailed = serverFailed || data.upgrade.phase === 'failed'
+  const showUpgradeAction = canUpgradeNow || installing || upgradeFailed
+  const currentBuildText = data.daemonStatusLoading
+    ? '正在读取…'
+    : data.daemonStatusUnavailable
+      ? '暂不可获取'
+      : (data.daemonCurrentBuildId ?? '未安装')
+  const latestBuildText = daemonStatus
+    ? (latestBuildId ?? '暂无可用版本')
+    : data.daemonStatusLoading
+      ? '正在读取…'
+      : (latestBuildId ?? '暂无可用版本')
+
   return (
     <>
       <div className="flex-1 overflow-auto bg-muted/70">
@@ -205,9 +229,15 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
             </div>
             <div className="space-y-2 border-t border-border px-4 py-3 text-xs">
               <div className="flex items-center justify-between gap-3">
-                <span className="shrink-0 text-muted-foreground">版本</span>
-                <span className="truncate font-mono" title={data.daemonBuildTextValue}>
-                  {data.daemonBuildTextValue}
+                <span className="shrink-0 text-muted-foreground">当前版本</span>
+                <span className="truncate font-mono" title={currentBuildText}>
+                  {currentBuildText}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="shrink-0 text-muted-foreground">最新版本</span>
+                <span className="truncate font-mono" title={latestBuildText}>
+                  {latestBuildText}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-3">
@@ -219,6 +249,36 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                 <span className="truncate">{data.computer.ownerDisplayName ?? '未设置'}</span>
               </div>
             </div>
+            {(showUpgradeAction || upgradeDone) && (
+              <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs">
+                <span className="min-w-0">
+                  {installing ? (
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <Loader2 size={13} className="animate-spin" />
+                      升级中…
+                    </span>
+                  ) : upgradeDone ? (
+                    <span className="text-emerald-600">升级完成</span>
+                  ) : upgradeFailed ? (
+                    <span className="text-destructive">升级失败，请重试</span>
+                  ) : (
+                    <span className="text-muted-foreground">有新版本可用</span>
+                  )}
+                </span>
+                {showUpgradeAction && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={
+                      installing ? '查看升级进度' : upgradeFailed ? '重试升级' : '升级 daemon'
+                    }
+                    onClick={() => setUpgradeOpen(true)}
+                  >
+                    {installing ? '查看' : upgradeFailed ? '重试' : '升级'}
+                  </Button>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="rounded-2xl bg-background shadow-sm">
@@ -251,7 +311,9 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                 )}
               />
             </button>
-            {installOpen && <InstallPanel computerId={data.computerId} />}
+            {installOpen && (
+              <InstallPanel computerId={data.computerId} latestBuildId={latestBuildId} />
+            )}
           </section>
 
           <section>
@@ -309,6 +371,17 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
           </DrawerFooter>
         </DrawerContent>
       </Drawer>
+      <UpgradeDrawer
+        open={upgradeOpen}
+        onOpenChange={setUpgradeOpen}
+        installedBuildId={installedBuildId}
+        latestBuildId={latestBuildId}
+        versions={versions}
+        online={daemonStatus?.online ?? data.computer.reachability === 'online'}
+        upgrade={data.upgrade}
+        onStart={(id) => void data.startUpgrade(id)}
+        onReset={data.resetUpgrade}
+      />
     </>
   )
 }

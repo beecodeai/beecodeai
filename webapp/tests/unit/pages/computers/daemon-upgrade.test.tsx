@@ -1,0 +1,189 @@
+/**
+ * 详情页升级入口 / 列表「可升级」标签集成测试。
+ */
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const OLD = '20260816051456-aaaaaaaaaaaa'
+const NEW = '20260816051457-bbbbbbbbbbbb'
+
+const computer = {
+  id: 1,
+  name: 'Workstation',
+  reachability: 'online' as const,
+  lastSeenAt: 2,
+  deletedAt: null,
+  createdAt: 1,
+  updatedAt: 2,
+  daemonInstalledBuildId: OLD,
+  daemonSyncStatus: null,
+  daemonLatestBuildId: NEW,
+}
+
+const status = {
+  ok: true as const,
+  computerId: 1,
+  online: true,
+  instanceId: '11111111-1111-4111-8111-111111111111',
+  buildId: OLD,
+  installedBuildId: OLD,
+  latestBuildId: NEW,
+  versions: [NEW, OLD],
+  upToDate: false,
+  platform: 'linux',
+  arch: 'x64',
+  syncStatus: null,
+  lastError: null,
+  lastSyncAt: null,
+}
+
+const api = {
+  list: vi.fn(),
+  get: vi.fn(),
+  resource: vi.fn(),
+  status: vi.fn(),
+  runtimeInfo: vi.fn(),
+  upgradeDaemon: vi.fn(),
+  rename: vi.fn(),
+  delete: vi.fn(),
+}
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({ computer: api, session: { close: vi.fn() } }),
+  getServerUrl: () => 'http://browser.test:9630',
+  onStatus: (callback: (status: 'connected' | 'disconnected') => void) => {
+    callback('connected')
+    return () => undefined
+  },
+}))
+
+import { ComputerDetail } from '@/pages/computers/detail'
+import { ComputersList } from '@/pages/computers/list'
+import { useComputerStore } from '@/services/computer-store'
+import { useRuntimeInfoStore } from '@/services/runtime-info-store'
+
+function renderDetail() {
+  return render(
+    <MemoryRouter initialEntries={['/computers/1']}>
+      <Routes>
+        <Route path="/computers/:computerId" element={<ComputerDetail />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('daemon upgrade UI', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useComputerStore.getState().reset()
+    useRuntimeInfoStore.getState().reset()
+    useComputerStore.setState({ computers: [computer] })
+    api.get.mockResolvedValue(computer)
+    api.list.mockResolvedValue([computer])
+    api.status.mockResolvedValue(status)
+    api.resource.mockResolvedValue({
+      isolation: 'cgroup',
+      fallbackReason: null,
+      guard: {
+        psi: { memory: 'ok', io: 'ok' },
+        limits: { cpuCores: 4, memoryHighBytes: 1024, memoryMaxBytes: 2048 },
+      },
+      disk: {
+        status: 'ok',
+        path: '/',
+        totalBytes: 1000,
+        availableBytes: 600,
+        usedBytes: 400,
+        warningPercent: 80,
+        blockPercent: 95,
+        usedPercent: 40,
+      },
+      btrfs: { health: { status: 'not_btrfs', path: '/' } },
+      thermal: { sensors: [] },
+      activeSessionCount: 0,
+      sessions: [],
+      heavyWorkloads: [],
+    })
+    api.runtimeInfo.mockResolvedValue({ items: [] })
+    api.upgradeDaemon.mockResolvedValue({ accepted: true, buildId: NEW })
+  })
+
+  it('shows current/latest versions and opens the upgrade drawer', async () => {
+    renderDetail()
+
+    expect(await screen.findByText('当前版本')).toBeInTheDocument()
+    expect(screen.getByText(OLD)).toBeInTheDocument()
+    expect(screen.getByText(NEW)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '升级 daemon' }))
+    expect(await screen.findByRole('button', { name: '升级到 ' + NEW })).toBeInTheDocument()
+  })
+
+  it('sends the selected target buildId to upgradeDaemon', async () => {
+    renderDetail()
+
+    fireEvent.click(await screen.findByRole('button', { name: '升级 daemon' }))
+    fireEvent.click(await screen.findByRole('button', { name: '升级到 ' + NEW }))
+
+    await waitFor(() => expect(api.upgradeDaemon).toHaveBeenCalledWith({ id: 1, buildId: NEW }))
+  })
+
+  it('does not offer an upgrade when already up to date', async () => {
+    useComputerStore.setState({ computers: [{ ...computer, daemonInstalledBuildId: NEW }] })
+    api.get.mockResolvedValue({ ...computer, daemonInstalledBuildId: NEW })
+    api.status.mockResolvedValue({
+      ...status,
+      buildId: NEW,
+      installedBuildId: NEW,
+      latestBuildId: NEW,
+      versions: [NEW],
+      upToDate: true,
+    })
+    renderDetail()
+
+    expect(await screen.findByText('当前版本')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级 daemon' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer an upgrade for a computer that was never installed', async () => {
+    useComputerStore.setState({ computers: [{ ...computer, daemonInstalledBuildId: null }] })
+    api.get.mockResolvedValue({ ...computer, daemonInstalledBuildId: null })
+    api.status.mockResolvedValue({
+      ...status,
+      online: false,
+      buildId: undefined,
+      installedBuildId: null,
+    })
+    renderDetail()
+
+    expect(await screen.findByText('未安装')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级 daemon' })).not.toBeInTheDocument()
+  })
+
+  it('shows the installing state from the server sync status', async () => {
+    api.status.mockResolvedValue({ ...status, syncStatus: 'installing' })
+    renderDetail()
+
+    expect(await screen.findByText('升级中…')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看升级进度' })).toBeInTheDocument()
+  })
+
+  it('shows the failed state from the server sync status', async () => {
+    api.status.mockResolvedValue({ ...status, syncStatus: 'failed', lastError: 'artifact missing' })
+    renderDetail()
+
+    expect(await screen.findByText('升级失败，请重试')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试升级' })).toBeInTheDocument()
+  })
+
+  it('adds the 可升级 badge on the computer list when a newer build exists', async () => {
+    render(
+      <MemoryRouter>
+        <ComputersList />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('可升级')).toBeInTheDocument()
+  })
+})

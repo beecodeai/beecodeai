@@ -20,11 +20,12 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   const daemonInstallConfig = `beecodeai_${Buffer.from(
     JSON.stringify({ serverUrl, computerId: 1, enrollmentCode: 'EnrollCode01' }),
   ).toString('base64url')}`
-  const posixCommand = `./install.sh --config ${daemonInstallConfig}`
+  const buildId = '20260816051456-6a335a4155d9'
+  const posixCommand = `curl -fsSL '${serverUrl}/dl/${buildId}/install.sh' -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh --server '${serverUrl}' --build '${buildId}' --config '${daemonInstallConfig}'`
   await expect(page.getByText(posixCommand)).toBeVisible()
   await expect(page.getByRole('button', { name: '复制安装命令' })).toBeVisible()
-  await expect(page.getByLabel('安装配置')).toHaveText(daemonInstallConfig)
-  await expect(page.getByText(/BeeCodeAI-Setup\.exe/).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: '复制 Windows 安装命令' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'BeeCodeAI-Setup.exe' })).toBeVisible()
 
   // 收起安装面板，回到列表再进入详情
   await page.getByRole('button', { name: '安装 / 重新安装' }).click()
@@ -35,8 +36,10 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await expect(page.getByText('Claude', { exact: true })).toBeVisible()
   await expect(page.getByText('vtest')).toBeVisible()
 
-  // 状态卡直接展示 Daemon 构建号，无需折叠展开
-  await expect(page.getByText('20260816051456-6a335a4155d9')).toBeVisible()
+  // 状态卡直接展示当前/最新 Daemon 版本，无需折叠展开
+  await expect(page.getByText('当前版本')).toBeVisible()
+  await expect(page.getByText('最新版本')).toBeVisible()
+  await expect(page.getByText('20260816051456-6a335a4155d9').first()).toBeVisible()
 
   // 重命名走名称旁的行内编辑；改名后 Header 与状态卡同步为新名称
   await page.getByRole('button', { name: '重命名' }).click()
@@ -70,7 +73,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   })
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Renamed' }).first()).toBeVisible()
-  await expect(page.getByText('暂不可获取')).toBeVisible()
+  await expect(page.getByText('未安装')).toBeVisible()
   await page.getByRole('button', { name: '删除电脑' }).click()
   const deleteSheet = page.getByRole('dialog')
   await expect(deleteSheet.getByText('删除「Renamed」')).toBeVisible()

@@ -246,10 +246,10 @@ test('exposes the canonical product operations used by the Runtime suite', async
       ['session/interrupt', { sessionId: 8 }],
       ['session/close', { sessionId: 8 }],
       ['server/health', {}],
-      ['computer/status', { computerId: 2 }],
+      ['computer/status', { id: 2 }],
       ['computer/get', { id: 2 }],
-      ['computer/runtimeInfo', { computerId: 2 }],
-      ['computer/runtimeInstall', { computerId: 2, runtimeType: 'deepseekharness' }],
+      ['computer/runtimeInfo', { id: 2 }],
+      ['computer/runtimeInstall', { id: 2, runtimeType: 'deepseekharness' }],
     ],
   )
 })

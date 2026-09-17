@@ -15,6 +15,8 @@ import {
   InstallConfigResultSchema,
   type SkillListItem,
   SkillListSchema,
+  type UpgradeDaemonResult,
+  UpgradeDaemonResultSchema,
 } from '../../schemas/computers-api'
 import type { HttpClient } from '../http-transport'
 
@@ -46,6 +48,9 @@ export class ComputerModule {
     return ComputerStatusSchema.extend({ computerId: z.literal(params.id) }).parse(
       await this.http.post('computer/status', params),
     )
+  }
+  async upgradeDaemon(params: { id: number; buildId?: string }): Promise<UpgradeDaemonResult> {
+    return UpgradeDaemonResultSchema.parse(await this.http.post('computer/upgradeDaemon', params))
   }
   async resource(params: { id: number }): Promise<ComputerResource> {
     return ComputerResourceSchema.parse(await this.http.post('computer/resource', params))

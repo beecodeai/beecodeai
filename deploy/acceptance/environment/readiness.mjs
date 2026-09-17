@@ -124,7 +124,7 @@ export function waitForDaemon(network) {
 
 export function waitForComputer(network, computerId, token) {
   return waitUntil('Daemon register/online', async () => {
-    const status = await postRpc(network.daemonServerUrl, 'computer/status', { computerId }, token)
+    const status = await postRpc(network.daemonServerUrl, 'computer/status', { id: computerId }, token)
     if (status?.ok !== true || status.computerId !== computerId) {
       throw new Error('computer/status response does not match the created Computer')
     }
