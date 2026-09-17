@@ -9,12 +9,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
-import type { Computer } from '@/lib/schemas/computers-api'
+import type { Computer, ComputerStatus } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { isSdkError } from '@/lib/sdk'
 import { getClient, onStatus } from '@/services/agent-client'
 import { type ComputerHealthEntry, useComputerStore } from '@/services/computer-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
+
+/** 一次升级的推进间隔与总时限：host 每 10s sync，健康门禁约 30s。 */
+const UPGRADE_POLL_INTERVAL_MS = 2_500
+const UPGRADE_TIMEOUT_MS = 5 * 60 * 1000
 
 function errorCode(error: unknown): string | undefined {
   if (isSdkError(error)) return error.code
@@ -37,15 +41,42 @@ export function errorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
-type DaemonBuild =
-  | { computerId: number | undefined; state: 'loading'; buildId?: never }
-  | { computerId: number | undefined; state: 'ready'; buildId?: string }
-  | { computerId: number | undefined; state: 'unavailable'; buildId?: never }
+/** 升级请求被拒时的人话原因；不上技术词。 */
+function upgradeErrorMessage(error: unknown): string {
+  const code = errorCode(error)
+  if (code === 'ComputerNeverInstalled') return '这台电脑还没有安装过，请先完成安装'
+  if (code === 'DaemonArtifactMissing') return '升级包缺失，请联系管理员'
+  if (code === 'ComputerNotFound') return '电脑不存在'
+  if (code === 'ComputerOffline') return '电脑离线，指令会在它上线后自动执行'
+  console.error(error)
+  return '升级失败，请重试'
+}
 
-function daemonBuildText(build: DaemonBuild): string {
-  if (build.state === 'loading') return '正在读取…'
-  if (build.state === 'unavailable') return '暂不可获取'
-  return build.buildId ?? '开发构建'
+/** 服务端 / host 上报的失败原因摘要；不展示原始技术文案。 */
+export function upgradeFailureSummary(lastError: string | null | undefined): string {
+  if (lastError && /artifact/i.test(lastError)) return '升级包缺失，请联系管理员'
+  return '请确认电脑在线后重试；持续失败请联系管理员'
+}
+
+export function canUpgrade(installedBuildId: string | null, latestBuildId: string | null): boolean {
+  return installedBuildId !== null && latestBuildId !== null && installedBuildId !== latestBuildId
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+type DaemonStatusState =
+  | { computerId: number | undefined; state: 'loading'; status?: never }
+  | { computerId: number | undefined; state: 'ready'; status: ComputerStatus }
+  | { computerId: number | undefined; state: 'unavailable'; status?: never }
+
+/** 本页发起的一次升级的状态机；服务端 syncStatus 是 reopened 后的权威来源。 */
+export type UpgradePhase = 'idle' | 'pending' | 'done' | 'failed' | 'timeout'
+export interface UpgradeState {
+  phase: UpgradePhase
+  target: string | null
+  message: string | null
 }
 
 /**
@@ -68,7 +99,11 @@ export interface ComputerDetailData {
   runtimeInfos: RuntimeInfo[]
   runtimeLoading: boolean
   runtimeError: string | null
-  daemonBuildTextValue: string
+  daemonStatus: ComputerStatus | null
+  daemonStatusLoading: boolean
+  daemonStatusUnavailable: boolean
+  daemonCurrentBuildId: string | null
+  upgrade: UpgradeState
   deleted: boolean
   mutationError: string | null
   lastKnown: boolean
@@ -79,6 +114,9 @@ export interface ComputerDetailData {
   remove(): Promise<boolean>
   closeSession(sessionId: number): Promise<void>
   installRuntime(runtimeType: string): Promise<void>
+  /** 置目标并轮询到终态；buildId 为空时用最新版本 */
+  startUpgrade(buildId: string): Promise<void>
+  resetUpgrade(): void
 }
 
 export function useComputerDetailData(computerId: number | undefined) {
@@ -118,9 +156,18 @@ export function useComputerDetailData(computerId: number | undefined) {
   const currentComputerId = useRef(computerId)
   currentComputerId.current = computerId
   const realtimeGeneration = useRef(0)
-  const [daemonBuild, setDaemonBuild] = useState<DaemonBuild>({ computerId, state: 'loading' })
-  const currentDaemonBuild: DaemonBuild =
-    daemonBuild.computerId === computerId ? daemonBuild : { computerId, state: 'loading' }
+  const [daemonStatus, setDaemonStatus] = useState<DaemonStatusState>({
+    computerId,
+    state: 'loading',
+  })
+  const currentDaemonStatus: DaemonStatusState =
+    daemonStatus.computerId === computerId ? daemonStatus : { computerId, state: 'loading' }
+  const [upgrade, setUpgrade] = useState<UpgradeState>({
+    phase: 'idle',
+    target: null,
+    message: null,
+  })
+  const upgradeInFlight = useRef(false)
 
   const loadCentral = useCallback(async (): Promise<Computer | null> => {
     if (computerId === undefined) return null
@@ -175,7 +222,7 @@ export function useComputerDetailData(computerId: number | undefined) {
         currentComputerId.current === requestedComputerId &&
         realtimeGeneration.current === generation
       const client = getClient()
-      setDaemonBuild({ computerId: requestedComputerId, state: 'loading' })
+      setDaemonStatus({ computerId: requestedComputerId, state: 'loading' })
       await Promise.all([
         refreshComputerHealth(requestedComputerId),
         fetchRuntimeInfos(requestedComputerId, { force: forceRuntime }),
@@ -183,20 +230,20 @@ export function useComputerDetailData(computerId: number | undefined) {
           ? client.computer
               .status({ id: requestedComputerId })
               .then((status) => {
-                if (!isCurrent()) return
-                setDaemonBuild(
-                  status.buildId
-                    ? { computerId: requestedComputerId, state: 'ready', buildId: status.buildId }
-                    : { computerId: requestedComputerId, state: 'ready' },
-                )
+                if (isCurrent())
+                  setDaemonStatus({
+                    computerId: requestedComputerId,
+                    state: 'ready',
+                    status,
+                  })
               })
               .catch(() => {
                 if (isCurrent())
-                  setDaemonBuild({ computerId: requestedComputerId, state: 'unavailable' })
+                  setDaemonStatus({ computerId: requestedComputerId, state: 'unavailable' })
               })
           : Promise.resolve().then(() => {
               if (isCurrent())
-                setDaemonBuild({ computerId: requestedComputerId, state: 'unavailable' })
+                setDaemonStatus({ computerId: requestedComputerId, state: 'unavailable' })
             }),
       ])
     },
@@ -209,20 +256,22 @@ export function useComputerDetailData(computerId: number | undefined) {
         setConnectionStatus(status)
         if (status === 'disconnected') {
           realtimeGeneration.current++
-          setDaemonBuild({ computerId: currentComputerId.current, state: 'unavailable' })
+          setDaemonStatus({ computerId: currentComputerId.current, state: 'unavailable' })
         }
       }),
     [],
   )
 
   useEffect(() => {
+    // 路由切到另一台电脑时，上一台的升级状态立即失效
+    setUpgrade({ phase: 'idle', target: null, message: null })
     let active = true
     void (async () => {
       const central = await loadCentral()
       if (!active) return
       if (central?.deletedAt === null) await loadRealtime()
       else if (central === null && currentComputerId.current === computerId)
-        setDaemonBuild({ computerId, state: 'unavailable' })
+        setDaemonStatus({ computerId, state: 'unavailable' })
     })()
     return () => {
       active = false
@@ -332,11 +381,86 @@ export function useComputerDetailData(computerId: number | undefined) {
     [computerId, fetchRuntimeInfos, markRuntimeInstalling],
   )
 
+  const resetUpgrade = useCallback(() => {
+    setUpgrade({ phase: 'idle', target: null, message: null })
+  }, [])
+
+  /**
+   * 置目标后轮询 computer/status 到终态：
+   * installedBuildId == target 视为完成；syncStatus == failed 视为失败（服务端已清目标）；
+   * 超时不算失败也不再轮询，交由用户刷新查看。daemon 离线时 Server 仍会接受目标。
+   */
+  const startUpgrade = useCallback(
+    async (buildId: string) => {
+      if (computerId === undefined || upgradeInFlight.current) return
+      const client = getClient()
+      if (!client) {
+        setUpgrade({ phase: 'failed', target: buildId, message: '未连接 Server' })
+        return
+      }
+      upgradeInFlight.current = true
+      setMutationError(null)
+      setUpgrade({ phase: 'pending', target: buildId, message: null })
+      try {
+        try {
+          await client.computer.upgradeDaemon({ id: computerId, buildId })
+        } catch (error) {
+          if (isSdkError(error) && error.code === 'AlreadyUpToDate') {
+            await loadRealtime(true)
+            setUpgrade({ phase: 'done', target: buildId, message: null })
+            return
+          }
+          const message = upgradeErrorMessage(error)
+          setMutationError(message)
+          await loadRealtime(true)
+          setUpgrade({ phase: 'failed', target: buildId, message })
+          return
+        }
+        const deadline = Date.now() + UPGRADE_TIMEOUT_MS
+        while (Date.now() < deadline) {
+          await sleep(UPGRADE_POLL_INTERVAL_MS)
+          if (currentComputerId.current !== computerId) return
+          let status: ComputerStatus
+          try {
+            status = await client.computer.status({ id: computerId })
+          } catch {
+            continue
+          }
+          setDaemonStatus({ computerId, state: 'ready', status })
+          if (status.installedBuildId === buildId) {
+            setUpgrade({ phase: 'done', target: buildId, message: null })
+            return
+          }
+          if (status.syncStatus === 'failed') {
+            setUpgrade({
+              phase: 'failed',
+              target: buildId,
+              message: upgradeFailureSummary(status.lastError),
+            })
+            return
+          }
+        }
+        await loadRealtime(true)
+        setUpgrade({ phase: 'timeout', target: buildId, message: '升级超时，请稍后刷新查看' })
+      } finally {
+        upgradeInFlight.current = false
+      }
+    },
+    [computerId, loadRealtime],
+  )
+
   const retryCentral = useCallback(() => void loadCentral(), [loadCentral])
 
   const retryRuntime = useCallback(() => {
     if (computerId !== undefined) void fetchRuntimeInfos(computerId, { force: true })
   }, [computerId, fetchRuntimeInfos])
+
+  const status = currentDaemonStatus.state === 'ready' ? currentDaemonStatus.status : null
+  const daemonCurrentBuildId = status
+    ? status.online
+      ? (status.buildId ?? status.installedBuildId)
+      : status.installedBuildId
+    : null
 
   return {
     computerId,
@@ -348,7 +472,11 @@ export function useComputerDetailData(computerId: number | undefined) {
     runtimeInfos,
     runtimeLoading,
     runtimeError,
-    daemonBuildTextValue: daemonBuildText(currentDaemonBuild),
+    daemonStatus: status,
+    daemonStatusLoading: currentDaemonStatus.state === 'loading',
+    daemonStatusUnavailable: currentDaemonStatus.state === 'unavailable',
+    daemonCurrentBuildId,
+    upgrade,
     deleted: currentCentral.computer !== null && currentCentral.computer.deletedAt !== null,
     mutationError,
     lastKnown: Boolean(health?.resource && (health.error || connectionStatus !== 'connected')),
@@ -358,6 +486,8 @@ export function useComputerDetailData(computerId: number | undefined) {
     remove,
     closeSession,
     installRuntime,
+    startUpgrade,
+    resetUpgrade,
     retryCentral,
     retryRuntime,
   }

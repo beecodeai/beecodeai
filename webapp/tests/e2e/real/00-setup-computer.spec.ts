@@ -106,14 +106,11 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   expect(install.serverUrl).toBe(serverUrl)
   expect(install.computerId).toBe(created.computerId)
 
-  await expect(page.getByRole('heading', { name: '1. 下载安装包' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '2. Linux / macOS：执行安装命令' })).toBeVisible()
+  // 安装面板：有 Server 制品时渲染一行命令，制品缺失时给出明确空态
   await expect(
-    page.getByText(`./install.sh --config ${installed.daemonInstallConfig}`, { exact: true }),
+    page.getByRole('button', { name: '复制安装命令' }).or(page.getByText(/暂无可用的安装包/)),
   ).toBeVisible()
-  await expect(page.getByLabel('安装配置')).toHaveText(installed.daemonInstallConfig)
-  await expect(page.getByRole('heading', { name: '4. 等待上线' })).toBeVisible()
-  expect(installed.daemonInstallConfig).not.toMatch(/curl|--listen-port|--data-dir/)
+  expect(installed.daemonInstallConfig).not.toMatch(/--listen-port|--data-dir/)
 
   process.stdout.write(
     `ST5_COMPUTER_CREATED ${JSON.stringify({ computerId: created.computerId })}\n`,

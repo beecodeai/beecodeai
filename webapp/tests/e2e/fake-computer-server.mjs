@@ -7,6 +7,19 @@ const acceptance = process.env.FAKE_SERVER_ACCEPTANCE === '1'
 let offline = false
 let ownership = false
 let computer = null
+
+/** daemon 升级场景：null=默认，否则由 /__test/daemon-upgrade 置位。 */
+let daemonUpgrade = null
+
+/** computer/list|get 的 item 现在带 daemon 升级字段（J3/J4 合同）。 */
+function withDaemonFields(item) {
+  return {
+    daemonInstalledBuildId: null,
+    daemonSyncStatus: null,
+    daemonLatestBuildId: null,
+    ...item,
+  }
+}
 let computers = acceptance
   ? [
       {
@@ -794,6 +807,7 @@ const server = http
       circuitBreakerNotice = false
       codeBuddyAuthenticated = false
       taskEventVersion = 1
+      daemonUpgrade = null
       crossTaskComment = false
       humanInitialized = true
       rejectNextAuthenticated = false
@@ -1064,6 +1078,28 @@ const server = http
     }
     if (req.url === '/__test/offline') {
       offline = true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/daemon-upgrade') {
+      const installed = params.installedBuildId ?? '20260816051456-aaaaaaaaaaaa'
+      const latest = params.latestBuildId ?? '20260816051457-bbbbbbbbbbbb'
+      daemonUpgrade = {
+        installed,
+        latest,
+        state: 'idle',
+        result: params.result === 'failed' ? 'failed' : 'done',
+      }
+      if (computer)
+        computer = {
+          ...computer,
+          daemonInstalledBuildId: installed,
+          daemonLatestBuildId: latest,
+          daemonSyncStatus: null,
+        }
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/daemon-upgrade-complete') {
+      if (daemonUpgrade?.state === 'installing') daemonUpgrade.state = daemonUpgrade.result
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/reset-requests') {
@@ -1396,9 +1432,11 @@ const server = http
         ),
       )
     if (req.url === '/api/computer/list')
-      return send(res, 200, { items: computers.length ? computers : computer ? [computer] : [] })
+      return send(res, 200, {
+        items: (computers.length ? computers : computer ? [computer] : []).map(withDaemonFields),
+      })
     if (req.url === '/api/computer/create') {
-      computer = {
+      computer = withDaemonFields({
         id: 1,
         name: params.name,
         ownerUserId: 1,
@@ -1408,7 +1446,7 @@ const server = http
         deletedAt: null,
         createdAt: 1,
         updatedAt: 1,
-      }
+      })
       return send(res, 200, { computerId: 1 })
     }
     if (req.url === '/api/computer/installConfig') {
@@ -1427,11 +1465,11 @@ const server = http
     }
     if (req.url === '/api/computer/get') {
       return computer
-        ? send(res, 200, computer)
+        ? send(res, 200, withDaemonFields(computer))
         : send(res, 404, { code: 'ComputerNotFound', message: 'not found' })
     }
     if (req.url === '/api/computer/rename') {
-      computer = { ...computer, name: params.name, updatedAt: 2 }
+      computer = withDaemonFields({ ...computer, name: params.name, updatedAt: 2 })
       return send(res, 200, computer)
     }
     if (req.url === '/api/computer/delete') {
@@ -2135,16 +2173,56 @@ const server = http
       return send(res, 200, created)
     }
     if (req.url === '/api/computer/status') {
-      if (taskSession && params.id === 2)
-        return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
-      return offline
-        ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
-        : send(res, 200, {
-            ok: true,
-            computerId: params.id,
-            instanceId: '11111111-1111-4111-8111-111111111111',
-            buildId: '20260816051456-6a335a4155d9',
-          })
+      if (daemonUpgrade) {
+        const state = daemonUpgrade.state
+        const installed = state === 'done' ? daemonUpgrade.latest : daemonUpgrade.installed
+        return send(res, 200, {
+          ok: true,
+          computerId: params.id,
+          online: true,
+          instanceId: '11111111-1111-4111-8111-111111111111',
+          buildId: installed,
+          installedBuildId: installed,
+          latestBuildId: daemonUpgrade.latest,
+          versions: [daemonUpgrade.latest, daemonUpgrade.installed],
+          upToDate: installed === daemonUpgrade.latest,
+          platform: 'linux',
+          arch: 'x64',
+          syncStatus:
+            state === 'installing'
+              ? 'installing'
+              : state === 'failed'
+                ? 'failed'
+                : state === 'done'
+                  ? 'ok'
+                  : null,
+          lastError: state === 'failed' ? 'artifact missing' : null,
+          lastSyncAt: null,
+        })
+      }
+      const online = !offline && !(taskSession && params.id === 2)
+      const buildId = '20260816051456-6a335a4155d9'
+      return send(res, 200, {
+        ok: true,
+        computerId: params.id,
+        online,
+        ...(online ? { instanceId: '11111111-1111-4111-8111-111111111111', buildId } : {}),
+        installedBuildId: online ? buildId : null,
+        latestBuildId: buildId,
+        versions: [buildId],
+        upToDate: online,
+        platform: 'linux',
+        arch: 'x64',
+        syncStatus: online ? 'ok' : null,
+        lastError: null,
+        lastSyncAt: null,
+      })
+    }
+    if (req.url === '/api/computer/upgradeDaemon') {
+      if (daemonUpgrade?.state === 'idle') daemonUpgrade.state = 'installing'
+      const buildId = params.buildId ?? daemonUpgrade?.latest ?? '20260816051456-6a335a4155d9'
+      if (computer) computer = { ...computer, daemonSyncStatus: 'installing' }
+      return send(res, 200, { accepted: true, buildId })
     }
     if (req.url === '/api/computer/resource') {
       return offline
