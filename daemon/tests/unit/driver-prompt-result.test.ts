@@ -50,7 +50,8 @@ function makeMockRegistry(overrides: Record<string, unknown> = {}) {
     setPromptDriver: vi.fn(),
     abandonInputConsumed: vi.fn(),
     turnSettledCount: vi.fn(() => 0),
-    waitForInputConsumed: vi.fn(async () => true),
+    inputConsumptionTimeoutMs: 120_000,
+    waitForInputConsumed: vi.fn(async () => 'consumed' as const),
     waitForTurnSettled: vi.fn(async () => {}),
     ...overrides,
   }
@@ -58,16 +59,19 @@ function makeMockRegistry(overrides: Record<string, unknown> = {}) {
 
 /** 可控回执/终态：wait 调用挂起，由测试显式释放。 */
 function makeControllableRegistry() {
-  const consumedWaiters: Array<(consumed: boolean) => void> = []
+  const consumedWaiters: Array<(outcome: 'consumed' | 'unavailable' | 'timeout') => void> = []
   const settledWaiters: Array<() => void> = []
   return {
     ...makeMockRegistry(),
     waitForInputConsumed: vi.fn(
-      () => new Promise<boolean>((resolve) => consumedWaiters.push(resolve)),
+      () =>
+        new Promise<'consumed' | 'unavailable' | 'timeout'>((resolve) =>
+          consumedWaiters.push(resolve),
+        ),
     ),
     waitForTurnSettled: vi.fn(() => new Promise<void>((resolve) => settledWaiters.push(resolve))),
-    releaseConsumed(consumed = true): void {
-      consumedWaiters.shift()?.(consumed)
+    releaseConsumed(outcome: 'consumed' | 'unavailable' | 'timeout' = 'consumed'): void {
+      consumedWaiters.shift()?.(outcome)
     },
     releaseSettled(): void {
       settledWaiters.shift()?.()
@@ -154,7 +158,9 @@ describe('startPromptDriver (production)', () => {
   })
 
   it('回执前 close/dead → 不 commit（留待恢复重投）', async () => {
-    const registry = makeMockRegistry({ waitForInputConsumed: vi.fn(async () => false) })
+    const registry = makeMockRegistry({
+      waitForInputConsumed: vi.fn(async () => 'unavailable' as const),
+    })
     session.prompt.mockResolvedValue({ disposition: 'accepted' })
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
@@ -162,6 +168,22 @@ describe('startPromptDriver (production)', () => {
     expect(session.prompt).toHaveBeenCalledTimes(1)
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
+  })
+
+  it('消费回执超时 → 显式 failed 且不 commit（不永久挂起）', async () => {
+    const registry = makeMockRegistry({
+      waitForInputConsumed: vi.fn(async () => 'timeout' as const),
+    })
+    session.prompt.mockResolvedValue({ disposition: 'accepted' })
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    await handle.done
+
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).toHaveBeenCalledWith(
+      's1',
+      expect.stringContaining('input consumption timed out after 120000ms'),
+      expect.any(Error),
+    )
   })
 
   it('accepted 但 durable checkpoint commit 失败 → Session failed', async () => {
@@ -200,7 +222,7 @@ describe('startPromptDriver (production)', () => {
     expect(session.prompt.mock.calls[0][0].text).toContain('event-alpha')
     push(2, 'event-beta')
     push(3, 'event-gamma')
-    registry.releaseConsumed(true) // 回执 → commit
+    registry.releaseConsumed('consumed') // 回执 → commit
     await vi.waitFor(() => expect(advanceConsumedEventId).toHaveBeenCalledTimes(1))
 
     // 终态前不再 drain：两条新事件合并
@@ -214,7 +236,7 @@ describe('startPromptDriver (production)', () => {
     expect(merged).toContain('event-gamma')
 
     close()
-    registry.releaseConsumed(true)
+    registry.releaseConsumed('consumed')
     await vi.waitFor(() => expect(registry.waitForTurnSettled).toHaveBeenCalledTimes(2))
     registry.releaseSettled()
     await handle.done
@@ -229,12 +251,12 @@ describe('startPromptDriver (production)', () => {
     push(1, 'event-alpha')
     await vi.waitFor(() => expect(session.prompt).toHaveBeenCalledTimes(1))
     push(2, 'steer-me')
-    registry.releaseConsumed(true)
+    registry.releaseConsumed('consumed')
     await vi.waitFor(() => expect(session.prompt).toHaveBeenCalledTimes(2))
     expect(registry.waitForTurnSettled).not.toHaveBeenCalled()
 
     close()
-    registry.releaseConsumed(true)
+    registry.releaseConsumed('consumed')
     await handle.done
   })
 

@@ -58,6 +58,51 @@ function rowToSessionMessage(row: MessageRow, sessionId: number): SessionMessage
 
 // ─── Writer-private SQLite implementation ──────────────────────────────
 
+/**
+ * 打开可写的 per-session SQLite。
+ *
+ * Session close 后立即重开时，新连接可能撞上旧连接的 WAL 恢复：
+ * - `PRAGMA busy_timeout` 让普通 `SQLITE_BUSY` / 大部分锁竞争等待而不是立刻失败；
+ * - 但 `SQLITE_BUSY_RECOVERY`（errno 261，另一进程正在做 crash 后 WAL 恢复）在部分
+ *   SQLite 版本上不被 busy handler 覆盖，所以再做同步重试兜底。
+ *
+ * 总时长显式上界：每次尝试的 `busy_timeout` 收紧到不超过剩余预算，最多
+ * `BUSY_OPEN_TOTAL_BUDGET_MS`（默认 15s）。重试仍失败才向上抛，让 Worker startup
+ * 明确失败而不是静默降级。
+ */
+const BUSY_OPEN_RETRIES = 3
+const BUSY_OPEN_RETRY_DELAY_MS = 200
+const BUSY_OPEN_TOTAL_BUDGET_MS = 15_000
+
+export function openSessionDatabase(dbPath: string, busyTimeoutMs: number): Database {
+  const deadline = Date.now() + BUSY_OPEN_TOTAL_BUDGET_MS
+  let lastError: unknown
+  for (let attempt = 1; attempt <= BUSY_OPEN_RETRIES; attempt++) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) break
+    let db: Database | undefined
+    try {
+      db = new Database(dbPath, { strict: true })
+      // 单次等待不超过总预算剩余量，保证真实上界是 BUSY_OPEN_TOTAL_BUDGET_MS。
+      db.exec(`PRAGMA busy_timeout = ${Math.min(busyTimeoutMs, remaining)};`)
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+      return db
+    } catch (error) {
+      try {
+        db?.close()
+      } catch {
+        // best-effort
+      }
+      lastError = error
+      const code = (error as { code?: unknown }).code
+      const isBusy = typeof code === 'string' && code.startsWith('SQLITE_BUSY')
+      if (!isBusy || attempt === BUSY_OPEN_RETRIES) throw error
+      Bun.sleepSync(Math.min(BUSY_OPEN_RETRY_DELAY_MS, Math.max(0, deadline - Date.now())))
+    }
+  }
+  throw lastError
+}
+
 class SessionSqliteStore {
   private db: Database
   private readonly sessionId: number
@@ -68,15 +113,17 @@ class SessionSqliteStore {
   private readonly listAfterStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly maxSeqStmt: Statement<unknown, SQLQueryBindings[]>
 
-  constructor(sessionId: number, dbPath: string) {
+  constructor(sessionId: number, dbPath: string, busyTimeoutMs = 5000) {
     this.sessionId = sessionId
 
     // 确保目录存在
     const dir = dirname(dbPath)
     mkdirSync(dir, { recursive: true })
 
-    this.db = new Database(dbPath, { strict: true })
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+    // 先设置 busy_timeout 再切 journal_mode：Session close 后立即重开时，新连接可能
+    // 撞上旧连接的 WAL 恢复锁；默认 busy_timeout=0 会立刻抛 SQLITE_BUSY_RECOVERY，
+    // 让 Worker startup 失败。与只读 SessionMessageReader 的做法一致（其默认 250ms）。
+    this.db = openSessionDatabase(dbPath, busyTimeoutMs)
 
     // 自举建表
     this.db.exec(MESSAGES_TABLE_DDL)

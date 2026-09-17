@@ -93,8 +93,18 @@ export function startPromptDriver(
         const result = await session.prompt({ text: batch.text, inputId: batch.inputId })
 
         if (result.disposition === 'accepted') {
-          const ok = await consumed
-          if (!ok) return
+          const outcome = await consumed
+          if (outcome === 'timeout') {
+            // 有界看门狗：适配器 accepted 后在预期内没有产出 InputConsumed（例如某轮
+            // 没有 system/init 锚点）。不 commit 水位，显式失败而不是永久挂起。
+            const error = new Error(
+              `input consumption timed out after ${registry.inputConsumptionTimeoutMs}ms`,
+            )
+            await fail(error.message, error)
+            return
+          }
+          // session 不可用：不 commit，保留 durable 水位让恢复后重投。
+          if (outcome === 'unavailable') return
           batch.commit()
           // 非 steer 型 runtime：等本轮终态再回到 drainAll()，把期间累积的事件合并成一条 prompt。
           if (!runtimeSupportsSteer) await registry.waitForTurnSettled(sessionId, settledBefore)

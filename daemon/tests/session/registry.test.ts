@@ -177,7 +177,7 @@ describe('SessionRegistry (Route S)', () => {
       }),
     })
 
-    await expect(registry.waitForInputConsumed(335153, 'test-input')).resolves.toBe(true)
+    await expect(registry.waitForInputConsumed(335153, 'test-input')).resolves.toBe('consumed')
     expect(registry.turnSettledCount(335153)).toBe(0)
   })
 
@@ -209,12 +209,26 @@ describe('SessionRegistry (Route S)', () => {
     expect(registry.turnSettledCount(335153)).toBe(1)
   })
 
-  it('会话在回执前 close ⇒ waitForInputConsumed 解析 false（driver 不 commit）', async () => {
+  it('会话在回执前 close ⇒ waitForInputConsumed 解析 unavailable（driver 不 commit）', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
     const pending = registry.waitForInputConsumed(335153, 'never-consumed')
     await registry.close(335153)
-    await expect(pending).resolves.toBe(false)
+    await expect(pending).resolves.toBe('unavailable')
+  })
+
+  it('消费回执超时 ⇒ waitForInputConsumed 解析 timeout（有界看门狗）', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, inputConsumptionTimeoutMs: 20 })
+    registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
+    await expect(registry.waitForInputConsumed(335153, 'never-consumed')).resolves.toBe('timeout')
+  })
+
+  it('abandonInputConsumed 释放等待并解析 unavailable（清理 timer）', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, inputConsumptionTimeoutMs: 60_000 })
+    registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
+    const pending = registry.waitForInputConsumed(335153, 'dropped-input')
+    registry.abandonInputConsumed(335153, 'dropped-input')
+    await expect(pending).resolves.toBe('unavailable')
   })
 
   it('会话 close ⇒ waitForTurnSettled 立即释放，driver 不悬挂', async () => {

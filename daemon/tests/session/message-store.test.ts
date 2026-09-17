@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { serializeRawForStore } from '../../src/session/message-store/schema'
 import {
+  openSessionDatabase,
   SessionMessageReader,
   SessionMessageWriter,
 } from '../../src/session/message-store/sqlite-store'
@@ -613,5 +614,97 @@ describe('serializeRawForStore', () => {
     const json = serializeRawForStore(bad)
     const parsed = JSON.parse(json)
     expect(parsed.__serialization_error__).toBe(true)
+  })
+})
+
+describe('SessionMessageWriter busy_timeout', () => {
+  it('并发独占锁下等待而不是立即失败（close→resume 重开竞态）', async () => {
+    const dir = tempDir()
+    const dbPath = join(dir, 'busy.sqlite')
+    const holder = Bun.spawn(
+      [
+        'bun',
+        '-e',
+        `const { Database } = require('bun:sqlite')
+const db = new Database(${JSON.stringify(dbPath)})
+db.exec('PRAGMA journal_mode = WAL;')
+db.exec('BEGIN EXCLUSIVE')
+setTimeout(() => { db.exec('COMMIT'); db.close(); process.exit(0) }, 400)`,
+      ],
+      { stdout: 'ignore', stderr: 'ignore' },
+    )
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      const startedAt = Date.now()
+      const writer = new SessionMessageWriter(1, dbPath)
+      const waitedMs = Date.now() - startedAt
+      writer.close()
+      // 没有 busy_timeout 时这里会在 0ms 抛 SQLITE_BUSY；有则会等锁释放后成功。
+      expect(waitedMs).toBeGreaterThan(100)
+    } finally {
+      await holder.exited
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("busy_timeout=0 时走有界重试，锁释放后仍能打开（A' 兜底）", async () => {
+    const dir = tempDir()
+    const dbPath = join(dir, 'retry.sqlite')
+    const holder = Bun.spawn(
+      [
+        'bun',
+        '-e',
+        `const { Database } = require('bun:sqlite')
+const db = new Database(${JSON.stringify(dbPath)})
+db.exec('CREATE TABLE IF NOT EXISTS t(a)')
+db.exec('BEGIN EXCLUSIVE')
+setTimeout(() => { db.exec('COMMIT'); db.close(); process.exit(0) }, 400)`,
+      ],
+      { stdout: 'ignore', stderr: 'ignore' },
+    )
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      // 持锁者未切 WAL，因此 journal_mode=WAL 需要独占锁；busy_timeout=0 让第一次尝试
+      // 立即 SQLITE_BUSY，由 openSessionDatabase 的有界重试兜底。
+      const db = openSessionDatabase(dbPath, 0)
+      db.close()
+    } finally {
+      await holder.exited
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('锁始终不释放时有界重试后抛错（不无限等待）', async () => {
+    const dir = tempDir()
+    const dbPath = join(dir, 'stuck.sqlite')
+    const holder = Bun.spawn(
+      [
+        'bun',
+        '-e',
+        `const { Database } = require('bun:sqlite')
+const db = new Database(${JSON.stringify(dbPath)})
+db.exec('CREATE TABLE IF NOT EXISTS t(a)')
+db.exec('BEGIN EXCLUSIVE')
+setInterval(() => {}, 1000)`,
+      ],
+      { stdout: 'ignore', stderr: 'ignore' },
+    )
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      const startedAt = Date.now()
+      let caught: unknown
+      try {
+        openSessionDatabase(dbPath, 0)
+      } catch (error) {
+        caught = error
+      }
+      expect((caught as { code?: string } | undefined)?.code).toMatch(/^SQLITE_BUSY/)
+      // busy_timeout=0 时每次尝试立即失败，总耗时只有 2×200ms 延迟。
+      expect(Date.now() - startedAt).toBeLessThan(2000)
+    } finally {
+      holder.kill()
+      await holder.exited
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
