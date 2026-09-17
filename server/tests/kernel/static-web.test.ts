@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { get as httpGet } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -10,7 +11,13 @@ import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 const root = mkdtempSync(join(tmpdir(), 'beecodeai-static-web-'))
 const webRoot = join(root, 'web')
+const artifactsRoot = join(root, 'artifacts')
+const artifactsBuildId = '20260917120000-0123456789ab'
 const assetBytes = Buffer.from('console.log("static-exact-bytes")\n')
+const metadataBytes = Buffer.from(
+  `${JSON.stringify({ schemaVersion: 1, buildId: artifactsBuildId, targets: [] })}\n`,
+)
+const packageBytes = Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef])
 let server: BeeCodeAIServer
 let base = ''
 let target: TestDatabase
@@ -27,9 +34,14 @@ beforeAll(async () => {
   )
   writeFileSync(join(webRoot, 'assets', 'index-a1B2c3D4.js'), assetBytes)
   writeFileSync(join(webRoot, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+  mkdirSync(join(artifactsRoot, artifactsBuildId), { recursive: true })
+  writeFileSync(join(artifactsRoot, artifactsBuildId, 'metadata.json'), metadataBytes)
+  writeFileSync(join(artifactsRoot, artifactsBuildId, 'beecodeai-linux-x64.tar.gz'), packageBytes)
+  writeFileSync(join(root, 'secret.txt'), 'top-secret-canary')
   server = new BeeCodeAIServer({
     databaseUrl: target.appUrl,
     attachmentDir: join(root, 'attachments'),
+    artifactsDir: artifactsRoot,
     host: '127.0.0.1',
     port: 0,
     webRoot,
@@ -116,6 +128,56 @@ describe('Server Web static listener', () => {
     expect(missingAsset.headers.get('content-type')).toContain('application/json')
   })
 
+  it('serves artifacts under /dl before any SPA fallback', async () => {
+    const metadata = await fetch(`${base}/dl/${artifactsBuildId}/metadata.json`)
+    expect(metadata.status).toBe(200)
+    expect(Buffer.from(await metadata.arrayBuffer())).toEqual(metadataBytes)
+    expect(metadata.headers.get('content-type')).not.toContain('text/html')
+
+    const archive = await fetch(`${base}/dl/${artifactsBuildId}/beecodeai-linux-x64.tar.gz`)
+    expect(archive.status).toBe(200)
+    expect(Buffer.from(await archive.arrayBuffer())).toEqual(packageBytes)
+
+    const missing = await fetch(`${base}/dl/${artifactsBuildId}/missing.tar.gz`)
+    expect(missing.status).toBe(404)
+    expect(missing.headers.get('content-type')).toContain('application/json')
+
+    const missingPage = await fetch(`${base}/dl/no-such-build/install`, {
+      headers: { accept: 'text/html' },
+    })
+    expect(missingPage.status).toBe(404)
+    expect(missingPage.headers.get('content-type')).toContain('application/json')
+
+    const bare = await fetch(`${base}/dl`)
+    expect(bare.status).toBe(404)
+  })
+
+  it('rejects artifact path traversal without reading outside the artifacts root', async () => {
+    const url = new URL(base)
+    const requestPath = (path: string) =>
+      new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const request = httpGet({ host: url.hostname, port: url.port, path }, (response) => {
+          const chunks: Buffer[] = []
+          response.on('data', (chunk: Buffer) => chunks.push(chunk))
+          response.on('end', () =>
+            resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString() }),
+          )
+        })
+        request.on('error', reject)
+      })
+
+    for (const path of [
+      '/dl/../secret.txt',
+      '/dl/%2e%2e/secret.txt',
+      `/dl/${artifactsBuildId}/../../secret.txt`,
+      '/dl/..%2fsecret.txt',
+    ]) {
+      const response = await requestPath(path)
+      expect(response.status, path).toBe(404)
+      expect(response.body, path).not.toContain('top-secret-canary')
+    }
+  })
+
   it('keeps WebSocket upgrade on the same listener', async () => {
     const ws = new WebSocket(`${base.replace('http:', 'ws:')}/api/ws/stream`, [
       'beecodeai.session',
@@ -129,6 +191,45 @@ describe('Server Web static listener', () => {
     await expect(frame).resolves.toEqual({ type: 'pong' })
     ws.close()
   })
+})
+
+it('serves artifacts from BEECODEAI_SERVER_ARTIFACTS_DIR without constructor config', async () => {
+  vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_DIR', artifactsRoot)
+  const envServer = new BeeCodeAIServer({
+    databaseUrl: target.appUrl,
+    attachmentDir: join(root, 'env-attachments'),
+    host: '127.0.0.1',
+    port: 0,
+  })
+  const address = await envServer.start()
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${address.port}/dl/${artifactsBuildId}/metadata.json`,
+    )
+    expect(response.status).toBe(200)
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(metadataBytes)
+  } finally {
+    await envServer.stop()
+  }
+})
+
+it('starts and returns 404 for /dl when the artifacts directory is missing', async () => {
+  const missingServer = new BeeCodeAIServer({
+    databaseUrl: target.appUrl,
+    attachmentDir: join(root, 'missing-attachments'),
+    artifactsDir: join(root, 'missing-artifacts'),
+    host: '127.0.0.1',
+    port: 0,
+  })
+  const address = await missingServer.start()
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${address.port}/dl/${artifactsBuildId}/metadata.json`,
+    )
+    expect(response.status).toBe(404)
+  } finally {
+    await missingServer.stop()
+  }
 })
 
 it('rejects a configured Web root without index.html before listening', async () => {

@@ -11,11 +11,14 @@ import { createRouter } from './router-setup.js'
 import { ensureSystemTestRepo } from './system-test-repo.js'
 import { attachStreamWebSocket } from './ws-stream.js'
 
+const DEFAULT_ARTIFACTS_DIR = '/var/lib/beecodeai-server/artifacts'
+
 export interface ServerConfig {
   host?: string
   port?: number
   databaseUrl?: string
   attachmentDir?: string
+  artifactsDir?: string
   internalUrl?: string
   daemonTimeoutMs?: number
   schedulerIntervalMs?: number
@@ -44,6 +47,9 @@ export class BeeCodeAIServer {
       process.env.BEECODEAI_SERVER_WEB_ROOT ??
       (process.env.BEECODEAI_SERVER_ENV === 'prod' ? '/app/web' : undefined)
     if (webRoot) validateWebRoot(webRoot)
+    const artifactsRoot =
+      this.config.artifactsDir ??
+      (process.env.BEECODEAI_SERVER_ARTIFACTS_DIR || DEFAULT_ARTIFACTS_DIR)
     this.database = await openDatabase(this.config.databaseUrl)
     await ensureSystemTestRepo(this.database.orm)
     const dependencies = createServerDependencies(this.database, {
@@ -108,6 +114,7 @@ export class BeeCodeAIServer {
       router: createRouter(),
       ...(buildId ? { buildId } : {}),
       ...(webRoot ? { webRoot } : {}),
+      ...(artifactsRoot ? { artifactsRoot } : {}),
     })
     const httpServer = createServer(toNodeHandler(app, dependencies))
     this.httpServer = httpServer

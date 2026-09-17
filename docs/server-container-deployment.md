@@ -74,7 +74,7 @@ LOG_MAX_FILE=3 \
 
 脚本默认把 Server 加入 external `shared` 网络，使它能通过 env 中的内部 hostname 访问 PostgreSQL 和 Meilisearch；可用 `DOCKER_NETWORK` 显式覆盖。它将 `TAILSCALE_IP:9630` 发布到容器 9630，并固定 `unless-stopped`、CPU/memory 限制、named volume 和 `json-file` 日志轮转。它不会使用 host network、Compose、push/pull，也不管理 Daemon、APK、数据库或 Meilisearch 服务。
 
-可选参数：`CONTAINER_NAME`、`ATTACHMENT_VOLUME`、`HOST_PORT`、`DOCKER_NETWORK`、`HEALTH_TIMEOUT_SECONDS`、`STOP_TIMEOUT_SECONDS`。默认容器名、附件 volume 和 Docker network 分别是 `beecodeai-server`、`beecodeai-server-attachments`、`shared`。部署脚本不创建、启动或升级 PostgreSQL/Meilisearch。
+可选参数：`CONTAINER_NAME`、`ATTACHMENT_VOLUME`、`ARTIFACTS_DIR`、`HOST_PORT`、`DOCKER_NETWORK`、`HEALTH_TIMEOUT_SECONDS`、`STOP_TIMEOUT_SECONDS`。默认容器名、附件 volume、制品目录和 Docker network 分别是 `beecodeai-server`、`beecodeai-server-attachments`、`/var/lib/beecodeai-server/artifacts`、`shared`。`ARTIFACTS_DIR` 以只读方式挂载到容器同路径，并写入 `BEECODEAI_SERVER_ARTIFACTS_DIR`，Server 用它以 `/dl` 静态托管 daemon/APK 制品。部署脚本不创建、启动或升级 PostgreSQL/Meilisearch。
 
 ## 升级与回滚
 

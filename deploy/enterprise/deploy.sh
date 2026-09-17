@@ -1,0 +1,595 @@
+#!/usr/bin/env bash
+# BeeCodeAI enterprise Server deployment.
+#
+# Runs from the root of an enterprise offline package that contains:
+#   server.docker, images/postgres17.docker, images/meilisearch.docker,
+#   server-artifacts/<buildId>/, SHA256SUMS (optional)
+#
+# It loads the bundled images without pulling, starts PostgreSQL 17,
+# Meilisearch and the Server with Docker Compose, publishes the bundled
+# daemon/APK artifacts read-only under /dl, and reuses the existing data
+# volumes on every later run.
+#
+#   deploy.sh [install|upgrade|status|uninstall]
+#     --deployment <name>    default: default
+#     --port <port>          default: 9630
+#     --public-url <URL>     default: auto-detect the Tailscale primary IP
+#     --data-dir <path>      default: <install user HOME>/beecodeai-deploy
+#     --skip-meilisearch
+#
+# With no action, an existing deployment is upgraded and a fresh host is
+# installed. Privilege escalation follows A8: root runs directly, otherwise
+# sudo, otherwise su (prompts for the root password).
+set -euo pipefail
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd -P)
+readonly SCRIPT_DIR
+readonly SERVER_IMAGE_REPO=beecodeai-server
+readonly POSTGRES_IMAGE=postgres:17.11-bookworm
+readonly MEILISEARCH_IMAGE=getmeili/meilisearch:v1.53.1
+readonly SERVER_CONTAINER_PORT=9630
+readonly DEFAULT_PORT=9630
+readonly PUBLIC_URL_PATTERN='^https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'
+
+log() { printf '%s\n' "$*"; }
+fail() {
+  printf 'deploy.sh: %s\n' "$*" >&2
+  exit 1
+}
+usage() { sed -n '2,20p' "$0" | sed 's/^# *//'; }
+
+ACTION=""
+DEPLOYMENT="default"
+PORT=""
+PUBLIC_URL=""
+DATA_DIR=""
+SKIP_MEILISEARCH=0
+PORT_ARG=""
+PUBLIC_URL_ARG=""
+DATA_DIR_ARG=""
+SKIP_MEILI_ARG=0
+DB_PASSWORD=""
+MEILI_MASTER_KEY=""
+BOOTSTRAP_CODE=""
+SERVER_BUILD_ID=""
+STORED_PORT=""
+
+for early_arg in "$@"; do
+  case "$early_arg" in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+  esac
+done
+
+# A8 privilege escalation. BEECODEAI_DEPLOY_SKIP_ELEVATION is an internal seam
+# for automated tests; real deployments always elevate.
+SKIP_ELEVATION=$(printenv BEECODEAI_DEPLOY_SKIP_ELEVATION 2>/dev/null || true)
+if [[ "$EUID" -ne 0 && "$SKIP_ELEVATION" != "1" ]]; then
+  if command -v sudo >/dev/null 2>&1; then
+    exec sudo -- "$0" "$@"
+  elif command -v su >/dev/null 2>&1; then
+    log "root is required; using su (enter the root password when prompted)"
+    exec su -c "$(printf '%q ' "$0" "$@")" root
+  else
+    fail "root is required but neither sudo nor su is available"
+  fi
+fi
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    install | upgrade | status | uninstall)
+      [[ -z "$ACTION" ]] || fail "multiple actions: $ACTION and $1"
+      ACTION="$1"
+      shift
+      ;;
+    --deployment)
+      [[ $# -ge 2 ]] || fail "--deployment needs a value"
+      DEPLOYMENT="$2"
+      shift 2
+      ;;
+    --deployment=*)
+      DEPLOYMENT=$(printf '%s' "$1" | cut -d= -f2-)
+      shift
+      ;;
+    --port)
+      [[ $# -ge 2 ]] || fail "--port needs a value"
+      PORT_ARG="$2"
+      shift 2
+      ;;
+    --port=*)
+      PORT_ARG=$(printf '%s' "$1" | cut -d= -f2-)
+      shift
+      ;;
+    --public-url)
+      [[ $# -ge 2 ]] || fail "--public-url needs a value"
+      PUBLIC_URL_ARG="$2"
+      shift 2
+      ;;
+    --public-url=*)
+      PUBLIC_URL_ARG=$(printf '%s' "$1" | cut -d= -f2-)
+      shift
+      ;;
+    --data-dir)
+      [[ $# -ge 2 ]] || fail "--data-dir needs a value"
+      DATA_DIR_ARG="$2"
+      shift 2
+      ;;
+    --data-dir=*)
+      DATA_DIR_ARG=$(printf '%s' "$1" | cut -d= -f2-)
+      shift
+      ;;
+    --skip-meilisearch)
+      SKIP_MEILI_ARG=1
+      shift
+      ;;
+    *)
+      fail "unknown argument: $1"
+      ;;
+  esac
+done
+
+[[ "$DEPLOYMENT" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || fail "invalid --deployment '$DEPLOYMENT'"
+if [[ -n "$PORT_ARG" ]]; then
+  [[ "$PORT_ARG" =~ ^[0-9]+$ && "$PORT_ARG" -ge 1 && "$PORT_ARG" -le 65535 ]] ||
+    fail "invalid --port '$PORT_ARG'"
+fi
+if [[ -n "$PUBLIC_URL_ARG" && ! "$PUBLIC_URL_ARG" =~ $PUBLIC_URL_PATTERN ]]; then
+  fail "invalid --public-url '$PUBLIC_URL_ARG'"
+fi
+
+user_home() {
+  local user="$1" home=""
+  home=$(getent passwd "$user" 2>/dev/null | awk -F: 'NR == 1 {print $6}')
+  [[ -n "$home" ]] || home=$(eval printf '%s' "~$user")
+  printf '%s' "$home"
+}
+
+is_ipv4() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
+
+is_canonical_build_id() {
+  local id="$1" datepart normalized
+  [[ "$id" =~ ^[0-9]{14}-[0-9a-f]{12}$ ]] || return 1
+  datepart=$(printf '%s' "$id" | cut -c1-14)
+  normalized=$(date -u -d "$(printf '%s' "$id" |
+    sed -E 's/^([0-9]{4})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})-.*/\1-\2-\3 \4:\5:\6/')" \
+    '+%Y%m%d%H%M%S' 2>/dev/null) || return 1
+  [[ "$normalized" == "$datepart" ]]
+}
+
+random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
+random_code() {
+  local charset='ABCDEFGHJKLMNPQRSTUVWXYZ23456789' hex code="" nibble ch i len
+  hex=$(od -An -N 8 -tx1 /dev/urandom | tr -d ' \n')
+  i=1
+  while [[ "$i" -le 16 ]]; do
+    len=$(printf '%s' "$code" | wc -c)
+    [[ "$len" -lt 8 ]] || break
+    ch=$(printf '%s' "$hex" | cut -c"$i")
+    nibble=$((16#$ch))
+    code="$code$(printf '%s' "$charset" | cut -c$((nibble + 1)))"
+    i=$((i + 1))
+  done
+  printf '%s' "$code"
+}
+
+detect_public_ip() {
+  local ip=""
+  if command -v tailscale >/dev/null 2>&1; then
+    ip=$(tailscale ip -4 2>/dev/null | sed -n '1p')
+  fi
+  if [[ -z "$ip" ]] && command -v hostname >/dev/null 2>&1; then
+    ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+  fi
+  if [[ -z "$ip" ]] && command -v ip >/dev/null 2>&1; then
+    ip=$(ip -4 route get 1.1.1.1 2>/dev/null |
+      awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1)}' | sed -n '1p')
+  fi
+  printf '%s' "$ip"
+}
+
+port_in_use() {
+  local port="$1"
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltn 2>/dev/null |
+      awk -v p=":$port" 'NR > 1 && index($4, p) > 0 {found = 1} END {exit found ? 0 : 1}'
+  elif command -v netstat >/dev/null 2>&1; then
+    netstat -ltn 2>/dev/null |
+      awk -v p=":$port" 'NR > 2 && index($4, p) > 0 {found = 1} END {exit found ? 0 : 1}'
+  else
+    return 1
+  fi
+}
+
+preflight() {
+  local check_port="$1"
+  [[ -n "$check_port" ]] || check_port="check"
+  [[ "$(uname -s)" == "Linux" ]] || fail "only Linux is supported (found $(uname -s))"
+  command -v docker >/dev/null 2>&1 || fail "docker is required"
+  docker info >/dev/null 2>&1 || fail "the docker daemon is not reachable"
+  docker compose version >/dev/null 2>&1 || fail "docker compose v2 is required"
+  mkdir -p "$DATA_DIR"
+  local avail_kb
+  avail_kb=$(df -Pk "$DATA_DIR" | awk 'NR == 2 {print $4}')
+  [[ -n "$avail_kb" ]] || fail "cannot read free disk space for $DATA_DIR"
+  if [[ "$avail_kb" -lt 2097152 ]]; then
+    fail "at least 2 GiB free is required in $DATA_DIR (found $((avail_kb / 1024)) MiB)"
+  fi
+  if [[ "$check_port" == "check" ]] && port_in_use "$PORT"; then
+    fail "port $PORT is already in use"
+  fi
+}
+
+verify_package() {
+  if [[ -f "$SCRIPT_DIR/SHA256SUMS" ]]; then
+    log "Verifying package checksums"
+    (cd "$SCRIPT_DIR" && sha256sum -c --quiet SHA256SUMS) ||
+      fail "package checksum verification failed"
+  fi
+}
+
+load_image() {
+  local archive="$1"
+  [[ -f "$archive" ]] || fail "missing package file: $archive"
+  docker load --input "$archive" >/dev/null
+}
+
+load_images() {
+  load_image "$SCRIPT_DIR/server.docker"
+  load_image "$SCRIPT_DIR/images/postgres17.docker"
+  docker image inspect "$POSTGRES_IMAGE" >/dev/null 2>&1 ||
+    fail "images/postgres17.docker does not contain $POSTGRES_IMAGE"
+  if [[ "$SKIP_MEILISEARCH" != "1" ]]; then
+    load_image "$SCRIPT_DIR/images/meilisearch.docker"
+    docker image inspect "$MEILISEARCH_IMAGE" >/dev/null 2>&1 ||
+      fail "images/meilisearch.docker does not contain $MEILISEARCH_IMAGE"
+  fi
+}
+
+latest_package_build_id() {
+  local dir id best=""
+  for dir in "$SCRIPT_DIR"/server-artifacts/*/; do
+    [[ -d "$dir" ]] || continue
+    id=$(basename "$dir")
+    is_canonical_build_id "$id" || continue
+    if [[ -z "$best" || "$id" > "$best" ]]; then best="$id"; fi
+  done
+  printf '%s' "$best"
+}
+
+metadata_build_id() {
+  local file="$1" value=""
+  if command -v jq >/dev/null 2>&1; then
+    value=$(jq -r '.buildId // empty' "$file" 2>/dev/null || true)
+  elif command -v node >/dev/null 2>&1; then
+    value=$(node -e \
+      'const fs=require("node:fs");const b=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));if(typeof b.buildId==="string")process.stdout.write(b.buildId)' \
+      "$file" 2>/dev/null || true)
+  elif command -v python3 >/dev/null 2>&1; then
+    value=$(python3 -c \
+      'import json,sys;v=json.load(open(sys.argv[1])).get("buildId","");sys.stdout.write(v if isinstance(v,str) else "")' \
+      "$file" 2>/dev/null || true)
+  else
+    value=$(grep -o '"buildId"[[:space:]]*:[[:space:]]*"[^"]*"' "$file" |
+      sed 's/.*"\([^"]*\)"$/\1/' | tr -d '\n')
+  fi
+  printf '%s' "$value"
+}
+
+copy_artifacts() {
+  local src_root="$SCRIPT_DIR/server-artifacts"
+  [[ -d "$src_root" ]] || fail "server-artifacts/ is missing from the package"
+  mkdir -p "$ARTIFACTS_DIR"
+  chmod 755 "$ARTIFACTS_DIR" 2>/dev/null || true
+  local dir id metadata metadata_id staging target published=0
+  for dir in "$src_root"/*/; do
+    [[ -d "$dir" ]] || continue
+    id=$(basename "$dir")
+    if ! is_canonical_build_id "$id"; then
+      log "Skipping non-canonical artifact directory: $id"
+      continue
+    fi
+    metadata="$dir/metadata.json"
+    if [[ ! -f "$metadata" ]]; then
+      log "Skipping artifact directory without metadata.json: $id"
+      continue
+    fi
+    metadata_id=$(metadata_build_id "$metadata")
+    if [[ "$metadata_id" != "$id" ]]; then
+      log "Skipping artifact directory $id (metadata.buildId is '$metadata_id')"
+      continue
+    fi
+    target="$ARTIFACTS_DIR/$id"
+    if [[ -d "$target" ]]; then
+      published=$((published + 1))
+      continue
+    fi
+    staging="$ARTIFACTS_DIR/.$id.staging"
+    rm -rf "$staging"
+    mkdir -p "$staging"
+    cp -a "$dir/." "$staging/"
+    rm -rf "$target"
+    mv "$staging" "$target"
+    chmod -R a+rX "$target" 2>/dev/null || true
+    log "Published artifact version $id"
+    published=$((published + 1))
+  done
+  if [[ "$published" -eq 0 ]]; then
+    fail "no valid server-artifacts/<buildId>/ directory found in the package"
+  fi
+}
+
+write_state() {
+  local previous_umask
+  previous_umask=$(umask)
+  umask 077
+  {
+    printf 'DEPLOYMENT=%s\n' "$DEPLOYMENT"
+    printf 'PORT=%s\n' "$PORT"
+    printf 'PUBLIC_URL=%s\n' "$PUBLIC_URL"
+    printf 'INSTALL_USER=%s\n' "$INSTALL_USER"
+    printf 'DATA_DIR=%s\n' "$DATA_DIR"
+    printf 'DB_PASSWORD=%s\n' "$DB_PASSWORD"
+    printf 'MEILI_MASTER_KEY=%s\n' "$MEILI_MASTER_KEY"
+    printf 'BOOTSTRAP_CODE=%s\n' "$BOOTSTRAP_CODE"
+    printf 'SKIP_MEILISEARCH=%s\n' "$SKIP_MEILISEARCH"
+    printf 'SERVER_BUILD_ID=%s\n' "$SERVER_BUILD_ID"
+  } >"$STATE_FILE"
+  chmod 600 "$STATE_FILE"
+  umask "$previous_umask"
+}
+
+write_compose() {
+  local meili_enabled="0" previous_umask
+  [[ "$SKIP_MEILISEARCH" != "1" ]] && meili_enabled="1"
+  previous_umask=$(umask)
+  umask 077
+  {
+    printf 'services:\n'
+    printf '  postgres:\n'
+    printf '    image: %s\n' "$POSTGRES_IMAGE"
+    printf '    container_name: %s\n' "$POSTGRES_CONTAINER"
+    printf '    restart: unless-stopped\n'
+    printf '    pull_policy: never\n'
+    printf '    environment:\n'
+    printf '      POSTGRES_USER: beecodeai\n'
+    printf '      POSTGRES_PASSWORD: "%s"\n' "$DB_PASSWORD"
+    printf '      POSTGRES_DB: beecodeai\n'
+    printf '    volumes:\n'
+    printf '      - postgres-data:/var/lib/postgresql/data\n'
+    printf '    healthcheck:\n'
+    printf '      test: ["CMD-SHELL", "pg_isready -U beecodeai -d beecodeai"]\n'
+    printf '      interval: 5s\n'
+    printf '      timeout: 5s\n'
+    printf '      retries: 24\n'
+    if [[ "$meili_enabled" == "1" ]]; then
+      printf '  meilisearch:\n'
+      printf '    image: %s\n' "$MEILISEARCH_IMAGE"
+      printf '    container_name: %s\n' "$MEILISEARCH_CONTAINER"
+      printf '    restart: unless-stopped\n'
+      printf '    pull_policy: never\n'
+      printf '    environment:\n'
+      printf '      MEILI_ENV: production\n'
+      printf '      MEILI_MASTER_KEY: "%s"\n' "$MEILI_MASTER_KEY"
+      printf '    volumes:\n'
+      printf '      - meilisearch-data:/meili_data\n'
+    fi
+    printf '  server:\n'
+    printf '    image: %s:%s\n' "$SERVER_IMAGE_REPO" "$SERVER_BUILD_ID"
+    printf '    container_name: %s\n' "$SERVER_CONTAINER"
+    printf '    restart: unless-stopped\n'
+    printf '    pull_policy: never\n'
+    printf '    depends_on:\n'
+    printf '      postgres:\n'
+    printf '        condition: service_healthy\n'
+    printf '    ports:\n'
+    printf '      - "%s:%s:%s"\n' "$BIND_IP" "$PORT" "$SERVER_CONTAINER_PORT"
+    printf '    environment:\n'
+    printf '      BEECODEAI_SERVER_DATABASE_URL: "postgresql://beecodeai:%s@postgres:5432/beecodeai"\n' "$DB_PASSWORD"
+    printf '      BEECODEAI_SERVER_PUBLIC_URL: "%s"\n' "$PUBLIC_URL"
+    printf '      BEECODEAI_SERVER_INTERNAL_URL: "%s"\n' "$PUBLIC_URL"
+    printf '      BEECODEAI_SERVER_ATTACHMENT_DIR: /var/lib/beecodeai-server/attachments\n'
+    printf '      BEECODEAI_SERVER_ARTIFACTS_DIR: /var/lib/beecodeai-server/artifacts\n'
+    printf '      BEECODEAI_SERVER_BOOTSTRAP_CODE: "%s"\n' "$BOOTSTRAP_CODE"
+    if [[ "$meili_enabled" == "1" ]]; then
+      printf '      BEECODEAI_SERVER_MEILISEARCH_URL: http://meilisearch:7700\n'
+      printf '      BEECODEAI_SERVER_MEILISEARCH_API_KEY: "%s"\n' "$MEILI_MASTER_KEY"
+      printf '      BEECODEAI_SERVER_MEILISEARCH_INDEX: tasks\n'
+    fi
+    printf '    volumes:\n'
+    printf '      - server-attachments:/var/lib/beecodeai-server/attachments\n'
+    printf '      - %s:/var/lib/beecodeai-server/artifacts:ro\n' "$ARTIFACTS_DIR"
+    printf 'volumes:\n'
+    printf '  postgres-data:\n'
+    if [[ "$meili_enabled" == "1" ]]; then printf '  meilisearch-data:\n'; fi
+    printf '  server-attachments:\n'
+  } >"$COMPOSE_FILE"
+  chmod 600 "$COMPOSE_FILE"
+  umask "$previous_umask"
+}
+
+compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" "$@"; }
+
+wait_for_health() {
+  local timeout="$1" deadline status
+  deadline=$(($(date +%s) + timeout))
+  while [[ "$(date +%s)" -lt "$deadline" ]]; do
+    status=$(docker inspect --format '{{.State.Health.Status}}' "$SERVER_CONTAINER" 2>/dev/null || true)
+    case "$status" in
+      healthy) return 0 ;;
+      unhealthy) break ;;
+    esac
+    sleep 2
+  done
+  printf 'deploy.sh: %s did not become healthy\n' "$SERVER_CONTAINER" >&2
+  docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$SERVER_CONTAINER" >&2 2>/dev/null || true
+  docker logs --tail 100 "$SERVER_CONTAINER" >&2 2>/dev/null || true
+  return 1
+}
+
+print_summary() {
+  local show_bootstrap="$1"
+  log ""
+  log "BeeCodeAI Server is ready."
+  log "  Access URL:     $PUBLIC_URL"
+  if [[ "$show_bootstrap" == "1" ]]; then
+    log "  Bootstrap code: $BOOTSTRAP_CODE"
+  fi
+  log "  Server version: $SERVER_BUILD_ID"
+  if [[ "$SKIP_MEILISEARCH" == "1" ]]; then
+    log "  Search:         disabled (--skip-meilisearch); configure it later in the App"
+  fi
+  log ""
+  log "Next steps:"
+  log "  1. Open $PUBLIC_URL and create the first administrator with the bootstrap code."
+  log "  2. Add a computer and run its install command on the target machine."
+  log "  3. Re-run this script (no action) to upgrade the Server."
+}
+
+do_install() {
+  [[ ! -f "$STATE_FILE" ]] ||
+    fail "deployment '$DEPLOYMENT' is already installed at $DATA_DIR; re-run to upgrade"
+  mkdir -p "$DATA_DIR"
+  chmod 700 "$DATA_DIR" 2>/dev/null || true
+  preflight check
+  verify_package
+  DB_PASSWORD=$(random_hex 24)
+  MEILI_MASTER_KEY=$(random_hex 24)
+  BOOTSTRAP_CODE=$(random_code)
+  SERVER_BUILD_ID=$(latest_package_build_id)
+  [[ -n "$SERVER_BUILD_ID" ]] || fail "no server-artifacts/<buildId>/ directory found in the package"
+  load_images
+  docker image inspect "$SERVER_IMAGE_REPO:$SERVER_BUILD_ID" >/dev/null 2>&1 ||
+    fail "server.docker does not contain $SERVER_IMAGE_REPO:$SERVER_BUILD_ID"
+  copy_artifacts
+  write_state
+  write_compose
+  log "Starting PostgreSQL, Meilisearch and Server"
+  compose up -d || fail "docker compose up failed"
+  wait_for_health 240 || fail "Server did not become healthy"
+  print_summary 1
+}
+
+do_upgrade() {
+  [[ -f "$STATE_FILE" ]] ||
+    fail "deployment '$DEPLOYMENT' is not installed at $DATA_DIR; run: deploy.sh install"
+  local port_changed=0 check_port="skip"
+  if [[ -n "$PORT_ARG" && "$PORT_ARG" != "$STORED_PORT" ]]; then
+    port_changed=1
+    check_port="check"
+  fi
+  preflight "$check_port"
+  verify_package
+  SERVER_BUILD_ID=$(latest_package_build_id)
+  [[ -n "$SERVER_BUILD_ID" ]] || fail "no server-artifacts/<buildId>/ directory found in the package"
+  load_images
+  docker image inspect "$SERVER_IMAGE_REPO:$SERVER_BUILD_ID" >/dev/null 2>&1 ||
+    fail "server.docker does not contain $SERVER_IMAGE_REPO:$SERVER_BUILD_ID"
+  copy_artifacts
+  write_state
+  write_compose
+  log "Upgrading Server to $SERVER_BUILD_ID (data volumes are kept)"
+  compose up -d || fail "docker compose up failed"
+  wait_for_health 240 || fail "Server did not become healthy after upgrade"
+  log "Upgraded to $SERVER_BUILD_ID"
+  if [[ "$port_changed" == "1" ]]; then
+    log "Server now listens on port $PORT"
+  fi
+  print_summary 0
+}
+
+do_status() {
+  if [[ ! -f "$STATE_FILE" ]]; then
+    log "Deployment '$DEPLOYMENT' is not installed at $DATA_DIR"
+    return 0
+  fi
+  local version="$SERVER_BUILD_ID"
+  [[ -n "$version" ]] || version="unknown"
+  log "Deployment:     $DEPLOYMENT"
+  log "Data dir:       $DATA_DIR"
+  log "Public URL:     $PUBLIC_URL"
+  log "Port:           $PORT"
+  log "Server version: $version"
+  log "Artifacts:"
+  if [[ -d "$ARTIFACTS_DIR" ]]; then
+    find "$ARTIFACTS_DIR" -mindepth 1 -maxdepth 1 -type d -printf '  %f\n' 2>/dev/null | sort || true
+  fi
+  if [[ -f "$COMPOSE_FILE" ]]; then
+    compose ps || true
+  fi
+  local status
+  status=$(docker inspect --format '{{.State.Health.Status}}' "$SERVER_CONTAINER" 2>/dev/null || true)
+  [[ -n "$status" ]] && log "Server health:  $status"
+  return 0
+}
+
+do_uninstall() {
+  [[ -f "$STATE_FILE" ]] || fail "deployment '$DEPLOYMENT' is not installed at $DATA_DIR"
+  if [[ -f "$COMPOSE_FILE" ]]; then
+    compose down || fail "docker compose down failed"
+  fi
+  local name
+  for name in "$SERVER_CONTAINER" "$MEILISEARCH_CONTAINER" "$POSTGRES_CONTAINER"; do
+    docker rm -f "$name" >/dev/null 2>&1 || true
+  done
+  log "Containers and network removed. Data volumes are preserved:"
+  docker volume ls --format '{{.Name}}' | grep -E "^$PROJECT"_ | sed 's/^/  /' || true
+  log "Artifacts and deployment state are kept in $DATA_DIR"
+}
+
+INSTALL_USER=$(printenv SUDO_USER 2>/dev/null || true)
+[[ -n "$INSTALL_USER" ]] || INSTALL_USER=$(id -un)
+[[ -n "$INSTALL_USER" ]] || INSTALL_USER="root"
+if [[ -z "$DATA_DIR_ARG" ]]; then
+  DATA_DIR="$(user_home "$INSTALL_USER")/beecodeai-deploy"
+else
+  DATA_DIR="$DATA_DIR_ARG"
+fi
+STATE_FILE="$DATA_DIR/deploy.$DEPLOYMENT.env"
+COMPOSE_FILE="$DATA_DIR/compose.$DEPLOYMENT.yaml"
+ARTIFACTS_DIR="$DATA_DIR/server-artifacts"
+PROJECT="beecodeai-$DEPLOYMENT"
+POSTGRES_CONTAINER="beecodeai-postgres-$DEPLOYMENT"
+MEILISEARCH_CONTAINER="beecodeai-meilisearch-$DEPLOYMENT"
+SERVER_CONTAINER="beecodeai-server-$DEPLOYMENT"
+
+if [[ -f "$STATE_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$STATE_FILE"
+  set +a
+  STORED_PORT="$PORT"
+fi
+[[ -n "$PORT_ARG" ]] && PORT="$PORT_ARG"
+[[ -z "$PORT" ]] && PORT="$DEFAULT_PORT"
+[[ -n "$PUBLIC_URL_ARG" ]] && PUBLIC_URL="$PUBLIC_URL_ARG"
+[[ "$SKIP_MEILI_ARG" == "1" ]] && SKIP_MEILISEARCH=1
+
+if [[ -z "$PUBLIC_URL" ]]; then
+  detected_ip=$(detect_public_ip)
+  [[ -n "$detected_ip" ]] ||
+    fail "cannot auto-detect a public IP; pass --public-url http://<host>:$PORT"
+  PUBLIC_URL="http://$detected_ip:$PORT"
+fi
+[[ "$PUBLIC_URL" =~ $PUBLIC_URL_PATTERN ]] || fail "invalid public URL '$PUBLIC_URL'"
+PUBLIC_HOST=$(printf '%s' "$PUBLIC_URL" | sed -E 's#^https?://##')
+PUBLIC_HOST=$(printf '%s' "$PUBLIC_HOST" | sed -E 's#[/:].*##')
+if is_ipv4 "$PUBLIC_HOST"; then
+  BIND_IP="$PUBLIC_HOST"
+else
+  BIND_IP="0.0.0.0"
+fi
+
+if [[ -z "$ACTION" ]]; then
+  if [[ -f "$STATE_FILE" ]]; then ACTION="upgrade"; else ACTION="install"; fi
+fi
+
+case "$ACTION" in
+  install) do_install ;;
+  upgrade) do_upgrade ;;
+  status) do_status ;;
+  uninstall) do_uninstall ;;
+  *) fail "unknown action: $ACTION" ;;
+esac
