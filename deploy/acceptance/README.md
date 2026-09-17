@@ -3,6 +3,20 @@
 `beecodeai-runtime-test` 是位于被测系统外的标准测试入口。它只通过 Server 的正式 HTTP/WS
 协议操作产品；浏览器可以用于人工查看本轮临时 Webapp，但不参与执行或评分。
 
+## 跨端 RPC 入参合同检查（D20）
+
+人侧 `computer/*` RPC 的入参键由 Server handler 内联 zod schema 派生，共享单一来源为
+[`fixtures/computer-rpc-inputs.contract.json`](../../fixtures/computer-rpc-inputs.contract.json)。
+Server 侧 `npm test` 通过 `server/tests/computer-rpc-input-contract.test.ts` 锁定
+「schema ↔ fixture 一致」；消费端由下面的仓库级命令扫描 webapp 与 deploy：
+
+```bash
+node deploy/check-rpc-contract.mjs            # 违规 / 非字面量请求体 / 契约漂移 -> exit 1
+node deploy/check-rpc-contract.mjs --points   # 附每个已分析消费点（file:line method keys）
+cd deploy/acceptance && npm run check:rpc-contract
+cd deploy/acceptance && npm test              # 含 T3/T9 对抗用例
+```
+
 ## L2 Provider 配置生成
 
 L2 `beecodeai daemon verify-runtime` 不手写 Provider JSON。使用标准测试相同的单一 0600 env

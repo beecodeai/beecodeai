@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "description": "Human-side computer/* RPC input contract. Consumed by deploy/check-rpc-contract.mjs (webapp + deploy consumers) and locked against the real Server handler schemas by server/tests/business/computer-rpc-input-contract.test.ts. Do not fork; edit one side only.",
+  "methods": [
+    {
+      "method": "computer/create",
+      "strict": false,
+      "required": [
+        "name"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/delete",
+      "strict": false,
+      "required": [
+        "id"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/get",
+      "strict": false,
+      "required": [
+        "id"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/installConfig",
+      "strict": false,
+      "required": [
+        "id"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/list",
+      "strict": false,
+      "required": [],
+      "optional": [
+        "includeDeleted"
+      ]
+    },
+    {
+      "method": "computer/rename",
+      "strict": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/resource",
+      "strict": true,
+      "required": [
+        "id"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/runtimeInfo",
+      "strict": true,
+      "required": [
+        "id"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/runtimeInstall",
+      "strict": true,
+      "required": [
+        "id",
+        "runtimeType"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/skillList",
+      "strict": true,
+      "required": [
+        "id"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/skillRead",
+      "strict": true,
+      "required": [
+        "id",
+        "skillName"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/status",
+      "strict": true,
+      "required": [
+        "id"
+      ],
+      "optional": []
+    },
+    {
+      "method": "computer/upgradeDaemon",
+      "strict": true,
+      "required": [
+        "id"
+      ],
+      "optional": [
+        "buildId"
+      ]
+    }
+  ]
+}
