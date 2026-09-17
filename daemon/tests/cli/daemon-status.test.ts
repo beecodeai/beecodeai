@@ -1,9 +1,34 @@
-import { execSync } from 'node:child_process'
+import { execFileSync, execSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { enrichWindowsDaemonStatus } from '../../src/cli/commands/daemon'
+import {
+  enrichWindowsDaemonStatus,
+  humanizeLinuxDaemonStatus,
+  humanizeWindowsDaemonStatus,
+  macosDaemonLogFiles,
+} from '../../src/cli/commands/daemon'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
-vi.mock('node:child_process', () => ({ execSync: vi.fn() }))
+const hostStatus = vi.hoisted(() => ({
+  current: {
+    deployment: 'v6',
+    unit: 'beecodeai-host-v6.service',
+    timer: 'beecodeai-host-v6.timer',
+    timerActive: true as boolean | null,
+    serviceActive: false as boolean | null,
+    installedBuildId: 'build-host-9' as string | null,
+    lastError: 'download failed: HTTP 404' as string | null,
+    upgradePending: false,
+  },
+}))
+
+vi.mock('node:child_process', () => ({ execSync: vi.fn(), execFileSync: vi.fn() }))
+vi.mock('../../src/cli/host', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/cli/host')>()
+  return { ...actual, readHostStatus: () => hostStatus.current }
+})
 
 const runtimeState = vi.hoisted(() => ({
   current: null as {
@@ -134,5 +159,141 @@ describe('daemon status', () => {
 
     expect(result.exitCode).toBe(0)
     expect(requests).toEqual([])
+  })
+})
+
+describe('daemon status host section', () => {
+  it('renders host online, installed version and last error from readHostStatus', async () => {
+    mockSystemdActive(true)
+    hostStatus.current = {
+      deployment: 'v6',
+      unit: 'beecodeai-host-v6.service',
+      timer: 'beecodeai-host-v6.timer',
+      timerActive: true,
+      serviceActive: false,
+      installedBuildId: 'build-host-9',
+      lastError: 'download failed: HTTP 404',
+      upgradePending: false,
+    }
+
+    const { result } = await runWithJsonResponse(
+      ['daemon', 'status', '--json'],
+      { buildId: 'build-1', sdkVersion: 'test', activeQueries: 0 },
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
+    )
+
+    const data = JSON.parse(result.stdout) as { host: Record<string, unknown> }
+    expect(data.host).toMatchObject({
+      timerActive: true,
+      installedBuildId: 'build-host-9',
+      lastError: 'download failed: HTTP 404',
+    })
+    expect(humanizeLinuxDaemonStatus(data)).toEqual(
+      expect.arrayContaining([
+        'Host: 在线',
+        'Host 已装版本: build-host-9',
+        'Host 最近错误: download failed: HTTP 404',
+      ]),
+    )
+  })
+
+  it('renders host offline with no error when the host reports none', async () => {
+    mockSystemdActive(true)
+    hostStatus.current = {
+      deployment: 'v6',
+      unit: 'beecodeai-host-v6.service',
+      timer: 'beecodeai-host-v6.timer',
+      timerActive: false,
+      serviceActive: false,
+      installedBuildId: null,
+      lastError: null,
+      upgradePending: true,
+    }
+
+    const { result } = await runWithJsonResponse(
+      ['daemon', 'status'],
+      {},
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
+    )
+
+    expect(result.stdout).toContain('Host: 离线')
+    expect(result.stdout).toContain('Host: 升级进行中')
+    expect(result.stdout).not.toContain('Host 最近错误')
+  })
+})
+
+describe('daemon logs host tailing', () => {
+  it('tails both the daemon and host systemd units', async () => {
+    const execFile = vi.mocked(execFileSync)
+    execFile.mockImplementation(() => '' as never)
+
+    await runWithJsonResponse(
+      ['daemon', 'logs', '-n', '20'],
+      {},
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
+    )
+
+    const journalctlCall = execFile.mock.calls.find(([command]) => command === 'journalctl')
+    expect(journalctlCall).toBeTruthy()
+    const args = journalctlCall?.[1] as string[]
+    expect(args).toContain('-u')
+    expect(args).toContain('beecodeai-daemon-v6')
+    expect(args).toContain('beecodeai-host-v6.service')
+    expect(args.slice(args.indexOf('-n'))).toContain('20')
+  })
+})
+
+describe('macosDaemonLogFiles', () => {
+  it('includes the host stderr log so failure reasons are visible', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bcai-logs-'))
+    try {
+      writeFileSync(join(dir, 'beecodeai-daemon-v6.out.log'), 'daemon\n')
+      writeFileSync(join(dir, 'beecodeai-host-v6.out.log'), 'host out\n')
+      writeFileSync(join(dir, 'beecodeai-host-v6.err.log'), 'download failed: HTTP 404\n')
+      expect(macosDaemonLogFiles({ logsDir: dir, deployment: 'v6' })).toEqual([
+        join(dir, 'beecodeai-daemon-v6.out.log'),
+        join(dir, 'beecodeai-host-v6.out.log'),
+        join(dir, 'beecodeai-host-v6.err.log'),
+      ])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('falls back to the daemon log when no logs exist yet', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bcai-logs-'))
+    try {
+      expect(macosDaemonLogFiles({ logsDir: dir, deployment: 'v6' })).toEqual([
+        join(dir, 'beecodeai-daemon-v6.out.log'),
+      ])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('humanizeWindowsDaemonStatus', () => {
+  it('maps task state to host online, buildId to installed version and points at the shared log', () => {
+    const lines = humanizeWindowsDaemonStatus({
+      service: 'BeeCodeAI Daemon v6',
+      active: true,
+      taskState: 'Running',
+      health: true,
+      registered: true,
+      buildId: 'build-7',
+    })
+    expect(lines).toContain('Host: 在线（Windows native host）')
+    expect(lines).toContain('构建: build-7')
+    expect(lines).toContain('错误来源: logs/daemon.log（Windows host 与 daemon 共用日志）')
+  })
+
+  it('reports host offline when the scheduled task is not running', () => {
+    const lines = humanizeWindowsDaemonStatus({
+      service: 'BeeCodeAI Daemon v6',
+      active: false,
+      taskState: 'Ready',
+    })
+    expect(lines).toContain('Host: 离线（Windows native host）')
+    expect(lines).toContain('构建: 未知')
   })
 })
