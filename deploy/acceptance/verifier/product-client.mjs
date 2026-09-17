@@ -117,7 +117,7 @@ export class ProductClient {
   }
 
   computerStatus(computerId) {
-    return this.rpc('computer/status', { computerId })
+    return this.rpc('computer/status', { id: computerId })
   }
 
   serverHealth() {
@@ -133,11 +133,11 @@ export class ProductClient {
   }
 
   runtimeInfo(computerId) {
-    return this.rpc('computer/runtimeInfo', { computerId })
+    return this.rpc('computer/runtimeInfo', { id: computerId })
   }
 
   installRuntime(computerId, runtimeType) {
-    return this.rpc('computer/runtimeInstall', { computerId, runtimeType })
+    return this.rpc('computer/runtimeInstall', { id: computerId, runtimeType })
   }
 
   async readWorkfile(reference) {
