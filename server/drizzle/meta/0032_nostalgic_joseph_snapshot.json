@@ -1,6 +1,6 @@
 {
-  "id": "0e4e5814-4dcc-48b9-896e-f445b863d5fb",
-  "prevId": "299c812e-8f2a-4a82-a0a6-64b1328a87be",
+  "id": "9fb10a34-3ec2-4011-ad40-a3780c623b58",
+  "prevId": "0e4e5814-4dcc-48b9-896e-f445b863d5fb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -632,7 +632,7 @@
           "name": "ownerUserId",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "name": {
           "name": "name",
@@ -1546,6 +1546,93 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.repoMembers": {
+      "name": "repoMembers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "repoMembers_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "repoId": {
+          "name": "repoId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "userId": {
+          "name": "userId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_repoMembers_repo_user": {
+          "name": "idx_repoMembers_repo_user",
+          "columns": [
+            {
+              "expression": "repoId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "userId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "repoMembers_role": {
+          "name": "repoMembers_role",
+          "value": "\"repoMembers\".\"role\" IN ('maintainer','member')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.repos": {
       "name": "repos",
       "schema": "",
@@ -1566,6 +1653,12 @@
             "cache": "1",
             "cycle": false
           }
+        },
+        "ownerUserId": {
+          "name": "ownerUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "name": {
           "name": "name",
@@ -1634,6 +1727,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "agentIds": {
+          "name": "agentIds",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "deletedAt": {
           "name": "deletedAt",
           "type": "bigint",
@@ -1695,6 +1795,10 @@
         "repos_name_nonempty": {
           "name": "repos_name_nonempty",
           "value": "length(trim(\"repos\".\"name\")) > 0"
+        },
+        "repos_agentIds_shape": {
+          "name": "repos_agentIds_shape",
+          "value": "jsonb_typeof(\"repos\".\"agentIds\") = 'array' AND NOT jsonb_path_exists(\"repos\".\"agentIds\", '$[*] ? (@.type() != \"number\" || @ <= 0 || @ != @.floor())')"
         },
         "repos_git_no_computer": {
           "name": "repos_git_no_computer",

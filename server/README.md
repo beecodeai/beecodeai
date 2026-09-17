@@ -51,6 +51,19 @@ V1 permits one active Server process. PostgreSQL and Meilisearch are external de
 
 Workfile 使用 `mention://workfile/<computerId>/<fileId>.<ext>` 引用 Agent execution workdir 中的实时文件。Server 只保存 owner Computer、创建来源、canonical path 和安全展示文件名，不保存正文、大小、hash 或可用状态。`GET /api/workfile/<computerId>/<fileId>.<ext>` 每次请求 owner Daemon 打开当前文件并直接流式中转；等待 Daemon 响应头沿用 `BEECODEAI_SERVER_DAEMON_TIMEOUT_MS`，收到响应头后不再施加 JSON RPC 总时限，调用方取消会继续取消上游读取。
 
+## 存量 Repo 成员映射（backfill-repo-membership）
+
+BASE-02 的迁移不回填存量 Repo 的 owner/成员/Agent 归属；存量必须由显式 map artifact 补齐，不能自动按 Computer owner 推导。
+
+`scripts/backfill-repo-membership-map.json` 是当前生产映射（每 Repo 的 Human = userId 1 maintainer；Agent = 其任务用过的代理，含已删除 Agent 作坏引用）。默认 dry-run：
+
+```bash
+set -a; source <PG17 env>; set +a
+npx tsx scripts/backfill-repo-membership.ts --map scripts/backfill-repo-membership-map.json
+```
+
+`--apply` 才在单事务内写入；未列出的 Repo 不动，默认跳过软删 Repo，可重复执行（幂等）。写入前先审阅 dry-run 计划。
+
 ## Container
 
 The production image includes the Server, migrations and Web static output on one listener. Build from the repository root with the A1 Build ID, then deploy through the maintained bridge-network script:

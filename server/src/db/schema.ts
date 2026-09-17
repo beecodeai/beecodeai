@@ -93,7 +93,7 @@ export const computers = pgTable(
   'computers',
   {
     id: id(),
-    ownerUserId: integer('ownerUserId'),
+    ownerUserId: integer('ownerUserId').notNull(),
     name: text('name').notNull(),
     enrollmentCode: text('enrollmentCode'),
     enrollmentExpiresAt: timestamp('enrollmentExpiresAt'),
@@ -262,6 +262,8 @@ export const repos = pgTable(
   'repos',
   {
     id: id(),
+    // 可改的 owner 标记（只记录归属，不参与权限/可见性/执行/计数，也不自动成为成员）
+    ownerUserId: integer('ownerUserId'),
     name: text('name').notNull(),
     repoType: text('repoType').notNull(),
     computerId: integer('computerId'),
@@ -273,12 +275,18 @@ export const repos = pgTable(
     allowInitScript: boolean('allowInitScript').notNull().default(false),
     initSh: text('initSh'),
     workdirCacheJson: text('workdirCacheJson'),
+    // Agent 成员（正整数数组，应用层去重 + 确定性升序）；无 FK，读取时按 active 过滤
+    agentIds: jsonb('agentIds').$type<number[]>().notNull().default([]),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('repos_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    check(
+      'repos_agentIds_shape',
+      sql`jsonb_typeof(${table.agentIds}) = 'array' AND NOT jsonb_path_exists(${table.agentIds}, '$[*] ? (@.type() != "number" || @ <= 0 || @ != @.floor())')`,
+    ),
     check('repos_git_no_computer', sql`${table.repoType} <> 'git' OR ${table.computerId} IS NULL`),
     uniqueIndex('idx_repos_active_name')
       .on(sql`lower(${table.name})`)
@@ -286,6 +294,24 @@ export const repos = pgTable(
     uniqueIndex('idx_repos_systemTest')
       .on(table.repoType)
       .where(sql`${table.repoType} = 'systemTest'`),
+  ],
+)
+
+// Human 成员关系：单列 id 主键 + (repoId,userId) 唯一索引；移除 = 硬删除行。
+// owner 与成员解耦：ownerUserId 是 repos 上的标记，不在本表自动写行。
+export const repoMembers = pgTable(
+  'repoMembers',
+  {
+    id: id(),
+    repoId: integer('repoId').notNull(),
+    userId: integer('userId').notNull(),
+    role: text('role').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+  },
+  (table) => [
+    check('repoMembers_role', sql`${table.role} IN ('maintainer','member')`),
+    uniqueIndex('idx_repoMembers_repo_user').on(table.repoId, table.userId),
   ],
 )
 

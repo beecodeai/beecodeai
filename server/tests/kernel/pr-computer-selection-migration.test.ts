@@ -46,7 +46,7 @@ it('clears only legacy Git hosts and enforces the personal-selection schema on u
       migrationsTable: '__drizzle_migrations',
     })
     await baseline.query(`
-      INSERT INTO "computers" ("id","name","createdAt","updatedAt") VALUES (1,'C',1,1);
+      INSERT INTO "computers" ("id","ownerUserId","name","createdAt","updatedAt") VALUES (1,1,'C',1,1);
       INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","localPath","createdAt","updatedAt") VALUES
         (1,'Git','git',1,'https://example.test/repo.git',NULL,1,1),
         (2,'Local','local_path',1,NULL,'/workspace/repo',1,1);

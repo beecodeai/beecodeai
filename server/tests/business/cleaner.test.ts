@@ -62,7 +62,7 @@ beforeEach(async () => {
   target = await openTestDatabase('cleaner')
   db = target.database
   await target.client.query(
-    `INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,'A',$1,$3,1,1),(2,'B',$2,$4,1,1)`,
+    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,1,'A',$1,$3,1,1),(2,1,'B',$2,$4,1,1)`,
     [endpointA, endpointB, tokenA, tokenB],
   )
   await target.client.query(

@@ -249,6 +249,7 @@ describe('search management API', () => {
   it('denies Agent search management operations', async () => {
     await target.database.orm.insert(computers).values({
       id: 1,
+      ownerUserId: 1,
       name: 'Search Computer',
       computerToken,
       createdAt: 1,

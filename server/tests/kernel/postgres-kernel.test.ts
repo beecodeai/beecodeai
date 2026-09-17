@@ -205,8 +205,8 @@ describe('PostgreSQL database kernel', () => {
       ])
 
       await database.orm.execute(sql`
-        INSERT INTO "computers" ("name", "createdAt", "updatedAt")
-        VALUES ('upgraded', 1, 1)
+        INSERT INTO "computers" ("ownerUserId", "name", "createdAt", "updatedAt")
+        VALUES (1, 'upgraded', 1, 1)
       `)
       const reportSeq = await database.orm.execute<{ value: number }>(sql`
         SELECT "lastReportSeq"::integer AS value FROM "computers" WHERE "name" = 'upgraded'
@@ -260,7 +260,7 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await reopened.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 32 }])
+      expect(migrations.rows).toEqual([{ count: 33 }])
     } finally {
       await reopened.close()
     }

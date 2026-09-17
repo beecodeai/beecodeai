@@ -48,7 +48,7 @@ async function rpc(method: string, body: unknown) {
 }
 async function fixture() {
   await target.client.query(`
-    INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,'C','http://127.0.0.1:1','${computerToken}',NULL,1,1);
+    INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,'C','http://127.0.0.1:1','${computerToken}',NULL,1,1);
     INSERT INTO "modelProviders" ("id","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,'Provider 1','provider-canary','https://provider-1.test','[]'::jsonb,NULL,1,1),(2,'Provider 2','other-provider-canary','https://provider-2.test','[]'::jsonb,NULL,1,1);
     INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","autoMaterialize","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,true,1,1),(2,'Referenced','','','TOKEN=referenced-canary',2,true,1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',2,false,1,1);
     INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,'key','file-canary','utf8',11,1,1);

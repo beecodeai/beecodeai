@@ -33,6 +33,7 @@ beforeAll(async () => {
   const [computer] = await target.database.orm
     .insert(computers)
     .values({
+      ownerUserId: 1,
       name: 'Workfile computer',
       daemonEndpoint: 'http://daemon.test',
       computerToken,

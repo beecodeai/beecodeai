@@ -27,7 +27,7 @@ beforeEach(async () => {
     new TaskEventPublisher(),
   )
   await target.client.query(`
-    INSERT INTO "computers" ("id","name","createdAt","updatedAt") VALUES (1,'C',1,1);
+    INSERT INTO "computers" ("id","ownerUserId","name","createdAt","updatedAt") VALUES (1,1,'C',1,1);
     INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1),(2,'Agent 2',1,2,'claude',1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/x/y.git',1,1);
   `)

@@ -43,7 +43,36 @@ const REPO_LIST_COLUMNS = [
   { header: 'BRANCH', key: 'branch' },
   { header: 'SUBDIR', key: 'subdirectory', format: (v: unknown) => (v ? String(v) : '-') },
   { header: 'DESCRIPTION', key: 'description', format: (v: unknown) => (v ? String(v) : '-') },
+  {
+    header: 'OWNER',
+    key: 'ownerUserId',
+    format: (v: unknown) => (v === null || v === undefined ? '-' : String(v)),
+  },
+  {
+    header: 'MEMBERS',
+    key: 'humanMemberCount',
+    format: (v: unknown) => (v === undefined ? '-' : String(v)),
+  },
+  {
+    header: 'AGENTS',
+    key: 'agentCount',
+    format: (v: unknown) => (v === undefined ? '-' : String(v)),
+  },
   { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
+]
+
+const REPO_MEMBER_COLUMNS = [
+  { header: 'USER_ID', key: 'userId' },
+  { header: 'NAME', key: 'displayName' },
+  { header: 'ROLE', key: 'role' },
+  { header: 'STATUS', key: 'status' },
+]
+
+const REPO_AGENT_COLUMNS = [
+  { header: 'AGENT_ID', key: 'agentId' },
+  { header: 'NAME', key: 'name', format: (v: unknown) => (v ? String(v) : '-') },
+  { header: 'COMPUTER_ID', key: 'computerId', format: (v: unknown) => (v ? String(v) : '-') },
+  { header: 'STATUS', key: 'status' },
 ]
 
 const REPO_DETAIL_FIELDS: [string, string][] = [
@@ -58,6 +87,31 @@ const REPO_DETAIL_FIELDS: [string, string][] = [
   ['createdAt', '创建时间'],
   ['updatedAt', '更新时间'],
 ]
+
+function repoOwnerLabel(owner: unknown): string {
+  if (!owner || typeof owner !== 'object') return '-'
+  const value = owner as Record<string, unknown>
+  const name =
+    value.displayName === null || value.displayName === undefined
+      ? `用户 ${String(value.userId)}`
+      : String(value.displayName)
+  const status =
+    value.status === null || value.status === undefined ? '' : `（${String(value.status)}）`
+  return `${name}（ID: ${String(value.userId)}）${status}`
+}
+
+/** repo create/get/update 的详情：基础字段 + 负责人 + 成员 + Agent 成员。 */
+function renderRepoDetail(data: unknown, write: (value: string) => void): void {
+  const obj = data as Record<string, unknown>
+  formatDetail(obj, REPO_DETAIL_FIELDS, write)
+  write(`负责人${' '.repeat(6)}${repoOwnerLabel(obj.owner)}`)
+  const members = Array.isArray(obj.members) ? (obj.members as Record<string, unknown>[]) : []
+  write('成员:')
+  formatTable(members, REPO_MEMBER_COLUMNS, write)
+  const agents = Array.isArray(obj.agents) ? (obj.agents as Record<string, unknown>[]) : []
+  write('Agent:')
+  formatTable(agents, REPO_AGENT_COLUMNS, write)
+}
 
 export function registerRepoCommands(program: Command, services: CliCommandServices): void {
   const { output, serverApiCall, withErrorHandling, write } = services
@@ -107,7 +161,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
             params.workdirCacheJson = readFileSync(opts.workdirCacheJsonFile, 'utf8')
           const result = await serverApiCall('repo/create', params)
           output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS, write)
+            renderRepoDetail(data, write)
           })
         },
       ),
@@ -136,7 +190,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('repo/get', { id: opts.id })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS, write)
+          renderRepoDetail(data, write)
         })
       }),
     )
@@ -156,6 +210,8 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .option('--allow-init-script', '允许执行 .beecodeai/init.sh 初始化脚本（默认关闭）')
     .option('--init-sh-file <path>', '使用文件内容作为 Repo init.sh 配置')
     .option('--workdir-cache-json-file <path>', '使用文件内容作为 Repo Workdir Cache 配置')
+    .option('--owner-user-id <id>', '负责人用户 ID', parsePositiveId)
+    .option('--clear-owner', '清空负责人')
     .option('--clear-init-sh', '切回仓库中的 .beecodeai/init.sh')
     .option('--clear-workdir-cache-json', '切回仓库中的 .beecodeai/workdir-cache.json')
     .action(
@@ -171,6 +227,8 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           allowInitScript?: boolean
           initShFile?: string
           workdirCacheJsonFile?: string
+          ownerUserId?: number
+          clearOwner?: boolean
           clearInitSh?: boolean
           clearWorkdirCacheJson?: boolean
         }) => {
@@ -182,6 +240,10 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
           if (opts.allowInitScript !== undefined) params.allowInitScript = opts.allowInitScript
+          if (opts.ownerUserId !== undefined && opts.clearOwner)
+            throw new Error('--owner-user-id 与 --clear-owner 不能同时使用')
+          if (opts.ownerUserId !== undefined) params.ownerUserId = opts.ownerUserId
+          else if (opts.clearOwner) params.ownerUserId = null
           if (opts.initShFile && opts.clearInitSh)
             throw new Error('--init-sh-file 与 --clear-init-sh 不能同时使用')
           if (opts.workdirCacheJsonFile && opts.clearWorkdirCacheJson)
@@ -193,9 +255,92 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           else if (opts.clearWorkdirCacheJson) params.workdirCacheJson = null
           const result = await serverApiCall('repo/update', params)
           output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS, write)
+            renderRepoDetail(data, write)
           })
         },
       ),
+    )
+
+  const memberDetailFields: [string, string][] = [
+    ['repoId', '项目'],
+    ['userId', '用户'],
+    ['role', '角色'],
+    ['removed', '已移除'],
+  ]
+  const agentDetailFields: [string, string][] = [
+    ['repoId', '项目'],
+    ['agentId', 'Agent'],
+    ['added', '已添加'],
+    ['removed', '已移除'],
+  ]
+
+  repo
+    .command('add-member')
+    .description('添加 Human 成员')
+    .requiredOption('--repo-id <id>', '项目 ID', parsePositiveId)
+    .requiredOption('--user-id <id>', '用户 ID', parsePositiveId)
+    .option('--role <role>', '角色（maintainer | member）', 'member')
+    .action(
+      withErrorHandling(async (opts: { repoId: number; userId: number; role: string }) => {
+        const result = await serverApiCall('repo/addMember', {
+          repoId: opts.repoId,
+          userId: opts.userId,
+          role: opts.role,
+        })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, memberDetailFields, write)
+        })
+      }),
+    )
+
+  repo
+    .command('remove-member')
+    .description('移除 Human 成员')
+    .requiredOption('--repo-id <id>', '项目 ID', parsePositiveId)
+    .requiredOption('--user-id <id>', '用户 ID', parsePositiveId)
+    .action(
+      withErrorHandling(async (opts: { repoId: number; userId: number }) => {
+        const result = await serverApiCall('repo/removeMember', {
+          repoId: opts.repoId,
+          userId: opts.userId,
+        })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, memberDetailFields, write)
+        })
+      }),
+    )
+
+  repo
+    .command('add-agent')
+    .description('添加 Agent 成员')
+    .requiredOption('--repo-id <id>', '项目 ID', parsePositiveId)
+    .requiredOption('--agent-id <id>', 'Agent ID', parsePositiveId)
+    .action(
+      withErrorHandling(async (opts: { repoId: number; agentId: number }) => {
+        const result = await serverApiCall('repo/addAgent', {
+          repoId: opts.repoId,
+          agentId: opts.agentId,
+        })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, agentDetailFields, write)
+        })
+      }),
+    )
+
+  repo
+    .command('remove-agent')
+    .description('移除 Agent 成员')
+    .requiredOption('--repo-id <id>', '项目 ID', parsePositiveId)
+    .requiredOption('--agent-id <id>', 'Agent ID', parsePositiveId)
+    .action(
+      withErrorHandling(async (opts: { repoId: number; agentId: number }) => {
+        const result = await serverApiCall('repo/removeAgent', {
+          repoId: opts.repoId,
+          agentId: opts.agentId,
+        })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, agentDetailFields, write)
+        })
+      }),
     )
 }
