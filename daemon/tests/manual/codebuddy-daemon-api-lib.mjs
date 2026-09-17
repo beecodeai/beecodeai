@@ -1,22 +1,43 @@
+import { readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-const DEFAULT_DAEMON_URL = 'http://127.0.0.1:9628'
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1'])
 const PROD_PORTS = new Set(['9688', '9689', '9690'])
 const PROD_ENV_NAMES = new Set(['prod', 'v4', 'v5', 'v6'])
 
-export function buildConfig(env = process.env) {
-  const daemonUrl = normalizeDaemonUrl(env.DAEMON_URL || DEFAULT_DAEMON_URL)
+/** dev 数据根由 getBeecodeaiDir() 派生：源码与编译产物都落在 <repo>/data。 */
+const DEV_RUNTIME_STATE = new URL('../../../data/daemon.runtime.json', import.meta.url)
+
+/** 读取 `bun run dev` 发布的实际随机端口；文件缺失/损坏返回 undefined。 */
+function readDevDaemonPort(runtimeStatePath) {
+  try {
+    const state = JSON.parse(readFileSync(runtimeStatePath, 'utf8'))
+    return Number.isInteger(state.port) && state.port > 0 ? state.port : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function buildConfig(env = process.env, runtimeStatePath = DEV_RUNTIME_STATE) {
+  let daemonUrl
+  if (env.DAEMON_URL) {
+    daemonUrl = normalizeDaemonUrl(env.DAEMON_URL)
+  } else {
+    const devPort = readDevDaemonPort(runtimeStatePath)
+    if (devPort === undefined) {
+      throw new Error(
+        'DAEMON_URL is required: dev daemon 端口由 OS 随机分配，未找到 data/daemon.runtime.json；请设置 DAEMON_URL 或先运行 bun run dev',
+      )
+    }
+    daemonUrl = `http://127.0.0.1:${devPort}`
+  }
   const url = new URL(daemonUrl)
 
   if (PROD_PORTS.has(url.port) && env.ALLOW_PRODUCTION_DAEMON_E2E !== '1') {
     throw new Error(
-      `Refusing to run against production daemon port ${url.port}; use local dev port 9628`,
+      `Refusing to run against production daemon port ${url.port}; use the dev daemon port`,
     )
-  }
-  if (url.port !== '9628' && env.ALLOW_NON_DEV_PORT_E2E !== '1') {
-    throw new Error(`Refusing to run against non-dev daemon port ${url.port || '(default)'}`)
   }
   if (!LOCAL_HOSTS.has(url.hostname) && env.ALLOW_REMOTE_DAEMON_E2E !== '1') {
     throw new Error(`Refusing to run against non-local daemon host ${url.hostname}`)

@@ -8,6 +8,20 @@ import {
   windowsDaemonReadyForInstall,
 } from '../../src/cli/daemon-service-windows'
 
+const runtimeState = vi.hoisted(() => ({
+  current: null as {
+    port: number
+    instanceId: string
+    pid: number
+    buildId: string
+    startedAt: number
+  } | null,
+}))
+vi.mock('../../src/daemon-runtime-state', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/daemon-runtime-state')>()
+  return { ...actual, readDaemonRuntimeState: () => runtimeState.current }
+})
+
 describe('Windows daemon scheduled task service', () => {
   it('accepts local health while Server registration is retrying', () => {
     expect(
@@ -277,9 +291,11 @@ describe('Windows daemon scheduled task service', () => {
     expect(runPowerShell).toHaveBeenCalledWith(expect.stringContaining('Disable-ScheduledTask'))
   })
 
-  it('probes the canonical daemon status endpoint for health', async () => {
+  it('probes the published runtime port for health', async () => {
+    runtimeState.current = { port: 43999, instanceId: 'inst-1', pid: 1, buildId: 'b', startedAt: 0 }
     const fetchMock = vi.fn(
-      async () => new Response(JSON.stringify({ status: 'ok' }), { status: 200 }),
+      async () =>
+        new Response(JSON.stringify({ status: 'ok', instanceId: 'inst-1' }), { status: 200 }),
     )
     vi.stubGlobal('fetch', fetchMock)
     try {
@@ -292,9 +308,31 @@ describe('Windows daemon scheduled task service', () => {
       await service.status()
 
       expect(fetchMock).toHaveBeenCalledWith(
-        'http://127.0.0.1:9690/api/daemon/status',
+        'http://127.0.0.1:43999/api/daemon/status',
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       )
+    } finally {
+      runtimeState.current = null
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('does not probe when no runtime state is published', async () => {
+    runtimeState.current = null
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const service = createWindowsDaemonService(
+        'C:\\BeeCodeAI\\beecodeai.exe',
+        'C:\\Users\\alice',
+        'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      )
+
+      const status = await service.status()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(status.health).toBe(false)
+      expect(status.registered).toBe(false)
     } finally {
       vi.unstubAllGlobals()
     }

@@ -10,6 +10,19 @@ function Read-Request {
   return $request
 }
 
+function Test-DaemonHealth {
+  $runtimeState = Join-Path $env:USERPROFILE '.beecodeai-v6\daemon.runtime.json'
+  if (-not (Test-Path -LiteralPath $runtimeState -PathType Leaf)) { return $false }
+  $port = $null
+  try {
+    $state = Get-Content -Raw -LiteralPath $runtimeState | ConvertFrom-Json
+    if ($null -ne $state.port) { $port = [int]$state.port }
+  } catch {}
+  if ($null -eq $port) { return $false }
+  try { return (Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/api/daemon/status" -TimeoutSec 2).StatusCode -eq 200 }
+  catch { return $false }
+}
+
 function Invoke-Setup([string]$path, [string]$failurePhase = '', [string]$daemonInstallConfig = '') {
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Setup is missing: $path" }
   $previousFailure = $env:BEECODEAI_INSTALL_FAIL_PHASE
@@ -79,9 +92,7 @@ function Assert-Configured([string]$path, [string]$daemonInstallConfig) {
   if ([string]$actual.serverUrl -ne [string]$expected.serverUrl -or [long]$actual.computerId -ne [long]$expected.computerId) {
     throw 'Daemon config does not match the supplied install config'
   }
-  try { $health = (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:9690/api/daemon/status' -TimeoutSec 2).StatusCode -eq 200 }
-  catch { $health = $false }
-  if (-not $health) { throw 'Configured daemon is not healthy' }
+  if (-not (Test-DaemonHealth)) { throw 'Configured daemon is not healthy' }
 }
 
 function Assert-Installed([string]$buildId) {

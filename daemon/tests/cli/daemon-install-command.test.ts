@@ -151,7 +151,7 @@ describe('daemon install command', () => {
     expect(mocks.install).not.toHaveBeenCalled()
   })
 
-  it('requires an explicit --port for a non-default deployment', async () => {
+  it('installs a non-default deployment without an explicit --port', async () => {
     const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
     temporaryDirectories.push(dataRoot)
 
@@ -161,9 +161,8 @@ describe('daemon install command', () => {
       platform: 'win32',
     })
 
-    expect(result.exitCode).toBe(1)
-    expect(result.stderr).toContain('requires an explicit --port')
-    expect(mocks.install).not.toHaveBeenCalled()
+    expect(result.exitCode).toBe(0)
+    expect(mocks.install).toHaveBeenCalledWith({ start: false })
   })
 
   it('rejects reserved deployment codes', async () => {

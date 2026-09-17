@@ -16,13 +16,25 @@ vi.mock('../src/daemon-process', () => ({ runDaemonProcess: mocks.runDaemonProce
 
 const originalStdoutWrite = process.stdout.write
 
-async function importEntry(env: string, port?: string) {
+interface EntryOptions {
+  port: number
+  host: string
+  runtimeStatePath: string
+}
+
+async function importEntry(
+  env: string,
+  port?: string,
+  beecodeaiPort?: string,
+): Promise<EntryOptions> {
   vi.resetModules()
   vi.stubEnv('BEECODEAI_ENV', env)
   if (port === undefined) delete process.env.PORT
   else vi.stubEnv('PORT', port)
+  if (beecodeaiPort === undefined) delete process.env.BEECODEAI_PORT
+  else vi.stubEnv('BEECODEAI_PORT', beecodeaiPort)
   await import('../src/index')
-  return mocks.daemonOptions.mock.calls.at(-1)?.[0]
+  return mocks.daemonOptions.mock.calls.at(-1)?.[0] as EntryOptions
 }
 
 describe('daemon direct-entry listener port contract', () => {
@@ -36,16 +48,20 @@ describe('daemon direct-entry listener port contract', () => {
     process.stdout.write = originalStdoutWrite
   })
 
-  it('keeps the production v6 listener fixed at 9690 even when PORT is set', async () => {
-    await expect(importEntry('v6', '32101')).resolves.toEqual({ port: 9690, host: '0.0.0.0' })
+  it('lets PORT select the listener port for every deployment', async () => {
+    const entry = await importEntry('v6', '32101')
+    expect(entry).toMatchObject({ port: 32101, host: '0.0.0.0' })
+    expect(entry.runtimeStatePath.endsWith('daemon.runtime.json')).toBe(true)
   })
 
-  it('keeps the development default at 9628 and accepts a development PORT override', async () => {
-    await expect(importEntry('dev')).resolves.toEqual({ port: 9628, host: '0.0.0.0' })
-    await expect(importEntry('dev', '32102')).resolves.toEqual({ port: 32102, host: '0.0.0.0' })
+  it('defaults to an OS-assigned port (0) when no port is set', async () => {
+    const entry = await importEntry('dev')
+    expect(entry).toMatchObject({ port: 0, host: '0.0.0.0' })
+    expect(entry.runtimeStatePath.endsWith('daemon.runtime.json')).toBe(true)
   })
 
-  it.each(['acceptance', 'test'])('uses PORT for the %s direct entry', async (env) => {
-    await expect(importEntry(env, '32103')).resolves.toEqual({ port: 32103, host: '0.0.0.0' })
+  it('honors BEECODEAI_PORT over PORT and still publishes runtime state', async () => {
+    const entry = await importEntry('acceptance', '32103', '32104')
+    expect(entry).toMatchObject({ port: 32104, host: '0.0.0.0' })
   })
 })

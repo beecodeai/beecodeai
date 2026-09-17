@@ -21,7 +21,8 @@ describe('daemon composition entrypoint', () => {
     const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
     const claude = readFileSync(new URL('../CLAUDE.md', import.meta.url), 'utf8')
     expect(entrypoint).toContain("import { Daemon } from './daemon'")
-    expect(entrypoint).toContain('new Daemon({ port, host })')
+    expect(entrypoint).toContain('new Daemon({')
+    expect(entrypoint).toContain('runtimeStatePath: daemonRuntimeStatePath(getBeecodeaiDir())')
     expect(entrypoint).not.toContain('AgentServer')
     expect(composition).not.toContain('AgentServer')
     for (const document of [readme, claude]) {

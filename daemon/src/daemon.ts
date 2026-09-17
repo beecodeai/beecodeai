@@ -114,6 +114,7 @@ import { ComputerControlPlane as ComputerControl } from './computer/control-plan
 import { RuntimeStopCoordinator } from './computer/runtime-stop-coordinator'
 import { ComputerStatusReporter } from './computer/status-reporter'
 import { scheduleAbnormalExit } from './daemon-process'
+import { clearDaemonRuntimeState, writeDaemonRuntimeState } from './daemon-runtime-state'
 import { closeDatabase, getDatabase } from './db/database'
 import { getBeecodeaiDir } from './env-config'
 import { createRouter } from './router-setup'
@@ -128,14 +129,20 @@ import type { SessionManager } from './session-manager/session-manager'
 import { DaemonTransport as Transport } from './transport/daemon-transport'
 
 export interface DaemonConfig {
+  /** 监听端口；0 表示由 OS 在 bind 时分配随机可用端口。 */
   port: number
   host: string
   idleTimeoutMs?: number
   computerConfigPath?: string
+  /**
+   * 运行期端口发布文件；提供时 Daemon 在 listener ready 后原子写入实际端口，
+   * 优雅停机时按 instanceId 保护清除。测试/嵌入式构造可省略（不落盘）。
+   */
+  runtimeStatePath?: string
   onListenerReady?: (port: number) => void
 }
 
-const DEFAULT_CONFIG: Pick<DaemonConfig, 'port' | 'host'> = { port: 9628, host: '0.0.0.0' }
+const DEFAULT_CONFIG: Pick<DaemonConfig, 'port' | 'host'> = { port: 0, host: '0.0.0.0' }
 
 export class Daemon {
   private readonly lifecycle: DaemonLifecycle
@@ -299,11 +306,26 @@ export class Daemon {
         },
         listenerReady: (port) => {
           resolved.onListenerReady?.(port)
+          if (resolved.runtimeStatePath) {
+            writeDaemonRuntimeState(resolved.runtimeStatePath, {
+              port,
+              instanceId,
+              pid: process.pid,
+              buildId: buildId ?? '',
+              startedAt: Date.now(),
+            })
+          }
           computerControl.listenerReady(port)
         },
         stop: async () => {
-          await statusReporter.stop()
-          await computerControl.stop()
+          try {
+            await statusReporter.stop()
+            await computerControl.stop()
+          } finally {
+            if (resolved.runtimeStatePath) {
+              clearDaemonRuntimeState(resolved.runtimeStatePath, instanceId)
+            }
+          }
         },
       },
       runtimeHost,

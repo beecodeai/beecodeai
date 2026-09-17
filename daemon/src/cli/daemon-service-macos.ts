@@ -1,12 +1,6 @@
 import { existsSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import {
-  DEPLOY_ENV,
-  DEPLOY_PORT,
-  getDeploymentDir,
-  getEnvSuffixFor,
-  macosServiceLabel,
-} from '../env-config'
+import { DEPLOY_ENV, getDeploymentDir, getEnvSuffixFor, macosServiceLabel } from '../env-config'
 import { buildLaunchDaemonEnvironment, generateLaunchDaemonPlist } from './launch-daemon'
 
 /** 部署 system plist 路径。 */
@@ -32,20 +26,6 @@ export function macosLogsDir(deployment: string, home: string): string {
 /** 部署日志文件名前缀。 */
 export function macosLogName(deployment: string): string {
   return `beecodeai-daemon${getEnvSuffixFor(deployment)}`
-}
-
-/**
- * macOS health/registration 探测端口：显式端口（plist/env）优先；默认部署回落
- * DEPLOY_PORT；非默认部署在端口未知时返回 undefined —— 不探测，避免把默认部署
- * 的存活误当成当前部署的 health。
- */
-export function macosHealthPort(
-  deployment: string,
-  explicitPort?: number,
-  fallbackPort: number = DEPLOY_PORT,
-): number | undefined {
-  if (explicitPort !== undefined) return explicitPort
-  return deployment === DEPLOY_ENV ? fallbackPort : undefined
 }
 
 /**

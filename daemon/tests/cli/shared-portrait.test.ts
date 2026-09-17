@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { CliRuntime } from '../../src/cli/runtime'
-import { resolveDaemonPort } from '../../src/cli/shared'
 import { testContext } from './run-cli-test-helpers'
 
 describe('CliRuntime session routing', () => {
@@ -37,10 +36,5 @@ describe('CliRuntime session routing', () => {
     expect(runtime.getAgentId()).toBeNull()
     expect(runtime.getAuthorTaskId()).toBeNull()
     expect(() => runtime.requireAgentId()).toThrow(/session context/)
-  })
-
-  it('prefers explicit BEECODEAI_PORT, else the deployment unit/default port', () => {
-    expect(resolveDaemonPort({ BEECODEAI_PORT: '9999' })).toBe(9999)
-    expect(resolveDaemonPort({})).toBe(9690)
   })
 })

@@ -39,7 +39,6 @@ import {
 } from '../../computer/config'
 import {
   DEPLOY_ENV,
-  DEV_PORT,
   getDeployment,
   getDeploymentDir,
   getDeploymentExecutable,
@@ -56,7 +55,6 @@ import {
   MacOSDaemonService,
   type MacOSInstallTarget,
   macosExecutablePath,
-  macosHealthPort,
   macosInstallOwnerPath,
   macosLogName,
   macosLogsDir,
@@ -67,7 +65,7 @@ import { createWindowsDaemonService } from '../daemon-service-windows'
 import { ensureMacOSCodeSignature } from '../launch-daemon'
 import { addPublicCommand } from '../public-command-metadata'
 import type { CliCommandServices } from '../runtime-services'
-import { resolveDaemonPort } from '../shared'
+import { probeDaemonStatus, readDeploymentRuntimeState } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
 import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
 
@@ -172,23 +170,6 @@ function readMacOSInstallOwnerAt(deployment: string, home: string): string | und
 
 function readMacOSInstallOwner(deployment: string): string | undefined {
   return readMacOSInstallOwnerAt(deployment, homedir())
-}
-
-/** 从 plist 读取该部署的显式端口（未设置返回 undefined）。 */
-function readMacOSPlistPort(deployment: string): number | undefined {
-  const plistPath = macosPlistPath(deployment)
-  if (!existsSync(plistPath)) return undefined
-  try {
-    const raw = execFileSync(
-      'plutil',
-      ['-extract', 'EnvironmentVariables.BEECODEAI_PORT', 'raw', '-o', '-', plistPath],
-      { encoding: 'utf8' },
-    ).trim()
-    const parsed = Number(raw)
-    return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined
-  } catch {
-    return undefined
-  }
 }
 
 function installedMacOSTarget(deployment: string): MacOSInstallTarget {
@@ -310,13 +291,21 @@ function macOSInstallService(
   const logsDir = macosLogsDir(deployment, target.home)
   const logName = macosLogName(deployment)
   const legacyPlist = join(target.home, 'Library', 'LaunchAgents', `${label}.plist`)
-  // 非默认部署的端口只在 plist/env 显式给出时已知；未知就不探测 health，
-  // 避免误把默认部署（如 v6:9690）的存活当成当前部署的 health。
-  const daemonPort = macosHealthPort(deployment, port)
   const runPrivileged = (command: string, args: string[]) => {
     if (privileged) execFileSync(command, args, { stdio: 'inherit' })
     else execFileSync('sudo', [command, ...args], { stdio: 'inherit' })
   }
+  // health/registered 探测端口：显式 --port 优先；否则动态读本部署运行期发布文件。
+  // 未显式给端口时还要核对响应 instanceId 与发布文件一致，避免连到过期/别的部署。
+  const probePublishedStatus = async (): Promise<Record<string, unknown> | null> =>
+    (
+      await probeDaemonStatus({
+        explicitPort: port,
+        deployment,
+        home: target.home,
+        fetchImpl,
+      })
+    )?.body ?? null
   return new MacOSDaemonService(
     target,
     {
@@ -349,31 +338,12 @@ function macOSInstallService(
           return false
         }
       },
-      readHealth: async () => {
-        if (daemonPort === undefined) return false
-        try {
-          const response = await fetchImpl(`http://127.0.0.1:${daemonPort}/api/daemon/status`, {
-            signal: AbortSignal.timeout(1500),
-          })
-          return response.ok
-        } catch {
-          return false
-        }
-      },
+      readHealth: async () => (await probePublishedStatus()) !== null,
       readRegistered: async () => {
-        if (daemonPort === undefined) return false
-        try {
-          const response = await fetchImpl(`http://127.0.0.1:${daemonPort}/api/daemon/status`, {
-            signal: AbortSignal.timeout(1500),
-          })
-          if (!response.ok) return false
-          const body = (await response.json()) as {
-            computerControl?: { register?: { state?: string } }
-          }
-          return body.computerControl?.register?.state === 'registered'
-        } catch {
-          return false
-        }
+        const body = await probePublishedStatus()
+        const register = (body?.computerControl as { register?: { state?: string } } | undefined)
+          ?.register
+        return register?.state === 'registered'
       },
       validateUninstall: async () => {
         if (readMacOSInstallOwnerAt(deployment, target.home) !== target.user) {
@@ -411,6 +381,18 @@ function parseDeploymentPort(raw: string | undefined): number | undefined {
   return parsed
 }
 
+/**
+ * 显式 `--port` 优先：给出时绝不读发布文件，避免过期 `daemon.runtime.json`
+ * （旧 instanceId）打败显式逃生门。只有未显式给端口时才读本部署发布文件。
+ */
+function publishedRuntimeStateFor(
+  explicitPort: number | undefined,
+  deployment: string,
+  home?: string,
+): ReturnType<typeof readDeploymentRuntimeState> {
+  return explicitPort === undefined ? readDeploymentRuntimeState(deployment, home) : null
+}
+
 /** 把当前二进制原子放入部署目录，owner 为安装用户。 */
 function placeDeploymentBinary(
   source: string,
@@ -443,8 +425,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
   daemon
     .command('run')
     .description('前台运行 daemon（开发用）')
-    .option('-p, --port <port>', '监听端口', String(DEV_PORT))
-    .action(async (opts: { port: string }) => {
+    .option('-p, --port <port>', '显式监听端口（缺省由 OS 随机分配）')
+    .action(async (opts: { port?: string }) => {
       await runtime.runDaemon(opts.port)
     })
 
@@ -453,7 +435,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('安装 daemon；提供配置时写入配置并启动')
     .option('--config <config>', 'Daemon 安装配置')
     .option('--deployment <code>', '本机部署代号（默认=构建代号）')
-    .option('--port <port>', '监听端口（非默认部署必填）')
+    .option('--port <port>', '显式监听端口（缺省由 OS 随机分配）')
     .action(async (options: { config?: string; deployment?: string; port?: string }) => {
       const self = resolveSelfInvocation()
       const deployment =
@@ -461,9 +443,6 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           ? DEPLOY_ENV
           : validateDeploymentCode(options.deployment.trim().toLowerCase())
       const port = parseDeploymentPort(options.port)
-      if (deployment !== DEPLOY_ENV && port === undefined) {
-        throw new Error(`--deployment ${deployment} requires an explicit --port`)
-      }
       let service: { install(options?: { start?: boolean }): Promise<unknown> }
       let configPath: string
       let writeConfig: (config: {
@@ -596,7 +575,6 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           deployment,
           runtime.uid === 0,
           fetchImpl,
-          readMacOSPlistPort(deployment),
         ).uninstall()
         write('服务已卸载')
         return
@@ -626,7 +604,6 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           deployment,
           runtime.uid === 0,
           fetchImpl,
-          readMacOSPlistPort(deployment),
         ).start()
         write('服务已启动')
         return
@@ -652,7 +629,6 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           deployment,
           runtime.uid === 0,
           fetchImpl,
-          readMacOSPlistPort(deployment),
         ).stop()
         write('服务已停止')
         return
@@ -678,7 +654,6 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           deployment,
           runtime.uid === 0,
           fetchImpl,
-          readMacOSPlistPort(deployment),
         ).restart()
         write('服务已重启')
         return
@@ -691,51 +666,78 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
   daemon
     .command('status')
     .description('查看 daemon 状态')
-    .action(async () => {
+    .option('--port <port>', '显式端口；缺省读本部署 daemon.runtime.json')
+    .action(async (opts: { port?: string }) => {
       const deployment = getDeployment()
+      const explicitPort = parseDeploymentPort(opts.port)
       if (runtime.platform === 'win32') {
         const statusData = await windowsDaemonService().status()
         const config = await readComputerConfig(
           installConfigPath(homedir(), runtime.env, deployment),
         )
-        const enrichedStatus = enrichWindowsDaemonStatus(statusData, config)
-        try {
-          const response = await fetchImpl('http://127.0.0.1:9690/api/daemon/status', {
-            signal: AbortSignal.timeout(1500),
-          })
-          if (response.ok) {
-            Object.assign(enrichedStatus, await response.json())
-          } else {
-            enrichedStatus.httpStatus = response.status
+        const enrichedStatus: Record<string, unknown> = enrichWindowsDaemonStatus(
+          statusData,
+          config,
+        )
+        const published = publishedRuntimeStateFor(explicitPort, deployment, homedir())
+        const port = explicitPort ?? published?.port
+        if (port === undefined) {
+          enrichedStatus.port_error = '运行端口未发布（daemon.runtime.json 不存在）'
+        } else {
+          enrichedStatus.port = port
+          try {
+            const response = await fetchImpl(`http://127.0.0.1:${port}/api/daemon/status`, {
+              signal: AbortSignal.timeout(1500),
+            })
+            if (response.ok) {
+              const body = (await response.json()) as Record<string, unknown>
+              if (published && body.instanceId !== published.instanceId) {
+                enrichedStatus.port_error = '运行端口已过期（instanceId 不匹配）'
+              } else {
+                Object.assign(enrichedStatus, body)
+              }
+            } else {
+              enrichedStatus.httpStatus = response.status
+            }
+          } catch (error) {
+            enrichedStatus.http_error = error instanceof Error ? error.message : String(error)
           }
-        } catch (error) {
-          enrichedStatus.http_error = error instanceof Error ? error.message : String(error)
         }
         output(enrichedStatus, (data) => write(JSON.stringify(data)))
         return
       }
       if (runtime.platform === 'darwin') {
         const target = installedMacOSTarget(deployment)
-        const macPort = macosHealthPort(deployment, readMacOSPlistPort(deployment))
         const serviceStatus = await macOSInstallService(
           target,
           deployment,
           runtime.uid === 0,
           fetchImpl,
-          macPort,
         ).status()
         const statusData: Record<string, unknown> = { ...serviceStatus }
-        if (macPort !== undefined) statusData.port = macPort
-        if (serviceStatus.active && macPort !== undefined) {
+        const published = publishedRuntimeStateFor(explicitPort, deployment, target.home)
+        const port = explicitPort ?? published?.port
+        if (port !== undefined) statusData.port = port
+        if (serviceStatus.active && port !== undefined) {
           try {
-            const response = await fetchImpl(`http://localhost:${macPort}/api/daemon/status`, {
+            const response = await fetchImpl(`http://127.0.0.1:${port}/api/daemon/status`, {
               signal: AbortSignal.timeout(3000),
             })
-            if (response.ok) Object.assign(statusData, await response.json())
-            else statusData.httpStatus = response.status
+            if (response.ok) {
+              const body = (await response.json()) as Record<string, unknown>
+              if (published && body.instanceId !== published.instanceId) {
+                statusData.port_error = '运行端口已过期（instanceId 不匹配）'
+              } else {
+                Object.assign(statusData, body)
+              }
+            } else {
+              statusData.httpStatus = response.status
+            }
           } catch {
-            statusData.http_error = `无法连接 daemon (端口 ${macPort})`
+            statusData.http_error = `无法连接 daemon (端口 ${port})`
           }
+        } else if (serviceStatus.active) {
+          statusData.port_error = '运行端口未发布（daemon.runtime.json 不存在）'
         }
         output(statusData, (data) => {
           const d = data as Record<string, unknown>
@@ -748,6 +750,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           write(`注册: ${d.registered ? '已注册' : '未注册'}`)
           if (d.port !== undefined) write(`端口: ${d.port}`)
           if (d.buildId) write(`构建: ${d.buildId}`)
+          if (d.port_error) write(`端口: ${d.port_error}`)
           if (d.http_error) write(`HTTP: ${d.http_error}`)
           if (d.httpStatus) write(`HTTP 状态: ${d.httpStatus}`)
         })
@@ -770,26 +773,35 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       }
 
       if (isActive) {
-        const port = resolveDaemonPort(runtime.env, deployment)
-        statusData.port = port
-        const url = `http://localhost:${port}/api/daemon/status`
-        try {
-          const response = await fetchImpl(url, {
-            signal: AbortSignal.timeout(3000),
-          })
-          if (response.ok) {
-            const data = (await response.json()) as Record<string, unknown>
-            statusData.buildId = data.buildId
-            statusData.sdkVersion = data.sdkVersion
-            statusData.activeQueries = data.activeQueries
-            if (data.resourceMonitor) {
-              statusData.resourceMonitor = data.resourceMonitor
+        const published = publishedRuntimeStateFor(explicitPort, deployment)
+        const port = explicitPort ?? published?.port
+        if (port === undefined) {
+          statusData.port_error = '运行端口未发布（daemon.runtime.json 不存在）'
+        } else {
+          statusData.port = port
+          const url = `http://127.0.0.1:${port}/api/daemon/status`
+          try {
+            const response = await fetchImpl(url, {
+              signal: AbortSignal.timeout(3000),
+            })
+            if (response.ok) {
+              const data = (await response.json()) as Record<string, unknown>
+              if (published && data.instanceId !== published.instanceId) {
+                statusData.port_error = '运行端口已过期（instanceId 不匹配）'
+              } else {
+                statusData.buildId = data.buildId
+                statusData.sdkVersion = data.sdkVersion
+                statusData.activeQueries = data.activeQueries
+                if (data.resourceMonitor) {
+                  statusData.resourceMonitor = data.resourceMonitor
+                }
+              }
+            } else {
+              statusData.httpStatus = response.status
             }
-          } else {
-            statusData.httpStatus = response.status
+          } catch {
+            statusData.http_error = `无法连接 daemon (端口 ${port})`
           }
-        } catch {
-          statusData.http_error = `无法连接 daemon (端口 ${port})`
         }
       }
 
@@ -841,7 +853,6 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           deployment,
           runtime.uid === 0,
           fetchImpl,
-          readMacOSPlistPort(deployment),
         ).logs(opts.lines, opts.follow ?? false)
         return
       }

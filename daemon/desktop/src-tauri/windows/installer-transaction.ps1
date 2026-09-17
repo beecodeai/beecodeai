@@ -34,6 +34,23 @@ $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'BeeCodeAI.lnk'
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $arpPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI'
 $computerConfig = Join-Path $env:USERPROFILE '.beecodeai-v6\daemon-config.json'
+$daemonRuntimeState = Join-Path $env:USERPROFILE '.beecodeai-v6\daemon.runtime.json'
+
+function Get-DaemonRuntimePort {
+  if (-not (Test-Path -LiteralPath $daemonRuntimeState -PathType Leaf)) { return $null }
+  try {
+    $state = Get-Content -Raw -LiteralPath $daemonRuntimeState | ConvertFrom-Json
+    if ($null -ne $state.port) { return [int]$state.port }
+  } catch {}
+  return $null
+}
+
+function Test-DaemonHealth {
+  $port = Get-DaemonRuntimePort
+  if ($null -eq $port) { return $false }
+  try { return (Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/api/daemon/status" -TimeoutSec 1).StatusCode -eq 200 }
+  catch { return $false }
+}
 
 function Get-BeeCodeAiFirewallRules {
   $daemonPath = [IO.Path]::GetFullPath($daemon)
@@ -50,12 +67,18 @@ function Get-BeeCodeAiFirewallRules {
 function Configure-Firewall {
   $matches = @(Get-BeeCodeAiFirewallRules)
   if ($matches.Count -eq 0) {
-    New-NetFirewallRule -Name 'BeeCodeAI-Daemon-Inbound-TCP' -DisplayName 'BeeCodeAI Daemon' -Direction Inbound -Program $daemon -Protocol TCP -LocalPort 9690 -Action Allow -Enabled True -Profile Private,Public -ErrorAction Stop | Out-Null
+    New-NetFirewallRule -Name 'BeeCodeAI-Daemon-Inbound-TCP' -DisplayName 'BeeCodeAI Daemon' -Direction Inbound -Program $daemon -Protocol TCP -Action Allow -Enabled True -Profile Private,Public -ErrorAction Stop | Out-Null
     Set-Content -LiteralPath $firewallCreated -Value 'True' -Encoding ASCII
     return
   }
   foreach ($match in $matches) {
     Set-NetFirewallRule -Name ([string]$match.rule.Name) -Action Allow -Enabled True -ErrorAction Stop
+    # 旧规则可能带固定端口过滤器；随机端口策略下必须移除端口限制（程序级放行）。
+    # 注意：Set-NetFirewallPortFilter 只接受 -InputObject（管道），不接受 -AssociatedNetFirewallRule。
+    $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $match.rule -ErrorAction SilentlyContinue
+    if ($null -ne $portFilter -and ($portFilter.LocalPort -join ',') -ne 'Any') {
+      $portFilter | Set-NetFirewallPortFilter -LocalPort Any -ErrorAction Stop
+    }
   }
   Set-Content -LiteralPath $firewallCreated -Value 'False' -Encoding ASCII
 }
@@ -67,6 +90,15 @@ function Restore-Firewall {
   if (Test-Path -LiteralPath $firewallState -PathType Leaf) {
     foreach ($item in @(Get-Content -Raw -LiteralPath $firewallState | ConvertFrom-Json)) {
       Set-NetFirewallRule -Name ([string]$item.name) -Action ([string]$item.action) -ErrorAction SilentlyContinue
+      if ([string]$item.localPort) {
+        $rule = Get-NetFirewallRule -Name ([string]$item.name) -ErrorAction SilentlyContinue
+        if ($null -ne $rule) {
+          $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
+          if ($null -ne $portFilter) {
+            $portFilter | Set-NetFirewallPortFilter -LocalPort ([string]$item.localPort) -ErrorAction SilentlyContinue
+          }
+        }
+      }
     }
   }
 }
@@ -294,7 +326,12 @@ switch ($Phase) {
     [string](Get-DesktopRunning) | Set-Content -LiteralPath (Join-Path $staging 'desktop-state.txt') -Encoding UTF8
     Save-RegistryState (Join-Path $staging 'registry-state.json')
     $firewallSnapshot = @(Get-BeeCodeAiFirewallRules | ForEach-Object {
-      [ordered]@{ name = [string]$_.rule.Name; action = [string]$_.rule.Action }
+      $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $_.rule -ErrorAction SilentlyContinue
+      [ordered]@{
+        name = [string]$_.rule.Name
+        action = [string]$_.rule.Action
+        localPort = if ($null -ne $portFilter) { [string]$portFilter.LocalPort } else { '' }
+      }
     })
     $firewallSnapshot | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $staging 'firewall-state.json') -Encoding UTF8
     New-Item -ItemType File -Path (Join-Path $staging 'complete.marker') -Force | Out-Null
@@ -329,9 +366,7 @@ switch ($Phase) {
       else { $env:BEECODEAI_ENV = $previousEnvironment }
     }
     for ($i = 0; $i -lt 120; $i++) {
-      $health = $false
-      try { $health = (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:9690/api/daemon/status' -TimeoutSec 1).StatusCode -eq 200 } catch {}
-      if ($health) { break }
+      if (Test-DaemonHealth) { break }
       Start-Sleep -Milliseconds 250
       if ($i -eq 119) { throw 'Configured BeeCodeAI daemon did not become healthy within 30 seconds' }
     }
@@ -366,9 +401,7 @@ switch ($Phase) {
       }
       Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
       for ($i = 0; $i -lt 60; $i++) {
-        $health = $false
-        try { $health = (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:9690/api/daemon/status' -TimeoutSec 1).StatusCode -eq 200 } catch {}
-        if ($health) { break }
+        if (Test-DaemonHealth) { break }
         Start-Sleep -Milliseconds 250
         if ($i -eq 59) { throw 'Restored BeeCodeAI task did not become healthy within 15 seconds' }
       }

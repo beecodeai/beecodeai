@@ -15,11 +15,22 @@ test('stop phase force-stops the exact installed Desktop process tree', () => {
   assert.match(script, /GetFullPath\(\[string\]\$_.ExecutablePath\) -ieq \$desktopPath/)
 })
 
-test('installer owns an explicit inbound allow rule for the daemon callback', () => {
-  assert.match(script, /New-NetFirewallRule[\s\S]*Direction Inbound[\s\S]*Protocol TCP[\s\S]*LocalPort 9690[\s\S]*Action Allow/)
+test('installer owns a program-level inbound allow rule for the random daemon port', () => {
+  assert.match(script, /New-NetFirewallRule[\s\S]*Direction Inbound[\s\S]*Protocol TCP[\s\S]*Action Allow/)
+  assert.doesNotMatch(script, /LocalPort 9690/)
+  assert.match(script, /Get-NetFirewallPortFilter[\s\S]*\| Set-NetFirewallPortFilter -LocalPort Any/)
+  assert.doesNotMatch(script, /Set-NetFirewallPortFilter -AssociatedNetFirewallRule/)
   assert.match(script, /Set-NetFirewallRule[\s\S]*-Action Allow/)
   assert.match(script, /Get-NetFirewallApplicationFilter[\s\S]*GetFullPath\(\[string\]\$filter\.Program\)/)
   assert.match(script, /Remove-NetFirewallRule[\s\S]*Get-BeeCodeAiFirewallRules/)
+})
+
+test('installer reads the published runtime port instead of a fixed 9690', () => {
+  assert.match(script, /daemon\.runtime\.json/)
+  assert.match(script, /function Test-DaemonHealth/)
+  assert.doesNotMatch(script, /127\.0\.0\.1:9690/)
+  assert.match(acceptance, /function Test-DaemonHealth/)
+  assert.doesNotMatch(acceptance, /127\.0\.0\.1:9690/)
 })
 
 test('silent Setup accepts one opaque install config without opening Desktop', () => {
