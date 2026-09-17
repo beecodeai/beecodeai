@@ -116,8 +116,8 @@ function uploadAttachment(form: FormData) {
 }
 async function getAttachment(path: string) {
   await target.client.query(
-    `INSERT INTO "computers" ("id","name","computerToken","createdAt","updatedAt")
-     VALUES (2147483000,'Attachment reader',$1,1,1)
+    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
+     VALUES (2147483000,1,'Attachment reader',$1,1,1)
      ON CONFLICT ("id") DO UPDATE SET "computerToken"=EXCLUDED."computerToken"`,
     [attachmentComputerToken],
   )

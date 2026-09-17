@@ -234,7 +234,7 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'transient-proxy')
   await target.client.query(
-    `INSERT INTO "computers" ("id","name","daemonEndpoint","instanceId","computerToken","createdAt","updatedAt") VALUES (1,'C1',$1,$2,$3,1,1),(2,'C2',NULL,NULL,NULL,1,1)`,
+    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","instanceId","computerToken","createdAt","updatedAt") VALUES (1,1,'C1',$1,$2,$3,1,1),(2,1,'C2',NULL,NULL,NULL,1,1)`,
     [daemonBase, INSTANCE_ID, COMPUTER_TOKEN],
   )
   await target.client.query(

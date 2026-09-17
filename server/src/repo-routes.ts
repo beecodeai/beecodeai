@@ -1,20 +1,27 @@
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { assertUsableRepoAgent } from './active-agents.js'
 import { deleteTemporaryCredentialContents } from './attachment-routes.js'
 import {
+  activeAgentIdSet,
   assertComputer,
+  assertRepo,
   sql as db,
   getRow,
   IdSchema,
   NameSchema,
   stamp as now,
+  numberArray,
   objectNotFound,
   parse,
   type Register,
+  repoAgentsByIds,
   repoCredentialIdsMap,
+  repoMembersByRepo,
   repoRow,
+  resolveRepoOwner,
 } from './business-shared.js'
-import { repos, tasks } from './db/schema.js'
+import { repoMembers, repos, tasks, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import { resolveRequestAuthor } from './request-author-context.js'
@@ -83,28 +90,37 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       )
     if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
   }
+  // owner 只从 principal 派生，不接受请求体自带：Human=自己；Agent=其所属 Computer 的 owner。
+  const ownerUserId = ctx.agentPrincipal
+    ? Number((await assertComputer(orm, ctx.agentPrincipal.computerId)).ownerUserId)
+    : (ctx.humanPrincipal?.userId ?? null)
   const time = now()
   try {
-    const [created] = await orm
-      .insert(repos)
-      .values({
-        name: p.name,
-        repoType: p.repoType,
-        computerId: p.repoType === 'git' ? null : (p.computerId ?? null),
-        gitUrl: p.gitUrl ?? null,
-        branch: p.branch ?? 'main',
-        localPath: p.localPath ?? null,
-        description: p.description ?? null,
-        subdirectory: p.subdirectory ?? null,
-        allowInitScript: p.allowInitScript ?? false,
-        initSh: p.initSh ?? null,
-        workdirCacheJson: p.workdirCacheJson ?? null,
-        createdAt: time,
-        updatedAt: time,
-      })
-      .returning()
-    if (!created) throw new Error('Repo insert returned no row')
-    return repoRow(created, [])
+    const created = await orm.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(repos)
+        .values({
+          ownerUserId,
+          name: p.name,
+          repoType: p.repoType,
+          computerId: p.repoType === 'git' ? null : (p.computerId ?? null),
+          gitUrl: p.gitUrl ?? null,
+          branch: p.branch ?? 'main',
+          localPath: p.localPath ?? null,
+          description: p.description ?? null,
+          subdirectory: p.subdirectory ?? null,
+          allowInitScript: p.allowInitScript ?? false,
+          initSh: p.initSh ?? null,
+          workdirCacheJson: p.workdirCacheJson ?? null,
+          createdAt: time,
+          updatedAt: time,
+        })
+        .returning()
+      if (!row) throw new Error('Repo insert returned no row')
+      return row
+    })
+    const owner = await resolveRepoOwner(orm, created.ownerUserId)
+    return { ...repoRow(created, []), owner, members: [], agents: [] }
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -118,13 +134,23 @@ const repoList: RpcHandler = async (ctx, raw) => {
     .from(repos)
     .where(and(ne(repos.repoType, 'systemTest'), isNull(repos.deletedAt)))
     .orderBy(asc(sql`lower(${repos.name})`), asc(repos.id))
-  const credentialIdsByRepo = await repoCredentialIdsMap(
-    orm,
-    rows.map((row) => Number(row.id)),
-  )
+  const repoIds = rows.map((row) => Number(row.id))
+  const credentialIdsByRepo = await repoCredentialIdsMap(orm, repoIds)
+  const humanMemberCounts = new Map<number, number>()
+  if (repoIds.length > 0) {
+    const memberRows = await orm
+      .select({ repoId: repoMembers.repoId, count: sql<number>`count(*)::int` })
+      .from(repoMembers)
+      .where(inArray(repoMembers.repoId, repoIds))
+      .groupBy(repoMembers.repoId)
+    for (const row of memberRows) humanMemberCounts.set(Number(row.repoId), Number(row.count))
+  }
+  const activeAgents = await activeAgentIdSet(orm)
   return {
     items: rows.map((row) => ({
       ...repoRow(row, credentialIdsByRepo.get(Number(row.id)) ?? []),
+      humanMemberCount: humanMemberCounts.get(Number(row.id)) ?? 0,
+      agentCount: numberArray(row.agentIds).filter((id) => activeAgents.has(id)).length,
       initSource: row.initSh === null ? 'repo_file' : 'database',
       workdirCacheSource: row.workdirCacheJson === null ? 'repo_file' : 'database',
     })),
@@ -136,8 +162,18 @@ const repoGet: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const row = await getRow(orm, 'repos', p.id)
   if (!row || row.repoType === 'systemTest') objectNotFound('repo', p.id)
-  const credentialIdsByRepo = await repoCredentialIdsMap(orm, [p.id])
-  return repoRow(row, credentialIdsByRepo.get(p.id) ?? [])
+  const [credentialIdsByRepo, memberMap, owner] = await Promise.all([
+    repoCredentialIdsMap(orm, [p.id]),
+    repoMembersByRepo(orm, [p.id]),
+    resolveRepoOwner(orm, row.ownerUserId),
+  ])
+  const agents = await repoAgentsByIds(orm, numberArray(row.agentIds))
+  return {
+    ...repoRow(row, credentialIdsByRepo.get(p.id) ?? []),
+    owner,
+    members: memberMap.get(p.id) ?? [],
+    agents,
+  }
 }
 
 const repoUpdate: RpcHandler = async (ctx, raw) => {
@@ -151,6 +187,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       gitUrl: z.string().nullable().optional(),
       branch: z.string().nullable().optional(),
       description: z.string().nullable().optional(),
+      ownerUserId: IdSchema.nullable().optional(),
       subdirectory: z.string().nullable().optional(),
       allowInitScript: z.boolean().optional(),
       initSh: z.string().nullable().optional(),
@@ -161,6 +198,14 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const current = await getRow(orm, 'repos', p.id)
   if (!current || current.deletedAt !== null) objectNotFound('repo', p.id)
+  if (p.ownerUserId !== undefined && p.ownerUserId !== null) {
+    const [ownerUser] = await orm
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, p.ownerUserId))
+      .limit(1)
+    if (!ownerUser) objectNotFound('user', p.ownerUserId)
+  }
   if (p.repoType !== undefined && p.repoType !== current.repoType)
     throw new RpcError('ImmutableField', 'repoType cannot be changed')
   const targetType = String(current.repoType)
@@ -230,6 +275,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
           : {}),
       ...(p.branch !== undefined ? { branch: p.branch ?? 'main' } : {}),
       ...(p.description !== undefined ? { description: p.description } : {}),
+      ...(p.ownerUserId !== undefined ? { ownerUserId: p.ownerUserId } : {}),
       ...(p.subdirectory !== undefined ? { subdirectory: p.subdirectory } : {}),
       ...(p.allowInitScript !== undefined ? { allowInitScript: p.allowInitScript } : {}),
       ...(p.initSh !== undefined ? { initSh: p.initSh } : {}),
@@ -239,8 +285,108 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     .where(eq(repos.id, p.id))
     .returning()
   if (!updated) objectNotFound('repo', p.id)
-  const credentialIdsByRepo = await repoCredentialIdsMap(orm, [p.id])
-  return repoRow(updated, credentialIdsByRepo.get(p.id) ?? [])
+  const [credentialIdsByRepo, memberMap, owner] = await Promise.all([
+    repoCredentialIdsMap(orm, [p.id]),
+    repoMembersByRepo(orm, [p.id]),
+    resolveRepoOwner(orm, updated.ownerUserId),
+  ])
+  const agents = await repoAgentsByIds(orm, numberArray(updated.agentIds))
+  return {
+    ...repoRow(updated, credentialIdsByRepo.get(p.id) ?? []),
+    owner,
+    members: memberMap.get(p.id) ?? [],
+    agents,
+  }
+}
+
+const repoAddMember: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({
+      repoId: IdSchema,
+      userId: IdSchema,
+      role: z.enum(['maintainer', 'member']).optional().default('member'),
+    }),
+    raw,
+  )
+  const orm = db(ctx)
+  await assertRepo(orm, p.repoId)
+  const [user] = await orm
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, p.userId))
+    .limit(1)
+  if (!user) objectNotFound('user', p.userId)
+  const at = now()
+  try {
+    await orm.insert(repoMembers).values({
+      repoId: p.repoId,
+      userId: p.userId,
+      role: p.role,
+      createdAt: at,
+      updatedAt: at,
+    })
+  } catch (error) {
+    throw mapPostgresError(error)
+  }
+  return { repoId: p.repoId, userId: p.userId, role: p.role }
+}
+
+const repoRemoveMember: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ repoId: IdSchema, userId: IdSchema }), raw)
+  const orm = db(ctx)
+  await assertRepo(orm, p.repoId)
+  const removed = await orm
+    .delete(repoMembers)
+    .where(and(eq(repoMembers.repoId, p.repoId), eq(repoMembers.userId, p.userId)))
+    .returning({ id: repoMembers.id })
+  return { removed: removed.length > 0 }
+}
+
+const repoAddAgent: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ repoId: IdSchema, agentId: IdSchema }), raw)
+  const orm = db(ctx)
+  try {
+    const added = await orm.transaction(async (tx) => {
+      // 锁定 Repo 行，串行化并发的 read-modify-write，避免丢写。
+      const [repo] = await tx.select().from(repos).where(eq(repos.id, p.repoId)).for('update')
+      if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
+        objectNotFound('repo', p.repoId)
+      await assertUsableRepoAgent(tx, p.agentId)
+      const current = numberArray(repo.agentIds)
+      const next = [...new Set([...current, p.agentId])].sort((a, b) => a - b)
+      const changed =
+        next.length !== current.length || next.some((value, index) => value !== current[index])
+      if (changed)
+        await tx
+          .update(repos)
+          .set({ agentIds: next, updatedAt: now() })
+          .where(eq(repos.id, p.repoId))
+      return !current.includes(p.agentId)
+    })
+    return { repoId: p.repoId, agentId: p.agentId, added }
+  } catch (error) {
+    throw mapPostgresError(error)
+  }
+}
+
+const repoRemoveAgent: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ repoId: IdSchema, agentId: IdSchema }), raw)
+  const orm = db(ctx)
+  try {
+    const removed = await orm.transaction(async (tx) => {
+      const [repo] = await tx.select().from(repos).where(eq(repos.id, p.repoId)).for('update')
+      if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
+        objectNotFound('repo', p.repoId)
+      const current = numberArray(repo.agentIds)
+      if (!current.includes(p.agentId)) return false
+      const next = current.filter((id) => id !== p.agentId)
+      await tx.update(repos).set({ agentIds: next, updatedAt: now() }).where(eq(repos.id, p.repoId))
+      return true
+    })
+    return { repoId: p.repoId, agentId: p.agentId, removed }
+  } catch (error) {
+    throw mapPostgresError(error)
+  }
 }
 
 const repoDelete: RpcHandler = async (ctx, raw) => {
@@ -299,6 +445,10 @@ export function registerRepoRoutes(register: Register) {
     'repo/get': repoGet,
     'repo/update': repoUpdate,
     'repo/delete': repoDelete,
+    'repo/addMember': repoAddMember,
+    'repo/removeMember': repoRemoveMember,
+    'repo/addAgent': repoAddAgent,
+    'repo/removeAgent': repoRemoveAgent,
   }))
     register(method, handler)
 }

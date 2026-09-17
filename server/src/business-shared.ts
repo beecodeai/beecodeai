@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, sql as drizzleSql, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import type { ServerOrm } from './db/database.js'
 import {
@@ -7,9 +7,11 @@ import {
   computers,
   credentials,
   modelProviders,
+  repoMembers,
   repos,
   sessions,
   tasks,
+  users,
 } from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -76,6 +78,7 @@ export function repoRow(row: Record<string, unknown>, credentialIds: number[]) {
     throw new Error('InvalidCanonicalWorkdirCacheJson')
   return {
     id: Number(row.id),
+    ownerUserId: row.ownerUserId === null ? null : Number(row.ownerUserId),
     name: String(row.name),
     repoType: String(row.repoType),
     computerId: row.computerId === null ? null : Number(row.computerId),
@@ -170,6 +173,126 @@ export async function assertRepo(db: ServerOrm, repoId: number) {
   if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
     objectNotFound('repo', repoId)
   return repo
+}
+
+export interface RepoOwnerOut {
+  userId: number
+  displayName: string | null
+  status: string | null
+}
+
+/** owner 只是 repos.ownerUserId 标记；指向的 user 不存在时 displayName/status 为 null（显式标记不完整）。 */
+export async function resolveRepoOwner(
+  db: ServerOrm,
+  ownerUserId: unknown,
+): Promise<RepoOwnerOut | null> {
+  if (ownerUserId === null || ownerUserId === undefined) return null
+  const userId = Number(ownerUserId)
+  const [user] = await db
+    .select({ displayName: users.displayName, status: users.status })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+  return {
+    userId,
+    displayName: user ? String(user.displayName) : null,
+    status: user ? String(user.status) : null,
+  }
+}
+
+export interface RepoMemberOut {
+  userId: number
+  role: string
+  displayName: string
+  status: string
+}
+
+/** (repoId,userId) 唯一，按 maintainer 优先 → displayName 大小写不敏感 → userId 排序。 */
+export async function repoMembersByRepo(
+  db: ServerOrm,
+  repoIds: number[],
+): Promise<Map<number, RepoMemberOut[]>> {
+  const result = new Map<number, RepoMemberOut[]>()
+  for (const repoId of repoIds) result.set(repoId, [])
+  if (repoIds.length === 0) return result
+  const rows = await db
+    .select({
+      repoId: repoMembers.repoId,
+      userId: repoMembers.userId,
+      role: repoMembers.role,
+      displayName: users.displayName,
+      status: users.status,
+    })
+    .from(repoMembers)
+    .innerJoin(users, eq(users.id, repoMembers.userId))
+    .where(inArray(repoMembers.repoId, repoIds))
+    .orderBy(
+      asc(drizzleSql`CASE WHEN ${repoMembers.role} = 'maintainer' THEN 0 ELSE 1 END`),
+      asc(drizzleSql`lower(${users.displayName})`),
+      asc(repoMembers.userId),
+    )
+  for (const row of rows) {
+    result.get(Number(row.repoId))?.push({
+      userId: Number(row.userId),
+      role: String(row.role),
+      displayName: String(row.displayName),
+      status: String(row.status),
+    })
+  }
+  return result
+}
+
+export type RepoAgentStatus = 'active' | 'unavailable' | 'unknown'
+
+export interface RepoAgentOut {
+  agentId: number
+  name: string | null
+  computerId: number | null
+  status: RepoAgentStatus
+}
+
+/**
+ * 数组 ID 保留、不静默重写；返回全部并带 status，只有 active 进入有效成员集合。
+ * active = agent 未软删 且 其 Computer 存在且未软删。
+ */
+export async function repoAgentsByIds(db: ServerOrm, agentIds: number[]): Promise<RepoAgentOut[]> {
+  const unique = [...new Set(agentIds)].sort((a, b) => a - b)
+  if (unique.length === 0) return []
+  const rows = await db
+    .select({
+      id: agents.id,
+      name: agents.name,
+      computerId: agents.computerId,
+      deletedAt: agents.deletedAt,
+      computerRowId: computers.id,
+      computerDeletedAt: computers.deletedAt,
+    })
+    .from(agents)
+    .leftJoin(computers, eq(computers.id, agents.computerId))
+    .where(inArray(agents.id, unique))
+  const byId = new Map(rows.map((row) => [Number(row.id), row]))
+  return unique.map((agentId) => {
+    const row = byId.get(agentId)
+    if (!row) return { agentId, name: null, computerId: null, status: 'unknown' as const }
+    const available =
+      row.deletedAt === null && row.computerRowId !== null && row.computerDeletedAt === null
+    return {
+      agentId,
+      name: String(row.name),
+      computerId: Number(row.computerId),
+      status: available ? ('active' as const) : ('unavailable' as const),
+    }
+  })
+}
+
+/** 一次查询取得全部可用 Agent ID，供 repo/list 统计 active 数量，避免 per-repo count。 */
+export async function activeAgentIdSet(db: ServerOrm): Promise<Set<number>> {
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .innerJoin(computers, eq(computers.id, agents.computerId))
+    .where(and(isNull(agents.deletedAt), isNull(computers.deletedAt)))
+  return new Set(rows.map((row) => Number(row.id)))
 }
 
 export type Register = (method: string, handler: RpcHandler) => void

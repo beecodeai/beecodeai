@@ -45,8 +45,8 @@ async function setupTestDatabase(prefix: string) {
   })
   await target.client.query(`
     INSERT INTO "computers"
-      ("id", "name", "daemonEndpoint", "computerToken", "createdAt", "updatedAt")
-    VALUES (1, 'C', 'http://daemon', '1.${Buffer.alloc(32, 0x71).toString('base64url')}', 1, 1);
+      ("id", "ownerUserId", "name", "daemonEndpoint", "computerToken", "createdAt", "updatedAt")
+    VALUES (1, 1, 'C', 'http://daemon', '1.${Buffer.alloc(32, 0x71).toString('base64url')}', 1, 1);
     INSERT INTO "agents"
       ("id", "computerId", "memoryPoolId", "name", "description", "providerId", "runtimeType",
        "builtinModel", "order", "createdAt", "updatedAt")

@@ -12,6 +12,7 @@ beforeEach(async () => {
   target = await openTestDatabase('computer_reachability')
   await target.database.orm.insert(computers).values({
     id: 1,
+    ownerUserId: 1,
     name: 'Computer',
     daemonEndpoint: 'http://daemon.test:9690',
     createdAt: 1,
@@ -84,6 +85,7 @@ describe('Computer reachability', () => {
     await service.start()
     await target.database.orm.insert(computers).values({
       id: 2,
+      ownerUserId: 1,
       name: 'New Computer',
       createdAt: 1,
       updatedAt: 1,

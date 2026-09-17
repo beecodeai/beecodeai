@@ -163,8 +163,8 @@ describe('Human transport authentication and projections', () => {
 
     const computerToken = `91.${Buffer.alloc(32, 0x91).toString('base64url')}`
     await target.client.query(
-      `INSERT INTO "computers" ("id","name","computerToken","createdAt","updatedAt")
-       VALUES (91,'Computer auth',$1,1,1)`,
+      `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
+       VALUES (91,1,'Computer auth',$1,1,1)`,
       [computerToken],
     )
     const missingCaller = await rpc('task/list', {}, { authorization: `Computer ${computerToken}` })
@@ -335,8 +335,8 @@ describe('Human transport authentication and projections', () => {
     if (!address || typeof address === 'string') throw new Error('missing daemon address')
     const computerToken = `91.${Buffer.alloc(32, 0x93).toString('base64url')}`
     await target.client.query(
-      `INSERT INTO "computers" ("id","name","daemonEndpoint","computerToken","createdAt","updatedAt")
-       VALUES (91,'Workfile computer',$1,$2,1,1)`,
+      `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","createdAt","updatedAt")
+       VALUES (91,1,'Workfile computer',$1,$2,1,1)`,
       [`http://127.0.0.1:${address.port}`, computerToken],
     )
     await target.client.query(

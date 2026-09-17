@@ -32,7 +32,7 @@ async function database() {
   })
   await database.orm
     .insert(computers)
-    .values({ id: 1, name: 'Computer 1', createdAt: 1, updatedAt: 1 })
+    .values({ id: 1, ownerUserId: 1, name: 'Computer 1', createdAt: 1, updatedAt: 1 })
   await database.orm.insert(agents).values({
     id: 1,
     computerId: 1,

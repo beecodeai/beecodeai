@@ -121,7 +121,7 @@ describe('Server acceptance fault forwarding', () => {
     database = target.database
     humanToken = await seedHumanSession(database, 'acceptance-fault-routes')
     await target.client.query(
-      `INSERT INTO "computers" ("id","name","daemonEndpoint","instanceId","createdAt","updatedAt") VALUES (1,'C1',$1,$2,1,1)`,
+      `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","instanceId","createdAt","updatedAt") VALUES (1,1,'C1',$1,$2,1,1)`,
       [daemonUrl, instanceId],
     )
     const deps = createServerDependencies(database, {

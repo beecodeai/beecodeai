@@ -13,7 +13,13 @@ let db: ServerDatabase
 beforeEach(async () => {
   provisioned = await createTestDatabase('session_planner')
   db = await openDatabase(provisioned.appUrl)
-  await db.orm.insert(computers).values({ id: 1, name: 'computer', createdAt: 1, updatedAt: 1 })
+  await db.orm.insert(computers).values({
+    id: 1,
+    ownerUserId: 1,
+    name: 'computer',
+    createdAt: 1,
+    updatedAt: 1,
+  })
   await db.orm.insert(agents).values({
     id: 1,
     computerId: 1,

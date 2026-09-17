@@ -13,6 +13,7 @@ beforeEach(async () => {
   target = await openTestDatabase('status_projection')
   await target.database.orm.insert(computers).values({
     id: 1,
+    ownerUserId: 1,
     name: 'Computer',
     instanceId: 'instance-current',
     createdAt: 1,
