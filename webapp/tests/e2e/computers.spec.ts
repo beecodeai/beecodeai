@@ -101,7 +101,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
     )
   }
   for (const path of ['/api/computer/resource', '/api/computer/runtimeInfo']) {
-    expect(recorded.find((request) => request.path === path)?.body.computerId).toBe(1)
+    expect(recorded.find((request) => request.path === path)?.body.id).toBe(1)
   }
   expect(
     businessRequests.every((url) =>

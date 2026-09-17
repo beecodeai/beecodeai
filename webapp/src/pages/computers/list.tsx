@@ -83,7 +83,7 @@ export function ComputersList() {
 
     for (const computerId of ids) {
       void client.computer
-        .status({ computerId })
+        .status({ id: computerId })
         .then((status) => {
           if (!active) return
           setBuildByComputerId((current) => ({

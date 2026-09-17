@@ -2135,13 +2135,13 @@ const server = http
       return send(res, 200, created)
     }
     if (req.url === '/api/computer/status') {
-      if (taskSession && params.computerId === 2)
+      if (taskSession && params.id === 2)
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       return offline
         ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
         : send(res, 200, {
             ok: true,
-            computerId: params.computerId,
+            computerId: params.id,
             instanceId: '11111111-1111-4111-8111-111111111111',
             buildId: '20260816051456-6a335a4155d9',
           })
@@ -2188,10 +2188,10 @@ const server = http
           )
     }
     if (req.url === '/api/computer/runtimeInfo') {
-      if (offline || (ownership && params.computerId === 2)) {
+      if (offline || (ownership && params.id === 2)) {
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       }
-      if (ownership && params.computerId === 1) {
+      if (ownership && params.id === 1) {
         await new Promise((resolve) => setTimeout(resolve, 150))
       }
       return send(res, 200, runtimeInfo)

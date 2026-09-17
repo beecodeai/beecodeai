@@ -42,26 +42,26 @@ export class ComputerModule {
   async delete(params: { id: number }): Promise<{ deleted: true }> {
     return DeleteComputerResultSchema.parse(await this.http.post('computer/delete', params))
   }
-  async status(params: { computerId: number }): Promise<ComputerStatus> {
-    return ComputerStatusSchema.extend({ computerId: z.literal(params.computerId) }).parse(
+  async status(params: { id: number }): Promise<ComputerStatus> {
+    return ComputerStatusSchema.extend({ computerId: z.literal(params.id) }).parse(
       await this.http.post('computer/status', params),
     )
   }
-  async resource(params: { computerId: number }): Promise<ComputerResource> {
+  async resource(params: { id: number }): Promise<ComputerResource> {
     return ComputerResourceSchema.parse(await this.http.post('computer/resource', params))
   }
-  async runtimeInfo(params: { computerId: number }): Promise<ComputerRuntimeInfo> {
+  async runtimeInfo(params: { id: number }): Promise<ComputerRuntimeInfo> {
     return ComputerRuntimeInfoSchema.parse(await this.http.post('computer/runtimeInfo', params))
   }
-  async skillList(params: { computerId: number }): Promise<SkillListItem[]> {
+  async skillList(params: { id: number }): Promise<SkillListItem[]> {
     return SkillListSchema.parse(await this.http.post('computer/skillList', params)).items
   }
-  async skillRead(params: { computerId: number; skillName: string }): Promise<string> {
+  async skillRead(params: { id: number; skillName: string }): Promise<string> {
     const response = await this.http.postBinary('computer/skillRead', params)
     return response.text()
   }
   async runtimeInstall(params: {
-    computerId: number
+    id: number
     runtimeType: string
   }): Promise<{ installing: boolean }> {
     return z
