@@ -125,10 +125,19 @@ describe('DeepSeek Harness Worker adapter', () => {
 
   it.each([
     ['Session not found: abc', 'not_found'],
+    ['Invalid params: session is not resumable: 20991231_1234', 'not_found'],
     ['invalid log data is corrupt', 'corrupt'],
     ['unsupported version is incompatible', 'incompatible'],
   ] as const)('classifies %s as %s', (message, reason) => {
     expect(classifyDeepSeekHarnessResumeFailure({ message })).toBe(reason)
+  })
+
+  it('keeps a cwd mismatch fatal instead of classifying it as not_found', () => {
+    expect(
+      classifyDeepSeekHarnessResumeFailure({
+        message: 'Invalid params: session cwd does not match: /other',
+      }),
+    ).toBeUndefined()
   })
 
   it('keeps unknown resume failures fatal and cleans the process', async () => {

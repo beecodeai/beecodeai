@@ -60,9 +60,12 @@ const config: WorkerStartConfig = {
 
 describe('createMimoWorkerSession', () => {
   const closeServer = vi.fn()
+  const mockFetch = vi.fn()
 
   beforeEach(() => {
     vi.clearAllMocks()
+    mockFetch.mockResolvedValue({ ok: true, status: 200 })
+    vi.stubGlobal('fetch', mockFetch)
     mockBuildProvider.mockReturnValue({ providerId: 480203, modelID: 'model-a' })
     mockResolveExternalProduct.mockResolvedValue({
       executable: '/home/user/.local/bin/mimo',
@@ -104,6 +107,16 @@ describe('createMimoWorkerSession', () => {
       expect.objectContaining({ cwd: '/workspace/a', executable: '/home/user/.local/bin/mimo' }),
     )
     expect(mockCreateServer.mock.calls[0][2]).not.toHaveProperty('onSpawn')
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+    const [permissionUrl, permissionInit] = mockFetch.mock.calls[0]
+    expect(String(permissionUrl)).toBe(
+      'http://127.0.0.1:9999/permission/skip-all?directory=%2Fworkspace%2Fa',
+    )
+    expect(permissionInit).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ enabled: true }),
+    })
+    expect(permissionInit.signal).toBeInstanceOf(AbortSignal)
     expect(mockCreateClient).toHaveBeenCalledWith({
       baseUrl: 'http://127.0.0.1:9999',
       directory: '/workspace/a',
@@ -120,6 +133,25 @@ describe('createMimoWorkerSession', () => {
       }),
     )
     expect(session.runtimeSessionId).toBe('mimo-new')
+  })
+
+  it('fails closed and closes the server when skip-all is rejected', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 500 })
+
+    await expect(createMimoWorkerSession(config)).rejects.toThrow(
+      'MiMo permission/skip-all failed: HTTP 500',
+    )
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(closeServer).toHaveBeenCalledOnce()
+  })
+
+  it('skip-all timeout aborts and fails closed', async () => {
+    // AbortSignal.timeout 到期时 fetch 会以 AbortError 拒绝；这里直接模拟该拒绝。
+    mockFetch.mockRejectedValueOnce(new DOMException('The operation was aborted', 'AbortError'))
+
+    await expect(createMimoWorkerSession(config)).rejects.toThrow(/aborted/i)
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(closeServer).toHaveBeenCalledOnce()
   })
 
   it('validates an existing V1 session before resuming it', async () => {

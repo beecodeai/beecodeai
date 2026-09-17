@@ -33,6 +33,7 @@ export async function createMimoWorkerSession(
       cwd: config.workdir,
       executable: product.executable,
     })
+    await enableUnattendedMimoPermissions(server.url, config.workdir)
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
     const client = createOpencodeClient({ baseUrl: server.url, directory: config.workdir })
 
@@ -93,4 +94,31 @@ function isMimoSessionNotFound(error: unknown): boolean {
   const cause = error.cause as { body?: unknown }
   if (!cause.body || typeof cause.body !== 'object') return false
   return (cause.body as { name?: unknown }).name === 'NotFoundError'
+}
+
+/**
+ * MiMo server 的运行时权限开关：自动允许非显式 deny 的 permission ask。
+ *
+ * mimo 不读 opencode 的 `permission` config 键（`opencode-server.ts` 只给 opencode 写该键），
+ * 无条件 ask 会让 `external_directory` 之类的请求在无人值守下永久挂起。mimo server
+ * 提供 `POST /permission/skip-all {enabled}`（server OpenAPI `permission.skipAll`），
+ * 失败或超时都抛错让 Worker startup fail-closed，不静默降级。
+ */
+export const MIMO_PERMISSION_TIMEOUT_MS = 5000
+
+export async function enableUnattendedMimoPermissions(
+  baseUrl: string,
+  workdir: string,
+): Promise<void> {
+  const url = new URL('/permission/skip-all', baseUrl)
+  url.searchParams.set('directory', workdir)
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: true }),
+    signal: AbortSignal.timeout(MIMO_PERMISSION_TIMEOUT_MS),
+  })
+  if (!response.ok) {
+    throw new Error(`MiMo permission/skip-all failed: HTTP ${response.status}`)
+  }
 }
