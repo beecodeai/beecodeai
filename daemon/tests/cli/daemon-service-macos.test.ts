@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   assertNoLegacyMacOSInstallation,
   MacOSDaemonService,
+  resolveMacOSAccountByUid,
   resolveMacOSInstallTarget,
 } from '../../src/cli/daemon-service-macos'
 
@@ -86,6 +87,49 @@ describe('macOS install target', () => {
         ...override,
       })),
     ).toThrow(expected)
+  })
+})
+
+describe('resolveMacOSAccountByUid', () => {
+  const account = {
+    user: 'alice',
+    group: 'staff',
+    uid: 501,
+    gid: 20,
+    home: '/Users/alice',
+    shell: '/bin/zsh',
+  }
+
+  it('resolves the account by uid and verifies the uid matches', () => {
+    const resolved = resolveMacOSAccountByUid(
+      501,
+      (uid) => {
+        expect(uid).toBe(501)
+        return 'alice'
+      },
+      (user) => {
+        expect(user).toBe('alice')
+        return account
+      },
+    )
+    expect(resolved).toEqual(account)
+  })
+
+  it('rejects root and a uid mismatch from the account database', () => {
+    expect(() =>
+      resolveMacOSAccountByUid(
+        0,
+        () => 'root',
+        () => ({ ...account, uid: 0 }),
+      ),
+    ).toThrow(/invalid macOS user/)
+    expect(() =>
+      resolveMacOSAccountByUid(
+        501,
+        () => 'alice',
+        () => ({ ...account, uid: 502 }),
+      ),
+    ).toThrow(/uid 502/)
   })
 })
 

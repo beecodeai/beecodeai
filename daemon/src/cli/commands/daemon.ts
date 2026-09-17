@@ -52,7 +52,6 @@ import { assertServiceInstallInvocation, installDaemon } from '../daemon-install
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import {
   assertNoLegacyMacOSInstallation,
-  type MacOSAccountRecord,
   MacOSDaemonService,
   type MacOSInstallTarget,
   macosExecutablePath,
@@ -60,15 +59,19 @@ import {
   macosLogName,
   macosLogsDir,
   macosPlistPath,
+  readMacOSAccount,
   resolveMacOSInstallTarget,
 } from '../daemon-service-macos'
 import { createWindowsDaemonService } from '../daemon-service-windows'
 import {
   buildServiceInspection,
+  hostLogName,
   hostUnitBase,
   type InspectAccount,
   LinuxHostService,
+  MacOSHostService,
   readHostStatus,
+  readMacOSHostStatus,
   resolveHostPaths,
   resolveLinuxAccountByUid,
   runHostOnce,
@@ -134,28 +137,6 @@ function restoreRegularFile(path: string, snapshot: FileSnapshot | null): void {
     renameSync(temporary, path)
   } finally {
     rmSync(temporary, { force: true })
-  }
-}
-
-function readMacOSAccount(user: string): MacOSAccountRecord {
-  const readId = (flag: string) => execFileSync('id', [flag, user], { encoding: 'utf8' }).trim()
-  const details = execFileSync(
-    'dscl',
-    ['.', '-read', `/Users/${user}`, 'NFSHomeDirectory', 'UserShell'],
-    { encoding: 'utf8' },
-  )
-  const value = (field: string) => {
-    const match = new RegExp(`^${field}:\\s*(.+)$`, 'm').exec(details)
-    if (!match?.[1]) throw new Error(`account database is missing ${field}`)
-    return match[1].trim()
-  }
-  return {
-    user,
-    group: readId('-gn'),
-    uid: Number(readId('-u')),
-    gid: Number(readId('-g')),
-    home: value('NFSHomeDirectory'),
-    shell: value('UserShell'),
   }
 }
 
@@ -382,11 +363,14 @@ function macOSInstallService(
         runPrivileged('rm', ['-f', ownerPath])
       },
       tailLogs: async (lines, follow) => {
-        execFileSync(
-          'tail',
-          ['-n', lines, ...(follow ? ['-f'] : []), join(logsDir, `${logName}.out.log`)],
-          { stdio: 'inherit' },
-        )
+        // daemon logs 同时 tail host 日志（E2）：host 是独立 LaunchDaemon，升级失败原因通常只在这里。
+        const daemonLog = join(logsDir, `${logName}.out.log`)
+        const hostLog = join(logsDir, `${hostLogName(deployment)}.out.log`)
+        const files = [daemonLog, hostLog].filter((file) => existsSync(file))
+        if (files.length === 0) files.push(daemonLog)
+        execFileSync('tail', ['-n', lines, ...(follow ? ['-f'] : []), ...files], {
+          stdio: 'inherit',
+        })
       },
     },
     deployment,
@@ -473,6 +457,34 @@ function linuxHostService(deployment: string): LinuxHostService {
   })
 }
 
+/** macOS host 安装/卸载的进程内依赖（安装期 root，卸载期按 uid 走 sudo）。 */
+function macOSHostService(deployment: string, privileged: boolean): MacOSHostService {
+  const runPrivileged = (command: string, args: string[]) => {
+    if (privileged) execFileSync(command, args, { stdio: 'inherit' })
+    else execFileSync('sudo', [command, ...args], { stdio: 'inherit' })
+  }
+  return new MacOSHostService(deployment, {
+    copyExecutable: async (source, destination) => copyRootExecutable(source, destination),
+    ensureSignature: async (executable) =>
+      ensureMacOSCodeSignature(executable, (args) =>
+        execFileSync('codesign', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }),
+      ),
+    writeRootFile: async (path, content, mode) => writeRootFileAtomic(path, content, mode),
+    runLaunchctl: async (args) => runPrivileged('launchctl', args),
+    isLoaded: async (label) => {
+      try {
+        execFileSync('launchctl', ['print', `system/${label}`], { stdio: 'ignore' })
+        return true
+      } catch {
+        return false
+      }
+    },
+    removeFiles: async (paths) => runPrivileged('rm', ['-f', ...paths]),
+    removeDirectory: async (directory) => runPrivileged('rm', ['-rf', directory]),
+    exists: async (path) => existsSync(path),
+  })
+}
+
 /**
  * 安装 host 前读取已落盘的 Daemon 配置。
  *
@@ -492,7 +504,7 @@ async function readInstallConfigIfPresent(configPath: string): Promise<{
   return current.config
 }
 
-/** 把 host 安装结果并入 daemon install 输出；无配置或非 Linux 平台没有 host 安装步骤。 */
+/** 把 host 安装结果并入 daemon install 输出；无配置或非 Linux/macOS 平台没有 host 安装步骤。 */
 async function attachHostInstallResult(
   result: unknown,
   installHost: (() => Promise<unknown | undefined>) | undefined,
@@ -685,6 +697,16 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         service = macOSInstallService(target, deployment, true, fetchImpl, port)
         installBinary = () =>
           placeDeploymentBinary(self.executable, binaryPath, target.uid, target.gid)
+        installHost = async () => {
+          const config = await readInstallConfigIfPresent(configPath)
+          if (!config) return undefined
+          return macOSHostService(deployment, true).install({
+            dataRoot: deploymentDir,
+            home: target.home,
+            sourceExecutable: binaryPath,
+            config: { ...config, deployment, dataRoot: deploymentDir },
+          })
+        }
       } else {
         const home = homedir()
         service = windowsDaemonService()
@@ -729,6 +751,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       }
       const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
+        // 先卸 host，再卸 daemon：host 是独立于 daemon 的定时进程。
+        await macOSHostService(deployment, runtime.uid === 0).uninstall()
         await macOSInstallService(
           installedMacOSTarget(deployment),
           deployment,
@@ -875,7 +899,10 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           runtime.uid === 0,
           fetchImpl,
         ).status()
-        const statusData: Record<string, unknown> = { ...serviceStatus }
+        const statusData: Record<string, unknown> = {
+          ...serviceStatus,
+          host: readMacOSHostStatus(deployment, getDeploymentDir(deployment, target.home)),
+        }
         const published = publishedRuntimeStateFor(explicitPort, deployment, target.home)
         const port = explicitPort ?? published?.port
         if (port !== undefined) statusData.port = port
@@ -909,6 +936,18 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           write(`状态: ${d.active ? '运行中' : '未运行'}`)
           write(`健康: ${d.health ? '正常' : '不可用'}`)
           write(`注册: ${d.registered ? '已注册' : '未注册'}`)
+          const host = d.host as
+            | {
+                timerActive: boolean | null
+                installedBuildId: string | null
+                upgradePending: boolean
+              }
+            | undefined
+          if (host) {
+            write(`Host: ${host.timerActive ? '在线' : '离线'}`)
+            if (host.installedBuildId) write(`Host 已装版本: ${host.installedBuildId}`)
+            if (host.upgradePending) write('Host: 升级进行中')
+          }
           if (d.port !== undefined) write(`端口: ${d.port}`)
           if (d.buildId) write(`构建: ${d.buildId}`)
           if (d.port_error) write(`端口: ${d.port_error}`)

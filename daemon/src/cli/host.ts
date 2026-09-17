@@ -14,9 +14,9 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync } from 'node:fs'
+import { chownSync, existsSync, lstatSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import {
   parseComputerConfig,
   parseComputerConfigText,
@@ -26,7 +26,13 @@ import { buildId } from '../build-id'
 import { readOptionalComputerConfig } from '../computer/config'
 import { getEnvSuffixFor, linuxServiceName, macosServiceLabel } from '../env-config'
 import { generateServiceFile, quoteSystemdWord } from './daemon-service-linux'
-import { macosLogName, macosLogsDir, macosPlistPath } from './daemon-service-macos'
+import {
+  macosLogName,
+  macosLogsDir,
+  macosPlistPath,
+  readMacOSAccount,
+  resolveMacOSAccountByUid,
+} from './daemon-service-macos'
 import { generateWindowsTaskScript, WINDOWS_TASK_NAME } from './daemon-service-windows'
 import {
   type HostSyncInstallPlan,
@@ -46,7 +52,11 @@ import {
   type HostUpgradeOutcome,
   type HostUpgradeRunner,
 } from './host-upgrade'
-import { buildLaunchDaemonEnvironment, generateLaunchDaemonPlist } from './launch-daemon'
+import {
+  buildLaunchDaemonEnvironment,
+  ensureMacOSCodeSignature,
+  generateLaunchDaemonPlist,
+} from './launch-daemon'
 
 /** 部署数据根目录名前缀：`~/.beecodeai-<代号>`（prod 为 `~/.beecodeai`）。 */
 const DATA_ROOT_PREFIX = '.beecodeai'
@@ -55,6 +65,7 @@ const DEPLOYMENT_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
 const HOST_BINARY_ROOT = '/usr/local/libexec'
 const HOST_CONFIG_DIR = '/etc/beecodeai'
 const SYSTEMD_UNIT_DIR = '/etc/systemd/system'
+const MACOS_LAUNCH_DAEMON_DIR = '/Library/LaunchDaemons'
 
 /**
  * 从 data-root 目录名推导部署代号（唯一来源，不读 BEECODEAI_ENV）。
@@ -126,6 +137,23 @@ export function hostConfigFile(deployment: string): string {
   return join(HOST_CONFIG_DIR, `${hostUnitBase(deployment)}.json`)
 }
 
+// ─── host 制品路径（macOS） ───────────────────────────────────────
+
+/** host LaunchDaemon label：com.beecodeai.host.<代号>。 */
+export function hostLaunchDaemonLabel(deployment: string): string {
+  return `com.beecodeai.host.${deployment}`
+}
+
+/** host system plist 路径：/Library/LaunchDaemons/com.beecodeai.host.<代号>.plist。 */
+export function hostLaunchDaemonPlistPath(deployment: string): string {
+  return join(MACOS_LAUNCH_DAEMON_DIR, `${hostLaunchDaemonLabel(deployment)}.plist`)
+}
+
+/** host 日志文件名前缀：beecodeai-host[-<代号>]。 */
+export function hostLogName(deployment: string): string {
+  return hostUnitBase(deployment)
+}
+
 // ─── host 服务定义 ────────────────────────────────────────────────
 
 /** host 服务定义：oneshot、root、跑一次 `daemon host --data-root`。 */
@@ -164,6 +192,34 @@ Unit=${unit}.service
 [Install]
 WantedBy=timers.target
 `
+}
+
+/**
+ * host LaunchDaemon 定义（macOS）：以 root 运行、RunAtLoad + StartInterval=10、
+ * 不设 KeepAlive（oneshot 跑完即退，由 StartInterval 周期拉起）。
+ */
+export function generateHostLaunchDaemonPlist(options: {
+  executablePath: string
+  dataRoot: string
+  deployment: string
+  stdoutPath: string
+  stderrPath: string
+}): string {
+  return generateLaunchDaemonPlist({
+    label: hostLaunchDaemonLabel(options.deployment),
+    cwd: '/',
+    home: '/',
+    executablePath: options.executablePath,
+    programArguments: ['daemon', 'host', '--data-root', options.dataRoot],
+    keepAlive: false,
+    startInterval: 10,
+    stdoutPath: options.stdoutPath,
+    stderrPath: options.stderrPath,
+    environment: {
+      BUN_FEATURE_FLAG_NO_ORPHANS: '1',
+      PATH: '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+    },
+  })
 }
 
 // ─── root-owned 连接事实副本 ──────────────────────────────────────
@@ -434,6 +490,102 @@ export class LinuxHostService {
   }
 }
 
+// ─── host 安装 / 卸载（macOS） ────────────────────────────────────
+
+export interface MacOSHostServiceDependencies {
+  /** 复制 release 二进制为 root-owned host 副本（安装期以 root 运行）。 */
+  copyExecutable(source: string, destination: string): Promise<void>
+  /** 确保 host 副本可执行（macOS ad-hoc 重签，幂等）。 */
+  ensureSignature(executable: string): Promise<void>
+  /** root-owned 原子写文件（plist 0644 / 配置 0600）。 */
+  writeRootFile(path: string, content: string, mode: number): Promise<void>
+  /** 以 root 调用 launchctl。 */
+  runLaunchctl(args: string[]): Promise<void>
+  /** 该 label 是否已加载到 system domain（用于容忍未加载的 bootout）。 */
+  isLoaded(label: string): Promise<boolean>
+  removeFiles(paths: string[]): Promise<void>
+  removeDirectory(path: string): Promise<void>
+  exists(path: string): Promise<boolean>
+}
+
+export interface MacOSHostInstallResult {
+  binary: string
+  plist: string
+  config: string
+}
+
+/**
+ * macOS host 安装/卸载。install 幂等（覆盖写 + bootout/bootstrap + enable）；
+ * uninstall 幂等（未加载容忍、缺失即跳过），保留数据与用户 config。
+ */
+export class MacOSHostService {
+  constructor(
+    private readonly deployment: string,
+    private readonly dependencies: MacOSHostServiceDependencies,
+  ) {}
+
+  async install(input: {
+    dataRoot: string
+    home: string
+    sourceExecutable: string
+    config: HostConnectionConfig
+  }): Promise<MacOSHostInstallResult> {
+    const binary = hostBinaryPath(this.deployment)
+    // 先放二进制并确保签名，再写定义；否则 bootstrap 会拒绝未签名载荷。
+    await this.dependencies.copyExecutable(input.sourceExecutable, binary)
+    await this.dependencies.ensureSignature(binary)
+    const plist = hostLaunchDaemonPlistPath(this.deployment)
+    const logsDir = macosLogsDir(this.deployment, input.home)
+    const logName = hostLogName(this.deployment)
+    await this.dependencies.writeRootFile(
+      plist,
+      generateHostLaunchDaemonPlist({
+        executablePath: binary,
+        dataRoot: input.dataRoot,
+        deployment: this.deployment,
+        stdoutPath: join(logsDir, `${logName}.out.log`),
+        stderrPath: join(logsDir, `${logName}.err.log`),
+      }),
+      0o644,
+    )
+    await this.dependencies.writeRootFile(
+      hostConfigFile(this.deployment),
+      serializeHostConfig(input.config),
+      0o600,
+    )
+    await this.bootoutIfLoaded()
+    await this.dependencies.runLaunchctl(['bootstrap', 'system', plist])
+    await this.dependencies.runLaunchctl([
+      'enable',
+      `system/${hostLaunchDaemonLabel(this.deployment)}`,
+    ])
+    return { binary, plist, config: hostConfigFile(this.deployment) }
+  }
+
+  async uninstall(): Promise<void> {
+    await this.bootoutIfLoaded()
+    await this.dependencies.removeFiles([
+      hostLaunchDaemonPlistPath(this.deployment),
+      hostConfigFile(this.deployment),
+    ])
+    const binaryDir = hostBinaryDir(this.deployment)
+    if (await this.dependencies.exists(binaryDir)) {
+      await this.dependencies.removeDirectory(binaryDir)
+    }
+  }
+
+  private async bootoutIfLoaded(): Promise<void> {
+    const label = hostLaunchDaemonLabel(this.deployment)
+    if (await this.dependencies.isLoaded(label)) {
+      await this.dependencies.runLaunchctl([
+        'bootout',
+        'system',
+        hostLaunchDaemonPlistPath(this.deployment),
+      ])
+    }
+  }
+}
+
 // ─── host 连接事实与一次 run ─────────────────────────────────────
 
 export interface ResolvedHostConnection extends HostConnectionConfig {
@@ -493,7 +645,7 @@ export interface HostRunDependencies {
   sleep?: (ms: number) => Promise<void>
   /** 目标机平台；默认 process.platform（测试注入用）。 */
   platform?: NodeJS.Platform
-  /** 升级执行器；默认在 Linux 上按真实依赖构造（测试注入用）。 */
+  /** 升级执行器；默认在 Linux/macOS 上按真实依赖构造（测试注入用）。 */
   upgrade?: HostUpgradeRunner
 }
 
@@ -545,11 +697,22 @@ function emptyHostRunReport(paths: HostPaths): HostRunReport {
   }
 }
 
-/** 由 data-root owner 解析升级引擎所需的安装账号。 */
-export function resolveHostUpgradeAccount(paths: HostPaths): HostUpgradeAccount {
+/** 由 data-root owner 解析升级引擎所需的安装账号（Linux=getent；macOS=id/dscl）。 */
+export function resolveHostUpgradeAccount(
+  paths: HostPaths,
+  platform: NodeJS.Platform = 'linux',
+): HostUpgradeAccount {
   const metadata = lstatSync(paths.dataRoot)
   if (!metadata.isDirectory()) {
     throw new Error(`daemon data root is not a directory: ${paths.dataRoot}`)
+  }
+  if (platform === 'darwin') {
+    const account = resolveMacOSAccountByUid(
+      metadata.uid,
+      (uid) => execFileSync('id', ['-nu', String(uid)], { encoding: 'utf8' }),
+      readMacOSAccount,
+    )
+    return { user: account.user, uid: account.uid, gid: account.gid, home: account.home }
   }
   const account = resolveLinuxAccountByUid(metadata.uid)
   return { user: account.user, uid: metadata.uid, gid: metadata.gid, home: account.home }
@@ -613,6 +776,16 @@ export function createHostUpgradeDependencies(
       gid: account.gid,
       env: { ...process.env, HOME: account.home, USER: account.user, LOGNAME: account.user },
     })
+  const macLabel = macosServiceLabel(paths.deployment)
+  const macPlist = macosPlistPath(paths.deployment)
+  const isLaunchdLoaded = (): boolean => {
+    try {
+      execFileSync('launchctl', ['print', `system/${macLabel}`], { stdio: 'ignore' })
+      return true
+    } catch {
+      return false
+    }
+  }
   return {
     download: (url, destination) => downloadToFile(url, destination, options.fetchImpl),
     extractBinary: async (archivePath, destinationDir) =>
@@ -629,25 +802,52 @@ export function createHostUpgradeDependencies(
         )
       }
     },
-    reloadService: async () => {
-      if (platform !== 'linux') {
-        throw new HostUpgradeError(
-          'UnsupportedPlatform',
-          `host upgrade service reload is not implemented on ${platform} (T7)`,
-        )
+    prepareCandidate: async (executable) => {
+      if (platform !== 'darwin') return
+      // 解压目录是 root 建的，codesign 可能要在同目录写临时文件；先归属安装用户。
+      try {
+        chownSync(dirname(executable), account.uid, account.gid)
+      } catch {
+        // 非 root 环境（测试/开发）无权限，跳过：候选本身已 chown，codesign 仍可改其内容。
       }
-      execFileSync('systemctl', ['daemon-reload'], { stdio: 'inherit' })
+      // 以安装用户身份 ad-hoc 重签；被签的就是随后 rename 进 dataRoot/bin 的那份（D1/D3）。
+      ensureMacOSCodeSignature(executable, (args) => runAsUser('codesign', args))
+    },
+    reloadService: async () => {
+      if (platform === 'linux') {
+        execFileSync('systemctl', ['daemon-reload'], { stdio: 'inherit' })
+        return
+      }
+      if (platform === 'darwin') {
+        // 写 plist 后必须先 bootout 再 bootstrap 才会加载新定义；未加载时容忍。
+        if (isLaunchdLoaded()) {
+          execFileSync('launchctl', ['bootout', 'system', macPlist], { stdio: 'inherit' })
+        }
+        execFileSync('launchctl', ['bootstrap', 'system', macPlist], { stdio: 'inherit' })
+        return
+      }
+      throw new HostUpgradeError(
+        'UnsupportedPlatform',
+        `host upgrade service reload is not implemented on ${platform}`,
+      )
     },
     restartService: async () => {
-      if (platform !== 'linux') {
-        throw new HostUpgradeError(
-          'UnsupportedPlatform',
-          `host upgrade service restart is not implemented on ${platform} (T7)`,
-        )
+      if (platform === 'linux') {
+        execFileSync('systemctl', ['restart', linuxServiceName(paths.deployment)], {
+          stdio: 'inherit',
+        })
+        return
       }
-      execFileSync('systemctl', ['restart', linuxServiceName(paths.deployment)], {
-        stdio: 'inherit',
-      })
+      if (platform === 'darwin') {
+        execFileSync('launchctl', ['kickstart', '-k', `system/${macLabel}`], {
+          stdio: 'inherit',
+        })
+        return
+      }
+      throw new HostUpgradeError(
+        'UnsupportedPlatform',
+        `host upgrade service restart is not implemented on ${platform}`,
+      )
     },
     probeHealth: async () => {
       const probe = await probeInstalledBuildId({
@@ -711,9 +911,9 @@ export async function runHostOnce(
 
   let account: HostUpgradeAccount | null = null
   let upgrader: HostUpgradeRunner | null = dependencies.upgrade ?? null
-  if (upgrader === null && platform === 'linux') {
+  if (upgrader === null && (platform === 'linux' || platform === 'darwin')) {
     try {
-      account = resolveHostUpgradeAccount(paths)
+      account = resolveHostUpgradeAccount(paths, platform)
       upgrader = createHostUpgrader({
         dataRoot: paths.dataRoot,
         binaryPath: paths.daemonBinaryPath,
@@ -827,7 +1027,7 @@ export async function runHostOnce(
     `hostSync action=install buildId=${outcome.plan.buildId} url=${outcome.plan.url} sha256=${outcome.plan.sha256}`,
   )
   if (!upgrader) {
-    if (platform === 'linux') {
+    if (platform === 'linux' || platform === 'darwin') {
       report.error = {
         code: 'HostUpgradeUnavailable',
         message: 'host upgrade dependencies are unavailable on this machine',
@@ -835,7 +1035,7 @@ export async function runHostOnce(
       return report
     }
     report.ok = true
-    log(`host upgrade is not implemented on ${platform} (T7); recorded target only`)
+    log(`host upgrade is not implemented on ${platform}; recorded target only`)
     return report
   }
 
@@ -978,6 +1178,61 @@ export function readHostStatus(
     serviceActive: dependencies.isSystemdUnitActive(`${unitBase}.service`),
     installedBuildId: dependencies.readBuildId(binaryPath),
     lastError: dependencies.readLastError(`${unitBase}.service`),
+    upgradePending: dependencies.exists(daemonBinaryBackupPath(binaryPath)),
+  }
+}
+
+// ─── daemon status：host 状态（macOS） ────────────────────────────
+
+export interface MacOSHostStatusDependencies {
+  /** 该 label 是否已加载到 system domain；读取失败为 null（未知，不猜）。 */
+  isLaunchdJobLoaded(label: string): boolean | null
+  readBuildId(executable: string): string | null
+  exists(path: string): boolean
+}
+
+function defaultMacOSHostStatusDependencies(): MacOSHostStatusDependencies {
+  return {
+    isLaunchdJobLoaded: (label) => {
+      try {
+        execFileSync('launchctl', ['print', `system/${label}`], { stdio: 'ignore' })
+        return true
+      } catch {
+        return null
+      }
+    },
+    readBuildId: (executable) => {
+      try {
+        if (!existsSync(executable)) return null
+        const value = execFileSync(executable, ['--version'], { encoding: 'utf8' }).trim()
+        return value === '' ? null : value
+      } catch {
+        return null
+      }
+    },
+    exists: (candidate) => existsSync(candidate),
+  }
+}
+
+/**
+ * 读取本部署 host 的运维状态（macOS LaunchDaemon）；读取失败一律降级为 null/未知，不抛错。
+ * `unit`/`timer` 复用 HostStatusReport 字段承载 label（macOS 没有独立 timer 单元）。
+ */
+export function readMacOSHostStatus(
+  deployment: string,
+  dataRoot: string,
+  dependencies: MacOSHostStatusDependencies = defaultMacOSHostStatusDependencies(),
+): HostStatusReport {
+  const label = hostLaunchDaemonLabel(deployment)
+  const binaryPath = join(dataRoot, 'bin', 'beecodeai')
+  return {
+    deployment,
+    unit: label,
+    timer: label,
+    timerActive: dependencies.isLaunchdJobLoaded(label),
+    serviceActive: null,
+    installedBuildId: dependencies.readBuildId(binaryPath),
+    lastError: null,
     upgradePending: dependencies.exists(daemonBinaryBackupPath(binaryPath)),
   }
 }

@@ -6,16 +6,22 @@ import { describe, expect, it } from 'vitest'
 import {
   buildServiceInspection,
   deploymentFromDataRoot,
+  generateHostLaunchDaemonPlist,
   generateHostServiceFile,
   generateHostTimerFile,
   hostBinaryDir,
   hostBinaryPath,
   hostConfigFile,
+  hostLaunchDaemonLabel,
+  hostLaunchDaemonPlistPath,
+  hostLogName,
   hostServiceFile,
   hostTimerFile,
   hostUnitBase,
   LinuxHostService,
   type LinuxHostServiceDependencies,
+  MacOSHostService,
+  type MacOSHostServiceDependencies,
   parseHostConfig,
   readHostConfigAt,
   resolveHostPaths,
@@ -341,5 +347,152 @@ describe('LinuxHostService', () => {
       },
       { kind: 'sudo', args: ['systemctl', 'daemon-reload'] },
     ])
+  })
+})
+
+describe('macOS host artifact paths', () => {
+  it('uses the com.beecodeai.host.<deployment> label and system plist path', () => {
+    expect(hostLaunchDaemonLabel('v6')).toBe('com.beecodeai.host.v6')
+    expect(hostLaunchDaemonPlistPath('v6')).toBe(
+      '/Library/LaunchDaemons/com.beecodeai.host.v6.plist',
+    )
+    expect(hostLogName('v6')).toBe('beecodeai-host-v6')
+  })
+})
+
+describe('generateHostLaunchDaemonPlist', () => {
+  it('runs as root with RunAtLoad, StartInterval=10 and no KeepAlive', () => {
+    const plist = generateHostLaunchDaemonPlist({
+      executablePath: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+      dataRoot: '/Users/alice/.beecodeai-v6',
+      deployment: 'v6',
+      stdoutPath: '/Users/alice/.beecodeai-v6/logs/beecodeai-host-v6.out.log',
+      stderrPath: '/Users/alice/.beecodeai-v6/logs/beecodeai-host-v6.err.log',
+    })
+    expect(plist).toContain('<key>Label</key>\n\t<string>com.beecodeai.host.v6</string>')
+    expect(plist).toContain('<key>RunAtLoad</key>\n\t<true/>')
+    expect(plist).toContain('<key>StartInterval</key>\n\t<integer>10</integer>')
+    expect(plist).not.toContain('KeepAlive')
+    expect(plist).not.toContain('UserName')
+    expect(plist).not.toContain('GroupName')
+    expect(plist).toContain(
+      '<string>/usr/local/libexec/beecodeai-host-v6/beecodeai</string>\n\t\t<string>daemon</string>\n\t\t<string>host</string>\n\t\t<string>--data-root</string>\n\t\t<string>/Users/alice/.beecodeai-v6</string>',
+    )
+  })
+})
+
+describe('MacOSHostService', () => {
+  interface Operation {
+    kind: string
+    path?: string
+    mode?: number
+    args?: string[]
+  }
+
+  function createDependencies(existing: Set<string> = new Set()) {
+    const operations: Operation[] = []
+    const loaded = new Set<string>()
+    const dependencies: MacOSHostServiceDependencies = {
+      copyExecutable: async (source, destination) => {
+        existing.add(dirname(destination))
+        existing.add(destination)
+        operations.push({ kind: 'copy', path: `${source}->${destination}` })
+      },
+      ensureSignature: async (executable) => {
+        operations.push({ kind: 'codesign', path: executable })
+      },
+      writeRootFile: async (path, _content, mode) => {
+        existing.add(path)
+        operations.push({ kind: 'write', path, mode })
+      },
+      runLaunchctl: async (args) => {
+        operations.push({ kind: 'launchctl', args })
+        const label = hostLaunchDaemonLabel('v6')
+        if (args[0] === 'bootstrap') loaded.add(label)
+        if (args[0] === 'bootout') loaded.delete(label)
+      },
+      isLoaded: async (label) => loaded.has(label),
+      removeFiles: async (paths) => {
+        for (const path of paths) existing.delete(path)
+        operations.push({ kind: 'removeFiles', args: paths })
+      },
+      removeDirectory: async (directory) => {
+        for (const path of [...existing]) {
+          if (path === directory || path.startsWith(`${directory}/`)) existing.delete(path)
+        }
+        operations.push({ kind: 'removeDirectory', path: directory })
+      },
+      exists: async (path) => existing.has(path),
+    }
+    return { operations, dependencies, existing, loaded }
+  }
+
+  const input = {
+    dataRoot: '/Users/alice/.beecodeai-v6',
+    home: '/Users/alice',
+    sourceExecutable: '/Users/alice/.beecodeai-v6/bin/beecodeai',
+    config: { ...SAMPLE_CONFIG, deployment: 'v6', dataRoot: '/Users/alice/.beecodeai-v6' },
+  }
+  const plist = '/Library/LaunchDaemons/com.beecodeai.host.v6.plist'
+  const config = '/etc/beecodeai/beecodeai-host-v6.json'
+  const binary = '/usr/local/libexec/beecodeai-host-v6/beecodeai'
+
+  it('installs the signed root binary, plist and connection copy, then bootstraps', async () => {
+    const { operations, dependencies } = createDependencies()
+    const result = await new MacOSHostService('v6', dependencies).install(input)
+
+    expect(result).toEqual({ binary, plist, config })
+    expect(operations).toEqual([
+      { kind: 'copy', path: `${input.sourceExecutable}->${binary}` },
+      { kind: 'codesign', path: binary },
+      { kind: 'write', path: plist, mode: 0o644 },
+      { kind: 'write', path: config, mode: 0o600 },
+      { kind: 'launchctl', args: ['bootstrap', 'system', plist] },
+      { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
+    ])
+  })
+
+  it('boots out before bootstrap when install runs twice', async () => {
+    const { operations, dependencies, loaded } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input)
+    operations.length = 0
+
+    await service.install(input)
+
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(true)
+    expect(operations).toEqual([
+      { kind: 'copy', path: `${input.sourceExecutable}->${binary}` },
+      { kind: 'codesign', path: binary },
+      { kind: 'write', path: plist, mode: 0o644 },
+      { kind: 'write', path: config, mode: 0o600 },
+      { kind: 'launchctl', args: ['bootout', 'system', plist] },
+      { kind: 'launchctl', args: ['bootstrap', 'system', plist] },
+      { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
+    ])
+  })
+
+  it('uninstalls the loaded job, root files and binary directory', async () => {
+    const { operations, dependencies, existing } = createDependencies()
+    await new MacOSHostService('v6', dependencies).install(input)
+    operations.length = 0
+
+    await new MacOSHostService('v6', dependencies).uninstall()
+
+    expect(existing.has(plist)).toBe(false)
+    expect(existing.has(config)).toBe(false)
+    expect(existing.has(binary)).toBe(false)
+    expect(existing.has(dirname(binary))).toBe(false)
+    expect(operations).toEqual([
+      { kind: 'launchctl', args: ['bootout', 'system', plist] },
+      { kind: 'removeFiles', args: [plist, config] },
+      { kind: 'removeDirectory', path: dirname(binary) },
+    ])
+  })
+
+  it('is idempotent when uninstall runs on a clean host', async () => {
+    const { operations, dependencies } = createDependencies()
+    await new MacOSHostService('v6', dependencies).uninstall()
+    expect(operations).toEqual([{ kind: 'removeFiles', args: [plist, config] }])
   })
 })

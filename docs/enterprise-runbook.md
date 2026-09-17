@@ -126,7 +126,7 @@ Windows（PowerShell）：
 
 界面：电脑详情 → 有新版本时出现「升级」→ 可选具体版本（新→旧，≤10，支持降级/修复）。所有已登录 human 都可点，可离开页面。
 
-机制：Server 置目标态 → root host 每 10s `POST /api/daemon/hostSync` 领取目标 → 下载校验/前检查/替换二进制/写服务定义/reload/重启/健康门禁 → 成功二次 sync 报 ok；失败自动回滚并报 failed。
+机制：Server 置目标态 → root host 每 10s `POST /api/daemon/hostSync` 领取目标 → 下载校验/前检查/替换二进制/写服务定义/reload/重启/健康门禁 → 成功二次 sync 报 ok；失败自动回滚并报 failed。macOS 分支：reload = `launchctl bootout` + `bootstrap`，重启 = `launchctl kickstart -k`；候选二进制在 `--version` 之前以安装用户身份做 ad-hoc `codesign`（arm64 未签名二进制无法执行）。
 
 手动触发一次 host run（排障用）：
 
@@ -148,6 +148,30 @@ Windows（PowerShell）：
     /etc/systemd/system/beecodeai-host-<代号>.service / .timer
     /usr/local/libexec/beecodeai-host-<代号>/beecodeai  # root host 副本（不随升级替换）
     /etc/beecodeai/beecodeai-host-<代号>.json           # root-owned 连接事实副本（0600）
+
+### 3.4 macOS 本部署文件与服务管理
+
+macOS 与 Linux 共用同一套 `daemon install` / `daemon host` / 升级引擎，差异只在服务定义与进程管理：
+
+    ~/.beecodeai-<代号>/bin/beecodeai                       # daemon 二进制（owner=安装用户，ad-hoc 签名）
+    ~/.beecodeai-<代号>/daemon-config.json                   # 连接配置（0600）
+    ~/.beecodeai-<代号>/daemon.runtime.json                  # 运行期端口（无 secret）
+    ~/.beecodeai-<代号>/logs/beecodeai-daemon-<代号>.out.log # daemon 日志
+    ~/.beecodeai-<代号>/logs/beecodeai-host-<代号>.out.log   # host 日志（daemon logs 一并 tail）
+    /Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist # daemon：RunAtLoad + KeepAlive
+    /Library/LaunchDaemons/com.beecodeai.host.<代号>.plist   # host：RunAtLoad + StartInterval=10，无 KeepAlive
+    /usr/local/libexec/beecodeai-host-<代号>/beecodeai       # root host 副本（不随远程升级替换）
+    /etc/beecodeai/beecodeai-host-<代号>.json                # root-owned 连接事实副本（0600）
+
+host 以 root 运行、每 10s 跑一次 `daemon host --data-root ~/.beecodeai-<代号>`；daemon 以安装用户运行。
+
+    launchctl print system/com.beecodeai.host.<代号>                # 查看 host（RunAtLoad / StartInterval / 无 KeepAlive）
+    launchctl print system/com.beecodeai.daemon.<代号>              # 查看 daemon
+    sudo launchctl kickstart -k system/com.beecodeai.host.<代号>    # 手动触发一次 host run
+    sudo launchctl kickstart -k system/com.beecodeai.daemon.<代号>  # 重启 daemon
+    codesign --verify --verbose=2 ~/.beecodeai-<代号>/bin/beecodeai # 校验已装二进制签名
+    codesign -dv --verbose=4 ~/.beecodeai-<代号>/bin/beecodeai      # 查看签名详情
+    beecodeai daemon uninstall                                      # 移除 host + daemon 服务定义，保留数据与用户 config
 
 ---
 
@@ -171,7 +195,7 @@ Windows（PowerShell）：
 
 - **用户 config 缺失/损坏**：host run 会用 root 副本 `/etc/beecodeai/beecodeai-host-<代号>.json` 原子重写 `daemon-config.json`（owner=安装用户、0600），无需手工恢复。
 - **制品缺失**：Server 清目标并置 `failed`，`daemonLastError` 提示制品缺失；确认新包已正确复制到 `<data-dir>/server-artifacts/` 后重试。
-- **端口被改回随机**：升级写服务定义会保留安装期显式 `Environment=BEECODEAI_PORT`；若发现端口变了，检查旧 unit 是否还有该行（`grep BEECODEAI_PORT /etc/systemd/system/beecodeai-daemon-<代号>.service`）。
+- **端口被改回随机**：升级写服务定义会保留安装期显式端口（Linux：`Environment=BEECODEAI_PORT`；macOS：`<key>BEECODEAI_PORT</key>`）。若发现端口变了，Linux 检查旧 unit 是否还有该行（`grep BEECODEAI_PORT /etc/systemd/system/beecodeai-daemon-<代号>.service`）；macOS 检查 plist（`plutil -extract EnvironmentVariables.BEECODEAI_PORT raw /Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist`）。
 - **资源档（CPU/内存/IO）跨升级**：`BEECODEAI_DAEMON_*` 是生成服务定义时读取的内部 env，不是受支持的安装合同；官方一行安装经 sudo 不转发这些 env。升级写定义只保留显式 `--port`，资源档以新版本默认值为准，避免把旧版本默认值永久钉死。需要固定资源策略时应在安装期显式配置并在升级前记录核对。
 - **升级后 daemon 仍非 root**：daemon 与 Agent 子进程以安装用户运行；host 以 root 运行但只做白名单动作。
 
@@ -180,6 +204,13 @@ Windows（PowerShell）：
     ls ~/.beecodeai-<代号>/bin/                      # 正常只有 beecodeai；不应有 .bak / 下载临时文件
     ls /etc/systemd/system/.beecodeai-daemon-*.tmp 2>/dev/null   # 不应有临时定义
     systemctl is-active beecodeai-daemon-<代号> beecodeai-host-<代号>.timer
+
+macOS：
+
+    ls ~/.beecodeai-<代号>/bin/                       # 正常只有 beecodeai；不应有 .bak / 下载临时文件
+    ls /Library/LaunchDaemons/ | grep beecodeai       # 不应有 *.plist.bak
+    launchctl print system/com.beecodeai.host.<代号>  # host 已加载
+    launchctl print system/com.beecodeai.daemon.<代号> # daemon 已加载
 
 ---
 
@@ -197,4 +228,12 @@ Server 侧（人类会话）：
     ps -o user= -p "$(pgrep -f 'daemon run' | head -1)"   # 非 root
     ls ~/.beecodeai-<代号>/bin/                            # 无 .bak
 
-判据：`installedBuildId == 目标 buildId`、`syncStatus == ok`、`lastError == null`、daemon 进程非 root、无 `.bak`/临时文件残留。
+macOS 客户端：
+
+    beecodeai daemon status                                    # Host 在线 / Host 已装版本；daemon 运行态
+    launchctl print system/com.beecodeai.host.<代号>           # RunAtLoad=true / StartInterval=10 / 无 KeepAlive
+    codesign --verify --verbose=2 ~/.beecodeai-<代号>/bin/beecodeai
+    stat -f '%Su %Sp' ~/.beecodeai-<代号>/bin/beecodeai        # owner=安装用户、可执行
+    ps -o user= -p "$(pgrep -f 'daemon run' | head -1)"        # 非 root
+
+判据：`installedBuildId == 目标 buildId`、`syncStatus == ok`、`lastError == null`、daemon 进程非 root、`codesign --verify` 通过、无 `.bak`/临时文件残留。
