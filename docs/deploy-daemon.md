@@ -15,7 +15,7 @@ CLI 会按平台选择 systemd、system LaunchDaemon 或 Windows Scheduled Task 
 
 ## 同一主机多个部署
 
-一个物理主机可以并存多个「部署」。每个部署 = 一台逻辑电脑（Server 侧仍是既有 Computer），拥有独立的代号、systemd 服务 / launchd plist、数据根（`~/.beecodeai-<代号>/`）、DB、随机监听端口与二进制（`~/.beecodeai-<代号>/bin/beecodeai`）。部署自包含：新装不再写 `/usr/local/bin`、`/usr/local/libexec`、`~/.local/bin`，唯一留在系统目录的是服务定义。
+一个物理主机可以并存多个「部署」。每个部署 = 一台逻辑电脑（Server 侧仍是既有 Computer），拥有独立的代号、systemd 服务 / launchd plist、数据根（`~/.beecodeai-<代号>/`）、DB、随机监听端口与二进制（`~/.beecodeai-<代号>/bin/beecodeai`）。部署自包含：新装不再写 `/usr/local/bin`、`~/.local/bin`；系统目录只保留服务定义、host 升级代理（`/usr/local/libexec/beecodeai-host-<代号>/beecodeai`）与 root-owned 连接事实副本（`/etc/beecodeai/beecodeai-host-<代号>.json`）。
 
 Daemon 不再使用固定端口：启动缺省 `listen(0)`，由 OS 分配随机可用端口；实际端口写入本部署数据根的运行期发布文件 `~/.beecodeai-<代号>/daemon.runtime.json`（不含 secret）。同一主机多个部署各写自己的文件，无需人工规划端口。
 
