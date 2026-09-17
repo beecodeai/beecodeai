@@ -945,7 +945,7 @@ fn run_powershell(script: &str) -> Result<String, String> {
 
 fn export_task_definition(task_name: &str) -> Result<Option<TaskDefinition>, String> {
     let script = format!(
-        "$ErrorActionPreference = 'Stop'\n$task = Get-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue\nif ($null -eq $task) {{ Write-Output 'null' }} else {{ $action = @($task.Actions)[0]; [ordered]@{{ taskName = [string]$task.TaskName; hostExecutablePath = [string]$action.Execute; arguments = [string]$action.Arguments; workingDirectory = [string]$action.WorkingDirectory; runLevel = [string]$task.Principal.RunLevel }} | ConvertTo-Json -Compress }}",
+        "$ErrorActionPreference = 'Stop'\n$task = Get-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue\nif ($null -eq $task) {{ Write-Output 'null' }} else {{ $action = @($task.Actions)[0]; $trigger = @($task.Triggers)[0]; $settings = $task.Settings; $principal = $task.Principal; [ordered]@{{ taskName = [string]$task.TaskName; hostExecutablePath = [string]$action.Execute; arguments = [string]$action.Arguments; workingDirectory = [string]$action.WorkingDirectory; runLevel = [string]$principal.RunLevel; logonType = [string]$principal.LogonType; triggerAtLogon = [bool]($trigger.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger'); startWhenAvailable = [bool]$settings.StartWhenAvailable; allowStartIfOnBatteries = -not [bool]$settings.DisallowStartIfOnBatteries; dontStopIfGoingOnBatteries = -not [bool]$settings.StopIfGoingOnBatteries; executionTimeLimitZero = ([TimeSpan]$settings.ExecutionTimeLimit -eq [TimeSpan]::Zero); restartCount = [int]$settings.RestartCount; restartIntervalMinutes = [int]([TimeSpan]$settings.RestartInterval).TotalMinutes; description = [string]$task.Description; userId = [string]$principal.UserId; triggerUserId = [string]$trigger.UserId }} | ConvertTo-Json -Compress }}",
         name = powershell_quote(task_name)
     );
     let output = run_powershell(&script)?;
@@ -953,13 +953,23 @@ fn export_task_definition(task_name: &str) -> Result<Option<TaskDefinition>, Str
 }
 
 fn export_task_xml(task_name: &str, path: &Path) -> Result<bool, String> {
+    // 由 Rust 写文件（不依赖 PowerShell Set-Content）：拿到 XML 后原子落盘。
     let script = format!(
-        "$task = Get-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue\nif ($null -eq $task) {{ Write-Output 'absent' }} else {{ Export-ScheduledTask -TaskName {name} | Set-Content -LiteralPath {file} -Encoding UTF8; Write-Output 'saved' }}",
-        name = powershell_quote(task_name),
-        file = powershell_quote(&path.to_string_lossy())
+        "$task = Get-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue\nif ($null -eq $task) {{ Write-Output 'absent' }} else {{ Export-ScheduledTask -TaskName {name} }}",
+        name = powershell_quote(task_name)
     );
     let output = run_powershell(&script)?;
-    Ok(output.trim() == "saved")
+    if output.trim() == "absent" {
+        return Ok(false);
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("no parent for {}", path.display()))?;
+    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let temporary = parent.join(format!(".{}.tmp", unique_suffix()));
+    fs::write(&temporary, output.as_bytes()).map_err(|error| error.to_string())?;
+    fs::rename(&temporary, path).map_err(|error| error.to_string())?;
+    Ok(true)
 }
 
 fn restore_task_xml(task_name: &str, path: &Path) -> Result<(), String> {
@@ -1074,39 +1084,35 @@ fn perform_upgrade_inner(
     plan: &beecodeai_host_protocol::InstallPlan,
     candidate: &Path,
 ) -> Result<(), String> {
-    let digest = client.download_to_file(&plan.url, candidate)?;
-    if digest != plan.sha256 {
-        return report_failure(
-            client,
-            connection,
-            paths,
-            format!("checksum mismatch: expected {}, got {digest}", plan.sha256),
-        );
-    }
-    let version = run_version(candidate)?;
-    if version != plan.build_id {
-        return report_failure(
-            client,
-            connection,
-            paths,
-            format!(
+    // 下载/sha256/前检查的任一失败（含 I/O）都收敛到二次 sync 报 failed，避免 Server 长期 installing。
+    let preflight: Result<InspectResult, String> = (|| {
+        let digest = client.download_to_file(&plan.url, candidate)?;
+        if digest != plan.sha256 {
+            return Err(format!(
+                "checksum mismatch: expected {}, got {digest}",
+                plan.sha256
+            ));
+        }
+        let version = run_version(candidate)?;
+        if version != plan.build_id {
+            return Err(format!(
                 "candidate --version {version} does not match target {}",
                 plan.build_id
-            ),
-        );
-    }
-    let inspect = inspect_candidate(candidate, &paths.data_root)?;
-    if inspect.build_id != plan.build_id {
-        return report_failure(
-            client,
-            connection,
-            paths,
-            format!(
+            ));
+        }
+        let inspect = inspect_candidate(candidate, &paths.data_root)?;
+        if inspect.build_id != plan.build_id {
+            return Err(format!(
                 "candidate inspect buildId {} does not match target {}",
                 inspect.build_id, plan.build_id
-            ),
-        );
-    }
+            ));
+        }
+        Ok(inspect)
+    })();
+    let inspect = match preflight {
+        Ok(inspect) => inspect,
+        Err(message) => return report_failure(client, connection, paths, message),
+    };
     if let Err(error) = supervisor.stop() {
         return report_failure(
             client,
@@ -1124,19 +1130,23 @@ fn perform_upgrade_inner(
         );
     }
     let task_name = inspect.service.name.clone();
-    let mut task_backup_saved = false;
-    if let Some(expected) = inspect.service.task_definition.as_ref() {
-        let current = export_task_definition(&task_name).ok().flatten();
-        let changed = current
-            .as_ref()
-            .is_none_or(|current| !same_task_definition(expected, current));
-        if changed {
-            task_backup_saved =
-                export_task_xml(&task_name, &paths.task_xml_backup).unwrap_or(false);
+    // 覆盖生成器全部字段比较；任务缺失/导出失败/字段不可读一律保守重注册。
+    let current_user = std::env::var("USERNAME").unwrap_or_default();
+    let changed = match inspect.service.task_definition.as_ref() {
+        Some(expected) => match export_task_definition(&task_name).ok().flatten() {
+            Some(current) => !same_task_definition(expected, &current, &current_user),
+            None => true,
+        },
+        None => false,
+    };
+    if changed {
+        // 旧定义备份 best-effort，仅用于失败回滚；失败不阻止重注册。
+        if let Err(error) = export_task_xml(&task_name, &paths.task_xml_backup) {
+            eprintln!("host: task xml backup failed: {error}");
         }
     }
     let outcome: Result<(), String> = (|| {
-        if task_backup_saved {
+        if changed {
             register_task(&inspect.service.content)?;
         }
         replace_file_with_retry(candidate, &paths.daemon_path)?;
@@ -1160,33 +1170,23 @@ fn perform_upgrade_inner(
             Ok(())
         }
         Err(message) => {
-            rollback(
-                client,
-                paths,
-                supervisor,
-                connection,
-                &task_name,
-                task_backup_saved,
-                &message,
-            );
+            rollback(client, paths, supervisor, connection, &task_name, &message);
             Err(message)
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn rollback(
     client: &WinHttpClient,
     paths: &HostPaths,
     supervisor: &mut DaemonSupervisor,
     connection: &HostConnection,
     task_name: &str,
-    task_backup_saved: bool,
     message: &str,
 ) {
     let _ = supervisor.stop();
     let _ = copy_atomic(&paths.backup_path, &paths.daemon_path);
-    if task_backup_saved {
+    if paths.task_xml_backup.exists() {
         let _ = restore_task_xml(task_name, &paths.task_xml_backup);
     }
     let _ = supervisor.spawn();

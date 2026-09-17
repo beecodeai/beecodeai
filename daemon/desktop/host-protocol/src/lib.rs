@@ -462,6 +462,17 @@ pub struct TaskDefinition {
     pub arguments: String,
     pub working_directory: String,
     pub run_level: String,
+    pub logon_type: String,
+    pub trigger_at_logon: bool,
+    pub start_when_available: bool,
+    pub allow_start_if_on_batteries: bool,
+    pub dont_stop_if_going_on_batteries: bool,
+    pub execution_time_limit_zero: bool,
+    pub restart_count: i64,
+    pub restart_interval_minutes: i64,
+    pub description: String,
+    pub user_id: String,
+    pub trigger_user_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -513,33 +524,7 @@ pub fn parse_inspect(body: &[u8]) -> Result<InspectResult, ProtocolError> {
     let task_definition = service
         .get("definition")
         .and_then(serde_json::Value::as_object)
-        .map(|def| TaskDefinition {
-            task_name: def
-                .get("taskName")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            host_executable_path: def
-                .get("hostExecutablePath")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            arguments: def
-                .get("arguments")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            working_directory: def
-                .get("workingDirectory")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            run_level: def
-                .get("runLevel")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-        });
+        .map(parse_definition_object);
     Ok(InspectResult {
         build_id,
         service: ServiceInspection {
@@ -562,25 +547,53 @@ pub fn parse_task_definition(body: &[u8]) -> Result<Option<TaskDefinition>, Prot
     let record = value.as_object().ok_or_else(|| {
         ProtocolError::new("InvalidTaskDefinition", "task definition is not an object")
     })?;
-    let field = |key: &str| -> String {
+    Ok(Some(parse_definition_object(record)))
+}
+
+/// 从 JSON 对象解析结构化 Task 定义；字段缺失一律取默认值（比较时自然判为不一致，保守重注册）。
+fn parse_definition_object(record: &serde_json::Map<String, serde_json::Value>) -> TaskDefinition {
+    let text = |key: &str| -> String {
         record
             .get(key)
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_owned()
     };
-    Ok(Some(TaskDefinition {
-        task_name: field("taskName"),
-        host_executable_path: field("hostExecutablePath"),
-        arguments: field("arguments"),
-        working_directory: field("workingDirectory"),
-        run_level: field("runLevel"),
-    }))
+    let boolean = |key: &str| -> bool {
+        record
+            .get(key)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    };
+    let number = |key: &str| -> i64 {
+        record
+            .get(key)
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or_default()
+    };
+    TaskDefinition {
+        task_name: text("taskName"),
+        host_executable_path: text("hostExecutablePath"),
+        arguments: text("arguments"),
+        working_directory: text("workingDirectory"),
+        run_level: text("runLevel"),
+        logon_type: text("logonType"),
+        trigger_at_logon: boolean("triggerAtLogon"),
+        start_when_available: boolean("startWhenAvailable"),
+        allow_start_if_on_batteries: boolean("allowStartIfOnBatteries"),
+        dont_stop_if_going_on_batteries: boolean("dontStopIfGoingOnBatteries"),
+        execution_time_limit_zero: boolean("executionTimeLimitZero"),
+        restart_count: number("restartCount"),
+        restart_interval_minutes: number("restartIntervalMinutes"),
+        description: text("description"),
+        user_id: text("userId"),
+        trigger_user_id: text("triggerUserId"),
+    }
 }
 
 /// 单引号转义，供拼 PowerShell 字面量。
 pub fn powershell_quote(value: &str) -> String {
-    value.replace('\'', "''")
+    format!("'{}'", value.replace('\'', "''"))
 }
 
 /// 生成 powershell.exe -EncodedCommand 需要的 base64(UTF-16LE) 载荷。
@@ -620,14 +633,46 @@ fn normalize_windows_path(value: &str) -> String {
     value.replace('/', "\\").to_ascii_lowercase()
 }
 
-/// 「按需重注册」判据：action 路径（大小写/分隔符归一）+ arguments + workingDirectory + runLevel。
-pub fn same_task_definition(expected: &TaskDefinition, current: &TaskDefinition) -> bool {
+fn user_matches(current_user: &str, actual: &str) -> bool {
+    if actual.is_empty() {
+        return false;
+    }
+    let strip = |value: &str| {
+        value
+            .rsplit('\\')
+            .next()
+            .unwrap_or(value)
+            .to_ascii_lowercase()
+    };
+    !current_user.is_empty() && strip(actual) == strip(current_user)
+}
+
+/// 「按需重注册」判据：覆盖生成器发出的全部字段；任一字段缺失/不一致即视为需要重注册。
+/// userId/triggerUserId 由生成器用当前用户动态写入，故与当前进程用户比较。
+pub fn same_task_definition(
+    expected: &TaskDefinition,
+    current: &TaskDefinition,
+    current_user: &str,
+) -> bool {
     normalize_windows_path(&expected.host_executable_path)
         == normalize_windows_path(&current.host_executable_path)
         && expected.arguments == current.arguments
         && normalize_windows_path(&expected.working_directory)
             == normalize_windows_path(&current.working_directory)
         && expected.run_level.eq_ignore_ascii_case(&current.run_level)
+        && expected
+            .logon_type
+            .eq_ignore_ascii_case(&current.logon_type)
+        && expected.trigger_at_logon == current.trigger_at_logon
+        && expected.start_when_available == current.start_when_available
+        && expected.allow_start_if_on_batteries == current.allow_start_if_on_batteries
+        && expected.dont_stop_if_going_on_batteries == current.dont_stop_if_going_on_batteries
+        && expected.execution_time_limit_zero == current.execution_time_limit_zero
+        && expected.restart_count == current.restart_count
+        && expected.restart_interval_minutes == current.restart_interval_minutes
+        && expected.description == current.description
+        && user_matches(current_user, &current.user_id)
+        && user_matches(current_user, &current.trigger_user_id)
 }
 
 #[cfg(test)]

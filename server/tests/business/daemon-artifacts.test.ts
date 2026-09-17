@@ -93,6 +93,13 @@ describe('resolveDaemonInstallPlan', () => {
     )
   })
 
+  it('rejects a pre-T8 Windows target that is not a raw daemon artifact', () => {
+    writeMetadata(BUILD_ID, [
+      metadataTarget({ target: 'windows-x64', file: 'BeeCodeAI-Setup.exe', format: 'exe' }),
+    ])
+    expect(resolveDaemonInstallPlan(root, BUILD_ID, 'windows', 'x64')).toBeNull()
+  })
+
   it('returns null when the exact target name is absent', () => {
     writeMetadata(BUILD_ID, [
       metadataTarget({ target: 'windows-x64-setup', file: 'BeeCodeAI-Setup.exe', format: 'exe' }),

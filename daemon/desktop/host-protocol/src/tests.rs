@@ -180,32 +180,64 @@ fn inspect_parses_windows_task_definition() {
     assert_eq!(def.run_level, "Limited");
 }
 
-#[test]
-fn task_definition_comparison_normalizes_windows_paths() {
-    let expected = TaskDefinition {
+fn sample_definition() -> TaskDefinition {
+    TaskDefinition {
         task_name: "BeeCodeAI Daemon v6".into(),
         host_executable_path: "C:\\Users\\U\\AppData\\Local\\BeeCodeAI\\beecodeai-desktop.exe"
             .into(),
         arguments: "--daemon-host".into(),
         working_directory: "C:\\Users\\U\\AppData\\Local\\BeeCodeAI".into(),
         run_level: "Limited".into(),
-    };
-    let same = TaskDefinition {
-        host_executable_path: "c:/users/u/appdata/local/beecodeai/beecodeai-desktop.exe".into(),
-        working_directory: "c:/users/u/appdata/local/beecodeai".into(),
-        ..expected.clone()
-    };
-    assert!(same_task_definition(&expected, &same));
-    let changed = TaskDefinition {
-        arguments: "--other".into(),
-        ..same.clone()
-    };
-    assert!(!same_task_definition(&expected, &changed));
-    let changed_level = TaskDefinition {
-        run_level: "Highest".into(),
-        ..same
-    };
-    assert!(!same_task_definition(&expected, &changed_level));
+        logon_type: "Interactive".into(),
+        trigger_at_logon: true,
+        start_when_available: true,
+        allow_start_if_on_batteries: true,
+        dont_stop_if_going_on_batteries: true,
+        execution_time_limit_zero: true,
+        restart_count: 3,
+        restart_interval_minutes: 1,
+        description: "BeeCodeAI user daemon".into(),
+        user_id: "win11-test\\winadmin".into(),
+        trigger_user_id: "win11-test\\winadmin".into(),
+    }
+}
+
+#[test]
+fn task_definition_comparison_covers_generator_fields() {
+    let expected = sample_definition();
+    assert!(same_task_definition(
+        &expected,
+        &sample_definition(),
+        "winadmin"
+    ));
+    // 路径大小写/分隔符归一 + 用户名域前缀归一
+    let mut normalized = sample_definition();
+    normalized.host_executable_path =
+        "c:/users/u/appdata/local/beecodeai/beecodeai-desktop.exe".into();
+    normalized.working_directory = "c:/users/u/appdata/local/beecodeai".into();
+    assert!(same_task_definition(&expected, &normalized, "WINADMIN"));
+
+    let mutators: [fn(&mut TaskDefinition); 9] = [
+        |d| d.arguments = "--other".into(),
+        |d| d.run_level = "Highest".into(),
+        |d| d.logon_type = "Password".into(),
+        |d| d.trigger_at_logon = false,
+        |d| d.restart_count = 0,
+        |d| d.execution_time_limit_zero = false,
+        |d| d.description = "other".into(),
+        |d| d.user_id = "OTHER\\someone".into(),
+        |d| d.user_id = String::new(),
+    ];
+    for mutate in mutators {
+        let mut changed = sample_definition();
+        mutate(&mut changed);
+        assert!(!same_task_definition(&expected, &changed, "winadmin"));
+    }
+    // 任务缺失（导出 null）由调用方判为 changed，这里覆盖解析：缺失字段取默认值。
+    let parsed = parse_task_definition(br#"{"taskName":"BeeCodeAI Daemon v6"}"#)
+        .unwrap()
+        .expect("definition");
+    assert!(!same_task_definition(&expected, &parsed, "winadmin"));
 }
 
 #[test]
@@ -214,8 +246,12 @@ fn powershell_encoded_command_matches_known_vector() {
 }
 
 #[test]
-fn powershell_quote_escapes_single_quotes() {
-    assert_eq!(powershell_quote("it's"), "it''s");
+fn powershell_quote_wraps_and_escapes_single_quotes() {
+    assert_eq!(
+        powershell_quote("BeeCodeAI Daemon v6"),
+        "'BeeCodeAI Daemon v6'"
+    );
+    assert_eq!(powershell_quote("it's"), "'it''s'");
 }
 
 #[test]

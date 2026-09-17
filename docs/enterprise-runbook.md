@@ -212,6 +212,7 @@ native host 升级时对比当前 Task 的 Execute/Arguments/WorkingDirectory/Ru
   **不是** Stop/Start-ScheduledTask）→ 健康门禁（buildId==目标、register 收敛、连续约 30s）→ 删 `.bak`。
 - 失败/坏包：还原 `.bak` + 旧 Task XML + 重启，二次 sync 报 `failed`，界面保留到用户重试。
 - 升级全程不替换 `beecodeai-desktop.exe`、不跑 Setup、不需要管理员、不弹 UAC（首次安装的 Setup 才需要管理员）。
+- **支持的构建范围**：Windows 自助升级只支持发布物含裸 daemon 制品（`beecodeai-windows-x64.exe`）的构建，即本特性首版起的构建。pre-T8 构建的 `windows-x64` 是 NSIS `BeeCodeAI-Setup.exe`，没有 hostSync、也没有裸 daemon 制品，因此**不支持降级/修复到该版本之前**。Server 端按 canonical target 名取制品并校验 Windows 目标必须是 `format=raw`；非裸 daemon 时按「制品缺失」置 `failed`，界面显示「升级失败，请重试」，不会去执行 Setup。
 
 ---
 

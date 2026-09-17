@@ -96,6 +96,9 @@ export function resolveDaemonInstallPlan(
   // `-setup` installer target that share platform/arch.
   const target = metadata.targets.find((candidate) => candidate.target === `${platform}-${arch}`)
   if (!target) return null
+  // Windows 只接受裸 daemon exe；pre-T8 构建的 windows-x64 是 NSIS Setup，
+  // 不能作为 host 就地替换来源（也不允许执行它）。此处干净失败，由上层报 failed。
+  if (platform === 'windows' && target.format !== 'raw') return null
   return {
     buildId,
     path: `/dl/${buildId}/${target.file}`,
