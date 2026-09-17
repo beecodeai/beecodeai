@@ -20,6 +20,7 @@ export const integrationTestFiles = [
   'tests/resources/resource-monitor.test.ts',
   'tests/runtime/codex/model-catalog.test.ts',
   'tests/runtime/deepseekharness/assembly.integration.test.ts',
+  'tests/runtime/deepseekharness/interrupt-consumed.integration.test.ts',
   'tests/runtime/goose/process-cleanup.test.ts',
   'tests/runtime/worker/runtime-worker-supervisor.test.ts',
   'tests/runtime/worker/worker-server.integration.test.ts',

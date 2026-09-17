@@ -60,6 +60,14 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
 
   private status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private activeTurn: ActiveTurn | null = null
+  /**
+   * `queue` 型输入在 `turn/start` 前暂存：一旦该输入真正开启 turn，就在 `turn/start`
+   * 处原子产 `InputConsumed`（与 ACP「取队即回执」一致），避免中断落在
+   * `turn/start` 与 `user/message` 之间时回执永不产生。
+   */
+  private pendingQueueInputId: string | undefined
+  /** 已产过 `InputConsumed` 的 inputId，保证同一输入只落一条 durable 回执。 */
+  private readonly consumedInputIds = new Set<string>()
   private agentRunning = false
   private dead = false
   private closeRequested = false
@@ -90,6 +98,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (this.status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
     if (this.status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
     const delivery = this.decideDelivery(input.inputId)
+    if (delivery === 'queue') this.pendingQueueInputId = input.inputId
     try {
       const result = await withDeepSeekHarnessTimeout(
         this.client.request('session/prompt', {
@@ -101,6 +110,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         'session/prompt',
       )
       if (typeof result.messageId !== 'string' || result.messageId.length === 0) {
+        if (this.pendingQueueInputId === input.inputId) this.pendingQueueInputId = undefined
         return {
           disposition: 'failed',
           reason: 'DeepSeek Harness session/prompt returned no messageId',
@@ -108,6 +118,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       }
       return { disposition: 'accepted' }
     } catch (error) {
+      if (this.pendingQueueInputId === input.inputId) this.pendingQueueInputId = undefined
       if (this.dead) return { disposition: 'dropped', reason: 'session-dead' }
       return {
         disposition: 'failed',
@@ -271,6 +282,9 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     })
     this.activeTurn = { turn: turn ?? 0, ended, resolveEnded }
     this.push(turnStartedOutput())
+    const queuedInputId = this.pendingQueueInputId
+    this.pendingQueueInputId = undefined
+    if (queuedInputId !== undefined) this.recordInputConsumed(queuedInputId)
     this.pushSystem('dsh_turn_started', { turn: turn ?? null }, raw)
   }
 
@@ -294,6 +308,14 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private onInputConsumed(params: Record<string, unknown>): void {
     const inputId = params.inputId
     if (typeof inputId !== 'string' || inputId.length === 0) return
+    if (this.pendingQueueInputId === inputId) this.pendingQueueInputId = undefined
+    this.recordInputConsumed(inputId)
+  }
+
+  /** 每个 inputId 只产一条 `InputConsumed` control fact（`turn/start` 与 `user/message` 两条路径会重复）。 */
+  private recordInputConsumed(inputId: string): void {
+    if (this.consumedInputIds.has(inputId)) return
+    this.consumedInputIds.add(inputId)
     this.push(inputConsumedOutput(inputId))
   }
 

@@ -213,6 +213,13 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     const { outputs, done } = drain(f.session)
     await f.session.prompt({ inputId: 'evt:1', text: 'long' })
     f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    // Regression (#43462): the queued input is consumed at turn/start, so an
+    // interrupt before the first user/message cannot leave the driver waiting.
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toContainEqual(
+        expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:1' }),
+      )
+    })
     const interrupting = f.session.interrupt()
     await vi.waitFor(() => {
       expect(f.request).toHaveBeenCalledWith('session/cancel', { sessionId: 'native-1' })
@@ -229,6 +236,61 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     })
     await expect(f.session.prompt({ inputId: 'evt:2', text: 'next' })).resolves.toEqual({
       disposition: 'accepted',
+    })
+    f.emitEvent({ type: 'turn/start', data: { turn: 2 } })
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toContainEqual(
+        expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:2' }),
+      )
+    })
+    await f.session.close()
+    await done
+  })
+
+  it('consumes a queued input when the turn starts, without waiting for user/message', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+    await f.session.prompt({ inputId: 'evt:1', text: 'long' })
+    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toContainEqual(
+        expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:1' }),
+      )
+    })
+    // A later user/message receipt must not produce a second durable fact.
+    f.emitInputConsumed('evt:1')
+    await f.session.close()
+    await done
+    const consumed = outputs
+      .map((output) => output.raw)
+      .filter((raw) => (raw as { type?: string }).type === 'InputConsumed')
+    expect(consumed).toHaveLength(1)
+    expect(consumed[0]).toMatchObject({ inputId: 'evt:1' })
+  })
+
+  it('does not consume a steered input until the runtime acknowledges it', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+    await f.session.prompt({ inputId: 'evt:1', text: 'first' })
+    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toContainEqual(
+        expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:1' }),
+      )
+    })
+    await f.session.prompt({ inputId: 'evt:2', text: 'steer' })
+    expect(f.request).toHaveBeenLastCalledWith(
+      'session/prompt',
+      expect.objectContaining({ delivery: 'steer' }),
+    )
+    expect(outputs.map((output) => output.raw)).not.toContainEqual(
+      expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:2' }),
+    )
+    f.emitInputConsumed('evt:2')
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toContainEqual(
+        expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:2' }),
+      )
     })
     await f.session.close()
     await done
