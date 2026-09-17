@@ -2,12 +2,14 @@ import { spawn } from 'node:child_process'
 import { access, mkdir, rm, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { WINDOWS_TARGET, sidecarName, targetForMode } from './rust-targets.mjs'
+
 const mode = process.argv[2]
 const desktopRoot = join(import.meta.dirname, '..')
 const commands = {
   'compile-windows': {
     command: join(desktopRoot, 'scripts', 'cargo-xwin-docker'),
-    args: ['test', '--locked', '--no-run', '--target', 'x86_64-pc-windows-msvc'],
+    args: ['test', '--locked', '--no-run', '--target', WINDOWS_TARGET],
     label: 'Compiling Windows Rust tests without executing them',
   },
   windows: {
@@ -22,12 +24,7 @@ if (!selected) {
 }
 
 const binaries = join(desktopRoot, 'src-tauri', 'binaries')
-const sidecar = join(
-  binaries,
-  process.platform === 'linux'
-    ? 'beecodeai-x86_64-unknown-linux-gnu'
-    : 'beecodeai-x86_64-pc-windows-msvc.exe',
-)
+const sidecar = join(binaries, sidecarName(targetForMode(mode, process.platform)))
 
 let createdBinaries = false
 try {

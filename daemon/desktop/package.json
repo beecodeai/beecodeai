@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "npm run format:check && node --test scripts/build-windows.test.mjs src-tauri/windows/installer-contract.test.mjs",
+    "test": "npm run format:check && node --test scripts/build-windows.test.mjs scripts/rust-targets.test.mjs src-tauri/windows/installer-contract.test.mjs",
     "format:check": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "test:rust:compile-windows": "node scripts/test-rust.mjs compile-windows",
     "test:rust:windows": "node scripts/test-rust.mjs windows",
