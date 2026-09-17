@@ -38,6 +38,7 @@ import {
   createHostUpgrader,
   daemonBinaryBackupPath,
   downloadToFile,
+  extractDaemonBinary,
   type HostRecoveryOutcome,
   type HostUpgradeAccount,
   type HostUpgradeDependencies,
@@ -614,6 +615,8 @@ export function createHostUpgradeDependencies(
     })
   return {
     download: (url, destination) => downloadToFile(url, destination, options.fetchImpl),
+    extractBinary: async (archivePath, destinationDir) =>
+      extractDaemonBinary(archivePath, destinationDir),
     runVersion: async (executable) => runAsUser(executable, ['--version']),
     runInspect: async (executable, dataRoot) => {
       const output = runAsUser(executable, ['daemon', 'inspect', '--data-root', dataRoot, '--json'])

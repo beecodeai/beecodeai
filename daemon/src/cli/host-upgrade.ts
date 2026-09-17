@@ -9,21 +9,26 @@
  * - 所有失败收敛为有界错误并尽力回滚；回滚失败在报告中显式标记。
  */
 
+import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   chmodSync,
   chownSync,
+  closeSync,
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  openSync,
+  readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { HostSyncInstallPlan } from './host-sync'
 
 /** 后健康门禁：要求连续健康多长时间。 */
@@ -156,6 +161,11 @@ export interface HostUpgradeAccount {
 export interface HostUpgradeDependencies {
   /** 下载到 destination，返回流式计算出的 sha256（hex）。 */
   download(url: string, destination: string): Promise<string>
+  /**
+   * 从平台包（tar.gz/zip）解出 beecodeai 二进制到 destinationDir，返回二进制绝对路径。
+   * 服务器下发的 path 是平台包，不是裸二进制；前检查/替换都针对解出的二进制。
+   */
+  extractBinary(archivePath: string, destinationDir: string): Promise<string>
   /** 以安装用户身份运行候选二进制 --version，返回构建号文本。 */
   runVersion(executable: string): Promise<string>
   /** 以安装用户身份运行候选二进制 daemon inspect --data-root <root> --json，返回解析后的 JSON。 */
@@ -339,6 +349,8 @@ class HostUpgrader implements HostUpgradeRunner {
 
   async recover(): Promise<HostRecoveryOutcome> {
     const steps: string[] = []
+    // 上次 run 若在中途被杀，binDir 里会留下下载包/解压目录；启动时无条件清掉（F3 零残留）。
+    this.cleanupStaleWorkDirs()
     if (!existsSync(this.backupPath)) {
       return { present: false, healthy: false, rolledBack: false, health: null, error: null, steps }
     }
@@ -376,20 +388,43 @@ class HostUpgrader implements HostUpgradeRunner {
     }
   }
 
+  /** 清理 binDir 中遗留的 `.beecodeai-upgrade-*` 下载/解压临时项（崩溃后的残留）。 */
+  private cleanupStaleWorkDirs(): void {
+    const binDir = dirname(this.options.binaryPath)
+    let entries: string[]
+    try {
+      entries = readdirSync(binDir)
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (!entry.startsWith(DOWNLOAD_TEMP_PREFIX)) continue
+      rmSync(join(binDir, entry), { recursive: true, force: true })
+    }
+  }
+
   async apply(plan: HostSyncInstallPlan): Promise<HostUpgradeOutcome> {
     const steps: string[] = []
     const log = (line: string): void => {
       steps.push(line)
       this.deps.log(line)
     }
-    let temporaryDownload: string | null = null
+    const binDir = dirname(this.options.binaryPath)
+    const workId = randomUUID()
+    const archivePath = join(binDir, `${DOWNLOAD_TEMP_PREFIX}${workId}-${basename(plan.path)}`)
+    const extractDir = join(binDir, `${DOWNLOAD_TEMP_PREFIX}${workId}.d`)
+    let candidateBinary: string | null = null
     let backupCreated = false
+
+    const cleanupWork = (): void => {
+      rmSync(archivePath, { force: true })
+      rmSync(extractDir, { recursive: true, force: true })
+    }
+
     try {
-      const binDir = dirname(this.options.binaryPath)
       mkdirSync(binDir, { recursive: true, mode: 0o755 })
-      temporaryDownload = join(binDir, `${DOWNLOAD_TEMP_PREFIX}${randomUUID()}.tmp`)
       log(`downloading ${plan.url}`)
-      const sha256 = await this.deps.download(plan.url, temporaryDownload)
+      const sha256 = await this.deps.download(plan.url, archivePath)
       if (sha256 !== plan.sha256) {
         throw new HostUpgradeError(
           'ChecksumMismatch',
@@ -398,7 +433,13 @@ class HostUpgrader implements HostUpgradeRunner {
       }
       log('download checksum verified')
 
-      const version = (await this.deps.runVersion(temporaryDownload)).trim()
+      candidateBinary = await this.deps.extractBinary(archivePath, extractDir)
+      // 先给候选可执行位与安装用户属主，再以安装用户跑 --version（A2）；否则 posix_spawn EACCES。
+      const binaryMode = statModeOrNull(this.options.binaryPath) ?? 0o755
+      chmodSync(candidateBinary, binaryMode)
+      chownIfPrivileged(candidateBinary, this.options.account.uid, this.options.account.gid)
+
+      const version = (await this.deps.runVersion(candidateBinary)).trim()
       if (version !== plan.buildId) {
         throw new HostUpgradeError(
           'VersionMismatch',
@@ -407,16 +448,12 @@ class HostUpgrader implements HostUpgradeRunner {
       }
       log(`candidate --version ${version}`)
 
-      const binaryMode = statModeOrNull(this.options.binaryPath) ?? 0o755
-      chmodSync(temporaryDownload, binaryMode)
-      chownIfPrivileged(temporaryDownload, this.options.account.uid, this.options.account.gid)
-
       this.createBinaryBackup(binaryMode)
       backupCreated = true
       log('created uncommitted .bak')
 
-      renameSync(temporaryDownload, this.options.binaryPath)
-      temporaryDownload = null
+      renameSync(candidateBinary, this.options.binaryPath)
+      candidateBinary = null
       log('replaced daemon binary')
 
       const inspection = parseServiceInspection(
@@ -453,10 +490,11 @@ class HostUpgrader implements HostUpgradeRunner {
 
       this.commit()
       backupCreated = false
+      cleanupWork()
       log('upgrade committed')
       return { ok: true, buildId: plan.buildId, steps }
     } catch (error) {
-      rmSync(temporaryDownload ?? '', { force: true })
+      cleanupWork()
       const failure = toError(error)
       let rolledBack = false
       if (backupCreated) {
@@ -538,6 +576,48 @@ class HostUpgrader implements HostUpgradeRunner {
       rmSync(serviceDefinitionBackupPath(servicePath), { force: true })
     }
   }
+}
+
+/** 读取文件头 4 字节，识别 gzip (`1f 8b`) / zip (`PK`) 平台包；其余按裸二进制处理。 */
+function detectArchiveKind(archivePath: string): 'tar.gz' | 'zip' | 'raw' {
+  const descriptor = openSync(archivePath, 'r')
+  try {
+    const header = Buffer.alloc(4)
+    const read = readSync(descriptor, header, 0, header.length, 0)
+    if (read >= 2 && header[0] === 0x1f && header[1] === 0x8b) return 'tar.gz'
+    if (read >= 2 && header[0] === 0x50 && header[1] === 0x4b) return 'zip'
+    return 'raw'
+  } finally {
+    closeSync(descriptor)
+  }
+}
+
+/**
+ * 从平台包解出 beecodeai 二进制到 destinationDir，返回二进制绝对路径。
+ *
+ * 按**文件头**识别包类型（临时文件名可能不带扩展名），不依赖 path 扩展名：
+ * gzip → `tar -xzf`，zip → `unzip`，其他 → 视为裸二进制直接复制（T6 覆盖 Linux）。
+ */
+export function extractDaemonBinary(archivePath: string, destinationDir: string): string {
+  mkdirSync(destinationDir, { recursive: true, mode: 0o755 })
+  const kind = detectArchiveKind(archivePath)
+  if (kind === 'tar.gz') {
+    execFileSync('tar', ['-xzf', archivePath, '-C', destinationDir, 'beecodeai'], { stdio: 'pipe' })
+  } else if (kind === 'zip') {
+    execFileSync('unzip', ['-o', '-q', archivePath, 'beecodeai', '-d', destinationDir], {
+      stdio: 'pipe',
+    })
+  } else {
+    copyFileSync(archivePath, join(destinationDir, 'beecodeai'))
+  }
+  const binary = join(destinationDir, 'beecodeai')
+  if (!existsSync(binary)) {
+    throw new HostUpgradeError(
+      'ExtractFailed',
+      `platform package does not contain beecodeai: ${archivePath}`,
+    )
+  }
+  return binary
 }
 
 // ─── 真实下载实现 ─────────────────────────────────────────────────

@@ -1,11 +1,21 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type HostPaths, healUserConfig, readHostStatus, runHostOnce } from '../../src/cli/host'
 import {
   createHostUpgrader,
   daemonBinaryBackupPath,
+  extractDaemonBinary,
   type HostHealthSnapshot,
   type HostUpgradeDependencies,
   mergeInstallTimeOverrides,
@@ -29,6 +39,7 @@ interface Harness {
   servicePath: string
   events: string[]
   deps: HostUpgradeDependencies
+  versionMode: number | null
   setDownload(sha256: string, content?: string): void
   setVersion(value: string): void
   setInspection(value: unknown): void
@@ -72,8 +83,10 @@ function createHarness(): Harness {
 
   const events: string[] = []
   let sha = TARGET.repeat(0) // placeholder
-  let downloadContent = 'new-binary'
+  let archiveContent = 'archive'
+  const binaryContent = 'new-binary'
   let versionValue = TARGET
+  let versionMode: number | null = null
   let inspection: unknown = {
     buildId: TARGET,
     service: {
@@ -94,10 +107,19 @@ function createHarness(): Harness {
 
   const deps: HostUpgradeDependencies = {
     download: async (_url, destination) => {
-      writeFileSync(destination, downloadContent)
+      writeFileSync(destination, archiveContent)
       return sha
     },
-    runVersion: async () => versionValue,
+    extractBinary: async (_archivePath, destinationDir) => {
+      mkdirSync(destinationDir, { recursive: true })
+      const binary = join(destinationDir, 'beecodeai')
+      writeFileSync(binary, binaryContent, { mode: 0o644 })
+      return binary
+    },
+    runVersion: async (executable) => {
+      versionMode = statSync(executable).mode & 0o777
+      return versionValue
+    },
     runInspect: async () => inspection,
     reloadService: async () => {
       events.push('reload')
@@ -120,9 +142,12 @@ function createHarness(): Harness {
     events,
     deps,
     clock,
-    setDownload(nextSha, content = 'new-binary') {
+    get versionMode() {
+      return versionMode
+    },
+    setDownload(nextSha, content = 'archive') {
       sha = nextSha
-      downloadContent = content
+      archiveContent = content
     },
     setVersion(value) {
       versionValue = value
@@ -211,6 +236,7 @@ describe('HostUpgrader.apply', () => {
     const result = await upgrader.apply(plan())
 
     expect(result).toMatchObject({ ok: true, buildId: TARGET })
+    expect((harness.versionMode ?? 0) & 0o111).not.toBe(0)
     expect(readFileSync(harness.binaryPath, 'utf8')).toBe('new-binary')
     expect(existsSync(harness.backupPath)).toBe(false)
     const definition = readFileSync(harness.servicePath, 'utf8')
@@ -311,6 +337,21 @@ describe('HostUpgrader.recover', () => {
     const upgrader = createUpgrader(harness)
     const outcome = await upgrader.recover()
     expect(outcome).toMatchObject({ present: false, rolledBack: false })
+  })
+
+  it('removes stale upgrade work files left by a killed run', async () => {
+    const harness = createHarness()
+    const binDir = dirname(harness.binaryPath)
+    writeFileSync(join(binDir, '.beecodeai-upgrade-dead-beecodeai-linux-x64.tar.gz'), 'x')
+    mkdirSync(join(binDir, '.beecodeai-upgrade-dead.d'), { recursive: true })
+    writeFileSync(join(binDir, '.beecodeai-upgrade-dead.d', 'beecodeai'), 'y')
+
+    await createUpgrader(harness).recover()
+
+    expect(existsSync(join(binDir, '.beecodeai-upgrade-dead-beecodeai-linux-x64.tar.gz'))).toBe(
+      false,
+    )
+    expect(existsSync(join(binDir, '.beecodeai-upgrade-dead.d'))).toBe(false)
   })
 })
 
@@ -514,5 +555,32 @@ describe('runHostOnce upgrade reporting', () => {
       { installedBuildId: null, status: 'ok' },
       { installedBuildId: null, status: 'failed', lastError: 'daemon did not become healthy' },
     ])
+  })
+})
+
+describe('extractDaemonBinary', () => {
+  it('extracts beecodeai from a gzip package even when the temp file has no .tar.gz extension', () => {
+    const base = mkdtempSync(join(tmpdir(), 'beecodeai-extract-'))
+    temporaryDirectories.push(base)
+    const sourceDir = join(base, 'src')
+    mkdirSync(sourceDir)
+    writeFileSync(join(sourceDir, 'beecodeai'), '#!/bin/sh\necho candidate\n', { mode: 0o755 })
+    const archive = join(base, 'package.pkg')
+    execFileSync('tar', ['-czf', archive, '-C', sourceDir, 'beecodeai'])
+
+    const binary = extractDaemonBinary(archive, join(base, 'out'))
+
+    expect(readFileSync(binary, 'utf8')).toContain('echo candidate')
+  })
+
+  it('falls back to copying a raw binary when the payload is not packed', () => {
+    const base = mkdtempSync(join(tmpdir(), 'beecodeai-extract-'))
+    temporaryDirectories.push(base)
+    const archive = join(base, 'beecodeai')
+    writeFileSync(archive, 'raw-binary-bytes', { mode: 0o755 })
+
+    const binary = extractDaemonBinary(archive, join(base, 'out'))
+
+    expect(readFileSync(binary, 'utf8')).toBe('raw-binary-bytes')
   })
 })
