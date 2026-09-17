@@ -77,7 +77,7 @@ export function releaseEnterprise({
 	deployScriptPath = join(root, "deploy", "enterprise", "deploy.sh"),
 	installScriptPath = join(root, "deploy", "enterprise", "install.sh"),
 	installPs1Path = join(root, "deploy", "enterprise", "install.ps1"),
-	runbookPath = join(root, "deploy", "enterprise", "RUNBOOK-enterprise.md"),
+	runbookPath = join(root, "docs", "enterprise-runbook.md"),
 	writeImage = defaultWriteImage,
 } = {}) {
 	const buildInfoPath = join(distDir, "build-info.json");
@@ -96,7 +96,7 @@ export function releaseEnterprise({
 		[deployScriptPath, "deploy/enterprise/deploy.sh"],
 		[installScriptPath, "deploy/enterprise/install.sh"],
 		[installPs1Path, "deploy/enterprise/install.ps1"],
-		[runbookPath, "deploy/enterprise/RUNBOOK-enterprise.md"],
+		[runbookPath, "docs/enterprise-runbook.md"],
 	]) {
 		assertFile(path, label);
 	}

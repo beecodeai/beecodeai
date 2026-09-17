@@ -268,6 +268,91 @@ export function enrichWindowsDaemonStatus(
   }
 }
 
+/**
+ * Windows `daemon status` 人类可读输出。
+ *
+ * Windows 没有独立的 root host 单元：host = 当前用户 Scheduled Task 启动的 native desktop host
+ * （`beecodeai-desktop.exe --daemon-host`），daemon 是它的子进程。状态映射：
+ * - Host 在线 = Scheduled Task 正在运行（`taskState === 'Running'`），与 daemon 健康解耦；
+ * - 已装版本 = 本机健康上报的 `buildId`（Windows 只替换 `beecodeai.exe`，host 固定不单独计版本）；
+ * - 错误来源 = host 与 daemon 共用的 `logs/daemon.log`，用 `daemon logs` 查看，不在此臆造 host 错误。
+ */
+export function humanizeWindowsDaemonStatus(data: Record<string, unknown>): string[] {
+  const lines = [
+    `服务: ${data.service}`,
+    `状态: ${data.active ? '运行中' : '未运行'}`,
+    `Host: ${data.taskState === 'Running' ? '在线' : '离线'}（Windows native host）`,
+  ]
+  if (typeof data.taskState === 'string') lines.push(`Task: ${data.taskState}`)
+  lines.push(`构建: ${typeof data.buildId === 'string' && data.buildId ? data.buildId : '未知'}`)
+  if (data.registered !== undefined) lines.push(`注册: ${data.registered ? '已注册' : '未注册'}`)
+  if (data.health !== undefined) lines.push(`健康: ${data.health ? '正常' : '不可用'}`)
+  if (data.configured === false) lines.push('配置: 未配置')
+  else if (typeof data.serverUrl === 'string') lines.push(`Server: ${data.serverUrl}`)
+  if (data.port !== undefined) lines.push(`端口: ${data.port}`)
+  if (typeof data.port_error === 'string') lines.push(`端口: ${data.port_error}`)
+  if (typeof data.http_error === 'string') lines.push(`HTTP: ${data.http_error}`)
+  if (data.httpStatus !== undefined) lines.push(`HTTP 状态: ${data.httpStatus}`)
+  lines.push('错误来源: logs/daemon.log（Windows host 与 daemon 共用日志）')
+  return lines
+}
+
+/**
+ * Linux `daemon status` 人类可读输出。
+ *
+ * host 是该部署独立的 systemd oneshot + timer：Host 在线 = timer active；Host 已装版本 =
+ * dataRoot 二进制的 `--version`；Host 最近错误 = 最近一次 host run 的 systemd Result/日志摘要；
+ * 升级进行中 = 存在未提交的 `.bak`。
+ */
+export function humanizeLinuxDaemonStatus(data: Record<string, unknown>): string[] {
+  const lines = [`服务: ${data.service}`, `状态: ${data.active ? '运行中' : '未运行'}`]
+  const host = data.host as
+    | {
+        timerActive: boolean | null
+        installedBuildId: string | null
+        upgradePending: boolean
+        lastError: string | null
+      }
+    | undefined
+  if (host) {
+    lines.push(`Host: ${host.timerActive ? '在线' : '离线'}`)
+    if (host.installedBuildId) lines.push(`Host 已装版本: ${host.installedBuildId}`)
+    if (host.upgradePending) lines.push('Host: 升级进行中')
+    if (host.lastError) lines.push(`Host 最近错误: ${host.lastError}`)
+  }
+  if (data.port) {
+    lines.push(`端口: ${data.port}`)
+    lines.push(`构建: ${data.buildId ?? '开发构建'}`)
+    lines.push(`SDK 版本: ${data.sdkVersion}`)
+    lines.push(`活跃查询: ${data.activeQueries}`)
+  }
+  const resourceMonitor = data.resourceMonitor as Record<string, unknown> | undefined
+  const psi = resourceMonitor?.psi as Record<string, unknown> | undefined
+  if (psi) lines.push(`PSI 健康: memory=${psi.memory ?? 'unknown'} io=${psi.io ?? 'unknown'}`)
+  if (data.port_error) lines.push(`端口: ${data.port_error}`)
+  if (data.http_error) lines.push(`HTTP: ${data.http_error}`)
+  if (data.httpStatus) lines.push(`HTTP 状态: ${data.httpStatus}`)
+  return lines
+}
+
+/**
+ * macOS `daemon logs` 要 tail 的文件：daemon stdout + host stdout + host stderr。
+ *
+ * host 失败原因由 `daemon host` 的 writeError 写入 host 的 StandardErrorPath（`.err.log`），
+ * 只 tail `.out.log` 会看不到失败原因，因此 `.err.log` 必须一并纳入；文件不存在则跳过。
+ */
+export function macosDaemonLogFiles(options: { logsDir: string; deployment: string }): string[] {
+  const daemonLog = join(options.logsDir, `${macosLogName(options.deployment)}.out.log`)
+  const hostLogBase = hostLogName(options.deployment)
+  const files = [
+    daemonLog,
+    join(options.logsDir, `${hostLogBase}.out.log`),
+    join(options.logsDir, `${hostLogBase}.err.log`),
+  ].filter((file) => existsSync(file))
+  if (files.length === 0) files.push(daemonLog)
+  return files
+}
+
 function writeRootFileAtomic(path: string, content: string, mode: number): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o755 })
   const temporary = join(dirname(path), `.${randomUUID()}.tmp`)
@@ -292,7 +377,6 @@ function macOSInstallService(
   const plistPath = macosPlistPath(deployment)
   const ownerPath = macosInstallOwnerPath(deployment, target.home)
   const logsDir = macosLogsDir(deployment, target.home)
-  const logName = macosLogName(deployment)
   const legacyPlist = join(target.home, 'Library', 'LaunchAgents', `${label}.plist`)
   const runPrivileged = (command: string, args: string[]) => {
     if (privileged) execFileSync(command, args, { stdio: 'inherit' })
@@ -363,11 +447,8 @@ function macOSInstallService(
         runPrivileged('rm', ['-f', ownerPath])
       },
       tailLogs: async (lines, follow) => {
-        // daemon logs 同时 tail host 日志（E2）：host 是独立 LaunchDaemon，升级失败原因通常只在这里。
-        const daemonLog = join(logsDir, `${logName}.out.log`)
-        const hostLog = join(logsDir, `${hostLogName(deployment)}.out.log`)
-        const files = [daemonLog, hostLog].filter((file) => existsSync(file))
-        if (files.length === 0) files.push(daemonLog)
+        // daemon logs 同时 tail host 日志（E2）：host 失败原因在 .err.log，必须一并纳入。
+        const files = macosDaemonLogFiles({ logsDir, deployment })
         execFileSync('tail', ['-n', lines, ...(follow ? ['-f'] : []), ...files], {
           stdio: 'inherit',
         })
@@ -888,7 +969,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
             enrichedStatus.http_error = error instanceof Error ? error.message : String(error)
           }
         }
-        output(enrichedStatus, (data) => write(JSON.stringify(data)))
+        output(enrichedStatus, (data) => {
+          for (const line of humanizeWindowsDaemonStatus(data as Record<string, unknown>)) {
+            write(line)
+          }
+        })
         return
       }
       if (runtime.platform === 'darwin') {
@@ -941,12 +1026,14 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
                 timerActive: boolean | null
                 installedBuildId: string | null
                 upgradePending: boolean
+                lastError: string | null
               }
             | undefined
           if (host) {
             write(`Host: ${host.timerActive ? '在线' : '离线'}`)
             if (host.installedBuildId) write(`Host 已装版本: ${host.installedBuildId}`)
             if (host.upgradePending) write('Host: 升级进行中')
+            if (host.lastError) write(`Host 最近错误: ${host.lastError}`)
           }
           if (d.port !== undefined) write(`端口: ${d.port}`)
           if (d.buildId) write(`构建: ${d.buildId}`)
@@ -1007,44 +1094,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       }
 
       output(statusData, (data) => {
-        const d = data as Record<string, unknown>
-        write(`服务: ${d.service}`)
-        write(`状态: ${d.active ? '运行中' : '未运行'}`)
-        const host = d.host as
-          | {
-              timerActive: boolean | null
-              installedBuildId: string | null
-              upgradePending: boolean
-              lastError: string | null
-            }
-          | undefined
-        if (host) {
-          write(`Host: ${host.timerActive ? '在线' : '离线'}`)
-          if (host.installedBuildId) write(`Host 已装版本: ${host.installedBuildId}`)
-          if (host.upgradePending) write('Host: 升级进行中')
-          if (host.lastError) write(`Host 最近错误: ${host.lastError}`)
-        }
-        if (d.port) {
-          write(`端口: ${d.port}`)
-          write(`构建: ${d.buildId ?? '开发构建'}`)
-          write(`SDK 版本: ${d.sdkVersion}`)
-          write(`活跃查询: ${d.activeQueries}`)
-        }
-        if (d.resourceMonitor) {
-          const rm = d.resourceMonitor as Record<string, unknown>
-          const psi = rm.psi as Record<string, unknown> | undefined
-          if (psi) {
-            write(`PSI 健康: memory=${psi.memory ?? 'unknown'} io=${psi.io ?? 'unknown'}`)
-          }
-        }
-        if (d.port_error) {
-          write(`端口: ${d.port_error}`)
-        }
-        if (d.http_error) {
-          write(`HTTP: ${d.http_error}`)
-        }
-        if (d.httpStatus) {
-          write(`HTTP 状态: ${d.httpStatus}`)
+        for (const line of humanizeLinuxDaemonStatus(data as Record<string, unknown>)) {
+          write(line)
         }
       })
     })

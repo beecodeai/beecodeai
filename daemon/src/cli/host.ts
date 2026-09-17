@@ -1124,6 +1124,31 @@ export interface HostStatusReport {
   upgradePending: boolean
 }
 
+/**
+ * systemd journal（`-o cat`）里非根因的行：unit 自身的元数据行与生命周期行。
+ * host 应用输出（stdout/stderr）不带这些前缀，过滤后最后一条才是本次 run 的错误摘要。
+ */
+const SYSTEMD_JOURNAL_NOISE =
+  /^(?:[^\s]+\.service: |Failed to start |Started |Starting |Stopping |Stopped |Deactivated |Finished |Succeeded )/
+
+/**
+ * 从 systemd Result 与 host journal 末尾若干行解析最近一次 host run 的错误摘要。
+ *
+ * systemd 会在应用输出之后追加自身的生命周期行（如 `Failed to start ...`），
+ * 这些不是根因；取过滤后最后一条应用输出，全被过滤时回退 `host run result: <Result>`。
+ * `success`/空 Result 视为无错误。
+ */
+export function linuxHostLastError(result: string, journalText: string): string | null {
+  if (!result || result === 'success') return null
+  const line = journalText
+    .split('\n')
+    .map((value) => value.trim())
+    .filter((value) => value !== '')
+    .filter((value) => !SYSTEMD_JOURNAL_NOISE.test(value))
+    .at(-1)
+  return line ?? `host run result: ${result}`
+}
+
 export interface HostStatusDependencies {
   isSystemdUnitActive(unit: string): boolean | null
   readBuildId(executable: string): string | null
@@ -1157,12 +1182,12 @@ function defaultHostStatusDependencies(): HostStatusDependencies {
           encoding: 'utf8',
         }).trim()
         if (!result || result === 'success') return null
-        const line = execFileSync(
+        const journalText = execFileSync(
           'journalctl',
-          ['-u', unit, '-n', '1', '--no-pager', '-o', 'cat'],
+          ['-u', unit, '-n', '20', '--no-pager', '-o', 'cat'],
           { encoding: 'utf8' },
-        ).trim()
-        return line === '' ? `host run result: ${result}` : line
+        )
+        return linuxHostLastError(result, journalText)
       } catch {
         return null
       }
@@ -1197,10 +1222,35 @@ export interface MacOSHostStatusDependencies {
   /** 该 label 是否已加载到 system domain；读取失败为 null（未知，不猜）。 */
   isLaunchdJobLoaded(label: string): boolean | null
   readBuildId(executable: string): string | null
+  /** 最近一次 host run 的错误摘要：launchd 末次退出码 + host stderr；成功归零。 */
+  readLastError(label: string, logsDir: string): string | null
   exists(path: string): boolean
 }
 
-function defaultMacOSHostStatusDependencies(): MacOSHostStatusDependencies {
+/**
+ * 从 `launchctl print` 输出与 host stderr 解析最近一次 host run 的错误摘要。
+ *
+ * 语义与 Linux `systemctl show -p Result` 对齐（真机读数：launchctl print 失败时输出
+ * `last exit code = <n>`，运行中/从未退出为 `(never exited)`）：
+ * - `last exit code = 0` 或 `(never exited)` → 无错误（成功归零）；
+ * - 非 0 → 取 host stderr 最后一条非空行（`daemon host` 的 writeError 落 StandardErrorPath），
+ *   stderr 不可用则回退 `host run exited with code N`；
+ * - 解析不到退出码 → 未知（null），不猜。
+ */
+export function macosHostLastError(printOutput: string, stderrText: string | null): string | null {
+  const match = /last exit code = (-?\d+)/.exec(printOutput)
+  if (!match) return null
+  const code = Number(match[1])
+  if (code === 0) return null
+  const lastLine = (stderrText ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .at(-1)
+  return lastLine ?? `host run exited with code ${code}`
+}
+
+function defaultMacOSHostStatusDependencies(deployment: string): MacOSHostStatusDependencies {
   return {
     isLaunchdJobLoaded: (label) => {
       try {
@@ -1219,6 +1269,18 @@ function defaultMacOSHostStatusDependencies(): MacOSHostStatusDependencies {
         return null
       }
     },
+    readLastError: (label, logsDir) => {
+      try {
+        const printed = execFileSync('launchctl', ['print', `system/${label}`], {
+          encoding: 'utf8',
+        })
+        const stderrPath = join(logsDir, `${hostLogName(deployment)}.err.log`)
+        const stderrText = existsSync(stderrPath) ? readFileSync(stderrPath, 'utf8') : null
+        return macosHostLastError(printed, stderrText)
+      } catch {
+        return null
+      }
+    },
     exists: (candidate) => existsSync(candidate),
   }
 }
@@ -1230,18 +1292,19 @@ function defaultMacOSHostStatusDependencies(): MacOSHostStatusDependencies {
 export function readMacOSHostStatus(
   deployment: string,
   dataRoot: string,
-  dependencies: MacOSHostStatusDependencies = defaultMacOSHostStatusDependencies(),
+  dependencies?: MacOSHostStatusDependencies,
 ): HostStatusReport {
+  const deps = dependencies ?? defaultMacOSHostStatusDependencies(deployment)
   const label = hostLaunchDaemonLabel(deployment)
   const binaryPath = join(dataRoot, 'bin', 'beecodeai')
   return {
     deployment,
     unit: label,
     timer: label,
-    timerActive: dependencies.isLaunchdJobLoaded(label),
+    timerActive: deps.isLaunchdJobLoaded(label),
     serviceActive: null,
-    installedBuildId: dependencies.readBuildId(binaryPath),
-    lastError: null,
-    upgradePending: dependencies.exists(daemonBinaryBackupPath(binaryPath)),
+    installedBuildId: deps.readBuildId(binaryPath),
+    lastError: deps.readLastError(label, join(dataRoot, 'logs')),
+    upgradePending: deps.exists(daemonBinaryBackupPath(binaryPath)),
   }
 }

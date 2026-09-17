@@ -20,10 +20,13 @@ import {
   hostUnitBase,
   LinuxHostService,
   type LinuxHostServiceDependencies,
+  linuxHostLastError,
   MacOSHostService,
   type MacOSHostServiceDependencies,
+  macosHostLastError,
   parseHostConfig,
   readHostConfigAt,
+  readMacOSHostStatus,
   resolveHostPaths,
   resolveLinuxAccountByUid,
   serializeHostConfig,
@@ -494,5 +497,107 @@ describe('MacOSHostService', () => {
     const { operations, dependencies } = createDependencies()
     await new MacOSHostService('v6', dependencies).uninstall()
     expect(operations).toEqual([{ kind: 'removeFiles', args: [plist, config] }])
+  })
+})
+
+describe('macosHostLastError', () => {
+  it('treats a zero exit code as no error', () => {
+    expect(macosHostLastError('\tlast exit code = 0\n', 'old failure')).toBeNull()
+  })
+
+  it('treats a never-exited job as no error', () => {
+    expect(macosHostLastError('\tlast exit code = (never exited)\n', 'stale')).toBeNull()
+  })
+
+  it('returns the last non-empty stderr line for a nonzero exit code', () => {
+    expect(
+      macosHostLastError('\tlast exit code = 3\n', '\nfirst line\n download failed: HTTP 404 \n\n'),
+    ).toBe('download failed: HTTP 404')
+  })
+
+  it('falls back to the exit code when stderr is unavailable', () => {
+    expect(macosHostLastError('\tlast exit code = 3\n', null)).toBe('host run exited with code 3')
+  })
+
+  it('returns null when the exit code cannot be parsed', () => {
+    expect(macosHostLastError('state = running\n', 'boom')).toBeNull()
+  })
+})
+
+describe('readMacOSHostStatus', () => {
+  it('passes the deployment logs dir to readLastError and surfaces the value', () => {
+    const calls: string[] = []
+    const report = readMacOSHostStatus('v6', '/Users/alice/.beecodeai-v6', {
+      isLaunchdJobLoaded: (label) => {
+        calls.push(`loaded:${label}`)
+        return true
+      },
+      readBuildId: (executable) => {
+        calls.push(`build:${executable}`)
+        return 'build-9'
+      },
+      readLastError: (label, logsDir) => {
+        calls.push(`error:${label}:${logsDir}`)
+        return 'download failed: HTTP 404'
+      },
+      exists: (path) => path.endsWith('beecodeai.bak'),
+    })
+
+    expect(report).toEqual({
+      deployment: 'v6',
+      unit: 'com.beecodeai.host.v6',
+      timer: 'com.beecodeai.host.v6',
+      timerActive: true,
+      serviceActive: null,
+      installedBuildId: 'build-9',
+      lastError: 'download failed: HTTP 404',
+      upgradePending: true,
+    })
+    expect(calls).toEqual([
+      'loaded:com.beecodeai.host.v6',
+      'build:/Users/alice/.beecodeai-v6/bin/beecodeai',
+      'error:com.beecodeai.host.v6:/Users/alice/.beecodeai-v6/logs',
+    ])
+  })
+
+  it('degrades lastError to null when the dependency cannot read it', () => {
+    const report = readMacOSHostStatus('v6', '/Users/alice/.beecodeai-v6', {
+      isLaunchdJobLoaded: () => false,
+      readBuildId: () => null,
+      readLastError: () => null,
+      exists: () => false,
+    })
+    expect(report.lastError).toBeNull()
+    expect(report.timerActive).toBe(false)
+    expect(report.installedBuildId).toBeNull()
+  })
+})
+
+describe('linuxHostLastError', () => {
+  it('picks the last application line and ignores systemd lifecycle noise', () => {
+    const journal = [
+      'connection config: /home/alice/.beecodeai-v6/daemon-config.json (user)',
+      'hostSync failed: EndpointUnreachable: Unable to connect (attempts=2)',
+      '错误: Unable to connect. Is the computer able to access the url?',
+      'beecodeai-host-v6.service: Main process exited, code=exited, status=1/FAILURE',
+      'beecodeai-host-v6.service: Failed with result exit-code.',
+      'Failed to start beecodeai-host-v6.service - BeeCodeAI Host.',
+    ].join('\n')
+    expect(linuxHostLastError('exit-code', journal)).toBe(
+      '错误: Unable to connect. Is the computer able to access the url?',
+    )
+  })
+
+  it('returns null on success or an empty Result', () => {
+    expect(linuxHostLastError('success', 'whatever')).toBeNull()
+    expect(linuxHostLastError('', 'whatever')).toBeNull()
+  })
+
+  it('falls back to the Result when every journal line is systemd noise', () => {
+    const journal = [
+      'beecodeai-host-v6.service: Main process exited, code=exited, status=1/FAILURE',
+      'Failed to start beecodeai-host-v6.service - BeeCodeAI Host.',
+    ].join('\n')
+    expect(linuxHostLastError('exit-code', journal)).toBe('host run result: exit-code')
   })
 })

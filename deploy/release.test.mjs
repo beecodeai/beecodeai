@@ -78,7 +78,7 @@ function createEnterpriseSources(root) {
 	write(join(root, "deploy", "enterprise", "deploy.sh"), "#!/usr/bin/env bash\necho deploy\n");
 	write(join(root, "deploy", "enterprise", "install.sh"), "#!/usr/bin/env bash\necho install\n");
 	write(join(root, "deploy", "enterprise", "install.ps1"), "Write-Host install\n");
-	write(join(root, "deploy", "enterprise", "RUNBOOK-enterprise.md"), "# RUNBOOK\n");
+	write(join(root, "docs", "enterprise-runbook.md"), "# RUNBOOK\n");
 }
 
 function fakeWriteImage(image, output) {
