@@ -155,7 +155,7 @@ function findPiSessionFilePath(beecodeaiDir: string, runtimeSessionId: string): 
 
 async function openWorker(sessionId: number, runtimeSessionId?: string) {
   registry.registerPlaceholder(sessionId)
-  registry.attachTurnQueue(sessionId, [])
+  registry.attachTurnQueue(sessionId)
   const scope = await guard.createScope(sessionId)
   try {
     const worker = await createRuntimeWorkerSession({
@@ -201,7 +201,7 @@ async function promptUntilStored(
   assert.equal(result.disposition, 'accepted', `Prompt rejected: ${JSON.stringify(result)}`)
   const deadline = Date.now() + 90_000
   let observed = ''
-  let messages: ReturnType<SessionMessageReader['listNormalizedAfter']> = []
+  let messages: ReturnType<InstanceType<typeof SessionMessageReader>['listNormalizedAfter']> = []
   while (Date.now() < deadline) {
     const reader = new SessionMessageReader(sessionId, messageStorePath)
     messages = reader.listNormalizedAfter(0)

@@ -6,7 +6,7 @@ for (let index = 2; index < process.argv.length; index += 2) {
   options.set(process.argv[index], process.argv[index + 1])
 }
 
-const sessionId = required('--session-id')
+const sessionId = Number(required('--session-id'))
 const daemonUrl = required('--daemon-url')
 const outputPath = required('--output')
 const port = Number(required('--port'))

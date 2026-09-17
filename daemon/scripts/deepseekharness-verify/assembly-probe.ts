@@ -171,7 +171,7 @@ export async function probeDeepSeekHarnessAssembly(
   const materializeBaseURL = options.officialDeepSeekRoute
     ? 'https://api.deepseek.com/v1'
     : provider.baseUrl
-  const providerEnv = {
+  const providerEnv: Record<string, string> = {
     ...options.providerEnv,
     OPENAI_BASE_URL: materializeBaseURL,
   }

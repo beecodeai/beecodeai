@@ -117,7 +117,10 @@ try {
       JSON.stringify(['sessionId', 'runtimeSessionId', 'lastConsumedEventId']),
     `unexpected checkpoint columns: ${JSON.stringify(columns)}`,
   )
-  assert(!(await readFile(join(dataDir, 'daemon-config.json'), 'utf8')).includes('sessionId'))
+  assert(
+    !(await readFile(join(dataDir, 'daemon-config.json'), 'utf8')).includes('sessionId'),
+    'daemon-config.json must not contain sessionId',
+  )
 
   child.kill('SIGTERM')
   await new Promise<void>((resolvePromise, reject) => {

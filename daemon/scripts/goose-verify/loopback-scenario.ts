@@ -116,7 +116,7 @@ export async function runGooseLoopbackScenario(options: LoopbackScenarioOptions)
   const cgroupPath = join(options.cgroupRoot, 'sessions', String(sessionId))
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
   registry.registerPlaceholder(sessionId)
-  registry.attachTurnQueue(sessionId, [])
+  registry.attachTurnQueue(sessionId)
   let messageStorePath: string | undefined
   let processTree: ProcessSnapshot[] = []
   let residualBeforeClose: ProcessSnapshot[] = []
