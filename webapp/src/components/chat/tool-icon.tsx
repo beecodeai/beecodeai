@@ -3,6 +3,7 @@
  */
 import {
   Brain,
+  Code2,
   FilePen,
   FilePlus,
   FileText,
@@ -39,6 +40,8 @@ export function ToolIcon({ toolName, ...props }: ToolIconProps) {
       return <Globe {...props} />
     case 'WebFetch':
       return <Globe {...props} />
+    case 'run_code':
+      return <Code2 {...props} />
     default:
       return <Wrench {...props} />
   }

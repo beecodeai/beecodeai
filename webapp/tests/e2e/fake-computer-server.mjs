@@ -81,6 +81,7 @@ let prMergeUnknown = false
 const skillVisuals = process.env.FAKE_SKILL_VISUALS === '1'
 let pinnedVisualTaskIds = new Set([81, 82, 85])
 let gooseMessages = false
+let dshMessages = false
 let circuitBreakerNotice = false
 let codeBuddyAuthenticated = false
 let taskEventVersion = 1
@@ -344,6 +345,72 @@ const gooseMessageEvents = [
 ].map((event) => ({
   ...event,
   timestamp: Date.UTC(2026, 8, 15, 8, 34, 20) + event.seq * 1000,
+}))
+
+function dshEnvelope(text) {
+  return JSON.stringify({ content: { text, type: 'text' }, type: 'content' })
+}
+
+const dshMessageEvents = [
+  {
+    type: 'UserPrompt',
+    sessionId: 41,
+    seq: 1,
+    data: { text: '跑一段 DSH run_code 并汇总结果。' },
+  },
+  sdkEvent(2, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'dsh-run-code-1',
+          name: 'run_code',
+          input: {
+            code: "\nconst r = await tools.bash({ command: 'npm run format 2>&1 | tail -20', description: 'Apply biome formatting', workdir: 'server', timeoutMs: 300000 });\nconsole.log('FORMAT exit', r.exitCode);\nconsole.log(r.stdout.text);\nconsole.log(r.stderr.text.slice(-2000));\n",
+            description: 'Apply server formatting',
+          },
+        },
+      ],
+    },
+    parent_tool_use_id: null,
+  }),
+  sdkEvent(
+    3,
+    toolResult(
+      'dsh-run-code-1',
+      dshEnvelope(
+        'FORMAT exit 0\n\n> beecodeai-server@0.1.0 format\n> biome format --write .\n\nFormatted 204 files in 61ms. Fixed 5 files.\n\n',
+      ),
+      false,
+    ),
+  ),
+  sdkEvent(4, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'dsh-bash-1',
+          name: 'bash',
+          input: { command: 'ls -la', description: 'List files' },
+        },
+      ],
+    },
+    parent_tool_use_id: null,
+  }),
+  sdkEvent(5, toolResult('dsh-bash-1', dshEnvelope('total 0\ndrwxr-xr-x  1 user user'), false)),
+  {
+    type: 'TurnEnded',
+    sessionId: 41,
+    seq: 6,
+    data: { outcome: 'completed' },
+  },
+].map((event) => ({
+  ...event,
+  timestamp: Date.UTC(2026, 8, 17, 9, 0, 0) + event.seq * 1000,
 }))
 
 function sdkEvent(seq, data) {
@@ -723,6 +790,7 @@ const server = http
       prMergeUnknown = false
       pinnedVisualTaskIds = new Set([81, 82, 85])
       gooseMessages = false
+      dshMessages = false
       circuitBreakerNotice = false
       codeBuddyAuthenticated = false
       taskEventVersion = 1
@@ -889,6 +957,10 @@ const server = http
     }
     if (req.url === '/__test/goose-messages') {
       gooseMessages = true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/dsh-messages') {
+      dshMessages = true
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/circuit-breaker-notice') {
@@ -2275,6 +2347,13 @@ wsServer.on('connection', (socket, request) => {
             )
           : gooseMessageEvents
         for (const event of events) {
+          if (event.seq > (frame.lastSeq ?? 0)) {
+            socket.send(JSON.stringify({ type: 'session-event', event }))
+          }
+        }
+      }
+      if (dshMessages && frame.sessionId === 41) {
+        for (const event of dshMessageEvents) {
           if (event.seq > (frame.lastSeq ?? 0)) {
             socket.send(JSON.stringify({ type: 'session-event', event }))
           }

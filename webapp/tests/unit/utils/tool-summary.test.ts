@@ -53,4 +53,33 @@ describe('getToolSummary', () => {
       expect(summary).toBe('ls -la /path/')
     })
   })
+
+  describe('run_code', () => {
+    it('uses the tool-provided description as the title', () => {
+      const summary = getToolSummary(
+        'run_code',
+        '{"code":"return 1","description":"Count TODO markers"}',
+      )
+      expect(summary).toBe('Count TODO markers')
+    })
+
+    it('falls back to the first non-empty code line', () => {
+      const summary = getToolSummary(
+        'run_code',
+        JSON.stringify({ code: '\n\nconsole.log(1)\nreturn 2' }),
+      )
+      expect(summary).toBe('console.log(1)')
+    })
+
+    it('falls back to the tool name when code is empty', () => {
+      expect(getToolSummary('run_code', '{"code":"   "}')).toBe('run_code')
+    })
+
+    it('truncates long descriptions', () => {
+      const long = 'x'.repeat(80)
+      const summary = getToolSummary('run_code', JSON.stringify({ code: '', description: long }))
+      expect(summary.length).toBe(53)
+      expect(summary.endsWith('...')).toBe(true)
+    })
+  })
 })
