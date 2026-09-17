@@ -330,14 +330,14 @@ describe('postHostSync backoff', () => {
 })
 
 describe('runHostOnce', () => {
-  it('falls back to the user config and records the install target', async () => {
+  it('falls back to the user config, applies the install plan and reports the result', async () => {
     const statusUrl = await startListener((_request, response) =>
       writeStatusResponse(response, healthyStatus('instance-1', FIXTURE.builds.installed)),
     )
-    let hostSyncBody: unknown
+    const syncBodies: unknown[] = []
     const serverUrl = await startListener((request, response) => {
       void captureBody(request, (body) => {
-        hostSyncBody = body
+        syncBodies.push(body)
         writeStatusResponse(response, {
           action: 'install',
           buildId: FIXTURE.builds.target,
@@ -350,7 +350,19 @@ describe('runHostOnce', () => {
     writeUserConfig(dataRoot, serverUrl)
     writeRuntimeState(dataRoot, Number(new URL(statusUrl).port), 'instance-1')
 
-    const report = await runHostOnce(dataRoot)
+    const report = await runHostOnce(dataRoot, {
+      upgrade: {
+        recover: async () => ({
+          present: false,
+          healthy: false,
+          rolledBack: false,
+          health: null,
+          error: null,
+          steps: [],
+        }),
+        apply: async (plan) => ({ ok: true, buildId: plan.buildId, steps: ['applied'] }),
+      },
+    })
     expect(report.ok).toBe(true)
     expect(report.configSource).toBe('user')
     expect(report.installedBuildId).toBe(FIXTURE.builds.installed)
@@ -361,10 +373,11 @@ describe('runHostOnce', () => {
       url: new URL(`/dl/${FIXTURE.builds.target}/${FIXTURE.packageFile}`, serverUrl).toString(),
       sha256: FIXTURE.sha256,
     })
-    expect(hostSyncBody).toEqual({
-      installedBuildId: FIXTURE.builds.installed,
-      status: 'ok',
-    })
+    expect(report.upgrade).toEqual({ ok: true, buildId: FIXTURE.builds.target, steps: ['applied'] })
+    expect(syncBodies).toEqual([
+      { installedBuildId: FIXTURE.builds.installed, status: 'ok' },
+      { installedBuildId: FIXTURE.builds.target, status: 'ok' },
+    ])
   })
 
   it('returns a bounded failure report when no connection config exists', async () => {

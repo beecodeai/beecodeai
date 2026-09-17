@@ -65,8 +65,10 @@ import {
 import { createWindowsDaemonService } from '../daemon-service-windows'
 import {
   buildServiceInspection,
+  hostUnitBase,
   type InspectAccount,
   LinuxHostService,
+  readHostStatus,
   resolveHostPaths,
   resolveLinuxAccountByUid,
   runHostOnce,
@@ -242,9 +244,20 @@ function linuxDaemonService(
         }
       },
       runJournalctl: async (lines, follow) => {
-        execFileSync('journalctl', ['-u', serviceName, '-n', lines, ...(follow ? ['-f'] : [])], {
-          stdio: 'inherit',
-        })
+        // daemon logs 同时 tail host 日志（E2）：host 是独立 unit，失败原因通常只在这里。
+        execFileSync(
+          'journalctl',
+          [
+            '-u',
+            serviceName,
+            '-u',
+            `${hostUnitBase(deployment)}.service`,
+            '-n',
+            lines,
+            ...(follow ? ['-f'] : []),
+          ],
+          { stdio: 'inherit' },
+        )
       },
     },
     serviceName,
@@ -918,6 +931,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       const statusData: Record<string, unknown> = {
         service: serviceName,
         active: isActive,
+        host: readHostStatus(deployment, getDeploymentDir(deployment)),
       }
 
       if (isActive) {
@@ -957,6 +971,20 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         const d = data as Record<string, unknown>
         write(`服务: ${d.service}`)
         write(`状态: ${d.active ? '运行中' : '未运行'}`)
+        const host = d.host as
+          | {
+              timerActive: boolean | null
+              installedBuildId: string | null
+              upgradePending: boolean
+              lastError: string | null
+            }
+          | undefined
+        if (host) {
+          write(`Host: ${host.timerActive ? '在线' : '离线'}`)
+          if (host.installedBuildId) write(`Host 已装版本: ${host.installedBuildId}`)
+          if (host.upgradePending) write('Host: 升级进行中')
+          if (host.lastError) write(`Host 最近错误: ${host.lastError}`)
+        }
         if (d.port) {
           write(`端口: ${d.port}`)
           write(`构建: ${d.buildId ?? '开发构建'}`)

@@ -14,14 +14,16 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import {
   parseComputerConfig,
   parseComputerConfigText,
+  writeComputerConfigAtomic as writeCanonicalComputerConfig,
 } from '../../install-support/config-contract.mjs'
 import { buildId } from '../build-id'
+import { readOptionalComputerConfig } from '../computer/config'
 import { getEnvSuffixFor, linuxServiceName, macosServiceLabel } from '../env-config'
 import { generateServiceFile, quoteSystemdWord } from './daemon-service-linux'
 import { macosLogName, macosLogsDir, macosPlistPath } from './daemon-service-macos'
@@ -32,6 +34,18 @@ import {
   postHostSync,
   probeInstalledBuildId,
 } from './host-sync'
+import {
+  createHostUpgrader,
+  daemonBinaryBackupPath,
+  downloadToFile,
+  extractDaemonBinary,
+  type HostRecoveryOutcome,
+  type HostUpgradeAccount,
+  type HostUpgradeDependencies,
+  HostUpgradeError,
+  type HostUpgradeOutcome,
+  type HostUpgradeRunner,
+} from './host-upgrade'
 import { buildLaunchDaemonEnvironment, generateLaunchDaemonPlist } from './launch-daemon'
 
 /** 部署数据根目录名前缀：`~/.beecodeai-<代号>`（prod 为 `~/.beecodeai`）。 */
@@ -477,6 +491,10 @@ export interface HostRunDependencies {
   fetchImpl?: typeof fetch
   now?: () => number
   sleep?: (ms: number) => Promise<void>
+  /** 目标机平台；默认 process.platform（测试注入用）。 */
+  platform?: NodeJS.Platform
+  /** 升级执行器；默认在 Linux 上按真实依赖构造（测试注入用）。 */
+  upgrade?: HostUpgradeRunner
 }
 
 export interface HostRunReport {
@@ -487,6 +505,8 @@ export interface HostRunReport {
   buildId: string
   configPath: string | null
   configSource: 'root' | 'user' | null
+  /** 本次 run 是否回写了用户 daemon-config.json（config 自愈）。 */
+  configHealed: boolean
   serverUrl: string | null
   computerId: number | null
   installedBuildId: string | null
@@ -495,6 +515,10 @@ export interface HostRunReport {
   target: HostSyncInstallPlan | null
   attempts: number
   error: { code: string; message: string } | null
+  /** 启动自愈结果（存在未提交 .bak 时）。 */
+  recovery: HostRecoveryOutcome | null
+  /** 本次升级结果（action=install 且平台支持时）。 */
+  upgrade: HostUpgradeOutcome | null
   log: string[]
 }
 
@@ -506,6 +530,7 @@ function emptyHostRunReport(paths: HostPaths): HostRunReport {
     buildId: buildId ?? '',
     configPath: null,
     configSource: null,
+    configHealed: false,
     serverUrl: null,
     computerId: null,
     installedBuildId: null,
@@ -514,23 +539,157 @@ function emptyHostRunReport(paths: HostPaths): HostRunReport {
     target: null,
     attempts: 0,
     error: null,
+    recovery: null,
+    upgrade: null,
     log: [],
   }
 }
 
+/** 由 data-root owner 解析升级引擎所需的安装账号。 */
+export function resolveHostUpgradeAccount(paths: HostPaths): HostUpgradeAccount {
+  const metadata = lstatSync(paths.dataRoot)
+  if (!metadata.isDirectory()) {
+    throw new Error(`daemon data root is not a directory: ${paths.dataRoot}`)
+  }
+  const account = resolveLinuxAccountByUid(metadata.uid)
+  return { user: account.user, uid: metadata.uid, gid: metadata.gid, home: account.home }
+}
+
+export interface HostConfigHealResult {
+  healed: boolean
+  reason: string
+}
+
 /**
- * 跑一次 host：读连接事实 → 取健康 installedBuildId → hostSync 上报并领取目标。
+ * 用户 config 自愈（§4.7 步骤 1）：root 副本有效、而用户 daemon-config.json
+ * 缺失/损坏时，用 root 副本原子重写（owner=安装用户、mode 0600）。
+ */
+export async function healUserConfig(
+  paths: HostPaths,
+  connection: ResolvedHostConnection,
+  account: HostUpgradeAccount | null,
+): Promise<HostConfigHealResult> {
+  const current = await readOptionalComputerConfig(paths.userConfigPath)
+  if (current.exists && current.valid) return { healed: false, reason: 'user config valid' }
+  if (connection.source !== 'root') {
+    return { healed: false, reason: 'no root connection copy available' }
+  }
+  if (!account) return { healed: false, reason: 'install account unavailable' }
+  await writeCanonicalComputerConfig(
+    paths.userConfigPath,
+    {
+      computerId: connection.computerId,
+      serverUrl: connection.serverUrl,
+      computerToken: connection.computerToken,
+    },
+    { uid: account.uid, gid: account.gid, dataRoot: paths.dataRoot },
+  )
+  return {
+    healed: true,
+    reason: current.exists ? 'user config was invalid' : 'user config was missing',
+  }
+}
+
+export interface HostUpgradeRuntimeOptions {
+  paths: HostPaths
+  account: HostUpgradeAccount
+  fetchImpl: typeof fetch
+  now: () => number
+  sleep: (ms: number) => Promise<void>
+  log: (line: string) => void
+  platform?: NodeJS.Platform
+}
+
+/** 构造真实主机升级依赖：候选二进制以安装用户身份运行，服务操作走 systemctl。 */
+export function createHostUpgradeDependencies(
+  options: HostUpgradeRuntimeOptions,
+): HostUpgradeDependencies {
+  const platform = options.platform ?? process.platform
+  const { account, paths } = options
+  const runAsUser = (executable: string, args: string[]): string =>
+    execFileSync(executable, args, {
+      encoding: 'utf8',
+      uid: account.uid,
+      gid: account.gid,
+      env: { ...process.env, HOME: account.home, USER: account.user, LOGNAME: account.user },
+    })
+  return {
+    download: (url, destination) => downloadToFile(url, destination, options.fetchImpl),
+    extractBinary: async (archivePath, destinationDir) =>
+      extractDaemonBinary(archivePath, destinationDir),
+    runVersion: async (executable) => runAsUser(executable, ['--version']),
+    runInspect: async (executable, dataRoot) => {
+      const output = runAsUser(executable, ['daemon', 'inspect', '--data-root', dataRoot, '--json'])
+      try {
+        return JSON.parse(output) as unknown
+      } catch (error) {
+        throw new HostUpgradeError(
+          'InvalidInspectResult',
+          `daemon inspect output is not JSON: ${messageOf(error)}`,
+        )
+      }
+    },
+    reloadService: async () => {
+      if (platform !== 'linux') {
+        throw new HostUpgradeError(
+          'UnsupportedPlatform',
+          `host upgrade service reload is not implemented on ${platform} (T7)`,
+        )
+      }
+      execFileSync('systemctl', ['daemon-reload'], { stdio: 'inherit' })
+    },
+    restartService: async () => {
+      if (platform !== 'linux') {
+        throw new HostUpgradeError(
+          'UnsupportedPlatform',
+          `host upgrade service restart is not implemented on ${platform} (T7)`,
+        )
+      }
+      execFileSync('systemctl', ['restart', linuxServiceName(paths.deployment)], {
+        stdio: 'inherit',
+      })
+    },
+    probeHealth: async () => {
+      const probe = await probeInstalledBuildId({
+        dataRoot: paths.dataRoot,
+        fetchImpl: options.fetchImpl,
+      })
+      return {
+        healthy: probe.installedBuildId !== null,
+        buildId: probe.installedBuildId,
+        reason: probe.reason,
+      }
+    },
+    serviceDefinitionPath: () => {
+      if (platform === 'linux') {
+        return join(SYSTEMD_UNIT_DIR, `${linuxServiceName(paths.deployment)}.service`)
+      }
+      if (platform === 'darwin') return macosPlistPath(paths.deployment)
+      return null
+    },
+    now: options.now,
+    sleep: options.sleep,
+    log: options.log,
+  }
+}
+
+/**
+ * 跑一次 host：读连接事实 → config 自愈 → 启动自愈 → 取健康 installedBuildId →
+ * hostSync 上报并领取目标 → 有目标则执行升级 → 二次 sync 上报结果。
  *
- * 本任务只记录目标，不下载/校验/替换二进制（升级引擎见 T6），且不写任何 JSON 状态（C3）。
- * 预期失败（配置缺失/损坏、本机 status 不可达、Server 请求失败）都收敛为 `ok:false`
- * 报告返回，不抛未捕获异常；由调用方记日志并以非零退出码结束本次 run。
+ * 预期失败（配置缺失/损坏、本机 status 不可达、Server 请求失败、升级失败）都收敛为
+ * \`ok:false\` 报告返回，不抛未捕获异常；由调用方记日志并以非零退出码结束本次 run。
  * 每次 run 都是独立进程，由 systemd timer / launchd StartInterval 每 10s 再次调用。
  */
 export async function runHostOnce(
   dataRoot: string,
   dependencies: HostRunDependencies = {},
 ): Promise<HostRunReport> {
+  const platform = dependencies.platform ?? process.platform
   const fetchImpl = dependencies.fetchImpl ?? globalThis.fetch
+  const now = dependencies.now ?? Date.now
+  const sleep =
+    dependencies.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   const paths = resolveHostPaths(dataRoot)
   const report = emptyHostRunReport(paths)
   const log = (line: string): number => report.log.push(line)
@@ -550,6 +709,82 @@ export async function runHostOnce(
   report.computerId = connection.computerId
   log(`connection config: ${connection.configPath} (${connection.source})`)
 
+  let account: HostUpgradeAccount | null = null
+  let upgrader: HostUpgradeRunner | null = dependencies.upgrade ?? null
+  if (upgrader === null && platform === 'linux') {
+    try {
+      account = resolveHostUpgradeAccount(paths)
+      upgrader = createHostUpgrader({
+        dataRoot: paths.dataRoot,
+        binaryPath: paths.daemonBinaryPath,
+        account,
+        dependencies: createHostUpgradeDependencies({
+          paths,
+          account,
+          fetchImpl,
+          now,
+          sleep,
+          log,
+          platform,
+        }),
+      })
+    } catch (error) {
+      account = null
+      log(`host upgrade unavailable: ${messageOf(error)}`)
+    }
+  }
+
+  try {
+    const heal = await healUserConfig(paths, connection, account)
+    report.configHealed = heal.healed
+    log(`user config: ${heal.reason}`)
+  } catch (error) {
+    const message = messageOf(error)
+    log(`config heal failed: ${message}`)
+    report.error = { code: 'ConfigHealFailed', message }
+    return report
+  }
+
+  if (upgrader) {
+    let recovery: HostRecoveryOutcome
+    try {
+      recovery = await upgrader.recover()
+    } catch (error) {
+      recovery = {
+        present: false,
+        healthy: false,
+        rolledBack: false,
+        health: null,
+        error: { code: 'RecoveryFailed', message: messageOf(error) },
+        steps: [],
+      }
+    }
+    report.recovery = recovery
+    if (recovery.rolledBack) {
+      const message =
+        recovery.health?.reason ??
+        recovery.error?.message ??
+        'previous upgrade did not become healthy'
+      report.action = 'error'
+      report.error = { code: 'StartupRecoveryRolledBack', message }
+      await reportHostSync({
+        connection,
+        fetchImpl,
+        now,
+        sleep,
+        request: { installedBuildId: null, status: 'failed', lastError: message },
+        log,
+      })
+      log('startup recovery rolled back an uncommitted upgrade')
+      return report
+    }
+    if (recovery.error) {
+      report.action = 'error'
+      report.error = recovery.error
+      return report
+    }
+  }
+
   const probe = await probeInstalledBuildId({ dataRoot: paths.dataRoot, fetchImpl })
   report.installedBuildId = probe.installedBuildId
   report.installedReason = probe.reason
@@ -561,8 +796,8 @@ export async function runHostOnce(
       connection,
       request: { installedBuildId: probe.installedBuildId, status: 'ok' },
       fetchImpl,
-      ...(dependencies.now ? { now: dependencies.now } : {}),
-      ...(dependencies.sleep ? { sleep: dependencies.sleep } : {}),
+      now,
+      sleep,
     })
   } catch (error) {
     const message = messageOf(error)
@@ -579,17 +814,170 @@ export async function runHostOnce(
   }
 
   report.attempts = 1
-  report.ok = true
-  if (outcome.kind === 'install') {
-    report.action = 'install'
-    report.target = outcome.plan
-    log(
-      `hostSync action=install buildId=${outcome.plan.buildId} url=${outcome.plan.url} sha256=${outcome.plan.sha256}`,
-    )
-    log('T5 records the target only; download/verify/replace is handled by T6')
+  if (outcome.kind === 'none') {
+    report.ok = true
+    report.action = 'none'
+    log('hostSync action=none')
     return report
   }
-  report.action = 'none'
-  log('hostSync action=none')
+
+  report.action = 'install'
+  report.target = outcome.plan
+  log(
+    `hostSync action=install buildId=${outcome.plan.buildId} url=${outcome.plan.url} sha256=${outcome.plan.sha256}`,
+  )
+  if (!upgrader) {
+    if (platform === 'linux') {
+      report.error = {
+        code: 'HostUpgradeUnavailable',
+        message: 'host upgrade dependencies are unavailable on this machine',
+      }
+      return report
+    }
+    report.ok = true
+    log(`host upgrade is not implemented on ${platform} (T7); recorded target only`)
+    return report
+  }
+
+  const result = await upgrader.apply(outcome.plan)
+  report.upgrade = result
+  if (result.ok) {
+    report.ok = true
+    await reportHostSync({
+      connection,
+      fetchImpl,
+      now,
+      sleep,
+      request: { installedBuildId: outcome.plan.buildId, status: 'ok' },
+      log,
+    })
+    return report
+  }
+
+  const after = await probeInstalledBuildId({ dataRoot: paths.dataRoot, fetchImpl })
+  report.installedBuildId = after.installedBuildId
+  report.ok = false
+  report.error = { code: result.code, message: result.message }
+  await reportHostSync({
+    connection,
+    fetchImpl,
+    now,
+    sleep,
+    request: {
+      installedBuildId: after.installedBuildId,
+      status: 'failed',
+      lastError: result.message,
+    },
+    log,
+  })
   return report
+}
+
+/** 二次 sync 只用于上报结果；失败不覆盖本次 run 的错误结论，仅记日志。 */
+async function reportHostSync(options: {
+  connection: ResolvedHostConnection
+  fetchImpl: typeof fetch
+  now: () => number
+  sleep: (ms: number) => Promise<void>
+  request: { installedBuildId: string | null; status: 'ok' | 'failed'; lastError?: string | null }
+  log: (line: string) => void
+}): Promise<void> {
+  try {
+    await postHostSync({
+      connection: options.connection,
+      request: options.request,
+      fetchImpl: options.fetchImpl,
+      now: options.now,
+      sleep: options.sleep,
+    })
+  } catch (error) {
+    options.log(`hostSync report failed: ${messageOf(error)}`)
+  }
+}
+
+// ─── daemon status：host 状态（E1） ───────────────────────────────
+
+export interface HostStatusReport {
+  deployment: string
+  /** host oneshot 服务单元名。 */
+  unit: string
+  /** host timer 单元名。 */
+  timer: string
+  /** timer 是否 active；读取失败为 null（未知，不猜）。 */
+  timerActive: boolean | null
+  /** host 服务是否 active；读取失败为 null。 */
+  serviceActive: boolean | null
+  /** dataRoot/bin/beecodeai 的构建号（已装版本，二进制事实，不代表运行健康）。 */
+  installedBuildId: string | null
+  /** 最近一次 host run 的错误摘要；读取失败/无错误为 null。 */
+  lastError: string | null
+  /** 是否存在未提交的 .bak（升级进行中）。 */
+  upgradePending: boolean
+}
+
+export interface HostStatusDependencies {
+  isSystemdUnitActive(unit: string): boolean | null
+  readBuildId(executable: string): string | null
+  readLastError(unit: string): string | null
+  exists(path: string): boolean
+}
+
+function defaultHostStatusDependencies(): HostStatusDependencies {
+  return {
+    isSystemdUnitActive: (unit) => {
+      try {
+        return (
+          execFileSync('systemctl', ['is-active', unit], { encoding: 'utf8' }).trim() === 'active'
+        )
+      } catch {
+        return null
+      }
+    },
+    readBuildId: (executable) => {
+      try {
+        if (!existsSync(executable)) return null
+        const value = execFileSync(executable, ['--version'], { encoding: 'utf8' }).trim()
+        return value === '' ? null : value
+      } catch {
+        return null
+      }
+    },
+    readLastError: (unit) => {
+      try {
+        const result = execFileSync('systemctl', ['show', '-p', 'Result', '--value', unit], {
+          encoding: 'utf8',
+        }).trim()
+        if (!result || result === 'success') return null
+        const line = execFileSync(
+          'journalctl',
+          ['-u', unit, '-n', '1', '--no-pager', '-o', 'cat'],
+          { encoding: 'utf8' },
+        ).trim()
+        return line === '' ? `host run result: ${result}` : line
+      } catch {
+        return null
+      }
+    },
+    exists: (candidate) => existsSync(candidate),
+  }
+}
+
+/** 读取本部署 host 的运维状态（供 daemon status）；读取失败一律降级为 null/未知，不抛错。 */
+export function readHostStatus(
+  deployment: string,
+  dataRoot: string,
+  dependencies: HostStatusDependencies = defaultHostStatusDependencies(),
+): HostStatusReport {
+  const unitBase = hostUnitBase(deployment)
+  const binaryPath = join(dataRoot, 'bin', 'beecodeai')
+  return {
+    deployment,
+    unit: `${unitBase}.service`,
+    timer: `${unitBase}.timer`,
+    timerActive: dependencies.isSystemdUnitActive(`${unitBase}.timer`),
+    serviceActive: dependencies.isSystemdUnitActive(`${unitBase}.service`),
+    installedBuildId: dependencies.readBuildId(binaryPath),
+    lastError: dependencies.readLastError(`${unitBase}.service`),
+    upgradePending: dependencies.exists(daemonBinaryBackupPath(binaryPath)),
+  }
 }
