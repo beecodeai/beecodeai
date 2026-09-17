@@ -18,6 +18,7 @@ grep -q '^BEECODEAI_SERVER_DATABASE_URL=.' "$SERVER_ENV_FILE" || { echo "SERVER_
 
 CONTAINER_NAME=${CONTAINER_NAME:-beecodeai-server}
 ATTACHMENT_VOLUME=${ATTACHMENT_VOLUME:-beecodeai-server-attachments}
+ARTIFACTS_DIR=${ARTIFACTS_DIR:-/var/lib/beecodeai-server/artifacts}
 HOST_PORT=${HOST_PORT:-9630}
 CPU_LIMIT=${CPU_LIMIT:-1}
 MEMORY_LIMIT=${MEMORY_LIMIT:-1g}
@@ -45,10 +46,12 @@ docker run -d \
   --network "$DOCKER_NETWORK" \
   --publish "$TAILSCALE_IP:$HOST_PORT:9630" \
   --volume "$ATTACHMENT_VOLUME:/var/lib/beecodeai-server/attachments" \
+  --volume "$ARTIFACTS_DIR:$ARTIFACTS_DIR:ro" \
   --env-file "$SERVER_ENV_FILE" \
   --env "BEECODEAI_SERVER_PUBLIC_URL=$SERVER_PUBLIC_URL" \
   --env "BEECODEAI_SERVER_INTERNAL_URL=$SERVER_INTERNAL_URL" \
   --env BEECODEAI_SERVER_ATTACHMENT_DIR=/var/lib/beecodeai-server/attachments \
+  --env "BEECODEAI_SERVER_ARTIFACTS_DIR=$ARTIFACTS_DIR" \
   "$IMAGE" >/dev/null
 
 deadline=$(( $(date +%s) + HEALTH_TIMEOUT_SECONDS ))

@@ -61,6 +61,14 @@ test('recreates one constrained bridge container from a local Build ID image', (
   assert.match(calls, /--network search-shared/)
   assert.match(calls, /--publish 100.64.1.2:9630:9630/)
   assert.match(calls, /--volume beecodeai-server-attachments:\/var\/lib\/beecodeai-server\/attachments/)
+  assert.match(
+    calls,
+    /--volume \/var\/lib\/beecodeai-server\/artifacts:\/var\/lib\/beecodeai-server\/artifacts:ro/,
+  )
+  assert.match(
+    calls,
+    /--env BEECODEAI_SERVER_ARTIFACTS_DIR=\/var\/lib\/beecodeai-server\/artifacts/,
+  )
   assert.match(calls, /--env BEECODEAI_SERVER_PUBLIC_URL=http:\/\/100\.64\.1\.2:9630/)
   assert.match(
     calls,
@@ -136,4 +144,42 @@ test('rejects a non-canonical Build ID before invoking Docker', () => {
   })
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /BUILD_ID/)
+})
+
+test('mounts a custom read-only artifacts directory', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-deploy-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const log = join(root, 'docker.log')
+  const docker = join(root, 'docker')
+  const envFile = join(root, 'server.env')
+  const artifactsDir = join(root, 'host-artifacts')
+  writeFileSync(
+    envFile,
+    'BEECODEAI_SERVER_DATABASE_URL=postgresql://app:TEST_ONLY_FAKE_pw@pg17:5432/beecodeai\n',
+  )
+  writeFileSync(
+    docker,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> "$DOCKER_TEST_LOG"\ncase "$1 $2" in\n  "image inspect"|"container inspect") exit 0 ;;\n  "inspect --format") printf 'healthy\\n'; exit 0 ;;\n  "run -d") printf 'container-id\\n'; exit 0 ;;\n  *) exit 0 ;;\nesac\n`,
+  )
+  chmodSync(docker, 0o755)
+
+  const result = spawnSync(script, [], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${root}:${process.env.PATH}`,
+      DOCKER_TEST_LOG: log,
+      BUILD_ID: '20260816190500-0123456789ab',
+      TAILSCALE_IP: '100.64.1.2',
+      SERVER_PUBLIC_URL: 'http://100.64.1.2:9630',
+      SERVER_INTERNAL_URL: 'http://beecodeai-server.internal:9630',
+      SERVER_ENV_FILE: envFile,
+      ARTIFACTS_DIR: artifactsDir,
+    },
+  })
+
+  assert.equal(result.status, 0, result.stderr)
+  const calls = readFileSync(log, 'utf8')
+  assert.ok(calls.includes(`--volume ${artifactsDir}:${artifactsDir}:ro`), calls)
+  assert.ok(calls.includes(`--env BEECODEAI_SERVER_ARTIFACTS_DIR=${artifactsDir}`), calls)
 })

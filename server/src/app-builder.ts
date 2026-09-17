@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
@@ -24,6 +25,7 @@ export interface AppDeps {
   router: Router
   buildId?: string
   webRoot?: string
+  artifactsRoot?: string
   projectHumanResult?: typeof projectHumanRpcResult
 }
 
@@ -60,6 +62,7 @@ export function buildApp({
   router,
   buildId,
   webRoot,
+  artifactsRoot,
   projectHumanResult = projectHumanRpcResult,
 }: AppDeps): Hono {
   const app = new Hono()
@@ -341,6 +344,24 @@ export function buildApp({
     logHttpOut(requestId, ctx.req.method, ctx.req.path, 404, 0, response.bytes, response.text)
     return response.response
   })
+  if (artifactsRoot) {
+    const artifactFiles = existsSync(artifactsRoot)
+      ? serveStatic({
+          root: artifactsRoot,
+          rewriteRequestPath: (path) => path.slice('/dl'.length),
+        })
+      : null
+    app.use('/dl/*', async (ctx) => {
+      const readable = ctx.req.method === 'GET' || ctx.req.method === 'HEAD'
+      const response =
+        readable && artifactFiles ? ((await artifactFiles(ctx, async () => {})) ?? null) : null
+      if (response) return response
+      const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
+      return ctx.json({ code: 'NotFound', message: 'Not found' }, 404, {
+        'x-request-id': requestId,
+      })
+    })
+  }
   if (webRoot) {
     const withStaticCache = (response: Response, path: string) => {
       const headers = new Headers(response.headers)
