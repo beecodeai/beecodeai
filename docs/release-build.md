@@ -38,14 +38,12 @@ dist/
   build-info.json
   server.docker
   daemon/
-    manifest.json
-    audit.json
-    metafile/<target>.json
-    linux-x64.tar.gz
-    linux-arm64.tar.gz
+    metadata.json
+    beecodeai-linux-x64.tar.gz
+    beecodeai-linux-arm64.tar.gz
+    beecodeai-macos-x64.zip
+    beecodeai-macos-arm64.zip
     BeeCodeAI-Setup.exe
-    macos-x64.zip
-    macos-arm64.zip
   acceptance/
     beecodeai-runtime-test.tar.gz
     beecodeai-runtime-test.audit.json
@@ -54,13 +52,46 @@ dist/
     dev.apk
 ```
 
-Linux/macOS 继续输出只含 `beecodeai`、`install.sh` 的压缩包；Windows 直接输出唯一的 `BeeCodeAI-Setup.exe`，不再输出 Windows ZIP 或 `install.ps1`。manifest/audit 同时记录 daemon binary、desktop host 和 Setup 的 SHA-256、体积与同一 Build ID。
+Linux/macOS 输出只含 `beecodeai`、`install.sh` 的压缩包；Windows 直接输出唯一的 `BeeCodeAI-Setup.exe`。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets` 记录平台/架构/文件/格式/SHA-256/体积，`apps` 记录两个 APK；构建期 audit 不进入发布目录。
+
+## 企业离线包发布
+
+在 `node deploy/build-all.mjs` 之后执行：
+
+```bash
+node deploy/release.mjs
+```
+
+产出 `dist/enterprise/beecodeai-enterprise-<buildId>/`：
+
+```text
+deploy.sh
+server.docker
+images/postgres17.docker
+images/meilisearch.docker
+server-artifacts/<buildId>/
+  metadata.json
+  install.sh / install.ps1
+  beecodeai-linux-x64.tar.gz / beecodeai-linux-arm64.tar.gz
+  beecodeai-macos-x64.zip / beecodeai-macos-arm64.zip
+  BeeCodeAI-Setup.exe
+  BeeCodeAI-prod-<buildId>.apk / BeeCodeAI-dev-<buildId>.apk
+SHA256SUMS
+RUNBOOK.md
+```
+
+- 消费已构建 `dist/`，不重复构建；依赖镜像按本机已有 tag 执行 `docker image save`（不 pull）。
+- `server-artifacts/<buildId>/` 与客户 Server 托管目录同构、扁平；发布时逐 target/APK 校验 SHA-256 与 metadata 一致。
+- `deploy.sh` 由 Server 部署任务提供；缺失即失败。
+- 只打印 `sha256sum -c SHA256SUMS` 与 U 盘/预装拷贝说明，不做任何上传。
 
 ## Daemon 安装
 
 Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b`（rustc/cargo 1.89.0、cargo-xwin 0.23.1、Clang 19.1.7）和 NSIS 3.10；构建脚本会拒绝版本漂移，并把工具链记录写入 Windows Desktop manifest。正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
 
 Linux/macOS 解压对应平台压缩包后执行；Windows 直接运行唯一的 `BeeCodeAI-Setup.exe`。
+
+Server 托管的一行安装入口是 `/dl/<buildId>/install.sh`：脚本读取 `metadata.json`、下载或读取同目录平台包、校验 SHA-256 后调用发布包内 `install.sh`。Windows 用同目录 `install.ps1`（下载并校验 `BeeCodeAI-Setup.exe` 后以 `/S --config` 静默安装）。
 
 Linux/macOS：
 

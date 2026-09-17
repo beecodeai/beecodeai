@@ -52,39 +52,49 @@ test("packages a daemon target with only the binary and installer in the archive
 	);
 	writeFileSync(join(releaseDir, "install.sh"), "#!/bin/sh\n", { mode: 0o755 });
 
-	const manifest = packageDaemonArtifacts({
+	const metadata = packageDaemonArtifacts({
 		buildId: "20260818000000-123456789abc",
 		gitSha: "123456789abcdef0123456789abcdef012345678",
 		rawDir,
 		outputDir,
 		releaseDir,
 		targets: ["linux-x64"],
-		runtimeManifest: { claude: { deliveryLevel: "required" } },
+		createdAt: 1789000000000,
 	});
 
 	assert.deepEqual(readdirSync(outputDir).sort(), [
-		"audit.json",
-		"linux-x64.tar.gz",
-		"manifest.json",
-		"metafile",
+		"beecodeai-linux-x64.tar.gz",
+		"metadata.json",
 	]);
-	const archive = join(outputDir, "linux-x64.tar.gz");
+	const archive = join(outputDir, "beecodeai-linux-x64.tar.gz");
 	const entries = execFileSync("tar", ["-tzf", archive], { encoding: "utf8" })
 		.trim()
 		.split("\n")
 		.sort();
 	assert.deepEqual(entries, ["beecodeai", "install.sh"]);
-	assert.equal(manifest.targets.length, 1);
-	assert.equal(manifest.targets[0].bundle.file, "linux-x64.tar.gz");
-	assert.equal(manifest.targets[0].bundle.sha256, sha256(archive));
-	assert.equal(manifest.targets[0].binary.file, "beecodeai");
-	assert.equal(manifest.targets[0].binary.sha256, sha256(binary));
-	const packagedAudit = JSON.parse(readFileSync(join(outputDir, "audit.json"), "utf8"));
-	assert.equal(packagedAudit.targets[0].platform, "linux");
-	assert.equal(packagedAudit.targets[0].architecture, "x64");
+	assert.equal(metadata.schemaVersion, 1);
+	assert.equal(metadata.buildId, "20260818000000-123456789abc");
+	assert.equal(metadata.gitSha, "123456789abcdef0123456789abcdef012345678");
+	assert.equal(metadata.createdAt, 1789000000000);
+	assert.deepEqual(metadata.apps, []);
+	assert.deepEqual(metadata.targets, [
+		{
+			target: "linux-x64",
+			platform: "linux",
+			arch: "x64",
+			file: "beecodeai-linux-x64.tar.gz",
+			format: "tar.gz",
+			sha256: sha256(archive),
+			size: statSync(archive).size,
+		},
+	]);
+	assert.deepEqual(
+		JSON.parse(readFileSync(join(outputDir, "metadata.json"), "utf8")),
+		metadata,
+	);
 });
 
-test("publishes canonical macOS facts while preserving the raw build audit only at source", () => {
+test("publishes canonical macOS facts in metadata.json", () => {
 	rmSync(testRoot, { recursive: true, force: true });
 	const rawDir = join(testRoot, "raw");
 	const outputDir = join(testRoot, "dist", "daemon");
@@ -109,23 +119,28 @@ test("publishes canonical macOS facts while preserving the raw build audit only 
 	);
 	writeFileSync(join(releaseDir, "install.sh"), "#!/bin/sh\n", { mode: 0o755 });
 
-	packageDaemonArtifacts({
+	const metadata = packageDaemonArtifacts({
 		buildId: "20260818000000-123456789abc",
 		gitSha: "123456789abcdef0123456789abcdef012345678",
 		rawDir,
 		outputDir,
 		releaseDir,
 		targets: ["macos-arm64"],
-		runtimeManifest: { claude: { deliveryLevel: "required" } },
+		createdAt: 1789000000000,
 	});
 
-	const audit = JSON.parse(readFileSync(join(outputDir, "audit.json"), "utf8"));
-	assert.equal(audit.targets[0].target, "macos-arm64");
-	assert.equal(audit.targets[0].platform, "macos");
-	assert.equal(audit.targets[0].architecture, "arm64");
+	assert.deepEqual(readdirSync(outputDir).sort(), [
+		"beecodeai-macos-arm64.zip",
+		"metadata.json",
+	]);
+	assert.equal(metadata.targets[0].target, "macos-arm64");
+	assert.equal(metadata.targets[0].platform, "macos");
+	assert.equal(metadata.targets[0].arch, "arm64");
+	assert.equal(metadata.targets[0].file, "beecodeai-macos-arm64.zip");
+	assert.equal(metadata.targets[0].format, "zip");
 });
 
-test("publishes Windows as one Setup executable with daemon and desktop audit records", () => {
+test("publishes Windows as one Setup executable and validates the desktop audit", () => {
 	rmSync(testRoot, { recursive: true, force: true });
 	const rawDir = join(testRoot, "raw");
 	const outputDir = join(testRoot, "dist", "daemon");
@@ -176,27 +191,30 @@ test("publishes Windows as one Setup executable with daemon and desktop audit re
 			},
 		})}\n`,
 	);
-	const manifest = packageDaemonArtifacts({
+	const metadata = packageDaemonArtifacts({
 		buildId: "20260818000000-123456789abc",
 		gitSha: "123456789abcdef0123456789abcdef012345678",
 		rawDir,
 		outputDir,
 		releaseDir,
 		targets: ["windows-x64"],
-		runtimeManifest: { claude: { deliveryLevel: "required" } },
+		createdAt: 1789000000000,
 		windowsDesktopPath: desktop,
 		windowsDesktopAuditPath: desktopAudit,
 	});
 	assert.equal(existsSync(join(outputDir, "windows-x64.zip")), false);
-	assert.deepEqual(manifest.targets[0].setup, {
+	assert.deepEqual(readdirSync(outputDir).sort(), [
+		"BeeCodeAI-Setup.exe",
+		"metadata.json",
+	]);
+	assert.deepEqual(metadata.targets[0], {
+		target: "windows-x64",
+		platform: "windows",
+		arch: "x64",
 		file: "BeeCodeAI-Setup.exe",
+		format: "exe",
 		sha256: sha256(join(releaseDir, "BeeCodeAI-Setup.exe")),
 		size: statSync(join(releaseDir, "BeeCodeAI-Setup.exe")).size,
-	});
-	assert.deepEqual(manifest.targets[0].desktop, {
-		file: "beecodeai-desktop.exe",
-		sha256: sha256(desktop),
-		size: statSync(desktop).size,
 	});
 });
 
