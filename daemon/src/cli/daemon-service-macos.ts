@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { DEPLOY_ENV, getDeploymentDir, getEnvSuffixFor, macosServiceLabel } from '../env-config'
@@ -80,6 +81,44 @@ export interface MacOSAccountRecord {
   gid: number
   home: string
   shell: string
+}
+
+/** 从 macOS 账号数据库读取用户/组/home/shell（id + dscl）。 */
+export function readMacOSAccount(user: string): MacOSAccountRecord {
+  const readId = (flag: string) => execFileSync('id', [flag, user], { encoding: 'utf8' }).trim()
+  const details = execFileSync(
+    'dscl',
+    ['.', '-read', `/Users/${user}`, 'NFSHomeDirectory', 'UserShell'],
+    { encoding: 'utf8' },
+  )
+  const value = (field: string) => {
+    const match = new RegExp(`^${field}:\\s*(.+)$`, 'm').exec(details)
+    if (!match?.[1]) throw new Error(`account database is missing ${field}`)
+    return match[1].trim()
+  }
+  return {
+    user,
+    group: readId('-gn'),
+    uid: Number(readId('-u')),
+    gid: Number(readId('-g')),
+    home: value('NFSHomeDirectory'),
+    shell: value('UserShell'),
+  }
+}
+
+/** 由 uid 解析 macOS 账号（先 id -nu 取用户名，再读账号），并核对 uid 一致。 */
+export function resolveMacOSAccountByUid(
+  uid: number,
+  readUserName: (uid: number) => string,
+  readAccount: (user: string) => MacOSAccountRecord,
+): MacOSAccountRecord {
+  const user = readUserName(uid).trim()
+  if (!user || user === 'root') throw new Error(`invalid macOS user for uid ${uid}`)
+  const account = readAccount(user)
+  if (account.uid !== uid) {
+    throw new Error(`macOS account database returned uid ${account.uid} for uid ${uid}`)
+  }
+  return account
 }
 
 function hasControlCharacters(value: string): boolean {

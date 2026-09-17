@@ -20,6 +20,7 @@ import {
   type HostUpgradeDependencies,
   mergeInstallTimeOverrides,
 } from '../../src/cli/host-upgrade'
+import { generateLaunchDaemonPlist } from '../../src/cli/launch-daemon'
 
 const TARGET = '20260101000000-aaaaaaaaaaaa'
 const OLD = '20250101000000-bbbbbbbbbbbb'
@@ -118,7 +119,11 @@ function createHarness(): Harness {
     },
     runVersion: async (executable) => {
       versionMode = statSync(executable).mode & 0o777
+      events.push('runVersion')
       return versionValue
+    },
+    prepareCandidate: async () => {
+      events.push('prepareCandidate')
     },
     runInspect: async () => inspection,
     reloadService: async () => {
@@ -213,6 +218,43 @@ describe('mergeInstallTimeOverrides', () => {
   })
 })
 
+describe('mergeInstallTimeOverrides (launchd plist)', () => {
+  const plist = (options: { port?: number; dir?: string } = {}) =>
+    generateLaunchDaemonPlist({
+      label: 'com.beecodeai.daemon.v6',
+      cwd: '/Users/alice',
+      home: '/Users/alice',
+      executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
+      user: 'alice',
+      group: 'staff',
+      stdoutPath: '/Users/alice/.beecodeai-v6/logs/out.log',
+      stderrPath: '/Users/alice/.beecodeai-v6/logs/err.log',
+      environment: {
+        BEECODEAI_ENV: 'v6',
+        ...(options.port === undefined ? {} : { BEECODEAI_PORT: String(options.port) }),
+        ...(options.dir === undefined ? {} : { BEECODEAI_DIR: options.dir }),
+      },
+    })
+
+  it('preserves the explicit BEECODEAI_PORT byte-for-byte when the candidate plist omits it', () => {
+    const existing = plist({ port: 9701 })
+    const merged = mergeInstallTimeOverrides(existing, plist())
+    // 端口是唯一安装期 override ⇒ 合并结果与已装定义完全相同，不触发定义重写/reload。
+    expect(merged).toBe(existing)
+  })
+
+  it('does not write a fixed port when the installed plist has none', () => {
+    const merged = mergeInstallTimeOverrides(plist(), plist())
+    expect(merged).not.toContain('BEECODEAI_PORT')
+  })
+
+  it('does not pin env-derived BEECODEAI_DIR across upgrade (C2)', () => {
+    const existing = plist({ dir: '/Users/alice/.beecodeai-v6-managed' })
+    const merged = mergeInstallTimeOverrides(existing, plist())
+    expect(merged).not.toContain('BEECODEAI_DIR')
+  })
+})
+
 describe('HostUpgrader.apply', () => {
   it('replaces the binary atomically, rewrites the definition and commits on healthy gate', async () => {
     const harness = createHarness()
@@ -301,6 +343,19 @@ describe('HostUpgrader.apply', () => {
     expect(readFileSync(harness.servicePath, 'utf8')).toBe(unitContent({ port: 9701 }))
     expect(existsSync(harness.backupPath)).toBe(false)
     expect(existsSync(`${harness.servicePath}.bak`)).toBe(false)
+  })
+
+  it('runs the platform candidate preparation before executing --version', async () => {
+    const harness = createHarness()
+    harness.setDownload(plan().sha256)
+
+    const result = await createUpgrader(harness).apply(plan())
+
+    expect(result).toMatchObject({ ok: true })
+    expect(harness.events.indexOf('prepareCandidate')).toBeGreaterThanOrEqual(0)
+    expect(harness.events.indexOf('prepareCandidate')).toBeLessThan(
+      harness.events.indexOf('runVersion'),
+    )
   })
 })
 

@@ -55,16 +55,18 @@ export function serviceDefinitionBackupPath(servicePath: string): string {
 // ─── 安装期 override 保真 ─────────────────────────────────────────
 
 /**
- * generateServiceFile 只在一个安装期参数上「有则写、无则省略」——显式 `--port` 写出的
- * `Environment=BEECODEAI_PORT`；其余 `CPUQuota/MemoryHigh/MemoryMax/IOWeight` 是生成器
- * **每次都会写**的 systemd 资源档（值来自 env，但缺省也有默认值），仅凭旧 unit 无法区分
- * 「安装期显式设置」与「旧版本默认值」。
+ * 生成器只在「显式安装事实」上「有则写、无则省略」：
+ * - Linux：`--port` 写出的 `Environment=BEECODEAI_PORT`（其余 CPUQuota/MemoryHigh/
+ *   MemoryMax/IOWeight 每次都会写，无法区分安装期显式值与旧版本默认值）。
+ * - macOS：`--port` 写出的 `<key>BEECODEAI_PORT</key>`（`buildLaunchDaemonEnvironment`
+ *   仅当 port 给出时才带该 key）。
  *
- * 因此升级写定义只保留端口这一项显式安装事实（A5/T4 绑定）：不保留旧资源行，避免把旧版本
- * 默认资源档永久钉死、让新版本的默认调整无法生效（审查清单 D 的取舍）；这属于有意取舍，
- * 安装期资源 env 不是受支持的跨升级合同（官方一行安装经 sudo，env 不随命令转发）。
+ * 因此升级写定义只保留显式端口这一项安装事实（T4 绑定/审查清单 C）；`BEECODEAI_DIR`
+ * 等 env 派生值与资源档不保留——它们是开发/测试覆盖或旧版本默认值，不是受支持的跨升级
+ * 合同，保留会把旧默认值永久钉死、让新版本默认调整无法生效（T6 审查清单 D 的取舍）。
  */
-const PORT_PREFIX = 'Environment=BEECODEAI_PORT='
+const SYSTEMD_PORT_PREFIX = 'Environment=BEECODEAI_PORT='
+const PLIST_PORT_KEY = 'BEECODEAI_PORT'
 
 function firstLineWithPrefix(content: string, prefix: string): string | null {
   for (const line of content.split('\n')) {
@@ -73,16 +75,11 @@ function firstLineWithPrefix(content: string, prefix: string): string | null {
   return null
 }
 
-/** 保留安装期显式端口：候选定义没有端口行时按生成器顺序插回，已有则沿用旧显式值。 */
-export function mergeInstallTimeOverrides(
-  existingContent: string | null,
-  generatedContent: string,
-): string {
-  if (!existingContent) return generatedContent
-  const existingPort = firstLineWithPrefix(existingContent, PORT_PREFIX)
+function mergeSystemdPortOverride(existingContent: string, generatedContent: string): string {
+  const existingPort = firstLineWithPrefix(existingContent, SYSTEMD_PORT_PREFIX)
   if (!existingPort) return generatedContent
   const lines = generatedContent.split('\n')
-  const index = lines.findIndex((line) => line.startsWith(PORT_PREFIX))
+  const index = lines.findIndex((line) => line.startsWith(SYSTEMD_PORT_PREFIX))
   if (index >= 0) {
     lines[index] = existingPort
     return lines.join('\n')
@@ -97,6 +94,44 @@ export function mergeInstallTimeOverrides(
       : lines.findIndex((line) => line.startsWith('Environment=BEECODEAI_ENV=')) + 1
   lines.splice(anchor, 0, existingPort)
   return lines.join('\n')
+}
+
+/** 从已装 plist 读显式端口值（`<key>BEECODEAI_PORT</key>\n\t\t\t<string>N</string>`）。 */
+function launchDaemonPort(existingContent: string): string | null {
+  const pattern = new RegExp(
+    `<key>${PLIST_PORT_KEY}</key>[ \\t]*\\n[ \\t]*<string>([0-9]+)</string>`,
+  )
+  const match = pattern.exec(existingContent)
+  return match?.[1] ?? null
+}
+
+/**
+ * 保留已装 plist 的显式端口：候选 plist（inspect 不带 --port）没有端口 key 时，
+ * 按生成器顺序插回 BEECODEAI_ENV 之后，使「端口是唯一 override」时 merged == 已装定义。
+ */
+function mergeLaunchDaemonPortOverride(existingContent: string, generatedContent: string): string {
+  const port = launchDaemonPort(existingContent)
+  if (port === null) return generatedContent
+  if (generatedContent.includes(`<key>${PLIST_PORT_KEY}</key>`)) return generatedContent
+  // 与 Linux systemd merge 对齐：插在生器会写端口的位置，不触发无谓的定义重写/reload。
+  const anchor = /(\t\t\t<key>BEECODEAI_ENV<\/key>\n\t\t\t<string>[^<]*<\/string>)/
+  if (!anchor.test(generatedContent)) return generatedContent
+  const block = `\n\t\t\t<key>${PLIST_PORT_KEY}</key>\n\t\t\t<string>${port}</string>`
+  return generatedContent.replace(anchor, `$1${block}`)
+}
+
+/**
+ * 保留安装期显式端口；按候选定义格式（systemd / launchd plist）选择合并方式。
+ * 无端口安装返回候选原文，绝不写死随机端口。
+ */
+export function mergeInstallTimeOverrides(
+  existingContent: string | null,
+  generatedContent: string,
+): string {
+  if (!existingContent) return generatedContent
+  if (generatedContent.includes('<plist'))
+    return mergeLaunchDaemonPortOverride(existingContent, generatedContent)
+  return mergeSystemdPortOverride(existingContent, generatedContent)
 }
 
 // ─── 健康门禁 ─────────────────────────────────────────────────────
@@ -170,12 +205,20 @@ export interface HostUpgradeDependencies {
   runVersion(executable: string): Promise<string>
   /** 以安装用户身份运行候选二进制 daemon inspect --data-root <root> --json，返回解析后的 JSON。 */
   runInspect(executable: string, dataRoot: string): Promise<unknown>
-  /** 写定义后 reload（Linux: systemctl daemon-reload）。 */
+  /**
+   * 候选二进制的平台后处理：macOS 在 `--version` **之前**以安装用户身份做 ad-hoc 重签
+   * （arm64 未签名二进制无法执行）；Linux 缺省无操作。调用时候选已 chmod/chown。
+   */
+  prepareCandidate?(executable: string): Promise<void>
+  /**
+   * 写定义后 reload：Linux=`systemctl daemon-reload`；
+   * macOS=`launchctl bootout`（容忍未加载）+`bootstrap`。
+   */
   reloadService(): Promise<void>
-  /** 重启本部署 daemon 服务。 */
+  /** 重启本部署 daemon 服务：Linux=`systemctl restart`；macOS=`launchctl kickstart -k`。 */
   restartService(): Promise<void>
   probeHealth(): Promise<HostHealthSnapshot>
-  /** 本部署服务定义的应写路径；null = 该平台不支持升级（T6 仅 Linux）。 */
+  /** 本部署服务定义的应写路径；null = 该平台不支持升级（T6/T7 仅 Linux/macOS）。 */
   serviceDefinitionPath(): string | null
   now(): number
   sleep(ms: number): Promise<void>
@@ -438,6 +481,8 @@ class HostUpgrader implements HostUpgradeRunner {
       const binaryMode = statModeOrNull(this.options.binaryPath) ?? 0o755
       chmodSync(candidateBinary, binaryMode)
       chownIfPrivileged(candidateBinary, this.options.account.uid, this.options.account.gid)
+      // macOS 必须先重签再执行（未签名 arm64 二进制会被内核拒绝）；被签的就是将 rename 的那份。
+      await this.deps.prepareCandidate?.(candidateBinary)
 
       const version = (await this.deps.runVersion(candidateBinary)).trim()
       if (version !== plan.buildId) {
