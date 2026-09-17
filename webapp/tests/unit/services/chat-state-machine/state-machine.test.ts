@@ -15,6 +15,23 @@ describe('chat-state-machine V4: flat block model', () => {
       occurredAt: 1_700_000_000_000,
     })
   })
+  it('renders an interrupted turn-ended with the warning variant', () => {
+    const data = buildStateFromEvents([
+      {
+        type: 'turn-ended',
+        _seq: 9,
+        _timestamp: 1_700_000_000_001,
+        outcome: 'completed',
+        interrupted: true,
+      },
+    ] as never)
+    expect(data.blocks[0]).toMatchObject({
+      type: 'system',
+      headline: '本轮已中断',
+      variant: 'warning',
+      occurredAt: 1_700_000_000_001,
+    })
+  })
   it('renders future event fallback as a system event', () => {
     const data = buildStateFromEvents([
       {

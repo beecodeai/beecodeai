@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RuntimeOutput } from '../../src/runtime/interface'
+import { WorkerSession } from '../../src/runtime/worker/worker-session'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { observeReplyReminderEvents } from '../../src/services/reply-reminder'
 import { createBufferSink } from '../../src/session/sink-factory'
@@ -121,6 +122,48 @@ describe('background command continuation queue', () => {
     expect(entry.replyReminder).toEqual({ agentIds: [282554], strong: 1, soft: 0 })
     expect(entry.replyReminderSent).toBe(true)
   })
+
+  it.each(['deepseekharness', 'claude', 'pi', 'codebuddy'] as const)(
+    'suppresses the reply reminder after an interrupted %s turn through WorkerSession',
+    async (runtimeType) => {
+      const entry = makeEntry()
+      entry.runtimeType = runtimeType
+      entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
+      const store = makeStore()
+      entry.messageWriter = store.writer as never
+      entry.messageReader = store.reader as never
+      createBufferSink(entry, makeCleanup())
+
+      async function* messages() {
+        yield {
+          raw: { type: 'turn/interrupted' },
+          rawContentType: 'durable_event' as const,
+          normalized: [
+            {
+              type: 'result',
+              subtype: 'success',
+              is_error: false,
+              terminal_reason: 'aborted_streaming',
+            },
+          ],
+        }
+      }
+      const worker = new WorkerSession({
+        session: { runtimeSessionId: `${runtimeType}-interrupt-1`, messages } as never,
+        runtimeType,
+        writer: store.writer as never,
+        notifyCommitted: async (committedThrough) => {
+          entry.projector!.projectThrough(committedThrough)
+        },
+      })
+
+      await worker.startOutputConsumer()
+
+      expect(entry.status).toBe('idle')
+      expect(entry.turnQueue).toMatchObject({ queue: [] })
+      expect(entry.replyReminder).toEqual({ agentIds: [282554], strong: 1, soft: 0 })
+    },
+  )
 
   it('does not issue a duplicate reminder after a continuation receives a real Agent reply', () => {
     const entry = makeEntry()
