@@ -1,7 +1,7 @@
 import { buildServer, prepareBuild } from "./build-products.mjs";
+import { parseDeploymentArg } from "./deployment-code.mjs";
 
-if (process.argv.length !== 2)
-	throw new Error("deploy/build-server.mjs does not accept arguments");
+const deployment = parseDeploymentArg(process.argv.slice(2));
 const context = prepareBuild();
-await buildServer(context);
+await buildServer(context, deployment);
 console.log(`Server build completed: ${context.buildId}`);

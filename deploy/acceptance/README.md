@@ -79,7 +79,7 @@ readiness 完成后会输出 Webapp、Server、Daemon 和 manifest 路径；`Ctr
 
 ## 正式制品模式
 
-`node deploy/build-all.mjs` 在 `dist/acceptance/` 输出：
+`node deploy/build-all.mjs --deployment acceptance` 在 `dist/acceptance/` 输出：
 
 - `beecodeai-runtime-test.tar.gz`：Linux 控制机使用的自包含 Verifier bundle；
 - `beecodeai-runtime-test.audit.json`：与同一 Build ID、Git SHA 绑定的 SHA-256 和体积。

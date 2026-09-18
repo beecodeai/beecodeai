@@ -94,15 +94,15 @@ describe('resolveDbPath 环境隔离', () => {
     expect(result.dbPath).toContain('beecodeai-v6.db')
   })
 
-  // ─── prod 环境（无后缀） ─────────────────────────────────────
+  // ─── prod 是普通代号（同样带后缀） ─────────────────────────────
 
-  it('ENV=prod → ~/.beecodeai/beecodeai.db（无后缀）', async () => {
+  it('ENV=prod → ~/.beecodeai-prod/beecodeai-prod.db', async () => {
     delete process.env[DB_PATH_ENV]
     process.env.BEECODEAI_ENV = 'prod'
 
     const result = await callResolveDbPath()
-    expect(result.dbPath).toContain(join(homedir(), '.beecodeai'))
-    expect(result.dbPath).toContain('beecodeai.db')
+    expect(result.dbPath).toContain(join(homedir(), '.beecodeai-prod'))
+    expect(result.dbPath).toContain('beecodeai-prod.db')
   })
 
   // ─── 大小写不敏感 ─────────────────────────────────────────────

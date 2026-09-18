@@ -20,7 +20,7 @@ bun start
 bun run dev
 ```
 
-Daemon 监听端口不再固定：启动缺省由 OS 随机分配，实际端口写入本部署数据根的 `daemon.runtime.json`（不含 secret），CLI `daemon status` 缺省据此定位本部署。同一主机可并存多个部署：`daemon install --deployment <代号> [--port <n>]` 为每个部署派生独立的 systemd 服务/launchd plist、数据根和二进制；缺省不写端口，显式 `--port` 才固定。`daemon status [--port <n>]` 可显式指定端口。`HOST` 可覆盖绑定地址；`BEECODEAI_ENV` 标识当前部署并选择隔离的数据目录，`BEECODEAI_DIR` 仅用于开发与测试中的明确数据目录覆盖。
+Daemon 监听端口不再固定：启动缺省由 OS 随机分配，实际端口写入本部署数据根的 `daemon.runtime.json`（不含 secret），CLI `daemon status` 缺省据此定位本部署。同一主机可并存多个部署：`daemon install --deployment <代号> [--port <n>]`（`--deployment` 必填）为每个部署派生独立的 systemd 服务/launchd plist、数据根和二进制；缺省不写端口，显式 `--port` 才固定。`daemon status [--port <n>]` 可显式指定端口。`HOST` 可覆盖绑定地址；`BEECODEAI_ENV` 标识当前部署并选择隔离的数据目录，`BEECODEAI_DIR` 仅用于开发与测试中的明确数据目录覆盖。
 
 Computer 身份和 Server 地址只在 Daemon 启动时从数据目录的 `daemon-config.json` 读取；修改后需要重新执行安装或重启 Daemon，不支持运行期热加载。
 
@@ -78,12 +78,12 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 正式安装只消费 `dist/daemon/` 下对应平台压缩包，目标机不需要 Node.js、Bun、源码或 `node_modules`。解压后运行：
 
 ```bash
-./install.sh --config 'beecodeai_<Server 生成的配置码>'
+./install.sh --deployment <代号> --config 'beecodeai_<Server 生成的配置码>'
 ```
 
 配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux 安装 systemd 服务；macOS 通过 root-owned system LaunchDaemon 以安装用户身份运行；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成后在主界面粘贴配置码，也可用 `BeeCodeAI-Setup.exe /S --config <配置码>` 自动完成安装和配置。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
 
-已有有效配置时，Linux/macOS 无参数重跑 `./install.sh`，Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。macOS 全新无配置安装只把二进制放进部署目录、不写 `/Library/LaunchDaemons` 定义，避免重启后无配置 crash loop；之后再次通过正式 `install.sh --config <配置码>` 完成配置、安装定义并启动。现有配置内容无效时无参数安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
+已有有效配置时，Linux/macOS 重跑 `./install.sh --deployment <代号>`，Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。macOS 全新无配置安装只把二进制放进部署目录、不写 `/Library/LaunchDaemons` 定义，避免重启后无配置 crash loop；之后再次通过正式 `install.sh --deployment <代号> --config <配置码>` 完成配置、安装定义并启动。现有配置内容无效时，不带 `--config` 的安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
 
 Windows Desktop 控制面、native host 和 NSIS 安装器是此 Daemon 的独立子工程，源码位于 [`desktop/`](./desktop/)。它不构成仓库的第四个产品，也不与 Daemon 主工程的 Bun 工具链合并。
 

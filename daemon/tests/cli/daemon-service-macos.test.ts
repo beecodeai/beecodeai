@@ -56,23 +56,27 @@ describe('macOS install target', () => {
   })
 
   it('resolves the original sudo user from the account database', () => {
-    expect(resolveMacOSInstallTarget({ SUDO_USER: 'alice' }, readAccount)).toEqual({
-      user: 'alice',
-      group: 'staff',
-      uid: 501,
-      gid: 20,
-      home: '/Users/alice',
-      shell: '/bin/zsh',
-      executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
-    })
+    expect(resolveMacOSInstallTarget({ SUDO_USER: 'alice' }, readAccount, undefined, 'v6')).toEqual(
+      {
+        user: 'alice',
+        group: 'staff',
+        uid: 501,
+        gid: 20,
+        home: '/Users/alice',
+        shell: '/bin/zsh',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
+      },
+    )
   })
 
   it('rejects ambiguous root installs and a different existing owner', () => {
-    expect(() => resolveMacOSInstallTarget({}, readAccount)).toThrow(/SUDO_USER/)
-    expect(() => resolveMacOSInstallTarget({ SUDO_USER: 'root' }, readAccount)).toThrow(/SUDO_USER/)
-    expect(() => resolveMacOSInstallTarget({ SUDO_USER: 'alice' }, readAccount, 'bob')).toThrow(
-      /belongs to bob/,
-    )
+    expect(() => resolveMacOSInstallTarget({}, readAccount, undefined, 'v6')).toThrow(/SUDO_USER/)
+    expect(() =>
+      resolveMacOSInstallTarget({ SUDO_USER: 'root' }, readAccount, undefined, 'v6'),
+    ).toThrow(/SUDO_USER/)
+    expect(() =>
+      resolveMacOSInstallTarget({ SUDO_USER: 'alice' }, readAccount, 'bob', 'v6'),
+    ).toThrow(/belongs to bob/)
   })
 
   it.each([
@@ -82,10 +86,15 @@ describe('macOS install target', () => {
     [{ group: 'staff\nroot' }, /control/],
   ])('rejects an unsafe account record %j', (override, expected) => {
     expect(() =>
-      resolveMacOSInstallTarget({ SUDO_USER: 'alice' }, (user) => ({
-        ...readAccount(user),
-        ...override,
-      })),
+      resolveMacOSInstallTarget(
+        { SUDO_USER: 'alice' },
+        (user) => ({
+          ...readAccount(user),
+          ...override,
+        }),
+        undefined,
+        'v6',
+      ),
     ).toThrow(expected)
   })
 })
@@ -157,6 +166,7 @@ describe('macOS daemon service', () => {
         waitAttempts: 2,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.install()).resolves.toEqual({
@@ -192,6 +202,7 @@ describe('macOS daemon service', () => {
         removeLegacyPlist: async () => calls.push('remove-legacy'),
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await service.install()
@@ -281,6 +292,7 @@ describe('macOS daemon service', () => {
         removeLegacyPlist: async () => calls.push('remove-legacy'),
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.install()).rejects.toThrow(/bootstrap failed/)
@@ -321,6 +333,7 @@ describe('macOS daemon service', () => {
         readActive: async () => false,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.install()).rejects.toThrow(/config restore failed/)
@@ -356,6 +369,7 @@ describe('macOS daemon service', () => {
         readActive: async () => false,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.install()).rejects.toThrow(/definition restore failed/)
@@ -401,6 +415,7 @@ describe('macOS daemon service', () => {
         readActive: async () => systemActive,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.install()).rejects.toThrow(/system bootout failed/)
@@ -437,6 +452,7 @@ describe('macOS daemon service', () => {
         wait: async () => undefined,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await service.install()
@@ -471,6 +487,7 @@ describe('macOS daemon service', () => {
         readActive: async () => false,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.install()).rejects.toThrow('codesign failed')
@@ -498,6 +515,7 @@ describe('macOS daemon service', () => {
         readActive: async () => false,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.install({ start: false })).resolves.toEqual({
@@ -536,6 +554,7 @@ describe('macOS daemon service', () => {
         wait: async () => undefined,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await service.restart()
@@ -566,6 +585,7 @@ describe('macOS daemon service', () => {
         waitAttempts: 2,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.stop()).resolves.toMatchObject({ active: false })
@@ -594,6 +614,7 @@ describe('macOS daemon service', () => {
         readRegistered: async () => false,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.status()).resolves.toEqual({
@@ -639,6 +660,7 @@ describe('macOS daemon service', () => {
         wait: async () => undefined,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await service.uninstall()
@@ -684,6 +706,7 @@ describe('macOS daemon service', () => {
         readHealth: async () => healthy,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.uninstall()).rejects.toThrow(/unknown canonical executable/)
@@ -714,6 +737,7 @@ describe('macOS daemon service', () => {
         waitAttempts: 2,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.install()).rejects.toThrow(/did not start/)
@@ -746,6 +770,7 @@ describe('macOS daemon service', () => {
         wait: async () => undefined,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.start()).resolves.toMatchObject({ active: true })
@@ -775,6 +800,7 @@ describe('macOS daemon service', () => {
         waitAttempts: 2,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(service.stop()).rejects.toThrow(/did not stop/)

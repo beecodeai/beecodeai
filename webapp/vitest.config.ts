@@ -9,7 +9,10 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
-  define: { __BEECODEAI_BUILD_ID__: 'undefined' },
+  define: {
+    __BEECODEAI_BUILD_ID__: 'undefined',
+    __BEECODEAI_APP_ENV__: JSON.stringify(process.env.BEECODEAI_APP_ENV || 'dev'),
+  },
   test: {
     environment: 'jsdom',
     globals: true,

@@ -44,9 +44,12 @@ describe('deploymentFromDataRoot', () => {
     expect(deploymentFromDataRoot('/home/alice/.beecodeai-v6-test1')).toBe('v6-test1')
   })
 
-  it('maps the legacy prod data root to prod', () => {
-    expect(deploymentFromDataRoot('/home/alice/.beecodeai')).toBe('prod')
-    expect(hostUnitBase('prod')).toBe('beecodeai-host')
+  it('rejects the legacy no-suffix data root', () => {
+    expect(() => deploymentFromDataRoot('/home/alice/.beecodeai')).toThrow(
+      /invalid daemon data root/,
+    )
+    // prod 现在是普通代号，不再有无后缀特例。
+    expect(hostUnitBase('prod')).toBe('beecodeai-host-prod')
   })
 
   it('rejects a data root without the deployment prefix', () => {

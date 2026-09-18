@@ -28,6 +28,7 @@ vi.mock('sonner', () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }))
 
+import { APP_ENV } from '@/constants/env'
 import { enqueueDownload, extractFilename, sanitizeFilename } from '@/plugins/file-download'
 
 describe('extractFilename', () => {
@@ -136,7 +137,7 @@ describe('enqueueDownload', () => {
       localUri: 'file:///Documents/report (1).pdf',
     })
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
-      '已保存到 文件 > 在我的 iPhone/iPad 上 > 艺爪编程 V6',
+      `已保存到 文件 > 在我的 iPhone/iPad 上 > 艺爪编程${APP_ENV.toUpperCase()}`,
       { description: 'report (1).pdf' },
     )
   })

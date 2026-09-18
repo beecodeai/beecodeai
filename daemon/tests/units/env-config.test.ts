@@ -8,7 +8,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest'
-import { DEPLOY_ENV, getIdleTimeoutMs, isWorkdirCacheEnabled } from '../../src/env-config'
+import { getIdleTimeoutMs, isWorkdirCacheEnabled } from '../../src/env-config'
 
 const DEFAULT_IDLE_TIMEOUT_MS = 24 * 60 * 60_000
 
@@ -91,11 +91,5 @@ describe('getIdleTimeoutMs', () => {
     withEnv('BEECODEAI_IDLE_TIMEOUT_MS', 'soon', () => {
       expect(getIdleTimeoutMs()).toBe(DEFAULT_IDLE_TIMEOUT_MS)
     })
-  })
-})
-
-describe('v6 deployment defaults', () => {
-  it('uses the isolated v6 environment', () => {
-    expect(DEPLOY_ENV).toBe('v6')
   })
 })

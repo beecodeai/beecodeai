@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1'])
 const PROD_PORTS = new Set(['9688', '9689', '9690'])
-const PROD_ENV_NAMES = new Set(['prod', 'v4', 'v5', 'v6'])
+const PROD_ENV_NAMES = new Set(['prod', 'v4', 'v5', 'v6', 'v7'])
 
 /** dev 数据根由 getBeecodeaiDir() 派生：源码与编译产物都落在 <repo>/data。 */
 const DEV_RUNTIME_STATE = new URL('../../../data/daemon.runtime.json', import.meta.url)

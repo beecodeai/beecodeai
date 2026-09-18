@@ -54,7 +54,7 @@ monorepo，包含三个独立可构建的组件：
 ## 正式构建
 
 ```bash
-node deploy/build-all.mjs
+node deploy/build-all.mjs --deployment <代号>
 ```
 
 全量与分别构建、最终文件名及三平台安装方式见 [`docs/release-build.md`](./docs/release-build.md)。

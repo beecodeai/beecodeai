@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseDeploymentArg } from '../../deploy/deployment-code.mjs'
 
 const webappRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const buildId = process.env.BEECODEAI_BUILD_ID
@@ -11,6 +12,8 @@ if (!buildId || !/^\d{14}-[0-9a-f]{12}$/.test(buildId)) {
   throw new Error('BEECODEAI_BUILD_ID must be YYYYMMDDHHMMSS-12hex')
 }
 if (!output) throw new Error('--output is required')
+const deployment = parseDeploymentArg(process.argv)
+process.env.BEECODEAI_APP_ENV = deployment
 
 const outputPath = resolve(output)
 const webOutput = join(webappRoot, 'dist')
@@ -34,7 +37,11 @@ rmSync(outputPath, { recursive: true, force: true })
 
 run(npm, ['run', 'build:production', '--', '--output', webOutput])
 run(npx, ['cap', 'sync', 'android'])
-run(gradle, ['clean', 'assembleProdDebug', 'assembleDevDebug'], join(webappRoot, 'android'))
+run(
+  gradle,
+  ['clean', 'assembleProdDebug', 'assembleDevDebug', `-PbeecodeaiDeployment=${deployment}`],
+  join(webappRoot, 'android'),
+)
 
 mkdirSync(outputPath, { recursive: true })
 for (const [name, source] of [

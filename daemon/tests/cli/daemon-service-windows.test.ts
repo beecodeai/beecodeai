@@ -3,10 +3,12 @@ import {
   createWindowsDaemonService,
   generateWindowsTaskScript,
   generateWindowsTaskStateScript,
-  WINDOWS_TASK_NAME,
   WindowsDaemonService,
   windowsDaemonReadyForInstall,
+  windowsTaskName,
 } from '../../src/cli/daemon-service-windows'
+
+const WINDOWS_TASK_NAME = windowsTaskName('v6')
 
 const runtimeState = vi.hoisted(() => ({
   current: null as {
@@ -73,6 +75,7 @@ describe('Windows daemon scheduled task service', () => {
       .mockResolvedValueOnce('Ready')
       .mockResolvedValue('Absent')
     const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
@@ -99,6 +102,7 @@ describe('Windows daemon scheduled task service', () => {
   it('enables and starts the daemon host task through the Scheduler API', async () => {
     const runPowerShell = vi.fn(async () => '')
     const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
@@ -116,6 +120,7 @@ describe('Windows daemon scheduled task service', () => {
   it('restarts and re-enables an installed task', async () => {
     const runPowerShell = vi.fn(async () => '')
     const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
@@ -135,6 +140,7 @@ describe('Windows daemon scheduled task service', () => {
   it('installs the task disabled while waiting for configuration', async () => {
     const runPowerShell = vi.fn(async () => '')
     const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
@@ -156,6 +162,7 @@ describe('Windows daemon scheduled task service', () => {
   it('restarts an existing task without re-registering it', async () => {
     const runPowerShell = vi.fn(async () => '')
     const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
@@ -174,6 +181,7 @@ describe('Windows daemon scheduled task service', () => {
 
   it('reports task and health state separately', async () => {
     const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
@@ -196,6 +204,7 @@ describe('Windows daemon scheduled task service', () => {
 
   it('requires registration as well as local health before reporting active', async () => {
     const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
@@ -221,6 +230,7 @@ describe('Windows daemon scheduled task service', () => {
       .mockResolvedValueOnce([102])
       .mockResolvedValue([])
     const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
@@ -262,6 +272,7 @@ describe('Windows daemon scheduled task service', () => {
       .mockResolvedValueOnce([101])
       .mockResolvedValueOnce([])
     const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
@@ -278,6 +289,7 @@ describe('Windows daemon scheduled task service', () => {
   it('can restore a previously disabled task after a failed install', async () => {
     const runPowerShell = vi.fn(async () => '')
     const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
@@ -302,6 +314,7 @@ describe('Windows daemon scheduled task service', () => {
       const service = createWindowsDaemonService(
         'C:\\BeeCodeAI\\beecodeai.exe',
         'C:\\Users\\alice',
+        'v6',
         'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       )
 
@@ -325,6 +338,7 @@ describe('Windows daemon scheduled task service', () => {
       const service = createWindowsDaemonService(
         'C:\\BeeCodeAI\\beecodeai.exe',
         'C:\\Users\\alice',
+        'v6',
         'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       )
 

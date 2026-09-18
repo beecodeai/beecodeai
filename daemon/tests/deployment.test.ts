@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEPLOY_ENV,
   deploymentFromExecutable,
   getDeployment,
   getDeploymentDir,
@@ -34,16 +33,18 @@ describe('deployment accessor', () => {
     expect(deploymentFromExecutable('/usr/local/bin/node')).toBeUndefined()
   })
 
-  it('falls back to the compiled DEPLOY_ENV, never getEnv()/dev', () => {
+  it('resolves the current deployment from the per-deployment binary path', () => {
     expect(getDeployment(bin('v6-test1'))).toBe('v6-test1')
-    expect(getDeployment('/usr/local/bin/beecodeai')).toBe(DEPLOY_ENV)
+    expect(() => getDeployment('/usr/local/bin/beecodeai')).toThrow(/无法从当前可执行文件识别部署/)
   })
 
   it('rejects malformed and reserved deployment codes', () => {
     expect(validateDeploymentCode('v6-test1')).toBe('v6-test1')
-    for (const bad of ['', 'V6', '-x', 'a'.repeat(33), 'dev', 'acceptance', 'prod']) {
+    for (const bad of ['', 'V6', '-x', 'a'.repeat(33), 'dev', 'acceptance']) {
       expect(() => validateDeploymentCode(bad)).toThrow()
     }
+    // prod 已不再是保留字，按普通代号处理。
+    expect(validateDeploymentCode('prod')).toBe('prod')
   })
 
   it('derives deployment dir, binary path and service names consistently', () => {

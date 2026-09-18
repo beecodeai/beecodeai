@@ -188,6 +188,7 @@ describe('daemon install orchestration', () => {
         readActive: async () => false,
         tailLogs: async () => undefined,
       },
+      'v6',
     )
 
     await expect(

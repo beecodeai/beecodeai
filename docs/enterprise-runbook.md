@@ -19,7 +19,7 @@
 
 在仓库根目录：
 
-    node deploy/build-all.mjs
+    node deploy/build-all.mjs --deployment <代号>
 
 产出 dist/：build-info.json、server.docker、daemon/（全平台制品 + metadata.json）、app/。
 要求工作树对应预期 commit：Build ID 末 12 位必须等于 HEAD 的 git sha 前缀，构建脚本会强校验。

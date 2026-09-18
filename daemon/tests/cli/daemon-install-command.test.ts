@@ -34,6 +34,8 @@ describe('daemon install command', () => {
       argv: [
         'daemon',
         'install',
+        '--deployment',
+        'v6',
         '--config',
         encodeInstallConfig({
           serverUrl: 'https://server.example.test',
@@ -78,7 +80,7 @@ describe('daemon install command', () => {
     temporaryDirectories.push(dataRoot)
 
     const result = await runCli({
-      argv: ['daemon', 'install'],
+      argv: ['daemon', 'install', '--deployment', 'v6'],
       env: { BEECODEAI_DIR: dataRoot },
       platform: 'win32',
       fetch: vi.fn(async () => {
@@ -106,7 +108,7 @@ describe('daemon install command', () => {
     await writeFile(configPath, `${JSON.stringify(existing)}\n`, { mode: 0o600 })
 
     const result = await runCli({
-      argv: ['daemon', 'install'],
+      argv: ['daemon', 'install', '--deployment', 'v6'],
       env: { BEECODEAI_DIR: dataRoot },
       platform: 'win32',
       fetch: vi.fn(async () => {
@@ -126,7 +128,7 @@ describe('daemon install command', () => {
     await writeFile(join(dataRoot, 'daemon-config.json'), '{bad json\n', { mode: 0o600 })
 
     const result = await runCli({
-      argv: ['daemon', 'install'],
+      argv: ['daemon', 'install', '--deployment', 'v6'],
       env: { BEECODEAI_DIR: dataRoot },
       platform: 'win32',
     })
@@ -141,7 +143,7 @@ describe('daemon install command', () => {
     temporaryDirectories.push(dataRoot)
 
     const result = await runCli({
-      argv: ['daemon', 'install', '--config', ''],
+      argv: ['daemon', 'install', '--deployment', 'v6', '--config', ''],
       env: { BEECODEAI_DIR: dataRoot },
       platform: 'win32',
     })
@@ -170,7 +172,7 @@ describe('daemon install command', () => {
     temporaryDirectories.push(dataRoot)
 
     const result = await runCli({
-      argv: ['daemon', 'install', '--deployment', 'prod', '--port', '9701'],
+      argv: ['daemon', 'install', '--deployment', 'acceptance', '--port', '9701'],
       env: { BEECODEAI_DIR: dataRoot },
       platform: 'win32',
     })
@@ -187,6 +189,35 @@ describe('daemon install command', () => {
     const result = await runCli({
       argv: ['daemon', 'install', '--deployment', 'v6-test1', '--port', '9701'],
       env: { BEECODEAI_DIR: dataRoot },
+      platform: 'win32',
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+  })
+
+  it('requires an explicit deployment outside Windows', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+
+    const result = await runCli({
+      argv: ['daemon', 'install'],
+      env: { BEECODEAI_DIR: dataRoot },
+      platform: 'linux',
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('缺少 --deployment')
+    expect(mocks.install).not.toHaveBeenCalled()
+  })
+
+  it('falls back to BEECODEAI_ENV for the Windows Desktop installer', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+
+    const result = await runCli({
+      argv: ['daemon', 'install'],
+      env: { BEECODEAI_DIR: dataRoot, BEECODEAI_ENV: 'v6' },
       platform: 'win32',
     })
 

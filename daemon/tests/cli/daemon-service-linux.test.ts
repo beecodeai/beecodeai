@@ -38,6 +38,7 @@ describe('Linux daemon service', () => {
       },
       {
         executablePath: '/usr/local/bin/beecodeai',
+        deployment: 'v6',
         writeUnit: async (content) => {
           expect(content).toContain('User=alice')
           expect(content).toContain('ExecStart="/usr/local/bin/beecodeai" "daemon" "run"')
@@ -74,6 +75,7 @@ describe('Linux daemon service', () => {
       },
       {
         executablePath: '/usr/local/bin/beecodeai',
+        deployment: 'v6',
         writeUnit: async () => calls.push('write'),
         runSystemctl: async (args) => calls.push(args.join(' ')),
         runSudo: async () => undefined,
@@ -93,6 +95,7 @@ describe('Linux daemon service', () => {
   it('adds install guidance when lifecycle commands cannot reach the service', async () => {
     const service = new LinuxDaemonService(undefined, {
       executablePath: '/usr/local/bin/beecodeai',
+      deployment: 'v6',
       writeUnit: async () => undefined,
       runSystemctl: async () => undefined,
       runSudo: async () => {

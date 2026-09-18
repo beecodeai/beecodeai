@@ -188,12 +188,14 @@ async function saveServerImage(image, output) {
 		throw new Error("Server archive is not gzip");
 }
 
-export async function buildServer(context) {
+export async function buildServer(context, deployment) {
 	const image = `beecodeai-server:${context.buildId}`;
 	run("docker", [
 		"build",
 		"--build-arg",
 		`BEECODEAI_BUILD_ID=${context.buildId}`,
+		"--build-arg",
+		`BEECODEAI_APP_ENV=${deployment}`,
 		"-f",
 		"server/Dockerfile",
 		"-t",
@@ -204,13 +206,13 @@ export async function buildServer(context) {
 	await saveServerImage(image, join(context.distDir, "server.docker"));
 }
 
-export function buildApp(context) {
+export function buildApp(context, deployment) {
 	const output = join(context.distDir, "app");
 	run(
 		npm,
-		["--prefix", "webapp", "run", "build:android", "--", "--output", output],
+		["--prefix", "webapp", "run", "build:android", "--", "--output", output, "--deployment", deployment],
 		{
-			env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId },
+			env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId, BEECODEAI_APP_ENV: deployment },
 		},
 	);
 	const actual = readdirSync(output).sort();

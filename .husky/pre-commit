@@ -13,7 +13,12 @@ if [ "$branch" = "main" ]; then
   exit 1
 fi
 
-# 2. 工作目录干净检查
+# 2. PowerShell 脚本必须带 UTF-8 BOM
+if command -v bun >/dev/null 2>&1; then
+  bun daemon/scripts/check-file-encodings.mjs || exit 1
+fi
+
+# 3. 工作目录干净检查
 unstaged=$(git diff --name-only 2>/dev/null)
 if [ -n "$unstaged" ]; then
   echo ""

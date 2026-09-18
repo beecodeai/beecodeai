@@ -10,19 +10,19 @@ npm --prefix webapp ci
 npm --prefix deploy/acceptance ci
 ```
 
-全量构建入口无参数，一次生成同一个 Build ID：
+全量构建入口需要部署代号，一次生成同一个 Build ID：
 
 ```bash
-node deploy/build-all.mjs
+node deploy/build-all.mjs --deployment <代号>
 ```
 
 分别构建使用薄入口；它们与全量构建复用同一实现：
 
 ```bash
-node deploy/build-server.mjs
+node deploy/build-server.mjs --deployment <代号>
 bun deploy/build-daemon.mjs
 bun deploy/build-daemon.mjs --target windows-x64
-node deploy/build-app.mjs
+node deploy/build-app.mjs --deployment <代号>
 ```
 
 Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。
@@ -57,7 +57,7 @@ Linux/macOS 输出只含 `beecodeai`、`install.sh` 的压缩包；Windows 输�
 
 ## 企业离线包发布
 
-在 `node deploy/build-all.mjs` 之后执行：
+在 `node deploy/build-all.mjs --deployment <代号>` 之后执行：
 
 ```bash
 node deploy/release.mjs

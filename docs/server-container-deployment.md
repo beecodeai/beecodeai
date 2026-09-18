@@ -7,9 +7,9 @@ Server 镜像只在部署主机本地构建和使用，不依赖镜像仓库。�
 正式产品构建只使用仓库级入口，在仓库根目录执行：
 
 ```bash
-node deploy/build-all.mjs
+node deploy/build-all.mjs --deployment <代号>
 # 或只构建 Server
-node deploy/build-server.mjs
+node deploy/build-server.mjs --deployment <代号>
 ```
 
 该命令生成统一 Build ID，构建并校验本地镜像 `beecodeai-server:<Build ID>`，同时输出 gzip 压缩的镜像文件：
@@ -107,6 +107,7 @@ docker exec beecodeai-server node -e \
 
 ```bash
 BEECODEAI_SERVER_CONTAINER_URL=http://100.x.y.z:9630 \
+BEECODEAI_APP_ENV=<代号> \
 npm --prefix webapp run test:e2e:server-container -- \
   --human-env-file=/secure/human.env \
   --server-env-file=/secure/beecodeai-server.env

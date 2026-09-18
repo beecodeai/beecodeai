@@ -40,6 +40,7 @@
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "db:check": "bun scripts/check-drizzle-assets.ts",
+    "verify:file-encodings": "bun scripts/check-file-encodings.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
@@ -56,7 +57,7 @@
     "verify:fresh-install": "BEECODEAI_BUILD_ID=$(date -u +%Y%m%d%H%M%S)-$(git rev-parse --short=12 HEAD) bun run build:production -- --output dist/production && bun scripts/verify-fresh-install.ts",
     "start:production": "bun dist/index.js",
     "format:check": "biome format .",
-    "check": "bun run format:check && bun run lint && bun run typecheck && bun run db:check && bun run test",
+    "check": "bun run format:check && bun run lint && bun run typecheck && bun run db:check && bun run verify:file-encodings && bun run test",
     "verify:task-storage-ext4": "bun scripts/verify-task-storage-ext4.ts",
     "verify:heavy-environment": "bun scripts/verify-heavy-environment.ts"
   },

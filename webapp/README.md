@@ -53,17 +53,17 @@ Markdown	react-markdown + remark-gfm	latest
 
 | Flavor | 包名 (applicationId) | 应用名 |
 |--------|----------------------|--------|
-| **prod** | `com.beecodeai.app.v6` | 艺爪编程V6 |
+| **prod** | `com.beecodeai.app.<代号>` | 艺爪编程<代号大写> |
 | **dev** | `com.beecodeai.app.dev` | 艺爪编程DEV |
 
-包名和应用名由 `src/constants/env.ts`（APP_ENV）和 `build.gradle`（appEnv）统一控制；当前发布环境为 v6。
+包名和应用名由打包参数 `--deployment <代号>` 注入：`src/constants/env.ts` 的 APP_ENV 与 Gradle `beecodeaiDeployment` 同源；`dev` 固定为本地开发 flavor。
 
 ### 统一构建
 
-正式全量构建在仓库根目录执行；只构建 APP 可使用 `node deploy/build-app.mjs`：
+正式全量构建在仓库根目录执行；只构建 APP 可使用 `node deploy/build-app.mjs --deployment <代号>`：
 
 ```bash
-node deploy/build-all.mjs
+node deploy/build-all.mjs --deployment <代号>
 ```
 
 该命令为全部产品生成同一个 Build ID，正式输出包括内含 Web 的压缩 Server 镜像、当前阶段性 Daemon 产物和两个 Android debug APK：
@@ -78,7 +78,7 @@ dist/build-info.json
 
 Server/Web 不再作为独立 `dist/server`、`dist/webapp` 产品目录输出。两个 APK 内的版本页显示同一个 Build ID。Gradle `versionCode` / `versionName` 仅是 Android 技术字段，不是 BeeCodeAI 产品版本。Web 与 APP 共用 Vite `base: '/'`；Capacitor 从 `http://localhost/` 加载 APK 内资源。
 
-`webapp/scripts/build-apk.sh` 是供 `deploy/build-all.mjs` 调用的模块内部构建脚本，需要显式传入 `BEECODEAI_BUILD_ID` 和 `--output`，不是另一套正式构建入口。
+`webapp/scripts/build-apk.sh` 是供 `deploy/build-all.mjs` 调用的模块内部构建脚本，需要显式传入 `BEECODEAI_BUILD_ID`、`--deployment <代号>` 和 `--output`，不是另一套正式构建入口。
 
 ### 复制到内部共享目录
 
@@ -101,10 +101,10 @@ cd webapp
 
 ```bash
 BEECODEAI_BUILD_ID=20260816125546-2596f075393f \
-  ./scripts/build-apk.sh --output ../dist/app
+  ./scripts/build-apk.sh --deployment v6 --output ../dist/app
 ```
 
-脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean assembleProdDebug assembleDevDebug`。
+脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean assembleProdDebug assembleDevDebug -PbeecodeaiDeployment=<代号>`。
 
 
 ## APK 安装
@@ -118,8 +118,8 @@ adb devices                                    # 查看已连接设备
 
 # 正式包
 adb install -r ../dist/app/prod.apk
-adb shell am start -n com.beecodeai.app.v6/com.beecodeai.app.MainActivity
-adb uninstall com.beecodeai.app.v6
+adb shell am start -n com.beecodeai.app.<代号>/com.beecodeai.app.MainActivity
+adb uninstall com.beecodeai.app.<代号>
 
 # 测试包
 adb install -r ../dist/app/dev.apk
@@ -157,7 +157,7 @@ ios/App/build/Build/Products/Debug-iphonesimulator/App.app
 1. 执行 `npm run ios:sync` 和 `npm run ios:open`。
 2. 在 Xcode → Settings → Accounts 添加自己的 Apple Account。
 3. 选择项目的 App target → Signing & Capabilities，保持 Automatically manage signing 开启，并把 Team 选择为自己的 Personal Team。
-4. 如果 Xcode 提示 Bundle Identifier 已被占用，将 `com.beecodeai.app.v6` 改成自己账号下唯一的标识；该本地签名值不应提交到仓库。
+4. 如果 Xcode 提示 Bundle Identifier 已被占用，将 `com.beecodeai.app.<代号>` 改成自己账号下唯一的标识；该本地签名值不应提交到仓库。
 5. 在运行目标中选择 `My Mac（Designed for iPad/iPhone）`，或者通过 USB/Wi-Fi 连接并选择已启用开发者模式的 iPhone，然后执行 Product → Run。Xcode 会为所选设备创建开发签名、安装并启动 App。
 
 仓库不保存任何开发者的 Team ID、证书或 provisioning profile，因此其他开发者可以各自选择自己的 Personal Team。免费 Personal Team 的 provisioning profile 在 Mac 和 iPhone 上都只有 7 天有效期；到期后需要重新用 Xcode 构建和安装，不能作为一次安装后长期使用的分发方案。Apple 还将免费账号限制为同时注册 10 个 App ID，以及每个平台 3 台测试设备。它适合个人开发使用，不提供 App Store、TestFlight 或对其他用户分发能力。
@@ -171,7 +171,7 @@ iOS 保持与 Android/Web 相同的用户自托管 Server 合同，支持 HTTP/H
 附件下载在 iOS 使用 File Transfer 保存到 App Documents，并通过 Files 暴露：
 
 ```text
-文件 → 在我的 iPhone/iPad 上 → 艺爪编程 V6
+文件 → 在我的 iPhone/iPad 上 → 艺爪编程<代号大写>
 ```
 
 其他 App 使用系统文件选择器上传时可以选中这些附件。同名下载生成 `文件名 (1).ext`，不覆盖已有用户文件；Android 继续保存到公共「下载」目录。
@@ -187,7 +187,7 @@ adb devices
 # 2. 安装 APK（以 dev 为例；正式包路径见上面 APK 安装节）
 adb install -r ../dist/app/dev.apk
 
-# 3. 启动 APP（包名和 flavor 对应：dev→com.beecodeai.app.dev，prod→com.beecodeai.app.v6）
+# 3. 启动 APP（包名和 flavor 对应：dev→com.beecodeai.app.dev，prod→com.beecodeai.app.<代号>）
 adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
 
 # 4. Chrome DevTools 调试 WebView
@@ -251,8 +251,8 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | Lint | `npm run lint` |
 | 构建 Web | `npm run build` |
 | 同步 Android | `npx cap sync android` |
-| 构建正式包 | `cd android && ./gradlew assembleProdDebug` |
-| 构建测试包 | `cd android && ./gradlew assembleDevDebug` |
+| 构建正式包 | `cd android && ./gradlew assembleProdDebug -PbeecodeaiDeployment=<代号>` |
+| 构建测试包 | `cd android && ./gradlew assembleDevDebug -PbeecodeaiDeployment=<代号>` |
 | 同步 iOS | `npm run ios:sync` |
 | 构建 iOS Simulator App | `npm run ios:build:simulator` |
 | Xcode 打开 iOS 工程 | `npm run ios:open` |
