@@ -21,13 +21,13 @@ Daemon 不再使用固定端口：启动缺省 `listen(0)`，由 OS 分配随机
 
 ```bash
 # v6 部署（自动分配端口，无需 --port）
-./install.sh --deployment v6 --config 'beecodeai_...'
+./beecodeai daemon install --deployment v6 --config 'beecodeai_...'
 
 # 再起一个 v7 部署（与 v6 并存）
-./install.sh --deployment v7 --config 'beecodeai_...'
+./beecodeai daemon install --deployment v7 --config 'beecodeai_...'
 
 # 严格防火墙/固定复现场景：显式指定端口
-./install.sh --deployment v6-test1 --port 9701 --config 'beecodeai_...'
+./beecodeai daemon install --deployment v6-test1 --port 9701 --config 'beecodeai_...'
 ```
 
 - 部署代号 `^[a-z0-9][a-z0-9-]{0,30}$`，安装时必填；保留 `dev`、`acceptance`。源码不再内置任何默认代号。
@@ -42,16 +42,16 @@ Server 的 `computer/installConfig` 返回 `serverUrl`、`computerId` 和 `daemo
 Linux/macOS 解压发布包后执行：
 
 ```bash
-./install.sh --config 'beecodeai_<Server 生成的配置码>'
+./beecodeai daemon install --deployment <代号> --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-已有有效配置时，可以不传 `--config` 重装或升级；安装程序不重新 enrollment，不改写配置，并用新二进制重启服务：
+已有有效配置时，可以不传 `--config` 重装或升级；安装程序不重新 enrollment，不改写配置，并用新二进制重启服务（非 root 时会自行 sudo/su 提权，安装用户取自 SUDO_USER）：
 
 ```bash
-./install.sh
+./beecodeai daemon install --deployment <代号>
 ```
 
-全新机器也可先无配置安装。macOS 此时把二进制放进部署目录、不写 system plist；必须再次通过发布包 `./install.sh --config <配置码>` 完成 enrollment、安装定义并启动，不能绕过发布安装器直接改写系统服务。Linux 保持其现有未配置安装语义。如已存在的配置文件无法读取、JSON 无效或字段内容无效，无配置安装会明确失败，不会将其当作全新安装。
+全新机器也可先无配置安装。macOS 此时把二进制放进部署目录、不写 system plist；必须再次运行 `./beecodeai daemon install --deployment <代号> --config <配置码>` 完成 enrollment、安装定义并启动，不能绕过发布安装器直接改写系统服务。Linux 保持其现有未配置安装语义。如已存在的配置文件无法读取、JSON 无效或字段内容无效，无配置安装会明确失败，不会将其当作全新安装。
 
 Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴同一个配置码。自动化安装直接执行：
 
@@ -89,4 +89,4 @@ Daemon 监听端口由 OS 随机分配（OS 临时端口段，Linux 默认 `3276
 
 部署代号（如 v6、v7、v8）只是同一主机上的隔离标识，不是代际升级链：不提供 v6 → v7 的迁移或兼容，也不共享数据根、服务定义或端口发布文件。要换代号就是新建一个部署；要保留旧数据就用旧代号的安装包继续升级。同一主机可并存多个代号。
 
-V 代号是部署隔离代，不等同于 package.json semver 或 Android versionCode/versionName。源码不再内置任何代号：切代 = 安装时 `./install.sh --deployment <新代号> ...`、打包时 `node deploy/build-app.mjs --deployment <新代号>`，源码零改动。旧代服务、数据根、DB 原样保留，可继续运行或回滚；旧代生产端口/env 的安全拒绝清单仍 additive 保留。验证包含全量 daemon/webapp 检查和实际 prod APK 的 package/label。
+V 代号是部署隔离代，不等同于 package.json semver 或 Android versionCode/versionName。源码不再内置任何代号：切代 = 安装时 `./beecodeai daemon install --deployment <新代号> ...`、打包时 `node deploy/build-app.mjs --deployment <新代号>`，源码零改动。旧代服务、数据根、DB 原样保留，可继续运行或回滚；旧代生产端口/env 的安全拒绝清单仍 additive 保留。验证包含全量 daemon/webapp 检查和实际 prod APK 的 package/label。

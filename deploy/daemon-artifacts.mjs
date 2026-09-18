@@ -120,12 +120,12 @@ function packageTarget({
 	mkdirSync(packageDir, { recursive: true });
 	const binaryName =
 		definition.platform === "windows" ? "beecodeai.exe" : "beecodeai";
-	const installerName =
-		definition.platform === "windows" ? "BeeCodeAI-Setup.exe" : "install.sh";
+	const setupName = "BeeCodeAI-Setup.exe";
 	copyFileSync(rawBinary, join(packageDir, binaryName));
-	const setupPath = windowsSetupPath ?? join(releaseDir, installerName);
-	const hasSetup = existsSync(setupPath);
-	if (windowsSetupPath !== undefined && !hasSetup) {
+	const setupPath =
+		definition.platform === "windows" ? windowsSetupPath ?? join(releaseDir, setupName) : null;
+	const hasSetup = setupPath !== null && existsSync(setupPath);
+	if (definition.platform === "windows" && windowsSetupPath !== undefined && !hasSetup) {
 		throw new Error(`Windows Setup artifact is required: ${setupPath}`);
 	}
 	let desktopAudit;
@@ -151,14 +151,10 @@ function packageTarget({
 			) {
 				throw new Error(`Desktop audit mismatch: ${target}`);
 			}
-			copyFileSync(setupPath, join(outputDir, installerName));
+			copyFileSync(setupPath, join(outputDir, setupName));
 		}
 	} else {
-		copyFileSync(join(releaseDir, installerName), join(packageDir, installerName));
-	}
-	if (definition.platform !== "windows") {
 		chmodSync(join(packageDir, binaryName), 0o755);
-		chmodSync(join(packageDir, installerName), 0o755);
 	}
 	const baseAudit = {
 		...audit,
@@ -190,14 +186,14 @@ function packageTarget({
 			},
 		];
 		if (hasSetup) {
-			const setupPublished = join(outputDir, installerName);
+			const setupPublished = join(outputDir, setupName);
 			entries.push({
 				audit: { ...baseAudit, target: `${target}-setup` },
 				metadata: {
 					target: `${target}-setup`,
 					platform: definition.platform,
 					arch: definition.architecture,
-					file: installerName,
+					file: setupName,
 					format: "exe",
 					sha256: sha256(setupPublished),
 					size: statSync(setupPublished).size,
@@ -212,7 +208,7 @@ function packageTarget({
 		archive: definition.archive,
 		packageDir,
 		output: packagedPath,
-		files: [binaryName, installerName],
+		files: [binaryName],
 	});
 	return [
 		{

@@ -111,8 +111,8 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   // 安装面板：有 Server 制品时渲染一行命令，制品缺失时给出明确空态
   await expect(
     page
-      .getByRole('button', { name: '复制安装命令' })
-      .or(page.getByText(/暂无可用的安装包|服务端未配置部署代号/)),
+      .getByRole('button', { name: '复制命令' })
+      .or(page.getByText(/暂无可用的安装包|服务端尚未完成配置/)),
   ).toBeVisible()
   expect(installed.daemonInstallConfig).not.toMatch(/--listen-port|--data-dir/)
 

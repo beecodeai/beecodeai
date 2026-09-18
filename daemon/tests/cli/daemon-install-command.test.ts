@@ -211,6 +211,21 @@ describe('daemon install command', () => {
     expect(mocks.install).not.toHaveBeenCalled()
   })
 
+  it('refuses a source invocation on Linux before attempting self-escalation', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+
+    const result = await runCli({
+      argv: ['daemon', 'install', '--deployment', 'v6'],
+      env: { BEECODEAI_DIR: dataRoot },
+      platform: 'linux',
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('发布包内的 beecodeai 二进制')
+    expect(mocks.install).not.toHaveBeenCalled()
+  })
+
   it('falls back to BEECODEAI_ENV for the Windows Desktop installer', async () => {
     const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
     temporaryDirectories.push(dataRoot)

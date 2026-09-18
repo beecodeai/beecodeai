@@ -150,24 +150,24 @@
 
 webapp → 电脑列表 → 新建 → 详情页安装面板给出一行命令。Linux / macOS：
 
-    curl -fsSL '<serverUrl>/dl/<buildId>/install.sh' -o /tmp/bcai-install.sh
-    bash /tmp/bcai-install.sh --server '<serverUrl>' --build '<buildId>' --config '<配置码>'
+    curl -fsSL '<serverUrl>/install.sh' -o /tmp/bcai-install.sh
+    bash /tmp/bcai-install.sh --config '<配置码>'
 
-Windows（PowerShell）：
+Windows 用户主路径：详情页下载 `BeeCodeAI-Setup.exe`，双击安装，打开 BeeCodeAI 粘贴配置码。
+Windows 自动化（PowerShell，保留）：
 
-    iwr '<serverUrl>/dl/<buildId>/install.ps1' -OutFile $env:TEMP\bcai-install.ps1
-    & $env:TEMP\bcai-install.ps1 -Server '<serverUrl>' -Build '<buildId>' -Config '<配置码>'
+    iwr '<serverUrl>/install.ps1' -OutFile $env:TEMP\bcai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\bcai-install.ps1 -Config '<配置码>' }
 
 - --config 是 Server computer/installConfig 返回的 beecodeai_... 配置码（24h 有效），按敏感凭据处理：不写日志、不留长期 shell history，安装成功即清理。
-- 脚本自行提权（root / sudo / su），提权前确定安装用户并以 SUDO_USER 传给包安装器；以 root 直接运行时可用 --user <安装用户> 显式指定。
+- 引导脚本只下载平台包、校验 SHA-256、解出 beecodeai；`daemon install` 在非 root 时自行 sudo/su 提权（安装用户取自 SUDO_USER），不再由脚本提权。
 - 显式固定端口（严格防火墙/固定复现场景）：
 
-      bash /tmp/bcai-install.sh --server '<serverUrl>' --build '<buildId>' --config '<配置码>' --port 9701
+      bash /tmp/bcai-install.sh --config '<配置码>' --port 9701
 
   缺省不写端口，由 OS 随机分配，实际端口写入本部署 daemon.runtime.json。
-- 离线包内（同目录有 metadata.json 与平台包）：bash install.sh --config '<配置码>'。
-- 同一主机可并存多个部署：加 --deployment <代号>。
-- 完整参数见 install.sh --help。
+- 离线包内（同目录有 metadata.json 与平台包）：bash install.sh --config '<配置码>' --deployment <代号>。
+- 同一主机可并存多个部署：在线命令的部署代号由 Server 烧入；离线脚本加 --deployment <代号>。
+- 完整参数见离线包内 install.sh --help。
 
 ### 3.2 升级
 

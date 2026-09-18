@@ -1,8 +1,8 @@
 /**
  * 电脑安装面板
  *
- * 安装命令（含 --deployment）与 buildId 都由 Server 的 computer/installConfig 单点返回，
- * 前端只渲染；并渲染 Windows 安装程序与离线包静态链接；
+ * 安装命令与配置码都由 Server 的 computer/installConfig 单点返回，前端只渲染：
+ * Linux/macOS 用一行命令，Windows 用 Setup + 配置码，自动化 PowerShell 命令放高级折叠；
  * 第 2 步轮询 computer/status 等待上线。
  */
 
@@ -16,15 +16,6 @@ import { getClient, getServerUrl } from '@/services/agent-client'
 /** 等待电脑上线的轮询间隔与放弃提示时限。 */
 const WAIT_POLL_INTERVAL_MS = 3_000
 const WAIT_TIMEOUT_MS = 5 * 60 * 1000
-
-/** /dl/<buildId>/ 下的离线包文件名（§4.1）。 */
-const OFFLINE_PACKAGES = [
-  { label: 'Linux x64', file: 'beecodeai-linux-x64.tar.gz' },
-  { label: 'Linux arm64', file: 'beecodeai-linux-arm64.tar.gz' },
-  { label: 'macOS x64', file: 'beecodeai-macos-x64.zip' },
-  { label: 'macOS arm64', file: 'beecodeai-macos-arm64.zip' },
-  { label: 'Windows 安装程序', file: 'BeeCodeAI-Setup.exe' },
-] as const
 
 type InstallConfigState =
   | { phase: 'loading' }
@@ -45,7 +36,7 @@ function trimTrailingSlash(url: string): string {
 export function InstallPanel({ computerId }: { computerId: number }) {
   const { copy } = useClipboard()
   const [state, setState] = useState<InstallConfigState>({ phase: 'loading' })
-  const [offlineOpen, setOfflineOpen] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [online, setOnline] = useState(false)
   const [waitTimedOut, setWaitTimedOut] = useState(false)
   const requestGeneration = useRef(0)
@@ -87,7 +78,7 @@ export function InstallPanel({ computerId }: { computerId: number }) {
         if (!active) return
         if (status.online) setOnline(true)
       } catch {
-        // 网络不通时保留等待态，由界面统一提示 tailnet
+        // 网络不通时保留等待态，由界面统一提示
       }
     }
     void tick()
@@ -132,9 +123,7 @@ export function InstallPanel({ computerId }: { computerId: number }) {
   if (result.buildId === null) {
     return (
       <div className="space-y-3 px-4 py-3">
-        <p className="text-sm text-muted-foreground">
-          暂无可用的安装包，请联系管理员上传制品后重试。
-        </p>
+        <p className="text-sm text-muted-foreground">暂无可用的安装包，请联系管理员后重试。</p>
         <Button variant="outline" size="sm" onClick={() => void load(computerId)}>
           重试
         </Button>
@@ -146,7 +135,7 @@ export function InstallPanel({ computerId }: { computerId: number }) {
     return (
       <div className="space-y-3 px-4 py-3">
         <p className="text-sm text-destructive">
-          服务端未配置部署代号（BEECODEAI_SERVER_DEPLOYMENT），暂时无法生成安装命令；请联系管理员配置后重试。
+          服务端尚未完成配置，暂时无法生成安装命令；请联系管理员后重试。
         </p>
         <Button variant="outline" size="sm" onClick={() => void load(computerId)}>
           重试
@@ -158,18 +147,22 @@ export function InstallPanel({ computerId }: { computerId: number }) {
   const buildId = result.buildId
   const posixCommand = result.installCommand.posix
   const windowsCommand = result.installCommand.windows
+  const configCode = result.daemonInstallConfig
   const setupExeUrl = `${downloadBase}/dl/${buildId}/BeeCodeAI-Setup.exe`
 
   return (
     <div className="space-y-5 px-4 py-3">
       <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-        安装配置有效 24 小时；未过期时重新打开会保持同一配置，并从本次获取起延长 24 小时。
+        安装配置 24 小时内有效；重新打开页面会自动续期。
       </p>
       <ol className="space-y-5">
-        <li className="space-y-3">
-          <h3 className="text-sm font-medium">1. 在这台电脑上执行安装命令（版本 {buildId}）</h3>
+        <li className="space-y-4">
+          <h3 className="text-sm font-medium">1. 在目标电脑上安装（安装最新版本）</h3>
           <div>
-            <p className="mb-2 text-sm text-muted-foreground">Linux / macOS：</p>
+            <p className="text-sm font-medium">目标电脑是 Linux / macOS：</p>
+            <p className="mt-1 mb-2 text-sm text-muted-foreground">
+              复制下面的命令，在目标电脑的终端中执行。
+            </p>
             <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
               {posixCommand}
             </pre>
@@ -179,58 +172,59 @@ export function InstallPanel({ computerId }: { computerId: number }) {
               className="mt-2"
               onClick={() => void copy(posixCommand)}
             >
-              复制安装命令
+              复制命令
             </Button>
           </div>
           <div>
-            <p className="mb-2 text-sm text-muted-foreground">Windows PowerShell：</p>
-            <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
-              {windowsCommand}
+            <p className="text-sm font-medium">目标电脑是 Windows：</p>
+            <p className="mt-1 mb-2 text-sm text-muted-foreground">
+              下载 BeeCodeAI-Setup.exe，双击安装；安装完成后打开 BeeCodeAI，粘贴配置码。
+            </p>
+            <Button variant="outline" size="sm" asChild>
+              <a href={setupExeUrl}>下载 BeeCodeAI-Setup.exe</a>
+            </Button>
+          </div>
+          <div>
+            <p className="text-sm font-medium">配置码（24 小时内有效）：</p>
+            <pre className="mt-1 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
+              {configCode}
             </pre>
             <Button
               variant="outline"
               size="sm"
               className="mt-2"
-              onClick={() => void copy(windowsCommand)}
+              onClick={() => void copy(configCode)}
             >
-              复制 Windows 安装命令
+              复制配置码
             </Button>
           </div>
-          <p className="text-sm text-muted-foreground">
-            也可以下载 Windows 安装程序：
-            <a className="ml-1 text-primary underline" href={setupExeUrl}>
-              BeeCodeAI-Setup.exe
-            </a>
-          </p>
           <div className="rounded-lg border border-border">
             <button
               type="button"
-              aria-expanded={offlineOpen}
+              aria-expanded={advancedOpen}
               className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm"
-              onClick={() => setOfflineOpen((value) => !value)}
+              onClick={() => setAdvancedOpen((value) => !value)}
             >
-              <span>离线安装</span>
+              <span>高级：自动化部署命令（PowerShell）</span>
               <ChevronDown
                 size={16}
-                className={`text-muted-foreground transition-transform ${offlineOpen ? 'rotate-180' : ''}`}
+                className={`text-muted-foreground transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
               />
             </button>
-            {offlineOpen && (
-              <ul className="space-y-1 border-t border-border px-3 py-2.5">
-                <li className="text-xs text-muted-foreground">
-                  在这些链接里下载对应平台的安装包，按包内说明离线安装：
-                </li>
-                {OFFLINE_PACKAGES.map((item) => (
-                  <li key={item.file}>
-                    <a
-                      className="text-sm text-primary underline"
-                      href={`${downloadBase}/dl/${buildId}/${item.file}`}
-                    >
-                      {item.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
+            {advancedOpen && (
+              <div className="border-t border-border px-3 py-2.5">
+                <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
+                  {windowsCommand}
+                </pre>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => void copy(windowsCommand)}
+                >
+                  复制自动化命令
+                </Button>
+              </div>
             )}
           </div>
         </li>
@@ -246,12 +240,11 @@ export function InstallPanel({ computerId }: { computerId: number }) {
           )}
           {!online && waitTimedOut && (
             <p className="text-sm text-destructive">
-              长时间未上线，请确认这台电脑已加入同一 tailnet/VPN，并检查安装命令是否执行成功。
+              长时间未上线：请确认目标电脑与 Server 在同一网络（VPN），并检查命令是否报错。
             </p>
           )}
         </li>
       </ol>
-      <p className="text-xs text-muted-foreground">安装完成后，这台电脑会自动显示为在线。</p>
     </div>
   )
 }

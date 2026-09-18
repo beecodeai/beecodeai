@@ -54,7 +54,7 @@ dist/
     dev.apk
 ```
 
-Linux/macOS 输出只含 `beecodeai`、`install.sh` 的压缩包；Windows 输出两个产物：`beecodeai-windows-x64.exe`（裸 daemon，供 hostSync 原地升级）与 `BeeCodeAI-Setup.exe`（NSIS 安装器，供首次安装）。`build-daemon.mjs --target windows-x64` 只发布裸 daemon 条目；只有 `build-desktop.mjs` / `build-all` 才附 `windows-x64-setup` 条目。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets` 记录平台/架构/文件/格式/SHA-256/体积，`apps` 记录两个 APK；构建期 audit 不进入发布目录。
+Linux/macOS 输出只含 `beecodeai` 的压缩包；Windows 输出两个产物：`beecodeai-windows-x64.exe`（裸 daemon，供 hostSync 原地升级）与 `BeeCodeAI-Setup.exe`（NSIS 安装器，供首次安装）。`build-daemon.mjs --target windows-x64` 只发布裸 daemon 条目；只有 `build-desktop.mjs` / `build-all` 才附 `windows-x64-setup` 条目。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets` 记录平台/架构/文件/格式/SHA-256/体积，`apps` 记录两个 APK；构建期 audit 不进入发布目录。
 
 ## 企业离线包发布
 
@@ -94,17 +94,18 @@ Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `gh
 
 Linux/macOS 解压对应平台压缩包后执行；Windows 首次安装运行 `BeeCodeAI-Setup.exe`，已装机器升级由 hostSync 使用 `beecodeai-windows-x64.exe`。
 
-Server 托管的一行安装入口是 `/dl/<buildId>/install.sh`：脚本读取 `metadata.json`、下载或读取同目录平台包、校验 SHA-256 后调用发布包内 `install.sh`。Windows 用同目录 `install.ps1`（按 metadata 中 target=`windows-x64-setup` 挑 `BeeCodeAI-Setup.exe`，校验 SHA-256 后以 `/S --config` 静默安装；hostSync 的裸 daemon 升级不走此入口）。
+Server 在根路径托管生成的一行安装入口 `/install.sh`（与制品目录 `/dl/` 分离）：Server 用 TS 解析最新 `metadata.json`，把 serverUrl、buildId、部署代号和各平台包的 file+SHA-256 烧进脚本；脚本只认平台、下载、校验、解出 `beecodeai` 后交给 `daemon install`，非 root 时由 CLI 自行 sudo/su 提权重入。Windows 自动化用 `/install.ps1`（烧入 serverUrl/buildId，按 metadata 中 target=`windows-x64-setup` 挑 `BeeCodeAI-Setup.exe`，校验 SHA-256 后以 `/S --config` 静默安装；hostSync 的裸 daemon 升级不走此入口）。
 
 Linux/macOS：
 
 ```bash
-./install.sh --config 'beecodeai_<Server 生成的配置码>'
+curl -fsSL '<serverUrl>/install.sh' -o /tmp/beecodeai.sh && \
+  bash /tmp/beecodeai.sh --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-Linux/macOS 通过 sudo 安装部署：每个部署的二进制落在 `<安装用户 HOME>/.beecodeai-<部署代号>/bin/beecodeai`（owner = 安装用户，部署自包含），Linux 管理 systemd 服务 `beecodeai-daemon-<部署代号>`，macOS 写 root-owned 的 `/Library/LaunchDaemons/com.beecodeai.daemon.<部署代号>.plist`（由 system domain 承载）；system LaunchDaemon 通过 `UserName`/`GroupName` 以安装用户身份运行，不依赖图形登录。目标机会执行本地 ad-hoc 签名与复核；压缩包不做 Developer ID 签名或公证。两者升级和同版重装都原子替换部署目录内的二进制。
+Linux/macOS 由 `daemon install` 自行 sudo/su 提权安装部署（安装用户取自 SUDO_USER）：每个部署的二进制落在 `<安装用户 HOME>/.beecodeai-<部署代号>/bin/beecodeai`（owner = 安装用户，部署自包含），Linux 管理 systemd 服务 `beecodeai-daemon-<部署代号>`，macOS 写 root-owned 的 `/Library/LaunchDaemons/com.beecodeai.daemon.<部署代号>.plist`（由 system domain 承载）；system LaunchDaemon 通过 `UserName`/`GroupName` 以安装用户身份运行，不依赖图形登录。目标机会执行本地 ad-hoc 签名与复核；压缩包不做 Developer ID 签名或公证。两者升级和同版重装都原子替换部署目录内的二进制。
 
-已有有效配置时，无参数重跑 `./install.sh` 即可保留配置并升级。macOS 全新无配置安装只把二进制放进部署目录，不写 system plist；之后必须再次运行发布包 `./install.sh --config <配置码>` 完成 enrollment、定义安装和启动，避免下次开机形成无配置 crash loop。无参数安装遇到已存在但内容无效的配置时明确失败。
+已有有效配置时，解压后无配置参数重跑 `./beecodeai daemon install --deployment <代号>` 即可保留配置并升级。macOS 全新无配置安装只把二进制放进部署目录，不写 system plist；之后必须再次运行 `./beecodeai daemon install --deployment <代号> --config <配置码>` 完成 enrollment、定义安装和启动，避免下次开机形成无配置 crash loop。无参数安装遇到已存在但内容无效的配置时明确失败。
 
 macOS 安装仅支持全新部署：system binary、CLI、plist 均写入固定路径并由 LaunchDaemon 开机自启；检测到旧 LaunchAgent、旧入口或既有安装时明确失败，由运维先卸载处理。已有 system 安装的同版/新版可重跑安装包升级。`stop` 只停止当前启动周期；`uninstall` 是长期停用入口并保留安装用户数据。
 

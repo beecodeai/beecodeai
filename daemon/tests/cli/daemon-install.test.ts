@@ -3,6 +3,7 @@ import {
   assertServiceInstallInvocation,
   installDaemon,
   mergeInstallRollbackError,
+  resolveInstallEscalation,
 } from '../../src/cli/daemon-install'
 import { MacOSDaemonService } from '../../src/cli/daemon-service-macos'
 
@@ -24,10 +25,10 @@ function enrollmentSuccess() {
 describe('daemon install orchestration', () => {
   it('rejects source invocations only when installing a Unix service', () => {
     expect(() => assertServiceInstallInvocation('linux', ['--import', 'tsx'])).toThrow(
-      /发布包 install\.sh\/install\.ps1/,
+      /发布包内的 beecodeai 二进制/,
     )
     expect(() => assertServiceInstallInvocation('darwin', ['src/cli/index.ts'])).toThrow(
-      /发布包 install\.sh\/install\.ps1/,
+      /发布包内的 beecodeai 二进制/,
     )
     expect(() => assertServiceInstallInvocation('linux', [])).not.toThrow()
     expect(() => assertServiceInstallInvocation('darwin', [])).not.toThrow()
@@ -35,6 +36,41 @@ describe('daemon install orchestration', () => {
 
   it('does not apply the Unix service guard on Windows', () => {
     expect(() => assertServiceInstallInvocation('win32', ['--import', 'tsx'])).not.toThrow()
+  })
+
+  it('builds sudo and su re-entry commands that replay the whole invocation', () => {
+    const escalation = resolveInstallEscalation({
+      platform: 'linux',
+      uid: 1000,
+      executable: '/home/alice/.beecodeai-v6/bin/beecodeai',
+      argsPrefix: [],
+      argv: ['daemon', 'install', '--deployment', 'v6', '--config', "beecodeai_x'y"],
+    })
+    expect(escalation).not.toBeNull()
+    expect(escalation?.sudo).toEqual({
+      command: 'sudo',
+      args: [
+        '--',
+        '/home/alice/.beecodeai-v6/bin/beecodeai',
+        'daemon',
+        'install',
+        '--deployment',
+        'v6',
+        '--config',
+        "beecodeai_x'y",
+      ],
+    })
+    expect(escalation?.su.command).toBe('su')
+    expect(escalation?.su.args[0]).toBe('-c')
+    expect(escalation?.su.args[1]).toContain("'beecodeai_x'\\''y'")
+    expect(escalation?.su.args[2]).toBe('root')
+  })
+
+  it('only escalates for non-root POSIX installs', () => {
+    const base = { executable: '/opt/beecodeai', argsPrefix: [], argv: ['daemon', 'install'] }
+    expect(resolveInstallEscalation({ ...base, platform: 'linux', uid: 0 })).toBeNull()
+    expect(resolveInstallEscalation({ ...base, platform: 'darwin', uid: 0 })).toBeNull()
+    expect(resolveInstallEscalation({ ...base, platform: 'win32', uid: 1000 })).toBeNull()
   })
 
   it('writes validated identity before installing and restarting the service', async () => {
