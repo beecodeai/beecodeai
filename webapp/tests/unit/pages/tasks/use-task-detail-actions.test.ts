@@ -10,9 +10,16 @@ const updateAutoFollowUp = vi.fn()
 const setPinned = vi.fn()
 const closeTask = vi.fn()
 
-vi.mock('react-router', () => ({
-  useNavigate: () => vi.fn(),
+const { mockNavigate, mockToastInfo } = vi.hoisted(() => ({
+  mockNavigate: vi.fn(),
+  mockToastInfo: vi.fn(),
 }))
+
+vi.mock('react-router', () => ({
+  useNavigate: () => mockNavigate,
+}))
+
+vi.mock('sonner', () => ({ toast: { info: mockToastInfo, error: vi.fn() } }))
 
 vi.mock('@/services/task-store', () => ({
   useTaskStore: () => ({
@@ -42,6 +49,8 @@ const changes: TaskAgentChange[] = [
 
 describe('useTaskDetailActions comment payloads', () => {
   beforeEach(() => {
+    mockNavigate.mockReset()
+    mockToastInfo.mockReset()
     addComment.mockReset().mockResolvedValue({ ok: true })
     removeOptimisticComment.mockReset()
     loadTask.mockReset().mockResolvedValue(undefined)
@@ -175,5 +184,27 @@ describe('useTaskDetailActions comment payloads', () => {
 
     expect(closeError).toEqual(new Error('关闭任务失败'))
     expect(closeTask).toHaveBeenCalledWith(1)
+  })
+
+  it('事件引用点击只导航到任务，不消费 eventId', () => {
+    const { result } = renderHook(() => useTaskDetailActions(1))
+
+    act(() => {
+      result.current.handleMentionClick({ type: 'taskevent', taskId: 43, eventId: 9 })
+    })
+
+    expect(mockNavigate).toHaveBeenCalledWith('/home/tasks/43')
+    expect(mockToastInfo).not.toHaveBeenCalled()
+  })
+
+  it('事件引用指向当前任务时提示且不重复导航', () => {
+    const { result } = renderHook(() => useTaskDetailActions(43))
+
+    act(() => {
+      result.current.handleMentionClick({ type: 'taskevent', taskId: 43, eventId: 9 })
+    })
+
+    expect(mockToastInfo).toHaveBeenCalledWith('你已在当前任务页面')
+    expect(mockNavigate).not.toHaveBeenCalled()
   })
 })

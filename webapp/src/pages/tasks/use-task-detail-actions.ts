@@ -134,6 +134,12 @@ export function useTaskDetailActions(taskId: number | undefined) {
           return
         }
         navigate(`/home/tasks/${mention.id}`)
+      } else if (mention.type === 'taskevent') {
+        if (mention.taskId === taskId) {
+          toast.info('你已在当前任务页面')
+          return
+        }
+        navigate(`/home/tasks/${mention.taskId}`)
       } else if (mention.type === 'credential') {
         navigate(`/credentials/${mention.id}/edit`)
       } else if (mention.type === 'repo') {
