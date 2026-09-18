@@ -15,36 +15,76 @@ test('stop phase force-stops the exact installed Desktop process tree', () => {
   assert.match(script, /GetFullPath\(\[string\]\$_.ExecutablePath\) -ieq \$desktopPath/)
 })
 
-test('installer owns a program-level inbound allow rule for the random daemon port', () => {
-  assert.match(script, /New-NetFirewallRule[\s\S]*Direction Inbound[\s\S]*Protocol TCP[\s\S]*Action Allow/)
-  assert.doesNotMatch(script, /LocalPort 9690/)
-  assert.match(script, /Get-NetFirewallPortFilter[\s\S]*\| Set-NetFirewallPortFilter -LocalPort Any/)
-  assert.doesNotMatch(script, /Set-NetFirewallPortFilter -AssociatedNetFirewallRule/)
-  assert.match(script, /Set-NetFirewallRule[\s\S]*-Action Allow/)
-  assert.match(script, /Get-NetFirewallApplicationFilter[\s\S]*GetFullPath\(\[string\]\$filter\.Program\)/)
-  assert.match(script, /Remove-NetFirewallRule[\s\S]*Get-BeeCodeAiFirewallRules/)
+test('transaction keeps only the slim phase set', () => {
+  assert.match(
+    script,
+    /ValidateSet\('snapshot', 'stop', 'validate', 'cleanup', 'rollback', 'uninstall'\)/,
+  )
+  for (const removed of ['register', 'configure', 'launch', 'launch-silent']) {
+    assert.doesNotMatch(script, new RegExp("'" + removed + "' \\{"))
+  }
 })
 
-test('installer reads the published runtime port instead of a fixed 9690', () => {
-  assert.match(script, /daemon\.runtime\.json/)
-  assert.match(script, /function Test-DaemonHealth/)
+test('installer delegates program-level firewall ownership to the daemon CLI', () => {
+  assert.doesNotMatch(script, /New-NetFirewallRule/)
+  assert.doesNotMatch(script, /Remove-NetFirewallRule -Name "BeeCodeAI-/)
+  assert.doesNotMatch(script, /LocalPort 9690/)
+  assert.match(installer, /daemon install --deployment "\$\{DEPLOYMENT\}" --manage-firewall/)
+  assert.match(script, /& \$daemon daemon uninstall/)
+})
+
+test('rollback restores the firewall snapshot including enabled and local port', () => {
+  assert.match(script, /function Restore-Firewall/)
+  assert.match(script, /enabled = \[string\]\$_.rule\.Enabled/)
+  assert.match(script, /snapshotNames -notcontains/)
+  assert.match(
+    script,
+    /Set-NetFirewallRule -Name \(\[string\]\$item\.name\) -Action \(\[string\]\$item\.action\) -Enabled \(\[string\]\$item\.enabled\)/,
+  )
+  assert.match(script, /Set-NetFirewallPortFilter -LocalPort \(\[string\]\$item\.localPort\)/)
+})
+
+test('daemon health is owned by the CLI while acceptance still reads the published port', () => {
+  assert.doesNotMatch(script, /function Test-DaemonHealth/)
+  assert.doesNotMatch(script, /daemon\.runtime\.json/)
   assert.doesNotMatch(script, /127\.0\.0\.1:9690/)
   assert.match(acceptance, /function Test-DaemonHealth/)
   assert.doesNotMatch(acceptance, /127\.0\.0\.1:9690/)
 })
 
+test('transaction delegates stop and uninstall to the daemon CLI', () => {
+  assert.match(script, /function Stop-DaemonViaCli[\s\S]*& \$daemon daemon stop/)
+  assert.match(script, /'uninstall' \{[\s\S]*& \$daemon daemon uninstall/)
+  assert.doesNotMatch(script, /function Configure-Firewall/)
+  assert.doesNotMatch(script, /function Remove-Firewall/)
+  assert.doesNotMatch(script, /function Register-TaskIfMissing/)
+})
+
 test('silent Setup accepts one opaque install config without opening Desktop', () => {
   assert.match(installer, /StrCpy \$installParameters " \$installParameters"/)
   assert.match(installer, /GetOptions[^\n]+" --config "/)
-  assert.match(installer, /-Phase configure[^\n]+-DaemonInstallConfig "\$installConfig"/)
-  assert.match(installer, /IfSilent silent_launch interactive_launch/)
-  assert.match(script, /'launch-silent' \{\s+Set-DaemonTaskForConfiguration/)
+  assert.match(
+    installer,
+    /daemon install --deployment "\$\{DEPLOYMENT\}" --manage-firewall --config "\$installConfig"/,
+  )
+  assert.match(installer, /IfSilent launch_complete interactive_launch/)
+  assert.doesNotMatch(script, /launch-silent/)
+})
+
+test('RunDaemonInstall aborts on a non-zero daemon install exit code', () => {
+  const start = installer.indexOf('Function RunDaemonInstall')
+  const end = installer.indexOf('Function CheckWebView2')
+  assert.ok(start >= 0 && end > start)
+  const body = installer.slice(start, end)
+  assert.match(body, /nsExec::ExecToLog[^\n]+daemon install/)
+  assert.match(body, /Pop \$0/)
+  assert.match(body, /\$\{If\} \$0 != 0[\s\S]*Abort/)
 })
 
 test('unconfigured Setup leaves the daemon task disabled while keeping Desktop separate', () => {
-  assert.match(script, /function Test-DaemonConfigured/)
-  assert.match(script, /if \(Test-Path -LiteralPath \$computerConfig\) \{ throw 'Existing BeeCodeAI daemon configuration is invalid' \}/)
-  assert.match(script, /function Set-DaemonTaskForConfiguration[\s\S]*Disable-ScheduledTask/)
+  assert.doesNotMatch(script, /function Test-DaemonConfigured/)
+  assert.doesNotMatch(script, /function Set-DaemonTaskForConfiguration/)
+  assert.match(script, /Stop-DaemonViaCli/)
   assert.match(
     installer,
     /WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "BeeCodeAI \$\{DEPLOYMENT\}"/,
@@ -54,15 +94,10 @@ test('unconfigured Setup leaves the daemon task disabled while keeping Desktop s
   assert.match(acceptance, /Assert-TaskConfigurationState \$true/)
 })
 
-test('installer registers the task through the single daemon inspect definition', () => {
-  const start = script.indexOf('function Register-TaskIfMissing')
-  const end = script.indexOf('function Test-DaemonConfigured')
-  assert.ok(start >= 0 && end > start)
-  const body = script.slice(start, end)
-  assert.match(body, /daemon inspect --data-root/)
-  assert.match(body, /service\.content/)
-  assert.doesNotMatch(body, /New-ScheduledTaskAction/)
-  assert.doesNotMatch(body, /Register-ScheduledTask -TaskName \$TaskName -Action/)
+test('daemon task definition stays single-sourced through the CLI', () => {
+  assert.doesNotMatch(script, /New-ScheduledTaskAction/)
+  assert.doesNotMatch(script, /Register-ScheduledTask -TaskName \$TaskName -Action/)
+  assert.match(installer, /daemon install --deployment/)
 })
 
 test('rollback restores the daemon config file together with the installed binaries', () => {
@@ -88,8 +123,6 @@ test('transaction derives deployment identity and rejects cross-deployment overw
   assert.match(script, /\$TaskName = "BeeCodeAI Daemon \$Deployment"/)
   assert.match(script, /\$dataRoot = Join-Path \$env:USERPROFILE "\.beecodeai-\$Deployment"/)
   assert.match(script, /\$env:BEECODEAI_ENV = \$Deployment/)
-  assert.match(script, /--deployment \$Deployment/)
-  assert.match(script, /Set-Content -LiteralPath \$deploymentMarker -Value \$Deployment -Encoding ASCII -NoNewline/)
   const snapshotStart = script.indexOf("'snapshot' {")
   const guard = script.indexOf('if (Test-Path -LiteralPath $deploymentMarker', snapshotStart)
   const stagingRemove = script.indexOf('Remove-Item -LiteralPath $staging', snapshotStart)
@@ -103,7 +136,7 @@ test('every installer MessageBox has a silent default so /S never blocks', () =>
   const messages = installer.match(/MessageBox[^\n]*/g) ?? []
   assert.ok(messages.length > 0)
   for (const message of messages) {
-    assert.match(message, /\/SD IDOK$/, `missing /SD IDOK: ${message}`)
+    assert.match(message, /\/SD IDOK$/, 'missing /SD IDOK: ' + message)
   }
 })
 

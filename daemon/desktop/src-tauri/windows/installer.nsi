@@ -116,11 +116,17 @@ Function RunCommittedCleanup
   ${EndIf}
 FunctionEnd
 
-Function RunConfigure
-  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase configure -Root "$INSTDIR" -BuildId "${BUILD_ID}" -DaemonInstallConfig "$installConfig" -Deployment "${DEPLOYMENT}"'
+Function RunDaemonInstall
+  ; 安装/升级统一委托 daemon CLI：注册 Scheduled Task、确保程序级防火墙、写部署标记；
+  ; 有配置则 enrollment + 启动 + 健康门禁，无配置则保持任务禁用等待配置。
+  ${If} $installConfigProvided == 1
+    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --manage-firewall --config "$installConfig"'
+  ${Else}
+    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --manage-firewall'
+  ${EndIf}
   Pop $0
   ${If} $0 != 0
-    StrCpy $installFailure "daemon configuration failed with code $0"
+    StrCpy $installFailure "daemon install failed with code $0"
     DetailPrint "$installFailure"
     Abort
   ${EndIf}
@@ -169,11 +175,7 @@ files_written:
     StrCpy $installFailure "WriteUninstaller failed"
     Abort
 uninstaller_written:
-  Push "register"
-  Call RunTransaction
-  ${If} $installConfigProvided == 1
-    Call RunConfigure
-  ${EndIf}
+  Call RunDaemonInstall
   ClearErrors
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI ${DEPLOYMENT}" '"$INSTDIR\beecodeai-desktop.exe"'
   IfErrors 0 run_registered
@@ -197,14 +199,9 @@ arp_registered:
     StrCpy $installFailure "CreateShortCut failed"
     Abort
 shortcut_written:
-  IfSilent silent_launch interactive_launch
+  IfSilent launch_complete interactive_launch
 interactive_launch:
-  Push "launch"
-  Call RunTransaction
-  Goto launch_complete
-silent_launch:
-  Push "launch-silent"
-  Call RunTransaction
+  Exec '"$INSTDIR\beecodeai-desktop.exe"'
 launch_complete:
   Call RunCommittedCleanup
 SectionEnd

@@ -104,7 +104,9 @@ Windows 无人值守安装：
 
 Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `BeeCodeAI-Setup.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。
 
-Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，由当前用户 Scheduled Task `BeeCodeAI Daemon <代号>` 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中对应的 `BeeCodeAI <代号>` 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-<代号>`。**同一个安装目录只属于一个部署代号**：Setup 在拷贝文件前读取目录内的 `deployment` 标记，若属于其他代号则弹窗明确拒绝（不静默覆盖）；同代号重装/升级不受影响。同机多部署安装到各自的 `BeeCodeAI-<代号>` 目录。
+**防火墙规则只在提权 Setup 中迁移**：Windows hostSync 原地升级只替换 Daemon 二进制，不修改防火墙；装过 `083d0f39` 之前 Setup（规则带 `LocalPort 9690`）、之后仅经 hostSync 升级、从未重跑 Setup 的机器，随机端口下 Server→Daemon 入站会被防火墙挡，修复方式是重跑一次 Setup。
+
+Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，由当前用户 Scheduled Task `BeeCodeAI Daemon <代号>` 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中对应的 `BeeCodeAI <代号>` 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-<代号>`。**同一个安装目录只属于一个部署代号**：Setup 在拷贝文件前读取目录内的 `deployment` 标记，若属于其他代号则弹窗明确拒绝（不静默覆盖）；同代号重装/升级不受影响。同机多部署安装到各自的 `BeeCodeAI-<代号>` 目录。安装与卸载的 daemon 侧动作（注册 Scheduled Task、程序级入站防火墙、部署标记、配置与健康门禁）统一委托 `beecodeai.exe daemon install|uninstall`；NSIS 只负责拷贝文件、Run/ARP/快捷方式与提权。非提权的 Desktop「保存并重启」不会重建被管理员删除的防火墙规则，需重跑 Setup。
 
 ## Runtime 标准测试
 

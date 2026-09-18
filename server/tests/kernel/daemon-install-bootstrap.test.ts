@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -129,6 +130,34 @@ describe('install bootstrap script generation', () => {
     expect(script).toContain('param([string]$Config)')
     expect(script).toContain("$Deployment = 'v7'")
     expect(script).not.toContain('metadata.json')
+    expect(script).toContain('try {')
+    expect(script).toContain('} finally {')
+    expect(script).toContain('Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue')
+  })
+
+  it('cleans the temporary setup in a finally block on every failure path', async () => {
+    const script = buildWindowsInstallBootstrap({
+      serverUrl,
+      buildId,
+      deployment: 'v7',
+      metadata: metadata(),
+    })
+    const text = script ?? ''
+    const tryIndex = text.indexOf('try {')
+    const finallyIndex = text.indexOf('} finally {')
+    const cleanupIndex = text.indexOf('Remove-Item -Path $setup')
+    expect(tryIndex).toBeGreaterThanOrEqual(0)
+    expect(finallyIndex).toBeGreaterThan(tryIndex)
+    expect(cleanupIndex).toBeGreaterThan(finallyIndex)
+    expect(text).toContain('exit 1')
+
+    const enterprise = await readFile(
+      new URL('../../../deploy/enterprise/install.ps1', import.meta.url),
+      'utf8',
+    )
+    expect(enterprise.indexOf('Remove-Item -Path $setup')).toBeGreaterThan(
+      enterprise.indexOf('} finally {'),
+    )
   })
 
   it('returns null without the windows setup target', () => {
