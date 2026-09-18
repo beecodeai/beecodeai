@@ -32,11 +32,11 @@ async function loadBootstrapCode(path) {
   return bootstrapCode
 }
 
-const serverUrl = process.env.BEECODEAI_SERVER_CONTAINER_URL
-if (!serverUrl) throw new Error('BEECODEAI_SERVER_CONTAINER_URL is required')
+const serverUrl = process.env.BEECODEAI_SERVER_URL
+if (!serverUrl) throw new Error('BEECODEAI_SERVER_URL is required')
 const humanEnvFile = requiredFileOption('human-env-file')
 const serverEnvFile = requiredFileOption('server-env-file')
-if (process.argv.length !== 4) throw new Error('Unknown Server container E2E option')
+if (process.argv.length !== 4) throw new Error('Unknown Server E2E option')
 const [{ email: humanEmail, password: humanPassword }, bootstrapCode] = await Promise.all([
   loadHumanCredentials(humanEnvFile),
   loadBootstrapCode(serverEnvFile),
@@ -65,7 +65,7 @@ try {
     await page.getByRole('heading', { name: '创建首位账号' }).waitFor()
     await page.getByPlaceholder('8位 Bootstrap Code').fill(bootstrapCode)
     await page.getByPlaceholder('邮箱').fill(humanEmail)
-    await page.getByPlaceholder('显示名称').fill('Container Admin')
+    await page.getByPlaceholder('显示名称').fill('Server Admin')
     await page.getByPlaceholder('新密码', { exact: true }).fill(humanPassword)
     await page.getByPlaceholder('再次输入新密码', { exact: true }).fill(humanPassword)
     await page.getByRole('button', { name: '创建首位账号' }).click()

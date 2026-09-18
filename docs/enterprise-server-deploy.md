@@ -29,6 +29,8 @@
 - --public-url：App/浏览器/daemon 使用的地址，默认取 Tailscale 主 IP。
 - --data-dir：数据目录，默认安装用户 HOME 下的 beecodeai-deploy。
 - --skip-meilisearch：不启动 Meilisearch；搜索在 App 内配置。
+- --external-env-file：复用外部 PostgreSQL/Meilisearch，不创建/不启动/不管理依赖容器与卷（见「复用外部依赖」）。
+- --external-network：external 模式使用的已有 Docker 网络名。
 
 行为：
 
@@ -41,6 +43,26 @@
 - 制品目录以只读方式挂载到容器 /var/lib/beecodeai-server/artifacts，
   由 Server 以 /dl/BUILD_ID/<file> 静态托管，不新增下载 API。
 
+## 复用外部依赖（external 模式）
+
+企业已有 PostgreSQL 17 / Meilisearch 时，用 `--external-env-file` 复用；该模式在首装时选定，之后不可切换。外部 env 文件只读取四个键，与旧单容器部署的 `SERVER_ENV_FILE` 合同一致：
+
+    BEECODEAI_SERVER_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db>
+    BEECODEAI_SERVER_MEILISEARCH_URL=http://<host>:7700
+    BEECODEAI_SERVER_MEILISEARCH_API_KEY=<key>
+    BEECODEAI_SERVER_MEILISEARCH_INDEX=tasks
+
+    sudo ./deploy.sh install --deployment default --port 9630 \
+      --public-url http://TAILNET_IP:9630 \
+      --external-env-file /secure/beecodeai-server.env \
+      --external-network shared
+
+- DB URL 必须是 postgres(ql)://，Meili URL 必须是 http(s)://；Meili 三项可省，缺省时搜索降级、之后在 App 内配置。
+- env 文件原样复制到 DATA_DIR/external.DEPLOYMENT.env（0600），运行期只读该副本；连接串与 key 不写入状态文件、不打印。
+- external 模式下 Compose 只含 Server 服务：无 postgres/meilisearch service、无依赖卷、无 depends_on；只 docker load server.docker。
+- 值中的 `$` 与单引号按 Compose 规则转义。
+- upgrade 只重建 Server，可用 `--external-env-file` 刷新外部配置；status 增加 `Dependencies:` 行；uninstall 只删本部署 Server 容器与网络，绝不删除外部依赖及其数据。
+
 ## 访问与验收
 
     # Server health（POST）
@@ -52,12 +74,21 @@
 
 浏览器打开 --public-url，用 bootstrap code 创建首位管理员。
 
+浏览器 E2E（真实 Server 容器）：
+
+    BEECODEAI_SERVER_URL=http://TAILNET_IP:9630 \
+    BEECODEAI_SERVER_DEPLOYMENT=<代号> \
+    npm --prefix webapp run test:e2e:server -- \
+      --human-env-file=/secure/human.env \
+      --server-env-file=/secure/beecodeai-server.env
+
 ## 升级
 
     # 用新离线包替换旧包内容后，无参重跑即升级
     sudo ./deploy.sh
 
-- 只重建 Server 容器；PostgreSQL 17 与 Meilisearch 不动。
+- 只重建 Server 容器；PostgreSQL 17 与 Meilisearch（external 模式为外部实例）不动。
+- external 模式可加 `--external-env-file` 刷新外部配置。
 - 数据卷不删除；Server 启动自动执行数据库 migration。
 - 新 daemon build 目录追加到 DATA_DIR/server-artifacts/，旧 build 目录保留。
 
@@ -74,8 +105,8 @@ buildId 后重建 Server（数据库 migration 不自动降级）：
     sudo ./deploy.sh uninstall
 
 - status 打印部署信息、制品版本、容器状态与 Server health。
-- uninstall 只删除容器与网络，保留数据卷、制品目录和状态文件；
-  再次 install 会复用已有数据卷。
+- status 打印 `Dependencies:` 行区分 bundled / external。
+- uninstall 只删除本部署容器与网络，保留数据卷、制品目录和状态文件；external 模式不触碰外部 PG/Meili 及其数据。
 
 ## 排障
 

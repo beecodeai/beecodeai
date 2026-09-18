@@ -79,6 +79,78 @@ function addBuild(pkg, id) {
   writeFileSync(join(dir, 'beecodeai-linux-x64.tar.gz'), 'package-' + id)
 }
 
+const externalDeployment = 'ext'
+const externalPort = '19932'
+
+function writeExternalEnv(root, values, name = 'external.env') {
+  const path = join(root, name)
+  const lines = Object.entries(values).map(([key, value]) => `${key}=${value}`)
+  writeFileSync(path, lines.join(String.fromCharCode(10)) + String.fromCharCode(10))
+  chmodSync(path, 0o600)
+  return path
+}
+
+function externalArgs(root, envFile, extra = []) {
+  return [
+    '--deployment',
+    externalDeployment,
+    '--port',
+    externalPort,
+    '--public-url',
+    'http://127.0.0.1:' + externalPort,
+    '--data-dir',
+    join(root, 'data'),
+    '--external-env-file',
+    envFile,
+    ...extra,
+  ]
+}
+
+function externalState(root) {
+  return parseEnv(readFileSync(join(root, 'data', 'deploy.ext.env'), 'utf8'))
+}
+
+function externalCompose(root) {
+  return readFileSync(join(root, 'data', 'compose.ext.yaml'), 'utf8')
+}
+
+function parseEnv(text) {
+  const values = {}
+  for (const line of text.split(String.fromCharCode(10))) {
+    const index = line.indexOf('=')
+    if (index > 0) values[line.slice(0, index)] = line.slice(index + 1)
+  }
+  return values
+}
+
+function serverEnvKeySet(compose) {
+  const lines = compose.split(String.fromCharCode(10))
+  const start = lines.findIndex((line) => line.includes('container_name: beecodeai-server-'))
+  const keys = []
+  let inEnvironment = false
+  for (let i = start; i < lines.length; i++) {
+    const line = lines[i]
+    if (/^    environment:$/.test(line)) {
+      inEnvironment = true
+      continue
+    }
+    if (!inEnvironment) continue
+    const match = /^      ([A-Z0-9_]+):/.exec(line)
+    if (match) {
+      keys.push(match[1])
+      continue
+    }
+    if (/^    \S/.test(line) || /^  \S/.test(line)) break
+  }
+  return keys.sort()
+}
+
+function loggedLine(log, ...parts) {
+  return log
+    .split(String.fromCharCode(10))
+    .some((line) => parts.every((part) => line.includes(part)))
+}
+
 function run(pkg, args, env) {
   return spawnSync(join(pkg, 'deploy.sh'), args, { encoding: 'utf8', env })
 }
@@ -268,4 +340,274 @@ test('prints usage for --help without Docker', () => {
   })
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /deploy\.sh \[install\|upgrade\|status\|uninstall\]/)
+})
+
+test('external mode reuses PostgreSQL and Meilisearch without local dependency services', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+    BEECODEAI_SERVER_MEILISEARCH_URL: 'http://meili:7700',
+    BEECODEAI_SERVER_MEILISEARCH_API_KEY: 'master$key',
+    BEECODEAI_SERVER_MEILISEARCH_INDEX: 'tasks_ext',
+  })
+
+  const result = run(
+    pkg,
+    ['install', ...externalArgs(root, envFile, ['--external-network', 'shared'])],
+    dockerEnv(docker, {}),
+  )
+  assert.equal(result.status, 0, result.stderr)
+
+  const state = externalState(root)
+  assert.equal(state.EXTERNAL_DEPS, '1')
+  assert.equal(state.EXTERNAL_NETWORK, 'shared')
+  assert.equal(state.EXTERNAL_ENV_FILE, join(root, 'data', 'external.ext.env'))
+  assert.equal(state.DB_PASSWORD, '')
+  assert.equal(state.MEILI_MASTER_KEY, '')
+
+  const copied = join(root, 'data', 'external.ext.env')
+  assert.equal(statSync(copied).mode & 0o777, 0o600)
+  assert.equal(readFileSync(copied, 'utf8'), readFileSync(envFile, 'utf8'))
+
+  const compose = externalCompose(root)
+  assert.ok(!/^  postgres:$/m.test(compose))
+  assert.ok(!/^  meilisearch:$/m.test(compose))
+  assert.ok(!compose.includes('postgres-data'))
+  assert.ok(!compose.includes('meilisearch-data'))
+  assert.ok(!compose.includes('depends_on'))
+  assert.ok(compose.includes('container_name: beecodeai-server-ext'))
+  assert.ok(compose.includes('external: true'))
+  assert.ok(compose.includes('name: shared'))
+  assert.ok(compose.includes("BEECODEAI_SERVER_DEPLOYMENT: 'ext'"))
+  assert.ok(
+    compose.includes(
+      "BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai'",
+    ),
+  )
+  assert.ok(compose.includes("BEECODEAI_SERVER_MEILISEARCH_URL: 'http://meili:7700'"))
+
+  const log = calls(docker)
+  assert.ok(loggedLine(log, 'load --input', 'server.docker'))
+  assert.ok(!loggedLine(log, 'load --input', 'postgres17.docker'))
+  assert.ok(!loggedLine(log, 'load --input', 'meilisearch.docker'))
+  assert.ok(loggedLine(log, 'compose -p beecodeai-ext', 'up -d'))
+  assert.ok(!log.includes(' pull '))
+})
+
+test('external mode without Meilisearch omits search settings and reports search disabled', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+  })
+
+  const result = run(pkg, ['install', ...externalArgs(root, envFile)], dockerEnv(docker, {}))
+  assert.equal(result.status, 0, result.stderr)
+  const compose = externalCompose(root)
+  assert.ok(!compose.includes('BEECODEAI_SERVER_MEILISEARCH'))
+  assert.match(result.stdout, /Search: +disabled \(no external Meilisearch configured\)/)
+})
+
+test('external mode without --external-network uses the default compose network', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+  })
+
+  const result = run(pkg, ['install', ...externalArgs(root, envFile)], dockerEnv(docker, {}))
+  assert.equal(result.status, 0, result.stderr)
+  const compose = externalCompose(root)
+  assert.ok(!/^networks:$/m.test(compose))
+  assert.ok(!compose.includes('external: true'))
+  assert.equal(externalState(root).EXTERNAL_NETWORK, '')
+})
+
+test('external mode rejects invalid input before loading or starting any container', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+
+  const noDb = writeExternalEnv(root, { BEECODEAI_SERVER_MEILISEARCH_URL: 'http://meili:7700' })
+  const missing = run(pkg, ['install', ...externalArgs(root, noDb)], dockerEnv(docker, {}))
+  assert.notEqual(missing.status, 0)
+  assert.match(missing.stderr, /BEECODEAI_SERVER_DATABASE_URL/)
+
+  const good = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+  })
+  const conflict = run(
+    pkg,
+    ['install', ...externalArgs(root, good), '--skip-meilisearch'],
+    dockerEnv(docker, {}),
+  )
+  assert.notEqual(conflict.status, 0)
+  assert.match(conflict.stderr, /mutually exclusive/)
+
+  const networkOnly = run(
+    pkg,
+    [
+      'install',
+      '--deployment',
+      externalDeployment,
+      '--port',
+      externalPort,
+      '--public-url',
+      'http://127.0.0.1:' + externalPort,
+      '--data-dir',
+      join(root, 'data'),
+      '--external-network',
+      'shared',
+    ],
+    dockerEnv(docker, {}),
+  )
+  assert.notEqual(networkOnly.status, 0)
+  assert.match(networkOnly.stderr, /--external-network requires/)
+
+  const badScheme = writeExternalEnv(root, { BEECODEAI_SERVER_DATABASE_URL: 'mysql://app@db/x' })
+  const scheme = run(pkg, ['install', ...externalArgs(root, badScheme)], dockerEnv(docker, {}))
+  assert.notEqual(scheme.status, 0)
+  assert.match(scheme.stderr, /postgres/)
+
+  const log = calls(docker)
+  assert.ok(!loggedLine(log, 'load --input'))
+  assert.ok(!loggedLine(log, 'up -d'))
+})
+
+test('external mode cannot be selected for an installed bundled deployment', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  assert.equal(run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {})).status, 0)
+  const before = calls(docker)
+
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+  })
+  const result = run(
+    pkg,
+    ['upgrade', ...baseArgs(root), '--external-env-file', envFile],
+    dockerEnv(docker, {}),
+  )
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /cannot switch an installed bundled deployment/)
+  assert.equal(calls(docker), before)
+})
+
+test('upgrade of an external deployment keeps external config and loads no dependency image', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+    BEECODEAI_SERVER_MEILISEARCH_URL: 'http://meili:7700',
+    BEECODEAI_SERVER_MEILISEARCH_API_KEY: 'key',
+    BEECODEAI_SERVER_MEILISEARCH_INDEX: 'tasks_ext',
+  })
+  assert.equal(
+    run(
+      pkg,
+      ['install', ...externalArgs(root, envFile, ['--external-network', 'shared'])],
+      dockerEnv(docker, {}),
+    ).status,
+    0,
+  )
+
+  addBuild(pkg, buildIdB)
+  const upgrade = run(pkg, ['upgrade', ...externalArgs(root, envFile)], dockerEnv(docker, {}))
+  assert.equal(upgrade.status, 0, upgrade.stderr)
+  assert.match(upgrade.stdout, new RegExp('Upgraded to ' + buildIdB))
+  assert.equal(externalState(root).SERVER_BUILD_ID, buildIdB)
+  const compose = externalCompose(root)
+  assert.ok(compose.includes('image: beecodeai-server:' + buildIdB))
+  assert.ok(
+    compose.includes("BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai'"),
+  )
+  assert.ok(!compose.includes('postgres-data'))
+  const log = calls(docker)
+  assert.ok(!loggedLine(log, 'load --input', 'postgres17.docker'))
+  assert.ok(!loggedLine(log, 'load --input', 'meilisearch.docker'))
+})
+
+test('uninstall of an external deployment only removes its Server container', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+  })
+  assert.equal(
+    run(
+      pkg,
+      ['install', ...externalArgs(root, envFile, ['--external-network', 'shared'])],
+      dockerEnv(docker, {}),
+    ).status,
+    0,
+  )
+
+  const uninstall = run(
+    pkg,
+    ['uninstall', ...externalArgs(root, envFile, ['--external-network', 'shared'])],
+    dockerEnv(docker, {}),
+  )
+  assert.equal(uninstall.status, 0, uninstall.stderr)
+  const log = calls(docker)
+  assert.ok(loggedLine(log, 'compose -p beecodeai-ext', 'down'))
+  assert.ok(loggedLine(log, 'rm -f', 'beecodeai-server-ext'))
+  assert.ok(!loggedLine(log, 'rm -f', 'beecodeai-postgres'))
+  assert.ok(!loggedLine(log, 'rm -f', 'beecodeai-meilisearch'))
+  assert.ok(!log.includes('volume rm'))
+  assert.ok(!log.includes('down -v'))
+  assert.ok(existsSync(join(root, 'data', 'deploy.ext.env')))
+})
+
+test('status of an external deployment reports dependencies without secrets', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+    BEECODEAI_SERVER_MEILISEARCH_URL: 'http://meili:7700',
+    BEECODEAI_SERVER_MEILISEARCH_API_KEY: 'meilik3y',
+    BEECODEAI_SERVER_MEILISEARCH_INDEX: 'tasks_ext',
+  })
+  assert.equal(run(pkg, ['install', ...externalArgs(root, envFile)], dockerEnv(docker, {})).status, 0)
+
+  const status = run(pkg, ['status', ...externalArgs(root, envFile)], dockerEnv(docker, {}))
+  assert.equal(status.status, 0, status.stderr)
+  assert.match(status.stdout, /Dependencies: +external \(PostgreSQL, Meilisearch\)/)
+  assert.ok(!status.stdout.includes('secr3t'))
+  assert.ok(!status.stdout.includes('meilik3y'))
+})
+
+test('bundled and external Server services expose the same environment keys', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  assert.equal(run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {})).status, 0)
+  const bundled = readFileSync(join(root, 'data', 'compose.test.yaml'), 'utf8')
+
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+    BEECODEAI_SERVER_MEILISEARCH_URL: 'http://meili:7700',
+    BEECODEAI_SERVER_MEILISEARCH_API_KEY: 'key',
+    BEECODEAI_SERVER_MEILISEARCH_INDEX: 'tasks',
+  })
+  assert.equal(run(pkg, ['install', ...externalArgs(root, envFile)], dockerEnv(docker, {})).status, 0)
+  const external = externalCompose(root)
+
+  assert.deepEqual(serverEnvKeySet(external), serverEnvKeySet(bundled))
 })
