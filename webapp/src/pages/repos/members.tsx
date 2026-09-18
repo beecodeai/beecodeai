@@ -251,7 +251,11 @@ export function RepoMembers() {
         }
       />
 
-      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
+      <div
+        data-testid="repo-members-content"
+        className="flex-1 overflow-auto"
+        style={{ paddingBottom: 'var(--safe-area-bottom)' }}
+      >
         {controller.repoName && (
           <p className="px-4 pt-3 text-xs text-muted-foreground">代码库：{controller.repoName}</p>
         )}
