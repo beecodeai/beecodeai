@@ -85,14 +85,8 @@ function mergeSystemdPortOverride(existingContent: string, generatedContent: str
     lines[index] = existingPort
     return lines.join('\n')
   }
-  // 候选定义没有端口行（inspect 不带 --port），按生成器顺序插回 IDLE 行之前。
-  const idleIndex = lines.findIndex((line) =>
-    line.startsWith('Environment=BEECODEAI_IDLE_TIMEOUT_MS='),
-  )
-  const anchor =
-    idleIndex >= 0
-      ? idleIndex
-      : lines.findIndex((line) => line.startsWith('Environment=BEECODEAI_ENV=')) + 1
+  // 候选定义没有端口行（inspect 不带 --port），按生成器顺序插回 ENV 行之后。
+  const anchor = lines.findIndex((line) => line.startsWith('Environment=BEECODEAI_ENV=')) + 1
   lines.splice(anchor, 0, existingPort)
   return lines.join('\n')
 }

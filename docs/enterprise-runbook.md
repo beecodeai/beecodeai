@@ -3,7 +3,7 @@
 > 本文件是交付运维文档的唯一权威版本；deploy/release.mjs 组装离线包时**直接复制本文件**为包根目录的 RUNBOOK.md，不再维护第二份。
 > 版本口径：Build ID = YYYYMMDDHHMMSS-<12 位 git sha>，不引入 semver / Release Notes。
 > 一条链：发布机产离线包 → 客户 Server（Docker，静态托管 /dl）→ 客户端电脑一行命令装 daemon → 之后界面点「升级」（root host 每 10s sync，失败自动回滚）。
-> 命令均可直接复制；<...> 为占位符。仓库内更细的构建 / 容器说明见 docs/release-build.md、docs/enterprise-server-deploy.md、docs/deploy-daemon.md。
+> 命令均可直接复制；<...> 为占位符。仓库内更细的构建 / 容器说明见 docs/release-build.md、docs/deploy-daemon.md。
 
 ## 0. 前提与角色
 
@@ -61,6 +61,7 @@
 - Server 与客户端电脑、手机加入同一 Tailscale / VPN。
 - 端口（默认 9630）空闲。
 - 复用已有 PostgreSQL 17 / Meilisearch 时用 external 模式（见 2.5），不在本机启动依赖容器。
+- 默认数据目录 `~/deploy/beecodeai-<代号>`（`--data-dir` 可覆盖），目录内文件不带代号。
 
 ### 2.2 首装
 
@@ -69,7 +70,7 @@
 
 完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --external-env-file / --external-network）。
 
-- 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key 与 8 位 bootstrap code，写入 <data-dir>/deploy.<deployment>.env（0600），只打印 bootstrap code。
+- 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key 与 8 位 bootstrap code，写入 <data-dir>/deploy.env（0600），只打印 bootstrap code。
 - 只 docker load 包内镜像，Compose 用 pull_policy: never，断网可装。
 - 把包内 server-artifacts/<buildId>/ 以「先写 <buildId>.staging 再原子 rename」复制到 <data-dir>/server-artifacts/，容器只读挂载并由 Server 静态托管在 /dl。
 
@@ -93,8 +94,8 @@
 
 ### 2.4 回滚 / 状态 / 卸载
 
-    # 回滚 Server：旧镜像仍在本机，把 <data-dir>/compose.<deployment>.yaml 里 server 的 image 改回旧 buildId 后重建
-    docker compose -p beecodeai-<deployment> -f <data-dir>/compose.<deployment>.yaml up -d
+    # 回滚 Server：旧镜像仍在本机，把 <data-dir>/docker-compose.yaml 里 server 的 image 改回旧 buildId 后重建
+    docker compose -p beecodeai-<deployment> -f <data-dir>/docker-compose.yaml up -d
 
     sudo ./deploy.sh status
     sudo ./deploy.sh uninstall        # 只删容器/网络，保留数据卷、制品目录、状态文件
@@ -118,7 +119,7 @@
       --external-env-file /secure/beecodeai-server.env \
       --external-network shared
 
-- `--external-env-file`：脚本校验 DB URL 为 postgres(ql)://、Meili URL 为 http(s)://，把文件原样复制到 <data-dir>/external.<deployment>.env（0600），运行期只读该副本；连接串与 key 不写入状态文件、不打印。
+- `--external-env-file`：脚本校验 DB URL 为 postgres(ql)://、Meili URL 为 http(s)://，把文件原样复制到 <data-dir>/external.env（0600），运行期只读该副本；连接串与 key 不写入状态文件、不打印。
 - `--external-network`：可选的已有 Docker 网络名；不传则用 Compose 默认网络。外部 PG/Meili 必须能被 Server 按 env 中的 hostname 访问。
 - compose 只含 Server 服务：无 postgres/meilisearch service、无依赖卷、无 depends_on；只 docker load server.docker。外部值中的 `$` 与单引号按 Compose 规则转义。
 
@@ -143,6 +144,22 @@
 - 磁盘不足：清理 <data-dir> 或数据卷后重试。
 - Server 不健康：docker ps 看 beecodeai-server-<deployment>，docker logs 看原因。
 - /dl 返回 404：确认 <data-dir>/server-artifacts/<buildId>/metadata.json 存在，且 metadata.buildId 等于目录名；非规范或不匹配的目录会被跳过。新增 daemon 版本后无需重启 Server（每次扫描制品目录）。
+
+### 2.7 数据目录、迁移与安全边界
+
+默认数据目录 `~/deploy/beecodeai-<代号>`（`--data-dir` 可覆盖），目录内文件不带部署代号：
+
+```text
+~/deploy/beecodeai-<代号>/
+├── docker-compose.yaml
+├── deploy.env              # 0600，含 DB 密码 / Meili key / bootstrap code
+├── external.env            # 0600，仅 external 模式
+└── server-artifacts/<buildId>/
+```
+
+- 一个数据目录只放一个部署；脚本不做旧版命名兼容。
+- 从旧版升级：先在旧数据目录内把 `deploy.<代号>.env` → `deploy.env`、`external.<代号>.env` → `external.env`、`compose.<代号>.yaml` → `docker-compose.yaml`（目录名按需统一为 `~/deploy/beecodeai-<代号>`），再执行 `deploy.sh`。检测到旧命名脚本会明确报错，不会当新装重写。
+- 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`/`external.env` 含数据库与 Meilisearch 密钥，权限 0600，不得外传。
 
 ## 3. daemon 安装与升级
 

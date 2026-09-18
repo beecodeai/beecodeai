@@ -35,7 +35,7 @@ APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标
 
 三步把整套系统跑起来：
 
-1. **部署 Server**：Docker 或 npm，见 [`server/README.md`](./server/README.md)
+1. **部署 Server**：用企业版离线包的 `deploy.sh` 起 Server（Docker），见 [`docs/enterprise-runbook.md`](./docs/enterprise-runbook.md) §2；开发形态见 [`server/README.md`](./server/README.md)
 2. **在电脑上安装 daemon**：在 webapp 安装面板复制一行命令，或下载对应平台正式包安装，见 [`docs/release-build.md`](./docs/release-build.md)
 3. **手机安装 APP**：APK 打包见 [`webapp/README.md`](./webapp/README.md)；打开后填入 Server 地址即可使用
 

@@ -64,24 +64,7 @@ Linux/macOS 输出只含 `beecodeai` 的压缩包；Windows 输出两个产物�
 node deploy/release.mjs
 ```
 
-产出 `dist/enterprise/beecodeai-enterprise-<buildId>/`：
-
-```text
-deploy.sh
-server.docker
-images/postgres17.docker
-images/meilisearch.docker
-server-artifacts/<buildId>/
-  metadata.json
-  install.sh / install.ps1
-  beecodeai-linux-x64.tar.gz / beecodeai-linux-arm64.tar.gz
-  beecodeai-macos-x64.zip / beecodeai-macos-arm64.zip
-  beecodeai-windows-x64.exe
-  BeeCodeAI-Setup.exe
-  BeeCodeAI-prod-<buildId>.apk / BeeCodeAI-dev-<buildId>.apk
-SHA256SUMS
-RUNBOOK.md
-```
+产出 `dist/enterprise/beecodeai-enterprise-<buildId>/`（包内文件清单与交付步骤见 RUNBOOK §1.2；本文件只列构建/发布约束）：
 
 - 消费已构建 `dist/`，不重复构建；依赖镜像按本机已有 tag 执行 `docker image save`（不 pull）。
 - `server-artifacts/<buildId>/` 与客户 Server 托管目录同构、扁平；发布时逐 target/APK 校验 SHA-256 与 metadata 一致。
