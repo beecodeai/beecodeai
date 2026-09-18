@@ -49,8 +49,40 @@ export function assertServiceInstallInvocation(
 ): void {
   if ((platform === 'linux' || platform === 'darwin') && argsPrefix.length > 0) {
     throw new Error(
-      'daemon install 仅支持发布包 install.sh/install.ps1；开发请使用 dev:configure + bun run dev，正式安装请使用平台安装包',
+      'daemon install 仅支持发布包内的 beecodeai 二进制；开发请使用 dev:configure + bun run dev，正式安装请使用平台安装包',
     )
+  }
+}
+
+export interface InstallEscalation {
+  /** 首选的提权重入命令。 */
+  sudo: { command: string; args: string[] }
+  /** 无 sudo 时的回退命令。 */
+  su: { command: string; args: string[] }
+}
+
+function shellQuoteArg(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
+/**
+ * 非 root 时计算自提权重入命令；已是 root 或非 POSIX 时返回 null。
+ * 命令完整重放当前 invocation（executable + argsPrefix + argv），`--config/--deployment/--port`
+ * 与开发入口都原样保留，提权后的进程再走正常安装路径。
+ */
+export function resolveInstallEscalation(input: {
+  platform: NodeJS.Platform
+  uid: number
+  executable: string
+  argsPrefix: readonly string[]
+  argv: readonly string[]
+}): InstallEscalation | null {
+  if (input.platform !== 'linux' && input.platform !== 'darwin') return null
+  if (input.uid === 0) return null
+  const command = [input.executable, ...input.argsPrefix, ...input.argv]
+  return {
+    sudo: { command: 'sudo', args: ['--', ...command] },
+    su: { command: 'su', args: ['-c', command.map(shellQuoteArg).join(' '), 'root'] },
   }
 }
 

@@ -49,11 +49,15 @@ describe('daemon install command', () => {
     const command = buildDaemonInstallCommand(input)
     expect(command).not.toBeNull()
     expect(command?.posix).toBe(
-      "curl -fsSL 'http://server.tailnet.test:9630/dl/20260918000000-0123456789ab/install.sh' -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh --server 'http://server.tailnet.test:9630' --build '20260918000000-0123456789ab' --config 'beecodeai_abc' --deployment 'v7'",
+      "curl -fsSL 'http://server.tailnet.test:9630/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config 'beecodeai_abc'",
     )
-    expect(command?.windows).toContain(
-      'http://server.tailnet.test:9630/dl/20260918000000-0123456789ab/install.ps1',
-    )
+    expect(command?.posix).not.toContain('--server')
+    expect(command?.posix).not.toContain('--build')
+    expect(command?.posix).not.toContain('--deployment')
+    expect(command?.windows).toContain("iwr 'http://server.tailnet.test:9630/install.ps1'")
+    expect(command?.windows).toContain('-UseBasicParsing')
+    expect(command?.windows).toContain('ExecutionPolicy Bypass')
+    expect(command?.windows).toContain("-Config 'beecodeai_abc'")
     expect(command?.windows).not.toContain('--deployment')
   })
 })

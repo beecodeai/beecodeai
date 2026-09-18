@@ -75,15 +75,15 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 
 ## Production 安装
 
-正式安装只消费 `dist/daemon/` 下对应平台压缩包，目标机不需要 Node.js、Bun、源码或 `node_modules`。解压后运行：
+正式安装只消费 `dist/daemon/` 下对应平台压缩包，目标机不需要 Node.js、Bun、源码或 `node_modules`。推荐用 Server 生成的一行命令（webapp 安装面板，或 `curl -fsSL '<serverUrl>/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config '<配置码>'`）；解压后也可直接运行：
 
 ```bash
-./install.sh --deployment <代号> --config 'beecodeai_<Server 生成的配置码>'
+./beecodeai daemon install --deployment <代号> --config 'beecodeai_<Server 生成的配置码>'
 ```
 
 配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux 安装 systemd 服务；macOS 通过 root-owned system LaunchDaemon 以安装用户身份运行；Windows 每个部署使用该代号构建的 `BeeCodeAI-Setup.exe` 图形安装包（安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，Scheduled Task `BeeCodeAI Daemon <代号>`），安装完成后在主界面粘贴配置码，也可用 `BeeCodeAI-Setup.exe /S --config <配置码>` 自动完成安装和配置。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
 
-已有有效配置时，Linux/macOS 重跑 `./install.sh --deployment <代号>`，Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。macOS 全新无配置安装只把二进制放进部署目录、不写 `/Library/LaunchDaemons` 定义，避免重启后无配置 crash loop；之后再次通过正式 `install.sh --deployment <代号> --config <配置码>` 完成配置、安装定义并启动。现有配置内容无效时，不带 `--config` 的安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
+已有有效配置时，Linux/macOS 重跑 `./beecodeai daemon install --deployment <代号>`（非 root 时会自行 sudo/su 提权，安装用户取自 SUDO_USER），Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。macOS 全新无配置安装只把二进制放进部署目录、不写 `/Library/LaunchDaemons` 定义，避免重启后无配置 crash loop；之后再次运行 `./beecodeai daemon install --deployment <代号> --config <配置码>` 完成配置、安装定义并启动。现有配置内容无效时，不带 `--config` 的安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
 
 Windows Desktop 控制面、native host 和 NSIS 安装器是此 Daemon 的独立子工程，源码位于 [`desktop/`](./desktop/)。它不构成仓库的第四个产品，也不与 Daemon 主工程的 Bun 工具链合并。
 

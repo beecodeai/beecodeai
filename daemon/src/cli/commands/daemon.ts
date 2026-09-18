@@ -11,7 +11,7 @@
  * beecodeai daemon logs [-n N] [-f]
  */
 
-import { execFileSync, execSync } from 'node:child_process'
+import { execFileSync, execSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import {
   chmodSync,
@@ -47,7 +47,11 @@ import {
   validateDeploymentCode,
 } from '../../env-config'
 import { resolveSelfInvocation } from '../../services/self-invocation'
-import { assertServiceInstallInvocation, installDaemon } from '../daemon-install'
+import {
+  assertServiceInstallInvocation,
+  installDaemon,
+  resolveInstallEscalation,
+} from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import {
   assertNoLegacyMacOSInstallation,
@@ -698,6 +702,33 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       }
       const deployment = validateDeploymentCode(requestedDeployment)
       const port = parseDeploymentPort(options.port)
+      // 非 root 时 CLI 自行提权重入：bootstrap 只负责下载并执行发布二进制。
+      // sudo/su 会设置 SUDO_USER，安装用户仍由 resolveLinuxInstallTarget/resolveMacOSInstallTarget 解析。
+      if (runtime.platform === 'linux' || runtime.platform === 'darwin') {
+        assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
+        const escalation = resolveInstallEscalation({
+          platform: runtime.platform,
+          uid: runtime.uid,
+          executable: self.executable,
+          argsPrefix: self.argsPrefix,
+          argv: runtime.argv,
+        })
+        if (escalation) {
+          const sudoResult = spawnSync(escalation.sudo.command, escalation.sudo.args, {
+            stdio: 'inherit',
+          })
+          if (sudoResult.error) {
+            if ((sudoResult.error as NodeJS.ErrnoException).code !== 'ENOENT')
+              throw sudoResult.error
+            const suResult = spawnSync(escalation.su.command, escalation.su.args, {
+              stdio: 'inherit',
+            })
+            if (suResult.error) throw suResult.error
+            process.exit(suResult.status ?? 1)
+          }
+          process.exit(sudoResult.status ?? 1)
+        }
+      }
       let service: { install(options?: { start?: boolean }): Promise<unknown> }
       let configPath: string
       let writeConfig: (config: {
@@ -709,7 +740,6 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       let installBinary: () => void
       let installHost: (() => Promise<unknown | undefined>) | undefined
       if (runtime.platform === 'linux') {
-        assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
         const target = resolveLinuxInstallTarget(
           runtime.env,
           (user) => execFileSync('getent', ['passwd', user], { encoding: 'utf8' }),
@@ -737,10 +767,6 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           })
         }
       } else if (runtime.platform === 'darwin') {
-        assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
-        if (runtime.uid !== 0) {
-          throw new Error('macOS daemon install must run through the release install.sh with sudo')
-        }
         const target = resolveMacOSInstallTarget(
           runtime.env,
           readMacOSAccount,

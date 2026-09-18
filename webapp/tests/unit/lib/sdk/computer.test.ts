@@ -131,9 +131,9 @@ describe('Computer SDK HTTP contract', () => {
         buildId: '20260816051457-aaaaaaaaaaaa',
         installCommand: {
           posix:
-            "curl -fsSL 'http://server.tailnet.test:9630/dl/20260816051457-aaaaaaaaaaaa/install.sh' -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh --server 'http://server.tailnet.test:9630' --build '20260816051457-aaaaaaaaaaaa' --config 'beecodeai_x' --deployment 'v7'",
+            "curl -fsSL 'http://server.tailnet.test:9630/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config 'beecodeai_x'",
           windows:
-            "iwr 'http://server.tailnet.test:9630/dl/20260816051457-aaaaaaaaaaaa/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1; & $env:TEMP\\beecodeai-install.ps1 -Server 'http://server.tailnet.test:9630' -Build '20260816051457-aaaaaaaaaaaa' -Config 'beecodeai_x'",
+            "iwr 'http://server.tailnet.test:9630/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\beecodeai-install.ps1 -Config 'beecodeai_x' } else { throw '下载安装脚本失败' }",
         },
       },
     ],

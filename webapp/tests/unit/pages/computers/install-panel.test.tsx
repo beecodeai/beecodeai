@@ -1,6 +1,6 @@
 /**
- * 安装面板单测：一行安装命令、Windows 安装程序链接、离线安装与等待上线。
- * 安装命令由 Server 返回，前端只渲染，不再本地拼接。
+ * 安装面板单测：POSIX 一行命令、Windows Setup + 配置码主路径、高级自动化命令折叠与等待上线。
+ * 安装命令与配置码由 Server 返回，前端只渲染，不再本地拼接。
  */
 
 import { fireEvent, render, screen } from '@testing-library/react'
@@ -24,14 +24,15 @@ vi.mock('@/services/agent-client', () => ({
 import { InstallPanel } from '@/pages/computers/install-panel'
 
 const BUILD = '20260816051456-6a335a4155d9'
+const SERVER = 'http://server.tailnet.test:9630'
 const daemonInstallConfig = 'beecodeai_eyJzZXJ2ZXJVcmwiOiJodHRwOi8vc2VydmVyIiwibmNvbXB1dGVySWQiOjd9'
 const installCommand = {
-  posix: `curl -fsSL 'http://server.tailnet.test:9630/dl/${BUILD}/install.sh' -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh --server 'http://server.tailnet.test:9630' --build '${BUILD}' --config '${daemonInstallConfig}' --deployment 'v7'`,
-  windows: `iwr 'http://server.tailnet.test:9630/dl/${BUILD}/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1; & $env:TEMP\\beecodeai-install.ps1 -Server 'http://server.tailnet.test:9630' -Build '${BUILD}' -Config '${daemonInstallConfig}'`,
+  posix: `curl -fsSL '${SERVER}/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config '${daemonInstallConfig}'`,
+  windows: `iwr '${SERVER}/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\beecodeai-install.ps1 -Config '${daemonInstallConfig}' } else { throw '下载安装脚本失败' }`,
 }
 const result = {
   computerId: 7,
-  serverUrl: 'http://server.tailnet.test:9630',
+  serverUrl: SERVER,
   daemonInstallConfig,
   expiresAt: Date.now() + 24 * 60 * 60 * 1000,
   buildId: BUILD,
@@ -66,49 +67,53 @@ describe('InstallPanel', () => {
     status.mockResolvedValue(statusBody())
   })
 
-  it('renders the Server-supplied one-line POSIX and Windows commands', async () => {
+  it('renders the Server-supplied POSIX command and hides Windows automation behind the advanced fold', async () => {
     installConfig.mockResolvedValue(result)
     render(<InstallPanel computerId={7} />)
 
     expect(await screen.findByText(posixCommand)).toBeInTheDocument()
+    expect(screen.getByText('1. 在目标电脑上安装（安装最新版本）')).toBeInTheDocument()
+    expect(screen.getByText('安装配置 24 小时内有效；重新打开页面会自动续期。')).toBeInTheDocument()
+    expect(screen.queryByText(windowsCommand)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /高级：自动化部署命令/ }))
     expect(screen.getByText(windowsCommand)).toBeInTheDocument()
-    expect(screen.getByText(new RegExp(`版本 ${BUILD}`))).toBeInTheDocument()
   })
 
-  it('copies the POSIX and Windows commands verbatim', async () => {
+  it('copies the POSIX command, config code and automation command verbatim', async () => {
     installConfig.mockResolvedValue(result)
     render(<InstallPanel computerId={7} />)
     await screen.findByText(posixCommand)
 
-    fireEvent.click(screen.getByRole('button', { name: '复制安装命令' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制命令' }))
     expect(copy).toHaveBeenCalledWith(posixCommand)
-    fireEvent.click(screen.getByRole('button', { name: '复制 Windows 安装命令' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制配置码' }))
+    expect(copy).toHaveBeenCalledWith(daemonInstallConfig)
+
+    fireEvent.click(screen.getByRole('button', { name: /高级：自动化部署命令/ }))
+    fireEvent.click(screen.getByRole('button', { name: '复制自动化命令' }))
     expect(copy).toHaveBeenCalledWith(windowsCommand)
   })
 
-  it('links the Windows installer from the browser-reachable Server base', async () => {
+  it('shows the config code and links the Windows installer from the browser-reachable Server base', async () => {
     installConfig.mockResolvedValue(result)
     render(<InstallPanel computerId={7} />)
     await screen.findByText(posixCommand)
 
-    expect(screen.getByRole('link', { name: 'BeeCodeAI-Setup.exe' })).toHaveAttribute(
+    expect(screen.getByText(daemonInstallConfig)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '下载 BeeCodeAI-Setup.exe' })).toHaveAttribute(
       'href',
       `http://browser.test:9630/dl/${BUILD}/BeeCodeAI-Setup.exe`,
     )
   })
 
-  it('reveals offline package links on demand', async () => {
+  it('does not render the removed offline package links', async () => {
     installConfig.mockResolvedValue(result)
     render(<InstallPanel computerId={7} />)
     await screen.findByText(posixCommand)
 
+    expect(screen.queryByText('离线安装')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Linux x64' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '离线安装' }))
-    expect(screen.getByRole('link', { name: 'Linux x64' })).toHaveAttribute(
-      'href',
-      `http://browser.test:9630/dl/${BUILD}/beecodeai-linux-x64.tar.gz`,
-    )
-    expect(screen.getByRole('link', { name: 'macOS arm64' })).toBeInTheDocument()
   })
 
   it('polls computer/status and shows the online confirmation', async () => {
@@ -166,7 +171,7 @@ describe('InstallPanel', () => {
     installConfig.mockResolvedValue({ ...result, installCommand: null })
     render(<InstallPanel computerId={7} />)
 
-    expect(await screen.findByText(/未配置部署代号/)).toBeInTheDocument()
+    expect(await screen.findByText(/服务端尚未完成配置/)).toBeInTheDocument()
   })
 
   it('does not offer an App download inside the install panel', async () => {

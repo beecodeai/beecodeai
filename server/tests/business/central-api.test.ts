@@ -305,7 +305,7 @@ describe('central business HTTP API', () => {
     )
   })
 
-  it('returns a deployment-bearing install command when artifact and deployment exist', async () => {
+  it('returns an install command when artifact and deployment exist', async () => {
     const buildId = '20260918000000-0123456789ab'
     const artifactRoot = join(root, 'artifacts')
     mkdirSync(join(artifactRoot, buildId), { recursive: true })
@@ -322,15 +322,15 @@ describe('central business HTTP API', () => {
     expect(installed.response.status).toBe(200)
     expect(installed.body.buildId).toBe(buildId)
     expect(installed.body.installCommand).toEqual({
-      posix: expect.stringContaining(`--deployment 'v7'`),
-      windows: expect.stringContaining(`/dl/${buildId}/install.ps1`),
+      posix: expect.stringContaining('http://server.tailnet.test:9630/install.sh'),
+      windows: expect.stringContaining('http://server.tailnet.test:9630/install.ps1'),
     })
-    expect((installed.body.installCommand as { posix: string }).posix).toContain(
-      `http://server.tailnet.test:9630/dl/${buildId}/install.sh`,
-    )
-    expect((installed.body.installCommand as { windows: string }).windows).not.toContain(
-      '--deployment',
-    )
+    const command = installed.body.installCommand as { posix: string; windows: string }
+    expect(command.posix).toContain("--config 'beecodeai_")
+    expect(command.posix).not.toContain('--deployment')
+    expect(command.posix).not.toContain('--build')
+    expect(command.windows).toContain('-UseBasicParsing')
+    expect(command.windows).not.toContain('--deployment')
   })
 
   it('returns the canonical 410 status for an expired enrollment code', async () => {

@@ -24,7 +24,7 @@ function sha256(path) {
 	return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-test("packages a daemon target with only the binary and installer in the archive", () => {
+test("packages a daemon target with only the binary in the archive", () => {
 	rmSync(testRoot, { recursive: true, force: true });
 	const rawDir = join(testRoot, "raw");
 	const outputDir = join(testRoot, "dist", "daemon");
@@ -50,7 +50,6 @@ test("packages a daemon target with only the binary and installer in the archive
 			sha256: sha256(binary),
 		})}\n`,
 	);
-	writeFileSync(join(releaseDir, "install.sh"), "#!/bin/sh\n", { mode: 0o755 });
 
 	const metadata = packageDaemonArtifacts({
 		buildId: "20260818000000-123456789abc",
@@ -71,7 +70,7 @@ test("packages a daemon target with only the binary and installer in the archive
 		.trim()
 		.split("\n")
 		.sort();
-	assert.deepEqual(entries, ["beecodeai", "install.sh"]);
+	assert.deepEqual(entries, ["beecodeai"]);
 	assert.equal(metadata.schemaVersion, 1);
 	assert.equal(metadata.buildId, "20260818000000-123456789abc");
 	assert.equal(metadata.gitSha, "123456789abcdef0123456789abcdef012345678");
@@ -117,7 +116,6 @@ test("publishes canonical macOS facts in metadata.json", () => {
 			sha256: sha256(binary),
 		})}\n`,
 	);
-	writeFileSync(join(releaseDir, "install.sh"), "#!/bin/sh\n", { mode: 0o755 });
 
 	const metadata = packageDaemonArtifacts({
 		buildId: "20260818000000-123456789abc",

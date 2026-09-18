@@ -1476,8 +1476,8 @@ const server = http
         expiresAt: Date.now() + 86_400_000,
         buildId,
         installCommand: {
-          posix: `curl -fsSL '${base}/dl/${buildId}/install.sh' -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh --server '${base}' --build '${buildId}' --config '${daemonInstallConfig}' --deployment 'v7'`,
-          windows: `iwr '${base}/dl/${buildId}/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1; & $env:TEMP\\beecodeai-install.ps1 -Server '${base}' -Build '${buildId}' -Config '${daemonInstallConfig}'`,
+          posix: `curl -fsSL '${base}/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config '${daemonInstallConfig}'`,
+          windows: `iwr '${base}/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\beecodeai-install.ps1 -Config '${daemonInstallConfig}' } else { throw '下载安装脚本失败' }`,
         },
       })
     }

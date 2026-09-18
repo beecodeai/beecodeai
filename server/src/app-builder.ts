@@ -5,6 +5,12 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { readAttachmentBinary } from './attachment-binary.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
+import { listDaemonBuildIds, readDaemonArtifactMetadata } from './daemon-artifacts.js'
+import {
+  buildPosixInstallBootstrap,
+  buildWindowsInstallBootstrap,
+  DEPLOYMENT_CODE_PATTERN,
+} from './daemon-install-bootstrap.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus } from './errors.js'
 import {
@@ -371,6 +377,45 @@ export function buildApp({
       })
     })
   }
+  // daemon 安装引导：/install.sh 与 /install.ps1 由 Server 按最新制品与部署代号现场生成，
+  // 不带 /dl 前缀（制品仍走 /dl/<buildId>）。显式路由先于静态/SPA 回落注册，带扩展名也不会命中 SPA 回退。
+  const installBootstrap = (format: 'posix' | 'windows'): Response => {
+    const noArtifact = 'BeeCodeAI install bootstrap unavailable: no daemon artifact'
+    const unavailable = (status: number, body: string) =>
+      new Response(body, {
+        status,
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+      })
+    if (!artifactsRoot) return unavailable(404, noArtifact)
+    const buildId = listDaemonBuildIds(artifactsRoot)[0] ?? null
+    if (!buildId) return unavailable(404, noArtifact)
+    const metadata = readDaemonArtifactMetadata(artifactsRoot, buildId)
+    if (!metadata) return unavailable(404, noArtifact)
+    const normalizedDeployment = deployment?.trim() ?? ''
+    if (!DEPLOYMENT_CODE_PATTERN.test(normalizedDeployment))
+      return unavailable(
+        503,
+        'BeeCodeAI install bootstrap unavailable: deployment is not configured',
+      )
+    const serverUrl = new URL(deps.internalUrl).origin
+    const script =
+      format === 'posix'
+        ? buildPosixInstallBootstrap({
+            serverUrl,
+            buildId,
+            deployment: normalizedDeployment,
+            metadata,
+          })
+        : buildWindowsInstallBootstrap({
+            serverUrl,
+            buildId,
+            deployment: normalizedDeployment,
+            metadata,
+          })
+    return script === null ? unavailable(404, noArtifact) : unavailable(200, script)
+  }
+  app.get('/install.sh', () => installBootstrap('posix'))
+  app.get('/install.ps1', () => installBootstrap('windows'))
   if (webRoot) {
     const withStaticCache = (response: Response, path: string) => {
       const headers = new Headers(response.headers)

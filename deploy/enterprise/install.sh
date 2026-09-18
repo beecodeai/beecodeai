@@ -151,5 +151,5 @@ INSTALL_ARGS=()
 [[ -z $CONFIG ]] || INSTALL_ARGS+=(--config "$CONFIG")
 [[ -z $DEPLOYMENT ]] || INSTALL_ARGS+=(--deployment "$DEPLOYMENT")
 [[ -z $PORT ]] || INSTALL_ARGS+=(--port "$PORT")
-cd "$TMP/extract"
-SUDO_USER="$INSTALL_USER" ./install.sh "${INSTALL_ARGS[@]}"
+# 包内不再带 install.sh：直接执行解出的 beecodeai，由它（已 root）完成安装。
+SUDO_USER="$INSTALL_USER" "$TMP/extract/beecodeai" daemon install "${INSTALL_ARGS[@]}"
