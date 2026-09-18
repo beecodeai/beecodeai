@@ -182,6 +182,22 @@ export function generateWindowsFirewallRemoveScript(options: { executablePath: s
   ].join('\n')
 }
 
+// 安装进程集合（daemon / native host 及其子进程）；排除当前进程自身，避免卸载时把自己算作残留。
+export function generateWindowsInstallationProcessIdsScript(options: {
+  root: string
+  excludePid: number
+}): string {
+  return `$exclude = ${options.excludePid}
+$root = [IO.Path]::GetFullPath(${quotePowerShell(options.root)})
+$all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+$roots = @($all | Where-Object { $_.ExecutablePath -and [int]$_.ProcessId -ne $exclude -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq (Join-Path $root 'beecodeai.exe') -or ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq (Join-Path $root 'beecodeai-desktop.exe') -and [string]$_.CommandLine -match '--daemon-host')) })
+$found = @{}
+$queue = [Collections.Generic.Queue[int]]::new()
+foreach ($rootProcess in $roots) { $queue.Enqueue([int]$rootProcess.ProcessId) }
+while ($queue.Count -gt 0) { $currentPid = $queue.Dequeue(); if ($found.ContainsKey($currentPid)) { continue }; $found[$currentPid] = $true; foreach ($child in $all | Where-Object { [int]$_.ParentProcessId -eq $currentPid }) { $queue.Enqueue([int]$child.ProcessId) } }
+@($all | Where-Object { $found.ContainsKey([int]$_.ProcessId) } | ForEach-Object { $_.ProcessId })`
+}
+
 function defaultPowerShell(): (script: string) => Promise<string> {
   return async (script) => {
     const { execFile } = await import('node:child_process')
@@ -262,15 +278,10 @@ export function createWindowsDaemonService(
     },
     readInstallationProcessIds: async () => {
       if (process.platform !== 'win32') return []
-      const root = installRoot
-      const script = `$root = [IO.Path]::GetFullPath(${quotePowerShell(root)})
-$all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
-$roots = @($all | Where-Object { $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq (Join-Path $root 'beecodeai.exe') -or ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq (Join-Path $root 'beecodeai-desktop.exe') -and [string]$_.CommandLine -match '--daemon-host')) })
-$found = @{}
-$queue = [Collections.Generic.Queue[int]]::new()
-foreach ($rootProcess in $roots) { $queue.Enqueue([int]$rootProcess.ProcessId) }
-while ($queue.Count -gt 0) { $currentPid = $queue.Dequeue(); if ($found.ContainsKey($currentPid)) { continue }; $found[$currentPid] = $true; foreach ($child in $all | Where-Object { [int]$_.ParentProcessId -eq $currentPid }) { $queue.Enqueue([int]$child.ProcessId) } }
-@($all | Where-Object { $found.ContainsKey([int]$_.ProcessId) } | ForEach-Object { $_.ProcessId })`
+      const script = generateWindowsInstallationProcessIdsScript({
+        root: installRoot,
+        excludePid: process.pid,
+      })
       const output = await defaultPowerShell()(script)
       return output
         .split(/\r?\n/u)

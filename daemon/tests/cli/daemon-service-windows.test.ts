@@ -3,6 +3,7 @@ import {
   createWindowsDaemonService,
   generateWindowsFirewallEnsureScript,
   generateWindowsFirewallRemoveScript,
+  generateWindowsInstallationProcessIdsScript,
   generateWindowsTaskScript,
   generateWindowsTaskStateScript,
   WindowsDaemonService,
@@ -458,5 +459,15 @@ describe('Windows daemon scheduled task service', () => {
 
     expect(script).toContain('Remove-NetFirewallRule')
     expect(script).toContain('SilentlyContinue')
+  })
+
+  it('excludes the running uninstall process from the installation process set', () => {
+    const script = generateWindowsInstallationProcessIdsScript({
+      root: 'C:/BeeCodeAI',
+      excludePid: 4242,
+    })
+
+    expect(script).toContain('$exclude = 4242')
+    expect(script).toContain('[int]$_.ProcessId -ne $exclude')
   })
 })
