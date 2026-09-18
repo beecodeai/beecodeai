@@ -31,6 +31,7 @@ import { createOptimisticActions } from '@/services/task-store-optimistic.js'
 import { createSelectorActions } from '@/services/task-store-selectors.js'
 import {
   fromApi,
+  mergeReadWatermark,
   preserveParentTitle,
   type TaskActions,
   type TaskState,
@@ -207,10 +208,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           taskById = { ...taskById, [task.id]: preserveParentTitle(task, current) }
         }
         for (const [taskId, serverWatermark] of readWatermarkByTask) {
-          lastReadEventId = {
-            ...lastReadEventId,
-            [taskId]: serverWatermark,
-          }
+          lastReadEventId = mergeReadWatermark(lastReadEventId, taskId, serverWatermark)
         }
         return {
           taskById,
@@ -264,10 +262,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
         taskById = { ...taskById, [task.id]: preserveParentTitle(task, current) }
         if (response.lastReadEventId !== undefined)
-          lastReadEventId = {
-            ...lastReadEventId,
-            [response.id]: response.lastReadEventId,
-          }
+          lastReadEventId = mergeReadWatermark(
+            lastReadEventId,
+            response.id,
+            response.lastReadEventId,
+          )
       }
       return {
         taskById,
@@ -298,10 +297,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         ...(response.lastReadEventId === undefined
           ? {}
           : {
-              lastReadEventId: {
-                ...state.lastReadEventId,
-                [taskId]: response.lastReadEventId,
-              },
+              lastReadEventId: mergeReadWatermark(
+                state.lastReadEventId,
+                taskId,
+                response.lastReadEventId,
+              ),
             }),
       }))
     } catch (error) {
@@ -359,10 +359,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           ...(taskResponse.lastReadEventId === undefined
             ? {}
             : {
-                lastReadEventId: {
-                  ...state.lastReadEventId,
-                  [taskId]: taskResponse.lastReadEventId,
-                },
+                lastReadEventId: mergeReadWatermark(
+                  state.lastReadEventId,
+                  taskId,
+                  taskResponse.lastReadEventId,
+                ),
               }),
           eventLogs: {
             ...state.eventLogs,

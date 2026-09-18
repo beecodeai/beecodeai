@@ -8,6 +8,7 @@ import { getClient } from '@/services/agent-client.js'
 import type { CollectionConfig } from '@/services/collection-store.js'
 import { DEFAULT_COLLECTION_ID, useCollectionStore } from '@/services/collection-store.js'
 import type { GroupedTasks, TaskState } from '@/services/task-store-types.js'
+import { mergeReadWatermark } from '@/services/task-store-types.js'
 
 type SetFn = (
   partial: TaskState | Partial<TaskState> | ((state: TaskState) => TaskState | Partial<TaskState>),
@@ -25,10 +26,11 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
       ?.task.markReadThrough({ taskId, eventId })
       .then((response) => {
         set((state) => ({
-          lastReadEventId: {
-            ...state.lastReadEventId,
-            [taskId]: Math.max(state.lastReadEventId[taskId] ?? 0, response.lastReadEventId),
-          },
+          lastReadEventId: mergeReadWatermark(
+            state.lastReadEventId,
+            taskId,
+            response.lastReadEventId,
+          ),
         }))
       })
       .catch(() => undefined)
