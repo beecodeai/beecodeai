@@ -79,7 +79,7 @@ export function TaskDisplayItemContent({
   const imagePreviewKeyPrefix = taskDisplayItemKey(item)
   if (item.type === 'task_description') {
     return (
-      <div className="px-3 py-2 flex flex-col items-end">
+      <div className="px-3 py-2 lg:px-4 flex flex-col items-end">
         <div className="flex items-center gap-2 mb-1 flex-row-reverse">
           <span className="text-[16px] font-medium text-slate-600">Boss</span>
           <span className="text-[12px] text-slate-400">{formatDateTime(item.createdAt)}</span>
@@ -101,7 +101,7 @@ export function TaskDisplayItemContent({
   if (item.type === 'comment' || item.type === 'auto_follow_up') {
     const comment = item.type === 'comment' ? item : { ...item, type: 'comment' as const }
     return (
-      <div className="px-3 py-2 comment-card-container">
+      <div className="px-3 py-2 lg:px-4 comment-card-container">
         <CommentCard
           comment={comment}
           agentName={comment.authorId === null ? undefined : getAgentName(comment.authorId)}
@@ -119,7 +119,7 @@ export function TaskDisplayItemContent({
     )
   }
   return (
-    <div className="px-3 py-2">
+    <div className="px-3 py-2 lg:px-4">
       <SystemEventCard
         event={item}
         getAgentName={getAgentName}

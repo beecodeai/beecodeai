@@ -51,6 +51,40 @@ test.describe('desktop large-screen layout', () => {
     await expect(page).toHaveURL(/\/agents$/)
     await expect(page.locator('[data-active="true"]')).toContainText('智能体')
   })
+
+  test('selection state covers v6 §9 nested routes and the settings user row', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const active = () => page.getByTestId('list-column').locator('[data-active="true"]')
+
+    // 任务会话子路由保持任务高亮
+    await page.goto('/home/tasks/81/sessions/201')
+    await expect(page).toHaveURL(/\/home\/tasks\/81\/sessions\/201$/)
+    await expect(active()).toHaveCount(1)
+    await expect(active()).toContainText('Session 状态视觉验收')
+
+    // /agents/:id 保持「智能体」高亮
+    await page.goto('/agents/101')
+    await expect(page).toHaveURL(/\/agents\/101$/)
+    await expect(active()).toHaveCount(1)
+    await expect(active()).toContainText('智能体')
+
+    // /repos/:id/memories 与 /credentials/:id/edit 归「代码库」
+    await page.goto('/repos/91/memories')
+    await expect(page).toHaveURL(/\/repos\/91\/memories$/)
+    await expect(active()).toHaveCount(1)
+    await expect(active()).toContainText('代码库')
+
+    await page.goto('/credentials/1/edit')
+    await expect(page).toHaveURL(/\/credentials\/1\/edit$/)
+    await expect(active()).toHaveCount(1)
+    await expect(active()).toContainText('代码库')
+
+    // /settings 高亮顶部用户行
+    await page.goto('/settings')
+    await expect(page).toHaveURL(/\/settings$/)
+    await expect(active()).toHaveCount(1)
+    await expect(active()).toContainText('Human Tester')
+  })
 })
 
 test.describe('mobile layout stays single column', () => {
