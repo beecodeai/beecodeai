@@ -74,7 +74,9 @@ test('Repo members UI reads and mutates via the real Server', async ({
   await expect(page.getByText('暂未添加成员')).toBeVisible()
   await expect(page.getByText('Agent（0）')).toBeVisible()
   await expect(page.getByText('暂未添加 Agent')).toBeVisible()
-  await expect(page.getByText(user.email).first()).toBeVisible()
+  // 桌面端布局在手机视口下仍挂载隐藏的「我的」中列（含当前用户邮箱），
+  // 这里按可见性过滤，避免命中隐藏节点。
+  await expect(page.getByText(user.email).filter({ visible: true }).first()).toBeVisible()
   await testInfo.attach('repo-members-empty', {
     body: await page.screenshot({ animations: 'disabled' }),
     contentType: 'image/png',
