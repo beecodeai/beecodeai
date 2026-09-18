@@ -30,6 +30,7 @@ import { useCollectionStore } from '@/services/collection-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
+import { useUserStore } from '@/services/user-store'
 
 export type ProfileKey =
   | 'settings'
@@ -57,11 +58,11 @@ export function Profile({ active, activeKey }: ProfileProps) {
   const collections = useCollectionStore((s) => s.collections)
   const providers = useProviderStore((s) => s.providers)
   const computers = useComputerStore((s) => s.computers)
+  const users = useUserStore((s) => s.users)
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [serverUrl] = useState(() => getServerUrl())
   const [counts, setCounts] = useState<{
-    users?: number
     memoryPools?: number
   }>({})
 
@@ -80,11 +81,8 @@ export function Profile({ active, activeKey }: ProfileProps) {
     if (!client) return
     let cancelled = false
     void Promise.allSettled([
-      client.user.list().then((users) => {
-        if (!cancelled) setCounts((current) => ({ ...current, users: users.length }))
-      }),
       client.memoryPool.list().then((pools) => {
-        if (!cancelled) setCounts((current) => ({ ...current, memoryPools: pools.length }))
+        if (!cancelled) setCounts({ memoryPools: pools.length })
       }),
     ])
     return () => {
@@ -194,7 +192,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
         <ListItem
           icon={Users}
           label="用户"
-          count={counts.users}
+          count={users.length}
           active={activeKey === 'account'}
           onClick={() => navigate('/account')}
         />

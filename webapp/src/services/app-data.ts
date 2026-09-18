@@ -5,6 +5,7 @@ import { useProviderStore } from '@/services/provider-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
+import { useUserStore } from '@/services/user-store.js'
 
 let refreshOperation: { generation: number; promise: Promise<void> } | null = null
 let dataGeneration = 0
@@ -17,6 +18,7 @@ function resetStores(): void {
   useProviderStore.setState(useProviderStore.getInitialState(), true)
   useTaskStore.setState(useTaskStore.getInitialState(), true)
   useSessionStore.setState(useSessionStore.getInitialState(), true)
+  useUserStore.setState(useUserStore.getInitialState(), true)
 }
 
 async function settleAll(promises: Promise<unknown>[]): Promise<void> {
@@ -38,6 +40,7 @@ async function refresh(generation: number): Promise<void> {
     useRepoStore.getState().fetchRepos(options),
     useCollectionStore.getState().fetchCollections(options),
     useProviderStore.getState().fetchProviders(options),
+    useUserStore.getState().fetchUsers(options),
   ])
   if (!options.shouldCommit()) return
   const collectionState = useCollectionStore.getState()

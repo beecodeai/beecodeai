@@ -29,6 +29,18 @@ interface PickerModalProps {
   mode?: 'single' | 'multi' // 多选模式，默认 'single'
   selectedIds?: PickerId[] // 多选模式
   onToggle?: (item: PickerItem) => void // 多选模式
+  /** 多选模式：底部按钮回调；提供后按钮不再自动关闭面板 */
+  onConfirm?: () => void
+  /** 多选确认按钮文案；默认「完成 (N 个已选)」 */
+  confirmLabel?: string
+  /** 多选确认按钮禁用 */
+  confirmDisabled?: boolean
+  /** 单选模式选中项右侧文案；默认「已选」 */
+  selectedLabel?: string
+  /** 单选项选中后是否自动关闭；默认 true */
+  closeOnSelect?: boolean
+  /** 标题下方的说明文字 */
+  description?: string
   onClose: () => void
   emptyText?: string
   emptyAction?: {
@@ -62,6 +74,12 @@ export function PickerModal({
   mode = 'single',
   selectedIds = [],
   onToggle,
+  onConfirm,
+  confirmLabel,
+  confirmDisabled,
+  selectedLabel = '已选',
+  closeOnSelect = true,
+  description,
   onClose,
   emptyText = '没有可选项',
   emptyAction,
@@ -91,7 +109,7 @@ export function PickerModal({
       onToggle?.(item)
     } else {
       onSelect?.(item)
-      onClose()
+      if (closeOnSelect) onClose()
     }
   }
 
@@ -124,6 +142,11 @@ export function PickerModal({
         {/* 标题 */}
         <div className="px-4 py-3 shrink-0">
           <h3 className="text-[17px] font-semibold text-foreground text-center">{title}</h3>
+          {description && (
+            <p className="mt-1.5 text-center text-[13px] leading-[18px] text-muted-foreground">
+              {description}
+            </p>
+          )}
         </div>
 
         {/* 列表 */}
@@ -209,7 +232,7 @@ export function PickerModal({
                     )}
                     {mode === 'single' && isSelected && !isDisabled && (
                       <span className="text-[13px] text-primary font-medium shrink-0 ml-2">
-                        已选
+                        {selectedLabel}
                       </span>
                     )}
                   </div>
@@ -222,8 +245,15 @@ export function PickerModal({
         {/* 多选模式：底部确认按钮 */}
         {mode === 'multi' && (
           <div className="px-4 py-3 border-t border-border shrink-0">
-            <Button type="button" variant="primary" size="lg" className="w-full" onClick={onClose}>
-              完成 ({selectedIds.length} 个已选)
+            <Button
+              type="button"
+              variant="primary"
+              size="lg"
+              className="w-full"
+              disabled={confirmDisabled}
+              onClick={onConfirm ?? onClose}
+            >
+              {confirmLabel ?? `完成 (${selectedIds.length} 个已选)`}
             </Button>
           </div>
         )}

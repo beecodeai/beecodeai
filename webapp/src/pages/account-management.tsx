@@ -16,6 +16,7 @@ import {
 import type { HumanUser } from '@/lib/sdk/modules/auth'
 import type { AccountAction } from '@/lib/sdk/modules/user'
 import { getClient } from '@/services/agent-client'
+import { useUserStore } from '@/services/user-store'
 
 type Result = {
   email: string
@@ -29,7 +30,8 @@ type Confirmation = { user: HumanUser; action: 'disable' | 'restore' | 'revoke' 
 export function AccountManagement() {
   const navigate = useNavigate()
   const runtime = useAppRuntime()
-  const [users, setUsers] = useState<HumanUser[]>([])
+  const users = useUserStore((s) => s.users)
+  const fetchUsers = useUserStore((s) => s.fetchUsers)
   const [actions, setActions] = useState<AccountAction[]>([])
   const [inviteEmail, setInviteEmail] = useState('')
   const [result, setResult] = useState<Result | null>(null)
@@ -40,13 +42,12 @@ export function AccountManagement() {
   const load = useCallback(async () => {
     const client = getClient()
     if (!client) return
-    const [nextUsers, nextActions] = await Promise.all([
-      client.user.list(),
+    const [, nextActions] = await Promise.all([
+      fetchUsers({ throwOnError: true }),
       client.user.listAccountActions(),
     ])
-    setUsers(nextUsers)
     setActions(nextActions.items)
-  }, [])
+  }, [fetchUsers])
   useEffect(() => {
     void load().catch((cause) => setError(cause instanceof Error ? cause.message : '加载失败'))
   }, [load])

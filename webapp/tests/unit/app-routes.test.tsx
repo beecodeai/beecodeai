@@ -31,6 +31,9 @@ vi.mock('@/components/error-screen', () => ({ ErrorScreen: () => <h1>Error route
 vi.mock('@/pages/agents/memories', () => ({
   RepoMemories: () => <h1>Repo Memory route</h1>,
 }))
+vi.mock('@/pages/repos/members', () => ({
+  RepoMembers: () => <h1>Repo members route</h1>,
+}))
 vi.mock('@/pages/memory-pools/list', () => ({
   MemoryPoolsList: () => <h1>Memory Pool list route</h1>,
 }))
@@ -97,6 +100,7 @@ describe('central product route reachability', () => {
     ['/memory-pools', 'Memory Pool list route'],
     ['/memory-pools/1', 'Memory Pool detail route'],
     ['/repos/7/memories', 'Repo Memory route'],
+    ['/repos/7/members', 'Repo members route'],
     ['/collections', 'Collection list route'],
     ['/collections/create', 'Collection create route'],
     ['/collections/2', 'Collection detail route'],
