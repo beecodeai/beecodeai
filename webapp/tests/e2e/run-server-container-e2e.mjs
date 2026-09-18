@@ -42,8 +42,8 @@ const [{ email: humanEmail, password: humanPassword }, bootstrapCode] = await Pr
   loadBootstrapCode(serverEnvFile),
 ])
 const base = new URL(serverUrl).origin
-const appEnv = process.env.BEECODEAI_APP_ENV
-if (!appEnv) throw new Error('BEECODEAI_APP_ENV is required')
+const deployment = process.env.BEECODEAI_SERVER_DEPLOYMENT
+if (!deployment) throw new Error('BEECODEAI_SERVER_DEPLOYMENT is required')
 const websocketUrl = `${base.replace('http:', 'ws:')}/api/ws/stream`
 const browser = await chromium.launch({ headless: true })
 try {
@@ -59,6 +59,7 @@ try {
   const healthResponse = await healthPromise
   assert.equal(healthResponse.status(), 200)
   const health = await healthResponse.json()
+  assert.equal(health.deployment, deployment)
 
   if (health.initialized === false) {
     await page.getByRole('heading', { name: '创建首位账号' }).waitFor()
@@ -80,7 +81,8 @@ try {
   await websocketPromise
   await page.getByRole('heading', { name: '全部任务' }).waitFor()
 
-  assert.equal(await page.title(), `艺爪编程${appEnv.toUpperCase()}`)
+  const expectedTitle = deployment === 'prod' ? '艺爪编程' : `艺爪编程${deployment.toUpperCase()}`
+  assert.equal(await page.title(), expectedTitle)
   assert.ok(apiRequests.has(`${base}/api/server/health`))
   assert.equal(await page.getByText('连接失败', { exact: true }).count(), 0)
 } finally {

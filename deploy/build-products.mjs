@@ -188,14 +188,13 @@ async function saveServerImage(image, output) {
 		throw new Error("Server archive is not gzip");
 }
 
-export async function buildServer(context, deployment) {
+export async function buildServer(context) {
+	// Server 镜像部署无关：Web 标题/部署代号由运行期 BEECODEAI_SERVER_DEPLOYMENT 决定。
 	const image = `beecodeai-server:${context.buildId}`;
 	run("docker", [
 		"build",
 		"--build-arg",
 		`BEECODEAI_BUILD_ID=${context.buildId}`,
-		"--build-arg",
-		`BEECODEAI_APP_ENV=${deployment}`,
 		"-f",
 		"server/Dockerfile",
 		"-t",

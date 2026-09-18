@@ -5,13 +5,10 @@ export function validateContainerHealth(value: unknown, expectedBuildId: string)
   if (!isCanonicalBuildId(expectedBuildId) || typeof value !== 'object' || value === null)
     return false
   const body = value as Record<string, unknown>
-  if (Object.keys(body).sort().join(',') !== 'buildId,initialized,ready,search,service')
-    return false
+  // 只校验已知字段的取值，允许响应新增字段（health 升级不再让容器 healthcheck 失败）。
   const search = body.search
   if (!search || typeof search !== 'object') return false
   const searchBody = search as Record<string, unknown>
-  if (Object.keys(searchBody).sort().join(',') !== 'oldestPendingAt,pendingDocuments,state')
-    return false
   return (
     body.service === 'beecodeai-server' &&
     body.ready === true &&

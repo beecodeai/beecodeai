@@ -9,7 +9,7 @@ import { parseDeploymentArg } from "./deployment-code.mjs";
 
 const deployment = parseDeploymentArg(process.argv.slice(2));
 const context = prepareBuild();
-await buildServer(context, deployment);
+await buildServer(context);
 await buildDaemon(context);
 buildRuntimeTestBundle(context);
 buildApp(context, deployment);

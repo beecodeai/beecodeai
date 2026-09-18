@@ -21,7 +21,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
     JSON.stringify({ serverUrl, computerId: 1, enrollmentCode: 'EnrollCode01' }),
   ).toString('base64url')}`
   const buildId = '20260816051456-6a335a4155d9'
-  const posixCommand = `curl -fsSL '${serverUrl}/dl/${buildId}/install.sh' -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh --server '${serverUrl}' --build '${buildId}' --config '${daemonInstallConfig}'`
+  const posixCommand = `curl -fsSL '${serverUrl}/dl/${buildId}/install.sh' -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh --server '${serverUrl}' --build '${buildId}' --config '${daemonInstallConfig}' --deployment 'v7'`
   await expect(page.getByText(posixCommand)).toBeVisible()
   await expect(page.getByRole('button', { name: '复制安装命令' })).toBeVisible()
   await expect(page.getByRole('button', { name: '复制 Windows 安装命令' })).toBeVisible()

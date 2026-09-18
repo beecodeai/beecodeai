@@ -10,7 +10,7 @@ import {
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
@@ -92,6 +92,7 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${address.port}`
 })
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await new Promise<void>((resolve) => server.close(() => resolve()))
   await target.cleanup()
   rmSync(root, { recursive: true, force: true })
@@ -269,6 +270,9 @@ describe('central business HTTP API', () => {
     expect(response.status).toBe(200)
     expect(body.computerId).toEqual(expect.any(Number))
     expect(body.daemonInstallConfig).toBeUndefined()
+    // 制品目录指向不存在的路径、且未配置部署代号：仍 200，命令与 buildId 都为 null。
+    vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_DIR', join(root, 'missing-artifacts'))
+    vi.stubEnv('BEECODEAI_SERVER_DEPLOYMENT', '')
     const installed = await rpc('computer/installConfig', {
       id: body.computerId,
     })
@@ -278,6 +282,8 @@ describe('central business HTTP API', () => {
       serverUrl: 'http://server.tailnet.test:9630',
       expiresAt: expect.any(Number),
       daemonInstallConfig: expect.stringMatching(/^beecodeai_[A-Za-z0-9_-]+$/),
+      buildId: null,
+      installCommand: null,
     })
     const payload = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
     expect(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))).toEqual({
@@ -296,6 +302,34 @@ describe('central business HTTP API', () => {
     })
     expect(JSON.stringify((await rpc('computer/get', { id: body.computerId })).body)).not.toContain(
       'lastReportSeq',
+    )
+  })
+
+  it('returns a deployment-bearing install command when artifact and deployment exist', async () => {
+    const buildId = '20260918000000-0123456789ab'
+    const artifactRoot = join(root, 'artifacts')
+    mkdirSync(join(artifactRoot, buildId), { recursive: true })
+    writeFileSync(
+      join(artifactRoot, buildId, 'metadata.json'),
+      `${JSON.stringify({ schemaVersion: 1, buildId, gitSha: 'a'.repeat(40), createdAt: 1, targets: [] })}\n`,
+    )
+    vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_DIR', artifactRoot)
+    vi.stubEnv('BEECODEAI_SERVER_DEPLOYMENT', 'v7')
+    const created = await rpc('computer/create', { name: 'Deployment command' })
+    const installed = await rpc('computer/installConfig', {
+      id: created.body.computerId,
+    })
+    expect(installed.response.status).toBe(200)
+    expect(installed.body.buildId).toBe(buildId)
+    expect(installed.body.installCommand).toEqual({
+      posix: expect.stringContaining(`--deployment 'v7'`),
+      windows: expect.stringContaining(`/dl/${buildId}/install.ps1`),
+    })
+    expect((installed.body.installCommand as { posix: string }).posix).toContain(
+      `http://server.tailnet.test:9630/dl/${buildId}/install.sh`,
+    )
+    expect((installed.body.installCommand as { windows: string }).windows).not.toContain(
+      '--deployment',
     )
   })
 

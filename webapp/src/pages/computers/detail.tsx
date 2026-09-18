@@ -311,9 +311,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                 )}
               />
             </button>
-            {installOpen && (
-              <InstallPanel computerId={data.computerId} latestBuildId={latestBuildId} />
-            )}
+            {installOpen && <InstallPanel computerId={data.computerId} />}
           </section>
 
           <section>

@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
@@ -19,6 +20,11 @@ import { authenticateComputerToken, authenticateRpcRequest } from './human-reque
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import type { Router } from './router.js'
 import { type ComputerPrincipal, makeHandlerCtx } from './rpc.js'
+import {
+  deploymentDisplayTitle,
+  injectWebTitle,
+  readServerDeployment,
+} from './server-deployment.js'
 import { readWorkfileBinary } from './workfile-binary.js'
 export interface AppDeps {
   deps: ServerDependencies
@@ -26,6 +32,7 @@ export interface AppDeps {
   buildId?: string
   webRoot?: string
   artifactsRoot?: string
+  deployment?: string | null
   projectHumanResult?: typeof projectHumanRpcResult
 }
 
@@ -63,6 +70,7 @@ export function buildApp({
   buildId,
   webRoot,
   artifactsRoot,
+  deployment = readServerDeployment(),
   projectHumanResult = projectHumanRpcResult,
 }: AppDeps): Hono {
   const app = new Hono()
@@ -289,6 +297,7 @@ export function buildApp({
           service: 'beecodeai-server',
           ready: true,
           ...(buildId ? { buildId } : {}),
+          deployment: deployment ?? null,
           search: deps.search.health(),
           initialized: await deps.humanAuth.isInitialized(),
         }
@@ -372,6 +381,30 @@ export function buildApp({
       )
       return new Response(response.body, { status: response.status, headers })
     }
+    // 运行期标题注入：启动时读一次 index.html 替换 <title>，结果常驻内存，
+    // 首页 /、/index.html 与 SPA 回退统一返回注入版，assets 等静态文件不受影响。
+    const injectedIndexHtml = (() => {
+      try {
+        const indexHtml = readFileSync(join(webRoot, 'index.html'), 'utf8')
+        const injected = injectWebTitle(indexHtml, deploymentDisplayTitle(deployment))
+        return injected === indexHtml ? null : injected
+      } catch {
+        return null
+      }
+    })()
+    const injectedIndexResponse = (method: string): Response =>
+      new Response(method === 'HEAD' ? null : injectedIndexHtml, {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' },
+      })
+    if (injectedIndexHtml !== null) {
+      app.use('*', async (ctx, next) => {
+        const path = ctx.req.path
+        if (path !== '/' && path !== '/index.html') return next()
+        if (ctx.req.method !== 'GET' && ctx.req.method !== 'HEAD') return next()
+        return injectedIndexResponse(ctx.req.method)
+      })
+    }
     const staticFiles = serveStatic({ root: webRoot })
     app.use('*', async (ctx, next) => {
       if (ctx.req.method !== 'GET' && ctx.req.method !== 'HEAD') return next()
@@ -388,6 +421,7 @@ export function buildApp({
         !path.startsWith('/api/') &&
         !/\.[^/]+$/.test(path)
       if (!pageNavigation) return next()
+      if (injectedIndexHtml !== null) return injectedIndexResponse(ctx.req.method)
       const response = (await spaIndex(ctx, next)) ?? ctx.res
       return response.status < 400 ? withStaticCache(response, 'index.html') : response
     })

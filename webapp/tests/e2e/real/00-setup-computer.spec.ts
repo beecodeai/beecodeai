@@ -62,6 +62,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     service: 'beecodeai-server',
     ready: true,
     initialized: true,
+    deployment: null,
     search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
   await expect(page.getByRole('heading', { name: '登录 BeeCodeAI' })).toBeVisible()

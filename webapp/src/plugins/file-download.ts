@@ -11,7 +11,7 @@
  */
 
 import { toast } from 'sonner'
-import { APP_ENV } from '@/constants/env'
+import { APP_ENV, deploymentDisplayName } from '@/constants/env'
 import { isCapacitor } from '@/utils/platform'
 
 export interface EnqueueDownloadOptions {
@@ -35,7 +35,7 @@ export interface FileDownloadPlugin {
   enqueueDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult>
 }
 
-const IOS_DOWNLOAD_LOCATION = `文件 > 在我的 iPhone/iPad 上 > 艺爪编程${APP_ENV.toUpperCase()}`
+const IOS_DOWNLOAD_LOCATION = `文件 > 在我的 iPhone/iPad 上 > ${deploymentDisplayName(APP_ENV)}`
 const MAX_IOS_FILENAME_BYTES = 240
 const pendingIosFilenames = new Set<string>()
 

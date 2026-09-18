@@ -8,6 +8,7 @@ import { openDatabase, type ServerDatabase } from './db/database.js'
 import { createServerDependencies, type ServerDependencies } from './dependencies.js'
 import { toNodeHandler } from './http-bridge.js'
 import { createRouter } from './router-setup.js'
+import { readServerDeployment } from './server-deployment.js'
 import { ensureSystemTestRepo } from './system-test-repo.js'
 import { attachStreamWebSocket } from './ws-stream.js'
 
@@ -32,6 +33,7 @@ export interface ServerConfig {
   searchRequestTimeoutMs?: number
   searchTaskTimeoutMs?: number
   webRoot?: string
+  deployment?: string | null
 }
 export class BeeCodeAIServer {
   private database: ServerDatabase | null = null
@@ -47,6 +49,7 @@ export class BeeCodeAIServer {
       process.env.BEECODEAI_SERVER_WEB_ROOT ??
       (process.env.BEECODEAI_SERVER_ENV === 'prod' ? '/app/web' : undefined)
     if (webRoot) validateWebRoot(webRoot)
+    const deployment = this.config.deployment ?? readServerDeployment()
     const artifactsRoot =
       this.config.artifactsDir ??
       (process.env.BEECODEAI_SERVER_ARTIFACTS_DIR || DEFAULT_ARTIFACTS_DIR)
@@ -115,6 +118,7 @@ export class BeeCodeAIServer {
       ...(buildId ? { buildId } : {}),
       ...(webRoot ? { webRoot } : {}),
       ...(artifactsRoot ? { artifactsRoot } : {}),
+      deployment,
     })
     const httpServer = createServer(toNodeHandler(app, dependencies))
     this.httpServer = httpServer

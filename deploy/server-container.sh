@@ -26,6 +26,8 @@ LOG_MAX_SIZE=${LOG_MAX_SIZE:-10m}
 LOG_MAX_FILE=${LOG_MAX_FILE:-3}
 DOCKER_NETWORK=${DOCKER_NETWORK:-shared}
 HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-60}
+# 运行期部署代号：只影响 health.deployment / 网页 <title> / 安装命令，未设置也允许。
+DEPLOYMENT=${DEPLOYMENT:-}
 STOP_TIMEOUT_SECONDS=${STOP_TIMEOUT_SECONDS:-20}
 IMAGE="beecodeai-server:$BUILD_ID"
 
@@ -52,6 +54,7 @@ docker run -d \
   --env "BEECODEAI_SERVER_INTERNAL_URL=$SERVER_INTERNAL_URL" \
   --env BEECODEAI_SERVER_ATTACHMENT_DIR=/var/lib/beecodeai-server/attachments \
   --env "BEECODEAI_SERVER_ARTIFACTS_DIR=$ARTIFACTS_DIR" \
+  --env "BEECODEAI_SERVER_DEPLOYMENT=$DEPLOYMENT" \
   "$IMAGE" >/dev/null
 
 deadline=$(( $(date +%s) + HEALTH_TIMEOUT_SECONDS ))

@@ -128,6 +128,13 @@ describe('Computer SDK HTTP contract', () => {
         serverUrl: 'http://server.tailnet.test:9630',
         daemonInstallConfig: 'beecodeai_eyJjb21wdXRlcklkIjozMX0',
         expiresAt: 1_800_000_000_000,
+        buildId: '20260816051457-aaaaaaaaaaaa',
+        installCommand: {
+          posix:
+            "curl -fsSL 'http://server.tailnet.test:9630/dl/20260816051457-aaaaaaaaaaaa/install.sh' -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh --server 'http://server.tailnet.test:9630' --build '20260816051457-aaaaaaaaaaaa' --config 'beecodeai_x' --deployment 'v7'",
+          windows:
+            "iwr 'http://server.tailnet.test:9630/dl/20260816051457-aaaaaaaaaaaa/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1; & $env:TEMP\\beecodeai-install.ps1 -Server 'http://server.tailnet.test:9630' -Build '20260816051457-aaaaaaaaaaaa' -Config 'beecodeai_x'",
+        },
       },
     ],
     ['rename', { id: 31, name: 'Renamed' }, { ...computer, name: 'Renamed' }],
