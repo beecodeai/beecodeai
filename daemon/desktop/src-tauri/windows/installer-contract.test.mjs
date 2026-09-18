@@ -99,6 +99,14 @@ test('transaction derives deployment identity and rejects cross-deployment overw
   assert.match(installer, /MessageBox MB_ICONSTOP "该安装目录已属于部署代号 \$2/)
 })
 
+test('every installer MessageBox has a silent default so /S never blocks', () => {
+  const messages = installer.match(/MessageBox[^\n]*/g) ?? []
+  assert.ok(messages.length > 0)
+  for (const message of messages) {
+    assert.match(message, /\/SD IDOK$/, `missing /SD IDOK: ${message}`)
+  }
+})
+
 test('installer carries the deployment code through identity, paths and uninstall', () => {
   assert.match(installer, /!ifndef DEPLOYMENT/)
   assert.match(installer, /Name "BeeCodeAI \$\{DEPLOYMENT\}"/)
