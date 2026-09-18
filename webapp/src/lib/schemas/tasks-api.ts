@@ -17,7 +17,9 @@ export interface TaskResponse {
   privilegedMode?: boolean
   lastEventId: number | null
   lastReadEventId?: number
-  parentId?: number | null
+  parentTaskId?: number | null
+  /** 仅 task/get 返回；task/list 不返回（v19 §5.3） */
+  parentTitle?: string | null
   relatedIds?: number[]
   createdAt: number
   updatedAt: number

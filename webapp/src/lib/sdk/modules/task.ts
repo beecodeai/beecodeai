@@ -110,6 +110,13 @@ export class TaskModule {
     return this.#http.post('task/setPinned', { ...params })
   }
 
+  setParent(params: {
+    id: number
+    parentTaskId: number | null
+  }): Promise<{ id: number; parentTaskId: number | null }> {
+    return this.#http.post('task/setParent', { ...params })
+  }
+
   markReadThrough(params: {
     taskId: number
     eventId: number

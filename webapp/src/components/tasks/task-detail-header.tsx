@@ -5,7 +5,7 @@
  * 水平居中，与返回箭头垂直居中
  * 点击主副标题区域弹出 TaskDetailSheet
  */
-import { ArrowLeft, Pin, RotateCw, ShieldAlert, TimerReset } from 'lucide-react'
+import { ArrowLeft, CornerDownRight, Pin, RotateCw, ShieldAlert, TimerReset } from 'lucide-react'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { TaskStatusIcon } from '@/components/tasks/task-status-icon.js'
@@ -61,6 +61,14 @@ export function TaskDetailHeader({
             {/* 第一行：状态图标 + 标题 */}
             <div className="flex items-center justify-center gap-1.5">
               <TaskStatusIcon status={task.status} />
+              {task.parentTaskId !== null && (
+                <CornerDownRight
+                  size={15}
+                  className="shrink-0 text-primary"
+                  role="img"
+                  aria-label="子任务"
+                />
+              )}
               <h1
                 className={cn(
                   'text-[17px] font-semibold leading-tight truncate',
