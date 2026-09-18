@@ -171,7 +171,7 @@ iOS 保持与 Android/Web 相同的用户自托管 Server 合同，支持 HTTP/H
 附件下载在 iOS 使用 File Transfer 保存到 App Documents，并通过 Files 暴露：
 
 ```text
-文件 → 在我的 iPhone/iPad 上 → 艺爪编程 <代号大写>
+文件 → 在我的 iPhone/iPad 上 → 艺爪编程<代号大写>
 ```
 
 其他 App 使用系统文件选择器上传时可以选中这些附件。同名下载生成 `文件名 (1).ext`，不覆盖已有用户文件；Android 继续保存到公共「下载」目录。
