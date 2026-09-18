@@ -461,13 +461,37 @@ describe('Windows daemon scheduled task service', () => {
     expect(script).toContain('SilentlyContinue')
   })
 
-  it('excludes the running uninstall process from the installation process set', () => {
+  it('excludes the running uninstall process inside the process-tree roots only', () => {
     const script = generateWindowsInstallationProcessIdsScript({
       root: 'C:/BeeCodeAI',
       excludePid: 4242,
     })
 
     expect(script).toContain('$exclude = 4242')
-    expect(script).toContain('[int]$_.ProcessId -ne $exclude')
+    // 位置判据：排除必须落在 roots 的 Where-Object 内，否则 BFS 仍会展开当前进程的子进程。
+    const rootsStart = script.indexOf('$roots = @($all | Where-Object {')
+    expect(rootsStart).toBeGreaterThanOrEqual(0)
+    const rootsBlock = script.slice(rootsStart, script.indexOf('})', rootsStart))
+    expect(rootsBlock).toContain('[int]$_.ProcessId -ne $exclude')
+    // 末尾输出管道只按 $found 过滤，不能靠它兜底排除（子进程会漏网）。
+    const outputBlock = script.slice(script.lastIndexOf('@($all'))
+    expect(outputBlock).toContain('$found.ContainsKey')
+    expect(outputBlock).not.toContain('-ne $exclude')
+  })
+
+  it('keeps waiting while another installation process is still running', async () => {
+    const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell: vi.fn(async () => ''),
+      readTaskState: vi.fn(async () => 'Absent'),
+      readHealth: vi.fn(async () => false),
+      readInstallationProcessIds: vi.fn(async () => [4242]),
+    })
+
+    await expect(service.uninstall()).rejects.toThrow('did not unregister within 2 seconds')
   })
 })
