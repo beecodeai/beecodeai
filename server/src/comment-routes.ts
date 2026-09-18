@@ -6,7 +6,7 @@ import { agents, attachments, computers, repos, taskEvents, tasks } from './db/s
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { resolveRequestAuthor } from './request-author-context.js'
+import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
   type AppliedTaskAgentChange,
@@ -147,7 +147,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             authorTask.privilegedMode &&
             authorTask.executorAgentId === author.id &&
             authorTask.agentIds.includes(author.id)
-          if (!privileged)
+          const parentDelegated = isParentExecutorOf(author, authorTask, current)
+          if (!privileged && !parentDelegated)
             throw new RpcError('PermissionDenied', 'Only Boss may update Task agents')
         }
         requested.push(...input.agentChanges)

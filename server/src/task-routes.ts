@@ -36,7 +36,7 @@ import {
 } from './page-cursor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
-import { resolveRequestAuthor } from './request-author-context.js'
+import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import {
@@ -419,7 +419,9 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
         authorTask.privilegedMode &&
         authorTask.executorAgentId === author.id &&
         authorTask.agentIds.includes(author.id)
-      if (!privileged) throw new RpcError('PermissionDenied', 'Only Boss may update Task agents')
+      const parentDelegated = isParentExecutorOf(author, authorTask, current)
+      if (!privileged && !parentDelegated)
+        throw new RpcError('PermissionDenied', 'Only Boss may update Task agents')
     }
     const planned = planAgentChanges(
       {
