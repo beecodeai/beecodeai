@@ -1,15 +1,11 @@
 import { cpus } from 'node:os'
 import { isAbsolute } from 'node:path'
 import {
-  DEPLOY_ENV,
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
-  getEnvSuffixFor,
   linuxServiceName,
 } from '../env-config'
-
-export const LINUX_SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 
 export interface LinuxInstallTarget {
   user: string
@@ -25,15 +21,15 @@ export interface ServiceFileRuntime {
   executablePath: string
   user: string
   group: string
-  /** 部署代号；默认编译期 DEPLOY_ENV（默认部署行为不变）。 */
-  deployment?: string
+  /** 部署代号。 */
+  deployment: string
   /** 显式监听端口；设置时写入 Environment=BEECODEAI_PORT。 */
   port?: number
 }
 
 export interface LinuxDaemonServiceDependencies {
   executablePath: string
-  deployment?: string
+  deployment: string
   port?: number
   writeUnit(content: string): Promise<void>
   runSystemctl(args: string[]): Promise<void>
@@ -96,14 +92,16 @@ function withInstallGuidance(action: string, error: unknown): Error {
   )
 }
 
-export function generateServiceFile(runtime: Partial<ServiceFileRuntime> = {}): string {
+export function generateServiceFile(
+  runtime: Partial<ServiceFileRuntime> & { deployment: string },
+): string {
   const resolved = {
     cwd: runtime.cwd ?? process.cwd(),
     home: runtime.home ?? process.env.HOME ?? '/root',
     executablePath: runtime.executablePath ?? process.execPath,
     user: runtime.user ?? process.env.USER ?? 'root',
     group: runtime.group ?? runtime.user ?? process.env.USER ?? 'root',
-    deployment: runtime.deployment ?? DEPLOY_ENV,
+    deployment: runtime.deployment,
     port: runtime.port,
   }
   if (!isAbsolute(resolved.cwd) || !isAbsolute(resolved.executablePath)) {
@@ -162,9 +160,8 @@ export class LinuxDaemonService {
   constructor(
     private readonly target: LinuxInstallTarget | undefined,
     private readonly dependencies: LinuxDaemonServiceDependencies,
-    serviceName: string = LINUX_SERVICE_NAME,
   ) {
-    this.serviceName = serviceName
+    this.serviceName = linuxServiceName(dependencies.deployment)
   }
 
   async install(options: { start?: boolean } = {}): Promise<{ service: string; active: boolean }> {

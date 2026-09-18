@@ -7,7 +7,7 @@ Server 镜像只在部署主机本地构建和使用，不依赖镜像仓库。�
 正式产品构建只使用仓库级入口，在仓库根目录执行：
 
 ```bash
-node deploy/build-all.mjs
+node deploy/build-all.mjs --deployment <代号>
 # 或只构建 Server
 node deploy/build-server.mjs
 ```

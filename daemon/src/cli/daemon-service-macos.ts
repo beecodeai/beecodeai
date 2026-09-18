@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { DEPLOY_ENV, getDeploymentDir, getEnvSuffixFor, macosServiceLabel } from '../env-config'
+import { getDeploymentDir, getEnvSuffixFor, macosServiceLabel } from '../env-config'
 import { buildLaunchDaemonEnvironment, generateLaunchDaemonPlist } from './launch-daemon'
 
 /** 部署 system plist 路径。 */
@@ -51,10 +51,6 @@ export function assertNoLegacyMacOSInstallation(options: {
     )
   }
 }
-
-/** macOS LaunchDaemon label（默认部署）。 */
-export const MACOS_SERVICE_LABEL = macosServiceLabel(DEPLOY_ENV)
-export const MACOS_SYSTEM_PLIST = macosPlistPath(DEPLOY_ENV)
 
 function withInstallGuidance(action: string, error: unknown): Error {
   const detail = error instanceof Error ? error.message : String(error)
@@ -130,8 +126,8 @@ function hasControlCharacters(value: string): boolean {
 export function resolveMacOSInstallTarget(
   env: NodeJS.ProcessEnv,
   readAccount: (user: string) => MacOSAccountRecord,
-  existingOwner?: string,
-  deployment: string = DEPLOY_ENV,
+  existingOwner: string | undefined,
+  deployment: string,
 ): MacOSInstallTarget {
   const user = env.SUDO_USER?.trim()
   if (!user || user === 'root') throw new Error('SUDO_USER must identify the non-root install user')
@@ -183,7 +179,7 @@ export class MacOSDaemonService {
   constructor(
     private readonly target: MacOSInstallTarget,
     private readonly dependencies: MacOSDaemonServiceDependencies,
-    deployment: string = DEPLOY_ENV,
+    deployment: string,
     port?: number,
   ) {
     this.domain = 'system'

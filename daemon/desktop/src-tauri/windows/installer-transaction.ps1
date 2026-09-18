@@ -1,4 +1,4 @@
-﻿param(
+param(
 [Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'register', 'configure', 'validate', 'launch', 'launch-silent', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Root,
   [string]$TaskName = 'BeeCodeAI Daemon v6',
@@ -369,7 +369,7 @@ switch ($Phase) {
     $previousEnvironment = $env:BEECODEAI_ENV
     try {
       $env:BEECODEAI_ENV = 'v6'
-      & $daemon daemon install --config $DaemonInstallConfig
+      & $daemon daemon install --deployment v6 --config $DaemonInstallConfig
       if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon configuration exited with code $LASTEXITCODE" }
     } finally {
       if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }

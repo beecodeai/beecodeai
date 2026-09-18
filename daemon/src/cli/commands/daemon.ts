@@ -39,7 +39,6 @@ import {
   readOptionalComputerConfig,
 } from '../../computer/config'
 import {
-  DEPLOY_ENV,
   getDeployment,
   getDeploymentDir,
   getDeploymentExecutable,
@@ -189,68 +188,73 @@ function installConfigPath(
 
 function linuxDaemonService(
   executablePath: string,
-  target?: ReturnType<typeof resolveLinuxInstallTarget>,
-  deployment: string = DEPLOY_ENV,
+  target: ReturnType<typeof resolveLinuxInstallTarget> | undefined,
+  deployment: string,
   port?: number,
 ) {
   const serviceName = linuxServiceName(deployment)
   const serviceFile = linuxServiceFile(deployment)
-  const service = new LinuxDaemonService(
-    target,
-    {
-      executablePath,
-      deployment,
-      port,
-      writeUnit: async (content) => {
-        mkdirSync('/etc/systemd/system', { recursive: true })
-        writeFileSync(serviceFile, content, { mode: 0o644 })
-      },
-      runSystemctl: async (args) => {
-        execFileSync('systemctl', args, { stdio: 'inherit' })
-      },
-      runSudo: async (args) => {
-        execFileSync('sudo', args, { stdio: 'inherit' })
-      },
-      removeUnit: async () => {
-        execFileSync('sudo', ['rm', '-f', serviceFile], { stdio: 'inherit' })
-      },
-      readActive: async () => {
-        try {
-          return (
-            execFileSync('systemctl', ['is-active', serviceName], { encoding: 'utf8' }).trim() ===
-            'active'
-          )
-        } catch {
-          return false
-        }
-      },
-      runJournalctl: async (lines, follow) => {
-        // daemon logs 同时 tail host 日志（E2）：host 是独立 unit，失败原因通常只在这里。
-        execFileSync(
-          'journalctl',
-          [
-            '-u',
-            serviceName,
-            '-u',
-            `${hostUnitBase(deployment)}.service`,
-            '-n',
-            lines,
-            ...(follow ? ['-f'] : []),
-          ],
-          { stdio: 'inherit' },
-        )
-      },
+  const service = new LinuxDaemonService(target, {
+    executablePath,
+    deployment,
+    port,
+    writeUnit: async (content) => {
+      mkdirSync('/etc/systemd/system', { recursive: true })
+      writeFileSync(serviceFile, content, { mode: 0o644 })
     },
-    serviceName,
-  )
+    runSystemctl: async (args) => {
+      execFileSync('systemctl', args, { stdio: 'inherit' })
+    },
+    runSudo: async (args) => {
+      execFileSync('sudo', args, { stdio: 'inherit' })
+    },
+    removeUnit: async () => {
+      execFileSync('sudo', ['rm', '-f', serviceFile], { stdio: 'inherit' })
+    },
+    readActive: async () => {
+      try {
+        return (
+          execFileSync('systemctl', ['is-active', serviceName], { encoding: 'utf8' }).trim() ===
+          'active'
+        )
+      } catch {
+        return false
+      }
+    },
+    runJournalctl: async (lines, follow) => {
+      // daemon logs 同时 tail host 日志（E2）：host 是独立 unit，失败原因通常只在这里。
+      execFileSync(
+        'journalctl',
+        [
+          '-u',
+          serviceName,
+          '-u',
+          `${hostUnitBase(deployment)}.service`,
+          '-n',
+          lines,
+          ...(follow ? ['-f'] : []),
+        ],
+        { stdio: 'inherit' },
+      )
+    },
+  })
   return service
 }
 
-function windowsDaemonService() {
+function windowsDeployment(env: Readonly<Record<string, string | undefined>>): string {
+  const value = env.BEECODEAI_ENV?.trim().toLowerCase()
+  if (!value) {
+    throw new Error('Windows daemon 命令需要设置 BEECODEAI_ENV（安装时用 --deployment <代号>）')
+  }
+  return value
+}
+
+function windowsDaemonService(deployment: string) {
   const home = homedir()
   return createWindowsDaemonService(
     join(home, 'AppData', 'Local', 'BeeCodeAI', 'bin', 'beecodeai.exe'),
     home,
+    deployment,
   )
 }
 
@@ -674,14 +678,20 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .command('install')
     .description('安装 daemon；提供配置时写入配置并启动')
     .option('--config <config>', 'Daemon 安装配置')
-    .option('--deployment <code>', '本机部署代号（默认=构建代号）')
+    .option(
+      '--deployment <code>',
+      '本机部署代号（安装时必填；Windows Desktop 由 BEECODEAI_ENV 提供）',
+    )
     .option('--port <port>', '显式监听端口（缺省由 OS 随机分配）')
     .action(async (options: { config?: string; deployment?: string; port?: string }) => {
       const self = resolveSelfInvocation()
-      const deployment =
-        options.deployment === undefined
-          ? DEPLOY_ENV
-          : validateDeploymentCode(options.deployment.trim().toLowerCase())
+      const requestedDeployment =
+        options.deployment?.trim().toLowerCase() ??
+        (runtime.platform === 'win32' ? windowsDeployment(runtime.env) : undefined)
+      if (!requestedDeployment) {
+        throw new Error('缺少 --deployment <代号>；例：beecodeai daemon install --deployment v6')
+      }
+      const deployment = validateDeploymentCode(requestedDeployment)
       const port = parseDeploymentPort(options.port)
       let service: { install(options?: { start?: boolean }): Promise<unknown> }
       let configPath: string
@@ -790,7 +800,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         }
       } else {
         const home = homedir()
-        service = windowsDaemonService()
+        service = windowsDaemonService(deployment)
         configPath = installConfigPath(home, runtime.env, deployment)
         writeConfig = (config) => writeCanonicalComputerConfig(configPath, config)
         installBinary = () => undefined
@@ -826,7 +836,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('卸载 daemon 系统服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService().uninstall()
+        const result = await windowsDaemonService(windowsDeployment(runtime.env)).uninstall()
         write(JSON.stringify(result))
         return
       }
@@ -859,7 +869,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('启动 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService().start()
+        const result = await windowsDaemonService(windowsDeployment(runtime.env)).start()
         write(JSON.stringify(result))
         return
       }
@@ -884,7 +894,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('停止 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService().stop()
+        const result = await windowsDaemonService(windowsDeployment(runtime.env)).stop()
         write(JSON.stringify(result))
         return
       }
@@ -909,7 +919,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('重启 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService().restart()
+        const result = await windowsDaemonService(windowsDeployment(runtime.env)).restart()
         write(JSON.stringify(result))
         return
       }
@@ -934,10 +944,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('查看 daemon 状态')
     .option('--port <port>', '显式端口；缺省读本部署 daemon.runtime.json')
     .action(async (opts: { port?: string }) => {
-      const deployment = getDeployment()
+      const deployment =
+        runtime.platform === 'win32' ? windowsDeployment(runtime.env) : getDeployment()
       const explicitPort = parseDeploymentPort(opts.port)
       if (runtime.platform === 'win32') {
-        const statusData = await windowsDaemonService().status()
+        const statusData = await windowsDaemonService(deployment).status()
         const config = await readComputerConfig(
           installConfigPath(homedir(), runtime.env, deployment),
         )
@@ -1108,7 +1119,10 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .option('-f, --follow', '实时跟踪日志')
     .action(async (opts: { lines: string; follow?: boolean }) => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService().logs(opts.lines, opts.follow ?? false)
+        const result = await windowsDaemonService(windowsDeployment(runtime.env)).logs(
+          opts.lines,
+          opts.follow ?? false,
+        )
         if (result) write(result)
         return
       }

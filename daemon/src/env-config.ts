@@ -1,7 +1,7 @@
 /**
  * env-config — daemon 可调参数的环境变量读取
  *
- * 提供环境统一管理：DEFAULT_ENV（安全默认值）+ DEPLOY_ENV（当前部署环境）。
+ * 提供环境统一管理：DEFAULT_ENV（安全默认值）。
  * 所有路径、服务名、DB 名均从 getEnvSuffix() 派生。
  */
 
@@ -13,9 +13,6 @@ import { resolveSelfInvocation } from './services/self-invocation'
 
 /** getEnv() 的 fallback，永远 dev（安全默认，永不变） */
 const DEFAULT_ENV = 'dev'
-
-/** 当前部署的环境值，切版本改这里 */
-export const DEPLOY_ENV = 'v6'
 
 /**
  * 检查路径是否为生产数据路径（~/.beecodeai*），排除 workdir 子路径。
@@ -84,9 +81,9 @@ export function isWorkdirCacheEnabled(): boolean {
   return true
 }
 
-/** 根据 env 值计算后缀：prod → ''，其他 → '-{env}' */
+/** 根据 env 值计算后缀：一律 '-{env}'。 */
 export function getEnvSuffixFor(env: string): string {
-  return env === 'prod' ? '' : `-${env}`
+  return `-${env}`
 }
 
 /** 运行时环境后缀 */
@@ -110,8 +107,8 @@ export function getBeecodeaiDir(): string {
 // 运行时数据根仍由 BEECODEAI_ENV 决定；CLI 服务命令的「当前部署」优先
 // 从二进制自身路径解析（见 getDeployment）。
 
-/** 保留代号：dev/acceptance 有既有语义；prod 会落回 legacy ~/.beecodeai。 */
-export const RESERVED_DEPLOYMENTS = new Set(['dev', 'acceptance', 'prod'])
+/** 保留代号：dev（本地运行时/Android debug flavor）、acceptance（验收环境）。 */
+export const RESERVED_DEPLOYMENTS = new Set(['dev', 'acceptance'])
 
 const DEPLOYMENT_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
 
@@ -126,7 +123,7 @@ export function validateDeploymentCode(code: string): string {
   return code
 }
 
-/** 部署根目录：~/.beecodeai-<deployment>（prod 无后缀，仅供 legacy 识别）。 */
+/** 部署根目录：~/.beecodeai-<deployment>。 */
 export function getDeploymentDir(deployment: string, home: string = homedir()): string {
   return join(home, `.beecodeai${getEnvSuffixFor(deployment)}`)
 }
@@ -152,17 +149,16 @@ export function deploymentFromExecutable(
 }
 
 /**
- * CLI 服务命令的「当前部署」：优先二进制自身路径（复用
- * `resolveSelfInvocation().executable`，含 `BEECODEAI_SELF_EXECUTABLE` 覆盖），
- * 不匹配时回落**编译期 `DEPLOY_ENV`**。
- *
- * 不回落 `getEnv()`：操作者漏设 `BEECODEAI_ENV` 时 `getEnv()` 会回落 dev，
- * 那会把服务命令指向开发数据根，比串台更危险。
+ * CLI 服务命令的「当前部署」：从二进制自身路径解析（复用
+ * `resolveSelfInvocation().executable`，含 `BEECODEAI_SELF_EXECUTABLE` 覆盖）；
+ * 解析不到明确报错，不再回落编译期常量。
  */
 export function getDeployment(executablePath: string = resolveSelfInvocation().executable): string {
   const fromPath = deploymentFromExecutable(executablePath)
   if (fromPath) return fromPath
-  return DEPLOY_ENV
+  throw new Error(
+    `无法从当前可执行文件识别部署：${executablePath}；请使用本部署二进制 ~/.beecodeai-<代号>/bin/beecodeai`,
+  )
 }
 
 /** Linux systemd 服务名：beecodeai-daemon[-<deployment>]。 */

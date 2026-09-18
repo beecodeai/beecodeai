@@ -4,8 +4,8 @@
 
 import { APP_ENV } from './env'
 
-/** env 对应的 key 后缀：prod → ''（无后缀），其他 → '_v4' / '_dev' 等 */
-export const KEY_SUFFIX = APP_ENV === 'prod' ? '' : `_${APP_ENV}`
+/** env 对应的 key 后缀：`_<代号>`。 */
+export const KEY_SUFFIX = `_${APP_ENV}`
 
 /** Increment when persisted entity-ID semantics change; old caches are intentionally ignored. */
 export const ENTITY_ID_STORAGE_VERSION = 'numeric-v1'

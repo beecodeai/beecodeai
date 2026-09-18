@@ -1,7 +1,6 @@
 /**
- * 应用环境标识 — 切版本改这一个值。
- *
- * 服务端 DEPLOY_ENV 和 APP_ENV 保持一致，
- * 确保客户端和服务端配套隔离。
+ * 应用环境标识 — 由打包参数 `--deployment <代号>` 注入（见 deploy/build-app.mjs）。
+ * 未注入时用 dev（本地安全默认）。
  */
-export const APP_ENV: string = 'v6'
+declare const __BEECODEAI_APP_ENV__: string | undefined
+export const APP_ENV: string = __BEECODEAI_APP_ENV__ ?? 'dev'

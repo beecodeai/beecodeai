@@ -1,8 +1,11 @@
 apply plugin: 'com.android.application'
 
-// 应用环境 — 切版本改这里（与 webapp/src/constants/env.ts 的 APP_ENV 保持一致）
-def appEnv = 'v6'
-def displayEnv = appEnv.toUpperCase()   // V4, V5, V6, DEV
+// 部署代号 — 由打包参数注入（node deploy/build-app.mjs --deployment <代号>）
+if (!project.hasProperty('beecodeaiDeployment')) {
+    throw new GradleException('缺少 -PbeecodeaiDeployment=<代号>；请用 node deploy/build-app.mjs --deployment <代号>')
+}
+def appEnv = project.property('beecodeaiDeployment')
+def displayEnv = appEnv.toUpperCase()   // 代号大写，例如 V6 / DEV
 
 android {
     // namespace 固定不随版本变化（切版本永不动）

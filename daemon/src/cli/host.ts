@@ -35,9 +35,9 @@ import {
 } from './daemon-service-macos'
 import {
   generateWindowsTaskScript,
-  WINDOWS_TASK_NAME,
   type WindowsTaskDefinition,
   windowsTaskDefinition,
+  windowsTaskName,
 } from './daemon-service-windows'
 import {
   type HostSyncInstallPlan,
@@ -63,7 +63,7 @@ import {
   generateLaunchDaemonPlist,
 } from './launch-daemon'
 
-/** 部署数据根目录名前缀：`~/.beecodeai-<代号>`（prod 为 `~/.beecodeai`）。 */
+/** 部署数据根目录名前缀：`~/.beecodeai-<代号>`。 */
 const DATA_ROOT_PREFIX = '.beecodeai'
 const DEPLOYMENT_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
 
@@ -75,14 +75,12 @@ const MACOS_LAUNCH_DAEMON_DIR = '/Library/LaunchDaemons'
 /**
  * 从 data-root 目录名推导部署代号（唯一来源，不读 BEECODEAI_ENV）。
  *
- * 与 env-config 的 getDeploymentDir 互为逆运算：`~/.beecodeai-v6` → v6，
- * `~/.beecodeai` → prod（prod 无后缀）。
+ * 与 env-config 的 getDeploymentDir 互为逆运算：`~/.beecodeai-v6` → v6。
  */
 export function deploymentFromDataRoot(dataRoot: string): string {
   const name = basename(resolve(dataRoot))
   let code: string
-  if (name === DATA_ROOT_PREFIX) code = 'prod'
-  else if (name.startsWith(`${DATA_ROOT_PREFIX}-`)) code = name.slice(DATA_ROOT_PREFIX.length + 1)
+  if (name.startsWith(`${DATA_ROOT_PREFIX}-`)) code = name.slice(DATA_ROOT_PREFIX.length + 1)
   else
     throw new Error(
       `invalid daemon data root "${dataRoot}" (expected directory named ${DATA_ROOT_PREFIX}-<deployment>)`,
@@ -118,7 +116,7 @@ export function resolveHostPaths(dataRoot: string): HostPaths {
 
 /** host systemd 单元名前缀：beecodeai-host[-<代号>]。 */
 export function hostUnitBase(deployment: string): string {
-  // 复用 daemon 的部署后缀口径：prod → 无后缀，其余 → -<代号>。
+  // 复用 daemon 的部署后缀口径：一律 -<代号>。
   return `beecodeai-host${getEnvSuffixFor(deployment)}`
 }
 
@@ -373,12 +371,12 @@ export function buildServiceInspection(options: {
       hostExecutablePath: join(root, 'beecodeai-desktop.exe'),
       workingDirectory: root,
       logPath: join(root, 'logs', 'daemon.log'),
-      taskName: WINDOWS_TASK_NAME,
+      taskName: windowsTaskName(deployment),
     }
     return {
       kind: 'windows',
-      name: WINDOWS_TASK_NAME,
-      path: WINDOWS_TASK_NAME,
+      name: windowsTaskName(deployment),
+      path: windowsTaskName(deployment),
       content: generateWindowsTaskScript(options),
       definition: windowsTaskDefinition(options),
     }

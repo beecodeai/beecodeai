@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
 import { promisify } from 'node:util'
-import { DEPLOY_ENV } from '../env-config'
 import { probeDaemonStatus } from './shared'
 
-export const WINDOWS_TASK_NAME = 'BeeCodeAI Daemon v6'
+export function windowsTaskName(deployment: string): string {
+  return `BeeCodeAI Daemon ${deployment}`
+}
 
 export function windowsDaemonReadyForInstall(body: { status?: string }): boolean {
   return body.status === 'ok'
@@ -13,7 +14,7 @@ export function windowsDaemonReadyForInstall(body: { status?: string }): boolean
 export type WindowsTaskState = 'Unknown' | 'Absent' | 'Disabled' | 'Queued' | 'Ready' | 'Running'
 
 export interface WindowsDaemonServiceResult {
-  service: typeof WINDOWS_TASK_NAME
+  service: string
   active: boolean
 }
 
@@ -30,6 +31,7 @@ export interface WindowsDaemonServiceDependencies {
   hostExecutablePath: string
   workingDirectory: string
   logPath: string
+  taskName: string
   runPowerShell: (script: string) => Promise<string>
   runPowerShellFollow?: (script: string) => Promise<void>
   readTaskState: () => Promise<WindowsTaskState>
@@ -152,23 +154,25 @@ function defaultPowerShellFollow(): (script: string) => Promise<void> {
 export function createWindowsDaemonService(
   executablePath: string,
   home: string,
+  deployment: string,
   hostExecutablePath = `${process.env.LOCALAPPDATA ?? `${home}\\AppData\\Local`}\\BeeCodeAI\\beecodeai-desktop.exe`,
 ): WindowsDaemonService {
   const root = `${process.env.LOCALAPPDATA ?? `${home}\\AppData\\Local`}\\BeeCodeAI`
   const logPath = `${root}\\logs\\daemon.log`
-  // Windows 上单用户只有 v6 部署，运行期发布文件在 ~/.beecodeai-v6/。
+  const taskName = windowsTaskName(deployment)
   const probePublishedStatus = async (): Promise<Record<string, unknown> | null> =>
-    (await probeDaemonStatus({ deployment: DEPLOY_ENV, home, fetchImpl: fetch }))?.body ?? null
+    (await probeDaemonStatus({ deployment, home, fetchImpl: fetch }))?.body ?? null
   return new WindowsDaemonService({
     executablePath,
     hostExecutablePath,
     workingDirectory: root,
     logPath,
+    taskName,
     runPowerShell: defaultPowerShell(),
     runPowerShellFollow: defaultPowerShellFollow(),
     readTaskState: async () => {
       if (process.platform !== 'win32') return 'Unknown'
-      const output = await defaultPowerShell()(generateWindowsTaskStateScript(WINDOWS_TASK_NAME))
+      const output = await defaultPowerShell()(generateWindowsTaskStateScript(taskName))
       const state = output.trim()
       return ['Absent', 'Disabled', 'Queued', 'Ready', 'Running'].includes(state)
         ? (state as WindowsTaskState)
@@ -177,7 +181,7 @@ export function createWindowsDaemonService(
     readTaskEnabled: async () => {
       if (process.platform !== 'win32') return false
       const output = await defaultPowerShell()(
-        `$task = Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop\n` +
+        `$task = Get-ScheduledTask -TaskName ${quotePowerShell(taskName)} -ErrorAction Stop\n` +
           `$task.Settings.Enabled`,
       )
       return output.trim() === 'True'
@@ -221,7 +225,7 @@ export class WindowsDaemonService {
           hostExecutablePath: this.dependencies.hostExecutablePath,
           workingDirectory: this.dependencies.workingDirectory,
           logPath: this.dependencies.logPath,
-          taskName: WINDOWS_TASK_NAME,
+          taskName: this.dependencies.taskName,
         }),
       )
     }
@@ -238,14 +242,14 @@ export class WindowsDaemonService {
 
   async stop(): Promise<WindowsDaemonServiceResult> {
     await this.dependencies.runPowerShell(
-      `$task = Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction SilentlyContinue\n` +
-        `if ($null -ne $task) { Stop-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop }`,
+      `$task = Get-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction SilentlyContinue\n` +
+        `if ($null -ne $task) { Stop-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction Stop }`,
     )
     for (let attempt = 0; attempt < 120; attempt += 1) {
       const taskState = await this.dependencies.readTaskState()
       const health = await this.dependencies.readHealth()
       if (taskState !== 'Running' && !health) {
-        return { service: WINDOWS_TASK_NAME, active: false }
+        return { service: this.dependencies.taskName, active: false }
       }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
@@ -254,9 +258,9 @@ export class WindowsDaemonService {
 
   async disable(): Promise<WindowsDaemonServiceResult> {
     await this.dependencies.runPowerShell(
-      `Disable-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`,
+      `Disable-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction Stop`,
     )
-    return { service: WINDOWS_TASK_NAME, active: false }
+    return { service: this.dependencies.taskName, active: false }
   }
 
   async restart(): Promise<WindowsDaemonServiceResult> {
@@ -267,7 +271,7 @@ export class WindowsDaemonService {
   async uninstall(): Promise<WindowsDaemonServiceResult> {
     await this.stopIfInstalled()
     await this.dependencies.runPowerShell(
-      `Unregister-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -Confirm:$false -ErrorAction Stop`,
+      `Unregister-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -Confirm:$false -ErrorAction Stop`,
     )
     for (let attempt = 0; attempt < 20; attempt += 1) {
       const taskState = await this.dependencies.readTaskState()
@@ -275,7 +279,7 @@ export class WindowsDaemonService {
         ? await this.dependencies.readInstallationProcessIds()
         : []
       if (taskState === 'Absent' && processIds.length === 0) {
-        return { service: WINDOWS_TASK_NAME, active: false }
+        return { service: this.dependencies.taskName, active: false }
       }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
@@ -289,7 +293,7 @@ export class WindowsDaemonService {
       ? await this.dependencies.readRegistered()
       : false
     return {
-      service: WINDOWS_TASK_NAME,
+      service: this.dependencies.taskName,
       active: taskState === 'Running' && health && registered,
       mode: 'scheduled-task',
       enabled:
@@ -325,9 +329,9 @@ export class WindowsDaemonService {
 
   private async startTask(): Promise<WindowsDaemonServiceResult> {
     await this.dependencies.runPowerShell(
-      `Enable-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop | Out-Null\n` +
-        `Start-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`,
+      `Enable-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction Stop | Out-Null\n` +
+        `Start-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction Stop`,
     )
-    return { service: WINDOWS_TASK_NAME, active: true }
+    return { service: this.dependencies.taskName, active: true }
   }
 }

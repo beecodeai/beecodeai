@@ -204,13 +204,13 @@ export async function buildServer(context) {
 	await saveServerImage(image, join(context.distDir, "server.docker"));
 }
 
-export function buildApp(context) {
+export function buildApp(context, deployment) {
 	const output = join(context.distDir, "app");
 	run(
 		npm,
-		["--prefix", "webapp", "run", "build:android", "--", "--output", output],
+		["--prefix", "webapp", "run", "build:android", "--", "--output", output, "--deployment", deployment],
 		{
-			env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId },
+			env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId, BEECODEAI_APP_ENV: deployment },
 		},
 	);
 	const actual = readdirSync(output).sort();

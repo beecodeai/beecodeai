@@ -5,7 +5,7 @@ Daemon 使用对应平台独立制品部署。构建使用现有 `bun deploy/bui
 所有平台使用同一 CLI 操作语义：
 
 ```text
-beecodeai daemon install [--config <beecodeai_配置码>] [--deployment <代号>] [--port <端口>]
+beecodeai daemon install --deployment <代号> [--config <beecodeai_配置码>] [--port <端口>]
 beecodeai daemon start|stop|restart
 beecodeai daemon status [--port <端口>]
 beecodeai daemon logs [-n N] [-f]
@@ -20,17 +20,17 @@ CLI 会按平台选择 systemd、system LaunchDaemon 或 Windows Scheduled Task 
 Daemon 不再使用固定端口：启动缺省 `listen(0)`，由 OS 分配随机可用端口；实际端口写入本部署数据根的运行期发布文件 `~/.beecodeai-<代号>/daemon.runtime.json`（不含 secret）。同一主机多个部署各写自己的文件，无需人工规划端口。
 
 ```bash
-# 默认部署（代号 = 构建代号 v6）
-./install.sh --config 'beecodeai_...'
+# v6 部署（自动分配端口，无需 --port）
+./install.sh --deployment v6 --config 'beecodeai_...'
 
-# 再起一个 v7 部署（自动分配端口，无需 --port）
+# 再起一个 v7 部署（与 v6 并存）
 ./install.sh --deployment v7 --config 'beecodeai_...'
 
 # 严格防火墙/固定复现场景：显式指定端口
 ./install.sh --deployment v6-test1 --port 9701 --config 'beecodeai_...'
 ```
 
-- 部署代号 `^[a-z0-9][a-z0-9-]{0,30}$`；保留 `dev`、`acceptance`、`prod`；默认取构建的 V 代号。
+- 部署代号 `^[a-z0-9][a-z0-9-]{0,30}$`，安装时必填；保留 `dev`、`acceptance`。源码不再内置任何默认代号。
 - 缺省不写 `Environment=BEECODEAI_PORT`；显式 `--port` 才写入服务定义并固定监听端口（撞口则启动失败，不静默换口）。
 - 运维按部署操作：`systemctl status beecodeai-daemon-<代号>`、`journalctl -u beecodeai-daemon-<代号>`；调用 `~/.beecodeai-<代号>/bin/beecodeai daemon ...` 会按二进制路径**自动识别本部署**，`status` 缺省读本部署 `daemon.runtime.json` 取实际端口，无需设置任何环境变量。为核对端口属于当前进程，`status` 会请求本机 `/api/daemon/status` 并比对发布文件中的 `instanceId`；发布文件缺失或过期时明确显示「运行端口未发布/已过期」，不会去猜端口。macOS 用 `launchctl` 与系统 plist 对应的 label `com.beecodeai.daemon.<代号>`。
 - 显式逃生门：`beecodeai daemon status --port <端口>` 可绕过发布文件直接探测指定端口。
@@ -87,4 +87,4 @@ Daemon 监听端口由 OS 随机分配（OS 临时端口段，Linux 默认 `3276
 
 ## V 代号切代
 
-V 代号是部署隔离代，不等同于 package.json semver 或 Android versionCode/versionName。切代时先在零改动 origin/main 创建并推送基线 tag，再同步 daemon DEPLOY_ENV、数据目录/DB/systemd 派生命名、Web APP_ENV 与 Gradle appEnv；旧代生产端口/env 的安全拒绝清单必须 additive 保留，历史提案和原始 fixture 不得盲目替换。验证包含默认契约测试、全量 daemon/webapp 检查和实际 prod APK 的 package/label。
+V 代号是部署隔离代，不等同于 package.json semver 或 Android versionCode/versionName。源码不再内置任何代号：切代 = 安装时 `./install.sh --deployment <新代号> ...`、打包时 `node deploy/build-app.mjs --deployment <新代号>`，源码零改动。旧代服务、数据根、DB 原样保留，可继续运行或回滚；旧代生产端口/env 的安全拒绝清单仍 additive 保留。验证包含全量 daemon/webapp 检查和实际 prod APK 的 package/label。
