@@ -502,6 +502,54 @@ describe('MarkdownRenderer', () => {
     })
   })
 
+  describe('mention://taskevent/ 协议', () => {
+    it('解析事件引用为结构化 taskId/eventId 并保留点击', () => {
+      const onMentionClick = vi.fn()
+      render(
+        <MarkdownRenderer
+          content="[子任务「权限校验接口实现」提交成果：实施 → 审查](mention://taskevent/43441/98765)"
+          onMentionClick={onMentionClick}
+        />,
+      )
+
+      fireEvent.click(
+        screen.getByRole('link', { name: '子任务「权限校验接口实现」提交成果：实施 → 审查' }),
+      )
+
+      expect(onMentionClick).toHaveBeenCalledWith({
+        type: 'taskevent',
+        taskId: 43441,
+        eventId: 98765,
+      })
+    })
+
+    it.each([
+      'mention://taskevent/12',
+      'mention://taskevent/12/34/56',
+      'mention://taskevent/a/34',
+      'mention://taskevent/12/b',
+      'mention://taskevent/0/1',
+      'mention://taskevent/12/0',
+    ])('非法事件引用 %s 不当作可点击 mention', (href) => {
+      const onMentionClick = vi.fn()
+      render(<MarkdownRenderer content={`[事件](${href})`} onMentionClick={onMentionClick} />)
+
+      fireEvent.click(screen.getByText('事件'))
+
+      expect(onMentionClick).not.toHaveBeenCalled()
+    })
+
+    it('既有四类 mention 的点击载荷形状不变', () => {
+      const onMentionClick = vi.fn()
+      render(
+        <MarkdownRenderer content="[任务](mention://task/7)" onMentionClick={onMentionClick} />,
+      )
+
+      fireEvent.click(screen.getByRole('link', { name: '任务' }))
+
+      expect(onMentionClick).toHaveBeenCalledWith({ type: 'task', id: '7' })
+    })
+  })
   describe('流式传输模式', () => {
     it('流式传输时修复未闭合的代码块', () => {
       const content = '```javascript\nconst x = 1;'

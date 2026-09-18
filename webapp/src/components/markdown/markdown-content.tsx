@@ -32,9 +32,21 @@ import { InlineCode } from './inline-code'
 import { MermaidBlock } from './mermaid-block'
 import { remarkGfmWithoutAutolinks } from './remark-gfm-without-autolinks'
 
-export interface MentionInfo {
-  type: 'agent' | 'task' | 'credential' | 'repo'
-  id: string
+export type MentionInfo =
+  | { type: 'agent' | 'task' | 'credential' | 'repo'; id: string }
+  | { type: 'taskevent'; taskId: number; eventId: number }
+
+/** mention://taskevent/<taskId>/<eventId>：两段都必须是正整数，否则按未知 mention 处理。 */
+function parseTaskEventMention(
+  id: string,
+): { type: 'taskevent'; taskId: number; eventId: number } | null {
+  const segments = id.split('/')
+  if (segments.length !== 2) return null
+  const taskSegment = segments[0]
+  const eventSegment = segments[1]
+  if (taskSegment === undefined || eventSegment === undefined) return null
+  if (!/^[1-9]\d*$/.test(taskSegment) || !/^[1-9]\d*$/.test(eventSegment)) return null
+  return { type: 'taskevent', taskId: Number(taskSegment), eventId: Number(eventSegment) }
 }
 
 export type MarkdownAttachmentInfo = TextAttachmentInfo
@@ -206,29 +218,35 @@ export const MarkdownContent = memo(function MarkdownContent({
       const { href, ...anchorProps } = props
       if (!href) return <a {...anchorProps}>{props.children}</a>
 
-      const mentionMatch = href.match(/^mention:\/\/(agent|task|credential|repo)\/(.+)$/i)
+      const mentionMatch = href.match(/^mention:\/\/(agent|task|credential|repo|taskevent)\/(.+)$/i)
       if (mentionMatch) {
-        const mention: MentionInfo = {
-          type: mentionMatch[1].toLowerCase() as MentionInfo['type'],
-          id: decodeURIComponent(mentionMatch[2]),
-        }
-        if (!onMentionClick) return <span>{props.children}</span>
-        return (
-          <span
-            role="link"
-            tabIndex={0}
-            onClick={() => onMentionClick(mention)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                onMentionClick(mention)
+        const mentionType = mentionMatch[1].toLowerCase()
+        const mention =
+          mentionType === 'taskevent'
+            ? parseTaskEventMention(decodeURIComponent(mentionMatch[2]))
+            : {
+                type: mentionType as 'agent' | 'task' | 'credential' | 'repo',
+                id: decodeURIComponent(mentionMatch[2]),
               }
-            }}
-            className="text-primary cursor-pointer align-baseline"
-          >
-            {props.children}
-          </span>
-        )
+        if (mention) {
+          if (!onMentionClick) return <span>{props.children}</span>
+          return (
+            <span
+              role="link"
+              tabIndex={0}
+              onClick={() => onMentionClick(mention)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onMentionClick(mention)
+                }
+              }}
+              className="text-primary cursor-pointer align-baseline"
+            >
+              {props.children}
+            </span>
+          )
+        }
       }
 
       if (isFileResourceUrl(href)) {
