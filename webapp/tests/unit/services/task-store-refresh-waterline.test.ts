@@ -3,6 +3,8 @@ import type { TaskResponse } from '@/lib/schemas/tasks-api'
 
 const getTask = vi.fn()
 const getEventsPage = vi.fn()
+const listPage = vi.fn()
+const markReadThrough = vi.fn()
 const repoState = { repos: [] as Array<Record<string, unknown>> }
 const agentState = { agents: [] as Array<Record<string, unknown>> }
 
@@ -10,7 +12,9 @@ vi.mock('@/services/repo-store', () => ({ useRepoStore: { getState: () => repoSt
 vi.mock('@/services/agent-store', () => ({ useAgentStore: { getState: () => agentState } }))
 
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ task: { get: getTask, getEventsPage } }),
+  getClient: () => ({
+    task: { get: getTask, getEventsPage, listPage, markReadThrough },
+  }),
 }))
 
 import { useTaskStore } from '@/services/task-store'
@@ -36,6 +40,18 @@ function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
   }
 }
 
+function commentEvent() {
+  return {
+    id: 10,
+    taskId: 101,
+    type: 'comment' as const,
+    authorId: null,
+    authorType: 'human' as const,
+    createdAt: 10,
+    content: 'x',
+  }
+}
+
 beforeEach(() => {
   repoState.repos = [{ id: 201, repoType: 'git', computerId: null }]
   agentState.agents = [
@@ -47,7 +63,9 @@ beforeEach(() => {
 afterEach(() => {
   getTask.mockReset()
   getEventsPage.mockReset()
-  useTaskStore.setState({ taskById: {}, eventLogs: {} })
+  listPage.mockReset()
+  markReadThrough.mockReset()
+  useTaskStore.setState({ taskById: {}, eventLogs: {}, lastReadEventId: {} })
   repoState.repos = []
   agentState.agents = []
 })
@@ -147,5 +165,65 @@ describe('task store refresh waterline', () => {
     await useTaskStore.getState().loadTask(101)
 
     expect(useTaskStore.getState().eventLogs[101]?.map((event) => event.id)).toEqual([12])
+  })
+})
+
+describe('server read watermark snapshots are monotonic', () => {
+  it('loadTask does not regress a newer local read watermark', async () => {
+    useTaskStore.setState({ lastReadEventId: { 101: 10 } })
+    getTask.mockResolvedValue(taskResponse({ lastEventId: 10, lastReadEventId: 0 }))
+    getEventsPage.mockResolvedValue({
+      items: [commentEvent()],
+      nextAfterEventId: 10,
+      hasMore: false,
+    })
+
+    await useTaskStore.getState().loadTask(101)
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+  })
+
+  it('refreshTaskMetadata does not regress a newer local read watermark', async () => {
+    useTaskStore.setState({ lastReadEventId: { 101: 10 } })
+    getTask.mockResolvedValue(taskResponse({ lastEventId: 10, lastReadEventId: 0 }))
+
+    await useTaskStore.getState().refreshTaskMetadata(101)
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+  })
+
+  it('refreshTaskLists does not regress a newer local read watermark', async () => {
+    useTaskStore.setState({ lastReadEventId: { 101: 10 } })
+    listPage
+      .mockResolvedValueOnce({
+        items: [taskResponse({ lastEventId: 10, lastReadEventId: 0 })],
+        nextCursor: null,
+        hasMore: false,
+        total: 1,
+      })
+      .mockResolvedValueOnce({ items: [], nextCursor: null, hasMore: false, total: 0 })
+
+    await useTaskStore.getState().refreshTaskLists()
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+  })
+
+  it('loadMoreClosedTasks does not regress a newer local read watermark', async () => {
+    useTaskStore.setState({
+      lastReadEventId: { 101: 10 },
+      closedPageCursor: 'cursor-1',
+      closedHasMore: true,
+      closedQueryRepoIds: null,
+    })
+    listPage.mockResolvedValueOnce({
+      items: [taskResponse({ status: 'closed', lastEventId: 10, lastReadEventId: 0 })],
+      nextCursor: null,
+      hasMore: false,
+      total: 1,
+    })
+
+    await useTaskStore.getState().loadMoreClosedTasks()
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
   })
 })

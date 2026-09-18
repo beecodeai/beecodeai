@@ -18,6 +18,19 @@ export function decrementOptimisticId(): number {
   return optimisticIdCounter--
 }
 
+/**
+ * 服务端已读水位单调只增；task/get、task/list 返回的是「读快照」，
+ * 可能早于一个并发 markReadThrough 的提交，晚到时会带着旧水位。
+ * 合并必须取 max，防止旧快照把本地水位回退成未读。
+ */
+export function mergeReadWatermark(
+  current: Record<string, number>,
+  taskId: number,
+  serverWatermark: number,
+): Record<string, number> {
+  return { ...current, [taskId]: Math.max(current[taskId] ?? 0, serverWatermark) }
+}
+
 // ---------------------------------------------------------------------------
 // 类型定义
 // ---------------------------------------------------------------------------
