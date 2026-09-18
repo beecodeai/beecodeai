@@ -62,10 +62,22 @@ function run(command, args, env = process.env) {
 }
 await run('npm', ['ci'])
 await run('npm', ['run', 'build'])
-// The deployment is baked into the desktop product identity. Tauri merges the
-// inline TAURI_CONFIG JSON with tauri.conf.json (tauri-build and tauri-codegen
-// both json_patch::merge it), so the single-instance mutex, WebView2 data dir
-// and package metadata are per-deployment without a second config file.
+// tauri-codegen reads tauri.conf.json at macro-expansion time. This Tauri CLI
+// version does not forward --config/TAURI_CONFIG to codegen, so write the
+// deployment identity into the config for the build and restore it in finally.
+// The single-instance mutex, WebView2 data dir and package metadata are then
+// per-deployment without maintaining a second config file.
+const tauriConfPath = join(root, "src-tauri", "tauri.conf.json")
+const originalTauriConf = await readFile(tauriConfPath, "utf8")
+const deploymentTauriConf = JSON.stringify(
+  {
+    ...JSON.parse(originalTauriConf),
+    productName: `BeeCodeAI ${deployment}`,
+    identifier: `com.beecodeai.desktop.${deployment}`,
+  },
+  null,
+  2,
+)
 const tauriConfig = JSON.stringify({
   productName: `BeeCodeAI ${deployment}`,
   identifier: `com.beecodeai.desktop.${deployment}`,
@@ -77,21 +89,32 @@ const buildEnv = {
   RUSTFLAGS: `${process.env.RUSTFLAGS ?? ''} -C target-feature=+crt-static`.trim(),
   PATH: `${join(root, 'scripts')}:${process.env.PATH ?? ''}`,
 }
-await run(
-  'npx',
-  [
-    'tauri',
-    'build',
-    '--no-bundle',
-    '--config',
-    tauriConfig,
-    '--target',
-    'x86_64-pc-windows-msvc',
-    '--',
-    '--locked',
-  ],
-  buildEnv,
-)
+const restoreTauriConf = async () => { await writeFile(tauriConfPath, originalTauriConf) }
+const onSignal = () => { void restoreTauriConf().finally(() => process.exit(1)) }
+process.once("SIGINT", onSignal)
+process.once("SIGTERM", onSignal)
+await writeFile(tauriConfPath, `${deploymentTauriConf}\n`)
+try {
+  await run(
+    "npx",
+    [
+      "tauri",
+      "build",
+      "--no-bundle",
+      "--config",
+      tauriConfig,
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "--",
+      "--locked",
+    ],
+    buildEnv,
+  )
+} finally {
+  process.removeListener("SIGINT", onSignal)
+  process.removeListener("SIGTERM", onSignal)
+  await restoreTauriConf()
+}
 const desktopExe = join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'beecodeai-desktop.exe')
 const loaderCandidates = globSync(
   join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'build', 'webview2-com-sys-*', 'out', 'x64', 'WebView2Loader.dll'),
