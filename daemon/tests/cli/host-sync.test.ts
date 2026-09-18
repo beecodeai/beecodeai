@@ -408,5 +408,12 @@ describe('runHostOnce', () => {
     expect(report.action).toBe('none')
     expect(report.installedBuildId).toBeNull()
     expect(hostSyncBody).toEqual({ installedBuildId: null, status: 'ok' })
+    // Normal no-op run: one combined summary line, no standalone config/buildId lines.
+    expect(report.log.filter((line) => line.startsWith('hostSync action=none'))).toEqual([
+      'hostSync action=none installedBuildId=none (daemon status has no buildId)',
+    ])
+    expect(report.log.some((line) => line.startsWith('connection config: '))).toBe(false)
+    expect(report.log.some((line) => line.startsWith('installed buildId: '))).toBe(false)
+    expect(report.log).not.toContain('user config: user config valid')
   })
 })

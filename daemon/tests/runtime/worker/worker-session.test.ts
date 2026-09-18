@@ -719,16 +719,19 @@ describe('WorkerSession', () => {
 
   it('drains the output consumer before closing the writer when runtime close fails', async () => {
     let releaseOutput!: () => void
-    let releaseNotify!: () => void
+    let releaseConsumer!: () => void
     const outputReady = new Promise<void>((resolve) => {
       releaseOutput = resolve
     })
-    const notifyBlocked = new Promise<void>((resolve) => {
-      releaseNotify = resolve
+    const consumerRelease = new Promise<void>((resolve) => {
+      releaseConsumer = resolve
     })
     async function* messages() {
       await outputReady
       yield { raw: { type: 'late' }, rawContentType: 'durable_event' as const, normalized: [] }
+      // Hold the consumer open after it persisted one output so close() still has to
+      // wait for the consumer before it can close the writer.
+      await consumerRelease
     }
     const cleanupError = new Error('mimo server close failed')
     const writer = {
@@ -747,7 +750,7 @@ describe('WorkerSession', () => {
       } as never,
       runtimeType: 'mimocode',
       writer: writer as never,
-      notifyCommitted: vi.fn(() => notifyBlocked),
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
     })
     worker.startOutputConsumer()
 
@@ -766,7 +769,7 @@ describe('WorkerSession', () => {
     ).resolves.toBe('pending')
     expect(writer.close).not.toHaveBeenCalled()
 
-    releaseNotify()
+    releaseConsumer()
     await expect(closing).rejects.toBe(cleanupError)
     expect(writer.close).toHaveBeenCalledOnce()
   })

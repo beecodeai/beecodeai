@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { Cleaner } from './cleaner.js'
+import { Cleaner, DEFAULT_TASK_TTL_SECONDS } from './cleaner.js'
 import { CommittedChangePublisher } from './committed-changes.js'
 import { ComputerReachabilityService } from './computer-reachability.js'
 import { DaemonClient } from './daemon-client.js'
@@ -24,7 +24,7 @@ export interface ServerDependencyOptions {
   schedulerIntervalMs?: number
   autoFollowUpMs?: number
   cleanerIntervalMs?: number
-  taskTtlMs?: number
+  taskTtlSeconds?: number
   search?: SearchSystem
   meilisearchUrl?: string
   meilisearchApiKey?: string
@@ -115,7 +115,7 @@ export function createServerDependencies(
       : { intervalMs: options.schedulerIntervalMs }),
   })
   const cleaner = new Cleaner(db.orm, daemonClient, {
-    ttlMs: options.taskTtlMs ?? 0,
+    ttlSeconds: options.taskTtlSeconds ?? DEFAULT_TASK_TTL_SECONDS,
     ...(options.cleanerIntervalMs === undefined ? {} : { intervalMs: options.cleanerIntervalMs }),
   })
   const search =

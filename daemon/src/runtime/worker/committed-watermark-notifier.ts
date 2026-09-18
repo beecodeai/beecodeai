@@ -9,6 +9,13 @@ export interface CommittedWatermarkCallbackError extends Error {
   readonly retryable?: boolean
 }
 
+/**
+ * Fixed coalescing window for Worker → Daemon commit notifications. The watermark
+ * is monotonic, so a burst may collapse into one send; a fixed value keeps dev and
+ * production behaviour identical.
+ */
+const COMMIT_NOTIFY_COALESCE_MS = 1_000
+
 /** Serial, monotonic Worker → Daemon commit notification with finite retry. */
 export class CommittedWatermarkNotifier {
   private highestRequested = 0
@@ -36,6 +43,10 @@ export class CommittedWatermarkNotifier {
 
   private async drain(): Promise<void> {
     while (this.notifiedThrough < this.highestRequested) {
+      // Wait one window so higher watermarks arriving in the burst collapse into a
+      // single send. Committed messages are already durable locally; this only
+      // delays Daemon projection.
+      await this.delay(COMMIT_NOTIFY_COALESCE_MS)
       const target = this.highestRequested
       try {
         await this.sendWithRetry(target)

@@ -158,7 +158,7 @@ export class WorkerSession {
       ],
     )
     this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
-    await this.notifyCommitted(result.committedThrough)
+    this.notifyCommittedInBackground(result.committedThrough)
     // 只回答「接受/拒绝」；turn 开始与输入消费由适配器的 raw control fact 信号给出。
     return this.session.prompt(input)
   }
@@ -348,6 +348,21 @@ export class WorkerSession {
     return error instanceof Error ? error.message : String(error)
   }
 
+  /**
+   * Fire-and-forget commit notification. The Message Store append is already
+   * durable and synchronous; only Daemon projection may lag by the coalescing
+   * window. Boundary watermarks (failure terminal, TurnEnded) stay awaited.
+   */
+  private notifyCommittedInBackground(committedThrough: number): void {
+    try {
+      void Promise.resolve(this.notifyCommitted(committedThrough)).catch((error) => {
+        console.error('[runtime-worker] committed watermark notification failed:', error)
+      })
+    } catch (error) {
+      console.error('[runtime-worker] committed watermark notification failed:', error)
+    }
+  }
+
   private async consumeOutputs(): Promise<void> {
     for await (const output of this.session.messages()) {
       await this.persistOutput(output)
@@ -384,7 +399,7 @@ export class WorkerSession {
       })),
     )
     this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
-    await this.notifyCommitted(result.committedThrough)
+    this.notifyCommittedInBackground(result.committedThrough)
     await this.persistTurnTerminal(output)
   }
 
@@ -403,7 +418,7 @@ export class WorkerSession {
       [],
     )
     this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
-    await this.notifyCommitted(result.committedThrough)
+    this.notifyCommittedInBackground(result.committedThrough)
   }
 
   private async persistTurnTerminal(output: RuntimeOutput): Promise<void> {
