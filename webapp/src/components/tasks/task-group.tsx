@@ -24,6 +24,7 @@ interface TaskGroupProps {
   onClickTask: (task: TaskConfig) => void
   onTrigger?: (taskId: number) => void
   triggeringTaskId?: number | null
+  activeTaskId?: number
   hasMore?: boolean
   onLoadMore?: () => void
 }
@@ -37,6 +38,7 @@ export function TaskGroup({
   onClickTask,
   onTrigger,
   triggeringTaskId,
+  activeTaskId,
   hasMore,
   onLoadMore,
 }: TaskGroupProps) {
@@ -72,12 +74,18 @@ export function TaskGroup({
                 <RecurringTaskCard
                   task={task}
                   isUnread={isUnread(task)}
+                  isActive={task.id === activeTaskId}
                   onTrigger={onTrigger}
                   onClickTask={onClickTask}
                   triggering={triggeringTaskId === task.id}
                 />
               ) : (
-                <TaskCard task={task} isUnread={isUnread(task)} onClick={() => onClickTask(task)} />
+                <TaskCard
+                  task={task}
+                  isUnread={isUnread(task)}
+                  isActive={task.id === activeTaskId}
+                  onClick={() => onClickTask(task)}
+                />
               )}
             </div>
           ))}

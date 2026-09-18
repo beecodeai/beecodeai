@@ -23,7 +23,7 @@ import {
   Wifi,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useMatch, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ConnectionStatusText } from '@/components/connection-status-text'
 import { TaskGroup } from '@/components/tasks/task-group'
@@ -101,6 +101,9 @@ function SetupGuide() {
 
 export function TaskList() {
   const navigate = useNavigate()
+  // 路由参数恒为 string，必须转 number 再与 TaskConfig.id 比较，否则高亮永不出现
+  const rawTaskId = useMatch('/home/tasks/:id/*')?.params.id
+  const activeTaskId = rawTaskId && /^\d+$/.test(rawTaskId) ? Number(rawTaskId) : undefined
   const resetSearch = useSearchStore((state) => state.reset)
   const { getGroupedTasks, isUnread, triggerTask, error, errorDetail } = useTaskStore()
   const repos = useRepoStore((s) => s.repos)
@@ -144,6 +147,9 @@ export function TaskList() {
   }, [activeComputerIds, connectionStatus, refreshComputerHealthList])
 
   const taskById = useTaskStore((s) => s.taskById)
+  // 共享的 error 也可能来自单条任务的详情/事件加载失败；只有列表本身没有任何数据时才整页报错，
+  // 否则保留列表（连接状态另有指示），避免打开任务详情时把中列列表整块替换成错误页。
+  const hasLoadedTasks = Object.keys(taskById).length > 0
   useTaskStore((s) => s.openTaskIds)
   useTaskStore((s) => s.closedPageIds)
   const closedTotal = useTaskStore((s) => s.closedTotal)
@@ -328,7 +334,7 @@ ${errorDetail || '无详细信息'}`
       </div>
 
       {/* 内容区 */}
-      {error ? (
+      {error && !hasLoadedTasks ? (
         // 错误状态
         <div className="flex flex-col items-center justify-center py-16 px-6 gap-4">
           <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center">
@@ -403,6 +409,7 @@ ${errorDetail || '无详细信息'}`
                   onTrigger={handleTrigger}
                   onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                   triggeringTaskId={triggeringTaskId}
+                  activeTaskId={activeTaskId}
                 />
               )}
 
@@ -415,6 +422,7 @@ ${errorDetail || '无详细信息'}`
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                 onTrigger={handleTrigger}
                 triggeringTaskId={triggeringTaskId}
+                activeTaskId={activeTaskId}
               />
               <TaskGroup
                 title="待办"
@@ -425,6 +433,7 @@ ${errorDetail || '无详细信息'}`
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                 onTrigger={handleTrigger}
                 triggeringTaskId={triggeringTaskId}
+                activeTaskId={activeTaskId}
               />
               <TaskGroup
                 title="已关闭"
@@ -435,6 +444,7 @@ ${errorDetail || '无详细信息'}`
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                 onTrigger={handleTrigger}
                 triggeringTaskId={triggeringTaskId}
+                activeTaskId={activeTaskId}
                 hasMore={closedHasMore}
                 onLoadMore={() => void loadMoreClosedTasks()}
               />
