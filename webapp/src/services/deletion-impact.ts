@@ -37,6 +37,21 @@ export function agentsAffectedByProvider(providerId: number, agents: AgentConfig
     .map((agent) => ({ id: agent.id, name: agent.name }))
 }
 
+/** 保存 Provider 后，引用了「被移除模型」的 Agent（modelId 已不在新模型列表）。 */
+export function agentsAffectedByRemovedModels(
+  providerId: number,
+  removedModelIds: string[],
+  agents: AgentConfig[],
+) {
+  const removed = new Set(removedModelIds)
+  return agents
+    .filter(
+      (agent) =>
+        agent.providerId === providerId && agent.modelId !== null && removed.has(agent.modelId),
+    )
+    .map((agent) => ({ id: agent.id, name: agent.name, note: `将失效：${agent.modelId}` }))
+}
+
 export function credentialImpact(
   credentialId: number,
   ownerRepoId: number | null,

@@ -33,6 +33,18 @@ const agent = {
   updatedAt: 1,
 }
 
+const codeBuddyRuntime = {
+  type: 'codebuddy',
+  name: 'CodeBuddy',
+  registered: true,
+  included: true,
+  execution: 'externalProduct',
+  availability: 'available',
+  installable: true,
+  installing: false,
+  supportsBuiltinModels: true,
+}
+
 afterEach(() => {
   useRuntimeInfoStore.getState().reset()
   useMemoryPoolStore.setState({ pools: [], loading: false })
@@ -90,13 +102,8 @@ describe('AgentDetail Memory entry', () => {
     })
     useComputerStore.setState({
       computers: [
-        {
-          id: 11,
-          name: 'QA Computer',
-          deletedAt: null,
-          createdAt: 1,
-          updatedAt: 1,
-        },
+        { id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 },
+        { id: 12, name: 'QA Computer 2', deletedAt: null, createdAt: 1, updatedAt: 1 },
       ],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
@@ -106,19 +113,8 @@ describe('AgentDetail Memory entry', () => {
     })
     useRuntimeInfoStore.setState({
       itemsByComputerId: {
-        11: [
-          {
-            type: 'codebuddy',
-            name: 'CodeBuddy',
-            registered: true,
-            included: true,
-            execution: 'externalProduct',
-            availability: 'available',
-            installable: true,
-            installing: false,
-            supportsBuiltinModels: true,
-          },
-        ],
+        11: [codeBuddyRuntime],
+        12: [codeBuddyRuntime],
       },
       loadingByComputerId: {},
       errorByComputerId: {},
@@ -134,9 +130,10 @@ describe('AgentDetail Memory entry', () => {
     )
     await waitFor(() => expect(modelOptions).toHaveBeenCalledTimes(1))
 
+    // 切到另一台同样具备可用 runtime 的电脑，触发第二次在途请求。
     act(() => {
       useAgentStore.setState({
-        agents: [{ ...codeBuddyAgent, description: 'updated' }],
+        agents: [{ ...codeBuddyAgent, computerId: 12 }],
       })
     })
     await waitFor(() => expect(modelOptions).toHaveBeenCalledTimes(2))
@@ -171,6 +168,61 @@ describe('AgentDetail Memory entry', () => {
     })
     expect(screen.getByText('New Model · new-model')).toBeInTheDocument()
     expect(screen.queryByText('Old Model · old-model')).not.toBeInTheDocument()
+  })
+
+  it('does not reset in-progress edits or refetch model options when the Agent store refreshes with the same id', async () => {
+    setMemoryPool()
+    const modelOptions = vi.fn().mockResolvedValue({
+      modelApis: ['openai.chat'],
+      reasoningEfforts: [null],
+      builtinModels: {
+        supported: true,
+        loggedIn: true,
+        account: null,
+        items: [],
+        emptyMessage: '',
+      },
+    })
+    vi.mocked(getClient).mockReturnValue({ agent: { modelOptions } } as never)
+    const codeBuddyAgent = { ...agent, runtimeType: 'codebuddy', builtinModel: 'new-model' }
+    useAgentStore.setState({
+      agents: [codeBuddyAgent],
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [],
+      fetchProviders: vi.fn().mockResolvedValue(undefined),
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: { 11: [codeBuddyRuntime] },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/1']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(modelOptions).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText(/名称/), { target: { value: 'edited' } })
+    act(() => {
+      useAgentStore.setState({
+        agents: [{ ...codeBuddyAgent, name: 'server-name', description: 'updated' }],
+      })
+    })
+
+    // 后台刷新换新引用：编辑中的 name 保留，模型选项不重复拉取。
+    expect(screen.getByLabelText(/名称/)).toHaveValue('edited')
+    expect(modelOptions).toHaveBeenCalledTimes(1)
   })
 
   it('loads model API choices for a Provider even when the Runtime has no built-in models', async () => {

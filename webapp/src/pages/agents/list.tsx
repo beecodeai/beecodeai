@@ -20,7 +20,6 @@ export function AgentsList() {
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const itemsByComputerId = useRuntimeInfoStore((state) => state.itemsByComputerId)
   const loadingByComputerId = useRuntimeInfoStore((state) => state.loadingByComputerId)
-  const errorByComputerId = useRuntimeInfoStore((state) => state.errorByComputerId)
   const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
   const computerIds = useMemo(() => [...new Set(agents.map((agent) => agent.computerId))], [agents])
 
@@ -82,26 +81,6 @@ export function AgentsList() {
           </div>
         ) : (
           <div className="divide-y divide-border animate-page-enter">
-            {computerIds.map((computerId) => {
-              const runtimeError = errorByComputerId[computerId]
-              if (!runtimeError) return null
-              return (
-                <div
-                  key={`runtime-error-${computerId}`}
-                  className="flex items-center justify-between gap-3 px-4 py-2 bg-red-50 text-xs text-red-700"
-                >
-                  <span>{runtimeError}</span>
-                  <button
-                    type="button"
-                    className="font-medium"
-                    aria-label={`重试 ${getComputerLabel(computerId, computers)} Runtime`}
-                    onClick={() => void fetchRuntimeInfos(computerId, { force: true })}
-                  >
-                    重试
-                  </button>
-                </div>
-              )
-            })}
             {orderedAgents.map((agent) => {
               const runtimeInfos = itemsByComputerId[agent.computerId]
               const status = getAgentStatus(agent, providers, runtimeInfos)
