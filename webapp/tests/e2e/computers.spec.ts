@@ -108,7 +108,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   }
   expect(
     businessRequests.every((url) =>
-      /\/api\/(server\/health|auth\/me|computer\/(create|installConfig|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list)$/.test(
+      /\/api\/(server\/health|auth\/me|computer\/(create|installConfig|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list|user\/list|memoryPool\/list)$/.test(
         new URL(url).pathname,
       ),
     ),

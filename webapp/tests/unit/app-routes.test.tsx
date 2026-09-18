@@ -12,7 +12,17 @@ vi.mock('@/app/app-controller', () => ({
     handleSetupComplete: vi.fn(),
   }),
 }))
-vi.mock('@/pages/tabs-layout', () => ({ TabsLayout: () => <h1>Home route</h1> }))
+vi.mock('@/pages/tabs-layout', async () => {
+  const { Outlet } = await import('react-router')
+  return {
+    TabsLayout: () => (
+      <>
+        <h1>Home route</h1>
+        <Outlet />
+      </>
+    ),
+  }
+})
 vi.mock('@/pages/about', () => ({ AboutPage: () => <h1>About route</h1> }))
 vi.mock('@/pages/setup', () => ({ SetupScreen: () => <h1>Setup route</h1> }))
 vi.mock('@/components/loading-screen', () => ({ LoadingScreen: () => <h1>Loading route</h1> }))

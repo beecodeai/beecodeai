@@ -37,6 +37,8 @@ interface RecurringTaskCardProps {
   isUnread: boolean
   onTrigger: (taskId: number) => void
   onClickTask: (task: TaskConfig) => void
+  /** 当前选中 */
+  isActive?: boolean
   /** 触发中（API 调用中） */
   triggering?: boolean
 }
@@ -91,6 +93,7 @@ export function RecurringTaskCard({
   isUnread,
   onTrigger,
   onClickTask,
+  isActive = false,
   triggering = false,
 }: RecurringTaskCardProps) {
   const triggerLabel = describeRrule(task.recurrenceRule, task.dtstart)
@@ -107,7 +110,13 @@ export function RecurringTaskCard({
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
 
   return (
-    <div className="grid grid-cols-1 items-center">
+    <div
+      data-active={isActive || undefined}
+      className={cn('relative grid grid-cols-1 items-center', isActive && 'bg-primary/5')}
+    >
+      {isActive && (
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-primary" />
+      )}
       {/* 行 1：标题 + 未读点 + 触发规则胶囊（全宽） */}
       <div
         role="button"
