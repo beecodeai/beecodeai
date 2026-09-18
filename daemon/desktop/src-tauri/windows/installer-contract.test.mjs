@@ -75,7 +75,7 @@ test('rollback restores the daemon config file together with the installed binar
 })
 
 test('transaction derives deployment identity and rejects cross-deployment overwrite', () => {
-  assert.match(script, /\[string\]\$Deployment,/)
+  assert.match(script, /\[Parameter\(Mandatory = \$true\)\]\[string\]\$Deployment,/)
   assert.match(script, /\$TaskName = "BeeCodeAI Daemon \$Deployment"/)
   assert.match(script, /\$dataRoot = Join-Path \$env:USERPROFILE "\.beecodeai-\$Deployment"/)
   assert.match(script, /\$env:BEECODEAI_ENV = \$Deployment/)

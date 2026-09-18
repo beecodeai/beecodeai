@@ -26,7 +26,7 @@ node deploy/build-desktop.mjs --deployment <代号>
 node deploy/build-app.mjs --deployment <代号>
 ```
 
-Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。`build-daemon.mjs` 产出部署无关的裸 daemon（Windows target 不含 Setup）；`build-desktop.mjs --deployment <代号>` 单独构建该代号的 Windows Desktop 与 `BeeCodeAI-Setup.exe`（部署代号烧进 Desktop 的 Tauri identity 与 NSIS 包），用 `BEECODEAI_BUILD_ID` 复用同一 Build ID。
+Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。`build-daemon.mjs` 产出部署无关的裸 daemon（Windows target 不含 Setup）；`build-desktop.mjs --deployment <代号>` 单独构建该代号的 Windows Desktop 与 `BeeCodeAI-Setup.exe`（部署代号烧进 Desktop 的 Tauri identity 与 NSIS 包），用 `BEECODEAI_BUILD_ID` 复用同一 Build ID。构建期会临时改写 `src-tauri/tauri.conf.json` 写入该代号的 productName/identifier，并在结束（含失败）后还原，因此同一 checkout 上不同代号的 Desktop 构建必须串行，不能并发。
 
 ## Daemon 发布验证
 

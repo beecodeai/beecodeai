@@ -1,7 +1,7 @@
 ﻿param(
 [Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'register', 'configure', 'validate', 'launch', 'launch-silent', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Root,
-  [string]$Deployment,
+  [Parameter(Mandatory = $true)][string]$Deployment,
   [string]$BuildId = '',
   [string]$DaemonInstallConfig = ''
 )

@@ -108,7 +108,7 @@ function Assert-Installed([string]$buildId) {
   $task = Get-TaskOrNull
   if ($null -eq $task) { throw 'Scheduled Task is missing after Setup' }
   if ([string]$task.Actions[0].Execute -notlike '*beecodeai-desktop.exe') { throw 'Scheduled Task host mismatch' }
-  if ($task.Settings.ExecutionTimeLimit -ne [TimeSpan]::Zero) { throw 'Scheduled Task has a finite execution limit' }
+  if ([string]$task.Settings.ExecutionTimeLimit -notin @('PT0S', '00:00:00')) { throw 'Scheduled Task has a finite execution limit' }
   if (Get-DesktopUiRunning) { throw 'Silent Setup opened the Desktop UI' }
   return @{ daemon = (Get-FileHash -LiteralPath $daemon -Algorithm SHA256).Hash; desktop = (Get-FileHash -LiteralPath $desktop -Algorithm SHA256).Hash; runtimeVerificationCli = $true; taskState = [string]$task.State; taskEnabled = [bool]$task.Settings.Enabled }
 }
@@ -216,6 +216,7 @@ try {
 } catch {
   $evidence.ok = $false
   $evidence.error = $_.Exception.Message
+  [Console]::Out.WriteLine(($evidence | ConvertTo-Json -Depth 8 -Compress))
   exit 1
 }
 [Console]::Out.WriteLine(($evidence | ConvertTo-Json -Depth 8 -Compress))
