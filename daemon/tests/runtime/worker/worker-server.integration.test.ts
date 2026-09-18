@@ -281,11 +281,27 @@ describe('managed Runtime Worker HTTP server', () => {
             row.content.type === 'TurnStarted',
         ),
     ).toHaveLength(1)
+    // user_prompt + TurnStarted 事实 + 该 turn 的原始输出 + TurnEnded：固定 1s 合并窗口
+    // 把它们折叠成更少的单调上报；最后一次必须覆盖 close 屏障前的全部 turn 事实
+    // （SessionTerminated 由 close 响应交付，不单独通知）。
+    const lastTurnCommittedThrough = reader
+      .listAfter(0, reader.maxSeq())
+      .filter(
+        (row) =>
+          row.contentType !== 'SessionTerminated' &&
+          !(
+            row.kind === 'raw' &&
+            row.contentType === 'control_fact' &&
+            (row.content as { type?: string }).type === 'SessionTerminated'
+          ),
+      )
+      .reduce((max, row) => Math.max(max, row.seq), 0)
     reader.close()
-    // user_prompt + TurnStarted 事实 + 该 turn 的原始输出 + SessionTerminated 事实
-    expect(callbacks.filter((callback) => callback.path.endsWith('/messageCommitted')).length).toBe(
-      4,
-    )
+    const notifiedWatermarks = callbacks
+      .filter((callback) => callback.path.endsWith('/messageCommitted'))
+      .map((callback) => (callback.body as { committedThrough: number }).committedThrough)
+    expect(notifiedWatermarks).toEqual([...notifiedWatermarks].sort((a, b) => a - b))
+    expect(notifiedWatermarks.at(-1)).toBe(lastTurnCommittedThrough)
   })
 
   it('returns a stable interrupt failure after one dead terminal and closes all Worker resources', async () => {
