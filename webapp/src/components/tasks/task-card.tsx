@@ -1,3 +1,4 @@
+import { CornerDownRight } from 'lucide-react'
 import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-badges'
 import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-status'
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
@@ -44,6 +45,9 @@ export function TaskCard({ task, isUnread, isActive, onClick }: TaskCardProps) {
       <div className="flex flex-col gap-1 px-4 py-3">
         <div className="flex min-w-0 items-center">
           <span className="flex min-w-0 items-center gap-1.5">
+            {task.parentTaskId !== null && (
+              <CornerDownRight size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
+            )}
             <span
               className={`min-w-0 truncate text-[16px] leading-snug ${
                 isUnread ? 'font-semibold text-slate-900' : 'font-medium text-slate-900'

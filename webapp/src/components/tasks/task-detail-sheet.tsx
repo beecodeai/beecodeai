@@ -4,10 +4,11 @@
  * 信息分组：标题 / 任务引用（可复制）/ 状态 / 阶段（纯展示）/ 统计 / 时间 / 重复配置
  * 点击 DrawerHeader 右上角铅笔图标跳转 Task 编辑页。
  */
-import { Check, Copy, Pencil, UserMinus } from 'lucide-react'
+import { Check, Copy, CornerDownRight, Pencil, UserMinus } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ChangeRepoDialog } from '@/components/tasks/change-repo-dialog'
+import { SetParentDialog } from '@/components/tasks/set-parent-dialog'
 import {
   Drawer,
   DrawerContent,
@@ -49,6 +50,7 @@ export function TaskDetailSheet({
   const agents = useAgentStore((state) => state.agents)
   const isClosed = task.status === 'closed'
   const [changeRepoDialogOpen, setChangeRepoDialogOpen] = useState(false)
+  const [setParentDialogOpen, setSetParentDialogOpen] = useState(false)
   const [pendingMoving, setPendingMoving] = useState(false)
   const [pendingAutoFollowUp, setPendingAutoFollowUp] = useState(false)
   const { copy, copied } = useClipboard()
@@ -171,6 +173,23 @@ export function TaskDetailSheet({
             </span>
           </div>
 
+          {/* 父任务（仅子任务） */}
+          {task.parentTaskId !== null && (
+            <div className="flex items-center gap-2">
+              <span className="text-[14px] text-slate-500 shrink-0">父任务：</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  navigate('/home/tasks/' + task.parentTaskId)
+                }}
+                className="min-w-0 truncate text-left text-[14px] text-primary active:opacity-70"
+              >
+                {task.parentTitle ?? '#' + task.parentTaskId}
+              </button>
+            </div>
+          )}
+
           {/* 统计 */}
           <div className="flex items-center gap-3 text-[13px] text-slate-500">
             <span>💬 {commentCount} 条评论</span>
@@ -221,6 +240,15 @@ export function TaskDetailSheet({
             更换代码库...
           </button>
 
+          <button
+            type="button"
+            onClick={() => setSetParentDialogOpen(true)}
+            className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg text-[14px] text-slate-600 hover:bg-slate-50 active:scale-[0.98] transition-all"
+          >
+            <CornerDownRight size={16} className="text-slate-400" />
+            {task.parentTaskId === null ? '设置父任务...' : '更改父任务...'}
+          </button>
+
           {/* 重复任务配置 */}
           {task.isRecurring && (
             <div className="border-t border-slate-100 pt-4 space-y-2">
@@ -267,6 +295,13 @@ export function TaskDetailSheet({
         onClose={() => setChangeRepoDialogOpen(false)}
         taskId={task.id}
         currentRepoId={task.repoId}
+      />
+
+      {/* 父任务选择器 */}
+      <SetParentDialog
+        open={setParentDialogOpen}
+        onClose={() => setSetParentDialogOpen(false)}
+        task={task}
       />
     </Drawer>
   )

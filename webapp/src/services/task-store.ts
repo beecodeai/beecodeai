@@ -29,7 +29,12 @@ import {
 import { applyEvent } from '@/services/task-state-machine.js'
 import { createOptimisticActions } from '@/services/task-store-optimistic.js'
 import { createSelectorActions } from '@/services/task-store-selectors.js'
-import { fromApi, type TaskActions, type TaskState } from '@/services/task-store-types.js'
+import {
+  fromApi,
+  preserveParentTitle,
+  type TaskActions,
+  type TaskState,
+} from '@/services/task-store-types.js'
 
 // Re-export types so external consumers can import from task-store
 export type { GroupedTasks, TaskStore } from '@/services/task-store-types.js'
@@ -53,7 +58,7 @@ function matchesClosedQuery(task: TaskConfig, repoIds: number[] | null): boolean
 function mergeTaskState(state: TaskState, config: TaskConfig): Partial<TaskState> | TaskState {
   const current = state.taskById[config.id]
   if ((current?.lastEventId ?? -1) > (config.lastEventId ?? -1)) return state
-  const taskById = { ...state.taskById, [config.id]: config }
+  const taskById = { ...state.taskById, [config.id]: preserveParentTitle(config, current) }
   let openTaskIds = state.openTaskIds
   let closedPageIds = state.closedPageIds
   let closedTotal = state.closedTotal
@@ -199,7 +204,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         for (const task of incoming) {
           const current = taskById[task.id]
           if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
-          taskById = { ...taskById, [task.id]: task }
+          taskById = { ...taskById, [task.id]: preserveParentTitle(task, current) }
         }
         for (const [taskId, serverWatermark] of readWatermarkByTask) {
           lastReadEventId = {
@@ -255,8 +260,9 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       let lastReadEventId = state.lastReadEventId
       for (const response of page.items) {
         const task = fromApi(response)
-        if ((taskById[task.id]?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
-        taskById = { ...taskById, [task.id]: task }
+        const current = taskById[task.id]
+        if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
+        taskById = { ...taskById, [task.id]: preserveParentTitle(task, current) }
         if (response.lastReadEventId !== undefined)
           lastReadEventId = {
             ...lastReadEventId,
@@ -555,6 +561,16 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       reconcile: () => get().loadTask(id),
     })
     set((state) => mergeTaskState(state, fromApi(res)))
+  },
+
+  setParent: async (id, parentTaskId) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接 Server')
+    await executeCentralMutation({
+      mutate: () => client.task.setParent({ id, parentTaskId }),
+      reconcile: () => get().loadTask(id),
+    })
+    await get().loadTask(id)
   },
 
   updateAgents: async (id, add, pause, remove) => {

@@ -101,6 +101,7 @@ export interface TaskActions {
   ) => Promise<void>
   updateAutoFollowUp: (id: number, enabled: boolean) => Promise<void>
   setPinned: (id: number, pinned: boolean) => Promise<void>
+  setParent: (id: number, parentTaskId: number | null) => Promise<void>
   triggerTask: (taskId: number) => Promise<TaskConfig>
   changeRepo: (
     id: number,
@@ -144,7 +145,8 @@ export function fromApi(r: TaskResponse): TaskConfig {
     workflowStage: r.workflowStage,
     privilegedMode: r.privilegedMode ?? false,
     lastEventId: r.lastEventId ?? null,
-    parentId: r.parentId ?? null,
+    parentTaskId: r.parentTaskId ?? null,
+    parentTitle: r.parentTitle ?? null,
     relatedIds: r.relatedIds ?? [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
@@ -160,4 +162,19 @@ export function fromApi(r: TaskResponse): TaskConfig {
     autoFollowUpEnabled: r.autoFollowUpEnabled ?? false,
     autoFollowUpLastActivityAt: r.autoFollowUpLastActivityAt ?? null,
   }
+}
+
+/**
+ * task/list 响应不带 parentTitle，而列表刷新会用响应整体覆盖 taskById，
+ * 会把 task/get 取到的父标题清成 null。父未变时保留已取到的标题。
+ */
+export function preserveParentTitle(next: TaskConfig, prev: TaskConfig | undefined): TaskConfig {
+  if (
+    next.parentTitle === null &&
+    next.parentTaskId !== null &&
+    prev?.parentTaskId === next.parentTaskId
+  ) {
+    return { ...next, parentTitle: prev.parentTitle }
+  }
+  return next
 }

@@ -95,7 +95,9 @@ export interface TaskConfig {
   workflowStage: WorkflowStage
   privilegedMode: boolean
   lastEventId: number | null
-  parentId: number | null
+  parentTaskId: number | null
+  /** 仅 task/get 提供；由 preserveParentTitle 跨列表刷新保留 */
+  parentTitle: string | null
   relatedIds: number[]
   createdAt: number
   updatedAt: number
