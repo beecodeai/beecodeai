@@ -13,7 +13,7 @@ import { type CommittedChangeSet, recordTaskChange } from './committed-changes.j
 import { repos, tasks } from './db/schema.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringTask } from './recurring-task.js'
-import { resolveRequestAuthor } from './request-author-context.js'
+import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
@@ -108,6 +108,7 @@ export async function applyWorkflow(
   if (!task) objectNotFound('task', taskId)
   const bossEquivalent =
     author.type === 'human' || isPrivilegedExecutor(authorTaskSnapshot ?? task, author)
+  const parentDelegated = isParentExecutorOf(author, authorTaskSnapshot, task)
   if (action === 'enter-privileged' || action === 'exit-privileged') {
     if (!bossEquivalent) throw new RpcError('PermissionDenied', 'Workflow permission denied')
     const entering = action === 'enter-privileged'
@@ -142,7 +143,7 @@ export async function applyWorkflow(
     throw new RpcError('InvalidWorkflowTransition', message)
   }
   const allowed =
-    (bossEquivalent && ['human', 'human-or-reviewer'].includes(rule.actor)) ||
+    ((bossEquivalent || parentDelegated) && ['human', 'human-or-reviewer'].includes(rule.actor)) ||
     (rule.actor === 'executor'
       ? isActiveRole(task, author, 'executor')
       : rule.actor === 'reviewer' || rule.actor === 'human-or-reviewer'

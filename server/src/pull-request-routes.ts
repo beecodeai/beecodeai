@@ -13,7 +13,7 @@ import {
   resolveUrl,
 } from './pull-request-contract.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { resolveRequestAuthor } from './request-author-context.js'
+import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordTaskEvent } from './task-events.js'
 
@@ -64,6 +64,7 @@ async function callerTarget(
   if (!ctx.agentPrincipal) return undefined
   const [row] = await ctx.deps.db.orm
     .select({
+      taskId: sessions.taskId,
       desiredState: sessions.desiredState,
       computerId: computers.id,
       computerName: computers.name,
@@ -73,7 +74,7 @@ async function callerTarget(
     })
     .from(sessions)
     .innerJoin(computers, eq(computers.id, sessions.computerId))
-    .where(and(eq(sessions.id, ctx.agentPrincipal.sessionId), eq(sessions.taskId, current.task.id)))
+    .where(eq(sessions.id, ctx.agentPrincipal.sessionId))
   if (row?.desiredState !== 'active')
     throw new RpcError('SessionNotFound', 'Session not found', {
       sessionId: ctx.agentPrincipal.sessionId,
@@ -81,6 +82,18 @@ async function callerTarget(
   if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
   if (!row.daemonEndpoint || !row.computerToken)
     throw new RpcError('ComputerOffline', 'Computer is offline')
+  if (row.taskId !== current.task.id) {
+    const author = await resolveRequestAuthor(ctx)
+    const [authorTask] = await ctx.deps.db.orm
+      .select()
+      .from(tasks)
+      .where(eq(tasks.id, ctx.agentPrincipal.taskId))
+      .limit(1)
+    if (!isParentExecutorOf(author, authorTask, current.task))
+      throw new RpcError('SessionNotFound', 'Session not found', {
+        sessionId: ctx.agentPrincipal.sessionId,
+      })
+  }
   return {
     task: current.task,
     repoId: current.repoId,
@@ -415,12 +428,13 @@ async function mayMerge(
     authorTask.privilegedMode &&
     authorTask.executorAgentId === author.id &&
     authorTask.agentIds.includes(author.id)
+  const parentDelegated = isParentExecutorOf(author, authorTask, task)
   const activeExecutor =
     author.taskId === task.id &&
     task.status === 'open' &&
     task.executorAgentId === author.id &&
     task.agentIds.includes(author.id)
-  if (!privileged && (!activeExecutor || isMain(baseLabel)))
+  if (!privileged && ((!activeExecutor && !parentDelegated) || isMain(baseLabel)))
     throw new RpcError(
       'PermissionDenied',
       `Target branch ${baseLabel} requires privileged executor`,

@@ -450,6 +450,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
   - 新增或分配 Agent 请在目标任务评论中 mention 该 Agent。
   - 所有选项可组合，并作为同一个原子 changes 事务提交。
   - 特权任务的当前在岗 executor 可跨任务管理，权限与 Boss 相同。
+  - 父任务的 executor 可管理其直属子任务的成员。
   - 职责目标必须是本次变更完成后的任务成员。
   - 移除执行者或审查者时，必须在同一命令中完成职责交接。
   - 停用和恢复只改变运行状态，不改变职责。
