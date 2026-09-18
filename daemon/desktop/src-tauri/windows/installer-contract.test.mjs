@@ -74,6 +74,15 @@ test('rollback restores the daemon config file together with the installed binar
   assert.match(script, /Remove-Item -LiteralPath \$computerConfig -Force/)
 })
 
+test('acceptance controller detects a missing task without localized error text', () => {
+  const start = acceptance.indexOf('function Get-TaskOrNull')
+  const end = acceptance.indexOf('function Get-DesktopUiRunning')
+  assert.ok(start >= 0 && end > start)
+  const body = acceptance.slice(start, end)
+  assert.match(body, /Get-ScheduledTask -TaskName \$TaskName -ErrorAction SilentlyContinue/)
+  assert.doesNotMatch(body, /Exception\.Message/)
+})
+
 test('transaction derives deployment identity and rejects cross-deployment overwrite', () => {
   assert.match(script, /\[Parameter\(Mandatory = \$true\)\]\[string\]\$Deployment,/)
   assert.match(script, /\$TaskName = "BeeCodeAI Daemon \$Deployment"/)

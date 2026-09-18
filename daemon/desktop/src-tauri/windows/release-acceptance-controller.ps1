@@ -40,8 +40,7 @@ function Invoke-Setup([string]$path, [string]$failurePhase = '', [string]$daemon
 }
 
 function Get-TaskOrNull {
-  try { return Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop }
-  catch { if ($_.Exception.Message -match 'cannot find|not exist|not found|0x80070002') { return $null }; throw }
+  return Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 }
 
 function Get-DesktopUiRunning {
