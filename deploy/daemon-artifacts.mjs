@@ -124,30 +124,35 @@ function packageTarget({
 		definition.platform === "windows" ? "BeeCodeAI-Setup.exe" : "install.sh";
 	copyFileSync(rawBinary, join(packageDir, binaryName));
 	const setupPath = windowsSetupPath ?? join(releaseDir, installerName);
+	const hasSetup = existsSync(setupPath);
+	if (windowsSetupPath !== undefined && !hasSetup) {
+		throw new Error(`Windows Setup artifact is required: ${setupPath}`);
+	}
 	let desktopAudit;
 	if (definition.platform === "windows") {
-		if (!existsSync(setupPath)) throw new Error(`Windows Setup artifact is required: ${setupPath}`);
-		if (!windowsDesktopPath || !windowsDesktopAuditPath) {
-			throw new Error("Windows Desktop artifact and audit are required");
+		if (hasSetup) {
+			if (!windowsDesktopPath || !windowsDesktopAuditPath) {
+				throw new Error("Windows Desktop artifact and audit are required");
+			}
+			desktopAudit = JSON.parse(readFileSync(windowsDesktopAuditPath, "utf8"));
+			const daemonStats = statSync(rawBinary);
+			const setupStats = statSync(setupPath);
+			if (
+				desktopAudit.buildId !== buildId ||
+				desktopAudit.daemon?.file !== "beecodeai.exe" ||
+				desktopAudit.daemon?.sha256 !== sha256(rawBinary) ||
+				desktopAudit.daemon?.fileSize !== daemonStats.size ||
+				desktopAudit.desktop?.file !== "beecodeai-desktop.exe" ||
+				desktopAudit.desktop?.sha256 !== sha256(windowsDesktopPath) ||
+				desktopAudit.desktop?.fileSize !== statSync(windowsDesktopPath).size ||
+				desktopAudit.setup?.file !== "BeeCodeAI-Setup.exe" ||
+				desktopAudit.setup?.sha256 !== sha256(setupPath) ||
+				desktopAudit.setup?.fileSize !== setupStats.size
+			) {
+				throw new Error(`Desktop audit mismatch: ${target}`);
+			}
+			copyFileSync(setupPath, join(outputDir, installerName));
 		}
-		desktopAudit = JSON.parse(readFileSync(windowsDesktopAuditPath, "utf8"));
-		const daemonStats = statSync(rawBinary);
-		const setupStats = statSync(setupPath);
-		if (
-			desktopAudit.buildId !== buildId ||
-			desktopAudit.daemon?.file !== "beecodeai.exe" ||
-			desktopAudit.daemon?.sha256 !== sha256(rawBinary) ||
-			desktopAudit.daemon?.fileSize !== daemonStats.size ||
-			desktopAudit.desktop?.file !== "beecodeai-desktop.exe" ||
-			desktopAudit.desktop?.sha256 !== sha256(windowsDesktopPath) ||
-			desktopAudit.desktop?.fileSize !== statSync(windowsDesktopPath).size ||
-			desktopAudit.setup?.file !== "BeeCodeAI-Setup.exe" ||
-			desktopAudit.setup?.sha256 !== sha256(setupPath) ||
-			desktopAudit.setup?.fileSize !== setupStats.size
-		) {
-			throw new Error(`Desktop audit mismatch: ${target}`);
-		}
-		copyFileSync(setupPath, join(outputDir, installerName));
 	} else {
 		copyFileSync(join(releaseDir, installerName), join(packageDir, installerName));
 	}
@@ -165,11 +170,12 @@ function packageTarget({
 	// Windows publishes two /dl artifacts with two distinct purposes: the raw
 	// daemon exe for the host's in-place replacement (hostSync) and the NSIS
 	// Setup for first install. Keep the daemon entry first for a stable order.
+	// A daemon-only build (build-daemon.mjs --target windows-x64) publishes the
+	// raw daemon entry alone.
 	if (definition.platform === "windows") {
 		const daemonPath = join(outputDir, rawDaemonName);
 		copyFileSync(rawBinary, daemonPath);
-		const setupPublished = join(outputDir, installerName);
-		return [
+		const entries = [
 			{
 				audit: baseAudit,
 				metadata: {
@@ -182,7 +188,10 @@ function packageTarget({
 					size: statSync(daemonPath).size,
 				},
 			},
-			{
+		];
+		if (hasSetup) {
+			const setupPublished = join(outputDir, installerName);
+			entries.push({
 				audit: { ...baseAudit, target: `${target}-setup` },
 				metadata: {
 					target: `${target}-setup`,
@@ -193,8 +202,9 @@ function packageTarget({
 					sha256: sha256(setupPublished),
 					size: statSync(setupPublished).size,
 				},
-			},
-		];
+			});
+		}
+		return entries;
 	}
 	const bundleName = archiveName(target, definition);
 	const packagedPath = join(outputDir, bundleName);

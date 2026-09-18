@@ -75,7 +75,7 @@ const MACOS_LAUNCH_DAEMON_DIR = '/Library/LaunchDaemons'
 /**
  * 从 data-root 目录名推导部署代号（唯一来源，不读 BEECODEAI_ENV）。
  *
- * 与 env-config 的 getDeploymentDir 互为逆运算：`~/.beecodeai-v6` → v6。
+ * 与 env-config 的 getDeploymentDir 互为逆运算：`~/.beecodeai-<代号>` → <代号>。
  */
 export function deploymentFromDataRoot(dataRoot: string): string {
   const name = basename(resolve(dataRoot))
@@ -317,6 +317,7 @@ export function buildServiceInspection(options: {
   platform: NodeJS.Platform
   deployment: string
   dataRoot: string
+  installRoot?: string
   account?: InspectAccount
 }): ServiceInspection {
   const { platform, deployment, dataRoot } = options
@@ -365,8 +366,8 @@ export function buildServiceInspection(options: {
     }
   }
   if (platform === 'win32') {
-    const root = join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'BeeCodeAI')
-    const options = {
+    const root = options.installRoot ?? dirname(process.execPath)
+    const taskOptions = {
       executablePath: join(root, 'beecodeai.exe'),
       hostExecutablePath: join(root, 'beecodeai-desktop.exe'),
       workingDirectory: root,
@@ -377,8 +378,8 @@ export function buildServiceInspection(options: {
       kind: 'windows',
       name: windowsTaskName(deployment),
       path: windowsTaskName(deployment),
-      content: generateWindowsTaskScript(options),
-      definition: windowsTaskDefinition(options),
+      content: generateWindowsTaskScript(taskOptions),
+      definition: windowsTaskDefinition(taskOptions),
     }
   }
   throw new Error(`daemon inspect is not supported on platform: ${platform}`)

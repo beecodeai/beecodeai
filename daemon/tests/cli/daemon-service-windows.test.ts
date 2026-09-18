@@ -312,10 +312,9 @@ describe('Windows daemon scheduled task service', () => {
     vi.stubGlobal('fetch', fetchMock)
     try {
       const service = createWindowsDaemonService(
-        'C:\\BeeCodeAI\\beecodeai.exe',
+        'C:\\BeeCodeAI-v6',
         'C:\\Users\\alice',
         'v6',
-        'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       )
 
       await service.status()
@@ -336,10 +335,9 @@ describe('Windows daemon scheduled task service', () => {
     vi.stubGlobal('fetch', fetchMock)
     try {
       const service = createWindowsDaemonService(
-        'C:\\BeeCodeAI\\beecodeai.exe',
+        'C:\\BeeCodeAI-v6',
         'C:\\Users\\alice',
         'v6',
-        'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       )
 
       const status = await service.status()

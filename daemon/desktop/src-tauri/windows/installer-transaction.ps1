@@ -1,7 +1,7 @@
 ﻿param(
 [Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'register', 'configure', 'validate', 'launch', 'launch-silent', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Root,
-  [string]$TaskName = 'BeeCodeAI Daemon v6',
+  [string]$Deployment,
   [string]$BuildId = '',
   [string]$DaemonInstallConfig = ''
 )
@@ -10,6 +10,10 @@ $ErrorActionPreference = 'Stop'
 if ($env:BEECODEAI_INSTALL_FAIL_PHASE -and $env:BEECODEAI_INSTALL_FAIL_PHASE -eq $Phase) {
   throw "Acceptance failure injection for phase $Phase"
 }
+
+$TaskName = "BeeCodeAI Daemon $Deployment"
+$runName = "BeeCodeAI $Deployment"
+$dataRoot = Join-Path $env:USERPROFILE ".beecodeai-$Deployment"
 $previous = Join-Path $Root '.previous'
 $staging = Join-Path $Root '.previous.staging'
 $backup = Join-Path $Root '.previous.old'
@@ -27,14 +31,17 @@ $uninstallerState = Join-Path $previous 'uninstall.exe'
 $transactionState = Join-Path $previous 'installer-transaction.ps1'
 $computerConfigState = Join-Path $previous 'daemon-config.json'
 $computerConfigPresent = Join-Path $previous 'daemon-config-present.txt'
+$deploymentMarker = Join-Path $Root 'deployment'
+$deploymentMarkerState = Join-Path $previous 'deployment-marker.txt'
+$deploymentMarkerPresent = Join-Path $previous 'deployment-marker-present.txt'
 $daemon = Join-Path $Root 'beecodeai.exe'
 $desktop = Join-Path $Root 'beecodeai-desktop.exe'
 $uninstaller = Join-Path $Root 'uninstall.exe'
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'BeeCodeAI.lnk'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "BeeCodeAI $Deployment.lnk"
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$arpPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI'
-$computerConfig = Join-Path $env:USERPROFILE '.beecodeai-v6\daemon-config.json'
-$daemonRuntimeState = Join-Path $env:USERPROFILE '.beecodeai-v6\daemon.runtime.json'
+$arpPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI $Deployment'
+$computerConfig = Join-Path $dataRoot 'daemon-config.json'
+$daemonRuntimeState = Join-Path $dataRoot 'daemon.runtime.json'
 
 function Get-DaemonRuntimePort {
   if (-not (Test-Path -LiteralPath $daemonRuntimeState -PathType Leaf)) { return $null }
@@ -67,7 +74,7 @@ function Get-BeeCodeAiFirewallRules {
 function Configure-Firewall {
   $matches = @(Get-BeeCodeAiFirewallRules)
   if ($matches.Count -eq 0) {
-    New-NetFirewallRule -Name 'BeeCodeAI-Daemon-Inbound-TCP' -DisplayName 'BeeCodeAI Daemon' -Direction Inbound -Program $daemon -Protocol TCP -Action Allow -Enabled True -Profile Private,Public -ErrorAction Stop | Out-Null
+    New-NetFirewallRule -Name "BeeCodeAI-$Deployment-Daemon-Inbound-TCP" -DisplayName "BeeCodeAI Daemon $Deployment" -Direction Inbound -Program $daemon -Protocol TCP -Action Allow -Enabled True -Profile Private,Public -ErrorAction Stop | Out-Null
     Set-Content -LiteralPath $firewallCreated -Value 'True' -Encoding ASCII
     return
   }
@@ -85,7 +92,7 @@ function Configure-Firewall {
 
 function Restore-Firewall {
   if ((Test-Path -LiteralPath $firewallCreated -PathType Leaf) -and ((Get-Content -Raw -LiteralPath $firewallCreated).Trim() -eq 'True')) {
-    Remove-NetFirewallRule -Name 'BeeCodeAI-Daemon-Inbound-TCP' -ErrorAction SilentlyContinue
+    Remove-NetFirewallRule -Name "BeeCodeAI-$Deployment-Daemon-Inbound-TCP" -ErrorAction SilentlyContinue
   }
   if (Test-Path -LiteralPath $firewallState -PathType Leaf) {
     foreach ($item in @(Get-Content -Raw -LiteralPath $firewallState | ConvertFrom-Json)) {
@@ -196,7 +203,7 @@ function Wait-DesktopStopped {
 }
 
 function Save-RegistryState([string]$path) {
-  $run = Get-ItemProperty -Path $runPath -Name BeeCodeAI -ErrorAction SilentlyContinue
+  $run = Get-ItemProperty -Path $runPath -Name $runName -ErrorAction SilentlyContinue
   $arp = Get-ItemProperty -Path $arpPath -ErrorAction SilentlyContinue
   $properties = [ordered]@{}
   if ($null -ne $arp) {
@@ -206,7 +213,7 @@ function Save-RegistryState([string]$path) {
   }
   [ordered]@{
     runPresent = $null -ne $run
-    runValue = if ($null -ne $run) { [string]$run.BeeCodeAI } else { '' }
+    runValue = if ($null -ne $run) { [string]$run.$runName } else { '' }
     arpPresent = $null -ne $arp
     arpValues = $properties
   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $path -Encoding UTF8
@@ -214,12 +221,12 @@ function Save-RegistryState([string]$path) {
 
 function Restore-RegistryState {
   $state = if (Test-Path -LiteralPath $registryState) { Get-Content -Raw -LiteralPath $registryState | ConvertFrom-Json } else { $null }
-  Remove-ItemProperty -Path $runPath -Name BeeCodeAI -ErrorAction SilentlyContinue
+  Remove-ItemProperty -Path $runPath -Name $runName -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $arpPath -Recurse -Force -ErrorAction SilentlyContinue
   if ($null -eq $state) { return }
   if ([bool]$state.runPresent) {
     New-Item -Path $runPath -Force | Out-Null
-    New-ItemProperty -Path $runPath -Name BeeCodeAI -Value ([string]$state.runValue) -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path $runPath -Name $runName -Value ([string]$state.runValue) -PropertyType String -Force | Out-Null
   }
   if ([bool]$state.arpPresent) {
     New-Item -Path $arpPath -Force | Out-Null
@@ -251,6 +258,11 @@ function Restore-InstallationState {
   } else {
     Remove-Item -LiteralPath $computerConfig -Force -ErrorAction SilentlyContinue
   }
+  if ((Get-Content -Raw -LiteralPath $deploymentMarkerPresent -ErrorAction SilentlyContinue).Trim() -eq 'True') {
+    Copy-Item -LiteralPath $deploymentMarkerState -Destination $deploymentMarker -Force
+  } else {
+    Remove-Item -LiteralPath $deploymentMarker -Force -ErrorAction SilentlyContinue
+  }
   Restore-RegistryState
   $oldTask = Test-Path -LiteralPath $taskXml -PathType Leaf
   if ($oldTask) {
@@ -269,10 +281,9 @@ function Restore-InstallationState {
 function Register-TaskIfMissing {
   # Task 定义单一来源：消费已安装 beecodeai.exe 的 daemon inspect --json service.content，
   # 不再在安装器里手写第二份 New/Register-ScheduledTask 定义。
-  $dataRoot = Join-Path $env:USERPROFILE '.beecodeai-v6'
   $previousEnvironment = $env:BEECODEAI_ENV
   try {
-    $env:BEECODEAI_ENV = 'v6'
+    $env:BEECODEAI_ENV = $Deployment
     $raw = (& $daemon daemon inspect --data-root $dataRoot --json 2>&1 | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw ('BeeCodeAI daemon inspect failed: ' + $raw) }
     $service = ($raw | ConvertFrom-Json).service
@@ -287,7 +298,7 @@ function Register-TaskIfMissing {
 function Test-DaemonConfigured {
   $previousEnvironment = $env:BEECODEAI_ENV
   try {
-    $env:BEECODEAI_ENV = 'v6'
+    $env:BEECODEAI_ENV = $Deployment
     $output = (& $daemon daemon status --json 2>&1 | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon status exited with code $LASTEXITCODE`: $output" }
     $status = $output | ConvertFrom-Json
@@ -312,6 +323,15 @@ function Set-DaemonTaskForConfiguration {
 
 switch ($Phase) {
   'snapshot' {
+    # 一个安装目录只属于一个部署代号：在写任何 staging 之前拒绝跨代号覆盖。
+    if (Test-Path -LiteralPath $deploymentMarker -PathType Leaf) {
+      $existingDeployment = (Get-Content -Raw -LiteralPath $deploymentMarker).Trim()
+      if ($existingDeployment -and ($existingDeployment -ne $Deployment)) {
+        Set-Content -LiteralPath (Join-Path $Root ('.deployment-conflict-' + $existingDeployment)) -Value 'True' -Encoding ASCII
+        throw "安装目录 $Root 已属于部署 $existingDeployment，不能用部署 $Deployment 覆盖同一目录"
+      }
+    }
+    Get-ChildItem -LiteralPath $Root -Filter '.deployment-conflict-*' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $staging | Out-Null
     $task = Get-Task
@@ -328,6 +348,9 @@ switch ($Phase) {
     $hadComputerConfig = Test-Path -LiteralPath $computerConfig -PathType Leaf
     [string]$hadComputerConfig | Set-Content -LiteralPath (Join-Path $staging 'daemon-config-present.txt') -Encoding ASCII
     if ($hadComputerConfig) { Copy-Item -LiteralPath $computerConfig -Destination (Join-Path $staging 'daemon-config.json') -Force }
+    $hadDeploymentMarker = Test-Path -LiteralPath $deploymentMarker -PathType Leaf
+    [string]$hadDeploymentMarker | Set-Content -LiteralPath (Join-Path $staging 'deployment-marker-present.txt') -Encoding ASCII
+    if ($hadDeploymentMarker) { Copy-Item -LiteralPath $deploymentMarker -Destination (Join-Path $staging 'deployment-marker.txt') -Force }
     $hadInstallation = (Test-Path -LiteralPath $daemon -PathType Leaf) -or
       (Test-Path -LiteralPath $desktop -PathType Leaf) -or
       ($null -ne $task) -or
@@ -361,6 +384,7 @@ switch ($Phase) {
     Wait-DesktopStopped
   }
   'register' {
+    Set-Content -LiteralPath $deploymentMarker -Value $Deployment -Encoding ASCII -NoNewline
     Register-TaskIfMissing
     Configure-Firewall
   }
@@ -368,8 +392,8 @@ switch ($Phase) {
     if (-not $DaemonInstallConfig) { throw 'Daemon install config is required' }
     $previousEnvironment = $env:BEECODEAI_ENV
     try {
-      $env:BEECODEAI_ENV = 'v6'
-      & $daemon daemon install --deployment v6 --config $DaemonInstallConfig
+      $env:BEECODEAI_ENV = $Deployment
+      & $daemon daemon install --deployment $Deployment --config $DaemonInstallConfig
       if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon configuration exited with code $LASTEXITCODE" }
     } finally {
       if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
@@ -448,5 +472,6 @@ switch ($Phase) {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     if ($null -ne (Get-Task)) { throw 'BeeCodeAI task could not be unregistered' }
     Remove-Firewall
+    Remove-Item -LiteralPath $deploymentMarker -Force -ErrorAction SilentlyContinue
   }
 }

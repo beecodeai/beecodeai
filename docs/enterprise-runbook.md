@@ -207,7 +207,7 @@ daemon logs 实际读取：
                 ~/.beecodeai-<代号>/logs/beecodeai-host-<代号>.out.log \
                 ~/.beecodeai-<代号>/logs/beecodeai-host-<代号>.err.log
     # Windows：daemon 与 host 共用日志
-    Get-Content "$env:LOCALAPPDATA\BeeCodeAI\logs\daemon.log" -Tail <N>
+    Get-Content "$env:LOCALAPPDATA\BeeCodeAI-<代号>\logs\daemon.log" -Tail <N>
 
 ### 3.4 Linux 本部署文件与服务管理
 
@@ -248,29 +248,29 @@ host 以 root 运行、每 10s 跑一次 daemon host --data-root ~/.beecodeai-<�
 
 ### 3.6 Windows 本部署文件与服务管理（native host）
 
-Windows 没有独立 root host 进程，也没有 systemd/launchd：host 就是桌面 native host（beecodeai-desktop.exe --daemon-host），由当前用户 Scheduled Task BeeCodeAI Daemon v6 登录启动，用 Job Object 持有 daemon（beecodeai.exe daemon run）进程树。host 固定、不随升级替换；升级只替换 beecodeai.exe。
+Windows 没有独立 root host 进程，也没有 systemd/launchd：host 就是桌面 native host（beecodeai-desktop.exe --daemon-host），由当前用户 Scheduled Task BeeCodeAI Daemon <代号> 登录启动，用 Job Object 持有 daemon（beecodeai.exe daemon run）进程树。host 固定、不随升级替换；升级只替换 beecodeai.exe。
 
 本部署文件（Windows；安装用户 = 当前登录用户）：
 
-    %LOCALAPPDATA%\BeeCodeAI\beecodeai.exe            # daemon 二进制（升级只替换它）
-    %LOCALAPPDATA%\BeeCodeAI\beecodeai-desktop.exe    # native host（固定不升级）
-    %LOCALAPPDATA%\BeeCodeAI\logs\daemon.log          # daemon 与 host 共用日志（排障入口）
-    %LOCALAPPDATA%\BeeCodeAI\beecodeai.exe.bak        # 升级中未提交二进制（成功/回滚后删除）
-    %LOCALAPPDATA%\BeeCodeAI\beecodeai-task.xml.bak   # 升级前旧 Task 定义（仅按需重注册时存在）
-    %LOCALAPPDATA%\BeeCodeAI\.beecodeai-upgrade-*     # 升级临时目录（每次收尾清理）
-    %USERPROFILE%\.beecodeai-v6\daemon-config.json    # 连接配置（含 token）
-    %USERPROFILE%\.beecodeai-v6\daemon.runtime.json   # 运行期端口（无 secret）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe            # daemon 二进制（升级只替换它）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai-desktop.exe    # native host（固定不升级）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\logs\daemon.log          # daemon 与 host 共用日志（排障入口）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe.bak        # 升级中未提交二进制（成功/回滚后删除）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai-task.xml.bak   # 升级前旧 Task 定义（仅按需重注册时存在）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\.beecodeai-upgrade-*     # 升级临时目录（每次收尾清理）
+    %USERPROFILE%\.beecodeai-<代号>\daemon-config.json    # 连接配置（含 token）
+    %USERPROFILE%\.beecodeai-<代号>\daemon.runtime.json   # 运行期端口（无 secret）
 
-Scheduled Task：名称 BeeCodeAI Daemon v6；动作 beecodeai-desktop.exe --daemon-host；触发 AtLogOn；当前用户、LogonType Interactive、RunLevel Limited（不需要管理员）。Task 定义唯一来源是 beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-v6 --json 的 service.content。
+Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 beecodeai-desktop.exe --daemon-host；触发 AtLogOn；当前用户、LogonType Interactive、RunLevel Limited（不需要管理员）。Task 定义唯一来源是 beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-<代号> --json 的 service.content。
 
 查看与手动操作（PowerShell）：
 
-    Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6' | Select-Object TaskName,State
-    (Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6').Actions | Select-Object Execute,Arguments,WorkingDirectory
-    Start-ScheduledTask -TaskName 'BeeCodeAI Daemon v6'     # 若 host 未在运行
-    Get-Content "$env:LOCALAPPDATA\BeeCodeAI\logs\daemon.log" -Tail 200
-    & "$env:LOCALAPPDATA\BeeCodeAI\beecodeai.exe" daemon status --json
-    & "$env:LOCALAPPDATA\BeeCodeAI\beecodeai.exe" daemon inspect --data-root "$env:USERPROFILE\.beecodeai-v6" --json
+    Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>' | Select-Object TaskName,State
+    (Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>').Actions | Select-Object Execute,Arguments,WorkingDirectory
+    Start-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>'     # 若 host 未在运行
+    Get-Content "$env:LOCALAPPDATA\BeeCodeAI-<代号>\logs\daemon.log" -Tail 200
+    & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon status --json
+    & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon inspect --data-root "$env:USERPROFILE\.beecodeai-<代号>" --json
 
 升级与回滚（与 Linux/macOS 共用 Server 控制面；native host 每 10s sync）：
 
@@ -288,7 +288,7 @@ Scheduled Task：名称 BeeCodeAI Daemon v6；动作 beecodeai-desktop.exe --dae
 影响：
 
 - 直接敲 beecodeai 会解析到这个旧二进制，可能不是当前部署，且没有 host/status 新字段。
-- CLI 从二进制路径后缀 /.beecodeai-<代号>/bin/beecodeai 识别「当前部署」；旧布局（如 ~/.beecodeai-v6/beecodeai，无 bin/）不匹配，会回落到编译期部署代号，容易操作到错误部署。
+- CLI 从二进制路径后缀 /.beecodeai-<代号>/bin/beecodeai 识别「当前部署」；旧布局（如 ~/.beecodeai-v6/beecodeai，无 bin/）不匹配，会明确失败（没有编译期默认代号），不会静默操作到错误部署。
 
 企业版安装**不会**创建全局软链；请始终用部署内绝对路径调用：
 
@@ -348,8 +348,8 @@ macOS：
 
 Windows：
 
-    Get-ChildItem "$env:LOCALAPPDATA\BeeCodeAI" -Force | Where-Object { $_.Name -like '*.bak' -or $_.Name -like '.beecodeai-upgrade-*' }   # 应为空
-    Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6' | Select-Object TaskName,State                                        # Task 存在
+    Get-ChildItem "$env:LOCALAPPDATA\BeeCodeAI-<代号>" -Force | Where-Object { $_.Name -like '*.bak' -or $_.Name -like '.beecodeai-upgrade-*' }   # 应为空
+    Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>' | Select-Object TaskName,State                                        # Task 存在
 
 ## 5. 验收（可复算）
 
@@ -376,10 +376,10 @@ macOS 客户端：
 
 Windows 客户端：
 
-    Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6' | Select-Object TaskName,State        # Running
-    (Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6').Principal.RunLevel                  # Limited（不需要管理员）
-    & "$env:LOCALAPPDATA\BeeCodeAI\beecodeai.exe" --version                                # == 目标 buildId
-    Get-FileHash "$env:LOCALAPPDATA\BeeCodeAI\beecodeai-desktop.exe" -Algorithm SHA256      # host 前后一致（固定不变）
-    Get-ChildItem "$env:LOCALAPPDATA\BeeCodeAI" -Force | Where-Object { $_.Name -like '*.bak' -or $_.Name -like '.beecodeai-upgrade-*' }   # 应为空
+    Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>' | Select-Object TaskName,State        # Running
+    (Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>').Principal.RunLevel                  # Limited（不需要管理员）
+    & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" --version                                # == 目标 buildId
+    Get-FileHash "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai-desktop.exe" -Algorithm SHA256      # host 前后一致（固定不变）
+    Get-ChildItem "$env:LOCALAPPDATA\BeeCodeAI-<代号>" -Force | Where-Object { $_.Name -like '*.bak' -or $_.Name -like '.beecodeai-upgrade-*' }   # 应为空
 
 判据：installedBuildId == 目标 buildId、syncStatus == ok、lastError == null、daemon 进程非 root、codesign --verify 通过、无 .bak/临时文件残留。

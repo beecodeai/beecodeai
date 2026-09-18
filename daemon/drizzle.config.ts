@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'drizzle-kit'
 import { getEnvSuffixFor, isProductionPath } from './src/env-config'
 
-/** 构建 DB 路径：dev→data/beecodeai-dev.db, v6→~/.beecodeai-v6/beecodeai-v6.db */
+/** 构建 DB 路径：dev→data/beecodeai-dev.db, <代号>→~/.beecodeai-<代号>/beecodeai-<代号>.db */
 function resolveDbUrl(): string {
   const env = (process.env.BEECODEAI_ENV || 'dev').toLowerCase()
 

@@ -1,6 +1,6 @@
 use super::{
-    adjacent_daemon, app_root, child_exit_result, hidden_command, hosted_beecodeai_env,
-    quit_marker_path, should_restart_daemon_host,
+    adjacent_daemon, app_root, child_exit_result, deployment, hidden_command, quit_marker_path,
+    should_restart_daemon_host,
 };
 use beecodeai_host_protocol::{
     decide_recovery, encode_powershell_command, healthy_build_id, is_stale_upgrade_entry,
@@ -155,7 +155,8 @@ pub(super) fn quote_arg(value: &str) -> String {
 
 fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
     let source = std::env::vars().collect::<Vec<_>>();
-    environment_block_from(owner_pid, &source)
+    let code = deployment().unwrap_or_default();
+    environment_block_from(owner_pid, &source, &code)
 }
 
 /// 从给定环境构造 child environment block：保留调用方 PATH 等，但过滤掉所有
@@ -163,11 +164,8 @@ fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
 pub(super) fn environment_block_from(
     owner_pid: Option<u32>,
     source: &[(String, String)],
+    deployment: &str,
 ) -> Vec<u16> {
-    let beecodeai_env = source
-        .iter()
-        .find(|(key, _)| key.eq_ignore_ascii_case("BEECODEAI_ENV"))
-        .map(|(_, value)| value.clone());
     let mut values: Vec<String> = source
         .iter()
         .filter(|(key, _)| {
@@ -178,10 +176,7 @@ pub(super) fn environment_block_from(
         })
         .map(|(key, value)| format!("{key}={value}"))
         .collect();
-    values.push(format!(
-        "BEECODEAI_ENV={}",
-        hosted_beecodeai_env(beecodeai_env.as_deref())
-    ));
+    values.push(format!("BEECODEAI_ENV={deployment}"));
     if let Some(pid) = owner_pid {
         values.push(format!("BEECODEAI_WORKER_OWNER_PID={pid}"));
     }
@@ -413,10 +408,7 @@ impl HostPaths {
     fn discover() -> Result<Self, String> {
         let home = std::env::var("USERPROFILE")
             .map_err(|_| "USERPROFILE is required for the Windows host".to_owned())?;
-        let deployment = match std::env::var("BEECODEAI_ENV").ok().as_deref() {
-            Some("acceptance") => "acceptance",
-            _ => "v6",
-        };
+        let deployment = deployment()?;
         let data_root = Path::new(&home).join(format!(".beecodeai-{deployment}"));
         let bin_dir = app_root();
         let daemon_path = bin_dir.join("beecodeai.exe");
@@ -1005,10 +997,16 @@ fn run_version(program: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-fn inspect_candidate(program: &Path, data_root: &Path) -> Result<InspectResult, String> {
+fn inspect_candidate(
+    program: &Path,
+    data_root: &Path,
+    install_root: &Path,
+) -> Result<InspectResult, String> {
     let output = hidden_command(program.as_os_str())
         .args(["daemon", "inspect", "--data-root"])
         .arg(data_root)
+        .arg("--install-root")
+        .arg(install_root)
         .arg("--json")
         .output()
         .map_err(|error| format!("run {} daemon inspect failed: {error}", program.display()))?;
@@ -1100,7 +1098,7 @@ fn perform_upgrade_inner(
                 plan.build_id
             ));
         }
-        let inspect = inspect_candidate(candidate, &paths.data_root)?;
+        let inspect = inspect_candidate(candidate, &paths.data_root, &paths.bin_dir)?;
         if inspect.build_id != plan.build_id {
             return Err(format!(
                 "candidate inspect buildId {} does not match target {}",
@@ -1223,7 +1221,7 @@ fn recover(
             eprintln!("BeeCodeAI host: committed previous upgrade after successful health gate");
         }
         beecodeai_host_protocol::RecoveryDecision::RollbackPendingUpgrade => {
-            let task_name = inspect_candidate(&paths.backup_path, &paths.data_root)
+            let task_name = inspect_candidate(&paths.backup_path, &paths.data_root, &paths.bin_dir)
                 .ok()
                 .map(|inspect| inspect.service.name);
             let _ = supervisor.stop();

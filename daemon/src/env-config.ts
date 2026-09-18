@@ -17,7 +17,7 @@ const DEFAULT_ENV = 'dev'
 /**
  * 检查路径是否为生产数据路径（~/.beecodeai*），排除 workdir 子路径。
  *
- * 生产数据根目录：~/.beecodeai/、~/.beecodeai-v4/、~/.beecodeai-v5/、~/.beecodeai-v6/ 等。
+ * 生产数据根目录：~/.beecodeai/、~/.beecodeai-<代号>/ 等。
  * workdir 子路径（如 ~/.beecodeai-v4/workdirs/）是 Agent 工作目录，非生产路径。
  */
 export function isProductionPath(p: string): boolean {

@@ -5,12 +5,22 @@ import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 
+import { parseDeploymentArg } from '../../../deploy/deployment-code.mjs'
+
 const buildId = process.argv[4]
 if (!process.argv[2] || !process.argv[3] || !buildId) {
-  throw new Error('usage: node scripts/build-windows.mjs <daemon.exe> <output-dir> <build-id>')
+  throw new Error(
+    'usage: node scripts/build-windows.mjs <daemon.exe> <output-dir> <build-id> --deployment <code>',
+  )
 }
 const daemon = resolve(process.argv[2])
 const output = resolve(process.argv[3])
+const deployment = parseDeploymentArg(process.argv.slice(5))
+if (deployment === 'acceptance') {
+  throw new Error(
+    'deployment "acceptance" is reserved by daemon install and cannot be packaged for Windows',
+  )
+}
 const root = resolve(import.meta.dirname, '..')
 const toolchain = {
   rustc: '1.89.0',
@@ -52,21 +62,36 @@ function run(command, args, env = process.env) {
 }
 await run('npm', ['ci'])
 await run('npm', ['run', 'build'])
+// The deployment is baked into the desktop product identity. Tauri merges the
+// inline TAURI_CONFIG JSON with tauri.conf.json (tauri-build and tauri-codegen
+// both json_patch::merge it), so the single-instance mutex, WebView2 data dir
+// and package metadata are per-deployment without a second config file.
+const tauriConfig = JSON.stringify({
+  productName: `BeeCodeAI ${deployment}`,
+  identifier: `com.beecodeai.desktop.${deployment}`,
+})
 const buildEnv = {
   ...process.env,
   BEECODEAI_BUILD_ID: buildId,
+  TAURI_CONFIG: tauriConfig,
   RUSTFLAGS: `${process.env.RUSTFLAGS ?? ''} -C target-feature=+crt-static`.trim(),
   PATH: `${join(root, 'scripts')}:${process.env.PATH ?? ''}`,
 }
-await run('npx', [
-  'tauri',
-  'build',
-  '--no-bundle',
-  '--target',
-  'x86_64-pc-windows-msvc',
-  '--',
-  '--locked',
-], buildEnv)
+await run(
+  'npx',
+  [
+    'tauri',
+    'build',
+    '--no-bundle',
+    '--config',
+    tauriConfig,
+    '--target',
+    'x86_64-pc-windows-msvc',
+    '--',
+    '--locked',
+  ],
+  buildEnv,
+)
 const desktopExe = join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'beecodeai-desktop.exe')
 const loaderCandidates = globSync(
   join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'build', 'webview2-com-sys-*', 'out', 'x64', 'WebView2Loader.dll'),
@@ -78,6 +103,9 @@ const webView2Loader = loaderCandidates.sort().at(-1)
 const desktopBytes = await readFile(desktopExe)
 if (!desktopBytes.includes(Buffer.from(buildId))) {
   throw new Error(`Desktop Build ID is not embedded: ${buildId}`)
+}
+if (!desktopBytes.includes(Buffer.from(`com.beecodeai.desktop.${deployment}`))) {
+  throw new Error(`Desktop deployment identity is not embedded: ${deployment}`)
 }
 const desktopDigest = createHash('sha256').update(desktopBytes).digest('hex')
 const desktopAudit = join(output, 'beecodeai-desktop-windows-x64.audit.json')
@@ -92,6 +120,7 @@ await run('docker', [
   nsisImage,
   'makensis',
   `/DBUILD_ID=${buildId}`,
+  `/DDEPLOYMENT=${deployment}`,
   `/DDAEMON_EXE=${winePath(daemon)}`,
   `/DDESKTOP_EXE=${winePath(desktopExe)}`,
   `/DWEBVIEW2_LOADER_DLL=${winePath(webView2Loader)}`,
@@ -104,6 +133,7 @@ await writeFile(
   desktopAudit,
   `${JSON.stringify({
     buildId,
+    deployment,
     daemon: { file: 'beecodeai.exe', sha256: createHash('sha256').update(await readFile(daemon)).digest('hex'), fileSize: (await stat(daemon)).size },
     desktop: { file: 'beecodeai-desktop.exe', sha256: desktopDigest, fileSize: (await stat(desktopExe)).size },
     webView2Loader: { file: 'WebView2Loader.dll', sha256: createHash('sha256').update(await readFile(webView2Loader)).digest('hex'), fileSize: (await stat(webView2Loader)).size },

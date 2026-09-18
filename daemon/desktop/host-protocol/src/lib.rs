@@ -36,7 +36,7 @@ impl std::fmt::Display for ProtocolError {
 
 impl std::error::Error for ProtocolError {}
 
-// ─── 连接事实（%USERPROFILE%\.beecodeai-v6\daemon-config.json） ─────────────
+// ─── 连接事实（%USERPROFILE%\.beecodeai-<代号>\daemon-config.json） ─────────────
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostConnection {
