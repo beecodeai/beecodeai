@@ -750,6 +750,7 @@ describe('Server-owned Agent Memory contract', () => {
       ['[@a](mention://agent/1)', 'mention://agent/1 不允许引用'],
       ['[c](mention://credential/1)', 'mention://credential/1 不允许引用'],
       ['[w](mention://workfile/1/2.ts)', 'workfile 是临时文件'],
+      ['[e](mention://taskevent/12/34)', 'mention://taskevent/12/34 不允许引用'],
       ['[u](mention://unknown/1)', '不是有效的 Memory 引用'],
       ['[t](mention://task/abc)', '不是有效的 Memory 引用'],
       [`[t](mention://task/999999999)`, 'mention://task/999999999 对应的 Task 不存在'],

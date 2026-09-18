@@ -73,6 +73,17 @@ describe('SystemEventCard', () => {
     [{ ...baseEvent, type: 'task_created' as const }],
     [{ ...baseEvent, type: 'comment' as const, content: 'Comment' }],
     [{ ...baseEvent, type: 'auto_follow_up' as const, content: '请继续推进任务' }],
+    [
+      {
+        ...baseEvent,
+        type: 'child_event' as const,
+        relatedTaskId: 'repo_2',
+        workflowAction: 'request-review' as const,
+        oldStage: 'developing' as const,
+        newStage: 'reviewing' as const,
+        content: '子任务提交成果',
+      },
+    ],
   ])('does not duplicate %s events already rendered elsewhere', (event) => {
     const { container } = renderEvent(event)
 

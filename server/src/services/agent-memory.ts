@@ -219,6 +219,7 @@ async function validateMemoryReferences(
   const memoryIds = new Set<number>()
   const attachmentRefs = new Set<string>()
   const workfileRefs = new Set<string>()
+  const taskEventRefs = new Set<string>()
   const unknownMentionUrls = new Set<string>()
   for (const text of texts) {
     const mentions = extractMentions(text)
@@ -229,6 +230,7 @@ async function validateMemoryReferences(
     for (const id of mentions.memoryIds) memoryIds.add(id)
     for (const ref of mentions.attachmentRefs) attachmentRefs.add(ref)
     for (const ref of mentions.workfileRefs) workfileRefs.add(ref)
+    for (const ref of mentions.taskEventRefs) taskEventRefs.add(`${ref.taskId}/${ref.eventId}`)
     for (const url of mentions.unknownMentionUrls) unknownMentionUrls.add(url)
   }
   const problems: string[] = []
@@ -240,6 +242,8 @@ async function validateMemoryReferences(
     problems.push(
       `mention://workfile/${ref} 不允许引用（workfile 是临时文件，${MEMORY_REFERENCE_SCOPE}）`,
     )
+  for (const ref of taskEventRefs)
+    problems.push(`mention://taskevent/${ref} 不允许引用（${MEMORY_REFERENCE_SCOPE}）`)
   for (const url of unknownMentionUrls)
     problems.push(`${url} 不是有效的 Memory 引用（${MEMORY_REFERENCE_SCOPE}）`)
   if (problems.length > 0)

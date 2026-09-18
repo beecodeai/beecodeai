@@ -352,6 +352,20 @@ export function formatTaskEvent(
       return `${formatted}\n<memory-maintenance>${cdata(memoryMaintenancePrompt)}</memory-maintenance>`
     }
 
+    case 'child_event': {
+      const attrs = [
+        `id="${id}"`,
+        `author="${author}"`,
+        `related="${escapeAttr(String(event.relatedTaskId))}"`,
+        `action="${escapeAttr(event.workflowAction)}"`,
+        `old="${escapeAttr(event.oldStage)}"`,
+        `new="${escapeAttr(event.newStage)}"`,
+        `time="${escapeAttr(time)}"`,
+      ]
+      // content 里只有 task 引用、无 agent @，不拼 mention-targets，避免被渲染成「未 @ 任何人」
+      return `<child-event ${attrs.join(' ')}>${cdata(event.content)}</child-event>`
+    }
+
     case 'task_triggered':
       return `<task-triggered id="${id}" author="${author}" time="${escapeAttr(time)}" />`
 

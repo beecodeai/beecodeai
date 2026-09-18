@@ -2,7 +2,13 @@ import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { deleteTemporaryCredentialContents } from './attachment-routes.js'
-import { IdSchema, objectNotFound, parse, type Register } from './business-shared.js'
+import {
+  IdSchema,
+  markdownLinkText,
+  objectNotFound,
+  parse,
+  type Register,
+} from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { repos, tasks } from './db/schema.js'
 import { recurringCursor } from './recurrence.js'
@@ -18,6 +24,7 @@ import {
   recordTaskEvent,
   type TaskTransaction,
 } from './task-events.js'
+import { workflowActionLabel, workflowStageLabel } from './workflow-labels.js'
 
 const workflow: Record<
   string,
@@ -77,6 +84,12 @@ function isActiveRole(task: LockedTask, author: Author, role: 'executor' | 'revi
   return roleAgentId === author.id && task.agentIds.includes(author.id)
 }
 
+export interface AppliedWorkflow {
+  eventId: number
+  /** 本次实际写入 child_event 的父任务 id；父 executor 自执 / 特权动作 / 无父任务时为 null。 */
+  childEventParentTaskId: number | null
+}
+
 export async function applyWorkflow(
   tx: TaskTransaction,
   changes: CommittedChangeSet,
@@ -90,7 +103,7 @@ export async function applyWorkflow(
     changes: AppliedTaskAgentChange[]
     task: TaskAgentSnapshot
   },
-): Promise<number> {
+): Promise<AppliedWorkflow> {
   const task = taskSnapshot ?? (await lockTaskRows(tx, [taskId]))[0]
   if (!task) objectNotFound('task', taskId)
   const bossEquivalent =
@@ -104,7 +117,7 @@ export async function applyWorkflow(
       task.privilegedMode === entering
     )
       throw new RpcError('InvalidWorkflowTransition', 'Invalid workflow transition')
-    return recordTaskEvent(
+    const eventId = await recordTaskEvent(
       tx,
       {
         taskId,
@@ -118,6 +131,7 @@ export async function applyWorkflow(
       },
       changes,
     )
+    return { eventId, childEventParentTaskId: null }
   }
   const rule = workflow[action]
   if (!rule?.from.includes(task.workflowStage)) {
@@ -135,7 +149,7 @@ export async function applyWorkflow(
         ? isActiveRole(task, author, 'reviewer')
         : false)
   if (!allowed) throw new RpcError('PermissionDenied', 'Workflow permission denied')
-  return recordTaskEvent(
+  const eventId = await recordTaskEvent(
     tx,
     {
       taskId,
@@ -149,6 +163,28 @@ export async function applyWorkflow(
     },
     changes,
   )
+  const parentTaskId = task.parentTaskId
+  const isParentAuthor = author.type === 'agent' && author.taskId === parentTaskId
+  let childEventParentTaskId: number | null = null
+  if (parentTaskId !== null && !isParentAuthor) {
+    // 写父任务事件前把父/子两行按 id 升序预锁，避免反向锁序死锁。
+    await lockTaskRows(tx, [task.id, parentTaskId])
+    await recordTaskEvent(
+      tx,
+      {
+        taskId: parentTaskId,
+        type: 'child_event',
+        relatedTaskId: task.id,
+        workflowAction: action,
+        oldStage: task.workflowStage,
+        newStage: rule.to,
+        content: `[子任务「${markdownLinkText(task.title)}」${workflowActionLabel(action)}：${workflowStageLabel(task.workflowStage)} → ${workflowStageLabel(rule.to)}](mention://taskevent/${task.id}/${eventId})`,
+      },
+      changes,
+    )
+    childEventParentTaskId = parentTaskId
+  }
+  return { eventId, childEventParentTaskId }
 }
 
 async function requiredTask(tx: TaskTransaction, taskId: number): Promise<LockedTask> {

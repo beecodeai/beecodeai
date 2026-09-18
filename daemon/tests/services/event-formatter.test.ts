@@ -114,6 +114,18 @@ describe('formatTaskEvent — XML 格式化', () => {
         }),
         tag: 'workflow-action',
       },
+      {
+        event: makeEvent({
+          type: 'child_event',
+          authorType: 'system',
+          relatedTaskId: 2,
+          workflowAction: 'request-review',
+          oldStage: 'developing',
+          newStage: 'reviewing',
+          content: '子任务提交成果',
+        }),
+        tag: 'child-event',
+      },
       { event: makeEvent({ type: 'task_triggered' }), tag: 'task-triggered' },
     ]
 
@@ -121,6 +133,28 @@ describe('formatTaskEvent — XML 格式化', () => {
       const id = 100 + index
       const out = formatTaskEvent({ ...event, id }, 529838)
       expect(out).toContain(`<${tag} id="${id}"`)
+    })
+  })
+
+  describe('child_event', () => {
+    it('renders the source action and does not emit mention-targets', () => {
+      const event = makeEvent({
+        type: 'child_event',
+        authorType: 'system',
+        relatedTaskId: 2,
+        workflowAction: 'request-review',
+        oldStage: 'developing',
+        newStage: 'reviewing',
+        content: '[子任务「Child」提交成果：实施 → 审查](mention://taskevent/2/9)',
+      })
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('<child-event id="1"')
+      expect(out).toContain('related="2"')
+      expect(out).toContain('action="request-review"')
+      expect(out).toContain('old="developing"')
+      expect(out).toContain('new="reviewing"')
+      expect(out).toContain('mention://taskevent/2/9')
+      expect(out).not.toContain('mention-targets')
     })
   })
 

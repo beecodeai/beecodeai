@@ -51,6 +51,14 @@ export type TaskEventInput =
         task: TaskAgentSnapshot
       }
     })
+  | (Base & {
+      type: 'child_event'
+      relatedTaskId: number
+      workflowAction: string
+      oldStage: string
+      newStage: string
+      content: string
+    })
 
 export type TaskTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
 export type LockedTask = typeof tasks.$inferSelect
@@ -131,10 +139,16 @@ export async function recordTaskEvent(
           : input.type === 'comment' || input.type === 'workflow_action'
             ? (input.agentUpdate?.changes ?? null)
             : null,
-      relatedTaskId: input.type === 'tasks_linked' ? input.relatedTaskId : null,
-      workflowAction: input.type === 'workflow_action' ? input.workflowAction : null,
-      oldStage: input.type === 'workflow_action' ? input.oldStage : null,
-      newStage: input.type === 'workflow_action' ? input.newStage : null,
+      relatedTaskId:
+        input.type === 'tasks_linked' || input.type === 'child_event' ? input.relatedTaskId : null,
+      workflowAction:
+        input.type === 'workflow_action' || input.type === 'child_event'
+          ? input.workflowAction
+          : null,
+      oldStage:
+        input.type === 'workflow_action' || input.type === 'child_event' ? input.oldStage : null,
+      newStage:
+        input.type === 'workflow_action' || input.type === 'child_event' ? input.newStage : null,
     })
     .returning()
   if (!event) throw new Error('Task event insert returned no row')
@@ -289,6 +303,7 @@ const eventTypes = new Set([
   'tasks_linked',
   'workflow_action',
   'task_triggered',
+  'child_event',
 ])
 export function taskEventRow(row: Record<string, unknown>): Record<string, unknown> {
   const type = String(row.type)

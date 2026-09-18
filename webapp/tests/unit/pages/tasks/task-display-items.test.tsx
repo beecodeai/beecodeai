@@ -36,6 +36,41 @@ describe('TaskDisplayItemContent', () => {
     expect(document.querySelectorAll('.comment-card-container')).toHaveLength(1)
   })
 
+  it('renders child_event as a comment card with its source-event link', () => {
+    render(
+      <MemoryRouter>
+        <TaskDisplayItemContent
+          item={{
+            id: 2,
+            taskId: 42,
+            type: 'child_event',
+            authorId: null,
+            authorType: 'system',
+            authorTaskId: null,
+            createdAt: new Date(2026, 0, 2, 3, 4, 5).getTime(),
+            relatedTaskId: 43,
+            workflowAction: 'request-review',
+            oldStage: 'developing',
+            newStage: 'reviewing',
+            content: '[子任务「Child」提交成果：实施 → 审查](mention://taskevent/43/9)',
+          }}
+          taskId={42}
+          getAgentName={(agentId) => String(agentId)}
+          onMentionClick={vi.fn()}
+          onRetry={vi.fn()}
+          expanded={false}
+          onToggleExpand={vi.fn()}
+          onPullRequestClick={vi.fn()}
+          pullRequestStates={{}}
+          onPreviewRequest={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('子任务「Child」提交成果：实施 → 审查')).toBeInTheDocument()
+    expect(document.querySelectorAll('.comment-card-container')).toHaveLength(1)
+  })
+
   it('keeps temporary credentials sent after a reopen available', () => {
     const renderComment = (createdAt: number) =>
       render(

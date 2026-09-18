@@ -25,6 +25,11 @@ export function parse<T>(schema: z.ZodType<T>, raw: unknown): T {
   return result.data
 }
 
+/** 转义 Markdown 链接可见文字中的 \\ [ ]，避免用户标题破坏链接语法。 */
+export function markdownLinkText(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]')
+}
+
 export function sql(ctx: Parameters<RpcHandler>[0]): ServerOrm {
   return ctx.deps.db.orm
 }

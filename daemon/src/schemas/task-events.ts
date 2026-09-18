@@ -38,6 +38,14 @@ export type TaskEvent =
       agentChanges?: AppliedTaskAgentChange[]
       pullRequestLinks?: PullRequestLink[]
     })
+  | (BaseEvent & {
+      type: 'child_event'
+      relatedTaskId: number
+      workflowAction: WorkflowAction
+      oldStage: WorkflowStage
+      newStage: WorkflowStage
+      content: string
+    })
   | (BaseEvent & { type: 'task_triggered' })
 
 export interface TaskConfig {

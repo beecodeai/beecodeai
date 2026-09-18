@@ -87,6 +87,7 @@ function formatEventText(
     case 'task_created':
     case 'comment':
     case 'auto_follow_up':
+    case 'child_event':
       return null
     default:
       return assertNever(event)

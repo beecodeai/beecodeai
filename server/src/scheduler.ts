@@ -1,4 +1,5 @@
 import { and, eq, isNotNull, lte, ne } from 'drizzle-orm'
+import { markdownLinkText } from './business-shared.js'
 import type { CommittedChangePublisher } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, sessions, tasks } from './db/schema.js'
@@ -7,10 +8,6 @@ import { recordTaskEvent } from './task-events.js'
 
 export const AUTO_FOLLOW_UP_PROMPT =
   '[@{executorName}](mention://agent/{executorId}) 请回顾任务目标、最近进展和未完成事项，继续推进任务，及时评论汇报进度。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。不要只汇报现状后结束，有阻塞请处理或明确上报。若已无任何 Agent 可执行的事项，只剩 Boss 处理，请说明工作已完成；reviewer 可以在核验后执行关闭自动跟进。'
-
-function markdownLinkText(value: string): string {
-  return value.replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]')
-}
 
 export interface SchedulerOptions {
   now?: () => number

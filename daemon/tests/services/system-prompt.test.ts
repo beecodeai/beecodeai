@@ -27,6 +27,10 @@ describe('buildSystemPrompt', () => {
     expect(result).toContain('## 高效工作和调用工具')
   })
 
+  it('documents the event reference mention host', () => {
+    expect(buildSystemPrompt()).toContain('mention://taskevent/<任务 ID>/<事件 ID>')
+  })
+
   it('记忆学习闭环：信号→动作编码、纠正改写分支、done 流程外置与对照自查', () => {
     const result = buildSystemPrompt()
 
