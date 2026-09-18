@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'validate', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Root,
   [Parameter(Mandatory = $true)][string]$Deployment,
