@@ -59,8 +59,10 @@ export function AgentDetail() {
   const refreshTaskLists = useTaskStore((state) => state.refreshTaskLists)
 
   const agent = agents.find((a) => a.id === id)
-  const runtimeInfos = agent ? itemsByComputerId[agent.computerId] : undefined
-  const runtimeInfo = runtimeInfos?.find((item) => item.type === agent?.runtimeType)
+  const computerId = agent?.computerId
+  const runtimeType = agent?.runtimeType
+  const runtimeInfos = computerId !== undefined ? itemsByComputerId[computerId] : undefined
+  const runtimeInfo = runtimeInfos?.find((item) => item.type === runtimeType)
   const isBuiltinRuntime =
     runtimeInfo?.registered === true &&
     runtimeInfo.availability === 'available' &&
@@ -106,6 +108,7 @@ export function AgentDetail() {
   const [modelOptions, setModelOptions] = useState<AgentModelOptions | null>(null)
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
   const modelRequestGeneration = useRef(0)
+  const hydratedAgentId = useRef<number | null>(null)
   const [modelApiPickerOpen, setModelApiPickerOpen] = useState(false)
   const [reasoningPickerOpen, setReasoningPickerOpen] = useState(false)
   const [toolsModePickerOpen, setToolsModePickerOpen] = useState(false)
@@ -129,9 +132,9 @@ export function AgentDetail() {
   ])
 
   const fetchBuiltinModels = useCallback(
-    async (rt: string) => {
+    async (targetComputerId: number, targetRuntimeType: string) => {
       const generation = ++modelRequestGeneration.current
-      if (!agent || runtimeInfo?.registered !== true || runtimeInfo.availability !== 'available') {
+      if (runtimeInfo?.registered !== true || runtimeInfo.availability !== 'available') {
         setModelOptions(null)
         setLoadingBuiltinModels(false)
         return
@@ -141,8 +144,8 @@ export function AgentDetail() {
         const client = getClient()
         if (!client) return
         const info = await client.agent.modelOptions({
-          computerId: agent.computerId,
-          runtimeType: rt,
+          computerId: targetComputerId,
+          runtimeType: targetRuntimeType,
         })
         if (generation !== modelRequestGeneration.current) return
         setModelOptions(info)
@@ -153,11 +156,12 @@ export function AgentDetail() {
         if (generation === modelRequestGeneration.current) setLoadingBuiltinModels(false)
       }
     },
-    [agent, runtimeInfo?.availability, runtimeInfo?.registered],
+    [runtimeInfo?.availability, runtimeInfo?.registered],
   )
 
   useEffect(() => {
-    if (!agent) return
+    if (!agent || hydratedAgentId.current === agent.id) return
+    hydratedAgentId.current = agent.id
     setName(agent.name)
     setDescription(agent.description ?? '')
     setProviderId(agent.providerId ?? null)
@@ -182,9 +186,12 @@ export function AgentDetail() {
             builtinModel: agent.builtinModel ?? '',
           },
     )
+  }, [agent])
 
-    fetchBuiltinModels(agent.runtimeType)
-  }, [agent, fetchBuiltinModels])
+  useEffect(() => {
+    if (computerId !== undefined && runtimeType !== undefined)
+      void fetchBuiltinModels(computerId, runtimeType)
+  }, [computerId, runtimeType, fetchBuiltinModels])
 
   if (!agent) {
     return (
@@ -497,7 +504,7 @@ export function AgentDetail() {
               builtinModels={modelOptions?.builtinModels ?? null}
               runtimeType={agent.runtimeType}
               computerId={agent.computerId}
-              onBuiltinModelsRefresh={() => fetchBuiltinModels(agent.runtimeType)}
+              onBuiltinModelsRefresh={() => fetchBuiltinModels(agent.computerId, agent.runtimeType)}
               loading={loadingBuiltinModels}
             />
           </FormField>

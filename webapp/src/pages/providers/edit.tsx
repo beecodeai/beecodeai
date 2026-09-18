@@ -18,7 +18,7 @@ import {
 import type { ProviderDetailResponse } from '@/lib/schemas/provider-api'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
-import { agentsAffectedByProvider } from '@/services/deletion-impact'
+import { agentsAffectedByProvider, agentsAffectedByRemovedModels } from '@/services/deletion-impact'
 import { useProviderStore } from '@/services/provider-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import {
@@ -66,6 +66,11 @@ export function ProviderEdit() {
   const [impactLoading, setImpactLoading] = useState(false)
   const [impactError, setImpactError] = useState('')
   const [testOpen, setTestOpen] = useState(false)
+  const [saveImpactOpen, setSaveImpactOpen] = useState(false)
+  const [saveImpactLoading, setSaveImpactLoading] = useState(false)
+  const [saveImpactAgents, setSaveImpactAgents] = useState<
+    Array<{ id: number; name: string; note?: string }>
+  >([])
 
   useEffect(() => {
     if (!id) return setLoading(false)
@@ -86,13 +91,8 @@ export function ProviderEdit() {
 
   const models = parseProviderModels(form.modelsText)
 
-  async function handleSave() {
+  async function performSave() {
     if (!id) return
-    if (!form.name.trim()) return setError('请输入名称')
-    if (!form.apiKey.trim()) return setError('请输入 API Key')
-    if (!form.anthropicUrl.trim() && !form.openaiUrl.trim())
-      return setError('请至少填写一个 API 地址')
-    if (models.length === 0) return setError('请至少填写一个模型 ID')
     setSaving(true)
     setError('')
     try {
@@ -113,6 +113,44 @@ export function ProviderEdit() {
     } finally {
       setSaving(false)
     }
+  }
+
+  async function handleSave() {
+    if (!id) return
+    if (!form.name.trim()) return setError('请输入名称')
+    if (!form.apiKey.trim()) return setError('请输入 API Key')
+    if (!form.anthropicUrl.trim() && !form.openaiUrl.trim())
+      return setError('请至少填写一个 API 地址')
+    if (models.length === 0) return setError('请至少填写一个模型 ID')
+
+    // 保存会移除的模型：先查是否仍被 Agent 引用，有则列影响并要求确认。
+    const removedModelIds = (detail?.models ?? [])
+      .map((model) => model.id)
+      .filter((modelId) => !models.some((model) => model.id === modelId))
+    if (removedModelIds.length > 0) {
+      setSaveImpactLoading(true)
+      setError('')
+      try {
+        await fetchAgents({ throwOnError: true })
+      } catch (cause) {
+        // 影响范围算不出来时不保存，避免静默吞掉。
+        setError(cause instanceof Error ? cause.message : '影响范围加载失败')
+        return
+      } finally {
+        setSaveImpactLoading(false)
+      }
+      const affected = agentsAffectedByRemovedModels(
+        id,
+        removedModelIds,
+        useAgentStore.getState().agents,
+      )
+      if (affected.length > 0) {
+        setSaveImpactAgents(affected)
+        setSaveImpactOpen(true)
+        return
+      }
+    }
+    await performSave()
   }
 
   async function handleDelete() {
@@ -195,7 +233,7 @@ export function ProviderEdit() {
           >
             自检
           </Button>
-          <Button size="lg" onClick={handleSave} disabled={saving || deleting}>
+          <Button size="lg" onClick={handleSave} disabled={saving || deleting || saveImpactLoading}>
             {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}
             保存
           </Button>
@@ -242,6 +280,36 @@ export function ProviderEdit() {
             >
               {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {deleting ? '删除中…' : '删除'}
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+      <Drawer open={saveImpactOpen} onOpenChange={setSaveImpactOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>保存模型配置「{detail?.name}」</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              保存后以下 Agent 的模型配置会失效（显示配置不可用），需要重新选择模型。
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="px-4">
+            <DeletionImpactList
+              loading={false}
+              error=""
+              sections={[{ title: '引用被移除模型的 Agent', items: saveImpactAgents }]}
+            />
+          </div>
+          <DrawerFooter>
+            <Button
+              size="lg"
+              onClick={() => {
+                setSaveImpactOpen(false)
+                void performSave()
+              }}
+              disabled={saving}
+            >
+              {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+              确认保存
             </Button>
           </DrawerFooter>
         </DrawerContent>
