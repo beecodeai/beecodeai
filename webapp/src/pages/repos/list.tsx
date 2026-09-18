@@ -142,7 +142,7 @@ export function ReposList() {
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-2">
+                  <div className="mt-4 grid grid-cols-3 gap-2">
                     <Button
                       variant="outline"
                       size="default"
@@ -151,6 +151,15 @@ export function ReposList() {
                       onClick={() => navigate(`/repos/${repo.id}`)}
                     >
                       编辑
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="default"
+                      className="h-10 w-full rounded-lg border-primary/25 bg-primary/[0.04] px-3 text-sm font-medium text-primary hover:border-primary/40 hover:bg-primary/[0.08] hover:text-primary active:bg-primary/[0.12]"
+                      aria-label={`管理成员 ${repo.name}`}
+                      onClick={() => navigate(`/repos/${repo.id}/members`)}
+                    >
+                      成员
                     </Button>
                     <Button
                       variant="outline"

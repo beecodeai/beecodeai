@@ -30,6 +30,7 @@ import { RepoCreate } from './pages/repos/create'
 import { RepoCredentialList } from './pages/repos/credentials/list'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
+import { RepoMembers } from './pages/repos/members'
 import { SearchManagementPage } from './pages/search-management'
 import { TabsLayout } from './pages/tabs-layout'
 import { TaskCreate } from './pages/tasks/create'
@@ -60,6 +61,7 @@ export function ProductRoutes() {
       <Route path="/repos" element={<ReposList />} />
       <Route path="/repos/create" element={<RepoCreate />} />
       <Route path="/repos/:id" element={<RepoDetail />} />
+      <Route path="/repos/:id/members" element={<RepoMembers />} />
       <Route path="/repos/:id/memories" element={<RepoMemories />} />
       <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
       <Route path="/repos/:repoId/credentials/create" element={<CredentialForm />} />

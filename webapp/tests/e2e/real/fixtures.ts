@@ -3,7 +3,7 @@ import { STORAGE_KEYS } from '@/constants/config'
 
 const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
 const runPrefix = process.env.ST5_RUN_PREFIX
-const humanEmail = process.env.ST5_HUMAN_EMAIL
+export const humanEmail = process.env.ST5_HUMAN_EMAIL
 const humanPassword = process.env.ST5_HUMAN_PASSWORD
 if (!serverUrl || !runPrefix || !humanEmail || !humanPassword)
   throw new Error('real E2E environment variables are required')

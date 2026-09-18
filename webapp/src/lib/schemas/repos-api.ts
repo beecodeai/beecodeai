@@ -4,8 +4,34 @@
 
 export type RepoType = 'git' | 'local_path' | 'empty'
 
+export type RepoUserStatus = 'active' | 'disabled'
+export type RepoMemberRole = 'maintainer' | 'member'
+export type RepoAgentStatus = 'active' | 'unavailable' | 'unknown'
+
+/** 负责人只是 repos.ownerUserId 标记；指向的 user 不存在时 displayName/status 为 null。 */
+export interface RepoOwner {
+  userId: number
+  displayName: string | null
+  status: RepoUserStatus | null
+}
+
+export interface RepoMember {
+  userId: number
+  role: RepoMemberRole
+  displayName: string
+  status: RepoUserStatus
+}
+
+export interface RepoAgent {
+  agentId: number
+  name: string | null
+  computerId: number | null
+  status: RepoAgentStatus
+}
+
 interface RepoBase {
   id: number
+  ownerUserId: number | null
   name: string
   repoType: RepoType
   computerId: number | null
@@ -23,11 +49,18 @@ interface RepoBase {
 }
 
 export interface RepoListResponse extends RepoBase {
+  /** 成员数 = repoMembers 全部行（与 repo/get.members 同口径） */
+  humanMemberCount: number
+  /** Agent 数 = status=active 的 Agent 数 */
+  agentCount: number
   initSource: 'repo_file' | 'database'
   workdirCacheSource: 'repo_file' | 'database'
 }
 
 export interface RepoResponse extends RepoBase {
+  owner: RepoOwner | null
+  members: RepoMember[]
+  agents: RepoAgent[]
   initSh: string | null
   workdirCacheJson: string | null
 }
@@ -53,6 +86,7 @@ export interface UpdateRepoParams {
   gitUrl?: string
   branch?: string
   description?: string
+  ownerUserId?: number | null
   subdirectory?: string | null
   localPath?: string | null
   allowInitScript?: boolean

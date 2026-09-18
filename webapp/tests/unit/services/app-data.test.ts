@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   fetchRepos: vi.fn(),
   fetchCollections: vi.fn(),
   fetchProviders: vi.fn(),
+  fetchUsers: vi.fn(),
   refreshTaskLists: vi.fn(),
   fetchLatestSessionSummaries: vi.fn(),
   loadTask: vi.fn(),
@@ -52,6 +53,13 @@ vi.mock('@/services/provider-store.js', () => ({
   useProviderStore: {
     getState: () => ({ fetchProviders: mocks.fetchProviders }),
     getInitialState: () => ({ store: 'provider' }),
+    setState: mocks.resetStore,
+  },
+}))
+vi.mock('@/services/user-store.js', () => ({
+  useUserStore: {
+    getState: () => ({ fetchUsers: mocks.fetchUsers }),
+    getInitialState: () => ({ store: 'user' }),
     setState: mocks.resetStore,
   },
 }))
@@ -145,7 +153,7 @@ describe('global App data refresh', () => {
     const oldRefresh = refreshAppData()
 
     clearAppData()
-    expect(mocks.resetStore).toHaveBeenCalledTimes(7)
+    expect(mocks.resetStore).toHaveBeenCalledTimes(8)
     const newRefresh = refreshAppData()
     expect(mocks.fetchComputers).toHaveBeenCalledTimes(2)
     await newRefresh
@@ -154,7 +162,7 @@ describe('global App data refresh', () => {
     finishComputers()
     await oldRefresh
 
-    expect(mocks.resetStore).toHaveBeenCalledTimes(7)
+    expect(mocks.resetStore).toHaveBeenCalledTimes(8)
     expect(mocks.fetchComputers).toHaveBeenCalledTimes(2)
     expect(mocks.visibleData).toBe('new-account')
   })

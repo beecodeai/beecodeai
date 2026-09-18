@@ -65,6 +65,7 @@ import { useCollectionStore } from '@/services/collection-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
+import { useUserStore } from '@/services/user-store'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -103,6 +104,7 @@ beforeEach(() => {
   })
   useCollectionStore.setState({ collections: [], loading: false, error: null })
   useProviderStore.setState({ providers: [], loading: false, error: null })
+  useUserStore.setState({ users: [], loading: false, error: null })
 })
 
 describe('Home pages consume App-owned global data', () => {
@@ -134,8 +136,29 @@ describe('Home pages consume App-owned global data', () => {
     expect(mocks.listMemoryPools).not.toHaveBeenCalled()
   })
 
-  it('loads Profile-only counts on activation and keeps zero visible', async () => {
-    mocks.listUsers.mockResolvedValue([{ id: 1 }, { id: 2 }])
+  it('shows global user count and Profile-only counts on activation', async () => {
+    useUserStore.setState({
+      users: [
+        {
+          id: 1,
+          email: 'one@example.test',
+          displayName: 'One',
+          status: 'active',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 2,
+          email: 'two@example.test',
+          displayName: 'Two',
+          status: 'active',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      loading: false,
+      error: null,
+    })
     mocks.listMemoryPools.mockResolvedValue([])
 
     render(
@@ -146,7 +169,6 @@ describe('Home pages consume App-owned global data', () => {
 
     expect(await screen.findByRole('button', { name: '用户' })).toHaveTextContent('2')
     expect(screen.getByRole('button', { name: '记忆池' })).toHaveTextContent('0')
-    expect(mocks.listUsers).toHaveBeenCalledOnce()
     expect(mocks.listMemoryPools).toHaveBeenCalledOnce()
   })
 

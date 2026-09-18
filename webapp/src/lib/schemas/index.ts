@@ -256,8 +256,14 @@ export type {
 } from './memories-api'
 export type {
   CreateRepoParams,
+  RepoAgent,
+  RepoAgentStatus,
   RepoListResponse,
+  RepoMember,
+  RepoMemberRole,
+  RepoOwner,
   RepoResponse,
+  RepoUserStatus,
   UpdateRepoParams,
 } from './repos-api'
 export type {

@@ -29,6 +29,7 @@ import { useCollectionStore } from '@/services/collection-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
+import { useUserStore } from '@/services/user-store'
 
 interface ProfileProps {
   active: boolean
@@ -42,11 +43,11 @@ export function Profile({ active }: ProfileProps) {
   const collections = useCollectionStore((s) => s.collections)
   const providers = useProviderStore((s) => s.providers)
   const computers = useComputerStore((s) => s.computers)
+  const users = useUserStore((s) => s.users)
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [serverUrl] = useState(() => getServerUrl())
   const [counts, setCounts] = useState<{
-    users?: number
     memoryPools?: number
   }>({})
 
@@ -65,11 +66,8 @@ export function Profile({ active }: ProfileProps) {
     if (!client) return
     let cancelled = false
     void Promise.allSettled([
-      client.user.list().then((users) => {
-        if (!cancelled) setCounts((current) => ({ ...current, users: users.length }))
-      }),
       client.memoryPool.list().then((pools) => {
-        if (!cancelled) setCounts((current) => ({ ...current, memoryPools: pools.length }))
+        if (!cancelled) setCounts({ memoryPools: pools.length })
       }),
     ])
     return () => {
@@ -164,7 +162,7 @@ export function Profile({ active }: ProfileProps) {
         <ListItem
           icon={Users}
           label="用户"
-          count={counts.users}
+          count={users.length}
           onClick={() => navigate('/account')}
         />
         <ListItem icon={BarChart3} label="用量分析" onClick={() => navigate('/usage')} />
