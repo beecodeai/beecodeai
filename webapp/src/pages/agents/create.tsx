@@ -452,7 +452,7 @@ export function AgentCreate() {
           </div>
           {(modelOptions?.toolsModes?.length ?? 0) > 0 && (
             <div className="px-4 pb-3">
-              <span className="mb-2 block text-xs text-muted-foreground">工具模式</span>
+              <span className="mb-2 block text-xs text-muted-foreground">模式</span>
               <button
                 type="button"
                 className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm"
@@ -505,7 +505,7 @@ export function AgentCreate() {
       />
       <PickerModal
         visible={showToolsModePicker}
-        title="选择工具模式"
+        title="选择模式"
         items={(modelOptions?.toolsModes ?? []).map((mode) => ({
           id: mode,
           label: formatToolsMode(mode),

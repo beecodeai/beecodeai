@@ -29,7 +29,7 @@ it('adds a nullable toolsMode with a native/ptc CHECK to an existing agents tabl
 
     await client.query(migrationSql)
 
-    // 存量行保持 NULL（NULL ≡ native），不因新增约束失败。
+    // 存量行保持 NULL（NULL ≡ PTC），不因新增约束失败。
     const existing = await client.query(`SELECT "id", "toolsMode" FROM "agents" WHERE "id" = 1`)
     expect(existing.rows).toEqual([{ id: 1, toolsMode: null }])
 

@@ -21,9 +21,18 @@ test('Agent tools mode defaults to PTC and keeps both subtitles on one line', as
 
   // 候选顺序 ['ptc','native']：新 Agent 未选过工具模式时默认 PTC。
   await expect(page.getByRole('button', { name: 'PTC 模式' })).toBeVisible()
+  await expect(page.getByText('模式', { exact: true })).toBeVisible()
+
+  const fieldScreenshotPath = testInfo.outputPath('agent-tools-mode-field.png')
+  await page.screenshot({ path: fieldScreenshotPath, fullPage: true })
+  await testInfo.attach('agent-tools-mode-field', {
+    path: fieldScreenshotPath,
+    contentType: 'image/png',
+  })
+
   await page.getByRole('button', { name: 'PTC 模式' }).click()
 
-  const picker = page.getByRole('dialog', { name: '选择工具模式' })
+  const picker = page.getByRole('dialog', { name: '选择模式' })
   await expect(picker).toBeVisible()
   const standardSubtitle = picker.getByText('功能完整的编码 Agent', { exact: true })
   const ptcSubtitle = picker.getByText('能力和标准模式相同，更高效更省Token', {
