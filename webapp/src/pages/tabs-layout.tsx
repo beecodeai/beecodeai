@@ -5,6 +5,7 @@
  * 大屏（>= lg）：左侧导航 + 中列列表 + 右列内容；/home 显示空态。
  */
 import { ListTodo, User } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { SettingsEmpty, TaskDetailEmpty } from '@/components/detail-empty'
 import { cn } from '@/lib/utils'
@@ -32,6 +33,7 @@ const PROFILE_PREFIXES: ReadonlyArray<readonly [ProfileKey, string]> = [
   ['account', '/account'],
   ['usage', '/usage'],
   ['search-service', '/search-service'],
+  ['about', '/about'],
 ]
 
 function profileKeyFromPath(pathname: string): ProfileKey | undefined {
@@ -40,7 +42,7 @@ function profileKeyFromPath(pathname: string): ProfileKey | undefined {
   )?.[0]
 }
 
-export function TabsLayout() {
+export function TabsLayout({ children }: { children?: ReactNode }) {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
@@ -164,7 +166,7 @@ export function TabsLayout() {
               <SettingsEmpty />
             )
           ) : (
-            <Outlet />
+            (children ?? <Outlet />)
           )}
         </div>
       </div>

@@ -85,6 +85,23 @@ test.describe('desktop large-screen layout', () => {
     await expect(active()).toHaveCount(1)
     await expect(active()).toContainText('Human Tester')
   })
+
+  test('about joins the product layout on desktop and stays full screen on mobile', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/about')
+    await expect(page).toHaveURL(/\/about$/)
+    await expect(page.getByTestId('desktop-nav')).toBeVisible()
+    await expect(page.getByTestId('list-column')).toBeVisible()
+    const active = page.getByTestId('list-column').locator('[data-active="true"]')
+    await expect(active).toHaveCount(1)
+    await expect(active).toContainText('关于')
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByTestId('desktop-nav')).toBeHidden()
+    await expect(page.getByTestId('list-column')).toBeHidden()
+  })
 })
 
 test.describe('mobile layout stays single column', () => {

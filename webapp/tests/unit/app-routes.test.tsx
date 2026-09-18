@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -15,10 +16,10 @@ vi.mock('@/app/app-controller', () => ({
 vi.mock('@/pages/tabs-layout', async () => {
   const { Outlet } = await import('react-router')
   return {
-    TabsLayout: () => (
+    TabsLayout: ({ children }: { children?: ReactNode }) => (
       <>
         <h1>Home route</h1>
-        <Outlet />
+        {children ?? <Outlet />}
       </>
     ),
   }
@@ -61,6 +62,17 @@ describe('app route bootstrap gate', () => {
         <AppRoutes />
       </MemoryRouter>,
     )
+    expect(screen.getByRole('heading', { name: 'About route' })).toBeInTheDocument()
+  })
+
+  it('renders the About page inside the product layout once ready', () => {
+    mocks.appStatus = 'ready'
+    render(
+      <MemoryRouter initialEntries={['/about']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { name: 'Home route' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'About route' })).toBeInTheDocument()
   })
 
