@@ -1456,11 +1456,17 @@ const server = http
       const daemonInstallConfig = `beecodeai_${Buffer.from(
         JSON.stringify({ serverUrl: base, computerId: Number(id), enrollmentCode }),
       ).toString('base64url')}`
+      const buildId = '20260816051456-6a335a4155d9'
       return send(res, 200, {
         computerId: Number(id),
         serverUrl: base,
         daemonInstallConfig,
         expiresAt: Date.now() + 86_400_000,
+        buildId,
+        installCommand: {
+          posix: `curl -fsSL '${base}/dl/${buildId}/install.sh' -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh --server '${base}' --build '${buildId}' --config '${daemonInstallConfig}' --deployment 'v7'`,
+          windows: `iwr '${base}/dl/${buildId}/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1; & $env:TEMP\\beecodeai-install.ps1 -Server '${base}' -Build '${buildId}' -Config '${daemonInstallConfig}'`,
+        },
       })
     }
     if (req.url === '/api/computer/get') {

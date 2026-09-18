@@ -5,7 +5,8 @@ if (!project.hasProperty('beecodeaiDeployment')) {
     throw new GradleException('缺少 -PbeecodeaiDeployment=<代号>；请用 node deploy/build-app.mjs --deployment <代号>')
 }
 def appEnv = project.property('beecodeaiDeployment')
-def displayEnv = appEnv.toUpperCase()   // 代号大写，例如 V6 / DEV
+// prod 是企业交付代号：显示名固定「艺爪编程」，不加后缀；其余代号显示 艺爪编程<代号大写>。
+def displayName = appEnv == 'prod' ? '艺爪编程' : "艺爪编程${appEnv.toUpperCase()}"
 
 android {
     // namespace 固定不随版本变化（切版本永不动）
@@ -31,8 +32,8 @@ android {
         prod {
             dimension "env"
             applicationId "com.beecodeai.app.${appEnv}"
-            resValue "string", "app_name", "艺爪编程${displayEnv}"
-            resValue "string", "title_activity_main", "艺爪编程${displayEnv}"
+            resValue "string", "app_name", displayName
+            resValue "string", "title_activity_main", displayName
         }
         dev {
             dimension "env"

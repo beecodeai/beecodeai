@@ -44,6 +44,7 @@ test('recreates one constrained bridge container from a local Build ID image', (
       LOG_MAX_SIZE: '20m',
       LOG_MAX_FILE: '4',
       DOCKER_NETWORK: 'search-shared',
+      DEPLOYMENT: 'v7',
     },
   })
   assert.equal(result.status, 0, result.stderr)
@@ -69,6 +70,7 @@ test('recreates one constrained bridge container from a local Build ID image', (
     calls,
     /--env BEECODEAI_SERVER_ARTIFACTS_DIR=\/var\/lib\/beecodeai-server\/artifacts/,
   )
+  assert.match(calls, /--env BEECODEAI_SERVER_DEPLOYMENT=v7/)
   assert.match(calls, /--env BEECODEAI_SERVER_PUBLIC_URL=http:\/\/100\.64\.1\.2:9630/)
   assert.match(
     calls,
@@ -112,6 +114,8 @@ test('starts without Meilisearch settings so the App can configure them at runti
   assert.equal(result.status, 0, result.stderr)
   const calls = readFileSync(log, 'utf8')
   assert.match(calls, /--env-file /)
+  // 未设置 DEPLOYMENT 时传空值：Server 读作 null，不阻塞启动
+  assert.match(calls, /--env BEECODEAI_SERVER_DEPLOYMENT= /)
   assert.doesNotMatch(calls, /BEECODEAI_SERVER_MEILISEARCH/)
 })
 

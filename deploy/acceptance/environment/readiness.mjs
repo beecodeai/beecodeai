@@ -45,12 +45,15 @@ export function assertServerHealth(value) {
     !value ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    !['initialized,ready,search,service', 'buildId,initialized,ready,search,service'].includes(
-      Object.keys(value).sort().join(','),
-    ) ||
+    ![
+      'deployment,initialized,ready,search,service',
+      'buildId,deployment,initialized,ready,search,service',
+    ].includes(Object.keys(value).sort().join(',')) ||
     value.service !== 'beecodeai-server' ||
     value.ready !== true ||
     typeof value.initialized !== 'boolean' ||
+    (value.deployment !== null &&
+      (typeof value.deployment !== 'string' || value.deployment.length === 0)) ||
     (value.buildId !== undefined && !isCanonicalBuildId(value.buildId)) ||
     !value.search ||
     typeof value.search !== 'object' ||

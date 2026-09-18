@@ -2,7 +2,6 @@
 
 FROM node:24-bookworm-slim AS web-build
 ARG BEECODEAI_BUILD_ID
-ARG BEECODEAI_APP_ENV=dev
 WORKDIR /build/webapp
 COPY webapp/package.json webapp/package-lock.json ./
 RUN --mount=type=cache,id=beecodeai-webapp-npm,target=/root/.npm,sharing=locked npm ci
@@ -10,7 +9,7 @@ COPY webapp/tsconfig.json webapp/tsconfig.app.json webapp/tsconfig.node.json web
 COPY webapp/public ./public
 COPY webapp/src ./src
 COPY webapp/scripts/build-production.mjs ./scripts/build-production.mjs
-RUN BEECODEAI_APP_ENV="$BEECODEAI_APP_ENV" npm run build:production -- --output /build/web
+RUN npm run build:production -- --output /build/web
 
 FROM node:24-bookworm-slim AS server-build
 ARG BEECODEAI_BUILD_ID

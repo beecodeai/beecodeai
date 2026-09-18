@@ -139,6 +139,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
     assertServerHealth({
       service: 'beecodeai-server',
       buildId: '20260816051456-6a335a4155d9',
+      deployment: 'v7',
       ready: true,
       initialized: false,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
@@ -146,6 +147,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
     {
       service: 'beecodeai-server',
       buildId: '20260816051456-6a335a4155d9',
+      deployment: 'v7',
       ready: true,
       initialized: false,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
@@ -154,6 +156,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
   assert.equal(
     assertServerHealth({
       service: 'beecodeai-server',
+      deployment: null,
       ready: true,
       initialized: true,
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
@@ -164,6 +167,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
     () =>
       assertServerHealth({
         service: 'beecodeai-server',
+        deployment: null,
         ready: true,
         initialized: true,
         search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },

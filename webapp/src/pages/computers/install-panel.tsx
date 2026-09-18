@@ -1,9 +1,9 @@
 /**
  * 电脑安装面板
  *
- * 从 Server 实时获取 daemonInstallConfig + serverUrl，
- * 用最新 buildId 渲染一行安装命令（Linux/macOS 与 Windows PowerShell），
- * 并提供 Windows 安装程序与离线包静态链接；第 2 步轮询 computer/status 等待上线。
+ * 安装命令（含 --deployment）与 buildId 都由 Server 的 computer/installConfig 单点返回，
+ * 前端只渲染；并渲染 Windows 安装程序与离线包静态链接；
+ * 第 2 步轮询 computer/status 等待上线。
  */
 
 import { ChevronDown, Loader2, RefreshCw } from 'lucide-react'
@@ -42,22 +42,13 @@ function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '')
 }
 
-export function InstallPanel({
-  computerId,
-  latestBuildId,
-}: {
-  computerId: number
-  latestBuildId: string | null
-}) {
+export function InstallPanel({ computerId }: { computerId: number }) {
   const { copy } = useClipboard()
   const [state, setState] = useState<InstallConfigState>({ phase: 'loading' })
-  const [buildId, setBuildId] = useState<string | null>(latestBuildId)
   const [offlineOpen, setOfflineOpen] = useState(false)
   const [online, setOnline] = useState(false)
   const [waitTimedOut, setWaitTimedOut] = useState(false)
   const requestGeneration = useRef(0)
-
-  useEffect(() => setBuildId(latestBuildId), [latestBuildId])
 
   const load = useCallback(async (targetComputerId: number) => {
     const generation = ++requestGeneration.current
@@ -94,7 +85,6 @@ export function InstallPanel({
       try {
         const status = await client.computer.status({ id: computerId })
         if (!active) return
-        if (status.latestBuildId !== null) setBuildId(status.latestBuildId)
         if (status.online) setOnline(true)
       } catch {
         // 网络不通时保留等待态，由界面统一提示 tailnet
@@ -137,10 +127,9 @@ export function InstallPanel({
   }
 
   const { result } = state
-  const commandBase = trimTrailingSlash(result.serverUrl)
   const downloadBase = trimTrailingSlash(getServerUrl() ?? result.serverUrl)
 
-  if (buildId === null) {
+  if (result.buildId === null) {
     return (
       <div className="space-y-3 px-4 py-3">
         <p className="text-sm text-muted-foreground">
@@ -153,8 +142,22 @@ export function InstallPanel({
     )
   }
 
-  const posixCommand = `curl -fsSL '${commandBase}/dl/${buildId}/install.sh' -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh --server '${commandBase}' --build '${buildId}' --config '${result.daemonInstallConfig}'`
-  const windowsCommand = `iwr '${commandBase}/dl/${buildId}/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1; & $env:TEMP\\beecodeai-install.ps1 -Server '${commandBase}' -Build '${buildId}' -Config '${result.daemonInstallConfig}'`
+  if (result.installCommand === null) {
+    return (
+      <div className="space-y-3 px-4 py-3">
+        <p className="text-sm text-destructive">
+          服务端未配置部署代号（BEECODEAI_SERVER_DEPLOYMENT），暂时无法生成安装命令；请联系管理员配置后重试。
+        </p>
+        <Button variant="outline" size="sm" onClick={() => void load(computerId)}>
+          重试
+        </Button>
+      </div>
+    )
+  }
+
+  const buildId = result.buildId
+  const posixCommand = result.installCommand.posix
+  const windowsCommand = result.installCommand.windows
   const setupExeUrl = `${downloadBase}/dl/${buildId}/BeeCodeAI-Setup.exe`
 
   return (

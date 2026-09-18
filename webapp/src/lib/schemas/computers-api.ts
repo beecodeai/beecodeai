@@ -37,6 +37,9 @@ export const InstallConfigResultSchema = z.object({
   serverUrl: z.string().min(1),
   daemonInstallConfig: z.string().regex(/^beecodeai_[A-Za-z0-9_-]+$/),
   expiresAt: z.number(),
+  // 由 Server 单点拼装：无制品时为 null，未配置部署代号时 installCommand 为 null。
+  buildId: BuildIdSchema.nullable(),
+  installCommand: z.object({ posix: z.string().min(1), windows: z.string().min(1) }).nullable(),
 })
 export type InstallConfigResult = z.infer<typeof InstallConfigResultSchema>
 

@@ -7,6 +7,7 @@ const ServerHealthSchema = z.object({
   ready: z.literal(true),
   initialized: z.boolean(),
   buildId: BuildIdSchema.optional(),
+  deployment: z.string().nullable().optional(),
   search: z
     .object({
       state: z.enum(['normal', 'degraded', 'rebuilding', 'unavailable']),

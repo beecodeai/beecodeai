@@ -16,22 +16,28 @@ describe('container health response', () => {
     }
   })
 
+  it('accepts additive fields in the body and the search object', () => {
+    expect(
+      validateContainerHealth(
+        {
+          service: 'beecodeai-server',
+          ready: true,
+          initialized: true,
+          buildId,
+          search: { ...search, futureField: 1 },
+          deployment: 'v7',
+          extra: true,
+        },
+        buildId,
+      ),
+    ).toBe(true)
+  })
+
   it.each([
     [{ service: 'beecodeai-server', ready: false, initialized: false, buildId, search }, buildId],
     [{ service: 'beecodeai-server', ready: true, initialized: false, search }, buildId],
     [
       { service: 'beecodeai-server', ready: true, initialized: false, buildId: 'invalid', search },
-      buildId,
-    ],
-    [
-      {
-        service: 'beecodeai-server',
-        ready: true,
-        initialized: false,
-        buildId,
-        search,
-        extra: true,
-      },
       buildId,
     ],
     [{ service: 'wrong', ready: true, initialized: false, buildId, search }, buildId],

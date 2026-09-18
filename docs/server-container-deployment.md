@@ -8,8 +8,8 @@ Server 镜像只在部署主机本地构建和使用，不依赖镜像仓库。�
 
 ```bash
 node deploy/build-all.mjs --deployment <代号>
-# 或只构建 Server
-node deploy/build-server.mjs --deployment <代号>
+# 或只构建 Server（镜像与部署代号无关）
+node deploy/build-server.mjs
 ```
 
 该命令生成统一 Build ID，构建并校验本地镜像 `beecodeai-server:<Build ID>`，同时输出 gzip 压缩的镜像文件：
@@ -61,6 +61,7 @@ BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS=300000
 ```bash
 BUILD_ID=20260816123045-6d71ed2d1234 \
 TAILSCALE_IP=100.x.y.z \
+DEPLOYMENT=<代号> \
 SERVER_PUBLIC_URL=http://100.x.y.z:9630 \
 SERVER_INTERNAL_URL=http://100.x.y.z:9630 \
 SERVER_ENV_FILE=/secure/beecodeai-server.env \
@@ -74,7 +75,7 @@ LOG_MAX_FILE=3 \
 
 脚本默认把 Server 加入 external `shared` 网络，使它能通过 env 中的内部 hostname 访问 PostgreSQL 和 Meilisearch；可用 `DOCKER_NETWORK` 显式覆盖。它将 `TAILSCALE_IP:9630` 发布到容器 9630，并固定 `unless-stopped`、CPU/memory 限制、named volume 和 `json-file` 日志轮转。它不会使用 host network、Compose、push/pull，也不管理 Daemon、APK、数据库或 Meilisearch 服务。
 
-可选参数：`CONTAINER_NAME`、`ATTACHMENT_VOLUME`、`ARTIFACTS_DIR`、`HOST_PORT`、`DOCKER_NETWORK`、`HEALTH_TIMEOUT_SECONDS`、`STOP_TIMEOUT_SECONDS`。默认容器名、附件 volume、制品目录和 Docker network 分别是 `beecodeai-server`、`beecodeai-server-attachments`、`/var/lib/beecodeai-server/artifacts`、`shared`。`ARTIFACTS_DIR` 以只读方式挂载到容器同路径，并写入 `BEECODEAI_SERVER_ARTIFACTS_DIR`，Server 用它以 `/dl` 静态托管 daemon/APK 制品。部署脚本不创建、启动或升级 PostgreSQL/Meilisearch。
+可选参数：`CONTAINER_NAME`、`ATTACHMENT_VOLUME`、`ARTIFACTS_DIR`、`DEPLOYMENT`、`HOST_PORT`、`DOCKER_NETWORK`、`HEALTH_TIMEOUT_SECONDS`、`STOP_TIMEOUT_SECONDS`。默认容器名、附件 volume、制品目录和 Docker network 分别是 `beecodeai-server`、`beecodeai-server-attachments`、`/var/lib/beecodeai-server/artifacts`、`shared`。`ARTIFACTS_DIR` 以只读方式挂载到容器同路径，并写入 `BEECODEAI_SERVER_ARTIFACTS_DIR`，Server 用它以 `/dl` 静态托管 daemon/APK 制品。`DEPLOYMENT` 写入容器环境 `BEECODEAI_SERVER_DEPLOYMENT`，只影响 health 的 deployment、网页标题与 daemon 安装命令的 `--deployment`；它不改变容器名、网络或数据库。部署脚本不创建、启动或升级 PostgreSQL/Meilisearch。
 
 ## 升级与回滚
 
@@ -85,6 +86,7 @@ LOG_MAX_FILE=3 \
 ```bash
 BUILD_ID=<旧Build ID> \
 TAILSCALE_IP=100.x.y.z \
+DEPLOYMENT=<代号> \
 SERVER_PUBLIC_URL=http://100.x.y.z:9630 \
 SERVER_INTERNAL_URL=http://100.x.y.z:9630 \
 SERVER_ENV_FILE=/secure/beecodeai-server.env \
@@ -103,11 +105,11 @@ docker exec beecodeai-server node -e \
   "fetch('http://100.x.y.z:<daemon-port>/api/daemon/status').then(r=>{if(!r.ok)process.exit(1)})"
 ```
 
-镜像 healthcheck 使用 Node 真实 POST `/api/server/health`，校验 `ready=true`、Server identity、A1 Build ID 格式以及 Build ID 与镜像一致。响应中的 `search` 同时报告正常/延迟/重建中/不可用；Meilisearch 不可用不会把整个 Server 的 `ready` 改为 false。浏览器同源验收：
+镜像 healthcheck 使用 Node 真实 POST `/api/server/health`，校验 `ready=true`、Server identity、A1 Build ID 格式以及 Build ID 与镜像一致；它只校验已知字段，允许响应新增字段（如 `deployment`）。响应中的 `search` 同时报告正常/延迟/重建中/不可用；Meilisearch 不可用不会把整个 Server 的 `ready` 改为 false。浏览器同源验收：
 
 ```bash
 BEECODEAI_SERVER_CONTAINER_URL=http://100.x.y.z:9630 \
-BEECODEAI_APP_ENV=<代号> \
+BEECODEAI_SERVER_DEPLOYMENT=<代号> \
 npm --prefix webapp run test:e2e:server-container -- \
   --human-env-file=/secure/human.env \
   --server-env-file=/secure/beecodeai-server.env

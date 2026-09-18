@@ -193,6 +193,51 @@ describe('Server Web static listener', () => {
   })
 })
 
+it('injects the deployment title into /, /index.html and the SPA fallback', async () => {
+  const titleRoot = join(root, 'web-v7')
+  mkdirSync(join(titleRoot, 'assets'), { recursive: true })
+  writeFileSync(
+    join(titleRoot, 'index.html'),
+    '<!doctype html><html><head><title>艺爪编程</title></head><body>BeeCodeAI Web</body></html>',
+  )
+  writeFileSync(join(titleRoot, 'assets', 'index-a1B2c3D4.js'), assetBytes)
+  const deployedServer = new BeeCodeAIServer({
+    databaseUrl: target.appUrl,
+    attachmentDir: join(root, 'title-attachments'),
+    artifactsDir: artifactsRoot,
+    host: '127.0.0.1',
+    port: 0,
+    webRoot: titleRoot,
+    deployment: 'v7',
+  })
+  const address = await deployedServer.start()
+  const deployedBase = `http://127.0.0.1:${address.port}`
+  try {
+    const health = await fetch(`${deployedBase}/api/server/health`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    const healthBody = (await health.json()) as Record<string, unknown>
+    expect(healthBody.deployment).toBe('v7')
+    expect(healthBody).not.toHaveProperty('title')
+
+    for (const path of ['/', '/index.html', '/tasks/1']) {
+      const response = await fetch(`${deployedBase}${path}`, {
+        headers: path === '/tasks/1' ? { accept: 'text/html' } : {},
+      })
+      expect(response.status, path).toBe(200)
+      expect(await response.text(), path).toContain('<title>艺爪编程V7</title>')
+      expect(response.headers.get('cache-control'), path).toBe('no-cache')
+    }
+
+    const asset = await fetch(`${deployedBase}/assets/index-a1B2c3D4.js`)
+    expect(Buffer.from(await asset.arrayBuffer())).toEqual(assetBytes)
+  } finally {
+    await deployedServer.stop()
+  }
+})
+
 it('serves artifacts from BEECODEAI_SERVER_ARTIFACTS_DIR without constructor config', async () => {
   vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_DIR', artifactsRoot)
   const envServer = new BeeCodeAIServer({

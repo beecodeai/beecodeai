@@ -21,10 +21,12 @@ import {
   resolveServerArtifactsDir,
 } from './daemon-artifacts.js'
 import { DaemonClientError } from './daemon-client.js'
+import { buildDaemonInstallCommand } from './daemon-install-command.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { agents, computers, sessions, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { readServerDeployment } from './server-deployment.js'
 
 const ENROLLMENT_TTL_MS = 24 * 60 * 60 * 1000
 
@@ -142,13 +144,24 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
       .where(eq(computers.id, p.id))
     return { enrollmentCode }
   })
+  const encoded = encodeDaemonInstallConfig({
+    serverUrl: ctx.deps.internalUrl,
+    computerId: p.id,
+    enrollmentCode: result.enrollmentCode,
+  })
+  // 制品与部署代号都取自 Server 运行期事实：任一缺失时命令为 null，仍返回 200，
+  // 由界面给出明确空态/配置提示，不抛错也不拼出会失败的命令。
+  const buildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
   return {
-    ...encodeDaemonInstallConfig({
-      serverUrl: ctx.deps.internalUrl,
-      computerId: p.id,
-      enrollmentCode: result.enrollmentCode,
-    }),
+    ...encoded,
     expiresAt,
+    buildId,
+    installCommand: buildDaemonInstallCommand({
+      serverUrl: encoded.serverUrl,
+      buildId,
+      daemonInstallConfig: encoded.daemonInstallConfig,
+      deployment: readServerDeployment(),
+    }),
   }
 }
 

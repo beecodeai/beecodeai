@@ -392,6 +392,7 @@ write_compose() {
     printf '      BEECODEAI_SERVER_INTERNAL_URL: "%s"\n' "$PUBLIC_URL"
     printf '      BEECODEAI_SERVER_ATTACHMENT_DIR: /var/lib/beecodeai-server/attachments\n'
     printf '      BEECODEAI_SERVER_ARTIFACTS_DIR: /var/lib/beecodeai-server/artifacts\n'
+    printf '      BEECODEAI_SERVER_DEPLOYMENT: "%s"\n' "$DEPLOYMENT"
     printf '      BEECODEAI_SERVER_BOOTSTRAP_CODE: "%s"\n' "$BOOTSTRAP_CODE"
     if [[ "$meili_enabled" == "1" ]]; then
       printf '      BEECODEAI_SERVER_MEILISEARCH_URL: http://meilisearch:7700\n'

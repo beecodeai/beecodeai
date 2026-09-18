@@ -97,6 +97,7 @@ describe('minimal HTTP kernel', () => {
       service: 'beecodeai-server',
       ready: true,
       buildId: '20260816051456-6a335a4155d9',
+      deployment: null,
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
       initialized: false,
     })
@@ -125,6 +126,7 @@ describe('minimal HTTP kernel', () => {
     expect(await response.json()).toEqual({
       service: 'beecodeai-server',
       ready: true,
+      deployment: null,
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
       initialized: false,
     })
