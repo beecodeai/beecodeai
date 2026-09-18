@@ -30,7 +30,7 @@ export interface CreateAgentParams {
   modelId?: string | null
   modelApi?: import('./provider-api').ModelApi | null
   reasoningEffort?: string | null
-  /** 工具呈现模式；仅 DSH 有候选，未选择即 native */
+  /** 工具呈现模式；仅 DSH 有候选，未选择即 PTC */
   toolsMode?: 'native' | 'ptc' | null
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
@@ -46,7 +46,7 @@ export interface UpdateAgentParams {
   modelId?: string | null
   modelApi?: import('./provider-api').ModelApi | null
   reasoningEffort?: string | null
-  /** 工具呈现模式；仅 DSH 有候选，未选择即 native */
+  /** 工具呈现模式；仅 DSH 有候选，未选择即 PTC */
   toolsMode?: 'native' | 'ptc' | null
   description?: string
   order?: number | null

@@ -49,7 +49,7 @@ beforeEach(async () => {
         body: {
           modelApis: ['anthropic.messages'],
           reasoningEfforts: [null, 'high'],
-          toolsModes: ['native', 'ptc'],
+          toolsModes: ['ptc', 'native'],
           builtinModels: {
             supported: true,
             loggedIn: true,
@@ -379,7 +379,7 @@ it('passes through the Daemon tools-mode candidates and tolerates an older Daemo
     runtimeType: 'deepseekharness',
   })
   expect(withCandidates.response.status).toBe(200)
-  expect(withCandidates.body.toolsModes).toEqual(['native', 'ptc'])
+  expect(withCandidates.body.toolsModes).toEqual(['ptc', 'native'])
 
   const base = daemonHandler
   daemonHandler = (path, body) => {

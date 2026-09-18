@@ -186,6 +186,18 @@ const runtimeInfo = {
       version: 'test',
     },
     {
+      type: 'deepseekharness',
+      name: 'DeepSeek Harness',
+      supportsBuiltinModels: false,
+      included: true,
+      execution: 'externalProduct',
+      deliveryLevel: 'required',
+      registered: true,
+      availability: 'available',
+      installable: true,
+      installing: false,
+    },
+    {
       type: 'codebuddy',
       name: 'CodeBuddy',
       supportsBuiltinModels: true,
@@ -2282,7 +2294,7 @@ const server = http
         return send(res, 200, {
           modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
           reasoningEfforts: [null],
-          toolsModes: ['native', 'ptc'],
+          toolsModes: ['ptc', 'native'],
           builtinModels: {
             supported: false,
             loggedIn: false,

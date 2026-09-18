@@ -41,7 +41,7 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     validResponse: {
       modelApis: ['anthropic.messages'],
       reasoningEfforts: [null],
-      toolsModes: ['native', 'ptc'],
+      toolsModes: ['ptc', 'native'],
       builtinModels: {
         supported: false,
         loggedIn: false,

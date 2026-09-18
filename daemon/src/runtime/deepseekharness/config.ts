@@ -9,7 +9,7 @@ export type DeepSeekHarnessModelApi = 'anthropic.messages' | 'openai.chat' | 'op
 
 /**
  * DSH `tools` 插件的呈现模式：`native` 只暴露原生工具 schema，`ptc` 只暴露 `run_code`
- * 与生成的 SDK。NULL/缺省 = `native`（现网默认）。
+ * 与生成的 SDK。NULL/缺省 = `ptc`（默认模式）。
  */
 export type DeepSeekHarnessToolsMode = 'native' | 'ptc'
 
@@ -151,7 +151,7 @@ export function buildDeepSeekHarnessPatch(options: {
 }): unknown[] {
   const providerId = resolveDeepSeekHarnessProviderId(options.provider)
   const official = providerId === 'deepseek-official'
-  const toolsMode = options.toolsMode ?? 'native'
+  const toolsMode = options.toolsMode ?? 'ptc'
   const reasoningEffort = parseReasoningEffort(options.reasoningEffort)
   const model = {
     id: options.provider.model,

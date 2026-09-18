@@ -65,7 +65,7 @@ function probe(
     sessionId:
       9400 +
       (carrier === 'plugin' ? 1 : carrier === 'unreferenced-variable' ? 2 : 3) +
-      (toolsMode === 'ptc' ? 10 : 0) +
+      (toolsMode === 'ptc' ? 10 : toolsMode === 'native' ? 20 : 0) +
       (officialDeepSeekRoute === true ? 100 : 0) +
       effortOffset,
     workdir: process.cwd(),
@@ -90,11 +90,11 @@ function probe(
 
 describe('DeepSeek Harness assembly', () => {
   it.skipIf(!product)(
-    'delivers the deployment rules and the native tool set by default',
+    'delivers the deployment rules and the native tool set when native mode is selected',
     async () => {
       const marker = `DSH_SYSTEM_${randomUUID()}`
       const absent = `DSH_ABSENT_${randomUUID()}`
-      const result = await probe(marker, 'plugin')
+      const result = await probe(marker, 'plugin', { toolsMode: 'native' })
       const node = await resolveExternalProduct('node').catch(() => undefined)
       console.warn(
         `[deepseekharness assembly] dsh=${product?.version} node=${node?.version ?? 'unknown'} tools=${result.toolNames.length}`,
@@ -118,9 +118,23 @@ describe('DeepSeek Harness assembly', () => {
       expect(result.systemText).toContain(process.cwd())
       // Non-vacuity: a marker that was never sent must not appear.
       expect(result.systemText).not.toContain(absent)
-      // Default (`native`, NULL ≡ native) presents the native schemas and no `run_code`.
+      // Native mode presents the native schemas and no `run_code`.
       for (const tool of NATIVE_TOOLS) expect(result.toolNames).toContain(tool)
       expect(result.toolNames).not.toContain('run_code')
+    },
+    PROBE_TIMEOUT_MS,
+  )
+
+  it.skipIf(!product)(
+    'exposes only run_code when no tools mode is selected (NULL ≡ PTC)',
+    async () => {
+      const marker = `DSH_DEFAULT_${randomUUID()}`
+      const result = await probe(marker, 'plugin')
+
+      expect(result.providerRequestCount).toBeGreaterThan(0)
+      expect(result.stopReason).toBe('completed')
+      expect(result.systemText).toContain(marker)
+      expect(result.toolNames).toEqual(['run_code'])
     },
     PROBE_TIMEOUT_MS,
   )

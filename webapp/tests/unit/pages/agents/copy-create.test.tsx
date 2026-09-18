@@ -253,7 +253,7 @@ describe('Agent copy through create page', () => {
     )
   })
 
-  it('offers the DSH tools mode, defaults to 标准模式 and saves PTC', async () => {
+  it('offers the DSH tools mode, keeps the copied native mode and can switch to PTC', async () => {
     const dshSource = {
       ...source,
       id: 5,
@@ -265,7 +265,7 @@ describe('Agent copy through create page', () => {
     const modelOptions = vi.fn().mockResolvedValue({
       modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
       reasoningEfforts: [null],
-      toolsModes: ['native', 'ptc'],
+      toolsModes: ['ptc', 'native'],
       builtinModels: {
         supported: false,
         loggedIn: false,
@@ -365,7 +365,7 @@ describe('Agent copy through create page', () => {
 
     // 复制源已是 DSH 且 toolsMode=native：默认显示「标准模式」。
     fireEvent.click(await screen.findByRole('button', { name: '标准模式' }))
-    fireEvent.click(screen.getByRole('button', { name: /只暴露 run_code/ }))
+    fireEvent.click(screen.getByRole('button', { name: /更高效/ }))
     expect(screen.getByRole('button', { name: 'PTC 模式' })).toBeInTheDocument()
 
     const nameInput = await screen.findByPlaceholderText('例如：代码助手')
@@ -377,5 +377,90 @@ describe('Agent copy through create page', () => {
         expect.objectContaining({ runtimeType: 'deepseekharness', toolsMode: 'ptc' }),
       ),
     )
+  })
+
+  it('defaults a brand new DeepSeek Harness Agent to PTC', async () => {
+    const modelOptions = vi.fn().mockResolvedValue({
+      modelApis: ['openai.chat'],
+      reasoningEfforts: [null],
+      toolsModes: ['ptc', 'native'],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '请使用自配模型',
+      },
+    })
+    vi.mocked(getClient).mockReturnValue({
+      computer: {
+        runtimeInfo: vi.fn().mockResolvedValue({
+          items: [
+            {
+              type: 'deepseekharness',
+              name: 'DeepSeek Harness',
+              registered: true,
+              included: true,
+              execution: 'externalProduct',
+              deliveryLevel: 'required',
+              availability: 'available',
+              installable: true,
+              installing: false,
+              supportsBuiltinModels: false,
+            },
+          ],
+        }),
+      },
+      agent: { modelOptions },
+    } as never)
+    useAgentStore.setState({
+      agents: [],
+      addAgent: vi.fn(),
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useMemoryPoolStore.setState({ pools: [], fetchPools: vi.fn().mockResolvedValue(undefined) })
+    useProviderStore.setState({ providers: [] })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: {
+        11: [
+          {
+            type: 'deepseekharness',
+            name: 'DeepSeek Harness',
+            registered: true,
+            included: true,
+            execution: 'externalProduct',
+            deliveryLevel: 'required',
+            availability: 'available',
+            installable: true,
+            installing: false,
+            supportsBuiltinModels: false,
+          },
+        ],
+      },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/create']}>
+        <Routes>
+          <Route path="/agents/create" element={<AgentCreate />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /选择 Computer/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'QA Computer' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /选择 Runtime/ })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: /选择 Runtime/ }))
+    fireEvent.click(screen.getByRole('button', { name: /DeepSeek Harness/ }))
+
+    // 候选顺序 ['ptc','native']：从未选过工具模式的新 Agent 默认 PTC。
+    expect(await screen.findByRole('button', { name: 'PTC 模式' })).toBeInTheDocument()
   })
 })

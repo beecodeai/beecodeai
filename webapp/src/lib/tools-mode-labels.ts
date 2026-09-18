@@ -7,7 +7,7 @@ const TOOLS_MODE_LABELS: Record<ToolsMode, string> = {
   ptc: 'PTC 模式',
 }
 
-/** `null`（历史 Agent 未选择）与 `native` 同义，都显示为「标准模式」。 */
+/** `null`（历史 Agent 未选择）= 默认模式 PTC。 */
 export function formatToolsMode(mode: ToolsMode | null | undefined): string {
-  return TOOLS_MODE_LABELS[mode ?? 'native']
+  return TOOLS_MODE_LABELS[mode ?? 'ptc']
 }

@@ -182,9 +182,9 @@ describe('handleAgentModelOptions — model API order', () => {
     },
   )
 
-  it('exposes tools modes only for DeepSeek Harness, native first', async () => {
+  it('exposes tools modes only for DeepSeek Harness, PTC first', async () => {
     const dsh = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
-    expect(dsh.toolsModes).toEqual(['native', 'ptc'])
+    expect(dsh.toolsModes).toEqual(['ptc', 'native'])
 
     for (const runtimeType of [
       'claude',
