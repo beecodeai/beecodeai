@@ -150,14 +150,35 @@ describe('install bootstrap script generation', () => {
     expect(finallyIndex).toBeGreaterThan(tryIndex)
     expect(cleanupIndex).toBeGreaterThan(finallyIndex)
     expect(text).toContain('exit 1')
+    // 定义 $setup 之后的所有 Fail 都必须落在 try 内，才能被 finally 的清理覆盖。
+    const setupIndex = text.indexOf('$setup =')
+    expect(setupIndex).toBeLessThan(tryIndex)
+    const guardedFailures = [...text.matchAll(/Fail /g)]
+      .map((match) => match.index ?? -1)
+      .filter((index) => index > setupIndex)
+    expect(guardedFailures.length).toBeGreaterThanOrEqual(2)
+    expect(guardedFailures.every((index) => index > tryIndex && index < finallyIndex)).toBe(true)
 
     const enterprise = await readFile(
       new URL('../../../deploy/enterprise/install.ps1', import.meta.url),
       'utf8',
     )
+    const enterpriseFinallyIndex = enterprise.indexOf('} finally {')
     expect(enterprise.indexOf('Remove-Item -Path $setup')).toBeGreaterThan(
-      enterprise.indexOf('} finally {'),
+      enterpriseFinallyIndex,
     )
+    const enterpriseSetupIndex = enterprise.indexOf('$setup =')
+    const enterpriseTryIndex = enterprise.lastIndexOf('try {', enterpriseFinallyIndex)
+    expect(enterpriseSetupIndex).toBeLessThan(enterpriseTryIndex)
+    const enterpriseFailures = [...enterprise.matchAll(/Fail /g)]
+      .map((match) => match.index ?? -1)
+      .filter((index) => index > enterpriseSetupIndex)
+    expect(enterpriseFailures.length).toBeGreaterThanOrEqual(3)
+    expect(
+      enterpriseFailures.every(
+        (index) => index > enterpriseTryIndex && index < enterpriseFinallyIndex,
+      ),
+    ).toBe(true)
   })
 
   it('returns null without the windows setup target', () => {
