@@ -2,6 +2,7 @@ import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-ba
 import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-status'
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
 import { UNREAD_COLOR } from '@/utils/task-status-colors'
 import { formatTime } from '@/utils/time-format'
@@ -9,10 +10,11 @@ import { formatTime } from '@/utils/time-format'
 interface TaskCardProps {
   task: TaskConfig
   isUnread: boolean
+  isActive?: boolean
   onClick: () => void
 }
 
-export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
+export function TaskCard({ task, isUnread, isActive, onClick }: TaskCardProps) {
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
   const repoName = useRepoStore((state) => state.getRepo(task.repoId))?.name.trim() || '未知代码库'
   const { agents: agentStates } = useTaskAgentPresentations(task)
@@ -22,6 +24,7 @@ export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
     <div
       role="button"
       aria-label={`打开任务 ${task.title}`}
+      data-active={isActive || undefined}
       tabIndex={0}
       onClick={onClick}
       onKeyDown={(event) => {
@@ -30,8 +33,14 @@ export function TaskCard({ task, isUnread, onClick }: TaskCardProps) {
           onClick()
         }
       }}
-      className="w-full text-left active:bg-slate-50 transition-colors duration-100 cursor-pointer"
+      className={cn(
+        'relative w-full text-left active:bg-slate-50 transition-colors duration-100 cursor-pointer',
+        isActive && 'bg-primary/5',
+      )}
     >
+      {isActive && (
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-primary" />
+      )}
       <div className="flex flex-col gap-1 px-4 py-3">
         <div className="flex min-w-0 items-center">
           <span className="flex min-w-0 items-center gap-1.5">

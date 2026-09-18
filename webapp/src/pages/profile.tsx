@@ -23,6 +23,7 @@ import { useNavigate } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
+import { cn } from '@/lib/utils'
 import { getClient, getServerUrl, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
@@ -31,11 +32,24 @@ import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useUserStore } from '@/services/user-store'
 
+export type ProfileKey =
+  | 'settings'
+  | 'agents'
+  | 'computers'
+  | 'models'
+  | 'repos'
+  | 'memory-pools'
+  | 'collections'
+  | 'account'
+  | 'usage'
+  | 'search-service'
+
 interface ProfileProps {
   active: boolean
+  activeKey?: ProfileKey
 }
 
-export function Profile({ active }: ProfileProps) {
+export function Profile({ active, activeKey }: ProfileProps) {
   const runtime = useAppRuntime()
   const navigate = useNavigate()
   const agents = useAgentStore((s) => s.agents)
@@ -84,6 +98,7 @@ export function Profile({ active }: ProfileProps) {
       <div
         role="button"
         aria-label="个人设置"
+        data-active={activeKey === 'settings' || undefined}
         tabIndex={0}
         onClick={() => navigate('/settings')}
         onKeyDown={(event) => {
@@ -92,7 +107,10 @@ export function Profile({ active }: ProfileProps) {
             navigate('/settings')
           }
         }}
-        className="flex cursor-pointer items-center gap-3 px-4 py-5 transition-colors active:bg-muted"
+        className={cn(
+          'flex cursor-pointer items-center gap-3 px-4 py-5 transition-colors active:bg-muted',
+          activeKey === 'settings' && 'bg-primary/5',
+        )}
       >
         <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-muted">
           <User size={26} className="text-muted-foreground/50" />
@@ -132,41 +150,63 @@ export function Profile({ active }: ProfileProps) {
           icon={Bot}
           label="智能体"
           count={agents.length}
+          active={activeKey === 'agents'}
           onClick={() => navigate('/agents')}
         />
         <ListItem
           icon={Server}
           label="电脑"
           count={computers.filter((computer) => computer.deletedAt === null).length}
+          active={activeKey === 'computers'}
           onClick={() => navigate('/computers')}
         />
-        <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
+        <ListItem
+          icon={Cpu}
+          label="模型"
+          count={modelCount}
+          active={activeKey === 'models'}
+          onClick={() => navigate('/models')}
+        />
         <ListItem
           icon={GitBranch}
           label="代码库"
           count={repos.filter((repo) => repo.deletedAt === null).length}
+          active={activeKey === 'repos'}
           onClick={() => navigate('/repos')}
         />
         <ListItem
           icon={Brain}
           label="记忆池"
           count={counts.memoryPools}
+          active={activeKey === 'memory-pools'}
           onClick={() => navigate('/memory-pools')}
         />
         <ListItem
           icon={FolderOpen}
           label="清单"
           count={collections.length}
+          active={activeKey === 'collections'}
           onClick={() => navigate('/collections')}
         />
         <ListItem
           icon={Users}
           label="用户"
           count={users.length}
+          active={activeKey === 'account'}
           onClick={() => navigate('/account')}
         />
-        <ListItem icon={BarChart3} label="用量分析" onClick={() => navigate('/usage')} />
-        <ListItem icon={SearchCheck} label="搜索服务" onClick={() => navigate('/search-service')} />
+        <ListItem
+          icon={BarChart3}
+          label="用量分析"
+          active={activeKey === 'usage'}
+          onClick={() => navigate('/usage')}
+        />
+        <ListItem
+          icon={SearchCheck}
+          label="搜索服务"
+          active={activeKey === 'search-service'}
+          onClick={() => navigate('/search-service')}
+        />
         <ListItem icon={Info} label="关于" onClick={() => navigate('/about')} />
       </div>
     </main>
@@ -181,17 +221,20 @@ function ListItem({
   icon: Icon,
   label,
   count,
+  active,
   onClick,
 }: {
   icon: React.ElementType
   label: string
   count?: number
+  active?: boolean
   onClick: () => void
 }) {
   return (
     <div
       role="button"
       aria-label={label}
+      data-active={active || undefined}
       tabIndex={0}
       onClick={onClick}
       onKeyDown={(e) => {
@@ -200,7 +243,10 @@ function ListItem({
           onClick()
         }
       }}
-      className="w-full flex items-center justify-between px-4 py-3.5 text-left active:bg-muted transition-colors cursor-pointer"
+      className={cn(
+        'w-full flex items-center justify-between px-4 py-3.5 text-left active:bg-muted transition-colors cursor-pointer',
+        active && 'bg-primary/5',
+      )}
     >
       <div className="flex items-center gap-3">
         <Icon size={20} className="text-muted-foreground shrink-0" />

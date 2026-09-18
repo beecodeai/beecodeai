@@ -12,13 +12,26 @@ vi.mock('@/app/app-controller', () => ({
     handleSetupComplete: vi.fn(),
   }),
 }))
-vi.mock('@/pages/tabs-layout', () => ({ TabsLayout: () => <h1>Home route</h1> }))
+vi.mock('@/pages/tabs-layout', async () => {
+  const { Outlet } = await import('react-router')
+  return {
+    TabsLayout: () => (
+      <>
+        <h1>Home route</h1>
+        <Outlet />
+      </>
+    ),
+  }
+})
 vi.mock('@/pages/about', () => ({ AboutPage: () => <h1>About route</h1> }))
 vi.mock('@/pages/setup', () => ({ SetupScreen: () => <h1>Setup route</h1> }))
 vi.mock('@/components/loading-screen', () => ({ LoadingScreen: () => <h1>Loading route</h1> }))
 vi.mock('@/components/error-screen', () => ({ ErrorScreen: () => <h1>Error route</h1> }))
 vi.mock('@/pages/agents/memories', () => ({
   RepoMemories: () => <h1>Repo Memory route</h1>,
+}))
+vi.mock('@/pages/repos/members', () => ({
+  RepoMembers: () => <h1>Repo members route</h1>,
 }))
 vi.mock('@/pages/memory-pools/list', () => ({
   MemoryPoolsList: () => <h1>Memory Pool list route</h1>,
@@ -75,6 +88,7 @@ describe('central product route reachability', () => {
     ['/memory-pools', 'Memory Pool list route'],
     ['/memory-pools/1', 'Memory Pool detail route'],
     ['/repos/7/memories', 'Repo Memory route'],
+    ['/repos/7/members', 'Repo members route'],
     ['/collections', 'Collection list route'],
     ['/collections/create', 'Collection create route'],
     ['/collections/2', 'Collection detail route'],

@@ -44,50 +44,57 @@ export function ProductRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/home" replace />} />
-      <Route path="/home" element={<TabsLayout />}>
-        <Route index element={null} />
-        <Route path="tasks/create" element={<TaskCreate />} />
-        <Route path="search" element={<TaskSearch />} />
-        <Route path="tasks/:id" element={<TaskDetail />} />
-        <Route path="tasks/:id/edit" element={<TaskEdit />} />
-        <Route path="tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
+      {/*
+        无路径布局：本身不占 URL 段，所有产品页共用同一容器。
+        注意：不要再放 index 子路由——无路径布局的 index 会命中 "/"，
+        排名高于上面的 "/" 重定向，导致首页白屏。
+      */}
+      <Route element={<TabsLayout />}>
+        <Route path="/home" element={null} />
+        <Route path="/home/tasks/create" element={<TaskCreate />} />
+        <Route path="/home/search" element={<TaskSearch />} />
+        <Route path="/home/tasks/:id" element={<TaskDetail />} />
+        <Route path="/home/tasks/:id/edit" element={<TaskEdit />} />
+        <Route path="/home/tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
+
+        {/* 设置页：URL 不变，仅渲染位置改为容器右栏 */}
+        <Route path="/agents" element={<AgentsList />} />
+        <Route path="/agents/create" element={<AgentCreate />} />
+        <Route path="/agents/:id" element={<AgentDetail />} />
+        <Route path="/memory-pools" element={<MemoryPoolsList />} />
+        <Route path="/memory-pools/create" element={<MemoryPoolCreate />} />
+        <Route path="/memory-pools/:id" element={<MemoryPoolDetail />} />
+        <Route path="/repos" element={<ReposList />} />
+        <Route path="/repos/create" element={<RepoCreate />} />
+        <Route path="/repos/:id" element={<RepoDetail />} />
+        <Route path="/repos/:id/members" element={<RepoMembers />} />
+        <Route path="/repos/:id/memories" element={<RepoMemories />} />
+        <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
+        <Route path="/repos/:repoId/credentials/create" element={<CredentialForm />} />
+        <Route path="/models" element={<Models />} />
+        <Route path="/models/create" element={<ProviderCreate />} />
+        <Route path="/models/:id/edit" element={<ProviderEdit />} />
+        <Route path="/credentials/:id/edit" element={<CredentialForm />} />
+        <Route path="/credentials/:id/copy" element={<CredentialCopy />} />
+        <Route path="/collections" element={<CollectionsList />} />
+        <Route path="/collections/create" element={<CollectionCreate />} />
+        <Route path="/collections/:id" element={<CollectionDetail />} />
+        <Route path="/usage" element={<UsagePage />} />
+        <Route path="/computers" element={<ComputersList />} />
+        <Route path="/computers/create" element={<ComputerCreate />} />
+        <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        <Route path="/computers/:computerId/skills" element={<ComputerSkillsPage />} />
+        <Route
+          path="/computers/:computerId/skills/:skillName"
+          element={<ComputerSkillDetailPage />}
+        />
+        <Route path="/resources" element={<Navigate to="/computers" replace />} />
+        <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
+        <Route path="/search-service" element={<SearchManagementPage />} />
+        <Route path="/account" element={<AccountManagement />} />
+        <Route path="/account/change-password" element={<ChangePassword />} />
+        <Route path="/settings" element={<PersonalSettings />} />
       </Route>
-      <Route path="/agents" element={<AgentsList />} />
-      <Route path="/agents/create" element={<AgentCreate />} />
-      <Route path="/agents/:id" element={<AgentDetail />} />
-      <Route path="/memory-pools" element={<MemoryPoolsList />} />
-      <Route path="/memory-pools/create" element={<MemoryPoolCreate />} />
-      <Route path="/memory-pools/:id" element={<MemoryPoolDetail />} />
-      <Route path="/repos" element={<ReposList />} />
-      <Route path="/repos/create" element={<RepoCreate />} />
-      <Route path="/repos/:id" element={<RepoDetail />} />
-      <Route path="/repos/:id/members" element={<RepoMembers />} />
-      <Route path="/repos/:id/memories" element={<RepoMemories />} />
-      <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
-      <Route path="/repos/:repoId/credentials/create" element={<CredentialForm />} />
-      <Route path="/models" element={<Models />} />
-      <Route path="/models/create" element={<ProviderCreate />} />
-      <Route path="/models/:id/edit" element={<ProviderEdit />} />
-      <Route path="/credentials/:id/edit" element={<CredentialForm />} />
-      <Route path="/credentials/:id/copy" element={<CredentialCopy />} />
-      <Route path="/collections" element={<CollectionsList />} />
-      <Route path="/collections/create" element={<CollectionCreate />} />
-      <Route path="/collections/:id" element={<CollectionDetail />} />
-      <Route path="/usage" element={<UsagePage />} />
-      <Route path="/computers" element={<ComputersList />} />
-      <Route path="/computers/create" element={<ComputerCreate />} />
-      <Route path="/computers/:computerId" element={<ComputerDetail />} />
-      <Route path="/computers/:computerId/skills" element={<ComputerSkillsPage />} />
-      <Route
-        path="/computers/:computerId/skills/:skillName"
-        element={<ComputerSkillDetailPage />}
-      />
-      <Route path="/resources" element={<Navigate to="/computers" replace />} />
-      <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
-      <Route path="/search-service" element={<SearchManagementPage />} />
-      <Route path="/account" element={<AccountManagement />} />
-      <Route path="/account/change-password" element={<ChangePassword />} />
-      <Route path="/settings" element={<PersonalSettings />} />
       <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   )
