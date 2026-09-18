@@ -1,6 +1,6 @@
 # 开发指南
 
-测试环境、提交惯例与日常开发约定。部署与发布见 [release-build.md](./release-build.md)、[deploy-server.md](./deploy-server.md)、[deploy-daemon.md](./deploy-daemon.md)、[deploy-webapp.md](./deploy-webapp.md)。
+测试环境、提交惯例与日常开发约定。部署与发布见 [release-build.md](./release-build.md)、[enterprise-runbook.md](./enterprise-runbook.md)、[deploy-daemon.md](./deploy-daemon.md)、[deploy-webapp.md](./deploy-webapp.md)。
 
 ## 测试
 
@@ -11,7 +11,7 @@
 - 建/删库：`npm run db:provision -- create|drop run <id>`（库名白名单 `^beecodeai_[a-z0-9_]{1,51}$`）。
 - `tests/business/*` 的 `rpc()` 是真实集成（随机端口 listen + fetch + 每用例隔离 PG 库），复核真实链路可直接跑 focused business 测试，不必另起完整 Server。
 - webapp 真实 acceptance：`npm run acceptance:webapp-e2e -- --acceptance-env-file=<绝对路径>`，Key 复用 llm-apikey.env（0600）。
-- 容器验证必须传 `BEECODEAI_SERVER_ATTACHMENT_DIR`（默认路径属 root → EACCES）+ `--network shared`；deploy/server-container.test.mjs 从仓库根运行；用隔离容器名/端口，勿用默认名。
+- 企业部署脚本回归：`node --test deploy/enterprise/deploy.test.mjs`（从仓库根运行，用 fake docker，不碰真实 Docker）。。
 
 ### daemon
 

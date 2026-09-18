@@ -34,7 +34,7 @@
     "acceptance:webapp-e2e": "node tests/e2e/run-real-environment-e2e.mjs",
     "format:check": "biome format .",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run check:server-only && npm run check:zustand && npm test",
-    "test:e2e:server-container": "node tests/e2e/run-server-container-e2e.mjs"
+    "test:e2e:server": "node tests/e2e/run-server-e2e.mjs"
   },
   "dependencies": {
     "@capacitor-community/safe-area": "^8.0.1",

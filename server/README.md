@@ -66,19 +66,12 @@ npx tsx scripts/backfill-repo-membership.ts --map scripts/backfill-repo-membersh
 
 ## Container
 
-The production image includes the Server, migrations and Web static output on one listener. Build from the repository root with the A1 Build ID, then deploy through the maintained bridge-network script:
+The production image includes the Server, migrations and Web static output on one listener. Build from the repository root with the A1 Build ID:
 
 ```bash
 BUILD_ID=<A1_BUILD_ID>
 docker build --build-arg BEECODEAI_BUILD_ID="$BUILD_ID" \
   -f server/Dockerfile -t "beecodeai-server:$BUILD_ID" .
-
-BUILD_ID=<A1_BUILD_ID> TAILSCALE_IP=100.x.y.z \
-DEPLOYMENT=<代号> \
-SERVER_PUBLIC_URL=http://100.x.y.z:9630 \
-SERVER_INTERNAL_URL=http://100.x.y.z:9630 \
-SERVER_ENV_FILE=/secure/beecodeai-server.env \
-./deploy/server-container.sh
 ```
 
-See [`docs/server-container-deployment.md`](../docs/server-container-deployment.md) for resource limits, logging, upgrade, rollback and Tailscale verification.
+Deploy through the enterprise package script [`deploy/enterprise/deploy.sh`](../deploy/enterprise/deploy.sh): by default it starts bundled PostgreSQL 17 / Meilisearch, and `--external-env-file` reuses existing ones. See [`docs/enterprise-runbook.md`](../docs/enterprise-runbook.md) §2 and [`docs/enterprise-server-deploy.md`](../docs/enterprise-server-deploy.md).

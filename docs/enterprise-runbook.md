@@ -3,7 +3,7 @@
 > 本文件是交付运维文档的唯一权威版本；deploy/release.mjs 组装离线包时**直接复制本文件**为包根目录的 RUNBOOK.md，不再维护第二份。
 > 版本口径：Build ID = YYYYMMDDHHMMSS-<12 位 git sha>，不引入 semver / Release Notes。
 > 一条链：发布机产离线包 → 客户 Server（Docker，静态托管 /dl）→ 客户端电脑一行命令装 daemon → 之后界面点「升级」（root host 每 10s sync，失败自动回滚）。
-> 命令均可直接复制；<...> 为占位符。仓库内更细的构建 / 容器说明见 docs/release-build.md、docs/server-container-deployment.md、docs/deploy-daemon.md。
+> 命令均可直接复制；<...> 为占位符。仓库内更细的构建 / 容器说明见 docs/release-build.md、docs/enterprise-server-deploy.md、docs/deploy-daemon.md。
 
 ## 0. 前提与角色
 
@@ -60,13 +60,14 @@
 - Linux 宿主机，Docker Engine + Compose v2，数据目录所在分区剩余不少于 2 GiB。
 - Server 与客户端电脑、手机加入同一 Tailscale / VPN。
 - 端口（默认 9630）空闲。
+- 复用已有 PostgreSQL 17 / Meilisearch 时用 external 模式（见 2.5），不在本机启动依赖容器。
 
 ### 2.2 首装
 
     cd beecodeai-enterprise-<buildId>
     sudo ./deploy.sh install --deployment default --port 9630 --public-url http://<tailnet-ip>:9630
 
-完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch）。
+完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --external-env-file / --external-network）。
 
 - 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key 与 8 位 bootstrap code，写入 <data-dir>/deploy.<deployment>.env（0600），只打印 bootstrap code。
 - 只 docker load 包内镜像，Compose 用 pull_policy: never，断网可装。
@@ -86,7 +87,7 @@
 
     sudo ./deploy.sh
 
-- 只重建 Server 容器，PostgreSQL / Meilisearch 与数据卷不动；Server 启动自动执行数据库 migration。
+- 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行数据库 migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
 - 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
 - 升级后各客户端 daemon 的「最新版本」随新 build 出现。
 
@@ -100,7 +101,43 @@
 
 回滚 Server 不回滚数据库 migration；需要数据回退时按备份恢复。
 
-### 2.5 排障
+### 2.5 复用外部 PostgreSQL / Meilisearch（external 模式）
+
+企业已有 PostgreSQL 17 / Meilisearch 时，用 `--external-env-file` 复用；脚本只创建/管理本部署的 Server 容器与附件卷，不创建、不启动、不删除、不升级外部依赖。该模式在首装时选定，之后不可切换。
+
+外部 env 文件只读取以下键（其余键忽略），与旧单容器部署的 `SERVER_ENV_FILE` 合同一致：
+
+    BEECODEAI_SERVER_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db>
+    # 以下三项可选；缺省时搜索降级，之后可在 App 内配置。
+    BEECODEAI_SERVER_MEILISEARCH_URL=http://<host>:7700
+    BEECODEAI_SERVER_MEILISEARCH_API_KEY=<key>
+    BEECODEAI_SERVER_MEILISEARCH_INDEX=tasks
+
+    sudo ./deploy.sh install --deployment default --port 9630 \
+      --public-url http://<tailnet-ip>:9630 \
+      --external-env-file /secure/beecodeai-server.env \
+      --external-network shared
+
+- `--external-env-file`：脚本校验 DB URL 为 postgres(ql)://、Meili URL 为 http(s)://，把文件原样复制到 <data-dir>/external.<deployment>.env（0600），运行期只读该副本；连接串与 key 不写入状态文件、不打印。
+- `--external-network`：可选的已有 Docker 网络名；不传则用 Compose 默认网络。外部 PG/Meili 必须能被 Server 按 env 中的 hostname 访问。
+- compose 只含 Server 服务：无 postgres/meilisearch service、无依赖卷、无 depends_on；只 docker load server.docker。外部值中的 `$` 与单引号按 Compose 规则转义。
+
+升级（无参重跑，或加 `--external-env-file` 刷新外部配置）：
+
+    sudo ./deploy.sh
+    sudo ./deploy.sh --external-env-file /secure/beecodeai-server.env
+
+- upgrade 只重建 Server；status 增加 `Dependencies:` 行（external / bundled）；uninstall 只删除本部署 Server 容器与网络，保留附件卷、制品目录、状态文件和外部依赖数据。
+
+浏览器 E2E（真实 Server 容器）：
+
+    BEECODEAI_SERVER_URL=http://<host>:9630 \
+    BEECODEAI_SERVER_DEPLOYMENT=<代号> \
+    npm --prefix webapp run test:e2e:server -- \
+      --human-env-file=/secure/human.env \
+      --server-env-file=/secure/beecodeai-server.env
+
+### 2.6 排障
 
 - 端口被占用：改用其他 --port，或先停冲突服务。
 - 磁盘不足：清理 <data-dir> 或数据卷后重试。

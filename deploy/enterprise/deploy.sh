@@ -5,7 +5,7 @@
 #   server.docker, images/postgres17.docker, images/meilisearch.docker,
 #   server-artifacts/<buildId>/, SHA256SUMS (optional)
 #
-# It loads the bundled images without pulling, starts PostgreSQL 17,
+# By default it loads the bundled images without pulling, starts PostgreSQL 17,
 # Meilisearch and the Server with Docker Compose, publishes the bundled
 # daemon/APK artifacts read-only under /dl, and reuses the existing data
 # volumes on every later run.
@@ -16,6 +16,8 @@
 #     --public-url <URL>     default: auto-detect the Tailscale primary IP
 #     --data-dir <path>      default: <install user HOME>/beecodeai-deploy
 #     --skip-meilisearch
+#     --external-env-file <path>  reuse external PostgreSQL/Meilisearch (no local deps)
+#     --external-network <name>   existing Docker network for the external deps
 #
 # With no action, an existing deployment is upgraded and a fresh host is
 # installed. Privilege escalation follows A8: root runs directly, otherwise
@@ -48,6 +50,16 @@ PORT_ARG=""
 PUBLIC_URL_ARG=""
 DATA_DIR_ARG=""
 SKIP_MEILI_ARG=0
+EXTERNAL_ENV_FILE_ARG=""
+EXTERNAL_NETWORK_ARG=""
+EXTERNAL_DEPS=0
+EXTERNAL_ENV_FILE=""
+EXTERNAL_NETWORK=""
+EXTERNAL_DATABASE_URL=""
+EXTERNAL_MEILI_URL=""
+EXTERNAL_MEILI_KEY=""
+EXTERNAL_MEILI_INDEX=""
+EXTERNAL_CONFIG_ERROR=""
 DB_PASSWORD=""
 MEILI_MASTER_KEY=""
 BOOTSTRAP_CODE=""
@@ -124,6 +136,24 @@ while [[ $# -gt 0 ]]; do
       SKIP_MEILI_ARG=1
       shift
       ;;
+    --external-env-file)
+      [[ $# -ge 2 ]] || fail "--external-env-file needs a value"
+      EXTERNAL_ENV_FILE_ARG="$2"
+      shift 2
+      ;;
+    --external-env-file=*)
+      EXTERNAL_ENV_FILE_ARG=$(printf '%s' "$1" | cut -d= -f2-)
+      shift
+      ;;
+    --external-network)
+      [[ $# -ge 2 ]] || fail "--external-network needs a value"
+      EXTERNAL_NETWORK_ARG="$2"
+      shift 2
+      ;;
+    --external-network=*)
+      EXTERNAL_NETWORK_ARG=$(printf '%s' "$1" | cut -d= -f2-)
+      shift
+      ;;
     *)
       fail "unknown argument: $1"
       ;;
@@ -173,6 +203,103 @@ random_code() {
     i=$((i + 1))
   done
   printf '%s' "$code"
+}
+
+compose_quote() {
+  local value="$1" dollar='$'
+  value=${value//"'"/"''"}
+  value=${value//"$dollar"/"$dollar$dollar"}
+  printf "'%s'" "$value"
+}
+
+parse_external_value() {
+  local file="$1" want="$2" line key value found="" first last
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line=${line%$'\r'}
+    [[ "$line" == *"="* ]] || continue
+    key=${line%%=*}
+    key=${key#"${key%%[![:space:]]*}"}
+    key=${key%"${key##*[![:space:]]}"}
+    [[ "$key" == "$want" ]] || continue
+    value=${line#*=}
+    if [[ ${#value} -ge 2 ]]; then
+      first=${value:0:1}
+      last=${value:${#value}-1:1}
+      if [[ "$first" == "$last" && ( "$first" == '"' || "$first" == "'" ) ]]; then
+        value=${value:1:${#value}-2}
+      fi
+    fi
+    found="$value"
+  done <"$file"
+  printf '%s' "$found"
+}
+
+check_external_env_permissions() {
+  local file="$1" mode
+  mode=$(stat -c '%a' "$file" 2>/dev/null || true)
+  [[ -n "$mode" ]] || return 0
+  if (( (0$mode & 077) != 0 )); then
+    log "warning: $file is readable by group/other; prefer 0600"
+  fi
+}
+
+copy_external_env_file() {
+  local source="$1" destination="$DATA_DIR/external.$DEPLOYMENT.env" previous_umask
+  [[ -f "$source" ]] || fail "external env file does not exist: $source"
+  [[ -r "$source" ]] || fail "external env file is not readable: $source"
+  previous_umask=$(umask)
+  umask 077
+  cp -f "$source" "$destination" || { umask "$previous_umask"; fail "cannot copy external env file to $destination"; }
+  chmod 600 "$destination"
+  umask "$previous_umask"
+  EXTERNAL_ENV_FILE="$destination"
+}
+
+read_external_config() {
+  local file="$1" db url key index
+  EXTERNAL_CONFIG_ERROR=""
+  [[ -f "$file" ]] || { EXTERNAL_CONFIG_ERROR="external env file does not exist: $file"; return 1; }
+  [[ -r "$file" ]] || { EXTERNAL_CONFIG_ERROR="external env file is not readable: $file"; return 1; }
+  db=$(parse_external_value "$file" BEECODEAI_SERVER_DATABASE_URL)
+  url=$(parse_external_value "$file" BEECODEAI_SERVER_MEILISEARCH_URL)
+  key=$(parse_external_value "$file" BEECODEAI_SERVER_MEILISEARCH_API_KEY)
+  index=$(parse_external_value "$file" BEECODEAI_SERVER_MEILISEARCH_INDEX)
+  [[ -n "$db" ]] || { EXTERNAL_CONFIG_ERROR="external env file must define BEECODEAI_SERVER_DATABASE_URL"; return 1; }
+  [[ "$db" =~ ^postgres(ql)?:// ]] || { EXTERNAL_CONFIG_ERROR="BEECODEAI_SERVER_DATABASE_URL must be a postgres:// or postgresql:// URL"; return 1; }
+  if [[ -n "$url" ]]; then
+    [[ "$url" =~ ^https?:// ]] || { EXTERNAL_CONFIG_ERROR="BEECODEAI_SERVER_MEILISEARCH_URL must be an http(s):// URL"; return 1; }
+    [[ -n "$index" ]] || index="tasks"
+  fi
+  EXTERNAL_DATABASE_URL="$db"
+  EXTERNAL_MEILI_URL="$url"
+  EXTERNAL_MEILI_KEY="$key"
+  EXTERNAL_MEILI_INDEX="$index"
+  return 0
+}
+
+prepare_external_config() {
+  if [[ -n "$EXTERNAL_ENV_FILE_ARG" ]]; then
+    check_external_env_permissions "$EXTERNAL_ENV_FILE_ARG"
+    read_external_config "$EXTERNAL_ENV_FILE_ARG" || fail "$EXTERNAL_CONFIG_ERROR"
+    copy_external_env_file "$EXTERNAL_ENV_FILE_ARG"
+  else
+    [[ -n "$EXTERNAL_ENV_FILE" ]] || EXTERNAL_ENV_FILE="$DATA_DIR/external.$DEPLOYMENT.env"
+    read_external_config "$EXTERNAL_ENV_FILE" || fail "$EXTERNAL_CONFIG_ERROR"
+  fi
+}
+
+dependency_summary() {
+  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+    if [[ -n "$EXTERNAL_MEILI_URL" ]]; then
+      printf 'external (PostgreSQL, Meilisearch)'
+    else
+      printf 'external (PostgreSQL)'
+    fi
+  elif [[ "$SKIP_MEILISEARCH" == "1" ]]; then
+    printf 'bundled (PostgreSQL)'
+  else
+    printf 'bundled (PostgreSQL, Meilisearch)'
+  fi
 }
 
 detect_public_ip() {
@@ -238,6 +365,9 @@ load_image() {
 
 load_images() {
   load_image "$SCRIPT_DIR/server.docker"
+  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+    return 0
+  fi
   load_image "$SCRIPT_DIR/images/postgres17.docker"
   docker image inspect "$POSTGRES_IMAGE" >/dev/null 2>&1 ||
     fail "images/postgres17.docker does not contain $POSTGRES_IMAGE"
@@ -336,12 +466,71 @@ write_state() {
     printf 'BOOTSTRAP_CODE=%s\n' "$BOOTSTRAP_CODE"
     printf 'SKIP_MEILISEARCH=%s\n' "$SKIP_MEILISEARCH"
     printf 'SERVER_BUILD_ID=%s\n' "$SERVER_BUILD_ID"
+    printf 'EXTERNAL_DEPS=%s\n' "$EXTERNAL_DEPS"
+    printf 'EXTERNAL_ENV_FILE=%s\n' "$EXTERNAL_ENV_FILE"
+    printf 'EXTERNAL_NETWORK=%s\n' "$EXTERNAL_NETWORK"
   } >"$STATE_FILE"
   chmod 600 "$STATE_FILE"
   umask "$previous_umask"
 }
 
+write_compose_external() {
+  local previous_umask meili_enabled="0"
+  [[ -n "$EXTERNAL_MEILI_URL" ]] && meili_enabled="1"
+  previous_umask=$(umask)
+  umask 077
+  {
+    printf 'services:\n'
+    printf '  server:\n'
+    printf '    image: %s:%s\n' "$SERVER_IMAGE_REPO" "$SERVER_BUILD_ID"
+    printf '    container_name: %s\n' "$SERVER_CONTAINER"
+    printf '    restart: unless-stopped\n'
+    printf '    pull_policy: never\n'
+    printf '    logging:\n'
+    printf '      driver: json-file\n'
+    printf '      options:\n'
+    printf '        max-size: "10m"\n'
+    printf '        max-file: "3"\n'
+    if [[ -n "$EXTERNAL_NETWORK" ]]; then
+      printf '    networks:\n'
+      printf '      - external-deps\n'
+    fi
+    printf '    ports:\n'
+    printf '      - "%s:%s:%s"\n' "$BIND_IP" "$PORT" "$SERVER_CONTAINER_PORT"
+    printf '    environment:\n'
+    printf '      BEECODEAI_SERVER_DATABASE_URL: %s\n' "$(compose_quote "$EXTERNAL_DATABASE_URL")"
+    printf '      BEECODEAI_SERVER_PUBLIC_URL: %s\n' "$(compose_quote "$PUBLIC_URL")"
+    printf '      BEECODEAI_SERVER_INTERNAL_URL: %s\n' "$(compose_quote "$PUBLIC_URL")"
+    printf '      BEECODEAI_SERVER_ATTACHMENT_DIR: /var/lib/beecodeai-server/attachments\n'
+    printf '      BEECODEAI_SERVER_ARTIFACTS_DIR: /var/lib/beecodeai-server/artifacts\n'
+    printf '      BEECODEAI_SERVER_DEPLOYMENT: %s\n' "$(compose_quote "$DEPLOYMENT")"
+    printf '      BEECODEAI_SERVER_BOOTSTRAP_CODE: %s\n' "$(compose_quote "$BOOTSTRAP_CODE")"
+    if [[ "$meili_enabled" == "1" ]]; then
+      printf '      BEECODEAI_SERVER_MEILISEARCH_URL: %s\n' "$(compose_quote "$EXTERNAL_MEILI_URL")"
+      printf '      BEECODEAI_SERVER_MEILISEARCH_API_KEY: %s\n' "$(compose_quote "$EXTERNAL_MEILI_KEY")"
+      printf '      BEECODEAI_SERVER_MEILISEARCH_INDEX: %s\n' "$(compose_quote "$EXTERNAL_MEILI_INDEX")"
+    fi
+    printf '    volumes:\n'
+    printf '      - server-attachments:/var/lib/beecodeai-server/attachments\n'
+    printf '      - %s:/var/lib/beecodeai-server/artifacts:ro\n' "$ARTIFACTS_DIR"
+    if [[ -n "$EXTERNAL_NETWORK" ]]; then
+      printf 'networks:\n'
+      printf '  external-deps:\n'
+      printf '    external: true\n'
+      printf '    name: %s\n' "$EXTERNAL_NETWORK"
+    fi
+    printf 'volumes:\n'
+    printf '  server-attachments:\n'
+  } >"$COMPOSE_FILE"
+  chmod 600 "$COMPOSE_FILE"
+  umask "$previous_umask"
+}
+
 write_compose() {
+  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+    write_compose_external
+    return
+  fi
   local meili_enabled="0" previous_umask
   [[ "$SKIP_MEILISEARCH" != "1" ]] && meili_enabled="1"
   previous_umask=$(umask)
@@ -439,7 +628,9 @@ print_summary() {
     log "  Bootstrap code: $BOOTSTRAP_CODE"
   fi
   log "  Server version: $SERVER_BUILD_ID"
-  if [[ "$SKIP_MEILISEARCH" == "1" ]]; then
+  if [[ "$EXTERNAL_DEPS" == "1" && -z "$EXTERNAL_MEILI_URL" ]]; then
+    log "  Search:         disabled (no external Meilisearch configured); configure it later in the App"
+  elif [[ "$SKIP_MEILISEARCH" == "1" ]]; then
     log "  Search:         disabled (--skip-meilisearch); configure it later in the App"
   fi
   log ""
@@ -456,8 +647,12 @@ do_install() {
   chmod 700 "$DATA_DIR" 2>/dev/null || true
   preflight check
   verify_package
-  DB_PASSWORD=$(random_hex 24)
-  MEILI_MASTER_KEY=$(random_hex 24)
+  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+    prepare_external_config
+  else
+    DB_PASSWORD=$(random_hex 24)
+    MEILI_MASTER_KEY=$(random_hex 24)
+  fi
   BOOTSTRAP_CODE=$(random_code)
   SERVER_BUILD_ID=$(latest_package_build_id)
   [[ -n "$SERVER_BUILD_ID" ]] || fail "no server-artifacts/<buildId>/ directory found in the package"
@@ -467,7 +662,11 @@ do_install() {
   copy_artifacts
   write_state
   write_compose
-  log "Starting PostgreSQL, Meilisearch and Server"
+  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+    log "Starting Server with external PostgreSQL/Meilisearch"
+  else
+    log "Starting PostgreSQL, Meilisearch and Server"
+  fi
   compose up -d || fail "docker compose up failed"
   wait_for_health 240 || fail "Server did not become healthy"
   print_summary 1
@@ -483,6 +682,9 @@ do_upgrade() {
   fi
   preflight "$check_port"
   verify_package
+  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+    prepare_external_config
+  fi
   SERVER_BUILD_ID=$(latest_package_build_id)
   [[ -n "$SERVER_BUILD_ID" ]] || fail "no server-artifacts/<buildId>/ directory found in the package"
   load_images
@@ -508,11 +710,16 @@ do_status() {
   fi
   local version="$SERVER_BUILD_ID"
   [[ -n "$version" ]] || version="unknown"
+  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+    EXTERNAL_MEILI_URL=""
+    read_external_config "${EXTERNAL_ENV_FILE:-$DATA_DIR/external.$DEPLOYMENT.env}" >/dev/null 2>&1 || true
+  fi
   log "Deployment:     $DEPLOYMENT"
   log "Data dir:       $DATA_DIR"
   log "Public URL:     $PUBLIC_URL"
   log "Port:           $PORT"
   log "Server version: $version"
+  log "Dependencies:   $(dependency_summary)"
   log "Artifacts:"
   if [[ -d "$ARTIFACTS_DIR" ]]; then
     find "$ARTIFACTS_DIR" -mindepth 1 -maxdepth 1 -type d -printf '  %f\n' 2>/dev/null | sort || true
@@ -531,8 +738,12 @@ do_uninstall() {
   if [[ -f "$COMPOSE_FILE" ]]; then
     compose down || fail "docker compose down failed"
   fi
+  local -a managed=("$SERVER_CONTAINER")
+  if [[ "$EXTERNAL_DEPS" != "1" ]]; then
+    managed+=("$MEILISEARCH_CONTAINER" "$POSTGRES_CONTAINER")
+  fi
   local name
-  for name in "$SERVER_CONTAINER" "$MEILISEARCH_CONTAINER" "$POSTGRES_CONTAINER"; do
+  for name in "${managed[@]}"; do
     docker rm -f "$name" >/dev/null 2>&1 || true
   done
   log "Containers and network removed. Data volumes are preserved:"
@@ -567,6 +778,33 @@ fi
 [[ -z "$PORT" ]] && PORT="$DEFAULT_PORT"
 [[ -n "$PUBLIC_URL_ARG" ]] && PUBLIC_URL="$PUBLIC_URL_ARG"
 [[ "$SKIP_MEILI_ARG" == "1" ]] && SKIP_MEILISEARCH=1
+
+# Dependency mode is fixed at install time. --external-env-file selects external
+# mode on a fresh install or refreshes the config of an installed external
+# deployment; it never converts an installed bundled deployment (or vice versa).
+if [[ -f "$STATE_FILE" ]]; then
+  EFFECTIVE_EXTERNAL="$EXTERNAL_DEPS"
+else
+  EFFECTIVE_EXTERNAL=0
+  [[ -n "$EXTERNAL_ENV_FILE_ARG" ]] && EFFECTIVE_EXTERNAL=1
+fi
+[[ "$EFFECTIVE_EXTERNAL" == "1" ]] || EFFECTIVE_EXTERNAL=0
+if [[ -n "$EXTERNAL_ENV_FILE_ARG" && "$EFFECTIVE_EXTERNAL" != "1" ]]; then
+  fail "--external-env-file cannot switch an installed bundled deployment to external mode"
+fi
+if [[ "$EFFECTIVE_EXTERNAL" == "1" && "$SKIP_MEILI_ARG" == "1" ]]; then
+  fail "--external-env-file and --skip-meilisearch are mutually exclusive"
+fi
+if [[ -n "$EXTERNAL_NETWORK_ARG" && "$EFFECTIVE_EXTERNAL" != "1" ]]; then
+  fail "--external-network requires --external-env-file (external mode)"
+fi
+EXTERNAL_DEPS="$EFFECTIVE_EXTERNAL"
+if [[ -n "$EXTERNAL_NETWORK_ARG" ]]; then
+  EXTERNAL_NETWORK="$EXTERNAL_NETWORK_ARG"
+fi
+if [[ -n "$EXTERNAL_NETWORK" && ! "$EXTERNAL_NETWORK" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
+  fail "invalid external network name '$EXTERNAL_NETWORK'"
+fi
 
 if [[ -z "$PUBLIC_URL" ]]; then
   detected_ip=$(detect_public_ip)
