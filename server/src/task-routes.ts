@@ -44,7 +44,57 @@ import {
   type RequestedTaskAgentChange,
   taskAgentChangeSchema,
 } from './task-agent-changes.js'
-import { lockTaskRows, recordTaskEvent, taskEventRow } from './task-events.js'
+import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
+
+async function assertValidParentLink(
+  tx: TaskTransaction,
+  taskId: number,
+  parentTaskId: number | null,
+): Promise<void> {
+  if (parentTaskId === null) {
+    const [target] = await lockTaskRows(tx, [taskId])
+    if (!target) objectNotFound('task', taskId)
+    return
+  }
+  if (parentTaskId === taskId)
+    throw new RpcError('InvalidParams', 'A task cannot be its own parent')
+  const chain: number[] = []
+  const seen = new Set<number>([taskId])
+  let cursor: number | null = parentTaskId
+  while (cursor !== null) {
+    if (seen.has(cursor))
+      throw new RpcError('InvalidParams', 'The parent relationship would create a cycle')
+    if (chain.length >= 1000) throw new RpcError('InvalidParams', 'The parent chain is too deep')
+    seen.add(cursor)
+    chain.push(cursor)
+    const [row] = await tx
+      .select({ parentTaskId: tasks.parentTaskId })
+      .from(tasks)
+      .where(eq(tasks.id, cursor))
+      .limit(1)
+    if (!row) throw new RpcError('InvalidParams', 'Parent task not found')
+    cursor = row.parentTaskId
+  }
+  const locked = await lockTaskRows(tx, [taskId, ...chain])
+  const byId = new Map(locked.map((task) => [task.id, task]))
+  if (!byId.has(taskId)) objectNotFound('task', taskId)
+  const parent = byId.get(parentTaskId)
+  if (!parent) throw new RpcError('InvalidParams', 'Parent task not found')
+  if (parent.status !== 'open') throw new RpcError('InvalidParams', 'Parent task is not open')
+  const recheck = new Set<number>([taskId])
+  let node = parent
+  while (true) {
+    if (recheck.has(node.id))
+      throw new RpcError('InvalidParams', 'The parent relationship would create a cycle')
+    recheck.add(node.id)
+    if (node.parentTaskId === null) break
+    if (node.parentTaskId === taskId)
+      throw new RpcError('InvalidParams', 'The parent relationship would create a cycle')
+    const next = byId.get(node.parentTaskId)
+    if (!next) throw new RpcError('InvalidParams', 'The parent relationship changed concurrently')
+    node = next
+  }
+}
 
 const taskCreate: RpcHandler = async (ctx, raw) => {
   const input = parse(
@@ -52,6 +102,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       repoId: IdSchema,
       title: z.string().trim().min(1),
       description: z.string().optional(),
+      parentTaskId: z.number().int().positive().nullable().optional(),
       isRecurring: z.boolean().optional(),
       recurrenceRule: z.string().nullable().optional(),
       dtstart: z.number().int().nullable().optional(),
@@ -98,6 +149,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         repoId: input.repoId,
         title: input.title,
         description,
+        parentTaskId: input.parentTaskId ?? null,
         status: 'open',
         createdAt: at,
         updatedAt: at,
@@ -111,6 +163,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       })
       .returning()
     if (!created) throw new Error('Task insert returned no row')
+    await assertValidParentLink(tx, created.id, input.parentTaskId ?? null)
     await enqueueSearchRefresh(tx, 'task', created.id, at)
     if (attachmentIds.length > 0)
       await tx
@@ -162,7 +215,16 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive() }), raw)
   const [task] = await ctx.deps.db.orm.select().from(tasks).where(eq(tasks.id, input.id)).limit(1)
   if (!task) objectNotFound('task', input.id)
-  if (!ctx.humanPrincipal) return taskRow(task)
+  const [parent] =
+    task.parentTaskId === null
+      ? []
+      : await ctx.deps.db.orm
+          .select({ title: tasks.title })
+          .from(tasks)
+          .where(eq(tasks.id, task.parentTaskId))
+          .limit(1)
+  const result = { ...taskRow(task), parentTitle: parent?.title ?? null }
+  if (!ctx.humanPrincipal) return result
   const [read] = await ctx.deps.db.orm
     .select({ lastReadEventId: taskReadStates.lastReadEventId })
     .from(taskReadStates)
@@ -173,7 +235,7 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
       ),
     )
     .limit(1)
-  return { ...taskRow(task), lastReadEventId: read?.lastReadEventId ?? 0 }
+  return { ...result, lastReadEventId: read?.lastReadEventId ?? 0 }
 }
 
 const taskList: RpcHandler = async (ctx, raw) => {
@@ -429,6 +491,27 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
   return taskRow(task)
 }
 
+const taskSetParent: RpcHandler = async (ctx, raw) => {
+  const input = parse(
+    z.object({
+      id: z.number().int().positive(),
+      parentTaskId: z.number().int().positive().nullable(),
+    }),
+    raw,
+  )
+  const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
+    await assertValidParentLink(tx, input.id, input.parentTaskId)
+    const [updated] = await tx
+      .update(tasks)
+      .set({ parentTaskId: input.parentTaskId })
+      .where(eq(tasks.id, input.id))
+      .returning()
+    if (!updated) objectNotFound('task', input.id)
+    return updated
+  })
+  return { id: task.id, parentTaskId: task.parentTaskId }
+}
+
 export function registerTaskRoutes(register: Register) {
   register('task/create', taskCreate)
   register('task/get', taskGet)
@@ -436,4 +519,5 @@ export function registerTaskRoutes(register: Register) {
   register('task/list', taskList)
   register('task/getEvents', taskEvents)
   register('task/updateAgents', updateAgents)
+  register('task/setParent', taskSetParent)
 }

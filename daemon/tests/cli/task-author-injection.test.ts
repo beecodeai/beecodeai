@@ -11,6 +11,11 @@ describe('task and comment author injection', () => {
       { repoId: 7, title: 'title', ...author },
     ],
     [
+      ['task', 'create', '--repo-id', '7', '--title', 'title', '--parent-task-id', '5'],
+      'task/create',
+      { repoId: 7, title: 'title', parentTaskId: 5, ...author },
+    ],
+    [
       ['task', 'update', '--id', '9', '--title', 'next'],
       'task/update',
       { id: 9, title: 'next', ...author },

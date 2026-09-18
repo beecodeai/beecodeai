@@ -114,6 +114,7 @@ export const SERVER_METHODS = [
   'task/reopen',
   'task/search',
   'task/setAutoFollowUp',
+  'task/setParent',
   'task/setPinned',
   'task/trigger',
   'task/update',
