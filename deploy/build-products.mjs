@@ -90,7 +90,7 @@ export function prepareBuild() {
 	return { buildId, gitSha, distDir };
 }
 
-export async function buildDaemon(
+export function buildDaemonRaw(
 	context,
 	targets = Object.keys(DAEMON_TARGETS),
 ) {
@@ -106,39 +106,77 @@ export async function buildDaemon(
 		rawDir,
 	];
 	for (const target of targets) args.push("--target", target);
+	run("bun", args, {
+		env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId },
+	});
+	return rawDir;
+}
+
+export function buildWindowsDesktop(context, deployment, rawDir) {
+	const windowsOutput = join(context.distDir, "windows");
+	run(node, [
+		"daemon/desktop/scripts/build-windows.mjs",
+		join(rawDir, "beecodeai-windows-x64.exe"),
+		windowsOutput,
+		context.buildId,
+		"--deployment",
+		deployment,
+	]);
+	const windowsDesktopAuditPath = join(
+		windowsOutput,
+		"beecodeai-desktop-windows-x64.audit.json",
+	);
+	const audit = JSON.parse(readFileSync(windowsDesktopAuditPath, "utf8"));
+	if (audit.deployment !== deployment)
+		throw new Error(
+			`Desktop deployment mismatch: expected ${deployment}, got ${audit.deployment}`,
+		);
+	return {
+		windowsSetupPath: join(windowsOutput, "BeeCodeAI-Setup.exe"),
+		windowsDesktopPath: join(
+			repoRoot,
+			"daemon",
+			"desktop",
+			"src-tauri",
+			"target",
+			"x86_64-pc-windows-msvc",
+			"release",
+			"beecodeai-desktop.exe",
+		),
+		windowsDesktopAuditPath,
+	};
+}
+
+export function packageBuiltDaemon(
+	context,
+	{ targets, rawDir = join(context.distDir, ".daemon-raw"), windowsDesktop } = {},
+) {
 	try {
-		run("bun", args, {
-			env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId },
-		});
-		let windowsDesktopPath;
-		let windowsDesktopAuditPath;
-		if (targets.includes("windows-x64")) {
-			const windowsOutput = join(context.distDir, "windows");
-			const windowsDaemon = join(rawDir, "beecodeai-windows-x64.exe");
-			run(node, [
-				"daemon/desktop/scripts/build-windows.mjs",
-				windowsDaemon,
-				windowsOutput,
-				context.buildId,
-			]);
-			windowsDesktopPath = join(repoRoot, "daemon", "desktop", "src-tauri", "target", "x86_64-pc-windows-msvc", "release", "beecodeai-desktop.exe");
-			windowsDesktopAuditPath = join(windowsOutput, "beecodeai-desktop-windows-x64.audit.json");
-		}
 		return packageDaemonArtifacts({
 			...context,
 			rawDir,
 			outputDir: join(context.distDir, "daemon"),
 			releaseDir: join(repoRoot, "daemon", "release"),
-			windowsSetupPath: windowsDesktopPath
-				? join(context.distDir, "windows", "BeeCodeAI-Setup.exe")
-				: undefined,
-			windowsDesktopPath,
-			windowsDesktopAuditPath,
 			targets,
+			...windowsDesktop,
 		});
 	} finally {
 		rmSync(rawDir, { recursive: true, force: true });
 	}
+}
+
+export function buildDaemon(context, targets = Object.keys(DAEMON_TARGETS)) {
+	return packageBuiltDaemon(context, {
+		targets,
+		rawDir: buildDaemonRaw(context, targets),
+	});
+}
+
+export function buildDesktop(context, deployment) {
+	const targets = ["windows-x64"];
+	const rawDir = buildDaemonRaw(context, targets);
+	const windowsDesktop = buildWindowsDesktop(context, deployment, rawDir);
+	return packageBuiltDaemon(context, { targets, rawDir, windowsDesktop });
 }
 
 function inspectServerImage(image, buildId) {

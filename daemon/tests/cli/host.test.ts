@@ -224,11 +224,15 @@ describe('buildServiceInspection', () => {
       platform: 'win32',
       deployment: 'v6',
       dataRoot: 'C:\\Users\\alice\\.beecodeai-v6',
+      installRoot: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI-v6',
     })
     expect(service.kind).toBe('windows')
     expect(service.name).toBe('BeeCodeAI Daemon v6')
     expect(service.path).toBe('BeeCodeAI Daemon v6')
     expect(service.content).toContain('--daemon-host')
+    expect(service.content).toContain(
+      join('C:\\Users\\alice\\AppData\\Local\\BeeCodeAI-v6', 'beecodeai-desktop.exe'),
+    )
   })
 
   it('requires an install account on Linux', () => {

@@ -19,13 +19,14 @@ node deploy/build-all.mjs --deployment <代号>
 分别构建使用薄入口；它们与全量构建复用同一实现：
 
 ```bash
-node deploy/build-server.mjs --deployment <代号>
+node deploy/build-server.mjs
 bun deploy/build-daemon.mjs
 bun deploy/build-daemon.mjs --target windows-x64
+node deploy/build-desktop.mjs --deployment <代号>
 node deploy/build-app.mjs --deployment <代号>
 ```
 
-Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。
+Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。`build-daemon.mjs` 产出部署无关的裸 daemon（Windows target 不含 Setup）；`build-desktop.mjs --deployment <代号>` 单独构建该代号的 Windows Desktop 与 `BeeCodeAI-Setup.exe`（部署代号烧进 Desktop 的 Tauri identity 与 NSIS 包），用 `BEECODEAI_BUILD_ID` 复用同一 Build ID。构建期会临时改写 `src-tauri/tauri.conf.json` 写入该代号的 productName/identifier，并在结束（含失败）后还原，因此同一 checkout 上不同代号的 Desktop 构建必须串行，不能并发。
 
 ## Daemon 发布验证
 
@@ -53,7 +54,7 @@ dist/
     dev.apk
 ```
 
-Linux/macOS 输出只含 `beecodeai`、`install.sh` 的压缩包；Windows 输出两个产物：`beecodeai-windows-x64.exe`（裸 daemon，供 hostSync 原地升级）与 `BeeCodeAI-Setup.exe`（NSIS 安装器，供首次安装）。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets` 记录平台/架构/文件/格式/SHA-256/体积，`apps` 记录两个 APK；构建期 audit 不进入发布目录。
+Linux/macOS 输出只含 `beecodeai`、`install.sh` 的压缩包；Windows 输出两个产物：`beecodeai-windows-x64.exe`（裸 daemon，供 hostSync 原地升级）与 `BeeCodeAI-Setup.exe`（NSIS 安装器，供首次安装）。`build-daemon.mjs --target windows-x64` 只发布裸 daemon 条目；只有 `build-desktop.mjs` / `build-all` 才附 `windows-x64-setup` 条目。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets` 记录平台/架构/文件/格式/SHA-256/体积，`apps` 记录两个 APK；构建期 audit 不进入发布目录。
 
 ## 企业离线包发布
 
@@ -119,7 +120,7 @@ Windows 无人值守安装：
 
 Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `BeeCodeAI-Setup.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。
 
-Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI`，由当前用户 Scheduled Task 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中的 BeeCodeAI 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-v6`。
+Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，由当前用户 Scheduled Task `BeeCodeAI Daemon <代号>` 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中对应的 `BeeCodeAI <代号>` 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-<代号>`。**同一个安装目录只属于一个部署代号**：Setup 在拷贝文件前读取目录内的 `deployment` 标记，若属于其他代号则弹窗明确拒绝（不静默覆盖）；同代号重装/升级不受影响。同机多部署安装到各自的 `BeeCodeAI-<代号>` 目录。
 
 ## Runtime 标准测试
 

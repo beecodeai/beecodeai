@@ -241,21 +241,24 @@ function linuxDaemonService(
   return service
 }
 
-function windowsDeployment(env: Readonly<Record<string, string | undefined>>): string {
+function windowsDeployment(
+  env: Readonly<Record<string, string | undefined>>,
+  installRoot = dirname(process.execPath),
+): string {
   const value = env.BEECODEAI_ENV?.trim().toLowerCase()
-  if (!value) {
-    throw new Error('Windows daemon 命令需要设置 BEECODEAI_ENV（安装时用 --deployment <代号>）')
+  if (value) return value
+  const marker = join(installRoot, 'deployment')
+  if (existsSync(marker)) {
+    const fromMarker = readFileSync(marker, 'utf8').trim().toLowerCase()
+    if (fromMarker) return fromMarker
   }
-  return value
+  throw new Error(
+    'Windows daemon 命令需要部署代号：设置 BEECODEAI_ENV，或确保安装目录存在 deployment 标记',
+  )
 }
 
-function windowsDaemonService(deployment: string) {
-  const home = homedir()
-  return createWindowsDaemonService(
-    join(home, 'AppData', 'Local', 'BeeCodeAI', 'bin', 'beecodeai.exe'),
-    home,
-    deployment,
-  )
+function windowsDaemonService(deployment: string, installRoot = dirname(process.execPath)) {
+  return createWindowsDaemonService(installRoot, homedir(), deployment)
 }
 
 export function enrichWindowsDaemonStatus(
@@ -635,7 +638,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .command('inspect')
     .description('输出本部署服务定义（供 host 升级比对/reload）')
     .requiredOption('--data-root <path>', '本部署数据根（.beecodeai-<代号>）')
-    .action(async (opts: { dataRoot: string }) => {
+    .option('--install-root <path>', '安装根目录（缺省为当前可执行文件所在目录）')
+    .action(async (opts: { dataRoot: string; installRoot?: string }) => {
       const paths = resolveHostPaths(opts.dataRoot)
       let account: InspectAccount | undefined
       if (runtime.platform === 'linux') {
@@ -659,6 +663,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         platform: runtime.platform,
         deployment: paths.deployment,
         dataRoot: paths.dataRoot,
+        installRoot: opts.installRoot ?? dirname(process.execPath),
         account,
       })
       const result = { buildId: buildId ?? '', service }
@@ -689,7 +694,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         options.deployment?.trim().toLowerCase() ??
         (runtime.platform === 'win32' ? windowsDeployment(runtime.env) : undefined)
       if (!requestedDeployment) {
-        throw new Error('缺少 --deployment <代号>；例：beecodeai daemon install --deployment v6')
+        throw new Error('缺少 --deployment <代号>；例：beecodeai daemon install --deployment <代号>')
       }
       const deployment = validateDeploymentCode(requestedDeployment)
       const port = parseDeploymentPort(options.port)

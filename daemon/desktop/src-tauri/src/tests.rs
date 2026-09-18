@@ -20,7 +20,7 @@ fn daemon_host_environment_drops_port_overrides() {
         ("BEECODEAI_ENV".to_owned(), "development".to_owned()),
         ("BEECODEAI_WORKER_OWNER_PID".to_owned(), "999".to_owned()),
     ];
-    let block = super::windows_host::environment_block_from(None, &source);
+    let block = super::windows_host::environment_block_from(None, &source, "v6");
     let text = String::from_utf16(&block).expect("environment block must be valid UTF-16");
     assert!(text.contains("PATH=/usr/bin"));
     assert!(text.contains("BEECODEAI_ENV=v6"));
@@ -66,15 +66,19 @@ fn owned_child_exit_code_must_be_zero() {
 }
 
 #[test]
-fn hosted_environment_only_preserves_explicit_acceptance() {
-    assert_eq!(super::hosted_beecodeai_env(None), "v6");
-    assert_eq!(super::hosted_beecodeai_env(Some("v6")), "v6");
-    assert_eq!(super::hosted_beecodeai_env(Some("development")), "v6");
-    assert_eq!(super::hosted_beecodeai_env(Some("ACCEPTANCE")), "v6");
+fn hosted_deployment_prefers_marker_over_explicit_env() {
     assert_eq!(
-        super::hosted_beecodeai_env(Some("acceptance")),
+        super::hosted_deployment(Some("v7"), Some("v6")).unwrap(),
+        "v7"
+    );
+    assert_eq!(super::hosted_deployment(Some(" v8 "), None).unwrap(), "v8");
+    assert_eq!(super::hosted_deployment(None, Some("v6")).unwrap(), "v6");
+    assert_eq!(
+        super::hosted_deployment(None, Some("ACCEPTANCE")).unwrap(),
         "acceptance"
     );
+    assert!(super::hosted_deployment(None, None).is_err());
+    assert!(super::hosted_deployment(Some("  "), Some("")).is_err());
 }
 
 #[test]

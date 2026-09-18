@@ -152,12 +152,13 @@ function defaultPowerShellFollow(): (script: string) => Promise<void> {
 }
 
 export function createWindowsDaemonService(
-  executablePath: string,
+  installRoot: string,
   home: string,
   deployment: string,
-  hostExecutablePath = `${process.env.LOCALAPPDATA ?? `${home}\\AppData\\Local`}\\BeeCodeAI\\beecodeai-desktop.exe`,
 ): WindowsDaemonService {
-  const root = `${process.env.LOCALAPPDATA ?? `${home}\\AppData\\Local`}\\BeeCodeAI`
+  const root = installRoot
+  const executablePath = `${root}\\beecodeai.exe`
+  const hostExecutablePath = `${root}\\beecodeai-desktop.exe`
   const logPath = `${root}\\logs\\daemon.log`
   const taskName = windowsTaskName(deployment)
   const probePublishedStatus = async (): Promise<Record<string, unknown> | null> =>
@@ -195,7 +196,7 @@ export function createWindowsDaemonService(
     },
     readInstallationProcessIds: async () => {
       if (process.platform !== 'win32') return []
-      const root = `${process.env.LOCALAPPDATA ?? ''}\\BeeCodeAI`
+      const root = installRoot
       const script = `$root = [IO.Path]::GetFullPath(${quotePowerShell(root)})
 $all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
 $roots = @($all | Where-Object { $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq (Join-Path $root 'beecodeai.exe') -or ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq (Join-Path $root 'beecodeai-desktop.exe') -and [string]$_.CommandLine -match '--daemon-host')) })

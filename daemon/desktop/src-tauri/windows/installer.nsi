@@ -17,10 +17,13 @@
 !ifndef BUILD_ID
   !error "BUILD_ID is required"
 !endif
+!ifndef DEPLOYMENT
+  !error "DEPLOYMENT is required"
+!endif
 
-Name "BeeCodeAI"
+Name "BeeCodeAI ${DEPLOYMENT}"
 OutFile "${OUTFILE}"
-InstallDir "$LOCALAPPDATA\BeeCodeAI"
+InstallDir "$LOCALAPPDATA\BeeCodeAI-${DEPLOYMENT}"
 ; Firewall rules for the daemon's inbound callback require an elevated
 ; installer. Keep the application itself per-user under %LOCALAPPDATA%.
 RequestExecutionLevel admin
@@ -32,8 +35,8 @@ Var installConfig
 Var installConfigProvided
 VIProductVersion "0.1.0.0"
 VIFileVersion "0.1.0.0"
-VIAddVersionKey "ProductName" "BeeCodeAI"
-VIAddVersionKey "FileDescription" "BeeCodeAI Desktop"
+VIAddVersionKey "ProductName" "BeeCodeAI ${DEPLOYMENT}"
+VIAddVersionKey "FileDescription" "BeeCodeAI ${DEPLOYMENT} Desktop"
 VIAddVersionKey "FileVersion" "0.1.0.0"
 VIAddVersionKey "ProductVersion" "0.1.0.0"
 VIAddVersionKey "LegalCopyright" "BeeCodeAI"
@@ -60,13 +63,27 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+Function ShowDeploymentConflict
+  FindFirst $0 $1 "$INSTDIR\.deployment-conflict-*"
+  ${If} $1 != ""
+    StrCpy $3 "$INSTDIR\.deployment-conflict-"
+    StrLen $4 $3
+    StrCpy $2 $1 "" $4
+    MessageBox MB_ICONSTOP "该安装目录已属于部署代号 $2，不能用当前代号覆盖。请先卸载该部署，或选择其他安装目录。" /SD IDOK
+    FindClose $0
+    Delete "$INSTDIR\.deployment-conflict-*"
+  ${Else}
+    FindClose $0
+  ${EndIf}
+FunctionEnd
+
 Function RunTransaction
   Exch $0
   Push $1
   Push $2
   Push $3
   StrCpy $2 $0
-  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-transaction.ps1" -Phase "$0" -Root "$INSTDIR" -BuildId "${BUILD_ID}"'
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-transaction.ps1" -Phase "$0" -Root "$INSTDIR" -BuildId "${BUILD_ID}" -Deployment "${DEPLOYMENT}"'
   Pop $3
   ${If} $3 != 0
     StrCpy $installFailure "original install failure: phase $2 exited with code $3"
@@ -77,21 +94,22 @@ Function RunTransaction
   Pop $1
   Pop $0
   ${If} $installFailure != ""
+    Call ShowDeploymentConflict
     Abort
   ${EndIf}
 FunctionEnd
 
 Function RunRollback
-  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-transaction.ps1" -Phase rollback -Root "$INSTDIR" -BuildId "${BUILD_ID}"'
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-transaction.ps1" -Phase rollback -Root "$INSTDIR" -BuildId "${BUILD_ID}" -Deployment "${DEPLOYMENT}"'
   Pop $0
   ${If} $0 != 0
     DetailPrint "rollback failure: phase rollback exited with code $0"
-    MessageBox MB_ICONSTOP "$installFailure rollback failure: phase rollback exited with code $0"
+    MessageBox MB_ICONSTOP "$installFailure rollback failure: phase rollback exited with code $0" /SD IDOK
   ${EndIf}
 FunctionEnd
 
 Function RunCommittedCleanup
-  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase cleanup -Root "$INSTDIR" -BuildId "${BUILD_ID}"'
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase cleanup -Root "$INSTDIR" -BuildId "${BUILD_ID}" -Deployment "${DEPLOYMENT}"'
   Pop $0
   ${If} $0 != 0
     DetailPrint "post-commit cleanup failed: phase cleanup exited with code $0"
@@ -99,7 +117,7 @@ Function RunCommittedCleanup
 FunctionEnd
 
 Function RunConfigure
-  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase configure -Root "$INSTDIR" -BuildId "${BUILD_ID}" -DaemonInstallConfig "$installConfig"'
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase configure -Root "$INSTDIR" -BuildId "${BUILD_ID}" -DaemonInstallConfig "$installConfig" -Deployment "${DEPLOYMENT}"'
   Pop $0
   ${If} $0 != 0
     StrCpy $installFailure "daemon configuration failed with code $0"
@@ -118,7 +136,7 @@ Function CheckWebView2
     ReadRegStr $0 HKLM "Software\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
   ${EndIf}
   ${If} $0 == ""
-    MessageBox MB_ICONSTOP "BeeCodeAI 需要 Microsoft Edge WebView2 Runtime。请先安装 WebView2 后重试。"
+    MessageBox MB_ICONSTOP "BeeCodeAI 需要 Microsoft Edge WebView2 Runtime。请先安装 WebView2 后重试。" /SD IDOK
     Abort
   ${EndIf}
 FunctionEnd
@@ -157,16 +175,16 @@ uninstaller_written:
     Call RunConfigure
   ${EndIf}
   ClearErrors
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI" '"$INSTDIR\beecodeai-desktop.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI ${DEPLOYMENT}" '"$INSTDIR\beecodeai-desktop.exe"'
   IfErrors 0 run_registered
     StrCpy $installFailure "WriteRegStr failed for Run entry"
     Abort
 run_registered:
   ClearErrors
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "DisplayName" "BeeCodeAI"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "UninstallString" '"$INSTDIR\uninstall.exe"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "BuildId" "${BUILD_ID}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI ${DEPLOYMENT}" "DisplayName" "BeeCodeAI ${DEPLOYMENT}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI ${DEPLOYMENT}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI ${DEPLOYMENT}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI ${DEPLOYMENT}" "BuildId" "${BUILD_ID}"
   IfErrors 0 arp_registered
     StrCpy $installFailure "WriteRegStr failed for ARP entry"
     Abort
@@ -174,7 +192,7 @@ arp_registered:
   Push "validate"
   Call RunTransaction
   ClearErrors
-  CreateShortCut "$SMPROGRAMS\BeeCodeAI.lnk" "$INSTDIR\beecodeai-desktop.exe"
+  CreateShortCut "$SMPROGRAMS\BeeCodeAI ${DEPLOYMENT}.lnk" "$INSTDIR\beecodeai-desktop.exe"
   IfErrors 0 shortcut_written
     StrCpy $installFailure "CreateShortCut failed"
     Abort
@@ -193,13 +211,13 @@ SectionEnd
 
 Section "Uninstall"
   SectionIn RO
-  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase uninstall -Root "$INSTDIR"'
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase uninstall -Root "$INSTDIR" -Deployment "${DEPLOYMENT}"'
   Pop $0
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP "BeeCodeAI 仍在运行，卸载已取消。请先关闭 BeeCodeAI 后重试。"
+    MessageBox MB_ICONSTOP "BeeCodeAI 仍在运行，卸载已取消。请先关闭 BeeCodeAI 后重试。" /SD IDOK
     Abort
   ${EndIf}
-  Delete "$SMPROGRAMS\BeeCodeAI.lnk"
+  Delete "$SMPROGRAMS\BeeCodeAI ${DEPLOYMENT}.lnk"
   Delete "$INSTDIR\beecodeai.exe"
   Delete "$INSTDIR\beecodeai-desktop.exe"
   Delete "$INSTDIR\WebView2Loader.dll"
@@ -208,16 +226,17 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\.previous.staging"
   RMDir /r "$INSTDIR\.previous.old"
   IfErrors 0 files_deleted
-    MessageBox MB_ICONSTOP "BeeCodeAI 文件仍被占用，卸载失败。请关闭相关进程后重试。"
+    MessageBox MB_ICONSTOP "BeeCodeAI 文件仍被占用，卸载失败。请关闭相关进程后重试。" /SD IDOK
     Abort
 files_deleted:
   Delete "$INSTDIR\installer-transaction.ps1"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI"
+  Delete "$INSTDIR\deployment"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI ${DEPLOYMENT}"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI ${DEPLOYMENT}"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   IfErrors 0 uninstall_complete
-    MessageBox MB_ICONSTOP "BeeCodeAI 安装目录仍有文件，卸载失败。请关闭相关进程后重试。"
+    MessageBox MB_ICONSTOP "BeeCodeAI 安装目录仍有文件，卸载失败。请关闭相关进程后重试。" /SD IDOK
     Abort
 uninstall_complete:
 SectionEnd

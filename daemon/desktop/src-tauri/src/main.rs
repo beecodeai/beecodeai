@@ -58,7 +58,11 @@ fn parse_host_mode(args: &[&str]) -> HostMode {
 }
 
 fn app_root() -> PathBuf {
-    PathBuf::from(env::var("LOCALAPPDATA").expect("LOCALAPPDATA is required")).join("BeeCodeAI")
+    env::current_exe()
+        .expect("desktop executable path is available")
+        .parent()
+        .expect("desktop executable has a parent directory")
+        .to_path_buf()
 }
 
 fn quit_marker_path() -> PathBuf {
@@ -99,12 +103,26 @@ fn hidden_command(program: &OsStr) -> Command {
     }
 }
 
-fn hosted_beecodeai_env(current: Option<&str>) -> &'static str {
-    if current == Some("acceptance") {
-        "acceptance"
-    } else {
-        "v6"
+/// 解析本部署代号：安装目录的 deployment 标记优先，其次是显式 BEECODEAI_ENV。
+///
+/// 不再有编译期默认代号：两者都不可用就明确失败，不静默回落到某个代号。
+fn hosted_deployment(marker: Option<&str>, env: Option<&str>) -> Result<String, String> {
+    let value = marker
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| env.map(str::trim).filter(|value| !value.is_empty()));
+    match value {
+        Some(value) => Ok(value.to_ascii_lowercase()),
+        None => {
+            Err("部署代号不可用：安装目录缺少 deployment 标记且未设置 BEECODEAI_ENV".to_owned())
+        }
     }
+}
+
+fn deployment() -> Result<String, String> {
+    let marker = fs::read_to_string(app_root().join("deployment")).ok();
+    let env = env::var("BEECODEAI_ENV").ok();
+    hosted_deployment(marker.as_deref(), env.as_deref())
 }
 
 #[cfg(windows)]
@@ -127,16 +145,12 @@ struct UiStatus {
 }
 
 fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
-    let beecodeai_env = env::var("BEECODEAI_ENV").ok();
-    let output = hidden_command(adjacent_daemon().as_os_str())
-        .args(arguments)
-        .current_dir(app_root())
-        .env(
-            "BEECODEAI_ENV",
-            hosted_beecodeai_env(beecodeai_env.as_deref()),
-        )
-        .output()
-        .map_err(|error| error.to_string())?;
+    let mut command = hidden_command(adjacent_daemon().as_os_str());
+    command.args(arguments).current_dir(app_root());
+    if let Ok(deployment) = deployment() {
+        command.env("BEECODEAI_ENV", deployment);
+    }
+    let output = command.output().map_err(|error| error.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     if output.status.success() {
@@ -264,6 +278,11 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
     fs::write(quit_marker_path(), b"quit\n").map_err(|error| error.to_string())?;
     run_daemon_cli(&["daemon", "stop"])?;
+    let run_name = format!("BeeCodeAI {}", deployment()?);
+    let remove_run = format!(
+        "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name '{}' -ErrorAction SilentlyContinue",
+        run_name
+    );
     let autostart = hidden_command(OsStr::new("powershell.exe"))
         .args([
             "-NoProfile",
@@ -271,7 +290,7 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'BeeCodeAI' -ErrorAction SilentlyContinue",
+            remove_run.as_str(),
         ])
         .status()
         .map_err(|error| error.to_string())?;
@@ -298,25 +317,36 @@ fn run_gui(start_hidden: bool) {
     #[cfg(windows)]
     if let Ok(executable) = env::current_exe() {
         let value = format!("\"{}\" --autostart", executable.display());
-        let _ = hidden_command(OsStr::new("reg.exe"))
-            .args([
-                "add",
-                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                "/v",
-                "BeeCodeAI",
-                "/t",
-                "REG_SZ",
-                "/d",
-                &value,
-                "/f",
-            ])
-            .status();
+        match deployment() {
+            Ok(deployment) => {
+                let run_name = format!("BeeCodeAI {deployment}");
+                let _ = hidden_command(OsStr::new("reg.exe"))
+                    .args([
+                        "add",
+                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                        "/v",
+                        run_name.as_str(),
+                        "/t",
+                        "REG_SZ",
+                        "/d",
+                        &value,
+                        "/f",
+                    ])
+                    .status();
+            }
+            Err(error) => eprintln!("BeeCodeAI desktop: {error}; 跳过开机自启注册"),
+        }
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
         .setup(move |app| {
+            if let Ok(deployment) = deployment() {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_title(&format!("BeeCodeAI {deployment}"));
+                }
+            }
             let open = tauri::menu::MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;
             let menu = tauri::menu::Menu::with_items(app, &[&open])?;
             let mut tray = tauri::tray::TrayIconBuilder::new().menu(&menu);

@@ -4,14 +4,14 @@ function Read-Request {
   $text = [Console]::In.ReadToEnd()
   if ([string]::IsNullOrWhiteSpace($text)) { throw 'Windows acceptance request is empty' }
   $request = $text | ConvertFrom-Json
-  foreach ($name in @('setupPath', 'buildId', 'target')) {
+  foreach ($name in @('setupPath', 'buildId', 'target', 'deployment')) {
     if ([string]::IsNullOrWhiteSpace([string]$request.$name)) { throw "Windows acceptance request is missing $name" }
   }
   return $request
 }
 
 function Test-DaemonHealth {
-  $runtimeState = Join-Path $env:USERPROFILE '.beecodeai-v6\daemon.runtime.json'
+  $runtimeState = Join-Path $env:USERPROFILE ".beecodeai-$Deployment\daemon.runtime.json"
   if (-not (Test-Path -LiteralPath $runtimeState -PathType Leaf)) { return $false }
   $port = $null
   try {
@@ -40,12 +40,11 @@ function Invoke-Setup([string]$path, [string]$failurePhase = '', [string]$daemon
 }
 
 function Get-TaskOrNull {
-  try { return Get-ScheduledTask -TaskName 'BeeCodeAI Daemon v6' -ErrorAction Stop }
-  catch { if ($_.Exception.Message -match 'cannot find|not exist|not found|0x80070002') { return $null }; throw }
+  return Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 }
 
 function Get-DesktopUiRunning {
-  $desktop = [IO.Path]::GetFullPath((Join-Path (Join-Path $env:LOCALAPPDATA 'BeeCodeAI') 'beecodeai-desktop.exe'))
+  $desktop = [IO.Path]::GetFullPath((Join-Path (Join-Path $env:LOCALAPPDATA "BeeCodeAI-$Deployment") 'beecodeai-desktop.exe'))
   return @(
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
       Where-Object {
@@ -96,7 +95,7 @@ function Assert-Configured([string]$path, [string]$daemonInstallConfig) {
 }
 
 function Assert-Installed([string]$buildId) {
-  $root = Join-Path $env:LOCALAPPDATA 'BeeCodeAI'
+  $root = Join-Path $env:LOCALAPPDATA "BeeCodeAI-$Deployment"
   $daemon = Join-Path $root 'beecodeai.exe'
   $desktop = Join-Path $root 'beecodeai-desktop.exe'
   foreach ($path in @($daemon, $desktop)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Installed file is missing: $path" } }
@@ -108,7 +107,7 @@ function Assert-Installed([string]$buildId) {
   $task = Get-TaskOrNull
   if ($null -eq $task) { throw 'Scheduled Task is missing after Setup' }
   if ([string]$task.Actions[0].Execute -notlike '*beecodeai-desktop.exe') { throw 'Scheduled Task host mismatch' }
-  if ($task.Settings.ExecutionTimeLimit -ne [TimeSpan]::Zero) { throw 'Scheduled Task has a finite execution limit' }
+  if ([string]$task.Settings.ExecutionTimeLimit -notin @('PT0S', '00:00:00')) { throw 'Scheduled Task has a finite execution limit' }
   if (Get-DesktopUiRunning) { throw 'Silent Setup opened the Desktop UI' }
   return @{ daemon = (Get-FileHash -LiteralPath $daemon -Algorithm SHA256).Hash; desktop = (Get-FileHash -LiteralPath $desktop -Algorithm SHA256).Hash; runtimeVerificationCli = $true; taskState = [string]$task.State; taskEnabled = [bool]$task.Settings.Enabled }
 }
@@ -125,12 +124,12 @@ function Assert-TaskConfigurationState([bool]$configured) {
 }
 
 function Assert-Uninstalled([string]$markerName, [string]$markerValue) {
-  $root = Join-Path $env:LOCALAPPDATA 'BeeCodeAI'
+  $root = Join-Path $env:LOCALAPPDATA "BeeCodeAI-$Deployment"
   $daemon = Join-Path $root 'beecodeai.exe'
   if (Test-Path -LiteralPath $root) { throw 'BeeCodeAI installation root remains after uninstall' }
   if ($null -ne (Get-TaskOrNull)) { throw 'Scheduled Task remains after uninstall' }
-  if ((Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name BeeCodeAI -ErrorAction SilentlyContinue)) { throw 'Run entry remains after uninstall' }
-  if (Test-Path -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI') { throw 'ARP entry remains after uninstall' }
+  if ((Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name "BeeCodeAI $Deployment" -ErrorAction SilentlyContinue)) { throw 'Run entry remains after uninstall' }
+  if (Test-Path -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI $Deployment") { throw 'ARP entry remains after uninstall' }
   foreach ($rule in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {
     foreach ($filter in @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)) {
       if ([string]$filter.Program -and [IO.Path]::GetFullPath([string]$filter.Program) -ieq [IO.Path]::GetFullPath($daemon)) {
@@ -138,22 +137,24 @@ function Assert-Uninstalled([string]$markerName, [string]$markerValue) {
       }
     }
   }
-  $marker = Join-Path (Join-Path $env:USERPROFILE '.beecodeai-v6') $markerName
+  $marker = Join-Path (Join-Path $env:USERPROFILE ".beecodeai-$Deployment") $markerName
   if (-not (Test-Path -LiteralPath $marker) -or (Get-Content -Raw -LiteralPath $marker).Trim() -ne $markerValue) { throw 'Acceptance data marker was not preserved' }
   Remove-Item -LiteralPath $marker -Force
 }
 
 $request = Read-Request
-$root = Join-Path $env:LOCALAPPDATA 'BeeCodeAI'
+$Deployment = [string]$request.deployment
+$TaskName = "BeeCodeAI Daemon $Deployment"
+$root = Join-Path $env:LOCALAPPDATA "BeeCodeAI-$Deployment"
 $markerName = ".acceptance-marker-$([Guid]::NewGuid()).txt"
 $markerValue = [Guid]::NewGuid().ToString()
-$data = Join-Path $env:USERPROFILE '.beecodeai-v6'
+$data = Join-Path $env:USERPROFILE ".beecodeai-$Deployment"
 $configPath = Join-Path $data 'daemon-config.json'
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 Set-Content -LiteralPath (Join-Path $data $markerName) -Value $markerValue -NoNewline
 $originalConfig = Get-ConfigSnapshot $configPath
 $expectedConfigured = [bool]$originalConfig.present
-$evidence = [ordered]@{ target = $request.target; buildId = $request.buildId; phases = @() }
+$evidence = [ordered]@{ target = $request.target; deployment = $Deployment; buildId = $request.buildId; phases = @() }
 try {
   $exitCode = Invoke-Setup ([string]$request.setupPath)
   if ($exitCode -ne 0) { throw "clean Setup failed with exit code $exitCode" }
@@ -214,6 +215,7 @@ try {
 } catch {
   $evidence.ok = $false
   $evidence.error = $_.Exception.Message
+  [Console]::Out.WriteLine(($evidence | ConvertTo-Json -Depth 8 -Compress))
   exit 1
 }
 [Console]::Out.WriteLine(($evidence | ConvertTo-Json -Depth 8 -Compress))

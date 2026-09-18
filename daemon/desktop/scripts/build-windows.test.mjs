@@ -33,3 +33,17 @@ describe('Windows desktop build', () => {
     )
   })
 })
+test('requires an explicit deployment code and rejects the reserved acceptance code', async () => {
+  assert.ok(script.includes('parseDeploymentArg(process.argv.slice(5))'))
+  assert.match(script, /deployment === 'acceptance'/)
+  assert.ok(script.includes('--deployment <code>'))
+})
+
+test('bakes the deployment into the Tauri identity and NSIS package', async () => {
+  assert.ok(script.includes('productName: `BeeCodeAI ${deployment}`'))
+  assert.ok(script.includes('identifier: `com.beecodeai.desktop.${deployment}`'))
+  assert.ok(script.includes('TAURI_CONFIG: tauriConfig'))
+  assert.ok(script.includes('const originalTauriConf = await readFile(tauriConfPath, "utf8")'))
+  assert.ok(script.includes('await restoreTauriConf()'))
+  assert.ok(script.includes('`/DDEPLOYMENT=${deployment}`'))
+})

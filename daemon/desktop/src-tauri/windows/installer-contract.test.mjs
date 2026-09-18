@@ -45,7 +45,10 @@ test('unconfigured Setup leaves the daemon task disabled while keeping Desktop s
   assert.match(script, /function Test-DaemonConfigured/)
   assert.match(script, /if \(Test-Path -LiteralPath \$computerConfig\) \{ throw 'Existing BeeCodeAI daemon configuration is invalid' \}/)
   assert.match(script, /function Set-DaemonTaskForConfiguration[\s\S]*Disable-ScheduledTask/)
-  assert.match(installer, /WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "BeeCodeAI"/)
+  assert.match(
+    installer,
+    /WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "BeeCodeAI \$\{DEPLOYMENT\}"/,
+  )
   assert.match(acceptance, /\$expectedConfigured = \[bool\]\$originalConfig\.present/)
   assert.match(acceptance, /Assert-TaskConfigurationState \$expectedConfigured/)
   assert.match(acceptance, /Assert-TaskConfigurationState \$true/)
@@ -63,8 +66,53 @@ test('installer registers the task through the single daemon inspect definition'
 })
 
 test('rollback restores the daemon config file together with the installed binaries', () => {
-  assert.match(script, /\.beecodeai-v6\\daemon-config\.json/)
+  assert.match(script, /\$dataRoot = Join-Path \$env:USERPROFILE "\.beecodeai-\$Deployment"/)
+  assert.match(script, /\$computerConfig = Join-Path \$dataRoot 'daemon-config\.json'/)
+  assert.doesNotMatch(script, /\.beecodeai-v6/)
   assert.match(script, /daemon-config-present\.txt/)
   assert.match(script, /Copy-Item -LiteralPath \$computerConfigState -Destination \$computerConfig -Force/)
   assert.match(script, /Remove-Item -LiteralPath \$computerConfig -Force/)
+})
+
+test('acceptance controller detects a missing task without localized error text', () => {
+  const start = acceptance.indexOf('function Get-TaskOrNull')
+  const end = acceptance.indexOf('function Get-DesktopUiRunning')
+  assert.ok(start >= 0 && end > start)
+  const body = acceptance.slice(start, end)
+  assert.match(body, /Get-ScheduledTask -TaskName \$TaskName -ErrorAction SilentlyContinue/)
+  assert.doesNotMatch(body, /Exception\.Message/)
+})
+
+test('transaction derives deployment identity and rejects cross-deployment overwrite', () => {
+  assert.match(script, /\[Parameter\(Mandatory = \$true\)\]\[string\]\$Deployment,/)
+  assert.match(script, /\$TaskName = "BeeCodeAI Daemon \$Deployment"/)
+  assert.match(script, /\$dataRoot = Join-Path \$env:USERPROFILE "\.beecodeai-\$Deployment"/)
+  assert.match(script, /\$env:BEECODEAI_ENV = \$Deployment/)
+  assert.match(script, /--deployment \$Deployment/)
+  assert.match(script, /Set-Content -LiteralPath \$deploymentMarker -Value \$Deployment -Encoding ASCII -NoNewline/)
+  const snapshotStart = script.indexOf("'snapshot' {")
+  const guard = script.indexOf('if (Test-Path -LiteralPath $deploymentMarker', snapshotStart)
+  const stagingRemove = script.indexOf('Remove-Item -LiteralPath $staging', snapshotStart)
+  assert.ok(guard >= 0 && stagingRemove > guard)
+  assert.match(script, /\.deployment-conflict-/)
+  assert.match(installer, /Function ShowDeploymentConflict/)
+  assert.match(installer, /MessageBox MB_ICONSTOP "该安装目录已属于部署代号 \$2/)
+})
+
+test('every installer MessageBox has a silent default so /S never blocks', () => {
+  const messages = installer.match(/MessageBox[^\n]*/g) ?? []
+  assert.ok(messages.length > 0)
+  for (const message of messages) {
+    assert.match(message, /\/SD IDOK$/, `missing /SD IDOK: ${message}`)
+  }
+})
+
+test('installer carries the deployment code through identity, paths and uninstall', () => {
+  assert.match(installer, /!ifndef DEPLOYMENT/)
+  assert.match(installer, /Name "BeeCodeAI \$\{DEPLOYMENT\}"/)
+  assert.match(installer, /InstallDir "\$LOCALAPPDATA\\BeeCodeAI-\$\{DEPLOYMENT\}"/)
+  assert.match(installer, /BeeCodeAI \$\{DEPLOYMENT\}\.lnk/)
+  assert.match(installer, /Uninstall\\BeeCodeAI \$\{DEPLOYMENT\}/)
+  assert.match(installer, /Delete "\$INSTDIR\\deployment"/)
+  assert.match(installer, /-Deployment "\$\{DEPLOYMENT\}"/)
 })

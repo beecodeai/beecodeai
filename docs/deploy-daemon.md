@@ -35,7 +35,7 @@ Daemon 不再使用固定端口：启动缺省 `listen(0)`，由 OS 分配随机
 - 运维按部署操作：`systemctl status beecodeai-daemon-<代号>`、`journalctl -u beecodeai-daemon-<代号>`；调用 `~/.beecodeai-<代号>/bin/beecodeai daemon ...` 会按二进制路径**自动识别本部署**，`status` 缺省读本部署 `daemon.runtime.json` 取实际端口，无需设置任何环境变量。为核对端口属于当前进程，`status` 会请求本机 `/api/daemon/status` 并比对发布文件中的 `instanceId`；发布文件缺失或过期时明确显示「运行端口未发布/已过期」，不会去猜端口。macOS 用 `launchctl` 与系统 plist 对应的 label `com.beecodeai.daemon.<代号>`。
 - 显式逃生门：`beecodeai daemon status --port <端口>` 可绕过发布文件直接探测指定端口。
 - Agent 会话内的 `beecodeai` 由 Daemon 自动注入、指向本部署二进制，Agent 侧无需配置。
-- 升级/卸载只影响本部署。存量 legacy v6（`/usr/local/bin/beecodeai` + `~/.beecodeai-v6`）保持不动；用新版安装包重装/升级 v6 时二进制会迁移到 `~/.beecodeai-v6/bin/beecodeai` 并改写 `ExecStart`。
+- 升级/卸载只影响本部署：只操作本部署的服务定义、二进制与数据根，不触碰其他部署。
 
 Server 的 `computer/installConfig` 返回 `serverUrl`、`computerId` 和 `daemonInstallConfig`。安装入口统一只接收 `daemonInstallConfig`（格式为 `beecodeai_<无填充 Base64URL JSON>`），不分别传 Server URL 和 Computer ID。完整安装配置包含 24 小时有效的短期安装授权，在有效期内可重复 enrollment 并取得该 Computer 的长期 Token，因此必须按敏感凭据处理：不要写入日志、公共工单、聊天记录或长期保留的 Shell history；安装和失败重试期间只在受控位置临时保存，安装成功或决定放弃且不再重试后立即清理。`serverUrl` 和 `computerId` 本身不是秘密。安装配置过期后失效，Computer 删除后也立即失效；不要修改、拆分或重新编码。更新后等待注册完成，再通过 Server 的 `computer/status` 检查在线状态和当前 Build ID；不要手填会随重启变化的 instanceId，也不要直调内部 Daemon health 作为常规验收命令。
 
@@ -86,5 +86,7 @@ Daemon 监听端口由 OS 随机分配（OS 临时端口段，Linux 默认 `3276
 显式 `--port` 是严格防火墙环境下的逃生门：端口固定后即可只放行该端口，代价是同一主机需要人工避免撞口。
 
 ## V 代号切代
+
+部署代号（如 v6、v7、v8）只是同一主机上的隔离标识，不是代际升级链：不提供 v6 → v7 的迁移或兼容，也不共享数据根、服务定义或端口发布文件。要换代号就是新建一个部署；要保留旧数据就用旧代号的安装包继续升级。同一主机可并存多个代号。
 
 V 代号是部署隔离代，不等同于 package.json semver 或 Android versionCode/versionName。源码不再内置任何代号：切代 = 安装时 `./install.sh --deployment <新代号> ...`、打包时 `node deploy/build-app.mjs --deployment <新代号>`，源码零改动。旧代服务、数据根、DB 原样保留，可继续运行或回滚；旧代生产端口/env 的安全拒绝清单仍 additive 保留。验证包含全量 daemon/webapp 检查和实际 prod APK 的 package/label。

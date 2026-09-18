@@ -242,9 +242,16 @@ test("builds the Windows Desktop from the Daemon subproject", () => {
 	assert.match(source, /run\(node, \[\s*"daemon\/desktop\/scripts\/build-windows\.mjs"/);
 	assert.match(
 		source,
-		/"daemon", "desktop", "src-tauri", "target", "x86_64-pc-windows-msvc"/,
+		/"daemon",\s*"desktop",\s*"src-tauri",\s*"target",\s*"x86_64-pc-windows-msvc"/,
 	);
 	assert.doesNotMatch(source, /"desktop\/scripts\/build-windows\.mjs"/);
+	assert.match(
+		source,
+		/build-windows\.mjs",[\s\S]*?context\.buildId,[\s\S]*?"--deployment",[\s\S]*?deployment,/,
+	);
+	assert.match(source, /audit\.deployment !== deployment/);
+	assert.match(source, /export function buildDesktop\(context, deployment\)/);
+	assert.match(source, /export function buildDaemonRaw\(/);
 });
 
 test("packages one self-contained controller-side Runtime test bundle", () => {
@@ -291,4 +298,39 @@ test("packages one self-contained controller-side Runtime test bundle", () => {
 	const smoke = spawnSync(entry, [], { cwd: extracted, encoding: "utf8" });
 	assert.equal(smoke.status, 2);
 	assert.match(smoke.stderr, /Usage: beecodeai-runtime-test/);
+});
+
+test("publishes Windows raw-only when no Setup artifact exists", () => {
+	rmSync(testRoot, { recursive: true, force: true });
+	const rawDir = join(testRoot, "raw");
+	const outputDir = join(testRoot, "dist", "daemon");
+	const releaseDir = join(testRoot, "release");
+	mkdirSync(rawDir, { recursive: true });
+	mkdirSync(releaseDir, { recursive: true });
+	const binary = join(rawDir, "beecodeai-windows-x64.exe");
+	writeFileSync(binary, "windows daemon\n");
+	writeFileSync(
+		join(rawDir, "beecodeai-windows-x64.audit.json"),
+		JSON.stringify({
+			buildId: "20260818000000-123456789abc",
+			gitSha: "123456789abcdef0123456789abcdef012345678",
+			bunVersion: "1.4.0",
+			platform: "windows",
+			architecture: "x64",
+			file: "beecodeai-windows-x64.exe",
+			fileSize: statSync(binary).size,
+			sha256: sha256(binary),
+		}),
+	);
+	const metadata = packageDaemonArtifacts({
+		buildId: "20260818000000-123456789abc",
+		gitSha: "123456789abcdef0123456789abcdef012345678",
+		rawDir,
+		outputDir,
+		releaseDir,
+		targets: ["windows-x64"],
+		createdAt: 1789000000000,
+	});
+	assert.deepEqual(metadata.targets.map((entry) => entry.target), ["windows-x64"]);
+	assert.equal(existsSync(join(outputDir, "BeeCodeAI-Setup.exe")), false);
 });
