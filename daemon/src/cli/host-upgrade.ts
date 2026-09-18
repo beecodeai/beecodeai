@@ -4,8 +4,9 @@
  * 设计要点：
  * - host 不写任何 JSON 状态（C3）：`<binary>.bak` 的存在即"有一次未提交的升级"。
  * - 候选二进制始终以安装用户身份运行（--version / daemon inspect），不把 root 交给候选程序。
- * - 服务定义写回前保留安装期显式 override（--port 写入的 Environment=BEECODEAI_PORT，
- *   以及 env 派生的 CPUQuota/MemoryHigh/MemoryMax/IOWeight），避免升级静默改回随机端口/默认资源档。
+ * - 服务定义写回前只保留安装期显式端口（--port 写入的 Environment=BEECODEAI_PORT）；
+ *   资源档（CPUQuota/MemoryHigh/MemoryMax/IOWeight 等）按当前主机重新生成、不保留旧值
+ *   （理由见下方「安装期 override 保真」）。
  * - 所有失败收敛为有界错误并尽力回滚；回滚失败在报告中显式标记。
  */
 

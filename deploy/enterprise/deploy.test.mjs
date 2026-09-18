@@ -107,11 +107,11 @@ function externalArgs(root, envFile, extra = []) {
 }
 
 function externalState(root) {
-  return parseEnv(readFileSync(join(root, 'data', 'deploy.ext.env'), 'utf8'))
+  return parseEnv(readFileSync(join(root, 'data', 'deploy.env'), 'utf8'))
 }
 
 function externalCompose(root) {
-  return readFileSync(join(root, 'data', 'compose.ext.yaml'), 'utf8')
+  return readFileSync(join(root, 'data', 'docker-compose.yaml'), 'utf8')
 }
 
 function parseEnv(text) {
@@ -169,7 +169,7 @@ function baseArgs(root) {
 }
 
 function stateValues(root) {
-  const text = readFileSync(join(root, 'data', 'deploy.test.env'), 'utf8')
+  const text = readFileSync(join(root, 'data', 'deploy.env'), 'utf8')
   const values = {}
   for (const line of text.split('\n')) {
     const index = line.indexOf('=')
@@ -187,7 +187,7 @@ test('installs PostgreSQL, Meilisearch and the Server from bundled images', (t) 
   const result = run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {}))
   assert.equal(result.status, 0, result.stderr)
 
-  const statePath = join(root, 'data', 'deploy.test.env')
+  const statePath = join(root, 'data', 'deploy.env')
   assert.equal(statSync(statePath).mode & 0o777, 0o600)
   const values = stateValues(root)
   assert.equal(values.DEPLOYMENT, 'test')
@@ -198,7 +198,7 @@ test('installs PostgreSQL, Meilisearch and the Server from bundled images', (t) 
   assert.ok((values.DB_PASSWORD || '').length >= 32)
   assert.ok((values.MEILI_MASTER_KEY || '').length >= 32)
 
-  const composePath = join(root, 'data', 'compose.test.yaml')
+  const composePath = join(root, 'data', 'docker-compose.yaml')
   assert.equal(statSync(composePath).mode & 0o777, 0o600)
   const compose = readFileSync(composePath, 'utf8')
   assert.match(compose, new RegExp('image: beecodeai-server:' + buildIdA))
@@ -246,7 +246,7 @@ test('re-running without an action upgrades and keeps existing artifacts', (t) =
 
   const log = calls(docker)
   assert.doesNotMatch(log, / down/)
-  const compose = readFileSync(join(root, 'data', 'compose.test.yaml'), 'utf8')
+  const compose = readFileSync(join(root, 'data', 'docker-compose.yaml'), 'utf8')
   assert.match(compose, new RegExp('image: beecodeai-server:' + buildIdB))
 })
 
@@ -264,7 +264,7 @@ test('uninstall removes containers but keeps volumes and artifacts', (t) => {
   assert.match(log, /compose -p beecodeai-test -f [^\n]* down/)
   assert.doesNotMatch(log, / down -v/)
   assert.doesNotMatch(log, / volume rm/)
-  assert.ok(existsSync(join(root, 'data', 'deploy.test.env')))
+  assert.ok(existsSync(join(root, 'data', 'deploy.env')))
   assert.ok(existsSync(join(root, 'data', 'server-artifacts', buildIdA, 'metadata.json')))
 })
 
@@ -291,7 +291,7 @@ test('skip-meilisearch installs without the Meilisearch service', (t) => {
   const args = ['install', ...baseArgs(root), '--skip-meilisearch']
   const result = run(pkg, args, dockerEnv(docker, {}))
   assert.equal(result.status, 0, result.stderr)
-  const compose = readFileSync(join(root, 'data', 'compose.test.yaml'), 'utf8')
+  const compose = readFileSync(join(root, 'data', 'docker-compose.yaml'), 'utf8')
   assert.doesNotMatch(compose, /meilisearch:/)
   assert.doesNotMatch(compose, /BEECODEAI_SERVER_MEILISEARCH/)
   assert.doesNotMatch(calls(docker), /images\/meilisearch\.docker/)
@@ -364,11 +364,11 @@ test('external mode reuses PostgreSQL and Meilisearch without local dependency s
   const state = externalState(root)
   assert.equal(state.EXTERNAL_DEPS, '1')
   assert.equal(state.EXTERNAL_NETWORK, 'shared')
-  assert.equal(state.EXTERNAL_ENV_FILE, join(root, 'data', 'external.ext.env'))
+  assert.equal(state.EXTERNAL_ENV_FILE, join(root, 'data', 'external.env'))
   assert.equal(state.DB_PASSWORD, '')
   assert.equal(state.MEILI_MASTER_KEY, '')
 
-  const copied = join(root, 'data', 'external.ext.env')
+  const copied = join(root, 'data', 'external.env')
   assert.equal(statSync(copied).mode & 0o777, 0o600)
   assert.equal(readFileSync(copied, 'utf8'), readFileSync(envFile, 'utf8'))
 
@@ -569,7 +569,7 @@ test('uninstall of an external deployment only removes its Server container', (t
   assert.ok(!loggedLine(log, 'rm -f', 'beecodeai-meilisearch'))
   assert.ok(!log.includes('volume rm'))
   assert.ok(!log.includes('down -v'))
-  assert.ok(existsSync(join(root, 'data', 'deploy.ext.env')))
+  assert.ok(existsSync(join(root, 'data', 'deploy.env')))
 })
 
 test('status of an external deployment reports dependencies without secrets', (t) => {
@@ -597,8 +597,20 @@ test('bundled and external Server services expose the same environment keys', (t
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const docker = fakeDocker(root)
   const pkg = writePackage(root, [buildIdA])
-  assert.equal(run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {})).status, 0)
-  const bundled = readFileSync(join(root, 'data', 'compose.test.yaml'), 'utf8')
+
+  const bundledDir = join(root, 'data-bundled')
+  const bundledArgs = [
+    '--deployment',
+    'test',
+    '--port',
+    port,
+    '--public-url',
+    'http://127.0.0.1:' + port,
+    '--data-dir',
+    bundledDir,
+  ]
+  assert.equal(run(pkg, ['install', ...bundledArgs], dockerEnv(docker, {})).status, 0)
+  const bundled = readFileSync(join(bundledDir, 'docker-compose.yaml'), 'utf8')
 
   const envFile = writeExternalEnv(root, {
     BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
@@ -606,8 +618,36 @@ test('bundled and external Server services expose the same environment keys', (t
     BEECODEAI_SERVER_MEILISEARCH_API_KEY: 'key',
     BEECODEAI_SERVER_MEILISEARCH_INDEX: 'tasks',
   })
-  assert.equal(run(pkg, ['install', ...externalArgs(root, envFile)], dockerEnv(docker, {})).status, 0)
-  const external = externalCompose(root)
+  const externalDir = join(root, 'data-external')
+  const externalInstallArgs = [
+    '--deployment',
+    externalDeployment,
+    '--port',
+    externalPort,
+    '--public-url',
+    'http://127.0.0.1:' + externalPort,
+    '--data-dir',
+    externalDir,
+    '--external-env-file',
+    envFile,
+  ]
+  assert.equal(run(pkg, ['install', ...externalInstallArgs], dockerEnv(docker, {})).status, 0)
+  const external = readFileSync(join(externalDir, 'docker-compose.yaml'), 'utf8')
 
   assert.deepEqual(serverEnvKeySet(external), serverEnvKeySet(bundled))
+})
+
+test('rejects legacy deployment file naming instead of reinstalling', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const dataDir = join(root, 'data')
+  mkdirSync(dataDir, { recursive: true })
+  writeFileSync(join(dataDir, 'deploy.test.env'), `DEPLOYMENT=test${String.fromCharCode(10)}`)
+
+  const result = run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {}))
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /legacy deployment file found/)
+  assert.equal(calls(docker), '')
 })

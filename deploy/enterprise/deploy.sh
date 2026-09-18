@@ -14,7 +14,7 @@
 #     --deployment <name>    default: default
 #     --port <port>          default: 9630
 #     --public-url <URL>     default: auto-detect the Tailscale primary IP
-#     --data-dir <path>      default: <install user HOME>/beecodeai-deploy
+#     --data-dir <path>      default: <install user HOME>/deploy/beecodeai-<deployment>
 #     --skip-meilisearch
 #     --external-env-file <path>  reuse external PostgreSQL/Meilisearch (no local deps)
 #     --external-network <name>   existing Docker network for the external deps
@@ -244,15 +244,14 @@ check_external_env_permissions() {
 }
 
 copy_external_env_file() {
-  local source="$1" destination="$DATA_DIR/external.$DEPLOYMENT.env" previous_umask
+  local source="$1" previous_umask
   [[ -f "$source" ]] || fail "external env file does not exist: $source"
   [[ -r "$source" ]] || fail "external env file is not readable: $source"
   previous_umask=$(umask)
   umask 077
-  cp -f "$source" "$destination" || { umask "$previous_umask"; fail "cannot copy external env file to $destination"; }
-  chmod 600 "$destination"
+  cp -f "$source" "$EXTERNAL_ENV_FILE" || { umask "$previous_umask"; fail "cannot copy external env file to $EXTERNAL_ENV_FILE"; }
+  chmod 600 "$EXTERNAL_ENV_FILE"
   umask "$previous_umask"
-  EXTERNAL_ENV_FILE="$destination"
 }
 
 read_external_config() {
@@ -283,7 +282,6 @@ prepare_external_config() {
     read_external_config "$EXTERNAL_ENV_FILE_ARG" || fail "$EXTERNAL_CONFIG_ERROR"
     copy_external_env_file "$EXTERNAL_ENV_FILE_ARG"
   else
-    [[ -n "$EXTERNAL_ENV_FILE" ]] || EXTERNAL_ENV_FILE="$DATA_DIR/external.$DEPLOYMENT.env"
     read_external_config "$EXTERNAL_ENV_FILE" || fail "$EXTERNAL_CONFIG_ERROR"
   fi
 }
@@ -712,7 +710,7 @@ do_status() {
   [[ -n "$version" ]] || version="unknown"
   if [[ "$EXTERNAL_DEPS" == "1" ]]; then
     EXTERNAL_MEILI_URL=""
-    read_external_config "${EXTERNAL_ENV_FILE:-$DATA_DIR/external.$DEPLOYMENT.env}" >/dev/null 2>&1 || true
+    read_external_config "$EXTERNAL_ENV_FILE" >/dev/null 2>&1 || true
   fi
   log "Deployment:     $DEPLOYMENT"
   log "Data dir:       $DATA_DIR"
@@ -755,12 +753,13 @@ INSTALL_USER=$(printenv SUDO_USER 2>/dev/null || true)
 [[ -n "$INSTALL_USER" ]] || INSTALL_USER=$(id -un)
 [[ -n "$INSTALL_USER" ]] || INSTALL_USER="root"
 if [[ -z "$DATA_DIR_ARG" ]]; then
-  DATA_DIR="$(user_home "$INSTALL_USER")/beecodeai-deploy"
+  DATA_DIR="$(user_home "$INSTALL_USER")/deploy/beecodeai-$DEPLOYMENT"
 else
   DATA_DIR="$DATA_DIR_ARG"
 fi
-STATE_FILE="$DATA_DIR/deploy.$DEPLOYMENT.env"
-COMPOSE_FILE="$DATA_DIR/compose.$DEPLOYMENT.yaml"
+STATE_FILE="$DATA_DIR/deploy.env"
+COMPOSE_FILE="$DATA_DIR/docker-compose.yaml"
+EXTERNAL_ENV_FILE="$DATA_DIR/external.env"
 ARTIFACTS_DIR="$DATA_DIR/server-artifacts"
 PROJECT="beecodeai-$DEPLOYMENT"
 POSTGRES_CONTAINER="beecodeai-postgres-$DEPLOYMENT"
@@ -773,6 +772,10 @@ if [[ -f "$STATE_FILE" ]]; then
   . "$STATE_FILE"
   set +a
   STORED_PORT="$PORT"
+fi
+# 不做旧版兼容：检测到旧命名直接报错，避免把已有部署当新装重写密钥/compose。
+if [[ ! -f "$STATE_FILE" && -f "$DATA_DIR/deploy.$DEPLOYMENT.env" ]]; then
+  fail "legacy deployment file found: $DATA_DIR/deploy.$DEPLOYMENT.env; migrate to deploy.env/external.env/docker-compose.yaml per RUNBOOK, then re-run"
 fi
 [[ -n "$PORT_ARG" ]] && PORT="$PORT_ARG"
 [[ -z "$PORT" ]] && PORT="$DEFAULT_PORT"
