@@ -406,7 +406,10 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 2. 引用任务：`[<任务标题>](mention://task/<任务 ID>)`
    - 链接文字写任务标题，目标地址中写任务 ID
 
-3. `(你)` 后缀与 `<mention-targets>` 节点
+3. 引用事件：`[<事件说明>](mention://taskevent/<任务 ID>/<事件 ID>)`
+   - 指向某条任务事件（导航引用）；不通知、不分配、不自动建立任务关联
+
+4. `(你)` 后缀与 `<mention-targets>` 节点
    - 投递消息中的 Agent 使用 `Agent 名称（ID: <Agent ID>）`；名称找不到时显示 `未知 Agent（ID: <Agent ID>）`
    - Agent 身份后的 `(你)` 后缀表示**这是当前 Agent 你自己**——出现在 author 属性、`agents-updated` 的 `added`、`<mention-targets>` 列表中
    - 每条评论/阶段评论后跟 `<mention-targets>` 节点，列出本条明确 @ 的 Agent；据此判断是否需要你回复（见"回复规则"）

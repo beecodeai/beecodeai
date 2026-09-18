@@ -8,6 +8,7 @@ export interface ExtractedMentions {
   memoryIds: number[]
   attachmentRefs: string[]
   workfileRefs: string[]
+  taskEventRefs: Array<{ taskId: number; eventId: number }>
   unknownMentionUrls: string[]
 }
 
@@ -35,6 +36,7 @@ function emptyMentions(): {
   memoryIds: Set<number>
   attachmentRefs: Set<string>
   workfileRefs: Set<string>
+  taskEventRefs: Array<{ taskId: number; eventId: number }>
   unknownMentionUrls: Set<string>
 } {
   return {
@@ -45,6 +47,7 @@ function emptyMentions(): {
     memoryIds: new Set(),
     attachmentRefs: new Set(),
     workfileRefs: new Set(),
+    taskEventRefs: [],
     unknownMentionUrls: new Set(),
   }
 }
@@ -71,6 +74,15 @@ function collectMentions(into: ReturnType<typeof emptyMentions>, content: string
     else if (host === 'memory' && numericId !== undefined) into.memoryIds.add(numericId)
     else if (host === 'attachment') into.attachmentRefs.add(id)
     else if (host === 'workfile') into.workfileRefs.add(id)
+    else if (host === 'taskevent') {
+      // 事件级引用：path = <taskId>/<eventId>，两段都必须是正整数
+      const segments = id.split('/')
+      const taskId = segments[0] === undefined ? undefined : parseMentionId(segments[0])
+      const eventId = segments[1] === undefined ? undefined : parseMentionId(segments[1])
+      if (segments.length === 2 && taskId !== undefined && eventId !== undefined)
+        into.taskEventRefs.push({ taskId, eventId })
+      else into.unknownMentionUrls.add(url.href)
+    }
     // 已知类型但 ID 格式非法、或未知类型：都收进 unknown，由消费方决定是否拒绝
     else into.unknownMentionUrls.add(url.href)
   })
@@ -87,6 +99,7 @@ export function extractMentions(content: string): ExtractedMentions {
     memoryIds: [...collected.memoryIds],
     attachmentRefs: [...collected.attachmentRefs],
     workfileRefs: [...collected.workfileRefs],
+    taskEventRefs: [...collected.taskEventRefs],
     unknownMentionUrls: [...collected.unknownMentionUrls],
   }
 }

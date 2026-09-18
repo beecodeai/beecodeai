@@ -253,6 +253,14 @@ const taskEventSchema = z
       agentChanges: z.array(appliedAgentChangeSchema).optional(),
       pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
     }),
+    taskEventBaseSchema.extend({
+      type: z.literal('child_event'),
+      relatedTaskId: taskId,
+      workflowAction: z.enum(WORKFLOW_ACTIONS),
+      oldStage: z.enum(WORKFLOW_STAGES),
+      newStage: z.enum(WORKFLOW_STAGES),
+      content: z.string(),
+    }),
     taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),
   ])
   .superRefine((value, ctx) => {

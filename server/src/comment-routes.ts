@@ -250,35 +250,41 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       const agentUpdate =
         memberChanges && memberTask ? { changes: memberChanges, task: memberTask } : undefined
       // 纯成员指令且无实际变化（no-op）时不写任何事件，eventId 保持 undefined
-      const eventId = input.workflowAction
-        ? await applyWorkflow(
-            tx,
-            changes,
-            input.taskId,
-            input.workflowAction,
-            input.content,
+      let eventId: number | undefined
+      let childEventParentTaskId: number | null = null
+      if (input.workflowAction) {
+        const applied = await applyWorkflow(
+          tx,
+          changes,
+          input.taskId,
+          input.workflowAction,
+          input.content,
+          author,
+          refreshedRoot,
+          author.type === 'agent' && author.taskId !== null
+            ? taskById.get(author.taskId)
+            : undefined,
+          agentUpdate,
+        )
+        eventId = applied.eventId
+        childEventParentTaskId = applied.childEventParentTaskId
+      } else if (!(pureAgentOps && !agentUpdate)) {
+        eventId = await recordTaskEvent(
+          tx,
+          {
+            taskId: input.taskId,
+            type: 'comment',
+            content: input.content,
             author,
-            refreshedRoot,
-            author.type === 'agent' && author.taskId !== null
-              ? taskById.get(author.taskId)
-              : undefined,
-            agentUpdate,
-          )
-        : pureAgentOps && !agentUpdate
-          ? undefined
-          : await recordTaskEvent(
-              tx,
-              {
-                taskId: input.taskId,
-                type: 'comment',
-                content: input.content,
-                author,
-                ...(agentUpdate ? { agentUpdate } : {}),
-              },
-              changes,
-            )
+            ...(agentUpdate ? { agentUpdate } : {}),
+          },
+          changes,
+        )
+      }
 
       const wakeTaskIds = new Set<number>()
+      // child_event 落在父任务流；recordTaskEvent 只 ensure 会话不入队，须提交后显式唤醒父 executor。
+      if (childEventParentTaskId !== null) wakeTaskIds.add(childEventParentTaskId)
       for (const relatedTaskId of mentions.taskIds) {
         if (relatedTaskId === input.taskId || !taskById.has(relatedTaskId)) continue
         for (const [taskId, otherTaskId] of [

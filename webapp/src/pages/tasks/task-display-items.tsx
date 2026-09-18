@@ -98,7 +98,7 @@ export function TaskDisplayItemContent({
       </div>
     )
   }
-  if (item.type === 'comment' || item.type === 'auto_follow_up') {
+  if (item.type === 'comment' || item.type === 'auto_follow_up' || item.type === 'child_event') {
     const comment = item.type === 'comment' ? item : { ...item, type: 'comment' as const }
     return (
       <div className="px-3 py-2 lg:px-4 comment-card-container">
