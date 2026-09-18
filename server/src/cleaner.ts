@@ -4,8 +4,11 @@ import type { DaemonClient } from './daemon-client.js'
 import type { ServerOrm } from './db/database.js'
 import { computers, sessions, tasks } from './db/schema.js'
 
+/** Closed Task Daemon-materialization cleanup delay, in seconds. */
+export const DEFAULT_TASK_TTL_SECONDS = 3 * 24 * 60 * 60
+
 export interface CleanerOptions {
-  ttlMs: number
+  ttlSeconds: number
   now?: () => number
   intervalMs?: number
 }
@@ -24,7 +27,7 @@ export class Cleaner {
   ) {}
 
   start() {
-    if (this.timer || this.stopped || this.options.ttlMs === 0) return
+    if (this.timer || this.stopped || this.options.ttlSeconds === 0) return
     void this.tick()
     this.timer = setInterval(() => void this.tick(), this.options.intervalMs ?? 60_000)
   }
@@ -39,7 +42,7 @@ export class Cleaner {
 
   tick(): Promise<void> {
     if (this.running) return this.running
-    if (this.stopped || this.options.ttlMs === 0) return Promise.resolve()
+    if (this.stopped || this.options.ttlSeconds === 0) return Promise.resolve()
     const controller = new AbortController()
     this.inFlight = controller
     const running = this.runTick(controller.signal).finally(() => {
@@ -51,7 +54,7 @@ export class Cleaner {
   }
 
   private async runTick(signal: AbortSignal) {
-    const cutoff = this.now() - this.options.ttlMs
+    const cutoff = this.now() - this.options.ttlSeconds * 1000
     const rows = await this.db
       .select({ id: tasks.id })
       .from(tasks)

@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { buildApp } from './app-builder.js'
 import { buildId } from './build-id.js'
+import { DEFAULT_TASK_TTL_SECONDS } from './cleaner.js'
 import { DEFAULT_DAEMON_TIMEOUT_MS } from './daemon-client.js'
 import { openDatabase, type ServerDatabase } from './db/database.js'
 import { createServerDependencies, type ServerDependencies } from './dependencies.js'
@@ -25,7 +26,7 @@ export interface ServerConfig {
   schedulerIntervalMs?: number
   autoFollowUpMs?: number
   cleanerIntervalMs?: number
-  taskTtlMs?: number
+  taskTtlSeconds?: number
   meilisearchUrl?: string
   meilisearchApiKey?: string
   meilisearchIndex?: string
@@ -78,7 +79,9 @@ export class BeeCodeAIServer {
         this.config.autoFollowUpMs ?? integerEnv('BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS', 900000),
       cleanerIntervalMs:
         this.config.cleanerIntervalMs ?? integerEnv('BEECODEAI_SERVER_CLEANER_INTERVAL_MS', 60000),
-      taskTtlMs: this.config.taskTtlMs ?? integerEnv('BEECODEAI_SERVER_TASK_TTL_MS', 0, false),
+      taskTtlSeconds:
+        this.config.taskTtlSeconds ??
+        integerEnv('BEECODEAI_SERVER_TASK_TTL', DEFAULT_TASK_TTL_SECONDS, false),
       // Meilisearch 三个值不在这里读 env：env 由配置注册表统一解析（DB > env > 默认），
       // 这里只透传显式构造参数。
       ...(this.config.meilisearchUrl === undefined

@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { Cleaner } from '../../src/cleaner.js'
+import { Cleaner, DEFAULT_TASK_TTL_SECONDS } from '../../src/cleaner.js'
 import { DaemonClient } from '../../src/daemon-client.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -94,8 +94,8 @@ afterEach(async () => {
 })
 function cleaner() {
   return new Cleaner(db.orm, new DaemonClient({ timeoutMs: 100 }), {
-    ttlMs: 100,
-    now: () => 1000,
+    ttlSeconds: 1,
+    now: () => 2_000,
   })
 }
 async function expectCentralDataPreserved() {
@@ -116,6 +116,22 @@ async function expectCentralDataPreserved() {
   })
   expect(existsSync(join(attachments, '20260813/x.txt'))).toBe(true)
 }
+
+it('defaults the Task TTL to 3 days in seconds', () => {
+  expect(DEFAULT_TASK_TTL_SECONDS).toBe(259200)
+})
+
+it('treats the TTL as seconds: a Task closed inside the window is never cleaned', async () => {
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","closedAt","relatedIds","createdAt","updatedAt") VALUES (3,1,'Recent','closed',1500,'[]'::jsonb,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","desiredEndedAt","createdAt","updatedAt") VALUES (3,3,1,1,'ended','close',1500,1,1)`,
+  )
+  await cleaner().tick()
+  // now=2000ms, ttl=1s => cutoff=1000ms; task 1 (closedAt=10) is cleaned, task 3 (closedAt=1500) is not.
+  expect(calls).toEqual(['1:/api/daemon/task/cleanup:1', 'b:/api/daemon/task/cleanup:1'])
+})
 
 it('asks every involved Computer to clean the Task and never mutates central data', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)

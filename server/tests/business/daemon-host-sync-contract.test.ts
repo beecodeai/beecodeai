@@ -308,7 +308,6 @@ describe('real host CLI against the real Server', () => {
     })
     expect(report.log).toEqual(
       expect.arrayContaining([
-        expect.stringContaining(`installed buildId: ${INSTALLED} (healthy)`),
         expect.stringContaining(`hostSync action=install buildId=${TARGET}`),
       ]),
     )
@@ -333,12 +332,13 @@ describe('real host CLI against the real Server', () => {
     const dataRoot = createDataRoot()
     const report = await runHostCli(dataRoot, statusPort)
     expect(report).toMatchObject({ ok: true, installedBuildId: null, action: 'none' })
-    expect(report.log).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining('installed buildId: none'),
-        'hostSync action=none',
-      ]),
-    )
+    const noopLines = report.log.filter((line) => line.startsWith('hostSync action=none'))
+    expect(noopLines).toHaveLength(1)
+    expect(noopLines[0]).toContain('hostSync action=none installedBuildId=none')
+    // No-op runs log exactly one summary line: the standalone config/buildId lines are gone.
+    expect(report.log.some((line) => line.startsWith('connection config: '))).toBe(false)
+    expect(report.log.some((line) => line.startsWith('installed buildId: '))).toBe(false)
+    expect(report.log).not.toContain('user config: user config valid')
     // The Server keeps the last known installed build; a null report never fabricates a version.
     const state = await computerState()
     expect(state.daemonInstalledBuildId).toBe(INSTALLED)

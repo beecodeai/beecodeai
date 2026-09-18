@@ -918,7 +918,6 @@ export async function runHostOnce(
   report.configSource = connection.source
   report.serverUrl = connection.serverUrl
   report.computerId = connection.computerId
-  log(`connection config: ${connection.configPath} (${connection.source})`)
 
   let account: HostUpgradeAccount | null = null
   let upgrader: HostUpgradeRunner | null = dependencies.upgrade ?? null
@@ -948,7 +947,7 @@ export async function runHostOnce(
   try {
     const heal = await healUserConfig(paths, connection, account)
     report.configHealed = heal.healed
-    log(`user config: ${heal.reason}`)
+    if (heal.healed) log(`user config: ${heal.reason}`)
   } catch (error) {
     const message = messageOf(error)
     log(`config heal failed: ${message}`)
@@ -999,7 +998,6 @@ export async function runHostOnce(
   const probe = await probeInstalledBuildId({ dataRoot: paths.dataRoot, fetchImpl })
   report.installedBuildId = probe.installedBuildId
   report.installedReason = probe.reason
-  log(`installed buildId: ${probe.installedBuildId ?? 'none'} (${probe.reason})`)
 
   let outcome: HostSyncOutcome
   try {
@@ -1028,7 +1026,9 @@ export async function runHostOnce(
   if (outcome.kind === 'none') {
     report.ok = true
     report.action = 'none'
-    log('hostSync action=none')
+    log(
+      `hostSync action=none installedBuildId=${probe.installedBuildId ?? 'none'} (${probe.reason})`,
+    )
     return report
   }
 
