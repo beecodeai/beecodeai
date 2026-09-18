@@ -11,7 +11,7 @@ daemon 在 Linux 通过 cgroup v2 对每个 Agent Session 进行资源隔离（C
 | **cgroup 隔离** | 每个 session 创建独立 cgroup，限制 CPU/内存/pids |
 | **macOS PGID ownership** | detached Worker 作为进程组长，scope 通过负 PGID 统一 kill 和清理 |
 | **Windows Job ownership** | native worker host 持有 `KILL_ON_JOB_CLOSE` Job，scope 终止 host 即回收 Worker/Runtime 子树 |
-| **自动熔断** | 3s 采样 → 检测异常 → interrupt → grace → kill |
+| **自动熔断** | 5s 采样 → 检测异常 → interrupt → grace → kill |
 | **熔断维度** | CPU（持续满载+限流）、内存（sessions PSI 超阈值）、IO（sessions PSI 超阈值）、pids（接近上限） |
 | **API 可观测** | `daemon/resource` 查看全局 + per-session 资源状态 |
 | **存储保护** | 实时读取普通磁盘容量和 BTRFS Metadata runway；确认 critical 时阻止新增高写入目录 |
@@ -103,7 +103,7 @@ per-session 限额以 daemon 总限额为基数计算。
 
 | 环境变量 | 含义 | 默认值 | 说明 |
 |----------|------|--------|------|
-| `BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS` | 采样间隔 | 3000ms | 最小 1000ms |
+| `BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS` | 采样间隔 | 5000ms | 最小 1000ms |
 | `BEECODEAI_CPU_SUSTAINED_WINDOW_MS` | CPU 持续满载判定窗口 | 15000ms | |
 | `BEECODEAI_CIRCUIT_BREAKER_GRACE_MS` | interrupt → kill 等待时间 | 5000ms | |
 | `BEECODEAI_CPU_THROTTLE_RATIO_THRESHOLD` | CPU 限流比例阈值 | 0.5 | 即 50% 的调度周期被限流 |

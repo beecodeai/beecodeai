@@ -74,4 +74,4 @@ docker build --build-arg BEECODEAI_BUILD_ID="$BUILD_ID" \
   -f server/Dockerfile -t "beecodeai-server:$BUILD_ID" .
 ```
 
-Deploy through the enterprise package script [`deploy/enterprise/deploy.sh`](../deploy/enterprise/deploy.sh): by default it starts bundled PostgreSQL 17 / Meilisearch, and `--external-env-file` reuses existing ones. See [`docs/enterprise-runbook.md`](../docs/enterprise-runbook.md) §2 and [`docs/enterprise-server-deploy.md`](../docs/enterprise-server-deploy.md).
+Deploy through the enterprise package script [`deploy/enterprise/deploy.sh`](../deploy/enterprise/deploy.sh): by default it starts bundled PostgreSQL 17 / Meilisearch, and `--external-env-file` reuses existing ones. See [`docs/enterprise-runbook.md`](../docs/enterprise-runbook.md) §2.

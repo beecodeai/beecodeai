@@ -92,7 +92,9 @@ describe('generateHostServiceFile', () => {
     const content = generateHostServiceFile({
       executablePath: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
       dataRoot: '/home/alice/.beecodeai-v6',
+      deployment: 'v6',
     })
+    expect(content).toMatch(/^Description=BeeCodeAI Host \(v6\)$/m)
     expect(content).toMatch(/^Type=oneshot$/m)
     expect(content).toMatch(/^User=root$/m)
     expect(content).toMatch(/^TimeoutStartSec=0$/m)
@@ -106,7 +108,11 @@ describe('generateHostServiceFile', () => {
     const serviceFile = join(tempDir, 'beecodeai-host-v6.service')
     writeFileSync(
       serviceFile,
-      generateHostServiceFile({ executablePath: process.execPath, dataRoot: '/tmp/%root' }),
+      generateHostServiceFile({
+        executablePath: process.execPath,
+        dataRoot: '/tmp/%root',
+        deployment: 'v6',
+      }),
     )
     try {
       expect(() => execFileSync('systemd-analyze', ['verify', serviceFile])).not.toThrow()
@@ -119,6 +125,7 @@ describe('generateHostServiceFile', () => {
 describe('generateHostTimerFile', () => {
   it('fires 10s after boot and every 10s afterwards', () => {
     const content = generateHostTimerFile('v6')
+    expect(content).toMatch(/^Description=BeeCodeAI Host Timer \(v6\)$/m)
     expect(content).toMatch(/^OnBootSec=10s$/m)
     expect(content).toMatch(/^OnUnitActiveSec=10s$/m)
     expect(content).toMatch(/^AccuracySec=1s$/m)

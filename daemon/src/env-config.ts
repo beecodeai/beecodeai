@@ -26,7 +26,8 @@ export function isProductionPath(p: string): boolean {
 
 // ─── 运行时参数 ────────────────────────────────────────────────────
 
-const DEFAULT_IDLE_TIMEOUT_MS = 24 * 60 * 60_000
+const DEFAULT_IDLE_TIMEOUT_MS = 60 * 60_000
+const DEFAULT_RESOURCE_MONITOR_INTERVAL_MS = 5000
 const DEFAULT_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000
 /**
  * 等待 `InputConsumed` 消费回执的上界。
@@ -199,7 +200,7 @@ export function getUploadTimeoutMs(): number {
 
 // ─── 会话参数 ──────────────────────────────────────────────────────
 
-/** idle 自动关闭超时（ms）；默认 24h，可为 0（禁用 idle TTL） */
+/** idle 自动关闭超时（ms）；默认 1h，可为 0（禁用 idle TTL） */
 export function getIdleTimeoutMs(): number {
   return readInt('BEECODEAI_IDLE_TIMEOUT_MS', DEFAULT_IDLE_TIMEOUT_MS, 0)
 }
@@ -241,9 +242,13 @@ export function getSessionMemoryMaxOfDaemonPercent(): number {
   return readInt('BEECODEAI_SESSION_MEMORY_MAX_PERCENT', 30, 1)
 }
 
-/** 资源监控采样间隔（ms）；默认 3000ms */
+/** 资源监控采样间隔（ms）；默认 5000ms */
 export function getResourceMonitorIntervalMs(): number {
-  return readInt('BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS', 3000, 1000)
+  return readInt(
+    'BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS',
+    DEFAULT_RESOURCE_MONITOR_INTERVAL_MS,
+    1000,
+  )
 }
 
 /** CPU 持续满载触发熔断的窗口时间（ms）；默认 15000ms */

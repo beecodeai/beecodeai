@@ -15,7 +15,6 @@
 
 import { execFileSync } from 'node:child_process'
 import { chownSync, existsSync, lstatSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import {
   parseComputerConfig,
@@ -163,12 +162,13 @@ export function hostLogName(deployment: string): string {
 export function generateHostServiceFile(options: {
   executablePath: string
   dataRoot: string
+  deployment: string
 }): string {
   const execStart = [options.executablePath, 'daemon', 'host', '--data-root', options.dataRoot]
     .map(quoteSystemdWord)
     .join(' ')
   return `[Unit]
-Description=BeeCodeAI Host — daemon upgrade agent
+Description=BeeCodeAI Host (${options.deployment})
 After=network-online.target
 Wants=network-online.target
 
@@ -184,7 +184,7 @@ TimeoutStartSec=0
 export function generateHostTimerFile(deployment: string): string {
   const unit = hostUnitBase(deployment)
   return `[Unit]
-Description=BeeCodeAI Host timer
+Description=BeeCodeAI Host Timer (${deployment})
 
 [Timer]
 OnBootSec=10s
@@ -331,7 +331,6 @@ export function buildServiceInspection(options: {
       path: join(SYSTEMD_UNIT_DIR, `${name}.service`),
       content: generateServiceFile({
         cwd: account.home,
-        home: account.home,
         executablePath: join(dataRoot, 'bin', 'beecodeai'),
         user: account.user,
         group: account.group,
@@ -452,7 +451,11 @@ export class LinuxHostService {
     await this.dependencies.copyExecutable(input.sourceExecutable, binary)
     await this.dependencies.writeRootFile(
       hostServiceFile(this.deployment),
-      generateHostServiceFile({ executablePath: binary, dataRoot: input.dataRoot }),
+      generateHostServiceFile({
+        executablePath: binary,
+        dataRoot: input.dataRoot,
+        deployment: this.deployment,
+      }),
       0o644,
     )
     await this.dependencies.writeRootFile(

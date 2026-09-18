@@ -15,6 +15,7 @@ import {
   computeDaemonCpuQuotaPercent,
   generateServiceFile,
 } from '../../src/cli/daemon-service-linux'
+import { getIdleTimeoutMs, getResourceMonitorIntervalMs } from '../../src/env-config'
 
 describe('generateServiceFile', () => {
   it('生成 systemd 能实际解析的 unit', () => {
@@ -60,14 +61,23 @@ describe('generateServiceFile', () => {
     const content = generateServiceFile({
       deployment: 'v6',
       cwd: '/opt/Bee Code%/daemon',
-      home: '/home/test user%/with"quote\\tail',
       executablePath: '/opt/Bee Code%/beecodeai',
       user: 'test-user',
     })
 
     expect(content).toContain('WorkingDirectory=/opt/Bee Code%%/daemon')
-    expect(content).toContain('Environment="HOME=/home/test user%%/with\\"quote\\\\tail"')
     expect(content).toContain('ExecStart="/opt/Bee Code%%/beecodeai" "daemon" "run"')
+  })
+
+  it('英文短句描述并带上部署代号', () => {
+    const content = generateServiceFile({ deployment: 'v6' })
+    expect(content).toMatch(/^Description=BeeCodeAI Daemon \(v6\)$/m)
+  })
+
+  it('不再写冗余的 HOME/HOST（systemd 按 User= 自动设置 HOME）', () => {
+    const content = generateServiceFile({ deployment: 'v6' })
+    expect(content).not.toMatch(/^Environment=HOME=/m)
+    expect(content).not.toMatch(/^Environment=HOST=/m)
   })
 
   it('does not encode a configurable listener port in the production unit', () => {
@@ -89,9 +99,14 @@ describe('generateServiceFile', () => {
     expect(content).not.toMatch(/^Environment=BEECODEAI_PORT=/m)
   })
 
-  it('保留关键 systemd 进程管理配置', () => {
+  it('无限重启 + 退避：关闭启动频率限制，间隔退避到 300s', () => {
     const content = generateServiceFile({ deployment: 'v6' })
+    expect(content).toMatch(/^StartLimitIntervalSec=0$/m)
+    expect(content).not.toMatch(/^StartLimitBurst=/m)
     expect(content).toMatch(/^Restart=always$/m)
+    expect(content).toMatch(/^RestartSec=5$/m)
+    expect(content).toMatch(/^RestartSteps=5$/m)
+    expect(content).toMatch(/^RestartMaxDelaySec=300$/m)
     expect(content).toMatch(/^KillMode=mixed$/m)
     expect(content).toMatch(/^KillSignal=SIGTERM$/m)
     expect(content).toMatch(/^Type=simple$/m)
@@ -105,8 +120,12 @@ describe('generateServiceFile', () => {
     expect(content).toMatch(/^\s*MemoryMax=\d+%$/m)
     // CPU 配额：百分比化，运行时按本机核数换算
     expect(content).toMatch(/^\s*CPUQuota=\d+%$/m)
-    // 进程/线程数上限：防 fork 炸弹与进程泄漏
-    expect(content).toMatch(/^TasksMax=100000$/m)
+    // IO 权重：固定策略值（相对权重，与系统资源无关）
+    expect(content).toMatch(/^IOWeight=80$/m)
+    // fd 上限交给内核按本机 fs.nr_open 解析（不再写死 65536）
+    expect(content).toMatch(/^LimitNOFILE=infinity$/m)
+    // 不写 TasksMax，用 systemd 按本机 pid_max 派生的 DefaultTasksMax
+    expect(content).not.toMatch(/^TasksMax=/m)
     // OOM 时只杀越界子进程，daemon 继续运行（而非重启整个服务）
     expect(content).toMatch(/^OOMPolicy=continue$/m)
   })
@@ -132,14 +151,12 @@ describe('generateServiceFile', () => {
     })
   })
 
-  it('通过环境变量把 idle 超时设为 1 小时（默认 24h 太长导致进程堆积）', () => {
+  it('idle/monitor 值收敛到代码默认（1h/5s），单元不再写这两行', () => {
     const content = generateServiceFile({ deployment: 'v6' })
-    expect(content).toMatch(/^Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000$/m)
-  })
-
-  it('显式落地资源监控采样间隔为 5s（不依赖代码隐性默认）', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
-    expect(content).toMatch(/^Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000$/m)
+    expect(content).not.toMatch(/^Environment=BEECODEAI_IDLE_TIMEOUT_MS=/m)
+    expect(content).not.toMatch(/^Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=/m)
+    expect(getIdleTimeoutMs()).toBe(60 * 60_000)
+    expect(getResourceMonitorIntervalMs()).toBe(5000)
   })
 
   it('WorkingDirectory 来自当前 cwd', () => {

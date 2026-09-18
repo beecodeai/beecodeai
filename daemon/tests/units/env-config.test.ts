@@ -2,7 +2,7 @@
  * 单元测试 — env-config (v4.2)
  *
  * daemon 可调参数从环境变量读取，带默认值与基本校验：
- *  - BEECODEAI_IDLE_TIMEOUT_MS：idle 自动关闭超时，默认 24h，可为 0（禁用）
+ *  - BEECODEAI_IDLE_TIMEOUT_MS：idle 自动关闭超时，默认 1h，可为 0（禁用）
  *
  * 非法值（非整数 / 越界）→ 警告并回退默认值。
  */
@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { getIdleTimeoutMs, isWorkdirCacheEnabled } from '../../src/env-config'
 
-const DEFAULT_IDLE_TIMEOUT_MS = 24 * 60 * 60_000
+const DEFAULT_IDLE_TIMEOUT_MS = 60 * 60_000
 
 function withEnv(name: string, value: string | undefined, fn: () => void): void {
   const prev = process.env[name]
@@ -63,7 +63,7 @@ describe('isWorkdirCacheEnabled', () => {
 })
 
 describe('getIdleTimeoutMs', () => {
-  it('returns default 24h when env unset', () => {
+  it('returns default 1h when env unset', () => {
     withEnv('BEECODEAI_IDLE_TIMEOUT_MS', undefined, () => {
       expect(getIdleTimeoutMs()).toBe(DEFAULT_IDLE_TIMEOUT_MS)
     })

@@ -59,7 +59,6 @@ function unitContent(
     '[Service]',
     'Environment=BEECODEAI_ENV=v6',
     portLine.trimEnd(),
-    'Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000',
     `CPUQuota=${options.cpuQuota ?? '400%'}`,
     'MemoryHigh=70%',
     'MemoryMax=80%',
@@ -195,8 +194,11 @@ describe('mergeInstallTimeOverrides', () => {
     const generated = unitContent()
     const merged = mergeInstallTimeOverrides(existing, generated)
     expect(merged).toContain('Environment=BEECODEAI_PORT=9701')
+    expect(merged.indexOf('Environment=BEECODEAI_PORT=9701')).toBeGreaterThan(
+      merged.indexOf('Environment=BEECODEAI_ENV=v6'),
+    )
     expect(merged.indexOf('Environment=BEECODEAI_PORT=9701')).toBeLessThan(
-      merged.indexOf('Environment=BEECODEAI_IDLE_TIMEOUT_MS='),
+      merged.indexOf('ExecStart='),
     )
   })
 

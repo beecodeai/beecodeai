@@ -17,7 +17,6 @@ export interface LinuxInstallTarget {
 
 export interface ServiceFileRuntime {
   cwd: string
-  home: string
   executablePath: string
   user: string
   group: string
@@ -97,7 +96,6 @@ export function generateServiceFile(
 ): string {
   const resolved = {
     cwd: runtime.cwd ?? process.cwd(),
-    home: runtime.home ?? process.env.HOME ?? '/root',
     executablePath: runtime.executablePath ?? process.execPath,
     user: runtime.user ?? process.env.USER ?? 'root',
     group: runtime.group ?? runtime.user ?? process.env.USER ?? 'root',
@@ -108,27 +106,21 @@ export function generateServiceFile(
     throw new Error('daemon service bootstrap requires absolute cwd and executable paths')
   }
   const cpuQuota = computeDaemonCpuQuotaPercent(getDaemonCpuQuotaPercent(), cpus().length)
-  const ioWeight = process.env.BEECODEAI_DAEMON_IO_WEIGHT ?? '80'
   const portLine =
     resolved.port === undefined ? '' : `Environment=BEECODEAI_PORT=${resolved.port}\n`
   return `[Unit]
-Description=BeeCodeAI Daemon — single-machine execution service
+Description=BeeCodeAI Daemon (${resolved.deployment})
 After=network-online.target
 Wants=network-online.target
-StartLimitIntervalSec=60
-StartLimitBurst=5
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=${resolved.user}
 Group=${resolved.group}
 WorkingDirectory=${escapeSystemdPath(resolved.cwd)}
-Environment=${quoteSystemdWord(`HOME=${resolved.home}`)}
-Environment=HOST=0.0.0.0
 Environment=BEECODEAI_ENV=${resolved.deployment}
-${portLine}Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
-Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000
-ExecStart=${[resolved.executablePath, 'daemon', 'run'].map(quoteSystemdWord).join(' ')}
+${portLine}ExecStart=${[resolved.executablePath, 'daemon', 'run'].map(quoteSystemdWord).join(' ')}
 KillMode=mixed
 KillSignal=SIGTERM
 Delegate=cpu io memory pids
@@ -138,12 +130,13 @@ IOAccounting=yes
 CPUQuota=${cpuQuota}%
 MemoryHigh=${getDaemonMemoryHighPercent()}%
 MemoryMax=${getDaemonMemoryMaxPercent()}%
-IOWeight=${ioWeight}
+IOWeight=80
 TimeoutStopSec=30
 Restart=always
 RestartSec=5
-LimitNOFILE=65536
-TasksMax=100000
+RestartSteps=5
+RestartMaxDelaySec=300
+LimitNOFILE=infinity
 OOMPolicy=continue
 StandardOutput=journal
 StandardError=journal
@@ -169,7 +162,6 @@ export class LinuxDaemonService {
     await this.dependencies.writeUnit(
       generateServiceFile({
         cwd: this.target.home,
-        home: this.target.home,
         executablePath: this.dependencies.executablePath,
         user: this.target.user,
         group: this.target.group,
