@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
-import { AppController } from './app/app-controller'
+import { AppController, useAppRuntime } from './app/app-controller'
 import { BootstrapGate } from './app/bootstrap-gate'
 import { PlatformShell } from './app/platform-shell'
 import { AboutPage } from './pages/about'
@@ -98,10 +98,24 @@ export function ProductRoutes() {
   )
 }
 
+/**
+ * /about 必须在 BootstrapGate 之外（未初始化时也能看版本/下载）；
+ * 已初始化（ready）时套 TabsLayout，与其它设置页一样进入右栏。
+ */
+function AboutRoute() {
+  const { status } = useAppRuntime()
+  if (status !== 'ready') return <AboutPage />
+  return (
+    <TabsLayout>
+      <AboutPage />
+    </TabsLayout>
+  )
+}
+
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/about" element={<AboutPage />} />
+      <Route path="/about" element={<AboutRoute />} />
       <Route path="/version" element={<Navigate to="/about" replace />} />
       <Route
         path="*"

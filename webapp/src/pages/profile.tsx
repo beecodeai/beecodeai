@@ -42,6 +42,7 @@ export type ProfileKey =
   | 'account'
   | 'usage'
   | 'search-service'
+  | 'about'
 
 interface ProfileProps {
   active: boolean
@@ -209,7 +210,12 @@ export function Profile({ active, activeKey }: ProfileProps) {
           active={activeKey === 'search-service'}
           onClick={() => navigate('/search-service')}
         />
-        <ListItem icon={Info} label="关于" onClick={() => navigate('/about')} />
+        <ListItem
+          icon={Info}
+          label="关于"
+          active={activeKey === 'about'}
+          onClick={() => navigate('/about')}
+        />
       </div>
     </main>
   )
