@@ -1,6 +1,6 @@
 # Server 部署手册
 
-Server 作为独立制品部署。构建使用现有 `node deploy/build-server.mjs` 或 `node deploy/build-all.mjs --deployment <代号>`，得到带自身 Build ID 的 Docker 镜像归档；不要求与 Daemon/Webapp 共用 Build ID。
+Server 作为独立制品部署。构建使用现有 `node deploy/build-server.mjs --deployment <代号>` 或 `node deploy/build-all.mjs --deployment <代号>`，得到带自身 Build ID 的 Docker 镜像归档；不要求与 Daemon/Webapp 共用 Build ID。
 
 部署主机准备受保护的 Server env 文件（数据库、搜索服务和公开/内部 URL），通过现有 `deploy/server-container.sh` 启动或替换容器。脚本会校验镜像、固定端口/网络/持久附件卷并等待容器 health；失败时保留容器日志并报告原因，不清空数据库或附件卷。
 

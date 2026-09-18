@@ -16,7 +16,7 @@ export default defineConfig({
     __BEECODEAI_BUILD_ID__: process.env.BEECODEAI_BUILD_ID
       ? JSON.stringify(process.env.BEECODEAI_BUILD_ID)
       : 'undefined',
-    __BEECODEAI_APP_ENV__: JSON.stringify(process.env.BEECODEAI_APP_ENV ?? 'dev'),
+    __BEECODEAI_APP_ENV__: JSON.stringify(process.env.BEECODEAI_APP_ENV || 'dev'),
   },
   base: '/',
   resolve: {

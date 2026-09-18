@@ -37,7 +37,10 @@ describe('generateServiceFile', () => {
   })
 
   it('ExecStart 只执行正式单文件', () => {
-    const content = generateServiceFile({ executablePath: '/opt/beecodeai/beecodeai' })
+    const content = generateServiceFile({
+      deployment: 'v6',
+      executablePath: '/opt/beecodeai/beecodeai',
+    })
     expect(content).toContain('ExecStart="/opt/beecodeai/beecodeai" "daemon" "run"')
     expect(content).not.toMatch(/(?:node|tsx|npx|dist\/|\.m?[jt]s(?:"|\s|$))/)
   })
@@ -55,6 +58,7 @@ describe('generateServiceFile', () => {
 
   it('正确引用并转义包含空格、引号、反斜杠和 systemd specifier 的路径', () => {
     const content = generateServiceFile({
+      deployment: 'v6',
       cwd: '/opt/Bee Code%/daemon',
       home: '/home/test user%/with"quote\\tail',
       executablePath: '/opt/Bee Code%/beecodeai',

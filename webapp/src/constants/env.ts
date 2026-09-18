@@ -3,4 +3,4 @@
  * 未注入时用 dev（本地安全默认）。
  */
 declare const __BEECODEAI_APP_ENV__: string | undefined
-export const APP_ENV: string = __BEECODEAI_APP_ENV__ ?? 'dev'
+export const APP_ENV: string = __BEECODEAI_APP_ENV__ || 'dev'

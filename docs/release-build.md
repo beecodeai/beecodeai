@@ -19,7 +19,7 @@ node deploy/build-all.mjs --deployment <代号>
 分别构建使用薄入口；它们与全量构建复用同一实现：
 
 ```bash
-node deploy/build-server.mjs
+node deploy/build-server.mjs --deployment <代号>
 bun deploy/build-daemon.mjs
 bun deploy/build-daemon.mjs --target windows-x64
 node deploy/build-app.mjs --deployment <代号>

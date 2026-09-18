@@ -42,6 +42,8 @@ const [{ email: humanEmail, password: humanPassword }, bootstrapCode] = await Pr
   loadBootstrapCode(serverEnvFile),
 ])
 const base = new URL(serverUrl).origin
+const appEnv = process.env.BEECODEAI_APP_ENV
+if (!appEnv) throw new Error('BEECODEAI_APP_ENV is required')
 const websocketUrl = `${base.replace('http:', 'ws:')}/api/ws/stream`
 const browser = await chromium.launch({ headless: true })
 try {
@@ -78,7 +80,7 @@ try {
   await websocketPromise
   await page.getByRole('heading', { name: '全部任务' }).waitFor()
 
-  assert.equal(await page.title(), '艺爪编程V6')
+  assert.equal(await page.title(), `艺爪编程${appEnv.toUpperCase()}`)
   assert.ok(apiRequests.has(`${base}/api/server/health`))
   assert.equal(await page.getByText('连接失败', { exact: true }).count(), 0)
 } finally {

@@ -11,7 +11,7 @@ export default defineConfig({
   },
   define: {
     __BEECODEAI_BUILD_ID__: 'undefined',
-    __BEECODEAI_APP_ENV__: JSON.stringify(process.env.BEECODEAI_APP_ENV ?? 'dev'),
+    __BEECODEAI_APP_ENV__: JSON.stringify(process.env.BEECODEAI_APP_ENV || 'dev'),
   },
   test: {
     environment: 'jsdom',

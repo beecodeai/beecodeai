@@ -1,4 +1,4 @@
-param(
+﻿param(
 [Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'register', 'configure', 'validate', 'launch', 'launch-silent', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Root,
   [string]$TaskName = 'BeeCodeAI Daemon v6',

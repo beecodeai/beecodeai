@@ -71,6 +71,7 @@ The production image includes the Server, migrations and Web static output on on
 ```bash
 BUILD_ID=<A1_BUILD_ID>
 docker build --build-arg BEECODEAI_BUILD_ID="$BUILD_ID" \
+  --build-arg BEECODEAI_APP_ENV=<代号> \
   -f server/Dockerfile -t "beecodeai-server:$BUILD_ID" .
 
 BUILD_ID=<A1_BUILD_ID> TAILSCALE_IP=100.x.y.z \
