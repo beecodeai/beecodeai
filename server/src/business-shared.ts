@@ -135,6 +135,7 @@ export function taskRow(row: Record<string, unknown>) {
     reviewerAgentId: row.reviewerAgentId === null ? null : Number(row.reviewerAgentId),
     lastEventId: row.lastEventId === null ? null : Number(row.lastEventId),
     relatedIds: numberArray(row.relatedIds),
+    parentTaskId: row.parentTaskId == null ? null : Number(row.parentTaskId),
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
     closedAt: row.closedAt === null ? null : Number(row.closedAt),

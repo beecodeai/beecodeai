@@ -1,7 +1,7 @@
 /**
  * task 子命令组 — 任务管理
  *
- * beecodeai task create --repo-id <repo> --title <title>
+ * beecodeai task create --repo-id <repo> --title <title> [--parent-task-id <id>]
  * beecodeai task list [--status open|closed] [--repo-id <repo>]
  * beecodeai task get --id <id>
  * beecodeai task search <query> [--repo-id <ids>] [--offset <n>]
@@ -190,6 +190,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .requiredOption('--title <title>', '任务标题')
     .option('--description <description>', '任务描述（自动创建为第一条评论）')
     .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
+    .option('--parent-task-id <id>', '父任务 ID', parsePositiveId)
     .action(
       withErrorHandling(
         async (opts: {
@@ -197,6 +198,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           title: string
           description?: string
           descriptionFile?: string
+          parentTaskId?: number
         }) => {
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
             throw new Error('不能同时指定 --description 和 --description-file')
@@ -211,6 +213,9 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           }
           if (description !== undefined) {
             params.description = description
+          }
+          if (opts.parentTaskId !== undefined) {
+            params.parentTaskId = opts.parentTaskId
           }
           const result = await serverApiCall('task/create', params)
           output(result, (data) => {

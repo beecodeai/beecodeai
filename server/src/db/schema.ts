@@ -380,6 +380,7 @@ export const tasks = pgTable(
     reviewerAgentId: integer('reviewerAgentId'),
     lastEventId: integer('lastEventId'),
     relatedIds: jsonb('relatedIds').$type<number[]>().notNull().default([]),
+    parentTaskId: integer('parentTaskId'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
     closedAt: timestamp('closedAt'),
@@ -405,6 +406,7 @@ export const tasks = pgTable(
       table.updatedAt,
       table.id,
     ),
+    index('idx_tasks_parentTaskId').on(table.parentTaskId),
   ],
 )
 
