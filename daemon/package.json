@@ -34,6 +34,7 @@
     "verify:qwencode-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=qwencode bun scripts/verify-runtime-worker-sigkill.ts",
     "verify:codebuddy-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=codebuddy bun scripts/verify-runtime-worker-sigkill.ts",
     "verify:claude-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=claude bun scripts/verify-runtime-worker-sigkill.ts",
+    "verify:claude-worker-isolation": "bun scripts/verify-claude-worker-isolation.ts",
     "verify:codex-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=codex bun scripts/verify-runtime-worker-sigkill.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
     "lint": "biome check .",

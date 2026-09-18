@@ -27,6 +27,7 @@
 |---|---|
 | `verify-runtime-worker-sigkill.ts` | 九类受管 Runtime Worker 的 start/running/closing SIGKILL 清理验证 |
 | `verify-runtime-worker-bootstrap.ts` | 通用 Worker bootstrap 与 cgroup attach 边界验证 |
+| `verify-claude-worker-isolation.ts` | 两个并发 Claude Worker 的 provider/settings/MCP/workdir 隔离、独立 cgroup 与活跃 close 清理验证（确定性 loopback provider，不调用真实模型/网络）|
 | `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
 | `verify-deepseekharness-latest.ts` | 装 `@deepseek-ai/dsh@latest` 到临时 prefix，用 mock provider 断言规则真的到达模型请求（升级兼容性闸）|
 
@@ -51,6 +52,11 @@ npx tsx scripts/verify-claude-result.ts badmodel
 # DSH 升级兼容性：默认测 npm latest，也可指定 next/alpha 做早期预警
 pnpm verify:deepseekharness-latest
 DSH_VERIFY_SPEC=@deepseek-ai/dsh@next pnpm verify:deepseekharness-latest
+
+# Claude 并发隔离：确定性 loopback provider + cgroup 强断言
+# 缺 RUNTIME_WORKER_VERIFY_CGROUP_ROOT 时明确失败并标记 cgroup 隔离未验收
+RUNTIME_WORKER_VERIFY_CGROUP_ROOT=/sys/fs/cgroup/system.slice/beecodeai-daemon-v6.service \
+  pnpm verify:claude-worker-isolation
 ```
 
 ## 环境变量
