@@ -242,8 +242,8 @@ export function AgentDetail() {
               reasoningEffort,
             }
           : {}),
-        // 工具模式独立于模型选择：`null` 与 `native` 行为一致，归一化后比较，避免多发字段。
-        ...((toolsMode ?? 'native') !== (agent.toolsMode ?? 'native') ? { toolsMode } : {}),
+        // 工具模式独立于模型选择：`null` 与 `ptc` 行为一致，归一化后比较，避免多发字段。
+        ...((toolsMode ?? 'ptc') !== (agent.toolsMode ?? 'ptc') ? { toolsMode } : {}),
       })
       toast.success('保存成功')
       navigate(-1)
@@ -311,7 +311,7 @@ export function AgentDetail() {
     modelId !== agent.modelId ||
     modelApi !== agent.modelApi ||
     reasoningEffort !== agent.reasoningEffort ||
-    (toolsMode ?? 'native') !== (agent.toolsMode ?? 'native') ||
+    (toolsMode ?? 'ptc') !== (agent.toolsMode ?? 'ptc') ||
     order !== (agent.order != null ? String(agent.order) : '')
   const modelSelectionChanged =
     providerId !== agent.providerId ||
@@ -585,9 +585,9 @@ export function AgentDetail() {
         items={(modelOptions?.toolsModes ?? []).map((mode) => ({
           id: mode,
           label: formatToolsMode(mode),
-          subtitle: mode === 'ptc' ? '只暴露 run_code，模型用程序组合多步' : '只暴露 DSH 原生工具',
+          subtitle: mode === 'ptc' ? '能力和标准模式相同，更高效更省Token' : '功能完整的编码 Agent',
         }))}
-        selectedId={toolsMode ?? 'native'}
+        selectedId={toolsMode ?? 'ptc'}
         onSelect={(item) => setToolsMode(item.id as ToolsMode)}
         onClose={() => setToolsModePickerOpen(false)}
       />

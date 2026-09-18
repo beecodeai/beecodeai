@@ -103,7 +103,7 @@ describe('DeepSeek Harness launch config', () => {
         { id: 'acp-app-startup', disabled: true },
         { id: 'acp', disabled: true },
         { id: 'permission', disabled: true },
-        { id: 'tools', config: { mode: 'native' } },
+        { id: 'tools', config: { mode: 'ptc' } },
         {
           id: 'sandbox-policy',
           config: { mode: 'danger-full-access', workspaceRoot: '/workspace' },
@@ -136,10 +136,11 @@ describe('DeepSeek Harness launch config', () => {
     })
   })
 
-  it('defaults to native and omits the worker-thread code runtime', () => {
-    const names = inserted(build()).map((entry) => entry.name)
-    expect(names).toEqual([PROMPT, APP])
-    expect(names).not.toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
+  it('defaults to ptc and inserts the worker-thread code runtime', () => {
+    const patch = build()
+    expect(patch.find((row) => row.id === 'tools')?.config).toEqual({ mode: 'ptc' })
+    const names = inserted(patch).map((entry) => entry.name)
+    expect(names).toEqual([PROMPT, APP, '@deepseek-ai/dsh-code-runtime-worker-thread'])
   })
 
   it('selects ptc through the worker-thread code runtime', () => {

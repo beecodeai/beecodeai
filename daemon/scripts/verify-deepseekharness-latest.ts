@@ -75,7 +75,9 @@ try {
   ) =>
     probeDeepSeekHarnessAssembly({
       taskId: 43427,
-      sessionId: (carrier === 'plugin' ? 9501 : 9502) + (toolsMode === 'ptc' ? 10 : 0),
+      sessionId:
+        (carrier === 'plugin' ? 9501 : 9502) +
+        (toolsMode === 'ptc' ? 10 : toolsMode === 'native' ? 20 : 0),
       workdir: cwd,
       systemPrompt: [
         `When asked, reply exactly ${marker}.`,
@@ -92,7 +94,7 @@ try {
   const marker = `DSH_LATEST_${randomUUID()}`
   const delivered = await probe(marker, 'plugin')
   assert(delivered.providerRequestCount > 0, 'no provider request was captured')
-  assert(delivered.stopReason === 'end_turn', `unexpected stopReason ${delivered.stopReason}`)
+  assert(delivered.stopReason === 'completed', `unexpected stopReason ${delivered.stopReason}`)
   assert(
     delivered.systemText.includes(marker),
     'deployment rules did not reach the provider request',
@@ -105,18 +107,24 @@ try {
     !delivered.systemText.includes('{{beecodeai_system_prompt}}'),
     'unresolved {{beecodeai_system_prompt}} reference',
   )
-  for (const tool of NATIVE_TOOLS) {
-    assert(delivered.toolNames.includes(tool), `tool ${tool} missing from the provider request`)
-  }
   assert(
-    !delivered.toolNames.includes('run_code'),
-    'the default tools mode must be native and must not expose run_code',
+    delivered.toolNames.length === 1 && delivered.toolNames[0] === 'run_code',
+    `the default tools mode must be PTC and expose only run_code, got ${delivered.toolNames.join(',')}`,
   )
+
+  const nativeMarker = `DSH_NATIVE_${randomUUID()}`
+  const native = await probe(nativeMarker, 'plugin', 'native')
+  assert(native.providerRequestCount > 0, 'no provider request was captured for native mode')
+  assert(native.stopReason === 'completed', `unexpected native stopReason ${native.stopReason}`)
+  for (const tool of NATIVE_TOOLS) {
+    assert(native.toolNames.includes(tool), `tool ${tool} missing from native mode`)
+  }
+  assert(!native.toolNames.includes('run_code'), 'native mode must not expose run_code')
 
   const ptcMarker = `DSH_PTC_${randomUUID()}`
   const ptc = await probe(ptcMarker, 'plugin', 'ptc')
   assert(ptc.providerRequestCount > 0, 'no provider request was captured for ptc mode')
-  assert(ptc.stopReason === 'end_turn', `unexpected ptc stopReason ${ptc.stopReason}`)
+  assert(ptc.stopReason === 'completed', `unexpected ptc stopReason ${ptc.stopReason}`)
   assert(ptc.systemText.includes(ptcMarker), 'ptc deployment rules did not reach the provider')
   assert(
     ptc.toolNames.length === 1 && ptc.toolNames[0] === 'run_code',

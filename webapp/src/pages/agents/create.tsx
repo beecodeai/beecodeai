@@ -509,9 +509,9 @@ export function AgentCreate() {
         items={(modelOptions?.toolsModes ?? []).map((mode) => ({
           id: mode,
           label: formatToolsMode(mode),
-          subtitle: mode === 'ptc' ? '只暴露 run_code，模型用程序组合多步' : '只暴露 DSH 原生工具',
+          subtitle: mode === 'ptc' ? '能力和标准模式相同，更高效更省Token' : '功能完整的编码 Agent',
         }))}
-        selectedId={toolsMode ?? 'native'}
+        selectedId={toolsMode ?? 'ptc'}
         onSelect={(item) => setToolsMode(item.id as ToolsMode)}
         onClose={() => setShowToolsModePicker(false)}
       />

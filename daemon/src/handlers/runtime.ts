@@ -62,7 +62,7 @@ const REASONING_EFFORTS = {
   pi: [null],
 } as const
 
-// 数组顺序即 Agent 编辑页「工具模式」候选顺序与默认选中优先级（native 在前）。
+// 数组顺序即 Agent 编辑页「工具模式」候选顺序与默认选中优先级（PTC 在前 = 新默认）。
 // 只有实现了该概念的 runtime 有候选；前端按候选列表是否非空决定是否显示选择器。
 const TOOLS_MODES = {
   claude: [],
@@ -73,7 +73,7 @@ const TOOLS_MODES = {
   mimocode: [],
   qwencode: [],
   kimicode: [],
-  deepseekharness: ['native', 'ptc'],
+  deepseekharness: ['ptc', 'native'],
   pi: [],
 } as const
 

@@ -642,7 +642,7 @@ describe('AgentDetail Memory entry', () => {
       </MemoryRouter>,
     )
 
-    // `toolsMode` 缺省与 `native` 同义：只改描述时不应带上该字段。
+    // `toolsMode` 缺省与 `PTC` 同义：只改描述时不应带上该字段。
     fireEvent.change(await screen.findByPlaceholderText('可选，Agent 的描述信息'), {
       target: { value: 'changed' },
     })
