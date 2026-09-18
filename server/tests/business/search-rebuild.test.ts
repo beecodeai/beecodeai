@@ -75,6 +75,13 @@ class FakeSearchClient implements SearchIndexClient {
   failWait = false
   addError: Error = new Error('bulk failed')
   existingIndexes = new Set<string>()
+  bulkProgressValue: {
+    completedDocuments: number
+    totalDocuments: number
+    percentage: number
+    step: string | null
+  } | null = null
+  failBulkProgress = false
 
   async search(): Promise<MeilisearchSearchResult> {
     return { hits: [], estimatedTotalHits: 0 }
@@ -105,6 +112,11 @@ class FakeSearchClient implements SearchIndexClient {
   async waitTasks(taskUids: number[]): Promise<void> {
     this.calls.push({ name: 'wait', value: taskUids })
     if (this.failWait) throw this.addError
+  }
+  async bulkProgress(indexUid: string) {
+    this.calls.push({ name: 'progress', value: indexUid })
+    if (this.failBulkProgress) throw new Error('batches unavailable')
+    return this.bulkProgressValue
   }
   async swapIndexes(first: string, second: string): Promise<number> {
     this.calls.push({ name: 'swap', value: [first, second] })
@@ -302,5 +314,89 @@ describe('search index rebuild', () => {
     await expect(
       search.search({ query: 'x', offset: 0, highlightStart: '<em>', highlightEnd: '</em>' }),
     ).rejects.toThrow('SearchUnavailable')
+  })
+
+  it('surfaces live bulk progress from the build index while running', async () => {
+    const target = await database()
+    const [operation] = await target.database.orm
+      .insert(searchRebuilds)
+      .values({
+        status: 'running',
+        phase: 'bulk',
+        indexName: 'tasks',
+        totalTasks: 1,
+        processedTasks: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .returning()
+    const client = new FakeSearchClient()
+    client.bulkProgressValue = {
+      completedDocuments: 30,
+      totalDocuments: 100,
+      percentage: 30,
+      step: '写入文档',
+    }
+    const search = service(target, client)
+
+    const result = await search.status()
+
+    expect(result.rebuildProgress).toEqual({
+      completedDocuments: 30,
+      totalDocuments: 100,
+      percentage: 30,
+      step: '写入文档',
+    })
+    expect(client.calls).toContainEqual({ name: 'progress', value: `tasks_build_${operation.id}` })
+  })
+
+  it('keeps bulk progress monotonic when the submitted total grows', async () => {
+    const target = await database()
+    await target.database.orm.insert(searchRebuilds).values({
+      status: 'running',
+      phase: 'bulk',
+      indexName: 'tasks',
+      totalTasks: 1,
+      processedTasks: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    const client = new FakeSearchClient()
+    const search = service(target, client)
+    const samples = [
+      { completedDocuments: 1_000, totalDocuments: 5_000, percentage: 20, step: null },
+      { completedDocuments: 1_000, totalDocuments: 50_000, percentage: 2, step: null },
+      { completedDocuments: 10_000, totalDocuments: 50_000, percentage: 20, step: '写入文档' },
+      { completedDocuments: 40_000, totalDocuments: 50_000, percentage: 80, step: '写入文档' },
+    ]
+    const percentages: number[] = []
+    for (const sample of samples) {
+      client.bulkProgressValue = sample
+      const status = await search.status()
+      percentages.push(status.rebuildProgress?.percentage ?? -1)
+    }
+
+    expect(percentages).toEqual([20, 20, 20, 80])
+  })
+
+  it('reports no bulk progress and keeps status healthy when Meilisearch progress is unavailable', async () => {
+    const target = await database()
+    await target.database.orm.insert(searchRebuilds).values({
+      status: 'running',
+      phase: 'bulk',
+      indexName: 'tasks',
+      totalTasks: 1,
+      processedTasks: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    const client = new FakeSearchClient()
+    client.failBulkProgress = true
+    const search = service(target, client)
+
+    const result = await search.status()
+
+    expect(result.rebuildProgress).toBeNull()
+    expect(result.rebuild?.phase).toBe('bulk')
   })
 })

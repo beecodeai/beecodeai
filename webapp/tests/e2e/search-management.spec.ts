@@ -30,13 +30,41 @@ test('shows normal, delayed, rebuilding and unavailable search states', async ({
   await setState(request, 'rebuilding')
   await page.reload()
   await expect(page.getByRole('heading', { name: '重建中' })).toBeVisible()
-  await expect(page.getByText('50%')).toBeVisible()
+  await expect(page.getByText('75%')).toBeVisible()
+  await expect(page.getByText('已索引 48,000 / 64,382 篇文档 · 当前步骤 写入文档')).toBeVisible()
   await expect(page.getByRole('button', { name: '正在重建' })).toBeDisabled()
 
   await setState(request, 'unavailable')
   await page.reload()
   await expect(page.getByRole('heading', { name: '不可用' })).toBeVisible()
   await expect(page.getByText('Task 和 Event 仍可正常使用。')).toBeVisible()
+})
+
+test('shows live bulk progress and the completed rebuild state', async ({ page, request }) => {
+  await request.post(`${serverUrl}/__test/reset`)
+  await request.post(`${serverUrl}/__test/search-management`, { data: { state: 'rebuilding' } })
+  await page.goto('/search-service')
+  const card = page.locator('section').filter({ hasText: '索引重建' })
+  await expect(card.getByText('75%')).toBeVisible()
+  await expect(card.getByText('已索引 48,000 / 64,382 篇文档 · 当前步骤 写入文档')).toBeVisible()
+  await card.scrollIntoViewIfNeeded()
+  await card.screenshot({ path: '/tmp/43514-bulk-progress.png' })
+
+  await request.post(`${serverUrl}/__test/search-management`, {
+    data: { state: 'rebuilding', rebuildNoProgress: true },
+  })
+  await page.reload()
+  await expect(card.getByText('正在索引…')).toBeVisible()
+  await card.scrollIntoViewIfNeeded()
+  await card.screenshot({ path: '/tmp/43514-bulk-degraded.png' })
+
+  await request.post(`${serverUrl}/__test/search-management`, {
+    data: { state: 'normal', rebuildSucceeded: true },
+  })
+  await page.reload()
+  await expect(card.getByText('上次重建成功')).toBeVisible()
+  await card.scrollIntoViewIfNeeded()
+  await card.screenshot({ path: '/tmp/43514-rebuild-completed.png' })
 })
 
 test('confirms a rebuild and retries a failed rebuild', async ({ page, request }) => {

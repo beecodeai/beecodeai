@@ -52,6 +52,7 @@ const search: SearchSystem = {
       meilisearch: { available: true, version: '1.53.1', activeIndex: true, documentCount: 2 },
       outbox: { pendingDocuments: 0, oldestPendingAt: null, failedDocuments: 0, lastError: null },
       rebuild: null,
+      rebuildProgress: null,
     }
   },
   async requestRebuild() {

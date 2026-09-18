@@ -113,6 +113,9 @@
     BEECODEAI_SERVER_MEILISEARCH_URL=http://<host>:7700
     BEECODEAI_SERVER_MEILISEARCH_API_KEY=<key>
     BEECODEAI_SERVER_MEILISEARCH_INDEX=tasks
+    # 以下两项可选；大索引重建慢时按需调大任务等待上限（毫秒，正整数）。
+    # BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS=3600000
+    # BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS=5000
 
     sudo ./deploy.sh install --deployment default --port 9630 \
       --public-url http://<tailnet-ip>:9630 \
@@ -144,6 +147,7 @@
 - 磁盘不足：清理 <data-dir> 或数据卷后重试。
 - Server 不健康：docker ps 看 beecodeai-server-<deployment>，docker logs 看原因。
 - /dl 返回 404：确认 <data-dir>/server-artifacts/<buildId>/metadata.json 存在，且 metadata.buildId 等于目录名；非规范或不匹配的目录会被跳过。新增 daemon 版本后无需重启 Server（每次扫描制品目录）。
+- 索引重建报 `task_timeout`：`BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS` 是**一次等待异步索引任务的总轮询时长**（全量重建时≈整个 bulk 索引阶段），默认 300000ms；数据量大或共享 Meilisearch 慢时会超时。**external 模式**在 external.env 加 `BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS=<毫秒正整数>`（如 3600000 = 1 小时）后重跑 `deploy.sh`（或加 `--external-env-file` 刷新）生效；单次 HTTP 请求超时用 `BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS`。**bundled 模式当前不支持配置这两个值**（没有输入入口），需要时请改用 external 模式。
 
 ### 2.7 数据目录、迁移与安全边界
 

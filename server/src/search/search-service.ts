@@ -1,8 +1,12 @@
 import { asc, count, desc, eq, gt, min, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { searchOutbox, searchRebuilds } from '../db/schema.js'
-import { LEGACY_INDEX_NAME, resolveIndexName } from './index-name.js'
-import { MeilisearchClient, type MeilisearchSearchResult } from './meilisearch-client.js'
+import { buildIndexName, LEGACY_INDEX_NAME, resolveIndexName } from './index-name.js'
+import {
+  type MeilisearchBulkProgress,
+  MeilisearchClient,
+  type MeilisearchSearchResult,
+} from './meilisearch-client.js'
 import type { SearchDocument } from './search-documents.js'
 import { runSearchRebuild } from './search-rebuild.js'
 import { SearchOutboxWorker } from './search-worker.js'
@@ -31,6 +35,8 @@ export type SearchStatus = {
     lastError: string | null
   }
   rebuild: typeof searchRebuilds.$inferSelect | null
+  /** bulk 阶段的实时索引进度；非 bulk 阶段或读取失败时为 null。 */
+  rebuildProgress: MeilisearchBulkProgress | null
 }
 
 export interface SearchSystem {
@@ -63,6 +69,7 @@ export interface SearchIndexClient {
   addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number>
   enqueueDocuments(indexUid: string, documents: SearchDocument[]): Promise<number>
   waitTasks(taskUids: number[]): Promise<void>
+  bulkProgress(indexUid: string): Promise<MeilisearchBulkProgress | null>
   createIndex(indexUid: string): Promise<number>
   updateSettings(indexUid: string): Promise<number>
   swapIndexes(first: string, second: string): Promise<number>
@@ -86,6 +93,8 @@ export class SearchService implements SearchSystem {
   private started = false
   private running: Promise<void> | null = null
   private activeIndex = false
+  /** 同一次重建的最近一次 bulk 进度，用于保证只增不减。 */
+  private lastBulkProgress: { rebuildId: number; value: MeilisearchBulkProgress } | null = null
   private healthSnapshot: ReturnType<SearchSystem['health']> = {
     state: 'unavailable',
     pendingDocuments: 0,
@@ -253,6 +262,7 @@ export class SearchService implements SearchSystem {
       .from(searchRebuilds)
       .orderBy(desc(searchRebuilds.id))
       .limit(1)
+    const rebuildProgress = await this.readRebuildProgress(rebuild ?? null)
     if (!this.client)
       return {
         state: 'unavailable',
@@ -266,6 +276,7 @@ export class SearchService implements SearchSystem {
         },
         outbox,
         rebuild: rebuild ?? null,
+        rebuildProgress,
       }
     try {
       const meilisearch = await this.client.status()
@@ -288,6 +299,7 @@ export class SearchService implements SearchSystem {
         },
         outbox,
         rebuild: rebuild ?? null,
+        rebuildProgress,
       }
     } catch {
       return {
@@ -302,6 +314,7 @@ export class SearchService implements SearchSystem {
         },
         outbox,
         rebuild: rebuild ?? null,
+        rebuildProgress,
       }
     }
   }
@@ -416,6 +429,35 @@ export class SearchService implements SearchSystem {
       failedDocuments: failed?.count ?? 0,
       lastError: lastFailure?.lastError ?? null,
     }
+  }
+
+  /** bulk 重建的实时进度：读一次 Meilisearch；失败或不可用时按"无进度"处理，不影响状态读取。 */
+  private async readRebuildProgress(
+    rebuild: typeof searchRebuilds.$inferSelect | null,
+  ): Promise<MeilisearchBulkProgress | null> {
+    if (!this.client || rebuild?.status !== 'running' || rebuild.phase !== 'bulk') {
+      this.lastBulkProgress = null
+      return null
+    }
+    const buildIndex = buildIndexName(rebuild.indexName ?? LEGACY_INDEX_NAME, rebuild.id)
+    let current: MeilisearchBulkProgress | null
+    try {
+      current = await this.client.bulkProgress(buildIndex)
+    } catch {
+      return null
+    }
+    if (!current) return null
+    // enqueue 阶段分母还会增长，进度可能瞬时回落；同一次重建只增不减，避免用户看到倒退。
+    const previous = this.lastBulkProgress
+    if (
+      previous &&
+      previous.rebuildId === rebuild.id &&
+      current.percentage < previous.value.percentage
+    ) {
+      return previous.value
+    }
+    this.lastBulkProgress = { rebuildId: rebuild.id, value: current }
+    return current
   }
 
   private now(): number {

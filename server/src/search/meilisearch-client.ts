@@ -14,10 +14,35 @@ type TaskResponse = {
   taskUid?: number
   uid?: number
   status?: string
+  type?: string
+  batchUid?: number
+  details?: { receivedDocuments?: number; indexedDocuments?: number | null }
   error?: { code?: string; message?: string }
 }
 
-type TasksResponse = { results?: TaskResponse[] }
+type TasksResponse = { results?: TaskResponse[]; next?: number | null }
+
+type BatchProgress = {
+  steps?: Array<{ currentStep?: string; finished?: number; total?: number }>
+  percentage?: number
+}
+
+type BatchResponse = {
+  progress?: BatchProgress | null
+  details?: { receivedDocuments?: number; indexedDocuments?: number | null }
+}
+
+/** 把 Meilisearch 的英文内部步骤名翻成用户看得懂的短语；识别不了就不显示。 */
+function bulkStepLabel(progress: BatchProgress | null | undefined): string | null {
+  const steps = [...(progress?.steps ?? [])].reverse()
+  const currentStep = steps.find((step) => (step.total ?? 0) > 0)?.currentStep
+  if (!currentStep) return null
+  if (currentStep.includes('extracting')) return '解析内容'
+  if (currentStep.includes('document')) return '写入文档'
+  if (currentStep.includes('finalizing')) return '收尾'
+  if (currentStep.includes('processing')) return '准备索引'
+  return null
+}
 
 export type MeilisearchHit = {
   taskId: number
@@ -29,6 +54,15 @@ export type MeilisearchHit = {
 export type MeilisearchSearchResult = {
   hits: MeilisearchHit[]
   estimatedTotalHits: number
+}
+
+/** bulk 重建期间的实时索引进度；索引无已提交文档或读取不到时为 null。 */
+export type MeilisearchBulkProgress = {
+  completedDocuments: number
+  totalDocuments: number
+  percentage: number
+  /** 当前步骤的用户可读文案；无法识别时为 null。 */
+  step: string | null
 }
 
 export class MeilisearchError extends Error {
@@ -111,6 +145,13 @@ export class MeilisearchClient {
     })
   }
 
+  /**
+   * 等待一组异步索引任务全部成功。
+   *
+   * `taskTimeoutMs` 是**本次调用等待的总时长上限**（deadline 在调用开始时起算、不随轮询重置），
+   * 与单次 HTTP 请求的 `timeoutMs` 无关。全量重建在 enqueue 完全部批次后只调用一次本方法，
+   * 因此该上限覆盖整个 bulk 索引阶段。
+   */
   async waitTasks(taskUids: number[]): Promise<void> {
     if (taskUids.length === 0) return
     const unique = [...new Set(taskUids)]
@@ -134,6 +175,71 @@ export class MeilisearchClient {
         throw new MeilisearchError('task_timeout', 'Meilisearch task timed out')
       await new Promise((resolve) => setTimeout(resolve, 10))
     }
+  }
+
+  /**
+   * 读取某个索引的 bulk 索引进度。
+   *
+   * Meilisearch 的 `/tasks` 不返回处理中进度（处理中 `indexedDocuments` 恒为 null），但**每个已提交
+   * 任务的 `details.receivedDocuments` 在 enqueue 时就有值**，所以用全部任务的已接收文档数作分母，
+   * 避免批次尚未成形时按批次求和导致"先冲到 100% 再回落"。
+   * 分子 = 已完成任务的 `indexedDocuments` + 处理中批次 `progress.percentage` 摊到该批任务文档数。
+   */
+  async bulkProgress(indexUid: string): Promise<MeilisearchBulkProgress | null> {
+    const tasks = await this.allTasks(indexUid)
+    let totalDocuments = 0
+    let completedDocuments = 0
+    let hasUnfinished = false
+    const processingBatches = new Map<number, number>()
+    for (const task of tasks) {
+      const received = task.details?.receivedDocuments
+      if (typeof received !== 'number' || received <= 0) continue
+      totalDocuments += received
+      if (task.status === 'succeeded') {
+        completedDocuments += task.details?.indexedDocuments ?? received
+      } else if (task.status === 'processing' && typeof task.batchUid === 'number') {
+        hasUnfinished = true
+        processingBatches.set(task.batchUid, (processingBatches.get(task.batchUid) ?? 0) + received)
+      } else {
+        hasUnfinished = true
+      }
+    }
+    if (totalDocuments === 0) return null
+    let step: string | null = null
+    for (const [batchUid, received] of processingBatches) {
+      const batch = await this.request<BatchResponse>(`/batches/${batchUid}`, { method: 'GET' })
+      const percentage = batch.progress?.percentage
+      if (typeof percentage === 'number') completedDocuments += (received * percentage) / 100
+      step ??= bulkStepLabel(batch.progress)
+    }
+    const completed = Math.min(totalDocuments, Math.round(completedDocuments))
+    return {
+      completedDocuments: completed,
+      totalDocuments,
+      // 还有任务未完成时封顶 99%，避免出现"100% 却还没结束"。
+      percentage: hasUnfinished
+        ? Math.min(99, Math.round((completed / totalDocuments) * 100))
+        : Math.min(100, Math.round((completed / totalDocuments) * 100)),
+      step,
+    }
+  }
+
+  /** 按 uid 分页读取某索引的全部任务（每页 1000，最多 20 页）。 */
+  private async allTasks(indexUid: string): Promise<TaskResponse[]> {
+    const all: TaskResponse[] = []
+    let from: number | null = null
+    for (let page = 0; page < 20; page += 1) {
+      const query = new URLSearchParams({ indexUids: indexUid, limit: '1000' })
+      if (from !== null) query.set('from', String(from))
+      const tasks = await this.request<TasksResponse>(`/tasks?${query.toString()}`, {
+        method: 'GET',
+      })
+      const results = tasks.results ?? []
+      all.push(...results)
+      if (tasks.next === null || tasks.next === undefined || results.length === 0) break
+      from = tasks.next
+    }
+    return all
   }
 
   async createIndex(indexUid: string): Promise<number> {

@@ -80,6 +80,8 @@ let taskSearch = false
 let searchManagement = false
 let searchManagementState = 'normal'
 let searchRebuildFailed = false
+let searchRebuildSucceeded = false
+let searchRebuildNoProgress = false
 let searchConfig = null
 let searchConfigEnv = {}
 const serverConfigFields = {
@@ -808,6 +810,8 @@ const server = http
       searchManagement = false
       searchManagementState = 'normal'
       searchRebuildFailed = false
+      searchRebuildSucceeded = false
+      searchRebuildNoProgress = false
       searchConfig = null
       searchConfigEnv = {}
       sessionVisuals = false
@@ -961,6 +965,8 @@ const server = http
       searchManagement = true
       searchManagementState = String(params.state ?? 'normal')
       searchRebuildFailed = Boolean(params.rebuildFailed)
+      searchRebuildSucceeded = Boolean(params.rebuildSucceeded)
+      searchRebuildNoProgress = Boolean(params.rebuildNoProgress)
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/server-config') {
@@ -1499,6 +1505,7 @@ const server = http
     if (searchManagement && req.url === '/api/search/status') {
       const rebuilding = searchManagementState === 'rebuilding'
       const failed = searchRebuildFailed
+      const succeeded = searchRebuildSucceeded
       return send(res, 200, {
         state: searchManagementState,
         meilisearch: {
@@ -1521,19 +1528,28 @@ const server = http
           lastError: searchManagementState === 'degraded' ? 'document_too_large' : null,
         },
         rebuild:
-          rebuilding || failed
+          rebuilding || failed || succeeded
             ? {
                 id: 7,
-                status: failed ? 'failed' : 'running',
-                phase: failed ? 'bulk' : 'bulk',
+                status: failed ? 'failed' : succeeded ? 'succeeded' : 'running',
+                phase: failed ? 'bulk' : succeeded ? 'switch' : 'bulk',
                 totalTasks: 1_838,
-                processedTasks: failed ? 614 : 920,
-                indexedDocuments: failed ? 8_104 : 31_422,
+                processedTasks: failed ? 614 : succeeded ? 1_838 : 920,
+                indexedDocuments: failed ? 8_104 : succeeded ? 64_382 : 31_422,
                 createdAt: Date.now() - 60_000,
                 updatedAt: Date.now() - 1_000,
                 startedAt: Date.now() - 55_000,
-                finishedAt: failed ? Date.now() - 5_000 : null,
+                finishedAt: failed || succeeded ? Date.now() - 5_000 : null,
                 lastError: failed ? 'batch_rejected' : null,
+              }
+            : null,
+        rebuildProgress:
+          rebuilding && !searchRebuildNoProgress
+            ? {
+                completedDocuments: 48_000,
+                totalDocuments: 64_382,
+                percentage: 75,
+                step: '写入文档',
               }
             : null,
       })
