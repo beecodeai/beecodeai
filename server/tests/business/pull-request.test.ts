@@ -532,7 +532,8 @@ it('uses the shared Daemon timeout for merge without a route override', async ()
 })
 
 it('writes exactly one system success comment for concurrent confirmed merges', async () => {
-  mergeDelayMs = 20
+  // 拉长 merge 延迟，确保两个并发请求的 status 都先于任一 merge 完成，避免测试替身的 merged 泄漏成竞态。
+  mergeDelayMs = 500
   const published: Record<string, unknown>[] = []
   const projections: Record<string, unknown>[] = []
   deps.globalEvents.subscribe((event) => projections.push(event))
