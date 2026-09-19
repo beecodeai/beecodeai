@@ -198,10 +198,10 @@ adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
 
 ### 日志查看
 
-APP 内置了全局诊断系统，所有 JS console 输出会桥接到 Android logcat（正式包也生效）。
+APP 内置了全局诊断系统。**测试包（dev flavor）**的 JS console 会桥接到 Android logcat；**正式包（prod flavor）**关闭 Capacitor 插件日志（`android.loggingBehavior: none`），既不桥接 console，也不输出插件入参/结果（避免 human session token 等凭据进日志），需要日志时用 `chrome://inspect` 或 `window.__APP_DIAGNOSTICS__`。
 
 ```bash
-# 实时查看所有 JS console 输出
+# 测试包（dev）实时查看 JS console 输出
 adb logcat -s Capacitor/Console:V
 
 # 仅查看错误

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseDeploymentArg } from '../../deploy/deployment-code.mjs'
@@ -37,6 +37,27 @@ rmSync(outputPath, { recursive: true, force: true })
 
 run(npm, ['run', 'build:production', '--', '--output', webOutput])
 run(npx, ['cap', 'sync', 'android'])
+
+// 测试包（dev flavor）保留 logcat 诊断：在 `cap sync` 生成共享配置后，
+// 为 dev flavor 写一份覆盖文件。Android 资源合并规则 flavor > main，
+// 所以 prod flavor（正式包）仍用 main 的安全默认 none。
+const mainConfigPath = join(
+  webappRoot,
+  'android',
+  'app',
+  'src',
+  'main',
+  'assets',
+  'capacitor.config.json',
+)
+const devConfig = JSON.parse(readFileSync(mainConfigPath, 'utf8'))
+devConfig.android = { ...(devConfig.android ?? {}), loggingBehavior: 'production' }
+const devAssetsDir = join(webappRoot, 'android', 'app', 'src', 'dev', 'assets')
+mkdirSync(devAssetsDir, { recursive: true })
+writeFileSync(
+  join(devAssetsDir, 'capacitor.config.json'),
+  `${JSON.stringify(devConfig, null, 2)}\n`,
+)
 run(
   gradle,
   ['clean', 'assembleProdDebug', 'assembleDevDebug', `-PbeecodeaiDeployment=${deployment}`],
