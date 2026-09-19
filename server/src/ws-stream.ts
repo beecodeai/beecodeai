@@ -4,7 +4,7 @@ import { and, asc, eq, gt, min } from 'drizzle-orm'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { IdSchema } from './business-shared.js'
-import { computers, sessions, taskEvents, tasks as taskTable } from './db/schema.js'
+import { sessions, taskEvents, tasks as taskTable } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { type HumanFileSigner, humanFileSigner } from './human-file-access.js'
 import { projectHumanEvents } from './human-projection.js'
@@ -287,15 +287,14 @@ export function createStreamUpgradeHandler(
             .catch(async (error) => {
               if (!controller.signal.aborted) {
                 const [row] = await deps.db.orm
-                  .select({ daemonEndpoint: computers.daemonEndpoint })
+                  .select({ computerId: sessions.computerId })
                   .from(sessions)
-                  .innerJoin(computers, eq(computers.id, sessions.computerId))
                   .where(eq(sessions.id, msg.sessionId))
-                if (row?.daemonEndpoint)
+                if (row)
                   logRelayError({
                     requestId: msg.requestId,
                     sessionId: msg.sessionId,
-                    endpoint: row.daemonEndpoint,
+                    computerId: row.computerId,
                     phase: 'stream',
                     error,
                   })

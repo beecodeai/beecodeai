@@ -433,6 +433,12 @@ export class DaemonTunnelRegistry {
       this.fetchViaTunnel(computerId, input, init)) as typeof fetch
   }
 
+  /** 中心撤权/删除后按 computerId 有界断开隧道；不等待远端确认。 */
+  disconnect(computerId: number): void {
+    const entry = this.entries.get(computerId)
+    if (entry) this.removeEntry(computerId, entry)
+  }
+
   inflightStats(computerId: number): ReturnType<TunnelConcurrency['stats']> {
     return (
       this.entries.get(computerId)?.concurrency.stats() ?? {

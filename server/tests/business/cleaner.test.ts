@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Cleaner, DEFAULT_TASK_TTL_SECONDS } from '../../src/cleaner.js'
 import { DaemonClient } from '../../src/daemon-client.js'
 import type { ServerDatabase } from '../../src/db/database.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string,
@@ -93,10 +94,14 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 function cleaner() {
-  return new Cleaner(db.orm, new DaemonClient({ timeoutMs: 100 }), {
-    ttlSeconds: 1,
-    now: () => 2_000,
-  })
+  return new Cleaner(
+    db.orm,
+    new DaemonClient({ timeoutMs: 100, transport: createTestDaemonTransport(db) }),
+    {
+      ttlSeconds: 1,
+      now: () => 2_000,
+    },
+  )
 }
 async function expectCentralDataPreserved() {
   expect(

@@ -3,7 +3,7 @@
  *
  * 环境变量：
  *   BEECODEAI_PORT / PORT — 显式监听端口；都不设时由 OS 随机分配
- *   HOST — 绑定地址（默认 0.0.0.0）
+ *   HOST — 绑定地址（默认 127.0.0.1；Server 只经反向隧道访问）
  */
 
 // 强制 stdout 行缓冲（当 piped 时默认 block-buffer，导致日志延迟）
@@ -34,7 +34,7 @@ import { daemonRuntimeStatePath } from './daemon-runtime-state'
 import { getBeecodeaiDir, resolveListenerPort } from './env-config'
 
 const port = resolveListenerPort()
-const host = process.env.HOST ?? '0.0.0.0'
+const host = process.env.HOST ?? '127.0.0.1'
 
 runDaemonProcess(
   new Daemon({

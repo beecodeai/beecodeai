@@ -18,7 +18,6 @@ const PUBLIC = new Set<string>([
 ])
 const ENROLLMENT = new Set<string>(['daemon/computer/enroll'])
 const COMPUTER = new Set<string>([
-  'daemon/computer/register',
   'daemon/computer/heartbeat',
   'daemon/credential/materialize',
   'daemon/executionContext/get',

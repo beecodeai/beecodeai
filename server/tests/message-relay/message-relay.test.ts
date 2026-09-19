@@ -10,6 +10,7 @@ import { createServerDependencies, type ServerDependencies } from '../../src/dep
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -30,6 +31,7 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'message-relay')
   deps = createServerDependencies(db, {
+    daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'http://center.test',
     attachmentDir: join(root, 'attachments'),
     daemonTimeoutMs: 100,

@@ -47,7 +47,6 @@ export const SERVER_METHODS = [
   'credential/update',
   'file/createAccessUrl',
   'daemon/computer/enroll',
-  'daemon/computer/register',
   'daemon/computer/heartbeat',
   'daemon/credential/materialize',
   'daemon/executionContext/get',

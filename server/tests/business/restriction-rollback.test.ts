@@ -10,6 +10,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -27,6 +28,7 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'restriction-rollback')
   deps = createServerDependencies(db, {
+    daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'https://center.example.test',
     attachmentDir: join(root, 'attachments'),
   })

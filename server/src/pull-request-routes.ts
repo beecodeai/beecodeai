@@ -32,8 +32,7 @@ type ExecutionComputer = {
 type OperationTarget = {
   task: typeof tasks.$inferSelect
   repoId: number
-  endpoint: string
-  computerToken: string
+  computerId: number
   sessionId?: number
   executionComputer: ExecutionComputer
 }
@@ -68,7 +67,6 @@ async function callerTarget(
       desiredState: sessions.desiredState,
       computerId: computers.id,
       computerName: computers.name,
-      daemonEndpoint: computers.daemonEndpoint,
       computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
     })
@@ -80,8 +78,7 @@ async function callerTarget(
       sessionId: ctx.agentPrincipal.sessionId,
     })
   if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
-  if (!row.daemonEndpoint || !row.computerToken)
-    throw new RpcError('ComputerOffline', 'Computer is offline')
+  if (!row.computerToken) throw new RpcError('ComputerOffline', 'Computer is offline')
   if (row.taskId !== current.task.id) {
     const author = await resolveRequestAuthor(ctx)
     const [authorTask] = await ctx.deps.db.orm
@@ -97,8 +94,7 @@ async function callerTarget(
   return {
     task: current.task,
     repoId: current.repoId,
-    endpoint: row.daemonEndpoint,
-    computerToken: row.computerToken,
+    computerId: row.computerId,
     sessionId: ctx.agentPrincipal.sessionId,
     executionComputer: {
       computerId: row.computerId,
@@ -113,11 +109,8 @@ function isOnline(lastSeenAt: number | null): boolean {
   return deriveComputerReachability(lastSeenAt) === 'online'
 }
 
-function isEnrolled(row: { daemonEndpoint: string | null; computerToken: string | null }): row is {
-  daemonEndpoint: string
-  computerToken: string
-} {
-  return Boolean(row.daemonEndpoint && row.computerToken)
+function isEnrolled(row: { computerToken: string | null }): row is { computerToken: string } {
+  return Boolean(row.computerToken)
 }
 
 async function savePreference(ctx: Parameters<RpcHandler>[0], userId: number, computerId: number) {
@@ -177,8 +170,7 @@ async function humanTarget(
     return {
       task: current.task,
       repoId: current.repoId,
-      endpoint: computer.daemonEndpoint,
-      computerToken: computer.computerToken,
+      computerId: computer.id,
       executionComputer: {
         computerId: computer.id,
         name: computer.name,
@@ -195,7 +187,6 @@ async function humanTarget(
         computerId: computers.id,
         computerName: computers.name,
         ownerUserId: computers.ownerUserId,
-        daemonEndpoint: computers.daemonEndpoint,
         computerToken: computers.computerToken,
         lastSeenAt: computers.lastSeenAt,
         deletedAt: computers.deletedAt,
@@ -221,8 +212,7 @@ async function humanTarget(
       return {
         task: current.task,
         repoId: current.repoId,
-        endpoint: session.daemonEndpoint,
-        computerToken: session.computerToken,
+        computerId: session.computerId,
         sessionId: session.sessionId,
         executionComputer: {
           computerId: session.computerId,
@@ -246,8 +236,7 @@ async function humanTarget(
     return {
       task: current.task,
       repoId: current.repoId,
-      endpoint: selected.daemonEndpoint,
-      computerToken: selected.computerToken,
+      computerId: selected.id,
       executionComputer: {
         computerId: selected.id,
         name: selected.name,
@@ -289,8 +278,7 @@ async function daemonCall<T>(
 ): Promise<T> {
   try {
     return await ctx.deps.daemonClient.transient(
-      target.endpoint,
-      target.computerToken,
+      target.computerId,
       action,
       body,
       schema,

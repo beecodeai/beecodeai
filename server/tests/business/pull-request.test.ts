@@ -8,6 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -121,7 +122,11 @@ beforeEach(async () => {
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
   `)
   await target.syncIdentities()
-  deps = createServerDependencies(db, { publicUrl: 'https://center.test', daemonTimeoutMs: 50 })
+  deps = createServerDependencies(db, {
+    daemonTransport: createTestDaemonTransport(db),
+    publicUrl: 'https://center.test',
+    daemonTimeoutMs: 2_000,
+  })
   const app = buildApp({
     deps,
     router: createRouter(),
@@ -519,7 +524,7 @@ it('keeps potentially dispatched merge failures as OutcomeUnknown', async () => 
 })
 
 it('uses the shared Daemon timeout for merge without a route override', async () => {
-  mergeDelayMs = 100
+  mergeDelayMs = 3_000
   const result = await rpc('pullRequest/merge', { taskId: 1, url })
   expect(result.response.status).toBe(504)
   expect(result.body.code).toBe('OutcomeUnknown')
@@ -527,7 +532,8 @@ it('uses the shared Daemon timeout for merge without a route override', async ()
 })
 
 it('writes exactly one system success comment for concurrent confirmed merges', async () => {
-  mergeDelayMs = 20
+  // 拉长 merge 延迟，确保两个并发请求的 status 都先于任一 merge 完成，避免测试替身的 merged 泄漏成竞态。
+  mergeDelayMs = 500
   const published: Record<string, unknown>[] = []
   const projections: Record<string, unknown>[] = []
   deps.globalEvents.subscribe((event) => projections.push(event))

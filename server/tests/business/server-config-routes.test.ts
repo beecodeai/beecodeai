@@ -7,6 +7,7 @@ import { serverConfigs } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -24,6 +25,7 @@ beforeEach(async () => {
   })
   const app = buildApp({
     deps: createServerDependencies(target.database, {
+      daemonTransport: createTestDaemonTransport(target.database),
       publicUrl: 'https://center.example.test',
       attachmentDir,
     }),

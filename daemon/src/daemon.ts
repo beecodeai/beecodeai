@@ -107,6 +107,7 @@ export class DaemonLifecycle {
 
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import type { Hono } from 'hono'
 import { buildApp } from './app-builder'
 import { buildId } from './build-id'
 import type { ComputerConfigRead } from './computer/config'
@@ -142,7 +143,7 @@ export interface DaemonConfig {
   onListenerReady?: (port: number) => void
 }
 
-const DEFAULT_CONFIG: Pick<DaemonConfig, 'port' | 'host'> = { port: 0, host: '0.0.0.0' }
+const DEFAULT_CONFIG: Pick<DaemonConfig, 'port' | 'host'> = { port: 0, host: '127.0.0.1' }
 
 export class Daemon {
   private readonly lifecycle: DaemonLifecycle
@@ -153,7 +154,7 @@ export class Daemon {
     const runtimeHost = new RuntimeHost(resolved.idleTimeoutMs)
     let sessionManager!: SessionManager
     let statusReporter!: ComputerStatusReporter
-    let daemonUrl: string | null = null
+    let tunnelApp: Hono | null = null
     let startupComputerConfig: ComputerConfigRead = {
       valid: false,
       issues: ['not started'],
@@ -168,9 +169,13 @@ export class Daemon {
     const computerControl = new ComputerControl({
       configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'daemon-config.json'),
       instanceId,
+      buildId: buildId ?? undefined,
+      getApp: () => {
+        if (!tunnelApp) throw new Error('Daemon app is not ready')
+        return tunnelApp
+      },
       stopRuntimes: (reason) => stopCoordinator.drain(reason),
-      onRegistered: (registeredDaemonUrl) => {
-        daemonUrl = registeredDaemonUrl
+      onRegistered: () => {
         statusReporter.start()
         for (const sessionId of sessionManager.listRuntimeSessionIds()) {
           try {
@@ -204,12 +209,11 @@ export class Daemon {
           .sessions.map(({ sessionId, lastStatus }) => ({ sessionId, lastStatus })),
       send: ({ reportSeq, sessions }) => {
         if (!startupComputerConfig.valid) throw new Error('Computer configuration is unavailable')
-        if (!daemonUrl) throw new Error('Daemon callback URL is unavailable')
         return new SessionServerClient({
           serverUrl: startupComputerConfig.config.serverUrl,
           computerId: startupComputerConfig.config.computerId,
           computerToken: startupComputerConfig.config.computerToken,
-        }).heartbeat(instanceId, daemonUrl, reportSeq, sessions)
+        }).heartbeat(instanceId, reportSeq, sessions)
       },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       onAcknowledged: (sessions) => {
@@ -289,6 +293,7 @@ export class Daemon {
       getComputerConfig: () =>
         startupComputerConfig.valid ? structuredClone(startupComputerConfig.config) : null,
     })
+    tunnelApp = app
     const transport = new Transport({
       host: resolved.host,
       port: resolved.port,

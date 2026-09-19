@@ -13,6 +13,7 @@ import type { HumanFileSigner } from '../../src/human-file-access.js'
 import { projectHumanEvents, projectHumanRpcResult } from '../../src/human-projection.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 type RpcResponse = { response: Response; body: Record<string, any> }
@@ -64,6 +65,7 @@ describe('Human transport authentication and projections', () => {
     process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE = 'TESTCODE'
     try {
       deps = createServerDependencies(db, {
+        daemonTransport: createTestDaemonTransport(db),
         publicUrl: 'http://center.test',
         attachmentDir: join(root, 'attachments'),
       })
@@ -240,6 +242,7 @@ describe('Human transport authentication and projections', () => {
     )
 
     const restartedDeps = createServerDependencies(db, {
+      daemonTransport: createTestDaemonTransport(db),
       publicUrl: 'http://center.test',
       attachmentDir: join(root, 'attachments'),
     })

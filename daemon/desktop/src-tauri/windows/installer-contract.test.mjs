@@ -25,23 +25,18 @@ test('transaction keeps only the slim phase set', () => {
   }
 })
 
-test('installer delegates program-level firewall ownership to the daemon CLI', () => {
+test('installer and transaction create no inbound firewall rule', () => {
   assert.doesNotMatch(script, /New-NetFirewallRule/)
-  assert.doesNotMatch(script, /Remove-NetFirewallRule -Name "BeeCodeAI-/)
-  assert.doesNotMatch(script, /LocalPort 9690/)
-  assert.match(installer, /daemon install --deployment "\$\{DEPLOYMENT\}" --manage-firewall/)
+  assert.doesNotMatch(script, /Remove-NetFirewallRule/)
+  assert.doesNotMatch(script, /firewall-state\.json/)
+  assert.doesNotMatch(installer, /--manage-firewall/)
   assert.match(script, /& \$daemon daemon uninstall/)
 })
 
-test('rollback restores the firewall snapshot including enabled and local port', () => {
-  assert.match(script, /function Restore-Firewall/)
-  assert.match(script, /enabled = \[string\]\$_.rule\.Enabled/)
-  assert.match(script, /snapshotNames -notcontains/)
-  assert.match(
-    script,
-    /Set-NetFirewallRule -Name \(\[string\]\$item\.name\) -Action \(\[string\]\$item\.action\) -Enabled \(\[string\]\$item\.enabled\)/,
-  )
-  assert.match(script, /Set-NetFirewallPortFilter -LocalPort \(\[string\]\$item\.localPort\)/)
+test('acceptance asserts no inbound firewall rule was created', () => {
+  assert.match(acceptance, /function Assert-NoFirewallInboundRule/)
+  assert.doesNotMatch(acceptance, /New-NetFirewallRule/)
+  assert.doesNotMatch(acceptance, /Assert-FirewallAllowAny/)
 })
 
 test('daemon health is owned by the CLI while acceptance still reads the published port', () => {
@@ -65,7 +60,7 @@ test('silent Setup accepts one opaque install config without opening Desktop', (
   assert.match(installer, /GetOptions[^\n]+" --config "/)
   assert.match(
     installer,
-    /daemon install --deployment "\$\{DEPLOYMENT\}" --manage-firewall --config "\$installConfig"/,
+    /daemon install --deployment "\$\{DEPLOYMENT\}" --config "\$installConfig"/,
   )
   assert.match(installer, /IfSilent launch_complete interactive_launch/)
   assert.doesNotMatch(script, /launch-silent/)

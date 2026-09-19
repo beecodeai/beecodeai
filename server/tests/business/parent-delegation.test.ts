@@ -8,6 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -81,7 +82,10 @@ beforeEach(async () => {
     'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,$$active$$,1,1),(2,2,2,1,$$active$$,1,1),(3,4,3,1,$$active$$,1,1)',
   )
   await target.syncIdentities()
-  deps = createServerDependencies(db, { publicUrl: 'https://center.test' })
+  deps = createServerDependencies(db, {
+    daemonTransport: createTestDaemonTransport(db),
+    publicUrl: 'https://center.test',
+  })
   api = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
   await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve))
   const apiAddress = api.address()

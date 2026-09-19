@@ -36,19 +36,13 @@ import {
   usageResponse,
 } from './transient-schemas.js'
 
-type Target = { endpoint: string; computerId: number; computerToken: string; instanceId?: string }
+type Target = { computerId: number; instanceId?: string }
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
-  if (!row.daemonEndpoint)
-    throw new RpcError('ComputerOffline', 'Computer is offline', {
-      computerId: computerId,
-    })
   if (typeof row.computerToken !== 'string')
     throw new RpcError('ComputerOffline', 'Computer is not enrolled', { computerId })
   return {
-    endpoint: String(row.daemonEndpoint),
     computerId,
-    computerToken: row.computerToken,
     ...(row.instanceId ? { instanceId: String(row.instanceId) } : {}),
   }
 }
@@ -56,7 +50,6 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
   const [row] = await sql(ctx)
     .select({
       computerId: sessions.computerId,
-      daemonEndpoint: computers.daemonEndpoint,
       computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
     })
@@ -68,19 +61,11 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
     throw new RpcError('ComputerDeleted', 'Computer is deleted', {
       computerId: row.computerId,
     })
-  if (!row.daemonEndpoint)
-    throw new RpcError('ComputerOffline', 'Computer is offline', {
-      computerId: row.computerId,
-    })
   if (!row.computerToken)
     throw new RpcError('ComputerOffline', 'Computer is not enrolled', {
       computerId: row.computerId,
     })
-  return {
-    endpoint: row.daemonEndpoint,
-    computerId: row.computerId,
-    computerToken: row.computerToken,
-  }
+  return { computerId: row.computerId }
 }
 
 async function call<T>(
@@ -93,8 +78,7 @@ async function call<T>(
 ) {
   try {
     return await ctx.deps.daemonClient.transient(
-      target.endpoint,
-      target.computerToken,
+      target.computerId,
       action,
       body,
       schema,
@@ -123,26 +107,24 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
   const latestBuildId = versions[0] ?? null
   const installedBuildId =
     row.daemonInstalledBuildId === null ? null : String(row.daemonInstalledBuildId)
-  const endpoint = typeof row.daemonEndpoint === 'string' ? row.daemonEndpoint : null
   const computerToken = typeof row.computerToken === 'string' ? row.computerToken : null
   const registeredInstanceId = typeof row.instanceId === 'string' ? row.instanceId : null
 
+  // online 由经传输（生产为反向隧道）的就绪 probe 判定；buildId 经 daemon/status 读取。
   let online = false
   let instanceId: string | undefined
   let buildId: string | undefined
-  if (endpoint !== null && computerToken !== null && registeredInstanceId !== null) {
+  if (computerToken !== null && registeredInstanceId !== null) {
     try {
       await ctx.deps.daemonClient.verify(
-        endpoint,
-        computerToken,
+        p.id,
         { computerId: p.id, instanceId: registeredInstanceId },
         ctx.requestId,
       )
       online = true
       instanceId = registeredInstanceId
       try {
-        const result = await ctx.deps.daemonClient.daemonStatus(endpoint, ctx.requestId)
-        ctx.deps.daemonClient.recordSuccess(endpoint)
+        const result = await ctx.deps.daemonClient.daemonStatus(p.id, ctx.requestId)
         if (typeof result.buildId === 'string' && isCanonicalBuildId(result.buildId))
           buildId = result.buildId
       } catch {
@@ -196,8 +178,7 @@ const computerSkillRead: RpcHandler = async (ctx, raw) => {
   const target = await computerTarget(ctx, p.id)
   try {
     const response = await ctx.deps.daemonClient.stream(
-      target.endpoint,
-      target.computerToken,
+      target.computerId,
       'skill/read',
       { skillName: p.skillName },
       ctx.requestId,

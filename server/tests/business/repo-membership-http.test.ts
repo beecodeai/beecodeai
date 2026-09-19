@@ -8,6 +8,7 @@ import { agents, computers, users } from '../../src/db/schema.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -76,6 +77,7 @@ beforeAll(async () => {
     .returning({ id: users.id })
   secondUserId = secondUser?.id ?? 0
   deps = createServerDependencies(target.database, {
+    daemonTransport: createTestDaemonTransport(target.database),
     publicUrl: 'https://center.example.test',
     internalUrl: 'http://server.tailnet.test:9630',
     attachmentDir: join(root, 'attachments'),

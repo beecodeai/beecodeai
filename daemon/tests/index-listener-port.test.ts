@@ -50,18 +50,18 @@ describe('daemon direct-entry listener port contract', () => {
 
   it('lets PORT select the listener port for every deployment', async () => {
     const entry = await importEntry('v6', '32101')
-    expect(entry).toMatchObject({ port: 32101, host: '0.0.0.0' })
+    expect(entry).toMatchObject({ port: 32101, host: '127.0.0.1' })
     expect(entry.runtimeStatePath.endsWith('daemon.runtime.json')).toBe(true)
   })
 
   it('defaults to an OS-assigned port (0) when no port is set', async () => {
     const entry = await importEntry('dev')
-    expect(entry).toMatchObject({ port: 0, host: '0.0.0.0' })
+    expect(entry).toMatchObject({ port: 0, host: '127.0.0.1' })
     expect(entry.runtimeStatePath.endsWith('daemon.runtime.json')).toBe(true)
   })
 
   it('honors BEECODEAI_PORT over PORT and still publishes runtime state', async () => {
     const entry = await importEntry('acceptance', '32103', '32104')
-    expect(entry).toMatchObject({ port: 32104, host: '0.0.0.0' })
+    expect(entry).toMatchObject({ port: 32104, host: '127.0.0.1' })
   })
 })

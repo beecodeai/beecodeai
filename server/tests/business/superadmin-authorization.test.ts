@@ -11,6 +11,7 @@ import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
 import { SUPERADMIN, serverAudienceEntries } from '../../src/route-audience.js'
 import { createRouter } from '../../src/router-setup.js'
 import type { SearchSystem } from '../../src/search/search-service.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 const BOOTSTRAP_CODE = 'TESTCODE'
@@ -124,6 +125,7 @@ describe.sequential('superadmin / member authorization', () => {
     process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE = BOOTSTRAP_CODE
     try {
       deps = createServerDependencies(target.database, {
+        daemonTransport: createTestDaemonTransport(target.database),
         publicUrl: 'http://center.test',
         attachmentDir: join(root, 'attachments'),
         search: searchStub,

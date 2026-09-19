@@ -30,18 +30,15 @@ const workfileCreate: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const authority = await sessionAuthority(ctx.deps.db.orm, input.sessionId)
-  const endpoint = authority.computer.daemonEndpoint
+  const computerId = Number(authority.computer.id)
   const computerToken = authority.computer.computerToken
-  if (typeof endpoint !== 'string' || !endpoint)
-    throw new RpcError('ComputerOffline', 'Computer is offline')
   if (typeof computerToken !== 'string')
     throw new RpcError('ComputerOffline', 'Computer is not enrolled')
 
   let validated: z.infer<typeof validatedWorkfile>
   try {
     validated = await ctx.deps.daemonClient.transient(
-      endpoint,
-      computerToken,
+      computerId,
       'workfile/validate',
       input,
       validatedWorkfile,
