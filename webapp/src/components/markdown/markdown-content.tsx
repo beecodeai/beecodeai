@@ -31,6 +31,8 @@ import { CodeBlock } from './code-block'
 import { InlineCode } from './inline-code'
 import { MermaidBlock } from './mermaid-block'
 import { remarkGfmWithoutAutolinks } from './remark-gfm-without-autolinks'
+import { remarkRawSvgToCode } from './remark-raw-svg-to-code'
+import { SvgBlock } from './svg-block'
 
 export type MentionInfo =
   | { type: 'agent' | 'task' | 'credential' | 'repo'; id: string }
@@ -198,6 +200,15 @@ export const MarkdownContent = memo(function MarkdownContent({
           return (
             <MermaidBlock
               definition={rawCode}
+              isStreaming={isStreaming}
+              onPreviewRequest={onPreviewRequest}
+            />
+          )
+        }
+        if (lang.toLowerCase() === 'svg') {
+          return (
+            <SvgBlock
+              source={rawCode}
               isStreaming={isStreaming}
               onPreviewRequest={onPreviewRequest}
             />
@@ -417,7 +428,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       )}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkGfmWithoutAutolinks, remarkMath, remarkBreaks]}
+        remarkPlugins={[remarkGfmWithoutAutolinks, remarkMath, remarkBreaks, remarkRawSvgToCode]}
         rehypePlugins={[[rehypeKatex, { throwOnError: false }]]}
         components={components}
         urlTransform={transformMarkdownUrl}

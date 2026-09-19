@@ -9,18 +9,34 @@ export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 30_000
 
 export type TextAttachmentState =
-  | { status: 'loading'; disposition: null; content: null; fileSize: 0 }
+  | { status: 'loading'; disposition: null; content: null; imageUrl: null; fileSize: 0 }
   | {
       status: 'ready'
       disposition: 'markdown' | 'text'
       content: string
+      imageUrl: null
       fileSize: number
     }
-  | { status: 'error'; disposition: null; content: null; fileSize: 0; error: string }
+  | {
+      status: 'ready'
+      disposition: 'image'
+      content: null
+      imageUrl: string
+      fileSize: number
+    }
+  | {
+      status: 'error'
+      disposition: null
+      content: null
+      imageUrl: null
+      fileSize: 0
+      error: string
+    }
 
 /**
  * 预览面板内的统一探测与读取：一次签名 URL 获取 + 一次正文 GET。
  * 响应头到达后按 Server Content-Type 分流——markdown/text 消费同一响应渲染，
+ * image 直接返回签名 URL 交给图片预览（不读 body），
  * external（含 text/html）取消 body 并转交现有外部打开，随后关闭预览面板。
  * 超时或读取失败停留在面板错误态，不做 fallback。
  */
@@ -29,11 +45,12 @@ export function useTextAttachment(contentRef: string, onClose: () => void): Text
     status: 'loading',
     disposition: null,
     content: null,
+    imageUrl: null,
     fileSize: 0,
   })
 
   useEffect(() => {
-    setState({ status: 'loading', disposition: null, content: null, fileSize: 0 })
+    setState({ status: 'loading', disposition: null, content: null, imageUrl: null, fileSize: 0 })
     const controller = new AbortController()
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     let cancelled = false
@@ -44,6 +61,7 @@ export function useTextAttachment(contentRef: string, onClose: () => void): Text
           status: 'error',
           disposition: null,
           content: null,
+          imageUrl: null,
           fileSize: 0,
           error: '文件超过 2 MiB 文本预览上限',
         })
@@ -73,6 +91,20 @@ export function useTextAttachment(contentRef: string, onClose: () => void): Text
           }
           return
         }
+        if (disposition === 'image') {
+          await response.body?.cancel().catch(() => undefined)
+          const imageSize = Number.parseInt(response.headers.get('Content-Length') || '0', 10)
+          if (!cancelled) {
+            setState({
+              status: 'ready',
+              disposition: 'image',
+              content: null,
+              imageUrl: url,
+              fileSize: Number.isFinite(imageSize) ? imageSize : 0,
+            })
+          }
+          return
+        }
 
         const contentLength = Number.parseInt(response.headers.get('Content-Length') || '0', 10)
         if (contentLength > MAX_TEXT_PREVIEW_SIZE) {
@@ -90,7 +122,7 @@ export function useTextAttachment(contentRef: string, onClose: () => void): Text
             reportTooLarge()
             return
           }
-          setState({ status: 'ready', disposition, content, fileSize })
+          setState({ status: 'ready', disposition, content, imageUrl: null, fileSize })
           return
         }
 
@@ -110,7 +142,13 @@ export function useTextAttachment(contentRef: string, onClose: () => void): Text
           chunks.push(decoder.decode(value, { stream: true }))
         }
         chunks.push(decoder.decode())
-        setState({ status: 'ready', disposition, content: chunks.join(''), fileSize })
+        setState({
+          status: 'ready',
+          disposition,
+          content: chunks.join(''),
+          imageUrl: null,
+          fileSize,
+        })
       } catch (error) {
         window.clearTimeout(timeoutId)
         if (!cancelled) {
@@ -119,6 +157,7 @@ export function useTextAttachment(contentRef: string, onClose: () => void): Text
             status: 'error',
             disposition: null,
             content: null,
+            imageUrl: null,
             fileSize: 0,
             error:
               error instanceof Error && error.name === 'AbortError'

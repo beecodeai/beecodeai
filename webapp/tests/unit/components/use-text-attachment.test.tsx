@@ -25,6 +25,7 @@ describe('useTextAttachment', () => {
   beforeEach(() => {
     mockCreateAccessUrl.mockReset().mockResolvedValue({ accessPath: accessUrl })
     mockReadAccess.mockReset()
+    onClose.mockClear()
   })
 
   it('performs a single signature URL lookup and streams the probed response', async () => {
@@ -65,6 +66,25 @@ describe('useTextAttachment', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(result.current.status).toBe('loading')
     expect(mockReadAccess).toHaveBeenCalledOnce()
+  })
+
+  it('returns the access URL for image MIME without reading the body', async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined)
+    mockReadAccess.mockResolvedValue({
+      headers: new Headers({ 'content-type': 'image/svg+xml', 'content-length': '120' }),
+      body: { cancel },
+    })
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current).toMatchObject({
+      status: 'ready',
+      disposition: 'image',
+      imageUrl: accessUrl,
+      fileSize: 120,
+    })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(cancel).toHaveBeenCalledOnce()
   })
 
   it('reports a known oversized Content-Length as an error', async () => {

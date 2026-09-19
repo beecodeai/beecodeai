@@ -44,7 +44,7 @@ export function AttachmentPreviewContent({
       />
     )
   }
-  if (target.kind === 'mermaid') {
+  if (target.kind === 'mermaid' || target.kind === 'svg') {
     return (
       <MermaidPreviewContent
         svgContent={target.svgContent}

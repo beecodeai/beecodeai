@@ -14,7 +14,7 @@ export function AttachmentPreviewDialog({ target, onClose, nested }: AttachmentP
   const title =
     target?.kind === 'text'
       ? target.filename
-      : target?.kind === 'mermaid'
+      : target?.kind === 'mermaid' || target?.kind === 'svg'
         ? target.title
         : (target?.filename ?? target?.alt ?? '图片预览')
 

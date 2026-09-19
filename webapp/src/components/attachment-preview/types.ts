@@ -20,5 +20,10 @@ export type AttachmentPreviewTarget =
       svgContent: string
       title: string
     }
+  | {
+      kind: 'svg'
+      svgContent: string
+      title: string
+    }
 
 export type AttachmentPreviewRequestHandler = (target: AttachmentPreviewTarget) => void

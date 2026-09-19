@@ -49,11 +49,15 @@ describe('dispositionForMediaType', () => {
     expect(dispositionForMediaType('application/atom+xml')).toBe('text')
   })
 
-  it('非文本类型走外部打开/下载', () => {
+  it('图片类型进入 App 内图片预览', () => {
+    expect(dispositionForMediaType('image/png')).toBe('image')
+    expect(dispositionForMediaType('image/svg+xml')).toBe('image')
+    expect(dispositionForMediaType('image/gif')).toBe('image')
+  })
+
+  it('非文本且非图片类型走外部打开/下载', () => {
     expect(dispositionForMediaType('application/octet-stream')).toBe('external')
     expect(dispositionForMediaType('application/pdf')).toBe('external')
-    expect(dispositionForMediaType('image/png')).toBe('external')
-    expect(dispositionForMediaType('image/svg+xml')).toBe('external')
     expect(dispositionForMediaType('application/zip')).toBe('external')
     expect(
       dispositionForMediaType(
