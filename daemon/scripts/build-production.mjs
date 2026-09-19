@@ -26,7 +26,7 @@ if (!/^\d{14}-[0-9a-f]{12}$/.test(buildId)) throw new Error(`Invalid Build ID: $
 if (!output) throw new Error('--output is required')
 
 const bunVersion = execFileSync('bun', ['--version'], { encoding: 'utf8' }).trim()
-if (bunVersion !== '1.4.0') throw new Error(`Bun 1.4.0 is required, received ${bunVersion}`)
+if (bunVersion !== '1.4.2') throw new Error(`Bun 1.4.2 is required, received ${bunVersion}`)
 const gitSha = execFileSync('git', ['rev-parse', 'HEAD'], {
   cwd: repositoryRoot,
   encoding: 'utf8',
