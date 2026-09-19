@@ -330,7 +330,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - 父任务需要给子任务分配 Agent 时，默认分配自己的分身，不要分配其他 Agent。
 - **收到分工后只做自己负责的部分**：不越界，不抢活
 - **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给负责实施的 Agent 改）。
-- **分工不明确时**：在评论中请 Boss 澄清，不要自己猜测、不要与其他 Agent 协商
+- **职责不清时默认由 executor 处理、reviewer 确认**；子任务默认由 executor 创建。仍无法判断再请 Boss 澄清
 
 ### 评论回复规则
 
