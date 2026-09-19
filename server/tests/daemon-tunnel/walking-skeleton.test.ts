@@ -1,0 +1,182 @@
+import { createHash } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { WebSocket } from 'ws'
+import { DAEMON_TUNNEL_AUTHORITY } from '../../src/daemon-tunnel.js'
+import { SEAM_BINARY_PAYLOAD, SEAM_SESSION_ID } from '../fixtures/daemon-seam/payload.js'
+import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
+
+const tunnelUrl = (path: string) => `http://${DAEMON_TUNNEL_AUTHORITY}${path}`
+
+let harness: DaemonSeamHarness
+beforeAll(async () => {
+  harness = await startDaemonSeamHarness()
+  await harness.waitForReachable(20000)
+}, 30000)
+afterAll(async () => {
+  await harness?.stop()
+})
+
+async function readFirstSseEvent(
+  stream: ReadableStream<Uint8Array>,
+  timeoutMs = 8000,
+): Promise<{ text: string; reader: ReadableStreamDefaultReader<Uint8Array> }> {
+  const reader = stream.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  const deadline = Date.now() + timeoutMs
+  while (!text.includes('\n\n')) {
+    if (Date.now() > deadline) {
+      await reader.cancel().catch(() => {})
+      throw new Error(`timeout reading SSE; got ${JSON.stringify(text)}`)
+    }
+    const { done, value } = await reader.read()
+    if (done) break
+    text += decoder.decode(value, { stream: true })
+  }
+  return { text, reader }
+}
+
+function openMessagesStream(): Promise<Response> {
+  return harness.registry.fetcherFor(harness.computerId)(
+    tunnelUrl('/api/daemon/session/messagesStream'),
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: SEAM_SESSION_ID, afterSeq: 0 }),
+    },
+  )
+}
+
+describe('walking skeleton: real Node h2 client over WS <-> real Bun Hono app.fetch', () => {
+  it('unary: computer/verify round-trips through the real daemon router', async () => {
+    const response = await harness.registry.fetcherFor(harness.computerId)(
+      tunnelUrl('/api/daemon/computer/verify'),
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ computerId: harness.computerId, instanceId: harness.instanceId }),
+      },
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ success: true })
+  })
+
+  it('SSE: messagesStream replays the real message store', async () => {
+    const response = await openMessagesStream()
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('text/event-stream')
+    const { text, reader } = await readFirstSseEvent(response.body!)
+    expect(text).toContain('event: session-message')
+    expect(text).toContain('seam-replay')
+    await reader.cancel().catch(() => {})
+  })
+
+  it('binary: workfile/read keeps explicit content-length and body bytes', async () => {
+    const response = await harness.registry.fetcherFor(harness.computerId)(
+      tunnelUrl('/api/daemon/workfile/read'),
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ canonicalPath: '/seam/file.bin' }),
+      },
+    )
+    expect(response.status).toBe(200)
+    const expected = Buffer.from(SEAM_BINARY_PAYLOAD, 'utf8')
+    expect(response.headers.get('content-length')).toBe(String(expected.length))
+    const bytes = Buffer.from(await response.arrayBuffer())
+    const sha = (value: Buffer) => createHash('sha256').update(value).digest('hex')
+    expect(sha(bytes)).toBe(sha(expected))
+  })
+
+  it('cancel: consumer cancel sends RST_STREAM and aborts the daemon-side stream', async () => {
+    const response = await openMessagesStream()
+    const { text, reader } = await readFirstSseEvent(response.body!)
+    expect(text).toContain('seam-replay')
+    await reader.cancel()
+    const aborted = await harness.waitForDaemonLine('SEAM_ABORTED', 5000)
+    expect(aborted).toContain('/api/daemon/session/messagesStream')
+  })
+
+  it('multiplexes concurrent unary streams over one h2 session', async () => {
+    const fetchTunnel = harness.registry.fetcherFor(harness.computerId)
+    const statuses = await Promise.all(
+      Array.from({ length: 24 }, () =>
+        fetchTunnel(tunnelUrl('/api/daemon/computer/verify'), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ computerId: harness.computerId, instanceId: harness.instanceId }),
+        }).then(async (response) => {
+          await response.json()
+          return response.status
+        }),
+      ),
+    )
+    expect(statuses).toEqual(Array.from({ length: 24 }, () => 200))
+    expect(harness.registry.inflightStats(harness.computerId)).toEqual({
+      inflightRpc: 0,
+      queuedRpc: 0,
+      subscriptions: 0,
+    })
+  })
+
+  it('CAS: persists instanceId/lastSeenAt without writing daemonEndpoint', async () => {
+    const [row] = await harness.target.query<{
+      instanceId: string | null
+      lastSeenAt: Date | null
+      platform: string | null
+      daemonEndpoint: string | null
+    }>(
+      'SELECT "instanceId","lastSeenAt","platform","daemonEndpoint" FROM "computers" WHERE "id" = $1',
+      [harness.computerId],
+    )
+    expect(row?.instanceId).toBe(harness.instanceId)
+    expect(row?.lastSeenAt).not.toBeNull()
+    expect(row?.platform).toBe(process.platform)
+    expect(row?.daemonEndpoint).toBeNull()
+  })
+
+  it('supersedes a different live instanceId with close code 4409', async () => {
+    const result = await new Promise<{ code: number }>((resolve) => {
+      const ws = new WebSocket(harness.wsUrl, {
+        headers: {
+          authorization: `Computer ${harness.token}`,
+          'x-beecodeai-instance-id': 'inst-seam-other',
+        },
+      })
+      ws.on('error', () => {})
+      ws.on('close', (code) => resolve({ code }))
+    })
+    expect(result.code).toBe(4409)
+  })
+})
+
+describe('B17: synchronous h2 read-end attach survives a slow probe/CAS', () => {
+  it('keeps the tunnel usable when registration is delayed', async () => {
+    const slow = await startDaemonSeamHarness({
+      computerId: 4243,
+      instanceId: 'inst-seam-b17',
+      registryOptions: {
+        beforeProbe: async () => {
+          await sleep(250)
+        },
+      },
+    })
+    try {
+      await slow.waitForDaemonLine('SEAM_READY', 10000)
+      await slow.waitForReachable(20000)
+      const response = await slow.registry.fetcherFor(slow.computerId)(
+        tunnelUrl('/api/daemon/computer/verify'),
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ computerId: slow.computerId, instanceId: slow.instanceId }),
+        },
+      )
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ success: true })
+    } finally {
+      await slow.stop()
+    }
+  }, 30000)
+})

@@ -5,6 +5,7 @@ import { buildApp } from './app-builder.js'
 import { buildId } from './build-id.js'
 import { DEFAULT_TASK_TTL_SECONDS } from './cleaner.js'
 import { DEFAULT_DAEMON_TIMEOUT_MS } from './daemon-client.js'
+import { DAEMON_TUNNEL_PATH } from './daemon-tunnel.js'
 import { openDatabase, type ServerDatabase } from './db/database.js'
 import {
   createServerDependencies,
@@ -15,7 +16,8 @@ import { toNodeHandler } from './http-bridge.js'
 import { createRouter } from './router-setup.js'
 import { readServerDeployment } from './server-deployment.js'
 import { ensureSystemTestRepo } from './system-test-repo.js'
-import { attachStreamWebSocket } from './ws-stream.js'
+import { createStreamUpgradeHandler } from './ws-stream.js'
+import { attachUpgradeDispatcher } from './ws-upgrade.js'
 
 const DEFAULT_ARTIFACTS_DIR = '/var/lib/beecodeai-server/artifacts'
 
@@ -127,7 +129,16 @@ export class BeeCodeAIServer {
     })
     const httpServer = createServer(toNodeHandler(app, dependencies))
     this.httpServer = httpServer
-    this.closeWebSocket = attachStreamWebSocket(httpServer, dependencies).close
+    const streamUpgrade = createStreamUpgradeHandler(dependencies)
+    const daemonTunnel = dependencies.daemonTunnel
+    attachUpgradeDispatcher(httpServer, {
+      '/api/ws/stream': streamUpgrade.handleUpgrade,
+      [DAEMON_TUNNEL_PATH]: (req, socket, head) => daemonTunnel.handleUpgrade(req, socket, head),
+    })
+    this.closeWebSocket = async () => {
+      await streamUpgrade.close()
+      await daemonTunnel.close()
+    }
     const host = this.config.host ?? process.env.BEECODEAI_SERVER_HOST ?? '0.0.0.0'
     const port = this.config.port ?? integerEnv('BEECODEAI_SERVER_PORT', 9630, false)
     try {

@@ -1,4 +1,5 @@
 import type { IncomingMessage, Server } from 'node:http'
+import type { Duplex } from 'node:stream'
 import { and, asc, eq, gt, min } from 'drizzle-orm'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
@@ -9,6 +10,7 @@ import { type HumanFileSigner, humanFileSigner } from './human-file-access.js'
 import { projectHumanEvents } from './human-projection.js'
 import { taskEventRow } from './task-events.js'
 import { logRelayError, openRelay, RelayTransportError } from './ws-relay.js'
+import { attachUpgradeDispatcher, type UpgradeHandler } from './ws-upgrade.js'
 
 const inbound = z.discriminatedUnion('type', [
   z
@@ -90,14 +92,21 @@ class SendLane {
 const wireTaskEvent = taskEventRow
 const SESSION_PROTOCOL = 'beecodeai.session'
 
-export function attachStreamWebSocket(
-  server: Server,
+export interface StreamUpgradeOptions {
+  send?: (ws: WebSocket, value: unknown) => Promise<void>
+  projectEvents?: typeof projectHumanEvents
+}
+
+export interface StreamUpgradeHandler {
+  handleUpgrade: UpgradeHandler
+  revocationBarrierSize: () => number
+  close: () => Promise<void>
+}
+
+export function createStreamUpgradeHandler(
   deps: ServerDependencies,
-  options: {
-    send?: (ws: WebSocket, value: unknown) => Promise<void>
-    projectEvents?: typeof projectHumanEvents
-  } = {},
-) {
+  options: StreamUpgradeOptions = {},
+): StreamUpgradeHandler {
   const wss = new WebSocketServer({
     noServer: true,
     handleProtocols: (protocols) => (protocols.has(SESSION_PROTOCOL) ? SESSION_PROTOCOL : false),
@@ -139,12 +148,7 @@ export function attachStreamWebSocket(
     }
     pruneRevocations()
   })
-  server.on('upgrade', (req, socket, head) => {
-    const path = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`).pathname
-    if (path !== '/api/ws/stream') {
-      socket.destroy()
-      return
-    }
+  function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const protocols = String(req.headers['sec-websocket-protocol'] ?? '')
       .split(',')
       .map((value) => value.trim())
@@ -202,7 +206,7 @@ export function attachStreamWebSocket(
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
         socket.destroy()
       })
-  })
+  }
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage) => {
     const subscriptions = new Map<number, Subscription>(),
       tasks = new Map<number, TaskSubscription>(),
@@ -387,14 +391,23 @@ export function attachStreamWebSocket(
       tasks.clear()
     })
   })
-  return {
-    revocationBarrierSize: () => pendingUpgrades.size + revocations.length,
-    close: async () => {
-      unsubscribeRevocations()
-      pendingUpgrades.clear()
-      revocations.length = 0
-      for (const ws of wss.clients) ws.terminate()
-      await new Promise<void>((r) => wss.close(() => r()))
-    },
+  const revocationBarrierSize = () => pendingUpgrades.size + revocations.length
+  const close = async () => {
+    unsubscribeRevocations()
+    pendingUpgrades.clear()
+    revocations.length = 0
+    for (const ws of wss.clients) ws.terminate()
+    await new Promise<void>((r) => wss.close(() => r()))
   }
+  return { handleUpgrade, revocationBarrierSize, close }
+}
+
+export function attachStreamWebSocket(
+  server: Server,
+  deps: ServerDependencies,
+  options: StreamUpgradeOptions = {},
+): StreamUpgradeHandler {
+  const handler = createStreamUpgradeHandler(deps, options)
+  attachUpgradeDispatcher(server, { '/api/ws/stream': handler.handleUpgrade })
+  return handler
 }
