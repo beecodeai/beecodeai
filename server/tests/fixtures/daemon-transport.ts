@@ -16,7 +16,7 @@ export function createTestDaemonTransport(db: ServerDatabase): DaemonTransport {
       .where(eq(computers.id, computerId))
       .limit(1)
     if (!row?.endpoint) return null
-    return { endpoint: row.endpoint.replace(/\+$/, ''), token: row.token }
+    return { endpoint: row.endpoint.replace(/\/+$/, ''), token: row.token }
   }
   return {
     fetcherFor(computerId: number): typeof fetch {

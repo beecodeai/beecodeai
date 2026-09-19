@@ -125,7 +125,7 @@ beforeEach(async () => {
   deps = createServerDependencies(db, {
     daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'https://center.test',
-    daemonTimeoutMs: 50,
+    daemonTimeoutMs: 2_000,
   })
   const app = buildApp({
     deps,
@@ -524,7 +524,7 @@ it('keeps potentially dispatched merge failures as OutcomeUnknown', async () => 
 })
 
 it('uses the shared Daemon timeout for merge without a route override', async () => {
-  mergeDelayMs = 100
+  mergeDelayMs = 3_000
   const result = await rpc('pullRequest/merge', { taskId: 1, url })
   expect(result.response.status).toBe(504)
   expect(result.body.code).toBe('OutcomeUnknown')

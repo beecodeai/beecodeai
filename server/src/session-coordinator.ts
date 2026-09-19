@@ -128,19 +128,37 @@ export class SessionCoordinator {
   private async run(id: number, job: Job) {
     if (this.stopped || this.jobs.get(id) !== job) return
     job.dirty = false
-    const [row] = await this.db
-      .select({
-        taskId: sessions.taskId,
-        agentId: sessions.agentId,
-        desiredState: sessions.desiredState,
-        desiredReason: sessions.desiredReason,
-        lastStatus: sessions.lastStatus,
-        computerId: sessions.computerId,
-        deletedAt: computers.deletedAt,
-      })
-      .from(sessions)
-      .innerJoin(computers, eq(computers.id, sessions.computerId))
-      .where(eq(sessions.id, id))
+    let row:
+      | {
+          taskId: number
+          agentId: number
+          desiredState: string
+          desiredReason: string | null
+          lastStatus: string | null
+          computerId: number
+          deletedAt: number | null
+        }
+      | undefined
+    try {
+      const rows = await this.db
+        .select({
+          taskId: sessions.taskId,
+          agentId: sessions.agentId,
+          desiredState: sessions.desiredState,
+          desiredReason: sessions.desiredReason,
+          lastStatus: sessions.lastStatus,
+          computerId: sessions.computerId,
+          deletedAt: computers.deletedAt,
+        })
+        .from(sessions)
+        .innerJoin(computers, eq(computers.id, sessions.computerId))
+        .where(eq(sessions.id, id))
+      row = rows[0]
+    } catch {
+      // 数据源不可用（停机/测试清理）：放弃本次调度，后续 wake/enqueue 会重新入队。
+      this.jobs.delete(id)
+      return
+    }
     if (!row) {
       this.jobs.delete(id)
       return
