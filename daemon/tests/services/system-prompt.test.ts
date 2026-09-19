@@ -167,5 +167,7 @@ describe('工程判断标准（通用于所有仓库）', () => {
     expect(result).toContain('缺证据视为未交付')
     expect(result).toContain('环境必须带数据')
     expect(result).toContain('考卷不能改')
+    expect(result).toContain('用户可见效果')
+    expect(result).toContain('只能等生产部署')
   })
 })
