@@ -35,6 +35,85 @@ describe('SvgBlock', () => {
     expect(sanitized).toContain('<circle')
   })
 
+  it('strips external url() even with quoted parens, escapes and image-set', () => {
+    const dq = String.fromCharCode(34)
+    const sq = String.fromCharCode(39)
+    const bs = String.fromCharCode(92)
+    const vectors = [
+      '<svg viewBox="0 0 10 10"><rect width="8" height="8" fill=' +
+        sq +
+        'url(' +
+        dq +
+        'http://evil.test/bq1)a' +
+        dq +
+        ')' +
+        sq +
+        '/></svg>',
+      '<svg viewBox="0 0 10 10"><rect width="8" height="8" style=' +
+        sq +
+        'fill:url(' +
+        dq +
+        'http://evil.test/bq2)a' +
+        dq +
+        ')' +
+        sq +
+        '/></svg>',
+      '<svg viewBox="0 0 10 10"><rect width="8" height="8" style=' +
+        sq +
+        'background-image:url(' +
+        dq +
+        'http://evil.test/bq3)a' +
+        dq +
+        ')' +
+        sq +
+        '/></svg>',
+      '<svg viewBox="0 0 10 10"><rect width="8" height="8" fill=' +
+        sq +
+        'url(' +
+        dq +
+        'http://evil.test/x' +
+        bs +
+        dq +
+        'y' +
+        dq +
+        ')' +
+        sq +
+        '/></svg>',
+      '<svg viewBox="0 0 10 10"><rect width="8" height="8" fill="url(http://evil.test/' +
+        bs +
+        '42esc)"/></svg>',
+      '<svg viewBox="0 0 10 10"><rect width="8" height="8" fill="u' +
+        bs +
+        '72 l(http://evil.test/escname)"/></svg>',
+      '<svg viewBox="0 0 10 10"><rect width="8" height="8" style="background-image:image-set(' +
+        sq +
+        'http://evil.test/is' +
+        sq +
+        ')"/></svg>',
+      '<svg viewBox="0 0 10 10"><rect width="8" height="8" fill="url(http://evil.test/plain)"/></svg>',
+      '<svg viewBox="0 0 10 10"><path d="M0 0L10 10" fill="url(http://evil.test/semi);fill:url(#safe)"/></svg>',
+    ]
+    for (const vector of vectors) {
+      const sanitized = sanitizeSvgSource(vector)
+      expect(sanitized).not.toBeNull()
+      expect(sanitized).not.toContain('evil.test')
+    }
+  })
+
+  it('keeps same-document url(#id) and plain paint values', () => {
+    const source = [
+      '<svg viewBox="0 0 10 10">',
+      '<circle cx="5" cy="5" r="4" fill="url(#safe)"/>',
+      '<rect x="1" y="1" width="8" height="8" style="fill:#1976d2; stroke:url(#s2)"/>',
+      '</svg>',
+    ].join('')
+    const sanitized = sanitizeSvgSource(source)
+    expect(sanitized).not.toBeNull()
+    expect(sanitized).toContain('url(#safe)')
+    expect(sanitized).toContain('url(#s2)')
+    expect(sanitized).toContain('#1976d2')
+  })
+
   it('falls back to source for content without an svg root', () => {
     expect(sanitizeSvgSource('<div>not svg</div>')).toBeNull()
     render(<SvgBlock source="<div>not svg</div>" />)
