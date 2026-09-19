@@ -10,12 +10,18 @@ describe('file response security headers', () => {
     expect(fileResponseSecurityHeaders['x-content-type-options']).toBe('nosniff')
   })
 
-  it('sandboxes SVG and HTML documents with scripts but without same-origin', () => {
+  it('sandboxes document media types with scripts but without same-origin', () => {
     for (const mediaType of [
       'image/svg+xml',
       'image/svg+xml; charset=utf-8',
       'text/html; charset=utf-8',
       'TEXT/HTML',
+      'application/xhtml+xml',
+      'application/xhtml+xml; charset=utf-8',
+      'application/xml',
+      'text/xml',
+      'application/xslt+xml',
+      'application/atom+xml',
     ]) {
       expect(contentSecurityPolicyForMediaType(mediaType)).toBe(documentSandboxCsp)
     }

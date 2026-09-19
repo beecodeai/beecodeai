@@ -1817,7 +1817,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     }
   })
 
-  it('sandboxes HTML and SVG attachments while keeping scripts available', async () => {
+  it('sandboxes document attachments while keeping scripts available', async () => {
     const upload = async (filename: string, mediaType: string, body: Uint8Array) => {
       const form = new FormData()
       form.set('file', new File([body], filename, { type: mediaType }))
@@ -1846,6 +1846,18 @@ describe('center secrets, workflow, context, and attachments', () => {
     )
     expect(html.headers.get('content-type')).toBe('text/html; charset=utf-8')
     expect(html.headers.get('content-security-policy')).toBe(
+      'sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups',
+    )
+
+    const xhtml = await upload(
+      'page.xhtml',
+      'application/xhtml+xml',
+      new TextEncoder().encode(
+        '<html xmlns="http://www.w3.org/1999/xhtml"><script>document.title=1</script></html>',
+      ),
+    )
+    expect(xhtml.headers.get('content-type')).toBe('application/xhtml+xml')
+    expect(xhtml.headers.get('content-security-policy')).toBe(
       'sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups',
     )
 
