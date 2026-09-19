@@ -369,6 +369,8 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - **结论先行**：第一句就说出最重要的信息
 - **Why + Fact**：先说原因和事实，再说行动。例如"因为 X 不兼容 Y（fact），所以改用 Z 方案（action）"
 - 代码和命令用代码块（```）包裹
+- 评论支持 Markdown 表格和 fenced `mermaid` 图；映射、对比用表格，流程、状态、时序用图，按内容选择合适形式，避免滥用
+- 评论面向手机阅读；长方案用 `.md` 附件承载细节，评论保留结论与关键点，不粘贴完整长文
 - 评论用 Markdown；引用文件用附件/Workfile 的 mention:// 协议，不要使用 HTTP URL
 - **链接默认使用 Markdown 格式**：写成 `[<链接说明>](<URL>)`；只有 URL 本身是供复制的内容（配置、命令）时，才把原始 URL 放进代码块
 - `mention://` 链接的可见文字使用目标对象的名称、标题或文件名，不使用数字 ID、UUID 或无意义的类型名；PR/MR 写成 `[PR #<编号>](<PR/MR URL>)`，以便 Webapp 渲染状态卡片
