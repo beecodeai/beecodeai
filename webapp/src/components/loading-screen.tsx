@@ -4,8 +4,8 @@
  * 替代原 Splash 页面，显示加载进度。
  */
 
-import { Bot } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { BrandMark } from '@/components/brand-mark'
 
 export function LoadingScreen() {
   const [visible, setVisible] = useState(false)
@@ -23,15 +23,7 @@ export function LoadingScreen() {
           visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
         }`}
       >
-        <div className="relative">
-          <div className="w-24 h-24 rounded-2xl bg-primary/10 flex items-center justify-center">
-            <Bot size={48} className="text-primary" />
-          </div>
-          <div
-            className="absolute inset-0 w-24 h-24 rounded-2xl bg-primary/5 animate-ping opacity-20"
-            style={{ animationDuration: '3s' }}
-          />
-        </div>
+        <BrandMark className="w-20 h-auto text-primary" />
       </div>
 
       {/* Title with staggered fade-in */}
