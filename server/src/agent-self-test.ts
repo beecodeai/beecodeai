@@ -128,17 +128,12 @@ export async function runAgentSelfTest(
     .limit(1)
   if (!agent) throw new RpcError('ObjectNotFound', 'Agent not found')
   const [computer] = await db
-    .select({
-      daemonEndpoint: computers.daemonEndpoint,
-      computerToken: computers.computerToken,
-    })
+    .select({ computerToken: computers.computerToken })
     .from(computers)
     .where(and(eq(computers.id, agent.computerId), isNull(computers.deletedAt)))
     .limit(1)
-  if (!computer?.daemonEndpoint || !computer.computerToken)
-    throw new RpcError('ComputerOffline', 'Computer is offline')
-  const daemonEndpoint = computer.daemonEndpoint
-  const computerToken = computer.computerToken
+  if (!computer?.computerToken) throw new RpcError('ComputerOffline', 'Computer is offline')
+  const computerId = agent.computerId
   const systemRepoId = await ensureSystemTestRepo(db)
   const at = Date.now()
   const ids = await db.transaction(async (tx) => {
@@ -227,8 +222,7 @@ export async function runAgentSelfTest(
     if (catchUpAttempted) return
     catchUpAttempted = true
     const page = await ctx.deps.daemonClient.messages(
-      daemonEndpoint,
-      computerToken,
+      computerId,
       sessionId,
       0,
       ctx.requestId,
@@ -237,19 +231,13 @@ export async function runAgentSelfTest(
   }
   try {
     await ctx.deps.daemonClient.ensure(
-      daemonEndpoint,
-      computerToken,
+      computerId,
       { sessionId, taskId, agentId },
       ctx.requestId,
     )
     let observedStatus: string | undefined
     while (Date.now() < deadline) {
-      const status = await ctx.deps.daemonClient.status(
-        daemonEndpoint,
-        computerToken,
-        [sessionId],
-        ctx.requestId,
-      )
+      const status = await ctx.deps.daemonClient.status(computerId, [sessionId], ctx.requestId)
       const observed = status.sessions[0]
       observedStatus = observed?.sessionId === sessionId ? observed.lastStatus : undefined
       if (observedStatus !== undefined && observedStatus !== 'preparing') break
@@ -296,8 +284,7 @@ export async function runAgentSelfTest(
     if (!hasValidTerminal() && observedStatus !== 'failed' && observedStatus !== 'ended') {
       try {
         await ctx.deps.daemonClient.eventsAvailable(
-          daemonEndpoint,
-          computerToken,
+          computerId,
           sessionId,
           ctx.requestId,
         )
@@ -348,8 +335,7 @@ export async function runAgentSelfTest(
       .where(eq(sessions.id, sessionId))
     stopCount++
     await ctx.deps.daemonClient.stop(
-      daemonEndpoint,
-      computerToken,
+      computerId,
       { sessionId, reason: 'close' },
       ctx.requestId,
     )
@@ -391,8 +377,7 @@ export async function runAgentSelfTest(
       throw new RpcError('OutcomeUnknown', 'Agent self-test relay drain outcome is unknown')
     cleanupAttempted = true
     await ctx.deps.daemonClient.transient(
-      daemonEndpoint,
-      computerToken,
+      computerId,
       'task/cleanup',
       { taskId },
       z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),
@@ -428,8 +413,7 @@ export async function runAgentSelfTest(
       cleanupAttempted = true
       try {
         await ctx.deps.daemonClient.transient(
-          daemonEndpoint,
-          computerToken,
+          computerId,
           'task/cleanup',
           { taskId },
           z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),

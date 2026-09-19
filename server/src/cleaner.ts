@@ -67,21 +67,15 @@ export class Cleaner {
 
   private async cleanTask(taskId: number, signal: AbortSignal) {
     const rows = await this.db
-      .selectDistinct({
-        id: computers.id,
-        daemonEndpoint: computers.daemonEndpoint,
-        computerToken: computers.computerToken,
-      })
+      .selectDistinct({ id: computers.id })
       .from(sessions)
       .innerJoin(computers, eq(computers.id, sessions.computerId))
       .where(eq(sessions.taskId, taskId))
       .orderBy(asc(computers.id))
     for (const computer of rows) {
       try {
-        if (!computer.daemonEndpoint || !computer.computerToken) throw new Error('ComputerOffline')
         await this.client.transient(
-          computer.daemonEndpoint,
-          computer.computerToken,
+          computer.id,
           'task/cleanup',
           { taskId },
           cleanupResponse,

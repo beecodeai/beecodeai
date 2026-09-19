@@ -5,7 +5,7 @@ import { describe, test } from 'node:test'
 const script = await readFile(new URL('./build-windows.mjs', import.meta.url), 'utf8')
 
 describe('Windows desktop build', () => {
-  test('build keeps the installer elevated for firewall configuration', async () => {
+  test('build keeps the installer elevated for scheduled task registration', async () => {
     const installer = await readFile(new URL('../src-tauri/windows/installer.nsi', import.meta.url), 'utf8')
     assert.match(installer, /RequestExecutionLevel admin/)
   })

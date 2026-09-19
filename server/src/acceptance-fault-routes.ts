@@ -9,9 +9,9 @@ async function target(
   ctx: Parameters<RpcHandler>[0],
   computerId: number,
   daemonInstanceId: string,
-): Promise<{ endpoint: string; computerId: number; daemonInstanceId: string }> {
+): Promise<{ computerId: number; daemonInstanceId: string }> {
   const computer = await assertComputer(sql(ctx), computerId)
-  if (!computer.daemonEndpoint || !computer.instanceId)
+  if (!computer.instanceId)
     throw new RpcError('ComputerOffline', 'Computer has no registered Daemon instance', {
       computerId,
     })
@@ -21,19 +21,19 @@ async function target(
       requestedDaemonInstanceId: daemonInstanceId,
       currentDaemonInstanceId: String(computer.instanceId),
     })
-  return { endpoint: String(computer.daemonEndpoint), computerId, daemonInstanceId }
+  return { computerId, daemonInstanceId }
 }
 
 async function call<T>(
   ctx: Parameters<RpcHandler>[0],
-  destination: { endpoint: string },
+  destination: { computerId: number },
   action: string,
   body: unknown,
   schema: z.ZodType<T>,
 ): Promise<T> {
   try {
     return await ctx.deps.daemonClient.acceptance(
-      destination.endpoint,
+      destination.computerId,
       action,
       body,
       schema,

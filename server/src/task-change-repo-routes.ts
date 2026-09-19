@@ -20,7 +20,6 @@ const cleanupResponse = z.object({ status: z.enum(['cleaned', 'already-cleaned']
 
 type ComputerTarget = {
   computerId: number
-  daemonEndpoint: string | null
   computerToken: string | null
   computerDeletedAt: number | null
 }
@@ -101,7 +100,6 @@ async function resetTaskExecution(
     .select({
       id: sessions.id,
       computerId: sessions.computerId,
-      daemonEndpoint: computers.daemonEndpoint,
       computerToken: computers.computerToken,
       computerDeletedAt: computers.deletedAt,
     })
@@ -112,7 +110,6 @@ async function resetTaskExecution(
   const resetSessions: SessionTarget[] = sessionRows.map((session) => ({
     id: session.id,
     computerId: session.computerId,
-    daemonEndpoint: session.daemonEndpoint,
     computerToken: session.computerToken,
     computerDeletedAt: session.computerDeletedAt,
   }))
@@ -122,7 +119,6 @@ async function resetTaskExecution(
     const agentComputers = await tx
       .select({
         computerId: computers.id,
-        daemonEndpoint: computers.daemonEndpoint,
         computerToken: computers.computerToken,
         computerDeletedAt: computers.deletedAt,
       })
@@ -201,14 +197,13 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
         )
       : { sessions: [], computers: [] }
   for (const computer of resetTargets.computers) {
-    if (computer.computerDeletedAt !== null || !computer.daemonEndpoint || !computer.computerToken)
+    if (computer.computerDeletedAt !== null || !computer.computerToken)
       throw new RpcError('ComputerOffline', 'Computer is offline', {
         computerId: computer.computerId,
       })
     try {
       await ctx.deps.daemonClient.transient(
-        computer.daemonEndpoint,
-        computer.computerToken,
+        computer.computerId,
         'task/cleanup',
         { taskId: input.id },
         cleanupResponse,

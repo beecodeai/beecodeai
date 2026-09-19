@@ -692,191 +692,178 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       '本机部署代号（安装时必填；Windows Desktop 由 BEECODEAI_ENV 提供）',
     )
     .option('--port <port>', '显式监听端口（缺省由 OS 随机分配）')
-    .option('--manage-firewall', '由提权安装器确保 Windows 程序级入站防火墙规则')
-    .action(
-      async (options: {
-        config?: string
-        deployment?: string
-        port?: string
-        manageFirewall?: boolean
-      }) => {
-        const self = resolveSelfInvocation()
-        const requestedDeployment =
-          options.deployment?.trim().toLowerCase() ??
-          (runtime.platform === 'win32' ? windowsDeployment(runtime.env) : undefined)
-        if (!requestedDeployment) {
-          throw new Error(
-            '缺少 --deployment <代号>；例：beecodeai daemon install --deployment <代号>',
-          )
-        }
-        const deployment = validateDeploymentCode(requestedDeployment)
-        const port = parseDeploymentPort(options.port)
-        // 非 root 时 CLI 自行提权重入：bootstrap 只负责下载并执行发布二进制。
-        // sudo/su 会设置 SUDO_USER，安装用户仍由 resolveLinuxInstallTarget/resolveMacOSInstallTarget 解析。
-        if (runtime.platform === 'linux' || runtime.platform === 'darwin') {
-          assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
-          const escalation = resolveInstallEscalation({
-            platform: runtime.platform,
-            uid: runtime.uid,
-            executable: self.executable,
-            argsPrefix: self.argsPrefix,
-            argv: runtime.argv,
+    .action(async (options: { config?: string; deployment?: string; port?: string }) => {
+      const self = resolveSelfInvocation()
+      const requestedDeployment =
+        options.deployment?.trim().toLowerCase() ??
+        (runtime.platform === 'win32' ? windowsDeployment(runtime.env) : undefined)
+      if (!requestedDeployment) {
+        throw new Error(
+          '缺少 --deployment <代号>；例：beecodeai daemon install --deployment <代号>',
+        )
+      }
+      const deployment = validateDeploymentCode(requestedDeployment)
+      const port = parseDeploymentPort(options.port)
+      // 非 root 时 CLI 自行提权重入：bootstrap 只负责下载并执行发布二进制。
+      // sudo/su 会设置 SUDO_USER，安装用户仍由 resolveLinuxInstallTarget/resolveMacOSInstallTarget 解析。
+      if (runtime.platform === 'linux' || runtime.platform === 'darwin') {
+        assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
+        const escalation = resolveInstallEscalation({
+          platform: runtime.platform,
+          uid: runtime.uid,
+          executable: self.executable,
+          argsPrefix: self.argsPrefix,
+          argv: runtime.argv,
+        })
+        if (escalation) {
+          const sudoResult = spawnSync(escalation.sudo.command, escalation.sudo.args, {
+            stdio: 'inherit',
           })
-          if (escalation) {
-            const sudoResult = spawnSync(escalation.sudo.command, escalation.sudo.args, {
+          if (sudoResult.error) {
+            if ((sudoResult.error as NodeJS.ErrnoException).code !== 'ENOENT')
+              throw sudoResult.error
+            const suResult = spawnSync(escalation.su.command, escalation.su.args, {
               stdio: 'inherit',
             })
-            if (sudoResult.error) {
-              if ((sudoResult.error as NodeJS.ErrnoException).code !== 'ENOENT')
-                throw sudoResult.error
-              const suResult = spawnSync(escalation.su.command, escalation.su.args, {
-                stdio: 'inherit',
-              })
-              if (suResult.error) throw suResult.error
-              process.exit(suResult.status ?? 1)
+            if (suResult.error) throw suResult.error
+            process.exit(suResult.status ?? 1)
+          }
+          process.exit(sudoResult.status ?? 1)
+        }
+      }
+      let service: {
+        install(options?: { start?: boolean }): Promise<unknown>
+      }
+      let configPath: string
+      let writeConfig: (config: {
+        computerId: number
+        serverUrl: string
+        computerToken: string
+      }) => Promise<void>
+      let rollbackConfig: (() => Promise<void>) | undefined
+      let installBinary: () => void
+      let installHost: (() => Promise<unknown | undefined>) | undefined
+      if (runtime.platform === 'linux') {
+        const target = resolveLinuxInstallTarget(
+          runtime.env,
+          (user) => execFileSync('getent', ['passwd', user], { encoding: 'utf8' }),
+          (gid) => execFileSync('getent', ['group', String(gid)], { encoding: 'utf8' }),
+        )
+        const deploymentDir = getDeploymentDir(deployment, target.home)
+        const binaryPath = getDeploymentExecutable(deployment, target.home)
+        service = linuxDaemonService(binaryPath, target, deployment, port)
+        configPath = installConfigPath(target.home, runtime.env, deployment)
+        writeConfig = (config) =>
+          writeCanonicalComputerConfig(configPath, config, {
+            uid: target.uid,
+            gid: target.gid,
+            dataRoot: deploymentDir,
+          })
+        installBinary = () =>
+          placeDeploymentBinary(self.executable, binaryPath, target.uid, target.gid)
+        installHost = async () => {
+          const config = await readInstallConfigIfPresent(configPath)
+          if (!config) return undefined
+          return linuxHostService(deployment).install({
+            dataRoot: deploymentDir,
+            sourceExecutable: binaryPath,
+            config: { ...config, deployment, dataRoot: deploymentDir },
+          })
+        }
+      } else if (runtime.platform === 'darwin') {
+        const target = resolveMacOSInstallTarget(
+          runtime.env,
+          readMacOSAccount,
+          readMacOSInstallOwner(deployment),
+          deployment,
+        )
+        // 在任何落盘副作用之前做同部署 scope 的 legacy 检测，避免半迁移状态。
+        assertNoLegacyMacOSInstallation({
+          deployment,
+          home: target.home,
+          isUserServiceLoaded: () => {
+            try {
+              execFileSync(
+                'launchctl',
+                ['print', `gui/${target.uid}/${macosServiceLabel(deployment)}`],
+                { stdio: 'ignore' },
+              )
+              return true
+            } catch {
+              return false
             }
-            process.exit(sudoResult.status ?? 1)
-          }
+          },
+        })
+        const deploymentDir = getDeploymentDir(deployment, target.home)
+        const binaryPath = getDeploymentExecutable(deployment, target.home)
+        mkdirSync(deploymentDir, { recursive: true, mode: 0o700 })
+        chownSync(deploymentDir, target.uid, target.gid)
+        writeRootFileAtomic(
+          macosInstallOwnerPath(deployment, target.home),
+          `${target.user}\n`,
+          0o644,
+        )
+        const logsDir = macosLogsDir(deployment, target.home)
+        mkdirSync(logsDir, { recursive: true, mode: 0o755 })
+        chownSync(logsDir, target.uid, target.gid)
+        configPath = join(deploymentDir, 'daemon-config.json')
+        const configSnapshot = snapshotRegularFile(configPath)
+        let configurationRestored = false
+        writeConfig = (config) =>
+          writeCanonicalComputerConfig(configPath, config, {
+            uid: target.uid,
+            gid: target.gid,
+            dataRoot: deploymentDir,
+          })
+        rollbackConfig = async () => {
+          if (configurationRestored) return
+          restoreRegularFile(configPath, configSnapshot)
+          configurationRestored = true
         }
-        let service: {
-          install(options?: { start?: boolean; manageFirewall?: boolean }): Promise<unknown>
-        }
-        let configPath: string
-        let writeConfig: (config: {
-          computerId: number
-          serverUrl: string
-          computerToken: string
-        }) => Promise<void>
-        let rollbackConfig: (() => Promise<void>) | undefined
-        let installBinary: () => void
-        let installHost: (() => Promise<unknown | undefined>) | undefined
-        if (runtime.platform === 'linux') {
-          const target = resolveLinuxInstallTarget(
-            runtime.env,
-            (user) => execFileSync('getent', ['passwd', user], { encoding: 'utf8' }),
-            (gid) => execFileSync('getent', ['group', String(gid)], { encoding: 'utf8' }),
-          )
-          const deploymentDir = getDeploymentDir(deployment, target.home)
-          const binaryPath = getDeploymentExecutable(deployment, target.home)
-          service = linuxDaemonService(binaryPath, target, deployment, port)
-          configPath = installConfigPath(target.home, runtime.env, deployment)
-          writeConfig = (config) =>
-            writeCanonicalComputerConfig(configPath, config, {
-              uid: target.uid,
-              gid: target.gid,
-              dataRoot: deploymentDir,
-            })
-          installBinary = () =>
-            placeDeploymentBinary(self.executable, binaryPath, target.uid, target.gid)
-          installHost = async () => {
-            const config = await readInstallConfigIfPresent(configPath)
-            if (!config) return undefined
-            return linuxHostService(deployment).install({
-              dataRoot: deploymentDir,
-              sourceExecutable: binaryPath,
-              config: { ...config, deployment, dataRoot: deploymentDir },
-            })
-          }
-        } else if (runtime.platform === 'darwin') {
-          const target = resolveMacOSInstallTarget(
-            runtime.env,
-            readMacOSAccount,
-            readMacOSInstallOwner(deployment),
-            deployment,
-          )
-          // 在任何落盘副作用之前做同部署 scope 的 legacy 检测，避免半迁移状态。
-          assertNoLegacyMacOSInstallation({
-            deployment,
+        service = macOSInstallService(target, deployment, true, fetchImpl, port)
+        installBinary = () =>
+          placeDeploymentBinary(self.executable, binaryPath, target.uid, target.gid)
+        installHost = async () => {
+          const config = await readInstallConfigIfPresent(configPath)
+          if (!config) return undefined
+          return macOSHostService(deployment, true).install({
+            dataRoot: deploymentDir,
             home: target.home,
-            isUserServiceLoaded: () => {
-              try {
-                execFileSync(
-                  'launchctl',
-                  ['print', `gui/${target.uid}/${macosServiceLabel(deployment)}`],
-                  { stdio: 'ignore' },
-                )
-                return true
-              } catch {
-                return false
-              }
-            },
+            sourceExecutable: binaryPath,
+            config: { ...config, deployment, dataRoot: deploymentDir },
           })
-          const deploymentDir = getDeploymentDir(deployment, target.home)
-          const binaryPath = getDeploymentExecutable(deployment, target.home)
-          mkdirSync(deploymentDir, { recursive: true, mode: 0o700 })
-          chownSync(deploymentDir, target.uid, target.gid)
-          writeRootFileAtomic(
-            macosInstallOwnerPath(deployment, target.home),
-            `${target.user}\n`,
-            0o644,
-          )
-          const logsDir = macosLogsDir(deployment, target.home)
-          mkdirSync(logsDir, { recursive: true, mode: 0o755 })
-          chownSync(logsDir, target.uid, target.gid)
-          configPath = join(deploymentDir, 'daemon-config.json')
-          const configSnapshot = snapshotRegularFile(configPath)
-          let configurationRestored = false
-          writeConfig = (config) =>
-            writeCanonicalComputerConfig(configPath, config, {
-              uid: target.uid,
-              gid: target.gid,
-              dataRoot: deploymentDir,
-            })
-          rollbackConfig = async () => {
-            if (configurationRestored) return
-            restoreRegularFile(configPath, configSnapshot)
-            configurationRestored = true
-          }
-          service = macOSInstallService(target, deployment, true, fetchImpl, port)
-          installBinary = () =>
-            placeDeploymentBinary(self.executable, binaryPath, target.uid, target.gid)
-          installHost = async () => {
-            const config = await readInstallConfigIfPresent(configPath)
-            if (!config) return undefined
-            return macOSHostService(deployment, true).install({
-              dataRoot: deploymentDir,
-              home: target.home,
-              sourceExecutable: binaryPath,
-              config: { ...config, deployment, dataRoot: deploymentDir },
-            })
-          }
-        } else {
-          const home = homedir()
-          service = windowsDaemonService(deployment)
-          configPath = installConfigPath(home, runtime.env, deployment)
-          writeConfig = (config) => writeCanonicalComputerConfig(configPath, config)
-          installBinary = () => undefined
         }
-        let result: unknown
-        if (options.config !== undefined) {
-          const config = parseDaemonInstallConfig(options.config)
-          await installDaemon(config, {
-            fetch: fetchImpl,
-            writeConfig,
-            rollbackConfig,
-            installService: async () => {
-              installBinary()
-              result = options.manageFirewall
-                ? await service.install({ manageFirewall: true })
-                : await service.install()
-              result = await attachHostInstallResult(result, installHost)
-            },
-          })
-        } else {
-          const existing = await readOptionalComputerConfig(configPath)
-          if (existing.exists && !existing.valid) {
-            throw new Error(`现有 Daemon 配置无效：${existing.issues.join('; ')}`)
-          }
-          installBinary()
-          result = await service.install({
-            start: existing.exists,
-            ...(options.manageFirewall ? { manageFirewall: true } : {}),
-          })
-          result = await attachHostInstallResult(result, installHost)
+      } else {
+        const home = homedir()
+        service = windowsDaemonService(deployment)
+        configPath = installConfigPath(home, runtime.env, deployment)
+        writeConfig = (config) => writeCanonicalComputerConfig(configPath, config)
+        installBinary = () => undefined
+      }
+      let result: unknown
+      if (options.config !== undefined) {
+        const config = parseDaemonInstallConfig(options.config)
+        await installDaemon(config, {
+          fetch: fetchImpl,
+          writeConfig,
+          rollbackConfig,
+          installService: async () => {
+            installBinary()
+            result = await service.install()
+            result = await attachHostInstallResult(result, installHost)
+          },
+        })
+      } else {
+        const existing = await readOptionalComputerConfig(configPath)
+        if (existing.exists && !existing.valid) {
+          throw new Error(`现有 Daemon 配置无效：${existing.issues.join('; ')}`)
         }
-        output(result ?? { ok: true }, (value) => write(JSON.stringify(value)))
-      },
-    )
+        installBinary()
+        result = await service.install({ start: existing.exists })
+        result = await attachHostInstallResult(result, installHost)
+      }
+      output(result ?? { ok: true }, (value) => write(JSON.stringify(value)))
+    })
 
   // daemon uninstall
   daemon

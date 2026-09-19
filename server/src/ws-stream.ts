@@ -287,15 +287,14 @@ export function createStreamUpgradeHandler(
             .catch(async (error) => {
               if (!controller.signal.aborted) {
                 const [row] = await deps.db.orm
-                  .select({ daemonEndpoint: computers.daemonEndpoint })
+                  .select({ computerId: sessions.computerId })
                   .from(sessions)
-                  .innerJoin(computers, eq(computers.id, sessions.computerId))
                   .where(eq(sessions.id, msg.sessionId))
-                if (row?.daemonEndpoint)
+                if (row)
                   logRelayError({
                     requestId: msg.requestId,
                     sessionId: msg.sessionId,
-                    endpoint: row.daemonEndpoint,
+                    computerId: row.computerId,
                     phase: 'stream',
                     error,
                   })

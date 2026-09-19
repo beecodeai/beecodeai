@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema } from './business-shared.js'
-import { computers, sessions } from './db/schema.js'
+import { sessions } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 
 const streamIdentity = z
@@ -59,7 +59,7 @@ export class RelayTransportError extends Error {
 export function logRelayError(input: {
   requestId: string
   sessionId: number
-  endpoint: string
+  computerId: number
   phase: 'connect' | 'stream'
   error: unknown
 }) {
@@ -70,7 +70,7 @@ export function logRelayError(input: {
       relay: 'session-message',
       requestId: input.requestId,
       sessionId: input.sessionId,
-      endpoint: new URL(input.endpoint).origin,
+      computerId: input.computerId,
       phase: input.phase,
       error_code:
         protocol?.code ?? (input.error instanceof Error ? input.error.name : 'UnknownError'),
@@ -130,13 +130,8 @@ export async function openRelay(
   announce = true,
 ): Promise<{ lastSeq: number; subscribed: boolean; terminal: boolean }> {
   const [row] = await deps.db.orm
-    .select({
-      lastStatus: sessions.lastStatus,
-      daemonEndpoint: computers.daemonEndpoint,
-      computerToken: computers.computerToken,
-    })
+    .select({ lastStatus: sessions.lastStatus, computerId: sessions.computerId })
     .from(sessions)
-    .innerJoin(computers, eq(computers.id, sessions.computerId))
     .where(eq(sessions.id, sessionId))
   if (!row) {
     await sendFrame(
@@ -144,20 +139,13 @@ export async function openRelay(
     )
     return { lastSeq, subscribed: false, terminal: false }
   }
-  if (!row.daemonEndpoint || !row.computerToken) {
-    await sendFrame(
-      errorFrame('subscribe-response', requestId, 'ComputerOffline', 'Computer is offline'),
-    )
-    return { lastSeq, subscribed: false, terminal: false }
-  }
   let response: Response
   try {
-    response = await fetch(
-      `${row.daemonEndpoint.replace(/\/+$/, '')}/api/daemon/session/messagesStream`,
+    response = await deps.daemonTunnel.fetcherFor(row.computerId)(
+      '/api/daemon/session/messagesStream',
       {
         method: 'POST',
         headers: {
-          authorization: `Computer ${row.computerToken}`,
           'content-type': 'application/json',
           accept: 'text/event-stream',
           'x-request-id': requestId,

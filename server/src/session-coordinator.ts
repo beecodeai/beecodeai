@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq, isNotNull, isNull } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import type { DaemonClient } from './daemon-client.js'
 import type { ServerOrm } from './db/database.js'
 import { computers, sessions } from './db/schema.js'
@@ -7,8 +7,6 @@ import { computers, sessions } from './db/schema.js'
 type Job = {
   dirty: boolean
   attempt: number
-  endpointOverride?: string
-  computerTokenOverride?: string
   timer?: NodeJS.Timeout
   controller?: AbortController
   running?: Promise<void>
@@ -27,21 +25,14 @@ export class SessionCoordinator {
     private readonly random: () => number = Math.random,
   ) {}
 
-  enqueueSession(sessionId: number, endpointOverride?: string, computerTokenOverride?: string) {
+  enqueueSession(sessionId: number) {
     if (this.stopped) return
     const current = this.jobs.get(sessionId)
     if (current) {
       current.dirty = true
-      if (endpointOverride) current.endpointOverride = endpointOverride
-      if (computerTokenOverride) current.computerTokenOverride = computerTokenOverride
       return
     }
-    const job: Job = {
-      dirty: false,
-      attempt: 0,
-      ...(endpointOverride ? { endpointOverride } : {}),
-      ...(computerTokenOverride ? { computerTokenOverride } : {}),
-    }
+    const job: Job = { dirty: false, attempt: 0 }
     this.jobs.set(sessionId, job)
     this.launch(sessionId, job)
   }
@@ -68,21 +59,16 @@ export class SessionCoordinator {
 
   async endSession(sessionId: number, action: 'close' | 'abandon', requestId: string) {
     const [row] = await this.db
-      .select({
-        daemonEndpoint: computers.daemonEndpoint,
-        computerToken: computers.computerToken,
-      })
+      .select({ computerId: sessions.computerId })
       .from(sessions)
-      .innerJoin(computers, eq(computers.id, sessions.computerId))
       .where(eq(sessions.id, sessionId))
-    if (!row?.daemonEndpoint || !row.computerToken) {
+    if (!row) {
       this.enqueueSession(sessionId)
       return
     }
     try {
-      if (action === 'close')
-        await this.client.close(row.daemonEndpoint, row.computerToken, sessionId, requestId)
-      else await this.client.abandon(row.daemonEndpoint, row.computerToken, sessionId, requestId)
+      if (action === 'close') await this.client.close(row.computerId, sessionId, requestId)
+      else await this.client.abandon(row.computerId, sessionId, requestId)
     } catch {
       this.enqueueSession(sessionId)
     }
@@ -105,13 +91,7 @@ export class SessionCoordinator {
         .select({ id: sessions.id })
         .from(sessions)
         .innerJoin(computers, eq(computers.id, sessions.computerId))
-        .where(
-          and(
-            eq(sessions.desiredState, 'ended'),
-            isNull(computers.deletedAt),
-            isNotNull(computers.daemonEndpoint),
-          ),
-        )
+        .where(and(eq(sessions.desiredState, 'ended'), isNull(computers.deletedAt)))
       for (const row of rows) this.enqueueSession(row.id)
     })
   }
@@ -155,8 +135,7 @@ export class SessionCoordinator {
         desiredState: sessions.desiredState,
         desiredReason: sessions.desiredReason,
         lastStatus: sessions.lastStatus,
-        daemonEndpoint: computers.daemonEndpoint,
-        computerToken: computers.computerToken,
+        computerId: sessions.computerId,
         deletedAt: computers.deletedAt,
       })
       .from(sessions)
@@ -175,29 +154,21 @@ export class SessionCoordinator {
       this.jobs.delete(id)
       return
     }
-    const endpoint = job.endpointOverride ?? row.daemonEndpoint
-    const computerToken = job.computerTokenOverride ?? row.computerToken
-    if (!endpoint || !computerToken) {
-      this.jobs.delete(id)
-      return
-    }
     try {
       const requestId = randomUUID()
       const controller = new AbortController()
       job.controller = controller
       if (row.desiredState === 'active' && row.deletedAt === null) {
         await this.client.ensure(
-          endpoint,
-          computerToken,
+          row.computerId,
           { sessionId: id, taskId: row.taskId, agentId: row.agentId },
           requestId,
           controller.signal,
         )
-        await this.client.eventsAvailable(endpoint, computerToken, id, requestId, controller.signal)
+        await this.client.eventsAvailable(row.computerId, id, requestId, controller.signal)
       } else {
         await this.client.stop(
-          endpoint,
-          computerToken,
+          row.computerId,
           { sessionId: id, reason: row.desiredReason ?? 'computer_deleted' },
           requestId,
           controller.signal,

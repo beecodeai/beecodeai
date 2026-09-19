@@ -24,8 +24,8 @@
 Name "BeeCodeAI ${DEPLOYMENT}"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\BeeCodeAI-${DEPLOYMENT}"
-; Firewall rules for the daemon's inbound callback require an elevated
-; installer. Keep the application itself per-user under %LOCALAPPDATA%.
+; Daemon 只监听 loopback 并经反向隧道出站，安装器不需要任何入站防火墙规则；
+; 这里仍以管理员运行只为注册 Scheduled Task 等安装动作。
 RequestExecutionLevel admin
 Unicode True
 Var installFailure
@@ -117,12 +117,12 @@ Function RunCommittedCleanup
 FunctionEnd
 
 Function RunDaemonInstall
-  ; 安装/升级统一委托 daemon CLI：注册 Scheduled Task、确保程序级防火墙、写部署标记；
+  ; 安装/升级统一委托 daemon CLI：注册 Scheduled Task、写部署标记；
   ; 有配置则 enrollment + 启动 + 健康门禁，无配置则保持任务禁用等待配置。
   ${If} $installConfigProvided == 1
-    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --manage-firewall --config "$installConfig"'
+    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --config "$installConfig"'
   ${Else}
-    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --manage-firewall'
+    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}"'
   ${EndIf}
   Pop $0
   ${If} $0 != 0

@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ComputerConfigRead } from '../src/computer/config'
-import { RegisterController, type RegisterSnapshot } from '../src/computer/register-controller'
+import {
+  type RegisterConnection,
+  RegisterController,
+  type RegisterResult,
+  type RegisterSnapshot,
+} from '../src/computer/register-controller'
 
 const config: ComputerConfigRead = {
   valid: true,
@@ -19,14 +24,23 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+/** ready 立即 settle 为 result、连接一直保持（closed 永不 settle）的假连接。 */
+function connected(result: RegisterResult): RegisterConnection {
+  return {
+    ready: Promise.resolve(result),
+    closed: new Promise<RegisterResult>(() => {}),
+    close: vi.fn(),
+  }
+}
+
 function harness(initial: ComputerConfigRead = config) {
   const sleeps: Array<{ ms: number; gate: ReturnType<typeof deferred<void>> }> = []
-  const client = vi.fn()
+  const connect = vi.fn()
   const stop = vi.fn(async () => [])
   const states: RegisterSnapshot[] = []
   const controller = new RegisterController({
     getConfig: () => initial,
-    client,
+    connect,
     stopRuntimes: stop,
     sleep: (ms) => {
       const gate = deferred<void>()
@@ -37,38 +51,24 @@ function harness(initial: ComputerConfigRead = config) {
     random: () => 0,
     onState: (state) => states.push(state),
   })
-  return {
-    controller,
-    client,
-    stop,
-    sleeps,
-    states,
-  }
+  return { controller, connect, stop, sleeps, states }
 }
 
 describe('RegisterController', () => {
   it('makes zero network calls for invalid startup configuration', async () => {
     const h = harness(invalid)
-    h.client.mockResolvedValue({
-      kind: 'success',
-      computerId: 356799,
-      daemonUrl: 'http://127.0.0.1:9690',
-    })
+    h.connect.mockResolvedValue(connected({ kind: 'success', computerId: 356799 }))
     h.controller.listenerReady(9690)
     await tick()
-    expect(h.client).not.toHaveBeenCalled()
+    expect(h.connect).not.toHaveBeenCalled()
     expect(h.controller.snapshot().state).toBe('configuration_error')
   })
 
   it('retries transient errors with capped seeded jitter and resets after success', async () => {
     const h = harness()
-    h.client
-      .mockResolvedValueOnce({ kind: 'transient', message: 'timeout' })
-      .mockResolvedValueOnce({
-        kind: 'success',
-        computerId: 356799,
-        daemonUrl: 'http://127.0.0.1:9690',
-      })
+    h.connect
+      .mockResolvedValueOnce(connected({ kind: 'transient', message: 'timeout' }))
+      .mockResolvedValueOnce(connected({ kind: 'success', computerId: 356799 }))
     h.controller.listenerReady(9690)
     await tick()
     expect(h.sleeps[0]?.ms).toBe(500)
@@ -79,24 +79,26 @@ describe('RegisterController', () => {
 
   it('blocks unknown 4xx at low frequency without changing identity', async () => {
     const h = harness()
-    h.client.mockResolvedValueOnce({ kind: 'blocked', status: 418, message: 'teapot' })
+    h.connect.mockResolvedValueOnce(connected({ kind: 'blocked', status: 418, message: 'teapot' }))
     h.controller.listenerReady(9690)
     await tick()
     expect(h.controller.snapshot().state).toBe('blocked')
     expect(h.sleeps[0]?.ms).toBe(300_000)
-    expect(h.client.mock.calls[0]?.[0].computerId).toBe(356799)
-    expect(h.client.mock.calls[0]?.[1]).toBe(9690)
+    expect(h.connect.mock.calls[0]?.[0].computerId).toBe(356799)
+    expect(h.connect.mock.calls[0]?.[1]).toBe(9690)
   })
 
   it('enters irreversible deleting and retries failed runtime drains before deleted', async () => {
     const h = harness()
-    h.client.mockResolvedValue({ kind: 'deleted', code: 'ComputerDeleted', message: 'gone' })
+    h.connect.mockResolvedValue(
+      connected({ kind: 'deleted', code: 'ComputerDeleted', message: 'gone' }),
+    )
     h.stop.mockResolvedValueOnce([{ id: 's1', message: 'close failed' }]).mockResolvedValueOnce([])
     h.controller.listenerReady(9690)
     await tick()
     expect(h.controller.snapshot()).toMatchObject({ state: 'deleting', runtime_stop_attempt: 1 })
     expect(h.sleeps[0]?.ms).toBe(30_000)
-    expect(h.client).toHaveBeenCalledOnce()
+    expect(h.connect).toHaveBeenCalledOnce()
     h.sleeps[0]?.gate.resolve()
     await tick()
     expect(h.controller.snapshot().state).toBe('deleted')
@@ -105,11 +107,13 @@ describe('RegisterController', () => {
 
   it('enters terminal superseded and drains runtimes once', async () => {
     const h = harness()
-    h.client.mockResolvedValue({
-      kind: 'superseded',
-      code: 'DaemonInstanceSuperseded',
-      message: 'another instance is current',
-    })
+    h.connect.mockResolvedValue(
+      connected({
+        kind: 'superseded',
+        code: 'DaemonInstanceSuperseded',
+        message: 'another instance is current',
+      }),
+    )
     h.controller.listenerReady(9690)
     await tick()
     expect(h.controller.snapshot().state).toBe('superseded')
@@ -122,7 +126,9 @@ describe('RegisterController attempt invalidation', () => {
   it('waits for an in-flight deletion drain and finishes shutdown through the same lane', async () => {
     const h = harness()
     const drain = deferred<Array<{ id: string; message: string }>>()
-    h.client.mockResolvedValue({ kind: 'deleted', code: 'ComputerDeleted', message: 'gone' })
+    h.connect.mockResolvedValue(
+      connected({ kind: 'deleted', code: 'ComputerDeleted', message: 'gone' }),
+    )
     h.stop.mockImplementationOnce(() => drain.promise).mockResolvedValueOnce([])
     h.controller.listenerReady(9690)
     await tick()
@@ -136,10 +142,10 @@ describe('RegisterController attempt invalidation', () => {
     expect(h.states.slice(stoppedIndex + 1)).toHaveLength(0)
   })
 
-  it('does not publish retry after stop aborts an in-flight request', async () => {
+  it('does not publish retry after stop aborts an in-flight connection attempt', async () => {
     const h = harness()
     let reject!: (error: Error) => void
-    h.client.mockImplementation(
+    h.connect.mockImplementation(
       (_config, _listenPort: number, signal: AbortSignal) =>
         new Promise((_resolve, r) => {
           reject = r

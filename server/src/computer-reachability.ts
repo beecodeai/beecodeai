@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { isNull } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { computers } from './db/schema.js'
 
@@ -55,21 +55,6 @@ export class ComputerReachabilityService {
 
   notePersistedEvidence(computerId: number, lastSeenAt = this.now()): void {
     this.record(computerId, deriveComputerReachability(lastSeenAt, this.now(), this.offlineAfterMs))
-  }
-
-  async recordSuccessfulRpc(endpoint: string): Promise<void> {
-    const at = this.now()
-    const updated = await this.db
-      .update(computers)
-      .set({ lastSeenAt: at })
-      .where(
-        and(
-          eq(computers.daemonEndpoint, endpoint.replace(/\/+$/, '')),
-          isNull(computers.deletedAt),
-        ),
-      )
-      .returning({ id: computers.id })
-    for (const row of updated) this.notePersistedEvidence(row.id, at)
   }
 
   private async load(publish: boolean): Promise<void> {

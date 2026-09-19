@@ -1,11 +1,18 @@
 import type { ComputerConfig, ComputerConfigRead } from './config'
 
 export type RegisterResult =
-  | { kind: 'success'; computerId: number; daemonUrl: string }
+  | { kind: 'success'; computerId: number }
   | { kind: 'transient'; message: string; status?: number; code?: string }
   | { kind: 'blocked'; message: string; status?: number; code?: string }
   | { kind: 'superseded'; message: string; code: 'DaemonInstanceSuperseded' }
   | { kind: 'deleted'; message: string; code: 'ComputerDeleted' }
+
+/** 一次隧道连接的生命周期：ready 在就绪 probe 成功/失败时 settle，closed 在连接结束时 settle。 */
+export interface RegisterConnection {
+  readonly ready: Promise<RegisterResult>
+  readonly closed: Promise<RegisterResult>
+  close(): void
+}
 
 export type RegisterState =
   | 'configuration_error'
@@ -30,7 +37,11 @@ export interface RegisterSnapshot {
 
 export interface RegisterControllerDeps {
   getConfig(): ComputerConfigRead
-  client(config: ComputerConfig, listenPort: number, signal: AbortSignal): Promise<RegisterResult>
+  connect(
+    config: ComputerConfig,
+    listenPort: number,
+    signal: AbortSignal,
+  ): Promise<RegisterConnection>
   stopRuntimes(
     reason: 'computer_deleted' | 'daemon_shutdown',
   ): Promise<Array<{ id: number; message: string }>>
@@ -38,7 +49,7 @@ export interface RegisterControllerDeps {
   now(): number
   random(): number
   onState?(state: RegisterSnapshot): void
-  onRegistered?(daemonUrl: string): void
+  onRegistered?(): void
 }
 
 export class RegisterController {
@@ -75,6 +86,7 @@ export class RegisterController {
   markSuperseded(): void {
     if (this.terminal || this.stopped) return
     this.terminal = true
+    this.abort?.abort()
     this.publish({
       state: 'superseded',
       last_error: {
@@ -86,6 +98,7 @@ export class RegisterController {
   }
   async markDeleted(): Promise<void> {
     if (this.terminal || this.stopped) return
+    this.abort?.abort()
     await this.deleteRuntimes({
       kind: 'deleted',
       code: 'ComputerDeleted',
@@ -134,70 +147,91 @@ export class RegisterController {
           last_error: null,
           next_retry_at: null,
         })
-        let result: RegisterResult
+        let connection: RegisterConnection
         try {
-          result = await this.deps.client(read.config, this.port, this.abort.signal)
+          connection = await this.deps.connect(read.config, this.port, this.abort.signal)
         } catch (error) {
-          result = {
-            kind: 'transient',
-            message: error instanceof Error ? error.message : String(error),
-          }
-        }
-        this.abort = null
-        if (this.stopped || this.terminal) return
-        if (result.kind === 'success') {
-          this.transientAttempt = 0
-          this.publish({
-            state: 'registered',
-            attempt: 0,
-            last_error: null,
-            next_retry_at: null,
-            registered_at: this.deps.now(),
-          })
-          this.deps.onRegistered?.(result.daemonUrl)
-          return
-        }
-        if (result.kind === 'superseded') {
-          this.terminal = true
-          const errors = await this.drainRuntimes('daemon_shutdown')
-          this.publish({
-            state: 'superseded',
-            last_error: result,
-            next_retry_at: null,
-            runtime_stop_attempt: 1,
-            runtime_stop_errors: errors,
-          })
-          return
-        }
-        if (result.kind === 'deleted') {
-          await this.deleteRuntimes(result)
-          return
-        }
-        if (result.kind === 'blocked') {
-          const delay = 300_000 + this.deps.random() * 60_000
-          this.publish({
-            state: 'blocked',
-            attempt: this.current.attempt,
-            last_error: result,
-            next_retry_at: this.deps.now() + delay,
-          })
-          await this.wait(delay)
+          this.abort = null
+          if (!(await this.retry({ kind: 'transient', message: messageOf(error) }))) return
           continue
         }
-        this.transientAttempt++
-        const slot = Math.min(60_000, 1000 * 2 ** (this.transientAttempt - 1))
-        const delay = slot * (0.5 + 0.5 * this.deps.random())
+        const ready = await connection.ready
+        this.abort = null
+        if (this.stopped || this.terminal) {
+          connection.close()
+          return
+        }
+        if (ready.kind !== 'success') {
+          connection.close()
+          if (!(await this.handleFailure(ready))) return
+          continue
+        }
+        this.transientAttempt = 0
         this.publish({
-          state: 'retrying',
-          attempt: this.transientAttempt,
-          last_error: result,
-          next_retry_at: this.deps.now() + delay,
+          state: 'registered',
+          attempt: 0,
+          last_error: null,
+          next_retry_at: null,
+          registered_at: this.deps.now(),
         })
-        await this.wait(delay)
+        this.deps.onRegistered?.()
+        const closed = await connection.closed
+        if (this.stopped || this.terminal) return
+        if (!(await this.handleFailure(closed))) return
       }
     } finally {
       this.running = false
     }
+  }
+
+  /** 处理一次失败结果；返回 true 表示应继续重连循环，false 表示终态/停止。 */
+  private async handleFailure(result: RegisterResult): Promise<boolean> {
+    if (result.kind === 'success') return true
+    if (result.kind === 'superseded') {
+      this.terminal = true
+      const errors = await this.drainRuntimes('daemon_shutdown')
+      this.publish({
+        state: 'superseded',
+        last_error: result,
+        next_retry_at: null,
+        runtime_stop_attempt: 1,
+        runtime_stop_errors: errors,
+      })
+      return false
+    }
+    if (result.kind === 'deleted') {
+      await this.deleteRuntimes(result)
+      return false
+    }
+    return this.retry(result)
+  }
+
+  private async retry(
+    result: RegisterResult & { kind: 'transient' | 'blocked' },
+  ): Promise<boolean> {
+    if (this.stopped || this.terminal) return false
+    if (result.kind === 'blocked') {
+      const delay = 300_000 + this.deps.random() * 60_000
+      this.publish({
+        state: 'blocked',
+        attempt: this.current.attempt,
+        last_error: result,
+        next_retry_at: this.deps.now() + delay,
+      })
+      await this.wait(delay)
+      return true
+    }
+    this.transientAttempt++
+    const slot = Math.min(60_000, 1000 * 2 ** (this.transientAttempt - 1))
+    const delay = slot * (0.5 + 0.5 * this.deps.random())
+    this.publish({
+      state: 'retrying',
+      attempt: this.transientAttempt,
+      last_error: result,
+      next_retry_at: this.deps.now() + delay,
+    })
+    await this.wait(delay)
+    return true
   }
 
   private async deleteRuntimes(error: RegisterResult & { kind: 'deleted' }): Promise<void> {
@@ -246,4 +280,8 @@ export class RegisterController {
     await Promise.race([this.deps.sleep(ms), interrupted])
     if (this.wakeWaiter === wake) this.wakeWaiter = null
   }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }

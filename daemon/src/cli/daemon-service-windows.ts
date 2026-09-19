@@ -40,8 +40,6 @@ export interface WindowsDaemonServiceDependencies {
   readHealth: () => Promise<boolean>
   readRegistered?: () => Promise<boolean>
   readInstallationProcessIds?: () => Promise<number[]>
-  ensureFirewallRule?: () => Promise<void>
-  removeFirewallRules?: () => Promise<void>
   writeDeploymentMarker?: () => Promise<void>
   removeDeploymentMarker?: () => Promise<void>
 }
@@ -119,67 +117,6 @@ Register-ScheduledTask -TaskName ${taskName} -InputObject $task -Force | Out-Nul
 
 export function generateWindowsTaskStateScript(taskName: string): string {
   return `$task = Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskName -eq ${quotePowerShell(taskName)} }; if ($task) { $task.State } else { 'Absent' }`
-}
-
-// Windows 防火墙：程序级入站放行。规则按可执行文件完整路径匹配，安装与升级共用同一实现。
-export function generateWindowsFirewallEnsureScript(options: {
-  executablePath: string
-  deployment: string
-}): string {
-  const executable = quotePowerShell(options.executablePath)
-  const ruleName = quotePowerShell(`BeeCodeAI-${options.deployment}-Daemon-Inbound-TCP`)
-  const displayName = quotePowerShell(`BeeCodeAI Daemon ${options.deployment}`)
-  const ruleScript =
-    'New-NetFirewallRule -Name ' +
-    ruleName +
-    ' -DisplayName ' +
-    displayName +
-    ' -Direction Inbound -Program ' +
-    executable +
-    ' -Protocol TCP -Action Allow -Enabled True -Profile Private,Public -ErrorAction Stop | Out-Null'
-  return [
-    "$ErrorActionPreference = 'Stop'",
-    `$daemonPath = [IO.Path]::GetFullPath(${executable})`,
-    '$rules = @()',
-    'foreach ($rule in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {',
-    '  foreach ($filter in @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)) {',
-    '    if ([string]$filter.Program -and [IO.Path]::GetFullPath([string]$filter.Program) -ieq $daemonPath) {',
-    '      $rules += $rule',
-    '      break',
-    '    }',
-    '  }',
-    '}',
-    'if ($rules.Count -eq 0) {',
-    `  ${ruleScript}`,
-    '  return',
-    '}',
-    'foreach ($rule in $rules) {',
-    '  Set-NetFirewallRule -Name ([string]$rule.Name) -Action Allow -Enabled True -ErrorAction Stop',
-    '  $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue',
-    "  if ($null -ne $portFilter -and ($portFilter.LocalPort -join ',') -ne 'Any') {",
-    '    $portFilter | Set-NetFirewallPortFilter -LocalPort Any -ErrorAction Stop',
-    '  }',
-    '}',
-    '',
-  ].join('\n')
-}
-
-// 移除按程序路径匹配到的全部规则；卸载幂等，规则不存在不报错。
-export function generateWindowsFirewallRemoveScript(options: { executablePath: string }): string {
-  const executable = quotePowerShell(options.executablePath)
-  return [
-    "$ErrorActionPreference = 'Stop'",
-    `$daemonPath = [IO.Path]::GetFullPath(${executable})`,
-    'foreach ($rule in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {',
-    '  foreach ($filter in @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)) {',
-    '    if ([string]$filter.Program -and [IO.Path]::GetFullPath([string]$filter.Program) -ieq $daemonPath) {',
-    '      Remove-NetFirewallRule -Name ([string]$rule.Name) -ErrorAction SilentlyContinue',
-    '      break',
-    '    }',
-    '  }',
-    '}',
-    '',
-  ].join('\n')
 }
 
 // 安装进程集合（daemon / native host 及其子进程）；排除当前进程自身，避免卸载时把自己算作残留。
@@ -288,14 +225,6 @@ export function createWindowsDaemonService(
         .map((line) => Number.parseInt(line.trim(), 10))
         .filter((pid) => Number.isSafeInteger(pid) && pid > 0)
     },
-    ensureFirewallRule: async () => {
-      if (process.platform !== 'win32') return
-      await defaultPowerShell()(generateWindowsFirewallEnsureScript({ executablePath, deployment }))
-    },
-    removeFirewallRules: async () => {
-      if (process.platform !== 'win32') return
-      await defaultPowerShell()(generateWindowsFirewallRemoveScript({ executablePath }))
-    },
     writeDeploymentMarker: async () => {
       await writeFile(join(root, 'deployment'), deployment, 'utf8')
     },
@@ -308,9 +237,7 @@ export function createWindowsDaemonService(
 export class WindowsDaemonService {
   constructor(private readonly dependencies: WindowsDaemonServiceDependencies) {}
 
-  async install(
-    options: { start?: boolean; manageFirewall?: boolean } = {},
-  ): Promise<WindowsDaemonServiceResult> {
+  async install(options: { start?: boolean } = {}): Promise<WindowsDaemonServiceResult> {
     await mkdir(this.dependencies.workingDirectory, { recursive: true })
     if ((await this.dependencies.readTaskState()) === 'Absent') {
       await this.dependencies.runPowerShell(
@@ -325,9 +252,6 @@ export class WindowsDaemonService {
     }
     if (this.dependencies.writeDeploymentMarker) {
       await this.dependencies.writeDeploymentMarker()
-    }
-    if (options.manageFirewall && this.dependencies.ensureFirewallRule) {
-      await this.dependencies.ensureFirewallRule()
     }
     if (options.start === false) {
       await this.stopIfInstalled()
@@ -401,7 +325,6 @@ export class WindowsDaemonService {
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     if (!gone) throw new Error('Windows daemon task did not unregister within 2 seconds')
-    if (this.dependencies.removeFirewallRules) await this.dependencies.removeFirewallRules()
     if (this.dependencies.removeDeploymentMarker) {
       await this.dependencies.removeDeploymentMarker()
     }

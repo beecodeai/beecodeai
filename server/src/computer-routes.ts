@@ -14,7 +14,6 @@ import { recordSessionChange } from './committed-changes.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
 import { assertComputerIdentity, requireComputerPrincipal } from './computer-principal.js'
 import { deriveComputerReachability } from './computer-reachability.js'
-import { DaemonRegistrationSchema, registerDaemon } from './computer-registration.js'
 import {
   listDaemonBuildIds,
   resolveDaemonInstallPlan,
@@ -204,13 +203,6 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
   })
 }
 
-const computerRegister: RpcHandler = async (ctx, raw) => {
-  const p = parse(DaemonRegistrationSchema, raw)
-  assertComputerIdentity(ctx, p.computerId)
-  await registerDaemon(ctx, p)
-  return { ok: true, computerId: p.computerId }
-}
-
 const computerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const result = await ctx.deps.committedChanges.transaction(db(ctx), async (tx, changes) => {
@@ -222,8 +214,7 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       .limit(1)
     if (!computer)
       throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-    if (computer.deletedAt !== null)
-      return { sessionIds: [], taskIds: [], endpoint: null, computerToken: null }
+    if (computer.deletedAt !== null) return { sessionIds: [], taskIds: [] }
     const at = now()
     const computerAgents = await tx
       .select({ id: agents.id })
@@ -263,17 +254,16 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
         ...new Set([...deletedAgents.sessionIds, ...endedSessions.map((session) => session.id)]),
       ],
       taskIds: deletedAgents.taskIds,
-      endpoint: computer.daemonEndpoint,
-      computerToken: computer.computerToken,
     }
   })
+  // 中心撤权已完成；隧道连接在提交后按 computerId 有界断开，不等远端确认。
+  ctx.deps.daemonTunnel.disconnect(p.id)
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
-  if (result.endpoint && result.computerToken && result.sessionIds.length > 0)
+  if (result.sessionIds.length > 0)
     void Promise.allSettled(
       result.sessionIds.map((sessionId) =>
         ctx.deps.daemonClient.stop(
-          result.endpoint!,
-          result.computerToken!,
+          p.id,
           { sessionId, reason: 'computer_deleted' },
           randomUUID(),
         ),
@@ -424,7 +414,6 @@ export function registerComputerRoutes(register: Register) {
     'computer/installConfig': computerInstall,
     'computer/upgradeDaemon': computerUpgradeDaemon,
     'daemon/computer/enroll': computerEnroll,
-    'daemon/computer/register': computerRegister,
     'daemon/hostSync': daemonHostSync,
     'computer/delete': computerDelete,
   }))

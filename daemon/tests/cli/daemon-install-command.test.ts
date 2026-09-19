@@ -167,21 +167,7 @@ describe('daemon install command', () => {
     expect(mocks.install).toHaveBeenCalledWith({ start: false })
   })
 
-  it('passes --manage-firewall to the Windows service without a config', async () => {
-    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
-    temporaryDirectories.push(dataRoot)
-
-    const result = await runCli({
-      argv: ['daemon', 'install', '--deployment', 'v6', '--manage-firewall'],
-      env: { BEECODEAI_DIR: dataRoot },
-      platform: 'win32',
-    })
-
-    expect(result.exitCode).toBe(0)
-    expect(mocks.install).toHaveBeenCalledWith({ start: false, manageFirewall: true })
-  })
-
-  it('passes --manage-firewall to the Windows service with a config', async () => {
+  it('installs the Windows service with a config', async () => {
     const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
     temporaryDirectories.push(dataRoot)
 
@@ -191,7 +177,6 @@ describe('daemon install command', () => {
         'install',
         '--deployment',
         'v6',
-        '--manage-firewall',
         '--config',
         encodeInstallConfig({
           serverUrl: 'https://server.example.test',
@@ -210,7 +195,7 @@ describe('daemon install command', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(mocks.install).toHaveBeenCalledWith({ manageFirewall: true })
+    expect(mocks.install).toHaveBeenCalledWith()
   })
 
   it('rejects reserved deployment codes', async () => {

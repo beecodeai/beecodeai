@@ -195,7 +195,6 @@ export class SessionServerClient {
 
   async heartbeat(
     instanceId: string,
-    daemonUrl: string,
     reportSeq: number,
     sessions: Array<{
       sessionId: number
@@ -213,7 +212,6 @@ export class SessionServerClient {
       await this.post('/api/daemon/computer/heartbeat', {
         computerId: this.computerId,
         instanceId,
-        daemonUrl,
         platform: process.platform,
         arch: process.arch,
         reportSeq,

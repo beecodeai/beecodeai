@@ -23,7 +23,6 @@ $taskEnabled = Join-Path $previous 'daemon-enabled.txt'
 $desktopState = Join-Path $previous 'desktop-state.txt'
 $installationState = Join-Path $previous 'installation-state.txt'
 $registryState = Join-Path $previous 'registry-state.json'
-$firewallState = Join-Path $previous 'firewall-state.json'
 $shortcutState = Join-Path $previous 'shortcut.lnk'
 $uninstallerState = Join-Path $previous 'uninstall.exe'
 $transactionState = Join-Path $previous 'installer-transaction.ps1'
@@ -39,42 +38,6 @@ $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "BeeCodeAI $Dep
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $arpPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI $Deployment'
 $computerConfig = Join-Path $dataRoot 'daemon-config.json'
-
-function Get-BeeCodeAiFirewallRules {
-  $daemonPath = [IO.Path]::GetFullPath($daemon)
-  foreach ($rule in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {
-    foreach ($filter in @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)) {
-      if ([string]$filter.Program -and [IO.Path]::GetFullPath([string]$filter.Program) -ieq $daemonPath) {
-        [pscustomobject]@{ rule = $rule; filter = $filter }
-        break
-      }
-    }
-  }
-}
-
-function Restore-Firewall {
-  $snapshot = @()
-  if (Test-Path -LiteralPath $firewallState -PathType Leaf) {
-    $snapshot = @(Get-Content -Raw -LiteralPath $firewallState | ConvertFrom-Json)
-  }
-  $snapshotNames = @($snapshot | ForEach-Object { [string]$_.name })
-  # 安装期间新建、快照里不存在的规则全部删除。
-  foreach ($match in @(Get-BeeCodeAiFirewallRules)) {
-    if ($snapshotNames -notcontains [string]$match.rule.Name) {
-      Remove-NetFirewallRule -Name ([string]$match.rule.Name) -ErrorAction SilentlyContinue
-    }
-  }
-  # 快照里已有的规则恢复到安装前态（Action/Enabled/LocalPort）。
-  foreach ($item in $snapshot) {
-    $rule = Get-NetFirewallRule -Name ([string]$item.name) -ErrorAction SilentlyContinue
-    if ($null -eq $rule) { continue }
-    Set-NetFirewallRule -Name ([string]$item.name) -Action ([string]$item.action) -Enabled ([string]$item.enabled) -ErrorAction SilentlyContinue
-    $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
-    if ($null -ne $portFilter -and [string]$item.localPort) {
-      $portFilter | Set-NetFirewallPortFilter -LocalPort ([string]$item.localPort) -ErrorAction SilentlyContinue
-    }
-  }
-}
 
 function Get-Task {
   Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -290,16 +253,6 @@ switch ($Phase) {
     [string]$hadInstallation | Set-Content -LiteralPath (Join-Path $staging 'installation-state.txt') -Encoding UTF8
     [string](Get-DesktopRunning) | Set-Content -LiteralPath (Join-Path $staging 'desktop-state.txt') -Encoding UTF8
     Save-RegistryState (Join-Path $staging 'registry-state.json')
-    $firewallSnapshot = @(Get-BeeCodeAiFirewallRules | ForEach-Object {
-      $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $_.rule -ErrorAction SilentlyContinue
-      [ordered]@{
-        name = [string]$_.rule.Name
-        action = [string]$_.rule.Action
-        enabled = [string]$_.rule.Enabled
-        localPort = if ($null -ne $portFilter) { [string]$portFilter.LocalPort } else { '' }
-      }
-    })
-    ConvertTo-Json -InputObject $firewallSnapshot -Depth 3 | Set-Content -LiteralPath (Join-Path $staging 'firewall-state.json') -Encoding UTF8
     New-Item -ItemType File -Path (Join-Path $staging 'complete.marker') -Force | Out-Null
     if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
     if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $backup }
@@ -336,7 +289,6 @@ switch ($Phase) {
   'rollback' {
     if (-not (Test-Path -LiteralPath $complete -PathType Leaf)) { throw 'BeeCodeAI rollback snapshot is incomplete' }
     Restore-InstallationState
-    Restore-Firewall
     if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
   }

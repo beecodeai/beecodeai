@@ -89,19 +89,13 @@ export function createServerDependencies(
   const computerReachability = new ComputerReachabilityService(db.orm, {
     publish: (event) => globalEvents.publish(event),
   })
-  const daemonClient = new DaemonClient({
-    ...(options.daemonTimeoutMs === undefined ? {} : { timeoutMs: options.daemonTimeoutMs }),
-    onSuccess: (endpoint) => {
-      void computerReachability
-        .recordSuccessfulRpc(endpoint)
-        .catch((error) =>
-          console.error('[computer-reachability] failed to record Daemon RPC success:', error),
-        )
-    },
-  })
   const taskEvents = new TaskEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
   const daemonTunnel = new DaemonTunnelRegistry({ db, committedChanges, computerReachability })
+  const daemonClient = new DaemonClient({
+    ...(options.daemonTimeoutMs === undefined ? {} : { timeoutMs: options.daemonTimeoutMs }),
+    transport: daemonTunnel,
+  })
   const statusProjector = new StatusProjector(db.orm, committedChanges, (computerId, at) =>
     computerReachability.notePersistedEvidence(computerId, at),
   )

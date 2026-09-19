@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   createWindowsDaemonService,
-  generateWindowsFirewallEnsureScript,
-  generateWindowsFirewallRemoveScript,
   generateWindowsInstallationProcessIdsScript,
   generateWindowsTaskScript,
   generateWindowsTaskStateScript,
@@ -345,10 +343,8 @@ describe('Windows daemon scheduled task service', () => {
     }
   })
 
-  it('installs a new task with firewall and deployment marker, then cleans them up', async () => {
+  it('installs a new task and deployment marker, then cleans them up', async () => {
     const runPowerShell = vi.fn(async () => '')
-    const ensureFirewallRule = vi.fn(async () => {})
-    const removeFirewallRules = vi.fn(async () => {})
     const writeDeploymentMarker = vi.fn(async () => {})
     const removeDeploymentMarker = vi.fn(async () => {})
     const service = new WindowsDaemonService({
@@ -360,13 +356,11 @@ describe('Windows daemon scheduled task service', () => {
       runPowerShell,
       readTaskState: vi.fn(async () => 'Absent'),
       readHealth: vi.fn(async () => true),
-      ensureFirewallRule,
-      removeFirewallRules,
       writeDeploymentMarker,
       removeDeploymentMarker,
     })
 
-    await expect(service.install({ manageFirewall: true })).resolves.toEqual({
+    await expect(service.install()).resolves.toEqual({
       service: WINDOWS_TASK_NAME,
       active: true,
     })
@@ -374,33 +368,12 @@ describe('Windows daemon scheduled task service', () => {
       'Register-ScheduledTask',
     )
     expect(writeDeploymentMarker).toHaveBeenCalledOnce()
-    expect(ensureFirewallRule).toHaveBeenCalledOnce()
 
     await expect(service.uninstall()).resolves.toEqual({
       service: WINDOWS_TASK_NAME,
       active: false,
     })
-    expect(removeFirewallRules).toHaveBeenCalledOnce()
     expect(removeDeploymentMarker).toHaveBeenCalledOnce()
-  })
-
-  it('does not touch the firewall unless the installer asks for it', async () => {
-    const ensureFirewallRule = vi.fn(async () => {})
-    const service = new WindowsDaemonService({
-      taskName: WINDOWS_TASK_NAME,
-      executablePath: 'C:/BeeCodeAI/beecodeai.exe',
-      hostExecutablePath: 'C:/BeeCodeAI/beecodeai-desktop.exe',
-      workingDirectory: 'C:/BeeCodeAI',
-      logPath: 'C:/BeeCodeAI/logs/daemon.log',
-      runPowerShell: vi.fn(async () => ''),
-      readTaskState: vi.fn(async () => 'Absent'),
-      readHealth: vi.fn(async () => true),
-      ensureFirewallRule,
-    })
-
-    await service.install()
-
-    expect(ensureFirewallRule).not.toHaveBeenCalled()
   })
 
   it('does not wait for health when installing the task disabled', async () => {
@@ -436,29 +409,6 @@ describe('Windows daemon scheduled task service', () => {
     })
 
     await expect(service.waitForHealth(0)).rejects.toThrow('did not become healthy')
-  })
-
-  it('generates a program-level firewall rule that migrates fixed ports', () => {
-    const script = generateWindowsFirewallEnsureScript({
-      executablePath: 'C:/BeeCodeAI/beecodeai.exe',
-      deployment: 'v6',
-    })
-
-    expect(script).toContain('New-NetFirewallRule')
-    expect(script).toContain('Direction Inbound')
-    expect(script).toContain('Protocol TCP')
-    expect(script).toContain('Action Allow')
-    expect(script).toContain('Set-NetFirewallPortFilter -LocalPort Any')
-    expect(script).toContain('BeeCodeAI-v6-Daemon-Inbound-TCP')
-  })
-
-  it('generates an idempotent firewall removal script', () => {
-    const script = generateWindowsFirewallRemoveScript({
-      executablePath: 'C:/BeeCodeAI/beecodeai.exe',
-    })
-
-    expect(script).toContain('Remove-NetFirewallRule')
-    expect(script).toContain('SilentlyContinue')
   })
 
   it('excludes the running uninstall process inside the process-tree roots only', () => {
