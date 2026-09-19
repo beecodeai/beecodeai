@@ -6,6 +6,7 @@
 
 - macOS、Xcode 和已启动的 iOS Simulator。
 - App 已从待验收远程 SHA 构建并安装。脚本只使用 `bundleId` 附着，不接受 App 路径，也不会构建或安装目标 App。
+- `--bundle-id` 随构建的 `--deployment <代号>` 生成（`com.beecodeai.app.<代号>`，prod 即 `com.beecodeai.app.prod`），必须与安装的 App 一致。
 - WKWebView 必须可检查。Capacitor Debug Simulator build 默认满足；非 Debug build 需由产品构建明确启用 `ios.webContentsDebuggingEnabled` 后再使用。
 - Node.js 24 与 npm。脚本在系统临时目录安装并固定使用 Appium 3.7.0、XCUITest driver 12.10.0、WebdriverIO 9.31.5，不修改全局 Appium 配置。
 - email 和 password 分别放在独立普通文件中，权限必须为 `0600`。不得使用 shell 参数、环境变量或剪贴板传值。
@@ -15,7 +16,7 @@
 ```bash
 npm run acceptance:ios -- \
   --udid '<Simulator UDID>' \
-  --bundle-id '<Bundle ID>' \
+  --bundle-id 'com.beecodeai.app.<代号>' \
   --server-url 'http://127.0.0.1:18080' \
   --email-file '<0600 email 文件>' \
   --password-file '<0600 password 文件>' \

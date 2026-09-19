@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * iOS 构建入口：按部署代号生成 App 显示名，与 Android / capacitor.config.ts 同一规则。
+ * iOS 构建入口：按部署代号生成 App 显示名与 bundle id，与 Android / capacitor.config.ts 同一规则。
  *
  * 用法（在 webapp/ 下）：
  *   npm run ios:sync -- --deployment prod
@@ -8,8 +8,8 @@
  *   npm run ios:build:device -- --deployment prod
  *
  * --deployment 缺省时取 BEECODEAI_APP_ENV，再缺省为 prod。
- * 显示名不在这里内联：cap sync 会按 capacitor.config.ts（→ env.ts deploymentDisplayName）
- * 生成 ios/App/App/capacitor.config.json，本脚本读回其 appName 传给 xcodebuild。
+ * 名称与包名都不在这里内联：cap sync 会按 capacitor.config.ts 生成
+ * ios/App/App/capacitor.config.json，本脚本读回其 appName / appId 传给 xcodebuild。
  */
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -36,11 +36,12 @@ run(npm, ['run', 'build'])
 run(npx, ['cap', 'sync', 'ios'])
 
 const capacitorConfigPath = path.join(webappDir, 'ios/App/App/capacitor.config.json')
-const appName = JSON.parse(readFileSync(capacitorConfigPath, 'utf8')).appName
+const { appId, appName } = JSON.parse(readFileSync(capacitorConfigPath, 'utf8'))
 if (!appName) throw new Error('ios/App/App/capacitor.config.json 缺少 appName')
+if (!appId) throw new Error('ios/App/App/capacitor.config.json 缺少 appId')
 
 if (argv.includes('--sync-only')) {
-  console.log(`iOS sync done: deployment=${deployment} appName=${appName}`)
+  console.log(`iOS sync done: deployment=${deployment} appName=${appName} appId=${appId}`)
   process.exit(0)
 }
 
@@ -61,5 +62,6 @@ run('xcodebuild', [
   'ios/App/build',
   'CODE_SIGNING_ALLOWED=NO',
   `BEECODEAI_APP_NAME=${appName}`,
+  `PRODUCT_BUNDLE_IDENTIFIER=${appId}`,
   'build',
 ])

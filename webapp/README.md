@@ -145,7 +145,7 @@ npm run ios:sync -- --deployment prod
 npm run ios:open
 ```
 
-App 显示名由 Xcode 构建设置 `BEECODEAI_APP_NAME` 注入 `Info.plist` 的 `CFBundleDisplayName`（`project.pbxproj` 有默认值，避免 Xcode 直接运行时为空）。
+App 显示名与 bundle id 都随 `--deployment` 生成：`BEECODEAI_APP_NAME` 注入 `Info.plist` 的 `CFBundleDisplayName`，bundle id（`com.beecodeai.app.<代号>`）经 `PRODUCT_BUNDLE_IDENTIFIER` 注入 `CFBundleIdentifier`，与 `capacitor.config.ts` 的 `appId` 同源。`project.pbxproj` 两个 configuration 都带默认值（`艺爪编程` / `com.beecodeai.app.prod`），避免直接 Xcode 运行时为空。
 
 Simulator 产物位于：
 
