@@ -44,3 +44,40 @@ beecodeai 是一个 monorepo，包含两个独立包：
 ### 参考
 
 - [任务 #beecodeai_64 讨论](mention://task/beecodeai_64)
+
+## ADR-002: Server→Daemon 改为反向 WebSocket 上的 HTTP/2 隧道
+
+**日期**: 2026-09-19
+**状态**: 已采纳
+
+### 背景
+
+原先 Server→Daemon 是双向 HTTP：Daemon 注册时自报 `daemonUrl`，Server 存到 `computers.daemonEndpoint` 并主动回连。该地址由连接的源地址推导，会被部署形态（docker-proxy SNAT、反代、TLS 终端）改写，容易指错；同时 Server 必须能拨通 Daemon 端口，受防火墙与网络打通约束。
+
+### 决策
+
+**Daemon 主动出站建立长连，Server→Daemon 的全部调用走该隧道。**
+
+- **传输**：Daemon→Server 的反向 WebSocket（`ws(s)://<server>/api/ws/daemon`）；WS 字节流承载标准 **HTTP/2** 双工（Server = h2 client，Daemon = h2 server）。选标准 HTTP/2 而非自研分帧：多路复用、per-stream 流控、`RST_STREAM` 取消都是协议能力，HTTP 头/状态语义保真，无自研端序/帧头。
+- **寻址**：Server 按 `computerId` 在内存索引里找到隧道；不持久化、不使用 Daemon 地址。`computers.daemonEndpoint` 停止读写并标注 deprecated（不迁移、不删列）。
+- **传输层与业务解耦**：Daemon 仍是 Hono HTTP app，Server 仍是 HTTP client 语义；传输失败映射到既有 `DaemonClientError`。业务协议零改动。
+- **监听绑定（D3=A）**：Daemon listener 只绑 loopback，去掉入站端口暴露；本地 CLI/worker 仍走 `127.0.0.1`。Windows 程序级入站防火墙链随之删除，旧机器遗留规则惰性、由运维拆线时删除（见 [运维拆线文档](ops-cutover.md)）。
+  - **在案偏差**：已批准的 D3=A 原文写「listener 绑 127.0.0.1（含 ::1）」，PR3 实际只绑 IPv4 loopback（`Bun.serve({hostname:'127.0.0.1'})` 不监听 `::1`，`localhost` 在本机也只解析到 IPv4；实测 `curl [::1]` 连不上、`ss` 只有 `127.0.0.1:<port>`）。当前所有本地消费者都硬编码 `http://127.0.0.1:<port>`，没有 `::1` 消费者；IPv4 loopback 已满足「不对外暴露 + 本地可用」。因此本改造按实现事实只写 IPv4 loopback，不为此加第二个 listener；如确需 IPv6 loopback 监听，另开功能任务。
+- **同步升级**：所有端一次性同版本升级，无版本偏斜、无双模兼容；回滚 = 整栈同版本。
+
+### 理由
+
+1. 去掉「Server 必须能拨通 Daemon」的网络约束，跨 WAN / Tailscale / 反代都成立。
+2. 协议标准、业务零改动，代码量少于自研 mux。
+3. 认证集中在 WS 升级头，拒绝用 close code 表达，错误语义可观测。
+
+### 已知取舍
+
+- Bun `node:http2` 兼容层是主要风险（官方自述 94% Node 测试通过，部分 option 被忽略）；用契约测试 + 长跑 soak + 钉版本 + 明确退路（TCP-over-WS）兜底。
+- 单 Server 进程假设：隧道索引在单进程内存；水平扩展需 sticky/共享总线，当前单容器单进程成立。
+- 链路饱和时大流仍可能有 HOL；per-stream 流控只保证小请求延迟有界、可与大流交错。
+
+### 参考
+
+- 任务 [daemon - server 改成 websocket 长连接的讨论](mention://task/43522)
+- [HTTP API 规范](http-api.md) §6、[Daemon 部署手册](deploy-daemon.md)「监听地址与端口」、[运维拆线文档](ops-cutover.md)

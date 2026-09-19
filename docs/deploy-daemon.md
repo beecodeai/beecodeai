@@ -19,6 +19,8 @@ CLI 会按平台选择 systemd、system LaunchDaemon 或 Windows Scheduled Task 
 
 Daemon 不再使用固定端口：启动缺省 `listen(0)`，由 OS 分配随机可用端口；实际端口写入本部署数据根的运行期发布文件 `~/.beecodeai-<代号>/daemon.runtime.json`（不含 secret）。同一主机多个部署各写自己的文件，无需人工规划端口。
 
+Daemon listener 缺省只绑 `127.0.0.1`（IPv4 loopback），不监听非 loopback 地址；Server 经 Daemon 主动出站的反向 WebSocket 隧道访问（见 [架构决策](architecture-decisions.md) 与 [HTTP API 规范](http-api.md)），无需任何入站端口放行。若确需显式监听 IPv6 loopback，可设环境变量 `HOST=::1`（当前没有 ::1 的默认消费者）。
+
 ```bash
 # v6 部署（自动分配端口，无需 --port）
 ./beecodeai daemon install --deployment v6 --config 'beecodeai_...'
@@ -26,7 +28,7 @@ Daemon 不再使用固定端口：启动缺省 `listen(0)`，由 OS 分配随机
 # 再起一个 v7 部署（与 v6 并存）
 ./beecodeai daemon install --deployment v7 --config 'beecodeai_...'
 
-# 严格防火墙/固定复现场景：显式指定端口
+# 固定端口复现场景：显式指定端口
 ./beecodeai daemon install --deployment v6-test1 --port 9701 --config 'beecodeai_...'
 ```
 
@@ -59,9 +61,9 @@ Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴
 .\BeeCodeAI-Setup.exe /S --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-仅 `/S` 是 Windows 的保配置重装/升级入口：已有有效配置时不改写配置并重启 Daemon；全新无配置安装后 Daemon Scheduled Task 保持禁用，Desktop 的托盘、开始菜单和手动启动配置入口仍可用。Windows 安装/卸载的 daemon 侧动作统一委托 `beecodeai.exe daemon install|uninstall`；防火墙规则由提权 Setup 通过 `--manage-firewall` 建立，非提权的 Desktop「保存并重启」不会重建被管理员删除的规则，需重跑 Setup。之后可在 Desktop 粘贴配置码，或用上述带 `--config` 的静默安装命令完成配置并启动。仓库内 `deploy-wrapper.ps1` 和 `release-acceptance-controller.ps1` 只用于正式制品验收，不是普通部署入口。
+仅 `/S` 是 Windows 的保配置重装/升级入口：已有有效配置时不改写配置并重启 Daemon；全新无配置安装后 Daemon Scheduled Task 保持禁用，Desktop 的托盘、开始菜单和手动启动配置入口仍可用。Windows 安装/卸载的 daemon 侧动作统一委托 `beecodeai.exe daemon install|uninstall`；安装器不再创建任何程序级入站防火墙规则（Daemon 只绑 loopback，局域网不可达，无需放行）。之后可在 Desktop 粘贴配置码，或用上述带 `--config` 的静默安装命令完成配置并启动。仓库内 `deploy-wrapper.ps1` 和 `release-acceptance-controller.ps1` 只用于正式制品验收，不是普通部署入口。
 
-不支持手工覆盖单个 Daemon 二进制作为升级方式；这会绕过服务定义、Desktop 和安装器的同步更新。官方的“只升级程序、不改配置”方式是无参数重跑当前平台的完整安装包。Windows hostSync 原地升级（Rust native host）只替换 Daemon 二进制、不修改防火墙；防火墙规则迁移只在提权 Setup 中发生。
+不支持手工覆盖单个 Daemon 二进制作为升级方式；这会绕过服务定义、Desktop 和安装器的同步更新。官方的“只升级程序、不改配置”方式是无参数重跑当前平台的完整安装包。Windows hostSync 原地升级（Rust native host）只替换 Daemon 二进制。
 
 macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复；`invalid signature` 后出现 `replacing existing signature` 且最终 `valid on disk` 属于预期输出，不代表 Developer ID 公证。
 
@@ -71,19 +73,16 @@ macOS 安装必须由目标普通用户启动并授权 sudo。安装器把二进
 
 system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不保证登录钥匙串、GUI session、登录后 ssh-agent、网络盘或 VPN 可用。相关 Runtime 必须以实际 `runtimeInfo`、self-test 或启动错误为准，不得因 Daemon 在线而宣称可执行。
 
-## 端口与防火墙放行
+## 监听地址与端口
 
-Daemon 监听端口由 OS 随机分配（OS 临时端口段，Linux 默认 `32768–60999`），因此**不能按固定端口配置放行**。按部署环境选择放行口径：
+Daemon listener **缺省只绑 `127.0.0.1`（IPv4 loopback）**，不监听任何非 loopback 地址：
 
-| 场景 | 放行方式 |
-|---|---|
-| Server 与 Daemon 都在同一 Tailscale 内网（推荐，现网默认） | 信任 tailnet 内互访，不按端口建规则；主机防火墙按接口限制时，放行 tailscale 接口入站 |
-| Windows 主机 | 提权 Setup 通过 `daemon install --manage-firewall` 建**程序级**入站规则（绑定 `beecodeai.exe`，不限制端口），升级时移除旧规则上的固定端口过滤器；**Windows hostSync 原地升级不修改防火墙**，旧固定端口规则需重跑 Setup 迁移 |
-| 主机防火墙（ufw/firewalld）启用且 Server 不在 tailnet | 在受信接口放行 Daemon 的 OS 临时端口段；或改用显式 `--port` 固定端口并只放行该口 |
-| 云安全组且 Server 走公网直连 | 需放行 Daemon 临时端口段来自 Server 出口 IP 的入站；**更推荐改用 Tailscale**；安全组无法放开宽段时用显式 `--port` |
-| macOS | system LaunchDaemon 由 launchd 启动，按应用防火墙策略放行（无逐端口规则） |
-
-显式 `--port` 是严格防火墙环境下的逃生门：端口固定后即可只放行该端口，代价是同一主机需要人工避免撞口。
+- **不需要任何入站端口放行**。Server→Daemon 不再直连：Daemon 主动向 Server 建立反向 WebSocket（`wss`）隧道，隧道内承载标准 HTTP/2 双工，Server 按 `computerId` 在内存中寻址（见 [ADR-002](architecture-decisions.md) 与 [HTTP API 规范](http-api.md)）。`computers.daemonEndpoint` 已废弃、可忽略。
+- **本机 CLI/worker** 仍经 `http://127.0.0.1:<端口>` 访问 Daemon，不受影响。
+- 免鉴权的 `GET /api/daemon/status` 事实保留：绑 loopback 后仅本机可读，局域网不可达。
+- **端口由 OS 随机分配**（`listen(0)`，Linux 默认临时端口段 `32768–60999`），实际端口写入本部署数据根 `~/.beecodeai-<代号>/daemon.runtime.json`；`status` 缺省读该文件并核对 `instanceId`。
+- 显式 `--port` 与 `daemon.runtime.json` 端口发布**保留**，用于同机多实例/调试等需要固定端口的场景。
+- **Windows 安装器不再创建程序级入站防火墙规则**。历史机器上遗留的 `BeeCodeAI-<deployment>-Daemon-Inbound-TCP` 规则在绑 loopback 后不产生任何作用（惰性），不做兼容/清洗；由运维在拆线时删除，见 [运维拆线文档](ops-cutover.md)。
 
 ## V 代号切代
 
