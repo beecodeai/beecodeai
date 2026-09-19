@@ -334,6 +334,8 @@ export const memories = pgTable(
     repoId: integer('repoId'),
     name: text('name'),
     content: text('content').notNull(),
+    // 语义版本：name/content/scope/owner/deletedAt 变化时 +1；reinforce 不加。
+    version: integer('version').notNull().default(1),
     createdTaskId: integer('createdTaskId'),
     createdAgentId: integer('createdAgentId'),
     lastUsedTaskId: integer('lastUsedTaskId'),

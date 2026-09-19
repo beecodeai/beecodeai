@@ -2863,6 +2863,7 @@ describe('CRUD completeness and Task copy protection', () => {
     const edited = await rpc('memory/edit', {
       authorType: 'human',
       id: memoryId,
+      ifVersion: 1,
       content: 'updated',
     })
     expect(edited.body).toEqual({ affectedMemoryIds: [memoryId] })

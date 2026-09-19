@@ -1,6 +1,6 @@
 {
-  "id": "5f7f1369-fa28-4c25-80fc-08d3ba058c6b",
-  "prevId": "69d1fc8a-fc96-405f-89e6-653585668985",
+  "id": "ad781c6c-39d2-4b09-9a16-d421f7356933",
+  "prevId": "5f7f1369-fa28-4c25-80fc-08d3ba058c6b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1082,6 +1082,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
         },
         "createdTaskId": {
           "name": "createdTaskId",

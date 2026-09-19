@@ -25,9 +25,13 @@
 
 Boss 纠正、request-changes/reject、事故、同类复发、高风险任务：必须完成独立复盘与交叉互评并收敛后才维护。普通成功小任务：各自简短复盘后即可进入维护。单 Agent 任务：发出复盘评论后直接进入维护。
 
+多 Agent 任务收敛后，Repo Memory 由 executor 统一维护：其他 Agent 在复盘/互评评论里写明要补进 Repo 记忆的结论，由 executor 合并落地；Agent Memory 由各 Agent 各自维护。
+
 ## 三、维护 Memory（以校正后的结论为准）
 
 1. 运行 beecodeai memory list 查看 Agent Memory 与 Repo Memory 及 overflow 条目。
+   - edit 用 list 里的 version 带 --if-version；若提示 Memory 已被修改，重新 list 取得最新正文再改。
+   - add 若提示同名已存在，改 edit 合并到已有条目，不新增重复。
 2. 按错误诊断选择动作：
    - 提炼错：edit 正文，重写条件/cue/边界；
    - 没想起：磨利正文 cue，等后续任务成功识别再积累 note；

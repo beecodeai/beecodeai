@@ -1,4 +1,13 @@
-import { and, asc, count, eq, getTableColumns, inArray, isNull } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  sql as drizzleSql,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+} from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, NameSchema, objectNotFound, parse, sql, stamp } from './business-shared.js'
 import { agents, memories, memoryPools } from './db/schema.js'
@@ -143,7 +152,7 @@ const merge: RpcHandler = async (ctx, raw) => {
         if (source.deletedAt !== null || source.mergedIntoPoolId !== null) continue
         await tx
           .update(memories)
-          .set({ memoryPoolId: target.id })
+          .set({ memoryPoolId: target.id, version: drizzleSql`${memories.version} + 1` })
           .where(eq(memories.memoryPoolId, source.id))
         await tx
           .update(agents)

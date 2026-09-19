@@ -20,7 +20,12 @@ describe('MemoryModule', () => {
       name: '构建应使用规范入口',
       contents: ['Use the canonical build'],
     })
-    await memory.edit({ id: 12, name: '解释应直接给出结论', content: 'Prefer direct explanations' })
+    await memory.edit({
+      id: 12,
+      ifVersion: 3,
+      name: '解释应直接给出结论',
+      content: 'Prefer direct explanations',
+    })
     await memory.forget({ ids: [12] })
     await memory.restore({ ids: [12] })
     await memory.purge({ ids: [12] })
@@ -55,6 +60,7 @@ describe('MemoryModule', () => {
         'memory/edit',
         {
           id: 12,
+          ifVersion: 3,
           name: '解释应直接给出结论',
           content: 'Prefer direct explanations',
           authorType: 'human',

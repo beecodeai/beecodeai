@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from '@/components/ui'
 import type { AgentMemoryState, AgentMemoryView, MemoryScope } from '@/lib/schemas/memories-api'
+import { SdkError } from '@/lib/sdk/errors'
 import type { MemoryTarget } from '@/lib/sdk/modules/memory'
 import { getClient } from '@/services/agent-client'
 import { MemoryList } from './memory-list'
@@ -109,12 +110,37 @@ export function MemoryManagement({
     if (!client) return toast.error('未连接 Server')
     setSaving(true)
     try {
-      if (editor.mode === 'add') await client.memory.add({ ...target, name, contents: [content] })
-      else await client.memory.edit({ id: editor.memory.id, name, content })
-      await refreshAfterMutation(editor.mode === 'add' ? 'Memory 已新增' : 'Memory 已更新')
+      if (editor.mode === 'add') {
+        await client.memory.add({ ...target, name, contents: [content] })
+        await refreshAfterMutation('Memory 已新增')
+      } else {
+        await client.memory.edit({
+          id: editor.memory.id,
+          ifVersion: editor.memory.version,
+          name,
+          content,
+        })
+        await refreshAfterMutation('Memory 已更新')
+      }
       setEditor(null)
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '保存失败')
+      const conflict =
+        cause instanceof SdkError &&
+        (cause.code === 'ObjectModified' || cause.code === 'ObjectAlreadyExists')
+      if (!conflict) {
+        toast.error(cause instanceof Error ? cause.message : '保存失败')
+      } else {
+        toast.error(cause.message)
+        // 刷新到最新 version；编辑器保留用户输入，重试时按最新 version 提交
+        const latest = await fetchState().catch(() => null)
+        if (latest) {
+          setState(latest)
+          if (editor.mode === 'edit') {
+            const fresh = latest.items.find((memory) => memory.id === editor.memory.id)
+            if (fresh) setEditor({ mode: 'edit', memory: fresh })
+          }
+        }
+      }
     } finally {
       setSaving(false)
     }

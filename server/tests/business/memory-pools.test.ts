@@ -203,6 +203,7 @@ describe('Memory Pool lifecycle', () => {
         await rpc('memory/edit', {
           ...actor(second.id),
           id: memoryId,
+          ifVersion: 1,
           content: 'shared update',
         })
       ).response.status,
@@ -212,6 +213,7 @@ describe('Memory Pool lifecycle', () => {
         await rpc('memory/edit', {
           ...actor(third.id),
           id: memoryId,
+          ifVersion: 2,
           content: 'cross-pool update',
         })
       ).response.status,
@@ -230,6 +232,7 @@ describe('Memory Pool lifecycle', () => {
         await rpc('memory/edit', {
           ...actor(second.id),
           id: humanMemoryId,
+          ifVersion: 1,
           content: 'agent rewrite',
         })
       ).response.status,
@@ -311,6 +314,18 @@ describe('Memory Pool lifecycle', () => {
           status: 'forgotten',
         }),
       ]),
+    })
+    // owner 变化（池合并）按语义版本规则 +1：活跃 1→2，忘记过 2→3
+    expect(
+      await target.client.query(
+        'SELECT "id","version" FROM "memories" WHERE "id" = ANY($1::int[]) ORDER BY "id"',
+        [[(sourceActive.body.affectedMemoryIds as number[])[0], forgottenId]],
+      ),
+    ).toMatchObject({
+      rows: [
+        { id: (sourceActive.body.affectedMemoryIds as number[])[0], version: 2 },
+        { id: forgottenId, version: 3 },
+      ],
     })
     expect(
       (await rpc('memoryPool/get', { ...human, id: sourceAgent.memoryPoolId })).response.status,
