@@ -28,7 +28,7 @@ describe('clean-checkout test build gate', () => {
 
   it('keeps public package commands on the bounded suite runner', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
-    expect(pkg.packageManager).toBe('bun@1.4.0')
+    expect(pkg.packageManager).toBe('bun@1.4.2')
     expect(pkg.scripts.test).toBe('bun run test:full')
     expect(pkg.scripts['test:unit']).toBe('bun scripts/run-test-suite.mjs unit')
     expect(pkg.scripts['test:integration']).toBe('bun scripts/run-test-suite.mjs integration')

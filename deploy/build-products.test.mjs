@@ -42,7 +42,7 @@ test("packages a daemon target with only the binary in the archive", () => {
 		`${JSON.stringify({
 			buildId: "20260818000000-123456789abc",
 			gitSha: "123456789abcdef0123456789abcdef012345678",
-			bunVersion: "1.4.0",
+			bunVersion: "1.4.2",
 			platform: "linux",
 			architecture: "x64",
 			file: "beecodeai-linux-x64",
@@ -108,7 +108,7 @@ test("publishes canonical macOS facts in metadata.json", () => {
 		`${JSON.stringify({
 			buildId: "20260818000000-123456789abc",
 			gitSha: "123456789abcdef0123456789abcdef012345678",
-			bunVersion: "1.4.0",
+			bunVersion: "1.4.2",
 			platform: "darwin",
 			architecture: "arm64",
 			file: "beecodeai-darwin-arm64",
@@ -159,7 +159,7 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 		`${JSON.stringify({
 			buildId: "20260818000000-123456789abc",
 			gitSha: "123456789abcdef0123456789abcdef012345678",
-			bunVersion: "1.4.0",
+			bunVersion: "1.4.2",
 			platform: "windows",
 			architecture: "x64",
 			file: "beecodeai-windows-x64.exe",
@@ -312,7 +312,7 @@ test("publishes Windows raw-only when no Setup artifact exists", () => {
 		JSON.stringify({
 			buildId: "20260818000000-123456789abc",
 			gitSha: "123456789abcdef0123456789abcdef012345678",
-			bunVersion: "1.4.0",
+			bunVersion: "1.4.2",
 			platform: "windows",
 			architecture: "x64",
 			file: "beecodeai-windows-x64.exe",
