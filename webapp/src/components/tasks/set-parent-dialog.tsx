@@ -54,7 +54,7 @@ export function SetParentDialog({ open, onClose, task }: SetParentDialogProps) {
     } finally {
       setLoading(false)
     }
-  }, [task.id, task.parentTaskId, task.relatedIds, refreshTaskMetadata])
+  }, [task.id, task.relatedIds, refreshTaskMetadata])
 
   useEffect(() => {
     if (!open) {

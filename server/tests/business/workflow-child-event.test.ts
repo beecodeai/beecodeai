@@ -48,7 +48,7 @@ beforeEach(async () => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
-  base = 'http://127.0.0.1:' + address.port
+  base = `http://127.0.0.1:${address.port}`
 })
 
 afterEach(async () => {
@@ -60,7 +60,7 @@ afterEach(async () => {
 })
 
 async function rpc(method: string, params: unknown) {
-  const response = await fetch(base + '/api/' + method, {
+  const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
     body: JSON.stringify(params),
@@ -69,11 +69,11 @@ async function rpc(method: string, params: unknown) {
 }
 
 async function agentRpc(method: string, params: unknown) {
-  const response = await fetch(base + '/api/' + method, {
+  const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      authorization: 'Computer ' + computerToken,
+      authorization: `Computer ${computerToken}`,
       'x-beecodeai-caller-session-id': '1',
     },
     body: JSON.stringify(params),
@@ -116,7 +116,7 @@ describe('child_event on parent task', () => {
     expect(row.oldStage).toBe('discussing')
     expect(row.newStage).toBe('developing')
     expect(row.content).toBe(
-      '[子任务「Child」批准实施：讨论 → 实施](mention://taskevent/2/' + childEvent.id + ')',
+      `[子任务「Child」批准实施：讨论 → 实施](mention://taskevent/2/${childEvent.id})`,
     )
 
     const parent = await target.one('SELECT "workflowStage","relatedIds" FROM "tasks" WHERE "id"=1')

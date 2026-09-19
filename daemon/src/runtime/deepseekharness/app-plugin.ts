@@ -8,7 +8,7 @@
  * Kept as an embedded source string (not a copied file) so the production
  * daemon bundle stays self-contained, matching the literal system prompt plugin.
  */
-export const DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE = String.raw`
+export const DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE = `
 // BeeCodeAI-owned DeepSeek Harness application surface (S).
 //
 // Materialized by the daemon into the private launch directory and loaded by

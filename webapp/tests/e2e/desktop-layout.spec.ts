@@ -1,8 +1,8 @@
 import { expect, test } from './fixtures'
 
 test.beforeEach(async ({ page }) => {
-  await page.request.post(process.env.PLAYWRIGHT_SERVER_URL + '/__test/reset')
-  await page.request.post(process.env.PLAYWRIGHT_SERVER_URL + '/__test/session-visuals')
+  await page.request.post(`${process.env.PLAYWRIGHT_SERVER_URL}/__test/reset`)
+  await page.request.post(`${process.env.PLAYWRIGHT_SERVER_URL}/__test/session-visuals`)
 })
 
 test.describe('desktop large-screen layout', () => {

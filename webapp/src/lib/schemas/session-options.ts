@@ -1,7 +1,7 @@
 /**
  * Session Options — ConnectionStatus 类型定义
  *
- * Wire*Options schemas 已废弃（前端未使用），仅保留 ConnectionStatus。
+ * 仅保留 ConnectionStatus；Wire*Options 已随旧接口删除。
  */
 
 // ─── ConnectionStatus ────────────────────────────────────────────────

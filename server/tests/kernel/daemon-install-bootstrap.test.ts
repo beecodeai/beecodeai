@@ -164,9 +164,7 @@ describe('install bootstrap script generation', () => {
       'utf8',
     )
     const enterpriseFinallyIndex = enterprise.indexOf('} finally {')
-    expect(enterprise.indexOf('Remove-Item -Path $setup')).toBeGreaterThan(
-      enterpriseFinallyIndex,
-    )
+    expect(enterprise.indexOf('Remove-Item -Path $setup')).toBeGreaterThan(enterpriseFinallyIndex)
     const enterpriseSetupIndex = enterprise.indexOf('$setup =')
     const enterpriseTryIndex = enterprise.lastIndexOf('try {', enterpriseFinallyIndex)
     expect(enterpriseSetupIndex).toBeLessThan(enterpriseTryIndex)

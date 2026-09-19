@@ -36,7 +36,7 @@ function makeSession(overrides: { request?: RequestHandler; contextWindow?: numb
     overrides.request ??
       (async (method: string, params: Record<string, any>) => {
         if (method === 'session/prompt') {
-          return { messageId: 'm-' + String(params.inputId), delivery: params.delivery }
+          return { messageId: `m-${String(params.inputId)}`, delivery: params.delivery }
         }
         if (method === 'shutdown') queueMicrotask(() => closeHandler(undefined))
         return {}

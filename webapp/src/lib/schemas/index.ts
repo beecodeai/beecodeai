@@ -59,7 +59,6 @@ export type {
   SDKToolProgressMessage,
   SDKToolUseSummaryMessage,
   SDKUserMessage,
-  SDKUserMessageReplay,
 } from './messages'
 export {
   SDKAPIRetryMessageSchema,

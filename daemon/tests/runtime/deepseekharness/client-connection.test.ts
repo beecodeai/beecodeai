@@ -63,7 +63,7 @@ describe('DeepSeek Harness spawn contract', () => {
       const result = buildDeepSeekHarnessSpawnOptions({
         env: { PATH: 'C:\\Program Files\\nodejs' },
         workdir: 'C:\\workspace',
-        executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\' + shim,
+        executable: `C:\\Users\\tester\\AppData\\Roaming\\npm\\${shim}`,
         nodeExecutable: 'C:\\Program Files\\nodejs\\node.exe',
         patchPath: 'C:\\private\\launch.yml',
         apiKey: 'secret-canary',
@@ -97,11 +97,11 @@ describe('DeepSeekHarnessClient', () => {
     })
 
     proc.stdout.write(
-      JSON.stringify({
+      `${JSON.stringify({
         jsonrpc: '2.0',
         id: requests[0].id,
         result: { capabilities: { resume: true } },
-      }) + '\n',
+      })}\n`,
     )
     await expect(promise).resolves.toEqual({ capabilities: { resume: true } })
   })
@@ -114,10 +114,10 @@ describe('DeepSeekHarnessClient', () => {
     const promise = client.request('session/resume', { sessionId: 'missing' })
     await vi.waitFor(() => expect(requests).toHaveLength(1))
     proc.stdout.write(
-      JSON.stringify({
+      `${JSON.stringify({
         id: requests[0].id,
         error: { code: -32011, message: 'session not found' },
-      }) + '\n',
+      })}\n`,
     )
     await expect(promise).rejects.toMatchObject({
       name: 'DeepSeekHarnessRpcError',

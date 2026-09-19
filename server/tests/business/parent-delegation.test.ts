@@ -60,7 +60,7 @@ beforeEach(async () => {
   await new Promise<void>((resolve) => daemon.listen(0, '127.0.0.1', resolve))
   const daemonAddress = daemon.address()
   if (!daemonAddress || typeof daemonAddress === 'string') throw new Error('missing daemon address')
-  daemonBase = 'http://127.0.0.1:' + daemonAddress.port
+  daemonBase = `http://127.0.0.1:${daemonAddress.port}`
 
   target = await openTestDatabase('parent_delegation')
   db = target.database
@@ -86,7 +86,7 @@ beforeEach(async () => {
   await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve))
   const apiAddress = api.address()
   if (!apiAddress || typeof apiAddress === 'string') throw new Error('missing api address')
-  base = 'http://127.0.0.1:' + apiAddress.port
+  base = `http://127.0.0.1:${apiAddress.port}`
 })
 
 afterEach(async () => {
@@ -122,11 +122,11 @@ function mergeableSnapshot() {
 }
 
 async function agentRpc(method: string, params: unknown, sessionId = 1) {
-  const response = await fetch(base + '/api/' + method, {
+  const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      authorization: 'Computer ' + computerToken,
+      authorization: `Computer ${computerToken}`,
       'x-beecodeai-caller-session-id': String(sessionId),
     },
     body: JSON.stringify(params),
@@ -135,9 +135,7 @@ async function agentRpc(method: string, params: unknown, sessionId = 1) {
 }
 
 async function setStage(taskId: number, stage: string) {
-  await target.client.query(
-    'UPDATE "tasks" SET "workflowStage"=$$' + stage + '$$ WHERE "id"=' + taskId,
-  )
+  await target.client.query(`UPDATE "tasks" SET "workflowStage"=$$${stage}$$ WHERE "id"=${taskId}`)
 }
 
 function action(taskId: number, workflowAction: string) {

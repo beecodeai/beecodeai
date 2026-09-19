@@ -276,7 +276,7 @@ describe('Meilisearch HTTP client', () => {
           details: { receivedDocuments: 1_000, indexedDocuments: null },
         })
       }
-      throw new Error('unexpected request ' + parsed.pathname)
+      throw new Error(`unexpected request ${parsed.pathname}`)
     })
     const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
 

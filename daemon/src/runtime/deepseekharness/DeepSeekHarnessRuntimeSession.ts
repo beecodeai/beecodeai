@@ -530,7 +530,7 @@ function turnTerminalOutput(kind: string, reason: unknown, raw: unknown): Runtim
       ? 'DeepSeek Harness turn blocked'
       : kind === 'max-tokens'
         ? 'DeepSeek Harness hit the output token ceiling'
-        : (failureMessage ?? 'DeepSeek Harness turn ended: ' + kind)
+        : (failureMessage ?? `DeepSeek Harness turn ended: ${kind}`)
   const message = toSDKMessage({ type: 'result', status: 'error', text })
   return { raw, normalized: [message], rawContentType: 'durable_event' }
 }
