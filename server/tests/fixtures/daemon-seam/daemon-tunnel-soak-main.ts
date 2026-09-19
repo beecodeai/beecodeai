@@ -47,7 +47,7 @@ async function loop(): Promise<void> {
       const connection = await client.connect()
       log('SEAM_REGISTERED')
       const info = await connection.closed
-      log(`SEAM_CLOSED ${info.kind} ${info.code}`)
+      log(`SEAM_CLOSED ${info.kind} ${info.code} ${JSON.stringify(info.reason ?? '')}`)
       if (info.kind === 'deleted' || info.kind === 'superseded' || info.kind === 'token_invalid')
         return
     } catch (error) {

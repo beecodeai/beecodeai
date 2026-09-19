@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -7,19 +7,52 @@ import { SEAM_LARGE_PATH, SEAM_SESSION_ID } from '../fixtures/daemon-seam/payloa
 import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
 
 /**
- * 隧道烟测 soak（默认跳过；SOAK_TUNNEL=1 时运行）。
+ * 隧道 soak（默认跳过；SOAK_TUNNEL=1 时运行）。
  *
- * 短烟测（约 10 分钟）是 PR3 合并门禁；原 4h 阈值（≥10 万次、重连 ≥20 次、末小时 RSS<5%）
- * 移到后续独立任务，复用同一脚本与采集方式：
- *   SOAK_TUNNEL=1 SOAK_DURATION_MS=14400000 npx vitest run tests/daemon-tunnel/soak.test.ts
+ * 短烟测（约 10 分钟）是 PR3 合并门禁；4h 长跑复用同一脚本与采集方式：
+ *   SOAK_TUNNEL=1 SOAK_DURATION_MS=14400000 \
+ *     SOAK_SAMPLES_PATH=/path/samples.ndjson SOAK_REPORT_PATH=/path/report.json \
+ *     npx vitest run tests/daemon-tunnel/soak.test.ts
+ *
+ * 阈值（提案 v21 §8 #12，可证伪）：
+ *   - 连续 ≥4h；混合请求 ≥10 万次（大/小/SSE）；
+ *   - 周期断连重连 ≥20 次且 100% 恢复；
+ *   - 末小时 RSS 相对基线增长 <5%（server/daemon 各一条）；
+ *   - 协议错误 / 未恢复 GOAWAY = 0；取消 ≤5s 释放；
+ *   - 每 30s 采样 RSS/句柄/在途流。
+ *
+ * RSS 口径：基线取「预热窗口结束后 5 分钟」的均值，末小时取最后 1 小时采样均值，
+ * 增长 = 末小时均值 / 基线均值 - 1。预热窗口 = min(1h, duration/4)，用于剔除
+ * JIT/缓冲预热造成的冷启动抬升；冷启动（t=0）对比也一并写进报告供复核。
  */
 const DURATION_MS = Number(process.env.SOAK_DURATION_MS ?? 10 * 60_000)
 const LARGE_BYTES = 256 * 1024 * 1024
 const RSS_BOUND_BYTES = 200 * 1024 * 1024
 const SAMPLE_INTERVAL_MS = 30_000
-const RECONNECT_AT_MS = [Math.floor(DURATION_MS / 3), Math.floor((DURATION_MS * 2) / 3)]
+const LAST_HOUR_MS = 3_600_000
+const RSS_GROWTH_LIMIT = 0.05
+const IS_LONG_SOAK = DURATION_MS >= 4 * 3_600_000
+const REQUIRED_REQUESTS = IS_LONG_SOAK ? 100_000 : 0
+const REQUIRED_RECONNECTS = IS_LONG_SOAK ? 20 : 2
+// 4h 每 ~10min 断连一次（24 次，留余量）；短烟测保持 2 次。
+const RECONNECT_COUNT = Math.max(2, Math.floor(DURATION_MS / 600_000))
+const RECONNECT_AT_MS = Array.from({ length: RECONNECT_COUNT }, (_, index) =>
+  Math.floor((DURATION_MS * (index + 1)) / (RECONNECT_COUNT + 1)),
+)
+// 预热窗口：4h 取前 1h，短跑取 1/4。
+const WARMUP_MS = Math.min(LAST_HOUR_MS, Math.floor(DURATION_MS / 4))
+const samplesPath = process.env.SOAK_SAMPLES_PATH
+const reportPath = process.env.SOAK_REPORT_PATH
 const here = dirname(fileURLToPath(import.meta.url))
 const soakFixture = join(here, '..', 'fixtures', 'daemon-seam', 'daemon-tunnel-soak-main.ts')
+
+interface SoakSample {
+  tMs: number
+  serverRssBytes: number
+  daemonRssBytes: number | null
+  handles: number
+  inflight: { inflightRpc: number; queuedRpc: number; subscriptions: number }
+}
 
 let harness: DaemonSeamHarness
 
@@ -46,6 +79,23 @@ function fetchTunnel(path: string, body: unknown, signal?: AbortSignal): Promise
   })
 }
 
+function average(values: Array<number | null>): number | null {
+  const present = values.filter((value): value is number => typeof value === 'number')
+  if (present.length === 0) return null
+  return present.reduce((total, value) => total + value, 0) / present.length
+}
+
+function maximum(values: Array<number | null>): number | null {
+  const present = values.filter((value): value is number => typeof value === 'number')
+  if (present.length === 0) return null
+  return Math.max(...present)
+}
+
+function growthRatio(baseline: number | null, value: number | null): number | null {
+  if (baseline === null || baseline === 0 || value === null) return null
+  return value / baseline - 1
+}
+
 describe.skipIf(process.env.SOAK_TUNNEL !== '1')('tunnel smoke soak', () => {
   beforeAll(async () => {
     harness = await startDaemonSeamHarness({
@@ -63,19 +113,27 @@ describe.skipIf(process.env.SOAK_TUNNEL !== '1')('tunnel smoke soak', () => {
   it(
     'mixed load with reconnects stays bounded and error-free',
     async () => {
+      if (samplesPath) {
+        mkdirSync(dirname(samplesPath), { recursive: true })
+        writeFileSync(samplesPath, '')
+      }
       const startedAt = Date.now()
+      const startedAtIso = new Date(startedAt).toISOString()
       const baselineDaemonRss = daemonRssBytes(harness.daemonPid)
       const baselineServerRss = process.memoryUsage().rss
-      const samples: Array<Record<string, unknown>> = [
-        {
-          tMs: 0,
-          serverRssBytes: baselineServerRss,
-          daemonRssBytes: baselineDaemonRss,
-          handles: (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles()
-            .length,
-          inflight: harness.registry.inflightStats(harness.computerId),
-        },
-      ]
+      const samples: SoakSample[] = []
+      const recordSample = (sample: SoakSample) => {
+        samples.push(sample)
+        if (samplesPath) appendFileSync(samplesPath, `${JSON.stringify(sample)}\n`)
+      }
+      recordSample({
+        tMs: 0,
+        serverRssBytes: baselineServerRss,
+        daemonRssBytes: baselineDaemonRss,
+        handles: (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles()
+          .length,
+        inflight: harness.registry.inflightStats(harness.computerId),
+      })
       let requests = 0
       let smallOk = 0
       let errors = 0
@@ -97,7 +155,7 @@ describe.skipIf(process.env.SOAK_TUNNEL !== '1')('tunnel smoke soak', () => {
         const now = Date.now()
         if (now >= nextSample) {
           nextSample = now + SAMPLE_INTERVAL_MS
-          samples.push({
+          recordSample({
             tMs: now - startedAt,
             serverRssBytes: process.memoryUsage().rss,
             daemonRssBytes: daemonRssBytes(harness.daemonPid),
@@ -190,23 +248,92 @@ describe.skipIf(process.env.SOAK_TUNNEL !== '1')('tunnel smoke soak', () => {
         await sleep(20)
       }
 
+      const endedAt = Date.now()
+      const endedAtIso = new Date(endedAt).toISOString()
+      const durationMs = endedAt - startedAt
       const daemonEndRss = daemonRssBytes(harness.daemonPid)
-      samples.push({
-        tMs: Date.now() - startedAt,
+      recordSample({
+        tMs: durationMs,
         serverRssBytes: process.memoryUsage().rss,
         daemonRssBytes: daemonEndRss,
         handles: (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles()
           .length,
         inflight: harness.registry.inflightStats(harness.computerId),
       })
+
+      // 硬协议错误（h2 栈故障）与「已恢复的 GOAWAY」分开计数：后者是合法重连触发，
+      // 只要全部恢复就不算失败；未恢复的 GOAWAY 会表现为 waitForReachable 超时（测试失败）
+      // 或后续请求 errors++。
       const protocolErrors = harness.daemonLines.filter((line) =>
-        /Protocol error|ERR_HTTP2|GOAWAY/i.test(line),
+        /Protocol error|ERR_HTTP2/i.test(line),
+      ).length
+      const goawayEvents = harness.daemonLines.filter((line) =>
+        /GOAWAY|h2 goaway/i.test(line),
       ).length
       const connectErrors = harness.daemonLines.filter((line) =>
         line.startsWith('SEAM_CONNECT_ERROR'),
       ).length
+
+      // RSS 口径：预热结束后 5 分钟均值作基线；末小时（4h 即 t>=3h）采样均值作读数。
+      const lastHourSamples = samples.filter(
+        (sample) => sample.tMs >= Math.max(WARMUP_MS, durationMs - LAST_HOUR_MS),
+      )
+      const warmupSamples = samples.filter(
+        (sample) => sample.tMs >= WARMUP_MS && sample.tMs < WARMUP_MS + 5 * SAMPLE_INTERVAL_MS,
+      )
+      const warmupBaseline = warmupSamples.length > 0 ? warmupSamples : samples.slice(-1)
+      const coldBaseline = samples[0]
+      const rss = {
+        measurement: {
+          warmupMs: WARMUP_MS,
+          baselineWindow: '预热结束后 5 分钟采样均值',
+          lastHourWindow: `t >= max(warmup, duration - ${LAST_HOUR_MS})`,
+          growthLimit: RSS_GROWTH_LIMIT,
+        },
+        server: {
+          coldBaselineBytes: coldBaseline?.serverRssBytes ?? null,
+          warmupBaselineBytes: average(warmupBaseline.map((sample) => sample.serverRssBytes)),
+          lastHourAvgBytes: average(lastHourSamples.map((sample) => sample.serverRssBytes)),
+          lastHourMaxBytes: maximum(lastHourSamples.map((sample) => sample.serverRssBytes)),
+          endBytes: process.memoryUsage().rss,
+        },
+        daemon: {
+          coldBaselineBytes: coldBaseline?.daemonRssBytes ?? null,
+          warmupBaselineBytes: average(warmupBaseline.map((sample) => sample.daemonRssBytes)),
+          lastHourAvgBytes: average(lastHourSamples.map((sample) => sample.daemonRssBytes)),
+          lastHourMaxBytes: maximum(lastHourSamples.map((sample) => sample.daemonRssBytes)),
+          endBytes: daemonEndRss,
+        },
+      }
+      const rssGrowth = {
+        serverLastHourAvgVsWarmup: growthRatio(
+          rss.server.warmupBaselineBytes,
+          rss.server.lastHourAvgBytes,
+        ),
+        serverLastHourAvgVsCold: growthRatio(
+          rss.server.coldBaselineBytes,
+          rss.server.lastHourAvgBytes,
+        ),
+        daemonLastHourAvgVsWarmup: growthRatio(
+          rss.daemon.warmupBaselineBytes,
+          rss.daemon.lastHourAvgBytes,
+        ),
+        daemonLastHourAvgVsCold: growthRatio(
+          rss.daemon.coldBaselineBytes,
+          rss.daemon.lastHourAvgBytes,
+        ),
+      }
       const report = {
-        durationMs: Date.now() - startedAt,
+        startedAtIso,
+        endedAtIso,
+        durationMs,
+        config: {
+          requiredRequests: REQUIRED_REQUESTS,
+          requiredReconnects: REQUIRED_RECONNECTS,
+          scheduledReconnects: RECONNECT_COUNT,
+          sampleIntervalMs: SAMPLE_INTERVAL_MS,
+          largeBytes: LARGE_BYTES,
+        },
         requests,
         smallOk,
         sseOk,
@@ -214,31 +341,39 @@ describe.skipIf(process.env.SOAK_TUNNEL !== '1')('tunnel smoke soak', () => {
         largeCancels,
         errors,
         protocolErrors,
+        goawayEvents,
         connectErrors,
         reconnects,
         recoveryMs,
         cancelMaxMs,
-        rss: {
-          serverBaselineBytes: baselineServerRss,
-          serverEndBytes: process.memoryUsage().rss,
-          daemonBaselineBytes: baselineDaemonRss,
-          daemonEndBytes: daemonEndRss,
-        },
+        rss,
+        rssGrowth,
         samples,
       }
       console.log(`[soak] ${JSON.stringify(report, null, 2)}`)
+      if (reportPath) {
+        mkdirSync(dirname(reportPath), { recursive: true })
+        writeFileSync(reportPath, JSON.stringify(report, null, 2))
+      }
 
       expect(errors).toBe(0)
       expect(protocolErrors).toBe(0)
       expect(connectErrors).toBe(0)
-      expect(reconnects).toBeGreaterThanOrEqual(2)
+      expect(reconnects).toBeGreaterThanOrEqual(REQUIRED_RECONNECTS)
+      if (REQUIRED_REQUESTS > 0) expect(requests).toBeGreaterThanOrEqual(REQUIRED_REQUESTS)
       expect(recoveryMs).toHaveLength(reconnects)
       expect(cancelMaxMs).toBeLessThanOrEqual(5000)
       expect(largeCancels).toBeGreaterThan(0)
-      if (baselineDaemonRss !== null && daemonEndRss !== null) {
-        expect(daemonEndRss - baselineDaemonRss).toBeLessThan(RSS_BOUND_BYTES)
+      if (IS_LONG_SOAK) {
+        if (rssGrowth.serverLastHourAvgVsWarmup !== null)
+          expect(rssGrowth.serverLastHourAvgVsWarmup).toBeLessThan(RSS_GROWTH_LIMIT)
+        if (rssGrowth.daemonLastHourAvgVsWarmup !== null)
+          expect(rssGrowth.daemonLastHourAvgVsWarmup).toBeLessThan(RSS_GROWTH_LIMIT)
+      } else {
+        if (baselineDaemonRss !== null && daemonEndRss !== null)
+          expect(daemonEndRss - baselineDaemonRss).toBeLessThan(RSS_BOUND_BYTES)
+        expect(process.memoryUsage().rss - baselineServerRss).toBeLessThan(RSS_BOUND_BYTES)
       }
-      expect(process.memoryUsage().rss - baselineServerRss).toBeLessThan(RSS_BOUND_BYTES)
     },
     DURATION_MS + 120_000,
   )
