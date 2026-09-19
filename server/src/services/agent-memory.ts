@@ -826,7 +826,45 @@ export async function editAgentMemory(
   if (input.name !== undefined) validateName(input.name)
   if (input.content !== undefined) validateContent(input.content)
   return db.transaction(async (tx) => {
-    // 锁行读取，保证并发 edit 串行：后到者在本事务内看到新 version 并报冲突
+    // 先无锁读取当前 owner，用于按目标 owner 加锁；name/owner/deletedAt 变化都会 bump version，
+    // 后续行锁上的 OCC 会兜住这里与加锁之间的竞态。
+    const [pre] = await loadByIds(tx, [input.id])
+    if (!pre) throw new Error(`Memory ${input.id} 查询结果缺失`)
+    if (pre.deletedAt !== null) throw new RpcError('InvalidParams', '已忘记的 Memory 不能编辑')
+    const task = await authorizeAgentTask(tx, input.actor)
+    const isAgent = input.actor.author_type === 'agent'
+    const agentTask = isAgent ? (task as AgentTaskContext) : null
+    const preTargetScope = input.scope ?? (pre.scope as MemoryScope)
+    if (input.repoId !== undefined && preTargetScope !== 'repo')
+      throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')
+    if (input.memoryPoolId !== undefined && preTargetScope !== 'agent')
+      throw new RpcError('InvalidParams', '选择 Repo scope 时不能传 memoryPoolId')
+    const preOwnerChanged =
+      (preTargetScope === 'repo' && input.repoId !== undefined && input.repoId !== pre.repoId) ||
+      (preTargetScope === 'agent' &&
+        input.memoryPoolId !== undefined &&
+        input.memoryPoolId !== pre.memoryPoolId)
+    const preIsMove = (input.scope !== undefined && input.scope !== pre.scope) || preOwnerChanged
+    // 与 add 相同：先锁目标 owner，串行化同一 owner 的并发改名/移入同名检查
+    if (input.name !== undefined || preIsMove) {
+      if (preTargetScope === 'agent') {
+        const targetPool = preIsMove
+          ? (input.memoryPoolId ?? agentTask?.memoryPoolId ?? null)
+          : pre.memoryPoolId
+        if (targetPool === null)
+          throw new RpcError(
+            'InvalidParams',
+            '未绑定记忆池且未显式指定 memoryPoolId，不能移入 Agent Memory',
+          )
+        await assertExists(tx, 'memoryPools', targetPool, true)
+      } else {
+        const targetRepo = preIsMove ? (input.repoId ?? agentTask?.repoId ?? null) : pre.repoId
+        if (targetRepo === null)
+          throw new RpcError('InvalidParams', '移入 Repo Memory 需要提供 repoId')
+        await assertExists(tx, 'repos', targetRepo, true)
+      }
+    }
+    // 锁行读取，保证 OCC：后到者在本事务内看到新 version 并报冲突
     const [row] = await loadByIds(tx, [input.id], { forUpdate: true })
     if (!row) throw new Error(`Memory ${input.id} 查询结果缺失`)
     if (row.deletedAt !== null) throw new RpcError('InvalidParams', '已忘记的 Memory 不能编辑')
@@ -836,10 +874,7 @@ export async function editAgentMemory(
         `Memory 已被修改（当前 version=${row.version}），请重新运行 beecodeai memory list 取最新正文后重试`,
         { current: memoryItemData(row) },
       )
-    const task = await authorizeAgentTask(tx, input.actor)
     await validateMemoryReferences(tx, [input.name, input.content])
-    const isAgent = input.actor.author_type === 'agent'
-    const agentTask = isAgent ? (task as AgentTaskContext) : null
     const targetScope = input.scope ?? (row.scope as MemoryScope)
     if (input.repoId !== undefined && targetScope !== 'repo')
       throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')

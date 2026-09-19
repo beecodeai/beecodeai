@@ -124,22 +124,28 @@ export function MemoryManagement({
       }
       setEditor(null)
     } catch (cause) {
-      const conflict =
-        cause instanceof SdkError &&
-        (cause.code === 'ObjectModified' || cause.code === 'ObjectAlreadyExists')
-      if (!conflict) {
-        toast.error(cause instanceof Error ? cause.message : '保存失败')
-      } else {
+      if (cause instanceof SdkError && cause.code === 'ObjectModified') {
+        // 版本冲突：刷新到最新内容，用户基于新正文重改
         toast.error(cause.message)
-        // 刷新到最新 version；编辑器保留用户输入，重试时按最新 version 提交
         const latest = await fetchState().catch(() => null)
         if (latest) {
           setState(latest)
           if (editor.mode === 'edit') {
             const fresh = latest.items.find((memory) => memory.id === editor.memory.id)
-            if (fresh) setEditor({ mode: 'edit', memory: fresh })
+            if (fresh) {
+              setEditor({ mode: 'edit', memory: fresh })
+              setEditorName(fresh.name ?? '')
+              setEditorContent(fresh.content)
+            }
           }
         }
+      } else if (cause instanceof SdkError && cause.code === 'ObjectAlreadyExists') {
+        // 同名冲突：指向已有条目，保留输入让用户改名或改走 edit 合并
+        toast.error(cause.message)
+        const latest = await fetchState().catch(() => null)
+        if (latest) setState(latest)
+      } else {
+        toast.error(cause instanceof Error ? cause.message : '保存失败')
       }
     } finally {
       setSaving(false)

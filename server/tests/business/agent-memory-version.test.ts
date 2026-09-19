@@ -338,4 +338,48 @@ describe('Memory version and duplicate-name contract', () => {
     })
     expect(blocked.response.status).toBe(409)
   })
+
+  it('serializes concurrent renames of different memories into the same name', async () => {
+    const first = await addAgentMemory('并发改名甲', 'a')
+    const second = await addAgentMemory('并发改名乙', 'b')
+    const results = await Promise.all([
+      rpc('memory/edit', { ...human(), id: first, ifVersion: 1, name: '并发改名目标' }),
+      rpc('memory/edit', { ...human(), id: second, ifVersion: 1, name: '并发改名目标' }),
+    ])
+    expect(results.map((result) => result.response.status).sort()).toEqual([200, 409])
+    const row = await target.one<{ count: number }>(
+      'SELECT count(*)::int AS count FROM "memories" WHERE "memoryPoolId"=$1 AND lower(btrim("name"))=$2 AND "deletedAt" IS NULL',
+      [memoryPoolId, '并发改名目标'],
+    )
+    expect(row?.count).toBe(1)
+  })
+
+  it('serializes concurrent moves into the same repo owner with the same name', async () => {
+    const first = await addAgentMemory('并发移入甲', 'a')
+    const second = await addAgentMemory('并发移入乙', 'b')
+    const results = await Promise.all([
+      rpc('memory/edit', {
+        ...human(),
+        id: first,
+        ifVersion: 1,
+        scope: 'repo',
+        repoId: 1,
+        name: '并发移入目标',
+      }),
+      rpc('memory/edit', {
+        ...human(),
+        id: second,
+        ifVersion: 1,
+        scope: 'repo',
+        repoId: 1,
+        name: '并发移入目标',
+      }),
+    ])
+    expect(results.map((result) => result.response.status).sort()).toEqual([200, 409])
+    const row = await target.one<{ count: number }>(
+      'SELECT count(*)::int AS count FROM "memories" WHERE "repoId"=$1 AND lower(btrim("name"))=$2 AND "deletedAt" IS NULL',
+      [1, '并发移入目标'],
+    )
+    expect(row?.count).toBe(1)
+  })
 })
