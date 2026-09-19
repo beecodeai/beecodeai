@@ -71,6 +71,7 @@ export const ErrorCode = {
   ActionRevoked: 'ActionRevoked',
   ActionExpired: 'ActionExpired',
   CannotDisableSelf: 'CannotDisableSelf',
+  LastSuperAdmin: 'LastSuperAdmin',
 } as const
 type ServerErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export type ErrorCodeValue = ServerErrorCodeValue | (string & {})
@@ -158,6 +159,7 @@ export function errorCodeToHttpStatus(code: string): number {
     ActionRevoked: 409,
     ActionExpired: 410,
     CannotDisableSelf: 409,
+    LastSuperAdmin: 409,
   }
   return status[code as ServerErrorCodeValue] ?? 500
 }

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, Input } from '@/components/ui'
@@ -77,6 +78,8 @@ function rebuildProgress(rebuild: SearchRebuildOperation): number | null {
 }
 
 export function SearchManagementPage() {
+  const runtime = useAppRuntime()
+  const isSuperAdmin = runtime.user?.isSuperAdmin === true
   const status = useSearchManagementStore((state) => state.status)
   const loading = useSearchManagementStore((state) => state.loading)
   const error = useSearchManagementStore((state) => state.error)
@@ -95,8 +98,9 @@ export function SearchManagementPage() {
 
   useEffect(() => {
     void refresh()
-    void loadConfig()
-  }, [loadConfig, refresh])
+    // 远程配置（含 Meilisearch 密钥）仅超管可读；成员只看状态与重建。
+    if (isSuperAdmin) void loadConfig()
+  }, [isSuperAdmin, loadConfig, refresh])
 
   useEffect(() => {
     if (status?.state !== 'rebuilding') return
@@ -157,18 +161,20 @@ export function SearchManagementPage() {
               </div>
             )}
 
-            <ConfigCard
-              config={config}
-              configLoading={configLoading}
-              configError={configError}
-              saving={savingConfig}
-              saveError={saveConfigError}
-              notice={saveNotice}
-              effectiveIndexName={status.meilisearch.indexName}
-              searchConfigError={status.meilisearch.configError}
-              onSave={saveConfig}
-              onReload={loadConfig}
-            />
+            {isSuperAdmin && (
+              <ConfigCard
+                config={config}
+                configLoading={configLoading}
+                configError={configError}
+                saving={savingConfig}
+                saveError={saveConfigError}
+                notice={saveNotice}
+                effectiveIndexName={status.meilisearch.indexName}
+                searchConfigError={status.meilisearch.configError}
+                onSave={saveConfig}
+                onReload={loadConfig}
+              />
+            )}
 
             <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
               <SectionTitle icon={Database} title="索引与同步" />

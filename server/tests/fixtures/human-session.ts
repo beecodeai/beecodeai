@@ -2,7 +2,11 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { authSessions, users } from '../../src/db/schema.js'
 
-export async function seedHumanSession(db: ServerDatabase, label: string): Promise<string> {
+export async function seedHumanSession(
+  db: ServerDatabase,
+  label: string,
+  options: { isSuperAdmin?: boolean } = {},
+): Promise<string> {
   const token = randomBytes(32).toString('base64url')
   const now = Date.now()
   const [user] = await db.orm
@@ -11,6 +15,7 @@ export async function seedHumanSession(db: ServerDatabase, label: string): Promi
       email: `${label}-${randomBytes(6).toString('hex')}@example.test`,
       displayName: 'Test Human',
       status: 'active',
+      isSuperAdmin: options.isSuperAdmin ?? false,
       passwordHash: 'test-only',
       createdAt: now,
       updatedAt: now,

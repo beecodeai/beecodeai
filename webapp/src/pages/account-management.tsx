@@ -25,11 +25,34 @@ type Result = {
   expiresAt: number
   kind: 'invite' | 'reset'
 }
-type Confirmation = { user: HumanUser; action: 'disable' | 'restore' | 'revoke' } | null
+type ConfirmationAction = 'disable' | 'restore' | 'revoke' | 'promote' | 'demote'
+type Confirmation = { user: HumanUser; action: ConfirmationAction } | null
+
+function confirmationTitle(action: ConfirmationAction): string {
+  return {
+    disable: '停用账号',
+    restore: '恢复账号',
+    revoke: '撤销全部登录',
+    promote: '设为超级管理员',
+    demote: '取消超级管理员',
+  }[action]
+}
+
+function confirmationDescription(action: ConfirmationAction, isSelf: boolean): string {
+  if (action === 'disable')
+    return '停用后，该账号会立即退出所有 Web 和 App；Computer、Agent、Task 和运行中的 Agent Session 不受影响。'
+  if (action === 'restore') return '恢复后，该账号可以重新登录。'
+  if (action === 'promote') return '设为超级管理员后，该账号拥有全部系统权限。'
+  if (action === 'demote') return '取消后，该账号只保留普通成员权限。'
+  return isSelf
+    ? '这会退出你当前及其他设备上的全部登录。'
+    : '这会退出该账号在 Web 和 App 上的全部登录。'
+}
 
 export function AccountManagement() {
   const navigate = useNavigate()
   const runtime = useAppRuntime()
+  const isSuperAdmin = runtime.user?.isSuperAdmin === true
   const users = useUserStore((s) => s.users)
   const fetchUsers = useUserStore((s) => s.fetchUsers)
   const [actions, setActions] = useState<AccountAction[]>([])
@@ -100,6 +123,9 @@ export function AccountManagement() {
       if (action === 'revoke') {
         await client.user.revokeSessions(user.id)
         if (user.id === runtime.user?.id) await runtime.logout()
+      } else if (action === 'promote' || action === 'demote') {
+        await client.user.setSuperAdmin(user.id, action === 'promote')
+        if (user.id === runtime.user?.id) await runtime.refreshUser()
       } else await client.user.disable(user.id, action === 'disable')
       await load()
     } catch (cause) {
@@ -167,25 +193,28 @@ export function AccountManagement() {
                   </div>
                   <div className="truncate text-sm text-muted-foreground">{user.email}</div>
                 </div>
-                <span className="text-xs text-muted-foreground">
-                  {user.status === 'active' ? '正常' : '已停用'}
-                </span>
+                <div className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
+                  <span>{user.isSuperAdmin ? '超级管理员' : '成员'}</span>
+                  <span>{user.status === 'active' ? '正常' : '已停用'}</span>
+                </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {user.status === 'active' && (
+                {isSuperAdmin && user.status === 'active' && (
                   <Button size="sm" variant="outline" onClick={() => void createReset(user)}>
                     <RefreshCw size={14} className="mr-1" />
                     生成重置码
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setConfirmation({ user, action: 'revoke' })}
-                >
-                  撤销全部登录
-                </Button>
-                {!self && (
+                {(isSuperAdmin || self) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setConfirmation({ user, action: 'revoke' })}
+                  >
+                    撤销全部登录
+                  </Button>
+                )}
+                {isSuperAdmin && !self && (
                   <Button
                     size="sm"
                     variant={user.status === 'active' ? 'destructive' : 'outline'}
@@ -197,6 +226,17 @@ export function AccountManagement() {
                     }
                   >
                     {user.status === 'active' ? '停用' : '恢复'}
+                  </Button>
+                )}
+                {isSuperAdmin && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setConfirmation({ user, action: user.isSuperAdmin ? 'demote' : 'promote' })
+                    }
+                  >
+                    {user.isSuperAdmin ? '取消超级管理员' : '设为超级管理员'}
                   </Button>
                 )}
               </div>
@@ -286,21 +326,14 @@ export function AccountManagement() {
       <Drawer open={confirmation !== null} onOpenChange={(open) => !open && setConfirmation(null)}>
         <DrawerContent>
           <DrawerHeader>
-            <DrawerTitle>
-              {confirmation?.action === 'disable'
-                ? '停用账号'
-                : confirmation?.action === 'restore'
-                  ? '恢复账号'
-                  : '撤销全部登录'}
-            </DrawerTitle>
+            <DrawerTitle>{confirmation ? confirmationTitle(confirmation.action) : ''}</DrawerTitle>
             <DrawerDescription className="mt-2">
-              {confirmation?.action === 'disable'
-                ? '停用后，该账号会立即退出所有 Web 和 App；Computer、Agent、Task 和运行中的 Agent Session 不受影响。'
-                : confirmation?.action === 'revoke' && confirmation.user.id === runtime.user?.id
-                  ? '这会退出你当前及其他设备上的全部登录。'
-                  : confirmation?.action === 'revoke'
-                    ? '这会退出该账号在 Web 和 App 上的全部登录。'
-                    : '恢复后，该账号可以重新登录。'}
+              {confirmation
+                ? confirmationDescription(
+                    confirmation.action,
+                    confirmation.user.id === runtime.user?.id,
+                  )
+                : ''}
             </DrawerDescription>
           </DrawerHeader>
           <DrawerFooter>
@@ -325,6 +358,7 @@ function friendlyError(cause: unknown): string {
   if (code === 'AccountAlreadyExists') return '该邮箱已有账号，请直接登录'
   if (code === 'AccountDisabled') return '该账号已停用，请先恢复后再操作'
   if (code === 'CannotDisableSelf') return '不能停用当前登录账号'
+  if (code === 'LastSuperAdmin') return '至少需要保留一名启用的超级管理员'
   if (code === 'ActionAlreadyUsed') return '该 Code 已使用，不能撤销'
   return cause instanceof Error ? cause.message : '操作失败'
 }

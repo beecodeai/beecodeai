@@ -21,6 +21,8 @@ const PASSWORD_OPTIONS = {
   hashLength: 32,
 } as const
 const BOOTSTRAP_LOCK_ID = 43_162_001
+// 末位 active 超管保护与角色授予共用的事务级 advisory lock，串行化会改变超管集合的操作。
+const SUPERADMIN_LOCK_ID = 43_162_002
 const ACTION_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 
@@ -65,6 +67,7 @@ export interface PublicUser {
   email: string
   displayName: string
   status: UserStatus
+  isSuperAdmin: boolean
   createdAt: number
   updatedAt: number
 }
@@ -88,6 +91,7 @@ function publicUser(user: typeof users.$inferSelect): PublicUser {
     email: user.email,
     displayName: user.displayName,
     status: user.status as UserStatus,
+    isSuperAdmin: user.isSuperAdmin,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   }
@@ -227,6 +231,7 @@ export class HumanAuthService {
             displayName: input.displayName,
             status: 'active',
             passwordHash,
+            isSuperAdmin: true,
             createdAt,
             updatedAt: createdAt,
           })
@@ -276,7 +281,12 @@ export class HumanAuthService {
       .limit(1)
     if (!row || row.session.revokedAt !== null) sessionInvalid()
     if (row.user.status === 'disabled') accountDisabled(401)
-    return { audience: 'human', userId: row.user.id, authSessionId: row.session.id }
+    return {
+      audience: 'human',
+      userId: row.user.id,
+      authSessionId: row.session.id,
+      isSuperAdmin: row.user.isSuperAdmin,
+    }
   }
 
   async me(principal: HumanPrincipal) {
@@ -491,6 +501,37 @@ export class HumanAuthService {
     return result
   }
 
+  async setSuperAdmin(id: number, isSuperAdmin: boolean): Promise<PublicUser> {
+    const now = Date.now()
+    const user = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
+      const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
+      if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (current.isSuperAdmin === isSuperAdmin) return current
+      if (!isSuperAdmin && current.status === 'active') {
+        const [superAdminCount] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(users)
+          .where(and(eq(users.isSuperAdmin, true), eq(users.status, 'active')))
+        if ((superAdminCount?.count ?? 0) <= 1)
+          throw new RpcError(
+            'LastSuperAdmin',
+            'At least one active superadmin is required',
+            undefined,
+            409,
+          )
+      }
+      const [updated] = await tx
+        .update(users)
+        .set({ isSuperAdmin, updatedAt: now })
+        .where(eq(users.id, id))
+        .returning()
+      if (!updated) throw new Error('User update returned no row')
+      return updated
+    })
+    return publicUser(user)
+  }
+
   async listUsers(input: { status?: UserStatus; limit: number; cursor?: string }) {
     const filter = input.status ?? 'all'
     const cursor = decodePageCursor(input.cursor, { kind: 'users', filter })
@@ -527,8 +568,22 @@ export class HumanAuthService {
     const now = Date.now()
     let revokedSessionIds: number[] = []
     const user = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
       const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
       if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (disabled && current.status === 'active' && current.isSuperAdmin) {
+        const [superAdminCount] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(users)
+          .where(and(eq(users.isSuperAdmin, true), eq(users.status, 'active')))
+        if ((superAdminCount?.count ?? 0) <= 1)
+          throw new RpcError(
+            'LastSuperAdmin',
+            'At least one active superadmin is required',
+            undefined,
+            409,
+          )
+      }
       const [updated] = await tx
         .update(users)
         .set({ status: disabled ? 'disabled' : 'active', updatedAt: now })
@@ -645,6 +700,7 @@ export class HumanAuthService {
     actionType?: AccountActionType
     status?: AccountActionStatus
     userId?: number
+    createdByUserId?: number
     email?: string
     limit: number
     cursor?: string
@@ -653,6 +709,7 @@ export class HumanAuthService {
       actionType: input.actionType ?? null,
       status: input.status ?? null,
       userId: input.userId ?? null,
+      createdByUserId: input.createdByUserId ?? null,
       email: input.email ?? null,
     })
     const cursor = decodePageCursor(input.cursor, { kind: 'accountActions', filter })
@@ -671,6 +728,9 @@ export class HumanAuthService {
           input.actionType ? eq(accountActions.actionType, input.actionType) : undefined,
           input.status ? sql`${statusSql} = ${input.status}` : undefined,
           input.userId ? eq(accountActions.userId, input.userId) : undefined,
+          input.createdByUserId
+            ? eq(accountActions.createdByUserId, input.createdByUserId)
+            : undefined,
           input.email ? eq(accountActions.email, input.email) : undefined,
           cursor
             ? or(
@@ -705,7 +765,7 @@ export class HumanAuthService {
     }
   }
 
-  async revokeAccountAction(id: number): Promise<{ revoked: true }> {
+  async revokeAccountAction(principal: HumanPrincipal, id: number): Promise<{ revoked: true }> {
     const now = Date.now()
     await this.db.transaction(async (tx) => {
       const [action] = await tx
@@ -715,6 +775,13 @@ export class HumanAuthService {
         .for('update')
         .limit(1)
       if (!action) throw new RpcError('ActionCodeInvalid', 'Account action not found')
+      if (!principal.isSuperAdmin && action.createdByUserId !== principal.userId)
+        throw new RpcError(
+          'PermissionDenied',
+          'Cannot revoke an action created by another user',
+          undefined,
+          403,
+        )
       if (action.consumedAt !== null)
         throw new RpcError('ActionAlreadyUsed', 'Account action has already been used')
       if (action.revokedAt !== null) return
@@ -724,7 +791,17 @@ export class HumanAuthService {
     return { revoked: true }
   }
 
-  async revokeSessions(userId: number): Promise<{ revokedCount: number }> {
+  async revokeSessions(
+    principal: HumanPrincipal,
+    userId: number,
+  ): Promise<{ revokedCount: number }> {
+    if (!principal.isSuperAdmin && userId !== principal.userId)
+      throw new RpcError(
+        'PermissionDenied',
+        'Cannot revoke sessions for another user',
+        undefined,
+        403,
+      )
     const [user] = await this.db
       .select({ id: users.id })
       .from(users)

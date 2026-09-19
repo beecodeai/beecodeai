@@ -6,6 +6,7 @@ const user = (id: number) => ({
   email: `user${id}@example.com`,
   displayName: `User ${id}`,
   status: 'active' as const,
+  isSuperAdmin: false,
   createdAt: id,
   updatedAt: id,
 })
@@ -23,5 +24,20 @@ describe('UserModule', () => {
       ['user/list', { status: undefined, limit: 100, cursor: undefined }],
       ['user/list', { status: undefined, limit: 100, cursor: 'next-page' }],
     ])
+  })
+
+  it('tolerates an older Server that omits isSuperAdmin', async () => {
+    const legacy = {
+      id: 3,
+      email: 'legacy@example.com',
+      displayName: 'Legacy',
+      status: 'active' as const,
+      createdAt: 3,
+      updatedAt: 3,
+    }
+    const post = vi.fn().mockResolvedValueOnce({ items: [legacy], nextCursor: null })
+    const module = new UserModule({ post } as never)
+
+    await expect(module.list()).resolves.toEqual([{ ...legacy, isSuperAdmin: false }])
   })
 })

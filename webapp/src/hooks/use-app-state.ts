@@ -46,6 +46,7 @@ export interface AppState {
   cancelServerSwitch(): void
   clearAuthDraft(): void
   establishSession(result: HumanSessionResult): Promise<void>
+  refreshUser(): Promise<void>
   logout(): Promise<void>
   switchServer(authDraft?: AuthScreenDraft): void
   refreshServerInfo(): Promise<void>
@@ -223,6 +224,13 @@ export function useAppState(): AppState {
     [enterProduct],
   )
 
+  const refreshUser = useCallback(async () => {
+    const client = getClient()
+    if (!client) return
+    const me = await client.auth.me()
+    setUser(me.user)
+  }, [])
+
   const logout = useCallback(async () => {
     const url = getServerUrl()
     const client = getClient()
@@ -303,6 +311,7 @@ export function useAppState(): AppState {
     cancelServerSwitch,
     clearAuthDraft,
     establishSession,
+    refreshUser,
     logout,
     switchServer,
     refreshServerInfo,

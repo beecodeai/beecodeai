@@ -30,6 +30,7 @@ function runtime(status: AppState['status'] = 'login'): AppState {
     cancelServerSwitch: vi.fn(),
     clearAuthDraft: vi.fn(),
     establishSession: vi.fn(),
+    refreshUser: vi.fn(),
     logout: vi.fn(),
     switchServer: vi.fn(),
     refreshServerInfo: vi.fn(),

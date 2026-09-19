@@ -1,6 +1,12 @@
 import { SERVER_METHODS } from './methods.js'
 
-export type RouteAudience = 'public' | 'enrollment' | 'human' | 'computer' | 'human-or-agent'
+export type RouteAudience =
+  | 'public'
+  | 'enrollment'
+  | 'human'
+  | 'computer'
+  | 'human-or-agent'
+  | 'superadmin'
 
 const PUBLIC = new Set<string>([
   'server/health',
@@ -21,6 +27,18 @@ const COMPUTER = new Set<string>([
   'daemon/session/binding/get',
   'daemon/session/taskEventsCatchUp',
 ])
+/**
+ * 系统级超管专属方法：放开即提权 / 账号接管 / 跨账号锁定 / 全局基础设施破坏或泄露密钥。
+ * 其余方法一律按 human / human-or-agent 放开给 member（Boss 2026-09-19 裁决）。
+ */
+export const SUPERADMIN = new Set<string>([
+  'user/disable',
+  'user/createPasswordReset',
+  'user/setSuperAdmin',
+  'serverConfig/list',
+  'serverConfig/update',
+])
+
 const HUMAN_OR_AGENT = new Set<string>([
   'agent/create',
   'agent/get',
@@ -92,6 +110,7 @@ for (const method of PUBLIC) routeAudience.set(method, 'public')
 for (const method of ENROLLMENT) routeAudience.set(method, 'enrollment')
 for (const method of COMPUTER) routeAudience.set(method, 'computer')
 for (const method of HUMAN_OR_AGENT) routeAudience.set(method, 'human-or-agent')
+for (const method of SUPERADMIN) routeAudience.set(method, 'superadmin')
 
 export function audienceForServerMethod(method: string): RouteAudience {
   const audience = routeAudience.get(method)

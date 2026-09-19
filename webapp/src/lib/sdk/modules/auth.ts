@@ -6,6 +6,8 @@ export const HumanUserSchema = z.object({
   email: z.string(),
   displayName: z.string(),
   status: z.enum(['active', 'disabled']),
+  // 旧 Server 不返回该字段：按成员处理，避免新 App 连旧 Server 时登录/初始化直接失败。
+  isSuperAdmin: z.boolean().optional().default(false),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
 })

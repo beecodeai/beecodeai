@@ -40,6 +40,12 @@ export class UserModule {
     return items
   }
 
+  setSuperAdmin(id: number, isSuperAdmin: boolean): Promise<HumanUser> {
+    return this.http
+      .post('user/setSuperAdmin', { id, isSuperAdmin })
+      .then((value) => HumanUserSchema.parse(value))
+  }
+
   disable(id: number, disabled: boolean): Promise<HumanUser> {
     return this.http
       .post('user/disable', { id, disabled })

@@ -246,6 +246,13 @@
       "when": 1789726236942,
       "tag": "0034_rapid_masque",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1789784031496,
+      "tag": "0035_superadmin",
+      "breakpoints": true
     }
   ]
 }

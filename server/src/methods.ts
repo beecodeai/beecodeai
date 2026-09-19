@@ -129,6 +129,7 @@ export const SERVER_METHODS = [
   'user/listAccountActions',
   'user/revokeAccountAction',
   'user/revokeSessions',
+  'user/setSuperAdmin',
   'workfile/create',
 ] as const
 export const DAEMON_EXECUTION_METHODS = [

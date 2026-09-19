@@ -134,7 +134,7 @@ const createPasswordReset: RpcHandler = async (ctx, raw) => {
 }
 
 const listAccountActions: RpcHandler = async (ctx, raw) => {
-  principal(ctx)
+  const me = principal(ctx)
   const p = parse(
     z.object({
       actionType: z.enum(['invite', 'password_reset']).optional(),
@@ -149,6 +149,8 @@ const listAccountActions: RpcHandler = async (ctx, raw) => {
     ...(p.actionType === undefined ? {} : { actionType: p.actionType }),
     ...(p.status === undefined ? {} : { status: p.status }),
     ...(p.userId === undefined ? {} : { userId: p.userId }),
+    // 非超管只允许看自己创建的账号动作。
+    ...(me.isSuperAdmin ? {} : { createdByUserId: me.userId }),
     ...(p.email === undefined ? {} : { email: p.email }),
     ...(p.cursor === undefined ? {} : { cursor: p.cursor }),
     limit: p.limit ?? DEFAULT_PAGE_SIZE,
@@ -156,15 +158,20 @@ const listAccountActions: RpcHandler = async (ctx, raw) => {
 }
 
 const revokeAccountAction: RpcHandler = async (ctx, raw) => {
-  principal(ctx)
+  const me = principal(ctx)
   const p = parse(z.object({ id: IdSchema }), raw)
-  return ctx.deps.humanAuth.revokeAccountAction(p.id)
+  return ctx.deps.humanAuth.revokeAccountAction(me, p.id)
 }
 
 const revokeSessions: RpcHandler = async (ctx, raw) => {
-  principal(ctx)
+  const me = principal(ctx)
   const p = parse(z.object({ userId: IdSchema }), raw)
-  return ctx.deps.humanAuth.revokeSessions(p.userId)
+  return ctx.deps.humanAuth.revokeSessions(me, p.userId)
+}
+
+const setSuperAdmin: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema, isSuperAdmin: z.boolean() }), raw)
+  return ctx.deps.humanAuth.setSuperAdmin(p.id, p.isSuperAdmin)
 }
 
 export function registerHumanAuthRoutes(register: Register): void {
@@ -183,6 +190,7 @@ export function registerHumanAuthRoutes(register: Register): void {
     'user/listAccountActions': listAccountActions,
     'user/revokeAccountAction': revokeAccountAction,
     'user/revokeSessions': revokeSessions,
+    'user/setSuperAdmin': setSuperAdmin,
   }))
     register(method, handler)
 }
