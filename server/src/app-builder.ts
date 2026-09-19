@@ -14,6 +14,10 @@ import {
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus } from './errors.js'
 import {
+  contentSecurityPolicyForMediaType,
+  fileResponseSecurityHeaders,
+} from './file-response-security.js'
+import {
   JsonRequestParseError,
   jsonResult,
   publicRpcError,
@@ -65,11 +69,6 @@ export function contentDisposition(raw: string, download = false): string {
   return `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encoded}`
 }
 
-const fileResponseSecurityHeaders = {
-  'cache-control': 'private, no-store',
-  'referrer-policy': 'no-referrer',
-} as const
-
 export function buildApp({
   deps,
   router,
@@ -105,6 +104,8 @@ export function buildApp({
       'content-length': String(result.sizeBytes),
       ...fileResponseSecurityHeaders,
     }
+    const csp = contentSecurityPolicyForMediaType(result.mediaType)
+    if (csp) headers['content-security-policy'] = csp
     if (result.isTemporaryCredential !== undefined)
       headers['x-beecodeai-temporary-credential'] = String(result.isTemporaryCredential)
     if (disposition) {
