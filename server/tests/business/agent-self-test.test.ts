@@ -153,23 +153,16 @@ async function projectEnded(target: OpenTestDatabase, sessionId: number) {
 function daemonClient() {
   return {
     ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
-    eventsAvailable: vi.fn(async (_endpoint: string, _token: string, _sessionId: number) => ({
-      status: 'accepted',
-    })),
-    status: vi.fn(async (_endpoint: string, _token: string, sessionIds: number[]) => ({
+    eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
+    status: vi.fn(async (_computerId: number, sessionIds: number[]) => ({
       sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
     })),
-    stop: vi.fn(
-      async (
-        _endpoint: string,
-        _token: string,
-        _request: { sessionId: number; reason: string },
-      ) => ({ status: 'already_stopped' }),
-    ),
+    stop: vi.fn(async (_computerId: number, _request: { sessionId: number; reason: string }) => ({
+      status: 'already_stopped',
+    })),
     transient: vi.fn(
       async (
-        _endpoint: string,
-        _token: string,
+        _computerId: number,
         _action: string,
         _body: { taskId: number },
         _schema: unknown,
@@ -178,13 +171,11 @@ function daemonClient() {
         _timeoutMs: number,
       ) => ({ status: 'cleaned' }),
     ),
-    messages: vi.fn(
-      async (_endpoint: string, _token: string, _sessionId: number, _afterSeq: number) => ({
-        events: [] as unknown[],
-        nextCursor: 0,
-        hasMore: false,
-      }),
-    ),
+    messages: vi.fn(async (_computerId: number, _sessionId: number, _afterSeq: number) => ({
+      events: [] as unknown[],
+      nextCursor: 0,
+      hasMore: false,
+    })),
   }
 }
 
@@ -364,7 +355,7 @@ it('does not count a reply from another Task', async () => {
 it('reads the persisted dead terminal when preparation already failed', async () => {
   const { target } = await setupTestDatabase('agent_self_test_dead_prep')
   const client = daemonClient()
-  client.status.mockImplementation(async (_endpoint, _token, sessionIds) => ({
+  client.status.mockImplementation(async (_computerId, sessionIds) => ({
     sessions: [{ sessionId: sessionIds[0], lastStatus: 'failed' }],
   }))
   const relay = vi.fn<RelayFn>(deadRelay())
@@ -471,7 +462,7 @@ it.each([
 it('skips eventsAvailable when catch-up already delivered the terminal', async () => {
   const { target } = await setupTestDatabase('agent_self_test_skip_events_available')
   const client = daemonClient()
-  client.status.mockImplementation(async (_endpoint, _token, sessionIds) => ({
+  client.status.mockImplementation(async (_computerId, sessionIds) => ({
     sessions: [{ sessionId: sessionIds[0], lastStatus: 'ended' }],
   }))
   const relay = vi.fn<RelayFn>(successfulRelay(target))
@@ -571,7 +562,7 @@ it('recovers the persisted closed terminal when the live relay ends without one'
       await projectEnded(target, sessionId)
     },
   )
-  client.messages.mockImplementation(async (_endpoint, _token, sessionId) => ({
+  client.messages.mockImplementation(async (_computerId, sessionId) => ({
     events: [
       {
         type: 'SessionTerminated',

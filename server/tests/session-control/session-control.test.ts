@@ -4,6 +4,7 @@ import { z } from 'zod'
 import {
   DaemonClient,
   DaemonClientError,
+  type DaemonTransport,
   DEFAULT_DAEMON_TIMEOUT_MS,
 } from '../../src/daemon-client.js'
 import type { ServerOrm } from '../../src/db/database.js'
@@ -32,20 +33,47 @@ async function fake(handler: Parameters<typeof createServer>[0]) {
   return `http://127.0.0.1:${address.port}`
 }
 
+/** 测试替身：把 DaemonClient 的隧道 fetch 适配到测试 fake fetch / fake HTTP server。 */
+function transportFromFetch(fetcher: typeof fetch, base?: string): DaemonTransport {
+  return {
+    fetcherFor: () =>
+      (async (input, init) => {
+        const url = new URL(
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url,
+          'http://daemon.tunnel',
+        )
+        if (!base) return fetcher(input, init)
+        const headers = new Headers(init?.headers)
+        if (!headers.has('authorization')) headers.set('authorization', `Computer ${computerToken}`)
+        return fetch(`${base}${url.pathname}${url.search}`, {
+          ...init,
+          headers,
+          redirect: 'error',
+        })
+      }) as typeof fetch,
+    isReachable: () => true,
+    recordSuccess: () => {},
+  }
+}
+function clientAt(base: string, options: { timeoutMs?: number } = {}): DaemonClient {
+  return new DaemonClient({ ...options, transport: transportFromFetch(fetch, base) })
+}
+
 describe('typed daemon client', () => {
   it('uses the shared 30 second request timeout by default', async () => {
     vi.useFakeTimers()
     try {
       const request = new DaemonClient({
-        fetch: ((_input, init) =>
-          new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
-              once: true,
-            })
-          })) as typeof fetch,
+        transport: transportFromFetch(
+          ((_input, init) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+                once: true,
+              })
+            })) as typeof fetch,
+        ),
       }).transient(
-        'http://daemon.test',
-        computerToken,
+        1,
         'runtime/runtimeInfo',
         {},
         z.object({ items: z.array(z.unknown()) }).strict(),
@@ -81,9 +109,8 @@ describe('typed daemon client', () => {
       res.setHeader('content-type', 'application/json')
       res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
     })
-    const result = await new DaemonClient({ timeoutMs: 100 }).ensure(
-      endpoint,
-      computerToken,
+    const result = await clientAt(endpoint, { timeoutMs: 100 }).ensure(
+      1,
       {
         sessionId: 1,
         taskId: 1,
@@ -100,7 +127,7 @@ describe('typed daemon client', () => {
 
   it('recognizes a structured business error on a failed HTTP response', async () => {
     const client = new DaemonClient({
-      fetch: (async () =>
+      transport: transportFromFetch((async () =>
         Response.json(
           {
             code: 'FutureDaemonBusinessError',
@@ -108,12 +135,11 @@ describe('typed daemon client', () => {
             data: { retry: false },
           },
           { status: 418 },
-        )) as typeof fetch,
+        )) as typeof fetch),
     })
     await expect(
       client.transient(
-        'http://daemon.test',
-        computerToken,
+        1,
         'runtime/runtimeInfo',
         {},
         z.object({ items: z.array(z.unknown()) }).strict(),
@@ -132,17 +158,16 @@ describe('typed daemon client', () => {
 
   it('does not scan a 2xx response for an error envelope', async () => {
     const client = new DaemonClient({
-      fetch: (async () =>
+      transport: transportFromFetch((async () =>
         Response.json({
           code: 'FutureDaemonBusinessError',
           message: 'future safe detail',
-        })) as typeof fetch,
+        })) as typeof fetch),
     })
 
     await expect(
       client.transient(
-        'http://daemon.test',
-        computerToken,
+        1,
         'runtime/runtimeInfo',
         {},
         z.object({ items: z.array(z.unknown()) }).strict(),
@@ -173,11 +198,11 @@ describe('typed daemon client', () => {
         }),
       )
     })
-    const client = new DaemonClient({ timeoutMs: 100 })
-    await expect(
-      client.ensure(endpoint, computerToken, { sessionId: 1, taskId: 1, agentId: 1 }, 'rid'),
-    ).resolves.toEqual({ status: 'already_exists', lastStatus: 'turn_error' })
-    await expect(client.status(endpoint, computerToken, [1], 'rid')).resolves.toMatchObject({
+    const client = clientAt(endpoint, { timeoutMs: 100 })
+    await expect(client.ensure(1, { sessionId: 1, taskId: 1, agentId: 1 }, 'rid')).resolves.toEqual(
+      { status: 'already_exists', lastStatus: 'turn_error' },
+    )
+    await expect(client.status(1, [1], 'rid')).resolves.toMatchObject({
       sessions: [{ sessionId: 1, lastStatus: 'turn_error' }],
     })
   })
@@ -190,9 +215,8 @@ describe('typed daemon client', () => {
       }, 30)
     })
     await expect(
-      new DaemonClient({ timeoutMs: 10 }).transient(
-        delayed,
-        computerToken,
+      clientAt(delayed, { timeoutMs: 10 }).transient(
+        1,
         'pullRequest/merge',
         {},
         z.object({ ok: z.literal(true) }).strict(),
@@ -205,9 +229,7 @@ describe('typed daemon client', () => {
 
   it('gets the unparameterized Daemon status and maps transport failures', async () => {
     const slow = await fake((_req, _res) => {})
-    await expect(
-      new DaemonClient({ timeoutMs: 10 }).daemonStatus(slow, 'rid'),
-    ).rejects.toMatchObject({
+    await expect(clientAt(slow, { timeoutMs: 10 }).daemonStatus(1, 'rid')).rejects.toMatchObject({
       code: 'DaemonTimeout',
     })
     let method = ''
@@ -219,7 +241,7 @@ describe('typed daemon client', () => {
       res.end('{"computerId":1,"instanceId":"instance-current","extra":true}')
     })
     await expect(
-      new DaemonClient({ timeoutMs: 100 }).daemonStatus(status, 'rid'),
+      clientAt(status, { timeoutMs: 100 }).daemonStatus(1, 'rid'),
     ).resolves.toMatchObject({ computerId: 1, instanceId: 'instance-current', extra: true })
     expect({ method, url }).toEqual({ method: 'GET', url: '/api/daemon/status' })
     const businessError = await fake((_req, res) => {
@@ -234,7 +256,7 @@ describe('typed daemon client', () => {
       )
     })
     await expect(
-      new DaemonClient({ timeoutMs: 100 }).daemonStatus(businessError, 'rid'),
+      clientAt(businessError, { timeoutMs: 100 }).daemonStatus(1, 'rid'),
     ).rejects.toMatchObject({
       code: 'DaemonRpcError',
       message: 'future status error',
@@ -249,11 +271,11 @@ describe('typed daemon client', () => {
       res.end('{"code":"StatusLabel","message":"ready"}')
     })
     await expect(
-      new DaemonClient({ timeoutMs: 100 }).daemonStatus(successWithCode, 'rid'),
+      clientAt(successWithCode, { timeoutMs: 100 }).daemonStatus(1, 'rid'),
     ).resolves.toEqual({ code: 'StatusLabel', message: 'ready' })
     const malformed = await fake((_req, res) => res.end('null'))
     await expect(
-      new DaemonClient({ timeoutMs: 100 }).daemonStatus(malformed, 'rid'),
+      clientAt(malformed, { timeoutMs: 100 }).daemonStatus(1, 'rid'),
     ).rejects.toBeInstanceOf(DaemonClientError)
   })
 
@@ -261,7 +283,7 @@ describe('typed daemon client', () => {
     let fetchSignal: AbortSignal | undefined
     const client = new DaemonClient({
       timeoutMs: 10,
-      fetch: (async (_input, init) => {
+      transport: transportFromFetch((async (_input, init) => {
         fetchSignal = init?.signal ?? undefined
         return new Response(
           new ReadableStream<Uint8Array>({
@@ -272,16 +294,10 @@ describe('typed daemon client', () => {
           }),
           { headers: { 'content-length': '7', 'content-type': 'text/plain' } },
         )
-      }) as typeof fetch,
+      }) as typeof fetch),
     })
 
-    const response = await client.stream(
-      'http://daemon.test',
-      computerToken,
-      'workfile/read',
-      {},
-      'rid',
-    )
+    const response = await client.stream(1, 'workfile/read', {}, 'rid')
     await new Promise((resolve) => setTimeout(resolve, 20))
 
     expect(fetchSignal?.aborted).toBe(false)
@@ -295,20 +311,13 @@ describe('typed daemon client', () => {
     const caller = new AbortController()
     const client = new DaemonClient({
       timeoutMs: 100,
-      fetch: (async (_input, init) => {
+      transport: transportFromFetch((async (_input, init) => {
         fetchSignal = init?.signal ?? undefined
         return new Response(new ReadableStream<Uint8Array>())
-      }) as typeof fetch,
+      }) as typeof fetch),
     })
 
-    await client.stream(
-      'http://daemon.test',
-      computerToken,
-      'workfile/read',
-      {},
-      'rid',
-      caller.signal,
-    )
+    await client.stream(1, 'workfile/read', {}, 'rid', caller.signal)
     caller.abort('client disconnected')
 
     expect(fetchSignal?.aborted).toBe(true)
@@ -348,7 +357,7 @@ describe('session coordinator reconciliation', () => {
     let aborted = false
     const client = new DaemonClient({
       timeoutMs: 10_000,
-      fetch: (async (_input, init) => {
+      transport: transportFromFetch((async (_input, init) => {
         calls++
         return await new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {
@@ -356,7 +365,7 @@ describe('session coordinator reconciliation', () => {
             reject(init.signal?.reason ?? new Error('aborted'))
           })
         })
-      }) as typeof fetch,
+      }) as typeof fetch),
     })
     const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     coordinator.enqueueSession(sessionId)
@@ -374,7 +383,7 @@ describe('session coordinator reconciliation', () => {
     const paths: string[] = []
     const client = new DaemonClient({
       timeoutMs: 50,
-      fetch: (async (input) => {
+      transport: transportFromFetch((async (input) => {
         paths.push(new URL(String(input)).pathname)
         const path = new URL(String(input)).pathname
         return Response.json(
@@ -382,7 +391,7 @@ describe('session coordinator reconciliation', () => {
             ? { status: 'accepted', lastStatus: 'preparing' }
             : { status: 'accepted' },
         )
-      }) as typeof fetch,
+      }) as typeof fetch),
     })
     const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     await coordinator.startup()
@@ -403,10 +412,10 @@ describe('session coordinator reconciliation', () => {
     )
     const paths: string[] = []
     const client = new DaemonClient({
-      fetch: (async (input) => {
+      transport: transportFromFetch((async (input) => {
         paths.push(new URL(String(input)).pathname)
         return Response.json({ status: 'stopped' })
-      }) as typeof fetch,
+      }) as typeof fetch),
     })
     const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
 
@@ -426,7 +435,7 @@ describe('session coordinator reconciliation', () => {
     const blocked = new Promise<void>((resolve) => (release = resolve))
     const client = new DaemonClient({
       timeoutMs: 500,
-      fetch: (async (input) => {
+      transport: transportFromFetch((async (input) => {
         const path = new URL(String(input)).pathname
         paths.push(path)
         if (path.endsWith('/ensure')) {
@@ -436,7 +445,7 @@ describe('session coordinator reconciliation', () => {
         return Response.json(
           path.endsWith('/stop') ? { status: 'stopped' } : { status: 'accepted' },
         )
-      }) as typeof fetch,
+      }) as typeof fetch),
     })
     const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     coordinator.enqueueSession(sessionId)
@@ -462,7 +471,7 @@ describe('session coordinator reconciliation', () => {
     let ensureCalls = 0
     const client = new DaemonClient({
       timeoutMs: 50,
-      fetch: (async (input) => {
+      transport: transportFromFetch((async (input) => {
         const path = new URL(String(input)).pathname
         if (path.endsWith('/ensure') && ++ensureCalls === 1) throw new Error('response lost')
         return Response.json(
@@ -470,7 +479,7 @@ describe('session coordinator reconciliation', () => {
             ? { status: 'already_exists', lastStatus: 'idle' }
             : { status: 'accepted' },
         )
-      }) as typeof fetch,
+      }) as typeof fetch),
     })
     const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     coordinator.enqueueSession(sessionId)
@@ -490,7 +499,7 @@ describe('session coordinator reconciliation', () => {
     const eventsBlocked = new Promise<void>((resolve) => (releaseEvents = resolve))
     const client = new DaemonClient({
       timeoutMs: 10_000,
-      fetch: (async (input) => {
+      transport: transportFromFetch((async (input) => {
         const path = new URL(String(input)).pathname
         calls.push(path)
         if (calls.length === 1 || calls.length === 4) throw new Error('offline')
@@ -500,7 +509,7 @@ describe('session coordinator reconciliation', () => {
             ? { status: 'accepted', lastStatus: 'preparing' }
             : { status: 'accepted' },
         )
-      }) as typeof fetch,
+      }) as typeof fetch),
     })
     const coordinator = trackCoordinator(new SessionCoordinator(db, client, 10, 100, () => 0.5))
     coordinator.enqueueSession(sessionId)
@@ -529,10 +538,10 @@ describe('session coordinator reconciliation', () => {
     )
     let calls = 0
     const client = new DaemonClient({
-      fetch: (async () => {
+      transport: transportFromFetch((async () => {
         calls++
         throw new Error('offline')
-      }) as typeof fetch,
+      }) as typeof fetch),
     })
     const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     await coordinator.startup()
@@ -554,10 +563,10 @@ describe('session coordinator reconciliation', () => {
     )
     let calls = 0
     const client = new DaemonClient({
-      fetch: (async () => {
+      transport: transportFromFetch((async () => {
         calls++
         return Response.json({ status: 'already_stopped' })
-      }) as typeof fetch,
+      }) as typeof fetch),
     })
     const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
 

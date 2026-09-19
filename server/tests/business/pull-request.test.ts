@@ -8,6 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -121,7 +122,11 @@ beforeEach(async () => {
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
   `)
   await target.syncIdentities()
-  deps = createServerDependencies(db, { publicUrl: 'https://center.test', daemonTimeoutMs: 50 })
+  deps = createServerDependencies(db, {
+    daemonTransport: createTestDaemonTransport(db),
+    publicUrl: 'https://center.test',
+    daemonTimeoutMs: 50,
+  })
   const app = buildApp({
     deps,
     router: createRouter(),

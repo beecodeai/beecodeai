@@ -9,6 +9,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -23,6 +24,7 @@ beforeEach(async () => {
   target = await openTestDatabase('daemon_ingress')
   db = target.database
   deps = createServerDependencies(db, {
+    daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'http://center.test',
     attachmentDir: join(root, 'attachments'),
   })
@@ -378,7 +380,6 @@ it('applies ordered Computer heartbeats without letting duplicates overwrite new
   const first = await rpc('daemon/computer/heartbeat', {
     computerId: 1,
     instanceId: 'instance-current',
-    daemonUrl: 'http://127.0.0.1:1',
     platform: 'linux',
     arch: 'x64',
     reportSeq: 1,
@@ -405,7 +406,6 @@ it('applies ordered Computer heartbeats without letting duplicates overwrite new
   const duplicate = await rpc('daemon/computer/heartbeat', {
     computerId: 1,
     instanceId: 'instance-current',
-    daemonUrl: 'http://127.0.0.1:1',
     platform: 'linux',
     arch: 'x64',
     reportSeq: 1,

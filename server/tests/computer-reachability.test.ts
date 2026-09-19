@@ -52,30 +52,6 @@ describe('Computer reachability', () => {
     await service.stop()
   })
 
-  it('records a successful existing Daemon RPC as online evidence', async () => {
-    let at = 50_000
-    const published: unknown[] = []
-    const service = new ComputerReachabilityService(target.database.orm, {
-      now: () => at,
-      publish: (event) => published.push(event),
-    })
-    await service.start()
-
-    await service.recordSuccessfulRpc('http://daemon.test:9690')
-
-    expect(
-      await target.one<{ lastSeenAt: string }>(
-        'SELECT "lastSeenAt"::text AS "lastSeenAt" FROM "computers" WHERE id=1',
-      ),
-    ).toEqual({ lastSeenAt: String(at) })
-    expect(published).toEqual([{ type: 'computer.updated', computerId: 1 }])
-
-    at += 1
-    await service.recordSuccessfulRpc('http://daemon.test:9690')
-    expect(published).toHaveLength(1)
-    await service.stop()
-  })
-
   it('publishes when a newly created Computer first becomes online', async () => {
     const published: unknown[] = []
     const service = new ComputerReachabilityService(target.database.orm, {

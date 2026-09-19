@@ -7,6 +7,7 @@ import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { logHttpIn, logHttpOut } from '../../src/request-logger.js'
 import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { createTestDatabase } from '../fixtures/postgres.js'
 
 const cleanup: Array<() => Promise<void>> = []
@@ -69,7 +70,10 @@ async function startHttp(
 ): Promise<string> {
   const target = await createTestDatabase('server_kernel_http')
   const db = await openDatabase(target.appUrl)
-  const deps = createServerDependencies(db, { publicUrl: 'http://127.0.0.1' })
+  const deps = createServerDependencies(db, {
+    daemonTransport: createTestDaemonTransport(db),
+    publicUrl: 'http://127.0.0.1',
+  })
   const app = buildApp({ deps, router: createRouter(), buildId })
   const server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))

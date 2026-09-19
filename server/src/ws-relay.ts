@@ -141,7 +141,7 @@ export async function openRelay(
   }
   let response: Response
   try {
-    response = await deps.daemonTunnel.fetcherFor(row.computerId)(
+    response = await deps.daemonTransport.fetcherFor(row.computerId)(
       '/api/daemon/session/messagesStream',
       {
         method: 'POST',

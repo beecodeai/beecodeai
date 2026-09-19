@@ -110,19 +110,28 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
   const computerToken = typeof row.computerToken === 'string' ? row.computerToken : null
   const registeredInstanceId = typeof row.instanceId === 'string' ? row.instanceId : null
 
-  // online 由活隧道判定（无直连回退）；buildId 经隧道 daemon/status 读取。
+  // online 由经传输（生产为反向隧道）的就绪 probe 判定；buildId 经 daemon/status 读取。
   let online = false
   let instanceId: string | undefined
   let buildId: string | undefined
-  if (computerToken !== null && registeredInstanceId !== null && ctx.deps.daemonTunnel.isReachable(p.id)) {
-    online = true
-    instanceId = registeredInstanceId
+  if (computerToken !== null && registeredInstanceId !== null) {
     try {
-      const result = await ctx.deps.daemonClient.daemonStatus(p.id, ctx.requestId)
-      if (typeof result.buildId === 'string' && isCanonicalBuildId(result.buildId))
-        buildId = result.buildId
+      await ctx.deps.daemonClient.verify(
+        p.id,
+        { computerId: p.id, instanceId: registeredInstanceId },
+        ctx.requestId,
+      )
+      online = true
+      instanceId = registeredInstanceId
+      try {
+        const result = await ctx.deps.daemonClient.daemonStatus(p.id, ctx.requestId)
+        if (typeof result.buildId === 'string' && isCanonicalBuildId(result.buildId))
+          buildId = result.buildId
+      } catch {
+        // Daemon 可达但状态暂不可读：online 仍为 true，仅缺运行版本。
+      }
     } catch {
-      // Daemon 可达但状态暂不可读：online 仍为 true，仅缺运行版本。
+      online = false
     }
   }
 

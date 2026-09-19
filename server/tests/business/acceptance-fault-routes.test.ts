@@ -7,6 +7,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -125,6 +126,7 @@ describe('Server acceptance fault forwarding', () => {
       [daemonUrl, instanceId],
     )
     const deps = createServerDependencies(database, {
+      daemonTransport: createTestDaemonTransport(database),
       publicUrl: 'https://center.test',
       daemonTimeoutMs: 500,
     })

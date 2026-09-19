@@ -12,7 +12,7 @@ import {
 } from './business-shared.js'
 import { recordSessionChange } from './committed-changes.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
-import { assertComputerIdentity, requireComputerPrincipal } from './computer-principal.js'
+import { requireComputerPrincipal } from './computer-principal.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import {
   listDaemonBuildIds,
@@ -262,11 +262,7 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
   if (result.sessionIds.length > 0)
     void Promise.allSettled(
       result.sessionIds.map((sessionId) =>
-        ctx.deps.daemonClient.stop(
-          p.id,
-          { sessionId, reason: 'computer_deleted' },
-          randomUUID(),
-        ),
+        ctx.deps.daemonClient.stop(p.id, { sessionId, reason: 'computer_deleted' }, randomUUID()),
       ),
     ).then((stops) => {
       for (const [index, stop] of stops.entries()) {

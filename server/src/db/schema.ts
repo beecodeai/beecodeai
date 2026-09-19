@@ -100,7 +100,7 @@ export const computers = pgTable(
     enrollmentExpiresAt: timestamp('enrollmentExpiresAt'),
     computerToken: text('computerToken'),
     /** @deprecated Daemon 经反向隧道按 computerId 寻址；列已停止读写，仅保留避免 DDL。 */
-  daemonEndpoint: text('daemonEndpoint'),
+    daemonEndpoint: text('daemonEndpoint'),
     instanceId: text('instanceId'),
     platform: text('platform'),
     arch: text('arch'),

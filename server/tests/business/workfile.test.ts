@@ -180,8 +180,7 @@ describe('Workfile routes', () => {
       sizeBytes: 7,
     })
     expect(stream).toHaveBeenCalledWith(
-      'http://daemon.test',
-      computerToken,
+      row!.computerId,
       'workfile/read',
       { canonicalPath: '/work/task/report.md' },
       'workfile-test',

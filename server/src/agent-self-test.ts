@@ -221,20 +221,11 @@ export async function runAgentSelfTest(
   const readPersistedTerminal = async () => {
     if (catchUpAttempted) return
     catchUpAttempted = true
-    const page = await ctx.deps.daemonClient.messages(
-      computerId,
-      sessionId,
-      0,
-      ctx.requestId,
-    )
+    const page = await ctx.deps.daemonClient.messages(computerId, sessionId, 0, ctx.requestId)
     for (const event of page.events) observeTerminal(event)
   }
   try {
-    await ctx.deps.daemonClient.ensure(
-      computerId,
-      { sessionId, taskId, agentId },
-      ctx.requestId,
-    )
+    await ctx.deps.daemonClient.ensure(computerId, { sessionId, taskId, agentId }, ctx.requestId)
     let observedStatus: string | undefined
     while (Date.now() < deadline) {
       const status = await ctx.deps.daemonClient.status(computerId, [sessionId], ctx.requestId)
@@ -283,11 +274,7 @@ export async function runAgentSelfTest(
     // A catch-up Terminal is already authoritative; failed/ended Sessions cannot accept input.
     if (!hasValidTerminal() && observedStatus !== 'failed' && observedStatus !== 'ended') {
       try {
-        await ctx.deps.daemonClient.eventsAvailable(
-          computerId,
-          sessionId,
-          ctx.requestId,
-        )
+        await ctx.deps.daemonClient.eventsAvailable(computerId, sessionId, ctx.requestId)
       } catch {
         // The result is decided by the Terminal; once one is merged the ping failure is moot.
         terminalSealed = true
@@ -334,11 +321,7 @@ export async function runAgentSelfTest(
       })
       .where(eq(sessions.id, sessionId))
     stopCount++
-    await ctx.deps.daemonClient.stop(
-      computerId,
-      { sessionId, reason: 'close' },
-      ctx.requestId,
-    )
+    await ctx.deps.daemonClient.stop(computerId, { sessionId, reason: 'close' }, ctx.requestId)
     while (Date.now() < deadline) {
       throwIfRuntimeFailure()
       if (state.terminal.kind === 'closed') break

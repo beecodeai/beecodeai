@@ -145,7 +145,14 @@ export class DaemonClient {
     return this.call(computerId, 'session/stop', b, stopResponse, r, signal)
   }
   eventsAvailable(computerId: number, s: number, r: string, signal?: AbortSignal) {
-    return this.call(computerId, 'session/eventsAvailable', { sessionId: s }, acceptedResponse, r, signal)
+    return this.call(
+      computerId,
+      'session/eventsAvailable',
+      { sessionId: s },
+      acceptedResponse,
+      r,
+      signal,
+    )
   }
   messages(computerId: number, s: number, afterSeq: number, r: string, signal?: AbortSignal) {
     return this.call(

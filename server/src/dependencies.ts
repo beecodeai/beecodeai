@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Cleaner, DEFAULT_TASK_TTL_SECONDS } from './cleaner.js'
 import { CommittedChangePublisher } from './committed-changes.js'
 import { ComputerReachabilityService } from './computer-reachability.js'
-import { DaemonClient } from './daemon-client.js'
+import { DaemonClient, type DaemonTransport } from './daemon-client.js'
 import { DaemonTunnelRegistry } from './daemon-tunnel.js'
 import type { ServerDatabase } from './db/database.js'
 import { GlobalEventPublisher } from './global-events.js'
@@ -38,6 +38,8 @@ export interface ServerDependencyOptions {
   searchRequestTimeoutMs?: number
   searchTaskTimeoutMs?: number
   buildId?: string
+  /** 测试注入的传输替身；生产缺省为反向隧道注册表。 */
+  daemonTransport?: DaemonTransport
 }
 export interface ServerDependencies {
   readonly db: ServerDatabase
@@ -46,6 +48,7 @@ export interface ServerDependencies {
   readonly attachmentDir: string
   readonly daemonClient: DaemonClient
   readonly daemonTunnel: DaemonTunnelRegistry
+  readonly daemonTransport: DaemonTransport
   readonly computerReachability: ComputerReachabilityService
   readonly coordinator: SessionCoordinator
   readonly statusProjector: StatusProjector
@@ -92,9 +95,10 @@ export function createServerDependencies(
   const taskEvents = new TaskEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
   const daemonTunnel = new DaemonTunnelRegistry({ db, committedChanges, computerReachability })
+  const daemonTransport: DaemonTransport = options.daemonTransport ?? daemonTunnel
   const daemonClient = new DaemonClient({
     ...(options.daemonTimeoutMs === undefined ? {} : { timeoutMs: options.daemonTimeoutMs }),
-    transport: daemonTunnel,
+    transport: daemonTransport,
   })
   const statusProjector = new StatusProjector(db.orm, committedChanges, (computerId, at) =>
     computerReachability.notePersistedEvidence(computerId, at),
@@ -148,6 +152,7 @@ export function createServerDependencies(
     attachmentDir,
     daemonClient,
     daemonTunnel,
+    daemonTransport,
     computerReachability,
     coordinator,
     statusProjector,
