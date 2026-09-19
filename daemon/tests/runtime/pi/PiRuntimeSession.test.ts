@@ -509,4 +509,85 @@ describe('PiRuntimeSession', () => {
       expect(msgs.some((m) => m.type === 'user')).toBe(true)
     })
   })
+
+  describe('getContextUsage', () => {
+    it('consumes pi get_session_stats contextUsage verbatim', async () => {
+      const { client, request } = makeMockRpcClient()
+      request.mockResolvedValueOnce({
+        contextUsage: { tokens: 263726, contextWindow: 1_000_000, percent: 26.3726 },
+      })
+      const s = new PiRuntimeSession(1, client as never, 'runtime-id')
+
+      const result = await s.getContextUsage()
+
+      expect(request).toHaveBeenCalledWith({ type: 'get_session_stats' }, 3000)
+      expect(result).toEqual({
+        status: 'available',
+        level: 'basic',
+        usage: {
+          totalTokens: 263726,
+          maxTokens: 1_000_000,
+          percentage: 26.3726,
+          source: 'pi.get_session_stats.contextUsage',
+        },
+      })
+      await s.close()
+    })
+
+    it('derives percentage when pi omits it', async () => {
+      const { client, request } = makeMockRpcClient()
+      request.mockResolvedValueOnce({
+        contextUsage: { tokens: 250, contextWindow: 1000 },
+      })
+      const s = new PiRuntimeSession(1, client as never, 'runtime-id')
+
+      const result = await s.getContextUsage()
+
+      expect(result).toMatchObject({ status: 'available', usage: { percentage: 25 } })
+      await s.close()
+    })
+
+    it('reports no_data when compaction left tokens null', async () => {
+      const { client, request } = makeMockRpcClient()
+      request.mockResolvedValueOnce({
+        contextUsage: { tokens: null, contextWindow: 1_000_000, percent: null },
+      })
+      const s = new PiRuntimeSession(1, client as never, 'runtime-id')
+
+      const result = await s.getContextUsage()
+
+      expect(result).toEqual({
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Pi 尚未报告有效的上下文窗口用量。',
+      })
+      await s.close()
+    })
+
+    it('reports no_data when contextWindow is missing or zero', async () => {
+      const { client, request } = makeMockRpcClient()
+      request.mockResolvedValueOnce({ contextUsage: { tokens: 1, contextWindow: 0 } })
+      const s = new PiRuntimeSession(1, client as never, 'runtime-id')
+
+      const result = await s.getContextUsage()
+
+      expect(result).toMatchObject({ status: 'unavailable', reason: 'no_data' })
+      await s.close()
+    })
+
+    it('reports no_data when get_session_stats rejects', async () => {
+      const { client, request } = makeMockRpcClient()
+      request.mockRejectedValueOnce(new Error('pi rpc request timed out after 3000ms'))
+      const s = new PiRuntimeSession(1, client as never, 'runtime-id')
+
+      const result = await s.getContextUsage()
+
+      expect(result).toEqual({
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Pi get_session_stats 调用失败。',
+      })
+      await s.close()
+    })
+  })
 })

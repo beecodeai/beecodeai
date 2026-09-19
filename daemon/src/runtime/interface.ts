@@ -247,6 +247,7 @@ export interface IRuntimeSession {
    * - Claude/QwenCode: 返回 SDK 原生 getContextUsage() 数据，level='full'
    * - Codex: 缓存 app-server 的 thread/tokenUsage/updated，level='full'
    * - KimiCode: 映射 ACP usage_update，level='basic'
+   * - Pi: 读取 RPC get_session_stats 的 contextUsage，level='basic'
    * - 其他 Runtime: 不实现此方法即可（LongLivedSession 鸭子兜底返回 unavailable）
    */
   getContextUsage?(): Promise<RuntimeContextUsageResult>

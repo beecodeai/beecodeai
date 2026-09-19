@@ -1,7 +1,13 @@
 /** Pi RPC 子进程到统一 Runtime session 合同的适配。 */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
+import type {
+  IRuntimeSession,
+  PromptResult,
+  RuntimeContextUsageResult,
+  RuntimeInput,
+  RuntimeOutput,
+} from '../interface'
 import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { type RuntimeMessage, toSDKMessage } from '../types'
 import { type PiEvent, type PiTurnEndEvent, piEventToRuntimeMessages } from './converter'
@@ -12,6 +18,18 @@ import type { PiRpcClient } from './rpc-client'
 interface QueueEntry {
   output: RuntimeOutput
 }
+
+/** `get_session_stats` 中本适配消费的字段（pi 0.85.x 实测）。 */
+interface PiSessionStats {
+  contextUsage?: {
+    tokens?: number | null
+    contextWindow?: number
+    percent?: number | null
+  }
+}
+
+/** 小于 daemon contextUsage 的 5s 操作上限，避免 RPC 悬挂拖到 OutcomeUnknown。 */
+const PI_CONTEXT_USAGE_TIMEOUT_MS = 3_000
 
 // ─── raw 累计快照压缩（只压 content 文本载荷）──────────────────────
 
@@ -206,6 +224,55 @@ export class PiRuntimeSession implements IRuntimeSession {
       ])
     } catch {
       // best-effort
+    }
+  }
+
+  // ─── IRuntimeSession: getContextUsage() ─────────────────────────
+
+  /**
+   * 直接消费 pi 官方 RPC `get_session_stats` 的 `contextUsage` 字段
+   * （{tokens, contextWindow, percent}），不自算、不新增协议。
+   * compact 后尚无新 usage 时 pi 返回 tokens/percent 为 null，按 no_data 处理。
+   */
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    let stats: PiSessionStats | undefined
+    try {
+      stats = (await this.client.request(
+        { type: 'get_session_stats' },
+        PI_CONTEXT_USAGE_TIMEOUT_MS,
+      )) as PiSessionStats
+    } catch {
+      return {
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Pi get_session_stats 调用失败。',
+      }
+    }
+    const usage = stats?.contextUsage
+    if (
+      !usage ||
+      typeof usage.contextWindow !== 'number' ||
+      usage.contextWindow <= 0 ||
+      typeof usage.tokens !== 'number'
+    ) {
+      return {
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Pi 尚未报告有效的上下文窗口用量。',
+      }
+    }
+    return {
+      status: 'available',
+      level: 'basic',
+      usage: {
+        totalTokens: usage.tokens,
+        maxTokens: usage.contextWindow,
+        percentage:
+          typeof usage.percent === 'number'
+            ? usage.percent
+            : (usage.tokens / usage.contextWindow) * 100,
+        source: 'pi.get_session_stats.contextUsage',
+      },
     }
   }
 
