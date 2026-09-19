@@ -30,6 +30,7 @@ function response(state: SearchStatusResponse['state'] = 'normal'): SearchStatus
     },
     outbox: { pendingDocuments: 0, oldestPendingAt: null, failedDocuments: 0, lastError: null },
     rebuild: null,
+    rebuildProgress: null,
   }
 }
 

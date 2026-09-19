@@ -231,4 +231,93 @@ describe('Meilisearch HTTP client', () => {
     expect(client.indexName).toBe('tasks_staging')
     expect(status).toEqual({ version: '1.2.3', documentCount: 7, activeIndex: true })
   })
+
+  it('computes bulk progress from all submitted tasks and the processing batch', async () => {
+    const url = await fakeMeilisearch(async (request) => {
+      const parsed = new URL(request.url)
+      if (parsed.pathname === '/tasks') {
+        expect(parsed.searchParams.get('indexUids')).toBe('tasks_build_3')
+        return Response.json({
+          results: [
+            { uid: 10, type: 'indexCreation', status: 'succeeded' },
+            {
+              uid: 11,
+              type: 'documentAdditionOrUpdate',
+              status: 'succeeded',
+              batchUid: 2,
+              details: { receivedDocuments: 1_000, indexedDocuments: 1_000 },
+            },
+            {
+              uid: 12,
+              type: 'documentAdditionOrUpdate',
+              status: 'processing',
+              batchUid: 5,
+              details: { receivedDocuments: 1_000, indexedDocuments: null },
+            },
+            {
+              uid: 13,
+              type: 'documentAdditionOrUpdate',
+              status: 'enqueued',
+              details: { receivedDocuments: 1_000, indexedDocuments: null },
+            },
+          ],
+          next: null,
+        })
+      }
+      if (parsed.pathname === '/batches/5') {
+        return Response.json({
+          progress: {
+            steps: [
+              { currentStep: 'processing tasks', finished: 0, total: 2 },
+              { currentStep: 'document', finished: 200, total: 1_000 },
+            ],
+            percentage: 50,
+          },
+          details: { receivedDocuments: 1_000, indexedDocuments: null },
+        })
+      }
+      throw new Error('unexpected request ' + parsed.pathname)
+    })
+    const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
+
+    await expect(client.bulkProgress('tasks_build_3')).resolves.toEqual({
+      completedDocuments: 1_500,
+      totalDocuments: 3_000,
+      percentage: 50,
+      step: '写入文档',
+    })
+  })
+
+  it('never reports 100% while a task is still unfinished', async () => {
+    const url = await fakeMeilisearch(async (request) => {
+      const parsed = new URL(request.url)
+      if (parsed.pathname === '/tasks')
+        return Response.json({
+          results: [
+            {
+              uid: 1,
+              type: 'documentAdditionOrUpdate',
+              status: 'processing',
+              batchUid: 7,
+              details: { receivedDocuments: 1_000, indexedDocuments: null },
+            },
+          ],
+          next: null,
+        })
+      return Response.json({
+        progress: { percentage: 100 },
+        details: { receivedDocuments: 1_000, indexedDocuments: null },
+      })
+    })
+    const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
+
+    await expect(client.bulkProgress('tasks_build_4')).resolves.toMatchObject({ percentage: 99 })
+  })
+
+  it('returns null bulk progress when no documents were submitted', async () => {
+    const url = await fakeMeilisearch(async () => Response.json({ results: [], next: null }))
+    const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
+
+    await expect(client.bulkProgress('tasks_build_9')).resolves.toBeNull()
+  })
 })

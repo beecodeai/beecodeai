@@ -36,6 +36,14 @@ export type SearchState = 'normal' | 'degraded' | 'rebuilding' | 'unavailable'
 export type SearchRebuildStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 export type SearchRebuildPhase = 'bulk' | 'switch'
 
+export interface SearchRebuildProgress {
+  completedDocuments: number
+  totalDocuments: number
+  percentage: number
+  /** 当前步骤的用户可读文案；无法识别时为 null。 */
+  step: string | null
+}
+
 export interface SearchRebuildOperation {
   id: number
   status: SearchRebuildStatus
@@ -69,6 +77,8 @@ export interface SearchStatusResponse {
     lastError: string | null
   }
   rebuild: SearchRebuildOperation | null
+  /** bulk 阶段的实时索引进度；否则为 null。 */
+  rebuildProgress: SearchRebuildProgress | null
 }
 
 export type SearchConfigError = 'invalid' | 'missing'

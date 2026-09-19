@@ -6,7 +6,11 @@ import { buildId } from './build-id.js'
 import { DEFAULT_TASK_TTL_SECONDS } from './cleaner.js'
 import { DEFAULT_DAEMON_TIMEOUT_MS } from './daemon-client.js'
 import { openDatabase, type ServerDatabase } from './db/database.js'
-import { createServerDependencies, type ServerDependencies } from './dependencies.js'
+import {
+  createServerDependencies,
+  SEARCH_TASK_TIMEOUT_MS,
+  type ServerDependencies,
+} from './dependencies.js'
 import { toNodeHandler } from './http-bridge.js'
 import { createRouter } from './router-setup.js'
 import { readServerDeployment } from './server-deployment.js'
@@ -99,9 +103,7 @@ export class BeeCodeAIServer {
       searchRequestTimeoutMs:
         this.config.searchRequestTimeoutMs ??
         integerEnv('BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS', 5000),
-      searchTaskTimeoutMs:
-        this.config.searchTaskTimeoutMs ??
-        integerEnv('BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS', 300000),
+      searchTaskTimeoutMs: this.config.searchTaskTimeoutMs ?? SEARCH_TASK_TIMEOUT_MS,
       ...(buildId ? { buildId } : {}),
     })
     this.dependencies = dependencies

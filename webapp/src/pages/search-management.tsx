@@ -18,6 +18,7 @@ import { PageLayout } from '@/components/page-layout'
 import { Button, Input } from '@/components/ui'
 import type {
   SearchRebuildOperation,
+  SearchRebuildProgress,
   SearchState,
   ServerConfigEntry,
   ServerConfigSource,
@@ -193,7 +194,7 @@ export function SearchManagementPage() {
             <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
               <SectionTitle icon={CircleGauge} title="索引重建" />
               {status.rebuild ? (
-                <RebuildDetails rebuild={status.rebuild} />
+                <RebuildDetails rebuild={status.rebuild} progress={status.rebuildProgress} />
               ) : (
                 <p className="px-4 pb-4 text-sm text-muted-foreground">还没有重建记录。</p>
               )}
@@ -269,8 +270,41 @@ function ErrorDetail({ title, value }: { title: string; value: string }) {
   )
 }
 
-function RebuildDetails({ rebuild }: { rebuild: SearchRebuildOperation }) {
-  const progress = rebuildProgress(rebuild)
+function ProgressBar({
+  label,
+  percentage,
+  detail,
+}: {
+  label: string
+  percentage: number
+  detail: string
+}) {
+  return (
+    <div className="border-t border-border px-4 py-3">
+      <div className="mb-2 flex justify-between text-sm">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="font-medium tabular-nums">{percentage}%</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${percentage}%` }} />
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">{detail}</p>
+    </div>
+  )
+}
+
+function RebuildDetails({
+  rebuild,
+  progress,
+}: {
+  rebuild: SearchRebuildOperation
+  progress: SearchRebuildProgress | null
+}) {
+  const taskProgress = rebuildProgress(rebuild)
+  // bulk 等待期间 Task 已全部提交，Task 进度恒 100% 且 indexedDocuments 还是 0；
+  // 此时改为文档进度，避免看起来像卡死。拿不到进度时显示不定态，绝不显示 0 或假值。
+  const inBulk = rebuild.status === 'running' && rebuild.phase === 'bulk'
+  const bulkProgress = inBulk ? progress : null
   const label = {
     queued: '等待开始',
     running: rebuild.phase === 'switch' ? '正在切换索引' : '正在生成索引',
@@ -280,20 +314,34 @@ function RebuildDetails({ rebuild }: { rebuild: SearchRebuildOperation }) {
   return (
     <div>
       <DetailRow label="状态" value={label} />
-      {progress !== null && (
-        <div className="border-t border-border px-4 py-3">
-          <div className="mb-2 flex justify-between text-sm">
-            <span className="text-muted-foreground">Task 进度</span>
-            <span className="font-medium tabular-nums">{progress}%</span>
+      {inBulk ? (
+        bulkProgress ? (
+          <div>
+            <ProgressBar
+              label="索引进度"
+              percentage={bulkProgress.percentage}
+              detail={`已索引 ${count(bulkProgress.completedDocuments)} / ${count(bulkProgress.totalDocuments)} 篇文档${
+                bulkProgress.step ? ` · 当前步骤 ${bulkProgress.step}` : ''
+              }`}
+            />
+            <p className="px-4 pb-3 text-xs text-muted-foreground">
+              已提交 {count(rebuild.processedTasks)} / {count(rebuild.totalTasks)} 个索引任务
+            </p>
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-muted">
-            <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
+        ) : (
+          <div className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
+            <Loader2 size={16} className="animate-spin" />
+            正在索引…
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {count(rebuild.processedTasks)} / {count(rebuild.totalTasks)} Tasks ·{' '}
-            {count(rebuild.indexedDocuments)} 篇文档
-          </p>
-        </div>
+        )
+      ) : (
+        taskProgress !== null && (
+          <ProgressBar
+            label="Task 进度"
+            percentage={taskProgress}
+            detail={`${count(rebuild.processedTasks)} / ${count(rebuild.totalTasks)} Tasks · ${count(rebuild.indexedDocuments)} 篇文档`}
+          />
+        )
       )}
       <DetailRow label="最近更新" value={formatDateTime(rebuild.updatedAt)} />
       {rebuild.lastError && <ErrorDetail title="重建错误" value={rebuild.lastError} />}
