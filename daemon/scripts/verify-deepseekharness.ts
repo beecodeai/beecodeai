@@ -35,10 +35,10 @@ assert(product, 'dsh is unavailable')
 const dshExecutable = product.executable
 const dshNodeExecutable = product.nodeExecutable
 const provider = resolveDeepSeekHarnessProvider(modelApi, providerEnv)
-const memoryMarker = 'DSH_MEMORY_' + randomUUID()
-const systemMarker = 'DSH_SYSTEM_' + randomUUID()
+const memoryMarker = `DSH_MEMORY_${randomUUID()}`
+const systemMarker = `DSH_SYSTEM_${randomUUID()}`
 const systemPrompt = [
-  'When asked for the system marker, reply exactly ' + systemMarker + '.',
+  `When asked for the system marker, reply exactly ${systemMarker}.`,
   'Preserve this literal text: {{EXAMPLE}}.',
 ].join('\n')
 const nativeSessionId = randomUUID()
@@ -52,7 +52,7 @@ try {
     await first.client.request('session/prompt', {
       sessionId: nativeSessionId,
       inputId: 'evt:1',
-      text: 'Reply exactly ' + memoryMarker + '. The system marker is only for the next turn.',
+      text: `Reply exactly ${memoryMarker}. The system marker is only for the next turn.`,
       delivery: 'queue',
     })
     await withDeepSeekHarnessTimeout(tracker.turnEnd, 'turn/end', 120_000)
@@ -202,9 +202,9 @@ function resolveAcceptanceProvider(api: DeepSeekHarnessModelApi): Record<string,
   const key = process.env[mapping.key]
   const baseURL = process.env[mapping.baseURL]
   const model = process.env[mapping.model]
-  assert(key, mapping.key + ' is required')
-  assert(baseURL, mapping.baseURL + ' is required')
-  assert(model, mapping.model + ' is required')
+  assert(key, `${mapping.key} is required`)
+  assert(baseURL, `${mapping.baseURL} is required`)
+  assert(model, `${mapping.model} is required`)
   return {
     [mapping.targetKey]: key,
     [mapping.targetBaseURL]: baseURL,

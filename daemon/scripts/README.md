@@ -5,7 +5,7 @@
 
 ## 第三方 SDK 兼容补丁
 
-`package.json` 的 `postinstall` 会运行两个临时、精确版本锁定的兼容补丁。它们会修改安装后的 SDK 发布文件，因此依赖升级时必须重新核对上游行为；脚本会在版本或源码锚点不符时直接失败，不能静默跳过。
+`package.json` 的 `postinstall` 会运行三个临时、精确版本锁定的兼容补丁。它们会修改安装后的 SDK 发布文件，因此依赖升级时必须重新核对上游行为；脚本会在版本或源码锚点不符时直接失败，不能静默跳过。
 
 ### `patch-qwen-sdk.mjs`
 
@@ -21,6 +21,13 @@
 - 补丁行为：消费 `reader.cancel()` rejection，并在 AbortSignal 已取消时直接退出 retry 分支；不修改 Session API、事件内容或正常连接重试。
 - 移除条件：官方 SDK 同时修复 cancel rejection 与 aborted retry，并使用未修改的官方包通过真实 V1 SSE close 回归。
 
+### `patch-codebuddy-sdk.mjs`
+
+- 目标版本：`@tencent-ai/agent-sdk@0.3.250`。
+- 上游缺口：公开的 authenticate API 声明了五分钟超时，但发布实现没有把它传给进程 transport，也没有暴露取消信号；用户取消 OAuth 尝试后调用方无法关闭官方 CLI，logout 有同样的取消缺口。
+- 补丁行为：把 `timeout` 与调用方 `signal` 传入 transport，并让 authenticate/logout 响应取消；不修改 Session API 或事件内容。
+- 移除条件：官方 SDK 支持超时与取消，且未修改的官方包通过真实 OAuth 回归。
+
 ## 脚本
 
 | 脚本 | 用途 |
@@ -31,6 +38,15 @@
 | `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
 | `verify-deepseekharness-latest.ts` | 装 `@deepseek-ai/dsh@latest` 到临时 prefix，用 mock provider 断言规则真的到达模型请求（升级兼容性闸）|
 
+### 手工诊断脚本（非门禁）
+
+以下脚本不进 `package.json`，需手工运行，用于部署后环境验收或链路诊断：
+
+| 脚本 | 用途 |
+|---|---|
+| `verify-resource-guard.ts` | ResourceGuard 端到端验证（cgroup 创建/限制/统计/kill/清理全链路），可作长期回归资产与部署后验收 |
+| `test-midturn-injection.ts` | Claude mid-turn 注入诊断（AsyncIterable → SDK stdin → CLI 实时注入链路），观察性诊断，无自动通过/失败 |
+
 ## 用法
 
 ```bash
@@ -39,9 +55,9 @@ beecodeai daemon verify-runtime --runtime opencode --provider-config /secure/pro
 beecodeai daemon verify-runtime --runtime codex --provider-config /secure/provider.json
 
 # Worker/SIGKILL 清理等专项入口保留
-pnpm verify:pi-worker-resume
-pnpm verify:pi-worker-sigkill
-pnpm verify:codex-worker-sigkill
+bun run verify:pi-worker-resume
+bun run verify:pi-worker-sigkill
+bun run verify:codex-worker-sigkill
 
 # claude result 格式（4 场景，直接调 claude-agent-sdk）
 npx tsx scripts/verify-claude-result.ts normal
@@ -50,13 +66,13 @@ npx tsx scripts/verify-claude-result.ts badkey
 npx tsx scripts/verify-claude-result.ts badmodel
 
 # DSH 升级兼容性：默认测 npm latest，也可指定 next/alpha 做早期预警
-pnpm verify:deepseekharness-latest
-DSH_VERIFY_SPEC=@deepseek-ai/dsh@next pnpm verify:deepseekharness-latest
+bun run verify:deepseekharness-latest
+DSH_VERIFY_SPEC=@deepseek-ai/dsh@next bun run verify:deepseekharness-latest
 
 # Claude 并发隔离：确定性 loopback provider + cgroup 强断言
 # 缺 RUNTIME_WORKER_VERIFY_CGROUP_ROOT 时明确失败并标记 cgroup 隔离未验收
 RUNTIME_WORKER_VERIFY_CGROUP_ROOT=/sys/fs/cgroup/system.slice/beecodeai-daemon-v6.service \
-  pnpm verify:claude-worker-isolation
+  bun run verify:claude-worker-isolation
 ```
 
 ## 环境变量

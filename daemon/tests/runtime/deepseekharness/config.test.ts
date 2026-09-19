@@ -201,8 +201,8 @@ describe('DeepSeek Harness launch config', () => {
   })
 
   it('materializes the app plugin and keeps the API key out of every private file', async () => {
-    vi.stubEnv('BEECODEAI_DIR', '/tmp/beecodeai-dsh-config-' + process.pid + '-' + Date.now())
-    const prompt = 'x'.repeat(33_000) + '\n{{EXAMPLE}} 中文 "quote"'
+    vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-config-${process.pid}-${Date.now()}`)
+    const prompt = `${'x'.repeat(33_000)}\n{{EXAMPLE}} 中文 "quote"`
     const launch = await materializeDeepSeekHarnessLaunch({
       taskId: 43174,
       sessionId: 9001,
@@ -219,8 +219,8 @@ describe('DeepSeek Harness launch config', () => {
 
     const patchText = await readFile(launch.patchPath, 'utf8')
     const patch = JSON.parse(patchText) as Array<Record<string, any>>
-    const promptPath = launch.directory + '/literal-system-prompt.mjs'
-    const appPath = launch.directory + '/beecodeai-dsh.mjs'
+    const promptPath = `${launch.directory}/literal-system-prompt.mjs`
+    const appPath = `${launch.directory}/beecodeai-dsh.mjs`
     expect(patchText).not.toContain('secret-canary')
     expect(JSON.stringify(patch)).toContain(JSON.stringify(prompt).slice(1, -1))
     const promptSource = await readFile(promptPath, 'utf8')
@@ -239,7 +239,7 @@ describe('DeepSeek Harness launch config', () => {
   })
 
   it('materializes ptc with the worker-thread code runtime', async () => {
-    vi.stubEnv('BEECODEAI_DIR', '/tmp/beecodeai-dsh-ptc-' + process.pid + '-' + Date.now())
+    vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-ptc-${process.pid}-${Date.now()}`)
     const launch = await materializeDeepSeekHarnessLaunch({
       taskId: 43437,
       sessionId: 9003,

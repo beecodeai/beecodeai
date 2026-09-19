@@ -66,7 +66,7 @@ export class ResourceGuard {
     return join(this.delegatedRoot, 'sessions')
   }
 
-  /** 最近创建的 scope（供 factory 层向后兼容） */
+  /** 最近创建的 scope（测试/诊断用） */
   get currentScope(): RuntimeResourceScope | null {
     const entries = [...this._scopes.values()]
     return entries.length > 0 ? entries[entries.length - 1] : null

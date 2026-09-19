@@ -125,9 +125,6 @@ export const SDKUserMessageSchema = z.object({
 })
 export type SDKUserMessage = z.infer<typeof SDKUserMessageSchema>
 
-/** @deprecated 合并到 SDKUserMessage，保留类型别名以兼容已有导入 */
-export type SDKUserMessageReplay = SDKUserMessage
-
 // 4. SDKResultSuccess
 export const SDKResultSuccessSchema = z.object({
   type: z.literal('result'),

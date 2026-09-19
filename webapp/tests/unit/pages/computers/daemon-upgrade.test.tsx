@@ -117,14 +117,14 @@ describe('daemon upgrade UI', () => {
     expect(screen.getByText(NEW)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '升级 daemon' }))
-    expect(await screen.findByRole('button', { name: '升级到 ' + NEW })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: `升级到 ${NEW}` })).toBeInTheDocument()
   })
 
   it('sends the selected target buildId to upgradeDaemon', async () => {
     renderDetail()
 
     fireEvent.click(await screen.findByRole('button', { name: '升级 daemon' }))
-    fireEvent.click(await screen.findByRole('button', { name: '升级到 ' + NEW }))
+    fireEvent.click(await screen.findByRole('button', { name: `升级到 ${NEW}` }))
 
     await waitFor(() => expect(api.upgradeDaemon).toHaveBeenCalledWith({ id: 1, buildId: NEW }))
   })

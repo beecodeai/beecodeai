@@ -31,8 +31,8 @@ describe('UpgradeDrawer', () => {
   it('defaults to the latest version and starts the upgrade', () => {
     const props = renderDrawer()
 
-    expect(screen.getByRole('button', { name: '升级到 ' + NEW })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '升级到 ' + NEW }))
+    expect(screen.getByRole('button', { name: `升级到 ${NEW}` })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: `升级到 ${NEW}` }))
     expect(props.onStart).toHaveBeenCalledWith(NEW)
   })
 
@@ -41,7 +41,7 @@ describe('UpgradeDrawer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '选择版本' }))
     fireEvent.click(screen.getByRole('button', { name: new RegExp(OLDEST) }))
-    expect(screen.getByRole('button', { name: '降级到 ' + OLDEST })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `降级到 ${OLDEST}` })).toBeInTheDocument()
   })
 
   it('warns that an offline computer will run the command after it is online', () => {
@@ -61,7 +61,7 @@ describe('UpgradeDrawer', () => {
     renderDrawer({ upgrade: { phase: 'done', target: NEW, message: null } })
 
     expect(screen.getByText('升级完成')).toBeInTheDocument()
-    expect(screen.getByText('已升级到 ' + NEW)).toBeInTheDocument()
+    expect(screen.getByText(`已升级到 ${NEW}`)).toBeInTheDocument()
   })
 
   it('shows the failure reason and lets the user retry', () => {

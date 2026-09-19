@@ -181,11 +181,11 @@ export function TaskDetailSheet({
                 type="button"
                 onClick={() => {
                   onClose()
-                  navigate('/home/tasks/' + task.parentTaskId)
+                  navigate(`/home/tasks/${task.parentTaskId}`)
                 }}
                 className="min-w-0 truncate text-left text-[14px] text-primary active:opacity-70"
               >
-                {task.parentTitle ?? '#' + task.parentTaskId}
+                {task.parentTitle ?? `#${task.parentTaskId}`}
               </button>
             </div>
           )}

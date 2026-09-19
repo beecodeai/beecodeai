@@ -120,7 +120,6 @@ export type {
   SDKToolProgressMessage,
   SDKToolUseSummaryMessage,
   SDKUserMessage,
-  SDKUserMessageReplay,
   SdkPluginConfig,
   SearchRebuildOperation,
   SearchRebuildPhase,
