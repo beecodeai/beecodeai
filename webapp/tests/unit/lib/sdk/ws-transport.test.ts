@@ -373,6 +373,131 @@ describe('WsTransport — async credential generation ownership', () => {
   })
 })
 
+describe('WsTransport — credential lookup 超时 (H3)', () => {
+  it('credential lookup 永不 settle 时按 connectTimeoutMs 超时并调度重连，不永久停在 reconnecting', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const credential = deferred<string | null>()
+    const provider = vi.fn(() => credential.promise)
+    const logger = makeLogger()
+    const t = new RealWsTransport({
+      url: URL,
+      logger,
+      reconnect: { enabled: true, baseDelayMs: 100 },
+      connectTimeoutMs: 8000,
+      credentialProvider: provider,
+    })
+
+    const connection = t.connect()
+    const rejection = expect(connection).rejects.toMatchObject({ code: 'Timeout' })
+    expect(t.status).toBe('connecting')
+    expect(provider).toHaveBeenCalledOnce()
+
+    await vi.advanceTimersByTimeAsync(7999)
+    expect(t.status).toBe('connecting')
+    expect(logger.warn).not.toHaveBeenCalledWith('WS attempt creation failed', expect.anything())
+
+    await vi.advanceTimersByTimeAsync(1)
+    await rejection
+    expect(t.status).toBe('reconnecting')
+    expect(logger.warn).toHaveBeenCalledWith(
+      'WS attempt creation failed',
+      expect.objectContaining({ error: expect.stringContaining('Credential lookup timed out') }),
+    )
+
+    // 超时后必须调度了重连（而不是停在 reconnecting 且没有任何定时器）
+    await vi.advanceTimersByTimeAsync(100)
+    expect(provider).toHaveBeenCalledTimes(2)
+    expect(MockWebSocket.instances).toHaveLength(0)
+  })
+
+  it('credential lookup 在超时前 resolve 时清理计时器，不产生多余的失败或重连', async () => {
+    vi.useFakeTimers()
+    const credential = deferred<string | null>()
+    const provider = vi.fn(() => credential.promise)
+    const t = new RealWsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: true, baseDelayMs: 100 },
+      connectTimeoutMs: 8000,
+      credentialProvider: provider,
+    })
+
+    const connection = t.connect()
+    credential.resolve('async-token')
+    await flushMicrotasks()
+    expect(MockWebSocket.instances).toHaveLength(1)
+    MockWebSocket.instances[0].open()
+    await connection
+    expect(t.status).toBe('connected')
+    expect(provider).toHaveBeenCalledOnce()
+    // 只剩心跳 interval；lookup 超时计时器已被清理
+    expect(vi.getTimerCount()).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(provider).toHaveBeenCalledOnce()
+    expect(MockWebSocket.instances).toHaveLength(1)
+    expect(t.status).toBe('connected')
+  })
+
+  it('lookup 被 reconnectNow supersede 时清理旧计时器，只保留 replacement 的计时器', async () => {
+    vi.useFakeTimers()
+    const firstCredential = deferred<string | null>()
+    const secondCredential = deferred<string | null>()
+    const provider = vi
+      .fn<() => Promise<string | null>>()
+      .mockReturnValueOnce(firstCredential.promise)
+      .mockReturnValueOnce(secondCredential.promise)
+    const t = new RealWsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: false },
+      connectTimeoutMs: 8000,
+      credentialProvider: provider,
+    })
+
+    const original = t.connect()
+    const replacement = t.reconnectNow('foreground')
+    // 旧 lookup 的计时器已被清理，仅剩 replacement 的一个
+    expect(vi.getTimerCount()).toBe(1)
+
+    secondCredential.resolve('fresh-token')
+    await flushMicrotasks()
+    expect(MockWebSocket.instances).toHaveLength(1)
+    MockWebSocket.instances[0].open()
+    await Promise.all([original, replacement])
+    expect(t.status).toBe('connected')
+
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(provider).toHaveBeenCalledTimes(2)
+    expect(MockWebSocket.instances).toHaveLength(1)
+  })
+
+  it('disconnect 期间清理 lookup 计时器，迟到的 resolve 不创建 socket', async () => {
+    vi.useFakeTimers()
+    const credential = deferred<string | null>()
+    const provider = vi.fn(() => credential.promise)
+    const t = new RealWsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: false },
+      connectTimeoutMs: 8000,
+      credentialProvider: provider,
+    })
+
+    const connection = t.connect()
+    const rejection = expect(connection).rejects.toMatchObject({ code: 'NetworkError' })
+    await t.disconnect()
+    expect(vi.getTimerCount()).toBe(0)
+
+    credential.resolve('late-token')
+    await flushMicrotasks()
+    await rejection
+    expect(MockWebSocket.instances).toHaveLength(0)
+    expect(t.status).toBe('disconnected')
+  })
+})
+
 describe('WsTransport — subscribe RPC (v4.2)', () => {
   it('subscribe 发出 { type:"subscribe", requestId, sessionId } 帧并返回 Promise', async () => {
     const { t, ws } = await connected()

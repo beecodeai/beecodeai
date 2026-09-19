@@ -199,6 +199,83 @@ describe('AppLifecycle — Capacitor 环境', () => {
     expect(callbacks.onNetworkRecovery).toHaveBeenCalledTimes(1)
   })
 
+  it('首个 networkStatusChange 只建立基线，不触发重连', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    const networkStatusChangeHandler = mockNetworkAddListener.mock.calls[0][1]
+    networkStatusChangeHandler({ connected: true, connectionType: 'wifi' })
+
+    expect(callbacks.onNetworkRecovery).not.toHaveBeenCalled()
+  })
+
+  it('同一连通状态的重复 networkStatusChange 被去重（onCapabilitiesChanged 噪声）', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    const networkStatusChangeHandler = mockNetworkAddListener.mock.calls[0][1]
+    networkStatusChangeHandler({ connected: false, connectionType: 'none' })
+    networkStatusChangeHandler({ connected: true, connectionType: 'wifi' })
+    // Android 的 onCapabilitiesChanged 会对同一网络反复回调相同 payload
+    networkStatusChangeHandler({ connected: true, connectionType: 'wifi' })
+    networkStatusChangeHandler({ connected: true, connectionType: 'wifi' })
+    networkStatusChangeHandler({ connected: true, connectionType: 'wifi' })
+
+    expect(callbacks.onNetworkRecovery).toHaveBeenCalledTimes(1)
+  })
+
+  it('连接类型从 wifi 变为 cellular 时视为网络恢复', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    const networkStatusChangeHandler = mockNetworkAddListener.mock.calls[0][1]
+    networkStatusChangeHandler({ connected: false, connectionType: 'none' })
+    networkStatusChangeHandler({ connected: true, connectionType: 'wifi' })
+    networkStatusChangeHandler({ connected: true, connectionType: 'cellular' })
+
+    expect(callbacks.onNetworkRecovery).toHaveBeenCalledTimes(2)
+  })
+
+  it('wifi↔unknown 抖动不触发网络恢复', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    const networkStatusChangeHandler = mockNetworkAddListener.mock.calls[0][1]
+    networkStatusChangeHandler({ connected: false, connectionType: 'none' })
+    networkStatusChangeHandler({ connected: true, connectionType: 'wifi' })
+    networkStatusChangeHandler({ connected: true, connectionType: 'unknown' })
+    networkStatusChangeHandler({ connected: true, connectionType: 'wifi' })
+
+    expect(callbacks.onNetworkRecovery).toHaveBeenCalledTimes(1)
+  })
+
+  it('disposeAppLifecycle 重置网络基线', async () => {
+    const { initAppLifecycle, disposeAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+    const firstHandler = mockNetworkAddListener.mock.calls[0][1]
+    firstHandler({ connected: false, connectionType: 'none' })
+    firstHandler({ connected: true, connectionType: 'wifi' })
+    expect(callbacks.onNetworkRecovery).toHaveBeenCalledTimes(1)
+
+    disposeAppLifecycle()
+    await initAppLifecycle(callbacks)
+    const secondHandler = mockNetworkAddListener.mock.calls[1][1]
+    // 基线已重置：首个事件只建立基线，不触发重连
+    secondHandler({ connected: true, connectionType: 'wifi' })
+
+    expect(callbacks.onNetworkRecovery).toHaveBeenCalledTimes(1)
+  })
+
   it('原生网络监听注册成功后移除 online 兜底以避免重复恢复', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
