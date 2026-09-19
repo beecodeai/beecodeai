@@ -9,10 +9,17 @@ build_info="$repo_dir/dist/build-info.json"
 test -d "$APK_UPLOAD_DIR"
 test -f "$build_info"
 
-prod_name="prod.apk"
-dev_name="dev.apk"
-prod_apk="$repo_dir/dist/app/$prod_name"
-dev_apk="$repo_dir/dist/app/$dev_name"
+build_id=$(node -e '
+  const { readFileSync } = require("node:fs")
+  const value = JSON.parse(readFileSync(process.argv[1], "utf8")).buildId
+  if (typeof value !== "string") process.exit(1)
+  process.stdout.write(value)
+' "$build_info")
+
+prod_apk="$repo_dir/dist/app/prod.apk"
+dev_apk="$repo_dir/dist/app/dev.apk"
+prod_name="beecodeai-app-${build_id}-prod-debug.apk"
+dev_name="beecodeai-app-${build_id}-dev-debug.apk"
 
 test -f "$prod_apk"
 test -f "$dev_apk"
