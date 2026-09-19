@@ -11,9 +11,23 @@
 ## 0. 切换前检查（T-1）
 
 1. 选维护窗口，确认**无在途会话**：Webapp 会话列表全部处于空闲/已结束，没有正在运行的 Turn。
-2. 备份（可回滚的两个前提）：
-   - Server：按 [Runbook 2.4](enterprise-runbook.md) 备份 PG（`pg_dump`）与 Server 数据目录 `~/deploy/beecodeai-<代号>`；
-   - 每台 Daemon：备份数据根 `~/.beecodeai-<代号>`（Linux/macOS）或 `%LOCALAPPDATA%\BeeCodeAI-<代号>`（Windows）。
+2. 备份（可回滚的前提）：
+   - **Server 数据库**（bundled PG；external 模式用 external.env 里的 DB URL，不打印到日志）：
+     ```bash
+     mkdir -p ~/backups/beecodeai-<代号>
+     docker exec beecodeai-postgres-<代号> pg_dump -U beecodeai -d beecodeai \
+       --format=custom --no-owner --no-acl \
+       > ~/backups/beecodeai-<代号>/db-$(date +%Y%m%d%H%M%S).dump
+     # external 模式：
+     # set -a; . ~/deploy/beecodeai-<代号>/external.env; set +a
+     # pg_dump "$BEECODEAI_SERVER_DATABASE_URL" --format=custom --no-owner --no-acl > <备份路径>.dump
+     ```
+   - **Server 数据目录**（含 0600 的 `deploy.env`/`external.env`）与**每台 Daemon 数据根**：
+     ```bash
+     cp -a ~/deploy/beecodeai-<代号> ~/backups/beecodeai-<代号>/server-data-$(date +%Y%m%d%H%M%S)
+     cp -a ~/.beecodeai-<代号>     ~/backups/beecodeai-<代号>/daemon-data-$(date +%Y%m%d%H%M%S)
+     ```
+     Windows Daemon 数据根 `%LOCALAPPDATA%\BeeCodeAI-<代号>` 用文件复制或系统快照备份。
 3. 记录当前整栈版本（回滚要回到它，回滚必须整栈同版本）：
    ```bash
    # Server buildId（metadata.json 与健康接口同源）

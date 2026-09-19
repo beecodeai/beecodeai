@@ -15,6 +15,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import WebSocket from 'ws'
@@ -93,6 +94,41 @@ const daemonEnvExtra = {
   BEECODEAI_SERVER_TASK_TTL: '1',
 }
 const daemonPort = network.daemonPort
+// 可选：PR4_ACCEPTANCE_ENV 指向 Credential env 文件（含 ACCEPTANCE_ANTHROPIC_*），
+// 提供时用真实 Provider 让 runtime 数据面可用；不提供时用占位 Provider。
+function loadEnvFile(path) {
+  const values = {}
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eq = trimmed.indexOf('=')
+    if (eq < 0) continue
+    let value = trimmed.slice(eq + 1)
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    )
+      value = value.slice(1, -1)
+    values[trimmed.slice(0, eq)] = value
+  }
+  return values
+}
+const providerEnv = process.env.PR4_ACCEPTANCE_ENV
+  ? loadEnvFile(process.env.PR4_ACCEPTANCE_ENV)
+  : null
+const providerConfig = providerEnv
+  ? {
+      apiKey: providerEnv.ACCEPTANCE_ANTHROPIC_API_KEY,
+      anthropicUrl: providerEnv.ACCEPTANCE_ANTHROPIC_BASE_URL,
+      openaiUrl: providerEnv.ACCEPTANCE_OPENAI_BASE_URL,
+      modelId: providerEnv.ACCEPTANCE_ANTHROPIC_MODEL,
+    }
+  : {
+      apiKey: 'pr4-test-key',
+      anthropicUrl: 'http://127.0.0.1:9',
+      openaiUrl: 'http://127.0.0.1:9',
+      modelId: 'pr4-model',
+    }
 let server = null
 let daemon = null
 let daemonRuntime = null
@@ -114,9 +150,18 @@ function startDaemon() {
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   })
-  child.stdout?.on('data', (chunk) => daemonLog.push(chunk.toString()))
-  child.stderr?.on('data', (chunk) => daemonLog.push('STDERR ' + chunk.toString()))
+  const append = (text) => {
+    daemonLog.push(text)
+    try {
+      appendFileSync(join(layout.reportRoot, 'daemon.log'), text)
+    } catch {}
+  }
+  child.stdout?.on('data', (chunk) => append(chunk.toString()))
+  child.stderr?.on('data', (chunk) => append('STDERR ' + chunk.toString()))
   return child
+}
+function daemonTail(max = 2000) {
+  return daemonLog.join('').split('\n').slice(-40).join('\n').slice(-max)
 }
 async function stopDaemon() {
   if (!daemon) return
@@ -280,18 +325,18 @@ try {
   // 4) 播种 provider/agent/repo/task，触发 Session
   const provider = await rpcOk('modelProvider/create', {
     name: 'PR4 provider',
-    apiKey: 'pr4-test-key',
-    anthropicUrl: 'http://127.0.0.1:9',
-    openaiUrl: 'http://127.0.0.1:9',
+    apiKey: providerConfig.apiKey,
+    anthropicUrl: providerConfig.anthropicUrl,
+    openaiUrl: providerConfig.openaiUrl,
     isSupportResponsesApi: false,
-    models: [{ id: 'pr4-model' }],
+    models: [{ id: providerConfig.modelId }],
   })
   const agent = await rpcOk('agent/create', {
     name: 'PR4 agent',
     computerId,
     runtimeType: 'claude',
     providerId: provider.id,
-    modelId: 'pr4-model',
+    modelId: providerConfig.modelId,
     modelApi: 'anthropic.messages',
   })
   const repo = await rpcOk('repo/create', { name: 'PR4 repo', repoType: 'local_path', computerId, localPath: layout.fixtureRepoRoot })
@@ -392,7 +437,7 @@ try {
           clearTimeout(timer)
           ws.close()
           if (message.ok) resolve('subscribe-ok')
-          else resolve('subscribe-response code=' + (message.error?.code || 'unknown') + ' (relay+daemon path reached)')
+          else reject(new Error('subscribe-response code=' + (message.error?.code || 'unknown')))
         }
       })
       ws.on('error', (error) => { clearTimeout(timer); reject(error) })
@@ -413,11 +458,13 @@ try {
     await rpcOk('task/updateAgents', { taskId: task2.id, agentIds: [agent.id] }).catch(() => {})
     await rpcOk('comment/create', { taskId: task2.id, content: '[@PR4 agent](mention://agent/' + agent.id + ')' })
     await sleep(3000)
-    await rpcOk('task/close', { id: task2.id })
     const before = daemonLog.join('').length
+    await rpcOk('task/close', { id: task2.id })
     const hits = await waitFor('task/cleanup in daemon log', () => {
-      const text = daemonLog.join('')
-      return /task\/cleanup/.test(text) ? text.split('\n').filter((l) => l.includes('task/cleanup')).slice(-1)[0] : false
+      const fresh = daemonLog.join('').slice(before)
+      return /task\/cleanup/.test(fresh)
+        ? fresh.split('\n').filter((l) => l.includes('task/cleanup')).slice(-1)[0]
+        : false
     }, 60000)
     return 'cleaner invoked daemon task/cleanup: ' + short(hits, 200)
   })
@@ -430,17 +477,31 @@ try {
       return outcome.ok && outcome.body.online === false ? true : false
     }, 60000)
     daemon = startDaemon()
-    const status = await waitForOnline('daemon reconnect', 90000)
+    let status
+    try {
+      status = await waitForOnline('daemon reconnect', 180000)
+    } catch (error) {
+      throw new Error((error.message || String(error)) + ' | DAEMON_TAIL: ' + daemonTail())
+    }
     return 'offline observed then online=true instanceId=' + String(status.instanceId).slice(0, 8)
   })
 
   // 12b) 入口 #9/#12c：session/close（Server 侧 session 生命周期收口）
   await step('entry-09+12c-session-close', async () => {
     const outcome = await rpcTry('session/close', { sessionId })
-    const code = outcome.ok ? 'closed' : (outcome.body && outcome.body.code) || 'HTTP ' + outcome.status
-    if (!outcome.ok && /ComputerOffline|DaemonTimeout|InvalidDaemonResponse/.test(String(code)))
-      throw new Error('transport failed: ' + code)
-    return 'session/close code=' + code
+    if (!outcome.ok || outcome.body?.accepted !== true)
+      throw new Error(
+        'session/close failed: HTTP ' + outcome.status + ' ' + short(outcome.body, 160),
+      )
+    const ended = await waitFor(
+      'session desiredState=ended',
+      async () => {
+        const row = await rpcOk('session/get', { sessionId })
+        return row.desiredState === 'ended' ? row : false
+      },
+      30000,
+    )
+    return 'accepted=true desiredState=' + ended.desiredState
   })
 
   // 13) Server 重启：Daemon 隧道重连、调度恢复
