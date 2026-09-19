@@ -135,14 +135,17 @@ iOS 工程位于 `webapp/ios`，最低系统版本为 iOS 15。开发机需要�
 cd webapp
 
 # 构建 Web、同步 Capacitor，并生成无签名 Simulator App
-npm run ios:build:simulator
+# --deployment <代号> 与 Android 同一规则：prod →「艺爪编程」，其余 →「艺爪编程<代号大写>」；不传默认 prod
+npm run ios:build:simulator -- --deployment prod
 
-# 只同步 Web 和原生插件
-npm run ios:sync
+# 只同步 Web 和原生插件（同样支持 --deployment）
+npm run ios:sync -- --deployment prod
 
 # 用 Xcode 打开工程
 npm run ios:open
 ```
+
+App 显示名与 bundle id 都随 `--deployment` 生成：`BEECODEAI_APP_NAME` 注入 `Info.plist` 的 `CFBundleDisplayName`，bundle id（`com.beecodeai.app.<代号>`）经 `PRODUCT_BUNDLE_IDENTIFIER` 注入 `CFBundleIdentifier`，与 `capacitor.config.ts` 的 `appId` 同源。`project.pbxproj` 两个 configuration 都带默认值（`艺爪编程` / `com.beecodeai.app.prod`），避免直接 Xcode 运行时为空。
 
 Simulator 产物位于：
 
@@ -253,8 +256,8 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | 同步 Android | `npx cap sync android` |
 | 构建正式包 | `cd android && ./gradlew assembleProdDebug -PbeecodeaiDeployment=<代号>` |
 | 构建测试包 | `cd android && ./gradlew assembleDevDebug -PbeecodeaiDeployment=<代号>` |
-| 同步 iOS | `npm run ios:sync` |
-| 构建 iOS Simulator App | `npm run ios:build:simulator` |
+| 同步 iOS | `npm run ios:sync -- --deployment <代号>` |
+| 构建 iOS Simulator App | `npm run ios:build:simulator -- --deployment <代号>` |
 | Xcode 打开 iOS 工程 | `npm run ios:open` |
 
 ### 本地手工验收环境

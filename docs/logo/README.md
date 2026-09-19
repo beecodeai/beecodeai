@@ -49,7 +49,7 @@ docs/logo/
 | APP 图标（白底） | `deliverables/app-icon/white/app-icon-white-*.png` | 纯白底 + `#1976d2`，mark 占 80%，`mode=RGB` |
 | APP 图标（蓝底） | `deliverables/app-icon/blue/app-icon-blue-*.png` | `#1976d2` 底 + 白标 |
 | Android legacy | `deliverables/android/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher{,_round}.png` | 48 / 72 / 96 / 144 / 192 |
-| Android 自适应前景 | 同上目录 `ic_launcher_foreground.png` | 108dp：108 / 162 / 216 / 324 / 432，透明、安全圆 |
+| Android 自适应前景 | 同上目录 `ic_launcher_foreground.png` | 108dp：108 / 162 / 216 / 324 / 432；透明、居中，mark 占可见区（72dp）80% ≈ 画布 53% |
 | iOS | `deliverables/ios/AppIcon-512@2x.png` | 1024×1024，纯白底、无 alpha |
 | favicon | `deliverables/favicon/favicon-{white,transparent}-{48,32,16}.png` | mark 占 84% / 92% |
 | 透明 mark | `deliverables/mark/mark-{blue,white}.png` | 供 Webapp 透明底使用 |
