@@ -6,6 +6,7 @@ const user = (id: number) => ({
   email: `user${id}@example.com`,
   displayName: `User ${id}`,
   status: 'active' as const,
+  isSuperAdmin: false,
   createdAt: id,
   updatedAt: id,
 })

@@ -159,6 +159,12 @@ export async function authenticateRpcRequest(
     return parsed && isScheme(parsed, 'Bearer') ? { rawHumanToken: parsed.value } : {}
   }
   if (audience === 'human') return humanAuth(deps, headers.authorization)
+  if (audience === 'superadmin') {
+    const auth = await humanAuth(deps, headers.authorization)
+    if (auth.humanPrincipal?.isSuperAdmin !== true)
+      throw new RpcError('PermissionDenied', 'Superadmin permission is required', undefined, 403)
+    return auth
+  }
   if (audience === 'computer') {
     const computerPrincipal = await authenticateComputerToken(deps, headers.authorization)
     return { computerPrincipal }

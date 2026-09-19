@@ -109,6 +109,7 @@ let humanUsers = [
     email: 'human@example.test',
     displayName: 'Human Tester',
     status: 'active',
+    isSuperAdmin: true,
     createdAt: 1,
     updatedAt: 1,
   },
@@ -833,6 +834,7 @@ const server = http
           email: 'human@example.test',
           displayName: 'Human Tester',
           status: 'active',
+          isSuperAdmin: true,
           createdAt: 1,
           updatedAt: 1,
         },
@@ -1220,6 +1222,7 @@ const server = http
         email: String(params.email).trim().toLowerCase(),
         displayName: String(params.displayName).trim(),
         status: 'active',
+        isSuperAdmin: true,
         createdAt: 1,
         updatedAt: 1,
       }
@@ -1254,6 +1257,7 @@ const server = http
         email: String(params.email).trim().toLowerCase(),
         displayName: String(params.displayName).trim(),
         status: 'active',
+        isSuperAdmin: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       }

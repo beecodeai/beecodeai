@@ -19,7 +19,9 @@ const attachmentDir = join(process.cwd(), '..', 'tmp', 'server-config-routes-att
 beforeEach(async () => {
   mkdirSync(attachmentDir, { recursive: true })
   target = await openTestDatabase('server_config_routes')
-  humanToken = await seedHumanSession(target.database, 'server-config-routes')
+  humanToken = await seedHumanSession(target.database, 'server-config-routes', {
+    isSuperAdmin: true,
+  })
   const app = buildApp({
     deps: createServerDependencies(target.database, {
       publicUrl: 'https://center.example.test',

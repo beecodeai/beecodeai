@@ -132,6 +132,7 @@ describe.sequential('Human account domain', () => {
       audience: 'human',
       userId: created.user.id,
       authSessionId: created.authSession.id,
+      isSuperAdmin: true,
     })
 
     await service.logout(second.token)
@@ -143,7 +144,12 @@ describe.sequential('Human account domain', () => {
     expect(revocations.flat()).toContain(second.authSession.id)
 
     await service.changePassword(
-      { audience: 'human', userId: created.user.id, authSessionId: created.authSession.id },
+      {
+        audience: 'human',
+        userId: created.user.id,
+        authSessionId: created.authSession.id,
+        isSuperAdmin: true,
+      },
       PASSWORD,
       'new password',
     )
@@ -195,8 +201,17 @@ describe.sequential('Human account domain', () => {
       }),
     ).rejects.toMatchObject({ code: 'AccountNotFound', httpStatus: 401 })
 
+    // 先造出第二名 active 超管，才能停用 bootstrap 超管（末位保护见专项用例）。
+    const promotedInvite = await service.createInvite('second@example.test', created.user.id)
+    const promoted = await service.completeInvite({
+      email: 'second@example.test',
+      inviteCode: promotedInvite.inviteCode,
+      displayName: 'Second',
+      password: PASSWORD,
+    })
+    await service.setSuperAdmin(promoted.user.id, true)
     await service.disableUser(
-      { audience: 'human', userId: 999, authSessionId: 999 },
+      { audience: 'human', userId: 999, authSessionId: 999, isSuperAdmin: true },
       created.user.id,
       true,
     )
@@ -229,6 +244,7 @@ describe.sequential('Human account domain', () => {
       audience: 'human' as const,
       userId: owner.user.id,
       authSessionId: owner.authSession.id,
+      isSuperAdmin: true,
     }
     await expect(service.disableUser(ownerPrincipal, owner.user.id, true)).rejects.toMatchObject({
       code: 'CannotDisableSelf',
@@ -271,7 +287,9 @@ describe.sequential('Human account domain', () => {
     expect(inviteAttempts.find((attempt) => attempt.status === 'rejected')).toMatchObject({
       reason: { code: 'ActionAlreadyUsed' },
     })
-    await expect(service.revokeAccountAction(invite.actionId)).rejects.toMatchObject({
+    await expect(
+      service.revokeAccountAction(ownerPrincipal, invite.actionId),
+    ).rejects.toMatchObject({
       code: 'ActionAlreadyUsed',
     })
 
@@ -282,6 +300,7 @@ describe.sequential('Human account domain', () => {
         audience: 'human',
         userId: member.user.id,
         authSessionId: member.authSession.id,
+        isSuperAdmin: false,
       },
       PASSWORD,
       'member changed password',
@@ -337,7 +356,9 @@ describe.sequential('Human account domain', () => {
     const restored = await service.login(member.user.email, 'reset password')
     await expect(service.authenticateHumanToken(restored.token)).resolves.toBeDefined()
     const restoredSecond = await service.login(member.user.email, 'reset password')
-    await expect(service.revokeSessions(member.user.id)).resolves.toEqual({ revokedCount: 2 })
+    await expect(service.revokeSessions(ownerPrincipal, member.user.id)).resolves.toEqual({
+      revokedCount: 2,
+    })
     await expect(service.authenticateHumanToken(restored.token)).rejects.toMatchObject({
       code: 'HumanSessionInvalid',
     })
@@ -346,8 +367,10 @@ describe.sequential('Human account domain', () => {
     })
 
     const revokedInvite = await service.createInvite('revoked@example.test', owner.user.id)
-    await service.revokeAccountAction(revokedInvite.actionId)
-    await expect(service.revokeAccountAction(revokedInvite.actionId)).resolves.toEqual({
+    await service.revokeAccountAction(ownerPrincipal, revokedInvite.actionId)
+    await expect(
+      service.revokeAccountAction(ownerPrincipal, revokedInvite.actionId),
+    ).resolves.toEqual({
       revoked: true,
     })
     await expect(
@@ -446,8 +469,17 @@ describe.sequential('offline Human account recovery', () => {
       password: PASSWORD,
     })
     const pendingReset = await setup.createPasswordReset(account.user.id, account.user.id)
+    // 造第二名 active 超管，使停用 bootstrap 超管不触发末位保护。
+    const promotedInvite = await setup.createInvite('other@example.test', account.user.id)
+    const promoted = await setup.completeInvite({
+      email: 'other@example.test',
+      inviteCode: promotedInvite.inviteCode,
+      displayName: 'Other',
+      password: PASSWORD,
+    })
+    await setup.setSuperAdmin(promoted.user.id, true)
     await setup.disableUser(
-      { audience: 'human', userId: 999, authSessionId: 999 },
+      { audience: 'human', userId: 999, authSessionId: 999, isSuperAdmin: true },
       account.user.id,
       true,
     )
@@ -483,7 +515,10 @@ describe.sequential('offline Human account recovery', () => {
           password: 'unused password',
         }),
       ).rejects.toMatchObject({ code: 'ActionRevoked' })
-      const [row] = await verifiedDatabase.orm.query.users.findMany({ limit: 1 })
+      const [row] = await verifiedDatabase.orm.query.users.findMany({
+        where: (users, { eq }) => eq(users.email, 'recover@example.test'),
+        limit: 1,
+      })
       expect(row).toBeDefined()
       expect(await verifyHumanPassword(row?.passwordHash ?? '', 'recovered password')).toBe(true)
     } finally {

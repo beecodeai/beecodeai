@@ -6,6 +6,7 @@ export const HumanUserSchema = z.object({
   email: z.string(),
   displayName: z.string(),
   status: z.enum(['active', 'disabled']),
+  isSuperAdmin: z.boolean(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
 })

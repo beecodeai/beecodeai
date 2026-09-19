@@ -16,6 +16,7 @@ export interface HumanPrincipal {
   readonly audience: 'human'
   readonly userId: number
   readonly authSessionId: number
+  readonly isSuperAdmin: boolean
 }
 export interface ComputerPrincipal {
   readonly audience: 'computer'
