@@ -111,7 +111,7 @@ export function SvgBlock({ source, isStreaming = false, onPreviewRequest }: SvgB
           </pre>
         ) : (
           <div
-            className="overflow-x-auto bg-background [&>svg]:max-w-none [&>svg]:h-auto"
+            className="flex justify-center overflow-auto bg-background [&>svg]:h-auto [&>svg]:max-h-[360px] [&>svg]:max-w-full [&>svg]:w-auto"
             // biome-ignore lint/security/noDangerouslySetInnerHtml: SVG sanitized by DOMPurify
             dangerouslySetInnerHTML={{ __html: sanitized }}
           />
