@@ -167,6 +167,19 @@
   overflow-y: hidden;
 }
 
+/* Markdown 行内颜色色块：点击复制色值 */
+.md-color-chip {
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-left: 0.25em;
+  vertical-align: -0.05em;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
 /* Page-level fade-in transition */
 @keyframes page-fade-in {
   from {
