@@ -269,13 +269,13 @@ test('createFixture builds isolated business data and preserves attachment bytes
       calls.push({ method, params })
       const replies = {
         'computer/list': {
-          items: [{ id: 'computer-1', displayName: 'Local acceptance computer' }],
+          items: [{ id: 'computer-1', name: 'Local acceptance computer' }],
         },
         'repo/create': { id: 'st9-realdevice' },
         'collection/create': { id: 41 },
         'task/create': { id: 'task-1' },
         'modelProvider/create': { id: 'st9-provider' },
-        'agent/create': { id: 'st9-agent' },
+        'agent/create': { id: 'st9-agent', memoryPoolId: 7 },
         'memory/add': { affectedMemoryIds: [1, 2, 3] },
         'memory/forget': { affectedMemoryIds: [3] },
         'memory/list': {
@@ -292,7 +292,7 @@ test('createFixture builds isolated business data and preserves attachment bytes
     },
     async uploadAttachment(taskId, filename, mediaType, bytes) {
       calls.push({ method: 'attachment/upload', params: { taskId, filename, mediaType, bytes } })
-      return { attachmentRef: 'attachment://20260814/file.txt' }
+      return { attachmentRef: 'mention://attachment/20260814/file.txt' }
     },
   }
   const bytes = Buffer.from('st9 attachment\n')
@@ -307,21 +307,36 @@ test('createFixture builds isolated business data and preserves attachment bytes
     taskId: 'task-1',
     providerId: 'st9-provider',
     agentId: 'st9-agent',
-    attachmentRef: 'attachment://20260814/file.txt',
+    attachmentRef: 'mention://attachment/20260814/file.txt',
     attachmentHash: sha256Hex(bytes),
   })
   const provider = calls.find((call) => call.method === 'modelProvider/create')
-  assert.equal(provider.params.env.ANTHROPIC_MODEL, 'claude-sonnet-4-6')
+  assert.deepEqual(provider.params, {
+    name: 'ST-9 scripted provider',
+    apiKey: 'st9-local-fixture',
+    anthropicUrl: 'http://127.0.0.1:4567',
+    models: [{ id: 'claude-sonnet-4-6' }],
+  })
+  const agent = calls.find((call) => call.method === 'agent/create')
+  assert.deepEqual(agent.params, {
+    name: 'ST-9 self-test Agent',
+    computerId: 'computer-1',
+    description: 'ST-9 self-test Agent',
+    providerId: 'st9-provider',
+    runtimeType: 'claude',
+    modelId: 'claude-sonnet-4-6',
+    modelApi: 'anthropic.messages',
+  })
   const upload = calls.find((call) => call.method === 'attachment/upload')
   assert.equal(upload.params.mediaType, 'text/plain')
   const comment = calls.find((call) => call.method === 'comment/create')
-  assert.match(comment.params.content, /attachment:\/\/20260814\/file\.txt/)
+  assert.match(comment.params.content, /mention:\/\/attachment\/20260814\/file\.txt/)
   assert.deepEqual(comment.params.attachmentRefs, ['20260814/file.txt'])
   const memoryAdds = calls.filter((call) => call.method === 'memory/add')
   assert.equal(memoryAdds.length, 3)
   assert.deepEqual(
     memoryAdds.map((call) => call.params.contents[0].length),
-    [7_800, 8_200, 'ST-9 forgotten memory'.length],
+    [63_200, 64_800, 'ST-9 forgotten memory'.length],
   )
   assert.deepEqual(
     memoryAdds.map((call) => call.params.name),
@@ -329,13 +344,18 @@ test('createFixture builds isolated business data and preserves attachment bytes
   )
   assert.ok(
     memoryAdds.every(
-      (call) => call.params.scope === 'agent' && !('includeForgotten' in call.params),
+      (call) =>
+        call.params.memoryPoolId === 7 &&
+        !('agentId' in call.params) &&
+        call.params.scope === 'agent' &&
+        !('includeForgotten' in call.params),
     ),
   )
   assert.ok(
     calls.some(
       (call) =>
         call.method === 'memory/list' &&
+        call.params.memoryPoolId === 7 &&
         call.params.includeForgotten === true &&
         call.params.scopes?.[0] === 'agent',
     ),

@@ -277,20 +277,18 @@ export class AdbClient {
 export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   const computers = await rpc.call('computer/list', {})
   const matches = computers.items.filter(
-    (item) => item.displayName === 'Local acceptance computer' && !item.deletedAt,
+    (item) => item.name === 'Local acceptance computer' && !item.deletedAt,
   )
   if (matches.length !== 1) throw new Error('Expected exactly one local acceptance Computer')
   const computerId = matches[0].id
-  const repoId = 'st9-realdevice'
-  const providerId = 'st9-provider'
-  const agentId = 'st9-agent'
-  await rpc.call('repo/create', {
-    id: repoId,
+  const createdRepo = await rpc.call('repo/create', {
+    name: 'st9-realdevice',
     repoType: 'local_path',
     computerId,
     localPath: '/tmp/st9-realdevice',
     description: 'ST-9 real-device UI fixture',
   })
+  const repoId = createdRepo.id
   const collection = await rpc.call('collection/create', {
     name: 'ST-9 真机验收',
     repoIds: [repoId],
@@ -300,37 +298,40 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     title: 'ST-9 真机界面验收',
     description: '验证评论、Workflow、附件预览与下载。',
   })
-  await rpc.call('modelProvider/create', {
-    id: providerId,
-    env: {
-      ANTHROPIC_BASE_URL: providerBaseUrl,
-      ANTHROPIC_AUTH_TOKEN: 'st9-local-fixture',
-      ANTHROPIC_MODEL: 'claude-sonnet-4-6',
-    },
+  const provider = await rpc.call('modelProvider/create', {
+    name: 'ST-9 scripted provider',
+    apiKey: 'st9-local-fixture',
+    anthropicUrl: providerBaseUrl,
+    models: [{ id: 'claude-sonnet-4-6' }],
   })
-  await rpc.call('agent/create', {
-    id: agentId,
+  const providerId = provider.id
+  const agent = await rpc.call('agent/create', {
+    name: 'ST-9 self-test Agent',
     computerId,
     description: 'ST-9 self-test Agent',
     providerId,
     runtimeType: 'claude',
+    modelId: 'claude-sonnet-4-6',
+    modelApi: 'anthropic.messages',
   })
+  const agentId = agent.id
+  const memoryPoolId = agent.memoryPoolId
   await rpc.call('memory/add', {
-    agentId,
+    memoryPoolId,
     scope: 'agent',
     authorType: 'human',
     name: 'ST-9 活跃记忆进入上下文',
     contents: ['A'.repeat(63_200)],
   })
   await rpc.call('memory/add', {
-    agentId,
+    memoryPoolId,
     scope: 'agent',
     authorType: 'human',
     name: 'ST-9 超量记忆进入 overflow',
     contents: ['O'.repeat(64_800)],
   })
   const forgotten = await rpc.call('memory/add', {
-    agentId,
+    memoryPoolId,
     scope: 'agent',
     authorType: 'human',
     name: 'ST-9 已忘记记忆可恢复',
@@ -342,7 +343,7 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     ids: [forgottenId],
   })
   const memory = await rpc.call('memory/list', {
-    agentId,
+    memoryPoolId,
     authorType: 'human',
     scopes: ['agent'],
     includeForgotten: true,
@@ -361,7 +362,7 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   await rpc.call('comment/create', {
     taskId: task.id,
     content: `真机附件预览与下载：[${filename}](${attachment.attachmentRef})`,
-    attachmentRefs: [attachment.attachmentRef.slice('attachment://'.length)],
+    attachmentRefs: [attachment.attachmentRef.slice('mention://attachment/'.length)],
   })
   return {
     computerId,
