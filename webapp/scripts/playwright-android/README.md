@@ -98,3 +98,16 @@ const link = page.locator('a:has-text("example")').first()
 ## 最终 SHA 验收清单
 
 运行脚本前必须安装由待验收远程 SHA clean checkout 构建的 APK，并设置 `QA_APP_PKG`（最终验收必须为 production 包名）、`QA_SERVER_URL`、`QA_COLLECTION_ID`、`QA_AGENT_ID`、`QA_TASK_ID`。核心路径至少覆盖 Server Setup、Computer、Collection、Usage、Memory、Credential/Provider、Task/Session、中心附件；Network 与诊断日志中的业务 HTTP/WS host 必须等于该 Server URL。
+
+## RPC 合同回归
+
+`st9-real-device-ui.mjs` 的 `createFixture` 直接调用 Server RPC。Server 侧集成测试
+`server/tests/business/st9-driver-rpc-contract.test.ts` 会把它跑在真实 Server + 临时 PostgreSQL 上，
+schema/参数名漂移在这里以真实 RPC 错误失败，不用等到真机验收：
+
+```bash
+cd server
+npx vitest run tests/business/st9-driver-rpc-contract.test.ts
+```
+
+改 `createFixture` 的 RPC 入参后，同步跑该测试与 `npm run test:st9-real-device-ui`。
