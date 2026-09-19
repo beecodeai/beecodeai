@@ -35,6 +35,37 @@ describe('SvgBlock', () => {
     expect(sanitized).toContain('<circle')
   })
 
+  it('strips external url() references but keeps same-document ones', () => {
+    const source = [
+      '<svg viewBox="0 0 10 10">',
+      '<rect x="1" y="1" width="8" height="8" style="fill:url(http://evil.test/beacon-style#a)"/>',
+      '<circle cx="5" cy="5" r="3" fill="url(http://evil.test/beacon-fill#b)"/>',
+      '<rect x="2" y="2" width="6" height="6" style="background-image:url(http://evil.test/beacon-bg)"/>',
+      '<circle cx="4" cy="4" r="2" fill="url(#safe)"/>',
+      '<rect x="3" y="3" width="4" height="4" style="fill:#1976d2"/>',
+      '</svg>',
+    ].join('')
+    const sanitized = sanitizeSvgSource(source)
+    expect(sanitized).not.toBeNull()
+    expect(sanitized).not.toContain('evil.test')
+    expect(sanitized).not.toMatch(/url\(\s*['"]?http/i)
+    expect(sanitized).toContain('url(#safe)')
+    expect(sanitized).toContain('#1976d2')
+  })
+
+  it('drops style attributes that can load external resources via image-set', () => {
+    const quote = String.fromCharCode(39)
+    const source =
+      '<svg viewBox="0 0 10 10"><rect width="8" height="8" style="background-image:image-set(' +
+      quote +
+      'http://evil.test/x' +
+      quote +
+      ')"/></svg>'
+    const sanitized = sanitizeSvgSource(source)
+    expect(sanitized).not.toBeNull()
+    expect(sanitized).not.toContain('evil.test')
+  })
+
   it('falls back to source for content without an svg root', () => {
     expect(sanitizeSvgSource('<div>not svg</div>')).toBeNull()
     render(<SvgBlock source="<div>not svg</div>" />)
