@@ -43,23 +43,26 @@ $target = $metadata.targets | Where-Object { $_.target -eq 'windows-x64-setup' }
 if (-not $target) { Fail 'metadata.json 不含 target: windows-x64-setup' }
 
 $setup = Join-Path $env:TEMP ('BeeCodeAI-Setup-' + $Build + '.exe')
-if ($Server) {
-  try {
-    Invoke-WebRequest -Uri ($base + '/' + $target.file) -OutFile $setup -UseBasicParsing
-  } catch {
-    Fail ('无法下载 ' + $target.file)
+try {
+  if ($Server) {
+    try {
+      Invoke-WebRequest -Uri ($base + '/' + $target.file) -OutFile $setup -UseBasicParsing
+    } catch {
+      Fail ('无法下载 ' + $target.file)
+    }
+  } else {
+    $source = Join-Path $scriptDir $target.file
+    if (-not (Test-Path $source)) { Fail ('同目录缺少 ' + $target.file) }
+    Copy-Item -Path $source -Destination $setup -Force
   }
-} else {
-  $source = Join-Path $scriptDir $target.file
-  if (-not (Test-Path $source)) { Fail ('同目录缺少 ' + $target.file) }
-  Copy-Item -Path $source -Destination $setup -Force
+
+  $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()
+  if ($actual -ne $target.sha256) { Fail ($target.file + ' sha256 校验失败') }
+
+  # 新安装需要管理员权限（现场/SSH 部署动作）。
+  $process = Start-Process -FilePath $setup -ArgumentList @('/S', '--config', $Config) -Wait -PassThru
+  if ($process.ExitCode -ne 0) { Fail ('BeeCodeAI-Setup.exe 退出码 ' + $process.ExitCode) }
+} finally {
+  Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue
 }
-
-$actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()
-if ($actual -ne $target.sha256) { Fail ($target.file + ' sha256 校验失败') }
-
-# 新安装需要管理员权限（现场/SSH 部署动作）。
-$process = Start-Process -FilePath $setup -ArgumentList @('/S', '--config', $Config) -Wait -PassThru
-if ($process.ExitCode -ne 0) { Fail ('BeeCodeAI-Setup.exe 退出码 ' + $process.ExitCode) }
-Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue
 Write-Host 'BeeCodeAI daemon installed.'

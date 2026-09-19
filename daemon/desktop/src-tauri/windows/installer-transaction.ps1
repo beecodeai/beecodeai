@@ -1,9 +1,8 @@
 ﻿param(
-[Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'register', 'configure', 'validate', 'launch', 'launch-silent', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
+  [Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'validate', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Root,
   [Parameter(Mandatory = $true)][string]$Deployment,
-  [string]$BuildId = '',
-  [string]$DaemonInstallConfig = ''
+  [string]$BuildId = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,7 +24,6 @@ $desktopState = Join-Path $previous 'desktop-state.txt'
 $installationState = Join-Path $previous 'installation-state.txt'
 $registryState = Join-Path $previous 'registry-state.json'
 $firewallState = Join-Path $previous 'firewall-state.json'
-$firewallCreated = Join-Path $previous 'firewall-created.txt'
 $shortcutState = Join-Path $previous 'shortcut.lnk'
 $uninstallerState = Join-Path $previous 'uninstall.exe'
 $transactionState = Join-Path $previous 'installer-transaction.ps1'
@@ -41,23 +39,6 @@ $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "BeeCodeAI $Dep
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $arpPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI $Deployment'
 $computerConfig = Join-Path $dataRoot 'daemon-config.json'
-$daemonRuntimeState = Join-Path $dataRoot 'daemon.runtime.json'
-
-function Get-DaemonRuntimePort {
-  if (-not (Test-Path -LiteralPath $daemonRuntimeState -PathType Leaf)) { return $null }
-  try {
-    $state = Get-Content -Raw -LiteralPath $daemonRuntimeState | ConvertFrom-Json
-    if ($null -ne $state.port) { return [int]$state.port }
-  } catch {}
-  return $null
-}
-
-function Test-DaemonHealth {
-  $port = Get-DaemonRuntimePort
-  if ($null -eq $port) { return $false }
-  try { return (Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/api/daemon/status" -TimeoutSec 1).StatusCode -eq 200 }
-  catch { return $false }
-}
 
 function Get-BeeCodeAiFirewallRules {
   $daemonPath = [IO.Path]::GetFullPath($daemon)
@@ -71,48 +52,27 @@ function Get-BeeCodeAiFirewallRules {
   }
 }
 
-function Configure-Firewall {
-  $matches = @(Get-BeeCodeAiFirewallRules)
-  if ($matches.Count -eq 0) {
-    New-NetFirewallRule -Name "BeeCodeAI-$Deployment-Daemon-Inbound-TCP" -DisplayName "BeeCodeAI Daemon $Deployment" -Direction Inbound -Program $daemon -Protocol TCP -Action Allow -Enabled True -Profile Private,Public -ErrorAction Stop | Out-Null
-    Set-Content -LiteralPath $firewallCreated -Value 'True' -Encoding ASCII
-    return
-  }
-  foreach ($match in $matches) {
-    Set-NetFirewallRule -Name ([string]$match.rule.Name) -Action Allow -Enabled True -ErrorAction Stop
-    # 旧规则可能带固定端口过滤器；随机端口策略下必须移除端口限制（程序级放行）。
-    # 注意：Set-NetFirewallPortFilter 只接受 -InputObject（管道），不接受 -AssociatedNetFirewallRule。
-    $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $match.rule -ErrorAction SilentlyContinue
-    if ($null -ne $portFilter -and ($portFilter.LocalPort -join ',') -ne 'Any') {
-      $portFilter | Set-NetFirewallPortFilter -LocalPort Any -ErrorAction Stop
-    }
-  }
-  Set-Content -LiteralPath $firewallCreated -Value 'False' -Encoding ASCII
-}
-
 function Restore-Firewall {
-  if ((Test-Path -LiteralPath $firewallCreated -PathType Leaf) -and ((Get-Content -Raw -LiteralPath $firewallCreated).Trim() -eq 'True')) {
-    Remove-NetFirewallRule -Name "BeeCodeAI-$Deployment-Daemon-Inbound-TCP" -ErrorAction SilentlyContinue
-  }
+  $snapshot = @()
   if (Test-Path -LiteralPath $firewallState -PathType Leaf) {
-    foreach ($item in @(Get-Content -Raw -LiteralPath $firewallState | ConvertFrom-Json)) {
-      Set-NetFirewallRule -Name ([string]$item.name) -Action ([string]$item.action) -ErrorAction SilentlyContinue
-      if ([string]$item.localPort) {
-        $rule = Get-NetFirewallRule -Name ([string]$item.name) -ErrorAction SilentlyContinue
-        if ($null -ne $rule) {
-          $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
-          if ($null -ne $portFilter) {
-            $portFilter | Set-NetFirewallPortFilter -LocalPort ([string]$item.localPort) -ErrorAction SilentlyContinue
-          }
-        }
-      }
+    $snapshot = @(Get-Content -Raw -LiteralPath $firewallState | ConvertFrom-Json)
+  }
+  $snapshotNames = @($snapshot | ForEach-Object { [string]$_.name })
+  # 安装期间新建、快照里不存在的规则全部删除。
+  foreach ($match in @(Get-BeeCodeAiFirewallRules)) {
+    if ($snapshotNames -notcontains [string]$match.rule.Name) {
+      Remove-NetFirewallRule -Name ([string]$match.rule.Name) -ErrorAction SilentlyContinue
     }
   }
-}
-
-function Remove-Firewall {
-  foreach ($match in @(Get-BeeCodeAiFirewallRules)) {
-    Remove-NetFirewallRule -Name ([string]$match.rule.Name) -ErrorAction SilentlyContinue
+  # 快照里已有的规则恢复到安装前态（Action/Enabled/LocalPort）。
+  foreach ($item in $snapshot) {
+    $rule = Get-NetFirewallRule -Name ([string]$item.name) -ErrorAction SilentlyContinue
+    if ($null -eq $rule) { continue }
+    Set-NetFirewallRule -Name ([string]$item.name) -Action ([string]$item.action) -Enabled ([string]$item.enabled) -ErrorAction SilentlyContinue
+    $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
+    if ($null -ne $portFilter -and [string]$item.localPort) {
+      $portFilter | Set-NetFirewallPortFilter -LocalPort ([string]$item.localPort) -ErrorAction SilentlyContinue
+    }
   }
 }
 
@@ -278,46 +238,18 @@ function Restore-InstallationState {
   }
 }
 
-function Register-TaskIfMissing {
-  # Task 定义单一来源：消费已安装 beecodeai.exe 的 daemon inspect --json service.content，
-  # 不再在安装器里手写第二份 New/Register-ScheduledTask 定义。
+function Stop-DaemonViaCli {
+  # 停止/卸载统一委托已安装的 daemon CLI；仅在二进制与部署标记都在时执行，非 0 抛错。
+  if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { return }
+  if (-not (Test-Path -LiteralPath $deploymentMarker -PathType Leaf)) { return }
   $previousEnvironment = $env:BEECODEAI_ENV
   try {
     $env:BEECODEAI_ENV = $Deployment
-    $raw = (& $daemon daemon inspect --data-root $dataRoot --json 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw ('BeeCodeAI daemon inspect failed: ' + $raw) }
-    $service = ($raw | ConvertFrom-Json).service
-    if ([string]::IsNullOrWhiteSpace([string]$service.content)) { throw 'BeeCodeAI daemon inspect returned no task definition' }
-    Invoke-Expression ([string]$service.content)
+    & $daemon daemon stop
+    if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon stop exited with code $LASTEXITCODE" }
   } finally {
     if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
     else { $env:BEECODEAI_ENV = $previousEnvironment }
-  }
-}
-
-function Test-DaemonConfigured {
-  $previousEnvironment = $env:BEECODEAI_ENV
-  try {
-    $env:BEECODEAI_ENV = $Deployment
-    $output = (& $daemon daemon status --json 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon status exited with code $LASTEXITCODE`: $output" }
-    $status = $output | ConvertFrom-Json
-    if ([bool]$status.configured) { return $true }
-    if (Test-Path -LiteralPath $computerConfig) { throw 'Existing BeeCodeAI daemon configuration is invalid' }
-    return $false
-  } finally {
-    if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
-    else { $env:BEECODEAI_ENV = $previousEnvironment }
-  }
-}
-
-function Set-DaemonTaskForConfiguration {
-  if (Test-DaemonConfigured) {
-    Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
-    Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
-  } else {
-    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    Disable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
   }
 }
 
@@ -363,10 +295,11 @@ switch ($Phase) {
       [ordered]@{
         name = [string]$_.rule.Name
         action = [string]$_.rule.Action
+        enabled = [string]$_.rule.Enabled
         localPort = if ($null -ne $portFilter) { [string]$portFilter.LocalPort } else { '' }
       }
     })
-    $firewallSnapshot | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $staging 'firewall-state.json') -Encoding UTF8
+    ConvertTo-Json -InputObject $firewallSnapshot -Depth 3 | Set-Content -LiteralPath (Join-Path $staging 'firewall-state.json') -Encoding UTF8
     New-Item -ItemType File -Path (Join-Path $staging 'complete.marker') -Force | Out-Null
     if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
     if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $backup }
@@ -379,31 +312,9 @@ switch ($Phase) {
     if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
   }
   'stop' {
-    Stop-Task
+    Stop-DaemonViaCli
     Stop-Desktop
     Wait-DesktopStopped
-  }
-  'register' {
-    Set-Content -LiteralPath $deploymentMarker -Value $Deployment -Encoding ASCII -NoNewline
-    Register-TaskIfMissing
-    Configure-Firewall
-  }
-  'configure' {
-    if (-not $DaemonInstallConfig) { throw 'Daemon install config is required' }
-    $previousEnvironment = $env:BEECODEAI_ENV
-    try {
-      $env:BEECODEAI_ENV = $Deployment
-      & $daemon daemon install --deployment $Deployment --config $DaemonInstallConfig
-      if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon configuration exited with code $LASTEXITCODE" }
-    } finally {
-      if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
-      else { $env:BEECODEAI_ENV = $previousEnvironment }
-    }
-    for ($i = 0; $i -lt 120; $i++) {
-      if (Test-DaemonHealth) { break }
-      Start-Sleep -Milliseconds 250
-      if ($i -eq 119) { throw 'Configured BeeCodeAI daemon did not become healthy within 30 seconds' }
-    }
   }
   'validate' {
     if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { throw 'Installed daemon executable is missing' }
@@ -417,37 +328,6 @@ switch ($Phase) {
       if ($daemonBuildId -ne $BuildId) { throw "Installed daemon Build ID mismatch: $daemonBuildId" }
       if (-not $desktopBuildId.Contains($BuildId)) { throw "Installed Desktop Build ID mismatch" }
     }
-    if (Test-Path -LiteralPath $taskXml) {
-      $enabled = (Get-Content -Raw -LiteralPath $taskEnabled).Trim() -eq 'True'
-      $currentTask = Get-Task
-      if ($enabled) {
-        if ($null -eq $currentTask -or -not [bool]$currentTask.Settings.Enabled) {
-          Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
-        }
-      } elseif ($null -ne $currentTask -and [bool]$currentTask.Settings.Enabled) {
-        Disable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
-      }
-    }
-    if ((Test-Path -LiteralPath $taskState) -and (Get-Content -Raw -LiteralPath $taskState).Trim() -eq 'Running') {
-      $currentTask = Get-Task
-      if ($null -eq $currentTask -or -not [bool]$currentTask.Settings.Enabled) {
-        Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
-      }
-      Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
-      for ($i = 0; $i -lt 60; $i++) {
-        if (Test-DaemonHealth) { break }
-        Start-Sleep -Milliseconds 250
-        if ($i -eq 59) { throw 'Restored BeeCodeAI task did not become healthy within 15 seconds' }
-      }
-    }
-  }
-  'launch' {
-    Start-Process -FilePath $desktop -WorkingDirectory $Root | Out-Null
-    Start-Sleep -Seconds 1
-    Set-DaemonTaskForConfiguration
-  }
-  'launch-silent' {
-    Set-DaemonTaskForConfiguration
   }
   'cleanup' {
     if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }
@@ -461,7 +341,7 @@ switch ($Phase) {
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
   }
   'uninstall' {
-    Stop-Task
+    Stop-DaemonViaCli
     Stop-Desktop
     Wait-DesktopStopped
     for ($i = 0; $i -lt 60; $i++) {
@@ -469,9 +349,19 @@ switch ($Phase) {
       Start-Sleep -Milliseconds 250
       if ($i -eq 59) { throw 'BeeCodeAI installation process tree did not stop within 15 seconds' }
     }
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-    if ($null -ne (Get-Task)) { throw 'BeeCodeAI task could not be unregistered' }
-    Remove-Firewall
-    Remove-Item -LiteralPath $deploymentMarker -Force -ErrorAction SilentlyContinue
+    $previousEnvironment = $env:BEECODEAI_ENV
+    try {
+      $env:BEECODEAI_ENV = $Deployment
+      if (Test-Path -LiteralPath $daemon -PathType Leaf) {
+        & $daemon daemon uninstall
+        if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon uninstall exited with code $LASTEXITCODE" }
+      } else {
+        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+        if ($null -ne (Get-Task)) { throw 'BeeCodeAI task could not be unregistered' }
+      }
+    } finally {
+      if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
+      else { $env:BEECODEAI_ENV = $previousEnvironment }
+    }
   }
 }

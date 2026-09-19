@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -129,6 +130,55 @@ describe('install bootstrap script generation', () => {
     expect(script).toContain('param([string]$Config)')
     expect(script).toContain("$Deployment = 'v7'")
     expect(script).not.toContain('metadata.json')
+    expect(script).toContain('try {')
+    expect(script).toContain('} finally {')
+    expect(script).toContain('Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue')
+  })
+
+  it('cleans the temporary setup in a finally block on every failure path', async () => {
+    const script = buildWindowsInstallBootstrap({
+      serverUrl,
+      buildId,
+      deployment: 'v7',
+      metadata: metadata(),
+    })
+    const text = script ?? ''
+    const tryIndex = text.indexOf('try {')
+    const finallyIndex = text.indexOf('} finally {')
+    const cleanupIndex = text.indexOf('Remove-Item -Path $setup')
+    expect(tryIndex).toBeGreaterThanOrEqual(0)
+    expect(finallyIndex).toBeGreaterThan(tryIndex)
+    expect(cleanupIndex).toBeGreaterThan(finallyIndex)
+    expect(text).toContain('exit 1')
+    // 定义 $setup 之后的所有 Fail 都必须落在 try 内，才能被 finally 的清理覆盖。
+    const setupIndex = text.indexOf('$setup =')
+    expect(setupIndex).toBeLessThan(tryIndex)
+    const guardedFailures = [...text.matchAll(/Fail /g)]
+      .map((match) => match.index ?? -1)
+      .filter((index) => index > setupIndex)
+    expect(guardedFailures.length).toBeGreaterThanOrEqual(2)
+    expect(guardedFailures.every((index) => index > tryIndex && index < finallyIndex)).toBe(true)
+
+    const enterprise = await readFile(
+      new URL('../../../deploy/enterprise/install.ps1', import.meta.url),
+      'utf8',
+    )
+    const enterpriseFinallyIndex = enterprise.indexOf('} finally {')
+    expect(enterprise.indexOf('Remove-Item -Path $setup')).toBeGreaterThan(
+      enterpriseFinallyIndex,
+    )
+    const enterpriseSetupIndex = enterprise.indexOf('$setup =')
+    const enterpriseTryIndex = enterprise.lastIndexOf('try {', enterpriseFinallyIndex)
+    expect(enterpriseSetupIndex).toBeLessThan(enterpriseTryIndex)
+    const enterpriseFailures = [...enterprise.matchAll(/Fail /g)]
+      .map((match) => match.index ?? -1)
+      .filter((index) => index > enterpriseSetupIndex)
+    expect(enterpriseFailures.length).toBeGreaterThanOrEqual(3)
+    expect(
+      enterpriseFailures.every(
+        (index) => index > enterpriseTryIndex && index < enterpriseFinallyIndex,
+      ),
+    ).toBe(true)
   })
 
   it('returns null without the windows setup target', () => {

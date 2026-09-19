@@ -109,6 +109,7 @@ function Assert-Installed([string]$buildId) {
   if ([string]$task.Actions[0].Execute -notlike '*beecodeai-desktop.exe') { throw 'Scheduled Task host mismatch' }
   if ([string]$task.Settings.ExecutionTimeLimit -notin @('PT0S', '00:00:00')) { throw 'Scheduled Task has a finite execution limit' }
   if (Get-DesktopUiRunning) { throw 'Silent Setup opened the Desktop UI' }
+  Assert-FirewallAllowAny
   return @{ daemon = (Get-FileHash -LiteralPath $daemon -Algorithm SHA256).Hash; desktop = (Get-FileHash -LiteralPath $desktop -Algorithm SHA256).Hash; runtimeVerificationCli = $true; taskState = [string]$task.State; taskEnabled = [bool]$task.Settings.Enabled }
 }
 
@@ -120,6 +121,64 @@ function Assert-TaskConfigurationState([bool]$configured) {
   }
   if (-not $configured -and [string]$task.State -eq 'Running') {
     throw 'Unconfigured Scheduled Task is running after Setup'
+  }
+}
+
+function Get-DaemonFirewallRules {
+  $daemonPath = [IO.Path]::GetFullPath((Join-Path (Join-Path $env:LOCALAPPDATA "BeeCodeAI-$Deployment") 'beecodeai.exe'))
+  foreach ($rule in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {
+    foreach ($filter in @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)) {
+      if ([string]$filter.Program -and [IO.Path]::GetFullPath([string]$filter.Program) -ieq $daemonPath) {
+        [pscustomobject]@{ rule = $rule; filter = $filter }
+        break
+      }
+    }
+  }
+}
+
+function Get-DaemonFirewallPort {
+  $rules = @(Get-DaemonFirewallRules)
+  if ($rules.Count -eq 0) { return '' }
+  $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rules[0].rule -ErrorAction SilentlyContinue
+  if ($null -eq $portFilter) { return '' }
+  return [string]$portFilter.LocalPort
+}
+
+function Get-FirewallSnapshot {
+  $snapshot = @(Get-DaemonFirewallRules | ForEach-Object {
+    $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $_.rule -ErrorAction SilentlyContinue
+    [ordered]@{
+      name = [string]$_.rule.Name
+      action = [string]$_.rule.Action
+      enabled = [string]$_.rule.Enabled
+      localPort = if ($null -ne $portFilter) { [string]$portFilter.LocalPort } else { '' }
+    }
+  } | Sort-Object { [string]$_.name })
+  return ConvertTo-Json -InputObject $snapshot -Depth 3 -Compress
+}
+
+function Assert-FirewallAllowAny {
+  $rules = @(Get-DaemonFirewallRules)
+  if ($rules.Count -eq 0) { throw 'BeeCodeAI firewall rule is missing after install' }
+  foreach ($match in $rules) {
+    if ([string]$match.rule.Action -ne 'Allow') { throw "Firewall rule action is $($match.rule.Action), expected Allow" }
+    if (-not [bool]$match.rule.Enabled) { throw 'Firewall rule is not enabled' }
+    $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $match.rule -ErrorAction SilentlyContinue
+    if ($null -ne $portFilter -and [string]$portFilter.LocalPort -ne 'Any') {
+      throw "Firewall rule still restricts LocalPort to $($portFilter.LocalPort)"
+    }
+  }
+}
+
+function Set-DaemonFirewallLegacyPort([int]$port = 9690) {
+  $daemonPath = [IO.Path]::GetFullPath((Join-Path (Join-Path $env:LOCALAPPDATA "BeeCodeAI-$Deployment") 'beecodeai.exe'))
+  $rules = @(Get-DaemonFirewallRules)
+  if ($rules.Count -eq 0) {
+    New-NetFirewallRule -Name "BeeCodeAI-$Deployment-Legacy-9690" -DisplayName "BeeCodeAI $Deployment legacy" -Direction Inbound -Program $daemonPath -Protocol TCP -LocalPort $port -Action Allow -Enabled True -ErrorAction Stop | Out-Null
+    return
+  }
+  foreach ($match in $rules) {
+    Get-NetFirewallPortFilter -AssociatedNetFirewallRule $match.rule -ErrorAction Stop | Set-NetFirewallPortFilter -LocalPort $port -ErrorAction Stop
   }
 }
 
@@ -156,6 +215,14 @@ $originalConfig = Get-ConfigSnapshot $configPath
 $expectedConfigured = [bool]$originalConfig.present
 $evidence = [ordered]@{ target = $request.target; deployment = $Deployment; buildId = $request.buildId; phases = @() }
 try {
+  if ($request.failurePhase) {
+    if (@(Get-DaemonFirewallRules).Count -ne 0) { throw 'acceptance machine is not clean: BeeCodeAI firewall rule exists' }
+    $freshFailureExit = Invoke-Setup ([string]$request.setupPath) ([string]$request.failurePhase)
+    if ($freshFailureExit -eq 0) { throw 'fresh failure injection unexpectedly succeeded' }
+    if (@(Get-DaemonFirewallRules).Count -ne 0) { throw 'rollback did not remove the firewall rule created by a failed fresh install' }
+    $evidence.phases += @{ name = 'fresh-failure-firewall-rollback'; phase = $request.failurePhase; exitCode = $freshFailureExit }
+  }
+
   $exitCode = Invoke-Setup ([string]$request.setupPath)
   if ($exitCode -ne 0) { throw "clean Setup failed with exit code $exitCode" }
   Assert-ConfigSnapshot $configPath $originalConfig
@@ -188,21 +255,27 @@ try {
     $oldExit = Invoke-Setup ([string]$request.oldSetupPath)
     if ($oldExit -ne 0) { throw "old Setup failed with exit code $oldExit" }
     $oldBuild = (& (Join-Path $root 'beecodeai.exe') --version 2>$null | Out-String).Trim()
+    Set-DaemonFirewallLegacyPort 9690
+    if ((Get-DaemonFirewallPort) -ne '9690') { throw 'failed to stage the legacy fixed firewall port' }
     $newExit = Invoke-Setup ([string]$request.setupPath)
     if ($newExit -ne 0) { throw "upgrade Setup failed with exit code $newExit" }
     Assert-TaskConfigurationState $expectedConfigured
+    $evidence.phases += @{ name = 'firewall-migration'; before = '9690'; after = (Get-DaemonFirewallPort) }
     $evidence.phases += @{ name = 'upgrade'; oldBuildId = $oldBuild; result = (Assert-Installed ([string]$request.buildId)) }
   }
 
   if ($request.failurePhase) {
     $before = Get-FileHash -LiteralPath (Join-Path $root 'beecodeai.exe') -Algorithm SHA256
     $beforeFailureConfig = Get-ConfigSnapshot $configPath
+    Set-DaemonFirewallLegacyPort 9690
+    $beforeFailureFirewall = Get-FirewallSnapshot
     $failedExit = Invoke-Setup ([string]$request.setupPath) ([string]$request.failurePhase)
     if ($failedExit -eq 0) { throw 'failure injection unexpectedly succeeded' }
     $after = Get-FileHash -LiteralPath (Join-Path $root 'beecodeai.exe') -Algorithm SHA256
     if ($before.Hash -ne $after.Hash) { throw 'rollback did not restore the previous daemon' }
     Assert-ConfigSnapshot $configPath $beforeFailureConfig
-    $evidence.phases += @{ name = 'failure-rollback'; phase = $request.failurePhase; exitCode = $failedExit }
+    if ((Get-FirewallSnapshot) -ne $beforeFailureFirewall) { throw 'rollback did not restore the firewall state' }
+    $evidence.phases += @{ name = 'failure-rollback'; phase = $request.failurePhase; exitCode = $failedExit; firewall = $beforeFailureFirewall }
   }
 
   $uninstaller = Join-Path $root 'uninstall.exe'

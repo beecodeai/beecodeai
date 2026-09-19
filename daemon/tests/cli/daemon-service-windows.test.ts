@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   createWindowsDaemonService,
+  generateWindowsFirewallEnsureScript,
+  generateWindowsFirewallRemoveScript,
+  generateWindowsInstallationProcessIdsScript,
   generateWindowsTaskScript,
   generateWindowsTaskStateScript,
   WindowsDaemonService,
@@ -85,7 +88,6 @@ describe('Windows daemon scheduled task service', () => {
       readHealth: vi.fn(async () => false),
     })
 
-    await expect(service.install()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
     await expect(service.start()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
     await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
     await expect(service.restart()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
@@ -161,6 +163,7 @@ describe('Windows daemon scheduled task service', () => {
 
   it('restarts an existing task without re-registering it', async () => {
     const runPowerShell = vi.fn(async () => '')
+    let healthChecks = 0
     const service = new WindowsDaemonService({
       taskName: WINDOWS_TASK_NAME,
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
@@ -169,7 +172,7 @@ describe('Windows daemon scheduled task service', () => {
       logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
       runPowerShell,
       readTaskState: vi.fn(async () => 'Ready'),
-      readHealth: vi.fn(async () => false),
+      readHealth: vi.fn(async () => healthChecks++ > 0),
     })
 
     await expect(service.install()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
@@ -311,11 +314,7 @@ describe('Windows daemon scheduled task service', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
     try {
-      const service = createWindowsDaemonService(
-        'C:\\BeeCodeAI-v6',
-        'C:\\Users\\alice',
-        'v6',
-      )
+      const service = createWindowsDaemonService('C:\\BeeCodeAI-v6', 'C:\\Users\\alice', 'v6')
 
       await service.status()
 
@@ -334,11 +333,7 @@ describe('Windows daemon scheduled task service', () => {
     const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     try {
-      const service = createWindowsDaemonService(
-        'C:\\BeeCodeAI-v6',
-        'C:\\Users\\alice',
-        'v6',
-      )
+      const service = createWindowsDaemonService('C:\\BeeCodeAI-v6', 'C:\\Users\\alice', 'v6')
 
       const status = await service.status()
 
@@ -348,5 +343,155 @@ describe('Windows daemon scheduled task service', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it('installs a new task with firewall and deployment marker, then cleans them up', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const ensureFirewallRule = vi.fn(async () => {})
+    const removeFirewallRules = vi.fn(async () => {})
+    const writeDeploymentMarker = vi.fn(async () => {})
+    const removeDeploymentMarker = vi.fn(async () => {})
+    const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
+      executablePath: 'C:/BeeCodeAI/beecodeai.exe',
+      hostExecutablePath: 'C:/BeeCodeAI/beecodeai-desktop.exe',
+      workingDirectory: 'C:/BeeCodeAI',
+      logPath: 'C:/BeeCodeAI/logs/daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Absent'),
+      readHealth: vi.fn(async () => true),
+      ensureFirewallRule,
+      removeFirewallRules,
+      writeDeploymentMarker,
+      removeDeploymentMarker,
+    })
+
+    await expect(service.install({ manageFirewall: true })).resolves.toEqual({
+      service: WINDOWS_TASK_NAME,
+      active: true,
+    })
+    expect(runPowerShell.mock.calls.map(([script]) => script).join('\n')).toContain(
+      'Register-ScheduledTask',
+    )
+    expect(writeDeploymentMarker).toHaveBeenCalledOnce()
+    expect(ensureFirewallRule).toHaveBeenCalledOnce()
+
+    await expect(service.uninstall()).resolves.toEqual({
+      service: WINDOWS_TASK_NAME,
+      active: false,
+    })
+    expect(removeFirewallRules).toHaveBeenCalledOnce()
+    expect(removeDeploymentMarker).toHaveBeenCalledOnce()
+  })
+
+  it('does not touch the firewall unless the installer asks for it', async () => {
+    const ensureFirewallRule = vi.fn(async () => {})
+    const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
+      executablePath: 'C:/BeeCodeAI/beecodeai.exe',
+      hostExecutablePath: 'C:/BeeCodeAI/beecodeai-desktop.exe',
+      workingDirectory: 'C:/BeeCodeAI',
+      logPath: 'C:/BeeCodeAI/logs/daemon.log',
+      runPowerShell: vi.fn(async () => ''),
+      readTaskState: vi.fn(async () => 'Absent'),
+      readHealth: vi.fn(async () => true),
+      ensureFirewallRule,
+    })
+
+    await service.install()
+
+    expect(ensureFirewallRule).not.toHaveBeenCalled()
+  })
+
+  it('does not wait for health when installing the task disabled', async () => {
+    const readHealth = vi.fn(async () => false)
+    const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
+      executablePath: 'C:/BeeCodeAI/beecodeai.exe',
+      hostExecutablePath: 'C:/BeeCodeAI/beecodeai-desktop.exe',
+      workingDirectory: 'C:/BeeCodeAI',
+      logPath: 'C:/BeeCodeAI/logs/daemon.log',
+      runPowerShell: vi.fn(async () => ''),
+      readTaskState: vi.fn(async () => 'Absent'),
+      readHealth,
+    })
+
+    await expect(service.install({ start: false })).resolves.toEqual({
+      service: WINDOWS_TASK_NAME,
+      active: false,
+    })
+    expect(readHealth).not.toHaveBeenCalled()
+  })
+
+  it('fails the install when the daemon never becomes healthy', async () => {
+    const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
+      executablePath: 'C:/BeeCodeAI/beecodeai.exe',
+      hostExecutablePath: 'C:/BeeCodeAI/beecodeai-desktop.exe',
+      workingDirectory: 'C:/BeeCodeAI',
+      logPath: 'C:/BeeCodeAI/logs/daemon.log',
+      runPowerShell: vi.fn(async () => ''),
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.waitForHealth(0)).rejects.toThrow('did not become healthy')
+  })
+
+  it('generates a program-level firewall rule that migrates fixed ports', () => {
+    const script = generateWindowsFirewallEnsureScript({
+      executablePath: 'C:/BeeCodeAI/beecodeai.exe',
+      deployment: 'v6',
+    })
+
+    expect(script).toContain('New-NetFirewallRule')
+    expect(script).toContain('Direction Inbound')
+    expect(script).toContain('Protocol TCP')
+    expect(script).toContain('Action Allow')
+    expect(script).toContain('Set-NetFirewallPortFilter -LocalPort Any')
+    expect(script).toContain('BeeCodeAI-v6-Daemon-Inbound-TCP')
+  })
+
+  it('generates an idempotent firewall removal script', () => {
+    const script = generateWindowsFirewallRemoveScript({
+      executablePath: 'C:/BeeCodeAI/beecodeai.exe',
+    })
+
+    expect(script).toContain('Remove-NetFirewallRule')
+    expect(script).toContain('SilentlyContinue')
+  })
+
+  it('excludes the running uninstall process inside the process-tree roots only', () => {
+    const script = generateWindowsInstallationProcessIdsScript({
+      root: 'C:/BeeCodeAI',
+      excludePid: 4242,
+    })
+
+    expect(script).toContain('$exclude = 4242')
+    // 位置判据：排除必须落在 roots 的 Where-Object 内，否则 BFS 仍会展开当前进程的子进程。
+    const rootsStart = script.indexOf('$roots = @($all | Where-Object {')
+    expect(rootsStart).toBeGreaterThanOrEqual(0)
+    const rootsBlock = script.slice(rootsStart, script.indexOf('})', rootsStart))
+    expect(rootsBlock).toContain('[int]$_.ProcessId -ne $exclude')
+    // 末尾输出管道只按 $found 过滤，不能靠它兜底排除（子进程会漏网）。
+    const outputBlock = script.slice(script.lastIndexOf('@($all'))
+    expect(outputBlock).toContain('$found.ContainsKey')
+    expect(outputBlock).not.toContain('-ne $exclude')
+  })
+
+  it('keeps waiting while another installation process is still running', async () => {
+    const service = new WindowsDaemonService({
+      taskName: WINDOWS_TASK_NAME,
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell: vi.fn(async () => ''),
+      readTaskState: vi.fn(async () => 'Absent'),
+      readHealth: vi.fn(async () => false),
+      readInstallationProcessIds: vi.fn(async () => [4242]),
+    })
+
+    await expect(service.uninstall()).rejects.toThrow('did not unregister within 2 seconds')
   })
 })
