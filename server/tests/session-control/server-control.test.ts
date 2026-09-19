@@ -302,7 +302,7 @@ describe('server session control', () => {
     )[0]?.id
     expect(active).not.toBe(first)
   })
-  it('computer delete soft-deletes its agents, clears membership, and stops after commit', async () => {
+  it('computer delete soft-deletes its agents, clears membership, and revokes the Computer', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
@@ -334,11 +334,6 @@ describe('server session control', () => {
       [c],
     )
     await rpc('computer/delete', { id: c })
-    await until(() => seen.includes('/api/daemon/session/stop'))
-    // 提交后直接 best-effort stop 一次；协调器还会对 desired=ended 的 Session 重试，故只断言至少一次。
-    expect(
-      seen.filter((path) => path === '/api/daemon/session/stop').length,
-    ).toBeGreaterThanOrEqual(1)
     expect((await rpc('task/get', { id: t.id })).body).toMatchObject({
       agentIds: [],
       executorAgentId: null,
@@ -388,8 +383,6 @@ describe('server session control', () => {
         body: JSON.stringify({
           computerId: c,
           instanceId: INSTANCE_ID,
-          platform: MACHINE.platform,
-          arch: MACHINE.arch,
           reportSeq: 1,
           sessions: [],
         }),
@@ -402,7 +395,6 @@ describe('server session control', () => {
     }
     expect((await rpc('computer/create', { name: 'C' })).response.status).toBe(200)
     unsubscribe()
-    expect(seen).toContain('/api/daemon/session/stop')
   })
 
   it('ends every active Session on the deleted Computer even outside an open Task relation', async () => {
@@ -436,60 +428,6 @@ describe('server session control', () => {
     ).toEqual({ desiredState: 'ended', desiredReason: 'computer_deleted' })
   })
 
-  it('returns after central deletion without waiting for an unresponsive Daemon stop', async () => {
-    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-    let stopCalls = 0
-    const hanging = createServer(async (req, res) => {
-      const chunks = []
-      for await (const chunk of req) chunks.push(chunk)
-      const body = JSON.parse(Buffer.concat(chunks).toString()) as {
-        computerId?: number
-        instanceId?: string
-      }
-      res.setHeader('content-type', 'application/json')
-      if (req.url?.endsWith('/computer/verify')) {
-        res.end(JSON.stringify({ success: true }))
-        return
-      }
-      if (req.url?.endsWith('/session/stop')) {
-        stopCalls++
-        return
-      }
-      res.end(JSON.stringify({ status: 'ok', body }))
-    })
-    daemons.push(hanging)
-    await new Promise<void>((resolve) => hanging.listen(0, '127.0.0.1', resolve))
-    const address = hanging.address()
-    if (!address || typeof address === 'string') throw new Error('Daemon has no address')
-    await rpc('daemon/computer/register', {
-      computerId: c,
-      instanceId: INSTANCE_ID,
-      daemonUrl: `http://127.0.0.1:${address.port}`,
-      ...MACHINE,
-    })
-    await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', {
-      name: 'Fixture repo r1',
-      repoType: 'git',
-      gitUrl: 'git@example.com:r1.git',
-    })
-    const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: number }
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
-    })
-
-    const deleted = await rpc('computer/delete', { id: c })
-    expect(deleted.response.status).toBe(200)
-    expect(deleted.body).toEqual({ deleted: true })
-    expect(
-      await target.one('SELECT "deletedAt","computerToken" FROM "computers" WHERE "id"=$1', [c]),
-    ).toEqual({ deletedAt: expect.any(String), computerToken: null })
-    // 直接 stop 超时后协调器仍会重试；关键断言是删除请求本身已返回且已撤权。
-    await until(() => stopCalls >= 1)
-    await new Promise((resolve) => setTimeout(resolve, 250))
-    expect(stopCalls).toBeGreaterThanOrEqual(1)
-  })
   it('does not dispatch when the desired-state transaction rolls back', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []

@@ -165,4 +165,33 @@ describe('PR2: real Server tunnel infra <-> real Daemon tunnel client', () => {
       expect(maxRss).toBeLessThan(baselineRss + RSS_BOUND_BYTES)
     }
   }, 120000)
+
+  it('slow consumer: small RPC latency stays bounded while a large stream is backpressured', async () => {
+    const response = await tunnelFetch('/api/daemon/workfile/read', {
+      canonicalPath: SEAM_LARGE_PATH,
+    })
+    expect(response.status).toBe(200)
+    const reader = response.body!.getReader()
+    // 只读一小段后停止读取，让大流的 h2 窗口耗尽形成背压。
+    const first = await reader.read()
+    expect(first.done).toBe(false)
+    expect(first.value?.length).toBeGreaterThan(0)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    const started = Date.now()
+    const small = await tunnelFetch('/api/daemon/computer/verify', {
+      computerId: harness.computerId,
+      instanceId: harness.instanceId,
+    })
+    const latencyMs = Date.now() - started
+    expect(small.status).toBe(200)
+    expect(await small.json()).toEqual({ success: true })
+    // 有界：大流在途/背压下小请求仍应在数秒内返回，不随文件大小线性增长。
+    console.log(`[tunnel-client] slow-consumer small RPC latency=${latencyMs}ms`)
+    expect(latencyMs).toBeLessThan(3000)
+
+    await reader.cancel().catch(() => {})
+    const cancelled = await harness.waitForDaemonLine('SEAM_STREAM_CANCELLED', 8000)
+    expect(cancelled).toContain('SEAM_STREAM_CANCELLED')
+  }, 60000)
 })

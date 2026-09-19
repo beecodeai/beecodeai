@@ -212,8 +212,6 @@ export class SessionServerClient {
       await this.post('/api/daemon/computer/heartbeat', {
         computerId: this.computerId,
         instanceId,
-        platform: process.platform,
-        arch: process.arch,
         reportSeq,
         sessions,
       }),

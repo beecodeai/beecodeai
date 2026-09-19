@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
@@ -19,7 +19,6 @@ import {
   resolveDaemonInstallPlan,
   resolveServerArtifactsDir,
 } from './daemon-artifacts.js'
-import { DaemonClientError } from './daemon-client.js'
 import { buildDaemonInstallCommand } from './daemon-install-command.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { agents, computers, sessions, users } from './db/schema.js'
@@ -256,24 +255,11 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       taskIds: deletedAgents.taskIds,
     }
   })
-  // 中心撤权已完成；隧道连接在提交后按 computerId 有界断开，不等远端确认。
+  // 中心撤权已完成；断开隧道即让 Daemon 在下次重连时经 authenticate 的 deletedAt 分支收到 4403
+  // 并 drain 本机 Runtime。不再经隧道发 best-effort stop：disconnect 已移除 entry，stop 必然 ComputerOffline，
+  // 既到不了 Daemon 又会产生误导告警。依赖 4403 是隧道化的终止路径。
   ctx.deps.daemonTunnel.disconnect(p.id)
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
-  if (result.sessionIds.length > 0)
-    void Promise.allSettled(
-      result.sessionIds.map((sessionId) =>
-        ctx.deps.daemonClient.stop(p.id, { sessionId, reason: 'computer_deleted' }, randomUUID()),
-      ),
-    ).then((stops) => {
-      for (const [index, stop] of stops.entries()) {
-        if (stop.status === 'fulfilled') continue
-        const category =
-          stop.reason instanceof DaemonClientError ? stop.reason.code : 'InternalError'
-        console.warn(
-          `[computer-delete] computerId=${p.id} sessionId=${result.sessionIds[index]} remote stop unconfirmed category=${category}`,
-        )
-      }
-    })
   return { deleted: true }
 }
 

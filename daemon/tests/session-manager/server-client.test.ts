@@ -524,8 +524,6 @@ describe('SessionServerClient', () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       computerId: 859458,
       instanceId: 'instance-current',
-      platform: process.platform,
-      arch: process.arch,
       reportSeq: 7,
       sessions: [
         { sessionId: 335153, lastStatus: 'turn_error' },
