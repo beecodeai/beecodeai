@@ -1,0 +1,172 @@
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { CommittedChangePublisher } from '../../src/committed-changes.js'
+import { ComputerReachabilityService } from '../../src/computer-reachability.js'
+import {
+  DAEMON_TUNNEL_PATH,
+  type DaemonTunnelOptions,
+  DaemonTunnelRegistry,
+} from '../../src/daemon-tunnel.js'
+import type { ServerDatabase } from '../../src/db/database.js'
+import { GlobalEventPublisher } from '../../src/global-events.js'
+import { TaskEventPublisher } from '../../src/task-event-publisher.js'
+import { attachUpgradeDispatcher } from '../../src/ws-upgrade.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const repoRoot = resolve(here, '..', '..', '..')
+const fixturePath = join(here, '..', 'fixtures', 'daemon-seam', 'daemon-main.ts')
+
+export function seamToken(computerId: number): string {
+  return `${computerId}.${'A'.repeat(43)}`
+}
+
+export function resolveBunBin(): string {
+  const override = process.env.BEECODEAI_TEST_BUN
+  if (override) return override
+  try {
+    const install = execFileSync('mise', ['where', 'bun'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+    const candidate = join(install, 'bin', 'bun')
+    if (existsSync(candidate)) return candidate
+  } catch {
+    /* mise is optional */
+  }
+  return 'bun'
+}
+
+export interface DaemonSeamHarness {
+  readonly target: OpenTestDatabase
+  readonly db: ServerDatabase
+  readonly registry: DaemonTunnelRegistry
+  readonly computerId: number
+  readonly instanceId: string
+  readonly token: string
+  readonly wsUrl: string
+  readonly daemonLines: string[]
+  readonly daemonPid: number | undefined
+  waitForReachable(timeoutMs?: number): Promise<void>
+  waitForDaemonLine(prefix: string, timeoutMs?: number): Promise<string>
+  stop(): Promise<void>
+}
+
+async function listen(server: Server): Promise<number> {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('ServerAddressUnavailable')
+  return address.port
+}
+
+export async function startDaemonSeamHarness(
+  options: {
+    computerId?: number
+    instanceId?: string
+    registryOptions?: DaemonTunnelOptions
+    seedDeleted?: boolean
+    /** false 时只起 Server 侧 registry+分发器，用于纯鉴权/close code 测试。 */
+    spawnDaemon?: boolean
+  } = {},
+): Promise<DaemonSeamHarness> {
+  const computerId = options.computerId ?? 4242
+  const instanceId = options.instanceId ?? 'inst-seam-1'
+  const token = seamToken(computerId)
+  const target = await openTestDatabase('daemon_tunnel')
+  const db = target.database
+  await target.query(
+    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","instanceId","createdAt","updatedAt") VALUES ($1,1,$2,$3,NULL,1,1)',
+    [computerId, 'Seam Computer', token],
+  )
+  if (options.seedDeleted)
+    await target.query('UPDATE "computers" SET "deletedAt" = 2 WHERE "id" = $1', [computerId])
+  await target.syncIdentities()
+  const globalEvents = new GlobalEventPublisher()
+  const committedChanges = new CommittedChangePublisher(globalEvents, new TaskEventPublisher())
+  const computerReachability = new ComputerReachabilityService(db.orm, { publish: () => {} })
+  const registry = new DaemonTunnelRegistry(
+    { db, committedChanges, computerReachability },
+    options.registryOptions ?? {},
+  )
+  const server = createServer()
+  attachUpgradeDispatcher(server, {
+    [DAEMON_TUNNEL_PATH]: (req, socket, head) => registry.handleUpgrade(req, socket, head),
+  })
+  const port = await listen(server)
+  const wsUrl = `ws://127.0.0.1:${port}${DAEMON_TUNNEL_PATH}`
+  const daemonLines: string[] = []
+  const child: ChildProcess | undefined =
+    options.spawnDaemon === false
+      ? undefined
+      : spawn(resolveBunBin(), [fixturePath], {
+          cwd: repoRoot,
+          env: {
+            ...process.env,
+            SEAM_SERVER_WS_URL: wsUrl,
+            SEAM_COMPUTER_ID: String(computerId),
+            SEAM_INSTANCE_ID: instanceId,
+            SEAM_COMPUTER_TOKEN: token,
+          },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+  child?.stdout?.on('data', (chunk: Buffer) => {
+    for (const line of chunk.toString().split('\n')) if (line.trim()) daemonLines.push(line)
+  })
+  child?.stderr?.on('data', (chunk: Buffer) => {
+    for (const line of chunk.toString().split('\n'))
+      if (line.trim()) daemonLines.push(`STDERR ${line}`)
+  })
+
+  const waitForDaemonLine = async (prefix: string, timeoutMs = 15000): Promise<string> => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      const found = daemonLines.find((line) => line.startsWith(prefix))
+      if (found) return found
+      if (child?.exitCode !== null && child !== undefined)
+        throw new Error(`daemon seam exited early: ${daemonLines.join(' | ')}`)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    throw new Error(`timeout waiting for ${prefix}; saw: ${daemonLines.join(' | ')}`)
+  }
+
+  const waitForReachable = async (timeoutMs = 15000): Promise<void> => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (registry.isReachable(computerId)) return
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    throw new Error(`timeout waiting for tunnel ready; daemon: ${daemonLines.join(' | ')}`)
+  }
+
+  return {
+    target,
+    db,
+    registry,
+    computerId,
+    instanceId,
+    token,
+    wsUrl,
+    daemonLines,
+    daemonPid: child?.pid,
+    waitForReachable,
+    waitForDaemonLine,
+    async stop() {
+      await registry.close().catch(() => {})
+      await new Promise<void>((r) => server.close(() => r()))
+      if (child && child.exitCode === null) child.kill('SIGTERM')
+      await new Promise<void>((r) => {
+        if (!child || child.exitCode !== null) return r()
+        child.once('exit', () => r())
+        setTimeout(() => {
+          if (child.exitCode === null) child.kill('SIGKILL')
+          r()
+        }, 2000)
+      })
+      await target.cleanup()
+    },
+  }
+}

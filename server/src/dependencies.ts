@@ -4,6 +4,7 @@ import { Cleaner, DEFAULT_TASK_TTL_SECONDS } from './cleaner.js'
 import { CommittedChangePublisher } from './committed-changes.js'
 import { ComputerReachabilityService } from './computer-reachability.js'
 import { DaemonClient } from './daemon-client.js'
+import { DaemonTunnelRegistry } from './daemon-tunnel.js'
 import type { ServerDatabase } from './db/database.js'
 import { GlobalEventPublisher } from './global-events.js'
 import { HumanAuthService } from './human-auth.js'
@@ -44,6 +45,7 @@ export interface ServerDependencies {
   readonly internalUrl: string
   readonly attachmentDir: string
   readonly daemonClient: DaemonClient
+  readonly daemonTunnel: DaemonTunnelRegistry
   readonly computerReachability: ComputerReachabilityService
   readonly coordinator: SessionCoordinator
   readonly statusProjector: StatusProjector
@@ -99,6 +101,7 @@ export function createServerDependencies(
   })
   const taskEvents = new TaskEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
+  const daemonTunnel = new DaemonTunnelRegistry({ db, committedChanges, computerReachability })
   const statusProjector = new StatusProjector(db.orm, committedChanges, (computerId, at) =>
     computerReachability.notePersistedEvidence(computerId, at),
   )
@@ -150,6 +153,7 @@ export function createServerDependencies(
     internalUrl,
     attachmentDir,
     daemonClient,
+    daemonTunnel,
     computerReachability,
     coordinator,
     statusProjector,
