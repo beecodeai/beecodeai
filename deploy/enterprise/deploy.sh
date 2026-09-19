@@ -59,8 +59,6 @@ EXTERNAL_DATABASE_URL=""
 EXTERNAL_MEILI_URL=""
 EXTERNAL_MEILI_KEY=""
 EXTERNAL_MEILI_INDEX=""
-EXTERNAL_SEARCH_TASK_TIMEOUT=""
-EXTERNAL_SEARCH_REQUEST_TIMEOUT=""
 EXTERNAL_CONFIG_ERROR=""
 DB_PASSWORD=""
 MEILI_MASTER_KEY=""
@@ -257,7 +255,7 @@ copy_external_env_file() {
 }
 
 read_external_config() {
-  local file="$1" db url key index task_timeout request_timeout
+  local file="$1" db url key index
   EXTERNAL_CONFIG_ERROR=""
   [[ -f "$file" ]] || { EXTERNAL_CONFIG_ERROR="external env file does not exist: $file"; return 1; }
   [[ -r "$file" ]] || { EXTERNAL_CONFIG_ERROR="external env file is not readable: $file"; return 1; }
@@ -265,16 +263,8 @@ read_external_config() {
   url=$(parse_external_value "$file" BEECODEAI_SERVER_MEILISEARCH_URL)
   key=$(parse_external_value "$file" BEECODEAI_SERVER_MEILISEARCH_API_KEY)
   index=$(parse_external_value "$file" BEECODEAI_SERVER_MEILISEARCH_INDEX)
-  task_timeout=$(parse_external_value "$file" BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS)
-  request_timeout=$(parse_external_value "$file" BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS)
   [[ -n "$db" ]] || { EXTERNAL_CONFIG_ERROR="external env file must define BEECODEAI_SERVER_DATABASE_URL"; return 1; }
   [[ "$db" =~ ^postgres(ql)?:// ]] || { EXTERNAL_CONFIG_ERROR="BEECODEAI_SERVER_DATABASE_URL must be a postgres:// or postgresql:// URL"; return 1; }
-  if [[ -n "$task_timeout" && ! "$task_timeout" =~ ^[1-9][0-9]*$ ]]; then
-    EXTERNAL_CONFIG_ERROR="BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS must be a positive integer"; return 1
-  fi
-  if [[ -n "$request_timeout" && ! "$request_timeout" =~ ^[1-9][0-9]*$ ]]; then
-    EXTERNAL_CONFIG_ERROR="BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS must be a positive integer"; return 1
-  fi
   if [[ -n "$url" ]]; then
     [[ "$url" =~ ^https?:// ]] || { EXTERNAL_CONFIG_ERROR="BEECODEAI_SERVER_MEILISEARCH_URL must be an http(s):// URL"; return 1; }
     [[ -n "$index" ]] || index="tasks"
@@ -283,8 +273,6 @@ read_external_config() {
   EXTERNAL_MEILI_URL="$url"
   EXTERNAL_MEILI_KEY="$key"
   EXTERNAL_MEILI_INDEX="$index"
-  EXTERNAL_SEARCH_TASK_TIMEOUT="$task_timeout"
-  EXTERNAL_SEARCH_REQUEST_TIMEOUT="$request_timeout"
   return 0
 }
 
@@ -519,12 +507,6 @@ write_compose_external() {
       printf '      BEECODEAI_SERVER_MEILISEARCH_URL: %s\n' "$(compose_quote "$EXTERNAL_MEILI_URL")"
       printf '      BEECODEAI_SERVER_MEILISEARCH_API_KEY: %s\n' "$(compose_quote "$EXTERNAL_MEILI_KEY")"
       printf '      BEECODEAI_SERVER_MEILISEARCH_INDEX: %s\n' "$(compose_quote "$EXTERNAL_MEILI_INDEX")"
-    fi
-    if [[ -n "$EXTERNAL_SEARCH_TASK_TIMEOUT" ]]; then
-      printf '      BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS: %s\n' "$(compose_quote "$EXTERNAL_SEARCH_TASK_TIMEOUT")"
-    fi
-    if [[ -n "$EXTERNAL_SEARCH_REQUEST_TIMEOUT" ]]; then
-      printf '      BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS: %s\n' "$(compose_quote "$EXTERNAL_SEARCH_REQUEST_TIMEOUT")"
     fi
     printf '    volumes:\n'
     printf '      - server-attachments:/var/lib/beecodeai-server/attachments\n'

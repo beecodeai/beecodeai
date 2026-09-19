@@ -35,7 +35,6 @@ All duration values are integer milliseconds, except `BEECODEAI_SERVER_TASK_TTL`
 | `BEECODEAI_SERVER_MEILISEARCH_INDEX` | `tasks` | Meilisearch index name; also changeable at runtime from the App |
 | `BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS` | `500` | outbox worker polling interval |
 | `BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS` | `5000` | one Meilisearch HTTP request deadline |
-| `BEECODEAI_SERVER_SEARCH_TASK_TIMEOUT_MS` | `300000` | total polling deadline of one `waitTasks()` wait for asynchronous Meilisearch indexing tasks; during a rebuild it covers the whole bulk index phase |
 | `BEECODEAI_SERVER_ATTACHMENT_DIR` | `data/attachments` | center attachment bytes |
 | `BEECODEAI_SERVER_DAEMON_TIMEOUT_MS` | `30000` | single direct Daemon request deadline |
 | `BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS` | `30000` | recurring/follow-up scan |

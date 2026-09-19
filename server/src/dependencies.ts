@@ -14,6 +14,10 @@ import { readServerConfigRows, resolveServerConfigValue } from './server-config.
 import { SessionCoordinator } from './session-coordinator.js'
 import { StatusProjector } from './status-projector.js'
 import { TaskEventPublisher } from './task-event-publisher.js'
+
+/** 一次全量重建等待 Meilisearch bulk 索引任务的固定上限（10 小时）；足够长，正常重建不会触发。 */
+export const SEARCH_TASK_TIMEOUT_MS = 10 * 60 * 60 * 1000
+
 export interface ServerDependencyOptions {
   publicUrl?: string
   internalUrl?: string
@@ -138,7 +142,7 @@ export function createServerDependencies(
       },
       syncIntervalMs: options.searchSyncIntervalMs ?? 500,
       requestTimeoutMs: options.searchRequestTimeoutMs ?? 5_000,
-      taskTimeoutMs: options.searchTaskTimeoutMs ?? 300_000,
+      taskTimeoutMs: options.searchTaskTimeoutMs ?? SEARCH_TASK_TIMEOUT_MS,
     })
   return {
     db,
