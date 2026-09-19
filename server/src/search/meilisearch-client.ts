@@ -1,6 +1,9 @@
 import { DEFAULT_INDEX_NAME } from './index-name.js'
 import type { SearchDocument } from './search-documents.js'
 
+/** 等待异步索引任务时的轮询间隔：1 秒足够及时，避免对正在索引的 Meilisearch 造成密集请求。 */
+const TASK_POLL_INTERVAL_MS = 1_000
+
 type ClientOptions = {
   url: string
   apiKey: string
@@ -150,7 +153,7 @@ export class MeilisearchClient {
    *
    * `taskTimeoutMs` 是**本次调用等待的总时长上限**（deadline 在调用开始时起算、不随轮询重置），
    * 与单次 HTTP 请求的 `timeoutMs` 无关。全量重建在 enqueue 完全部批次后只调用一次本方法，
-   * 因此该上限覆盖整个 bulk 索引阶段。
+   * 因此该上限覆盖整个 bulk 索引阶段。轮询按 `TASK_POLL_INTERVAL_MS`（1 秒）间隔进行。
    */
   async waitTasks(taskUids: number[]): Promise<void> {
     if (taskUids.length === 0) return
@@ -173,7 +176,7 @@ export class MeilisearchClient {
         return
       if (Date.now() >= deadline)
         throw new MeilisearchError('task_timeout', 'Meilisearch task timed out')
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      await new Promise((resolve) => setTimeout(resolve, TASK_POLL_INTERVAL_MS))
     }
   }
 
