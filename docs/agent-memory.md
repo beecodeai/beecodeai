@@ -134,7 +134,7 @@ beecodeai memory forget --id 12,27
 
 `add` 的 `--name` 与 `--scope` 必填；一个命令中的多条正文共用该 name，不同 name 分开新增。`reinforce` 一次只接受一个 ID，`--note` 必填。`forget` 的多 ID 可用逗号分隔或重复 `--id`；所有值 flatten 后统一校验。`edit` 只接受一个 ID，`--if-version` 必填（取 `memory list` 返回的该条目 `version`），`--name`、`--content`、`--scope`、`--repo`、`--pool` 至少提供一个。默认输出 XML，`--json` 输出 wire 数据。Agent 的 list 不返回已忘记记录。
 
-`edit` 采用乐观并发控制，只在 name/content/scope/owner/deletedAt 变化时 `version` +1，`reinforce` 与无改动 edit 不 +1（`forget`/`restore` 各 +1）。`ifVersion` 与当前值不匹配时返回 HTTP 409 `ObjectModified`，`data.current` 带当前持久化条目；重新 `memory list` 取最新正文后再改。同名 Memory 在同一 owner（Agent 记忆池或 Repo）内按 `lower(btrim(name))` 归一化唯一：命中已存在的 active 同名条目时，`add` 返回 HTTP 409 `ObjectAlreadyExists` 与 `data.existing`，`edit` 改名或移动进已有同名 owner 同样拒绝。检查在应用层串行化完成，不建唯一索引；存量同名不追溯，新写入被拦。
+`edit` 采用乐观并发控制，只在 name/content/scope/owner/deletedAt 变化时 `version` +1，`reinforce` 与无改动 edit 不 +1（`forget`/`restore` 各 +1）。`ifVersion` 与当前值不匹配时返回 HTTP 409 `ObjectModified`，`data.current` 带当前持久化条目；重新 `memory list` 取最新正文后再改。同名 Memory 在同一 owner（Agent 记忆池或 Repo）内按 `lower(btrim(name))` 归一化唯一：命中已存在的 active 同名条目时，`add` 返回 HTTP 409 `ObjectAlreadyExists` 与 `data.existing`，`edit` 改名或移动进已有同名 owner 同样拒绝。检查在应用层串行化完成，不建唯一索引；存量同名不追溯，新写入被拦。边界：`restore` 与 `memoryPool/merge` 会恢复或迁移既有条目，仍可能产生同一 owner 同名，不在此防呆内。
 
 ## HTTP RPC
 
