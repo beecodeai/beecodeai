@@ -91,6 +91,7 @@ describe('SvgBlock', () => {
         sq +
         ')"/></svg>',
       '<svg viewBox="0 0 10 10"><rect width="8" height="8" fill="url(http://evil.test/plain)"/></svg>',
+      '<svg viewBox="0 0 10 10"><path d="M0 0L10 10" fill="url(http://evil.test/semi);fill:url(#safe)"/></svg>',
     ]
     for (const vector of vectors) {
       const sanitized = sanitizeSvgSource(vector)

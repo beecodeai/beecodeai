@@ -55,7 +55,9 @@ function getCssProbe(): SVGElement {
  */
 function normalizeCssValue(raw: string): string {
   const probe = getCssProbe()
-  probe.style.cssText = `fill:${raw}`
+  probe.removeAttribute('style')
+  // presentation attribute 是单个值，不能按声明列表解析（`;` 多声明会只读到最后一条）
+  probe.style.setProperty('fill', raw)
   const value = probe.style.getPropertyValue('fill')
   probe.removeAttribute('style')
   return value
