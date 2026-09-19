@@ -15,7 +15,7 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: true,
-    loggingBehavior: 'production', // release 构建也能通过 logcat 看到 JS console 输出
+    loggingBehavior: 'none', // 安全默认：正式包不带 Capacitor 插件日志；测试包(dev)由构建脚本覆盖为 production
     webContentsDebuggingEnabled: true, // release 构建也能用 chrome://inspect 调试
   },
   plugins: {
