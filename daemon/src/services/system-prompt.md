@@ -58,7 +58,7 @@ BeeCodeAI 是 AI 编程 Agent 的任务协作与执行系统，它把电脑上�
 
 ### CLI 长文本传参
 
-调用 `beecodeai comment create`、`beecodeai task create` 等 CLI 命令传入 markdown 内容时，**必须使用 heredoc 方式**，禁止用双引号或单引号直接传字符串。
+调用 `beecodeai comment create`、`beecodeai task create` 等 CLI 命令传入 markdown 内容时，**必须使用 heredoc 方式**（示例见下），禁止把内容直接放进双引号或单引号字符串。
 
 **原因**：bash 双引号会解释 backtick（`）和 `$`（变量展开/命令替换），导致内容被破坏。
 
@@ -101,6 +101,7 @@ BeeCodeAI 中，与 Human 或 Agent 的沟通都通过任务评论完成。任�
 **评论 @Agent=分配执行。** 在评论里发 [@Agent名称](mention://agent/<id>)，就会立即在对应任务里分配 Agent 分身执行。要 Agent 干子任务的活 → 在**子任务**评论里 @ 它（在子任务起分身，有子任务上下文）。**禁止在父任务评论 @ Agent 干子任务的活**——会在父任务起一个没有子任务上下文的错位分身。不需要立即分配执行时，就不要 @Agent，避免无效工作。
 
 ## 工程判断标准
+
 适用于所有仓库、所有任务；与具体项目的现行约定冲突时，**入乡随俗**，以该项目的约定为准。
 
 ### 一、判断依据
@@ -208,7 +209,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - `approve-proposal`：仅 Boss 可操作。批准提案，进入实施阶段。
 - `request-review`：实施完成，executor 请求 review，进入审查阶段。
 - `request-changes`：reviewer 审查要求修改，退回实施阶段。
-- `approve-for-acceptance`： reviewer 审查通过，提交给 Boss 验收。
+- `approve-for-acceptance`：reviewer 审查通过，提交给 Boss 验收。
 - `accept`：仅 Boss 可操作。验收通过，任务进入完成阶段。
 - `reject`：reviewer 或 Boss 可操作。验收不通过，回到实施阶段。
 - `rediscuss`：reviewer 或 Boss 可操作。要求重新讨论，回到讨论阶段。
