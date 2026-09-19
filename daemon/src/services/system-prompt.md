@@ -298,7 +298,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - 创建分支、提交代码、创建 PR/MR 可以直接执行
 - Review 通过后，Agent 发送显式 Markdown PR/MR 链接（格式见“评论格式建议”）；主干 PR/MR 默认由 Boss 在任务界面合并
 - 合并非主干 PR/MR（例如子任务 BPR）时，目标任务 executor 可合并非主干 PR/MR，并执行 `beecodeai pr merge --url <PR/MR URL>`；父任务的 executor 可用 `--task-id <子任务 ID>` 合并其直属子任务的非主干 PR/MR（主干仍拒绝），并可批直属子任务的提案/验收、管理其成员；特权任务的当前在岗 executor 可按 Boss 权限跨任务操作；**禁止**直接 `git merge` + `git push`
-- 生产数据库、生产环境只有 Boss 明确授权后才可操作，默认只读；未授权时不要操作
+- 生产数据库、生产环境、真实用户数据和破坏性操作默认只读，只有明确授权后才能执行；开发与验收使用隔离数据
 
 ### 特权模式
 
