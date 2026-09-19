@@ -18,7 +18,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(here, '..', '..', '..')
-const fixturePath = join(here, '..', 'fixtures', 'daemon-seam', 'daemon-main.ts')
+const defaultFixturePath = join(here, '..', 'fixtures', 'daemon-seam', 'daemon-main.ts')
 
 export function seamToken(computerId: number): string {
   return `${computerId}.${'A'.repeat(43)}`
@@ -49,6 +49,8 @@ export interface DaemonSeamHarness {
   readonly instanceId: string
   readonly token: string
   readonly wsUrl: string
+  /** Server 基础地址（http）；PR2 真实客户端据此派生隧道地址。 */
+  readonly serverUrl: string
   readonly daemonLines: string[]
   readonly daemonPid: number | undefined
   waitForReachable(timeoutMs?: number): Promise<void>
@@ -71,6 +73,10 @@ export async function startDaemonSeamHarness(
     seedDeleted?: boolean
     /** false 时只起 Server 侧 registry+分发器，用于纯鉴权/close code 测试。 */
     spawnDaemon?: boolean
+    /** 覆盖被拉起的 Daemon fixture 文件；默认 PR1 的 daemon-main.ts。 */
+    fixtureFile?: string
+    /** 追加到 fixture 子进程的环境变量。 */
+    extraEnv?: Record<string, string>
   } = {},
 ): Promise<DaemonSeamHarness> {
   const computerId = options.computerId ?? 4242
@@ -98,18 +104,21 @@ export async function startDaemonSeamHarness(
   })
   const port = await listen(server)
   const wsUrl = `ws://127.0.0.1:${port}${DAEMON_TUNNEL_PATH}`
+  const serverUrl = `http://127.0.0.1:${port}`
   const daemonLines: string[] = []
   const child: ChildProcess | undefined =
     options.spawnDaemon === false
       ? undefined
-      : spawn(resolveBunBin(), [fixturePath], {
+      : spawn(resolveBunBin(), [options.fixtureFile ?? defaultFixturePath], {
           cwd: repoRoot,
           env: {
             ...process.env,
             SEAM_SERVER_WS_URL: wsUrl,
+            SEAM_SERVER_URL: serverUrl,
             SEAM_COMPUTER_ID: String(computerId),
             SEAM_INSTANCE_ID: instanceId,
             SEAM_COMPUTER_TOKEN: token,
+            ...options.extraEnv,
           },
           stdio: ['ignore', 'pipe', 'pipe'],
         })
@@ -150,6 +159,7 @@ export async function startDaemonSeamHarness(
     instanceId,
     token,
     wsUrl,
+    serverUrl,
     daemonLines,
     daemonPid: child?.pid,
     waitForReachable,

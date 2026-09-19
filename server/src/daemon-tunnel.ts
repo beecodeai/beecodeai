@@ -183,10 +183,20 @@ export function createTunnelFetch(
         return
       }
       let responded = false
+      let bodySettled = false
       let bodyController: ReadableStreamDefaultController<Uint8Array> | null = null
       stream.on('error', (error) => {
-        if (responded) bodyController?.error(error)
-        else reject(error)
+        if (!responded) {
+          reject(error)
+          return
+        }
+        if (bodySettled) return
+        bodySettled = true
+        try {
+          bodyController?.error(error)
+        } catch {
+          /* already closed */
+        }
       })
       stream.on('aborted', () => {
         if (!responded) reject(new Error('TunnelStreamAborted'))
@@ -210,10 +220,15 @@ export function createTunnelFetch(
           start(controller) {
             bodyController = controller
             stream.on('data', (chunk: Buffer) => {
+              // cancel 后底层 h2 stream 仍可能吐出一个在途 data 帧；必须守卫，
+              // 否则对已关闭的 controller enqueue 会抛未处理异常（取消即崩进程）。
+              if (bodySettled) return
               controller.enqueue(new Uint8Array(chunk))
               if ((controller.desiredSize ?? 1) <= 0) stream.pause()
             })
             stream.on('end', () => {
+              if (bodySettled) return
+              bodySettled = true
               try {
                 controller.close()
               } catch {
@@ -221,6 +236,8 @@ export function createTunnelFetch(
               }
             })
             stream.on('aborted', () => {
+              if (bodySettled) return
+              bodySettled = true
               try {
                 controller.error(new Error('TunnelStreamAborted'))
               } catch {
@@ -229,9 +246,11 @@ export function createTunnelFetch(
             })
           },
           pull() {
-            stream.resume()
+            if (!bodySettled) stream.resume()
           },
           cancel() {
+            if (bodySettled) return
+            bodySettled = true
             stream.close(h2Constants.NGHTTP2_CANCEL)
           },
         })

@@ -1,0 +1,99 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Hono } from 'hono'
+import { buildApp } from '../../../../daemon/src/app-builder'
+import { createRouter } from '../../../../daemon/src/router-setup'
+import { SessionStreamBuffer } from '../../../../daemon/src/session/buffer'
+import { SessionMessageWriter } from '../../../../daemon/src/session/message-store/sqlite-store'
+import { SessionRegistry } from '../../../../daemon/src/session/registry'
+import { SessionManager } from '../../../../daemon/src/session-manager/session-manager'
+import { SEAM_BINARY_PAYLOAD, SEAM_LARGE_PATH, SEAM_SESSION_ID, seamLargeStream } from './payload'
+
+export interface SeamAppOptions {
+  computerId: number
+  instanceId: string
+  computerToken: string
+  /** >0 时 /seam/large.bin 返回确定性大流；否则走固定小二进制。 */
+  largeBytes?: number
+  onLargeStreamCancel?: () => void
+}
+
+export interface SeamApp {
+  app: Hono
+  cleanup(): void
+}
+
+/** PR1/PR2 共用的真实 Hono app：真实 router、真实 message store、真实 workfile 路由。 */
+export function buildSeamApp(options: SeamAppOptions): SeamApp {
+  const dir = mkdtempSync(join(tmpdir(), 'daemon-seam-'))
+  const storePath = join(dir, 'session.sqlite')
+  const writer = new SessionMessageWriter(SEAM_SESSION_ID, storePath)
+  writer.append(
+    {
+      runtimeType: 'claude',
+      kind: 'raw',
+      contentType: 'user_prompt',
+      refSeq: null,
+      content: '{}',
+    },
+    [
+      {
+        runtimeType: 'claude',
+        kind: 'normalized',
+        contentType: 'user_prompt',
+        refSeq: null,
+        content: JSON.stringify({ text: 'seam-replay' }),
+      },
+    ],
+  )
+  const buffer = new SessionStreamBuffer(SEAM_SESSION_ID)
+  const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+  const manager = new SessionManager({
+    prepare: async () => ({ close: async () => undefined, status: () => 'idle' }),
+    resolveMessageStorePath: async () => storePath,
+    resolveLiveBuffer: () => buffer,
+  })
+  const binary = Buffer.from(SEAM_BINARY_PAYLOAD, 'utf8')
+  const largeBytes = options.largeBytes ?? 0
+  const router = createRouter({
+    sessionManager: manager,
+    getComputerIdentity: () => ({ computerId: options.computerId, instanceId: options.instanceId }),
+    workfileOperations: {
+      validate: async (candidatePath) => ({
+        canonicalPath: candidatePath,
+        filename: candidatePath === SEAM_LARGE_PATH ? 'large.bin' : 'file.bin',
+      }),
+      open: async (canonicalPath) => {
+        if (canonicalPath === SEAM_LARGE_PATH && largeBytes > 0) {
+          return {
+            stream: seamLargeStream(largeBytes, options.onLargeStreamCancel),
+            sizeBytes: largeBytes,
+          }
+        }
+        return { stream: new Blob([binary]).stream(), body: binary, sizeBytes: binary.length }
+      },
+    },
+  })
+  const app = buildApp({
+    registry,
+    router,
+    instanceId: options.instanceId,
+    sessionManager: manager,
+    getComputerConfig: () => ({
+      computerId: options.computerId,
+      serverUrl: 'http://127.0.0.1:1',
+      computerToken: options.computerToken,
+    }),
+  })
+  return {
+    app,
+    cleanup() {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {
+        /* best-effort temp cleanup */
+      }
+    },
+  }
+}

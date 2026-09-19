@@ -154,9 +154,13 @@ describe('production ownership reverse allowlist', () => {
     }
     visit(SRC)
     const production = files.map((path) => readFileSync(path, 'utf8')).join('\n')
+    // PR2 起 Daemon 自己拥有出站隧道客户端：放行 'WebSocket' 与 'http2'，
+    // 仍禁 center/服务端角色的 WebSocket 所有权词（见提案 v21 §9 反向 allowlist 改写）。
     for (const forbidden of [
       '/ws/stream',
-      'WebSocket',
+      'WebSocketServer',
+      'handleUpgrade',
+      'noServer',
       'global-event',
       'BEECODEAI_RECURRING_SCHEDULER',
       'BEECODEAI_AUTO_FOLLOW_UP',
@@ -168,7 +172,14 @@ describe('production ownership reverse allowlist', () => {
     const shippedDocs = [join(HERE, '../README.md'), join(HERE, '../docs/message-store.md')]
       .map((path) => readFileSync(path, 'utf8'))
       .join('\n')
-    for (const forbidden of ['/ws/stream', 'global-event', 'WebSocket 直连', 'HTTP + WebSocket'])
+    for (const forbidden of [
+      '/ws/stream',
+      'global-event',
+      'WebSocket 直连',
+      'WebSocket 服务端',
+      'WebSocketServer',
+      'HTTP + WebSocket',
+    ])
       expect(shippedDocs).not.toContain(forbidden)
     for (const removed of [
       'docs/wire-protocol-v4.2.md',

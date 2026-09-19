@@ -2,22 +2,14 @@
  * walking skeleton 的 Daemon 侧：真实 Bun + 真实 Hono app.fetch + h2 server over WS 双工。
  *
  * 由 server 的 vitest 测试用 Bun 子进程拉起；不接线任何生产启动路径（那是 PR2/PR3）。
+ * 这里用 PR1 的 message/send 桥接（无完整背压），仅作 PR1 walking skeleton 的接缝对照；
+ * PR2 的真实客户端见 daemon-tunnel-client-main.ts。
  */
-import { rmSync } from 'node:fs'
-import { mkdtemp } from 'node:fs/promises'
 import { createServer as createHttp2Server } from 'node:http2'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { Duplex } from 'node:stream'
 import { WebSocket } from 'ws'
-import { buildApp } from '../../../../daemon/src/app-builder'
-import { createRouter } from '../../../../daemon/src/router-setup'
-import { SessionStreamBuffer } from '../../../../daemon/src/session/buffer'
-import { SessionMessageWriter } from '../../../../daemon/src/session/message-store/sqlite-store'
-import { SessionRegistry } from '../../../../daemon/src/session/registry'
-import { SessionManager } from '../../../../daemon/src/session-manager/session-manager'
+import { buildSeamApp } from './app'
 import { stripHopByHopHeaders } from './hop-by-hop'
-import { SEAM_BINARY_PAYLOAD, SEAM_SESSION_ID } from './payload'
 
 function required(name: string): string {
   const value = process.env[name]
@@ -31,7 +23,8 @@ function log(line: string): void {
 
 /**
  * Bun 的 ws 兼容层不支持 createWebSocketStream（Bun 1.4.2 抛 Not supported yet in Bun），
- * 这里用公开的 message/send 事件桥接一个 Duplex；PR2 的正式客户端需要更完整的背压实现。
+ * 这里用公开的 message/send 事件桥接一个 Duplex；PR2 的正式客户端在
+ * daemon/src/transport/tunnel-duplex.ts 里实现了完整背压。
  */
 function webSocketDuplex(ws: WebSocket): Duplex {
   const duplex = new Duplex({
@@ -76,61 +69,11 @@ const computerId = Number(required('SEAM_COMPUTER_ID'))
 const instanceId = required('SEAM_INSTANCE_ID')
 const computerToken = required('SEAM_COMPUTER_TOKEN')
 
-const dir = await mkdtemp(join(tmpdir(), 'daemon-seam-'))
+const seam = buildSeamApp({ computerId, instanceId, computerToken })
 process.on('exit', () => {
-  try {
-    rmSync(dir, { recursive: true, force: true })
-  } catch {
-    /* best-effort temp cleanup */
-  }
+  seam.cleanup()
 })
-const storePath = join(dir, 'session.sqlite')
-const writer = new SessionMessageWriter(SEAM_SESSION_ID, storePath)
-writer.append(
-  {
-    runtimeType: 'claude',
-    kind: 'raw',
-    contentType: 'user_prompt',
-    refSeq: null,
-    content: '{}',
-  },
-  [
-    {
-      runtimeType: 'claude',
-      kind: 'normalized',
-      contentType: 'user_prompt',
-      refSeq: null,
-      content: JSON.stringify({ text: 'seam-replay' }),
-    },
-  ],
-)
-const buffer = new SessionStreamBuffer(SEAM_SESSION_ID)
-const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-const manager = new SessionManager({
-  prepare: async () => ({ close: async () => undefined, status: () => 'idle' }),
-  resolveMessageStorePath: async () => storePath,
-  resolveLiveBuffer: () => buffer,
-})
-const binary = Buffer.from(SEAM_BINARY_PAYLOAD, 'utf8')
-const router = createRouter({
-  sessionManager: manager,
-  getComputerIdentity: () => ({ computerId, instanceId }),
-  workfileOperations: {
-    validate: async () => ({ canonicalPath: '/seam/file.bin', filename: 'file.bin' }),
-    open: async () => ({
-      stream: new Blob([binary]).stream(),
-      body: binary,
-      sizeBytes: binary.length,
-    }),
-  },
-})
-const app = buildApp({
-  registry,
-  router,
-  instanceId,
-  sessionManager: manager,
-  getComputerConfig: () => ({ computerId, serverUrl: 'http://127.0.0.1:1', computerToken }),
-})
+const app = seam.app
 
 const h2 = createHttp2Server()
 h2.on('error', (error) => log(`SEAM_H2_ERROR ${String(error)}`))
