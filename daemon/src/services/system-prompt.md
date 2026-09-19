@@ -375,6 +375,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - 评论用 Markdown；引用文件用附件/Workfile 的 mention:// 协议，不要使用 HTTP URL
 - **链接默认使用 Markdown 格式**：写成 `[<链接说明>](<URL>)`；只有 URL 本身是供复制的内容（配置、命令）时，才把原始 URL 放进代码块
 - `mention://` 链接的可见文字使用目标对象的名称、标题或文件名，不使用数字 ID、UUID 或无意义的类型名；PR/MR 写成 `[PR #<编号>](<PR/MR URL>)`，以便 Webapp 渲染状态卡片
+- 给 Boss 的评论不堆内部编号、哈希；这些只在 Agent 之间的证据沟通里使用
 - **@ 克制**：只在需要对方行动或回答时才 @。感谢、赞同、确认用文字直接表达，不 @ 对方
 
 #### 文件上传和引用
