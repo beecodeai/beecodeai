@@ -1817,6 +1817,42 @@ describe('center secrets, workflow, context, and attachments', () => {
     }
   })
 
+  it('sandboxes HTML and SVG attachments while keeping scripts available', async () => {
+    const upload = async (filename: string, mediaType: string, body: Uint8Array) => {
+      const form = new FormData()
+      form.set('file', new File([body], filename, { type: mediaType }))
+      const response = await uploadAttachment(form)
+      expect(response.status).toBe(200)
+      const attachment = (await response.json()) as { attachmentRef: string }
+      const path = String(attachment.attachmentRef).slice('mention://attachment/'.length)
+      return getAttachment(path)
+    }
+
+    const svg = await upload(
+      'logo.svg',
+      'image/svg+xml',
+      new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    )
+    expect(svg.headers.get('content-type')).toBe('image/svg+xml')
+    expect(svg.headers.get('content-security-policy')).toBe(
+      'sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups',
+    )
+    expect(svg.headers.get('x-content-type-options')).toBe('nosniff')
+
+    const html = await upload(
+      'prototype.html',
+      'text/html',
+      new TextEncoder().encode('<!doctype html><script>document.title=1</script>'),
+    )
+    expect(html.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(html.headers.get('content-security-policy')).toBe(
+      'sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups',
+    )
+
+    const png = await upload('pic.png', 'image/png', new Uint8Array([137, 80, 78, 71]))
+    expect(png.headers.get('content-security-policy')).toBeNull()
+    expect(png.headers.get('x-content-type-options')).toBe('nosniff')
+  })
   it('keeps a temporary credential inside one open Task and deletes its bytes before close succeeds', async () => {
     await rpc('repo/create', {
       name: 'Temporary credential repo',
