@@ -10,7 +10,7 @@ import {
   loadContractFixture,
   parseHandlerInput,
 } from '../../../fixtures/computer-rpc-inputs.contract.mjs'
-import { runCheck, scanSources } from '../../check-rpc-contract.mjs'
+import { findCoverageGaps, findEmptyScanRoots, runCheck, scanSources } from '../../check-rpc-contract.mjs'
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
 const contract = contractMapFrom(deriveServerContract(repoRoot).methods)
@@ -224,3 +224,65 @@ test('derivation enumerates 13 methods and fails loud on unparseable shapes', ()
   )
   assert.throws(() => parseHandlerInput('const other: RpcHandler = async () => {}', 'computerNope'), /not found/)
 })
+
+// --- self-coverage assertion (D20 checker hardening, #43485) -----------------
+
+test('self-coverage: repo scan reports no uncovered literals and every scan root contributes', () => {
+  const result = runCheck({ repoRoot })
+  assert.deepEqual(result.coverageGaps, [])
+  assert.deepEqual(result.emptyScanRoots, [])
+  assert.ok(
+    result.scanRootPoints.every((entry) => entry.points > 0),
+    JSON.stringify(result.scanRootPoints),
+  )
+})
+
+test('self-coverage: a computer/* literal outside scan roots and excludes is reported', () => {
+  const files = [
+    { file: 'tools/undeclared-consumer.mjs', text: "await rpc.call('computer/status', { id: 1 })" },
+    { file: 'webapp/src/lib/sdk/modules/computer.ts', text: "await rpc.call('computer/status', { id: 1 })" },
+    { file: 'server/src/daemon-artifacts.ts', text: '// computer/status comment only' },
+    { file: 'deploy/check-rpc-contract.mjs', text: "const sample = 'computer/status'" },
+    { file: 'tools/device-side.mjs', text: "await rpc.call('daemon/computer/enroll', { computerId: 1 })" },
+  ]
+  const gaps = findCoverageGaps({ files, contract })
+  assert.deepEqual(gaps, [{ file: 'tools/undeclared-consumer.mjs', methods: ['computer/status'] }])
+})
+
+test('self-coverage: a declared scan root with no consumer point is reported', () => {
+  const points = [{ file: 'webapp/src/lib/sdk/modules/computer.ts' }]
+  assert.deepEqual(findEmptyScanRoots({ points, scanRoots: ['webapp/src', 'webapp/tests'] }), [
+    'webapp/tests',
+  ])
+  assert.deepEqual(findEmptyScanRoots({ points, scanRoots: ['webapp/src'] }), [])
+})
+
+test('self-coverage: an undeclared consumer directory fails runCheck end to end', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'rpc-contract-coverage-'))
+  try {
+    mkdirSync(join(temp, 'server', 'src'), { recursive: true })
+    for (const file of ['methods.ts', 'computer-routes.ts', 'transient-routes.ts']) {
+      copyFileSync(join(repoRoot, 'server', 'src', file), join(temp, 'server', 'src', file))
+    }
+    mkdirSync(join(temp, 'fixtures'), { recursive: true })
+    copyFileSync(
+      join(repoRoot, 'fixtures', 'computer-rpc-inputs.contract.json'),
+      join(temp, 'fixtures', 'computer-rpc-inputs.contract.json'),
+    )
+    mkdirSync(join(temp, 'tools'), { recursive: true })
+    writeFileSync(join(temp, 'tools', 'undeclared-consumer.mjs'), "await rpc.call('computer/status', { id: 1 })\n")
+
+    const result = runCheck({ repoRoot: temp })
+    assert.equal(result.ok, false)
+    assert.deepEqual(result.coverageGaps, [
+      { file: 'tools/undeclared-consumer.mjs', methods: ['computer/status'] },
+    ])
+    assert.ok(
+      result.coverageGaps.every((gap) => !gap.file.startsWith('server/')),
+      'server/ definition side must stay excluded',
+    )
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+

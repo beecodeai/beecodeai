@@ -13,6 +13,13 @@
  *   - e2e/fake server 的 req.url === '/api/computer/<m>' 分支里 params.<key> 读取
  * 非字面量请求体显式失败，不静默跳过；响应模型/设备侧 daemon/computer/* 等不在扫描域（见输出）。
  *
+ * 另做运行期自覆盖断言，防「扫描根手列漏目录」：
+ *   - A 枚举式：全仓可扫描文件里出现的人侧 computer/* 字面量命中，必须落在某个 SCAN_ROOT 下，
+ *     或在 COVERAGE_EXCLUDES 显式排除清单里；否则失败并列出文件。
+ *   - B 根贡献式：每个声明的 SCAN_ROOT 至少贡献一个消费点，否则失败。
+ * 两条都只保证字面量命中覆盖；动态构造的方法名/别名枚举不到，由 unresolved（非字面量 body
+ * 失败）+ 显式排除清单兜底，不把「枚举全仓」当成「覆盖完整」。
+ *
  * 用法：
  *   node deploy/check-rpc-contract.mjs            # 人读输出；违规/未解析调用/契约漂移 -> exit 1
  *   node deploy/check-rpc-contract.mjs --json     # 机器输出
@@ -48,11 +55,33 @@ const IGNORE_DIRS = new Set([
   'test-results',
 ])
 const SOURCE_EXT = /\.(?:mjs|cjs|js|jsx|ts|tsx)$/
-// 本工具自身与其对抗测试：内部以字符串形式内嵌了「坏样例」片段，不是消费端代码。
-const SELF_TOOLING_PATHS = new Set([
-  'deploy/check-rpc-contract.mjs',
-  'deploy/acceptance/tests/rpc-contract.test.mjs',
-])
+// 自覆盖断言的显式排除清单：命中人侧 computer/* 字面量但属于「非消费端」的路径。
+// 每条必须带理由，且会在输出里打印，新增排除要能被 review 看到。
+const COVERAGE_EXCLUDES = [
+  {
+    path: 'server/',
+    kind: 'prefix',
+    skipScan: false,
+    reason:
+      '契约定义侧（methods.ts 定义方法名、computer-routes.ts / transient-routes.ts 注册 handler）与 Server 侧自测；人侧 computer/* 契约由 Server handler schema 派生，不是跨端消费端',
+  },
+  {
+    path: 'deploy/check-rpc-contract.mjs',
+    kind: 'exact',
+    skipScan: true,
+    reason: 'tooling：检查器自身（内嵌方法名字面量与自覆盖规则）',
+  },
+  {
+    path: 'deploy/acceptance/tests/rpc-contract.test.mjs',
+    kind: 'exact',
+    skipScan: true,
+    reason: 'tooling：对抗测试夹具（内嵌坏样例片段，不是消费端）',
+  },
+]
+// 本工具自身与其对抗测试：内部以字符串形式内嵌了「坏样例」片段，扫描消费点时要跳过。
+const SELF_TOOLING_PATHS = new Set(
+  COVERAGE_EXCLUDES.filter((entry) => entry.skipScan).map((entry) => entry.path),
+)
 
 function walkSourceFiles(dir, out) {
   let directoryEntries
@@ -73,6 +102,14 @@ function walkSourceFiles(dir, out) {
 export function collectSourceFiles(repoRoot) {
   const out = []
   for (const root of SCAN_ROOTS) walkSourceFiles(join(repoRoot, root), out)
+  out.sort()
+  return out
+}
+
+/** 全仓可扫描文件（SOURCE_EXT，跳过 IGNORE_DIRS），供自覆盖断言枚举命中。 */
+export function collectRepoScannableFiles(repoRoot) {
+  const out = []
+  walkSourceFiles(repoRoot, out)
   out.sort()
   return out
 }
@@ -347,6 +384,49 @@ export function scanSources({ sources, contract }) {
   return state
 }
 
+function isUnderScanRoot(file, scanRoots = SCAN_ROOTS) {
+  return scanRoots.some((root) => file === root || file.startsWith(root + '/'))
+}
+
+function matchesCoverageExclude(file, excludes = COVERAGE_EXCLUDES) {
+  return excludes.some((entry) =>
+    entry.kind === 'prefix' ? file.startsWith(entry.path) : file === entry.path,
+  )
+}
+
+/** 文本里出现的人侧 computer/* 方法字面量（按 contract 精确匹配，天然排除 daemon/computer/* 等）。 */
+export function findContractMethodLiterals(text, contract) {
+  const re = /computer\/[a-z][\w-]*/g
+  const found = new Set()
+  let match
+  while ((match = re.exec(text))) {
+    if (contract.has(match[0])) found.add(match[0])
+  }
+  return [...found]
+}
+
+/**
+ * 自覆盖断言 A：可扫描文件里出现的人侧 computer/* 字面量，必须落在某个 SCAN_ROOT 下或在
+ * 显式排除清单里；否则视为未覆盖命中，返回 { file, methods }。只保证字面量命中覆盖；
+ * 动态构造的方法名/别名枚举不到。
+ */
+export function findCoverageGaps({ files, contract, scanRoots = SCAN_ROOTS, excludes = COVERAGE_EXCLUDES }) {
+  const gaps = []
+  for (const { file, text } of files) {
+    if (isUnderScanRoot(file, scanRoots) || matchesCoverageExclude(file, excludes)) continue
+    const methods = findContractMethodLiterals(text, contract)
+    if (methods.length > 0) gaps.push({ file, methods })
+  }
+  return gaps
+}
+
+/** 自覆盖断言 B：返回没有贡献任何消费点的已声明 SCAN_ROOT。 */
+export function findEmptyScanRoots({ points, scanRoots = SCAN_ROOTS }) {
+  return scanRoots.filter(
+    (root) => !points.some((point) => point.file === root || point.file.startsWith(root + '/')),
+  )
+}
+
 const SKIP_PATTERNS = [
   "webapp 单测里用裸 action 名（如 ['status', {...}] 配 client.computer[action]）的表驱动断言：方法名不是 computer/* 字面量，无法机械关联；对应 SDK 入参类型已单独检查。",
   '通过变量/数组间接访问 .body.<key> / request.body.<key> 的断言：断言处无方法字面量；不是请求体构造。',
@@ -372,7 +452,24 @@ export function runCheck({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
     scanSource(state, file, readFileSync(absolute, 'utf8'))
   }
   state.points.sort((a, b) => (a.file + ':' + a.line < b.file + ':' + b.line ? -1 : 1))
-  const ok = fixtureMatchesDerived && state.violations.length === 0 && state.unresolved.length === 0
+
+  const coverageFiles = collectRepoScannableFiles(repoRoot).map((absolute) => ({
+    file: relative(repoRoot, absolute).split('\\').join('/'),
+    text: readFileSync(absolute, 'utf8'),
+  }))
+  const coverageGaps = findCoverageGaps({ files: coverageFiles, contract })
+  const emptyScanRoots = findEmptyScanRoots({ points: state.points })
+  const scanRootPoints = SCAN_ROOTS.map((root) => ({
+    root,
+    points: state.points.filter((point) => point.file === root || point.file.startsWith(root + '/')).length,
+  }))
+
+  const ok =
+    fixtureMatchesDerived &&
+    state.violations.length === 0 &&
+    state.unresolved.length === 0 &&
+    coverageGaps.length === 0 &&
+    emptyScanRoots.length === 0
   return {
     ok,
     repoRoot,
@@ -384,6 +481,14 @@ export function runCheck({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
     unresolved: state.unresolved,
     skipped: state.skipped,
     excludedTooling,
+    coverageGaps,
+    emptyScanRoots,
+    scanRootPoints,
+    coverageExcludes: COVERAGE_EXCLUDES.map(({ path: excludePath, kind, reason }) => ({
+      path: excludePath,
+      kind,
+      reason,
+    })),
   }
 }
 
@@ -400,6 +505,14 @@ function formatHuman(result, { showPoints = false } = {}) {
   lines.push('fixture matches derived Server schema: ' + (result.fixtureMatchesDerived ? 'yes' : 'NO'))
   lines.push('scanned consumer points: ' + result.points.length)
   lines.push('excluded tooling files (self + adversarial fixtures): ' + result.excludedTooling.join(', '))
+  lines.push(
+    'scan root consumer points: ' + result.scanRootPoints.map((entry) => entry.root + '=' + entry.points).join(' '),
+  )
+  lines.push(
+    'self-coverage: ' + result.coverageGaps.length + ' computer/* literal file(s) outside scan roots and excludes',
+  )
+  lines.push('coverage excludes (non-consumer, with reasons):')
+  for (const entry of result.coverageExcludes) lines.push('  - ' + entry.path + '  (' + entry.reason + ')')
   if (showPoints) {
     lines.push('')
     lines.push('analyzed consumer points:')
@@ -418,6 +531,16 @@ function formatHuman(result, { showPoints = false } = {}) {
     for (const skip of result.skipped) {
       lines.push('  ' + skip.file + ':' + skip.line + '  ' + skip.method + '  ' + skip.reason)
     }
+  }
+  if (result.coverageGaps.length > 0) {
+    lines.push('')
+    lines.push('coverage gaps (computer/* literals outside scan roots and excludes -> fail):')
+    for (const gap of result.coverageGaps) lines.push('  ' + gap.file + '  ' + gap.methods.join(', '))
+  }
+  if (result.emptyScanRoots.length > 0) {
+    lines.push('')
+    lines.push('scan roots contributing zero consumer points -> fail:')
+    for (const root of result.emptyScanRoots) lines.push('  ' + root)
   }
   lines.push('')
   lines.push('documented out-of-scope patterns:')
@@ -448,6 +571,12 @@ function formatHuman(result, { showPoints = false } = {}) {
             result.fixtureMatchesDerived ? null : 'fixture diverged from Server schema',
             result.violations.length > 0 ? result.violations.length + ' contract violation(s)' : null,
             result.unresolved.length > 0 ? result.unresolved.length + ' unresolved request body/bodies' : null,
+            result.coverageGaps.length > 0
+              ? result.coverageGaps.length + ' computer/* literal file(s) outside scan roots/excludes'
+              : null,
+            result.emptyScanRoots.length > 0
+              ? result.emptyScanRoots.length + ' scan root(s) with zero consumer points'
+              : null,
           ]
             .filter(Boolean)
             .join('; '),
