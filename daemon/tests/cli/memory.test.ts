@@ -34,6 +34,7 @@ describe('memory CLI', () => {
           scope: 'agent',
           name: '配置含 & 特殊字符',
           content: '稳定认知',
+          version: 3,
           usedTaskCount: 2,
           lastActivatedAt: 100,
           status: 'active',
@@ -46,6 +47,7 @@ describe('memory CLI', () => {
       ],
     })
     expect(listXml).toContain('name="配置含 &amp; 特殊字符"')
+    expect(listXml).toContain('version="3"')
     expect(listXml).toContain(
       '<reinforce task="1019" agentId="529838" createdAt="99">在配置选择时有效</reinforce>',
     )
@@ -97,14 +99,28 @@ describe('memory CLI', () => {
       },
     ],
     [
-      ['memory', 'edit', '--id', '2', '--name', '修订后的主张'],
+      ['memory', 'edit', '--id', '2', '--if-version', '3', '--name', '修订后的主张'],
       'memory/edit',
-      { authorType: 'agent', authorId: 529838, authorTaskId: 1019, id: 2, name: '修订后的主张' },
+      {
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1019,
+        id: 2,
+        ifVersion: 3,
+        name: '修订后的主张',
+      },
     ],
     [
-      ['memory', 'edit', '--id', '2', '--scope', 'repo'],
+      ['memory', 'edit', '--id', '2', '--if-version', '3', '--scope', 'repo'],
       'memory/edit',
-      { authorType: 'agent', authorId: 529838, authorTaskId: 1019, id: 2, scope: 'repo' },
+      {
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1019,
+        id: 2,
+        ifVersion: 3,
+        scope: 'repo',
+      },
     ],
     [
       [
@@ -155,25 +171,27 @@ describe('memory CLI', () => {
       },
     ],
     [
-      ['memory', 'edit', '--id', '2', '--scope', 'repo', '--repo', '7'],
+      ['memory', 'edit', '--id', '2', '--if-version', '3', '--scope', 'repo', '--repo', '7'],
       'memory/edit',
       {
         authorType: 'agent',
         authorId: 529838,
         authorTaskId: 1019,
         id: 2,
+        ifVersion: 3,
         scope: 'repo',
         repoId: 7,
       },
     ],
     [
-      ['memory', 'edit', '--id', '2', '--pool', '7'],
+      ['memory', 'edit', '--id', '2', '--if-version', '3', '--pool', '7'],
       'memory/edit',
       {
         authorType: 'agent',
         authorId: 529838,
         authorTaskId: 1019,
         id: 2,
+        ifVersion: 3,
         memoryPoolId: 7,
       },
     ],
@@ -203,6 +221,7 @@ describe('memory CLI', () => {
     ['memory', 'add', '--pool', '7', '--name', '有 owner 缺 scope', '--content', '内容'],
     ['memory', 'reinforce', '--id', '1'],
     ['memory', 'reinforce', '--id', '1,2', '--note', '实际用于定位配置'],
+    ['memory', 'edit', '--id', '2', '--content', '缺少 if-version'],
   ])('rejects missing required options locally without any HTTP request: %j', async (...argv) => {
     const { result, requests } = await runWithJsonResponse(argv, {})
 

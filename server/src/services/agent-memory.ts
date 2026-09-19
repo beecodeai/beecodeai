@@ -35,6 +35,7 @@ export interface AgentMemory {
   repo_id: number | null
   name: string | null
   content: string
+  version: number
   created_task_id: number | null
   created_agent_id: number | null
   last_used_task_id: number | null
@@ -102,7 +103,7 @@ async function assertExists(
   db: Db,
   table: 'agents' | 'memoryPools' | 'repos',
   id: number,
-  lockMemoryPool = false,
+  lock = false,
 ): Promise<void> {
   let rows: { id: number }[]
   if (table === 'agents')
@@ -117,13 +118,15 @@ async function assertExists(
       .from(memoryPools)
       .where(and(eq(memoryPools.id, id), sql`${memoryPools.deletedAt} IS NULL`))
       .limit(1)
-    rows = lockMemoryPool ? await query.for('share') : await query
-  } else
-    rows = await db
+    rows = lock ? await query.for('update') : await query
+  } else {
+    const query = db
       .select({ id: repos.id })
       .from(repos)
       .where(and(eq(repos.id, id), isNull(repos.deletedAt)))
       .limit(1)
+    rows = lock ? await query.for('update') : await query
+  }
   if (rows.length > 0) return
   const objectType = table === 'agents' ? 'agent' : table === 'memoryPools' ? 'memoryPool' : 'repo'
   throw new RpcError(
@@ -319,6 +322,7 @@ function toMemory(row: MemoryDbRow): AgentMemory {
     repo_id: row.repoId,
     name: row.name,
     content: row.content,
+    version: row.version,
     created_task_id: row.createdTaskId,
     created_agent_id: row.createdAgentId,
     last_used_task_id: row.lastUsedTaskId,
@@ -330,12 +334,17 @@ function toMemory(row: MemoryDbRow): AgentMemory {
   }
 }
 
-async function loadByIds(db: Db, ids: readonly number[]): Promise<MemoryDbRow[]> {
+async function loadByIds(
+  db: Db,
+  ids: readonly number[],
+  options: { forUpdate?: boolean } = {},
+): Promise<MemoryDbRow[]> {
   validateIds(ids)
-  const rows = await db
+  const query = db
     .select()
     .from(memories)
     .where(inArray(memories.id, [...ids]))
+  const rows = options.forUpdate ? await query.for('update') : await query
   if (rows.length !== ids.length) throw new RpcError('InvalidParams', '部分 Memory 不存在')
   const byId = new Map(rows.map((row) => [row.id, row]))
   return ids.map((id) => byId.get(id) as MemoryDbRow)
@@ -617,6 +626,51 @@ async function authorizeAgentTask(
   return (await agentTaskContext(db, actor, true)) as AgentTaskContext
 }
 
+function memoryItemData(row: MemoryDbRow) {
+  return {
+    id: row.id,
+    scope: row.scope,
+    memoryPoolId: row.memoryPoolId,
+    repoId: row.repoId,
+    name: row.name,
+    content: row.content,
+    version: row.version,
+    createdTaskId: row.createdTaskId,
+    createdAgentId: row.createdAgentId,
+    lastUsedTaskId: row.lastUsedTaskId,
+    usedTaskCount: row.usedTaskCount,
+    lastActivatedAt: row.lastActivatedAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    deletedAt: row.deletedAt,
+  }
+}
+
+// 应用层同名去重：不建唯一索引（存量可能有同名），由调用方先锁定 owner 行串行化。
+async function findActiveMemoryByName(
+  db: Db,
+  owner: { memoryPoolId: number | null; repoId: number | null },
+  name: string,
+  excludeId?: number,
+): Promise<MemoryDbRow | undefined> {
+  const ownerCondition =
+    owner.memoryPoolId !== null
+      ? and(eq(memories.scope, 'agent'), eq(memories.memoryPoolId, owner.memoryPoolId))
+      : and(eq(memories.scope, 'repo'), eq(memories.repoId, owner.repoId as number))
+  const conditions = [
+    ownerCondition,
+    isNull(memories.deletedAt),
+    sql`lower(btrim(${memories.name})) = lower(btrim(${name}))`,
+  ]
+  if (excludeId !== undefined) conditions.push(sql`${memories.id} <> ${excludeId}`)
+  const [row] = await db
+    .select()
+    .from(memories)
+    .where(and(...conditions))
+    .limit(1)
+  return row
+}
+
 export async function addAgentMemories(
   db: ServerOrm,
   input: MutationInput & {
@@ -631,7 +685,16 @@ export async function addAgentMemories(
   return db.transaction(async (tx) => {
     const scope = input.scope
     const owner = await mutationOwner(tx, input, scope)
+    // 锁定 owner 行，串行化同一 owner 的并发 add，使同名检查在锁后重读
     if (owner.memoryPoolId !== null) await assertExists(tx, 'memoryPools', owner.memoryPoolId, true)
+    else if (owner.repoId !== null) await assertExists(tx, 'repos', owner.repoId, true)
+    const existing = await findActiveMemoryByName(tx, owner, input.name)
+    if (existing)
+      throw new RpcError(
+        'ObjectAlreadyExists',
+        `同名 Memory 已存在（id=${existing.id}），请改用 memory edit 合并到已有条目`,
+        { existing: memoryItemData(existing) },
+      )
     await validateMemoryReferences(tx, [input.name, ...input.contents])
     const now = input.now ?? Date.now()
     const inserted = await tx
@@ -643,6 +706,7 @@ export async function addAgentMemories(
           repoId: owner.repoId,
           name: input.name,
           content,
+          version: 1,
           createdTaskId: owner.task?.taskId ?? null,
           createdAgentId: owner.createdAgentId,
           lastUsedTaskId: null,
@@ -738,6 +802,7 @@ export async function editAgentMemory(
   db: ServerOrm,
   input: MutationInput & {
     id: number
+    ifVersion: number
     name?: string
     content?: string
     scope?: MemoryScope
@@ -753,16 +818,63 @@ export async function editAgentMemory(
     input.memoryPoolId === undefined
   )
     throw new RpcError('InvalidParams', 'name、content、scope 与 owner 至少提供一个')
+  if (!Number.isSafeInteger(input.ifVersion) || input.ifVersion <= 0)
+    throw new RpcError(
+      'InvalidParams',
+      'memory edit 需要 ifVersion：先运行 beecodeai memory list 取 version',
+    )
   if (input.name !== undefined) validateName(input.name)
   if (input.content !== undefined) validateContent(input.content)
   return db.transaction(async (tx) => {
-    const [row] = await loadByIds(tx, [input.id])
-    if (!row) throw new Error(`Memory ${input.id} 查询结果缺失`)
-    if (row.deletedAt !== null) throw new RpcError('InvalidParams', '已忘记的 Memory 不能编辑')
+    // 先无锁读取当前 owner，用于按目标 owner 加锁；name/owner/deletedAt 变化都会 bump version，
+    // 后续行锁上的 OCC 会兜住这里与加锁之间的竞态。
+    const [pre] = await loadByIds(tx, [input.id])
+    if (!pre) throw new Error(`Memory ${input.id} 查询结果缺失`)
+    if (pre.deletedAt !== null) throw new RpcError('InvalidParams', '已忘记的 Memory 不能编辑')
     const task = await authorizeAgentTask(tx, input.actor)
-    await validateMemoryReferences(tx, [input.name, input.content])
     const isAgent = input.actor.author_type === 'agent'
     const agentTask = isAgent ? (task as AgentTaskContext) : null
+    const preTargetScope = input.scope ?? (pre.scope as MemoryScope)
+    if (input.repoId !== undefined && preTargetScope !== 'repo')
+      throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')
+    if (input.memoryPoolId !== undefined && preTargetScope !== 'agent')
+      throw new RpcError('InvalidParams', '选择 Repo scope 时不能传 memoryPoolId')
+    const preOwnerChanged =
+      (preTargetScope === 'repo' && input.repoId !== undefined && input.repoId !== pre.repoId) ||
+      (preTargetScope === 'agent' &&
+        input.memoryPoolId !== undefined &&
+        input.memoryPoolId !== pre.memoryPoolId)
+    const preIsMove = (input.scope !== undefined && input.scope !== pre.scope) || preOwnerChanged
+    // 与 add 相同：先锁目标 owner，串行化同一 owner 的并发改名/移入同名检查
+    if (input.name !== undefined || preIsMove) {
+      if (preTargetScope === 'agent') {
+        const targetPool = preIsMove
+          ? (input.memoryPoolId ?? agentTask?.memoryPoolId ?? null)
+          : pre.memoryPoolId
+        if (targetPool === null)
+          throw new RpcError(
+            'InvalidParams',
+            '未绑定记忆池且未显式指定 memoryPoolId，不能移入 Agent Memory',
+          )
+        await assertExists(tx, 'memoryPools', targetPool, true)
+      } else {
+        const targetRepo = preIsMove ? (input.repoId ?? agentTask?.repoId ?? null) : pre.repoId
+        if (targetRepo === null)
+          throw new RpcError('InvalidParams', '移入 Repo Memory 需要提供 repoId')
+        await assertExists(tx, 'repos', targetRepo, true)
+      }
+    }
+    // 锁行读取，保证 OCC：后到者在本事务内看到新 version 并报冲突
+    const [row] = await loadByIds(tx, [input.id], { forUpdate: true })
+    if (!row) throw new Error(`Memory ${input.id} 查询结果缺失`)
+    if (row.deletedAt !== null) throw new RpcError('InvalidParams', '已忘记的 Memory 不能编辑')
+    if (row.version !== input.ifVersion)
+      throw new RpcError(
+        'ObjectModified',
+        `Memory 已被修改（当前 version=${row.version}），请重新运行 beecodeai memory list 取最新正文后重试`,
+        { current: memoryItemData(row) },
+      )
+    await validateMemoryReferences(tx, [input.name, input.content])
     const targetScope = input.scope ?? (row.scope as MemoryScope)
     if (input.repoId !== undefined && targetScope !== 'repo')
       throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')
@@ -804,6 +916,23 @@ export async function editAgentMemory(
         if (agentTask) createdAgentId = agentTask.agentId
       }
     }
+    const nameChanged = input.name !== undefined && input.name !== row.name
+    const contentChanged = input.content !== undefined && input.content !== row.content
+    const targetName = input.name ?? row.name
+    if ((input.name !== undefined || isMove) && targetName !== null && targetName.trim() !== '') {
+      const conflicting = await findActiveMemoryByName(
+        tx,
+        { memoryPoolId, repoId },
+        targetName,
+        input.id,
+      )
+      if (conflicting)
+        throw new RpcError(
+          'ObjectAlreadyExists',
+          `同名 Memory 已存在（id=${conflicting.id}），请改用 memory edit 合并到已有条目`,
+          { existing: memoryItemData(conflicting) },
+        )
+    }
     await tx
       .update(memories)
       .set({
@@ -820,6 +949,9 @@ export async function editAgentMemory(
               lastActivatedAt: now,
               updatedAt: now,
             }),
+        ...(nameChanged || contentChanged || isMove
+          ? { version: sql`${memories.version} + 1` }
+          : {}),
       })
       .where(eq(memories.id, input.id))
     return { affected_memory_ids: [input.id] }
@@ -838,7 +970,7 @@ export async function forgetAgentMemories(
     const now = input.now ?? Date.now()
     await tx
       .update(memories)
-      .set({ deletedAt: now, updatedAt: now })
+      .set({ deletedAt: now, updatedAt: now, version: sql`${memories.version} + 1` })
       .where(inArray(memories.id, input.ids))
     return { affected_memory_ids: input.ids }
   })
@@ -860,7 +992,12 @@ export async function restoreAgentMemories(
     const now = input.now ?? Date.now()
     await tx
       .update(memories)
-      .set({ deletedAt: null, lastActivatedAt: now, updatedAt: now })
+      .set({
+        deletedAt: null,
+        lastActivatedAt: now,
+        updatedAt: now,
+        version: sql`${memories.version} + 1`,
+      })
       .where(inArray(memories.id, input.ids))
     return { affected_memory_ids: input.ids }
   })

@@ -124,15 +124,17 @@ beecodeai memory add --scope repo --repo 42 --name "主张式短句" --content "
 beecodeai memory add --scope agent --pool 7 --name "主张式短句" --content "..."
 beecodeai memory add --scope agent --name "主张式短句" --content-file ./memory.txt
 beecodeai memory reinforce --id 12 --note "查配置层级后再选择入口"
-beecodeai memory edit --id 12 --content "完整的新正文"
-beecodeai memory edit --id 12 --name "修订后的主张式短句"
-beecodeai memory edit --id 12 --scope repo
+beecodeai memory edit --id 12 --if-version 3 --content "完整的新正文"
+beecodeai memory edit --id 12 --if-version 3 --name "修订后的主张式短句"
+beecodeai memory edit --id 12 --if-version 3 --scope repo
 beecodeai memory forget --id 12,27
 ```
 
 无参 `list` 返回当前 Agent 绑定池的 Agent Memory 加当前任务的 Repo Memory；无 Task 上下文时只返回 Agent Memory。`--pool <id>` / `--repo <id>` 可显式指定记忆池或代码库，`add` / `edit` 同样支持显式 owner。显式维护其他 owner 不改变 Runtime 自动注入范围，新 Session 仍只注入当前绑定池与当前任务仓库的 active Memory。
 
-`add` 的 `--name` 与 `--scope` 必填；一个命令中的多条正文共用该 name，不同 name 分开新增。`reinforce` 一次只接受一个 ID，`--note` 必填。`forget` 的多 ID 可用逗号分隔或重复 `--id`；所有值 flatten 后统一校验。`edit` 只接受一个 ID，`--name`、`--content`、`--scope`、`--repo`、`--pool` 至少提供一个。默认输出 XML，`--json` 输出 wire 数据。Agent 的 list 不返回已忘记记录。
+`add` 的 `--name` 与 `--scope` 必填；一个命令中的多条正文共用该 name，不同 name 分开新增。`reinforce` 一次只接受一个 ID，`--note` 必填。`forget` 的多 ID 可用逗号分隔或重复 `--id`；所有值 flatten 后统一校验。`edit` 只接受一个 ID，`--if-version` 必填（取 `memory list` 返回的该条目 `version`），`--name`、`--content`、`--scope`、`--repo`、`--pool` 至少提供一个。默认输出 XML，`--json` 输出 wire 数据。Agent 的 list 不返回已忘记记录。
+
+`edit` 采用乐观并发控制，只在 name/content/scope/owner/deletedAt 变化时 `version` +1，`reinforce` 与无改动 edit 不 +1（`forget`/`restore` 各 +1）。`ifVersion` 与当前值不匹配时返回 HTTP 409 `ObjectModified`，`data.current` 带当前持久化条目；重新 `memory list` 取最新正文后再改。同名 Memory 在同一 owner（Agent 记忆池或 Repo）内按 `lower(btrim(name))` 归一化唯一：命中已存在的 active 同名条目时，`add` 返回 HTTP 409 `ObjectAlreadyExists` 与 `data.existing`，`edit` 改名或移动进已有同名 owner 同样拒绝。检查在应用层串行化完成，不建唯一索引；存量同名不追溯，新写入被拦。
 
 ## HTTP RPC
 
@@ -143,7 +145,7 @@ beecodeai memory forget --id 12,27
 | `memory/list` | actor, `scopes?`, `memoryPoolId?`, `repoId?`, `includeForgotten?` | 读 |
 | `memory/add` | actor, `scope`, `memoryPoolId?`, `repoId?`, `name`, `contents[]` | Agent / Human |
 | `memory/reinforce` | Agent actor, `id`, `note` | Agent |
-| `memory/edit` | actor, `id`, `name?`, `content?`, `scope?`, `memoryPoolId?`, `repoId?` | Agent / Human |
+| `memory/edit` | actor, `id`, `ifVersion`, `name?`, `content?`, `scope?`, `memoryPoolId?`, `repoId?` | Agent / Human |
 | `memory/forget` | actor, `ids[]` | Agent / Human |
 | `memory/restore` | Human actor, `ids[]` | Human |
 | `memory/purge` | Human actor, `ids[]` | Human |
@@ -163,7 +165,7 @@ effectiveContexts: {
   agent?: { capacityTokens, usedTokens },
   repo?: { capacityTokens, usedTokens }
 }
-items[]: 持久字段 + { status, rank, contentTokens, reinforceNotes[] }
+items[]: 持久字段（含 version） + { status, rank, contentTokens, reinforceNotes[] }
 ```
 
 除 reinforce 外的 mutation 返回：

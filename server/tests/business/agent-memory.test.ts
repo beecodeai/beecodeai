@@ -281,21 +281,33 @@ describe('Server-owned Agent Memory contract', () => {
       lastActivatedAt: 10,
     })
     expect(
-      (await rpc('memory/edit', { ...agentActor(), id, content: 'legacy body revised' })).response
-        .status,
+      (
+        await rpc('memory/edit', {
+          ...agentActor(),
+          id,
+          ifVersion: 1,
+          content: 'legacy body revised',
+        })
+      ).response.status,
     ).toBe(200)
     expect((await rpc('memory/list', humanProjection())).body).toMatchObject({
       items: [expect.objectContaining({ id, name: null, content: 'legacy body revised' })],
     })
     expect(
-      (await rpc('memory/edit', { ...agentActor(), id, name: '旧记忆编辑时补齐主张' })).response
-        .status,
+      (
+        await rpc('memory/edit', {
+          ...agentActor(),
+          id,
+          ifVersion: 2,
+          name: '旧记忆编辑时补齐主张',
+        })
+      ).response.status,
     ).toBe(200)
     expect((await rpc('memory/list', humanProjection())).body).toMatchObject({
       items: [expect.objectContaining({ id, name: '旧记忆编辑时补齐主张' })],
     })
     expectRpcError(
-      await rpc('memory/edit', { ...agentActor(), id, name: 'a'.repeat(81) }),
+      await rpc('memory/edit', { ...agentActor(), id, ifVersion: 3, name: 'a'.repeat(81) }),
       'InvalidParams',
       '20 tokens',
     )
@@ -423,8 +435,14 @@ describe('Server-owned Agent Memory contract', () => {
     })
 
     expect(
-      (await rpc('memory/edit', { ...agentActor(), id: activeHumanId, content: 'agent rewrite' }))
-        .response.status,
+      (
+        await rpc('memory/edit', {
+          ...agentActor(),
+          id: activeHumanId,
+          ifVersion: 1,
+          content: 'agent rewrite',
+        })
+      ).response.status,
     ).toBe(200)
     expect(
       (
@@ -480,6 +498,7 @@ describe('Server-owned Agent Memory contract', () => {
     const edited = await rpc('memory/edit', {
       ...agentActor(),
       id,
+      ifVersion: 1,
       content: 'edited memory',
     })
     expect(edited.response.status).toBe(200)
@@ -806,12 +825,14 @@ describe('Server-owned Agent Memory contract', () => {
       legacyId,
     ])
     expect(
-      (await rpc('memory/edit', { ...humanActor(), id: legacyId, name: '只改名' })).response.status,
+      (await rpc('memory/edit', { ...humanActor(), id: legacyId, ifVersion: 1, name: '只改名' }))
+        .response.status,
     ).toBe(200)
     expectRpcError(
       await rpc('memory/edit', {
         ...humanActor(),
         id: legacyId,
+        ifVersion: 2,
         content: '[@a](mention://agent/1)',
       }),
       'InvalidParams',

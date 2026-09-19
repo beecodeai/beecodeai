@@ -26,7 +26,12 @@ export class MemoryModule {
   ): Promise<AgentMemoryMutationState> {
     return this.#http.post('memory/add', { ...params, ...humanActor })
   }
-  edit(params: { id: number; name?: string; content?: string }): Promise<AgentMemoryMutationState> {
+  edit(params: {
+    id: number
+    ifVersion: number
+    name?: string
+    content?: string
+  }): Promise<AgentMemoryMutationState> {
     return this.#http.post('memory/edit', { ...params, ...humanActor })
   }
   forget(params: { ids: number[] }): Promise<AgentMemoryMutationState> {

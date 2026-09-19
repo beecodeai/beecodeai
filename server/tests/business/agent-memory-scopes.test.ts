@@ -204,7 +204,15 @@ describe('two-scope Memory contract', () => {
     })
     const poolId = (poolAdd.body.affectedMemoryIds as number[])[0]
     expectReceipt(
-      (await rpc('memory/edit', { ...agentActor(), id: poolId, scope: 'repo', repoId: 2 })).body,
+      (
+        await rpc('memory/edit', {
+          ...agentActor(),
+          id: poolId,
+          ifVersion: 1,
+          scope: 'repo',
+          repoId: 2,
+        })
+      ).body,
       [poolId],
     )
     expect(
@@ -214,9 +222,10 @@ describe('two-scope Memory contract', () => {
     ).toEqual({ scope: 'repo', memoryPoolId: null, repoId: 2 })
 
     // repo 层内跨仓库移动（不带 scope，仅 repoId）
-    expectReceipt((await rpc('memory/edit', { ...agentActor(), id: defaultId, repoId: 2 })).body, [
-      defaultId,
-    ])
+    expectReceipt(
+      (await rpc('memory/edit', { ...agentActor(), id: defaultId, ifVersion: 1, repoId: 2 })).body,
+      [defaultId],
+    )
     expect(
       (
         await target.one<{ repoId: number }>('SELECT "repoId" FROM "memories" WHERE "id"=$1', [
@@ -244,8 +253,15 @@ describe('two-scope Memory contract', () => {
       ).response.status,
     ).toBe(400)
     expect(
-      (await rpc('memory/edit', { ...agentActor(), id: poolId, scope: 'agent', repoId: 2 }))
-        .response.status,
+      (
+        await rpc('memory/edit', {
+          ...agentActor(),
+          id: poolId,
+          ifVersion: 2,
+          scope: 'agent',
+          repoId: 2,
+        })
+      ).response.status,
     ).toBe(400)
     // Agent 显式指定任意记忆池：他人的池也合法；不存在的池报 ObjectNotFound
     expect(
@@ -264,6 +280,7 @@ describe('two-scope Memory contract', () => {
         await rpc('memory/edit', {
           ...agentActor(),
           id: poolId,
+          ifVersion: 2,
           scope: 'agent',
           memoryPoolId: firstMemoryPoolId + 100,
         })
@@ -369,6 +386,7 @@ describe('two-scope Memory contract', () => {
         await rpc('memory/edit', {
           ...unboundActor,
           id: repoRowId,
+          ifVersion: 1,
           scope: 'agent',
           memoryPoolId: unboundPoolId,
         })
@@ -401,6 +419,7 @@ describe('two-scope Memory contract', () => {
         await rpc('memory/edit', {
           authorType: 'human',
           id: poolRowId,
+          ifVersion: 1,
           scope: 'repo',
           repoId: 2,
         })
@@ -435,6 +454,7 @@ describe('two-scope Memory contract', () => {
         await rpc('memory/edit', {
           authorType: 'human',
           id: repoRowId,
+          ifVersion: 1,
           scope: 'agent',
         })
       ).response.status,
@@ -444,6 +464,7 @@ describe('two-scope Memory contract', () => {
         await rpc('memory/edit', {
           authorType: 'human',
           id: repoRowId,
+          ifVersion: 1,
           scope: 'agent',
           memoryPoolId: firstMemoryPoolId,
         })
@@ -462,6 +483,7 @@ describe('two-scope Memory contract', () => {
         await rpc('memory/edit', {
           authorType: 'human',
           id: poolRowId,
+          ifVersion: 2,
           repoId: 1,
         })
       ).body,
@@ -490,6 +512,7 @@ describe('two-scope Memory contract', () => {
         await rpc('memory/edit', {
           ...agentActor(taskId, 2),
           id,
+          ifVersion: 1,
           content: 'shared fact updated by agent two',
         })
       ).body,
@@ -582,7 +605,10 @@ describe('two-scope Memory contract', () => {
       [id],
     )
 
-    expectReceipt((await rpc('memory/edit', { ...agentActor(), id, scope: 'repo' })).body, [id])
+    expectReceipt(
+      (await rpc('memory/edit', { ...agentActor(), id, ifVersion: 1, scope: 'repo' })).body,
+      [id],
+    )
     expect(
       await target.one(
         'SELECT "scope","memoryPoolId","repoId","usedTaskCount","lastUsedTaskId","lastActivatedAt","createdAt","updatedAt" FROM "memories" WHERE "id"=$1',
@@ -597,8 +623,15 @@ describe('two-scope Memory contract', () => {
     })
 
     expectReceipt(
-      (await rpc('memory/edit', { ...agentActor(), id, scope: 'agent', content: 'moved back' }))
-        .body,
+      (
+        await rpc('memory/edit', {
+          ...agentActor(),
+          id,
+          ifVersion: 2,
+          scope: 'agent',
+          content: 'moved back',
+        })
+      ).body,
       [id],
     )
     expect(

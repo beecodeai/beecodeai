@@ -8,6 +8,7 @@ export interface AgentMemoryResponse {
   repoId: number | null
   name: string | null
   content: string
+  version: number
   createdTaskId: number | null
   createdTaskRepoName?: string | null
   createdAgentId: number | null

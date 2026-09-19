@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from '@/components/ui'
 import type { AgentMemoryState, AgentMemoryView, MemoryScope } from '@/lib/schemas/memories-api'
+import { SdkError } from '@/lib/sdk/errors'
 import type { MemoryTarget } from '@/lib/sdk/modules/memory'
 import { getClient } from '@/services/agent-client'
 import { MemoryList } from './memory-list'
@@ -109,12 +110,43 @@ export function MemoryManagement({
     if (!client) return toast.error('未连接 Server')
     setSaving(true)
     try {
-      if (editor.mode === 'add') await client.memory.add({ ...target, name, contents: [content] })
-      else await client.memory.edit({ id: editor.memory.id, name, content })
-      await refreshAfterMutation(editor.mode === 'add' ? 'Memory 已新增' : 'Memory 已更新')
+      if (editor.mode === 'add') {
+        await client.memory.add({ ...target, name, contents: [content] })
+        await refreshAfterMutation('Memory 已新增')
+      } else {
+        await client.memory.edit({
+          id: editor.memory.id,
+          ifVersion: editor.memory.version,
+          name,
+          content,
+        })
+        await refreshAfterMutation('Memory 已更新')
+      }
       setEditor(null)
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '保存失败')
+      if (cause instanceof SdkError && cause.code === 'ObjectModified') {
+        // 版本冲突：刷新到最新内容，用户基于新正文重改
+        toast.error(cause.message)
+        const latest = await fetchState().catch(() => null)
+        if (latest) {
+          setState(latest)
+          if (editor.mode === 'edit') {
+            const fresh = latest.items.find((memory) => memory.id === editor.memory.id)
+            if (fresh) {
+              setEditor({ mode: 'edit', memory: fresh })
+              setEditorName(fresh.name ?? '')
+              setEditorContent(fresh.content)
+            }
+          }
+        }
+      } else if (cause instanceof SdkError && cause.code === 'ObjectAlreadyExists') {
+        // 同名冲突：指向已有条目，保留输入让用户改名或改走 edit 合并
+        toast.error(cause.message)
+        const latest = await fetchState().catch(() => null)
+        if (latest) setState(latest)
+      } else {
+        toast.error(cause instanceof Error ? cause.message : '保存失败')
+      }
     } finally {
       setSaving(false)
     }

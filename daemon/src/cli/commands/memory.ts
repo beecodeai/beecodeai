@@ -11,6 +11,7 @@ interface MemoryListState {
     scope: MemoryScope
     name: string | null
     content: string
+    version: number
     usedTaskCount: number
     lastActivatedAt: number
     status: 'active' | 'overflow' | 'forgotten'
@@ -76,7 +77,7 @@ export function formatMemoryListXml(rawState: unknown): string {
       const rank = memory.rank === null ? '' : ` rank="${memory.rank}"`
       const name = memory.name === null ? '' : ` name="${escapeXml(memory.name)}"`
       lines.push(
-        `    <memory id="${memory.id}"${name}${rank} status="${memory.status}" usedTaskCount="${memory.usedTaskCount}" contentTokens="${memory.contentTokens}" lastActivatedAt="${memory.lastActivatedAt}">`,
+        `    <memory id="${memory.id}"${name}${rank} version="${memory.version}" status="${memory.status}" usedTaskCount="${memory.usedTaskCount}" contentTokens="${memory.contentTokens}" lastActivatedAt="${memory.lastActivatedAt}">`,
       )
       for (const contentLine of escapeXml(memory.content).split('\n'))
         lines.push(`      ${contentLine}`)
@@ -229,6 +230,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .command('edit')
     .description('修订正文，或在 Agent/Repo Memory 间及跨仓库移动一条 Memory')
     .requiredOption('--id <id>', 'Memory ID')
+    .option('--if-version <version>', 'Memory 当前 version（先运行 beecodeai memory list 查看）')
     .option('--name <name>', '主张式短句，最多 20 tokens')
     .option('--content <text>', '修订后的完整正文；引用用 markdown 链接，如 [#1](mention://task/1)')
     .option('--scope <scope>', '移动到 Agent Memory 或 Repo Memory', parseScope)
@@ -238,6 +240,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
       withErrorHandling(
         async (opts: {
           id: string
+          ifVersion?: string
           name?: string
           content?: string
           scope?: MemoryScope
@@ -246,6 +249,10 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
         }) => {
           const ids = parseMemoryIds(opts.id)
           if (ids.length !== 1) throw new Error('memory edit 一次只能编辑一条 Memory')
+          if (opts.ifVersion === undefined)
+            throw new Error(
+              'memory edit 需要 --if-version <version>；先运行 beecodeai memory list 取 version',
+            )
           if (
             opts.name === undefined &&
             opts.content === undefined &&
@@ -261,6 +268,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
           const result = await serverApiCall('memory/edit', {
             ...agentMutationParams(services),
             id: ids[0],
+            ifVersion: parsePositiveId(opts.ifVersion as string),
             ...(opts.name === undefined ? {} : { name: opts.name }),
             ...(opts.content === undefined ? {} : { content: opts.content }),
             ...(opts.scope === undefined ? {} : { scope: opts.scope }),

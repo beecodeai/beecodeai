@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentMemoryState, AgentMemoryView } from '@/lib/schemas/memories-api'
+import { SdkError } from '@/lib/sdk/errors'
 import { useAgentStore } from '@/services/agent-store'
 
 const { list, add, edit, forget, restore, purge, toastSuccess, toastError } = vi.hoisted(() => ({
@@ -31,6 +32,7 @@ function memory(overrides: Partial<AgentMemoryView>): AgentMemoryView {
     repoId: null,
     name: 'Concise explanations improve reviews',
     content: 'Prefer concise explanations',
+    version: 1,
     createdTaskId: null,
     createdTaskRepoName: null,
     createdAgentId: null,
@@ -300,6 +302,72 @@ describe('MemoryManagement for a Memory Pool', () => {
     expect(expand).toHaveTextContent('展开全文（约 300 tokens）')
     fireEvent.click(expand)
     expect(screen.getByRole('button', { name: '收起 Memory' })).toBeInTheDocument()
+  })
+
+  it('refreshes the editor to the latest content after an edit conflict', async () => {
+    const latest = memory({ content: 'Prefer concise explanations v2', version: 2 })
+    list
+      .mockResolvedValueOnce(state)
+      .mockResolvedValueOnce({ ...state, items: [latest, ...state.items.slice(1)] })
+    edit.mockRejectedValueOnce(
+      new SdkError('Memory 已被修改（当前 version=2）', 409, 'ObjectModified'),
+    )
+
+    renderAgentPage()
+    const content = await screen.findByText('Prefer concise explanations')
+    const card = content.closest('[class*="rounded-lg"]')
+    expect(card).not.toBeNull()
+    fireEvent.click(within(card as HTMLElement).getByRole('button', { name: '编辑' }))
+    fireEvent.change(screen.getByPlaceholderText('写下值得影响 Agent 未来行为的长期认知'), {
+      target: { value: 'my stale edit' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(edit).toHaveBeenCalledWith({
+        id: 1,
+        ifVersion: 1,
+        name: 'Concise explanations improve reviews',
+        content: 'my stale edit',
+      }),
+    )
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith('Memory 已被修改（当前 version=2）'),
+    )
+    expect(await screen.findByDisplayValue('Prefer concise explanations v2')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('my stale edit')).not.toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the typed input and refetches after a duplicate-name add', async () => {
+    list.mockResolvedValueOnce(state).mockResolvedValueOnce(state)
+    add.mockRejectedValueOnce(
+      new SdkError(
+        '同名 Memory 已存在（id=1），请改用 memory edit 合并到已有条目',
+        409,
+        'ObjectAlreadyExists',
+      ),
+    )
+
+    renderAgentPage()
+    await screen.findByText('Prefer concise explanations')
+    fireEvent.click(screen.getByRole('button', { name: /新增/ }))
+    fireEvent.change(screen.getByPlaceholderText('说明何时想起什么'), {
+      target: { value: 'Dup name' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('写下值得影响 Agent 未来行为的长期认知'), {
+      target: { value: 'dup body' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        '同名 Memory 已存在（id=1），请改用 memory edit 合并到已有条目',
+      ),
+    )
+    expect(screen.getByDisplayValue('Dup name')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('dup body')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
   })
 })
 

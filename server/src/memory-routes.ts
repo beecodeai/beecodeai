@@ -50,6 +50,7 @@ function item(memory: AgentMemoryView, taskRepoNames: ReadonlyMap<number, string
     repoId: memory.repo_id,
     name: memory.name,
     content: memory.content,
+    version: memory.version,
     createdTaskId: memory.created_task_id,
     createdTaskRepoName:
       memory.created_task_id === null ? null : (taskRepoNames.get(memory.created_task_id) ?? null),
@@ -192,6 +193,7 @@ const memoryEdit: RpcHandler = async (ctx, raw) => {
       .object({
         ...actorShape,
         id: memoryId,
+        ifVersion: z.number().int().positive().optional(),
         name: z.string().optional(),
         content: memoryContent.optional(),
         scope: scopeSchema.optional(),
@@ -212,10 +214,16 @@ const memoryEdit: RpcHandler = async (ctx, raw) => {
       ),
     raw,
   )
+  if (p.ifVersion === undefined)
+    throw new RpcError(
+      'InvalidParams',
+      'memory edit 需要 ifVersion：先运行 beecodeai memory list 取 version',
+    )
   return receipt(
     await editAgentMemory(sql(ctx), {
       actor: actor(p),
       id: p.id,
+      ifVersion: p.ifVersion,
       ...(p.name === undefined ? {} : { name: p.name }),
       ...(p.content === undefined ? {} : { content: p.content }),
       ...(p.scope === undefined ? {} : { scope: p.scope as MemoryScope }),
