@@ -86,6 +86,7 @@ interface CredentialLookup {
   resolve: () => void
   reject: (error: Error) => void
   settled: boolean
+  timer: ReturnType<typeof setTimeout> | null
 }
 
 interface TerminateOptions {
@@ -227,6 +228,10 @@ export class WsTransport {
     if (lookup) {
       supersededError = new ConnectionSupersededError()
       this.credentialLookup = null
+      if (lookup.timer) {
+        clearTimeout(lookup.timer)
+        lookup.timer = null
+      }
       lookup.settled = true
       lookup.reject(supersededError)
     }
@@ -250,6 +255,10 @@ export class WsTransport {
     if (this.credentialLookup) {
       const lookup = this.credentialLookup
       this.credentialLookup = null
+      if (lookup.timer) {
+        clearTimeout(lookup.timer)
+        lookup.timer = null
+      }
       lookup.settled = true
       lookup.reject(error)
     }
@@ -384,11 +393,20 @@ export class WsTransport {
       resolve: resolvePromise,
       reject: rejectPromise,
       settled: false,
+      timer: null,
     }
     this.credentialLookup = lookup
     this.setStatus(origin === 'initial' ? 'connecting' : 'reconnecting')
 
+    const clearLookupTimer = (): void => {
+      if (lookup.timer) {
+        clearTimeout(lookup.timer)
+        lookup.timer = null
+      }
+    }
+
     const failCreation = (cause: unknown): void => {
+      clearLookupTimer()
       if (this.credentialLookup?.id !== id || lookup.settled) return
       const error =
         cause instanceof SdkError
@@ -408,8 +426,17 @@ export class WsTransport {
       else this.setStatus('disconnected')
     }
 
+    // credentialProvider 走原生桥（Preferences/Keychain）；若该 promise 永不 settle，
+    // 状态机会停在 reconnecting 且不会调度任何重连定时器。这里复用连接超时兜底。
+    lookup.timer = setTimeout(() => {
+      failCreation(
+        new SdkError(`Credential lookup timed out after ${this.connectTimeoutMs}ms`, 0, 'Timeout'),
+      )
+    }, this.connectTimeoutMs)
+
     void this.credentialProvider().then((token) => {
       if (this.credentialLookup?.id !== id || lookup.settled) return
+      clearLookupTimer()
       if (!token) {
         failCreation(
           new SdkError('Human authentication is required', 401, 'AuthenticationRequired'),

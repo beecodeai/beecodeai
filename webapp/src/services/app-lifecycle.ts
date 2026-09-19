@@ -31,6 +31,16 @@ let _networkListenerPromise: Promise<PluginListenerHandle> | null = null
 let _visibilitychangeHandler: (() => void) | null = null
 let _onlineHandler: (() => void) | null = null
 
+// Android 的 ConnectivityManager.onCapabilitiesChanged 会在 WiFi 校验等场景对同一网络重复回调，
+// 需要按「连通状态 + 连接类型」去重，只有真正的恢复信号才触发重连。null 表示尚未建立基线。
+let _lastNetworkConnected: boolean | null = null
+let _lastNetworkType: string | null = null
+
+/** 具体连接类型才参与「类型变化」判定，避免 wifi↔unknown 抖动造成假恢复。 */
+function isConcreteNetworkType(value: string | null): boolean {
+  return value === 'wifi' || value === 'cellular'
+}
+
 export interface AppLifecycleCallbacks {
   onForeground?: () => void
   onNetworkRecovery?: () => void
@@ -102,14 +112,39 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
     // Android WebView 在部分真机上切换 Wi-Fi 时不会派发 window online，
     // 使用原生 Network 插件作为 Capacitor 环境的可靠网络状态来源。
     const { Network } = await import('@capacitor/network')
-    _networkListenerPromise = Network.addListener('networkStatusChange', ({ connected }) => {
-      if (!connected) return
-      try {
-        callbacks.onNetworkRecovery?.()
-      } catch (err) {
-        console.warn('[AppLifecycle] onNetworkRecovery callback error:', err)
-      }
-    })
+    _networkListenerPromise = Network.addListener(
+      'networkStatusChange',
+      ({ connected, connectionType }) => {
+        const type = connectionType ?? null
+        const previousConnected = _lastNetworkConnected
+        const previousType = _lastNetworkType
+        _lastNetworkConnected = connected
+        _lastNetworkType = type
+        // 首个事件只建立基线，不触发重连（启动/恢复的重连由 connect/resume 负责）。
+        if (previousConnected === null) return
+        if (!connected) return
+        // 真正的恢复：从不可用变为可用，或具体连接类型发生变化。
+        const recovered = previousConnected === false
+        const switched =
+          previousConnected === true &&
+          isConcreteNetworkType(previousType) &&
+          isConcreteNetworkType(type) &&
+          previousType !== type
+        if (!recovered && !switched) {
+          console.debug('[AppLifecycle] duplicate network status ignored', {
+            connected,
+            connectionType: type,
+            previousConnectionType: previousType,
+          })
+          return
+        }
+        try {
+          callbacks.onNetworkRecovery?.()
+        } catch (err) {
+          console.warn('[AppLifecycle] onNetworkRecovery callback error:', err)
+        }
+      },
+    )
     _networkListenerHandle = await _networkListenerPromise
     if (_onlineHandler) {
       window.removeEventListener('online', _onlineHandler)
@@ -161,5 +196,7 @@ export function disposeAppLifecycle(): void {
     _onlineHandler = null
   }
 
+  _lastNetworkConnected = null
+  _lastNetworkType = null
   _initialized = false
 }
