@@ -11,6 +11,7 @@ import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
 import { openAttachment, openLink, openLinkInBrowser } from '@/utils/open-link'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { downloadPreviewFile } from './download-preview-file'
+import { ImagePreviewContent } from './image-preview-content'
 import type { AttachmentPreviewRequestHandler, AttachmentPreviewTarget } from './types'
 import { useTextAttachment } from './use-text-attachment'
 
@@ -192,7 +193,7 @@ export function TextAttachmentPreviewContent({
   onPullRequestClick,
 }: TextAttachmentPreviewContentProps) {
   const attachment = useTextAttachment(target.attachmentSrc, onClose)
-  const { content, fileSize, status, disposition } = attachment
+  const { content, fileSize, status, disposition, imageUrl } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
   const [resolvedPullRequestLinks, setResolvedPullRequestLinks] = useState<PullRequestLink[]>([])
   // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
@@ -220,6 +221,18 @@ export function TextAttachmentPreviewContent({
       active = false
     }
   }, [content, isMarkdown, pullRequestLinks])
+
+  if (status === 'ready' && disposition === 'image' && imageUrl) {
+    return (
+      <ImagePreviewContent
+        url={imageUrl}
+        attachmentSrc={target.attachmentSrc}
+        filename={target.filename}
+        onClose={onClose}
+        nested={nested}
+      />
+    )
+  }
 
   let body: React.ReactNode = null
   if (status === 'loading') {
