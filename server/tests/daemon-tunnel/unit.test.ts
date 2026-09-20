@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import type { Server } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
+import { logHttpIn, logHttpOut } from '../../../daemon/src/request-logger.js'
 import {
   daemonBusyResponse,
   isSubscriptionPath,
@@ -10,6 +11,7 @@ import {
 import { errorCodeToHttpStatus } from '../../src/errors.js'
 import { attachUpgradeDispatcher, type UpgradeHandler } from '../../src/ws-upgrade.js'
 import { HOP_BY_HOP_HEADERS, stripHopByHopHeaders } from '../fixtures/daemon-seam/hop-by-hop.js'
+import { isAccessLogLine } from './harness.js'
 
 describe('hop-by-hop headers', () => {
   it('strips hop-by-hop but keeps content-length and business headers', () => {
@@ -104,5 +106,58 @@ describe('upgrade dispatcher', () => {
     const unknown = dispatch({ '/api/ws/daemon': handler }, '/api/ws/other')
     expect(handler).toHaveBeenCalledTimes(1)
     expect(unknown.destroyed).toBe(true)
+  })
+})
+
+describe('daemon access log filter', () => {
+  it('matches lines produced by the real daemon request logger (all levels)', () => {
+    const lines: string[] = []
+    const spies = [
+      vi.spyOn(console, 'log').mockImplementation((line: unknown) => {
+        lines.push(String(line))
+      }),
+      vi.spyOn(console, 'warn').mockImplementation((line: unknown) => {
+        lines.push(String(line))
+      }),
+      vi.spyOn(console, 'error').mockImplementation((line: unknown) => {
+        lines.push(String(line))
+      }),
+    ]
+    try {
+      logHttpIn('rid-1', 'POST', '/api/daemon/computer/verify', 46, '127.0.0.1')
+      logHttpOut('rid-1', 'POST', '/api/daemon/computer/verify', 200, 0, 20)
+      logHttpOut('rid-2', 'POST', '/api/daemon/computer/verify', 404, 1, 10, '{"code":"NotFound"}')
+      logHttpOut('rid-3', 'POST', '/api/daemon/computer/verify', 500, 1, 10)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    expect(lines).toHaveLength(4)
+    expect(lines.filter((line) => line.startsWith('[INFO]'))).toHaveLength(2)
+    expect(lines.filter((line) => line.startsWith('[WARN]'))).toHaveLength(1)
+    expect(lines.filter((line) => line.startsWith('[ERROR]'))).toHaveLength(1)
+    for (const line of lines) expect(isAccessLogLine(line)).toBe(true)
+  })
+
+  it('accepts explicit in/out forms and rejects look-alikes', () => {
+    for (const line of [
+      '[INFO] rid=1 http=in method=POST path=/x reqBytes=1 client=-',
+      '[WARN] rid=2 http=out method=POST path=/x status=404 durationMs=1 respBytes=10 body=...',
+      '[ERROR] rid=3 http=out method=POST path=/x status=500 durationMs=1 respBytes=0',
+    ])
+      expect(isAccessLogLine(line)).toBe(true)
+    expect(isAccessLogLine('[INFO] rid=4 http=input method=POST path=/x')).toBe(false)
+  })
+
+  it('does not match markers, protocol failures, or already-prefixed stderr', () => {
+    for (const line of [
+      'SEAM_REGISTERED',
+      'SEAM_STREAM_CANCELLED',
+      'SEAM_CONNECT_ERROR boom',
+      'Protocol error: ERR_HTTP2_STREAM_ERROR',
+      'GOAWAY received',
+      '[daemon-tunnel] connected computerId=4242',
+      'STDERR [WARN] rid=2 http=out method=POST path=/x status=404 durationMs=1 respBytes=10',
+    ])
+      expect(isAccessLogLine(line)).toBe(false)
   })
 })

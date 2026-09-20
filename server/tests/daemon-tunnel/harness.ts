@@ -25,7 +25,7 @@ export function seamToken(computerId: number): string {
 }
 
 /** 逐请求的 daemon access log（stdout/stderr 各一条），断言不依赖，禁止进入 daemonLines。 */
-function isAccessLogLine(line: string): boolean {
+export function isAccessLogLine(line: string): boolean {
   return /^\[(INFO|WARN|ERROR)\] rid=\S+ http=(in|out)\b/.test(line)
 }
 
