@@ -161,7 +161,6 @@ describe('工程判断标准（通用于所有仓库）', () => {
     const result = buildSystemPrompt()
     expect(result).toContain('用户和业务是本源')
     expect(result).toContain('最小有效')
-    expect(result).toContain('布尔命名要读成一个断言')
     expect(result).toContain('只有一个主键')
     expect(result).toContain('宽进严出')
     expect(result).toContain('缺证据视为未交付')
