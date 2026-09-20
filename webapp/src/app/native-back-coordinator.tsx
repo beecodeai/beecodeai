@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { resolveNativeBackAction, resolveRootBackAction } from '@/navigation/native-back-policy'
+import { consumeOverlayBack } from '@/navigation/overlay-back'
 import { isCapacitor } from '@/utils/platform'
 
 export function NativeBackCoordinator() {
@@ -21,6 +22,8 @@ export function NativeBackCoordinator() {
     void import('@capacitor/app')
       .then(({ App }) =>
         App.addListener('backButton', ({ canGoBack }) => {
+          // 覆盖层（如下载确认 sheet）优先消费返回；不要在它打开时退路由/关预览。
+          if (consumeOverlayBack()) return
           const current = currentRef.current
           const action = resolveNativeBackAction({
             pathname: current.pathname,

@@ -86,14 +86,23 @@ describe('enqueueDownload', () => {
     vi.restoreAllMocks()
   })
 
-  it('opens a canonical Attachment GET URL on web without adding query parameters', async () => {
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  it('triggers a hidden anchor download on web without adding query parameters', async () => {
     const url =
       'https://server.test/api/attachment/20260814/0198a123-4567-7890-abcd-ef0123456789.bin'
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const append = vi.spyOn(document.body, 'appendChild')
 
-    await enqueueDownload({ url })
+    await enqueueDownload({ url, filename: 'report.zip' })
 
-    expect(open).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer')
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(append).toHaveBeenCalledTimes(1)
+    const anchor = append.mock.calls[0]?.[0] as HTMLAnchorElement
+    expect(anchor.tagName).toBe('A')
+    expect(anchor.getAttribute('href')).toBe(url)
+    expect(anchor.download).toBe('report.zip')
+    expect(anchor.isConnected).toBe(false)
+    expect(open).not.toHaveBeenCalled()
   })
 
   it('keeps Android on the existing native DownloadManager plugin', async () => {

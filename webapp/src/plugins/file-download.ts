@@ -7,7 +7,7 @@
  *
  * - Android: native DownloadManager bridge, saved to the public Download folder.
  * - iOS: Capacitor FileTransfer, saved to the app Documents folder exposed in Files.
- * - Web: browser download via window.open().
+ * - Web: browser download via a hidden <a download>.
  */
 
 import { toast } from 'sonner'
@@ -146,8 +146,16 @@ export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<Dow
     const FileDownloadNative = registerPlugin<FileDownloadPlugin>('FileDownload')
     return await FileDownloadNative.enqueueDownload(opts)
   }
-  // Web fallback: callers own the URL contract; never append transport-specific query fields.
-  window.open(opts.url, '_blank', 'noopener,noreferrer')
+  // Web：用隐藏 <a download> 触发下载。确认按钮点击后隔着一次异步签名请求，
+  // window.open 会被部分浏览器弹窗拦截；同源 <a download> 不受影响。
+  const anchor = document.createElement('a')
+  anchor.href = opts.url
+  if (opts.filename) anchor.download = opts.filename
+  anchor.rel = 'noopener'
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
   return { downloadId: -1, status: 'enqueued' }
 }
 

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useDownloadConfirmStore } from '@/components/attachment-preview/download-confirm-store'
 import { ImagePreviewContent } from '@/components/attachment-preview/image-preview-content'
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
@@ -63,6 +64,12 @@ function response(content: string): Response {
 }
 
 describe('MarkdownContent central Attachment links', () => {
+  beforeEach(() => {
+    useDownloadConfirmStore.getState().close()
+    downloadUrl.mockClear()
+    mockEnqueueDownload.mockClear()
+  })
+
   it('uses the SDK Server URL for canonical file and image refs', () => {
     const fileRef = 'mention://attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin'
     const imageRef = 'mention://attachment/20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin'
@@ -119,6 +126,42 @@ describe('MarkdownContent central Attachment links', () => {
       typeFilename: '20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
       attachmentSrc: 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
     })
+  })
+
+  it('opens the download confirmation for download-class refs without requesting a URL', () => {
+    const ref = 'mention://attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.zip'
+    const onPreviewRequest = vi.fn()
+    render(
+      <MarkdownContent
+        content={`[构建产物](${ref})`}
+        onPreviewRequest={onPreviewRequest}
+        fileAccessPaths={{
+          [ref]:
+            'https://server.test/api/attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin',
+        }}
+      />,
+    )
+
+    fireEvent.click(screen.getByText('构建产物'))
+
+    expect(useDownloadConfirmStore.getState().target).toEqual({
+      attachmentSrc: ref,
+      filename: '构建产物.zip',
+      typeFilename: '20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.zip',
+    })
+    expect(onPreviewRequest).not.toHaveBeenCalled()
+    expect(downloadUrl).not.toHaveBeenCalled()
+    expect(mockEnqueueDownload).not.toHaveBeenCalled()
+  })
+
+  it('keeps previewable refs on the direct-open fallback when no host provides onPreviewRequest', async () => {
+    const ref = 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
+    render(<MarkdownContent content={`[笔记](${ref})`} />)
+
+    fireEvent.click(screen.getByText('笔记'))
+
+    expect(useDownloadConfirmStore.getState().target).toBeNull()
+    await waitFor(() => expect(downloadUrl).toHaveBeenCalledWith(ref))
   })
 
   it('uses the live Workfile relay for text and image references', () => {

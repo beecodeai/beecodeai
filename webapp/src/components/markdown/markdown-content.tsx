@@ -12,6 +12,7 @@ import rehypeKatex from 'rehype-katex'
 import remarkBreaks from 'remark-breaks'
 import remarkMath from 'remark-math'
 import { toast } from 'sonner'
+import { useDownloadConfirmStore } from '@/components/attachment-preview/download-confirm-store'
 import type {
   AttachmentPreviewRequestHandler,
   TextAttachmentInfo,
@@ -185,6 +186,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   fileAccessPaths,
   imagePreviewKeyPrefix,
 }: MarkdownContentProps) {
+  const requestDownloadConfirmation = useDownloadConfirmStore((state) => state.request)
   const displayContent = isStreaming ? repairMarkdown(content) : content
 
   const components = {
@@ -267,9 +269,13 @@ export const MarkdownContent = memo(function MarkdownContent({
         const url = buildFileResourceUrl(href, { filename }, fileAccessPaths)
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
-          // 下载类扩展名直通下载/WebView（现状行为，零请求）；其余打开预览面板，
+          // 下载类扩展名统一先弹「下载确认」（零请求）；其余打开预览面板，
           // 由面板内的探测按 Server 响应 Content-Type 分流（markdown/text/external）
-          if (!onPreviewRequest || needsDownloadFilename(typeFilename)) {
+          if (needsDownloadFilename(typeFilename)) {
+            requestDownloadConfirmation({ attachmentSrc: href, filename, typeFilename })
+            return
+          }
+          if (!onPreviewRequest) {
             void getFileResourceUrl(href, { filename }, fileAccessPaths).then(
               (resolvedUrl) => onAttachmentClick?.(resolvedUrl),
               () => toast.error('文件链接获取失败，请稍后重试'),
