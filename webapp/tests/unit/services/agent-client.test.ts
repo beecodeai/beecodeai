@@ -18,6 +18,8 @@ const mockClose = vi.fn()
 const mockReconnectNow = vi.fn()
 const mockAuthMe = vi.fn()
 
+const statusCapture = vi.hoisted(() => ({ cb: null as ((status: string) => void) | null }))
+
 vi.mock('@/lib/sdk/client', () => ({
   createClient: vi.fn(() => {
     let _status = 'disconnected'
@@ -31,7 +33,10 @@ vi.mock('@/lib/sdk/client', () => ({
       set status(s: string) {
         _status = s
       },
-      onStatus: vi.fn(),
+      onStatus: vi.fn((cb: (status: string) => void) => {
+        statusCapture.cb = cb
+        return () => {}
+      }),
       onEvent: vi.fn(),
       onGlobalEvent: vi.fn(),
       auth: { me: mockAuthMe },
@@ -76,6 +81,7 @@ describe('AgentClient — 网络恢复', () => {
     mockClose.mockResolvedValue(undefined)
     mockReconnectNow.mockResolvedValue(undefined)
     mockAuthMe.mockResolvedValue({})
+    statusCapture.cb = null
   })
 
   afterEach(() => {
@@ -103,18 +109,86 @@ describe('AgentClient — 网络恢复', () => {
     expect(callbacks.onNetworkRecovery).toBeDefined()
   })
 
-  it('网络恢复时调用 reconnectNow(online)', async () => {
-    const { initClient } = await import('@/services/agent-client.js')
+  it('已连接时网络恢复调用 reconnectNow(online)（强制换代）', async () => {
+    const { initClient, getClient } = await import('@/services/agent-client.js')
 
     initClient('localhost:9999')
 
-    // 获取 onNetworkRecovery 回调
     const callbacks = mockInitAppLifecycle.mock.calls[0][0]
+    statusCapture.cb?.('connected')
+    ;(getClient() as unknown as { status: string }).status = 'connected'
 
-    // 模拟网络恢复
     await callbacks.onNetworkRecovery()
 
     expect(mockReconnectNow).toHaveBeenCalledWith('online')
+    expect(mockConnect).not.toHaveBeenCalled()
+  })
+
+  it('未连接且曾经连接过时，网络可用事件调用 connect 取消失效退避', async () => {
+    const { initClient, getClient } = await import('@/services/agent-client.js')
+    initClient('localhost:9999')
+    const callbacks = mockInitAppLifecycle.mock.calls[0][0]
+    statusCapture.cb?.('connected')
+    const client = getClient() as unknown as { status: string }
+    client.status = 'reconnecting'
+
+    await callbacks.onNetworkAvailable()
+
+    expect(mockConnect).toHaveBeenCalledTimes(1)
+    expect(mockReconnectNow).not.toHaveBeenCalled()
+  })
+
+  it('已连接时网络可用重复事件不换代（避免重连风暴）', async () => {
+    const { initClient, getClient } = await import('@/services/agent-client.js')
+    initClient('localhost:9999')
+    const callbacks = mockInitAppLifecycle.mock.calls[0][0]
+    statusCapture.cb?.('connected')
+    ;(getClient() as unknown as { status: string }).status = 'connected'
+
+    await callbacks.onNetworkAvailable()
+
+    expect(mockConnect).not.toHaveBeenCalled()
+    expect(mockReconnectNow).not.toHaveBeenCalled()
+  })
+
+  it('false→true 且未连接时只 connect、不换代', async () => {
+    const { initClient, getClient } = await import('@/services/agent-client.js')
+    initClient('localhost:9999')
+    const callbacks = mockInitAppLifecycle.mock.calls[0][0]
+    statusCapture.cb?.('connected')
+    ;(getClient() as unknown as { status: string }).status = 'reconnecting'
+
+    // native 路径下 app-lifecycle 会先 available 再 recovery，两者都不得换代
+    await callbacks.onNetworkAvailable()
+    await callbacks.onNetworkRecovery()
+
+    expect(mockConnect).toHaveBeenCalled()
+    expect(mockReconnectNow).not.toHaveBeenCalled()
+  })
+
+  it('从未连接过时网络可用事件不发起连接（登录页/无凭据）', async () => {
+    const { initClient, getClient } = await import('@/services/agent-client.js')
+    initClient('localhost:9999')
+    const callbacks = mockInitAppLifecycle.mock.calls[0][0]
+    const client = getClient() as unknown as { status: string }
+    client.status = 'reconnecting'
+
+    await callbacks.onNetworkAvailable()
+
+    expect(mockConnect).not.toHaveBeenCalled()
+  })
+
+  it('从未连接过时 genuine 恢复也不发起连接（登录页/无凭据，避免重试循环）', async () => {
+    const { initClient, getClient } = await import('@/services/agent-client.js')
+    initClient('localhost:9999')
+    const callbacks = mockInitAppLifecycle.mock.calls[0][0]
+    ;(getClient() as unknown as { status: string }).status = 'reconnecting'
+
+    // web online 兜底路径只触发 recovery，不经 available
+    await callbacks.onNetworkRecovery()
+
+    expect(mockConnect).not.toHaveBeenCalled()
+    expect(mockReconnectNow).not.toHaveBeenCalled()
   })
 
   it('前台恢复时调用 reconnectNow(foreground)', async () => {
@@ -132,10 +206,12 @@ describe('AgentClient — 网络恢复', () => {
   })
 
   it('前台和网络事件只委托 transport，不在 service 层 close/connect', async () => {
-    const { initClient } = await import('@/services/agent-client.js')
+    const { initClient, getClient } = await import('@/services/agent-client.js')
 
     initClient('localhost:9999')
     const callbacks = mockInitAppLifecycle.mock.calls[0][0]
+    statusCapture.cb?.('connected')
+    ;(getClient() as unknown as { status: string }).status = 'connected'
 
     await Promise.all([callbacks.onForeground(), callbacks.onNetworkRecovery()])
 

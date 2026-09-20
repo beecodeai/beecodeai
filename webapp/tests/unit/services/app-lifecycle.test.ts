@@ -228,6 +228,43 @@ describe('AppLifecycle — Capacitor 环境', () => {
     expect(callbacks.onNetworkRecovery).toHaveBeenCalledTimes(1)
   })
 
+  it('onNetworkAvailable 覆盖每个 connected:true 事件（含被去重的重复事件）', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = {
+      onForeground: vi.fn(),
+      onNetworkAvailable: vi.fn(),
+      onNetworkRecovery: vi.fn(),
+    }
+
+    await initAppLifecycle(callbacks)
+
+    const handler = mockNetworkAddListener.mock.calls[0][1]
+    handler({ connected: false, connectionType: 'none' })
+    handler({ connected: true, connectionType: 'wifi' })
+    handler({ connected: true, connectionType: 'wifi' })
+    handler({ connected: true, connectionType: 'wifi' })
+
+    expect(callbacks.onNetworkAvailable).toHaveBeenCalledTimes(3)
+    expect(callbacks.onNetworkRecovery).toHaveBeenCalledTimes(1)
+  })
+
+  it('首个 networkStatusChange 也上报 onNetworkAvailable（供未连接时取消退避）', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = {
+      onForeground: vi.fn(),
+      onNetworkAvailable: vi.fn(),
+      onNetworkRecovery: vi.fn(),
+    }
+
+    await initAppLifecycle(callbacks)
+
+    const handler = mockNetworkAddListener.mock.calls[0][1]
+    handler({ connected: true, connectionType: 'wifi' })
+
+    expect(callbacks.onNetworkAvailable).toHaveBeenCalledTimes(1)
+    expect(callbacks.onNetworkRecovery).not.toHaveBeenCalled()
+  })
+
   it('连接类型从 wifi 变为 cellular 时视为网络恢复', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
