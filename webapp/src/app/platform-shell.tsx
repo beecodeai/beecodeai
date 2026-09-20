@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { NativeBackCoordinator } from '@/app/native-back-coordinator'
+import { DownloadConfirmSheet } from '@/components/attachment-preview/download-confirm-sheet'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { Toaster } from '@/components/ui/sonner'
 import { useVisualViewportHeight } from '@/hooks/use-visual-viewport-height'
@@ -17,6 +18,7 @@ export function PlatformShell({ children }: PlatformShellProps) {
       style={{ paddingTop: 'var(--safe-area-top)' }}
     >
       <NativeBackCoordinator />
+      <DownloadConfirmSheet />
       <Toaster
         position="top-center"
         theme="system"
