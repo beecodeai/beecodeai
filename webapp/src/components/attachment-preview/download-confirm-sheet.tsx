@@ -36,15 +36,17 @@ export function DownloadConfirmSheet() {
   const Icon = getFileIcon(target?.filename ?? '')
   return (
     <Drawer open={target !== null} onOpenChange={(open) => !open && close()}>
-      <DrawerContent aria-describedby={undefined}>
-        <DrawerHeader>
+      <DrawerContent aria-describedby={undefined} className="min-h-0">
+        <DrawerHeader className="pb-2">
           <DrawerTitle className="text-center">下载文件</DrawerTitle>
         </DrawerHeader>
-        <div className="flex items-center gap-3 px-4 py-2">
-          <Icon className="size-5 shrink-0 text-slate-500" aria-hidden="true" />
-          <span className="min-w-0 flex-1 break-all text-sm">{target?.filename}</span>
+        <div className="flex items-center gap-3 px-4 py-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+            <Icon className="size-5 text-primary" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1 break-all text-[15px]">{target?.filename}</span>
         </div>
-        <DrawerFooter>
+        <DrawerFooter className="pt-3">
           <Button size="lg" onClick={confirm}>
             下载
           </Button>
