@@ -874,6 +874,44 @@ describe('central business HTTP API', () => {
     expect(busy.body.code).toBe('RunAlreadyActive')
   })
 
+  it('rolls a manually re-triggered recurring Task into a new instance', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent roll',
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('repo/create', {
+      name: 'Fixture repo roll',
+      repoType: 'git',
+      gitUrl: 'git@example/repo.git',
+    })
+    const task = (
+      await rpc('task/create', {
+        repoId: 1,
+        title: 'Recurring roll',
+        isRecurring: true,
+        recurrenceRule: null,
+        dtstart: null,
+        recurringAgentIds: [1],
+      })
+    ).body
+
+    const first = await rpc('task/trigger', { id: task.id })
+    expect(first.response.status).toBe(200)
+    expect(first.body).toMatchObject({ id: task.id, status: 'open', agentIds: [1] })
+
+    await target.client.query(`UPDATE "sessions" SET "lastStatus"='idle' WHERE "taskId"=$1`, [
+      task.id,
+    ])
+
+    const second = await rpc('task/trigger', { id: task.id })
+    expect(second.response.status).toBe(200)
+    expect(second.body).toMatchObject({ status: 'open', isRecurring: true, agentIds: [1] })
+    expect(second.body.id).not.toBe(task.id)
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({ status: 'closed' })
+  })
+
   it('allows idempotent membership cleanup without revalidating deleted Agents', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
