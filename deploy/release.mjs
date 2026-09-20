@@ -25,6 +25,14 @@ export const IMAGE_ARTIFACTS = Object.freeze([
 	{ file: "images/meilisearch.docker", image: "getmeili/meilisearch:v1.53.1" },
 ]);
 
+// Standalone Gitea + act_runner images bundled under git/ (separate install,
+// never loaded by deploy.sh). The build host must already have them.
+export const GIT_IMAGE_ARTIFACTS = Object.freeze([
+	{ file: "git/images/gitea-1.27.3.docker", image: "gitea/gitea:1.27.3" },
+	{ file: "git/images/act_runner-0.6.1.docker", image: "gitea/act_runner:0.6.1" },
+	{ file: "git/images/node-24-bookworm-slim.docker", image: "node:24-bookworm-slim" },
+]);
+
 // The enterprise bundle must ship every supported daemon target and both APKs.
 const REQUIRED_TARGETS = Object.freeze([
 	"linux-x64",
@@ -68,6 +76,13 @@ function defaultWriteImage(image, output) {
 		throw new Error(`docker image save failed for ${image} (exit ${result.status})`);
 }
 
+function defaultAssertImage(image) {
+	const result = spawnSync("docker", ["image", "inspect", image], { stdio: "ignore" });
+	if (result.error) throw result.error;
+	if (result.status !== 0)
+		throw new Error(`required git image is not present on the build host: ${image}`);
+}
+
 // Assembles the enterprise offline bundle from an already-built dist/ tree.
 // Never rebuilds the Server, daemon targets, or webapp; only clips the built
 // daemon/APK artifacts into the published /dl layout and saves dependency images.
@@ -78,7 +93,9 @@ export function releaseEnterprise({
 	installScriptPath = join(root, "deploy", "enterprise", "install.sh"),
 	installPs1Path = join(root, "deploy", "enterprise", "install.ps1"),
 	runbookPath = join(root, "docs", "enterprise-runbook.md"),
+	gitDir = join(root, "deploy", "enterprise", "git"),
 	writeImage = defaultWriteImage,
+	assertImage = defaultAssertImage,
 } = {}) {
 	const buildInfoPath = join(distDir, "build-info.json");
 	assertFile(buildInfoPath, "dist/build-info.json");
@@ -97,6 +114,8 @@ export function releaseEnterprise({
 		[installScriptPath, "deploy/enterprise/install.sh"],
 		[installPs1Path, "deploy/enterprise/install.ps1"],
 		[runbookPath, "docs/enterprise-runbook.md"],
+		[join(gitDir, "install-git.sh"), "deploy/enterprise/git/install-git.sh"],
+		[join(gitDir, "README.md"), "deploy/enterprise/git/README.md"],
 	]) {
 		assertFile(path, label);
 	}
@@ -155,6 +174,16 @@ export function releaseEnterprise({
 		cpSync(serverDockerPath, join(stagingDir, "server.docker"));
 		mkdirSync(join(stagingDir, "images"), { recursive: true });
 		for (const { file, image } of IMAGE_ARTIFACTS) {
+			writeImage(image, join(stagingDir, file));
+		}
+
+		const gitStageDir = join(stagingDir, "git");
+		mkdirSync(join(gitStageDir, "images"), { recursive: true });
+		cpSync(join(gitDir, "install-git.sh"), join(gitStageDir, "install-git.sh"));
+		chmodSync(join(gitStageDir, "install-git.sh"), 0o755);
+		cpSync(join(gitDir, "README.md"), join(gitStageDir, "README.md"));
+		for (const { image } of GIT_IMAGE_ARTIFACTS) assertImage(image);
+		for (const { file, image } of GIT_IMAGE_ARTIFACTS) {
 			writeImage(image, join(stagingDir, file));
 		}
 
