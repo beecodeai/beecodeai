@@ -12,7 +12,12 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
+import {
+  createBrotliDecompress,
+  createGunzip,
+  createInflate,
+  createZstdDecompress,
+} from 'node:zlib'
 import { endpointClassForPath, parseRequestMeta, StreamObserver } from './parse'
 import {
   createDroppedCounter,
@@ -29,8 +34,12 @@ import type {
   ResponseCompression,
 } from './types'
 
-/** 上游连接（到响应头）超时；响应流不设网关侧超时。 */
-export const UPSTREAM_CONNECT_TIMEOUT_MS = 30_000
+/**
+ * 上游不设网关侧超时：网关绝不先于客户端/SDK 放弃。
+ * Bun fetch 无法把「连接建立」从「等待响应头」中分离，若设 30s 定时器实际会变成
+ * 响应头超时（违反合同），因此这里不设任何网关侧超时，请求截止由客户端 abort /
+ * SDK 超时收口；客户端断开时通过 request.signal 取消上游。
+ */
 /** 请求体语义解析的有界缓冲；超出即停止解析并标未知，不影响转发。 */
 export const REQUEST_PARSE_LIMIT_BYTES = 64 * 1024
 
@@ -67,10 +76,13 @@ function compressionFromHeaders(headers: Headers): ResponseCompression {
   return 'other'
 }
 
-function decompressorFor(compression: ResponseCompression) {
+export function decompressorFor(compression: ResponseCompression) {
   if (compression === 'gzip') return createGunzip()
   if (compression === 'deflate') return createInflate()
   if (compression === 'br') return createBrotliDecompress()
+  if (compression === 'zstd' && typeof createZstdDecompress === 'function') {
+    return createZstdDecompress()
+  }
   return null
 }
 
@@ -308,13 +320,7 @@ export class ObservationGateway {
       forwardHeaders.set(name, value)
     })
 
-    // ── 上游请求：连接超时 30s，响应流不设超时 ─────────────────────
-    const controller = new AbortController()
-    let connectTimedOut = false
-    const connectTimer = setTimeout(() => {
-      connectTimedOut = true
-      controller.abort(new Error('upstream connect timeout'))
-    }, UPSTREAM_CONNECT_TIMEOUT_MS)
+    // ── 上游请求：不设网关侧超时，客户端断开时取消 ─────────────────
     let upstream: Response
     try {
       upstream = await fetch(target, {
@@ -323,12 +329,11 @@ export class ObservationGateway {
         body: forwardedBody,
         ...(forwardedBody ? { duplex: 'half' } : {}),
         redirect: 'manual',
-        signal: controller.signal,
+        signal: request.signal,
         ...(proxy.proxyUrl ? { proxy: proxy.proxyUrl } : {}),
       } as RequestInit)
     } catch (error) {
-      clearTimeout(connectTimer)
-      const outcome: ObservationOutcome = connectTimedOut ? 'timeout' : 'networkError'
+      const outcome: ObservationOutcome = 'networkError'
       const requestMeta = parseRequestMeta(concatBytes(captured))
       this.commit({
         descriptor,
@@ -353,7 +358,6 @@ export class ObservationGateway {
       })
       return new Response('Bad Gateway', { status: 502 })
     }
-    clearTimeout(connectTimer)
     const upstreamHeadersMs = this.now() - startedAt
     const responseCompression = compressionFromHeaders(upstream.headers)
     const upstreamRequestId = extractUpstreamRequestId(upstream.headers)

@@ -8,6 +8,7 @@ import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import { runtimeInfoFromContextUsage } from '../runtime/runtime-info'
 import { getAgentWorkdirLoginEnvironment } from '../services/login-shell'
+import { mergeLoopbackNoProxy } from '../services/session-environment'
 import type { AgentContext } from '../services/system-prompt'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
@@ -164,6 +165,7 @@ export async function openManagedRuntime(
           options.request.agentId,
           options.workdir,
         )
+        const mergedNoProxy = mergeLoopbackNoProxy(loginEnv.NO_PROXY ?? loginEnv.no_proxy)
         const registered = gateway.registerSession({
           targetBaseUrl: originalBaseUrl,
           sessionId,
@@ -176,7 +178,11 @@ export async function openManagedRuntime(
         })
         if (registered) {
           observationToken = registered.token
-          providerEnv = rewriteBaseUrlEnv(modelConfig.providerEnv, registered.rewrittenBaseUrl)
+          providerEnv = rewriteBaseUrlEnv(
+            modelConfig.providerEnv,
+            registered.rewrittenBaseUrl,
+            mergedNoProxy,
+          )
         }
       } catch (error) {
         // fail-open：注册失败不阻断模型请求

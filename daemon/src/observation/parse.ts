@@ -57,6 +57,8 @@ export function parseRequestMeta(buffer: Uint8Array): {
 }
 
 export function endpointClassForPath(path: string): EndpointClass {
+  // token 计数不是生成调用，不计入模型请求统计（Gap 5）
+  if (path.includes('count_tokens')) return 'other'
   if (/\/messages(\/|$)/u.test(path)) return 'messages'
   if (path.includes('/chat/completions')) return 'chatCompletions'
   if (/\/responses(\/|$)/u.test(path)) return 'responses'
@@ -181,7 +183,7 @@ export class StreamObserver {
     const event = asRecord(payload)
     if (!event) return
     const type = asString(event.type)
-    if (type === 'error' || event.error !== undefined) {
+    if (type === 'error' || event.error != null) {
       this.observation.errorClass = asString(asRecord(event.error)?.type) ?? 'stream_error'
       return
     }

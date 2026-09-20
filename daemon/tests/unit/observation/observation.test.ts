@@ -2,14 +2,21 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { matchesNoProxy, ObservationGateway, resolveProxy } from '../../../src/observation/gateway'
+import {
+  decompressorFor,
+  matchesNoProxy,
+  ObservationGateway,
+  resolveProxy,
+} from '../../../src/observation/gateway'
 import {
   endpointClassForPath,
   parseRequestMeta,
   StreamObserver,
 } from '../../../src/observation/parse'
 import { ObservationStore } from '../../../src/observation/store'
+import type { ObservationRecord } from '../../../src/observation/types'
 import { resolveDeepSeekHarnessProviderId } from '../../../src/runtime/deepseekharness/config'
+import { mergeLoopbackNoProxy } from '../../../src/services/session-environment'
 
 let dir: string
 beforeEach(() => {
@@ -38,6 +45,8 @@ describe('parseRequestMeta', () => {
     expect(endpointClassForPath('/v1/chat/completions')).toBe('chatCompletions')
     expect(endpointClassForPath('/v1/responses')).toBe('responses')
     expect(endpointClassForPath('/v1/models')).toBe('other')
+    // token 计数不是生成调用
+    expect(endpointClassForPath('/v1/messages/count_tokens')).toBe('other')
   })
 })
 
@@ -69,6 +78,14 @@ describe('StreamObserver', () => {
     const errored = new StreamObserver({ modelApi: 'openai.chat' })
     errored.push(sse([{ error: { type: 'overloaded_error' } }]))
     expect(errored.finish().errorClass).toBe('overloaded_error')
+  })
+
+  it('treats error:null as absent and still records the first event', () => {
+    const observer = new StreamObserver({ modelApi: 'openai.chat' })
+    observer.push(sse([{ error: null, choices: [{ delta: { content: 'hi' } }] }]))
+    const result = observer.finish()
+    expect(result.errorClass).toBeNull()
+    expect(result.firstModelEventAt).not.toBeNull()
   })
 
   it('reads openai.responses usage from response.completed', () => {
@@ -118,10 +135,18 @@ describe('proxy resolution', () => {
   })
 })
 
+describe('response decompression', () => {
+  it('maps every declared compression to a decompressor', () => {
+    expect(decompressorFor('gzip')).not.toBeNull()
+    expect(decompressorFor('deflate')).not.toBeNull()
+    expect(decompressorFor('br')).not.toBeNull()
+    expect(decompressorFor('zstd')).not.toBeNull()
+    expect(decompressorFor('none')).toBeNull()
+  })
+})
+
 describe('ObservationStore', () => {
-  const record = (
-    overrides: Partial<import('../../../src/observation/types').ObservationRecord>,
-  ) => ({
+  const record = (overrides: Partial<ObservationRecord>): ObservationRecord => ({
     observationId: Math.random().toString(36).slice(2),
     startedAt: 1_000,
     sessionId: 1,
@@ -132,7 +157,7 @@ describe('ObservationStore', () => {
     modelApi: 'openai.chat',
     requestedModel: 'gpt-x',
     responseModel: 'gpt-x',
-    endpointClass: 'chatCompletions' as const,
+    endpointClass: 'chatCompletions',
     isStream: true,
     upstreamHeadersMs: 10,
     firstBodyByteMs: 20,
@@ -140,7 +165,7 @@ describe('ObservationStore', () => {
     generationMs: 70,
     totalMs: 100,
     streamGapMaxMs: 5,
-    outcome: 'completed' as const,
+    outcome: 'completed',
     httpStatus: 200,
     errorClass: null,
     inputTokens: 100,
@@ -152,8 +177,8 @@ describe('ObservationStore', () => {
     responseBytes: 500,
     requestHeaderBytes: 100,
     responseHeaderBytes: 50,
-    responseCompression: 'none' as const,
-    proxyMode: 'direct' as const,
+    responseCompression: 'none',
+    proxyMode: 'direct',
     proxySource: 'none',
     attemptIndex: 1,
     upstreamRequestId: null,
@@ -243,15 +268,15 @@ describe('ObservationGateway', () => {
 
       const listed = store.list({ since: 0, until: Date.now() + 1_000, limit: 10 })
       expect(listed.total).toBe(1)
-      const record = listed.items[0]
-      expect(record.endpointClass).toBe('chatCompletions')
-      expect(record.requestedModel).toBe('gpt-x')
-      expect(record.isStream).toBe(true)
-      expect(record.outcome).toBe('completed')
-      expect(record.inputTokens).toBe(10)
-      expect(record.outputTokens).toBe(2)
-      expect(record.responseBytes).toBeGreaterThan(0)
-      expect(record.requestBytes).toBeGreaterThan(0)
+      const stored = listed.items[0]
+      expect(stored.endpointClass).toBe('chatCompletions')
+      expect(stored.requestedModel).toBe('gpt-x')
+      expect(stored.isStream).toBe(true)
+      expect(stored.outcome).toBe('completed')
+      expect(stored.inputTokens).toBe(10)
+      expect(stored.outputTokens).toBe(2)
+      expect(stored.responseBytes).toBeGreaterThan(0)
+      expect(stored.requestBytes).toBeGreaterThan(0)
     } finally {
       await gateway.stop()
       store.close()
@@ -363,6 +388,17 @@ describe('ObservationGateway', () => {
       store.close()
       await upstream.stop(true)
     }
+  })
+})
+
+describe('loopback NO_PROXY', () => {
+  it('merges loopback entries with the login env value', () => {
+    const merged = mergeLoopbackNoProxy('example.com,127.0.0.1')
+    expect(merged.split(',')).toContain('example.com')
+    expect(merged.split(',')).toContain('127.0.0.1')
+    expect(merged.split(',')).toContain('localhost')
+    expect(merged.split(',')).toContain('::1')
+    expect(mergeLoopbackNoProxy(undefined).split(',')).toContain('127.0.0.1')
   })
 })
 

@@ -33,6 +33,28 @@ export function buildSessionEnvironment(
   return env
 }
 
+/** 回环地址永不经过系统代理；把 127.0.0.1/localhost/::1 并入 NO_PROXY。 */
+const LOOPBACK_NO_PROXY = ['127.0.0.1', 'localhost', '::1']
+
+export function mergeLoopbackNoProxy(value: string | undefined): string {
+  const entries = new Set(LOOPBACK_NO_PROXY)
+  for (const entry of (value ?? '').split(',')) {
+    const trimmed = entry.trim()
+    if (trimmed) entries.add(trimmed)
+  }
+  return [...entries].join(',')
+}
+
+/** 返回一份把回环并入 NO_PROXY 的运行时环境副本。 */
+export function withLoopbackNoProxy(env: Record<string, string>): Record<string, string> {
+  const noProxy = mergeLoopbackNoProxy(env.NO_PROXY ?? env.no_proxy)
+  return {
+    ...env,
+    NO_PROXY: noProxy,
+    ...(env.no_proxy === undefined ? {} : { no_proxy: noProxy }),
+  }
+}
+
 export function installSessionEnvironment(
   target: NodeJS.ProcessEnv,
   sessionEnv: Readonly<Record<string, string>>,

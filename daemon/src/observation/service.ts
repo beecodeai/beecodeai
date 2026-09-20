@@ -83,9 +83,12 @@ export function captureProxySnapshot(env: Readonly<Record<string, string>>): Pro
 export function rewriteBaseUrlEnv(
   providerEnv: Record<string, string>,
   rewrittenBaseUrl: string,
+  noProxy?: string,
 ): Record<string, string> {
   const next = { ...providerEnv }
   if (next.ANTHROPIC_BASE_URL) next.ANTHROPIC_BASE_URL = rewrittenBaseUrl
   if (next.OPENAI_BASE_URL) next.OPENAI_BASE_URL = rewrittenBaseUrl
+  // Runtime → 网关回环必须被 NO_PROXY 命中；与 login env 的 NO_PROXY 合并。
+  if (noProxy) next.NO_PROXY = noProxy
   return next
 }
