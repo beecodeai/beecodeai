@@ -24,6 +24,11 @@ export function seamToken(computerId: number): string {
   return `${computerId}.${'A'.repeat(43)}`
 }
 
+/** 逐请求的 daemon access log（stdout/stderr 各一条），断言不依赖，禁止进入 daemonLines。 */
+export function isAccessLogLine(line: string): boolean {
+  return /^\[(INFO|WARN|ERROR)\] rid=\S+ http=(in|out)\b/.test(line)
+}
+
 export function resolveBunBin(): string {
   const override = process.env.BEECODEAI_TEST_BUN
   if (override) return override
@@ -123,11 +128,20 @@ export async function startDaemonSeamHarness(
           stdio: ['ignore', 'pipe', 'pipe'],
         })
   child?.stdout?.on('data', (chunk: Buffer) => {
-    for (const line of chunk.toString().split('\n')) if (line.trim()) daemonLines.push(line)
+    for (const line of chunk.toString().split('\n')) {
+      if (!line.trim()) continue
+      // 逐请求的 access log 与测试无关，且 4h 长跑下会无界累积（见 #43537）。
+      if (isAccessLogLine(line)) continue
+      daemonLines.push(line)
+    }
   })
   child?.stderr?.on('data', (chunk: Buffer) => {
-    for (const line of chunk.toString().split('\n'))
-      if (line.trim()) daemonLines.push(`STDERR ${line}`)
+    for (const line of chunk.toString().split('\n')) {
+      if (!line.trim()) continue
+      // 必须在加 STDERR 前缀前判定，否则 WARN/ERROR access log 判断不中（见 #43537）。
+      if (isAccessLogLine(line)) continue
+      daemonLines.push(`STDERR ${line}`)
+    }
   })
 
   const waitForDaemonLine = async (prefix: string, timeoutMs = 15000): Promise<string> => {
