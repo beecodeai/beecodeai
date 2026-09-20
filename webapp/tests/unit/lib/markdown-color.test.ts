@@ -3,8 +3,6 @@ import { parseMarkdownColor } from '@/lib/markdown-color'
 
 describe('parseMarkdownColor', () => {
   it.each([
-    '#fff',
-    '#ffff',
     '#1976d2',
     '#1976d2ff',
     'rgb(25,118,210)',
@@ -21,6 +19,13 @@ describe('parseMarkdownColor', () => {
     '#12',
     '#12345',
     '#1234567',
+    // 3/4 位 hex 与 #编号 无法区分，不再识别
+    '#fff',
+    '#ffff',
+    '#000',
+    '#abc',
+    '#731',
+    '#1050',
     'notacolor',
     'rgb(300,0,0)',
     'rgb(25,118)',

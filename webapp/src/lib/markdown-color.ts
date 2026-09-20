@@ -2,11 +2,12 @@
  * Markdown 行内代码里的颜色模型识别（GitHub 风格颜色可视化的基础）。
  *
  * 只接受整段文本恰好是一个颜色值（无前后空格）；不合法返回 null。
- * 支持 HEX（3/4/6/8 位）与 rgb(a) / hsl(a)，比 GitHub 多 3 位 hex 与 alpha。
+ * 支持 HEX（6/8 位，8 位含 alpha）与 rgb(a) / hsl(a)。
+ * 3/4 位 hex 取值空间太小，与 #编号（任务/记忆/PR）无法区分，不识别。
  */
 
 function isHex(text: string): boolean {
-  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(text)
+  return /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(text)
 }
 
 function isRgbChannel(part: string): boolean {
