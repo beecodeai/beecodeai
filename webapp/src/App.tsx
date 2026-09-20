@@ -23,6 +23,8 @@ import { MemoryPoolCreate } from './pages/memory-pools/create'
 import { MemoryPoolDetail } from './pages/memory-pools/detail'
 import { MemoryPoolsList } from './pages/memory-pools/list'
 import { Models } from './pages/models'
+import { PerformancePage } from './pages/performance'
+import { PerformanceModelDetail } from './pages/performance/model-detail'
 import { PersonalSettings } from './pages/personal-settings'
 import { ProviderCreate } from './pages/providers/create'
 import { ProviderEdit } from './pages/providers/edit'
@@ -80,6 +82,8 @@ export function ProductRoutes() {
         <Route path="/collections/create" element={<CollectionCreate />} />
         <Route path="/collections/:id" element={<CollectionDetail />} />
         <Route path="/usage" element={<UsagePage />} />
+        <Route path="/performance" element={<PerformancePage />} />
+        <Route path="/performance/models/:modelKey" element={<PerformanceModelDetail />} />
         <Route path="/computers" element={<ComputersList />} />
         <Route path="/computers/create" element={<ComputerCreate />} />
         <Route path="/computers/:computerId" element={<ComputerDetail />} />

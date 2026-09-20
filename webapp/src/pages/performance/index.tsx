@@ -1,0 +1,196 @@
+import { ChevronRight, Loader2, RefreshCw, Wifi, WifiOff } from 'lucide-react'
+import { type FC, useEffect, useState } from 'react'
+import { PageHeader } from '@/components/page-header'
+import { PageLayout } from '@/components/page-layout'
+import { type PickerItem, PickerModal } from '@/components/picker-modal'
+import { Button } from '@/components/ui'
+import { useComputerStore } from '@/services/computer-store'
+import { type PerformanceView, useModelObservationStore } from '@/services/model-observation-store'
+import { ProblemRequests } from './problem-requests'
+import { SpeedView } from './speed-view'
+import { TrafficView } from './traffic-view'
+
+const DAY_OPTIONS: ReadonlyArray<{ value: 1 | 7 | 30; label: string }> = [
+  { value: 1, label: '近 24 小时' },
+  { value: 7, label: '近 7 天' },
+  { value: 30, label: '近 30 天' },
+]
+
+const VIEW_OPTIONS: ReadonlyArray<{ value: PerformanceView; label: string }> = [
+  { value: 'speed', label: '响应速度' },
+  { value: 'traffic', label: '流量' },
+]
+
+export const PerformancePage: FC = () => {
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
+  const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
+  const computerId = useModelObservationStore((state) => state.computerId)
+  const selectComputer = useModelObservationStore((state) => state.selectComputer)
+  const days = useModelObservationStore((state) => state.days)
+  const setDays = useModelObservationStore((state) => state.setDays)
+  const view = useModelObservationStore((state) => state.view)
+  const setView = useModelObservationStore((state) => state.setView)
+  const summary = useModelObservationStore((state) => state.summary)
+  const loading = useModelObservationStore((state) => state.loading)
+  const error = useModelObservationStore((state) => state.error)
+  const refresh = useModelObservationStore((state) => state.refresh)
+
+  useEffect(() => {
+    if (computers.length === 0) void fetchComputers()
+  }, [computers.length, fetchComputers])
+
+  useEffect(() => {
+    if (computerId && !summary && !loading) void refresh(days)
+  }, [computerId, days, loading, refresh, summary])
+
+  const selectedComputer = computers.find((computer) => computer.id === computerId)
+  const selectedHealth = computerId ? healthByComputerId[computerId] : null
+  const reachability = selectedHealth?.reachability ?? selectedComputer?.reachability
+  const isOnline = reachability === 'online'
+
+  const computerItems: PickerItem[] = computers.map((computer) => {
+    const health = healthByComputerId[computer.id]
+    const itemReachability = health?.reachability ?? computer.reachability
+    return {
+      id: computer.id,
+      label: computer.name,
+      subtitle: itemReachability === 'online' ? '在线' : '离线',
+    }
+  })
+
+  const handleDaySelect = (value: 1 | 7 | 30) => {
+    setDays(value)
+    void refresh(value)
+  }
+
+  return (
+    <PageLayout className="bg-muted/30">
+      <PageHeader
+        title="模型性能"
+        backButton="/home?tab=profile"
+        rightAction={
+          computerId !== 0 ? (
+            <Button size="sm" variant="ghost" disabled={loading} onClick={() => void refresh()}>
+              {loading ? (
+                <Loader2 size={15} className="mr-1.5 animate-spin" />
+              ) : (
+                <RefreshCw size={15} className="mr-1.5" />
+              )}
+              刷新
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <div
+        className="flex-1 overflow-auto"
+        style={{ paddingBottom: 'calc(var(--safe-area-bottom) + 24px)' }}
+      >
+        <div className="space-y-3 bg-background px-4 py-3">
+          <Button
+            className="w-full justify-between"
+            variant="outline"
+            onClick={() => setPickerOpen(true)}
+          >
+            <div className="flex items-center gap-2">
+              <span>{selectedComputer?.name ?? '选择电脑'}</span>
+              {computerId !== 0 && (
+                <span className="flex items-center gap-1 text-[11px]">
+                  {isOnline ? (
+                    <Wifi size={10} className="text-green-500" />
+                  ) : (
+                    <WifiOff size={10} className="text-muted-foreground" />
+                  )}
+                  <span className={isOnline ? 'text-green-500' : 'text-muted-foreground'}>
+                    {isOnline ? '在线' : '离线'}
+                  </span>
+                </span>
+              )}
+            </div>
+            <ChevronRight size={16} />
+          </Button>
+
+          {computerId !== 0 && (
+            <>
+              <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
+                {DAY_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleDaySelect(option.value)}
+                    className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
+                      days === option.value
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 rounded-lg bg-muted p-1">
+                {VIEW_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setView(option.value)}
+                    className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
+                      view === option.value
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="space-y-4 px-4 pt-4">
+          {computerId === 0 && (
+            <div className="rounded-2xl bg-background px-6 py-10 text-center shadow-sm">
+              <p className="text-sm font-medium text-foreground">先选择一台电脑</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                选择后会自动读取这台电脑的模型请求性能
+              </p>
+            </div>
+          )}
+
+          {computerId !== 0 && loading && !summary && (
+            <div className="rounded-2xl bg-background px-6 py-10 text-center shadow-sm">
+              <Loader2 className="mx-auto animate-spin text-primary" size={22} />
+              <p className="mt-3 text-sm text-muted-foreground">正在读取…</p>
+            </div>
+          )}
+
+          {error && (
+            <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+              {error}。{summary ? '下方仍显示上一次成功结果。' : ''}
+            </div>
+          )}
+
+          {summary && view === 'speed' && <SpeedView summary={summary} />}
+          {summary && view === 'traffic' && <TrafficView summary={summary} />}
+          {summary && <ProblemRequests />}
+        </div>
+      </div>
+
+      <PickerModal
+        visible={pickerOpen}
+        title="选择电脑"
+        items={computerItems}
+        selectedId={computerId}
+        onSelect={(item) => {
+          if (typeof item.id === 'number') selectComputer(item.id)
+        }}
+        onClose={() => setPickerOpen(false)}
+        emptyText="暂无电脑"
+      />
+    </PageLayout>
+  )
+}

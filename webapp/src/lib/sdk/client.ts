@@ -21,6 +21,7 @@ import { CredentialModule } from './modules/credential.js'
 import { FileModule } from './modules/file.js'
 import { MemoryModule } from './modules/memory.js'
 import { MemoryPoolModule } from './modules/memory-pool.js'
+import { ModelObservationModule } from './modules/model-observation.js'
 import { ModelProviderModule } from './modules/provider.js'
 import { PullRequestModule } from './modules/pull-request.js'
 import { RepoModule } from './modules/repo.js'
@@ -80,6 +81,7 @@ export class SdkClient {
   readonly agent: AgentModule
   readonly attachment: AttachmentModule
   readonly modelProvider: ModelProviderModule
+  readonly modelObservation: ModelObservationModule
   readonly runtime: RuntimeModule
   readonly session: SessionModule
   readonly repo: RepoModule
@@ -126,6 +128,7 @@ export class SdkClient {
     this.agent = new AgentModule(http)
     this.attachment = new AttachmentModule(http)
     this.modelProvider = new ModelProviderModule(http)
+    this.modelObservation = new ModelObservationModule(http)
     this.runtime = new RuntimeModule()
     this.session = new SessionModule(http)
     this.repo = new RepoModule(http)

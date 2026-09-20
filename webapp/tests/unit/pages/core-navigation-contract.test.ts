@@ -13,6 +13,8 @@ describe('APK core route parent contracts', () => {
       ['src/pages/collections/create.tsx', 'backButton="/collections"'],
       ['src/pages/collections/detail.tsx', 'backButton="/collections"'],
       ['src/pages/usage/components/UsageHeader.tsx', 'backButton="/home?tab=profile"'],
+      ['src/pages/performance/index.tsx', 'backButton="/home?tab=profile"'],
+      ['src/pages/performance/model-detail.tsx', 'backButton="/performance"'],
       ['src/pages/agents/list.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/agents/detail.tsx', 'backButton="/agents"'],
       ['src/pages/memories/management.tsx', 'backButton={'],
