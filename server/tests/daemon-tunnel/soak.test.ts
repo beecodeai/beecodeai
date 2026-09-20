@@ -17,13 +17,16 @@ import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
  * 阈值（提案 v21 §8 #12，可证伪）：
  *   - 连续 ≥4h；混合请求 ≥10 万次（大/小/SSE）；
  *   - 周期断连重连 ≥20 次且 100% 恢复；
- *   - 末小时 RSS 相对基线增长 <5%（server/daemon 各一条）；
+ *   - server：末小时 RSS 相对预热基线增长 <5%；
+ *   - daemon：末小时 RSS 相对前一小时增长 <5%（避开 Bun 运行时预热漂移，见任务 43539；
+ *     这是 1 小时增量判据，检出下限约 4.9 MB/h）；
  *   - 协议错误 / 未恢复 GOAWAY = 0；取消 ≤5s 释放；
  *   - 每 30s 采样 RSS/句柄/在途流。
  *
- * RSS 口径：基线取「预热窗口结束后 5 分钟」的均值，末小时取最后 1 小时采样均值，
- * 增长 = 末小时均值 / 基线均值 - 1。预热窗口 = min(1h, duration/4)，用于剔除
- * JIT/缓冲预热造成的冷启动抬升；冷启动（t=0）对比也一并写进报告供复核。
+ * RSS 口径：server 基线取「预热窗口结束后 5 个采样点」的均值，daemon 基线取「前一小时」
+ * 采样均值；末小时取最后 1 小时采样均值，增长 = 末小时均值 / 基线均值 - 1。预热窗口 =
+ * min(1h, duration/4)，用于剔除 JIT/缓冲预热造成的冷启动抬升；冷启动（t=0）对比也一并
+ * 写进报告供复核。
  */
 const DURATION_MS = Number(process.env.SOAK_DURATION_MS ?? 10 * 60_000)
 const LARGE_BYTES = 256 * 1024 * 1024
@@ -278,6 +281,11 @@ describe.skipIf(process.env.SOAK_TUNNEL !== '1')('tunnel smoke soak', () => {
       const lastHourSamples = samples.filter(
         (sample) => sample.tMs >= Math.max(WARMUP_MS, durationMs - LAST_HOUR_MS),
       )
+      const prevHourSamples = samples.filter(
+        (sample) =>
+          sample.tMs >= Math.max(WARMUP_MS, durationMs - 2 * LAST_HOUR_MS) &&
+          sample.tMs < Math.max(WARMUP_MS, durationMs - LAST_HOUR_MS),
+      )
       const warmupSamples = samples.filter(
         (sample) => sample.tMs >= WARMUP_MS && sample.tMs < WARMUP_MS + 5 * SAMPLE_INTERVAL_MS,
       )
@@ -286,7 +294,8 @@ describe.skipIf(process.env.SOAK_TUNNEL !== '1')('tunnel smoke soak', () => {
       const rss = {
         measurement: {
           warmupMs: WARMUP_MS,
-          baselineWindow: '预热结束后 5 分钟采样均值',
+          baselineWindow: '预热结束后 5 个采样点均值',
+          prevHourWindow: 't in [max(warmup, duration - 2h), max(warmup, duration - 1h))',
           lastHourWindow: `t >= max(warmup, duration - ${LAST_HOUR_MS})`,
           growthLimit: RSS_GROWTH_LIMIT,
         },
@@ -300,6 +309,7 @@ describe.skipIf(process.env.SOAK_TUNNEL !== '1')('tunnel smoke soak', () => {
         daemon: {
           coldBaselineBytes: coldBaseline?.daemonRssBytes ?? null,
           warmupBaselineBytes: average(warmupBaseline.map((sample) => sample.daemonRssBytes)),
+          prevHourBaselineBytes: average(prevHourSamples.map((sample) => sample.daemonRssBytes)),
           lastHourAvgBytes: average(lastHourSamples.map((sample) => sample.daemonRssBytes)),
           lastHourMaxBytes: maximum(lastHourSamples.map((sample) => sample.daemonRssBytes)),
           endBytes: daemonEndRss,
@@ -313,6 +323,10 @@ describe.skipIf(process.env.SOAK_TUNNEL !== '1')('tunnel smoke soak', () => {
         serverLastHourAvgVsCold: growthRatio(
           rss.server.coldBaselineBytes,
           rss.server.lastHourAvgBytes,
+        ),
+        daemonLastHourAvgVsPrevHour: growthRatio(
+          rss.daemon.prevHourBaselineBytes,
+          rss.daemon.lastHourAvgBytes,
         ),
         daemonLastHourAvgVsWarmup: growthRatio(
           rss.daemon.warmupBaselineBytes,
@@ -367,8 +381,9 @@ describe.skipIf(process.env.SOAK_TUNNEL !== '1')('tunnel smoke soak', () => {
       if (IS_LONG_SOAK) {
         if (rssGrowth.serverLastHourAvgVsWarmup !== null)
           expect(rssGrowth.serverLastHourAvgVsWarmup).toBeLessThan(RSS_GROWTH_LIMIT)
-        if (rssGrowth.daemonLastHourAvgVsWarmup !== null)
-          expect(rssGrowth.daemonLastHourAvgVsWarmup).toBeLessThan(RSS_GROWTH_LIMIT)
+        // daemon：1 小时增量判据（避开 Bun 预热漂移）；缺样本/窗口即失败，不用 null 跳过。
+        expect(rssGrowth.daemonLastHourAvgVsPrevHour).not.toBeNull()
+        expect(rssGrowth.daemonLastHourAvgVsPrevHour!).toBeLessThan(RSS_GROWTH_LIMIT)
       } else {
         if (baselineDaemonRss !== null && daemonEndRss !== null)
           expect(daemonEndRss - baselineDaemonRss).toBeLessThan(RSS_BOUND_BYTES)
