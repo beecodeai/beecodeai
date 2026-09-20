@@ -43,6 +43,12 @@ function isConcreteNetworkType(value: string | null): boolean {
 
 export interface AppLifecycleCallbacks {
   onForeground?: () => void
+  /**
+   * 任意「网络可用」（connected:true）事件，包括底层重复回调。
+   * 消费端在未连接时用它取消退避、立即重试；已连接时不应据此换代，避免重连风暴。
+   */
+  onNetworkAvailable?: () => void
+  /** 真正的网络恢复/切换（不可用→可用，或具体连接类型变化）。 */
   onNetworkRecovery?: () => void
 }
 
@@ -120,9 +126,11 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
         const previousType = _lastNetworkType
         _lastNetworkConnected = connected
         _lastNetworkType = type
+        if (!connected) return
+        // 网络可用即上报（含重复事件）：未连接时用于取消退避、立即重试。
+        callbacks.onNetworkAvailable?.()
         // 首个事件只建立基线，不触发重连（启动/恢复的重连由 connect/resume 负责）。
         if (previousConnected === null) return
-        if (!connected) return
         // 真正的恢复：从不可用变为可用，或具体连接类型发生变化。
         const recovered = previousConnected === false
         const switched =
@@ -131,7 +139,7 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
           isConcreteNetworkType(type) &&
           previousType !== type
         if (!recovered && !switched) {
-          console.debug('[AppLifecycle] duplicate network status ignored', {
+          console.debug('[AppLifecycle] duplicate network status: recovery suppressed', {
             connected,
             connectionType: type,
             previousConnectionType: previousType,

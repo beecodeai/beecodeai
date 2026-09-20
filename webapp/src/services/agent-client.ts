@@ -32,6 +32,8 @@ export { clearServerUrl, getServerUrl, setServerUrl } from '@/services/server-ur
 let _client: SdkClient | null = null
 let _currentUrl: string | null = null
 let _lifecycleInitialized = false
+/** 本进程内是否成功建立过连接；避免未登录/从未连接时对每个网络事件反复发起连接。 */
+let _everConnected = false
 const _globalListeners = new Set<(status: ConnectionStatus) => void>()
 export interface HumanSessionInvalidContext {
   error: SdkError
@@ -46,6 +48,8 @@ export function getClient(): SdkClient | null {
 }
 
 function _forwarder(status: ConnectionStatus): void {
+  if (status === 'connected') _everConnected = true
+  else if (status === 'disconnected') _everConnected = false
   for (const cb of _globalListeners) {
     try {
       cb(status)
@@ -53,6 +57,28 @@ function _forwarder(status: ConnectionStatus): void {
       console.warn('[AgentClient] status listener error:', e)
     }
   }
+}
+
+/**
+ * 网络事件统一入口。
+ * - 已连接且 genuine 变化（force=true）：强制换代，替换可能已失效的连接；
+ * - 未连接：取消退避、立即重试（connect 会跟随在途 attempt，不换代）。
+ */
+function reconnectForNetworkEvent(force: boolean): void {
+  if (!_client) return
+  if (_client.status === 'connected') {
+    if (force) {
+      _client.reconnectNow('online').catch((e) => {
+        console.warn('[AgentClient] network recovery reconnect failed:', e)
+      })
+    }
+    return
+  }
+  // 未登录/从未连接时不发起连接，避免重复事件造成无意义的重试与告警。
+  if (!_everConnected) return
+  _client.connect().catch((e) => {
+    console.warn('[AgentClient] network available reconnect failed:', e)
+  })
 }
 
 function ensureLifecycleInitialized(): void {
@@ -65,12 +91,8 @@ function ensureLifecycleInitialized(): void {
         console.warn('[AgentClient] foreground reconnect failed:', e)
       })
     },
-    onNetworkRecovery: () => {
-      if (!_client) return
-      _client.reconnectNow('online').catch((e) => {
-        console.warn('[AgentClient] network recovery reconnect failed:', e)
-      })
-    },
+    onNetworkAvailable: () => reconnectForNetworkEvent(false),
+    onNetworkRecovery: () => reconnectForNetworkEvent(true),
   }).catch((err) => {
     _lifecycleInitialized = false
     console.warn('[AgentClient] initAppLifecycle failed:', err)
@@ -111,6 +133,7 @@ export function initClient(url: string): void {
       void client.auth.me().catch(() => undefined)
     },
   })
+  _everConnected = false
   _client = client
   _client.onStatus(_forwarder)
   initGlobalEvents(_client)
