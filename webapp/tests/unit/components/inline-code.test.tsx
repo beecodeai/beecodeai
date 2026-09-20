@@ -17,6 +17,11 @@ describe('InlineCode', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
+  it('does not render a chip for a #number reference', () => {
+    render(<InlineCode>{'#731'}</InlineCode>)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
   it('copies the color value on click', () => {
     render(<InlineCode>{'rgb(25,118,210)'}</InlineCode>)
     fireEvent.click(screen.getByRole('button'))
