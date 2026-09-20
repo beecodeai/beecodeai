@@ -114,6 +114,24 @@ export async function closeTaskAndChainRecurring(
   return next.id
 }
 
+async function hasActiveRun(tx: TaskTransaction, taskId: number): Promise<boolean> {
+  return (
+    (
+      await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.taskId, taskId),
+            eq(sessions.desiredState, 'active'),
+            inArray(sessions.lastStatus, ['preparing', 'turn_running']),
+          ),
+        )
+        .limit(1)
+    ).length > 0
+  )
+}
+
 export async function triggerRecurringTask(
   tx: TaskTransaction,
   changes: CommittedChangeSet,
@@ -147,21 +165,7 @@ export async function triggerRecurringTask(
     } catch {
       throw new RpcError('InvalidParams', 'Invalid RRULE')
     }
-  const busy =
-    (
-      await tx
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(
-          and(
-            eq(sessions.taskId, taskId),
-            eq(sessions.desiredState, 'active'),
-            inArray(sessions.lastStatus, ['preparing', 'turn_running']),
-          ),
-        )
-        .limit(1)
-    ).length > 0
-  if (busy) {
+  if (await hasActiveRun(tx, taskId)) {
     if (author.type !== 'system')
       throw new RpcError('RunAlreadyActive', 'Task already has an active run')
     const [updated] = await tx
@@ -208,4 +212,36 @@ export async function triggerRecurringTask(
       changes,
     )
   return true
+}
+
+/**
+ * 到期实例的统一触发入口（定时调度与手动触发共用）。
+ *
+ * - 本实例从未触发过（lastTriggeredAt 为空），或当前有运行中的 Session：
+ *   沿用 triggerRecurringTask 原语义（空闲触发本实例；系统触发遇忙只推进 nextRunAt，
+ *   人工触发遇忙抛 RunAlreadyActive）。
+ * - 本实例已触发过且空闲：关闭本实例，链式创建并触发下一实例，返回新实例 id。
+ * - 遇忙跳过或不满足滚动条件时返回 null。
+ */
+export async function triggerRecurringOccurrence(
+  tx: TaskTransaction,
+  changes: CommittedChangeSet,
+  taskId: number,
+  at: number,
+  author: Author,
+): Promise<number | null> {
+  const [task] = await lockTaskRows(tx, [taskId])
+  if (!task) throw new RpcError('ObjectNotFound', 'Task not found')
+  if (!task.isRecurring) throw new RpcError('InvalidParams', 'Task is not recurring')
+  if (task.status !== 'open') throw new RpcError('InvalidParams', 'Task is closed')
+
+  if (task.lastTriggeredAt === null || (await hasActiveRun(tx, taskId))) {
+    const emitted = await triggerRecurringTask(tx, changes, taskId, at, author)
+    return emitted ? taskId : null
+  }
+
+  const nextId = await closeTaskAndChainRecurring(tx, changes, taskId, at, author)
+  if (nextId === null) return null
+  await triggerRecurringTask(tx, changes, nextId, at, author)
+  return nextId
 }

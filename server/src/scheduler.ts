@@ -3,7 +3,7 @@ import { markdownLinkText } from './business-shared.js'
 import type { CommittedChangePublisher } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, sessions, tasks } from './db/schema.js'
-import { triggerRecurringTask } from './recurring-task.js'
+import { triggerRecurringOccurrence } from './recurring-task.js'
 import { recordTaskEvent } from './task-events.js'
 
 export const AUTO_FOLLOW_UP_PROMPT =
@@ -73,14 +73,16 @@ export class Scheduler {
       )
     for (const { id } of candidates) {
       try {
-        const emitted = await this.options.committedChanges.transaction(this.db, (tx, changes) =>
-          triggerRecurringTask(tx, changes, id, now, {
-            type: 'system',
-            id: null,
-            taskId: null,
-          }),
+        const triggeredId = await this.options.committedChanges.transaction(
+          this.db,
+          (tx, changes) =>
+            triggerRecurringOccurrence(tx, changes, id, now, {
+              type: 'system',
+              id: null,
+              taskId: null,
+            }),
         )
-        if (emitted) await this.options.enqueueTask(id)
+        if (triggeredId !== null) await this.options.enqueueTask(triggeredId)
       } catch (error) {
         console.error(
           JSON.stringify({

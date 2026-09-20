@@ -12,7 +12,7 @@ import {
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { repos, tasks } from './db/schema.js'
 import { recurringCursor } from './recurrence.js'
-import { closeTaskAndChainRecurring, triggerRecurringTask } from './recurring-task.js'
+import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
@@ -407,11 +407,17 @@ const taskTrigger: RpcHandler = async (ctx, raw) => {
   const result = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {
-      const emitted = await triggerRecurringTask(tx, changes, input.id, Date.now(), author)
-      return { emitted, task: await requiredTask(tx, input.id) }
+      const triggeredId = await triggerRecurringOccurrence(
+        tx,
+        changes,
+        input.id,
+        Date.now(),
+        author,
+      )
+      return { triggeredId, task: await requiredTask(tx, triggeredId ?? input.id) }
     },
   )
-  if (result.emitted) ctx.deps.coordinator.enqueueTask(input.id)
+  if (result.triggeredId !== null) ctx.deps.coordinator.enqueueTask(result.triggeredId)
   return result.task
 }
 
