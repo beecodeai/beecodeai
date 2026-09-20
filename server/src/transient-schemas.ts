@@ -242,6 +242,114 @@ export const ccusageStatusResponse = strict({
   error: z.string().optional(),
 })
 
+const observationQuantiles = strict({
+  p50: z.number().nullable(),
+  p95: z.number().nullable(),
+  p99: z.number().nullable(),
+  sampleCount: z.number().int().nonnegative(),
+})
+const observationGroup = strict({
+  key: z.string(),
+  providerId: z.number().nullable(),
+  requestedModel: z.string().nullable(),
+  runtimeType: z.string().nullable(),
+  proxyMode: z.enum(['direct', 'http', 'https', 'socks', 'unknown']).nullable(),
+  requests: z.number().int().nonnegative(),
+  completed: z.number().int().nonnegative(),
+  successRate: z.number().nullable(),
+  firstModelEvent: observationQuantiles,
+  tokensPerSecond: z.number().nullable(),
+  requestBytes: z.number(),
+  responseBytes: z.number(),
+  cacheReadTokens: z.number(),
+  outputTokens: z.number(),
+})
+export const observationSummaryResponse = strict({
+  since: z.number(),
+  until: z.number(),
+  timezone: z.string(),
+  totals: strict({
+    requests: z.number().int().nonnegative(),
+    completed: z.number().int().nonnegative(),
+    successRate: z.number().nullable(),
+    cancelled: z.number().int().nonnegative(),
+    dropped: z.number().int().nonnegative(),
+  }),
+  firstModelEvent: observationQuantiles,
+  outputSpeed: strict({
+    tokensPerSecond: z.number().nullable(),
+    sampleCount: z.number().int().nonnegative(),
+  }),
+  traffic: strict({
+    requestBytes: z.number(),
+    responseBytes: z.number(),
+    requestHeaderBytes: z.number(),
+    responseHeaderBytes: z.number(),
+    averageRequestBytes: z.number().nullable(),
+  }),
+  compression: z.record(z.string(), z.number().int().nonnegative()),
+  byModel: z.array(observationGroup),
+  byRuntime: z.array(observationGroup),
+  byProxy: z.array(observationGroup),
+  trend: z.array(
+    strict({
+      bucketStart: z.number(),
+      requests: z.number().int().nonnegative(),
+      failures: z.number().int().nonnegative(),
+      firstModelEventP95: z.number().nullable(),
+    }),
+  ),
+})
+const observationRecord = strict({
+  observationId: z.string(),
+  startedAt: z.number(),
+  sessionId: z.number(),
+  taskId: z.number().nullable(),
+  agentId: z.number().nullable(),
+  runtimeType: z.string(),
+  providerId: z.number().nullable(),
+  modelApi: z.string().nullable(),
+  requestedModel: z.string().nullable(),
+  responseModel: z.string().nullable(),
+  endpointClass: z.enum(['messages', 'chatCompletions', 'responses', 'other']),
+  isStream: z.boolean().nullable(),
+  upstreamHeadersMs: z.number().nullable(),
+  firstBodyByteMs: z.number().nullable(),
+  firstModelEventMs: z.number().nullable(),
+  generationMs: z.number().nullable(),
+  totalMs: z.number().nullable(),
+  streamGapMaxMs: z.number().nullable(),
+  outcome: z.enum([
+    'completed',
+    'httpError',
+    'networkError',
+    'timeout',
+    'cancelled',
+    'parseIncomplete',
+  ]),
+  httpStatus: z.number().nullable(),
+  errorClass: z.string().nullable(),
+  inputTokens: z.number().nullable(),
+  outputTokens: z.number().nullable(),
+  cacheReadTokens: z.number().nullable(),
+  cacheWriteTokens: z.number().nullable(),
+  reasoningTokens: z.number().nullable(),
+  requestBytes: z.number(),
+  responseBytes: z.number(),
+  requestHeaderBytes: z.number(),
+  responseHeaderBytes: z.number(),
+  responseCompression: z.enum(['none', 'gzip', 'br', 'deflate', 'zstd', 'other']),
+  proxyMode: z.enum(['direct', 'http', 'https', 'socks', 'unknown']),
+  proxySource: z.string().nullable(),
+  attemptIndex: z.number().nullable(),
+  upstreamRequestId: z.string().nullable(),
+  timezone: z.string(),
+})
+export const observationListResponse = strict({
+  items: z.array(observationRecord),
+  total: z.number().int().nonnegative(),
+})
+
 const isolation = z.enum(['cgroup', 'noop'])
 const cpu = strict({ cores: z.number(), throttleRatio: z.number() })
 const io = strict({ readBps: z.number(), writeBps: z.number() })

@@ -1,7 +1,13 @@
+import {
+  captureProxySnapshot,
+  getActiveObservationGateway,
+  rewriteBaseUrlEnv,
+} from '../observation/service'
 import type { RuntimeResourceScope } from '../resources/interface'
 import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import { runtimeInfoFromContextUsage } from '../runtime/runtime-info'
+import { getAgentWorkdirLoginEnvironment } from '../services/login-shell'
 import type { AgentContext } from '../services/system-prompt'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
@@ -70,6 +76,7 @@ export interface OpenManagedRuntimeOptions {
     providerEnv: Record<string, string>
     modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
     modelProviderId?: number
+    originalBaseUrl?: string
     reasoningEffort?: string
     toolsMode?: 'native' | 'ptc'
     runtimeSessionId: string | undefined
@@ -131,8 +138,53 @@ export async function openManagedRuntime(
 
   let worker: ManagedWorker | undefined
   let published = false
+  let observationToken: string | null = null
+  const unregisterScope = (targetSessionId: number): void => {
+    if (observationToken) {
+      try {
+        getActiveObservationGateway()?.unregisterSession(observationToken)
+      } catch (error) {
+        console.error(
+          `[observation] gateway unregister failed for session ${targetSessionId}: ${String(error)}`,
+        )
+      }
+      observationToken = null
+    }
+    options.unregisterScope(targetSessionId)
+  }
   try {
     const modelConfig = resolveRuntimeModelConfig(options.materialization)
+    const originalBaseUrl = modelConfig.originalBaseUrl ?? null
+    let providerEnv = modelConfig.providerEnv
+    const gateway = getActiveObservationGateway()
+    if (gateway?.isRunning() && originalBaseUrl) {
+      try {
+        const loginEnv = await getAgentWorkdirLoginEnvironment(
+          options.request.taskId,
+          options.request.agentId,
+          options.workdir,
+        )
+        const registered = gateway.registerSession({
+          targetBaseUrl: originalBaseUrl,
+          sessionId,
+          taskId: options.request.taskId,
+          agentId: options.request.agentId,
+          runtimeType: options.materialization.context.agent.runtimeType,
+          providerId: modelConfig.modelProviderId ?? null,
+          modelApi: modelConfig.modelApi ?? null,
+          proxy: captureProxySnapshot(loginEnv),
+        })
+        if (registered) {
+          observationToken = registered.token
+          providerEnv = rewriteBaseUrlEnv(modelConfig.providerEnv, registered.rewrittenBaseUrl)
+        }
+      } catch (error) {
+        // fail-open：注册失败不阻断模型请求
+        console.error(
+          `[observation] gateway registration failed for session ${sessionId}: ${String(error)}`,
+        )
+      }
+    }
     const scope = await options.createScope(sessionId)
     throwIfAborted(options.signal)
     worker = await options.createWorker({
@@ -145,14 +197,15 @@ export async function openManagedRuntime(
       agentId: options.request.agentId,
       workdir: options.workdir,
       context: toAgentContext(options.materialization),
-      providerEnv: modelConfig.providerEnv,
+      providerEnv,
       modelApi: modelConfig.modelApi,
       modelProviderId: modelConfig.modelProviderId,
+      originalBaseUrl: originalBaseUrl ?? undefined,
       reasoningEffort: modelConfig.reasoningEffort,
       toolsMode: modelConfig.toolsMode,
       runtimeSessionId: options.runtimeSessionId ?? undefined,
       runtimeType: options.materialization.context.agent.runtimeType,
-      onScopeCleanup: options.unregisterScope,
+      onScopeCleanup: unregisterScope,
     })
     throwIfAborted(options.signal)
     await worker.activate()
@@ -193,7 +246,7 @@ export async function openManagedRuntime(
       cleanupErrors.push(caught)
     }
     try {
-      options.unregisterScope(sessionId)
+      unregisterScope(sessionId)
     } catch (caught) {
       cleanupErrors.push(caught)
     }

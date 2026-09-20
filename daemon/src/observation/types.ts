@@ -1,0 +1,100 @@
+/**
+ * observation/types — 模型请求观测的领域类型。
+ *
+ * 一行 = 对自配 Provider 的一次 HTTP attempt（不合并 SDK 自动重试）。
+ * 只存性能与结果元数据：不存正文、密钥、认证头、完整 URL、代理地址。
+ */
+
+export type ObservationModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses'
+
+export type EndpointClass = 'messages' | 'chatCompletions' | 'responses' | 'other'
+
+export type ObservationOutcome =
+  | 'completed'
+  | 'httpError'
+  | 'networkError'
+  | 'timeout'
+  | 'cancelled'
+  | 'parseIncomplete'
+
+export type ProxyMode = 'direct' | 'http' | 'https' | 'socks' | 'unknown'
+
+export type ResponseCompression = 'none' | 'gzip' | 'br' | 'deflate' | 'zstd' | 'other'
+
+/** Runtime login env 的代理快照；只驻留内存，不落库、不对外返回。 */
+export interface ProxySnapshot {
+  httpProxy?: string
+  httpsProxy?: string
+  allProxy?: string
+  noProxy?: string
+}
+
+/** 会话启动时注册到网关的转发描述符；token 承担归因与路由。 */
+export interface ObservationDescriptor {
+  targetBaseUrl: string
+  sessionId: number
+  taskId: number
+  agentId: number
+  runtimeType: string
+  providerId: number | null
+  modelApi: string | null
+  proxy: ProxySnapshot
+}
+
+/** 落库的一条观测记录。 */
+export interface ObservationRecord {
+  observationId: string
+  startedAt: number
+  sessionId: number
+  taskId: number | null
+  agentId: number | null
+  runtimeType: string
+  providerId: number | null
+  modelApi: string | null
+  requestedModel: string | null
+  responseModel: string | null
+  endpointClass: EndpointClass
+  isStream: boolean | null
+  upstreamHeadersMs: number | null
+  firstBodyByteMs: number | null
+  firstModelEventMs: number | null
+  generationMs: number | null
+  totalMs: number | null
+  streamGapMaxMs: number | null
+  outcome: ObservationOutcome
+  httpStatus: number | null
+  errorClass: string | null
+  inputTokens: number | null
+  outputTokens: number | null
+  cacheReadTokens: number | null
+  cacheWriteTokens: number | null
+  reasoningTokens: number | null
+  requestBytes: number
+  responseBytes: number
+  requestHeaderBytes: number
+  responseHeaderBytes: number
+  responseCompression: ResponseCompression
+  proxyMode: ProxyMode
+  proxySource: string | null
+  attemptIndex: number | null
+  upstreamRequestId: string | null
+  timezone: string
+}
+
+export interface ObservationQuery {
+  since: number
+  until: number
+  sessionId?: number
+  taskId?: number
+  providerId?: number
+  runtimeType?: string
+  modelKey?: string
+  proxyMode?: ProxyMode
+  bucket?: 'hour' | 'day'
+}
+
+export interface ObservationListQuery extends ObservationQuery {
+  limit: number
+  offset?: number
+  order?: 'recent' | 'impact'
+}

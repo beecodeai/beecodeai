@@ -27,6 +27,8 @@ import {
   contextUsageResponse,
   gitStatusResponse,
   interruptResponse,
+  observationListResponse,
+  observationSummaryResponse,
   providerSelfTestResponse,
   resourceResponse,
   runtimeInfoResponse,
@@ -433,6 +435,49 @@ const agentSelfTest: RpcHandler = async (ctx, raw) => {
   if (!agent) objectNotFound('agent', p.agentId)
   return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))
 }
+const observationQuery = z
+  .object({
+    computerId: IdSchema,
+    since: z.number().int().nonnegative(),
+    until: z.number().int().positive(),
+    sessionId: IdSchema.optional(),
+    taskId: IdSchema.optional(),
+    providerId: IdSchema.optional(),
+    runtimeType: z.string().min(1).max(100).optional(),
+    modelKey: z.string().min(1).max(300).optional(),
+    proxyMode: z.enum(['direct', 'http', 'https', 'socks', 'unknown']).optional(),
+    bucket: z.enum(['hour', 'day']).optional(),
+  })
+  .strict()
+const observationListQuery = observationQuery
+  .extend({
+    limit: z.number().int().positive().max(500).optional(),
+    offset: z.number().int().nonnegative().optional(),
+    order: z.enum(['recent', 'impact']).optional(),
+  })
+  .strict()
+const modelObservationSummary: RpcHandler = async (ctx, raw) => {
+  const p = parse(observationQuery, raw)
+  const { computerId, ...params } = p
+  return call(
+    ctx,
+    await computerTarget(ctx, computerId),
+    'runtime/observationSummary',
+    params,
+    observationSummaryResponse,
+  )
+}
+const modelObservationList: RpcHandler = async (ctx, raw) => {
+  const p = parse(observationListQuery, raw)
+  const { computerId, ...params } = p
+  return call(
+    ctx,
+    await computerTarget(ctx, computerId),
+    'runtime/observationList',
+    params,
+    observationListResponse,
+  )
+}
 export function registerTransientRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'computer/status': computerStatus,
@@ -454,6 +499,8 @@ export function registerTransientRoutes(register: Register) {
     'usage/generate': usage,
     'usage/ccusageStatus': ccusageStatus,
     'usage/ccusageInstall': ccusageInstall,
+    'modelObservation/summary': modelObservationSummary,
+    'modelObservation/list': modelObservationList,
     'modelProvider/selfTest': providerSelfTest,
     'agent/selfTest': agentSelfTest,
   }))

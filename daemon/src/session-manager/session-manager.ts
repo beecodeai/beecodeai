@@ -78,6 +78,8 @@ export interface SessionManagerOptions {
   resolveCheckpoint?(sessionId: number): SessionCheckpoint | undefined
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
+  /** task 清理成功后删除该 task 的本地观测记录（旁路，失败只记日志）。 */
+  deleteTaskObservations?(taskId: number): void | Promise<void>
 }
 
 function isSqliteLockError(error: unknown): boolean {
@@ -103,6 +105,7 @@ export class SessionManager {
   private readonly resolveCheckpoint: NonNullable<SessionManagerOptions['resolveCheckpoint']>
   private readonly operationDeadlineMs: number
   private readonly messageStoreBusyTimeoutMs: number
+  private readonly deleteTaskObservations?: SessionManagerOptions['deleteTaskObservations']
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
@@ -117,6 +120,7 @@ export class SessionManager {
     this.resolveCheckpoint = options.resolveCheckpoint ?? (() => undefined)
     this.operationDeadlineMs = options.operationDeadlineMs ?? 5_000
     this.messageStoreBusyTimeoutMs = options.messageStoreBusyTimeoutMs ?? 250
+    this.deleteTaskObservations = options.deleteTaskObservations
   }
 
   async ensure(
@@ -323,7 +327,15 @@ export class SessionManager {
       )
     )
       throw new RpcError('SessionUnavailable', `Task ${taskId} still has an active Session`)
-    return cleanupTaskStorage(taskId)
+    const result = await cleanupTaskStorage(taskId)
+    try {
+      await this.deleteTaskObservations?.(taskId)
+    } catch (error) {
+      console.error(
+        `[observation] task observation cleanup failed for task ${taskId}: ${String(error)}`,
+      )
+    }
+    return result
   }
 
   async messages(params: {

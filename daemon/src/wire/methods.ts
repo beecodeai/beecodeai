@@ -46,6 +46,8 @@ export const Methods = {
     resource: 'daemon/runtime/resource',
     runtimeInfo: 'daemon/runtime/runtimeInfo',
     usage: 'daemon/runtime/usage',
+    observationSummary: 'daemon/runtime/observationSummary',
+    observationList: 'daemon/runtime/observationList',
   },
   usage: {
     ccusageStatus: 'daemon/usage/ccusageStatus',

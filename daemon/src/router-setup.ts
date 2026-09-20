@@ -9,6 +9,11 @@ import {
 import { handleDaemonResource } from './handlers/daemon-resource'
 import { createHeavyHandlers, type HeavyOperations } from './handlers/heavy'
 import {
+  createObservationListHandler,
+  createObservationSummaryHandler,
+  type ObservationHandlerDependencies,
+} from './handlers/observation'
+import {
   createPullRequestExecutionHandlers,
   type PullRequestExecutionOperations,
 } from './handlers/pull-request-execution'
@@ -40,6 +45,7 @@ export interface RouterSetupOptions {
   heavyOperations?: HeavyOperations
   pullRequestOperations?: PullRequestExecutionOperations
   workfileOperations?: WorkfileOperations
+  observation?: ObservationHandlerDependencies
   getComputerIdentity?: () => { computerId: number; instanceId: string }
 }
 
@@ -142,6 +148,14 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.runtime.resource, handleDaemonResource)
   router.register(Methods.runtime.runtimeInfo, handleRuntimeInfo)
   router.register(Methods.runtime.usage, handleUsageGenerate)
+  router.register(
+    Methods.runtime.observationSummary,
+    createObservationSummaryHandler(options.observation),
+  )
+  router.register(
+    Methods.runtime.observationList,
+    createObservationListHandler(options.observation),
+  )
   router.register(Methods.usage.ccusageStatus, handleCcusageStatus)
   router.register(Methods.usage.ccusageInstall, handleCcusageInstall)
 

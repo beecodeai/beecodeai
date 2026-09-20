@@ -1,0 +1,386 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { matchesNoProxy, ObservationGateway, resolveProxy } from '../../../src/observation/gateway'
+import {
+  endpointClassForPath,
+  parseRequestMeta,
+  StreamObserver,
+} from '../../../src/observation/parse'
+import { ObservationStore } from '../../../src/observation/store'
+import { resolveDeepSeekHarnessProviderId } from '../../../src/runtime/deepseekharness/config'
+
+let dir: string
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'observation-test-'))
+})
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true })
+})
+
+describe('parseRequestMeta', () => {
+  it('parses a complete JSON body', () => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ model: 'gpt-x', stream: true }))
+    expect(parseRequestMeta(bytes)).toEqual({ model: 'gpt-x', stream: true })
+  })
+
+  it('falls back to prefix extraction for a truncated body', () => {
+    const prefix = `{"model":"claude-y","messages":[{"role":"user","content":"${'a'.repeat(50)}`
+    expect(parseRequestMeta(new TextEncoder().encode(prefix))).toEqual({
+      model: 'claude-y',
+      stream: null,
+    })
+  })
+
+  it('classifies model endpoints', () => {
+    expect(endpointClassForPath('/v1/messages')).toBe('messages')
+    expect(endpointClassForPath('/v1/chat/completions')).toBe('chatCompletions')
+    expect(endpointClassForPath('/v1/responses')).toBe('responses')
+    expect(endpointClassForPath('/v1/models')).toBe('other')
+  })
+})
+
+describe('StreamObserver', () => {
+  const sse = (events: unknown[]) =>
+    new TextEncoder().encode(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''))
+
+  it('tracks anthropic first event and usage', () => {
+    const observer = new StreamObserver({ modelApi: 'anthropic.messages' })
+    observer.push(
+      sse([
+        { type: 'message_start', message: { model: 'claude-x', usage: { input_tokens: 12 } } },
+        { type: 'content_block_delta', delta: { type: 'text_delta', text: 'hi' } },
+        { type: 'message_delta', usage: { output_tokens: 5 } },
+      ]),
+    )
+    const result = observer.finish()
+    expect(result.firstModelEventAt).not.toBeNull()
+    expect(result.responseModel).toBe('claude-x')
+    expect(result.inputTokens).toBe(12)
+    expect(result.outputTokens).toBe(5)
+  })
+
+  it('ignores envelope-only events and detects stream errors', () => {
+    const observer = new StreamObserver({ modelApi: 'openai.chat' })
+    observer.push(sse([{ choices: [{ delta: { role: 'assistant' } }] }]))
+    expect(observer.finish().firstModelEventAt).toBeNull()
+
+    const errored = new StreamObserver({ modelApi: 'openai.chat' })
+    errored.push(sse([{ error: { type: 'overloaded_error' } }]))
+    expect(errored.finish().errorClass).toBe('overloaded_error')
+  })
+
+  it('reads openai.responses usage from response.completed', () => {
+    const observer = new StreamObserver({ modelApi: 'openai.responses' })
+    observer.push(
+      sse([
+        { type: 'response.output_text.delta', delta: 'x' },
+        {
+          type: 'response.completed',
+          response: {
+            model: 'gpt-5',
+            usage: {
+              input_tokens: 20,
+              output_tokens: 7,
+              input_tokens_details: { cached_tokens: 4 },
+            },
+          },
+        },
+      ]),
+    )
+    const result = observer.finish()
+    expect(result.firstModelEventAt).not.toBeNull()
+    expect(result.responseModel).toBe('gpt-5')
+    expect(result.cacheReadTokens).toBe(4)
+    expect(result.outputTokens).toBe(7)
+  })
+})
+
+describe('proxy resolution', () => {
+  it('matches no_proxy suffixes', () => {
+    expect(matchesNoProxy('127.0.0.1', '80', '127.0.0.1,localhost')).toBe(true)
+    expect(matchesNoProxy('api.example.com', '443', '.example.com')).toBe(true)
+    expect(matchesNoProxy('api.other.com', '443', '.example.com')).toBe(false)
+  })
+
+  it('is direct when no proxy is configured and uses login env otherwise', () => {
+    expect(resolveProxy(new URL('https://api.example.com/v1'), {}).mode).toBe('direct')
+    expect(
+      resolveProxy(new URL('https://api.example.com/v1'), { httpsProxy: 'http://127.0.0.1:7890' }),
+    ).toMatchObject({ mode: 'http', source: 'login_env' })
+    expect(
+      resolveProxy(new URL('https://api.example.com/v1'), {
+        httpsProxy: 'http://127.0.0.1:7890',
+        noProxy: 'api.example.com',
+      }).mode,
+    ).toBe('direct')
+  })
+})
+
+describe('ObservationStore', () => {
+  const record = (
+    overrides: Partial<import('../../../src/observation/types').ObservationRecord>,
+  ) => ({
+    observationId: Math.random().toString(36).slice(2),
+    startedAt: 1_000,
+    sessionId: 1,
+    taskId: 2,
+    agentId: 3,
+    runtimeType: 'codex',
+    providerId: 4,
+    modelApi: 'openai.chat',
+    requestedModel: 'gpt-x',
+    responseModel: 'gpt-x',
+    endpointClass: 'chatCompletions' as const,
+    isStream: true,
+    upstreamHeadersMs: 10,
+    firstBodyByteMs: 20,
+    firstModelEventMs: 30,
+    generationMs: 70,
+    totalMs: 100,
+    streamGapMaxMs: 5,
+    outcome: 'completed' as const,
+    httpStatus: 200,
+    errorClass: null,
+    inputTokens: 100,
+    outputTokens: 50,
+    cacheReadTokens: 20,
+    cacheWriteTokens: null,
+    reasoningTokens: null,
+    requestBytes: 1000,
+    responseBytes: 500,
+    requestHeaderBytes: 100,
+    responseHeaderBytes: 50,
+    responseCompression: 'none' as const,
+    proxyMode: 'direct' as const,
+    proxySource: 'none',
+    attemptIndex: 1,
+    upstreamRequestId: null,
+    timezone: 'UTC',
+    ...overrides,
+  })
+
+  it('stores, summarizes, lists and deletes records', () => {
+    const store = new ObservationStore({ dbPath: join(dir, 'obs.db'), now: () => 2_000 })
+    store.enqueue(record({ observationId: 'a' }))
+    store.enqueue(record({ observationId: 'b', outcome: 'httpError', httpStatus: 500 }))
+    store.enqueue(record({ observationId: 'c', taskId: 99, startedAt: 20_000 }))
+
+    const summary = store.summary({ since: 0, until: 10_000 }, 0)
+    expect(summary.totals.requests).toBe(2)
+    expect(summary.totals.completed).toBe(1)
+    expect(summary.firstModelEvent.sampleCount).toBe(1)
+    expect(summary.traffic.requestBytes).toBe(2000)
+    expect(summary.traffic.requestHeaderBytes).toBe(200)
+    expect(summary.byModel).toHaveLength(1)
+    expect(summary.byModel[0].requests).toBe(2)
+
+    const listed = store.list({ since: 0, until: 10_000, limit: 10 })
+    expect(listed.total).toBe(2)
+    expect(listed.items).toHaveLength(2)
+
+    expect(store.deleteByTask(99)).toBe(1)
+    expect(store.list({ since: 0, until: 30_000, limit: 10 }).total).toBe(2)
+    expect(store.deleteOlderThan(2_000)).toBe(2)
+    expect(store.list({ since: 0, until: 30_000, limit: 10 }).total).toBe(0)
+    store.close()
+  })
+})
+
+describe('ObservationGateway', () => {
+  it('proxies a streaming attempt and records metadata', async () => {
+    let seenPath = ''
+    const upstream = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: async (request) => {
+        seenPath = new URL(request.url).pathname
+        await request.text()
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              const encode = (value: string) => new TextEncoder().encode(value)
+              controller.enqueue(
+                encode('data: {"choices":[{"delta":{"content":"he"}}],"model":"gpt-x"}\n\n'),
+              )
+              controller.enqueue(
+                encode(
+                  'data: {"choices":[{"delta":{"content":"llo"}}],"usage":{"prompt_tokens":10,"completion_tokens":2}}\n\n',
+                ),
+              )
+              controller.enqueue(encode('data: [DONE]\n\n'))
+              controller.close()
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        )
+      },
+    })
+    const store = new ObservationStore({ dbPath: join(dir, 'gw.db') })
+    const gateway = new ObservationGateway({ store, now: () => Date.now() })
+    await gateway.start()
+    try {
+      const registered = gateway.registerSession({
+        targetBaseUrl: `http://127.0.0.1:${upstream.port}/v1`,
+        sessionId: 7,
+        taskId: 8,
+        agentId: 9,
+        runtimeType: 'codex',
+        providerId: 3,
+        modelApi: 'openai.chat',
+        proxy: {},
+      })
+      expect(registered).not.toBeNull()
+      const response = await fetch(`${registered?.rewrittenBaseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'gpt-x', stream: true }),
+      })
+      expect(response.status).toBe(200)
+      await response.text()
+      expect(seenPath).toBe('/v1/chat/completions')
+
+      const listed = store.list({ since: 0, until: Date.now() + 1_000, limit: 10 })
+      expect(listed.total).toBe(1)
+      const record = listed.items[0]
+      expect(record.endpointClass).toBe('chatCompletions')
+      expect(record.requestedModel).toBe('gpt-x')
+      expect(record.isStream).toBe(true)
+      expect(record.outcome).toBe('completed')
+      expect(record.inputTokens).toBe(10)
+      expect(record.outputTokens).toBe(2)
+      expect(record.responseBytes).toBeGreaterThan(0)
+      expect(record.requestBytes).toBeGreaterThan(0)
+    } finally {
+      await gateway.stop()
+      store.close()
+      await upstream.stop(true)
+    }
+  })
+
+  it('does not register when the gateway is stopped', () => {
+    const store = new ObservationStore({ dbPath: join(dir, 'off.db') })
+    const gateway = new ObservationGateway({ store })
+    expect(
+      gateway.registerSession({
+        targetBaseUrl: 'https://api.example.com/v1',
+        sessionId: 1,
+        taskId: 1,
+        agentId: 1,
+        runtimeType: 'codex',
+        providerId: null,
+        modelApi: null,
+        proxy: {},
+      }),
+    ).toBeNull()
+    store.close()
+  })
+
+  it('records httpError for an upstream 500 response', async () => {
+    const upstream = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: () => new Response('nope', { status: 500 }),
+    })
+    const store = new ObservationStore({ dbPath: join(dir, 'err.db') })
+    const gateway = new ObservationGateway({ store, now: () => Date.now() })
+    await gateway.start()
+    try {
+      const registered = gateway.registerSession({
+        targetBaseUrl: `http://127.0.0.1:${upstream.port}/v1`,
+        sessionId: 1,
+        taskId: 1,
+        agentId: 1,
+        runtimeType: 'codex',
+        providerId: null,
+        modelApi: 'openai.chat',
+        proxy: {},
+      })
+      const response = await fetch(`${registered?.rewrittenBaseUrl}/chat/completions`, {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json' },
+      })
+      expect(response.status).toBe(500)
+      await response.text()
+      const listed = store.list({ since: 0, until: Date.now() + 1_000, limit: 10 })
+      expect(listed.items[0].outcome).toBe('httpError')
+      expect(listed.items[0].httpStatus).toBe(500)
+    } finally {
+      await gateway.stop()
+      store.close()
+      await upstream.stop(true)
+    }
+  })
+
+  it('forwards a body larger than the parse buffer without dropping bytes', async () => {
+    let received = 0
+    const upstream = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: async (request) => {
+        received = (await request.text()).length
+        return new Response('{}', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      },
+    })
+    const store = new ObservationStore({ dbPath: join(dir, 'big.db') })
+    const gateway = new ObservationGateway({ store, now: () => Date.now() })
+    await gateway.start()
+    try {
+      const registered = gateway.registerSession({
+        targetBaseUrl: `http://127.0.0.1:${upstream.port}/v1`,
+        sessionId: 1,
+        taskId: 1,
+        agentId: 1,
+        runtimeType: 'codex',
+        providerId: null,
+        modelApi: 'openai.chat',
+        proxy: {},
+      })
+      const padding = 'x'.repeat(70 * 1024)
+      const body = JSON.stringify({
+        model: 'gpt-big',
+        stream: false,
+        messages: [{ role: 'user', content: padding }],
+      })
+      const response = await fetch(`${registered?.rewrittenBaseUrl}/chat/completions`, {
+        method: 'POST',
+        body,
+        headers: { 'content-type': 'application/json' },
+      })
+      expect(response.status).toBe(200)
+      await response.text()
+      expect(received).toBe(body.length)
+      const listed = store.list({ since: 0, until: Date.now() + 1_000, limit: 10 })
+      expect(listed.total).toBe(1)
+      expect(listed.items[0].requestedModel).toBe('gpt-big')
+    } finally {
+      await gateway.stop()
+      store.close()
+      await upstream.stop(true)
+    }
+  })
+})
+
+describe('DeepSeek official route', () => {
+  it('uses the original base URL for the official check after rewrite', () => {
+    expect(
+      resolveDeepSeekHarnessProviderId({
+        api: 'openai-completions',
+        baseURL: 'http://127.0.0.1:1234/token/v1',
+        originalBaseURL: 'https://api.deepseek.com/v1',
+      }),
+    ).toBe('deepseek-official')
+    expect(
+      resolveDeepSeekHarnessProviderId({
+        api: 'openai-completions',
+        baseURL: 'http://127.0.0.1:1234/token/v1',
+        originalBaseURL: 'https://example.example/v1',
+      }),
+    ).toBe('beecodeai-runtime')
+  })
+})

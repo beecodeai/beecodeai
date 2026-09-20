@@ -22,6 +22,8 @@ export interface DaemonLifecycleDependencies {
   transport: DaemonTransport
   computerControl: ComputerControlPlane
   runtimeHost: DaemonRuntimeHost
+  /** 观测采集是旁路：启动失败必须 fail-open，不阻断 Daemon。 */
+  observation?: { start(): Promise<void>; stop(): Promise<void> }
 }
 
 export class DaemonLifecycle {
@@ -30,6 +32,7 @@ export class DaemonLifecycle {
   private transportStarted = false
   private computerControlStarted = false
   private monitoringStarted = false
+  private observationStarted = false
   private stopPromise: Promise<void> | null = null
 
   constructor(dependencies: DaemonLifecycleDependencies) {
@@ -40,6 +43,16 @@ export class DaemonLifecycle {
     try {
       this.databaseInitialized = true
       this.dependencies.initializeDatabase()
+      if (this.dependencies.observation) {
+        try {
+          await this.dependencies.observation.start()
+          this.observationStarted = true
+        } catch (error) {
+          console.error(
+            `[observation] gateway start failed, continuing without observation: ${String(error)}`,
+          )
+        }
+      }
       this.computerControlStarted = true
       await this.dependencies.computerControl.start()
       this.transportStarted = true
@@ -70,7 +83,8 @@ export class DaemonLifecycle {
       this.databaseInitialized ||
       this.transportStarted ||
       this.computerControlStarted ||
-      this.monitoringStarted
+      this.monitoringStarted ||
+      this.observationStarted
     )
   }
 
@@ -100,6 +114,10 @@ export class DaemonLifecycle {
       await run(() => this.dependencies.transport.stop())
       this.transportStarted = false
     }
+    if (this.observationStarted) {
+      await run(() => this.dependencies.observation?.stop() ?? Promise.resolve())
+      this.observationStarted = false
+    }
     if (errors.length === 1) throw errors[0]
     if (errors.length > 1) throw new AggregateError(errors, 'Daemon shutdown failed')
   }
@@ -118,6 +136,7 @@ import { scheduleAbnormalExit } from './daemon-process'
 import { clearDaemonRuntimeState, writeDaemonRuntimeState } from './daemon-runtime-state'
 import { closeDatabase, getDatabase } from './db/database'
 import { getBeecodeaiDir } from './env-config'
+import { createObservationService } from './observation/service'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
 import { runtimeWorkerRegistry } from './runtime/worker/runtime-worker-registry'
@@ -152,6 +171,7 @@ export class Daemon {
     const resolved = { ...DEFAULT_CONFIG, ...config }
     const instanceId = randomUUID()
     const runtimeHost = new RuntimeHost(resolved.idleTimeoutMs)
+    const observationService = createObservationService()
     let sessionManager!: SessionManager
     let statusReporter!: ComputerStatusReporter
     let tunnelApp: Hono | null = null
@@ -200,6 +220,13 @@ export class Daemon {
       cleanupCredential: (sessionId, credentialId) =>
         credentials.cleanupCredential(sessionId, credentialId),
       credentialRoot,
+      deleteTaskObservations: (taskId) => {
+        try {
+          observationService.store.deleteByTask(taskId)
+        } catch (error) {
+          console.error(`[observation] task cleanup failed for task ${taskId}: ${String(error)}`)
+        }
+      },
       onStatusChanged: () => statusReporter.changed(),
     }).manager
     statusReporter = new ComputerStatusReporter({
@@ -286,6 +313,10 @@ export class Daemon {
           resolveWorkdir: (sessionId) => sessionManager.workdir(sessionId),
         }),
         workfileOperations: new WorkfileService((sessionId) => sessionManager.workdir(sessionId)),
+        observation: {
+          store: observationService.store,
+          droppedCount: () => observationService.dropped.count(),
+        },
       }),
       buildId,
       getResourceMonitorHealth: () => runtimeHost.getResourceMonitorHealth(),
@@ -334,6 +365,7 @@ export class Daemon {
         },
       },
       runtimeHost,
+      observation: observationService,
     })
   }
 
