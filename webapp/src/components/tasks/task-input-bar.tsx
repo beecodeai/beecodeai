@@ -200,11 +200,16 @@ export function TaskInputBar({
     [taskId, setDraftAgentChanges],
   )
 
+  const workflowContentOptional =
+    selectedWorkflowAction !== null && isHumanWorkflowContentOptional(selectedWorkflowAction)
+  // 单一「能否发送」判定：发送按钮、发送动作与 Ctrl/⌘+Enter 共用同一份内容判断。
+  const canSend = Boolean(
+    input.trim() || attachments.length > 0 || agentChanges.length > 0 || workflowContentOptional,
+  )
+
   const handleSend = useCallback(async () => {
     const text = input.trim()
-    const mayOmitContent =
-      selectedWorkflowAction !== null && isHumanWorkflowContentOptional(selectedWorkflowAction)
-    if (!text && attachments.length === 0 && agentChanges.length === 0 && !mayOmitContent) return
+    if (!canSend) return
     if (sending || isUploadingRef.current || isSendingTemporaryCredentials) return
 
     const originalAttachments = attachments
@@ -298,6 +303,7 @@ export function TaskInputBar({
     attachments,
     agentChanges,
     sending,
+    canSend,
     selectedWorkflowAction,
     onSend,
     clearDraft,
@@ -331,18 +337,11 @@ export function TaskInputBar({
     (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
     [agents],
   )
-  const workflowContentOptional =
-    selectedWorkflowAction !== null && isHumanWorkflowContentOptional(selectedWorkflowAction)
   const placeholder = selectedWorkflowAction
     ? workflowContentOptional
       ? `可选：补充「${WORKFLOW_ACTION_LABELS[selectedWorkflowAction]}」的说明...`
       : `请填写「${WORKFLOW_ACTION_LABELS[selectedWorkflowAction]}」的评论...`
     : '输入指令...'
-
-  const hasAttachments = attachments.length > 0
-  const canSend = Boolean(
-    input.trim() || hasAttachments || agentChanges.length > 0 || workflowContentOptional,
-  )
 
   return (
     <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}>
@@ -461,6 +460,7 @@ export function TaskInputBar({
         onSelect={(action) => {
           setSelectedWorkflowAction(action)
         }}
+        onAfterClose={restoreEditorFocus}
       />
     </div>
   )
