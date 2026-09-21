@@ -10,7 +10,7 @@ import {
   pullRequestSnapshot,
   pullRequestStatus,
   type Ref,
-  resolveUrl,
+  resolvePullRequestUrl,
 } from './pull-request-contract.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
@@ -429,6 +429,12 @@ async function mayMerge(
     )
 }
 
+function requirePullRequestUrl(raw: string): Ref {
+  const ref = resolvePullRequestUrl(raw)
+  if (!ref) throw new RpcError('InvalidParams', 'Unsupported pull request URL')
+  return ref
+}
+
 const view: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z
@@ -440,7 +446,7 @@ const view: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  const ref = resolveUrl(p.url)
+  const ref = requirePullRequestUrl(p.url)
   const current = await operationTarget(ctx, p.taskId, p.computerId)
   const result = await daemonCall(
     ctx,
@@ -448,7 +454,7 @@ const view: RpcHandler = async (ctx, raw) => {
     'pullRequest/view',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-      url: ref.canonicalUrl,
+      ref,
     },
     pullRequestSnapshot,
   )
@@ -472,7 +478,7 @@ const merge: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  const ref = resolveUrl(p.url)
+  const ref = requirePullRequestUrl(p.url)
   const current = await operationTarget(ctx, p.taskId, p.computerId)
   const status = await daemonCall(
     ctx,
@@ -480,7 +486,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     'pullRequest/status',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-      url: ref.canonicalUrl,
+      ref,
     },
     pullRequestStatus,
   )
@@ -492,7 +498,7 @@ const merge: RpcHandler = async (ctx, raw) => {
       'pullRequest/view',
       {
         ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-        url: ref.canonicalUrl,
+        ref,
       },
       pullRequestSnapshot,
     )
@@ -513,7 +519,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     'pullRequest/merge',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-      url: ref.canonicalUrl,
+      ref,
     },
     mergeResult,
   )

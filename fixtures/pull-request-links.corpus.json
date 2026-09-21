@@ -1,0 +1,200 @@
+{
+  "cases": [
+    {
+      "input": "https://github.com/acme/mobile/pull/128",
+      "expected": {
+        "platform": "github",
+        "host": "github.com",
+        "repositoryPath": "acme/mobile",
+        "number": 128,
+        "canonicalUrl": "https://github.com/acme/mobile/pull/128"
+      }
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/128?tab=checks#top",
+      "expected": {
+        "platform": "github",
+        "host": "github.com",
+        "repositoryPath": "acme/mobile",
+        "number": 128,
+        "canonicalUrl": "https://github.com/acme/mobile/pull/128"
+      }
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/128/",
+      "expected": {
+        "platform": "github",
+        "host": "github.com",
+        "repositoryPath": "acme/mobile",
+        "number": 128,
+        "canonicalUrl": "https://github.com/acme/mobile/pull/128"
+      }
+    },
+    {
+      "input": "http://github.com/acme/mobile/pull/7",
+      "expected": {
+        "platform": "github",
+        "host": "github.com",
+        "repositoryPath": "acme/mobile",
+        "number": 7,
+        "canonicalUrl": "http://github.com/acme/mobile/pull/7"
+      }
+    },
+    {
+      "input": "https://GitHub.com/acme/mobile/pull/7",
+      "expected": {
+        "platform": "github",
+        "host": "github.com",
+        "repositoryPath": "acme/mobile",
+        "number": 7,
+        "canonicalUrl": "https://github.com/acme/mobile/pull/7"
+      }
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/0",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/01",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/1e3",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/1.0",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/+1",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/-1",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/abc",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/pulls/7",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/-/merge_requests/7",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/issues/7",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/7/files",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull",
+      "expected": null
+    },
+    {
+      "input": "https://gitee.com/beecodeai/example-web/pulls/17",
+      "expected": {
+        "platform": "gitee",
+        "host": "gitee.com",
+        "repositoryPath": "beecodeai/example-web",
+        "number": 17,
+        "canonicalUrl": "https://gitee.com/beecodeai/example-web/pulls/17"
+      }
+    },
+    {
+      "input": "https://gitee.com/beecodeai/example-web/pulls/17/?tab=files#top",
+      "expected": {
+        "platform": "gitee",
+        "host": "gitee.com",
+        "repositoryPath": "beecodeai/example-web",
+        "number": 17,
+        "canonicalUrl": "https://gitee.com/beecodeai/example-web/pulls/17"
+      }
+    },
+    {
+      "input": "http://gitee.com/beecodeai/example-web/pulls/17",
+      "expected": null
+    },
+    {
+      "input": "https://gitee.com/beecodeai/example-web/pull/17",
+      "expected": null
+    },
+    {
+      "input": "https://gitee.com/beecodeai/example-web/pulls/-1",
+      "expected": null
+    },
+    {
+      "input": "https://gitee.com/beecodeai/nested/example-web/pulls/17",
+      "expected": null
+    },
+    {
+      "input": "https://gitee.com/beecodeai/example-web/-/merge_requests/17",
+      "expected": null
+    },
+    {
+      "input": "https://not-gitee.example/beecodeai/example-web/pulls/17",
+      "expected": null
+    },
+    {
+      "input": "https://gitlab.example.test/group/subgroup/api/-/merge_requests/42/",
+      "expected": {
+        "platform": "gitlab",
+        "host": "gitlab.example.test",
+        "repositoryPath": "group/subgroup/api",
+        "number": 42,
+        "canonicalUrl": "https://gitlab.example.test/group/subgroup/api/-/merge_requests/42"
+      }
+    },
+    {
+      "input": "https://gitlab.com/acme/mobile/-/merge_requests/42?view=parallel",
+      "expected": {
+        "platform": "gitlab",
+        "host": "gitlab.com",
+        "repositoryPath": "acme/mobile",
+        "number": 42,
+        "canonicalUrl": "https://gitlab.com/acme/mobile/-/merge_requests/42"
+      }
+    },
+    {
+      "input": "https://gitlab.example.test:8443/acme/app/-/merge_requests/9",
+      "expected": {
+        "platform": "gitlab",
+        "host": "gitlab.example.test:8443",
+        "repositoryPath": "acme/app",
+        "number": 9,
+        "canonicalUrl": "https://gitlab.example.test:8443/acme/app/-/merge_requests/9"
+      }
+    },
+    {
+      "input": "https://gitlab.example.test/acme/app/merge_requests/42",
+      "expected": null
+    },
+    {
+      "input": "https://gitlab.example.test/acme/app/-/merge_requests/0",
+      "expected": null
+    },
+    {
+      "input": "https://example.com/acme/mobile/pull/128",
+      "expected": null
+    },
+    {
+      "input": "file:///tmp/pull/128",
+      "expected": null
+    },
+    {
+      "input": "not a url",
+      "expected": null
+    },
+    {
+      "input": "https://github.com/acme/mobile/pull/9007199254740993",
+      "expected": null
+    }
+  ]
+}
