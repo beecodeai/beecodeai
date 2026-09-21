@@ -15,6 +15,8 @@ test('parseArguments defaults every service port to random loopback', () => {
     daemonPort: undefined,
     webappPort: undefined,
     deferComputer: false,
+    seed: true,
+    acceptanceEnvFile: undefined,
   })
 })
 
@@ -38,6 +40,8 @@ test('parseArguments accepts explicit host and independent service ports', () =>
       daemonPort: 16901,
       webappPort: 13801,
       deferComputer: false,
+      seed: true,
+      acceptanceEnvFile: undefined,
     },
   )
 })
@@ -50,7 +54,48 @@ test('parseArguments accepts deferred Computer handoff without changing other de
     daemonPort: undefined,
     webappPort: undefined,
     deferComputer: true,
+    seed: true,
+    acceptanceEnvFile: undefined,
   })
+})
+
+test('parseArguments defaults to seeding and accepts --no-seed plus an absolute acceptance env file', () => {
+  assert.equal(parseArguments([]).seed, true)
+  assert.equal(parseArguments(['--no-seed']).seed, false)
+  assert.equal(
+    parseArguments(['--acceptance-env-file', '/tmp/acceptance.env']).acceptanceEnvFile,
+    '/tmp/acceptance.env',
+  )
+  assert.throws(
+    () => parseArguments(['--acceptance-env-file']),
+    /--acceptance-env-file requires a value/,
+  )
+  assert.throws(
+    () => parseArguments(['--acceptance-env-file', 'relative.env']),
+    /--acceptance-env-file must be an absolute path/,
+  )
+})
+
+test('parseArguments accepts --name=value for every option', () => {
+  assert.deepEqual(
+    parseArguments([
+      '--host=192.0.2.15',
+      '--server-port=12345',
+      '--webapp-port=12346',
+      '--acceptance-env-file=/tmp/acceptance.env',
+    ]),
+    {
+      keepData: false,
+      host: '192.0.2.15',
+      serverPort: 12345,
+      daemonPort: undefined,
+      webappPort: 12346,
+      deferComputer: false,
+      seed: true,
+      acceptanceEnvFile: '/tmp/acceptance.env',
+    },
+  )
+  assert.throws(() => parseArguments(['--keep-data=1']), /--keep-data does not take a value/)
 })
 
 test('readDeferredComputerId accepts one ID and rejects deadline, EOF, duplicate and oversized input', async () => {

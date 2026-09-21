@@ -1,12 +1,15 @@
 /**
- * 人工验收环境的自动播种逻辑。
+ * 本地验收环境的自动播种逻辑。
  *
- * 播种三种 Model API Provider 与全部 Runtime Agent，页面打开即可直接选择使用。
+ * 默认用占位 Provider 播种可视化业务数据（Provider、全部 Runtime Agent、Repo、
+ * Credential、Collection 与多状态示例 Task），页面打开即可查看；提供验收 env 文件时
+ * 改用真实密钥播种可运行 Session 的 Provider。
  * Provider 值只从验收 env 读取并写入环境私有文件，不进日志或返回值。
  */
-import { chmod, writeFile } from 'node:fs/promises'
+import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { loadProviderConfig } from '../verifier/provider-config.mjs'
+import { ProductClient } from '../verifier/product-client.mjs'
 
 const acceptanceEnvKeys = Object.freeze([
   'ACCEPTANCE_ANTHROPIC_API_KEY',
@@ -24,6 +27,41 @@ const acceptanceEnvKeys = Object.freeze([
 
 /** DeepSeek Provider 的 Base URL 键：旧模板只有 dsurl（Anthropic 形态），新模板给出两种显式形态。 */
 const deepseekUrlKeys = Object.freeze(['dsurl', 'dsurl_anthropic', 'dsurl_openai'])
+
+/**
+ * 无真实密钥时的占位 Provider 配置：保证 Provider/Agent/模型页面数据完整，
+ * 但对应的 Agent 不能真实运行 Session。所有 Provider 共用不可用的占位地址。
+ */
+export const placeholderProviderConfigs = Object.freeze([
+  {
+    profile: 'anthropic',
+    apiKey: 'acceptance-demo-key',
+    anthropicUrl: 'https://acceptance.invalid',
+    modelId: 'acceptance-demo-model',
+    modelApi: 'anthropic.messages',
+  },
+  {
+    profile: 'openai',
+    apiKey: 'acceptance-demo-key',
+    openaiUrl: 'https://acceptance.invalid',
+    modelId: 'acceptance-demo-model',
+    modelApi: 'openai.chat',
+  },
+  {
+    profile: 'openaiResponses',
+    apiKey: 'acceptance-demo-key',
+    openaiUrl: 'https://acceptance.invalid',
+    modelId: 'acceptance-demo-model',
+    modelApi: 'openai.responses',
+  },
+  {
+    profile: 'deepseek',
+    apiKey: 'acceptance-demo-key',
+    openaiUrl: 'https://acceptance.invalid',
+    modelId: 'acceptance-demo-model',
+    modelApi: 'openai.chat',
+  },
+])
 
 /** 从人工验收 env 提取 Provider 所需键；未知键忽略，缺键报错。 */
 export function buildProviderEnvValues(values) {
@@ -59,13 +97,31 @@ export async function writeProviderEnv(environmentRoot, values) {
   return path
 }
 
+/** 宽松读取验收 env 文件：只要求无 group/other 权限，缺失键交由加载器报错。 */
+export async function readAcceptanceEnvFile(envFile) {
+  const file = await stat(envFile)
+  if ((file.mode & 0o077) !== 0) {
+    throw new Error('Acceptance env file permissions must be 0600 or stricter')
+  }
+  const values = Object.create(null)
+  for (const line of (await readFile(envFile, 'utf8')).split(/\r?\n/u)) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const separator = trimmed.indexOf('=')
+    if (separator < 1) continue
+    values[trimmed.slice(0, separator).trim()] = trimmed.slice(separator + 1).trim()
+  }
+  return values
+}
+
 function mention(agentId) {
   return `[@agent ${agentId}](mention://agent/${agentId})`
 }
 
 /**
- * 播种 Provider、执行者/审查者两个 Agent、fixture 代码库与含双成员的示例 Task。
- * 成员与职责通过 mention 评论建立（首人兼任双职、次人任审查者）。
+ * 播种 Provider、执行者/审查者两个 Agent、fixture 代码库、示例凭证与清单，
+ * 以及覆盖置顶/进行中/待办/已关闭四个分组的示例 Task。
+ * 成员通过 mention 评论建立（首人兼任双职、次人任审查者）。
  */
 export async function seedManualAcceptance({
   client,
@@ -73,12 +129,13 @@ export async function seedManualAcceptance({
   fixtureRepoRoot,
   providerConfigs,
   taskTitle = '验收：智能体分配原子操作',
+  providerNamePrefix = '人工验收 Provider',
 }) {
   const providerBySelection = new Map()
   for (const config of providerConfigs) {
     const selection = config.profile === 'deepseek' ? 'deepseek' : config.modelApi
     const provider = await client.createProvider({
-      name: `人工验收 Provider (${selection})`,
+      name: `${providerNamePrefix} (${selection})`,
       apiKey: config.apiKey,
       anthropicUrl: config.anthropicUrl,
       openaiUrl: config.openaiUrl,
@@ -119,11 +176,33 @@ export async function seedManualAcceptance({
     computerId,
     localPath: fixtureRepoRoot,
   })
+  const credential = await client.createCredential({
+    name: '验收演示凭证',
+    repoId: repo.id,
+    description: '本地验收用占位凭证，不含真实密钥',
+    envText: 'DEMO_ACCEPTANCE_KEY=placeholder',
+  })
+  const collection = await client.createCollection({
+    name: '验收示例清单',
+    repoIds: [repo.id],
+  })
   const task = await client.createTask({ repoId: repo.id, title: taskTitle })
   await client.createComment({
     taskId: task.id,
     content: `验收示例任务：成员为 ${mention(executor.id)}（执行者）与 ${mention(reviewer.id)}（审查者）。`,
   })
+  const backlogTask = await client.createTask({
+    repoId: repo.id,
+    title: '验收：待认领的示例任务',
+  })
+  const pinnedTask = await client.createTask({ repoId: repo.id, title: '验收：置顶的示例任务' })
+  await client.setPinned({ taskId: pinnedTask.id, pinned: true })
+  await client.createComment({
+    taskId: pinnedTask.id,
+    content: '置顶示例任务，用于查看置顶分组。',
+  })
+  const closedTask = await client.createTask({ repoId: repo.id, title: '验收：已关闭的示例任务' })
+  await client.closeTask({ taskId: closedTask.id })
   return {
     providerIds: Object.fromEntries(
       [...providerBySelection].map(([selection, provider]) => [selection, provider.id]),
@@ -134,7 +213,15 @@ export async function seedManualAcceptance({
     executorAgentId: executor.id,
     reviewerAgentId: reviewer.id,
     repoId: repo.id,
+    credentialId: credential.id,
+    collectionId: collection.id,
     taskId: task.id,
+    taskIds: {
+      primary: task.id,
+      backlog: backlogTask.id,
+      pinned: pinnedTask.id,
+      closed: closedTask.id,
+    },
   }
 }
 
@@ -145,4 +232,31 @@ export async function loadManualProviderConfigs(providerEnvPath) {
       loadProviderConfig(providerEnvPath, runtimeType),
     ),
   )
+}
+
+/**
+ * 高层编排：有验收 env 文件时用真实密钥，否则用占位配置，然后播种整套可视化数据。
+ * canonical `acceptance:local` 与 `manual-acceptance` 共用这一入口，避免两套实现漂移。
+ */
+export async function seedAcceptanceEnvironment({
+  serverUrl,
+  humanToken,
+  computerId,
+  fixtureRepoRoot,
+  environmentRoot,
+  acceptanceEnvFile,
+}) {
+  const providerConfigs = acceptanceEnvFile
+    ? await loadManualProviderConfigs(
+        await writeProviderEnv(environmentRoot, await readAcceptanceEnvFile(acceptanceEnvFile)),
+      )
+    : placeholderProviderConfigs
+  const client = new ProductClient({ serverUrl, token: humanToken })
+  return await seedManualAcceptance({
+    client,
+    computerId,
+    fixtureRepoRoot,
+    providerConfigs,
+    providerNamePrefix: acceptanceEnvFile ? '人工验收 Provider' : '验收演示 Provider',
+  })
 }
