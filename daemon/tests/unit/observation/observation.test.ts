@@ -70,6 +70,23 @@ describe('StreamObserver', () => {
     expect(result.outputTokens).toBe(5)
   })
 
+  it('prefers the final cumulative output tokens over message_start 0', () => {
+    const observer = new StreamObserver({ modelApi: 'anthropic.messages' })
+    observer.push(
+      sse([
+        {
+          type: 'message_start',
+          message: { model: 'm', usage: { input_tokens: 66, output_tokens: 0 } },
+        },
+        { type: 'content_block_delta', delta: { type: 'text_delta', text: 'hi' } },
+        { type: 'message_delta', usage: { input_tokens: 2, output_tokens: 44 } },
+      ]),
+    )
+    const result = observer.finish()
+    expect(result.outputTokens).toBe(44)
+    expect(result.inputTokens).toBe(66)
+  })
+
   it('ignores envelope-only events and detects stream errors', () => {
     const observer = new StreamObserver({ modelApi: 'openai.chat' })
     observer.push(sse([{ choices: [{ delta: { role: 'assistant' } }] }]))

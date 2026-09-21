@@ -287,14 +287,17 @@ export class StreamObserver {
       usage.reasoning_tokens ??
       asRecord(usage.completion_tokens_details)?.reasoning_tokens ??
       asRecord(usage.output_tokens_details)?.reasoning_tokens
+    // output/reasoning 在流式里是累计值：message_start 常先给 0，最终值在 message_delta，
+    // 因此取最后一个非空值（覆盖），否则会把 0 当最终输出。
+    const outputValue = asNumber(output)
+    const reasoningValue = asNumber(reasoning)
     if (this.observation.inputTokens === null) this.observation.inputTokens = asNumber(input)
-    if (this.observation.outputTokens === null) this.observation.outputTokens = asNumber(output)
+    if (outputValue !== null) this.observation.outputTokens = outputValue
     if (this.observation.cacheReadTokens === null)
       this.observation.cacheReadTokens = asNumber(cacheRead)
     if (this.observation.cacheWriteTokens === null)
       this.observation.cacheWriteTokens = asNumber(cacheWrite)
-    if (this.observation.reasoningTokens === null)
-      this.observation.reasoningTokens = asNumber(reasoning)
+    if (reasoningValue !== null) this.observation.reasoningTokens = reasoningValue
   }
 
   finish(): StreamObservation {
