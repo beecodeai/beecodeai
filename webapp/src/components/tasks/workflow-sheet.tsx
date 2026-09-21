@@ -24,6 +24,8 @@ interface WorkflowSheetProps {
   selectedAction: WorkflowAction | null
   onClose: () => void
   onSelect: (action: WorkflowAction | null) => void
+  /** 面板关闭后回调（用于把焦点交还输入框，保证 Ctrl/⌘+Enter 仍可用）。 */
+  onAfterClose?: () => void
 }
 
 export function WorkflowSheet({
@@ -33,6 +35,7 @@ export function WorkflowSheet({
   selectedAction,
   onClose,
   onSelect,
+  onAfterClose,
 }: WorkflowSheetProps) {
   const currentIndex = WORKFLOW_STAGES.indexOf(currentStage)
   const actions = getBossWorkflowActions(currentStage, privilegedMode)
@@ -44,7 +47,15 @@ export function WorkflowSheet({
 
   return (
     <Drawer open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
-      <DrawerContent className="min-h-[30vh]">
+      <DrawerContent
+        className="min-h-[30vh]"
+        onCloseAutoFocus={(event) => {
+          // 默认会把焦点还给打开前的元素，导致输入框收不到 Ctrl/⌘+Enter；
+          // 这里改由调用方把焦点交还编辑器。
+          event.preventDefault()
+          onAfterClose?.()
+        }}
+      >
         <DrawerHeader className="pb-3">
           <DrawerTitle className="text-center">任务流程</DrawerTitle>
           <DrawerDescription className="sr-only">
