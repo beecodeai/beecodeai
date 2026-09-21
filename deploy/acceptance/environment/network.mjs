@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import { createServer } from 'node:net'
 
 export async function reserveLoopbackPort() {
@@ -23,6 +24,8 @@ export function parseEnvironmentArguments(argv) {
     daemonPort: undefined,
     webappPort: undefined,
     deferComputer: false,
+    seed: true,
+    acceptanceEnvFile: undefined,
   }
   const seen = new Set()
   for (let index = 0; index < argv.length; index += 1) {
@@ -33,6 +36,22 @@ export function parseEnvironmentArguments(argv) {
     }
     if (argument === '--defer-computer') {
       result.deferComputer = true
+      continue
+    }
+    if (argument === '--no-seed') {
+      result.seed = false
+      continue
+    }
+    if (argument === '--acceptance-env-file') {
+      if (seen.has('acceptanceEnvFile'))
+        throw new Error('acceptance env file may be specified only once')
+      const value = argv[index + 1]
+      if (value === undefined || value.startsWith('--'))
+        throw new Error('--acceptance-env-file requires a value')
+      index += 1
+      seen.add('acceptanceEnvFile')
+      if (!isAbsolute(value)) throw new Error('--acceptance-env-file must be an absolute path')
+      result.acceptanceEnvFile = value
       continue
     }
     const option = {

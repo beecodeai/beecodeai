@@ -75,7 +75,13 @@ node deploy/acceptance/bin/beecodeai-runtime-test.mjs run --local \
 node deploy/acceptance/bin/beecodeai-runtime-test.mjs environment start
 ```
 
-readiness 完成后会输出 Webapp、Server、Daemon 和 manifest 路径；`Ctrl-C` 触发 teardown。
+readiness 完成后会输出 Webapp、Server、Daemon 和 manifest 路径；`Ctrl-C` 触发 teardown。该入口与 `webapp npm run acceptance:local` 一样默认播种示例数据（Provider / Agent / 代码库 / 凭证 / 清单 / 多状态任务），可用 `--no-seed` 关闭、用 `--acceptance-env-file` 传入真实密钥。
+
+需要真实密钥并额外输出 Claude Runtime availability 的人工验收入口（与上面共享同一播种实现）：
+
+```bash
+node deploy/acceptance/bin/manual-acceptance.mjs --env-file=/secure/acceptance.env
+```
 
 ## 正式制品模式
 

@@ -115,7 +115,12 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
       if (pathname.endsWith('/agent/create'))
         return Response.json({ id: calls.filter(([p]) => p.endsWith('/agent/create')).length, ...body })
       if (pathname.endsWith('/repo/create')) return Response.json({ id: 9, ...body })
+      if (pathname.endsWith('/credential/create')) return Response.json({ id: 20, ...body })
+      if (pathname.endsWith('/collection/create')) return Response.json({ id: 21, ...body })
       if (pathname.endsWith('/task/create')) return Response.json({ id: 12, ...body })
+      if (pathname.endsWith('/task/setPinned'))
+        return Response.json({ id: body.id, isPinned: body.pinned })
+      if (pathname.endsWith('/task/close')) return Response.json({ id: body.id, status: 'closed' })
       if (pathname.endsWith('/comment/create')) return Response.json({ id: 13, ...body })
       return Response.json({ code: 'InvalidParams', message: `unexpected ${pathname}` }, { status: 400 })
     },
@@ -135,7 +140,10 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     executorAgentId: 1,
     reviewerAgentId: 2,
     repoId: 9,
+    credentialId: 20,
+    collectionId: 21,
     taskId: 12,
+    taskIds: { primary: 12, backlog: 12, pinned: 12, closed: 12 },
   })
 
   const methods = calls.map(([pathname]) => pathname.split('/api/')[1])
@@ -145,9 +153,26 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     'agent/create', 'agent/create', 'agent/create', 'agent/create', 'agent/create',
     'agent/create',
     'repo/create',
+    'credential/create',
+    'collection/create',
     'task/create',
     'comment/create',
+    'task/create',
+    'task/create',
+    'task/setPinned',
+    'comment/create',
+    'task/create',
+    'task/close',
   ])
+  const credentialCall = calls.find(([pathname]) => pathname.endsWith('/credential/create'))[1]
+  assert.equal(credentialCall.repoId, 9)
+  assert.equal(credentialCall.name, '验收演示凭证')
+  const collectionCall = calls.find(([pathname]) => pathname.endsWith('/collection/create'))[1]
+  assert.deepEqual(collectionCall.repoIds, [9])
+  const pinnedCall = calls.find(([pathname]) => pathname.endsWith('/task/setPinned'))[1]
+  assert.equal(pinnedCall.pinned, true)
+  const closeCall = calls.find(([pathname]) => pathname.endsWith('/task/close'))[1]
+  assert.equal(closeCall.id, 12)
   assert.ok(authHeaders.every((value) => value === 'Bearer session-token'))
   const agentCalls = calls.filter(([pathname]) => pathname.endsWith('/agent/create'))
   assert.equal(agentCalls.length, 11)
@@ -194,7 +219,12 @@ test('seedManualAcceptance output never contains provider values', async () => {
       if (pathname.endsWith('/agent/create'))
         return Response.json({ id: calls.filter(([p]) => p.endsWith('/agent/create')).length, ...body })
       if (pathname.endsWith('/repo/create')) return Response.json({ id: 9, ...body })
+      if (pathname.endsWith('/credential/create')) return Response.json({ id: 20, ...body })
+      if (pathname.endsWith('/collection/create')) return Response.json({ id: 21, ...body })
       if (pathname.endsWith('/task/create')) return Response.json({ id: 12, ...body })
+      if (pathname.endsWith('/task/setPinned'))
+        return Response.json({ id: body.id, isPinned: body.pinned })
+      if (pathname.endsWith('/task/close')) return Response.json({ id: body.id, status: 'closed' })
       if (pathname.endsWith('/comment/create')) return Response.json({ id: 13, ...body })
       return Response.json({}, { status: 400 })
     },

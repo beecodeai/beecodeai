@@ -92,6 +92,22 @@ export class ProductClient {
     return this.rpc('comment/create', params)
   }
 
+  createCredential(params) {
+    return this.rpc('credential/create', params)
+  }
+
+  createCollection(params) {
+    return this.rpc('collection/create', params)
+  }
+
+  setPinned({ taskId, pinned }) {
+    return this.rpc('task/setPinned', { id: taskId, pinned })
+  }
+
+  closeTask({ taskId }) {
+    return this.rpc('task/close', { id: taskId })
+  }
+
   taskEvents(taskId, afterEventId = 0) {
     return this.rpc('task/getEvents', { taskId, afterEventId })
   }
