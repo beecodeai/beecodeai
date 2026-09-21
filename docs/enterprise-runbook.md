@@ -401,3 +401,64 @@ Windows 客户端：
     Get-ChildItem "$env:LOCALAPPDATA\BeeCodeAI-<代号>" -Force | Where-Object { $_.Name -like '*.bak' -or $_.Name -like '.beecodeai-upgrade-*' }   # 应为空
 
 判据：installedBuildId == 目标 buildId、syncStatus == ok、lastError == null、daemon 进程非 root、codesign --verify 通过、无 .bak/临时文件残留。
+
+## 6. 可选内网 Gitea 部署
+
+适用场景：客户没有内网 Git，或需要交钥匙。客户已有 GitLab / Gitee 私有化 / 其他 Git 时优先复用，不部署本组件。本组件随企业离线包以 git/ 子树提供，单独安装，不参与 deploy.sh 一键安装。
+
+### 6.1 前提
+
+- 宿主机有 Docker。
+- HTTP / SSH 端口空闲（默认 13300 / 13322）。
+- 安装全程离线（镜像随包）；CI 运行 actions/checkout 等官方 action 默认需要公网，受限出口可把 [actions] DEFAULT_ACTIONS_URL 指向内网镜像。
+
+### 6.2 安装
+
+    cd <离线包>/git
+    GIT_HOST_ADDR=<可被访问的域名或 IP> bash install-git.sh install
+
+安装完成后输出浏览器地址、SSH 地址、仓库 URL 模板与卸载命令。默认数据目录 ~/deploy/gitea，管理员 admin / admin@localhost，密码写在 ~/deploy/gitea/admin-password（0600），脚本不打印。
+
+### 6.3 使用
+
+1. 浏览器打开安装输出的地址，用管理员登录。
+2. 建仓库；HTTPS 推送用 Web 生成的 access token（Settings → Applications），SSH 推送先上传公钥。
+3. CI：仓库放 .gitea/workflows/ci.yml，push 触发；Runner 安装时已注册为 online。
+
+### 6.4 运行期网络前提
+
+| 环节 | 需要公网 | 说明 |
+|---|---|---|
+| 安装（镜像、SQLite） | 否 | 镜像随离线包 |
+| job 镜像 | 否 | 随包预置 |
+| actions/checkout 等 action | 默认是 | 受限出口改 [actions] DEFAULT_ACTIONS_URL |
+| 模型 API | 是 | 私有化不等于完全离线 |
+
+### 6.5 运维边界
+
+本组件只做安装 / 初始化 / 卸载，不含备份、升级、安全补丁等长期运维。Runner 挂载 docker.sock（CI job 可起容器），生产使用前评估权限影响，按需改用 rootless / dind / 宿主机执行等模式。
+
+### 6.6 卸载
+
+    bash ~/deploy/gitea/install-git.sh uninstall
+
+默认保留镜像；要连镜像一起删除，加 GIT_REMOVE_IMAGES=1。
+
+BeeCodeAI 接入 Gitea（PR 卡片 / view / merge）见 docs/gitea-integration.md。
+
+### 6.7 客户端安装 / 配置 tea CLI（可选）
+
+Gitea 官方 CLI 为 tea；在 daemon 主机（Agent 运行处）安装并登录后，可用它创建 / 查看 / 合并 PR。以 0.15.0 为例（各平台二进制与 sha256 见 https://gitea.com/gitea/tea/releases ）：
+
+    curl -fsSLO https://gitea.com/gitea/tea/releases/download/v0.15.0/tea-0.15.0-linux-amd64
+    curl -fsSL -o checksums.txt https://gitea.com/gitea/tea/releases/download/v0.15.0/checksums.txt
+    sha256sum -c --ignore-missing checksums.txt
+    install -m 0755 tea-0.15.0-linux-amd64 ~/.local/bin/tea
+    GITEA_SERVER_TOKEN="$(cat /path/to/token)" ~/.local/bin/tea logins add \
+      --name gitea --url http://<gitea>:13300/ --git-credentials
+    ~/.local/bin/tea logins default gitea
+    ~/.local/bin/tea logins list
+
+- 登录时 --git-credentials 会注册 git credential helper，git HTTPS clone / push 免密。
+- token 经环境变量 GITEA_SERVER_TOKEN 传入，避免进 argv；卸载用 tea logins delete gitea 再删二进制。
+
