@@ -8,6 +8,13 @@ export interface DaemonContractFixture {
   invalidResponse: unknown
 }
 const session = { sessionId: 'session_a' }
+const pullRequestRef = {
+  platform: 'github',
+  host: 'github.com',
+  repositoryPath: 'a/b',
+  number: 1,
+  canonicalUrl: 'https://github.com/a/b/pull/1',
+}
 export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   {
     method: 'runtime/install',
@@ -18,19 +25,15 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   },
   {
     method: 'pullRequest/view',
-    validRequest: { ...session, url: 'https://github.com/a/b/pull/1' },
-    invalidRequest: { url: 'https://github.com/a/b/pull/1' },
+    validRequest: { ...session, ref: pullRequestRef },
+    invalidRequest: { ...session, url: 'https://github.com/a/b/pull/1' },
     validResponse: {},
     invalidResponse: null,
   },
   {
     method: 'pullRequest/merge',
-    validRequest: { ...session, url: 'https://github.com/a/b/pull/1' },
-    invalidRequest: {
-      ...session,
-      url: 'https://github.com/a/b/pull/1',
-      privileged: true,
-    },
+    validRequest: { ...session, ref: pullRequestRef },
+    invalidRequest: { ...session, ref: pullRequestRef, privileged: true },
     validResponse: {},
     invalidResponse: null,
   },
