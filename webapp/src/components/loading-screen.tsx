@@ -23,7 +23,7 @@ export function LoadingScreen() {
           visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
         }`}
       >
-        <BrandMark className="w-20 h-auto text-primary" />
+        <BrandMark className="w-20 h-auto text-brand" />
       </div>
 
       {/* Title with staggered fade-in */}
