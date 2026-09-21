@@ -77,7 +77,7 @@ export const mergeResult = strict({
   snapshot: pullRequestSnapshot,
 })
 export type Ref = {
-  platform: 'github' | 'gitlab' | 'gitee'
+  platform: 'github' | 'gitlab' | 'gitee' | 'gitea'
   host: string
   repositoryPath: string
   number: number
@@ -108,6 +108,14 @@ export function resolvePullRequestUrl(raw: string): Ref | null {
   ) {
     platform = 'gitee'
     repo = segments.slice(0, 2)
+  } else if (
+    hostname !== 'github.com' &&
+    hostname !== 'gitee.com' &&
+    segments.length === 4 &&
+    segments[2] === 'pulls'
+  ) {
+    platform = 'gitea'
+    repo = segments.slice(0, 2)
   } else {
     const marker = segments.lastIndexOf('-')
     if (
@@ -127,7 +135,7 @@ export function resolvePullRequestUrl(raw: string): Ref | null {
   url.pathname =
     platform === 'github'
       ? `/${repo.join('/')}/pull/${number}`
-      : platform === 'gitee'
+      : platform === 'gitee' || platform === 'gitea'
         ? `/${repo.join('/')}/pulls/${number}`
         : `/${repo.join('/')}/-/merge_requests/${number}`
   return {

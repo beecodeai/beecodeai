@@ -3,6 +3,7 @@ import {
   createPullRequestAdapterRegistry,
   type PullRequestAdapterDependencies,
   type PullRequestCommand,
+  PullRequestCommandError,
   type PullRequestCommandResult,
   type PullRequestFailureReason,
   type PullRequestSnapshot,
@@ -11,6 +12,7 @@ import {
   type ResolvedPullRequestUrl,
   runPullRequestCommand,
 } from './pull-request-adapters'
+import { createTeaLoginResolver, resolveTeaCommandCwd } from './pull-request-tea-login'
 
 interface PullRequestExecutionRegistry {
   resolve(ref: ResolvedPullRequestUrl): ResolvedPullRequestAdapter | null
@@ -19,6 +21,8 @@ interface PullRequestExecutionRegistry {
 export interface PullRequestExecutionDependencies {
   resolveWorkdir(sessionId: number): Promise<string>
   command?: PullRequestCommand
+  teaLogin?: (host: string) => Promise<string | null>
+  teaCwd?: () => Promise<string>
   createRegistry?(dependencies: PullRequestAdapterDependencies): PullRequestExecutionRegistry
 }
 
@@ -37,9 +41,11 @@ export function createPullRequestExecutionOperations(
   const resolve = async (sessionId: number, ref: ResolvedPullRequestUrl) => {
     const workdir = await dependencies.resolveWorkdir(sessionId)
     const adapterCommand: PullRequestCommand = (tool, args, options) =>
-      command(tool, args, { ...options, cwd: workdir })
+      command(tool, args, { ...options, cwd: options?.cwd ?? workdir })
     const workdirRegistry = (dependencies.createRegistry ?? createPullRequestAdapterRegistry)({
       command: adapterCommand,
+      teaLogin: dependencies.teaLogin ?? createTeaLoginResolver(workdir),
+      teaCwd: dependencies.teaCwd ?? resolveTeaCommandCwd,
     })
     const workdirResolved = workdirRegistry.resolve(ref)
     if (!workdirResolved)
@@ -47,7 +53,11 @@ export function createPullRequestExecutionOperations(
     return workdirResolved
   }
   const resolveGlobal = async (ref: ResolvedPullRequestUrl) => {
-    const registry = (dependencies.createRegistry ?? createPullRequestAdapterRegistry)({ command })
+    const registry = (dependencies.createRegistry ?? createPullRequestAdapterRegistry)({
+      command,
+      teaLogin: dependencies.teaLogin ?? createTeaLoginResolver(),
+      teaCwd: dependencies.teaCwd ?? resolveTeaCommandCwd,
+    })
     const resolved = registry.resolve(ref)
     if (!resolved)
       throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request URL')
@@ -60,7 +70,7 @@ export function createPullRequestExecutionOperations(
       try {
         return await resolved.adapter.view(resolved.ref)
       } catch (error) {
-        throw executionError('PullRequestViewFailed', error)
+        throw executionError('PullRequestViewFailed', error, resolved.ref.platform)
       }
     },
     async status(sessionId: number, ref: ResolvedPullRequestUrl): Promise<PullRequestStatus> {
@@ -68,7 +78,7 @@ export function createPullRequestExecutionOperations(
       try {
         return await resolved.adapter.status(resolved.ref)
       } catch (error) {
-        throw executionError('PullRequestViewFailed', error)
+        throw executionError('PullRequestViewFailed', error, resolved.ref.platform)
       }
     },
     async merge(
@@ -80,7 +90,7 @@ export function createPullRequestExecutionOperations(
       try {
         execution = await resolved.adapter.merge(resolved.ref)
       } catch (error) {
-        throw executionError('PullRequestMergeFailed', error)
+        throw executionError('PullRequestMergeFailed', error, resolved.ref.platform)
       }
       let snapshot: PullRequestSnapshot
       try {
@@ -101,7 +111,7 @@ export function createPullRequestExecutionOperations(
       try {
         return await resolved.adapter.view(resolved.ref)
       } catch (error) {
-        throw executionError('PullRequestViewFailed', error)
+        throw executionError('PullRequestViewFailed', error, resolved.ref.platform)
       }
     },
     async statusGlobal(ref: ResolvedPullRequestUrl): Promise<PullRequestStatus> {
@@ -109,7 +119,7 @@ export function createPullRequestExecutionOperations(
       try {
         return await resolved.adapter.status(resolved.ref)
       } catch (error) {
-        throw executionError('PullRequestViewFailed', error)
+        throw executionError('PullRequestViewFailed', error, resolved.ref.platform)
       }
     },
     async mergeGlobal(ref: ResolvedPullRequestUrl): Promise<PullRequestExecutionMergeResult> {
@@ -118,7 +128,7 @@ export function createPullRequestExecutionOperations(
       try {
         execution = await resolved.adapter.merge(resolved.ref)
       } catch (error) {
-        throw executionError('PullRequestMergeFailed', error)
+        throw executionError('PullRequestMergeFailed', error, resolved.ref.platform)
       }
       let snapshot: PullRequestSnapshot
       try {
@@ -152,7 +162,17 @@ function mergeRefreshOutcomeUnknown(execution: PullRequestCommandResult): RpcErr
 function executionError(
   code: 'PullRequestViewFailed' | 'PullRequestMergeFailed',
   error: unknown,
+  platform: ResolvedPullRequestUrl['platform'],
 ): RpcError {
   if (error instanceof RpcError) return error
-  return new RpcError(code, error instanceof Error ? error.message : String(error))
+  if (error instanceof PullRequestCommandError)
+    return new RpcError(code, error.message, {
+      platform,
+      reason: error.reason,
+      diagnostic: error.message,
+    })
+  return new RpcError(code, error instanceof Error ? error.message : String(error), {
+    platform,
+    reason: 'unknown',
+  })
 }

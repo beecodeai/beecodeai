@@ -6,7 +6,7 @@ import type { ResolvedPullRequestUrl } from '../services/pull-request-adapter-ty
 const sessionId = z.number().int().positive().safe()
 const pullRequestRef = z
   .object({
-    platform: z.enum(['github', 'gitlab', 'gitee']),
+    platform: z.enum(['github', 'gitlab', 'gitee', 'gitea']),
     host: z.string().min(1),
     repositoryPath: z.string().min(1),
     number: z.number().int().positive(),

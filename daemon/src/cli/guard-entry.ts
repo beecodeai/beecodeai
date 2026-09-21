@@ -1,7 +1,7 @@
 /**
  * __internal 子命令组 — 内部命令，供 daemon/bin wrapper 调用，不对外暴露
  *
- * beecodeai __internal guard <git|gh|glab|mcporter> -- <argv...>
+ * beecodeai __internal guard <git|gh|glab|mcporter|tea> -- <argv...>
  *
  * 约定：
  * - allow → stdout 输出真实二进制路径，exit 0
@@ -20,7 +20,7 @@ import { resolveRealBin } from '../services/real-bin'
 import { CliRuntime } from './runtime'
 import { createCliCommandServices } from './runtime-services'
 
-const GUARD_TOOLS: ReadonlySet<string> = new Set(['git', 'gh', 'glab', 'mcporter'])
+const GUARD_TOOLS: ReadonlySet<string> = new Set(['git', 'gh', 'glab', 'mcporter', 'tea'])
 
 /** 把 ref 归一化为短分支名：refs/heads/main → main；origin/feature/x → feature/x */
 function shortBranch(ref: string): string {

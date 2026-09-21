@@ -200,7 +200,7 @@ describe('renderGuardWrappers', () => {
 
     renderGuardWrappers({ wrappersDir, pathEnv })
 
-    for (const tool of ['git', 'gh', 'glab', 'mcporter']) {
+    for (const tool of ['git', 'gh', 'glab', 'mcporter', 'tea']) {
       const wrapper = readFileSync(join(wrappersDir, tool), 'utf8')
       expect(wrapper).toContain(`guard: ${tool} is not available`)
       expect(wrapper).toContain('exit 127')
@@ -242,5 +242,18 @@ describe('renderGuardWrappers', () => {
 
     expect(existsSync(join(wrappersDir, 'git'))).toBe(true)
     expect(readFileSync(join(wrappersDir, 'git'), 'utf8')).toContain(realGit)
+  })
+
+  it('渲染 tea wrapper：含真实 tea 路径与 guard sentinel', () => {
+    const wrappersDir = join(root, 'wrappers-tea')
+    const realTea = putExecutable(realDir, 'tea')
+    const pathEnv = [binDir, realDir].join(delimiter)
+
+    renderGuardWrappers({ wrappersDir, pathEnv })
+
+    const content = readFileSync(join(wrappersDir, 'tea'), 'utf8')
+    expect(content).toContain(realTea)
+    expect(content).toContain('beecodeai __internal guard tea')
+    expect(content).toContain('m|me|mer|merg|merge')
   })
 })

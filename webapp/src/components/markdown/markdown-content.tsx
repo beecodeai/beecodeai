@@ -309,7 +309,9 @@ export const MarkdownContent = memo(function MarkdownContent({
               ? 'GitLab'
               : pullRequest.platform === 'gitee'
                 ? 'Gitee'
-                : pullRequest.platform
+                : pullRequest.platform === 'gitea'
+                  ? 'Gitea'
+                  : pullRequest.platform
         const kind = pullRequest.platform === 'gitlab' ? 'MR' : 'PR'
         return (
           <button
