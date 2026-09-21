@@ -136,7 +136,11 @@ import { scheduleAbnormalExit } from './daemon-process'
 import { clearDaemonRuntimeState, writeDaemonRuntimeState } from './daemon-runtime-state'
 import { closeDatabase, getDatabase } from './db/database'
 import { getBeecodeaiDir } from './env-config'
-import { createObservationService, type ObservationService } from './observation/service'
+import {
+  createObservationService,
+  isObservationEnabled,
+  type ObservationService,
+} from './observation/service'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
 import { runtimeWorkerRegistry } from './runtime/worker/runtime-worker-registry'
@@ -171,12 +175,14 @@ export class Daemon {
     const resolved = { ...DEFAULT_CONFIG, ...config }
     const instanceId = randomUUID()
     const runtimeHost = new RuntimeHost(resolved.idleTimeoutMs)
-    // 观测是旁路：库打开/DDL 失败不阻断 Daemon 启动（fail-open）。
+    // 观测是旁路：kill switch 关闭时不创建库/网关；库打开失败也不阻断 Daemon（fail-open）。
     let observationService: ObservationService | undefined
-    try {
-      observationService = createObservationService()
-    } catch (error) {
-      console.error(`[observation] init failed, observation disabled: ${String(error)}`)
+    if (isObservationEnabled()) {
+      try {
+        observationService = createObservationService()
+      } catch (error) {
+        console.error(`[observation] init failed, observation disabled: ${String(error)}`)
+      }
     }
     let sessionManager!: SessionManager
     let statusReporter!: ComputerStatusReporter

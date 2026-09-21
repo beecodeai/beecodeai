@@ -21,6 +21,16 @@ export interface ObservationService {
   stop(): Promise<void>
 }
 
+/**
+ * 运行时 kill switch：`BEECODEAI_OBSERVATION_ENABLED` 为 0/false/off/no 时关闭观测采集，
+ * 未设置或其它值默认开启。故障时改 env 重启 Daemon 即可停观测，不必回滚整包。
+ */
+export function isObservationEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.BEECODEAI_OBSERVATION_ENABLED?.trim().toLowerCase()
+  if (raw === undefined || raw === '') return true
+  return !['0', 'false', 'off', 'no'].includes(raw)
+}
+
 export function createObservationService(options?: { now?: () => number }): ObservationService {
   const now = options?.now ?? (() => Date.now())
   const dropped = createDroppedCounter()
@@ -41,6 +51,10 @@ export function createObservationService(options?: { now?: () => number }): Obse
     gateway,
     dropped,
     async start() {
+      if (!isObservationEnabled()) {
+        console.log('[observation] disabled by BEECODEAI_OBSERVATION_ENABLED')
+        return
+      }
       await gateway.start()
       setActiveObservationGateway(gateway)
       purge()

@@ -3,6 +3,7 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ObservationGateway, resolveProxy } from '../../../src/observation/gateway'
+import { isObservationEnabled } from '../../../src/observation/service'
 import { ObservationStore } from '../../../src/observation/store'
 
 let dir: string
@@ -133,6 +134,18 @@ describe('ObservationGateway proxy contract', () => {
         noProxy: '127.0.0.1,localhost,::1',
       }),
     ).toMatchObject({ mode: 'direct', source: 'no_proxy', proxyUrl: null })
+  })
+})
+
+describe('observation kill switch', () => {
+  it('defaults on and only disables for explicit off values', () => {
+    expect(isObservationEnabled({})).toBe(true)
+    expect(isObservationEnabled({ BEECODEAI_OBSERVATION_ENABLED: '' })).toBe(true)
+    expect(isObservationEnabled({ BEECODEAI_OBSERVATION_ENABLED: '1' })).toBe(true)
+    expect(isObservationEnabled({ BEECODEAI_OBSERVATION_ENABLED: 'true' })).toBe(true)
+    for (const value of ['0', 'false', 'off', 'no', 'FALSE', ' Off ']) {
+      expect(isObservationEnabled({ BEECODEAI_OBSERVATION_ENABLED: value })).toBe(false)
+    }
   })
 })
 
