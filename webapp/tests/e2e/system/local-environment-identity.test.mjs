@@ -76,6 +76,28 @@ test('parseArguments defaults to seeding and accepts --no-seed plus an absolute 
   )
 })
 
+test('parseArguments accepts --name=value for every option', () => {
+  assert.deepEqual(
+    parseArguments([
+      '--host=192.0.2.15',
+      '--server-port=12345',
+      '--webapp-port=12346',
+      '--acceptance-env-file=/tmp/acceptance.env',
+    ]),
+    {
+      keepData: false,
+      host: '192.0.2.15',
+      serverPort: 12345,
+      daemonPort: undefined,
+      webappPort: 12346,
+      deferComputer: false,
+      seed: true,
+      acceptanceEnvFile: '/tmp/acceptance.env',
+    },
+  )
+  assert.throws(() => parseArguments(['--keep-data=1']), /--keep-data does not take a value/)
+})
+
 test('readDeferredComputerId accepts one ID and rejects deadline, EOF, duplicate and oversized input', async () => {
   assert.equal(await readDeferredComputerId(Readable.from(['17\n'])), 17)
   const pending = new PassThrough()

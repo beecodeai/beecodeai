@@ -30,25 +30,33 @@ export function parseEnvironmentArguments(argv) {
   const seen = new Set()
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
-    if (argument === '--keep-data') {
-      result.keepData = true
+    const separator = argument.indexOf('=')
+    const name = separator >= 0 ? argument.slice(0, separator) : argument
+    const inlineValue = separator >= 0 ? argument.slice(separator + 1) : undefined
+    // 同时接受 `--name value` 与 `--name=value`，避免不同入口的参数格式不一致。
+    const takeValue = (label) => {
+      if (inlineValue !== undefined) {
+        if (!inlineValue) throw new Error(`${label} requires a value`)
+        return inlineValue
+      }
+      const value = argv[index + 1]
+      if (value === undefined || value.startsWith('--')) {
+        throw new Error(`${label} requires a value`)
+      }
+      index += 1
+      return value
+    }
+    if (name === '--keep-data' || name === '--defer-computer' || name === '--no-seed') {
+      if (inlineValue !== undefined) throw new Error(`${name} does not take a value`)
+      if (name === '--keep-data') result.keepData = true
+      else if (name === '--defer-computer') result.deferComputer = true
+      else result.seed = false
       continue
     }
-    if (argument === '--defer-computer') {
-      result.deferComputer = true
-      continue
-    }
-    if (argument === '--no-seed') {
-      result.seed = false
-      continue
-    }
-    if (argument === '--acceptance-env-file') {
+    if (name === '--acceptance-env-file') {
       if (seen.has('acceptanceEnvFile'))
         throw new Error('acceptance env file may be specified only once')
-      const value = argv[index + 1]
-      if (value === undefined || value.startsWith('--'))
-        throw new Error('--acceptance-env-file requires a value')
-      index += 1
+      const value = takeValue(name)
       seen.add('acceptanceEnvFile')
       if (!isAbsolute(value)) throw new Error('--acceptance-env-file must be an absolute path')
       result.acceptanceEnvFile = value
@@ -59,15 +67,11 @@ export function parseEnvironmentArguments(argv) {
       '--server-port': ['serverPort', 'server port'],
       '--daemon-port': ['daemonPort', 'daemon port'],
       '--webapp-port': ['webappPort', 'webapp port'],
-    }[argument]
+    }[name]
     if (!option) throw new Error(`Unknown argument: ${argument}`)
     const [key, label] = option
     if (seen.has(key)) throw new Error(`${label} may be specified only once`)
-    const value = argv[index + 1]
-    if (value === undefined || value.startsWith('--')) {
-      throw new Error(`${argument} requires a value`)
-    }
-    index += 1
+    const value = takeValue(name)
     seen.add(key)
     if (key === 'host') result.host = value
     else {
