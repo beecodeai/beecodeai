@@ -7,6 +7,7 @@ import type {
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
   PullRequestStatus,
+  ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import {
   invalidRequiredField,
@@ -26,7 +27,6 @@ import {
   stringValue,
   unavailableChangeSummary,
 } from './pull-request-adapter-utils'
-import type { ResolvedPullRequestUrl } from './pull-request-links'
 
 const CHANGE_SUMMARY_QUERY = `
 query($fullPath: ID!, $iid: String!) {

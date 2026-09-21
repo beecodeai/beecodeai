@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RpcError } from '../../src/errors'
+import type { ResolvedPullRequestUrl } from '../../src/services/pull-request-adapter-types'
 import { createPullRequestExecutionOperations } from '../../src/services/pull-request-execution'
 
 const snapshot = {
@@ -22,6 +23,14 @@ const snapshot = {
     deletedLineCount: 9,
     lowerBoundFields: [],
   },
+}
+
+const ref: ResolvedPullRequestUrl = {
+  platform: 'github',
+  host: 'github.com',
+  repositoryPath: 'acme/repo',
+  number: 7,
+  canonicalUrl: 'https://github.com/acme/repo/pull/7',
 }
 
 describe('pull request execution operations', () => {
@@ -52,9 +61,7 @@ describe('pull request execution operations', () => {
       }),
     })
 
-    await expect(operations.view(191146, 'https://github.com/acme/repo/pull/7')).resolves.toEqual(
-      snapshot,
-    )
+    await expect(operations.view(191146, ref)).resolves.toEqual(snapshot)
     expect(resolveWorkdir).toHaveBeenCalledWith(191146)
     expect(command).toHaveBeenCalledWith('gh', ['pr', 'view'], { cwd: '/tmp/session-1' })
   })
@@ -87,9 +94,10 @@ describe('pull request execution operations', () => {
       }),
     })
 
-    await expect(operations.status(191146, 'https://github.com/acme/repo/pull/7')).resolves.toEqual(
-      { state: 'open', base: { label: 'main' } },
-    )
+    await expect(operations.status(191146, ref)).resolves.toEqual({
+      state: 'open',
+      base: { label: 'main' },
+    })
     expect(resolveWorkdir).toHaveBeenCalledWith(191146)
     expect(command).toHaveBeenCalledWith('gh', ['pr', 'view', '--json', 'state,baseRefName'], {
       cwd: '/tmp/session-1',
@@ -123,9 +131,7 @@ describe('pull request execution operations', () => {
       }),
     })
 
-    await expect(operations.viewGlobal('https://github.com/acme/repo/pull/7')).resolves.toEqual(
-      snapshot,
-    )
+    await expect(operations.viewGlobal(ref)).resolves.toEqual(snapshot)
     expect(resolveWorkdir).not.toHaveBeenCalled()
     expect(command).toHaveBeenCalledWith('gh', ['pr', 'view'])
   })
@@ -154,7 +160,7 @@ describe('pull request execution operations', () => {
       createRegistry: () => ({ resolve: () => ({ ref: {} as never, adapter }) }),
     })
 
-    await expect(operations.merge(191146, 'https://github.com/acme/repo/pull/7')).resolves.toEqual({
+    await expect(operations.merge(191146, ref)).resolves.toEqual({
       outcome: 'merged',
       cliSucceeded: true,
       cliFailureReason: null,
@@ -186,23 +192,21 @@ describe('pull request execution operations', () => {
       })
 
       const result =
-        mode === 'session'
-          ? operations.merge(191146, 'https://github.com/acme/repo/pull/7')
-          : operations.mergeGlobal('https://github.com/acme/repo/pull/7')
+        mode === 'session' ? operations.merge(191146, ref) : operations.mergeGlobal(ref)
       await expect(result).rejects.toEqual(
         expect.objectContaining<RpcError>({ code: 'OutcomeUnknown' }),
       )
     },
   )
 
-  it('fails closed for unsupported URLs without running a command', async () => {
+  it('fails closed when the platform has no adapter without running a command', async () => {
     const operations = createPullRequestExecutionOperations({
       resolveWorkdir: async () => '/tmp/session-1',
       command: vi.fn(),
       createRegistry: () => ({ resolve: () => null }),
     })
 
-    await expect(operations.view(191146, 'https://example.com/pr/7')).rejects.toEqual(
+    await expect(operations.view(191146, ref)).rejects.toEqual(
       expect.objectContaining<RpcError>({ code: 'UnsupportedPullRequestPlatform' }),
     )
   })

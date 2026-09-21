@@ -161,6 +161,13 @@ async function rpc(method: string, params: unknown, asAgent: boolean | number = 
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
 const url = 'https://github.com/acme/repo/pull/42?x=1#fragment'
+const ref = {
+  platform: 'github',
+  host: 'github.com',
+  repositoryPath: 'acme/repo',
+  number: 42,
+  canonicalUrl: 'https://github.com/acme/repo/pull/42',
+}
 
 it('validates Task/Repo/session relationships, calls exact execution endpoint and stores only snapshot', async () => {
   const result = await rpc('pullRequest/view', { taskId: 1, url })
@@ -168,7 +175,7 @@ it('validates Task/Repo/session relationships, calls exact execution endpoint an
   expect(calls).toEqual([
     {
       path: '/api/daemon/pullRequest/view',
-      body: { sessionId: 1, url: 'https://github.com/acme/repo/pull/42' },
+      body: { sessionId: 1, ref },
     },
   ])
   expect(
@@ -238,10 +245,7 @@ it('uses the owned executor Session, then the only owned online Computer in glob
     `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2 WHERE "id"=1`,
   )
   expect((await rpc('pullRequest/view', { taskId: 1, url })).response.status).toBe(200)
-  expect(calls).toMatchObject([
-    { body: { sessionId: 1 } },
-    { body: { url: 'https://github.com/acme/repo/pull/42' } },
-  ])
+  expect(calls).toMatchObject([{ body: { sessionId: 1 } }, { body: { ref } }])
 })
 
 it('never uses another Human executor Session and falls back to the current Human Computer', async () => {
@@ -264,7 +268,7 @@ it('never uses another Human executor Session and falls back to the current Huma
     mode: 'global',
     source: 'only_online',
   })
-  expect(calls).toMatchObject([{ body: { url: 'https://github.com/acme/repo/pull/42' } }])
+  expect(calls).toMatchObject([{ body: { ref } }])
 })
 
 it('requires a choice for multiple owned online Computers and persists the explicit user choice', async () => {

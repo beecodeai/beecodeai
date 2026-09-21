@@ -1,4 +1,10 @@
-import type { ResolvedPullRequestUrl } from './pull-request-links'
+export interface ResolvedPullRequestUrl {
+  platform: 'github' | 'gitlab' | 'gitee'
+  host: string
+  repositoryPath: string
+  number: number
+  canonicalUrl: string
+}
 
 export type PullRequestCheckStatus =
   | 'pending'

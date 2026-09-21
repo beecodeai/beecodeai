@@ -8,10 +8,9 @@ import type {
   PullRequestCommandResult,
   PullRequestPlatformAdapter,
   ResolvedPullRequestAdapter,
+  ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import { classifyFailure, normalizeOutput } from './pull-request-adapter-utils'
-import type { ResolvedPullRequestUrl } from './pull-request-links'
-import { resolvePullRequestUrl } from './pull-request-links'
 import { resolveRealBin } from './real-bin'
 
 export type {
@@ -31,6 +30,7 @@ export type {
   PullRequestSnapshot,
   PullRequestStatus,
   ResolvedPullRequestAdapter,
+  ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 export { PullRequestCommandError } from './pull-request-adapter-types'
 
@@ -126,9 +126,7 @@ export class PullRequestAdapterRegistry {
     this.adapters = new Map(adapters.map((adapter) => [adapter.platform, adapter]))
   }
 
-  resolve(url: string): ResolvedPullRequestAdapter | null {
-    const ref = resolvePullRequestUrl(url)
-    if (!ref) return null
+  resolve(ref: ResolvedPullRequestUrl): ResolvedPullRequestAdapter | null {
     const adapter = this.adapters.get(ref.platform)
     return adapter ? { ref, adapter } : null
   }

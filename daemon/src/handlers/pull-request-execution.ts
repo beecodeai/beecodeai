@@ -1,17 +1,27 @@
 import { z } from 'zod'
 import { parseInbound } from '../api-helpers'
 import type { RpcHandler } from '../rpc'
+import type { ResolvedPullRequestUrl } from '../services/pull-request-adapter-types'
 
 const sessionId = z.number().int().positive().safe()
-const paramsSchema = z.object({ sessionId: sessionId.optional(), url: z.url() }).strict()
+const pullRequestRef = z
+  .object({
+    platform: z.enum(['github', 'gitlab', 'gitee']),
+    host: z.string().min(1),
+    repositoryPath: z.string().min(1),
+    number: z.number().int().positive(),
+    canonicalUrl: z.url(),
+  })
+  .strict()
+const paramsSchema = z.object({ sessionId: sessionId.optional(), ref: pullRequestRef }).strict()
 
 export interface PullRequestExecutionOperations {
-  view(sessionId: number, url: string): Promise<unknown>
-  status(sessionId: number, url: string): Promise<unknown>
-  merge(sessionId: number, url: string): Promise<unknown>
-  viewGlobal(url: string): Promise<unknown>
-  statusGlobal(url: string): Promise<unknown>
-  mergeGlobal(url: string): Promise<unknown>
+  view(sessionId: number, ref: ResolvedPullRequestUrl): Promise<unknown>
+  status(sessionId: number, ref: ResolvedPullRequestUrl): Promise<unknown>
+  merge(sessionId: number, ref: ResolvedPullRequestUrl): Promise<unknown>
+  viewGlobal(ref: ResolvedPullRequestUrl): Promise<unknown>
+  statusGlobal(ref: ResolvedPullRequestUrl): Promise<unknown>
+  mergeGlobal(ref: ResolvedPullRequestUrl): Promise<unknown>
 }
 
 export function createPullRequestExecutionHandlers(operations: PullRequestExecutionOperations): {
@@ -22,18 +32,18 @@ export function createPullRequestExecutionHandlers(operations: PullRequestExecut
   return {
     view: async (_ctx, raw) => {
       const params = parseInbound('daemon/pullRequest/view', paramsSchema, raw)
-      if (params.sessionId !== undefined) return operations.view(params.sessionId, params.url)
-      return operations.viewGlobal(params.url)
+      if (params.sessionId !== undefined) return operations.view(params.sessionId, params.ref)
+      return operations.viewGlobal(params.ref)
     },
     status: async (_ctx, raw) => {
       const params = parseInbound('daemon/pullRequest/status', paramsSchema, raw)
-      if (params.sessionId !== undefined) return operations.status(params.sessionId, params.url)
-      return operations.statusGlobal(params.url)
+      if (params.sessionId !== undefined) return operations.status(params.sessionId, params.ref)
+      return operations.statusGlobal(params.ref)
     },
     merge: async (_ctx, raw) => {
       const params = parseInbound('daemon/pullRequest/merge', paramsSchema, raw)
-      if (params.sessionId !== undefined) return operations.merge(params.sessionId, params.url)
-      return operations.mergeGlobal(params.url)
+      if (params.sessionId !== undefined) return operations.merge(params.sessionId, params.ref)
+      return operations.mergeGlobal(params.ref)
     },
   }
 }

@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { RpcError } from './rpc.js'
 
 const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict()
 
@@ -84,31 +83,26 @@ export type Ref = {
   number: number
   canonicalUrl: string
 }
-export function resolveUrl(raw: string): Ref {
+export function resolvePullRequestUrl(raw: string): Ref | null {
   let url: URL
   try {
     url = new URL(raw)
   } catch {
-    throw new RpcError('InvalidParams', 'Unsupported pull request URL')
+    return null
   }
-  if (!['http:', 'https:'].includes(url.protocol))
-    throw new RpcError('InvalidParams', 'Unsupported pull request URL')
-  const segments = url.pathname.split('/').filter(Boolean),
-    number = Number(segments.at(-1))
-  if (!Number.isSafeInteger(number) || number <= 0)
-    throw new RpcError('InvalidParams', 'Unsupported pull request URL')
+  if (!['http:', 'https:'].includes(url.protocol)) return null
+  const segments = url.pathname.split('/').filter(Boolean)
+  const number = positiveInteger(segments.at(-1))
+  if (number === null) return null
   let platform: Ref['platform'] | undefined,
     repo: string[] = []
-  if (
-    url.hostname.toLowerCase() === 'github.com' &&
-    segments.length === 4 &&
-    segments[2] === 'pull'
-  ) {
+  const hostname = url.hostname.toLowerCase()
+  if (hostname === 'github.com' && segments.length === 4 && segments[2] === 'pull') {
     platform = 'github'
     repo = segments.slice(0, 2)
   } else if (
     url.protocol === 'https:' &&
-    url.hostname.toLowerCase() === 'gitee.com' &&
+    hostname === 'gitee.com' &&
     segments.length === 4 &&
     segments[2] === 'pulls'
   ) {
@@ -117,7 +111,8 @@ export function resolveUrl(raw: string): Ref {
   } else {
     const marker = segments.lastIndexOf('-')
     if (
-      url.hostname.toLowerCase() !== 'github.com' &&
+      hostname !== 'github.com' &&
+      hostname !== 'gitee.com' &&
       marker >= 1 &&
       marker === segments.length - 3 &&
       segments[marker + 1] === 'merge_requests'
@@ -126,8 +121,7 @@ export function resolveUrl(raw: string): Ref {
       repo = segments.slice(0, marker)
     }
   }
-  if (!platform || repo.length === 0)
-    throw new RpcError('InvalidParams', 'Unsupported pull request URL')
+  if (!platform || repo.length === 0) return null
   url.search = ''
   url.hash = ''
   url.pathname =
@@ -143,6 +137,12 @@ export function resolveUrl(raw: string): Ref {
     number,
     canonicalUrl: url.toString(),
   }
+}
+
+function positiveInteger(value: string | undefined): number | null {
+  if (!value || !/^[1-9]\d*$/.test(value)) return null
+  const number = Number(value)
+  return Number.isSafeInteger(number) ? number : null
 }
 export function repoIdentity(gitUrl: string): { host: string; path: string } | null {
   const scp = gitUrl.match(/^[^@]+@([^:]+):(.+)$/)
