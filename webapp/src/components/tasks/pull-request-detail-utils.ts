@@ -46,6 +46,7 @@ export function platformName(value: unknown): string {
   if (value === 'github') return 'GitHub'
   if (value === 'gitlab') return 'GitLab'
   if (value === 'gitee') return 'Gitee'
+  if (value === 'gitea') return 'Gitea'
   return '平台'
 }
 
@@ -68,12 +69,30 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
   const diagnostic = typeof data.diagnostic === 'string' ? data.diagnostic : null
   const computerName = extractComputerName(data)
   if (data.reason === 'not_installed') {
+    if (data.platform === 'gitea') {
+      return {
+        title: `${platform} 工具未安装`,
+        guidance: targetComputer(computerName, '安装并登录 Gitea CLI（tea）。'),
+        diagnostic,
+        computerName,
+      }
+    }
     const tool =
       data.platform === 'github'
         ? 'gh'
         : data.platform === 'gitlab'
           ? 'glab'
-          : 'mcporter 与 Gitee MCP'
+          : data.platform === 'gitee'
+            ? 'mcporter 与 Gitee MCP'
+            : null
+    if (tool === null) {
+      return {
+        title: `${platform} 暂时不可用`,
+        guidance: targetComputer(computerName, '检查访问令牌与网络后重试。'),
+        diagnostic,
+        computerName,
+      }
+    }
     return {
       title: `${platform} 工具未安装`,
       guidance: targetComputer(computerName, `安装 ${tool}。`),
@@ -83,7 +102,21 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
   }
   if (data.reason === 'unauthenticated') {
     const login =
-      data.platform === 'gitee' ? 'Gitee MCP' : data.platform === 'github' ? 'gh' : 'glab'
+      data.platform === 'github'
+        ? 'gh'
+        : data.platform === 'gitlab'
+          ? 'glab'
+          : data.platform === 'gitee'
+            ? 'Gitee MCP'
+            : null
+    if (login === null) {
+      return {
+        title: `${platform} 尚未登录`,
+        guidance: targetComputer(computerName, '完成 Gitea CLI（tea）登录。'),
+        diagnostic,
+        computerName,
+      }
+    }
     return {
       title: `${platform} 尚未登录`,
       guidance: targetComputer(computerName, `完成 ${login} 登录。`),
@@ -103,7 +136,8 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
   if (data.reason === 'invalid_output') {
     return {
       title: `${platform} 返回了无法识别的结果`,
-      guidance: '请升级平台工具后重试。',
+      guidance:
+        data.platform === 'gitea' ? '请稍后重试或让 Agent 排查。' : '请升级平台工具后重试。',
       diagnostic,
       computerName,
     }

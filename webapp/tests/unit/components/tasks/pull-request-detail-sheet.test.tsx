@@ -88,6 +88,35 @@ describe('PullRequestDetailSheet', () => {
     expect(screen.getByRole('button', { name: /Gitee · acme\/app · PR 42/ })).toBeInTheDocument()
   })
 
+  it('guides a Gitea login through tea and never shows other CLI names', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockRejectedValue(
+          new SdkError('读取平台状态失败', 500, 'PullRequestViewFailed', {
+            platform: 'gitea',
+            reason: 'unauthenticated',
+            diagnostic: 'HTTP/1.1 401 Unauthorized',
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet({
+      href: 'https://gitea.example.com/acme/app/pulls/42',
+      canonicalUrl: 'https://gitea.example.com/acme/app/pulls/42',
+      platform: 'gitea',
+      host: 'gitea.example.com',
+      repositoryPath: 'acme/app',
+      number: 42,
+    })
+
+    expect(await screen.findByText('Gitea 尚未登录')).toBeInTheDocument()
+    expect(screen.getByText(/请在目标电脑完成 Gitea CLI（tea）登录/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Gitea · acme\/app · PR 42/ })).toBeInTheDocument()
+    expect(screen.queryByText(/glab/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/mcporter/)).not.toBeInTheDocument()
+  })
+
   it.each([
     ['clean mergeable', snapshot(), { merge: true, agent: null }],
     [

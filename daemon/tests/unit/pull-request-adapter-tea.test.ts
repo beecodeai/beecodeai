@@ -1,0 +1,333 @@
+import { describe, expect, it } from 'vitest'
+import {
+  createPullRequestAdapterRegistry,
+  type PullRequestCommand,
+  type PullRequestCommandResult,
+  type ResolvedPullRequestUrl,
+} from '../../src/services/pull-request-adapters'
+
+const ref: ResolvedPullRequestUrl = {
+  platform: 'gitea',
+  host: 'gitea.example.com',
+  repositoryPath: 'acme/mobile',
+  number: 42,
+  canonicalUrl: 'https://gitea.example.com/acme/mobile/pulls/42',
+}
+
+const DETAIL = '/repos/acme/mobile/pulls/42'
+const COMMITS = '/repos/acme/mobile/pulls/42/commits?limit=50&page=1'
+const FILES = '/repos/acme/mobile/pulls/42/files?limit=50&page=1'
+const STATUS = '/repos/acme/mobile/commits/abc123/status'
+const MERGE = '/repos/acme/mobile/pulls/42/merge'
+
+function detail(overrides: Record<string, unknown> = {}) {
+  return {
+    title: 'Add feature',
+    state: 'open',
+    merged: false,
+    draft: false,
+    mergeable: true,
+    user: { login: 'alice' },
+    head: { ref: 'feature/x', sha: 'abc123' },
+    base: { ref: 'main' },
+    updated_at: '2026-09-21T00:00:00Z',
+    changed_files: 2,
+    additions: 10,
+    deletions: 3,
+    ...overrides,
+  }
+}
+
+function ok(body: unknown): PullRequestCommandResult {
+  const text = JSON.stringify(body)
+  return {
+    succeeded: true,
+    exit_code: 0,
+    raw_stdout: text,
+    stdout: text,
+    stderr: 'HTTP/1.1 200 OK',
+    diagnostic: null,
+  }
+}
+
+function fail(status: number): PullRequestCommandResult {
+  const diagnostic = `HTTP/1.1 ${status} Error`
+  return {
+    succeeded: false,
+    exit_code: 1,
+    stdout: '',
+    stderr: diagnostic,
+    diagnostic,
+    failure_reason: 'unknown',
+  }
+}
+
+/** Mimics `tea api` on HTTP errors: process exits 0, body is the API error JSON. */
+function httpError(
+  status: number,
+  body: unknown = { message: `HTTP ${status}` },
+): PullRequestCommandResult {
+  const text = JSON.stringify(body)
+  return {
+    succeeded: true,
+    exit_code: 0,
+    raw_stdout: text,
+    stdout: text,
+    stderr: `HTTP/1.1 ${status} Error`,
+    diagnostic: null,
+  }
+}
+
+function build(
+  script: Record<string, PullRequestCommandResult>,
+  teaLogin: (host: string) => Promise<string | null> = async () => 'example',
+  teaCwd?: () => Promise<string>,
+) {
+  const calls: string[][] = []
+  const cwds: (string | undefined)[] = []
+  const command: PullRequestCommand = async (tool, args, options) => {
+    calls.push([tool, ...args])
+    cwds.push(options?.cwd)
+    const endpoint = args[args.length - 1] as string
+    const result = script[endpoint]
+    if (!result) throw new Error(`unexpected endpoint: ${endpoint}`)
+    return result
+  }
+  const registry = createPullRequestAdapterRegistry({ command, teaLogin, teaCwd })
+  const resolved = registry.resolve(ref)
+  if (!resolved) throw new Error('gitea adapter not registered')
+  return { calls, cwds, adapter: resolved.adapter }
+}
+
+describe('TeaPullRequestAdapter', () => {
+  it('maps an open mergeable PR with CI success and change summary via tea api', async () => {
+    const { adapter, calls } = build({
+      [DETAIL]: ok(detail()),
+      [COMMITS]: ok([{}, {}]),
+      [FILES]: ok([{ status: 'modified' }, { status: 'removed' }]),
+      [STATUS]: ok({ state: 'success', total_count: 1 }),
+    })
+
+    const snapshot = await adapter.view(ref)
+
+    expect(snapshot).toMatchObject({
+      title: 'Add feature',
+      state: 'open',
+      author: 'alice',
+      isDraft: false,
+      mergeable: true,
+      mergeState: 'mergeable',
+      head: { label: 'feature/x', sha: 'abc123' },
+      base: { label: 'main' },
+    })
+    expect(snapshot.mergeConditions).toEqual([{ level: 'success', text: 'CI 已通过' }])
+    expect(snapshot.changeSummary).toEqual({
+      status: 'available',
+      commitCount: 2,
+      changedFileCount: 2,
+      deletedFileCount: 1,
+      addedLineCount: 10,
+      deletedLineCount: 3,
+      lowerBoundFields: [],
+    })
+    // login name comes from the injected resolver; token is never handled here
+    expect(calls[0]).toEqual(['tea', 'api', '--include', '--login', 'example', DETAIL])
+  })
+
+  it('maps draft to blocked with a blocking condition', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(detail({ draft: true, mergeable: false })),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: ok({ state: '', total_count: 0 }),
+    })
+    const snapshot = await adapter.view(ref)
+    expect(snapshot.mergeState).toBe('blocked')
+    expect(snapshot.mergeable).toBe(false)
+    expect(snapshot.mergeConditions).toContainEqual({
+      level: 'blocking',
+      text: '该 PR 仍是草稿',
+      action: 'handle',
+    })
+  })
+
+  it('maps non-mergeable to blocked without claiming a conflict', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(detail({ mergeable: false })),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: ok({ state: '', total_count: 0 }),
+    })
+    const snapshot = await adapter.view(ref)
+    expect(snapshot.mergeState).toBe('blocked')
+    expect(snapshot.mergeConditions).toContainEqual({
+      level: 'blocking',
+      text: '平台判定暂不可合并',
+      action: 'handle',
+    })
+  })
+
+  it('maps merged/closed to terminal with no conditions', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(detail({ state: 'closed', merged: true })),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: ok({ state: '', total_count: 0 }),
+    })
+    const snapshot = await adapter.view(ref)
+    expect(snapshot.state).toBe('merged')
+    expect(snapshot.mergeState).toBe('terminal')
+    expect(snapshot.mergeConditions).toEqual([])
+  })
+
+  it('maps a missing mergeable flag to checking', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(detail({ mergeable: null })),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: ok({ state: '', total_count: 0 }),
+    })
+    const snapshot = await adapter.view(ref)
+    expect(snapshot.mergeState).toBe('checking')
+    expect(snapshot.mergeConditions).toContainEqual({
+      level: 'pending',
+      text: '平台正在检查是否可合并',
+    })
+  })
+
+  it('downgrades failed CI to a warning when the PR is mergeable', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(detail()),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: ok({ state: 'failure', total_count: 1 }),
+    })
+    const snapshot = await adapter.view(ref)
+    expect(snapshot.mergeConditions).toContainEqual({
+      level: 'warning',
+      text: 'CI 未通过',
+      action: 'fix_ci',
+    })
+  })
+
+  it('adds no CI condition when the commit has no statuses (state=pending, total_count=0)', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(detail()),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: ok({ state: 'pending', total_count: 0 }),
+    })
+    const snapshot = await adapter.view(ref)
+    expect(snapshot.mergeConditions.some((c) => c.text.includes('CI'))).toBe(false)
+  })
+
+  it('reports CI status unavailable as a warning when the status call fails', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(detail()),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: fail(500),
+    })
+    const snapshot = await adapter.view(ref)
+    expect(snapshot.mergeConditions).toContainEqual({ level: 'warning', text: 'CI 状态暂不可用' })
+  })
+
+  it('maps a 401 detail response to unauthenticated', async () => {
+    const { adapter } = build({ [DETAIL]: fail(401) })
+    await expect(adapter.view(ref)).rejects.toMatchObject({ reason: 'unauthenticated' })
+  })
+
+  it('maps an exit-0 HTTP 404 to unavailable (tea api does not fail the process)', async () => {
+    const { adapter } = build({ [DETAIL]: httpError(404) })
+    await expect(adapter.view(ref)).rejects.toMatchObject({ reason: 'unavailable' })
+  })
+
+  it('maps an exit-0 HTTP 401 to unauthenticated', async () => {
+    const { adapter } = build({ [DETAIL]: httpError(401) })
+    await expect(adapter.view(ref)).rejects.toMatchObject({ reason: 'unauthenticated' })
+  })
+
+  it('refuses to call tea when no login matches the host', async () => {
+    const { adapter, calls } = build({ [DETAIL]: fail(401) }, async () => null)
+    await expect(adapter.view(ref)).rejects.toMatchObject({ reason: 'unauthenticated' })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('runs tea inside the provided git working directory', async () => {
+    const { adapter, cwds } = build(
+      {
+        [DETAIL]: ok(detail()),
+        [COMMITS]: ok([]),
+        [FILES]: ok([]),
+        [STATUS]: ok({ state: '', total_count: 0 }),
+      },
+      async () => 'example',
+      async () => '/scratch/repo',
+    )
+    await adapter.view(ref)
+    expect(cwds[0]).toBe('/scratch/repo')
+  })
+
+  it('returns status with the base branch', async () => {
+    const { adapter } = build({ [DETAIL]: ok(detail()) })
+    await expect(adapter.status(ref)).resolves.toEqual({ state: 'open', base: { label: 'main' } })
+  })
+
+  it('merges through tea api -X POST -d and treats merged!==false as success', async () => {
+    const { adapter, calls } = build({ [MERGE]: ok({ merged: true }) })
+    const result = await adapter.merge(ref)
+    expect(result).toMatchObject({ succeeded: true, exit_code: 0 })
+    expect(calls[0]).toEqual([
+      'tea',
+      'api',
+      '--include',
+      '--login',
+      'example',
+      '-X',
+      'POST',
+      '-d',
+      '{"Do":"merge"}',
+      MERGE,
+    ])
+  })
+
+  it('treats merged=false as a rejected merge', async () => {
+    const { adapter } = build({ [MERGE]: ok({ merged: false, message: 'not mergeable' }) })
+    const result = await adapter.merge(ref)
+    expect(result).toMatchObject({ succeeded: false, failure_reason: 'rejected' })
+  })
+
+  it('maps merge 409 to rejected and 401 to unauthenticated', async () => {
+    await expect(build({ [MERGE]: fail(409) }).adapter.merge(ref)).resolves.toMatchObject({
+      succeeded: false,
+      failure_reason: 'rejected',
+    })
+    await expect(build({ [MERGE]: fail(401) }).adapter.merge(ref)).resolves.toMatchObject({
+      succeeded: false,
+      failure_reason: 'unauthenticated',
+    })
+  })
+
+  it('maps an exit-0 HTTP 405 merge to rejected', async () => {
+    await expect(build({ [MERGE]: httpError(405) }).adapter.merge(ref)).resolves.toMatchObject({
+      succeeded: false,
+      failure_reason: 'rejected',
+    })
+  })
+
+  it('marks commit/file counts as lower bounds when the page is full', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(detail({ changed_files: 60 })),
+      [COMMITS]: ok(Array.from({ length: 50 }, () => ({}))),
+      [FILES]: ok(Array.from({ length: 50 }, () => ({ status: 'modified' }))),
+      [STATUS]: ok({ state: '', total_count: 0 }),
+    })
+    const snapshot = await adapter.view(ref)
+    expect(snapshot.changeSummary).toMatchObject({
+      status: 'available',
+      commitCount: 50,
+      changedFileCount: 60,
+      lowerBoundFields: ['commitCount', 'deletedFileCount'],
+    })
+  })
+})

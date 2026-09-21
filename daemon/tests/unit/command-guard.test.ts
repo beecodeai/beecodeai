@@ -199,3 +199,41 @@ describe('checkArgv — mcporter merge_pull', () => {
     expect(checkArgv('mcporter', ['list', '--filter', 'merge_pull']).danger).toBe(false)
   })
 })
+
+describe('checkArgv — tea pulls merge', () => {
+  it('tea pulls merge 拦截且需特权授权', () => {
+    const r = checkArgv('tea', ['pulls', 'merge', '42'])
+    expect(r.danger).toBe(true)
+    expect(r.reason).toContain('特权操作')
+  })
+
+  it('组别名 pull/pr 与缩写 m/me/mer/merg 全部拦截', () => {
+    for (const group of ['pulls', 'pull', 'pr']) {
+      for (const sub of ['m', 'me', 'mer', 'merg', 'merge']) {
+        expect(checkArgv('tea', [group, sub, '42']).danger).toBe(true)
+      }
+    }
+  })
+
+  it('取值选项 -r/-l/-R/-f 与其值不吞掉子命令', () => {
+    expect(checkArgv('tea', ['pulls', '-r', 'o/r', 'merge', '1']).danger).toBe(true)
+    expect(checkArgv('tea', ['pulls', '--repo=o/r', 'merge', '1']).danger).toBe(true)
+    expect(checkArgv('tea', ['pulls', '-l', 'host', 'merge', '1']).danger).toBe(true)
+    expect(checkArgv('tea', ['pulls', '--login', 'host', '-R', 'origin', 'm', '1']).danger).toBe(
+      true,
+    )
+    expect(checkArgv('tea', ['pulls', '-f', 'index,title', '--page', '2', 'me', '1']).danger).toBe(
+      true,
+    )
+  })
+
+  it('全局位置夹取值选项仍拦截', () => {
+    expect(checkArgv('tea', ['-l', 'host', 'pulls', 'merge', '1']).danger).toBe(true)
+  })
+
+  it('非 merge 子命令与取值被吃掉时放行', () => {
+    expect(checkArgv('tea', ['pulls', 'list']).danger).toBe(false)
+    expect(checkArgv('tea', ['pulls']).danger).toBe(false)
+    expect(checkArgv('tea', ['pulls', '-o', 'merge']).danger).toBe(false)
+  })
+})

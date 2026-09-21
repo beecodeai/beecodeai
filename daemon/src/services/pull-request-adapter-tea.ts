@@ -1,0 +1,368 @@
+import type {
+  PullRequestAdapterDependencies,
+  PullRequestChangeSummary,
+  PullRequestChangeSummaryField,
+  PullRequestCommandResult,
+  PullRequestFailureReason,
+  PullRequestMergeCondition,
+  PullRequestMergeState,
+  PullRequestPlatformAdapter,
+  PullRequestSnapshot,
+  PullRequestStatus,
+  ResolvedPullRequestUrl,
+} from './pull-request-adapter-types'
+import { PullRequestCommandError } from './pull-request-adapter-types'
+import {
+  classifyFailure,
+  invalidRequiredField,
+  nonNegativeInteger,
+  normalizeOutput,
+  normalizeText,
+  objectString,
+  objectValue,
+  parseCommandJson,
+  parseCommandJsonArray,
+  requiredBoolean,
+  requiredNonNegativeInteger,
+  requiredString,
+  requiredTimestamp,
+  sortMergeConditions,
+  stringValue,
+  unavailableChangeSummary,
+} from './pull-request-adapter-utils'
+
+/** Gitea REST page size used when counting commits/files through `tea api`. */
+const PAGE_LIMIT = 50
+
+/**
+ * Gitea pull request adapter over the Gitea CLI (tea).
+ *
+ * All reads/writes go through `tea api` so authentication is handled by the
+ * customer's tea login store; BeeCodeAI never reads or stores the token.
+ * Gitea has no separate merge-state field, so mergeState is derived from
+ * state/draft/mergeable and kept consistent with the pullRequestSnapshot contract.
+ */
+export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
+  readonly platform = 'gitea' as const
+  constructor(private readonly dependencies: PullRequestAdapterDependencies) {}
+
+  async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
+    const detail = await this.requestJson(ref, `/repos/${repositoryPath(ref)}/pulls/${ref.number}`)
+    const state = giteaState(detail)
+    const isDraft = requiredBoolean(detail.draft, 'Gitea draft')
+    const head = objectValue(detail.head)
+    const base = objectValue(detail.base)
+    const headLabel = requiredString(head?.ref, 'Gitea head.ref')
+    const headSha = requiredString(head?.sha, 'Gitea head.sha')
+    const baseLabel = requiredString(base?.ref, 'Gitea base.ref')
+    const updatedAt = requiredTimestamp(detail.updated_at, 'Gitea updated_at')
+    const mergeState = giteaMergeState(state, isDraft, detail.mergeable)
+    const [changeSummary, ciStatus] = await Promise.all([
+      this.changeSummary(ref, detail),
+      this.commitStatus(ref, headSha),
+    ])
+    return {
+      title: requiredString(detail.title, 'Gitea title'),
+      state,
+      author: objectString(detail.user, 'login') ?? objectString(detail.user, 'full_name'),
+      isDraft,
+      head: { label: headLabel, sha: headSha },
+      base: { label: baseLabel },
+      updatedAt,
+      mergeable: mergeState === 'mergeable',
+      mergeState,
+      mergeConditions: giteaMergeConditions({ state, mergeState, isDraft, ciStatus }),
+      changeSummary,
+    }
+  }
+
+  /** Minimal lifecycle facts for the merge path: the pull detail call alone. */
+  async status(ref: ResolvedPullRequestUrl): Promise<PullRequestStatus> {
+    const detail = await this.requestJson(ref, `/repos/${repositoryPath(ref)}/pulls/${ref.number}`)
+    const base = objectValue(detail.base)
+    return {
+      state: giteaState(detail),
+      base: { label: requiredString(base?.ref, 'Gitea base.ref') },
+    }
+  }
+
+  async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
+    let result: PullRequestCommandResult
+    try {
+      result = await this.run(ref, `/repos/${repositoryPath(ref)}/pulls/${ref.number}/merge`, {
+        method: 'POST',
+        body: JSON.stringify({ Do: 'merge' }),
+      })
+    } catch (error) {
+      const reason = error instanceof PullRequestCommandError ? error.reason : 'unavailable'
+      return {
+        succeeded: false,
+        exit_code: null,
+        stdout: '',
+        stderr: '',
+        diagnostic: error instanceof Error ? error.message : String(error),
+        failure_reason: reason,
+      }
+    }
+    const status = httpStatus(result)
+    if (!result.succeeded || (status !== null && status >= 400)) {
+      return {
+        succeeded: false,
+        exit_code: status ?? result.exit_code,
+        stdout: '',
+        stderr: result.stderr,
+        diagnostic: diagnosticText(result) ?? result.diagnostic,
+        failure_reason:
+          status !== null ? giteaFailureReason(status) : (result.failure_reason ?? 'unknown'),
+      }
+    }
+    if (tryParseObject(result.raw_stdout ?? result.stdout)?.merged === false)
+      return {
+        succeeded: false,
+        exit_code: result.exit_code,
+        stdout: '',
+        stderr: result.stderr,
+        diagnostic: diagnosticText(result),
+        failure_reason: 'rejected',
+      }
+    return {
+      succeeded: true,
+      exit_code: result.exit_code,
+      stdout: normalizeOutput(result.raw_stdout ?? result.stdout),
+      stderr: result.stderr,
+      diagnostic: null,
+    }
+  }
+
+  private async run(
+    ref: ResolvedPullRequestUrl,
+    endpoint: string,
+    options?: { method?: 'POST'; body?: string },
+  ): Promise<PullRequestCommandResult> {
+    const login = (await this.dependencies.teaLogin?.(ref.host)) ?? null
+    if (!login)
+      throw new PullRequestCommandError(
+        'Gitea 未登录：tea 没有该 host 的登录（请先在目标电脑完成 tea login）',
+        'unauthenticated',
+      )
+    const args = ['api', '--include', '--login', login]
+    if (options?.method === 'POST') {
+      args.push('-X', 'POST')
+      if (options.body !== undefined) args.push('-d', options.body)
+    }
+    args.push(endpoint)
+    const cwd = await this.dependencies.teaCwd?.()
+    return this.dependencies.command('tea', args, cwd ? { cwd } : undefined)
+  }
+
+  private async requestJson(
+    ref: ResolvedPullRequestUrl,
+    endpoint: string,
+  ): Promise<Record<string, unknown>> {
+    const result = await this.run(ref, endpoint)
+    assertTeaSuccess(result)
+    return parseCommandJson(result)
+  }
+
+  private async requestJsonArray(
+    ref: ResolvedPullRequestUrl,
+    endpoint: string,
+  ): Promise<unknown[]> {
+    const result = await this.run(ref, endpoint)
+    assertTeaSuccess(result)
+    return parseCommandJsonArray(result)
+  }
+
+  private async changeSummary(
+    ref: ResolvedPullRequestUrl,
+    detail: Record<string, unknown>,
+  ): Promise<PullRequestChangeSummary> {
+    try {
+      const changedFileCount = requiredNonNegativeInteger(
+        detail.changed_files,
+        'Gitea changed_files',
+      )
+      const addedLineCount = requiredNonNegativeInteger(detail.additions, 'Gitea additions')
+      const deletedLineCount = requiredNonNegativeInteger(detail.deletions, 'Gitea deletions')
+      const [commits, files] = await Promise.all([
+        this.requestJsonArray(
+          ref,
+          `/repos/${repositoryPath(ref)}/pulls/${ref.number}/commits?limit=${PAGE_LIMIT}&page=1`,
+        ),
+        this.requestJsonArray(
+          ref,
+          `/repos/${repositoryPath(ref)}/pulls/${ref.number}/files?limit=${PAGE_LIMIT}&page=1`,
+        ),
+      ])
+      let deletedFileCount = 0
+      for (const entry of files) {
+        const file = objectValue(entry)
+        const status = stringValue(file?.status)
+        if (status === null) invalidRequiredField('Gitea file status', file?.status)
+        if (status === 'removed') deletedFileCount += 1
+      }
+      const lowerBoundFields: PullRequestChangeSummaryField[] = []
+      if (commits.length >= PAGE_LIMIT) lowerBoundFields.push('commitCount')
+      if (changedFileCount > files.length) lowerBoundFields.push('deletedFileCount')
+      return {
+        status: 'available',
+        commitCount: commits.length,
+        changedFileCount,
+        deletedFileCount,
+        addedLineCount,
+        deletedLineCount,
+        lowerBoundFields,
+      }
+    } catch (error) {
+      return unavailableChangeSummary('Gitea', error)
+    }
+  }
+
+  private async commitStatus(ref: ResolvedPullRequestUrl, headSha: string): Promise<GiteaCiStatus> {
+    try {
+      const combined = await this.requestJson(
+        ref,
+        `/repos/${repositoryPath(ref)}/commits/${encodeURIComponent(headSha)}/status`,
+      )
+      const total = nonNegativeInteger(combined.total_count)
+      const state = normalizeText(combined.state)
+      // Gitea reports state=pending with total_count=0 when the commit has no statuses.
+      if (total === 0 || state === null) return { kind: 'none' }
+      return { kind: 'available', status: mapGiteaCiState(state) }
+    } catch {
+      return { kind: 'unavailable' }
+    }
+  }
+}
+
+type GiteaCiStatus =
+  | { kind: 'none' }
+  | { kind: 'unavailable' }
+  | { kind: 'available'; status: 'passed' | 'failed' | 'pending' | 'warning' | 'unknown' }
+
+function repositoryPath(ref: ResolvedPullRequestUrl): string {
+  const segments = ref.repositoryPath.split('/').filter(Boolean)
+  if (segments.length !== 2)
+    throw new PullRequestCommandError('无效的 Gitea 仓库路径', 'invalid_output')
+  return segments.map((segment) => encodeURIComponent(segment)).join('/')
+}
+
+function giteaState(detail: Record<string, unknown>): PullRequestSnapshot['state'] {
+  if (detail.merged === true) return 'merged'
+  const state = normalizeText(detail.state)
+  if (state === 'open' || state === 'opened') return 'open'
+  if (state === 'closed') return 'closed'
+  return invalidRequiredField('Gitea state', detail.state)
+}
+
+function giteaMergeState(
+  state: PullRequestSnapshot['state'],
+  isDraft: boolean,
+  mergeable: unknown,
+): PullRequestMergeState {
+  if (state !== 'open') return 'terminal'
+  if (isDraft) return 'blocked'
+  if (mergeable === true) return 'mergeable'
+  if (mergeable === false) return 'blocked'
+  if (mergeable === undefined || mergeable === null) return 'checking'
+  return invalidRequiredField('Gitea mergeable', mergeable)
+}
+
+function giteaMergeConditions(input: {
+  state: PullRequestSnapshot['state']
+  mergeState: PullRequestMergeState
+  isDraft: boolean
+  ciStatus: GiteaCiStatus
+}): PullRequestMergeCondition[] {
+  if (input.state !== 'open') return []
+  const conditions: PullRequestMergeCondition[] = []
+  if (input.mergeState === 'checking') {
+    conditions.push({ level: 'pending', text: '平台正在检查是否可合并' })
+  } else if (input.isDraft) {
+    conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
+  } else if (input.mergeState === 'blocked') {
+    conditions.push({ level: 'blocking', text: '平台判定暂不可合并', action: 'handle' })
+  }
+  if (input.ciStatus.kind === 'unavailable') {
+    conditions.push({ level: 'warning', text: 'CI 状态暂不可用' })
+  } else if (input.ciStatus.kind === 'available') {
+    const status = input.ciStatus.status
+    if (status === 'failed') {
+      conditions.push({
+        level: input.mergeState === 'mergeable' ? 'warning' : 'blocking',
+        text: 'CI 未通过',
+        action: 'fix_ci',
+      })
+    } else if (status === 'pending') {
+      conditions.push({ level: 'pending', text: 'CI 检查未完成' })
+    } else if (status === 'passed') {
+      conditions.push({ level: 'success', text: 'CI 已通过' })
+    } else if (status === 'warning') {
+      conditions.push({ level: 'warning', text: 'CI 有警告' })
+    } else {
+      conditions.push({ level: 'warning', text: 'CI 状态未知' })
+    }
+  }
+  return sortMergeConditions(conditions)
+}
+
+function mapGiteaCiState(
+  state: string | null,
+): 'passed' | 'failed' | 'pending' | 'warning' | 'unknown' {
+  if (state === 'success') return 'passed'
+  if (state === 'failure' || state === 'error') return 'failed'
+  if (state === 'pending') return 'pending'
+  if (state === 'warning') return 'warning'
+  return 'unknown'
+}
+
+/**
+ * `tea api` exits 0 even for HTTP 4xx/5xx (the body is the API error JSON), so the
+ * `--include` status line is authoritative; exit status alone is not enough.
+ */
+function assertTeaSuccess(result: PullRequestCommandResult): void {
+  const status = httpStatus(result)
+  if (!result.succeeded || (status !== null && status >= 400)) throw teaCommandError(result)
+}
+
+function teaCommandError(result: PullRequestCommandResult): PullRequestCommandError {
+  const status = httpStatus(result)
+  const reason =
+    status !== null
+      ? giteaFailureReason(status)
+      : (result.failure_reason ?? classifyFailure(result.diagnostic ?? '', false))
+  return new PullRequestCommandError(
+    diagnosticText(result) ?? result.diagnostic ?? 'tea 命令执行失败',
+    reason,
+  )
+}
+
+/** Reads the HTTP status emitted by `tea api --include` (stderr) or the body. */
+function httpStatus(result: PullRequestCommandResult): number | null {
+  for (const text of [result.stderr, result.raw_stdout ?? '', result.stdout]) {
+    const match = /^HTTP\/[\d.]+ (\d{3})/m.exec(text)
+    if (match) return Number(match[1])
+  }
+  return null
+}
+
+function giteaFailureReason(status: number): PullRequestFailureReason {
+  if (status === 401 || status === 403) return 'unauthenticated'
+  if (status === 404 || status === 429 || status >= 500) return 'unavailable'
+  if (status >= 400) return 'rejected'
+  return 'unknown'
+}
+
+function diagnosticText(result: PullRequestCommandResult): string | null {
+  const message = stringValue(tryParseObject(result.raw_stdout ?? result.stdout)?.message)
+  if (message) return message
+  return result.diagnostic
+}
+
+function tryParseObject(body: string): Record<string, unknown> | null {
+  try {
+    return objectValue(JSON.parse(body) as unknown)
+  } catch {
+    return null
+  }
+}

@@ -1,5 +1,5 @@
 export interface ResolvedPullRequestUrl {
-  platform: 'github' | 'gitlab' | 'gitee'
+  platform: 'github' | 'gitlab' | 'gitee' | 'gitea'
   host: string
   repositoryPath: string
   number: number
@@ -80,7 +80,7 @@ export interface PullRequestStatus {
   base: { label: string }
 }
 
-export type PullRequestCliTool = 'gh' | 'glab' | 'mcporter'
+export type PullRequestCliTool = 'gh' | 'glab' | 'mcporter' | 'tea'
 
 export interface PullRequestCommandResult {
   succeeded: boolean
@@ -113,6 +113,10 @@ export interface ResolvedPullRequestAdapter {
 
 export interface PullRequestAdapterDependencies {
   command: PullRequestCommand
+  /** Resolves the Gitea CLI login name for a host; never carries credentials. */
+  teaLogin?: (host: string) => Promise<string | null>
+  /** Working directory for the Gitea CLI (tea requires a git repository). */
+  teaCwd?: () => Promise<string>
 }
 
 export class PullRequestCommandError extends Error {

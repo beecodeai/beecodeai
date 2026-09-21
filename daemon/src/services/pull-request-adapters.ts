@@ -2,6 +2,7 @@ import { getLoginEnvironment, LoginShellCommandError, runLoginShellProcess } fro
 import { GiteePullRequestAdapter } from './pull-request-adapter-gitee'
 import { GithubPullRequestAdapter } from './pull-request-adapter-github'
 import { GitlabPullRequestAdapter } from './pull-request-adapter-gitlab'
+import { TeaPullRequestAdapter } from './pull-request-adapter-tea'
 import type {
   PullRequestAdapterDependencies,
   PullRequestCliTool,
@@ -139,5 +140,6 @@ export function createPullRequestAdapterRegistry(
     new GithubPullRequestAdapter(dependencies),
     new GitlabPullRequestAdapter(dependencies),
     new GiteePullRequestAdapter(dependencies),
+    new TeaPullRequestAdapter(dependencies),
   ])
 }

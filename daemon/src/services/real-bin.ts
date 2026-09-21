@@ -97,11 +97,29 @@ done
 exec "{{REAL_MCPORTER}}" "$@"
 `
 
+const TEA_WRAPPER = `#!/usr/bin/env bash
+# tea guard wrapper — rendered by daemon
+set -euo pipefail
+
+NEED_GUARD=0
+for a; do
+  case "$a" in
+    -*) continue ;;
+    m|me|mer|merg|merge) NEED_GUARD=1; break ;;
+  esac
+done
+
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai __internal guard tea -- "$@")" || exit $?; exec "$REAL" "$@"; }
+
+exec "{{REAL_TEA}}" "$@"
+`
+
 const WRAPPERS = [
   { tool: 'git', template: GIT_WRAPPER, placeholder: '{{REAL_GIT}}' },
   { tool: 'gh', template: GH_WRAPPER, placeholder: '{{REAL_GH}}' },
   { tool: 'glab', template: GLAB_WRAPPER, placeholder: '{{REAL_GLAB}}' },
   { tool: 'mcporter', template: MCPORTER_WRAPPER, placeholder: '{{REAL_MCPORTER}}' },
+  { tool: 'tea', template: TEA_WRAPPER, placeholder: '{{REAL_TEA}}' },
 ]
 
 // ── 路径工具 ──

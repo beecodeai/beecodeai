@@ -140,7 +140,13 @@
     },
     {
       "input": "https://not-gitee.example/beecodeai/example-web/pulls/17",
-      "expected": null
+      "expected": {
+        "platform": "gitea",
+        "host": "not-gitee.example",
+        "repositoryPath": "beecodeai/example-web",
+        "number": 17,
+        "canonicalUrl": "https://not-gitee.example/beecodeai/example-web/pulls/17"
+      }
     },
     {
       "input": "https://gitlab.example.test/group/subgroup/api/-/merge_requests/42/",
@@ -194,6 +200,86 @@
     },
     {
       "input": "https://github.com/acme/mobile/pull/9007199254740993",
+      "expected": null
+    },
+    {
+      "input": "https://gitea.example.com/acme/mobile/pulls/128",
+      "expected": {
+        "platform": "gitea",
+        "host": "gitea.example.com",
+        "repositoryPath": "acme/mobile",
+        "number": 128,
+        "canonicalUrl": "https://gitea.example.com/acme/mobile/pulls/128"
+      }
+    },
+    {
+      "input": "https://gitea.example.com/acme/mobile/pulls/128?tab=files#top",
+      "expected": {
+        "platform": "gitea",
+        "host": "gitea.example.com",
+        "repositoryPath": "acme/mobile",
+        "number": 128,
+        "canonicalUrl": "https://gitea.example.com/acme/mobile/pulls/128"
+      }
+    },
+    {
+      "input": "http://gitea.example.com/acme/mobile/pulls/7",
+      "expected": {
+        "platform": "gitea",
+        "host": "gitea.example.com",
+        "repositoryPath": "acme/mobile",
+        "number": 7,
+        "canonicalUrl": "http://gitea.example.com/acme/mobile/pulls/7"
+      }
+    },
+    {
+      "input": "http://192.0.2.10:13000/acme/mobile/pulls/7",
+      "expected": {
+        "platform": "gitea",
+        "host": "192.0.2.10:13000",
+        "repositoryPath": "acme/mobile",
+        "number": 7,
+        "canonicalUrl": "http://192.0.2.10:13000/acme/mobile/pulls/7"
+      }
+    },
+    {
+      "input": "https://gitea.example.com:8443/acme/mobile/pulls/9",
+      "expected": {
+        "platform": "gitea",
+        "host": "gitea.example.com:8443",
+        "repositoryPath": "acme/mobile",
+        "number": 9,
+        "canonicalUrl": "https://gitea.example.com:8443/acme/mobile/pulls/9"
+      }
+    },
+    {
+      "input": "https://gitlab.example.test/acme/mobile/pulls/7",
+      "expected": {
+        "platform": "gitea",
+        "host": "gitlab.example.test",
+        "repositoryPath": "acme/mobile",
+        "number": 7,
+        "canonicalUrl": "https://gitlab.example.test/acme/mobile/pulls/7"
+      }
+    },
+    {
+      "input": "https://gitea.example.com/acme/mobile/pulls/abc",
+      "expected": null
+    },
+    {
+      "input": "https://gitea.example.com/acme/mobile/pulls/0",
+      "expected": null
+    },
+    {
+      "input": "https://gitea.example.com/acme/mobile/pulls/128/files",
+      "expected": null
+    },
+    {
+      "input": "https://gitea.example.com/acme/mobile/x/pulls/1",
+      "expected": null
+    },
+    {
+      "input": "https://gitea.example.com/acme/mobile/pull/128",
       "expected": null
     }
   ]
