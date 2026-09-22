@@ -206,7 +206,21 @@ describe('central business HTTP API', () => {
       authorType: 'human',
     })
 
-    // 长度校验只在 server：8 bytes 通过、超过 8 bytes 与空白拒绝
+    // 长度校验只在 server：8 bytes 通过、9 bytes / 空白拒绝（批准矩阵）
+    const atLimit = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍🏻',
+      reactionToEventId: comment.id,
+    })
+    expect(atLimit.response.status).toBe(200)
+    expect(atLimit.body).toMatchObject({ content: '👍🏻', reactionToEventId: comment.id })
+    const overLimit = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍🏻a',
+      reactionToEventId: comment.id,
+    })
+    expect(overLimit.response.status).toBe(400)
+    expect(overLimit.body.code).toBe('InvalidParams')
     const tooLong = await rpc('comment/create', {
       taskId: task.id,
       content: '👍🏻👍🏻',

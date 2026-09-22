@@ -15,7 +15,7 @@
  */
 
 import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, Loader2 } from 'lucide-react'
-import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { memo, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
@@ -67,6 +67,8 @@ interface CommentCardProps {
   pullRequestStates?: PullRequestProjectionState
   onPreviewRequest?: AttachmentPreviewRequestHandler
   imagePreviewKeyPrefix?: string
+  /** 轻回复 chip，渲染在气泡与复制按钮之间 */
+  reactions?: ReactNode
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -81,6 +83,7 @@ export const CommentCard = memo(function CommentCard({
   pullRequestStates,
   onPreviewRequest,
   imagePreviewKeyPrefix,
+  reactions,
 }: CommentCardProps) {
   const navigate = useNavigate()
   const agents = useAgentStore((state) => state.agents)
@@ -281,19 +284,25 @@ export const CommentCard = memo(function CommentCard({
               )}
             </div>
 
-            {/* 复制按钮 — 始终显示（手机无 hover） */}
-            <button
-              type="button"
-              onClick={handleCopy}
-              className={cn(
-                'mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 active:scale-95 transition-all',
-                isHuman && 'self-end',
-              )}
-              title="复制评论"
-            >
-              {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
-              <span>{copied ? '已复制' : '复制'}</span>
-            </button>
+            {/* 轻回复 chip — 紧贴气泡下方，按气泡侧对齐 */}
+            {reactions && (
+              <div className={cn('mt-1 flex w-full min-w-0', isHuman && 'justify-end')}>
+                {reactions}
+              </div>
+            )}
+
+            {/* 复制按钮 — 始终显示（手机无 hover），随消息侧对齐 */}
+            <div className={cn('mt-1.5 flex w-full min-w-0', isHuman && 'justify-end')}>
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 active:scale-95 transition-all"
+                title="复制评论"
+              >
+                {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
+                <span>{copied ? '已复制' : '复制'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

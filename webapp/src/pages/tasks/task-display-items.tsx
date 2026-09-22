@@ -29,22 +29,65 @@ export function taskDisplayItemKey(item: TaskDisplayItem): string {
   return String(item.id)
 }
 
-/** 预估一条轻回复 chip 行占用的高度；Virtuoso 渲染后会以真实高度修正。 */
-const REACTION_CHIP_EXTRA = 28
+/** chip 行高、390px 视口下 chip 行的可用宽度、chip 间距（估算用近似值）。 */
+const REACTION_LINE_HEIGHT = 24
+const REACTION_ROW_WIDTH = 360
+const REACTION_CHIP_GAP = 4
+
+/** 按每个 chip 的估算宽度累加，除以可用宽度得到行数；Virtuoso 渲染后会以真实高度修正。 */
+function estimateReactionExtra(
+  chips: ReactionChip[] | undefined,
+  getAgentName?: (agentId: number) => string,
+): number {
+  if (!chips?.length) return 0
+  let width = 0
+  for (const chip of chips) {
+    const nameChars = chip.agentIds.reduce(
+      (sum, agentId) => sum + (getAgentName?.(agentId) ?? 'AgentXX').length,
+      0,
+    )
+    width += 16 /* emoji */ + 4 /* emoji 与名称间距 */ + nameChars * 12.5 + 16 /* chip padding */
+    width += REACTION_CHIP_GAP
+  }
+  const rows = Math.max(1, Math.ceil(width / REACTION_ROW_WIDTH))
+  return rows * REACTION_LINE_HEIGHT
+}
 
 /** 按 (目标事件, content) 聚合轻回复，同 content 内按 Agent 去重。 */
 function collectReactionChips(reactions: ReactionEvent[]): Map<number, ReactionChip[]> {
   const byTarget = new Map<number, ReactionChip[]>()
+  const seen = new Set<string>()
+  const grouped = new Map<number, Map<string, number[]>>()
+  const contentOrder = new Map<number, string[]>()
   for (const reaction of reactions) {
     if (reaction.authorType !== 'agent' || reaction.authorId === null) continue
-    const chips = byTarget.get(reaction.reactionToEventId) ?? []
-    let chip = chips.find((item) => item.content === reaction.content)
-    if (!chip) {
-      chip = { content: reaction.content, agentIds: [] }
-      chips.push(chip)
+    // 每条轻回复独立一个 chip；精确重复（同目标、同 content、同作者）展示层去重。
+    const key = `${reaction.reactionToEventId}:${reaction.content}:${reaction.authorId}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const target = reaction.reactionToEventId
+    let byContent = grouped.get(target)
+    if (!byContent) {
+      byContent = new Map()
+      grouped.set(target, byContent)
     }
-    if (!chip.agentIds.includes(reaction.authorId)) chip.agentIds.push(reaction.authorId)
-    byTarget.set(reaction.reactionToEventId, chips)
+    let order = contentOrder.get(target)
+    if (!order) {
+      order = []
+      contentOrder.set(target, order)
+    }
+    if (!byContent.has(reaction.content)) order.push(reaction.content)
+    const authors = byContent.get(reaction.content) ?? []
+    authors.push(reaction.authorId)
+    byContent.set(reaction.content, authors)
+  }
+  // 同一 content 的 chip 相邻：按 content 首次出现顺序分组，组内按作者首次出现顺序。
+  for (const [target, byContent] of grouped) {
+    const chips: ReactionChip[] = []
+    for (const content of contentOrder.get(target) ?? [])
+      for (const authorId of byContent.get(content) ?? [])
+        chips.push({ content, agentIds: [authorId] })
+    byTarget.set(target, chips)
   }
   return byTarget
 }
@@ -94,16 +137,19 @@ export function buildTaskDisplayItems(
   ]
 }
 
-export function estimateTaskDisplayItems(items: TaskDisplayItem[]): number[] {
+export function estimateTaskDisplayItems(
+  items: TaskDisplayItem[],
+  getAgentName?: (agentId: number) => string,
+): number[] {
   return items.map((item) => {
+    const chipsExtra = estimateReactionExtra(item.reactions, getAgentName)
     if (item.type === 'task_description') {
       const base = estimateEventHeights([
         { type: 'comment', content: item.description, authorType: 'human' },
       ])[0]
-      return base + (item.reactions?.length ? REACTION_CHIP_EXTRA : 0)
+      return base + chipsExtra
     }
-    const base = estimateEventHeights([item])[0]
-    return item.reactions?.length ? base + REACTION_CHIP_EXTRA : base
+    return estimateEventHeights([item])[0] + chipsExtra
   })
 }
 
@@ -133,10 +179,8 @@ export function TaskDisplayItemContent({
   onPreviewRequest,
 }: TaskDisplayItemContentProps) {
   const imagePreviewKeyPrefix = taskDisplayItemKey(item)
-  const chipsNode = item.reactions?.length ? (
-    <div className="mt-1">
-      <ReactionChips chips={item.reactions} getAgentName={getAgentName} />
-    </div>
+  const chips = item.reactions?.length ? (
+    <ReactionChips chips={item.reactions} getAgentName={getAgentName} />
   ) : null
 
   if (item.type === 'task_description') {
@@ -157,18 +201,19 @@ export function TaskDisplayItemContent({
             imagePreviewKeyPrefix={imagePreviewKeyPrefix}
           />
         </div>
-        {chipsNode}
+        {chips && <div className="mt-1 flex w-full justify-end">{chips}</div>}
       </div>
     )
   }
 
   // 被回复事件没有可展示卡片时的独立 chip 行。
   if (item.type === 'reaction') {
-    const chips = item.reactions ?? [singleReactionChip(item)].filter((chip) => chip !== null)
+    const standaloneChips =
+      item.reactions ?? [singleReactionChip(item)].filter((chip) => chip !== null)
     return (
       <div className="px-3 py-2 lg:px-4 flex flex-col items-start gap-1">
         <span className="text-[12px] text-slate-400">回复 #{item.reactionToEventId}</span>
-        <ReactionChips chips={chips} getAgentName={getAgentName} />
+        <ReactionChips chips={standaloneChips} getAgentName={getAgentName} />
       </div>
     )
   }
@@ -189,8 +234,8 @@ export function TaskDisplayItemContent({
           pullRequestStates={pullRequestStates}
           onPreviewRequest={onPreviewRequest}
           imagePreviewKeyPrefix={imagePreviewKeyPrefix}
+          reactions={chips}
         />
-        {chipsNode}
       </div>
     )
   }
@@ -207,8 +252,8 @@ export function TaskDisplayItemContent({
         onRetry={onRetry}
         onPreviewRequest={onPreviewRequest}
         imagePreviewKeyPrefix={imagePreviewKeyPrefix}
+        reactions={chips}
       />
-      {chipsNode}
     </div>
   )
 }
