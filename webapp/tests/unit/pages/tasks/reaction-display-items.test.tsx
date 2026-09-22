@@ -125,6 +125,25 @@ describe('buildTaskDisplayItems reactions', () => {
     expect(items[0]?.reactions).toEqual([{ content: '👍', agentIds: [7] }])
   })
 
+  it('right-aligns chips under a human no-content system event', () => {
+    renderItem({
+      id: 20,
+      taskId: 42,
+      type: 'tasks_linked',
+      authorId: 1,
+      authorType: 'human',
+      authorTaskId: null,
+      createdAt: 20,
+      relatedTaskId: 43,
+      reactions: [{ content: '✅', agentIds: [8] }],
+    })
+
+    const name = screen
+      .getAllByText('Agent 8')
+      .find((element) => element.className.includes('whitespace-normal'))
+    expect(name?.parentElement?.parentElement?.className).toContain('justify-end')
+  })
+
   it('renders chips under a system event card (workflow_action path)', () => {
     renderItem({
       id: 10,
