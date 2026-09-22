@@ -173,11 +173,16 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .requiredOption('--name <name>', '主张式短句，最多 20 tokens')
     .option(
       '--content <text>',
-      'Memory 正文（可重复）；引用用 markdown 链接，如 [#1](mention://task/1)',
+      'Memory 正文，最多 140 tokens（可重复）；引用用 markdown 链接，如 [#1](mention://task/1)',
       collect,
       [],
     )
-    .option('--content-file <path>', '从 UTF-8 文件读取 Memory 正文（可重复）', collect, [])
+    .option(
+      '--content-file <path>',
+      '从 UTF-8 文件读取 Memory 正文，单条最多 140 tokens（可重复）',
+      collect,
+      [],
+    )
     .action(
       withErrorHandling(
         async (opts: {
@@ -232,7 +237,10 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .requiredOption('--id <id>', 'Memory ID')
     .option('--if-version <version>', 'Memory 当前 version（先运行 beecodeai memory list 查看）')
     .option('--name <name>', '主张式短句，最多 20 tokens')
-    .option('--content <text>', '修订后的完整正文；引用用 markdown 链接，如 [#1](mention://task/1)')
+    .option(
+      '--content <text>',
+      '修订后的完整正文，最多 140 tokens；引用用 markdown 链接，如 [#1](mention://task/1)',
+    )
     .option('--scope <scope>', '移动到 Agent Memory 或 Repo Memory', parseScope)
     .option('--repo <repoId>', '移动到指定仓库的 Repo Memory')
     .option('--pool <poolId>', '移动到指定记忆池的 Agent Memory（可指定任意池）')

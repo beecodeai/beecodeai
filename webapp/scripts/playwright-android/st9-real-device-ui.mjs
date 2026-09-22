@@ -316,20 +316,17 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   })
   const agentId = agent.id
   const memoryPoolId = agent.memoryPoolId
-  await rpc.call('memory/add', {
-    memoryPoolId,
-    scope: 'agent',
-    authorType: 'human',
-    name: 'ST-9 活跃记忆进入上下文',
-    contents: ['A'.repeat(63_200)],
-  })
-  await rpc.call('memory/add', {
-    memoryPoolId,
-    scope: 'agent',
-    authorType: 'human',
-    name: 'ST-9 超量记忆进入 overflow',
-    contents: ['O'.repeat(64_800)],
-  })
+  // 单条正文上限 140 token、池容量 16,000：用 112 条 139-token 记忆逼近容量，
+  // 产生恰好 1 条 overflow，保留 active/overflow/forgotten 三态供真机界面断言。
+  for (let index = 0; index < 112; index += 1) {
+    await rpc.call('memory/add', {
+      memoryPoolId,
+      scope: 'agent',
+      authorType: 'human',
+      name: `ST-9 filler ${index}`,
+      contents: ['A'.repeat(556)],
+    })
+  }
   const forgotten = await rpc.call('memory/add', {
     memoryPoolId,
     scope: 'agent',
