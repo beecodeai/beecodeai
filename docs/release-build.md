@@ -108,6 +108,8 @@ Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首
 
 Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，由当前用户 Scheduled Task `BeeCodeAI Daemon <代号>` 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中对应的 `BeeCodeAI <代号>` 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-<代号>`。**同一个安装目录只属于一个部署代号**：Setup 在拷贝文件前读取目录内的 `deployment` 标记，若属于其他代号则弹窗明确拒绝（不静默覆盖）；同代号重装/升级不受影响。同机多部署安装到各自的 `BeeCodeAI-<代号>` 目录。安装与卸载的 daemon 侧动作（注册 Scheduled Task、程序级入站防火墙、部署标记、配置与健康门禁）统一委托 `beecodeai.exe daemon install|uninstall`；NSIS 只负责拷贝文件、Run/ARP/快捷方式与提权。非提权的 Desktop「保存并重启」不会重建被管理员删除的防火墙规则，需重跑 Setup。
 
+重跑安装时若同名 Scheduled Task 的定义指向旧安装目录等发生漂移，`daemon install` 会先停止任务再重新注册收敛到当前目录；定义一致则不重复注册（`daemon install` 结果的 `taskRegistered` 为 false）。
+
 ## Runtime 标准测试
 
 `build-all` 同时输出唯一的 controller-side `beecodeai-runtime-test` bundle；audit 文件把它与

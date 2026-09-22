@@ -281,6 +281,8 @@ Windows 没有独立 root host 进程，也没有 systemd/launchd：host 就是�
 
 Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 beecodeai-desktop.exe --daemon-host；触发 AtLogOn；当前用户、LogonType Interactive、RunLevel Limited（不需要管理员）。Task 定义唯一来源是 beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-<代号> --json 的 service.content。
 
+重跑 Setup 或 `daemon install` 时，若同名 Scheduled Task 的动作/参数与实际安装目录不一致（例如指向旧 root 的残留 task），CLI 会先停止该任务、再按当前安装目录重新注册；定义一致则不重复注册。`daemon install` 的 JSON 结果中 `taskRegistered` 表示本次是否注册/重注册了 Scheduled Task。
+
 查看与手动操作（PowerShell）：
 
     Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>' | Select-Object TaskName,State

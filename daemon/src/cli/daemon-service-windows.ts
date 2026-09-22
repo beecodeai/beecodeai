@@ -17,6 +17,8 @@ export type WindowsTaskState = 'Unknown' | 'Absent' | 'Disabled' | 'Queued' | 'R
 export interface WindowsDaemonServiceResult {
   service: string
   active: boolean
+  /** 本次 install 是否注册/重注册了 Scheduled Task（false 表示定义一致，未触碰任务定义）。 */
+  taskRegistered?: boolean
 }
 
 export interface WindowsDaemonServiceStatus extends WindowsDaemonServiceResult {
@@ -96,6 +98,137 @@ export function windowsTaskDefinition(options: WindowsTaskScriptOptions): Window
     restartIntervalMinutes: 1,
     description: 'BeeCodeAI user daemon',
   }
+}
+
+/** 已注册 Scheduled Task 的结构化事实；userId/triggerUserId 由生成器按当前用户动态写入。 */
+export interface WindowsRegisteredTaskDefinition extends WindowsTaskDefinition {
+  userId: string
+  triggerUserId: string
+}
+
+/**
+ * 读取当前已注册 Task 定义的 PowerShell，字段与 Rust export_task_definition 一致。
+ * TimeSpan 用 XmlConvert 解析 ISO 8601——PS 5.1 的 [TimeSpan]'PT0S' 会抛错。
+ */
+export function generateWindowsTaskDefinitionScript(taskName: string): string {
+  const name = quotePowerShell(taskName)
+  return `$ErrorActionPreference = 'Stop'
+$task = Get-ScheduledTask -TaskName ${name} -ErrorAction SilentlyContinue
+if ($null -eq $task) { Write-Output 'null' } else {
+  $action = @($task.Actions)[0]
+  $trigger = @($task.Triggers)[0]
+  $settings = $task.Settings
+  $principal = $task.Principal
+  [ordered]@{
+    taskName = [string]$task.TaskName
+    hostExecutablePath = [string]$action.Execute
+    arguments = [string]$action.Arguments
+    workingDirectory = [string]$action.WorkingDirectory
+    runLevel = [string]$principal.RunLevel
+    logonType = [string]$principal.LogonType
+    triggerAtLogon = [bool]($trigger.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger')
+    startWhenAvailable = [bool]$settings.StartWhenAvailable
+    allowStartIfOnBatteries = -not [bool]$settings.DisallowStartIfOnBatteries
+    dontStopIfGoingOnBatteries = -not [bool]$settings.StopIfGoingOnBatteries
+    executionTimeLimitZero = ([System.Xml.XmlConvert]::ToTimeSpan([string]$settings.ExecutionTimeLimit) -eq [TimeSpan]::Zero)
+    restartCount = [int]$settings.RestartCount
+    restartIntervalMinutes = [int][System.Xml.XmlConvert]::ToTimeSpan([string]$settings.RestartInterval).TotalMinutes
+    description = [string]$task.Description
+    userId = [string]$principal.UserId
+    triggerUserId = [string]$trigger.UserId
+  } | ConvertTo-Json -Compress
+}`
+}
+
+/** 解析 Get-ScheduledTask 导出的当前定义；任务缺失（null）/非对象/解析失败 → null（判为不一致）。 */
+export function parseWindowsTaskDefinition(output: string): WindowsRegisteredTaskDefinition | null {
+  const trimmed = output.trim()
+  if (!trimmed || trimmed === 'null') return null
+  let value: unknown
+  try {
+    value = JSON.parse(trimmed)
+  } catch {
+    return null
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const text = (key: string): string => {
+    const field = record[key]
+    return typeof field === 'string' ? field : ''
+  }
+  const boolean = (key: string): boolean => {
+    const field = record[key]
+    return typeof field === 'boolean' ? field : false
+  }
+  const number = (key: string): number => {
+    const field = record[key]
+    return typeof field === 'number' && Number.isFinite(field) ? field : 0
+  }
+  return {
+    taskName: text('taskName'),
+    hostExecutablePath: text('hostExecutablePath'),
+    arguments: text('arguments'),
+    workingDirectory: text('workingDirectory'),
+    runLevel: text('runLevel'),
+    logonType: text('logonType'),
+    triggerAtLogon: boolean('triggerAtLogon'),
+    startWhenAvailable: boolean('startWhenAvailable'),
+    allowStartIfOnBatteries: boolean('allowStartIfOnBatteries'),
+    dontStopIfGoingOnBatteries: boolean('dontStopIfGoingOnBatteries'),
+    executionTimeLimitZero: boolean('executionTimeLimitZero'),
+    restartCount: number('restartCount'),
+    restartIntervalMinutes: number('restartIntervalMinutes'),
+    description: text('description'),
+    userId: text('userId'),
+    triggerUserId: text('triggerUserId'),
+  }
+}
+
+function asciiLowercase(value: string): string {
+  return value.replace(/[A-Z]/g, (character) => character.toLowerCase())
+}
+
+function normalizeWindowsPath(value: string): string {
+  return asciiLowercase(value.replaceAll('/', '\\'))
+}
+
+function taskUserMatches(currentUser: string, actual: string): boolean {
+  if (!actual) return false
+  const strip = (value: string): string => {
+    const separator = value.lastIndexOf('\\')
+    return asciiLowercase(separator >= 0 ? value.slice(separator + 1) : value)
+  }
+  return currentUser.length > 0 && strip(actual) === strip(currentUser)
+}
+
+/**
+ * 「按需重注册」判据：覆盖生成器发出的全部字段，语义与 Rust same_task_definition 一致。
+ * userId/triggerUserId 由生成器动态写入，故与当前进程用户比较。
+ */
+export function sameWindowsTaskDefinition(
+  expected: WindowsTaskDefinition,
+  current: WindowsRegisteredTaskDefinition,
+  currentUser: string,
+): boolean {
+  return (
+    normalizeWindowsPath(expected.hostExecutablePath) ===
+      normalizeWindowsPath(current.hostExecutablePath) &&
+    expected.arguments === current.arguments &&
+    normalizeWindowsPath(expected.workingDirectory) ===
+      normalizeWindowsPath(current.workingDirectory) &&
+    asciiLowercase(expected.runLevel) === asciiLowercase(current.runLevel) &&
+    asciiLowercase(expected.logonType) === asciiLowercase(current.logonType) &&
+    expected.triggerAtLogon === current.triggerAtLogon &&
+    expected.startWhenAvailable === current.startWhenAvailable &&
+    expected.allowStartIfOnBatteries === current.allowStartIfOnBatteries &&
+    expected.dontStopIfGoingOnBatteries === current.dontStopIfGoingOnBatteries &&
+    expected.executionTimeLimitZero === current.executionTimeLimitZero &&
+    expected.restartCount === current.restartCount &&
+    expected.restartIntervalMinutes === current.restartIntervalMinutes &&
+    expected.description === current.description &&
+    taskUserMatches(currentUser, current.userId) &&
+    taskUserMatches(currentUser, current.triggerUserId)
+  )
 }
 
 export function generateWindowsTaskScript(options: WindowsTaskScriptOptions): string {
@@ -239,27 +372,52 @@ export class WindowsDaemonService {
 
   async install(options: { start?: boolean } = {}): Promise<WindowsDaemonServiceResult> {
     await mkdir(this.dependencies.workingDirectory, { recursive: true })
-    if ((await this.dependencies.readTaskState()) === 'Absent') {
-      await this.dependencies.runPowerShell(
-        generateWindowsTaskScript({
-          executablePath: this.dependencies.executablePath,
-          hostExecutablePath: this.dependencies.hostExecutablePath,
-          workingDirectory: this.dependencies.workingDirectory,
-          logPath: this.dependencies.logPath,
-          taskName: this.dependencies.taskName,
-        }),
-      )
+    const taskOptions: WindowsTaskScriptOptions = {
+      executablePath: this.dependencies.executablePath,
+      hostExecutablePath: this.dependencies.hostExecutablePath,
+      workingDirectory: this.dependencies.workingDirectory,
+      logPath: this.dependencies.logPath,
+      taskName: this.dependencies.taskName,
+    }
+    const taskState = await this.dependencies.readTaskState()
+    const taskRegistered =
+      taskState === 'Absent' ||
+      (taskState !== 'Unknown' && !(await this.taskDefinitionMatches(taskOptions)))
+    if (taskRegistered) {
+      // 先停再注册，避免对 Running task 强制写任务定义。
+      if (taskState === 'Running') await this.stop()
+      await this.dependencies.runPowerShell(generateWindowsTaskScript(taskOptions))
     }
     if (this.dependencies.writeDeploymentMarker) {
       await this.dependencies.writeDeploymentMarker()
     }
     if (options.start === false) {
       await this.stopIfInstalled()
-      return this.disable()
+      return { ...(await this.disable()), taskRegistered }
     }
     const result = await this.restart()
     await this.waitForHealth()
-    return result
+    return { ...result, taskRegistered }
+  }
+
+  /**
+   * 已注册任务定义是否与本次安装期望一致；读不到/解析失败/任务缺失一律按不一致处理（保守重注册），
+   * 与 Rust hostSync 的 changed 语义一致。
+   */
+  private async taskDefinitionMatches(options: WindowsTaskScriptOptions): Promise<boolean> {
+    const expected = windowsTaskDefinition(options)
+    let output: string
+    try {
+      output = await this.dependencies.runPowerShell(
+        generateWindowsTaskDefinitionScript(options.taskName),
+      )
+    } catch {
+      return false
+    }
+    const current = parseWindowsTaskDefinition(output)
+    return (
+      current !== null && sameWindowsTaskDefinition(expected, current, process.env.USERNAME ?? '')
+    )
   }
 
   /** 等待本机 daemon 健康（进程起来后仍可能短暂不可用）。 */
