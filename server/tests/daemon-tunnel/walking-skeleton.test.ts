@@ -180,3 +180,81 @@ describe('B17: synchronous h2 read-end attach survives a slow probe/CAS', () => 
     }
   }, 30000)
 })
+
+describe('registration ordering: commit before readiness probe', () => {
+  it('persists the new instanceId before the readiness probe runs', async () => {
+    let harness: DaemonSeamHarness | null = null
+    let observed: string | null | undefined
+    const started = await startDaemonSeamHarness({
+      computerId: 4251,
+      instanceId: 'inst-order-1',
+      registryOptions: {
+        beforeProbe: async () => {
+          while (harness === null) await sleep(1)
+          const [row] = await harness.target.query<{ instanceId: string | null }>(
+            'SELECT "instanceId" FROM "computers" WHERE "id" = $1',
+            [harness.computerId],
+          )
+          observed = row?.instanceId ?? null
+        },
+      },
+    })
+    harness = started
+    try {
+      await harness.waitForReachable(20000)
+      // 旧顺序（probe 先于持久化）在这里观察到 NULL；这是修复的核心不变量。
+      expect(observed).toBe(harness.instanceId)
+    } finally {
+      await harness.stop()
+    }
+  }, 30000)
+})
+
+describe('registration rollback: rejected readiness probe restores the previous instance', () => {
+  it('reverts instanceId and lastReportSeq after a rejected probe', async () => {
+    let harness: DaemonSeamHarness | null = null
+    let observedAfterPersist: string | null | undefined
+    const started = await startDaemonSeamHarness({
+      computerId: 4252,
+      instanceId: 'inst-next',
+      initialInstanceId: 'inst-prev',
+      initialLastReportSeq: 7,
+      // 让 fixture 的 computer/verify 身份不匹配，制造 probe 失败。
+      extraEnv: { SEAM_VERIFY_INSTANCE_ID: 'inst-mismatch' },
+      registryOptions: {
+        beforeProbe: async () => {
+          while (harness === null) await sleep(1)
+          const [row] = await harness.target.query<{ instanceId: string | null }>(
+            'SELECT "instanceId" FROM "computers" WHERE "id" = $1',
+            [harness.computerId],
+          )
+          observedAfterPersist = row?.instanceId ?? null
+        },
+      },
+    })
+    harness = started
+    try {
+      const seenDeadline = Date.now() + 15000
+      while (observedAfterPersist === undefined && Date.now() < seenDeadline) await sleep(20)
+      expect(observedAfterPersist).toBe('inst-next')
+
+      const revertDeadline = Date.now() + 15000
+      let row: { instanceId: string | null; lastReportSeq: string | number } | undefined
+      while (Date.now() < revertDeadline) {
+        ;[row] = await harness.target.query<{
+          instanceId: string | null
+          lastReportSeq: string | number
+        }>('SELECT "instanceId","lastReportSeq" FROM "computers" WHERE "id" = $1', [
+          harness.computerId,
+        ])
+        if (row?.instanceId === 'inst-prev') break
+        await sleep(20)
+      }
+      expect(row?.instanceId).toBe('inst-prev')
+      expect(Number(row?.lastReportSeq)).toBe(7)
+      expect(harness.registry.isReachable(harness.computerId)).toBe(false)
+    } finally {
+      await harness.stop()
+    }
+  }, 30000)
+})

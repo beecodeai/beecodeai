@@ -69,7 +69,12 @@ const computerId = Number(required('SEAM_COMPUTER_ID'))
 const instanceId = required('SEAM_INSTANCE_ID')
 const computerToken = required('SEAM_COMPUTER_TOKEN')
 
-const seam = buildSeamApp({ computerId, instanceId, computerToken })
+const seam = buildSeamApp({
+  computerId,
+  instanceId,
+  computerToken,
+  verifyInstanceId: process.env.SEAM_VERIFY_INSTANCE_ID,
+})
 process.on('exit', () => {
   seam.cleanup()
 })
