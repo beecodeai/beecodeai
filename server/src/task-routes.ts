@@ -36,14 +36,9 @@ import {
 } from './page-cursor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
-import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
+import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
-import {
-  planAgentChanges,
-  type RequestedTaskAgentChange,
-  taskAgentChangeSchema,
-} from './task-agent-changes.js'
 import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
 
 async function assertValidParentLink(
@@ -394,105 +389,6 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   }
 }
 
-const updateAgents: RpcHandler = async (ctx, raw) => {
-  const input = parse(
-    z.object({
-      id: z.number().int().positive(),
-      changes: z.array(taskAgentChangeSchema).min(1),
-    }),
-    raw,
-  )
-  const author = await resolveRequestAuthor(ctx)
-  const requested = input.changes as RequestedTaskAgentChange[]
-  const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
-    const lockedTasks = await lockTaskRows(tx, [
-      input.id,
-      ...(author.type === 'agent' && author.taskId !== null ? [author.taskId] : []),
-    ])
-    const taskById = new Map(lockedTasks.map((task) => [task.id, task]))
-    const current = taskById.get(input.id)
-    if (!current) objectNotFound('task', input.id)
-    if (author.type === 'agent') {
-      const authorTask = author.taskId === null ? undefined : taskById.get(author.taskId)
-      const privileged =
-        authorTask?.status === 'open' &&
-        authorTask.privilegedMode &&
-        authorTask.executorAgentId === author.id &&
-        authorTask.agentIds.includes(author.id)
-      const parentDelegated = isParentExecutorOf(author, authorTask, current)
-      if (!privileged && !parentDelegated)
-        throw new RpcError('PermissionDenied', 'Only Boss may update Task agents')
-    }
-    const planned = planAgentChanges(
-      {
-        agentIds: current.agentIds,
-        pausedAgentIds: current.pausedAgentIds,
-        executorAgentId: current.executorAgentId,
-        reviewerAgentId: current.reviewerAgentId,
-      },
-      requested,
-    )
-    const affectedAgentIds = [
-      ...new Set(
-        planned.changes.flatMap((change) => {
-          if (change.action === 'assign_agent' || change.action === 'resume_agent')
-            return [change.agentId]
-          if (change.action === 'assign_role' && change.toAgentId !== null)
-            return [change.toAgentId]
-          return []
-        }),
-      ),
-    ]
-    const rows =
-      affectedAgentIds.length === 0
-        ? []
-        : await tx
-            .select({
-              id: agents.id,
-              computerId: agents.computerId,
-              deletedAt: computers.deletedAt,
-            })
-            .from(agents)
-            .innerJoin(computers, eq(computers.id, agents.computerId))
-            .where(and(inArray(agents.id, affectedAgentIds), isNull(agents.deletedAt)))
-    const byId = new Map(rows.map((row) => [row.id, row]))
-    for (const agentId of affectedAgentIds) {
-      const agent = byId.get(agentId)
-      if (!agent) objectNotFound('agent', agentId)
-      if (agent.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
-    }
-    const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
-    if (!repo) objectNotFound('repo', current.repoId)
-    if (repo.repoType === 'local_path')
-      for (const agentId of affectedAgentIds) {
-        if (!planned.task.agentIds.includes(agentId)) continue
-        const agent = byId.get(agentId)
-        if (agent && agent.computerId !== repo.computerId)
-          throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
-            repoId: repo.id,
-            repoComputerId: repo.computerId,
-            agentId,
-            agentComputerId: agent.computerId,
-          })
-      }
-    if (planned.changes.length > 0)
-      await recordTaskEvent(
-        tx,
-        {
-          taskId: input.id,
-          type: 'agents_updated',
-          author,
-          changes: planned.changes,
-          task: planned.task,
-        },
-        changes,
-      )
-    return (await lockTaskRows(tx, [input.id]))[0] ?? current
-  })
-  ctx.deps.coordinator.enqueueTask(input.id)
-  return taskRow(task)
-}
-
 const taskSetParent: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
@@ -520,6 +416,5 @@ export function registerTaskRoutes(register: Register) {
   register('task/markReadThrough', taskMarkReadThrough)
   register('task/list', taskList)
   register('task/getEvents', taskEvents)
-  register('task/updateAgents', updateAgents)
   register('task/setParent', taskSetParent)
 }

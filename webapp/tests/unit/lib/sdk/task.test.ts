@@ -16,27 +16,6 @@ describe('TaskModule.update', () => {
   })
 })
 
-describe('TaskModule.updateAgents', () => {
-  it('sends an independent role assignment through the shared SDK contract', async () => {
-    const post = vi.fn().mockResolvedValue({})
-    const task = new TaskModule(http(post))
-
-    await task.updateAgents({
-      id: 'repo_1',
-      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'agent-a' }],
-      authorId: 'boss',
-      authorType: 'human',
-    })
-
-    expect(post).toHaveBeenCalledWith('task/updateAgents', {
-      id: 'repo_1',
-      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'agent-a' }],
-      authorId: 'boss',
-      authorType: 'human',
-    })
-  })
-})
-
 describe('TaskModule.updateAutoFollowUp', () => {
   it('uses the dedicated auto follow-up method', async () => {
     const post = vi.fn().mockResolvedValue({})

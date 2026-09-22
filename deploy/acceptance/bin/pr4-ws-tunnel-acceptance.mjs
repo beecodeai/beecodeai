@@ -455,7 +455,6 @@ try {
   // 11) 入口 #12b：task/cleanup via cleaner（关闭任务后等待 cleaner 经隧道调用 daemon task/cleanup）
   await step('entry-08+12b-task-cleanup', async () => {
     const task2 = await rpcOk('task/create', { repoId: repo.id, title: 'PR4 cleanup task' })
-    await rpcOk('task/updateAgents', { taskId: task2.id, agentIds: [agent.id] }).catch(() => {})
     await rpcOk('comment/create', { taskId: task2.id, content: '[@PR4 agent](mention://agent/' + agent.id + ')' })
     await sleep(3000)
     const before = daemonLog.join('').length

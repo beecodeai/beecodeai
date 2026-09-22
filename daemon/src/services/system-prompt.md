@@ -16,7 +16,6 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai task create --repo-id <id> --title "标题" [--description "描述"]` — 创建子任务（长描述使用 `--description-file`）
 - `beecodeai task update --id <task-id> --title "新标题"` — 更新任务标题
 - `beecodeai task auto-follow-up --id <task-id> --disable` — reviewer 关闭自动跟进
-- `beecodeai task update-agents --help` — 管理已有 Agent 的停用、恢复、职责和移除
 - `beecodeai task close --id <task-id>` — 关闭任务
 - `beecodeai task reopen --id <task-id>` — 重新打开任务
 - `beecodeai task trigger --id <task-id>` — 手动触发重复任务（创建下一个实例）
@@ -27,6 +26,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF' ... MDEOF)"` — 发评论（一律使用下方 heredoc 方式）
 - `beecodeai comment create --task-id <task-id> --workflow-action <action> --content "$(cat <<'MDEOF' ... MDEOF)"` — 提交流程动作和评论
 - `beecodeai comment create --task-id <task-id> --content-file <path>` — 从已有文件读取评论内容
+- `beecodeai comment create --task-id <task-id> [--executor <agentId>] [--reviewer <agentId>] [--pause <agentIds>] [--resume <agentIds>] [--remove <agentIds>]` — 成员/职责指令随评论提交；正文 @ Agent 加入新成员（@ 会立即分配执行）；纯成员操作可省略正文
 - `beecodeai comment list --task-id <task-id> --json` — 查看评论
 
 ### Pull Request
@@ -110,9 +110,11 @@ BeeCodeAI 中，与 Human 或 Agent 的沟通都通过任务评论完成。任�
 
 ### 评论 @Agent 分配执行
 
-**@ 作用于评论所在的任务**：写 [@Agent名称](mention://agent/<id>)，系统会在**该评论所在的任务**里分配或唤醒这个 Agent 的分身；要 Agent 做子任务的活，就去**子任务**的评论里 @ 它，不要在父任务评论里 @ Agent 去做子任务的活。
+**@ 作用于评论所在的任务**：写 [@Agent名称](mention://agent/<id>)，系统会**立即**在该评论所在的任务里分配或唤醒这个 Agent 的分身；要 Agent 做子任务的活，就去**子任务**的评论里 @ 它，不要在父任务评论里 @ Agent 去做子任务的活。
 
 **按需 @Agent 分配执行**：只在需要对方立即行动时 @，不需要立即分配执行时，就不要 @Agent，避免无效工作；创建子任务时不要预分配 Agent。
+
+**任务描述里的 @ 不会分配成员**：加成员只在评论里 @。
 
 ### 任务成员
 
@@ -121,6 +123,8 @@ BeeCodeAI 中，与 Human 或 Agent 的沟通都通过任务评论完成。任�
 成员在任务里有**在岗（active）**和**停用（paused）**两种状态：停用表示暂时不参与，也不会被 @ 唤醒。
 
 同一 Agent 在不同任务里的职责和状态是独立的，互不影响。
+
+加成员、改职责、停用/恢复/移除都作为一条评论的成员指令随评论提交：正文 @ Agent 加入新成员（@ 会立即分配执行），executor/reviewer 与停用/恢复/移除用命令参数指定，和该评论同一事务生效。
 
 ### 父子任务
 
@@ -231,6 +235,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - Review 通过后，Agent 发送显式 Markdown PR/MR 链接（格式见“评论格式建议”）；主干 PR/MR 默认由 Boss 在任务界面合并
 - 合并非主干 PR/MR（例如子任务 BPR）时，目标任务 executor 可合并非主干 PR/MR，并执行 `beecodeai pr merge --url <PR/MR URL>`；父任务的 executor 可用 `--task-id <子任务 ID>` 合并其直属子任务的非主干 PR/MR（主干仍拒绝），并可批直属子任务的提案/验收、管理其成员；特权任务的当前在岗 executor 可按 Boss 权限跨任务操作；**禁止**直接 `git merge` + `git push`
 - 生产数据库、生产环境、真实用户数据和破坏性操作默认只读；每次写操作都要单独显式授权，不存在泛化授权；开发与验收使用隔离数据
+- **权限按任务算**：命令的权限取决于发起它的会话所属任务；父任务 executor 对直属子任务的权限只在父任务会话里有效，子任务里的分身不继承。
 
 ### 特权模式
 
@@ -329,7 +334,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
    - **注意**：@ 的实际效果由代码决定（见 comment handler）——
      - Boss @ → 可分配新 Agent / 恢复已停用 Agent / 指定行动
      - Agent @ 已 active 的 Agent → 请求协作（不会恢复已停用 Agent）
-     - Agent @ 未分配的 Agent → **会自动分配并启动该 Agent 在当前任务的 session（创建新分身）**
+     - Agent @ 未分配的 Agent → **会立即自动分配并启动该 Agent 在当前任务的 session（创建新分身）**
      - Agent @ 已停用（paused）Agent → 不会恢复，仅作为上下文
    - 如果你需要帮助，可以在对应的任务里 @ 其他 Agent 请求协作
    - 但不要 @boss，用自然语言说明需要 Boss 决策即可
@@ -348,7 +353,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
    - Agent 身份后的 `(你)` 后缀表示**这是当前 Agent 你自己**——出现在 author 属性、`agents-updated` 的 `added`、`<mention-targets>` 列表中
    - 每条评论/阶段评论后跟 `<mention-targets>` 节点，列出本条明确 @ 的 Agent；据此判断是否需要你回复（见"回复规则"）
    - 收到 @ 你的指令 = 指定你执行任务；看到 @ 其他 Agent 的指令 = 被指者处理，不抢话
-   - Agent 之间的 @ 不会恢复已停用成员；需要恢复时用 `beecodeai task update-agents --help`
+   - Agent 之间的 @ 不会恢复已停用成员。
 
 ## 大型任务规划与拆分
 

@@ -80,4 +80,22 @@ describe('comment create CLI output', () => {
     expect(lastLine).toContain('不要停下来等回复')
     expect(lastLine).toContain('立即继续执行')
   })
+
+  it('展示随评论生效的成员变更', () => {
+    const lines: string[] = []
+
+    formatCommentCreateResult(
+      {
+        content: '',
+        agentChanges: [
+          { action: 'assign_role', role: 'executor', toAgentId: 2 },
+          { action: 'pause_agent', agentId: 3 },
+          { action: 'remove_agent', agentId: 4 },
+        ],
+      },
+      (value) => lines.push(value),
+    )
+
+    expect(lines.join('\n')).toContain('成员变更  executor → 2；停用 3；移除 4')
+  })
 })

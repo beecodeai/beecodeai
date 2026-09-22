@@ -401,9 +401,10 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
       contentType: 'image/png',
     })
 
-    await rpc(request, 'task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'resume_agent', agentId: agent.id }],
+    await rpc(request, 'comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'resume_agent', agentId: agent.id }],
     })
     await expect
       .poll(

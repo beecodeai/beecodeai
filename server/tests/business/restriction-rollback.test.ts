@@ -240,9 +240,10 @@ describe('legacy permissive inbound schemas', () => {
       runtimeType: 'claude',
     })
     const task = await createRepoAndTask()
-    const updated = await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1, futureField: 'ignored' }],
+    const updated = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1, futureField: 'ignored' }],
     })
     expect(updated.response.status).toBe(200)
     const events = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<

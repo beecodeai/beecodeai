@@ -198,10 +198,10 @@ describe('parent executor delegation', () => {
     expect(enter.body.code).toBe('PermissionDenied')
   })
 
-  it('allows member management on a direct child via updateAgents and agentChanges', async () => {
+  it('allows member management on a direct child via comment agentChanges', async () => {
     const update = await agentRpc(
-      'task/updateAgents',
-      { id: 2, changes: [{ action: 'assign_agent', agentId: 3 }] },
+      'comment/create',
+      { taskId: 2, content: '', agentChanges: [{ action: 'assign_agent', agentId: 3 }] },
       1,
     )
     expect(update.response.status).toBe(200)

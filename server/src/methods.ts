@@ -117,7 +117,6 @@ export const SERVER_METHODS = [
   'task/setPinned',
   'task/trigger',
   'task/update',
-  'task/updateAgents',
   'usage/generate',
   'usage/ccusageInstall',
   'usage/ccusageStatus',
