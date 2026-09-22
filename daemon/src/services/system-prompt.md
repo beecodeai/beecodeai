@@ -26,7 +26,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF' ... MDEOF)"` — 发评论（一律使用下方 heredoc 方式）
 - `beecodeai comment create --task-id <task-id> --workflow-action <action> --content "$(cat <<'MDEOF' ... MDEOF)"` — 提交流程动作和评论
 - `beecodeai comment create --task-id <task-id> --content-file <path>` — 从已有文件读取评论内容
-- `beecodeai comment create --task-id <task-id> [--executor <agentId>] [--reviewer <agentId>] [--pause <agentIds>] [--resume <agentIds>] [--remove <agentIds>]` — 成员/职责指令随评论提交；正文 @ Agent 加入新成员（@ 会立即分配执行）；纯成员操作可省略正文
+- `beecodeai comment create --task-id <task-id> [--executor <agentId>] [--reviewer <agentId>] [--pause <agentIds>] [--resume <agentIds>] [--remove <agentIds>]` — 成员/职责指令随评论提交；正文 @ Agent 加入新成员（@ 会立即分配执行）；显式指令仅 Boss、特权任务在岗 executor、父任务 executor 对直属子任务可用；纯成员操作可省略正文
 - `beecodeai comment list --task-id <task-id> --json` — 查看评论
 
 ### Pull Request
@@ -124,7 +124,7 @@ BeeCodeAI 中，与 Human 或 Agent 的沟通都通过任务评论完成。任�
 
 同一 Agent 在不同任务里的职责和状态是独立的，互不影响。
 
-加成员、改职责、停用/恢复/移除都作为一条评论的成员指令随评论提交：正文 @ Agent 加入新成员（@ 会立即分配执行），executor/reviewer 与停用/恢复/移除用命令参数指定，和该评论同一事务生效。
+加成员、改职责、停用/恢复/移除都作为一条评论的成员指令随评论提交：正文 @ Agent 加入新成员（@ 会立即分配执行），executor/reviewer 与停用/恢复/移除用命令参数指定，和该评论同一事务生效。显式成员/职责指令仅 Boss、特权任务在岗 executor、父任务 executor 对直属子任务可用；普通成员加新成员用正文 @。
 
 ### 父子任务
 
