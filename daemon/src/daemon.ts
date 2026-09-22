@@ -144,6 +144,21 @@ export interface DaemonConfig {
 }
 
 const DEFAULT_CONFIG: Pick<DaemonConfig, 'port' | 'host'> = { port: 0, host: '127.0.0.1' }
+/** 停机时等待状态上报 flush 的显式上限；超时放弃，由 P0/P2 兜底。 */
+const SHUTDOWN_FLUSH_TIMEOUT_MS = 5_000
+
+/**
+ * 停机顺序不变量：先 drain（Runtime 终止会触发终态上报），
+ * 再以有界等待停止状态上报器，避免 daemon 退出被无界上报拖死。
+ */
+export async function stopDaemonServices(input: {
+  stopControl: () => Promise<void>
+  stopReporter: (options: { timeoutMs: number }) => Promise<void>
+  flushTimeoutMs: number
+}): Promise<void> {
+  await input.stopControl()
+  await input.stopReporter({ timeoutMs: input.flushTimeoutMs })
+}
 
 export class Daemon {
   private readonly lifecycle: DaemonLifecycle
@@ -324,8 +339,11 @@ export class Daemon {
         },
         stop: async () => {
           try {
-            await statusReporter.stop()
-            await computerControl.stop()
+            await stopDaemonServices({
+              stopControl: () => computerControl.stop(),
+              stopReporter: (options) => statusReporter.stop(options),
+              flushTimeoutMs: SHUTDOWN_FLUSH_TIMEOUT_MS,
+            })
           } finally {
             if (resolved.runtimeStatePath) {
               clearDaemonRuntimeState(resolved.runtimeStatePath, instanceId)

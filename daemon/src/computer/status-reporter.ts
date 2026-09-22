@@ -45,12 +45,24 @@ export class ComputerStatusReporter {
     return this.running ?? Promise.resolve()
   }
 
-  async stop(): Promise<void> {
+  async stop(options: { timeoutMs?: number } = {}): Promise<void> {
     this.active = false
     this.dirty = false
     if (this.heartbeat) clearInterval(this.heartbeat)
     this.heartbeat = null
-    await this.waitForIdle()
+    const idle = this.waitForIdle()
+    if (options.timeoutMs === undefined) {
+      await idle
+      return
+    }
+    // 停机时给在途上报一个显式上限，避免 daemon 退出被拖死；失败由 P0/P2 兜底。
+    await Promise.race([
+      idle,
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, options.timeoutMs)
+        timer.unref?.()
+      }),
+    ])
   }
 
   private trigger(): void {

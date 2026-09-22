@@ -141,4 +141,24 @@ describe('ComputerStatusReporter', () => {
     expect(deleted).toHaveBeenCalledOnce()
     await reporter.stop()
   })
+
+  it('bounded stop returns even when an in-flight report never settles', async () => {
+    let resolveSend!: (value: { status: 'acknowledged'; reportSeq: number }) => void
+    const pending = new Promise<{ status: 'acknowledged'; reportSeq: number }>((resolve) => {
+      resolveSend = resolve
+    })
+    const send = vi.fn(() => pending)
+    const reporter = new ComputerStatusReporter({
+      snapshot: () => [],
+      send,
+      sleep: async () => undefined,
+    })
+
+    reporter.start()
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    const started = Date.now()
+    await reporter.stop({ timeoutMs: 20 })
+    expect(Date.now() - started).toBeLessThan(1_000)
+    resolveSend({ status: 'acknowledged', reportSeq: 1 })
+  })
 })
