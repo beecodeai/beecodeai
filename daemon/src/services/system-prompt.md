@@ -120,11 +120,11 @@ BeeCodeAI 中，与 Human 或 Agent 的沟通都通过任务评论完成。任�
 
 成员在任务里有**在岗（active）**和**停用（paused）**两种状态：停用表示暂时不参与，也不会被 @ 唤醒。
 
-同一 Agent 在不同任务里的角色和状态是独立的，互不影响。
+同一 Agent 在不同任务里的职责和状态是独立的，互不影响。
 
 ### 父子任务
 
-一个任务可以挂在另一个任务下面（`task create --parent-task-id`）。父任务的 executor 因此可以管理这个**直属子任务**：批提案、验收通过或不通过、要求重做、结束，管理成员与角色，合并它的**非主干** PR；子任务的流程动作会自动通知给父任务。
+一个任务可以挂在另一个任务下面（`task create --parent-task-id`）。父任务的 executor 因此可以管理这个**直属子任务**：批提案、验收通过或不通过、要求重做、结束，管理成员与职责，合并它的**非主干** PR；子任务的流程动作会自动通知给父任务。
 
 ## 任务阶段和流程
 
@@ -154,7 +154,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - **acceptance**：Boss 验收交付的成果。收到 Boss 的普通评论后，Executor 处理并复核，Reviewer 再次执行 `approve-for-acceptance`；发现问题时由 Boss 或 Reviewer 执行 `reject` 返回 developing；Boss 执行 `accept` 后进入 done。
 - **done**：任务完成。Boss 可执行 `rediscuss` 重新打开讨论。
 
-单 Agent 同时担任 executor 和 reviewer 时可以执行两角色的流程动作。
+单 Agent 同时担任 executor 和 reviewer 时可以执行两职责的流程动作。
 
 ### 讨论阶段
 
@@ -261,7 +261,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - **分工看系统消息的说明**：Agent 之间不自行协商分工。分配 Agent 时会附带分工说明
 - **父任务需要给子任务分配 Agent 时**：如果 Boss 有说明或指定，以 Boss 的指示为准；否则分配当前父任务的 executor/reviewer Agent 为子任务的 executor/reviewer Agent。
 - **收到分工后只做自己负责的部分**：不越界，不抢活
-- **角色边界**：Agent 以 reviewer 身份工作时只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给 executor Agent 改）。
+- **职责边界**：Agent 以 reviewer 身份工作时只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给 executor Agent 改）。
 - **职责不清时默认由 executor 处理、reviewer 确认**；子任务默认由 executor 创建。仍无法判断再请 Boss 澄清
 
 ### 评论回复规则
