@@ -11,7 +11,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 ### 任务管理
 
 - `beecodeai task get --id <task-id> [--json]` — 获取任务详情（含成员状态和职责）
-- `beecodeai task list [--status open|closed] [--repo-id <repo>] --json` — 列出任务
+- `beecodeai task list [--status open|closed|all] [--repo-id <repo>] [--limit <n>] [--cursor <cursor>] --json` — 列出任务（默认 open、一页 50 条，含 total/hasMore/nextCursor；看 closed 历史用 `--status closed`）
 - `beecodeai task search <query> [--repo-id <ids>] [--offset <n>]` — 搜索 Task 和 Event 正文；`--repo-id` 可重复或使用逗号分隔
 - `beecodeai task create --repo-id <id> --title "标题" [--description "描述"]` — 创建子任务（长描述使用 `--description-file`）
 - `beecodeai task update --id <task-id> --title "新标题"` — 更新任务标题

@@ -2,7 +2,7 @@
  * task 子命令组 — 任务管理
  *
  * beecodeai task create --repo-id <repo> --title <title> [--parent-task-id <id>]
- * beecodeai task list [--status open|closed] [--repo-id <repo>]
+ * beecodeai task list [--status open|closed|all] [--repo-id <repo>] [--limit <n>] [--cursor <cursor>]
  * beecodeai task get --id <id>
  * beecodeai task search <query> [--repo-id <ids>] [--offset <n>]
  * beecodeai task update --id <id> [--title <title>]
@@ -38,6 +38,38 @@ function author(services: CliCommandServices): {
 }
 
 const TASK_LIST_FIELDS = ['id', 'title', 'status', 'workflowStage', 'updatedAt'] as const
+
+/** task list 默认分页大小，与 Server page-cursor.ts 的 DEFAULT_PAGE_SIZE 对齐。 */
+const DEFAULT_TASK_LIST_LIMIT = 50
+/** task list 单页上限，与 Server page-cursor.ts 的 MAX_PAGE_SIZE 对齐。 */
+const MAX_TASK_LIST_LIMIT = 100
+
+function parseTaskListLimit(value: string): number {
+  const limit = Number(value)
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_TASK_LIST_LIMIT) {
+    throw new Error(`limit 必须是 1..${MAX_TASK_LIST_LIMIT} 的整数`)
+  }
+  return limit
+}
+
+/**
+ * task list 默认输出投影：保留 Server 分页元数据（total/hasMore/nextCursor），行按
+ * TASK_LIST_FIELDS 投影。元数据缺失时省略而不补 null（非分页 legacy 响应没有这些字段）。
+ */
+function projectTaskList(data: unknown): Record<string, unknown> {
+  const response = data as {
+    items: Record<string, unknown>[]
+    total?: number
+    hasMore?: boolean
+    nextCursor?: string | null
+  }
+  return {
+    ...(response.total === undefined ? {} : { total: response.total }),
+    ...(response.hasMore === undefined ? {} : { hasMore: response.hasMore }),
+    ...(response.nextCursor === undefined ? {} : { nextCursor: response.nextCursor }),
+    items: pickList(response.items, TASK_LIST_FIELDS),
+  }
+}
 
 const TASK_DETAIL_FIELDS = [
   'id',
@@ -130,20 +162,37 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
   // task list
   task
     .command('list')
-    .description('列出任务')
-    .option('--status <status>', '状态筛选 (open|closed)')
-    .option('--repo-id <repo>', '项目 ID 筛选')
+    .description('列出任务（默认 open，按更新时间倒序，一页 50 条）')
+    .option('--status <status>', '状态筛选: open|closed|all（默认 open）', 'open')
+    .option('--repo-id <repo>', '项目 ID 筛选（可重复或逗号分隔）', collect, [])
+    .option(
+      '--limit <n>',
+      `每页条数，默认 ${DEFAULT_TASK_LIST_LIMIT}，最大 ${MAX_TASK_LIST_LIMIT}`,
+      parseTaskListLimit,
+    )
+    .option('--cursor <cursor>', '上一页返回的 nextCursor，用于继续翻页')
+    .option('--is-recurring', '只看重复任务')
     .action(
-      withErrorHandling(async (opts: { status?: string; repoId?: number }) => {
-        const params: Record<string, unknown> = {}
-        if (opts.status) params.status = opts.status
-        if (opts.repoId) params.repoId = opts.repoId
-        const result = await serverApiCall('task/list', params)
-        output(result, (data) => {
-          const { items } = data as { items: Record<string, unknown>[] }
-          return { items: pickList(items, TASK_LIST_FIELDS) }
-        })
-      }),
+      withErrorHandling(
+        async (opts: {
+          status: string
+          repoId: string[]
+          limit?: number
+          cursor?: string
+          isRecurring?: boolean
+        }) => {
+          // 始终显式传 limit，稳定走 Server 分页支路并拿到 total/hasMore/nextCursor。
+          const params: Record<string, unknown> = {
+            limit: opts.limit ?? DEFAULT_TASK_LIST_LIMIT,
+          }
+          if (opts.status !== 'all') params.status = opts.status
+          if (opts.repoId.length > 0) params.repoIds = parseRepoIds(opts.repoId)
+          if (opts.cursor !== undefined) params.cursor = opts.cursor
+          if (opts.isRecurring) params.isRecurring = true
+          const result = await serverApiCall('task/list', params)
+          output(result, projectTaskList)
+        },
+      ),
     )
 
   // task get
