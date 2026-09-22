@@ -341,7 +341,7 @@ describe('pull request execution operations', () => {
       resolvePlatform: async (host) => ({ platform: 'github' as const, host }),
       createRegistry: () => ({
         resolve: () => null,
-        resolvePlatform: () => ({ platform: 'github' as const, list } as never),
+        resolvePlatform: () => ({ platform: 'github' as const, list }) as never,
       }),
     })
 

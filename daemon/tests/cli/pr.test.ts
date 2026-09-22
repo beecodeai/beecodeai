@@ -252,7 +252,9 @@ describe('pr CLI', () => {
   })
 
   it('rejects an out-of-range pr list limit before HTTP', async () => {
-    const { result, requests } = await runWithJsonResponse(['pr', 'list', '--limit', '0'], { items: [] })
+    const { result, requests } = await runWithJsonResponse(['pr', 'list', '--limit', '0'], {
+      items: [],
+    })
     expect(result.exitCode).toBe(1)
     expect(requests).toEqual([])
     expect(result.stderr).toContain('limit 必须是')

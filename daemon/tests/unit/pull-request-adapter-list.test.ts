@@ -300,13 +300,23 @@ describe('pull request list unsupported filters', () => {
     const list = adapter('gitea', command, {
       teaLogin: async () => 'gitea-login',
       teaCwd: async () => '/repo',
-    }).list({ host: 'gitea.example.test:13300', repositoryPath: 'acme/repo', state: 'merged', limit: 30 })
+    }).list({
+      host: 'gitea.example.test:13300',
+      repositoryPath: 'acme/repo',
+      state: 'merged',
+      limit: 30,
+    })
     await expect(list).rejects.toBeInstanceOf(PullRequestUnsupportedFilterError)
     await expect(
       adapter('gitea', command, {
         teaLogin: async () => 'gitea-login',
         teaCwd: async () => '/repo',
-      }).list({ host: 'gitea.example.test:13300', repositoryPath: 'acme/repo', state: 'merged', limit: 30 }),
+      }).list({
+        host: 'gitea.example.test:13300',
+        repositoryPath: 'acme/repo',
+        state: 'merged',
+        limit: 30,
+      }),
     ).rejects.toMatchObject({ filters: ['state=merged'] })
     expect(command).not.toHaveBeenCalled()
   })

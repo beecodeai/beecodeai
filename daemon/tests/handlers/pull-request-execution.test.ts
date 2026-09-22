@@ -102,8 +102,20 @@ describe('daemon pull request execution handlers', () => {
 
     for (const invalid of [
       { sessionId: 434159, host: '', repositoryPath: 'acme/repo', state: 'open', limit: 30 },
-      { sessionId: 434159, host: 'github.com', repositoryPath: 'acme/repo', state: 'open', limit: 0 },
-      { sessionId: 434159, host: 'github.com', repositoryPath: 'acme/repo', state: 'open', limit: 101 },
+      {
+        sessionId: 434159,
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'open',
+        limit: 0,
+      },
+      {
+        sessionId: 434159,
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'open',
+        limit: 101,
+      },
       {
         sessionId: 434159,
         host: 'github.com',
@@ -113,7 +125,13 @@ describe('daemon pull request execution handlers', () => {
         taskId: 1,
       },
       { sessionId: 434159, host: 'github.com', repositoryPath: 'acme/repo', state: 'open' },
-      { sessionId: 434159, host: 'github.com', repositoryPath: 'acme/repo', state: 'wat', limit: 30 },
+      {
+        sessionId: 434159,
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'wat',
+        limit: 30,
+      },
     ]) {
       await expect(handler(ctx, invalid)).rejects.toMatchObject({ code: 'InvalidParams' })
     }
