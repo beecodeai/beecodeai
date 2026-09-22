@@ -335,7 +335,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     this.recordInputConsumed(inputId)
   }
 
-  /** 每个 inputId 只产一条 `InputConsumed` control fact（`turn/start` 与 `user/message` 两条路径会重复）。 */
+  /** 每个 inputId 只产一条 `InputConsumed` control fact（受理成功与插件 `input.consumed` 兜底两条路径会重复）。 */
   private recordInputConsumed(inputId: string): void {
     if (this.consumedInputIds.has(inputId)) return
     this.consumedInputIds.add(inputId)
