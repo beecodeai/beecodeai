@@ -3,6 +3,7 @@ import type {
   PullRequestChangeSummary,
   PullRequestChangeSummaryField,
   PullRequestCommandResult,
+  PullRequestCreateInput,
   PullRequestFailureReason,
   PullRequestMergeCondition,
   PullRequestMergeState,
@@ -89,7 +90,7 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
     let result: PullRequestCommandResult
     try {
-      result = await this.run(ref, `/repos/${repositoryPath(ref)}/pulls/${ref.number}/merge`, {
+      result = await this.run(ref.host, `/repos/${repositoryPath(ref)}/pulls/${ref.number}/merge`, {
         method: 'POST',
         body: JSON.stringify({ Do: 'merge' }),
       })
@@ -134,12 +135,30 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     }
   }
 
+  async create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }> {
+    // Gitea's CreatePullRequestOption has no draft field: tea/Gitea model a draft
+    // as a "WIP: " title prefix. Apply it idempotently.
+    const title = input.draft && !/^WIP:/i.test(input.title) ? `WIP: ${input.title}` : input.title
+    const payload: Record<string, unknown> = { title, head: input.head, base: input.base }
+    if (input.body !== undefined) payload.body = input.body
+    const result = await this.run(
+      input.host,
+      `/repos/${encodeRepositoryPath(input.repositoryPath)}/pulls`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    )
+    assertTeaSuccess(result)
+    const created = parseCommandJson(result)
+    const url = stringValue(created.html_url) ?? stringValue(created.url)
+    if (!url) invalidRequiredField('Gitea html_url', created.html_url)
+    return { canonicalUrl: url }
+  }
+
   private async run(
-    ref: ResolvedPullRequestUrl,
+    host: string,
     endpoint: string,
     options?: { method?: 'POST'; body?: string },
   ): Promise<PullRequestCommandResult> {
-    const login = (await this.dependencies.teaLogin?.(ref.host)) ?? null
+    const login = (await this.dependencies.teaLogin?.(host)) ?? null
     if (!login)
       throw new PullRequestCommandError(
         'Gitea 未登录：tea 没有该 host 的登录（请先在目标电脑完成 tea login）',
@@ -159,7 +178,7 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     ref: ResolvedPullRequestUrl,
     endpoint: string,
   ): Promise<Record<string, unknown>> {
-    const result = await this.run(ref, endpoint)
+    const result = await this.run(ref.host, endpoint)
     assertTeaSuccess(result)
     return parseCommandJson(result)
   }
@@ -168,7 +187,7 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     ref: ResolvedPullRequestUrl,
     endpoint: string,
   ): Promise<unknown[]> {
-    const result = await this.run(ref, endpoint)
+    const result = await this.run(ref.host, endpoint)
     assertTeaSuccess(result)
     return parseCommandJsonArray(result)
   }
@@ -241,7 +260,11 @@ type GiteaCiStatus =
   | { kind: 'available'; status: 'passed' | 'failed' | 'pending' | 'warning' | 'unknown' }
 
 function repositoryPath(ref: ResolvedPullRequestUrl): string {
-  const segments = ref.repositoryPath.split('/').filter(Boolean)
+  return encodeRepositoryPath(ref.repositoryPath)
+}
+
+function encodeRepositoryPath(path: string): string {
+  const segments = path.split('/').filter(Boolean)
   if (segments.length !== 2)
     throw new PullRequestCommandError('无效的 Gitea 仓库路径', 'invalid_output')
   return segments.map((segment) => encodeURIComponent(segment)).join('/')

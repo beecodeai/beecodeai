@@ -3,6 +3,7 @@ import type {
   PullRequestCheckStatus,
   PullRequestCliTool,
   PullRequestCommandResult,
+  PullRequestCreateInput,
   PullRequestMergeCondition,
   PullRequestMergeState,
   PullRequestPlatformAdapter,
@@ -11,6 +12,7 @@ import type {
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import {
+  extractCreatedPullRequestUrl,
   invalidRequiredField,
   nonNegativeInteger,
   normalizeText,
@@ -123,6 +125,22 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
       ref.canonicalUrl,
       '--merge',
     ])
+  }
+
+  async create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }> {
+    const args = [
+      'pr',
+      'create',
+      '--repo',
+      `${input.host}/${input.repositoryPath}`,
+      '--title',
+      input.title,
+    ]
+    // gh requires both --title and --body (flag present) when non-interactive.
+    args.push('--body', input.body ?? '', '--base', input.base, '--head', input.head)
+    if (input.draft) args.push('--draft')
+    const result = await this.dependencies.command(this.requireBinary(), args)
+    return { canonicalUrl: extractCreatedPullRequestUrl(result, 'github') }
   }
 
   private requireBinary(): PullRequestCliTool {

@@ -65,6 +65,7 @@ const HUMAN_OR_AGENT = new Set<string>([
   'modelProvider/get',
   'modelProvider/list',
   'modelProvider/update',
+  'pullRequest/create',
   'pullRequest/merge',
   'pullRequest/resolveLinks',
   'pullRequest/view',

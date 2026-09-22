@@ -89,6 +89,7 @@ export const ErrorCode = {
   UnsupportedPullRequestPlatform: 'UnsupportedPullRequestPlatform',
   PullRequestViewFailed: 'PullRequestViewFailed',
   PullRequestMergeFailed: 'PullRequestMergeFailed',
+  PullRequestCreateFailed: 'PullRequestCreateFailed',
 
   // 权限
   PermissionDenied: 'PermissionDenied',
@@ -167,6 +168,7 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   UnsupportedPullRequestPlatform: 400,
   PullRequestViewFailed: 500,
   PullRequestMergeFailed: 500,
+  PullRequestCreateFailed: 400,
   InvalidFileType: 400,
   WorkfileUnavailable: 404,
   SessionDead: 410,

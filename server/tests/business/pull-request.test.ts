@@ -84,6 +84,8 @@ beforeEach(async () => {
     }
     let result: unknown
     if (req.url === '/api/daemon/pullRequest/view') result = snapshot()
+    else if (req.url === '/api/daemon/pullRequest/create')
+      result = { canonicalUrl: 'https://github.com/acme/repo/pull/42' }
     else if (req.url === '/api/daemon/pullRequest/status')
       result = { state: statusMerged || merged ? 'merged' : 'open', base: { label: baseLabel } }
     else if (req.url === '/api/daemon/pullRequest/merge') {
@@ -186,6 +188,57 @@ it('validates Task/Repo/session relationships, calls exact execution endpoint an
     state: 'open',
   })
   expect(await target.one('SELECT count(*)::int AS n FROM "taskEvents"')).toEqual({ n: 0 })
+})
+
+it('creates a PR in the caller Session repo, stores the snapshot and takes no taskId input', async () => {
+  const result = await rpc(
+    'pullRequest/create',
+    { title: 'Add feature', body: 'body', draft: false },
+    true,
+  )
+  expect(result.response.status).toBe(200)
+  expect(result.body).toEqual({
+    canonicalUrl: 'https://github.com/acme/repo/pull/42',
+    snapshot: expect.objectContaining({ title: 'PR title', state: 'open' }),
+  })
+  expect(calls).toEqual([
+    {
+      path: '/api/daemon/pullRequest/create',
+      body: { sessionId: 1, title: 'Add feature', body: 'body', draft: false },
+    },
+    { path: '/api/daemon/pullRequest/view', body: { sessionId: 1, ref } },
+  ])
+  expect(await target.one('SELECT "state" FROM "pullRequests"')).toEqual({ state: 'open' })
+})
+
+it('keeps the created PR URL when the follow-up snapshot refresh fails', async () => {
+  daemonFailure = {
+    path: '/api/daemon/pullRequest/view',
+    status: 500,
+    code: 'PullRequestViewFailed',
+    message: 'view failed',
+  }
+  const result = await rpc('pullRequest/create', { title: 'Add feature', draft: true }, true)
+  expect(result.response.status).toBe(200)
+  expect(result.body).toEqual({
+    canonicalUrl: 'https://github.com/acme/repo/pull/42',
+    snapshot: null,
+  })
+  expect(await target.one('SELECT count(*)::int AS n FROM "pullRequests"')).toEqual({ n: 0 })
+})
+
+it('rejects Human pullRequest/create because create is Session-scoped', async () => {
+  const result = await rpc('pullRequest/create', { title: 'Add feature', draft: false })
+  expect(result.response.status).toBe(401)
+  expect(result.body.code).toBe('AuthenticationRequired')
+  expect(calls).toEqual([])
+})
+
+it('rejects a malformed pullRequest/create request', async () => {
+  const result = await rpc('pullRequest/create', { title: '', draft: false }, true)
+  expect(result.response.status).toBe(400)
+  expect(result.body.code).toBe('InvalidParams')
+  expect(calls).toEqual([])
 })
 
 it('preserves an unavailable change-summary reason in the public DTO', async () => {
@@ -532,7 +585,9 @@ it('uses the shared Daemon timeout for merge without a route override', async ()
   const result = await rpc('pullRequest/merge', { taskId: 1, url })
   expect(result.response.status).toBe(504)
   expect(result.body.code).toBe('OutcomeUnknown')
-  await new Promise((resolve) => setTimeout(resolve, 75))
+  // The daemon mock keeps sleeping past the Server timeout and then flips the
+  // shared `merged` flag; wait it out so it cannot leak into a later test.
+  await new Promise((resolve) => setTimeout(resolve, 3_100))
 })
 
 it('writes exactly one system success comment for concurrent confirmed merges', async () => {

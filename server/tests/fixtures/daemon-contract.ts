@@ -38,6 +38,20 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
+    method: 'pullRequest/create',
+    validRequest: {
+      sessionId: 'session_a',
+      title: 'Add feature',
+      body: 'body',
+      base: 'main',
+      head: 'feature',
+      draft: false,
+    },
+    invalidRequest: { sessionId: 'session_a', title: '', draft: false },
+    validResponse: { canonicalUrl: 'https://github.com/a/b/pull/1' },
+    invalidResponse: { canonicalUrl: 'not-a-url' },
+  },
+  {
     method: 'agent/modelOptions',
     validRequest: { runtimeType: 'claude' },
     invalidRequest: { computerId: 'client-selected' },

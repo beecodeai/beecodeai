@@ -158,6 +158,39 @@ export function requiredString(value: unknown, field: string): string {
   return stringValue(value) ?? invalidRequiredField(field, value)
 }
 
+/** Fails with the CLI's classified reason when a create command did not run successfully. */
+export function requireCommandSuccess(result: PullRequestCommandResult, label: string): void {
+  if (!result.succeeded)
+    throw new PullRequestCommandError(
+      result.diagnostic ?? `${label} 创建失败`,
+      result.failure_reason ?? 'unknown',
+    )
+}
+
+/**
+ * Extracts the created PR/MR URL from a CLI's stdout. Looks for the platform's
+ * URL shape and takes the last match, tolerating extra status lines.
+ */
+export function extractCreatedPullRequestUrl(
+  result: PullRequestCommandResult,
+  platform: 'github' | 'gitlab',
+): string {
+  const label = platform === 'github' ? 'GitHub' : 'GitLab'
+  requireCommandSuccess(result, label)
+  const shape =
+    platform === 'github'
+      ? /\/pull\/[1-9]\d*(?:$|[/?#])/
+      : /\/-\/merge_requests\/[1-9]\d*(?:$|[/?#])/
+  const text = result.raw_stdout ?? result.stdout
+  const matches = [...text.matchAll(/https?:\/\/[^\s"'`<>]+/g)].map((match) =>
+    match[0].replace(/[)\].,;]+$/, ''),
+  )
+  const found = matches.filter((url) => shape.test(url)).at(-1)
+  if (!found)
+    throw new PullRequestCommandError(`${label} 创建成功但未返回 PR/MR URL`, 'invalid_output')
+  return found
+}
+
 export function requiredBoolean(value: unknown, field: string): boolean {
   return typeof value === 'boolean' ? value : invalidRequiredField(field, value)
 }

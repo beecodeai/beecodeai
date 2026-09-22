@@ -58,6 +58,10 @@ export const pullRequestStatus = strict({
   state: z.enum(['open', 'closed', 'merged']),
   base: strict({ label: z.string().min(1) }),
 })
+/** Daemon create response: the created PR's canonical URL, before the view refresh. */
+export const createdPullRequest = strict({
+  canonicalUrl: z.url(),
+})
 export const mergeResult = strict({
   outcome: z.enum(['merged', 'not_merged']),
   cliSucceeded: z.boolean(),
