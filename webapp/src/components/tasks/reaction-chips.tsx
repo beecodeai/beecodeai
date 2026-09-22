@@ -2,13 +2,13 @@
  * ReactionChips — 轻回复 chip
  *
  * 挂在被回复事件下方，非气泡：每条轻回复一个独立 chip（emoji + 单个 Agent 名）。
- * 无点击、无弹层；多行时按消息侧对齐（Agent start / Human end）。
+ * 无点击、无弹层；多行时按卡片轴对齐（消息卡片随消息侧，居中系统卡片居中）。
  */
 
 import { memo } from 'react'
 import { cn } from '@/lib/utils'
 
-export type ReactionAlign = 'start' | 'end'
+export type ReactionAlign = 'start' | 'end' | 'center'
 
 export interface ReactionChip {
   /** 轻回复内容（emoji 或短标记） */
@@ -20,7 +20,7 @@ export interface ReactionChip {
 interface ReactionChipsProps {
   chips: ReactionChip[]
   getAgentName: (agentId: number) => string
-  /** 多行时按消息侧对齐：Agent start / Human end */
+  /** 多行时按卡片轴对齐：Agent start / Human end / 居中系统卡片 center */
   align?: ReactionAlign
 }
 
@@ -34,7 +34,7 @@ export const ReactionChips = memo(function ReactionChips({
     <div
       className={cn(
         'flex max-w-full min-w-0 flex-wrap gap-1',
-        align === 'end' ? 'justify-end' : 'justify-start',
+        align === 'end' ? 'justify-end' : align === 'center' ? 'justify-center' : 'justify-start',
       )}
     >
       {chips.map((chip) => {

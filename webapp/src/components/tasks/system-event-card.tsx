@@ -189,9 +189,7 @@ export const SystemEventCard = memo(function SystemEventCard({
         </div>
       )}
       {!contentAsComment && reactions && (
-        <div className="mt-1 w-full min-w-0">
-          {reactions(event.authorType === 'human' ? 'end' : 'start')}
-        </div>
+        <div className="mt-1 w-full min-w-0">{reactions('center')}</div>
       )}
     </div>
   )

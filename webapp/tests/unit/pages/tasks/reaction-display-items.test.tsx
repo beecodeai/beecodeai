@@ -125,7 +125,7 @@ describe('buildTaskDisplayItems reactions', () => {
     expect(items[0]?.reactions).toEqual([{ content: '👍', agentIds: [7] }])
   })
 
-  it('right-aligns chips under a human no-content system event', () => {
+  it('centers chips under a no-content system event regardless of author', () => {
     renderItem({
       id: 20,
       taskId: 42,
@@ -141,7 +141,7 @@ describe('buildTaskDisplayItems reactions', () => {
     const name = screen
       .getAllByText('Agent 8')
       .find((element) => element.className.includes('whitespace-normal'))
-    expect(name?.parentElement?.parentElement?.className).toContain('justify-end')
+    expect(name?.parentElement?.parentElement?.className).toContain('justify-center')
   })
 
   it('renders chips under a system event card (workflow_action path)', () => {
