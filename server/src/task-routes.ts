@@ -1,26 +1,10 @@
-import {
-  and,
-  count,
-  desc,
-  eq,
-  exists,
-  gt,
-  inArray,
-  isNull,
-  lt,
-  lte,
-  ne,
-  or,
-  sql,
-} from 'drizzle-orm'
+import { and, count, desc, eq, exists, gt, inArray, lt, lte, ne, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { IdSchema, objectNotFound, parse, type Register, taskRow } from './business-shared.js'
 import {
-  agents,
   attachments,
-  computers,
   repos,
   taskEvents as taskEventsTable,
   taskReadStates,
