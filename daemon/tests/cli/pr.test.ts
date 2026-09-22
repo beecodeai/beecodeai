@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
@@ -61,42 +62,6 @@ describe('pr CLI', () => {
     expect(requests[0].request.headers.get('x-beecodeai-caller-session-id')).toBe('305925')
   })
 
-  it('reads pr create body from --body-file and prints the URL plus snapshot', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pr-cli-'))
-    const file = join(dir, 'body.md')
-    writeFileSync(file, 'line1\nline2')
-    try {
-      const { result, requests } = await runWithJsonResponse(
-        ['pr', 'create', '--title', 'T', '--body-file', file],
-        {
-          canonicalUrl: 'https://github.com/acme/app/pull/12',
-          snapshot: {
-            title: 'PR',
-            state: 'open',
-            head: { label: 'feature' },
-            base: { label: 'main' },
-          },
-        },
-      )
-      expect(result.exitCode).toBe(0)
-      expect(requests[0].body).toEqual({ title: 'T', body: 'line1\nline2', draft: false })
-      expect(result.stdout).toContain('PR/MR: https://github.com/acme/app/pull/12')
-      expect(result.stdout).toContain('标题: PR')
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  it('rejects pr create when both --body and --body-file are given', async () => {
-    const { result, requests } = await runWithJsonResponse(
-      ['pr', 'create', '--title', 'T', '--body', 'b', '--body-file', '/tmp/never-read'],
-      { canonicalUrl: 'https://github.com/acme/app/pull/12' },
-    )
-    expect(result.exitCode).toBe(1)
-    expect(requests).toEqual([])
-    expect(result.stderr).toContain('--body 与 --body-file 不能同时使用')
-  })
-
   it('fails before HTTP when task context is absent', async () => {
     const { result, requests } = await runWithJsonResponse(
       ['pr', 'view', '--url', 'https://github.com/acme/app/pull/12'],
@@ -116,7 +81,43 @@ describe('pr CLI', () => {
     )
 
     expect(result.exitCode).toBe(1)
-    expect(result.stdout).toContain('未合并')
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded.outcome).toBe('not_merged')
+  })
+
+  it('reads pr create body from --body-file and encodes the URL plus snapshot', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pr-cli-'))
+    const file = join(dir, 'body.md')
+    writeFileSync(file, 'line1\nline2')
+    try {
+      const { result, requests } = await runWithJsonResponse(
+        ['pr', 'create', '--title', 'T', '--body-file', file],
+        {
+          canonicalUrl: 'https://github.com/acme/app/pull/12',
+          snapshot: { title: 'PR', state: 'open' },
+        },
+      )
+      expect(result.exitCode).toBe(0)
+      expect(requests[0].body).toEqual({ title: 'T', body: 'line1\nline2', draft: false })
+      const decoded = decode(result.stdout.trim()) as {
+        canonicalUrl: string
+        snapshot: { title: string }
+      }
+      expect(decoded.canonicalUrl).toBe('https://github.com/acme/app/pull/12')
+      expect(decoded.snapshot.title).toBe('PR')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects pr create when both --body and --body-file are given', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['pr', 'create', '--title', 'T', '--body', 'b', '--body-file', '/tmp/never-read'],
+      { canonicalUrl: 'https://github.com/acme/app/pull/12' },
+    )
+    expect(result.exitCode).toBe(1)
+    expect(requests).toEqual([])
+    expect(result.stderr).toContain('--body 与 --body-file 不能同时使用')
   })
 
   it('renders the canonical change summary in human-readable PR views', async () => {
@@ -137,7 +138,12 @@ describe('pr CLI', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('变更: 2 提交 · 5 文件（删除 1+） · +72 / -9 行')
+    const decoded = decode(result.stdout.trim()) as {
+      changeSummary: { commitCount: number; changedFileCount: number; lowerBoundFields: string[] }
+    }
+    expect(decoded.changeSummary.commitCount).toBe(2)
+    expect(decoded.changeSummary.changedFileCount).toBe(5)
+    expect(decoded.changeSummary.lowerBoundFields).toContain('deletedFileCount')
   })
 
   it('renders an unavailable summary reason on the replacement status line', async () => {
@@ -153,7 +159,8 @@ describe('pr CLI', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('变更: 暂不可用。GitLab API 返回 500 响应未包含统计')
+    const decoded = decode(result.stdout.trim()) as { changeSummary: { reason: string } }
+    expect(decoded.changeSummary.reason).toContain('响应未包含统计')
     expect(result.stdout).not.toContain('原因:')
   })
 })

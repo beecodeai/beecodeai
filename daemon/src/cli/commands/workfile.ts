@@ -77,7 +77,7 @@ async function downloadWorkfile(
     } finally {
       await unlink(tempPath).catch(() => undefined)
     }
-    services.output({ path: target, ...result }, () => services.write(`下载成功: ${target}`))
+    services.output({ path: target, ...result })
   } catch (error) {
     await unlink(tempPath).catch(() => undefined)
     throw error
@@ -96,10 +96,7 @@ export function registerWorkfileCommands(program: Command, services: CliCommandS
           sessionId: services.requireSessionId(),
           candidatePath: resolve(services.runtime.cwd, options.file),
         })
-        services.output(result, (value) => {
-          const reference = (value as Record<string, unknown>).workfileRef
-          services.write(`创建成功: ${String(reference)}`)
-        })
+        services.output(result)
       }),
     )
   workfile

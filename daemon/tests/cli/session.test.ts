@@ -1,3 +1,4 @@
+import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
 import { formatTimestamp } from '../../src/cli/formatter'
 import { runWithJsonResponse } from './run-cli-test-helpers'
@@ -82,8 +83,14 @@ describe('session CLI', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('nextCursor: 40  hasMore: true')
-    expect(result.stdout).toContain('"seq": 40')
+    const decoded = decode(result.stdout.trim()) as {
+      events: Array<{ seq: number }>
+      nextCursor: number
+      hasMore: boolean
+    }
+    expect(decoded.nextCursor).toBe(40)
+    expect(decoded.hasMore).toBe(true)
+    expect(decoded.events[0]?.seq).toBe(40)
     expect(result.stdout).not.toContain('snapshotSeq')
   })
 
@@ -121,19 +128,19 @@ describe('session CLI', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    const lines = result.stdout.split('\n')
-    expect(lines[0]).toContain('DESIRED')
-    expect(lines[0]).toContain('STATUS')
-    const row = lines[1]!
-    expect(row).toContain('ended')
-    expect(row).toContain('idle')
-    expect(row).toContain('agent_paused')
-    expect(row).toContain(formatTimestamp(1756512345678))
-    // canonical 字段齐全的行不应有任何未解析占位
-    expect(row).not.toContain('-')
-    const nullRow = lines[2]!
-    expect(nullRow).toContain('ended')
-    expect(nullRow).toContain('-')
+    const decoded = decode(result.stdout.trim()) as {
+      items: Array<Record<string, unknown>>
+    }
+    const [row, nullRow] = decoded.items
+    expect(row).toMatchObject({
+      id: 3250,
+      agentId: 53,
+      desiredState: 'ended',
+      lastStatus: 'idle',
+      desiredReason: 'agent_paused',
+    })
+    expect(row?.desiredEndedAt).toBe(formatTimestamp(1756512345678))
+    expect(nullRow).toMatchObject({ id: 3251, desiredReason: null, desiredEndedAt: null })
   })
 
   it('renders get detail from canonical session fields without phantom workdir/storePath', async () => {
@@ -152,11 +159,14 @@ describe('session CLI', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('期望状态')
-    expect(result.stdout).toContain('ended')
-    expect(result.stdout).toContain('最近状态')
-    expect(result.stdout).toContain('idle')
-    expect(result.stdout).toContain('agent_paused')
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded).toMatchObject({
+      id: 3250,
+      desiredState: 'ended',
+      lastStatus: 'idle',
+      desiredReason: 'agent_paused',
+    })
+    expect(decoded.desiredEndedAt).toBe(formatTimestamp(1756512345678))
     expect(result.stdout).not.toContain('工作目录')
     expect(result.stdout).not.toContain('消息存储')
   })
@@ -164,15 +174,15 @@ describe('session CLI', () => {
   it.each([
     ['close', 'session/close'],
     ['abandon', 'session/abandon'],
-  ] as const)('%s prints the acceptance result instead of a phantom detail table', async (cmd) => {
+  ] as const)('%s prints the acceptance result instead of a phantom detail', async (cmd) => {
     const { result } = await runWithJsonResponse(['session', cmd, '--id', '3250'], {
       accepted: true,
       sessionId: 3250,
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('已受理: 是')
-    expect(result.stdout).toContain('sessionId: 3250')
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded).toEqual({ accepted: true, sessionId: 3250 })
     expect(result.stdout).not.toContain('期望状态')
   })
 

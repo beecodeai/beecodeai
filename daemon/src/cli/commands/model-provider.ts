@@ -1,27 +1,23 @@
 import { readFile } from 'node:fs/promises'
 import type { Command } from 'commander'
-import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
-const PROVIDER_LIST_COLUMNS = [
-  { header: 'ID', key: 'id' },
-  { header: 'NAME', key: 'name' },
-  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
-]
+const PROVIDER_LIST_FIELDS = ['id', 'name', 'updatedAt'] as const
 
-const PROVIDER_DETAIL_FIELDS: [string, string][] = [
-  ['id', 'ID'],
-  ['name', '名称'],
-  ['anthropicUrl', 'Anthropic URL'],
-  ['openaiUrl', 'OpenAI URL'],
-  ['isSupportResponsesApi', '支持 Responses API'],
-  ['models', '模型'],
-  ['hasApiKey', 'API Key 已配置'],
-  ['order', '排序'],
-  ['createdAt', '创建时间'],
-  ['updatedAt', '更新时间'],
-]
+const PROVIDER_DETAIL_FIELDS = [
+  'id',
+  'name',
+  'anthropicUrl',
+  'openaiUrl',
+  'isSupportResponsesApi',
+  'models',
+  'hasApiKey',
+  'order',
+  'createdAt',
+  'updatedAt',
+] as const
 
 function parseModels(value: string): Array<{ id: string }> {
   let parsed: unknown
@@ -45,7 +41,7 @@ export function registerModelProviderCommands(
   program: Command,
   services: CliCommandServices,
 ): void {
-  const { output, serverApiCall, withErrorHandling, write } = services
+  const { output, serverApiCall, withErrorHandling } = services
   const mp = addPublicCommand(program, 'model-provider')
 
   // model-provider list
@@ -56,7 +52,7 @@ export function registerModelProviderCommands(
         const result = await serverApiCall('modelProvider/list')
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, PROVIDER_LIST_COLUMNS, write)
+          return { items: pickList(items, PROVIDER_LIST_FIELDS) }
         })
       }),
     )
@@ -68,9 +64,9 @@ export function registerModelProviderCommands(
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('modelProvider/get', { id: opts.id })
-        output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS, write)
-        })
+        output(result, (data) =>
+          pickFields(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS),
+        )
       }),
     )
 
@@ -105,9 +101,9 @@ export function registerModelProviderCommands(
           }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('modelProvider/create', params)
-          output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS, write)
-          })
+          output(result, (data) =>
+            pickFields(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS),
+          )
         },
       ),
     )
@@ -148,9 +144,9 @@ export function registerModelProviderCommands(
           if (opts.models !== undefined) params.models = parseModels(opts.models)
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('modelProvider/update', params)
-          output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS, write)
-          })
+          output(result, (data) =>
+            pickFields(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS),
+          )
         },
       ),
     )

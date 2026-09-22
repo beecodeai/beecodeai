@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { decode } from '@toon-format/toon'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runCli } from '../../src/cli/run-cli'
 import { encodeSessionContext } from '../../src/session-context'
@@ -10,7 +11,6 @@ type ListCase = {
   args: string[]
   path: string
   body: Record<string, unknown>
-  headers: string[]
 }
 
 type Endpoint = {
@@ -22,62 +22,29 @@ type Endpoint = {
 const endpoints: Endpoint[] = []
 
 const LIST_CASES: ListCase[] = [
-  {
-    name: 'agent list',
-    args: ['agent', 'list'],
-    path: '/api/agent/list',
-    body: {},
-    headers: ['ID', 'NAME', 'PROVIDER', 'UPDATED'],
-  },
-  {
-    name: 'collection list',
-    args: ['collection', 'list'],
-    path: '/api/collection/list',
-    body: {},
-    headers: ['ID', 'NAME', 'REPOS', 'UPDATED'],
-  },
+  { name: 'agent list', args: ['agent', 'list'], path: '/api/agent/list', body: {} },
+  { name: 'collection list', args: ['collection', 'list'], path: '/api/collection/list', body: {} },
   {
     name: 'comment list',
     args: ['comment', 'list', '--task-id', String(TASK_ID)],
     path: '/api/comment/list',
     body: { taskId: 1025 },
-    headers: ['ID', 'AUTHOR', 'CONTENT', 'CREATED'],
   },
-  {
-    name: 'credential list',
-    args: ['credential', 'list'],
-    path: '/api/credential/list',
-    body: {},
-    headers: ['ID', 'NAME', 'REPO', 'AUTO', 'DESCRIPTION', 'FILES', 'UPDATED'],
-  },
+  { name: 'credential list', args: ['credential', 'list'], path: '/api/credential/list', body: {} },
   {
     name: 'model-provider list',
     args: ['model-provider', 'list'],
     path: '/api/modelProvider/list',
     body: {},
-    headers: ['ID', 'UPDATED'],
   },
-  {
-    name: 'repo list',
-    args: ['repo', 'list'],
-    path: '/api/repo/list',
-    body: {},
-    headers: ['ID', 'TYPE', 'GIT_URL', 'LOCAL_PATH', 'BRANCH', 'SUBDIR', 'DESCRIPTION', 'UPDATED'],
-  },
+  { name: 'repo list', args: ['repo', 'list'], path: '/api/repo/list', body: {} },
   {
     name: 'session list',
     args: ['session', 'list'],
     path: '/api/session/list',
     body: { taskId: TASK_ID },
-    headers: ['ID', 'AGENT', 'STATUS', 'ENDED', 'REASON'],
   },
-  {
-    name: 'task list',
-    args: ['task', 'list'],
-    path: '/api/task/list',
-    body: {},
-    headers: ['ID', 'TITLE', 'STATUS', 'WORKFLOW', 'ACTIVE', 'PAUSED', 'UPDATED'],
-  },
+  { name: 'task list', args: ['task', 'list'], path: '/api/task/list', body: {} },
 ]
 
 async function startEndpoint(responseBody: unknown): Promise<Endpoint> {
@@ -131,39 +98,34 @@ async function runListCli(
 }
 
 function expectRequest(endpoint: Endpoint, testCase: ListCase): void {
-  const expected = [{ method: 'POST', path: testCase.path, body: testCase.body }]
-  // credential list 额外解析归属代码库名称
-  if (testCase.name === 'credential list')
-    expected.push({ method: 'POST', path: '/api/repo/list', body: {} })
-  const byPath = (a: { path: string }, b: { path: string }) => a.path.localeCompare(b.path)
-  expect([...endpoint.requests].sort(byPath)).toEqual([...expected].sort(byPath))
+  expect(endpoint.requests).toEqual([{ method: 'POST', path: testCase.path, body: testCase.body }])
 }
 
 afterEach(async () => {
   await Promise.all(endpoints.splice(0).map((endpoint) => endpoint.close()))
 })
 
-describe('compiled CLI list output', () => {
-  it.each(LIST_CASES)('$name renders an empty envelope as an empty table', async (testCase) => {
+describe('CLI list default output', () => {
+  it.each(LIST_CASES)('$name prints an empty envelope as TOON', async (testCase) => {
     const endpoint = await startEndpoint({ items: [] })
 
     const result = await runListCli(endpoint.url, testCase.args, false)
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout.trim()).toBe('(无数据)')
+    expect(result.stdout.trim()).toBe('items: []')
     expect(result.stderr).toBe('')
     expectRequest(endpoint, testCase)
   })
 
-  it.each(LIST_CASES)('$name renders envelope items as table rows', async (testCase) => {
+  it.each(LIST_CASES)('$name projects envelope items as TOON data', async (testCase) => {
     const rowId = `row-${testCase.name.replace(' ', '-')}`
     const endpoint = await startEndpoint({ items: [{ id: rowId }] })
 
     const result = await runListCli(endpoint.url, testCase.args, false)
 
     expect(result.exitCode).toBe(0)
-    for (const header of testCase.headers) expect(result.stdout).toContain(header)
-    expect(result.stdout).toContain(rowId)
+    const decoded = decode(result.stdout.trim()) as { items: Array<{ id: string }> }
+    expect(decoded.items[0]?.id).toBe(rowId)
     expect(result.stderr).toBe('')
     expectRequest(endpoint, testCase)
   })

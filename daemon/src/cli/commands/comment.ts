@@ -12,24 +12,23 @@ import { readFileSync } from 'node:fs'
 
 import type { Command } from 'commander'
 import { isWorkflowAction } from '../../services/task-workflow'
-import { formatCommentCreateResult, formatTable, formatTimestamp, truncate } from '../formatter'
+import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parseTaskId } from '../runtime-services'
 
-const COMMENT_LIST_COLUMNS = [
-  { header: 'ID', key: 'id' },
-  {
-    header: 'AUTHOR',
-    key: 'authorId',
-    format: (v: unknown, row: Record<string, unknown>) => {
-      const authorType = row.authorType
-      if (v) return String(v)
-      return authorType === 'human' ? '(Boss)' : '(unknown)'
-    },
-  },
-  { header: 'CONTENT', key: 'content', format: (v: unknown) => truncate(String(v ?? ''), 60) },
-  { header: 'CREATED', key: 'createdAt', format: (v: unknown) => formatTimestamp(v) },
-]
+const COMMENT_LIST_FIELDS = ['id', 'authorId', 'authorType', 'createdAt'] as const
+
+export const COMMENT_CREATE_FIELDS = [
+  'id',
+  'taskId',
+  'authorId',
+  'authorType',
+  'createdAt',
+  'workflowAction',
+  'oldStage',
+  'newStage',
+  'agentChanges',
+] as const
 
 type CommentAgentChange =
   | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: number }
@@ -108,7 +107,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
         const result = await serverApiCall('comment/list', params)
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, COMMENT_LIST_COLUMNS, write)
+          return { items: pickList(items, COMMENT_LIST_FIELDS) }
         })
       }),
     )
@@ -193,9 +192,14 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           }
 
           const result = await serverApiCall('comment/create', params)
-          output(result, (data) => {
-            formatCommentCreateResult(data as Record<string, unknown>, write)
-          })
+          output(result, (data) =>
+            pickFields(data as Record<string, unknown>, COMMENT_CREATE_FIELDS),
+          )
+          if (!services.runtime.json) {
+            write(
+              '提示：评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。',
+            )
+          }
         },
       ),
     )

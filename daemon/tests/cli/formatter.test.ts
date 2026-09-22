@@ -1,51 +1,116 @@
 /**
- * formatTable 输入防护测试。
- *
- * 背景：#43419 `runtime info` 把列表信封 `{ items: [...] }` 直接传给 formatTable，
- * `rows.length` 为 undefined 让空列表守卫失效，最终在 `rows.reduce` 以
- * minify 后的 `n.reduce is not a function` 崩溃。守卫必须对非数组/非对象行 fail-loud。
+ * CLI 默认输出格式化测试：字段投影 + 时间戳 ISO 8601 归一 + TOON 编码。
  */
 
+import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
-import { formatTable, type TableColumn } from '../../src/cli/formatter'
+import { encodeOutput, formatTimestamp, pickFields, pickList } from '../../src/cli/formatter'
 
-const ONE_COLUMN: TableColumn[] = [{ header: 'A', key: 'a' }]
-
-function render(rows: unknown, columns: TableColumn[] = ONE_COLUMN): string[] {
-  const lines: string[] = []
-  formatTable(rows as never, columns, (line) => lines.push(line))
-  return lines
-}
-
-describe('formatTable 输入防护', () => {
-  it('空数组输出 (无数据)', () => {
-    expect(render([])).toEqual(['(无数据)'])
-  })
-
-  it('非数组输入抛明确错误，而不是 reduce 崩溃', () => {
-    for (const bad of [{ items: [] }, undefined, null, 'rows', 3, true]) {
-      expect(() => render(bad)).toThrowError(/期望数据行数组/)
+describe('pickFields', () => {
+  it('只保留声明字段：undefined 省略，null 与 epoch ms 原样', () => {
+    const row = {
+      id: 1,
+      name: 'a',
+      description: undefined,
+      extra: 'x',
+      closedAt: null,
+      createdAt: 1,
     }
+    expect(
+      pickFields(row, ['id', 'name', 'description', 'extra', 'closedAt', 'createdAt']),
+    ).toEqual({
+      id: 1,
+      name: 'a',
+      extra: 'x',
+      closedAt: null,
+      createdAt: 1,
+    })
+  })
+})
+
+describe('pickList', () => {
+  it('逐项投影', () => {
+    expect(
+      pickList(
+        [
+          { id: 1, x: 'a' },
+          { id: 2, x: 'b' },
+        ],
+        ['id'],
+      ),
+    ).toEqual([{ id: 1 }, { id: 2 }])
   })
 
-  it('空列表信封不会被空守卫静默放行', () => {
-    // 这正是 #43419 的触发输入：对象不是数组，length 为 undefined。
-    expect(() => render({ items: [] })).toThrowError(/期望数据行数组/)
+  it('非数组 fail-loud，不用空数组掩盖上游缺陷', () => {
+    expect(() => pickList(undefined as never, ['id'])).toThrowError(/期望数据行数组/)
+  })
+})
+
+describe('encodeOutput 时间戳归一', () => {
+  it('顶层时间戳字段（number）转 ISO 8601 本地时间+偏移，null 保持 null', () => {
+    const decoded = decode(encodeOutput({ createdAt: 1756512345678, closedAt: null })) as Record<
+      string,
+      unknown
+    >
+    expect(typeof decoded.createdAt).toBe('string')
+    expect(decoded.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/)
+    expect(Math.abs(Date.parse(decoded.createdAt as string) - 1756512345678)).toBeLessThan(1000)
+    expect(decoded.closedAt).toBeNull()
   })
 
-  it('数组含非对象行时抛明确错误', () => {
-    expect(() => render([{ a: 1 }, null])).toThrowError(/期望数据行数组/)
-    expect(() => render([undefined])).toThrowError(/期望数据行数组/)
+  it('递归覆盖数组与嵌套对象（原始输出命令也走同一规则）', () => {
+    const decoded = decode(
+      encodeOutput({
+        items: [
+          { id: 1, createdAt: 1756512345678, match: { updatedAt: 1756500000000 } },
+          { id: 2, createdAt: 1756512345678 },
+        ],
+      }),
+    ) as { items: Array<{ createdAt?: string; match?: { updatedAt?: string } }> }
+    const [first, second] = decoded.items
+    expect(first?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(first?.match?.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(second?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   })
 
-  it('字段缺失降级为 -，不抛', () => {
-    expect(render([{ a: undefined }, { a: null }])).toEqual(['A', '-', '-'])
+  it('非时间戳字段名、字符串时间戳、数组/嵌套数字都原样', () => {
+    const decoded = decode(
+      encodeOutput({
+        id: 7,
+        lastEventId: 9,
+        agentIds: [1, 2],
+        createdAt: '2026-09-22',
+        nested: { count: 3 },
+      }),
+    ) as Record<string, unknown>
+    expect(decoded).toEqual({
+      id: 7,
+      lastEventId: 9,
+      agentIds: [1, 2],
+      createdAt: '2026-09-22',
+      nested: { count: 3 },
+    })
   })
 
-  it('正常渲染表头与数据行', () => {
-    const lines = render([{ a: 'x' }, { a: 'long' }])
-    expect(lines[0].trim()).toBe('A')
-    expect(lines[1].trim()).toBe('x')
-    expect(lines[2]).toBe('long')
+  it('不抛异常：NaN/超大时间戳不会让命令崩溃', () => {
+    expect(() => encodeOutput({ createdAt: Number.NaN, updatedAt: Number.MAX_VALUE })).not.toThrow()
+    expect(() => encodeOutput({ createdAt: Number.NEGATIVE_INFINITY })).not.toThrow()
+  })
+
+  it('无时间戳字段时 TOON 编码可无损 decode', () => {
+    const value = { items: [{ id: 1, title: '中文标题', tags: ['a', 'b'] }], total: 1 }
+    expect(decode(encodeOutput(value))).toEqual(value)
+  })
+
+  it('空列表仍保留信封', () => {
+    expect(encodeOutput({ items: [] })).toBe('items: []')
+  })
+})
+
+describe('formatTimestamp', () => {
+  it('本地时间 + 显式偏移，秒精度', () => {
+    expect(formatTimestamp(1756512345678)).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/,
+    )
   })
 })
