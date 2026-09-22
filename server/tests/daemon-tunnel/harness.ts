@@ -82,6 +82,10 @@ export async function startDaemonSeamHarness(
     fixtureFile?: string
     /** 追加到 fixture 子进程的环境变量。 */
     extraEnv?: Record<string, string>
+    /** 注册前 DB 里的旧 instanceId（用于验证 probe 失败回退）。 */
+    initialInstanceId?: string
+    /** 注册前 DB 里的旧 lastReportSeq（用于验证回退恢复该值）。 */
+    initialLastReportSeq?: number
   } = {},
 ): Promise<DaemonSeamHarness> {
   const computerId = options.computerId ?? 4242
@@ -90,8 +94,14 @@ export async function startDaemonSeamHarness(
   const target = await openTestDatabase('daemon_tunnel')
   const db = target.database
   await target.query(
-    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","instanceId","createdAt","updatedAt") VALUES ($1,1,$2,$3,NULL,1,1)',
-    [computerId, 'Seam Computer', token],
+    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","instanceId","lastReportSeq","createdAt","updatedAt") VALUES ($1,1,$2,$3,$4,$5,1,1)',
+    [
+      computerId,
+      'Seam Computer',
+      token,
+      options.initialInstanceId ?? null,
+      options.initialLastReportSeq ?? 0,
+    ],
   )
   if (options.seedDeleted)
     await target.query('UPDATE "computers" SET "deletedAt" = 2 WHERE "id" = $1', [computerId])

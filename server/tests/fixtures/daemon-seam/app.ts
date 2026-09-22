@@ -14,6 +14,8 @@ export interface SeamAppOptions {
   computerId: number
   instanceId: string
   computerToken: string
+  /** 覆盖 `computer/verify` 的身份应答，用于制造 probe 失败；缺省与 instanceId 一致。 */
+  verifyInstanceId?: string
   /** >0 时 /seam/large.bin 返回确定性大流；否则走固定小二进制。 */
   largeBytes?: number
   onLargeStreamCancel?: () => void
@@ -58,7 +60,10 @@ export function buildSeamApp(options: SeamAppOptions): SeamApp {
   const largeBytes = options.largeBytes ?? 0
   const router = createRouter({
     sessionManager: manager,
-    getComputerIdentity: () => ({ computerId: options.computerId, instanceId: options.instanceId }),
+    getComputerIdentity: () => ({
+      computerId: options.computerId,
+      instanceId: options.verifyInstanceId ?? options.instanceId,
+    }),
     workfileOperations: {
       validate: async (candidatePath) => ({
         canonicalPath: candidatePath,
