@@ -185,6 +185,7 @@ export async function recordTaskEvent(
   if (input.type === 'task_closed') {
     updates.status = 'closed'
     updates.closedAt = at
+    updates.cleanedAt = null
     updates.privilegedMode = false
   } else if (input.type === 'task_reopened') {
     const referencedAgentIds = [
