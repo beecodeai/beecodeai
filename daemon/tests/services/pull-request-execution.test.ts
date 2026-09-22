@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RpcError } from '../../src/errors'
 import type { ResolvedPullRequestUrl } from '../../src/services/pull-request-adapter-types'
-import { PullRequestCommandError } from '../../src/services/pull-request-adapter-types'
+import {
+  PullRequestCommandError,
+  PullRequestUnsupportedFilterError,
+} from '../../src/services/pull-request-adapter-types'
 import { createPullRequestExecutionOperations } from '../../src/services/pull-request-execution'
 
 const snapshot = {
@@ -325,6 +328,92 @@ describe('pull request execution operations', () => {
       commandFailure.create(191146, { title: 'Add', draft: false }),
     ).rejects.toMatchObject({
       code: 'PullRequestCreateFailed',
+      data: { reason: 'unauthenticated', platform: 'github' },
+    })
+  })
+
+  it('runs list in the session workdir and passes the resolved host to the adapter', async () => {
+    const resolveWorkdir = vi.fn(async () => '/tmp/session-1')
+    const list = vi.fn(async () => ({ items: [], hasMore: false }))
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir,
+      command: vi.fn(),
+      resolvePlatform: async (host) => ({ platform: 'github' as const, host }),
+      createRegistry: () => ({
+        resolve: () => null,
+        resolvePlatform: () => ({ platform: 'github' as const, list } as never),
+      }),
+    })
+
+    await expect(
+      operations.list(191146, {
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'open',
+        limit: 30,
+      }),
+    ).resolves.toEqual({ items: [], hasMore: false })
+    expect(resolveWorkdir).toHaveBeenCalledWith(191146)
+    expect(list).toHaveBeenCalledWith({
+      host: 'github.com',
+      repositoryPath: 'acme/repo',
+      state: 'open',
+      limit: 30,
+    })
+  })
+
+  it('maps unsupported list filters and platform failures to stable error codes', async () => {
+    const unsupported = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: vi.fn(),
+      resolvePlatform: async (host) => ({ platform: 'gitea' as const, host }),
+      createRegistry: () => ({
+        resolve: () => null,
+        resolvePlatform: () =>
+          ({
+            platform: 'gitea' as const,
+            list: async () => {
+              throw new PullRequestUnsupportedFilterError('gitea', ['state=merged'])
+            },
+          }) as never,
+      }),
+    })
+    await expect(
+      unsupported.list(1, {
+        host: 'gitea.example.test',
+        repositoryPath: 'acme/repo',
+        state: 'merged',
+        limit: 30,
+      }),
+    ).rejects.toMatchObject({
+      code: 'PullRequestFilterUnsupported',
+      data: { platform: 'gitea', filters: ['state=merged'] },
+    })
+
+    const commandFailure = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: vi.fn(),
+      resolvePlatform: async (host) => ({ platform: 'github' as const, host }),
+      createRegistry: () => ({
+        resolve: () => null,
+        resolvePlatform: () =>
+          ({
+            platform: 'github' as const,
+            list: async () => {
+              throw new PullRequestCommandError('boom', 'unauthenticated')
+            },
+          }) as never,
+      }),
+    })
+    await expect(
+      commandFailure.list(1, {
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'open',
+        limit: 30,
+      }),
+    ).rejects.toMatchObject({
+      code: 'PullRequestListFailed',
       data: { reason: 'unauthenticated', platform: 'github' },
     })
   })

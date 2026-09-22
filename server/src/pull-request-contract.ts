@@ -62,6 +62,23 @@ export const pullRequestStatus = strict({
 export const createdPullRequest = strict({
   canonicalUrl: z.url(),
 })
+const pullRequestListItem = strict({
+  number: z.number().int().positive(),
+  canonicalUrl: z.url(),
+  title: z.string().min(1),
+  state: z.enum(['open', 'closed', 'merged']),
+  isDraft: z.boolean(),
+  author: z.string().nullable(),
+  headLabel: z.string().min(1),
+  baseLabel: z.string().min(1),
+  updatedAt: z.number().int(),
+})
+/** Daemon list response: one platform query, no stored snapshot. */
+export const pullRequestList = strict({
+  items: z.array(pullRequestListItem),
+  hasMore: z.boolean(),
+})
+export type PullRequestListItem = z.infer<typeof pullRequestListItem>
 export const mergeResult = strict({
   outcome: z.enum(['merged', 'not_merged']),
   cliSucceeded: z.boolean(),

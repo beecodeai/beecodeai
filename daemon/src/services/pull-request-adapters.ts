@@ -25,15 +25,24 @@ export type {
   PullRequestCommandResult,
   PullRequestConditionLevel,
   PullRequestFailureReason,
+  PullRequestListFilter,
+  PullRequestListInput,
+  PullRequestListItem,
+  PullRequestListResult,
+  PullRequestListState,
   PullRequestMergeCondition,
   PullRequestMergeState,
+  PullRequestPlatform,
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
   PullRequestStatus,
   ResolvedPullRequestAdapter,
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
-export { PullRequestCommandError } from './pull-request-adapter-types'
+export {
+  PullRequestCommandError,
+  PullRequestUnsupportedFilterError,
+} from './pull-request-adapter-types'
 
 const CLI_TIMEOUT_MS = 15_000
 const CLI_MAX_OUTPUT_BYTES = 1_000_000

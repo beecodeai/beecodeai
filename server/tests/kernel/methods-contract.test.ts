@@ -43,5 +43,12 @@ it('keeps a legal and illegal standalone fixture for every Server to Daemon exec
       head: 'feature',
       draft: false,
     },
+    {
+      sessionId: 'session_a',
+      host: 'github.com',
+      repositoryPath: 'a/b',
+      state: 'open',
+      limit: 30,
+    },
   ])
 })

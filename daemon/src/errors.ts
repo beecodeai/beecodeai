@@ -90,6 +90,8 @@ export const ErrorCode = {
   PullRequestViewFailed: 'PullRequestViewFailed',
   PullRequestMergeFailed: 'PullRequestMergeFailed',
   PullRequestCreateFailed: 'PullRequestCreateFailed',
+  PullRequestListFailed: 'PullRequestListFailed',
+  PullRequestFilterUnsupported: 'PullRequestFilterUnsupported',
 
   // 权限
   PermissionDenied: 'PermissionDenied',
@@ -169,6 +171,8 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   PullRequestViewFailed: 500,
   PullRequestMergeFailed: 500,
   PullRequestCreateFailed: 400,
+  PullRequestListFailed: 500,
+  PullRequestFilterUnsupported: 400,
   InvalidFileType: 400,
   WorkfileUnavailable: 404,
   SessionDead: 410,

@@ -21,6 +21,7 @@ export const Methods = {
     status: 'daemon/pullRequest/status',
     merge: 'daemon/pullRequest/merge',
     create: 'daemon/pullRequest/create',
+    list: 'daemon/pullRequest/list',
   },
   task: { cleanup: 'daemon/task/cleanup' },
   session: {
