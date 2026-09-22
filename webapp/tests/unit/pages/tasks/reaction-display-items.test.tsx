@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ReactionEvent, TaskEvent } from '@/lib/schemas/task-events'
 import {
   buildTaskDisplayItems,
-  TaskDisplayItemContent,
   type TaskDisplayItem,
+  TaskDisplayItemContent,
 } from '@/pages/tasks/task-display-items'
 
 function comment(id: number): TaskEvent {
@@ -100,6 +100,21 @@ describe('buildTaskDisplayItems reactions', () => {
     expect(name?.closest('button')).toBeNull()
     // 名称须换行展示，不能截断（review blocking）
     expect(name?.className).not.toContain('truncate')
+  })
+
+  it('right-aligns the chip row for Human messages', () => {
+    renderItem({
+      ...comment(1),
+      authorType: 'human',
+      authorId: 1,
+      reactions: [{ content: '✅', agentIds: [8] }],
+    })
+
+    const name = screen
+      .getAllByText('Agent 8')
+      .find((element) => element.className.includes('whitespace-normal'))
+    // name span -> chip span -> chip 行容器
+    expect(name?.parentElement?.parentElement?.className).toContain('justify-end')
   })
 
   it('falls back to a standalone chip row when the target event is not displayed', () => {

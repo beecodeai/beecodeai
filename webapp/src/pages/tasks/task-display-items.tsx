@@ -1,7 +1,11 @@
 import type { ComponentProps } from 'react'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { CommentCard } from '@/components/tasks/comment-card'
-import { ReactionChips, type ReactionChip } from '@/components/tasks/reaction-chips'
+import {
+  type ReactionAlign,
+  type ReactionChip,
+  ReactionChips,
+} from '@/components/tasks/reaction-chips'
 import { SystemEventCard } from '@/components/tasks/system-event-card'
 import type {
   PullRequestLink,
@@ -179,9 +183,13 @@ export function TaskDisplayItemContent({
   onPreviewRequest,
 }: TaskDisplayItemContentProps) {
   const imagePreviewKeyPrefix = taskDisplayItemKey(item)
-  const chips = item.reactions?.length ? (
-    <ReactionChips chips={item.reactions} getAgentName={getAgentName} />
-  ) : null
+  const reactionChips = item.reactions
+  const renderReactions =
+    reactionChips && reactionChips.length > 0
+      ? (align: ReactionAlign) => (
+          <ReactionChips chips={reactionChips} getAgentName={getAgentName} align={align} />
+        )
+      : undefined
 
   if (item.type === 'task_description') {
     return (
@@ -201,7 +209,7 @@ export function TaskDisplayItemContent({
             imagePreviewKeyPrefix={imagePreviewKeyPrefix}
           />
         </div>
-        {chips && <div className="mt-1 flex w-full justify-end">{chips}</div>}
+        {renderReactions && <div className="mt-1 w-full">{renderReactions('end')}</div>}
       </div>
     )
   }
@@ -234,7 +242,7 @@ export function TaskDisplayItemContent({
           pullRequestStates={pullRequestStates}
           onPreviewRequest={onPreviewRequest}
           imagePreviewKeyPrefix={imagePreviewKeyPrefix}
-          reactions={chips}
+          reactions={renderReactions}
         />
       </div>
     )
@@ -252,7 +260,7 @@ export function TaskDisplayItemContent({
         onRetry={onRetry}
         onPreviewRequest={onPreviewRequest}
         imagePreviewKeyPrefix={imagePreviewKeyPrefix}
-        reactions={chips}
+        reactions={renderReactions}
       />
     </div>
   )

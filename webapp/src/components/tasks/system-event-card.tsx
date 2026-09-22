@@ -12,8 +12,8 @@ import { memo, type ReactNode } from 'react'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { CommentCard } from '@/components/tasks/comment-card.js'
+import type { ReactionAlign } from '@/components/tasks/reaction-chips'
 import { formatTaskReference } from '@/lib/display-labels'
-import { cn } from '@/lib/utils'
 import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
 import {
   WORKFLOW_ACTION_LABELS,
@@ -39,8 +39,8 @@ interface SystemEventCardProps {
   onRetry?: (comment: CommentEvent, workflowAction?: WorkflowAction) => void
   onPreviewRequest?: AttachmentPreviewRequestHandler
   imagePreviewKeyPrefix?: string
-  /** 轻回复 chip，有内容时交给内部 CommentCard 渲染在气泡与复制之间 */
-  reactions?: ReactNode
+  /** 轻回复 chip，有内容时交给内部 CommentCard 渲染在气泡与复制之间；按消息侧对齐 */
+  reactions?: (align: ReactionAlign) => ReactNode
 }
 
 /**
@@ -189,10 +189,8 @@ export const SystemEventCard = memo(function SystemEventCard({
         </div>
       )}
       {!contentAsComment && reactions && (
-        <div
-          className={cn('mt-1 flex w-full min-w-0', event.authorType === 'human' && 'justify-end')}
-        >
-          {reactions}
+        <div className="mt-1 w-full min-w-0">
+          {reactions(event.authorType === 'human' ? 'end' : 'start')}
         </div>
       )}
     </div>

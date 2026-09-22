@@ -19,6 +19,7 @@ import { memo, type ReactNode, useCallback, useLayoutEffect, useRef, useState } 
 import { useNavigate } from 'react-router'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
+import type { ReactionAlign } from '@/components/tasks/reaction-chips'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReference } from '@/lib/display-labels'
 import type {
@@ -67,8 +68,8 @@ interface CommentCardProps {
   pullRequestStates?: PullRequestProjectionState
   onPreviewRequest?: AttachmentPreviewRequestHandler
   imagePreviewKeyPrefix?: string
-  /** 轻回复 chip，渲染在气泡与复制按钮之间 */
-  reactions?: ReactNode
+  /** 轻回复 chip，渲染在气泡与复制按钮之间；按消息侧对齐 */
+  reactions?: (align: ReactionAlign) => ReactNode
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -286,9 +287,7 @@ export const CommentCard = memo(function CommentCard({
 
             {/* 轻回复 chip — 紧贴气泡下方，按气泡侧对齐 */}
             {reactions && (
-              <div className={cn('mt-1 flex w-full min-w-0', isHuman && 'justify-end')}>
-                {reactions}
-              </div>
+              <div className="mt-1 w-full min-w-0">{reactions(isHuman ? 'end' : 'start')}</div>
             )}
 
             {/* 复制按钮 — 始终显示（手机无 hover），随消息侧对齐 */}
