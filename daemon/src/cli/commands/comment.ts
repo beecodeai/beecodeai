@@ -136,6 +136,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
         '说明：',
         '  - 成员/职责指令与评论在同一事务生效；纯成员操作可省略正文。',
         '  - 正文 @ Agent 加入新成员（@ 会立即分配执行）；加成员请在评论里 @。',
+        '  - 显式成员/职责指令（--executor/--reviewer/--pause/--resume/--remove）仅 Boss、特权任务在岗 executor、父任务 executor 对直属子任务可用；普通成员加新成员用正文 @。',
       ].join('\n'),
     )
     .action(
