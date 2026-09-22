@@ -44,7 +44,12 @@ const LIST_CASES: ListCase[] = [
     path: '/api/session/list',
     body: { taskId: TASK_ID },
   },
-  { name: 'task list', args: ['task', 'list'], path: '/api/task/list', body: {} },
+  {
+    name: 'task list',
+    args: ['task', 'list'],
+    path: '/api/task/list',
+    body: { status: 'open', limit: 50 },
+  },
 ]
 
 async function startEndpoint(responseBody: unknown): Promise<Endpoint> {
