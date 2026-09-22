@@ -2,62 +2,8 @@ import type { Command } from 'commander'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parseTaskId } from '../runtime-services'
 
-function printSnapshot(data: unknown, write: (value: string) => void): void {
-  type SummaryField =
-    | 'commitCount'
-    | 'changedFileCount'
-    | 'deletedFileCount'
-    | 'addedLineCount'
-    | 'deletedLineCount'
-  type Summary =
-    | {
-        status: 'available'
-        commitCount?: number
-        changedFileCount?: number
-        deletedFileCount?: number
-        addedLineCount?: number
-        deletedLineCount?: number
-        lowerBoundFields?: SummaryField[]
-      }
-    | { status: 'unavailable'; reason?: string }
-  const snapshot = data as {
-    title?: string
-    state?: string
-    head?: { label?: string }
-    base?: { label?: string }
-    mergeState?: string
-    changeSummary?: Summary
-  }
-  write(`标题: ${snapshot.title ?? '-'}`)
-  write(`状态: ${snapshot.state ?? '-'}`)
-  write(`分支: ${snapshot.head?.label ?? '-'} → ${snapshot.base?.label ?? '-'}`)
-  const summary = snapshot.changeSummary
-  if (summary?.status === 'unavailable') {
-    const reason = (summary.reason ?? '平台统计接口未返回有效数据').replace(/\s+/g, ' ').trim()
-    write(`变更: 暂不可用。${reason}`)
-  } else if (summary) {
-    const value = (field: SummaryField, count: number | undefined) =>
-      `${count ?? '-'}${summary.lowerBoundFields?.includes(field) ? '+' : ''}`
-    write(
-      `变更: ${value('commitCount', summary.commitCount)} 提交 · ${value('changedFileCount', summary.changedFileCount)} 文件（删除 ${value('deletedFileCount', summary.deletedFileCount)}） · +${value('addedLineCount', summary.addedLineCount)} / -${value('deletedLineCount', summary.deletedLineCount)} 行`,
-    )
-  }
-  write(`合并状态: ${snapshot.mergeState ?? '-'}`)
-}
-
-function printMergeResult(data: unknown, write: (value: string) => void): void {
-  const result = data as {
-    outcome?: string
-    diagnostic?: string | null
-    snapshot?: unknown
-  }
-  write(`结果: ${result.outcome === 'merged' ? '已合并' : '未合并'}`)
-  if (result.diagnostic) write(`诊断: ${result.diagnostic}`)
-  if (result.snapshot) printSnapshot(result.snapshot, write)
-}
-
 export function registerPullRequestCommands(program: Command, services: CliCommandServices): void {
-  const { output, requireTaskId, serverApiCall, withErrorHandling, write } = services
+  const { output, requireTaskId, serverApiCall, withErrorHandling } = services
   const pr = addPublicCommand(program, 'pr')
 
   pr.command('view')
@@ -70,7 +16,7 @@ export function registerPullRequestCommands(program: Command, services: CliComma
           taskId: opts.taskId ?? requireTaskId(),
           url: opts.url,
         })
-        output(result, (data) => printSnapshot(data, write))
+        output(result)
       }),
     )
 
@@ -84,7 +30,7 @@ export function registerPullRequestCommands(program: Command, services: CliComma
           taskId: opts.taskId ?? requireTaskId(),
           url: opts.url,
         })
-        output(result, (data) => printMergeResult(data, write))
+        output(result)
         if ((result as { outcome?: string }).outcome !== 'merged') services.runtime.fail()
       }),
     )

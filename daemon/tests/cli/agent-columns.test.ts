@@ -1,65 +1,49 @@
 /**
- * agent.ts 表格列定义测试
+ * agent.ts 字段名测试
  *
- * 验证字段名匹配 Agent 真实返回（displayName, providerId 等），
- * 不引用不存在的字段（name, status）。
- *
- * Agent 真实字段来自 src/schemas/wire-outbound/agents.ts 的 AgentWithPathsSchema，
- * 实测 --json agent list 输出字段包含 canonical computerId/runtimeType 归属。
+ * 验证字段名匹配 Agent 真实返回，不引用不存在的字段（displayName、status）。
  */
 
 import { describe, expect, it } from 'vitest'
-import { AGENT_DETAIL_FIELDS, AGENT_LIST_COLUMNS } from '../../src/cli/commands/agent.js'
+import { AGENT_DETAIL_FIELDS, AGENT_LIST_FIELDS } from '../../src/cli/commands/agent.js'
 
-describe('AGENT_LIST_COLUMNS 字段名', () => {
-  it('包含 name', () => {
-    const keys = AGENT_LIST_COLUMNS.map((c) => c.key)
-    expect(keys).toContain('name')
-    expect(keys).not.toContain('displayName')
+describe('AGENT_LIST_FIELDS 字段名', () => {
+  it('包含 name 而不是 displayName', () => {
+    expect(AGENT_LIST_FIELDS).toContain('name')
+    expect(AGENT_LIST_FIELDS).not.toContain('displayName')
   })
 
   it('不包含 status（schema 没有此字段）', () => {
-    const keys = AGENT_LIST_COLUMNS.map((c) => c.key)
-    expect(keys).not.toContain('status')
+    expect(AGENT_LIST_FIELDS).not.toContain('status')
   })
 
-  it('包含 providerId 列（业务有用）', () => {
-    const keys = AGENT_LIST_COLUMNS.map((c) => c.key)
-    expect(keys).toContain('providerId')
+  it('包含 providerId（业务有用）', () => {
+    expect(AGENT_LIST_FIELDS).toContain('providerId')
   })
 
   it('保留 id 和 updatedAt', () => {
-    const keys = AGENT_LIST_COLUMNS.map((c) => c.key)
-    expect(keys).toContain('id')
-    expect(keys).toContain('updatedAt')
+    expect(AGENT_LIST_FIELDS).toContain('id')
+    expect(AGENT_LIST_FIELDS).toContain('updatedAt')
   })
 })
 
 describe('AGENT_DETAIL_FIELDS 字段名', () => {
-  it('包含 name', () => {
-    const keys = AGENT_DETAIL_FIELDS.map(([k]) => k)
-    expect(keys).toContain('name')
-    expect(keys).not.toContain('displayName')
+  it('包含 name 而不是 displayName', () => {
+    expect(AGENT_DETAIL_FIELDS).toContain('name')
+    expect(AGENT_DETAIL_FIELDS).not.toContain('displayName')
   })
 
   it('不包含 status（schema 没有此字段）', () => {
-    const keys = AGENT_DETAIL_FIELDS.map(([k]) => k)
-    expect(keys).not.toContain('status')
+    expect(AGENT_DETAIL_FIELDS).not.toContain('status')
   })
 
   it('包含 canonical Computer 与 Runtime 归属', () => {
-    const keys = AGENT_DETAIL_FIELDS.map(([k]) => k)
-    expect(keys).toContain('computerId')
-    expect(keys).toContain('runtimeType')
+    expect(AGENT_DETAIL_FIELDS).toContain('computerId')
+    expect(AGENT_DETAIL_FIELDS).toContain('runtimeType')
   })
 
-  it('包含 providerId 字段', () => {
-    const keys = AGENT_DETAIL_FIELDS.map(([k]) => k)
-    expect(keys).toContain('providerId')
-  })
-
-  it('包含 description 字段', () => {
-    const keys = AGENT_DETAIL_FIELDS.map(([k]) => k)
-    expect(keys).toContain('description')
+  it('包含 providerId 与 description', () => {
+    expect(AGENT_DETAIL_FIELDS).toContain('providerId')
+    expect(AGENT_DETAIL_FIELDS).toContain('description')
   })
 })

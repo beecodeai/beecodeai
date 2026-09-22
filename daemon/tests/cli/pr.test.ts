@@ -1,3 +1,4 @@
+import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
@@ -43,7 +44,8 @@ describe('pr CLI', () => {
     )
 
     expect(result.exitCode).toBe(1)
-    expect(result.stdout).toContain('未合并')
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded.outcome).toBe('not_merged')
   })
 
   it('renders the canonical change summary in human-readable PR views', async () => {
@@ -64,7 +66,12 @@ describe('pr CLI', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('变更: 2 提交 · 5 文件（删除 1+） · +72 / -9 行')
+    const decoded = decode(result.stdout.trim()) as {
+      changeSummary: { commitCount: number; changedFileCount: number; lowerBoundFields: string[] }
+    }
+    expect(decoded.changeSummary.commitCount).toBe(2)
+    expect(decoded.changeSummary.changedFileCount).toBe(5)
+    expect(decoded.changeSummary.lowerBoundFields).toContain('deletedFileCount')
   })
 
   it('renders an unavailable summary reason on the replacement status line', async () => {
@@ -80,7 +87,8 @@ describe('pr CLI', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('变更: 暂不可用。GitLab API 返回 500 响应未包含统计')
+    const decoded = decode(result.stdout.trim()) as { changeSummary: { reason: string } }
+    expect(decoded.changeSummary.reason).toContain('响应未包含统计')
     expect(result.stdout).not.toContain('原因:')
   })
 })

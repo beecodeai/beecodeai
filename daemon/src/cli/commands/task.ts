@@ -20,7 +20,7 @@
 import { readFileSync } from 'node:fs'
 
 import type { Command } from 'commander'
-import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parsePositiveId, parseTaskId } from '../runtime-services'
 
@@ -37,93 +37,26 @@ function author(services: CliCommandServices): {
   }
 }
 
-const TASK_LIST_COLUMNS = [
-  { header: 'ID', key: 'id', format: (value: unknown) => `#${String(value)}` },
-  { header: 'TITLE', key: 'title' },
-  { header: 'STATUS', key: 'status' },
-  { header: 'WORKFLOW', key: 'workflowStage' },
-  {
-    header: 'ACTIVE',
-    key: 'agentIds',
-    format: (v: unknown) => (Array.isArray(v) ? String(v.length) : '0'),
-  },
-  {
-    header: 'PAUSED',
-    key: 'pausedAgentIds',
-    format: (v: unknown) => (Array.isArray(v) ? String(v.length) : '0'),
-  },
-  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
-]
+const TASK_LIST_FIELDS = ['id', 'title', 'status', 'workflowStage', 'updatedAt'] as const
 
-const TASK_DETAIL_FIELDS: [string, string][] = [
-  ['id', 'ID'],
-  ['repoId', '项目'],
-  ['title', '标题'],
-  ['status', '状态'],
-  ['workflowStage', '流程阶段'],
-  ['privilegedMode', '特权模式'],
-  ['autoFollowUpEnabled', '自动跟进'],
-  ['lastEventId', '最后事件ID'],
-  ['createdAt', '创建时间'],
-  ['updatedAt', '更新时间'],
-  ['closedAt', '关闭时间'],
-]
-
-const TASK_AGENT_COLUMNS = [
-  { header: 'AgentID', key: 'agentId' },
-  { header: '状态', key: 'status' },
-  { header: '角色', key: 'roles' },
-]
-
-export function formatTaskDetail(
-  task: Record<string, unknown>,
-  write: (value: string) => void,
-): void {
-  formatDetail({ ...task, id: `#${String(task.id)}` }, TASK_DETAIL_FIELDS, write)
-  write('')
-  formatTaskAgents(task, write)
-}
-
-function formatTaskAgents(task: Record<string, unknown>, write: (value: string) => void): void {
-  const active = Array.isArray(task.agentIds) ? task.agentIds.filter(isNumber) : []
-  const paused = Array.isArray(task.pausedAgentIds) ? task.pausedAgentIds.filter(isNumber) : []
-  const executor = typeof task.executorAgentId === 'number' ? task.executorAgentId : null
-  const reviewer = typeof task.reviewerAgentId === 'number' ? task.reviewerAgentId : null
-  const memberIds = new Set([...active, ...paused])
-  const invalidRoleAgentIds = [...new Set([executor, reviewer].filter(isNumber))].filter(
-    (agentId) => !memberIds.has(agentId),
-  )
-  const rows = [
-    ...active.map((agentId) => taskAgentRow(agentId, '在岗', executor, reviewer)),
-    ...paused.map((agentId) => taskAgentRow(agentId, '已停用', executor, reviewer)),
-    ...invalidRoleAgentIds.map((agentId) =>
-      taskAgentRow(agentId, '异常（非成员）', executor, reviewer),
-    ),
-  ]
-
-  if (rows.length === 0) {
-    write('AgentID  状态  角色')
-    write('(无成员)')
-    return
-  }
-  formatTable(rows, TASK_AGENT_COLUMNS, write)
-}
-
-function taskAgentRow(
-  agentId: number,
-  status: '在岗' | '已停用' | '异常（非成员）',
-  executor: number | null,
-  reviewer: number | null,
-): Record<string, unknown> {
-  const roles: string[] = []
-  if (agentId === executor) roles.push('执行者')
-  if (agentId === reviewer) roles.push('审查者')
-  return { agentId: agentId, status, roles: roles.join('+') || '-' }
-}
-
-function isNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
-}
+const TASK_DETAIL_FIELDS = [
+  'id',
+  'repoId',
+  'title',
+  'description',
+  'status',
+  'workflowStage',
+  'privilegedMode',
+  'autoFollowUpEnabled',
+  'lastEventId',
+  'agentIds',
+  'pausedAgentIds',
+  'executorAgentId',
+  'reviewerAgentId',
+  'createdAt',
+  'updatedAt',
+  'closedAt',
+] as const
 
 function collect(value: string, previous: string[] = []): string[] {
   return previous.concat(value)
@@ -144,27 +77,6 @@ function parseOffset(value: string): number {
   }
   return offset
 }
-
-interface TaskSearchResponse {
-  items: Array<{
-    task: { id: number; title: string }
-    match: { parts: Array<{ text: string; highlighted: boolean }> }
-  }>
-  nextOffset: number | null
-}
-
-const EVENT_DETAIL_FIELDS: [string, string][] = [
-  ['id', 'ID'],
-  ['type', '类型'],
-  ['taskId', '任务'],
-  ['authorId', '作者'],
-  ['authorType', '作者类型'],
-  ['createdAt', '时间'],
-  ['content', '内容'],
-  ['title', '标题'],
-  ['agentId', 'Agent'],
-  ['relatedTaskId', '关联任务'],
-]
 
 export function registerTaskCommands(program: Command, services: CliCommandServices): void {
   const { output, serverApiCall, withErrorHandling, write } = services
@@ -210,9 +122,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             params.parentTaskId = opts.parentTaskId
           }
           const result = await serverApiCall('task/create', params)
-          output(result, (data) => {
-            formatTaskDetail(data as Record<string, unknown>, write)
-          })
+          output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
         },
       ),
     )
@@ -231,7 +141,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         const result = await serverApiCall('task/list', params)
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, TASK_LIST_COLUMNS, write)
+          return { items: pickList(items, TASK_LIST_FIELDS) }
         })
       }),
     )
@@ -244,9 +154,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/get', { id: opts.id })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
 
@@ -262,17 +170,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         if (opts.repoId.length > 0) params.repoIds = parseRepoIds(opts.repoId)
         if (opts.offset !== undefined) params.offset = opts.offset
         const result = await serverApiCall('task/search', params)
-        output(result, (data) => {
-          const response = data as TaskSearchResponse
-          if (response.items.length === 0) {
-            write('(无结果)')
-            return
-          }
-          for (const item of response.items) {
-            write(`[#${item.task.id}](mention://task/${item.task.id}) ${item.task.title}`)
-            write(item.match.parts.map((part) => part.text).join(''))
-          }
-        })
+        output(result)
       }),
     )
 
@@ -289,9 +187,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           params.permanent = true
         }
         const result = await serverApiCall('task/close', params)
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
 
@@ -321,9 +217,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           if (opts.title) params.title = opts.title
           if (description !== undefined) params.description = description
           const result = await serverApiCall('task/update', params)
-          output(result, (data) => {
-            formatTaskDetail(data as Record<string, unknown>, write)
-          })
+          output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
         },
       ),
     )
@@ -336,9 +230,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/reopen', { id: opts.id, ...currentAuthor() })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
 
@@ -355,9 +247,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           enabled: false,
           ...currentAuthor(),
         })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
 
@@ -374,9 +264,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           relatedId: opts.relatedId,
           ...currentAuthor(),
         })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
 
@@ -408,7 +296,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
               write('确认继续请重新执行并添加 --confirm-reset。')
               return
             }
-            formatTaskDetail(response.task, write)
+            return pickFields(response.task, TASK_DETAIL_FIELDS)
           })
         },
       ),
@@ -453,30 +341,10 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             break
           }
         }
-        output(
-          {
-            items: events,
-            ...(truncatedAfter === null ? {} : { truncatedAfterEventId: truncatedAfter }),
-          },
-          (data) => {
-            const { items, truncatedAfterEventId } = data as {
-              items: Record<string, unknown>[]
-              truncatedAfterEventId?: number
-            }
-            if (items.length === 0) {
-              write('(无事件)')
-              return
-            }
-            for (const event of items) {
-              write('---')
-              formatDetail(event, EVENT_DETAIL_FIELDS, write)
-            }
-            if (truncatedAfterEventId !== undefined)
-              write(
-                `（已达单次输出上限 ${MAX_EVENTS} 条；可用 --from-id ${truncatedAfterEventId + 1} 继续读取）`,
-              )
-          },
-        )
+        output({
+          items: events,
+          ...(truncatedAfter === null ? {} : { truncatedAfterEventId: truncatedAfter }),
+        })
       }),
     )
 
@@ -488,9 +356,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/trigger', { id: opts.id, ...currentAuthor() })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
 }

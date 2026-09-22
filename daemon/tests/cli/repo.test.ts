@@ -1,3 +1,4 @@
+import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
@@ -43,7 +44,8 @@ describe('repo CLI', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('C:\\work\\repo')
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded.localPath).toBe('C:\\work\\repo')
   })
 
   it('updates owner and clears it', async () => {
@@ -84,7 +86,8 @@ describe('repo CLI', () => {
     expect(result.exitCode).toBe(0)
     expect(requests[0].request.url).toBe('https://server.example.test/control/api/repo/addMember')
     expect(requests[0].body).toEqual({ repoId: 29, userId: 7, role: 'maintainer' })
-    expect(result.stdout).toContain('maintainer')
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded.role).toBe('maintainer')
   })
 
   it('removes a human member by default role', async () => {
