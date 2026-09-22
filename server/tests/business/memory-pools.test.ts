@@ -469,9 +469,10 @@ describe('Memory Pool lifecycle', () => {
 
     const historicalTaskId = (await rpc('task/create', { repoId, title: 'Historical Agent task' }))
       .body.id as number
-    await rpc('task/updateAgents', {
-      id: historicalTaskId,
-      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    await rpc('comment/create', {
+      taskId: historicalTaskId,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     const historicalSession = await target.one<{ id: number }>(
       'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',
@@ -491,9 +492,10 @@ describe('Memory Pool lifecycle', () => {
         recurringAgentIds: [agent.id],
       })
     ).body.id as number
-    await rpc('task/updateAgents', {
-      id: currentTaskId,
-      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    await rpc('comment/create', {
+      taskId: currentTaskId,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     const currentSession = await target.one<{ id: number }>(
       'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',

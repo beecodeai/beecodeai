@@ -197,7 +197,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         }
       }
 
-      // 显式指令中的新成员沿用 task/updateAgents 的 Agent/Computer 合同校验
+      // 显式指令中的新成员沿用成员变更的 Agent/Computer 合同校验
       if (requested.some((change) => change.action === 'assign_agent')) {
         const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         if (!repo) objectNotFound('repo', current.repoId)

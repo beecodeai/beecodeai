@@ -20,7 +20,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
     removeOptimisticComment,
     closeTask,
     reopenTask,
-    updateAgents,
     loadTask,
     triggerTask,
     updateAutoFollowUp,
@@ -105,16 +104,19 @@ export function useTaskDetailActions(taskId: number | undefined) {
         toast.info('没有需要移除的 Agent')
         return
       }
-      try {
-        await updateAgents(taskId, undefined, undefined, allIds)
-        await fetchSessions(taskId)
-        toast.success('已移至待办')
-      } catch (e) {
-        console.error('[TaskDetail] handleMoveToPending failed:', e)
-        toast.error(e instanceof Error ? e.message : '移至待办失败')
+      const result = await addComment({
+        taskId,
+        content: '',
+        agentChanges: allIds.map((agentId) => ({ action: 'remove_agent' as const, agentId })),
+      })
+      if (!result.ok) {
+        toast.error(result.error)
+        return
       }
+      await fetchSessions(taskId)
+      toast.success('已移至待办')
     },
-    [taskId, updateAgents, fetchSessions],
+    [taskId, addComment, fetchSessions],
   )
 
   const handleAgentClick = useCallback(

@@ -97,7 +97,6 @@ const HUMAN_OR_AGENT = new Set<string>([
   'task/setAutoFollowUp',
   'task/trigger',
   'task/update',
-  'task/updateAgents',
   'workfile/create',
 ])
 

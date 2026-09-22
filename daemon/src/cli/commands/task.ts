@@ -9,8 +9,6 @@
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
  * beecodeai task auto-follow-up --id <id> --disable
- * beecodeai task update-agents --id <id> [--pause <a1>] [--resume <a2>]
- *   [--executor <a2>] [--reviewer <a3>] [--remove <a4,a5>]
  * beecodeai task link --id <id> --related-id <related>
  * beecodeai task events --id <id> [--from-id <id> --to-id <id>]
  * beecodeai task trigger --id <id>
@@ -127,15 +125,6 @@ function isNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
-function parseAgentList(value: string | undefined): number[] {
-  if (!value) return []
-  const agentIds = value.split(',').map((agentId) => Number(agentId.trim()))
-  if (agentIds.some((agentId) => !Number.isSafeInteger(agentId) || agentId <= 0)) {
-    throw new Error('Agent ID 必须是正整数')
-  }
-  return agentIds
-}
-
 function collect(value: string, previous: string[] = []): string[] {
   return previous.concat(value)
 }
@@ -188,7 +177,10 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .description('创建任务')
     .requiredOption('--repo-id <repo>', '项目 ID', parsePositiveId)
     .requiredOption('--title <title>', '任务标题')
-    .option('--description <description>', '任务描述（自动创建为第一条评论）')
+    .option(
+      '--description <description>',
+      '任务描述；描述里的 @ 不会分配成员（加成员请在评论里 @）',
+    )
     .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
     .option('--parent-task-id <id>', '父任务 ID', parsePositiveId)
     .action(
@@ -369,101 +361,6 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
       }),
     )
 
-  // task update-agents
-  const updateAgents = task
-    .command('update-agents')
-    .description('管理已有 Agent 的状态、职责和成员关系')
-    .requiredOption('--id <id>', '任务 ID', parseTaskId)
-    .option('--pause <agents>', '停用在岗 Agent（逗号分隔）')
-    .option('--resume <agents>', '恢复已停用 Agent（逗号分隔）')
-    .option('--executor <agent>', '设置执行者')
-    .option('--reviewer <agent>', '设置审查者')
-    .option('--remove <agents>', '移除成员（逗号分隔）')
-    .action(
-      withErrorHandling(
-        async (opts: {
-          id: number
-          pause?: string
-          resume?: string
-          executor?: string
-          reviewer?: string
-          remove?: string
-        }) => {
-          const resumeAgentIds = parseAgentList(opts.resume)
-          const pauseAgentIds = parseAgentList(opts.pause)
-          const removeAgentIds = parseAgentList(opts.remove)
-          validateMembershipActions({
-            resume: resumeAgentIds,
-            pause: pauseAgentIds,
-            remove: removeAgentIds,
-          })
-          const changes = [
-            ...resumeAgentIds.map((agentId) => ({
-              action: 'resume_agent' as const,
-              agentId,
-            })),
-            ...(opts.executor
-              ? [
-                  {
-                    action: 'assign_role' as const,
-                    role: 'executor' as const,
-                    toAgentId: Number(opts.executor),
-                  },
-                ]
-              : []),
-            ...(opts.reviewer
-              ? [
-                  {
-                    action: 'assign_role' as const,
-                    role: 'reviewer' as const,
-                    toAgentId: Number(opts.reviewer),
-                  },
-                ]
-              : []),
-            ...pauseAgentIds.map((agentId) => ({
-              action: 'pause_agent' as const,
-              agentId,
-            })),
-            ...removeAgentIds.map((agentId) => ({
-              action: 'remove_agent' as const,
-              agentId,
-            })),
-          ]
-          if (changes.length === 0) {
-            throw new Error('至少指定一个 --pause / --resume / --executor / --reviewer / --remove')
-          }
-          const result = await serverApiCall('task/updateAgents', {
-            id: opts.id,
-            changes,
-            ...currentAuthor(),
-          })
-          output(result, (data) => {
-            formatTaskDetail(data as Record<string, unknown>, write)
-          })
-        },
-      ),
-    )
-
-  updateAgents.addHelpText(
-    'after',
-    `\n说明：
-  - 新增或分配 Agent 请在目标任务评论中 mention 该 Agent。
-  - 所有选项可组合，并作为同一个原子 changes 事务提交。
-  - 特权任务的当前在岗 executor 可跨任务管理，权限与 Boss 相同。
-  - 父任务的 executor 可管理其直属子任务的成员。
-  - 职责目标必须是本次变更完成后的任务成员。
-  - 移除执行者或审查者时，必须在同一命令中完成职责交接。
-  - 停用和恢复只改变运行状态，不改变职责。
-  - 已关闭任务必须先 reopen。
-  - 同一 Agent 不能在一次命令中同时 pause、resume 或 remove。
-
-示例：
-  beecodeai task update-agents --id T --pause code1
-  beecodeai task update-agents --id T --resume code1
-  beecodeai task update-agents --id T --executor code1 --reviewer review1
-  beecodeai task update-agents --id T --resume code1 --executor code1 --reviewer code1 --remove old-a,old-b`,
-  )
-
   // task link
   task
     .command('link')
@@ -596,17 +493,4 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         })
       }),
     )
-}
-
-function validateMembershipActions(actions: Record<string, number[]>): void {
-  const actionByAgent = new Map<number, string>()
-  for (const [action, agentIds] of Object.entries(actions)) {
-    for (const agentId of agentIds) {
-      const previousAction = actionByAgent.get(agentId)
-      if (previousAction) {
-        throw new Error(`Agent ${agentId} 不能同时执行 ${previousAction} 和 ${action}`)
-      }
-      actionByAgent.set(agentId, action)
-    }
-  }
 }

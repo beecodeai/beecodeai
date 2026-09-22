@@ -110,7 +110,7 @@ test('Task agent sheet mentions non-members without exposing membership mutation
   ).json()) as Array<{
     path: string
   }>
-  expect(requests.filter((request) => request.path === '/api/task/updateAgents')).toHaveLength(0)
+  expect(requests.filter((request) => request.path === '/api/comment/create')).toHaveLength(0)
 })
 
 test('rejects an attachment over 25 MiB before upload', async ({ page }, testInfo) => {

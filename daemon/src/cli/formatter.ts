@@ -125,9 +125,37 @@ export function formatCommentCreateResult(
     write(`${'流程动作'.padEnd(labelWidth + 2)}${String(obj.workflowAction)}`)
     write(`${'流程'.padEnd(labelWidth + 2)}${String(obj.oldStage)} → ${String(obj.newStage)}`)
   }
+  const appliedChanges = obj.agentChanges
+  if (Array.isArray(appliedChanges) && appliedChanges.length > 0) {
+    write(`${'成员变更'}  ${appliedChanges.map(formatAgentChange).join('；')}`)
+  }
   write(
     '提示：评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。',
   )
+}
+
+/** 把一条成员变更格式化成一句话。 */
+function formatAgentChange(change: unknown): string {
+  const c = change as {
+    action?: string
+    role?: string
+    agentId?: number
+    toAgentId?: number | null
+  }
+  switch (c.action) {
+    case 'assign_agent':
+      return `加入 ${c.agentId}`
+    case 'pause_agent':
+      return `停用 ${c.agentId}`
+    case 'resume_agent':
+      return `恢复 ${c.agentId}`
+    case 'remove_agent':
+      return `移除 ${c.agentId}`
+    case 'assign_role':
+      return `${c.role} → ${c.toAgentId}`
+    default:
+      return c.action ?? '未知'
+  }
 }
 
 /**

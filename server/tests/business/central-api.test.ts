@@ -769,9 +769,10 @@ describe('central business HTTP API', () => {
       localPath: '/repo',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
-    const mismatch = await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 2 }],
+    const mismatch = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
     })
     expect(mismatch.response.status).toBe(409)
     expect(mismatch.body.code).toBe('RepoComputerMismatch')
@@ -787,15 +788,16 @@ describe('central business HTTP API', () => {
     ).toHaveLength(1)
     expect(
       (
-        await rpc('task/updateAgents', {
-          id: task.id,
-          changes: [{ action: 'assign_agent', agentId: 1 }],
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          agentChanges: [{ action: 'assign_agent', agentId: 1 }],
         })
       ).response.status,
     ).toBe(200)
     const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as Array<Record<string, unknown>>
-    expect(events.map((event) => event.type)).toEqual(['task_created', 'agents_updated'])
+    expect(events.map((event) => event.type)).toEqual(['task_created', 'comment'])
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       agentIds: [1],
       lastEventId: events[1]?.id,
@@ -925,19 +927,21 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/repo.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     await target.client.query('DELETE FROM "sessions" WHERE "taskId"=$1', [task.id])
     await target.client.query('DELETE FROM "agents" WHERE "id"=1')
 
-    const removed = await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'remove_agent', agentId: 1 }],
+    const removed = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'remove_agent', agentId: 1 }],
     })
     expect(removed.response.status).toBe(200)
-    expect(removed.body).toMatchObject({
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       agentIds: [],
       executorAgentId: null,
       reviewerAgentId: null,
@@ -1043,9 +1047,10 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/pure-ops.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Pure ops' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     const eventsBefore = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 }))
       .body as unknown as { items: Array<Record<string, unknown>> }
@@ -1123,9 +1128,10 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/mixed.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Mixed handover' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
 
     // 显式停用 A + 正文 @ 未加入的 B：单事件打包，无中间态
@@ -1234,13 +1240,15 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/atomic.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Atomic handover' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 2 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
     })
 
     // 交接：停用 A + 指定 B 为执行者，与评论在同一个事务内原子生效
@@ -1297,9 +1305,10 @@ describe('central business HTTP API', () => {
     })
 
     // 显式指令优先：显式 resume A，正文再 @ A 不触发 mention 二次处理
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'pause_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'pause_agent', agentId: 1 }],
     })
     const deduped = await rpc('comment/create', {
       taskId: task.id,
@@ -1337,9 +1346,10 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/paired-handoff.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Paired handoff' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
 
     const response = await rpc('comment/create', {
@@ -1384,9 +1394,10 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/workflow-inline.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Workflow handover' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [
         { action: 'assign_agent', agentId: 1 },
         { action: 'assign_agent', agentId: 2 },
       ],
@@ -1463,13 +1474,15 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/guard.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Guard rails' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [
         { action: 'assign_agent', agentId: 2 },
         { action: 'assign_role', role: 'executor', toAgentId: 2 },
       ],
@@ -1570,9 +1583,10 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/repo.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     const session = await target.one<{ id: number }>(
       'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1',
@@ -1673,11 +1687,13 @@ describe('center secrets, workflow, context, and attachments', () => {
       gitUrl: 'git@example/repo.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
-    const assigned = await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    const assigned = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
-    expect(assigned.body).toMatchObject({
+    expect(assigned.response.status).toBe(200)
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       executorAgentId: 1,
       reviewerAgentId: 1,
     })
@@ -2431,9 +2447,10 @@ describe('center secrets, workflow, context, and attachments', () => {
       gitUrl: 'git@example/repo.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [
         { action: 'assign_agent', agentId: 1 },
         { action: 'assign_role', role: 'reviewer', toAgentId: 1 },
       ],
@@ -2647,9 +2664,10 @@ describe('error mapping and boundary guards', () => {
         title: 'Historical computer Task',
       })
     ).body
-    await rpc('task/updateAgents', {
-      id: historicalTask.id,
-      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    await rpc('comment/create', {
+      taskId: historicalTask.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     const historicalSession = await target.one<{ id: number }>(
       'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',
@@ -2667,9 +2685,10 @@ describe('error mapping and boundary guards', () => {
         title: 'Current computer Task',
       })
     ).body
-    await rpc('task/updateAgents', {
-      id: currentTask.id,
-      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    await rpc('comment/create', {
+      taskId: currentTask.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     const currentSession = await target.one<{ id: number }>(
       'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',
@@ -2736,9 +2755,10 @@ describe('error mapping and boundary guards', () => {
         title: 'Reopen computer Task',
       })
     ).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     await rpc('task/close', { id: task.id, permanent: true })
     await target.client.query(

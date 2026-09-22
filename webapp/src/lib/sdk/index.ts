@@ -25,7 +25,6 @@ export type { SessionModule } from './modules/session.js'
 export type {
   TaskAgentChange,
   TaskModule,
-  TaskUpdateAgentsParams,
 } from './modules/task.js'
 export type { UsageModule, UsageReport } from './modules/usage.js'
 

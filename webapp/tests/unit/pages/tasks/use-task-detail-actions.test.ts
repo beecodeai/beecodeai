@@ -19,7 +19,7 @@ vi.mock('react-router', () => ({
   useNavigate: () => mockNavigate,
 }))
 
-vi.mock('sonner', () => ({ toast: { info: mockToastInfo, error: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { info: mockToastInfo, error: vi.fn(), success: vi.fn() } }))
 
 vi.mock('@/services/task-store', () => ({
   useTaskStore: () => ({
@@ -27,7 +27,6 @@ vi.mock('@/services/task-store', () => ({
     removeOptimisticComment,
     closeTask,
     reopenTask: vi.fn(),
-    updateAgents: vi.fn(),
     loadTask,
     triggerTask: vi.fn(),
     updateAutoFollowUp,
@@ -206,5 +205,22 @@ describe('useTaskDetailActions comment payloads', () => {
 
     expect(mockToastInfo).toHaveBeenCalledWith('你已在当前任务页面')
     expect(mockNavigate).not.toHaveBeenCalled()
+  })
+
+  it('moves all agents to pending via a comment with remove_agent changes', async () => {
+    const { result } = renderHook(() => useTaskDetailActions(1))
+
+    await act(() => result.current.handleMoveToPending([2, 3], [4]))
+
+    expect(addComment).toHaveBeenCalledWith({
+      taskId: 1,
+      content: '',
+      agentChanges: [
+        { action: 'remove_agent', agentId: 2 },
+        { action: 'remove_agent', agentId: 3 },
+        { action: 'remove_agent', agentId: 4 },
+      ],
+    })
+    expect(fetchSessions).toHaveBeenCalledWith(1)
   })
 })

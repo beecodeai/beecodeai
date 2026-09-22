@@ -160,9 +160,10 @@ describe('server session control', () => {
       gitUrl: 'git@example.com:r1.git',
     })
     const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
-    await rpc('task/updateAgents', {
-      id: t.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: t.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     await until(() => seen.includes('/api/daemon/session/ensure'))
     expect((await rpc('session/list', {})).body.items).toHaveLength(1)
@@ -185,9 +186,10 @@ describe('server session control', () => {
       gitUrl: 'git@example.com:r1.git',
     })
     const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: number }
-    await rpc('task/updateAgents', {
-      id: t.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: t.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     await until(() => seen.includes('/api/daemon/session/ensure'))
 
@@ -196,9 +198,10 @@ describe('server session control', () => {
     )[0]?.id
     expect(sessionBeforePause).toBeDefined()
 
-    await rpc('task/updateAgents', {
-      id: t.id,
-      changes: [{ action: 'pause_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: t.id,
+      content: '',
+      agentChanges: [{ action: 'pause_agent', agentId: 1 }],
     })
 
     await until(() => seen.includes('/api/daemon/session/stop'))
@@ -213,9 +216,10 @@ describe('server session control', () => {
     expect(seen.slice(beforePausedComment)).not.toContain('/api/daemon/session/eventsAvailable')
 
     const beforeResume = seen.length
-    await rpc('task/updateAgents', {
-      id: t.id,
-      changes: [{ action: 'resume_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: t.id,
+      content: '',
+      agentChanges: [{ action: 'resume_agent', agentId: 1 }],
     })
     await until(
       () =>
@@ -257,9 +261,10 @@ describe('server session control', () => {
     const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
     expect(
       (
-        await rpc('task/updateAgents', {
-          id: t.id,
-          changes: [{ action: 'assign_agent', agentId: 1 }],
+        await rpc('comment/create', {
+          taskId: t.id,
+          content: '',
+          agentChanges: [{ action: 'assign_agent', agentId: 1 }],
         })
       ).response.status,
     ).toBe(200)
@@ -284,9 +289,10 @@ describe('server session control', () => {
       gitUrl: 'git@example.com:r1.git',
     })
     const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
-    await rpc('task/updateAgents', {
-      id: t.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: t.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     const first = (
       (await rpc('session/list', { taskId: t.id })).body.items as Array<{ id: string }>
@@ -319,9 +325,10 @@ describe('server session control', () => {
       gitUrl: 'git@example.com:r1.git',
     })
     const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
-    await rpc('task/updateAgents', {
-      id: t.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: t.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     const session = (
       (await rpc('session/list', { taskId: t.id })).body.items as Array<{ id: number }>
@@ -406,9 +413,10 @@ describe('server session control', () => {
       gitUrl: 'git@example.com:r1.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: number }
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     const session = (
       (await rpc('session/list', { taskId: task.id })).body.items as Array<{ id: number }>
@@ -449,9 +457,10 @@ describe('server session control', () => {
     await target.client.query(
       'ALTER TABLE "sessions" ADD CONSTRAINT test_reject_session CHECK (false) NOT VALID',
     )
-    const failed = await rpc('task/updateAgents', {
-      id: t.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    const failed = await rpc('comment/create', {
+      taskId: t.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     expect(failed.response.status).toBe(400)
     expect(failed.body.code).toBe('InvalidParams')
