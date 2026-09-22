@@ -563,6 +563,14 @@ export class DaemonTunnelRegistry {
       this.destroySession(session)
       return
     }
+    const currentEntry = this.entries.get(auth.computerId)
+    if (currentEntry !== undefined && currentEntry !== existing) {
+      // probe 往返期间已有另一个实例完成注册并装上 entry；不要用本实例覆盖它。
+      // revertRegistration 的条件更新在 DB 已被对方改写时是 no-op，不会回退对方的注册。
+      await revertRegistration()
+      this.destroySession(session)
+      return
+    }
     if (existing) this.removeEntry(auth.computerId, existing)
     const entry: TunnelEntry = {
       computerId: auth.computerId,

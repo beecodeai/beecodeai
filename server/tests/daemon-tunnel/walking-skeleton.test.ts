@@ -258,3 +258,32 @@ describe('registration rollback: rejected readiness probe restores the previous 
     }
   }, 30000)
 })
+
+describe('registration guard: concurrent takeover during probe is not clobbered', () => {
+  it('keeps the later instance entry when another instance registers during the probe', async () => {
+    const harness = await startDaemonSeamHarness({
+      computerId: 4253,
+      instanceId: 'inst-first',
+      // 第二个实例在第一条连接还在 probe 窗口内时完成注册。
+      extraEnv: { SEAM_SECOND_INSTANCE_ID: 'inst-second' },
+      registryOptions: {
+        beforeProbe: async ({ instanceId }) => {
+          if (instanceId === 'inst-first') await sleep(600)
+        },
+      },
+    })
+    try {
+      await sleep(1200)
+      const response = await harness.registry.fetcherFor(harness.computerId)(
+        'http://daemon.tunnel/api/daemon/status',
+      )
+      expect(response.status).toBe(200)
+      const body = (await response.json()) as { instanceId?: string }
+      // 若第一条连接在 probe 后覆盖了第二条的 entry，这里会读到 inst-first。
+      expect(body.instanceId).toBe('inst-second')
+      expect(harness.registry.isReachable(harness.computerId)).toBe(true)
+    } finally {
+      await harness.stop()
+    }
+  }, 30000)
+})
