@@ -2,6 +2,7 @@ import type {
   PullRequestAdapterDependencies,
   PullRequestCliTool,
   PullRequestCommandResult,
+  PullRequestCreateInput,
   PullRequestMergeCondition,
   PullRequestMergeState,
   PullRequestPlatformAdapter,
@@ -10,6 +11,7 @@ import type {
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import {
+  extractCreatedPullRequestUrl,
   invalidRequiredField,
   mapCheckStatus,
   nonNegativeInteger,
@@ -124,6 +126,29 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
       ],
       { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } },
     )
+  }
+
+  async create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }> {
+    const args = [
+      'mr',
+      'create',
+      '--repo',
+      input.repositoryPath,
+      '--title',
+      input.title,
+      '--description',
+      input.body ?? '',
+      '--target-branch',
+      input.base,
+      '--source-branch',
+      input.head,
+      '--yes',
+    ]
+    if (input.draft) args.push('--draft')
+    const result = await this.dependencies.command(this.requireBinary(), args, {
+      env: { ...process.env, GITLAB_HOST: input.host, NO_COLOR: '1' },
+    })
+    return { canonicalUrl: extractCreatedPullRequestUrl(result, 'gitlab') }
   }
 
   private requireBinary(): PullRequestCliTool {

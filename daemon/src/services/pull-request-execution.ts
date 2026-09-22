@@ -6,16 +6,28 @@ import {
   PullRequestCommandError,
   type PullRequestCommandResult,
   type PullRequestFailureReason,
+  type PullRequestPlatformAdapter,
   type PullRequestSnapshot,
   type PullRequestStatus,
   type ResolvedPullRequestAdapter,
   type ResolvedPullRequestUrl,
   runPullRequestCommand,
 } from './pull-request-adapters'
+import { type PullRequestCreateTarget, resolveCreateTarget } from './pull-request-create-target'
 import { createTeaLoginResolver, resolveTeaCommandCwd } from './pull-request-tea-login'
 
 interface PullRequestExecutionRegistry {
   resolve(ref: ResolvedPullRequestUrl): ResolvedPullRequestAdapter | null
+  resolvePlatform(platform: ResolvedPullRequestUrl['platform']): PullRequestPlatformAdapter | null
+}
+
+/** Create request from the CLI/Server: branches are optional and defaulted from the workdir. */
+export interface PullRequestCreateRequest {
+  title: string
+  body?: string
+  base?: string
+  head?: string
+  draft: boolean
 }
 
 export interface PullRequestExecutionDependencies {
@@ -24,6 +36,10 @@ export interface PullRequestExecutionDependencies {
   teaLogin?: (host: string) => Promise<string | null>
   teaCwd?: () => Promise<string>
   createRegistry?(dependencies: PullRequestAdapterDependencies): PullRequestExecutionRegistry
+  createTarget?: (
+    workdir: string,
+    overrides: { head?: string; base?: string },
+  ) => Promise<PullRequestCreateTarget>
 }
 
 export interface PullRequestExecutionMergeResult {
@@ -38,31 +54,30 @@ export function createPullRequestExecutionOperations(
   dependencies: PullRequestExecutionDependencies,
 ) {
   const command = dependencies.command ?? runPullRequestCommand
-  const resolve = async (sessionId: number, ref: ResolvedPullRequestUrl) => {
-    const workdir = await dependencies.resolveWorkdir(sessionId)
-    const adapterCommand: PullRequestCommand = (tool, args, options) =>
-      command(tool, args, { ...options, cwd: options?.cwd ?? workdir })
-    const workdirRegistry = (dependencies.createRegistry ?? createPullRequestAdapterRegistry)({
+  const buildRegistry = (workdir?: string): PullRequestExecutionRegistry => {
+    const adapterCommand: PullRequestCommand = workdir
+      ? (tool, args, options) => command(tool, args, { ...options, cwd: options?.cwd ?? workdir })
+      : command
+    return (dependencies.createRegistry ?? createPullRequestAdapterRegistry)({
       command: adapterCommand,
       teaLogin: dependencies.teaLogin ?? createTeaLoginResolver(workdir),
       teaCwd: dependencies.teaCwd ?? resolveTeaCommandCwd,
     })
-    const workdirResolved = workdirRegistry.resolve(ref)
-    if (!workdirResolved)
-      throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request URL')
-    return workdirResolved
   }
-  const resolveGlobal = async (ref: ResolvedPullRequestUrl) => {
-    const registry = (dependencies.createRegistry ?? createPullRequestAdapterRegistry)({
-      command,
-      teaLogin: dependencies.teaLogin ?? createTeaLoginResolver(),
-      teaCwd: dependencies.teaCwd ?? resolveTeaCommandCwd,
-    })
-    const resolved = registry.resolve(ref)
+  const resolve = async (sessionId: number, ref: ResolvedPullRequestUrl) => {
+    const workdir = await dependencies.resolveWorkdir(sessionId)
+    const resolved = buildRegistry(workdir).resolve(ref)
     if (!resolved)
       throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request URL')
     return resolved
   }
+  const resolveGlobal = async (ref: ResolvedPullRequestUrl) => {
+    const resolved = buildRegistry().resolve(ref)
+    if (!resolved)
+      throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request URL')
+    return resolved
+  }
+  const createTarget = dependencies.createTarget ?? resolveCreateTarget
 
   return {
     async view(sessionId: number, ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
@@ -104,6 +119,35 @@ export function createPullRequestExecutionOperations(
         cliFailureReason: execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
         snapshot,
         diagnostic: execution.diagnostic,
+      }
+    },
+    async create(
+      sessionId: number,
+      input: PullRequestCreateRequest,
+    ): Promise<{ canonicalUrl: string }> {
+      const workdir = await dependencies.resolveWorkdir(sessionId)
+      let target: PullRequestCreateTarget
+      try {
+        target = await createTarget(workdir, { head: input.head, base: input.base })
+      } catch (error) {
+        throw executionError('PullRequestCreateFailed', error)
+      }
+      const adapter = buildRegistry(workdir).resolvePlatform(target.platform)
+      if (!adapter)
+        throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request platform')
+      try {
+        const result = await adapter.create({
+          host: target.host,
+          repositoryPath: target.repositoryPath,
+          title: input.title,
+          ...(input.body === undefined ? {} : { body: input.body }),
+          base: target.base,
+          head: target.head,
+          draft: input.draft,
+        })
+        return { canonicalUrl: result.canonicalUrl }
+      } catch (error) {
+        throw executionError('PullRequestCreateFailed', error, target.platform)
       }
     },
     async viewGlobal(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
@@ -160,19 +204,20 @@ function mergeRefreshOutcomeUnknown(execution: PullRequestCommandResult): RpcErr
 }
 
 function executionError(
-  code: 'PullRequestViewFailed' | 'PullRequestMergeFailed',
+  code: 'PullRequestViewFailed' | 'PullRequestMergeFailed' | 'PullRequestCreateFailed',
   error: unknown,
-  platform: ResolvedPullRequestUrl['platform'],
+  platform?: ResolvedPullRequestUrl['platform'],
 ): RpcError {
   if (error instanceof RpcError) return error
+  const platformData = platform === undefined ? {} : { platform }
   if (error instanceof PullRequestCommandError)
     return new RpcError(code, error.message, {
-      platform,
+      ...platformData,
       reason: error.reason,
       diagnostic: error.message,
     })
   return new RpcError(code, error instanceof Error ? error.message : String(error), {
-    platform,
+    ...platformData,
     reason: 'unknown',
   })
 }

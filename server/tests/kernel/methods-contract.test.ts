@@ -35,5 +35,13 @@ it('keeps a legal and illegal standalone fixture for every Server to Daemon exec
         canonicalUrl: 'https://github.com/a/b/pull/1',
       },
     },
+    {
+      sessionId: 'session_a',
+      title: 'Add feature',
+      body: 'body',
+      base: 'main',
+      head: 'feature',
+      draft: false,
+    },
   ])
 })

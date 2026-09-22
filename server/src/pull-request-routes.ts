@@ -6,6 +6,7 @@ import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
 import { computers, pullRequests, repos, sessions, taskEvents, tasks, users } from './db/schema.js'
 import {
+  createdPullRequest,
   mergeResult,
   pullRequestSnapshot,
   pullRequestStatus,
@@ -461,6 +462,57 @@ const view: RpcHandler = async (ctx, raw) => {
   return { ...(await upsert(ctx, ref, result)), executionComputer: current.executionComputer }
 }
 
+const create: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z
+      .object({
+        title: z.string().trim().min(1).max(2_000),
+        body: z.string().max(200_000).optional(),
+        base: z.string().trim().min(1).max(300).optional(),
+        head: z.string().trim().min(1).max(300).optional(),
+        draft: z.boolean(),
+      })
+      .strict(),
+    raw,
+  )
+  if (!ctx.agentPrincipal)
+    throw new RpcError('AuthenticationRequired', 'Agent authentication is required')
+  const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
+  const created = await daemonCall(
+    ctx,
+    current,
+    'pullRequest/create',
+    {
+      ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+      title: p.title,
+      ...(p.body === undefined ? {} : { body: p.body }),
+      ...(p.base === undefined ? {} : { base: p.base }),
+      ...(p.head === undefined ? {} : { head: p.head }),
+      draft: p.draft,
+    },
+    createdPullRequest,
+  )
+  const ref = requirePullRequestUrl(created.canonicalUrl)
+  let snapshot: ReturnType<typeof snapshotDto> | null = null
+  try {
+    const result = await daemonCall(
+      ctx,
+      current,
+      'pullRequest/view',
+      {
+        ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+        ref,
+      },
+      pullRequestSnapshot,
+    )
+    snapshot = await upsert(ctx, ref, result)
+  } catch {
+    // The PR exists; only its snapshot could not be refreshed. Keep the link.
+    snapshot = null
+  }
+  return { canonicalUrl: ref.canonicalUrl, snapshot }
+}
+
 const resolveLinks: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ content: z.string().max(2 * 1024 * 1024) }).strict(), raw)
   const [row] = await enrichPullRequestLinks(ctx.deps.db.orm, [{ content: p.content }])
@@ -614,6 +666,7 @@ const listComputers: RpcHandler = async (ctx, raw) => {
 export function registerPullRequestRoutes(register: Register) {
   register('pullRequest/resolveLinks', resolveLinks)
   register('pullRequest/view', view)
+  register('pullRequest/create', create)
   register('pullRequest/merge', merge)
   register('pullRequest/listComputers', listComputers)
 }

@@ -80,6 +80,22 @@ export interface PullRequestStatus {
   base: { label: string }
 }
 
+export type PullRequestPlatform = ResolvedPullRequestUrl['platform']
+
+/**
+ * Create input after the execution layer resolved the git remote and the
+ * source/target branches in the Session workdir. Adapters never read git.
+ */
+export interface PullRequestCreateInput {
+  host: string
+  repositoryPath: string
+  title: string
+  body?: string
+  base: string
+  head: string
+  draft: boolean
+}
+
 export type PullRequestCliTool = 'gh' | 'glab' | 'mcporter' | 'tea'
 
 export interface PullRequestCommandResult {
@@ -104,6 +120,7 @@ export interface PullRequestPlatformAdapter {
   view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot>
   status(ref: ResolvedPullRequestUrl): Promise<PullRequestStatus>
   merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult>
+  create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }>
 }
 
 export interface ResolvedPullRequestAdapter {

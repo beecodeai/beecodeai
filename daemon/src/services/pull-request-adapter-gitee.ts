@@ -2,6 +2,7 @@ import type {
   PullRequestAdapterDependencies,
   PullRequestCliTool,
   PullRequestCommandResult,
+  PullRequestCreateInput,
   PullRequestMergeCondition,
   PullRequestMergeState,
   PullRequestPlatformAdapter,
@@ -138,6 +139,28 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
         failure_reason: 'invalid_output',
       }
     }
+  }
+
+  async create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }> {
+    const [owner, repo] = input.repositoryPath.split('/')
+    if (!owner || !repo)
+      throw new PullRequestCommandError('无效的 Gitee 仓库路径', 'invalid_output')
+    const result = await this.dependencies.command(
+      this.requireBinary(),
+      mcporterArgs('gitee.create_pull', {
+        owner,
+        repo,
+        title: input.title,
+        head: input.head,
+        base: input.base,
+        ...(input.body === undefined ? {} : { body: input.body }),
+        ...(input.draft ? { draft: true } : {}),
+      }),
+    )
+    const parsed = parseGiteeCommandJson(result)
+    const url = stringValue(parsed.html_url)
+    if (!url) invalidRequiredField('Gitee html_url', parsed.html_url)
+    return { canonicalUrl: url }
   }
 
   private async prepareMerge(

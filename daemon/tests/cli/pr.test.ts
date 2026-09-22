@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
@@ -23,6 +26,76 @@ describe('pr CLI', () => {
       expect(requests[0].request.headers.get('x-beecodeai-session-context')).toBeNull()
     },
   )
+
+  it('routes pr create with the current task identity and no platform/task flags', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        '--json',
+        'pr',
+        'create',
+        '--title',
+        'Add feature',
+        '--body',
+        'body',
+        '--base',
+        'main',
+        '--head',
+        'feature',
+        '--draft',
+      ],
+      { canonicalUrl: 'https://github.com/acme/app/pull/12', snapshot: null },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].request.url).toBe(
+      'https://server.example.test/control/api/pullRequest/create',
+    )
+    expect(requests[0].body).toEqual({
+      title: 'Add feature',
+      body: 'body',
+      base: 'main',
+      head: 'feature',
+      draft: true,
+    })
+    expect(requests[0].request.headers.get('x-beecodeai-caller-session-id')).toBe('305925')
+  })
+
+  it('reads pr create body from --body-file and prints the URL plus snapshot', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pr-cli-'))
+    const file = join(dir, 'body.md')
+    writeFileSync(file, 'line1\nline2')
+    try {
+      const { result, requests } = await runWithJsonResponse(
+        ['pr', 'create', '--title', 'T', '--body-file', file],
+        {
+          canonicalUrl: 'https://github.com/acme/app/pull/12',
+          snapshot: {
+            title: 'PR',
+            state: 'open',
+            head: { label: 'feature' },
+            base: { label: 'main' },
+          },
+        },
+      )
+      expect(result.exitCode).toBe(0)
+      expect(requests[0].body).toEqual({ title: 'T', body: 'line1\nline2', draft: false })
+      expect(result.stdout).toContain('PR/MR: https://github.com/acme/app/pull/12')
+      expect(result.stdout).toContain('标题: PR')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects pr create when both --body and --body-file are given', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['pr', 'create', '--title', 'T', '--body', 'b', '--body-file', '/tmp/never-read'],
+      { canonicalUrl: 'https://github.com/acme/app/pull/12' },
+    )
+    expect(result.exitCode).toBe(1)
+    expect(requests).toEqual([])
+    expect(result.stderr).toContain('--body 与 --body-file 不能同时使用')
+  })
 
   it('fails before HTTP when task context is absent', async () => {
     const { result, requests } = await runWithJsonResponse(

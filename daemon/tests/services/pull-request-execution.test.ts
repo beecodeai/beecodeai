@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RpcError } from '../../src/errors'
 import type { ResolvedPullRequestUrl } from '../../src/services/pull-request-adapter-types'
+import { PullRequestCommandError } from '../../src/services/pull-request-adapter-types'
 import { createPullRequestExecutionOperations } from '../../src/services/pull-request-execution'
 
 const snapshot = {
@@ -209,5 +210,122 @@ describe('pull request execution operations', () => {
     await expect(operations.view(191146, ref)).rejects.toEqual(
       expect.objectContaining<RpcError>({ code: 'UnsupportedPullRequestPlatform' }),
     )
+  })
+
+  it('creates in the Session workdir via the resolved platform adapter', async () => {
+    const create = vi.fn(async () => ({ canonicalUrl: 'https://github.com/acme/repo/pull/9' }))
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: vi.fn(),
+      createTarget: async (_workdir, overrides) => ({
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        platform: 'github' as const,
+        head: overrides.head ?? 'feature',
+        base: overrides.base ?? 'main',
+      }),
+      createRegistry: () => ({
+        resolve: () => null,
+        resolvePlatform: (platform) => ({
+          platform,
+          view: vi.fn(),
+          status: vi.fn(),
+          merge: vi.fn(),
+          create,
+        }),
+      }),
+    })
+
+    await expect(operations.create(191146, { title: 'Add', draft: false })).resolves.toEqual({
+      canonicalUrl: 'https://github.com/acme/repo/pull/9',
+    })
+    expect(create).toHaveBeenCalledWith({
+      host: 'github.com',
+      repositoryPath: 'acme/repo',
+      title: 'Add',
+      base: 'main',
+      head: 'feature',
+      draft: false,
+    })
+  })
+
+  it('passes explicit --head/--base overrides through to target resolution', async () => {
+    let seen: { head?: string; base?: string } | undefined
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: vi.fn(),
+      createTarget: async (_workdir, overrides) => {
+        seen = overrides
+        return {
+          host: 'github.com',
+          repositoryPath: 'acme/repo',
+          platform: 'github' as const,
+          head: overrides.head ?? 'feature',
+          base: overrides.base ?? 'main',
+        }
+      },
+      createRegistry: () => ({
+        resolve: () => null,
+        resolvePlatform: (platform) => ({
+          platform,
+          view: vi.fn(),
+          status: vi.fn(),
+          merge: vi.fn(),
+          create: async () => ({ canonicalUrl: 'https://github.com/acme/repo/pull/9' }),
+        }),
+      }),
+    })
+
+    await operations.create(191146, {
+      title: 'Add',
+      head: 'custom-head',
+      base: 'custom-base',
+      draft: true,
+    })
+    expect(seen).toEqual({ head: 'custom-head', base: 'custom-base' })
+  })
+
+  it('maps create target and command failures to PullRequestCreateFailed', async () => {
+    const targetFailure = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: vi.fn(),
+      createTarget: async () => {
+        throw new PullRequestCommandError('cannot resolve remote', 'invalid_output')
+      },
+      createRegistry: () => ({ resolve: () => null, resolvePlatform: () => null }),
+    })
+    await expect(
+      targetFailure.create(191146, { title: 'Add', draft: false }),
+    ).rejects.toMatchObject({ code: 'PullRequestCreateFailed' })
+
+    const commandFailure = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: vi.fn(),
+      createTarget: async (_workdir, overrides) => ({
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        platform: 'github' as const,
+        head: overrides.head ?? 'feature',
+        base: overrides.base ?? 'main',
+      }),
+      createRegistry: () => ({
+        resolve: () => null,
+        resolvePlatform: (platform) => ({
+          platform,
+          view: vi.fn(),
+          status: vi.fn(),
+          merge: vi.fn(),
+          create: async () => {
+            throw new PullRequestCommandError('boom', 'unauthenticated')
+          },
+        }),
+      }),
+    })
+    await expect(
+      commandFailure.create(191146, { title: 'Add', draft: false }),
+    ).rejects.toMatchObject({
+      code: 'PullRequestCreateFailed',
+      data: { reason: 'unauthenticated', platform: 'github' },
+    })
   })
 })

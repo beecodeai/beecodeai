@@ -20,6 +20,7 @@ export const Methods = {
     view: 'daemon/pullRequest/view',
     status: 'daemon/pullRequest/status',
     merge: 'daemon/pullRequest/merge',
+    create: 'daemon/pullRequest/create',
   },
   task: { cleanup: 'daemon/task/cleanup' },
   session: {

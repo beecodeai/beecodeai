@@ -131,6 +131,10 @@ export class PullRequestAdapterRegistry {
     const adapter = this.adapters.get(ref.platform)
     return adapter ? { ref, adapter } : null
   }
+
+  resolvePlatform(platform: ResolvedPullRequestUrl['platform']): PullRequestPlatformAdapter | null {
+    return this.adapters.get(platform) ?? null
+  }
 }
 
 export function createPullRequestAdapterRegistry(
