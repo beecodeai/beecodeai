@@ -213,8 +213,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     const { outputs, done } = drain(f.session)
     await f.session.prompt({ inputId: 'evt:1', text: 'long' })
     f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
-    // Regression (#43462): the queued input is consumed at turn/start, so an
-    // interrupt before the first user/message cannot leave the driver waiting.
+    // InputConsumed 在 prompt 受理处即产，中断不依赖后续 user/message。
     await vi.waitFor(() => {
       expect(outputs.map((output) => output.raw)).toContainEqual(
         expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:1' }),
@@ -247,18 +246,23 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     await done
   })
 
-  it('consumes a queued input when the turn starts, without waiting for user/message', async () => {
+  it('consumes a queued input at acceptance, without waiting for turn/start or user/message', async () => {
     const f = makeSession()
     const { outputs, done } = drain(f.session)
-    await f.session.prompt({ inputId: 'evt:1', text: 'long' })
-    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    const result = await f.session.prompt({ inputId: 'evt:1', text: 'long' })
+    expect(result).toEqual({ disposition: 'accepted' })
+    expect(f.request).toHaveBeenLastCalledWith(
+      'session/prompt',
+      expect.objectContaining({ delivery: 'queue' }),
+    )
     await vi.waitFor(() => {
       expect(outputs.map((output) => output.raw)).toContainEqual(
         expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:1' }),
       )
     })
-    // A later user/message receipt must not produce a second durable fact.
+    // A later user/message or input.consumed notification must not produce a second fact.
     f.emitInputConsumed('evt:1')
+    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
     await f.session.close()
     await done
     const consumed = outputs
@@ -268,28 +272,37 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     expect(consumed[0]).toMatchObject({ inputId: 'evt:1' })
   })
 
-  it('does not consume a steered input until the runtime acknowledges it', async () => {
+  it('consumes a steered input at acceptance, without waiting for user/message', async () => {
     const f = makeSession()
     const { outputs, done } = drain(f.session)
     await f.session.prompt({ inputId: 'evt:1', text: 'first' })
     f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
-    await vi.waitFor(() => {
-      expect(outputs.map((output) => output.raw)).toContainEqual(
-        expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:1' }),
-      )
-    })
     await f.session.prompt({ inputId: 'evt:2', text: 'steer' })
     expect(f.request).toHaveBeenLastCalledWith(
       'session/prompt',
       expect.objectContaining({ delivery: 'steer' }),
     )
-    expect(outputs.map((output) => output.raw)).not.toContainEqual(
-      expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:2' }),
-    )
-    f.emitInputConsumed('evt:2')
     await vi.waitFor(() => {
       expect(outputs.map((output) => output.raw)).toContainEqual(
         expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:2' }),
+      )
+    })
+    await f.session.close()
+    await done
+  })
+
+  it('consumes at acceptance even when the plugin falls back from steer to queue', async () => {
+    // 插件在 steer 竞态下会 followup 并返回 delivery:'queue'；受理点已 durable splice，
+    // 同样在 prompt 成功即回执（见 app-plugin.ts 的 steer→followup fallback）。
+    const f = makeSession({
+      request: async () => ({ messageId: 'm-1', delivery: 'queue' }),
+    })
+    const { outputs, done } = drain(f.session)
+    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    await f.session.prompt({ inputId: 'evt:7', text: 'race-fallback' })
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toContainEqual(
+        expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:7' }),
       )
     })
     await f.session.close()
@@ -375,12 +388,20 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     })
   })
 
-  it('returns failed when session/prompt returns no messageId', async () => {
+  it('returns failed and emits no InputConsumed when session/prompt returns no messageId', async () => {
     const f = makeSession({ request: async () => ({}) })
+    const { outputs, done } = drain(f.session)
     await expect(f.session.prompt({ inputId: 'evt:1', text: 'x' })).resolves.toEqual({
       disposition: 'failed',
       reason: expect.any(String),
     })
+    await f.session.close()
+    await done
+    expect(
+      outputs
+        .map((output) => output.raw)
+        .some((raw) => (raw as { type?: string }).type === 'InputConsumed'),
+    ).toBe(false)
   })
 
   it('drops inputs after the process is gone', async () => {

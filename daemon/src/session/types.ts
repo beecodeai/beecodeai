@@ -122,8 +122,6 @@ export interface SessionEntry {
 export interface SessionRegistryOptions {
   /** idle 自动关闭超时；未指定时从 env 读取；<=0 关闭 idle TTL */
   idleTimeoutMs?: number
-  /** 等待 InputConsumed 的回执上界；未指定时从 env 读取；<=0 关闭看门狗 */
-  inputConsumptionTimeoutMs?: number
   /** 测试可注入；默认 Date.now */
   now?: () => number
   /**

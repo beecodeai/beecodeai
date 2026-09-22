@@ -50,7 +50,6 @@ function makeMockRegistry(overrides: Record<string, unknown> = {}) {
     setPromptDriver: vi.fn(),
     abandonInputConsumed: vi.fn(),
     turnSettledCount: vi.fn(() => 0),
-    inputConsumptionTimeoutMs: 120_000,
     waitForInputConsumed: vi.fn(async () => 'consumed' as const),
     waitForTurnSettled: vi.fn(async () => {}),
     ...overrides,
@@ -59,18 +58,15 @@ function makeMockRegistry(overrides: Record<string, unknown> = {}) {
 
 /** 可控回执/终态：wait 调用挂起，由测试显式释放。 */
 function makeControllableRegistry() {
-  const consumedWaiters: Array<(outcome: 'consumed' | 'unavailable' | 'timeout') => void> = []
+  const consumedWaiters: Array<(outcome: 'consumed' | 'unavailable') => void> = []
   const settledWaiters: Array<() => void> = []
   return {
     ...makeMockRegistry(),
     waitForInputConsumed: vi.fn(
-      () =>
-        new Promise<'consumed' | 'unavailable' | 'timeout'>((resolve) =>
-          consumedWaiters.push(resolve),
-        ),
+      () => new Promise<'consumed' | 'unavailable'>((resolve) => consumedWaiters.push(resolve)),
     ),
     waitForTurnSettled: vi.fn(() => new Promise<void>((resolve) => settledWaiters.push(resolve))),
-    releaseConsumed(outcome: 'consumed' | 'unavailable' | 'timeout' = 'consumed'): void {
+    releaseConsumed(outcome: 'consumed' | 'unavailable' = 'consumed'): void {
       consumedWaiters.shift()?.(outcome)
     },
     releaseSettled(): void {
@@ -168,22 +164,6 @@ describe('startPromptDriver (production)', () => {
     expect(session.prompt).toHaveBeenCalledTimes(1)
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
-  })
-
-  it('消费回执超时 → 显式 failed 且不 commit（不永久挂起）', async () => {
-    const registry = makeMockRegistry({
-      waitForInputConsumed: vi.fn(async () => 'timeout' as const),
-    })
-    session.prompt.mockResolvedValue({ disposition: 'accepted' })
-    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
-    await handle.done
-
-    expect(advanceConsumedEventId).not.toHaveBeenCalled()
-    expect(registry.markSessionFailed).toHaveBeenCalledWith(
-      's1',
-      expect.stringContaining('input consumption timed out after 120000ms'),
-      expect.any(Error),
-    )
   })
 
   it('accepted 但 durable checkpoint commit 失败 → Session failed', async () => {
