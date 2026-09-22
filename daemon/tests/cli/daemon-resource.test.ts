@@ -1,8 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import {
-  HEAVY_WORKLOAD_COLUMNS,
-  SESSION_RESOURCE_COLUMNS,
-} from '../../src/cli/commands/daemon-resource.js'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
 const resource = {
@@ -22,7 +18,7 @@ const resource = {
 }
 
 describe('daemon resource CLI', () => {
-  it('uses the daemon transport and invocation writer', async () => {
+  it('uses the daemon transport and prints the raw TOON result', async () => {
     const { result, requests } = await runWithJsonResponse(['daemon', 'resource'], resource)
 
     expect(result.exitCode).toBe(0)
@@ -30,18 +26,8 @@ describe('daemon resource CLI', () => {
       'https://daemon.example.test/control/api/daemon/runtime/resource',
     )
     expect(requests[0].body).toEqual({})
-    expect(result.stdout).toContain('隔离模式: cgroup')
-  })
-
-  it('keeps the complete resource table contracts', () => {
-    expect(SESSION_RESOURCE_COLUMNS.map((column) => column.key)).toContain('isolation')
-    expect(HEAVY_WORKLOAD_COLUMNS.map((column) => column.key)).toEqual([
-      'name',
-      'alive',
-      'memory',
-      'cpu',
-      'io',
-      'pids',
-    ])
+    expect(result.stdout).toContain('isolation: cgroup')
+    expect(result.stdout).toContain('activeSessionCount: 0')
+    expect(result.stdout).toContain('sessions: []')
   })
 })

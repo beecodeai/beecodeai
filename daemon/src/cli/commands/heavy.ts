@@ -2,12 +2,11 @@
 
 import type { Command } from 'commander'
 import { HEAVY_NAME_RE } from '../../services/heavy-name'
-import { formatMemBytes } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import type { CliCommandServices } from '../runtime-services'
 
 export function registerHeavyCommands(program: Command, services: CliCommandServices): void {
-  const { daemonApiCall, output, runtime, withErrorHandling, write } = services
+  const { daemonApiCall, output, runtime, withErrorHandling } = services
   const heavy = addPublicCommand(program, 'heavy')
 
   heavy
@@ -35,10 +34,7 @@ export function registerHeavyCommands(program: Command, services: CliCommandServ
           cwd: runtime.cwd,
           env,
         })
-        output(result, (data) => {
-          const started = data as { name: string; pid: number }
-          write(`heavy workload "${started.name}" 已启动 (PID ${started.pid})`)
-        })
+        output(result)
       }),
     )
 
@@ -48,15 +44,7 @@ export function registerHeavyCommands(program: Command, services: CliCommandServ
     .action(
       withErrorHandling(async () => {
         const result = await daemonApiCall('daemon/heavy/list')
-        output(result, (data) => {
-          const workloads = (data as { workloads: HeavyWorkload[] }).workloads
-          if (workloads.length === 0) write('(无 heavy workload)')
-          for (const workload of workloads) {
-            write(
-              `* ${workload.name} — ${workload.alive ? `PID count ${workload.pidsCurrent}` : '已停止'}, 内存 ${formatMemBytes(workload.memory.currentBytes)}`,
-            )
-          }
-        })
+        output(result)
       }),
     )
 
@@ -66,14 +54,7 @@ export function registerHeavyCommands(program: Command, services: CliCommandServ
     .action(
       withErrorHandling(async (name: string) => {
         const result = await daemonApiCall('daemon/heavy/stop', { name })
-        output(result, () => write(`heavy workload "${name}" 已停止`))
+        output(result)
       }),
     )
-}
-
-interface HeavyWorkload {
-  name: string
-  alive: boolean
-  pidsCurrent: number
-  memory: { currentBytes: number }
 }

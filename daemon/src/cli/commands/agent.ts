@@ -11,30 +11,25 @@
  */
 
 import type { Command } from 'commander'
-import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
-export const AGENT_LIST_COLUMNS = [
-  { header: 'ID', key: 'id' },
-  { header: 'NAME', key: 'name', format: (v: unknown) => (v ? String(v) : '-') },
-  { header: 'PROVIDER', key: 'providerId', format: (v: unknown) => (v ? String(v) : '-') },
-  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
-]
+export const AGENT_LIST_FIELDS = ['id', 'name', 'providerId', 'updatedAt'] as const
 
-export const AGENT_DETAIL_FIELDS: [string, string][] = [
-  ['id', 'ID'],
-  ['name', '名称'],
-  ['computerId', 'Computer'],
-  ['runtimeType', 'Runtime'],
-  ['providerId', 'Provider'],
-  ['description', '描述'],
-  ['createdAt', '创建时间'],
-  ['updatedAt', '更新时间'],
-]
+export const AGENT_DETAIL_FIELDS = [
+  'id',
+  'name',
+  'computerId',
+  'runtimeType',
+  'providerId',
+  'description',
+  'createdAt',
+  'updatedAt',
+] as const
 
 export function registerAgentCommands(program: Command, services: CliCommandServices): void {
-  const { output, serverApiCall, withErrorHandling, write } = services
+  const { output, serverApiCall, withErrorHandling } = services
   const agent = addPublicCommand(program, 'agent')
 
   // agent list
@@ -46,7 +41,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
         const result = await serverApiCall('agent/list')
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, AGENT_LIST_COLUMNS, write)
+          return { items: pickList(items, AGENT_LIST_FIELDS) }
         })
       }),
     )
@@ -59,9 +54,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('agent/get', { id: opts.id })
-        output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, AGENT_DETAIL_FIELDS))
       }),
     )
 
@@ -97,9 +90,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
           if (opts.description !== undefined) params.description = opts.description
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/create', params)
-          output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS, write)
-          })
+          output(result, (data) => pickFields(data as Record<string, unknown>, AGENT_DETAIL_FIELDS))
         },
       ),
     )
@@ -131,9 +122,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
           if (opts.description !== undefined) params.description = opts.description
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/update', params)
-          output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS, write)
-          })
+          output(result, (data) => pickFields(data as Record<string, unknown>, AGENT_DETAIL_FIELDS))
         },
       ),
     )

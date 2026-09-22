@@ -261,7 +261,16 @@ export class CliRuntime {
     const detail = error as { message?: string; code?: string; status?: number; data?: unknown }
     if (this.json) {
       this.stderr.write(
-        `${JSON.stringify({ code: detail.code ?? 'InternalError', message: detail.message ?? String(error), status: detail.status, data: detail.data })}\n`,
+        `${JSON.stringify(
+          {
+            code: detail.code ?? 'InternalError',
+            message: detail.message ?? String(error),
+            status: detail.status,
+            data: detail.data,
+          },
+          null,
+          2,
+        )}\n`,
       )
     } else {
       this.stderr.write(`错误: ${error instanceof Error ? error.message : String(error)}\n`)

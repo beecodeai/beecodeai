@@ -1,9 +1,10 @@
+import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
 import { runCli } from '../../src/cli/run-cli'
 import { runWithJsonResponse, testContext } from './run-cli-test-helpers'
 
 describe('task human output', () => {
-  it('renders task members through the invocation writer', async () => {
+  it('task get 输出字段名投影（含成员与角色归属）', async () => {
     const { result } = await runWithJsonResponse(['task', 'get', '--id', '9'], {
       id: 9,
       repoId: 2,
@@ -14,19 +15,54 @@ describe('task human output', () => {
       reviewerAgentId: 12,
     })
 
-    expect(result.stdout).toContain('AgentID')
-    expect(result.stdout).toContain('执行者')
-    expect(result.stdout).toContain('审查者')
+    expect(result.exitCode).toBe(0)
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded).toMatchObject({
+      id: 9,
+      repoId: 2,
+      title: '测试任务',
+      agentIds: [11],
+      pausedAgentIds: [12],
+      executorAgentId: 11,
+      reviewerAgentId: 12,
+    })
+    // 不再有手拼的成员表头
+    expect(result.stdout).not.toContain('AgentID')
   })
 
-  it('renders explicit empty members without touching console', async () => {
+  it('空成员投影为 API 原值空数组', async () => {
     const { result } = await runWithJsonResponse(['task', 'get', '--id', '9'], {
       id: 9,
       agentIds: [],
       pausedAgentIds: [],
     })
 
-    expect(result.stdout).toContain('(无成员)')
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded.agentIds).toEqual([])
+    expect(decoded.pausedAgentIds).toEqual([])
+  })
+
+  it('task events 默认输出把 createdAt 归一为 ISO，--json 仍是 epoch ms', async () => {
+    const event = {
+      id: 1,
+      type: 'comment',
+      taskId: 9,
+      authorType: 'agent',
+      createdAt: 1756512345678,
+      content: 'hi',
+    }
+    const { result } = await runWithJsonResponse(['task', 'events', '--id', '9'], {
+      items: [event],
+    })
+
+    const decoded = decode(result.stdout.trim()) as { items: Array<{ createdAt: string }> }
+    expect(decoded.items[0]?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+
+    const json = await runWithJsonResponse(['--json', 'task', 'events', '--id', '9'], {
+      items: [event],
+    })
+    const parsed = JSON.parse(json.result.stdout) as { items: Array<{ createdAt: number }> }
+    expect(parsed.items[0]?.createdAt).toBe(1756512345678)
   })
 
   it('explains that Repo reset abandons Sessions but deletes local execution data', async () => {

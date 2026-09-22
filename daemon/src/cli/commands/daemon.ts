@@ -862,7 +862,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         result = await service.install({ start: existing.exists })
         result = await attachHostInstallResult(result, installHost)
       }
-      output(result ?? { ok: true }, (value) => write(JSON.stringify(value)))
+      output(result ?? { ok: true }, (value) => write(JSON.stringify(value, null, 2)))
     })
 
   // daemon uninstall
@@ -872,7 +872,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .action(async () => {
       if (runtime.platform === 'win32') {
         const result = await windowsDaemonService(windowsDeployment(runtime.env)).uninstall()
-        write(JSON.stringify(result))
+        write(JSON.stringify(result, null, 2))
         return
       }
       const deployment = getDeployment()
@@ -905,7 +905,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .action(async () => {
       if (runtime.platform === 'win32') {
         const result = await windowsDaemonService(windowsDeployment(runtime.env)).start()
-        write(JSON.stringify(result))
+        write(JSON.stringify(result, null, 2))
         return
       }
       const deployment = getDeployment()
@@ -930,7 +930,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .action(async () => {
       if (runtime.platform === 'win32') {
         const result = await windowsDaemonService(windowsDeployment(runtime.env)).stop()
-        write(JSON.stringify(result))
+        write(JSON.stringify(result, null, 2))
         return
       }
       const deployment = getDeployment()
@@ -955,7 +955,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .action(async () => {
       if (runtime.platform === 'win32') {
         const result = await windowsDaemonService(windowsDeployment(runtime.env)).restart()
-        write(JSON.stringify(result))
+        write(JSON.stringify(result, null, 2))
         return
       }
       const deployment = getDeployment()
