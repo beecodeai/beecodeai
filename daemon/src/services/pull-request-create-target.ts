@@ -21,7 +21,10 @@ export interface CreateTargetDependencies {
   readRemote?: (workdir: string) => Promise<string | null>
   readHead?: (workdir: string) => Promise<string | null>
   readBase?: (workdir: string) => Promise<string | null>
-  resolvePlatform?: (host: string, cwd: string) => Promise<PullRequestPlatform>
+  resolvePlatform?: (
+    host: string,
+    cwd: string,
+  ) => Promise<{ platform: PullRequestPlatform; host: string }>
 }
 
 /** Parses https/ssh/scp git remotes into host + owner/repo; no credentials, no platform guess. */
@@ -87,8 +90,15 @@ export async function resolveCreateTarget(
   if (!base)
     throw new PullRequestCommandError('无法确定目标分支的默认值，请用 --base 指定', 'rejected')
 
-  const platform = await resolvePlatform(identity.host, workdir)
-  return { host: identity.host, repositoryPath: identity.repositoryPath, platform, head, base }
+  // Use the API host from the matching login: a git SSH port differs from the HTTP port.
+  const resolved = await resolvePlatform(identity.host, workdir)
+  return {
+    host: resolved.host,
+    repositoryPath: identity.repositoryPath,
+    platform: resolved.platform,
+    head,
+    base,
+  }
 }
 
 async function readDefaultBranch(workdir: string): Promise<string | null> {

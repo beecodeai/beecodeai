@@ -18,19 +18,31 @@ describe('pull request platform resolution', () => {
   })
 
   it('resolves known public hosts without any CLI login', () => {
-    expect(selectPlatform('github.com', noHosts)).toEqual({ kind: 'resolved', platform: 'github' })
-    expect(selectPlatform('gitlab.com', noHosts)).toEqual({ kind: 'resolved', platform: 'gitlab' })
-    expect(selectPlatform('gitee.com', noHosts)).toEqual({ kind: 'resolved', platform: 'gitee' })
+    expect(selectPlatform('github.com', noHosts)).toEqual({
+      kind: 'resolved',
+      platform: 'github',
+      host: 'github.com',
+    })
+    expect(selectPlatform('gitlab.com', noHosts)).toEqual({
+      kind: 'resolved',
+      platform: 'gitlab',
+      host: 'gitlab.com',
+    })
+    expect(selectPlatform('gitee.com', noHosts)).toEqual({
+      kind: 'resolved',
+      platform: 'gitee',
+      host: 'gitee.com',
+    })
   })
 
-  it('matches a self-hosted host by hostname even when the login stores a different port', () => {
+  it('matches a self-hosted host by hostname and returns the login HTTP host', () => {
     expect(
       selectPlatform('example.example.test:13322', {
         github: [],
         gitlab: [],
         gitea: ['example.example.test:13300'],
       }),
-    ).toEqual({ kind: 'resolved', platform: 'gitea' })
+    ).toEqual({ kind: 'resolved', platform: 'gitea', host: 'example.example.test:13300' })
   })
 
   it('reports unknown and ambiguous hosts instead of guessing', () => {
@@ -90,7 +102,7 @@ describe('resolveCreateTarget', () => {
         readRemote: async () => 'git@github.com:acme/repo.git',
         readHead: async () => 'feature/x',
         readBase: async () => 'main',
-        resolvePlatform: async () => 'github',
+        resolvePlatform: async () => ({ platform: 'github', host: 'github.com' }),
       },
     )
     expect(target).toEqual({
@@ -116,11 +128,31 @@ describe('resolveCreateTarget', () => {
         readBase: async () => {
           throw new Error('base should not be read')
         },
-        resolvePlatform: async () => 'github',
+        resolvePlatform: async () => ({ platform: 'github', host: 'github.com' }),
       },
     )
     expect(headReads).toBe(0)
     expect(target).toMatchObject({ head: 'given-head', base: 'given-base' })
+  })
+
+  it('uses the login HTTP host for a self-hosted remote whose SSH port differs', async () => {
+    const target = await resolveCreateTarget(
+      '/work',
+      {},
+      {
+        readRemote: async () => 'ssh://git@example.example.test:13322/admin/test-repo.git',
+        readHead: async () => 'feature',
+        readBase: async () => 'main',
+        resolvePlatform: async () => ({ platform: 'gitea', host: 'example.example.test:13300' }),
+      },
+    )
+    expect(target).toEqual({
+      host: 'example.example.test:13300',
+      repositoryPath: 'admin/test-repo',
+      platform: 'gitea',
+      head: 'feature',
+      base: 'main',
+    })
   })
 
   it('fails clearly when the remote, source branch or target branch is unknown', async () => {
