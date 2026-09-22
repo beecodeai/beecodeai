@@ -66,6 +66,28 @@ beforeEach(async () => {
       createdAt: 1,
       updatedAt: 1,
     },
+    {
+      id: 5,
+      taskId: 5,
+      agentId: 5,
+      computerId: 1,
+      desiredState: 'active',
+      lastStatus: 'preparing',
+      lastStatusAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 6,
+      taskId: 6,
+      agentId: 6,
+      computerId: 1,
+      desiredState: 'active',
+      lastStatus: 'turn_running',
+      lastStatusAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    },
   ])
 })
 
@@ -74,7 +96,7 @@ afterEach(async () => {
 })
 
 describe('Computer status projection', () => {
-  it('preserves missing active statuses and ends missing desired-ended Sessions', async () => {
+  it('fails missing in-flight active Sessions, preserves the rest, and ends missing desired-ended Sessions', async () => {
     const globalEvents = new GlobalEventPublisher()
     const published: GlobalEvent[] = []
     globalEvents.subscribe((event) => published.push(event))
@@ -100,8 +122,17 @@ describe('Computer status projection', () => {
       { id: 2, lastStatus: 'failed' },
       { id: 3, lastStatus: 'ended' },
       { id: 4, lastStatus: 'ended' },
+      { id: 5, lastStatus: 'failed' },
+      { id: 6, lastStatus: 'failed' },
     ])
-    expect(published).toEqual([{ type: 'session.updated', sessionId: 3, taskId: 3 }])
+    expect(published).toHaveLength(3)
+    expect(published).toEqual(
+      expect.arrayContaining([
+        { type: 'session.updated', sessionId: 3, taskId: 3 },
+        { type: 'session.updated', sessionId: 5, taskId: 5 },
+        { type: 'session.updated', sessionId: 6, taskId: 6 },
+      ]),
+    )
   })
 
   it('rejects duplicate or foreign Session IDs atomically', async () => {
@@ -153,6 +184,40 @@ describe('Computer status projection', () => {
         sessions: [{ sessionId: 1, lastStatus: 'idle' }],
       }),
     ).rejects.toMatchObject({ code: 'DaemonInstanceSuperseded' })
+    expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=1')).toEqual({
+      lastStatus: 'idle',
+    })
+    // instanceId 不匹配是直接拒绝，连 lastSeenAt 都不刷新。
+    expect(await target.one('SELECT "lastSeenAt" FROM "computers" WHERE "id"=1')).toEqual({
+      lastSeenAt: null,
+    })
+  })
+
+  it('refreshes lastSeenAt but keeps status for a duplicate reportSeq', async () => {
+    const projector = new StatusProjector(
+      target.database.orm,
+      new CommittedChangePublisher(new GlobalEventPublisher(), new TaskEventPublisher()),
+    )
+    await projector.applyReport({
+      computerId: 1,
+      instanceId: 'instance-current',
+      reportSeq: 1,
+      sessions: [{ sessionId: 1, lastStatus: 'idle' }],
+    })
+    const first = (await target.one('SELECT "lastSeenAt" FROM "computers" WHERE "id"=1')) as {
+      lastSeenAt: string
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await projector.applyReport({
+      computerId: 1,
+      instanceId: 'instance-current',
+      reportSeq: 1,
+      sessions: [{ sessionId: 1, lastStatus: 'turn_running' }],
+    })
+    const after = (await target.one('SELECT "lastSeenAt" FROM "computers" WHERE "id"=1')) as {
+      lastSeenAt: string
+    }
+    expect(Number(after.lastSeenAt)).toBeGreaterThan(Number(first.lastSeenAt))
     expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=1')).toEqual({
       lastStatus: 'idle',
     })

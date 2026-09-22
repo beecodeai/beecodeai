@@ -7,12 +7,12 @@ import {
   constants as h2Constants,
 } from 'node:http2'
 import type { Duplex } from 'node:stream'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { createWebSocketStream, WebSocket, WebSocketServer } from 'ws'
-import type { CommittedChangePublisher } from './committed-changes.js'
+import { type CommittedChangePublisher, recordSessionChange } from './committed-changes.js'
 import type { ComputerReachabilityService } from './computer-reachability.js'
 import type { ServerDatabase } from './db/database.js'
-import { computers } from './db/schema.js'
+import { computers, sessions } from './db/schema.js'
 
 /** Daemon 反向隧道固定路径；升级分发器按此路径把 socket 交给本模块。 */
 export const DAEMON_TUNNEL_PATH = '/api/ws/daemon'
@@ -351,6 +351,8 @@ export interface DaemonTunnelDependencies {
   readonly db: ServerDatabase
   readonly committedChanges: CommittedChangePublisher
   readonly computerReachability: ComputerReachabilityService
+  /** 注册成功后补发 desiredState=ended 会话的 stop（best-effort；未注入时不做）。 */
+  readonly enqueueComputer?: (computerId: number) => void
 }
 
 export interface DaemonTunnelOptions {
@@ -685,7 +687,7 @@ export class DaemonTunnelRegistry {
   }): Promise<boolean> {
     const at = this.now()
     let updated = 0
-    await this.deps.committedChanges.transaction(this.deps.db.orm, async (tx) => {
+    await this.deps.committedChanges.transaction(this.deps.db.orm, async (tx, changes) => {
       const rows = await tx
         .update(computers)
         .set({
@@ -707,8 +709,27 @@ export class DaemonTunnelRegistry {
         )
         .returning({ id: computers.id })
       updated = rows.length
+      if (updated === 0) return
+      const instanceChanged =
+        input.currentInstanceId !== null && input.currentInstanceId !== input.instanceId
+      if (!instanceChanged) return
+      // 新 Daemon 实例接管：旧实例上的在途工作已中断，收口为 failed；
+      // idle/turn_error/failed/ended/null 保留中心已确认状态。
+      const interrupted = await tx
+        .update(sessions)
+        .set({ lastStatus: 'failed', lastStatusAt: at, updatedAt: at })
+        .where(
+          and(
+            eq(sessions.computerId, input.computerId),
+            eq(sessions.desiredState, 'active'),
+            inArray(sessions.lastStatus, ['preparing', 'turn_running']),
+          ),
+        )
+        .returning()
+      for (const session of interrupted) recordSessionChange(changes, 'updated', session)
     })
     if (updated > 0) this.deps.computerReachability.notePersistedEvidence(input.computerId, at)
+    if (updated > 0) queueMicrotask(() => this.deps.enqueueComputer?.(input.computerId))
     return updated > 0
   }
 

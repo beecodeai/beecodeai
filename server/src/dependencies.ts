@@ -94,7 +94,12 @@ export function createServerDependencies(
   })
   const taskEvents = new TaskEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
-  const daemonTunnel = new DaemonTunnelRegistry({ db, committedChanges, computerReachability })
+  const daemonTunnel = new DaemonTunnelRegistry({
+    db,
+    committedChanges,
+    computerReachability,
+    enqueueComputer: (computerId) => coordinator.enqueueComputer(computerId),
+  })
   const daemonTransport: DaemonTransport = options.daemonTransport ?? daemonTunnel
   const daemonClient = new DaemonClient({
     ...(options.daemonTimeoutMs === undefined ? {} : { timeoutMs: options.daemonTimeoutMs }),

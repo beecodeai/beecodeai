@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DaemonLifecycle, type DaemonLifecycleDependencies } from '../src/daemon'
+import {
+  DaemonLifecycle,
+  type DaemonLifecycleDependencies,
+  stopDaemonServices,
+} from '../src/daemon'
 
 function harness(overrides: Partial<DaemonLifecycleDependencies> = {}) {
   const calls: string[] = []
@@ -50,6 +54,20 @@ describe('Daemon lifecycle', () => {
       'db:stop',
       'transport:stop',
     ])
+  })
+
+  it('stops control (drain) before stopping the status reporter, with a bounded flush', async () => {
+    const calls: string[] = []
+    await stopDaemonServices({
+      stopControl: async () => {
+        calls.push('control:stop')
+      },
+      stopReporter: async (options) => {
+        calls.push(`reporter:stop:${options.timeoutMs}`)
+      },
+      flushTimeoutMs: 5_000,
+    })
+    expect(calls).toEqual(['control:stop', 'reporter:stop:5000'])
   })
 
   it('allows a real shutdown after stop is called before start', async () => {

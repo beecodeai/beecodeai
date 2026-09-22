@@ -60,6 +60,8 @@ export interface DaemonSeamHarness {
   readonly daemonPid: number | undefined
   waitForReachable(timeoutMs?: number): Promise<void>
   waitForDaemonLine(prefix: string, timeoutMs?: number): Promise<string>
+  /** 用新的 instanceId 重启 fixture daemon，模拟 Daemon 实例切换。 */
+  restartDaemon(instanceId: string): Promise<void>
   stop(): Promise<void>
 }
 
@@ -111,38 +113,41 @@ export async function startDaemonSeamHarness(
   const wsUrl = `ws://127.0.0.1:${port}${DAEMON_TUNNEL_PATH}`
   const serverUrl = `http://127.0.0.1:${port}`
   const daemonLines: string[] = []
-  const child: ChildProcess | undefined =
-    options.spawnDaemon === false
-      ? undefined
-      : spawn(resolveBunBin(), [options.fixtureFile ?? defaultFixturePath], {
-          cwd: repoRoot,
-          env: {
-            ...process.env,
-            SEAM_SERVER_WS_URL: wsUrl,
-            SEAM_SERVER_URL: serverUrl,
-            SEAM_COMPUTER_ID: String(computerId),
-            SEAM_INSTANCE_ID: instanceId,
-            SEAM_COMPUTER_TOKEN: token,
-            ...options.extraEnv,
-          },
-          stdio: ['ignore', 'pipe', 'pipe'],
-        })
-  child?.stdout?.on('data', (chunk: Buffer) => {
-    for (const line of chunk.toString().split('\n')) {
-      if (!line.trim()) continue
-      // 逐请求的 access log 与测试无关，且 4h 长跑下会无界累积（见 #43537）。
-      if (isAccessLogLine(line)) continue
-      daemonLines.push(line)
-    }
-  })
-  child?.stderr?.on('data', (chunk: Buffer) => {
-    for (const line of chunk.toString().split('\n')) {
-      if (!line.trim()) continue
-      // 必须在加 STDERR 前缀前判定，否则 WARN/ERROR access log 判断不中（见 #43537）。
-      if (isAccessLogLine(line)) continue
-      daemonLines.push(`STDERR ${line}`)
-    }
-  })
+  const attachLogs = (proc: ChildProcess): void => {
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      for (const line of chunk.toString().split('\n')) {
+        if (!line.trim()) continue
+        // 逐请求的 access log 与测试无关，且 4h 长跑下会无界累积（见 #43537）。
+        if (isAccessLogLine(line)) continue
+        daemonLines.push(line)
+      }
+    })
+    proc.stderr?.on('data', (chunk: Buffer) => {
+      for (const line of chunk.toString().split('\n')) {
+        if (!line.trim()) continue
+        // 必须在加 STDERR 前缀前判定，否则 WARN/ERROR access log 判断不中（见 #43537）。
+        if (isAccessLogLine(line)) continue
+        daemonLines.push(`STDERR ${line}`)
+      }
+    })
+  }
+  const spawnDaemon = (nextInstanceId: string): ChildProcess =>
+    spawn(resolveBunBin(), [options.fixtureFile ?? defaultFixturePath], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        SEAM_SERVER_WS_URL: wsUrl,
+        SEAM_SERVER_URL: serverUrl,
+        SEAM_COMPUTER_ID: String(computerId),
+        SEAM_INSTANCE_ID: nextInstanceId,
+        SEAM_COMPUTER_TOKEN: token,
+        ...options.extraEnv,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+  let child: ChildProcess | undefined =
+    options.spawnDaemon === false ? undefined : spawnDaemon(instanceId)
+  if (child) attachLogs(child)
 
   const waitForDaemonLine = async (prefix: string, timeoutMs = 15000): Promise<string> => {
     const deadline = Date.now() + timeoutMs
@@ -165,6 +170,29 @@ export async function startDaemonSeamHarness(
     throw new Error(`timeout waiting for tunnel ready; daemon: ${daemonLines.join(' | ')}`)
   }
 
+  const stopChild = async (): Promise<void> => {
+    if (!child || child.exitCode !== null) return
+    child.kill('SIGTERM')
+    await new Promise<void>((resolve) => {
+      if (!child || child.exitCode !== null) return resolve()
+      child.once('exit', () => resolve())
+      setTimeout(() => {
+        if (child && child.exitCode === null) child.kill('SIGKILL')
+        resolve()
+      }, 2000)
+    })
+  }
+
+  /** 用新的 instanceId 重启 fixture daemon，模拟 Daemon 实例切换。 */
+  const restartDaemon = async (nextInstanceId: string): Promise<void> => {
+    await stopChild()
+    const deadline = Date.now() + 10_000
+    while (registry.isReachable(computerId) && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    child = spawnDaemon(nextInstanceId)
+    attachLogs(child)
+  }
+
   return {
     target,
     db,
@@ -178,6 +206,7 @@ export async function startDaemonSeamHarness(
     daemonPid: child?.pid,
     waitForReachable,
     waitForDaemonLine,
+    restartDaemon,
     async stop() {
       await registry.close().catch(() => {})
       await new Promise<void>((r) => server.close(() => r()))
