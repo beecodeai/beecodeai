@@ -43,8 +43,10 @@ interface DshSessionEvent {
  *
  * DSH durable session events are the single source of turn lifecycle and
  * assistant/tool content. The adapter translates them into RuntimeOutput:
- *   - session/prompt returns a messageId; the plugin echoes the daemon inputId
- *     on input.consumed, which becomes the InputConsumed control fact.
+ *   - session/prompt success: the input is already durably spliced into DSH's
+ *     inbox (steer→next-step, queue→next-turn), so the adapter emits
+ *     InputConsumed at acceptance. The plugin's input.consumed notification is
+ *     kept as an idempotent backstop.
  *   - turn/start (any turn, including tool-jobs autonomous turns) becomes the
  *     TurnStarted control fact and drives running status.
  *   - turn/end becomes the terminal result that the framework materializes as
@@ -61,12 +63,6 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
 
   private status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private activeTurn: ActiveTurn | null = null
-  /**
-   * `queue` 型输入在 `turn/start` 前暂存：一旦该输入真正开启 turn，就在 `turn/start`
-   * 处原子产 `InputConsumed`（与 ACP「取队即回执」一致），避免中断落在
-   * `turn/start` 与 `user/message` 之间时回执永不产生。
-   */
-  private pendingQueueInputId: string | undefined
   /** 已产过 `InputConsumed` 的 inputId，保证同一输入只落一条 durable 回执。 */
   private readonly consumedInputIds = new Set<string>()
   private agentRunning = false
@@ -99,7 +95,6 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (this.status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
     if (this.status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
     const delivery = this.decideDelivery(input.inputId)
-    if (delivery === 'queue') this.pendingQueueInputId = input.inputId
     try {
       const result = await withDeepSeekHarnessTimeout(
         this.client.request('session/prompt', {
@@ -111,15 +106,17 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         'session/prompt',
       )
       if (typeof result.messageId !== 'string' || result.messageId.length === 0) {
-        if (this.pendingQueueInputId === input.inputId) this.pendingQueueInputId = undefined
         return {
           disposition: 'failed',
           reason: 'DeepSeek Harness session/prompt returned no messageId',
         }
       }
+      // `session/prompt` 成功 = DSH 已同步 `agent/inbox/spliced`（steer→next-step、
+      // queue→next-turn 都走 `send()` → `inbox.splice()` → `Session.append()`，durable）。
+      // 受理点即持久化点 ⇒ 成功即产 `InputConsumed`，不再依赖更晚的 `user/message`。
+      this.recordInputConsumed(input.inputId)
       return { disposition: 'accepted' }
     } catch (error) {
-      if (this.pendingQueueInputId === input.inputId) this.pendingQueueInputId = undefined
       if (this.dead) return { disposition: 'dropped', reason: 'session-dead' }
       return {
         disposition: 'failed',
@@ -311,9 +308,6 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     })
     this.activeTurn = { turn: turn ?? 0, ended, resolveEnded }
     this.push(turnStartedOutput())
-    const queuedInputId = this.pendingQueueInputId
-    this.pendingQueueInputId = undefined
-    if (queuedInputId !== undefined) this.recordInputConsumed(queuedInputId)
     this.pushSystem('dsh_turn_started', { turn: turn ?? null }, raw)
   }
 
@@ -337,7 +331,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private onInputConsumed(params: Record<string, unknown>): void {
     const inputId = params.inputId
     if (typeof inputId !== 'string' || inputId.length === 0) return
-    if (this.pendingQueueInputId === inputId) this.pendingQueueInputId = undefined
+    // 受理处已产回执；插件这条通知保留为幂等兜底（`recordInputConsumed` 去重）。
     this.recordInputConsumed(inputId)
   }
 

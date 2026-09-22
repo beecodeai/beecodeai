@@ -6,7 +6,7 @@
  */
 
 import { join } from 'node:path'
-import { getIdleTimeoutMs, getInputConsumptionTimeoutMs } from '../env-config'
+import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { ScopeCleanupOutcome } from '../resources/interface'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
@@ -40,11 +40,12 @@ export type {
 
 /**
  * 一条输入的消费等待结果：
- * - `consumed`：runtime 在真实取队点产出了 `InputConsumed`，可以提交 durable 水位；
- * - `unavailable`：会话在回执前已不可用（close/dead）——不得据此提交，恢复后重投；
- * - `timeout`：等待超过上界仍未回执——显式失败，不提交水位。
+ * - `consumed`：runtime 在受理/取队点产出了 `InputConsumed`，可以提交 durable 水位；
+ * - `unavailable`：会话在回执前已不可用（close/dead）——不得据此提交，恢复后重投。
+ *
+ * 没有时间上界：回执只在确定性事实处 settle（受理回执 / 会话不可用）。
  */
-export type InputConsumptionOutcome = 'consumed' | 'unavailable' | 'timeout'
+export type InputConsumptionOutcome = 'consumed' | 'unavailable'
 
 type InputConsumptionWaiter = (outcome: InputConsumptionOutcome) => void
 
@@ -92,14 +93,9 @@ export class SessionRegistry {
     Set<{ observed: number; resolve: () => void }>
   >()
 
-  /** 等待消费回执的上界；<=0 关闭看门狗。driver 用它组织超时错误信息。 */
-  readonly inputConsumptionTimeoutMs: number
-
   constructor(opts: SessionRegistryOptions = {}) {
     this.buffers = new SessionStreamBufferManager()
     this.idleTimers = new IdleTimerManager(opts.idleTimeoutMs ?? getIdleTimeoutMs())
-    this.inputConsumptionTimeoutMs =
-      opts.inputConsumptionTimeoutMs ?? getInputConsumptionTimeoutMs()
     this.now = opts.now ?? Date.now
     this.onSessionDead = opts.onSessionDead
     this.onTurnError = opts.onTurnError
@@ -136,29 +132,25 @@ export class SessionRegistry {
   /**
    * 等待某条输入（`inputId`）的消费回执。
    *
-   * `unavailable` 表示会话在回执前已不可用（close/dead）——调用方**不得**据此认定
-   * 输入已被消费，应保留 durable 水位让恢复后重投；`timeout` 表示超过
-   * `inputConsumptionTimeoutMs` 仍无回执，调用方应显式失败（不提交水位）。
+   * 只在确定性事实处 settle：`consumed`（runtime 产 `InputConsumed`）或
+   * `unavailable`（会话在回执前 close/dead，调用方**不得**据此提交水位，恢复后重投）。
+   * 不设时间上界——超时无法判断 runtime 是否健康，且会误杀合法的长 turn。
    */
   waitForInputConsumed(sessionId: number, inputId: string): Promise<InputConsumptionOutcome> {
     if (this.inputConsumedIds.get(sessionId)?.has(inputId)) return Promise.resolve('consumed')
     if (!this.entries.has(sessionId)) return Promise.resolve('unavailable')
-    const timeoutMs = this.inputConsumptionTimeoutMs
     return new Promise<InputConsumptionOutcome>((resolve) => {
       let settled = false
-      let timer: ReturnType<typeof setTimeout> | undefined
       const byInput = this.inputConsumedWaiters.get(sessionId) ?? new Map()
       const waiters = byInput.get(inputId) ?? new Set<InputConsumptionWaiter>()
       const settle = (outcome: InputConsumptionOutcome) => {
         if (settled) return
         settled = true
-        if (timer !== undefined) clearTimeout(timer)
         waiters.delete(settle)
         if (waiters.size === 0) byInput.delete(inputId)
         if (byInput.size === 0) this.inputConsumedWaiters.delete(sessionId)
         resolve(outcome)
       }
-      if (timeoutMs > 0) timer = setTimeout(() => settle('timeout'), timeoutMs)
       waiters.add(settle)
       byInput.set(inputId, waiters)
       this.inputConsumedWaiters.set(sessionId, byInput)

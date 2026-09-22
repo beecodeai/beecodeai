@@ -29,14 +29,6 @@ export function isProductionPath(p: string): boolean {
 const DEFAULT_IDLE_TIMEOUT_MS = 60 * 60_000
 const DEFAULT_RESOURCE_MONITOR_INTERVAL_MS = 5000
 const DEFAULT_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000
-/**
- * 等待 `InputConsumed` 消费回执的上界。
- *
- * 这是「prompt 已被接受、等 runtime 在真实取队点回执」的上界，不是 turn 时长；
- * 超时说明适配器没有在预期内产出回执（例如 qwencode 某轮不产 `system/init`），
- * 需要显式失败而不是永久挂起。
- */
-const DEFAULT_INPUT_CONSUMPTION_TIMEOUT_MS = 120_000
 
 /** 读取整数环境变量；非整数或 < min 时回退 fallback */
 function readInt(name: string, fallback: number, min: number): number {
@@ -203,11 +195,6 @@ export function getUploadTimeoutMs(): number {
 /** idle 自动关闭超时（ms）；默认 1h，可为 0（禁用 idle TTL） */
 export function getIdleTimeoutMs(): number {
   return readInt('BEECODEAI_IDLE_TIMEOUT_MS', DEFAULT_IDLE_TIMEOUT_MS, 0)
-}
-
-/** 等待 InputConsumed 消费回执的上界（ms）；<=0 表示不启用看门狗 */
-export function getInputConsumptionTimeoutMs(): number {
-  return readInt('BEECODEAI_INPUT_CONSUMPTION_TIMEOUT_MS', DEFAULT_INPUT_CONSUMPTION_TIMEOUT_MS, 0)
 }
 
 // ─── 资源限额参数 ────────────────────────────────────────────────

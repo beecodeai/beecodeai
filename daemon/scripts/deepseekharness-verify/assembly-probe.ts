@@ -88,6 +88,7 @@ export interface DeepSeekHarnessMockProvider {
  */
 export async function startDeepSeekHarnessMockProvider(
   replyText = 'ok',
+  options: { delayMs?: number } = {},
 ): Promise<DeepSeekHarnessMockProvider> {
   const requests: Array<Record<string, unknown>> = []
   const server: Server = createServer((request, response) => {
@@ -129,14 +130,19 @@ export async function startDeepSeekHarnessMockProvider(
           usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
         },
       ]
-      response.writeHead(200, {
-        'content-type': 'text/event-stream',
-        'cache-control': 'no-cache',
-        connection: 'keep-alive',
-      })
-      for (const chunk of chunks) response.write(`data: ${JSON.stringify(chunk)}\n\n`)
-      response.write('data: [DONE]\n\n')
-      response.end()
+      const respond = () => {
+        response.writeHead(200, {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-cache',
+          connection: 'keep-alive',
+        })
+        for (const chunk of chunks) response.write(`data: ${JSON.stringify(chunk)}\n\n`)
+        response.write('data: [DONE]\n\n')
+        response.end()
+      }
+      // delayMs keeps the model request in flight so a concurrent input is steered.
+      if ((options.delayMs ?? 0) > 0) setTimeout(respond, options.delayMs)
+      else respond()
     })
   })
   await new Promise<void>((resolve, reject) => {
