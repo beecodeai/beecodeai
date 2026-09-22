@@ -59,4 +59,54 @@ describe('comment create CLI output', () => {
 
     expect(JSON.parse(result.stdout)).toEqual({ id: 12, content })
   })
+
+  it('--reaction-to 透传 reactionToEventId，长度由 server 校验', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['comment', 'create', '--task-id', '1019', '--reaction-to', '203580', '--content', '👍'],
+      { id: 13, taskId: 1019, authorType: 'agent', reactionToEventId: 203580 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests[0]?.body).toMatchObject({ reactionToEventId: 203580, content: '👍' })
+  })
+
+  it('--reaction-to 与流程动作或成员指令互斥', async () => {
+    const { result } = await runWithJsonResponse(
+      [
+        'comment',
+        'create',
+        '--task-id',
+        '1019',
+        '--reaction-to',
+        '1',
+        '--content',
+        '👍',
+        '--workflow-action',
+        'request-review',
+      ],
+      {},
+    )
+
+    expect(result.exitCode).not.toBe(0)
+  })
+
+  it('comment list 改调 task/getEvents 并只保留评论类事件', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['comment', 'list', '--task-id', '1019'],
+      {
+        items: [
+          { id: 1, type: 'comment', authorId: 7, authorType: 'agent', createdAt: 1 },
+          { id: 2, type: 'task_created', authorId: null, authorType: 'system', createdAt: 2 },
+          { id: 3, type: 'reaction', authorId: 8, authorType: 'agent', createdAt: 3 },
+        ],
+      },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests[0]?.request.url).toContain('/api/task/getEvents')
+    // TOON 列表信封大小即过滤后的条数：只有 comment 被保留
+    expect(result.stdout).toContain('items[1]')
+    expect(result.stdout).not.toContain('items[2]')
+    expect(result.stdout).not.toContain('items[3]')
+  })
 })

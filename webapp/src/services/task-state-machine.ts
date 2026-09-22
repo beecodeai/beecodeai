@@ -29,6 +29,8 @@ const eventHandlers: Record<string, EventHandler> = {
   pull_request_merged: handleComment,
   tasks_linked: handleTasksLinked,
   task_triggered: handleTaskTriggered,
+  // 轻回复只推进游标，不改变任务状态字段。
+  reaction: handleComment,
 }
 
 /**

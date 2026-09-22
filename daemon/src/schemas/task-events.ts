@@ -46,6 +46,11 @@ export type TaskEvent =
       newStage: WorkflowStage
       content: string
     })
+  | (BaseEvent & {
+      type: 'reaction'
+      content: string
+      reactionToEventId: number
+    })
   | (BaseEvent & { type: 'task_triggered' })
 
 export interface TaskConfig {

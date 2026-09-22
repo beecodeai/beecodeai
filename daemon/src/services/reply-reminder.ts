@@ -22,10 +22,19 @@ export function updateReplyReminderMembers(entry: SessionEntry, agentIds: number
 export function observeReplyReminderEvents(entry: SessionEntry, events: TaskEvent[]): void {
   const current = state(entry)
   for (const event of events) {
+    const isSelf = event.authorType === 'agent' && event.authorId === entry.agentId
+    // 轻回复不计入未回复评论；自己发的轻回复照常清零（它也是对本轮评论的闭环）。
+    if (event.type === 'reaction') {
+      if (isSelf) {
+        current.strong = 0
+        current.soft = 0
+      }
+      continue
+    }
     const content =
       'content' in event && typeof event.content === 'string' ? event.content.trim() : ''
     if (!content) continue
-    if (event.authorType === 'agent' && event.authorId === entry.agentId) {
+    if (isSelf) {
       current.strong = 0
       current.soft = 0
       continue

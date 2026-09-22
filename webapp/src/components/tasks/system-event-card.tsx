@@ -88,6 +88,7 @@ function formatEventText(
     case 'comment':
     case 'auto_follow_up':
     case 'child_event':
+    case 'reaction':
       return null
     default:
       return assertNever(event)

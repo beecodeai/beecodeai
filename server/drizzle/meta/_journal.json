@@ -260,6 +260,13 @@
       "when": 1789788085286,
       "tag": "0036_memory-version",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1790091574732,
+      "tag": "0037_reaction-to-event-id",
+      "breakpoints": true
     }
   ]
 }

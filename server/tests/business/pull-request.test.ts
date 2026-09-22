@@ -630,7 +630,7 @@ it('enriches explicit Markdown PR links in comment and Task Event reads from the
     content:
       '[the PR](https://github.com/acme/repo/pull/42?tab=checks) and https://github.com/acme/repo/pull/42',
   })
-  const comments = await rpc('comment/list', { taskId: 1 })
+  const comments = await rpc('task/getEvents', { taskId: 1 })
   expect(comments.body.items).toMatchObject([
     {
       pullRequestLinks: [

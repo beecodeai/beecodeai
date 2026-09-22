@@ -225,7 +225,7 @@ describe('legacy permissive inbound schemas', () => {
         .response.status,
     ).toBe(200)
     expect(
-      (await rpc('comment/list', { taskId: task.id, extensionField: true })).response.status,
+      (await rpc('task/getEvents', { taskId: task.id, extensionField: true })).response.status,
     ).toBe(200)
     expect((await rpc('session/get', { sessionId: 999999, extensionField: true })).body.code).toBe(
       'SessionNotFound',
