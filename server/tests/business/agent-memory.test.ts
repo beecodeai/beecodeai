@@ -277,6 +277,74 @@ describe('Server-owned Agent Memory contract', () => {
     )
   })
 
+  it('enforces the shared 140-token content boundary on add and edit', async () => {
+    // 560 bytes = 140 tokens 通过；561 bytes = 141 tokens 拒绝
+    expect(
+      (
+        await rpc('memory/add', {
+          scope: 'agent',
+          ...agentActor(),
+          name: 'ASCII 正文边界',
+          contents: ['a'.repeat(560)],
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(
+      (
+        await rpc('memory/add', {
+          scope: 'agent',
+          ...agentActor(),
+          name: 'CJK 正文边界',
+          contents: ['好'.repeat(186)],
+        })
+      ).response.status,
+    ).toBe(200)
+    expectRpcError(
+      await rpc('memory/add', {
+        scope: 'agent',
+        ...agentActor(),
+        name: 'ASCII 正文超限',
+        contents: ['a'.repeat(561)],
+      }),
+      'InvalidParams',
+      '140 tokens',
+    )
+    // 批量中任一条超限整体拒绝
+    expect(
+      (
+        await rpc('memory/add', {
+          scope: 'agent',
+          ...agentActor(),
+          name: '批量正文超限',
+          contents: ['ok', 'b'.repeat(561)],
+        })
+      ).response.status,
+    ).toBe(400)
+
+    // edit：超限正文拒绝；未提供 content 的改名不重校验旧正文
+    const legacyId = await insertMemory({ content: 'x'.repeat(1_000), lastActivatedAt: 5 })
+    expectRpcError(
+      await rpc('memory/edit', {
+        ...agentActor(),
+        id: legacyId,
+        ifVersion: 1,
+        content: 'c'.repeat(561),
+      }),
+      'InvalidParams',
+      '140 tokens',
+    )
+    expect(
+      (
+        await rpc('memory/edit', {
+          ...agentActor(),
+          id: legacyId,
+          ifVersion: 1,
+          name: 'legacy renamed',
+        })
+      ).response.status,
+    ).toBe(200)
+  })
+
   it('edits name independently while allowing legacy null-name content edits', async () => {
     const id = await insertMemory({
       content: 'legacy body',

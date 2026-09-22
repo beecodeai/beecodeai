@@ -45,6 +45,8 @@ Agent scope 必须且只能有 `memory_pool_id`，Repo scope 必须且只能有 
 
 新建 Memory 的 `name` 必填，使用共享近似 token 估算器硬校验，最多 20 tokens；空或超限均明确拒绝，不截断。name 应说明“何时想起什么”，例如 `PS5.1 用 taskkill.exe /PID /T /F 回收进程树`，而不是只写主题 `Windows 部署`。程序不猜测句子是否足够主张式，该要求由写作合同、表单提示和复盘执行。name 不唯一，不触发自动去重、搜索或 `[[name]]` 链接解析。
 
+新建或修改 Memory 的正文使用同一估算器硬校验，最多 **140 tokens**；空或超限均明确拒绝，不截断。一条记忆只放一个认知（结论 + 适用条件 + 以后怎么做 + 证据指向），细节写 repo `docs/` 或任务评论。存量超额正文由维护者显式压缩，不自动截断或迁移。
+
 历史记录不回填或迁移 name；`name = NULL` 保持合法。Webapp 会显示“未命名 Memory #ID”，Runtime 注入则省略 name 属性。
 
 所有 Memory 由 Agent 按维护纪律共同维护，Webapp 写入的记录同样可被 Agent 编辑或忘记（显式指定 `--pool`/`--repo` 时可跨池、跨仓库）；回收区的 `restore` 与 `purge` 仍仅限 Human。
