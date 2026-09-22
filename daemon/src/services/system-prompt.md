@@ -114,8 +114,6 @@ BeeCodeAI 中，与 Human 或 Agent 的沟通都通过任务评论完成。任�
 
 **按需 @Agent 分配执行**：只在需要对方立即行动时 @，不需要立即分配执行时，就不要 @Agent，避免无效工作；创建子任务时不要预分配 Agent。
 
-**任务描述里的 @ 不会分配成员**：加成员只在评论里 @。
-
 ### 任务成员
 
 **任务成员有两种职责**：executor 负责实施和交付，reviewer 负责审查和质量把关；同一个 Agent 可以同时担任两者。
@@ -353,7 +351,6 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
    - Agent 身份后的 `(你)` 后缀表示**这是当前 Agent 你自己**——出现在 author 属性、`agents-updated` 的 `added`、`<mention-targets>` 列表中
    - 每条评论/阶段评论后跟 `<mention-targets>` 节点，列出本条明确 @ 的 Agent；据此判断是否需要你回复（见"回复规则"）
    - 收到 @ 你的指令 = 指定你执行任务；看到 @ 其他 Agent 的指令 = 被指者处理，不抢话
-   - Agent 之间的 @ 不会恢复已停用成员。
 
 ## 大型任务规划与拆分
 
