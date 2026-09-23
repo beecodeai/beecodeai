@@ -18,6 +18,7 @@
 #     --skip-meilisearch
 #     --external-env-file <path>  reuse external PostgreSQL/Meilisearch (no local deps)
 #     --external-network <name>   existing Docker network for the external deps
+#     --attachment-volume <name>  attachment volume name; default beecodeai-<deployment>-server-attachments
 #
 # With no action, an existing deployment is upgraded and a fresh host is
 # installed. Privilege escalation follows A8: root runs directly, otherwise
@@ -32,13 +33,32 @@ readonly MEILISEARCH_IMAGE=getmeili/meilisearch:v1.53.1
 readonly SERVER_CONTAINER_PORT=9630
 readonly DEFAULT_PORT=9630
 readonly PUBLIC_URL_PATTERN='^https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'
+# Server env keys owned by deploy.sh. external.env may set any other
+# BEECODEAI_SERVER_* key, but these would break deployment identity, paths,
+# ports or the bundled dependency wiring, so they stay protected.
+readonly PROTECTED_SERVER_ENV_KEYS=(
+  BEECODEAI_SERVER_DATABASE_URL
+  BEECODEAI_SERVER_MEILISEARCH_URL
+  BEECODEAI_SERVER_MEILISEARCH_API_KEY
+  BEECODEAI_SERVER_MEILISEARCH_INDEX
+  BEECODEAI_SERVER_PUBLIC_URL
+  BEECODEAI_SERVER_INTERNAL_URL
+  BEECODEAI_SERVER_HOST
+  BEECODEAI_SERVER_PORT
+  BEECODEAI_SERVER_ATTACHMENT_DIR
+  BEECODEAI_SERVER_ARTIFACTS_DIR
+  BEECODEAI_SERVER_DEPLOYMENT
+  BEECODEAI_SERVER_BOOTSTRAP_CODE
+  BEECODEAI_SERVER_ENV
+  BEECODEAI_SERVER_WEB_ROOT
+)
 
 log() { printf '%s\n' "$*"; }
 fail() {
   printf 'deploy.sh: %s\n' "$*" >&2
   exit 1
 }
-usage() { sed -n '2,20p' "$0" | sed 's/^# *//'; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# *//'; }
 
 ACTION=""
 DEPLOYMENT="default"
@@ -52,9 +72,12 @@ DATA_DIR_ARG=""
 SKIP_MEILI_ARG=0
 EXTERNAL_ENV_FILE_ARG=""
 EXTERNAL_NETWORK_ARG=""
+ATTACHMENT_VOLUME_ARG=""
 EXTERNAL_DEPS=0
 EXTERNAL_ENV_FILE=""
 EXTERNAL_NETWORK=""
+ATTACHMENT_VOLUME=""
+MIGRATED_FROM=""
 EXTERNAL_DATABASE_URL=""
 EXTERNAL_MEILI_URL=""
 EXTERNAL_MEILI_KEY=""
@@ -154,6 +177,15 @@ while [[ $# -gt 0 ]]; do
       EXTERNAL_NETWORK_ARG=$(printf '%s' "$1" | cut -d= -f2-)
       shift
       ;;
+    --attachment-volume)
+      [[ $# -ge 2 ]] || fail "--attachment-volume needs a value"
+      ATTACHMENT_VOLUME_ARG="$2"
+      shift 2
+      ;;
+    --attachment-volume=*)
+      ATTACHMENT_VOLUME_ARG=$(printf '%s' "$1" | cut -d= -f2-)
+      shift
+      ;;
     *)
       fail "unknown argument: $1"
       ;;
@@ -167,6 +199,9 @@ if [[ -n "$PORT_ARG" ]]; then
 fi
 if [[ -n "$PUBLIC_URL_ARG" && ! "$PUBLIC_URL_ARG" =~ $PUBLIC_URL_PATTERN ]]; then
   fail "invalid --public-url '$PUBLIC_URL_ARG'"
+fi
+if [[ -n "$ATTACHMENT_VOLUME_ARG" && ! "$ATTACHMENT_VOLUME_ARG" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
+  fail "invalid --attachment-volume '$ATTACHMENT_VOLUME_ARG'"
 fi
 
 user_home() {
@@ -210,6 +245,56 @@ compose_quote() {
   value=${value//"'"/"''"}
   value=${value//"$dollar"/"$dollar$dollar"}
   printf "'%s'" "$value"
+}
+
+is_protected_server_env_key() {
+  local key="$1" candidate
+  for candidate in "${PROTECTED_SERVER_ENV_KEYS[@]}"; do
+    [[ "$candidate" == "$key" ]] && return 0
+  done
+  return 1
+}
+
+# Emit compose environment entries for every BEECODEAI_SERVER_* key in an
+# external env file except the ones deploy.sh owns. YAML lines go to stdout;
+# ignored protected keys are reported on stderr.
+external_env_overrides() {
+  local file="$1" line key value first last sorted
+  local -A values=() protected=()
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line=${line%$'\r'}
+    [[ "$line" == *"="* ]] || continue
+    key=${line%%=*}
+    key=${key#"${key%%[![:space:]]*}"}
+    key=${key%"${key##*[![:space:]]}"}
+    [[ "$key" =~ ^BEECODEAI_SERVER_[A-Za-z0-9_]+$ ]] || continue
+    value=${line#*=}
+    if [[ ${#value} -ge 2 ]]; then
+      first=${value:0:1}
+      last=${value:${#value}-1:1}
+      if [[ "$first" == "$last" && ( "$first" == '"' || "$first" == "'" ) ]]; then
+        value=${value:1:${#value}-2}
+      fi
+    fi
+    if is_protected_server_env_key "$key"; then
+      protected[$key]=1
+      continue
+    fi
+    values[$key]="$value"
+  done <"$file"
+  if (( ${#values[@]} > 0 )); then
+    sorted=$(printf '%s\n' "${!values[@]}" | LC_ALL=C sort)
+    for key in $sorted; do
+      printf '      %s: %s\n' "$key" "$(compose_quote "${values[$key]}")"
+    done
+  fi
+  if (( ${#protected[@]} > 0 )); then
+    sorted=$(printf '%s\n' "${!protected[@]}" | LC_ALL=C sort)
+    for key in $sorted; do
+      printf 'deploy.sh: warning: ignoring protected key %s from %s\n' "$key" "$file" >&2
+    done
+  fi
 }
 
 parse_external_value() {
@@ -467,6 +552,7 @@ write_state() {
     printf 'EXTERNAL_DEPS=%s\n' "$EXTERNAL_DEPS"
     printf 'EXTERNAL_ENV_FILE=%s\n' "$EXTERNAL_ENV_FILE"
     printf 'EXTERNAL_NETWORK=%s\n' "$EXTERNAL_NETWORK"
+    printf 'ATTACHMENT_VOLUME=%s\n' "$ATTACHMENT_VOLUME"
   } >"$STATE_FILE"
   chmod 600 "$STATE_FILE"
   umask "$previous_umask"
@@ -478,6 +564,7 @@ write_compose_external() {
   previous_umask=$(umask)
   umask 077
   {
+    printf 'name: %s\n' "$PROJECT"
     printf 'services:\n'
     printf '  server:\n'
     printf '    image: %s:%s\n' "$SERVER_IMAGE_REPO" "$SERVER_BUILD_ID"
@@ -508,6 +595,7 @@ write_compose_external() {
       printf '      BEECODEAI_SERVER_MEILISEARCH_API_KEY: %s\n' "$(compose_quote "$EXTERNAL_MEILI_KEY")"
       printf '      BEECODEAI_SERVER_MEILISEARCH_INDEX: %s\n' "$(compose_quote "$EXTERNAL_MEILI_INDEX")"
     fi
+    external_env_overrides "$EXTERNAL_ENV_FILE"
     printf '    volumes:\n'
     printf '      - server-attachments:/var/lib/beecodeai-server/attachments\n'
     printf '      - %s:/var/lib/beecodeai-server/artifacts:ro\n' "$ARTIFACTS_DIR"
@@ -516,9 +604,15 @@ write_compose_external() {
       printf '  external-deps:\n'
       printf '    external: true\n'
       printf '    name: %s\n' "$EXTERNAL_NETWORK"
+    else
+      printf 'networks:\n'
+      printf '  default:\n'
+      printf '    name: %s\n' "${PROJECT}_default"
     fi
     printf 'volumes:\n'
     printf '  server-attachments:\n'
+    printf '    external: true\n'
+    printf '    name: %s\n' "$ATTACHMENT_VOLUME"
   } >"$COMPOSE_FILE"
   chmod 600 "$COMPOSE_FILE"
   umask "$previous_umask"
@@ -534,6 +628,7 @@ write_compose() {
   previous_umask=$(umask)
   umask 077
   {
+    printf 'name: %s\n' "$PROJECT"
     printf 'services:\n'
     printf '  postgres:\n'
     printf '    image: %s\n' "$POSTGRES_IMAGE"
@@ -589,16 +684,25 @@ write_compose() {
     printf '    volumes:\n'
     printf '      - server-attachments:/var/lib/beecodeai-server/attachments\n'
     printf '      - %s:/var/lib/beecodeai-server/artifacts:ro\n' "$ARTIFACTS_DIR"
+    printf 'networks:\n'
+    printf '  default:\n'
+    printf '    name: %s\n' "${PROJECT}_default"
     printf 'volumes:\n'
     printf '  postgres-data:\n'
-    if [[ "$meili_enabled" == "1" ]]; then printf '  meilisearch-data:\n'; fi
+    printf '    name: %s\n' "${PROJECT}_postgres-data"
+    if [[ "$meili_enabled" == "1" ]]; then
+      printf '  meilisearch-data:\n'
+      printf '    name: %s\n' "${PROJECT}_meilisearch-data"
+    fi
     printf '  server-attachments:\n'
+    printf '    external: true\n'
+    printf '    name: %s\n' "$ATTACHMENT_VOLUME"
   } >"$COMPOSE_FILE"
   chmod 600 "$COMPOSE_FILE"
   umask "$previous_umask"
 }
 
-compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" "$@"; }
+compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
 
 wait_for_health() {
   local timeout="$1" deadline status
@@ -615,6 +719,129 @@ wait_for_health() {
   docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$SERVER_CONTAINER" >&2 2>/dev/null || true
   docker logs --tail 100 "$SERVER_CONTAINER" >&2 2>/dev/null || true
   return 1
+}
+
+volume_exists() {
+  docker volume inspect "$1" >/dev/null 2>&1
+}
+
+volume_mountpoint() {
+  docker volume inspect --format '{{.Mountpoint}}' "$1" 2>/dev/null
+}
+
+volume_file_count() {
+  find "$1" -type f 2>/dev/null | wc -l | tr -d ' '
+}
+
+volume_byte_count() {
+  find "$1" -type f -printf '%s\n' 2>/dev/null | awk '{sum += $1} END {print sum + 0}'
+}
+
+attachment_volume_in_use() {
+  docker inspect --format \
+    '{{range .Mounts}}{{if eq .Destination "/var/lib/beecodeai-server/attachments"}}{{.Name}}{{end}}{{end}}' \
+    "$SERVER_CONTAINER" 2>/dev/null || true
+}
+
+write_migration_marker() {
+  local source="$1" target="$2" previous_umask
+  previous_umask=$(umask)
+  umask 077
+  printf 'SOURCE=%s\nTARGET=%s\n' "$source" "$target" >"$MIGRATION_MARKER"
+  umask "$previous_umask"
+}
+
+# Keep ATTACHMENT_VOLUME available before compose up. Docker has no volume
+# rename, so an obsolete compose-prefixed attachment volume is copied,
+# verified, and only removed after the new container is healthy. The pending
+# marker makes an interrupted migration resumable without ever mounting a
+# half-copied volume.
+ensure_attachment_volume() {
+  local target="$ATTACHMENT_VOLUME" source="" mounted=""
+  local legacy="beecodeai-${DEPLOYMENT}_server-attachments"
+  local marker_source="" marker_target=""
+  local source_mp target_mp source_count target_count source_bytes target_bytes
+  MIGRATED_FROM=""
+
+  if [[ -f "$MIGRATION_MARKER" ]]; then
+    marker_source=$(parse_external_value "$MIGRATION_MARKER" SOURCE)
+    marker_target=$(parse_external_value "$MIGRATION_MARKER" TARGET)
+    [[ "$marker_target" == "$target" ]] ||
+      fail "pending attachment volume migration targets '$marker_target' but '$target' was requested; resolve $MIGRATION_MARKER first"
+    if [[ -n "$marker_source" && "$marker_source" != "$target" ]] && ! volume_exists "$marker_source"; then
+      if volume_exists "$target"; then
+        log "Attachment volume migration already finished; clearing $MIGRATION_MARKER"
+        rm -f "$MIGRATION_MARKER"
+        return 0
+      fi
+      fail "attachment migration source volume '$marker_source' no longer exists; resolve $MIGRATION_MARKER manually"
+    fi
+    log "Resuming interrupted attachment volume migration ($marker_source -> $target)"
+    docker rm -f "$SERVER_CONTAINER" >/dev/null 2>&1 || true
+    docker volume rm "$target" >/dev/null 2>&1 || true
+    source="$marker_source"
+  elif volume_exists "$target"; then
+    log "Using existing attachment volume $target"
+    if volume_exists "$legacy"; then
+      printf 'deploy.sh: warning: legacy attachment volume %s still exists; remove it manually after verifying %s\n' \
+        "$legacy" "$target" >&2
+    fi
+    return 0
+  else
+    mounted=$(attachment_volume_in_use)
+    if [[ -n "$mounted" && "$mounted" != "$target" ]]; then
+      source="$mounted"
+    elif volume_exists "$legacy"; then
+      source="$legacy"
+    fi
+  fi
+
+  if [[ -z "$source" ]]; then
+    if volume_exists "beecodeai-server-attachments"; then
+      fail "attachment volume '$target' does not exist, but legacy volume 'beecodeai-server-attachments' does; pass --attachment-volume beecodeai-server-attachments to reuse it, or migrate the data manually"
+    fi
+    docker volume create "$target" >/dev/null || fail "cannot create attachment volume $target"
+    log "Created attachment volume $target"
+    return 0
+  fi
+
+  [[ "$source" != "$target" ]] || return 0
+  volume_exists "$source" ||
+    fail "attachment migration source volume '$source' does not exist (target left untouched)"
+
+  write_migration_marker "$source" "$target"
+  docker volume create "$target" >/dev/null ||
+    fail "cannot create attachment volume $target (old volume kept: $source)"
+  if docker inspect "$SERVER_CONTAINER" >/dev/null 2>&1; then
+    docker stop "$SERVER_CONTAINER" >/dev/null ||
+      fail "cannot stop $SERVER_CONTAINER before attachment volume migration (old volume kept: $source)"
+  fi
+  source_mp=$(volume_mountpoint "$source")
+  target_mp=$(volume_mountpoint "$target")
+  [[ -n "$source_mp" && -n "$target_mp" ]] ||
+    fail "cannot resolve attachment volume mountpoints (old volume kept: $source)"
+  log "Migrating attachment volume $source -> $target"
+  cp -a "$source_mp/." "$target_mp/" ||
+    fail "cannot copy attachment volume data (old volume kept: $source)"
+  source_count=$(volume_file_count "$source_mp")
+  source_bytes=$(volume_byte_count "$source_mp")
+  target_count=$(volume_file_count "$target_mp")
+  target_bytes=$(volume_byte_count "$target_mp")
+  if [[ "$source_count" != "$target_count" || "$source_bytes" != "$target_bytes" ]]; then
+    fail "attachment volume migration verification failed (old volume kept: $source): source $source_count files/$source_bytes bytes, target $target_count files/$target_bytes bytes"
+  fi
+  log "Attachment volume copied and verified ($source_count files, $source_bytes bytes)"
+  docker rm -f "$SERVER_CONTAINER" >/dev/null 2>&1 || true
+  MIGRATED_FROM="$source"
+}
+
+finalize_attachment_migration() {
+  [[ -n "$MIGRATED_FROM" ]] || return 0
+  docker volume rm "$MIGRATED_FROM" >/dev/null ||
+    fail "cannot remove old attachment volume $MIGRATED_FROM after successful migration"
+  rm -f "$MIGRATION_MARKER"
+  log "Removed old attachment volume $MIGRATED_FROM"
+  MIGRATED_FROM=""
 }
 
 print_summary() {
@@ -641,6 +868,12 @@ print_summary() {
 do_install() {
   [[ ! -f "$STATE_FILE" ]] ||
     fail "deployment '$DEPLOYMENT' is already installed at $DATA_DIR; re-run to upgrade"
+  if [[ -e "$DATA_DIR" && ! -d "$DATA_DIR" ]]; then
+    fail "data path exists and is not a directory: $DATA_DIR"
+  fi
+  if [[ -d "$DATA_DIR" ]] && [[ -n "$(ls -A "$DATA_DIR" 2>/dev/null)" ]]; then
+    fail "data directory $DATA_DIR is not empty; pass --data-dir <empty path> or remove its contents"
+  fi
   mkdir -p "$DATA_DIR"
   chmod 700 "$DATA_DIR" 2>/dev/null || true
   preflight check
@@ -660,6 +893,7 @@ do_install() {
   copy_artifacts
   write_state
   write_compose
+  ensure_attachment_volume
   if [[ "$EXTERNAL_DEPS" == "1" ]]; then
     log "Starting Server with external PostgreSQL/Meilisearch"
   else
@@ -667,6 +901,7 @@ do_install() {
   fi
   compose up -d || fail "docker compose up failed"
   wait_for_health 240 || fail "Server did not become healthy"
+  finalize_attachment_migration
   print_summary 1
 }
 
@@ -691,9 +926,11 @@ do_upgrade() {
   copy_artifacts
   write_state
   write_compose
+  ensure_attachment_volume
   log "Upgrading Server to $SERVER_BUILD_ID (data volumes are kept)"
   compose up -d || fail "docker compose up failed"
   wait_for_health 240 || fail "Server did not become healthy after upgrade"
+  finalize_attachment_migration
   log "Upgraded to $SERVER_BUILD_ID"
   if [[ "$port_changed" == "1" ]]; then
     log "Server now listens on port $PORT"
@@ -745,7 +982,7 @@ do_uninstall() {
     docker rm -f "$name" >/dev/null 2>&1 || true
   done
   log "Containers and network removed. Data volumes are preserved:"
-  docker volume ls --format '{{.Name}}' | grep -E "^$PROJECT"_ | sed 's/^/  /' || true
+  docker volume ls --format '{{.Name}}' | grep -E "^${PROJECT}[-_]" | sed 's/^/  /' || true
   log "Artifacts and deployment state are kept in $DATA_DIR"
 }
 
@@ -760,6 +997,7 @@ fi
 STATE_FILE="$DATA_DIR/deploy.env"
 COMPOSE_FILE="$DATA_DIR/docker-compose.yaml"
 EXTERNAL_ENV_FILE="$DATA_DIR/external.env"
+MIGRATION_MARKER="$DATA_DIR/.attachment-migration"
 ARTIFACTS_DIR="$DATA_DIR/server-artifacts"
 PROJECT="beecodeai-$DEPLOYMENT"
 POSTGRES_CONTAINER="beecodeai-postgres-$DEPLOYMENT"
@@ -781,6 +1019,8 @@ fi
 [[ -z "$PORT" ]] && PORT="$DEFAULT_PORT"
 [[ -n "$PUBLIC_URL_ARG" ]] && PUBLIC_URL="$PUBLIC_URL_ARG"
 [[ "$SKIP_MEILI_ARG" == "1" ]] && SKIP_MEILISEARCH=1
+[[ -n "$ATTACHMENT_VOLUME_ARG" ]] && ATTACHMENT_VOLUME="$ATTACHMENT_VOLUME_ARG"
+[[ -n "$ATTACHMENT_VOLUME" ]] || ATTACHMENT_VOLUME="${PROJECT}-server-attachments"
 
 # Dependency mode is fixed at install time. --external-env-file selects external
 # mode on a fresh install or refreshes the config of an installed external

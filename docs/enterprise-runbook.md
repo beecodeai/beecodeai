@@ -68,7 +68,7 @@
     cd beecodeai-enterprise-<buildId>
     sudo ./deploy.sh install --deployment default --port 9630 --public-url http://<tailnet-ip>:9630
 
-完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --external-env-file / --external-network）。
+完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --external-env-file / --external-network / --attachment-volume）。
 
 - 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key 与 8 位 bootstrap code，写入 <data-dir>/deploy.env（0600），只打印 bootstrap code。
 - 只 docker load 包内镜像，Compose 用 pull_policy: never，断网可装。
@@ -88,14 +88,15 @@
 
     sudo ./deploy.sh
 
-- 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行数据库 migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
+- 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行 database migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
+- **附件卷自动迁移**：附件卷固定为 `beecodeai-<代号>-server-attachments`。若目标卷不存在、而旧卷 `beecodeai-<代号>_server-attachments`（或 Server 当前实际挂载的卷）存在，升级会复制数据、校验文件数与字节、新容器 healthy 后删除旧卷；任一步失败保留旧卷与迁移标记，重跑自动续传。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续无参升级沿用）。
 - 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
 - 升级后各客户端 daemon 的「最新版本」随新 build 出现。
 
 ### 2.4 回滚 / 状态 / 卸载
 
     # 回滚 Server：旧镜像仍在本机，把 <data-dir>/docker-compose.yaml 里 server 的 image 改回旧 buildId 后重建
-    docker compose -p beecodeai-<deployment> -f <data-dir>/docker-compose.yaml up -d
+    docker compose -f <data-dir>/docker-compose.yaml up -d
 
     sudo ./deploy.sh status
     sudo ./deploy.sh uninstall        # 只删容器/网络，保留数据卷、制品目录、状态文件
@@ -106,13 +107,20 @@
 
 企业已有 PostgreSQL 17 / Meilisearch 时，用 `--external-env-file` 复用；脚本只创建/管理本部署的 Server 容器与附件卷，不创建、不启动、不删除、不升级外部依赖。该模式在首装时选定，之后不可切换。
 
-外部 env 文件只读取以下键（其余键忽略），与旧单容器部署的 `SERVER_ENV_FILE` 合同一致：
+外部 env 文件里除下列保护键外的 `BEECODEAI_SERVER_*` 都会透传到 Server 容器（同键后写覆盖前写）；非该前缀的键忽略。可用它设置 `BEECODEAI_SERVER_DATABASE_POOL_MAX`、`BEECODEAI_SERVER_TASK_TTL` 等运行参数，无参升级不丢。
 
     BEECODEAI_SERVER_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db>
     # 以下三项可选；缺省时搜索降级，之后可在 App 内配置。
     BEECODEAI_SERVER_MEILISEARCH_URL=http://<host>:7700
     BEECODEAI_SERVER_MEILISEARCH_API_KEY=<key>
     BEECODEAI_SERVER_MEILISEARCH_INDEX=tasks
+    # 任意其它 Server 运行参数，例如：
+    BEECODEAI_SERVER_DATABASE_POOL_MAX=20
+    BEECODEAI_SERVER_TASK_TTL=0
+
+保护键（由 deploy.sh 拥有，写了会被忽略并在 stderr 告警）：`BEECODEAI_SERVER_DATABASE_URL`、`BEECODEAI_SERVER_MEILISEARCH_URL/API_KEY/INDEX`、`BEECODEAI_SERVER_PUBLIC_URL`、`BEECODEAI_SERVER_INTERNAL_URL`、`BEECODEAI_SERVER_HOST`、`BEECODEAI_SERVER_PORT`、`BEECODEAI_SERVER_ATTACHMENT_DIR`、`BEECODEAI_SERVER_ARTIFACTS_DIR`、`BEECODEAI_SERVER_DEPLOYMENT`、`BEECODEAI_SERVER_BOOTSTRAP_CODE`、`BEECODEAI_SERVER_ENV`、`BEECODEAI_SERVER_WEB_ROOT`。
+
+Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境变量 > 默认值」：在 App 里保存过 Meili 配置后，文件里的值不再生效；清除 App 配置后回落到文件值。
 
     sudo ./deploy.sh install --deployment default --port 9630 \
       --public-url http://<tailnet-ip>:9630 \
@@ -158,6 +166,7 @@
 └── server-artifacts/<buildId>/
 ```
 
+- Docker 资源名固定：compose 顶层 `name: beecodeai-<代号>`（不再用 `-p`）；附件卷 `beecodeai-<代号>-server-attachments`（`--attachment-volume` 可覆盖）、PostgreSQL 卷 `beecodeai-<代号>_postgres-data`、Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`（bundled）、默认网络 `beecodeai-<代号>_default`、容器 `beecodeai-server-<代号>` 等。附件卷不自动删除，`uninstall` 只列不删。
 - 一个数据目录只放一个部署；脚本不做旧版命名兼容。
 - 从旧版升级：先在旧数据目录内把 `deploy.<代号>.env` → `deploy.env`、`external.<代号>.env` → `external.env`、`compose.<代号>.yaml` → `docker-compose.yaml`（目录名按需统一为 `~/deploy/beecodeai-<代号>`），再执行 `deploy.sh`。检测到旧命名脚本会明确报错，不会当新装重写。
 - 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`/`external.env` 含数据库与 Meilisearch 密钥，权限 0600，不得外传。
