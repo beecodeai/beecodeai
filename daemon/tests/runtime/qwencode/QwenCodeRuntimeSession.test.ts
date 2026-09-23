@@ -98,16 +98,19 @@ describe('QwenCodeRuntimeSession', () => {
         query: query as never,
       })
 
-      const results = []
+      const normalized: unknown[] = []
+      const controlFacts: unknown[] = []
       for await (const output of session.messages()) {
-        const msg = output.normalized[0] // v4.3 unwrap {
-        results.push(msg)
+        if (output.rawContentType === 'control_fact') controlFacts.push(output.raw)
+        else normalized.push(output.normalized[0]) // v4.3 unwrap
       }
 
-      expect(results).toHaveLength(3)
-      expect((results[0] as { type: string }).type).toBe('system')
-      expect((results[1] as { type: string }).type).toBe('assistant')
-      expect((results[2] as { type: string }).type).toBe('result')
+      // system/init 现在只产 TurnStarted（turn 边界），不再产输入回执。
+      expect(controlFacts).toEqual([{ type: 'TurnStarted' }])
+      expect(normalized).toHaveLength(3)
+      expect((normalized[0] as { type: string }).type).toBe('system')
+      expect((normalized[1] as { type: string }).type).toBe('assistant')
+      expect((normalized[2] as { type: string }).type).toBe('result')
     })
 
     it.each(['thinking_tokens', 'task_started', 'task_notification'])(
@@ -145,7 +148,57 @@ describe('QwenCodeRuntimeSession', () => {
   })
 
   describe('input signals', () => {
-    it('每条输入在对应的 system/init 处产 TurnStarted + InputConsumed（FIFO 顺序）', async () => {
+    it('无 system/init 时 prompt() 受理即产 InputConsumed，messages() 及时 yield', async () => {
+      // 没有任何 SDK 消息：回执不能依赖 system/init。
+      const { query } = makeMockQuery([])
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 191205,
+        runtimeSessionId: 'qwen-native-001',
+        query: query as never,
+        inbox: { push: vi.fn().mockResolvedValue(true), close: vi.fn() } as never,
+      })
+
+      await session.prompt({ inputId: 'evt:1', text: 'hello' })
+
+      const signals: Array<{ type: string; inputId?: string }> = []
+      for await (const output of session.messages()) {
+        if (output.rawContentType === 'control_fact') {
+          signals.push(output.raw as { type: string; inputId?: string })
+        }
+      }
+
+      expect(signals).toEqual([{ type: 'InputConsumed', inputId: 'evt:1' }])
+    })
+
+    it('system/init 只产 TurnStarted，不重复产 InputConsumed', async () => {
+      const messages = [
+        { type: 'system', subtype: 'init', sessionId: 191205 },
+        { type: 'result', subtype: 'success', result: 'ok', is_error: false },
+      ]
+      const { query } = makeMockQuery(messages)
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 191205,
+        runtimeSessionId: 'qwen-native-001',
+        query: query as never,
+        inbox: { push: vi.fn().mockResolvedValue(true), close: vi.fn() } as never,
+      })
+
+      await session.prompt({ inputId: 'evt:1', text: 'hello' })
+
+      const signals: Array<{ type: string; inputId?: string }> = []
+      for await (const output of session.messages()) {
+        if (output.rawContentType === 'control_fact') {
+          signals.push(output.raw as { type: string; inputId?: string })
+        }
+      }
+
+      expect(signals).toEqual([
+        { type: 'InputConsumed', inputId: 'evt:1' },
+        { type: 'TurnStarted' },
+      ])
+    })
+
+    it('多条输入各自恰好一条回执，顺序与提交一致', async () => {
       const messages = [
         { type: 'system', subtype: 'init', sessionId: 191205 },
         { type: 'result', subtype: 'success', result: 'first', is_error: false },
@@ -153,50 +206,136 @@ describe('QwenCodeRuntimeSession', () => {
         { type: 'result', subtype: 'success', result: 'second', is_error: false },
       ]
       const { query } = makeMockQuery(messages)
-      const push = vi.fn().mockResolvedValue(true)
       const session = new QwenCodeRuntimeSession({
         sessionId: 191205,
         runtimeSessionId: 'qwen-native-001',
         query: query as never,
-        inbox: { push, close: vi.fn() } as never,
+        inbox: { push: vi.fn().mockResolvedValue(true), close: vi.fn() } as never,
       })
 
       await session.prompt({ inputId: 'evt:1', text: 'first' })
       await session.prompt({ inputId: 'evt:2', text: 'second' })
 
       const signals: Array<{ type: string; inputId?: string }> = []
-      const normalized: unknown[] = []
       for await (const output of session.messages()) {
         if (output.rawContentType === 'control_fact') {
           signals.push(output.raw as { type: string; inputId?: string })
-        } else {
-          normalized.push(output.normalized[0])
         }
       }
 
-      // 两条输入 = 两个 system/init = 两组 TurnStarted + InputConsumed，顺序与提交一致。
       expect(signals).toEqual([
-        { type: 'TurnStarted' },
         { type: 'InputConsumed', inputId: 'evt:1' },
-        { type: 'TurnStarted' },
         { type: 'InputConsumed', inputId: 'evt:2' },
+        { type: 'TurnStarted' },
+        { type: 'TurnStarted' },
       ])
-      expect(normalized).toHaveLength(4)
+      expect(signals.filter((signal) => signal.type === 'InputConsumed')).toHaveLength(2)
     })
 
-    it('没有待消费输入时 system/init 不产信号', async () => {
-      const messages = [{ type: 'system', subtype: 'init', sessionId: 191205 }]
-      const { query } = makeMockQuery(messages)
+    it('prompt() 在 messages() 迭代前产出的回执不会丢（query 不出消息也不影响）', async () => {
+      let resolveNext: ((result: IteratorResult<never>) => void) | null = null
+      const query = {
+        interrupt: vi.fn(),
+        close: vi.fn(),
+        getContextUsage: vi.fn(),
+        [Symbol.asyncIterator]: () => ({
+          next: () =>
+            new Promise<IteratorResult<never>>((resolve) => {
+              resolveNext = resolve
+            }),
+        }),
+      }
       const session = new QwenCodeRuntimeSession({
         sessionId: 191205,
+        runtimeSessionId: 'qwen-native-001',
         query: query as never,
+        inbox: { push: vi.fn().mockResolvedValue(true), close: vi.fn() } as never,
       })
 
-      const outputs = []
-      for await (const output of session.messages()) outputs.push(output)
+      await session.prompt({ inputId: 'evt:1', text: 'hello' })
 
-      expect(outputs.every((output) => output.rawContentType !== 'control_fact')).toBe(true)
-      expect(outputs).toHaveLength(1)
+      const iterator = session.messages()
+      const first = await iterator.next()
+      expect(first.value?.rawContentType).toBe('control_fact')
+      expect(first.value?.raw).toEqual({ type: 'InputConsumed', inputId: 'evt:1' })
+
+      resolveNext?.({ done: true, value: undefined as never })
+      await iterator.return(undefined as never)
+    })
+
+    it('messages() 已 parked 时 prompt() 的回执仍会 yield（不丢信号）', async () => {
+      let resolveNext: ((result: IteratorResult<never>) => void) | null = null
+      const query = {
+        interrupt: vi.fn(),
+        close: vi.fn(),
+        getContextUsage: vi.fn(),
+        [Symbol.asyncIterator]: () => ({
+          next: () =>
+            new Promise<IteratorResult<never>>((resolve) => {
+              resolveNext = resolve
+            }),
+        }),
+      }
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 191205,
+        runtimeSessionId: 'qwen-native-001',
+        query: query as never,
+        inbox: { push: vi.fn().mockResolvedValue(true), close: vi.fn() } as never,
+      })
+
+      const signals: unknown[] = []
+      const done = (async () => {
+        for await (const output of session.messages()) {
+          if (output.rawContentType === 'control_fact') signals.push(output.raw)
+        }
+      })()
+
+      // 让 messages() 先 park 在 race 上（lifecyclePull 已注册），再 prompt。
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(resolveNext).not.toBeNull()
+
+      await session.prompt({ inputId: 'evt:1', text: 'hello' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(signals).toEqual([{ type: 'InputConsumed', inputId: 'evt:1' }])
+
+      resolveNext?.({ done: true, value: undefined as never })
+      await done
+    })
+
+    it('close() 唤醒 parked 的 messages()，生成器正常结束', async () => {
+      let resolveNext: ((result: IteratorResult<never>) => void) | null = null
+      const close = vi.fn(async () => {
+        resolveNext?.({ done: true, value: undefined as never })
+      })
+      const query = {
+        interrupt: vi.fn(),
+        close,
+        getContextUsage: vi.fn(),
+        [Symbol.asyncIterator]: () => ({
+          next: () =>
+            new Promise<IteratorResult<never>>((resolve) => {
+              resolveNext = resolve
+            }),
+        }),
+      }
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 191205,
+        runtimeSessionId: 'qwen-native-001',
+        query: query as never,
+        inbox: { push: vi.fn().mockResolvedValue(true), close: vi.fn() } as never,
+      })
+
+      const done = (async () => {
+        for await (const _output of session.messages()) {
+          // drain
+        }
+      })()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      await session.close()
+      await done
+      expect(close).toHaveBeenCalledOnce()
     })
   })
 
