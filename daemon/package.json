@@ -9,7 +9,7 @@
     "build": "bun --bun tsc && bun --bun tsc-alias -f -fe .js && bun scripts/copy-source-assets.mjs",
     "build:production": "bun scripts/build-production.mjs",
     "benchmark:cli-startup": "bun scripts/benchmark-cli-startup.mjs",
-    "verify:local-model-gateway": "bun scripts/verify-observation-gateway.ts",
+    "verify:local-model-gateway": "bun scripts/verify-local-model-gateway.ts",
     "start": "bun src/index.ts",
     "postinstall": "bun scripts/patch-qwen-sdk.mjs && bun scripts/patch-opencode-sdk.mjs && bun scripts/patch-codebuddy-sdk.mjs",
     "dev": "bun --watch src/index.ts",
