@@ -938,6 +938,7 @@ describe('central business HTTP API', () => {
       executorAgentId: 1,
       reviewerAgentId: 1,
       nextRunAt: null,
+      workflowStage: 'developing',
     })
     const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as Array<Record<string, unknown>>
@@ -1003,7 +1004,12 @@ describe('central business HTTP API', () => {
 
     const first = await rpc('task/trigger', { id: task.id })
     expect(first.response.status).toBe(200)
-    expect(first.body).toMatchObject({ id: task.id, status: 'open', agentIds: [1] })
+    expect(first.body).toMatchObject({
+      id: task.id,
+      status: 'open',
+      agentIds: [1],
+      workflowStage: 'developing',
+    })
 
     await target.client.query(`UPDATE "sessions" SET "lastStatus"='idle' WHERE "taskId"=$1`, [
       task.id,
@@ -1011,7 +1017,12 @@ describe('central business HTTP API', () => {
 
     const second = await rpc('task/trigger', { id: task.id })
     expect(second.response.status).toBe(200)
-    expect(second.body).toMatchObject({ status: 'open', isRecurring: true, agentIds: [1] })
+    expect(second.body).toMatchObject({
+      status: 'open',
+      isRecurring: true,
+      agentIds: [1],
+      workflowStage: 'developing',
+    })
     expect(second.body.id).not.toBe(task.id)
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({ status: 'closed' })
   })

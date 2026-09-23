@@ -192,7 +192,12 @@ export async function triggerRecurringTask(
   )
   const [updated] = await tx
     .update(tasks)
-    .set({ nextRunAt })
+    // 重复任务触发即进入实施：本实例若仍是默认 discussing，则切到 developing；
+    // 已是其它显式阶段的（如 reviewing/acceptance）不覆盖，避免打断进行中的实例。
+    .set({
+      nextRunAt,
+      ...(task.workflowStage === 'discussing' ? { workflowStage: 'developing' as const } : {}),
+    })
     .where(eq(tasks.id, taskId))
     .returning()
   if (!updated) throw new Error('TaskNotFound')
