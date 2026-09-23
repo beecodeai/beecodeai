@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 
@@ -10,35 +10,190 @@ const buildIdA = '20260917120000-0123456789ab'
 const buildIdB = '20260917130000-abcdefabcdef'
 const port = '19931'
 
+const FAKE_DOCKER_SCRIPT = `#!/bin/sh
+echo "$*" >> "$DOCKER_TEST_LOG"
+STATE="$DOCKER_TEST_STATE"
+VOLS="$STATE/volumes"
+CTRS="$STATE/containers"
+mkdir -p "$VOLS" "$CTRS"
+arg1="$1"
+arg2="$2"
+
+if [ "$arg1" = "compose" ] && [ "$arg2" = "version" ]; then
+  echo "Docker Compose version v9.9.9"
+  exit 0
+fi
+if [ "$arg1" = "load" ]; then
+  echo "Loaded image: dummy"
+  exit 0
+fi
+if [ "$arg1" = "image" ]; then
+  exit 0
+fi
+if [ "$arg1" = "compose" ]; then
+  shift
+  sub=""
+  file=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -f) file="$2"; shift 2 ;;
+      -p) shift 2 ;;
+      ps|down|up|stop) sub="$1"; break ;;
+      *) shift ;;
+    esac
+  done
+  case "$sub" in
+    ps) echo "NAME  STATUS" ;;
+    down)
+      rm -rf "$CTRS"
+      mkdir -p "$CTRS"
+      ;;
+    up)
+      mkdir -p "$CTRS"
+      cname=$(awk '/container_name: beecodeai-server-/{print $2; exit}' "$file")
+      attach=$(awk '/^  server-attachments:$/{f=1;next} f && /name:/{print $2; exit}' "$file")
+      if [ -n "$cname" ]; then printf '%s' "$attach" > "$CTRS/$cname"; fi
+      echo "beecodeai-dummy"
+      ;;
+    stop) : ;;
+  esac
+  exit 0
+fi
+if [ "$arg1" = "volume" ]; then
+  shift
+  cmd="$1"
+  shift
+  case "$cmd" in
+    create)
+      name="$1"
+      if [ -f "$STATE/fail-create-$name" ]; then
+        echo "Error response from daemon: simulated create failure" >&2
+        exit 1
+      fi
+      mkdir -p "$VOLS/$name/_data"
+      ;;
+    inspect)
+      fmt=""
+      name=""
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --format) fmt="$2"; shift 2 ;;
+          *) name="$1"; shift ;;
+        esac
+      done
+      if [ ! -d "$VOLS/$name" ]; then
+        echo "Error: No such volume: $name" >&2
+        exit 1
+      fi
+      if [ "$fmt" = "{{.Mountpoint}}" ]; then
+        echo "$VOLS/$name/_data"
+      fi
+      ;;
+    rm)
+      for name in "$@"; do
+        case "$name" in -*) continue ;; esac
+        rm -rf "$VOLS/$name"
+      done
+      ;;
+    ls)
+      for d in "$VOLS"/*; do
+        if [ -d "$d" ]; then basename "$d"; fi
+      done
+      ;;
+  esac
+  exit 0
+fi
+if [ "$arg1" = "inspect" ]; then
+  fmt=""
+  name=""
+  if [ "$arg2" = "--format" ]; then
+    fmt="$3"
+    shift 3
+    name="$1"
+  else
+    name="$2"
+  fi
+  if [ ! -e "$CTRS/$name" ]; then
+    echo "Error: No such object: $name" >&2
+    exit 1
+  fi
+  case "$fmt" in
+    *Health.Status*) echo "healthy" ;;
+    *Mounts*) cat "$CTRS/$name" ;;
+  esac
+  exit 0
+fi
+if [ "$arg1" = "rm" ]; then
+  for name in "$@"; do
+    case "$name" in -*) continue ;; esac
+    rm -rf "$CTRS/$name"
+  done
+  exit 0
+fi
+if [ "$arg1" = "stop" ]; then
+  exit 0
+fi
+exit 0`
+
 function fakeDocker(root) {
+  const state = join(root, 'fake-docker')
   const log = join(root, 'docker.log')
   const bin = join(root, 'bin')
+  mkdirSync(join(state, 'volumes'), { recursive: true })
+  mkdirSync(join(state, 'containers'), { recursive: true })
   mkdirSync(bin, { recursive: true })
   const docker = join(bin, 'docker')
-  const lines = [
-    '#!/bin/sh',
-    "printf '%s\\n' \"$*\" >> \"$DOCKER_TEST_LOG\"",
-    'case "$1 $2" in',
-    '  "compose version") echo "Docker Compose version v9.9.9"; exit 0 ;;',
-    '  "load --input") echo "Loaded image: dummy"; exit 0 ;;',
-    '  "image inspect") exit 0 ;;',
-    '  "inspect --format") echo "healthy"; exit 0 ;;',
-    '  "compose -p")',
-    '    case "$6" in',
-    '      ps) echo "NAME  STATUS"; exit 0 ;;',
-    '      down) exit 0 ;;',
-    '      up) exit 0 ;;',
-    '    esac',
-    '    exit 0 ;;',
-    '  "rm -f") exit 0 ;;',
-    '  "volume ls") echo "beecodeai-test_postgres-data"; exit 0 ;;',
-    'esac',
-    'exit 0',
-    '',
-  ]
-  writeFileSync(docker, lines.join('\n'))
+  writeFileSync(docker, FAKE_DOCKER_SCRIPT)
   chmodSync(docker, 0o755)
-  return { log, bin }
+  return { log, bin, state }
+}
+
+function fakeVolumes(root) {
+  return join(root, 'fake-docker', 'volumes')
+}
+
+function volumeDir(root, name) {
+  return join(fakeVolumes(root), name, '_data')
+}
+
+function volumeExists(root, name) {
+  return existsSync(join(fakeVolumes(root), name))
+}
+
+function seedVolume(root, name, files) {
+  const dir = volumeDir(root, name)
+  mkdirSync(dir, { recursive: true })
+  for (const [relative, content] of Object.entries(files)) {
+    const target = join(dir, relative)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, content)
+  }
+}
+
+function removeVolume(root, name) {
+  rmSync(join(fakeVolumes(root), name), { recursive: true, force: true })
+}
+
+function removeServerContainer(root, name) {
+  rmSync(join(root, 'fake-docker', 'containers', name), { force: true })
+}
+
+function volumeStats(root, name) {
+  const dir = volumeDir(root, name)
+  let count = 0
+  let bytes = 0
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = join(current, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (entry.isFile()) {
+        count += 1
+        bytes += statSync(full).size
+      }
+    }
+  }
+  if (existsSync(dir)) walk(dir)
+  return { count, bytes }
 }
 
 function dockerEnv(docker, extra) {
@@ -47,6 +202,7 @@ function dockerEnv(docker, extra) {
     PATH: docker.bin + ':' + process.env.PATH,
     BEECODEAI_DEPLOY_SKIP_ELEVATION: '1',
     DOCKER_TEST_LOG: docker.log,
+    DOCKER_TEST_STATE: docker.state,
     ...extra,
   }
 }
@@ -210,6 +366,11 @@ test('installs PostgreSQL, Meilisearch and the Server from bundled images', (t) 
   assert.match(compose, /:\/var\/lib\/beecodeai-server\/artifacts:ro/)
   assert.match(compose, /container_name: beecodeai-server-test/)
   assert.match(compose, /container_name: beecodeai-postgres-test/)
+  assert.match(compose, /^name: beecodeai-test$/m)
+  assert.match(compose, /name: beecodeai-test-server-attachments/)
+  assert.match(compose, /name: beecodeai-test_postgres-data/)
+  assert.match(compose, /name: beecodeai-test_meilisearch-data/)
+  assert.match(compose, /name: beecodeai-test_default/)
 
   const artifact = join(root, 'data', 'server-artifacts', buildIdA, 'metadata.json')
   assert.ok(existsSync(artifact))
@@ -220,7 +381,8 @@ test('installs PostgreSQL, Meilisearch and the Server from bundled images', (t) 
   assert.match(log, /load --input [^\n]*server\.docker/)
   assert.match(log, /load --input [^\n]*images\/postgres17\.docker/)
   assert.match(log, /load --input [^\n]*images\/meilisearch\.docker/)
-  assert.match(log, /compose -p beecodeai-test -f [^\n]* up -d/)
+  assert.match(log, /compose -f [^\n]* up -d/)
+  assert.doesNotMatch(log, /compose -p/)
   assert.doesNotMatch(log, / pull /)
   assert.doesNotMatch(log, / down/)
   assert.match(result.stdout, /BeeCodeAI Server is ready\./)
@@ -261,7 +423,7 @@ test('uninstall removes containers but keeps volumes and artifacts', (t) => {
   assert.equal(uninstall.status, 0, uninstall.stderr)
 
   const log = calls(docker)
-  assert.match(log, /compose -p beecodeai-test -f [^\n]* down/)
+  assert.match(log, /compose -f [^\n]* down/)
   assert.doesNotMatch(log, / down -v/)
   assert.doesNotMatch(log, / volume rm/)
   assert.ok(existsSync(join(root, 'data', 'deploy.env')))
@@ -393,7 +555,7 @@ test('external mode reuses PostgreSQL and Meilisearch without local dependency s
   assert.ok(loggedLine(log, 'load --input', 'server.docker'))
   assert.ok(!loggedLine(log, 'load --input', 'postgres17.docker'))
   assert.ok(!loggedLine(log, 'load --input', 'meilisearch.docker'))
-  assert.ok(loggedLine(log, 'compose -p beecodeai-ext', 'up -d'))
+  assert.ok(loggedLine(log, 'compose -f', 'up -d'))
   assert.ok(!log.includes(' pull '))
 })
 
@@ -425,8 +587,9 @@ test('external mode without --external-network uses the default compose network'
   const result = run(pkg, ['install', ...externalArgs(root, envFile)], dockerEnv(docker, {}))
   assert.equal(result.status, 0, result.stderr)
   const compose = externalCompose(root)
-  assert.ok(!/^networks:$/m.test(compose))
-  assert.ok(!compose.includes('external: true'))
+  assert.ok(!compose.includes('external-deps'))
+  assert.ok(!compose.includes('name: shared'))
+  assert.ok(compose.includes('name: beecodeai-ext_default'))
   assert.equal(externalState(root).EXTERNAL_NETWORK, '')
 })
 
@@ -563,7 +726,7 @@ test('uninstall of an external deployment only removes its Server container', (t
   )
   assert.equal(uninstall.status, 0, uninstall.stderr)
   const log = calls(docker)
-  assert.ok(loggedLine(log, 'compose -p beecodeai-ext', 'down'))
+  assert.ok(loggedLine(log, 'compose -f', 'down'))
   assert.ok(loggedLine(log, 'rm -f', 'beecodeai-server-ext'))
   assert.ok(!loggedLine(log, 'rm -f', 'beecodeai-postgres'))
   assert.ok(!loggedLine(log, 'rm -f', 'beecodeai-meilisearch'))
@@ -651,3 +814,160 @@ test('rejects legacy deployment file naming instead of reinstalling', (t) => {
   assert.match(result.stderr, /legacy deployment file found/)
   assert.equal(calls(docker), '')
 })
+
+test('external env forwards non-protected BEECODEAI_SERVER_* keys and keeps them on upgrade', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+    BEECODEAI_SERVER_DATABASE_POOL_MAX: '20',
+    BEECODEAI_SERVER_TASK_TTL: '0',
+    BEECODEAI_SERVER_DEPLOYMENT: 'hack',
+    OTHER: '1',
+  })
+
+  const result = run(pkg, ['install', ...externalArgs(root, envFile)], dockerEnv(docker, {}))
+  assert.equal(result.status, 0, result.stderr)
+
+  const compose = externalCompose(root)
+  assert.ok(compose.includes("BEECODEAI_SERVER_DATABASE_POOL_MAX: '20'"))
+  assert.ok(compose.includes("BEECODEAI_SERVER_TASK_TTL: '0'"))
+  assert.ok(compose.includes("BEECODEAI_SERVER_DEPLOYMENT: 'ext'"))
+  assert.ok(!compose.includes('hack'))
+  assert.ok(!compose.includes('OTHER'))
+  assert.match(result.stderr, /ignoring protected key BEECODEAI_SERVER_DEPLOYMENT/)
+
+  addBuild(pkg, buildIdB)
+  const upgrade = run(
+    pkg,
+    [
+      'upgrade',
+      '--deployment',
+      externalDeployment,
+      '--port',
+      externalPort,
+      '--public-url',
+      'http://127.0.0.1:' + externalPort,
+      '--data-dir',
+      join(root, 'data'),
+    ],
+    dockerEnv(docker, {}),
+  )
+  assert.equal(upgrade.status, 0, upgrade.stderr)
+  const upgraded = externalCompose(root)
+  assert.ok(upgraded.includes("BEECODEAI_SERVER_DATABASE_POOL_MAX: '20'"))
+  assert.ok(upgraded.includes("BEECODEAI_SERVER_TASK_TTL: '0'"))
+})
+
+test('install rejects a non-empty data directory before touching Docker', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const dataDir = join(root, 'data')
+  mkdirSync(dataDir, { recursive: true })
+  writeFileSync(join(dataDir, 'leftover.txt'), 'x')
+
+  const result = run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {}))
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /is not empty/)
+  assert.equal(calls(docker), '')
+})
+
+test('install fails when only the generic legacy attachment volume exists', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  seedVolume(root, 'beecodeai-server-attachments', { 'a.txt': 'hello' })
+
+  const result = run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {}))
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /--attachment-volume beecodeai-server-attachments/)
+})
+
+test('upgrade migrates the legacy attachment volume to the fixed name', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  assert.equal(run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {})).status, 0)
+
+  const target = 'beecodeai-test-server-attachments'
+  const legacy = 'beecodeai-test_server-attachments'
+  removeVolume(root, target)
+  removeServerContainer(root, 'beecodeai-server-test')
+  seedVolume(root, legacy, { 'a.txt': 'hello', 'nested/b.bin': 'world!!' })
+  const before = volumeStats(root, legacy)
+
+  addBuild(pkg, buildIdB)
+  const upgrade = run(pkg, baseArgs(root), dockerEnv(docker, {}))
+  assert.equal(upgrade.status, 0, upgrade.stderr)
+  assert.match(upgrade.stdout, /Migrating attachment volume/)
+  assert.ok(volumeExists(root, target))
+  assert.ok(!volumeExists(root, legacy))
+  assert.deepEqual(volumeStats(root, target), before)
+  assert.ok(!existsSync(join(root, 'data', '.attachment-migration')))
+})
+
+test('a failed attachment migration keeps the legacy volume and can resume', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  assert.equal(run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {})).status, 0)
+
+  const target = 'beecodeai-test-server-attachments'
+  const legacy = 'beecodeai-test_server-attachments'
+  removeVolume(root, target)
+  removeServerContainer(root, 'beecodeai-server-test')
+  seedVolume(root, legacy, { 'a.txt': 'hello', 'b.txt': 'world' })
+  const before = volumeStats(root, legacy)
+
+  writeFileSync(join(root, 'fake-docker', 'fail-create-' + target), '1')
+  addBuild(pkg, buildIdB)
+  const failed = run(pkg, baseArgs(root), dockerEnv(docker, {}))
+  assert.notEqual(failed.status, 0)
+  assert.ok(volumeExists(root, legacy))
+  assert.ok(!volumeExists(root, target))
+  assert.ok(existsSync(join(root, 'data', '.attachment-migration')))
+
+  rmSync(join(root, 'fake-docker', 'fail-create-' + target), { force: true })
+  const resumed = run(pkg, baseArgs(root), dockerEnv(docker, {}))
+  assert.equal(resumed.status, 0, resumed.stderr)
+  assert.ok(volumeExists(root, target))
+  assert.ok(!volumeExists(root, legacy))
+  assert.deepEqual(volumeStats(root, target), before)
+  assert.ok(!existsSync(join(root, 'data', '.attachment-migration')))
+})
+
+test('--attachment-volume persists the chosen volume across upgrades', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const custom = 'beecodeai-test-custom-attachments'
+
+  const install = run(
+    pkg,
+    ['install', ...baseArgs(root), '--attachment-volume', custom],
+    dockerEnv(docker, {}),
+  )
+  assert.equal(install.status, 0, install.stderr)
+  assert.equal(stateValues(root).ATTACHMENT_VOLUME, custom)
+  assert.ok(volumeExists(root, custom))
+  assert.match(
+    readFileSync(join(root, 'data', 'docker-compose.yaml'), 'utf8'),
+    new RegExp('name: ' + custom),
+  )
+
+  addBuild(pkg, buildIdB)
+  const upgrade = run(pkg, baseArgs(root), dockerEnv(docker, {}))
+  assert.equal(upgrade.status, 0, upgrade.stderr)
+  assert.equal(stateValues(root).ATTACHMENT_VOLUME, custom)
+  assert.ok(volumeExists(root, custom))
+  assert.doesNotMatch(upgrade.stdout, /Migrating attachment volume/)
+})
+

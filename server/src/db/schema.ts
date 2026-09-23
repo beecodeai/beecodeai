@@ -432,6 +432,8 @@ export const taskEvents = pgTable(
     workflowAction: text('workflowAction'),
     oldStage: text('oldStage'),
     newStage: text('newStage'),
+    // 轻回复（type='reaction'）指向的被回复事件；其他类型为 NULL。
+    reactionToEventId: integer('reactionToEventId'),
   },
   (table) => [index('idx_taskEvents_taskId_id').on(table.taskId, table.id)],
 )

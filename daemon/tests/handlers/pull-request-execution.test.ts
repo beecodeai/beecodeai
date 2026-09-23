@@ -70,4 +70,70 @@ describe('daemon pull request execution handlers', () => {
     expect(ops.statusGlobal).toHaveBeenCalledWith(ref)
     expect(ops.mergeGlobal).toHaveBeenCalledWith(ref)
   })
+
+  it('accepts a strict list request and forwards the normalized input', async () => {
+    const ops = {
+      ...operations(),
+      list: vi.fn(async () => ({ items: [], hasMore: false })),
+    }
+    const handler = createPullRequestExecutionHandlers(ops).list
+
+    await expect(
+      handler(ctx, {
+        sessionId: 434159,
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'open',
+        author: 'dev',
+        labels: ['bug'],
+        createdAfter: '2026-09-01',
+        limit: 30,
+      }),
+    ).resolves.toEqual({ items: [], hasMore: false })
+    expect(ops.list).toHaveBeenCalledWith(434159, {
+      host: 'github.com',
+      repositoryPath: 'acme/repo',
+      state: 'open',
+      author: 'dev',
+      labels: ['bug'],
+      createdAfter: '2026-09-01',
+      limit: 30,
+    })
+
+    for (const invalid of [
+      { sessionId: 434159, host: '', repositoryPath: 'acme/repo', state: 'open', limit: 30 },
+      {
+        sessionId: 434159,
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'open',
+        limit: 0,
+      },
+      {
+        sessionId: 434159,
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'open',
+        limit: 101,
+      },
+      {
+        sessionId: 434159,
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'open',
+        limit: 30,
+        taskId: 1,
+      },
+      { sessionId: 434159, host: 'github.com', repositoryPath: 'acme/repo', state: 'open' },
+      {
+        sessionId: 434159,
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'wat',
+        limit: 30,
+      },
+    ]) {
+      await expect(handler(ctx, invalid)).rejects.toMatchObject({ code: 'InvalidParams' })
+    }
+  })
 })

@@ -20,6 +20,7 @@ daemon/heavy/list
 daemon/heavy/start
 daemon/heavy/stop
 daemon/pullRequest/create
+daemon/pullRequest/list
 daemon/pullRequest/merge
 daemon/pullRequest/status
 daemon/pullRequest/view

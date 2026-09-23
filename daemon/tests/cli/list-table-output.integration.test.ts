@@ -11,6 +11,8 @@ type ListCase = {
   args: string[]
   path: string
   body: Record<string, unknown>
+  /** 该用例返回的 item 需要带上的额外字段（如 comment 的类型判定）。 */
+  item?: Record<string, unknown>
 }
 
 type Endpoint = {
@@ -27,8 +29,9 @@ const LIST_CASES: ListCase[] = [
   {
     name: 'comment list',
     args: ['comment', 'list', '--task-id', String(TASK_ID)],
-    path: '/api/comment/list',
+    path: '/api/task/getEvents',
     body: { taskId: 1025 },
+    item: { type: 'comment' },
   },
   { name: 'credential list', args: ['credential', 'list'], path: '/api/credential/list', body: {} },
   {
@@ -124,7 +127,7 @@ describe('CLI list default output', () => {
 
   it.each(LIST_CASES)('$name projects envelope items as TOON data', async (testCase) => {
     const rowId = `row-${testCase.name.replace(' ', '-')}`
-    const endpoint = await startEndpoint({ items: [{ id: rowId }] })
+    const endpoint = await startEndpoint({ items: [{ id: rowId, ...testCase.item }] })
 
     const result = await runListCli(endpoint.url, testCase.args, false)
 
@@ -136,7 +139,9 @@ describe('CLI list default output', () => {
   })
 
   it.each(LIST_CASES)('$name preserves the raw Server envelope with --json', async (testCase) => {
-    const responseBody = { items: [{ id: `json-${testCase.name.replace(' ', '-')}` }] }
+    const responseBody = {
+      items: [{ id: `json-${testCase.name.replace(' ', '-')}`, ...testCase.item }],
+    }
     const endpoint = await startEndpoint(responseBody)
 
     const result = await runListCli(endpoint.url, testCase.args, true)

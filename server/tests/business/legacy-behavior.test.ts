@@ -330,42 +330,10 @@ describe('legacy center API behavior', () => {
     ).toBe(400)
   })
 
-  it('projects canonical comment event types into exact CommentRow fields and create returns the row', async () => {
+  it('create returns the exact CommentRow fields', async () => {
     const repo = await createGitRepo()
     const task = (await rpc('task/create', { repoId: repo.id, title: 'Task' })).body
     const taskId = Number(task.id)
-    await target.client.query(
-      `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","authorTaskId","createdAt","content","workflowAction","oldStage","newStage") VALUES
-        ($1,'comment',NULL,'human',NULL,10,'plain',NULL,NULL,NULL),
-        ($1,'auto_follow_up',NULL,'system',NULL,11,'',NULL,NULL,NULL),
-        ($1,'workflow_action',NULL,'human',$1,14,'approved','approve-proposal','discussing','developing')`,
-      [taskId],
-    )
-
-    const items = (await rpc('comment/list', { taskId })).body.items as Record<string, unknown>[]
-    expect(items.map((item) => item.content)).toEqual(['plain', '', 'approved'])
-    for (const item of items) {
-      expect(Object.keys(item).sort()).toEqual(
-        [
-          'id',
-          'repoId',
-          'taskId',
-          'authorId',
-          'authorDisplayName',
-          'authorType',
-          'content',
-          'createdAt',
-          'pullRequestLinks',
-          'fileAccessPaths',
-        ].sort(),
-      )
-      expect(item.repoId).toBe(repo.id)
-      expect(item.pullRequestLinks).toEqual([])
-    }
-
-    const afterStage = (await rpc('comment/list', { taskId, afterEventId: Number(items[1]?.id) }))
-      .body.items as Record<string, unknown>[]
-    expect(afterStage.map((item) => item.content)).toEqual(['approved'])
 
     const created = await rpc('comment/create', { taskId, content: 'created' })
     expect(created.response.status).toBe(200)

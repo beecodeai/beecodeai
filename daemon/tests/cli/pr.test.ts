@@ -163,4 +163,100 @@ describe('pr CLI', () => {
     expect(decoded.changeSummary.reason).toContain('响应未包含统计')
     expect(result.stdout).not.toContain('原因:')
   })
+
+  it('routes pr list with the default state/limit and no taskId or platform', async () => {
+    const { result, requests } = await runWithJsonResponse(['--json', 'pr', 'list'], {
+      items: [],
+      hasMore: false,
+      executionComputer: { computerId: 1, name: 'C', mode: 'session', source: 'caller_session' },
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].request.url).toBe('https://server.example.test/control/api/pullRequest/list')
+    expect(requests[0].body).toEqual({ state: 'open', limit: 30 })
+    expect(requests[0].request.headers.get('x-beecodeai-caller-session-id')).toBe('305925')
+  })
+
+  it('forwards every pr list filter and projects the TOON row fields', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        'pr',
+        'list',
+        '--repo',
+        'acme/other',
+        '--state',
+        'all',
+        '--author',
+        'dev',
+        '--base',
+        'main',
+        '--label',
+        'bug',
+        '--label',
+        'p1',
+        '--created-after',
+        '2026-09-01',
+        '--created-before',
+        '2026-09-30',
+        '--updated-after',
+        '2026-09-02',
+        '--updated-before',
+        '2026-09-29',
+        '--limit',
+        '5',
+      ],
+      {
+        items: [
+          {
+            number: 42,
+            title: 'Add',
+            state: 'open',
+            isDraft: false,
+            author: 'dev',
+            headLabel: 'feature',
+            baseLabel: 'main',
+            updatedAt: 1758500000000,
+            canonicalUrl: 'https://github.com/acme/other/pull/42',
+          },
+        ],
+        hasMore: true,
+        executionComputer: { computerId: 1, name: 'C', mode: 'session', source: 'caller_session' },
+      },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests[0].body).toEqual({
+      state: 'all',
+      limit: 5,
+      repo: 'acme/other',
+      author: 'dev',
+      base: 'main',
+      labels: ['bug', 'p1'],
+      createdAfter: '2026-09-01',
+      createdBefore: '2026-09-30',
+      updatedAfter: '2026-09-02',
+      updatedBefore: '2026-09-29',
+    })
+    const decoded = decode(result.stdout.trim()) as {
+      hasMore: boolean
+      items: Array<Record<string, unknown>>
+    }
+    expect(decoded.hasMore).toBe(true)
+    expect(decoded.items[0]).toMatchObject({
+      number: 42,
+      canonicalUrl: 'https://github.com/acme/other/pull/42',
+    })
+    expect(typeof decoded.items[0]?.updatedAt).toBe('string')
+    expect(result.stdout).not.toContain('executionComputer')
+  })
+
+  it('rejects an out-of-range pr list limit before HTTP', async () => {
+    const { result, requests } = await runWithJsonResponse(['pr', 'list', '--limit', '0'], {
+      items: [],
+    })
+    expect(result.exitCode).toBe(1)
+    expect(requests).toEqual([])
+    expect(result.stderr).toContain('limit 必须是')
+  })
 })

@@ -122,11 +122,13 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
         status: unavailable('pull request status'),
         merge: unavailable('pull request merge'),
         create: unavailable('pull request create'),
+        list: unavailable('pull request list'),
       }
   router.register(Methods.pullRequest.view, pullRequest.view)
   router.register(Methods.pullRequest.status, pullRequest.status)
   router.register(Methods.pullRequest.merge, pullRequest.merge)
   router.register(Methods.pullRequest.create, pullRequest.create)
+  router.register(Methods.pullRequest.list, pullRequest.list)
 
   const heavy = createHeavyHandlers(
     options.heavyOperations ??

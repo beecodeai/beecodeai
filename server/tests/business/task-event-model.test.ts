@@ -213,4 +213,43 @@ describe('transactional event projection', () => {
       }),
     ).toThrow(/Invalid human event author/)
   })
+
+  it('records a reaction bound to its target without search indexing or follow-up activity', async () => {
+    const target = await database()
+    await target.client.query(
+      `UPDATE "tasks" SET "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=5 WHERE "id"=1`,
+    )
+    const eventId = await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'reaction',
+        author: { type: 'agent', id: 7, taskId: 1 },
+        content: '👍',
+        reactionToEventId: 555,
+        at: 20,
+      }),
+    )
+
+    const row = await target.one<Record<string, unknown>>(
+      'SELECT * FROM "taskEvents" WHERE "id"=$1',
+      [eventId],
+    )
+    expect(taskEventRow(row as Record<string, unknown>)).toMatchObject({
+      id: eventId,
+      type: 'reaction',
+      content: '👍',
+      reactionToEventId: 555,
+      authorType: 'agent',
+      authorId: 7,
+      authorTaskId: 1,
+    })
+    expect(
+      await target.one<{ n: number }>('SELECT count(*)::int AS n FROM "searchOutbox"'),
+    ).toEqual({ n: 0 })
+    expect(
+      await target.one<{ v: number }>(
+        'SELECT "autoFollowUpLastActivityAt"::float8 AS v FROM "tasks" WHERE "id"=1',
+      ),
+    ).toEqual({ v: 5 })
+  })
 })

@@ -18,19 +18,19 @@ afterEach(async () => {
   for (const database of databases.splice(0).reverse()) await database.drop()
 })
 
-/** 复制 0037 之前的迁移链（含 _journal.json），用于构造真实存量库。 */
+/** 复制 0038 之前的迁移链（含 _journal.json），用于构造真实存量库。 */
 async function migrationsBeforeCleanerWatermark(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'beecodeai-cleaner-migrations-'))
   temporaryDirectories.push(directory)
   await mkdir(join(directory, 'meta'))
   for (const filename of await readdir(migrationsDirectory)) {
-    if (/^\d{4}_.+\.sql$/.test(filename) && !filename.startsWith('0037_'))
+    if (/^\d{4}_.+\.sql$/.test(filename) && !filename.startsWith('0038_'))
       await copyFile(new URL(filename, migrationsDirectory), join(directory, filename))
   }
   const journal = JSON.parse(
     await readFile(new URL('meta/_journal.json', migrationsDirectory), 'utf8'),
   ) as { entries: Array<{ idx: number }> }
-  journal.entries = journal.entries.filter((entry) => entry.idx < 37)
+  journal.entries = journal.entries.filter((entry) => entry.idx < 38)
   await writeFile(join(directory, 'meta', '_journal.json'), `${JSON.stringify(journal, null, 2)}\n`)
   return directory
 }
@@ -69,7 +69,7 @@ it('adds a nullable cleanedAt watermark to an existing database', async () => {
     const applied = await client.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM "__drizzle_migrations"',
     )
-    expect(applied.rows[0]?.count).toBe(38)
+    expect(applied.rows[0]?.count).toBe(39)
   } finally {
     await client.end()
     await upgraded.close()

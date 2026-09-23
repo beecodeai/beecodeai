@@ -3,6 +3,11 @@ import type {
   PullRequestCliTool,
   PullRequestCommandResult,
   PullRequestCreateInput,
+  PullRequestListFilter,
+  PullRequestListInput,
+  PullRequestListItem,
+  PullRequestListResult,
+  PullRequestListState,
   PullRequestMergeCondition,
   PullRequestMergeState,
   PullRequestPlatformAdapter,
@@ -11,10 +16,12 @@ import type {
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import {
+  assertListFiltersSupported,
   extractCreatedPullRequestUrl,
   invalidRequiredField,
   mapCheckStatus,
   nonNegativeInteger,
+  normalizeListInstant,
   normalizeText,
   objectString,
   objectValue,
@@ -22,6 +29,7 @@ import {
   parseCommandJsonArray,
   requiredBoolean,
   requiredNonNegativeInteger,
+  requiredPositiveInteger,
   requiredState,
   requiredString,
   requiredTimestamp,
@@ -46,6 +54,20 @@ query($fullPath: ID!, $iid: String!) {
 
 export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
   readonly platform = 'gitlab' as const
+  readonly supportedListFilters: ReadonlySet<PullRequestListFilter> = new Set([
+    'state',
+    'author',
+    'base',
+    'label',
+    'createdAfter',
+    'createdBefore',
+  ])
+  readonly supportedListStates: ReadonlySet<PullRequestListState> = new Set([
+    'open',
+    'closed',
+    'merged',
+    'all',
+  ])
   constructor(private readonly dependencies: PullRequestAdapterDependencies) {}
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
@@ -149,6 +171,36 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
       env: { ...process.env, GITLAB_HOST: input.host, NO_COLOR: '1' },
     })
     return { canonicalUrl: extractCreatedPullRequestUrl(result, 'gitlab') }
+  }
+
+  async list(input: PullRequestListInput): Promise<PullRequestListResult> {
+    assertListFiltersSupported(this, input)
+    const args = [
+      'mr',
+      'list',
+      '--repo',
+      input.repositoryPath,
+      '--output',
+      'json',
+      '--per-page',
+      String(input.limit),
+    ]
+    if (input.state === 'closed') args.push('--closed')
+    else if (input.state === 'merged') args.push('--merged')
+    else if (input.state === 'all') args.push('--all')
+    if (input.author !== undefined) args.push('--author', input.author)
+    if (input.base !== undefined) args.push('--target-branch', input.base)
+    for (const label of input.labels ?? []) args.push('--label', label)
+    // glab parses these as RFC 3339 timestamps; a bare date would be rejected.
+    if (input.createdAfter !== undefined)
+      args.push('--created-after', normalizeListInstant(input.createdAfter))
+    if (input.createdBefore !== undefined)
+      args.push('--created-before', normalizeListInstant(input.createdBefore))
+    const result = await this.dependencies.command(this.requireBinary(), args, {
+      env: { ...process.env, GITLAB_HOST: input.host, NO_COLOR: '1' },
+    })
+    const items = parseCommandJsonArray(result).map(gitlabListItem)
+    return { items, hasMore: items.length >= input.limit }
   }
 
   private requireBinary(): PullRequestCliTool {
@@ -255,6 +307,30 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     } catch (error) {
       return unavailableChangeSummary('GitLab', error)
     }
+  }
+}
+
+/** GitLab reports `locked` for some merge requests; it is still open, not terminal. */
+function gitlabListState(value: unknown): PullRequestListItem['state'] {
+  const state = normalizeText(value)
+  if (state === 'opened' || state === 'open' || state === 'locked') return 'open'
+  if (state === 'closed') return 'closed'
+  if (state === 'merged') return 'merged'
+  return invalidRequiredField('GitLab state', value)
+}
+
+function gitlabListItem(entry: unknown): PullRequestListItem {
+  const row = objectValue(entry) ?? invalidRequiredField('GitLab list item', entry)
+  return {
+    number: requiredPositiveInteger(row.iid, 'GitLab iid'),
+    canonicalUrl: requiredString(row.web_url, 'GitLab web_url'),
+    title: requiredString(row.title, 'GitLab title'),
+    state: gitlabListState(row.state),
+    isDraft: requiredBoolean(row.draft, 'GitLab draft'),
+    author: objectString(row.author, 'username') ?? objectString(row.author, 'name'),
+    headLabel: requiredString(row.source_branch, 'GitLab source_branch'),
+    baseLabel: requiredString(row.target_branch, 'GitLab target_branch'),
+    updatedAt: requiredTimestamp(row.updated_at, 'GitLab updated_at'),
   }
 }
 
