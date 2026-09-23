@@ -4,6 +4,8 @@ export interface RuntimeModelConfig {
   providerEnv: Record<string, string>
   modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
   modelProviderId?: number
+  /** 改写为观测网关前的原始 Base URL；host/path 敏感判定必须用它。 */
+  originalBaseUrl?: string
   reasoningEffort?: string
   toolsMode?: 'native' | 'ptc'
 }
@@ -32,6 +34,7 @@ export function resolveRuntimeModelConfig(
       },
       modelApi: provider.modelApi,
       modelProviderId: provider.providerId,
+      originalBaseUrl: provider.baseUrl,
       reasoningEffort: provider.reasoningEffort ?? undefined,
       ...(toolsMode === undefined ? {} : { toolsMode }),
     }
@@ -48,6 +51,7 @@ export function resolveRuntimeModelConfig(
     },
     modelApi: provider.modelApi,
     modelProviderId: provider.providerId,
+    originalBaseUrl: provider.baseUrl,
     reasoningEffort: provider.reasoningEffort ?? undefined,
     ...(toolsMode === undefined ? {} : { toolsMode }),
   }

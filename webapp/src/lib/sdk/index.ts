@@ -16,6 +16,13 @@ export type { CodeBuddyModule } from './modules/codebuddy.js'
 export type { CommentModule } from './modules/comment.js'
 export type { MemoryModule } from './modules/memory.js'
 export type { MemoryPoolModule } from './modules/memory-pool.js'
+export type {
+  ModelPerformanceModule,
+  PerformanceGroup,
+  PerformanceList,
+  PerformanceRecord,
+  PerformanceSummary,
+} from './modules/model-performance.js'
 export type { ModelProviderModule } from './modules/provider.js'
 export type { PullRequestModule } from './modules/pull-request.js'
 export type { RepoModule } from './modules/repo.js'

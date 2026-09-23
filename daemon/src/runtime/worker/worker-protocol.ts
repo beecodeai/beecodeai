@@ -33,6 +33,7 @@ export const WorkerStartConfigSchema = z
     providerEnv: z.record(z.string(), z.string()).optional(),
     modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).optional(),
     modelProviderId: z.number().int().positive().safe().optional(),
+    originalBaseUrl: httpUrl.optional(),
     reasoningEffort: z.string().min(1).max(100).optional(),
     runtimeExecutable: z.string().min(1).refine(isAbsolute, 'must be an absolute path').optional(),
     codebuddyIdentityEnv: z.record(z.string(), z.string()).optional(),

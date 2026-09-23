@@ -43,6 +43,8 @@ export interface CreateRuntimeWorkerSessionOptions {
   providerEnv: Record<string, string>
   modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
   modelProviderId?: number
+  /** 改写前的原始 Base URL；host/path 敏感判定使用。 */
+  originalBaseUrl?: string
   reasoningEffort?: string
   toolsMode?: 'native' | 'ptc'
   runtimeSessionId: string | undefined

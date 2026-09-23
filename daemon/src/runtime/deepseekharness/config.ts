@@ -48,6 +48,8 @@ export interface DeepSeekHarnessProviderConfig {
   api: 'anthropic-messages' | 'openai-completions' | 'openai-responses'
   apiKey: string
   baseURL: string
+  /** 改写为观测网关前的原始 Base URL；只用于 host 敏感判定。 */
+  originalBaseURL?: string
   model: string
   contextWindow?: number
 }
@@ -102,6 +104,7 @@ export function apply(ctx, config) {
 export function resolveDeepSeekHarnessProvider(
   modelApi: DeepSeekHarnessModelApi | undefined,
   providerEnv: Record<string, string>,
+  originalBaseUrl?: string,
 ): DeepSeekHarnessProviderConfig {
   if (!modelApi) throw new Error('DeepSeek Harness requires an explicit Model API')
   const anthropic = modelApi === 'anthropic.messages'
@@ -122,6 +125,7 @@ export function resolveDeepSeekHarnessProvider(
           : 'openai-responses',
     apiKey,
     baseURL,
+    ...(originalBaseUrl ? { originalBaseURL: originalBaseUrl } : {}),
     model: parsed.clean,
     ...(parsed.contextWindow === undefined ? {} : { contextWindow: parsed.contextWindow }),
   }
@@ -134,8 +138,10 @@ export function resolveDeepSeekHarnessProvider(
 export function resolveDeepSeekHarnessProviderId(provider: {
   api: DeepSeekHarnessProviderConfig['api']
   baseURL: string
+  originalBaseURL?: string
 }): string {
-  return provider.api === 'openai-completions' && isOfficialDeepSeekBaseURL(provider.baseURL)
+  return provider.api === 'openai-completions' &&
+    isOfficialDeepSeekBaseURL(provider.originalBaseURL ?? provider.baseURL)
     ? 'deepseek-official'
     : 'beecodeai-runtime'
 }
@@ -237,10 +243,15 @@ export async function materializeDeepSeekHarnessLaunch(options: {
   systemPrompt: string
   providerEnv: Record<string, string>
   modelApi: DeepSeekHarnessModelApi | undefined
+  originalBaseUrl?: string
   toolsMode?: DeepSeekHarnessToolsMode
   reasoningEffort?: string
 }): Promise<DeepSeekHarnessLaunch> {
-  const provider = resolveDeepSeekHarnessProvider(options.modelApi, options.providerEnv)
+  const provider = resolveDeepSeekHarnessProvider(
+    options.modelApi,
+    options.providerEnv,
+    options.originalBaseUrl,
+  )
   const directory = join(
     taskSessionsDir(options.taskId),
     `deepseekharness-${options.sessionId}-${options.workerInstanceId}`,
@@ -263,6 +274,7 @@ export async function materializeDeepSeekHarnessLaunch(options: {
       provider: {
         api: provider.api,
         baseURL: provider.baseURL,
+        ...(provider.originalBaseURL ? { originalBaseURL: provider.originalBaseURL } : {}),
         model: provider.model,
         ...(provider.contextWindow === undefined ? {} : { contextWindow: provider.contextWindow }),
       },

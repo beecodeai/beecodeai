@@ -25,7 +25,11 @@ export async function createDeepSeekHarnessWorkerSession(
   if (!config.deepseekHarnessPatch) {
     throw new Error('DeepSeek Harness Worker config is missing its launch patch')
   }
-  const provider = resolveDeepSeekHarnessProvider(config.modelApi, config.providerEnv)
+  const provider = resolveDeepSeekHarnessProvider(
+    config.modelApi,
+    config.providerEnv,
+    config.originalBaseUrl,
+  )
   const product = await resolveDeepSeekHarnessProduct(config.runtimeEnv)
   if (!product) {
     throw new Error('DeepSeek Harness is unavailable: dsh is not installed or could not be started')

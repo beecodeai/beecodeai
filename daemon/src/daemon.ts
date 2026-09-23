@@ -22,6 +22,8 @@ export interface DaemonLifecycleDependencies {
   transport: DaemonTransport
   computerControl: ComputerControlPlane
   runtimeHost: DaemonRuntimeHost
+  /** 观测采集是旁路：惰性启动、启动失败 fail-open，不阻断 Daemon；stop 关闭已创建的网关。 */
+  performance?: { stop(): Promise<void> }
 }
 
 export class DaemonLifecycle {
@@ -70,7 +72,8 @@ export class DaemonLifecycle {
       this.databaseInitialized ||
       this.transportStarted ||
       this.computerControlStarted ||
-      this.monitoringStarted
+      this.monitoringStarted ||
+      this.dependencies.performance !== undefined
     )
   }
 
@@ -100,6 +103,7 @@ export class DaemonLifecycle {
       await run(() => this.dependencies.transport.stop())
       this.transportStarted = false
     }
+    await run(() => this.dependencies.performance?.stop() ?? Promise.resolve())
     if (errors.length === 1) throw errors[0]
     if (errors.length > 1) throw new AggregateError(errors, 'Daemon shutdown failed')
   }
@@ -118,6 +122,11 @@ import { scheduleAbnormalExit } from './daemon-process'
 import { clearDaemonRuntimeState, writeDaemonRuntimeState } from './daemon-runtime-state'
 import { closeDatabase, getDatabase } from './db/database'
 import { getBeecodeaiDir } from './env-config'
+import {
+  createLocalModelGatewayService,
+  type LocalModelGatewayService,
+  setActiveLocalModelGatewayService,
+} from './local-model-gateway/service'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
 import { runtimeWorkerRegistry } from './runtime/worker/runtime-worker-registry'
@@ -167,6 +176,10 @@ export class Daemon {
     const resolved = { ...DEFAULT_CONFIG, ...config }
     const instanceId = randomUUID()
     const runtimeHost = new RuntimeHost(resolved.idleTimeoutMs)
+    // 观测是旁路：网关惰性启动（首个开启 localGatewayEnabled 的 Provider 会话）；
+    // 未开启任何 Provider 时零足迹。这里只注册 service，不建库、不监听。
+    const performanceService: LocalModelGatewayService = createLocalModelGatewayService()
+    setActiveLocalModelGatewayService(performanceService)
     let sessionManager!: SessionManager
     let statusReporter!: ComputerStatusReporter
     let tunnelApp: Hono | null = null
@@ -301,6 +314,10 @@ export class Daemon {
           resolveWorkdir: (sessionId) => sessionManager.workdir(sessionId),
         }),
         workfileOperations: new WorkfileService((sessionId) => sessionManager.workdir(sessionId)),
+        performance: {
+          store: () => performanceService.getStore(),
+          droppedCount: () => performanceService.getDroppedCount(),
+        },
       }),
       buildId,
       getResourceMonitorHealth: () => runtimeHost.getResourceMonitorHealth(),
@@ -352,6 +369,7 @@ export class Daemon {
         },
       },
       runtimeHost,
+      performance: performanceService,
     })
   }
 

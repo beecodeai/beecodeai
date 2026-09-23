@@ -25,6 +25,8 @@ daemon/pullRequest/merge
 daemon/pullRequest/status
 daemon/pullRequest/view
 daemon/runtime/install
+daemon/runtime/modelPerformanceList
+daemon/runtime/modelPerformanceSummary
 daemon/runtime/resource
 daemon/runtime/runtimeInfo
 daemon/runtime/usage

@@ -1,5 +1,5 @@
 import { Minus, Plus } from 'lucide-react'
-import { Checkbox, Input, Textarea } from '@/components/ui'
+import { Checkbox, Input, Switch, Textarea } from '@/components/ui'
 import { PasswordInput } from '@/components/ui/password-input'
 
 export interface ProviderFormValues {
@@ -8,6 +8,7 @@ export interface ProviderFormValues {
   anthropicUrl: string
   openaiUrl: string
   isSupportResponsesApi: boolean
+  localGatewayEnabled: boolean
   modelsText: string
   order: string
 }
@@ -119,6 +120,25 @@ export function ProviderFormFields({ values, onChange, nameError }: ProviderForm
             disabled={!values.openaiUrl.trim()}
           />
           支持 OpenAI Responses API
+        </label>
+      </div>
+      <div className="px-4 py-3">
+        <label
+          htmlFor="provider-local-gateway"
+          className="flex items-start justify-between gap-3 text-sm"
+        >
+          <span className="min-w-0">
+            使用本机模型网关
+            <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+              开启后该 Provider
+              的模型请求先经本机网关转发（当前用于性能/流量观测，后续能力复用同一网关）。默认关闭。
+            </span>
+          </span>
+          <Switch
+            id="provider-local-gateway"
+            checked={values.localGatewayEnabled}
+            onCheckedChange={(checked) => onChange('localGatewayEnabled', checked === true)}
+          />
         </label>
       </div>
       <label htmlFor="provider-model-ids" className="block px-4 py-3">

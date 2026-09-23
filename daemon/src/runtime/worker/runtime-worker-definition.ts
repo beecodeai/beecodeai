@@ -57,6 +57,7 @@ function baseConfig(
     messageStorePath,
     providerEnv: options.providerEnv,
     ...(options.modelApi ? { modelApi: options.modelApi } : {}),
+    ...(options.originalBaseUrl ? { originalBaseUrl: options.originalBaseUrl } : {}),
     ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
     ...(options.context ? { systemPrompt: buildSystemPrompt() } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
@@ -158,6 +159,7 @@ async function buildDeepSeekHarness(
     systemPrompt: config.systemPrompt ?? '',
     providerEnv: options.providerEnv,
     modelApi: options.modelApi,
+    ...(options.originalBaseUrl === undefined ? {} : { originalBaseUrl: options.originalBaseUrl }),
     ...(options.toolsMode === undefined ? {} : { toolsMode: options.toolsMode }),
     ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
   })

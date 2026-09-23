@@ -1,0 +1,132 @@
+import { z } from 'zod'
+
+const quantilesSchema = z
+  .object({
+    p50: z.number().nullable(),
+    p95: z.number().nullable(),
+    p99: z.number().nullable(),
+    sampleCount: z.number().int().nonnegative(),
+  })
+  .strict()
+
+const groupSchema = z
+  .object({
+    key: z.string(),
+    providerId: z.number().nullable(),
+    requestedModel: z.string().nullable(),
+    runtimeType: z.string().nullable(),
+    proxyMode: z.enum(['direct', 'http', 'https', 'socks', 'unknown']).nullable(),
+    requests: z.number().int().nonnegative(),
+    completed: z.number().int().nonnegative(),
+    successRate: z.number().nullable(),
+    firstModelEvent: quantilesSchema,
+    tokensPerSecond: z.number().nullable(),
+    requestBytes: z.number(),
+    responseBytes: z.number(),
+    cacheReadTokens: z.number(),
+    outputTokens: z.number(),
+  })
+  .strict()
+
+export const PerformanceSummarySchema = z
+  .object({
+    since: z.number(),
+    until: z.number(),
+    timezone: z.string(),
+    totals: z
+      .object({
+        requests: z.number().int().nonnegative(),
+        completed: z.number().int().nonnegative(),
+        successRate: z.number().nullable(),
+        cancelled: z.number().int().nonnegative(),
+        dropped: z.number().int().nonnegative(),
+        otherRequests: z.number().int().nonnegative(),
+      })
+      .strict(),
+    firstModelEvent: quantilesSchema,
+    outputSpeed: z
+      .object({
+        tokensPerSecond: z.number().nullable(),
+        sampleCount: z.number().int().nonnegative(),
+      })
+      .strict(),
+    traffic: z
+      .object({
+        requestBytes: z.number(),
+        responseBytes: z.number(),
+        requestHeaderBytes: z.number(),
+        responseHeaderBytes: z.number(),
+        averageRequestBytes: z.number().nullable(),
+      })
+      .strict(),
+    compression: z.record(z.string(), z.number().int().nonnegative()),
+    byModel: z.array(groupSchema),
+    byRuntime: z.array(groupSchema),
+    byProxy: z.array(groupSchema),
+    trend: z.array(
+      z
+        .object({
+          bucketStart: z.number(),
+          requests: z.number().int().nonnegative(),
+          failures: z.number().int().nonnegative(),
+          firstModelEventP95: z.number().nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+
+const performanceRecordSchema = z
+  .object({
+    id: z.number().int(),
+    startedAt: z.number(),
+    sessionId: z.number(),
+    taskId: z.number().nullable(),
+    agentId: z.number().nullable(),
+    runtimeType: z.string(),
+    providerId: z.number().nullable(),
+    modelApi: z.string().nullable(),
+    requestedModel: z.string().nullable(),
+    responseModel: z.string().nullable(),
+    endpointClass: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'other']),
+    isStream: z.boolean().nullable(),
+    upstreamHeadersMs: z.number().nullable(),
+    firstBodyByteMs: z.number().nullable(),
+    firstModelEventMs: z.number().nullable(),
+    generationMs: z.number().nullable(),
+    totalMs: z.number().nullable(),
+    streamGapMaxMs: z.number().nullable(),
+    outcome: z.enum([
+      'completed',
+      'httpError',
+      'networkError',
+      'timeout',
+      'cancelled',
+      'streamError',
+    ]),
+    httpStatus: z.number().nullable(),
+    errorClass: z.string().nullable(),
+    inputTokens: z.number().nullable(),
+    outputTokens: z.number().nullable(),
+    cacheReadTokens: z.number().nullable(),
+    cacheWriteTokens: z.number().nullable(),
+    reasoningTokens: z.number().nullable(),
+    requestBytes: z.number(),
+    responseBytes: z.number(),
+    requestHeaderBytes: z.number(),
+    responseHeaderBytes: z.number(),
+    responseCompression: z.enum(['none', 'gzip', 'br', 'deflate', 'zstd', 'other']),
+    proxyMode: z.enum(['direct', 'http', 'https', 'socks', 'unknown']),
+    proxySource: z.string().nullable(),
+    requestPath: z.string().nullable(),
+    upstreamRequestId: z.string().nullable(),
+    timezone: z.string(),
+  })
+  .strict()
+
+export const PerformanceListSchema = z
+  .object({
+    items: z.array(performanceRecordSchema),
+    total: z.number().int().nonnegative(),
+  })
+  .strict()

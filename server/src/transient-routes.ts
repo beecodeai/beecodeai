@@ -27,6 +27,8 @@ import {
   contextUsageResponse,
   gitStatusResponse,
   interruptResponse,
+  performanceListResponse,
+  performanceSummaryResponse,
   providerSelfTestResponse,
   resourceResponse,
   runtimeInfoResponse,
@@ -433,6 +435,49 @@ const agentSelfTest: RpcHandler = async (ctx, raw) => {
   if (!agent) objectNotFound('agent', p.agentId)
   return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))
 }
+const performanceQuery = z
+  .object({
+    computerId: IdSchema,
+    since: z.number().int().nonnegative(),
+    until: z.number().int().positive(),
+    sessionId: IdSchema.optional(),
+    taskId: IdSchema.optional(),
+    providerId: IdSchema.optional(),
+    runtimeType: z.string().min(1).max(100).optional(),
+    modelKey: z.string().min(1).max(300).optional(),
+    proxyMode: z.enum(['direct', 'http', 'https', 'socks', 'unknown']).optional(),
+    bucket: z.enum(['hour', 'day']).optional(),
+  })
+  .strict()
+const performanceListQuery = performanceQuery
+  .extend({
+    limit: z.number().int().positive().max(500).optional(),
+    offset: z.number().int().nonnegative().optional(),
+    order: z.enum(['recent', 'impact']).optional(),
+  })
+  .strict()
+const modelPerformanceSummary: RpcHandler = async (ctx, raw) => {
+  const p = parse(performanceQuery, raw)
+  const { computerId, ...params } = p
+  return call(
+    ctx,
+    await computerTarget(ctx, computerId),
+    'runtime/modelPerformanceSummary',
+    params,
+    performanceSummaryResponse,
+  )
+}
+const modelPerformanceList: RpcHandler = async (ctx, raw) => {
+  const p = parse(performanceListQuery, raw)
+  const { computerId, ...params } = p
+  return call(
+    ctx,
+    await computerTarget(ctx, computerId),
+    'runtime/modelPerformanceList',
+    params,
+    performanceListResponse,
+  )
+}
 export function registerTransientRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'computer/status': computerStatus,
@@ -454,6 +499,8 @@ export function registerTransientRoutes(register: Register) {
     'usage/generate': usage,
     'usage/ccusageStatus': ccusageStatus,
     'usage/ccusageInstall': ccusageInstall,
+    'modelPerformance/summary': modelPerformanceSummary,
+    'modelPerformance/list': modelPerformanceList,
     'modelProvider/selfTest': providerSelfTest,
     'agent/selfTest': agentSelfTest,
   }))

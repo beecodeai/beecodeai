@@ -11,6 +11,7 @@ import {
   Brain,
   Cpu,
   FolderOpen,
+  Gauge,
   GitBranch,
   Info,
   SearchCheck,
@@ -42,6 +43,7 @@ export type ProfileKey =
   | 'collections'
   | 'account'
   | 'usage'
+  | 'performance'
   | 'search-service'
   | 'about'
 
@@ -201,6 +203,12 @@ export function Profile({ active, activeKey }: ProfileProps) {
           label="用量分析"
           active={activeKey === 'usage'}
           onClick={() => navigate('/usage')}
+        />
+        <ListItem
+          icon={Gauge}
+          label="模型性能"
+          active={activeKey === 'performance'}
+          onClick={() => navigate('/performance')}
         />
         <ListItem
           icon={SearchCheck}

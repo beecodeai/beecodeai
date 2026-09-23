@@ -114,6 +114,8 @@ function expectedResolved(input: WorkerStartConfig): ResolvedWorkerConfig {
       HOST: '0.0.0.0',
       PORT: '9689',
       CUSTOM_LOGIN: 'yes',
+      // 回环地址永不经过系统代理（观测网关回环例外）
+      NO_PROXY: '127.0.0.1,localhost,::1',
     },
   }
 }

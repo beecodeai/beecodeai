@@ -193,6 +193,7 @@ describe('Home pages consume App-owned global data', () => {
       '清单',
       '用户',
       '用量分析',
+      '模型性能',
       '搜索服务',
       '关于',
     ])

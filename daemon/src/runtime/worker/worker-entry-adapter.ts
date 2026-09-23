@@ -2,6 +2,7 @@ import { renderGuardWrappers } from '../../services/real-bin'
 import {
   buildSessionEnvironment,
   installSessionEnvironment,
+  withLoopbackNoProxy,
 } from '../../services/session-environment'
 import { runWorkerInitialization } from '../../services/worker-initialization'
 import { encodeSessionContext } from '../../session-context'
@@ -34,18 +35,20 @@ export async function loadWorkerSession(
     }
   }
   renderGuardWrappers({ wrappersDir: config.wrappersDir, pathEnv: process.env.PATH })
-  const runtimeEnv = buildSessionEnvironment(process.env, {
-    wrappersDir: config.wrappersDir,
-    cliBinDir: config.cliBinDir,
-    sessionContext: encodeSessionContext({
-      serverUrl: config.serverUrl,
-      daemonUrl: config.daemonUrl,
-      sessionId: config.sessionId,
-      agentId: config.agentId,
-      taskId: config.taskId,
-      computerToken: config.computerToken,
+  const runtimeEnv = withLoopbackNoProxy(
+    buildSessionEnvironment(process.env, {
+      wrappersDir: config.wrappersDir,
+      cliBinDir: config.cliBinDir,
+      sessionContext: encodeSessionContext({
+        serverUrl: config.serverUrl,
+        daemonUrl: config.daemonUrl,
+        sessionId: config.sessionId,
+        agentId: config.agentId,
+        taskId: config.taskId,
+        computerToken: config.computerToken,
+      }),
     }),
-  })
+  )
   installSessionEnvironment(process.env, runtimeEnv)
   const warnings: string[] = []
   if (config.initialization) {
