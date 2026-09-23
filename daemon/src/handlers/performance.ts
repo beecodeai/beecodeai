@@ -68,8 +68,6 @@ export function createPerformanceListHandler(
       ...(params.proxyMode === undefined ? {} : { proxyMode: params.proxyMode }),
     }
     const listStore = dependencies?.store()
-    return PerformanceListSchema.parse(
-      listStore ? listStore.list(query) : { items: [], total: 0 },
-    )
+    return PerformanceListSchema.parse(listStore ? listStore.list(query) : { items: [], total: 0 })
   }
 }
