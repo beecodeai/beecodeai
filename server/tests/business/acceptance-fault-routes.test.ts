@@ -56,7 +56,7 @@ describe('Server acceptance route surface', () => {
       'acceptance-repository-shared.ts',
       'acceptance-repository.ts',
       'acceptance-routes.ts',
-      'acceptance-runtime-observation.ts',
+      'acceptance-runtime-performance.ts',
       'acceptance-runtime-prompts.ts',
       'acceptance-runtime-scenario-contract.ts',
       'acceptance-runtime-scenario-executor.ts',

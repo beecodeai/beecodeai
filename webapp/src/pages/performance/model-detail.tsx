@@ -2,10 +2,10 @@ import { type FC, useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import type { ObservationRecord, ObservationSummary } from '@/lib/sdk/modules/model-observation'
+import type { PerformanceRecord, PerformanceSummary } from '@/lib/sdk/modules/model-performance'
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
 import { getClient } from '@/services/agent-client'
-import { useModelObservationStore } from '@/services/model-observation-store'
+import { useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
 import {
   formatMs,
@@ -16,7 +16,7 @@ import {
   PROXY_LABELS,
 } from './format'
 
-function StageBreakdown({ record }: { record: ObservationRecord }) {
+function StageBreakdown({ record }: { record: PerformanceRecord }) {
   const stages: Array<{ label: string; value: number | null; from: number }> = [
     { label: '响应头', value: record.upstreamHeadersMs, from: 0 },
     {
@@ -76,11 +76,11 @@ function StageBreakdown({ record }: { record: ObservationRecord }) {
 export const PerformanceModelDetail: FC = () => {
   const params = useParams()
   const decoded = decodeURIComponent(params.modelKey ?? '')
-  const computerId = useModelObservationStore((state) => state.computerId)
-  const days = useModelObservationStore((state) => state.days)
+  const computerId = useModelPerformanceStore((state) => state.computerId)
+  const days = useModelPerformanceStore((state) => state.days)
   const providers = useProviderStore((state) => state.providers)
-  const [summary, setSummary] = useState<ObservationSummary | null>(null)
-  const [problems, setProblems] = useState<ObservationRecord[]>([])
+  const [summary, setSummary] = useState<PerformanceSummary | null>(null)
+  const [problems, setProblems] = useState<PerformanceRecord[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -101,14 +101,14 @@ export const PerformanceModelDetail: FC = () => {
         const until = Date.now()
         const since = until - days * 24 * 60 * 60 * 1000
         const [nextSummary, nextList] = await Promise.all([
-          client.modelObservation.summary({
+          client.modelPerformance.summary({
             computerId,
             since,
             until,
             modelKey: decoded,
             bucket: days === 1 ? 'hour' : 'day',
           }),
-          client.modelObservation.list({
+          client.modelPerformance.list({
             computerId,
             since,
             until,
@@ -273,7 +273,7 @@ export const PerformanceModelDetail: FC = () => {
                   ) : (
                     problems.map((record) => (
                       <div
-                        key={record.observationId}
+                        key={record.id}
                         className="border-b border-border px-4 py-2.5 last:border-b-0"
                       >
                         <div className="flex items-center justify-between">

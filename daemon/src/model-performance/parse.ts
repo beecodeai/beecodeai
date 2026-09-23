@@ -1,5 +1,5 @@
 /**
- * observation/parse — 请求/响应旁路解析。
+ * performance/parse — 请求/响应旁路解析。
  *
  * 只做语义提取，不改写转发字节：
  * - 请求：有界缓冲内解析 model / stream（整体 JSON 或截断前缀均可）。
@@ -10,7 +10,7 @@
  * role-only、空 delta、message_start/response.created 等纯信封事件都不算。
  */
 
-import type { EndpointClass, ObservationModelApi } from './types'
+import type { EndpointClass, PerformanceModelApi } from './types'
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -24,6 +24,20 @@ function asNumber(value: unknown): number | null {
 
 function asString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+/**
+ * 归一化「输入总量」：OpenAI 的 prompt_tokens 已含 cached；Anthropic 的 input_tokens 只是
+ * 非缓存部分，总量 = input_tokens + cache_creation + cache_read。缺失为 null。
+ */
+function normalizeInputTokens(usage: Record<string, unknown>): number | null {
+  const prompt = asNumber(usage.prompt_tokens)
+  if (prompt !== null) return prompt
+  const raw = asNumber(usage.input_tokens)
+  if (raw === null) return null
+  const cacheRead = asNumber(usage.cache_read_input_tokens) ?? 0
+  const cacheWrite = asNumber(usage.cache_creation_input_tokens) ?? 0
+  return raw + cacheRead + cacheWrite
 }
 
 /**
@@ -59,13 +73,13 @@ export function parseRequestMeta(buffer: Uint8Array): {
 export function endpointClassForPath(path: string): EndpointClass {
   // token 计数不是生成调用，不计入模型请求统计（Gap 5）
   if (path.includes('count_tokens')) return 'other'
-  if (/\/messages(\/|$)/u.test(path)) return 'messages'
-  if (path.includes('/chat/completions')) return 'chatCompletions'
-  if (/\/responses(\/|$)/u.test(path)) return 'responses'
+  if (/\/messages(\/|$)/u.test(path)) return 'anthropic.messages'
+  if (path.includes('/chat/completions')) return 'openai.chat'
+  if (/\/responses(\/|$)/u.test(path)) return 'openai.responses'
   return 'other'
 }
 
-export interface StreamObservation {
+export interface StreamPerformance {
   firstModelEventAt: number | null
   lastModelEventAt: number | null
   streamGapMaxMs: number | null
@@ -78,11 +92,11 @@ export interface StreamObservation {
   errorClass: string | null
 }
 
-interface MutableObservation extends StreamObservation {
+interface MutablePerformance extends StreamPerformance {
   gapMax: number
 }
 
-function emptyObservation(): MutableObservation {
+function emptyPerformance(): MutablePerformance {
   return {
     firstModelEventAt: null,
     lastModelEventAt: null,
@@ -100,28 +114,28 @@ function emptyObservation(): MutableObservation {
 
 /** 增量旁路解析器。push 收到的必须是**解压后**的字节；解析失败只丢语义字段。 */
 export class StreamObserver {
-  private readonly modelApi: ObservationModelApi | null
+  private readonly modelApi: PerformanceModelApi | null
   private readonly now: () => number
   private readonly decoder = new TextDecoder('utf-8', { fatal: false })
   private buffer = ''
   private nonStreamBody = ''
   private mode: 'sse' | 'json' | null = null
-  private readonly observation = emptyObservation()
+  private readonly performance = emptyPerformance()
 
-  constructor(options: { modelApi: ObservationModelApi | null; now?: () => number }) {
+  constructor(options: { modelApi: PerformanceModelApi | null; now?: () => number }) {
     this.modelApi = options.modelApi
     this.now = options.now ?? (() => Date.now())
   }
 
   private markModelEvent(): void {
     const at = this.now()
-    if (this.observation.firstModelEventAt === null) {
-      this.observation.firstModelEventAt = at
-    } else if (this.observation.lastModelEventAt !== null) {
-      const gap = at - this.observation.lastModelEventAt
-      if (gap > this.observation.gapMax) this.observation.gapMax = gap
+    if (this.performance.firstModelEventAt === null) {
+      this.performance.firstModelEventAt = at
+    } else if (this.performance.lastModelEventAt !== null) {
+      const gap = at - this.performance.lastModelEventAt
+      if (gap > this.performance.gapMax) this.performance.gapMax = gap
     }
-    this.observation.lastModelEventAt = at
+    this.performance.lastModelEventAt = at
   }
 
   push(chunk: Uint8Array): void {
@@ -184,7 +198,7 @@ export class StreamObserver {
     if (!event) return
     const type = asString(event.type)
     if (type === 'error' || event.error != null) {
-      this.observation.errorClass = asString(asRecord(event.error)?.type) ?? 'stream_error'
+      this.performance.errorClass = asString(asRecord(event.error)?.type) ?? 'stream_error'
       return
     }
 
@@ -211,8 +225,8 @@ export class StreamObserver {
     if (type === 'message_start') {
       const message = asRecord(event.message)
       if (message) {
-        if (this.observation.responseModel === null)
-          this.observation.responseModel = asString(message.model)
+        if (this.performance.responseModel === null)
+          this.performance.responseModel = asString(message.model)
         this.applyUsage(asRecord(message.usage))
       }
       return
@@ -236,8 +250,8 @@ export class StreamObserver {
   }
 
   private handleOpenAiChat(event: Record<string, unknown>): void {
-    if (this.observation.responseModel === null)
-      this.observation.responseModel = asString(event.model)
+    if (this.performance.responseModel === null)
+      this.performance.responseModel = asString(event.model)
     this.applyUsage(asRecord(event.usage))
     const choices = event.choices
     if (!Array.isArray(choices)) return
@@ -256,8 +270,8 @@ export class StreamObserver {
 
   private handleOpenAiResponses(event: Record<string, unknown>, type: string | null): void {
     const response = asRecord(event.response)
-    if (response && this.observation.responseModel === null) {
-      this.observation.responseModel = asString(response.model)
+    if (response && this.performance.responseModel === null) {
+      this.performance.responseModel = asString(response.model)
     }
     if (type === 'response.completed' && response) {
       this.applyUsage(asRecord(response.usage))
@@ -276,7 +290,7 @@ export class StreamObserver {
 
   private applyUsage(usage: Record<string, unknown> | null): void {
     if (!usage) return
-    const input = usage.input_tokens ?? usage.prompt_tokens
+    const input = normalizeInputTokens(usage)
     const output = usage.output_tokens ?? usage.completion_tokens
     const cacheRead =
       usage.cache_read_input_tokens ??
@@ -291,24 +305,24 @@ export class StreamObserver {
     // 因此取最后一个非空值（覆盖），否则会把 0 当最终输出。
     const outputValue = asNumber(output)
     const reasoningValue = asNumber(reasoning)
-    if (this.observation.inputTokens === null) this.observation.inputTokens = asNumber(input)
-    if (outputValue !== null) this.observation.outputTokens = outputValue
-    if (this.observation.cacheReadTokens === null)
-      this.observation.cacheReadTokens = asNumber(cacheRead)
-    if (this.observation.cacheWriteTokens === null)
-      this.observation.cacheWriteTokens = asNumber(cacheWrite)
-    if (reasoningValue !== null) this.observation.reasoningTokens = reasoningValue
+    if (this.performance.inputTokens === null) this.performance.inputTokens = asNumber(input)
+    if (outputValue !== null) this.performance.outputTokens = outputValue
+    if (this.performance.cacheReadTokens === null)
+      this.performance.cacheReadTokens = asNumber(cacheRead)
+    if (this.performance.cacheWriteTokens === null)
+      this.performance.cacheWriteTokens = asNumber(cacheWrite)
+    if (reasoningValue !== null) this.performance.reasoningTokens = reasoningValue
   }
 
-  finish(): StreamObservation {
+  finish(): StreamPerformance {
     const tail = this.decoder.decode()
     if (tail.length > 0) this.ingest(tail)
     if (this.mode === 'sse' && this.buffer.trim().length > 0) this.drainSse()
     if (this.mode === 'json' && this.nonStreamBody.length > 0) {
       this.parseNonStreamBody(this.nonStreamBody)
     }
-    this.observation.streamGapMaxMs = this.observation.gapMax > 0 ? this.observation.gapMax : null
-    const { gapMax: _gapMax, ...result } = this.observation
+    this.performance.streamGapMaxMs = this.performance.gapMax > 0 ? this.performance.gapMax : null
+    const { gapMax: _gapMax, ...result } = this.performance
     return result
   }
 
@@ -316,11 +330,11 @@ export class StreamObserver {
     try {
       const parsed = asRecord(JSON.parse(body))
       if (!parsed) return
-      if (this.observation.responseModel === null)
-        this.observation.responseModel = asString(parsed.model)
+      if (this.performance.responseModel === null)
+        this.performance.responseModel = asString(parsed.model)
       this.applyUsage(asRecord(parsed.usage))
-      if (this.observation.errorClass === null)
-        this.observation.errorClass = asString(asRecord(parsed.error)?.type)
+      if (this.performance.errorClass === null)
+        this.performance.errorClass = asString(asRecord(parsed.error)?.type)
     } catch {
       // ignore
     }

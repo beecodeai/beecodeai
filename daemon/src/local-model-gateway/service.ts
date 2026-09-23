@@ -1,0 +1,152 @@
+/**
+ * local-model-gateway/service — 网关的进程内单例与集成辅助。
+ *
+ * 惰性启动：仅当某个开启 localGatewayEnabled 的 Provider 会话物化时才创建独立
+ * SQLite + 回环 Gateway；未开启任何 Provider 时零足迹（不建库、不监听、不改写）。
+ */
+
+import {
+  createDroppedCounter,
+  type PerformanceDroppedCounter,
+  PerformanceStore,
+  resolvePerformanceDbPath,
+} from '../model-performance/store'
+import type { ProxySnapshot } from '../model-performance/types'
+import { LocalModelGateway } from './gateway'
+
+/** 固定保留 90 天（不新增配置项）。 */
+export const PERFORMANCE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
+const PERFORMANCE_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000
+
+export interface LocalModelGatewayService {
+  /** 首次被开启 Provider 的会话触发；单飞幂等；失败 fail-open 返回 null。 */
+  ensureStarted(): Promise<LocalModelGateway | null>
+  /** 未启动时为 null；查询 RPC 返回空结果。 */
+  getStore(): PerformanceStore | null
+  getDroppedCount(): number
+  stop(): Promise<void>
+}
+
+export function createLocalModelGatewayService(options?: {
+  now?: () => number
+  fallbackTimeoutMs?: number
+}): LocalModelGatewayService {
+  const now = options?.now ?? (() => Date.now())
+  const dropped: PerformanceDroppedCounter = createDroppedCounter()
+  let store: PerformanceStore | null = null
+  let gateway: LocalModelGateway | null = null
+  let cleanupTimer: ReturnType<typeof setInterval> | null = null
+  let startPromise: Promise<LocalModelGateway | null> | null = null
+
+  const purge = () => {
+    try {
+      store?.deleteOlderThan(now() - PERFORMANCE_RETENTION_MS)
+    } catch (error) {
+      console.error(`[performance] retention cleanup failed: ${String(error)}`)
+    }
+  }
+
+  const ensureStarted = (): Promise<LocalModelGateway | null> => {
+    if (gateway) return Promise.resolve(gateway)
+    if (!startPromise) {
+      startPromise = (async () => {
+        try {
+          const created = new PerformanceStore({ dbPath: resolvePerformanceDbPath(), dropped, now })
+          const createdGateway = new LocalModelGateway({
+            store: created,
+            dropped,
+            now,
+            ...(options?.fallbackTimeoutMs === undefined
+              ? {}
+              : { fallbackTimeoutMs: options.fallbackTimeoutMs }),
+          })
+          await createdGateway.start()
+          store = created
+          gateway = createdGateway
+          setActiveLocalModelGateway(createdGateway)
+          purge()
+          cleanupTimer = setInterval(purge, PERFORMANCE_CLEANUP_INTERVAL_MS)
+          cleanupTimer.unref?.()
+          return createdGateway
+        } catch (error) {
+          console.error(
+            `[performance] gateway start failed; continue without observation: ${String(error)}`,
+          )
+          startPromise = null
+          return null
+        }
+      })()
+    }
+    return startPromise
+  }
+
+  return {
+    ensureStarted,
+    getStore: () => store,
+    getDroppedCount: () => dropped.count(),
+    async stop() {
+      if (cleanupTimer) {
+        clearInterval(cleanupTimer)
+        cleanupTimer = null
+      }
+      setActiveLocalModelGateway(null)
+      try {
+        await gateway?.stop()
+      } catch {
+        /* best-effort */
+      }
+      gateway = null
+      try {
+        store?.close()
+      } catch {
+        /* best-effort */
+      }
+      store = null
+      startPromise = null
+    },
+  }
+}
+
+let activeGateway: LocalModelGateway | null = null
+let activeService: LocalModelGatewayService | null = null
+
+export function setActiveLocalModelGateway(gateway: LocalModelGateway | null): void {
+  activeGateway = gateway
+}
+
+export function getActiveLocalModelGateway(): LocalModelGateway | null {
+  return activeGateway
+}
+
+export function setActiveLocalModelGatewayService(service: LocalModelGatewayService | null): void {
+  activeService = service
+}
+
+/** 会话物化时按需惰性启动网关；未注册 service 或启动失败返回 null（fail-open）。 */
+export async function ensureActiveLocalModelGateway(): Promise<LocalModelGateway | null> {
+  return activeService ? activeService.ensureStarted() : null
+}
+
+/** 从 Runtime login env 提取代理快照；只驻留内存，不落库、不外发。 */
+export function captureProxySnapshot(env: Readonly<Record<string, string>>): ProxySnapshot {
+  return {
+    httpProxy: env.HTTP_PROXY ?? env.http_proxy,
+    httpsProxy: env.HTTPS_PROXY ?? env.https_proxy,
+    allProxy: env.ALL_PROXY ?? env.all_proxy,
+    noProxy: env.NO_PROXY ?? env.no_proxy,
+  }
+}
+
+/** 把 providerEnv 的 Base URL 改写为网关地址；未配置的协议键不动。 */
+export function rewriteBaseUrlEnv(
+  providerEnv: Record<string, string>,
+  rewrittenBaseUrl: string,
+  noProxy?: string,
+): Record<string, string> {
+  const next = { ...providerEnv }
+  if (next.ANTHROPIC_BASE_URL) next.ANTHROPIC_BASE_URL = rewrittenBaseUrl
+  if (next.OPENAI_BASE_URL) next.OPENAI_BASE_URL = rewrittenBaseUrl
+  // Runtime → 网关回环必须被 NO_PROXY 命中；与 login env 的 NO_PROXY 合并。
+  if (noProxy) next.NO_PROXY = noProxy
+  return next
+}

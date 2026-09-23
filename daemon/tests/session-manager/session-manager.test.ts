@@ -277,7 +277,7 @@ describe('SessionManager', () => {
     })
   })
 
-  it('releases only the matching terminal observation after acknowledgement', async () => {
+  it('releases only the matching terminal performance after acknowledgement', async () => {
     const manager = new SessionManager({
       prepare: async () => {
         throw new Error('failed')
@@ -303,8 +303,8 @@ describe('SessionManager', () => {
   })
 })
 
-describe('SessionManager runtime observations', () => {
-  it('keeps a turn error as a live Runtime observation until the next turn', async () => {
+describe('SessionManager runtime performances', () => {
+  it('keeps a turn error as a live Runtime performance until the next turn', async () => {
     let status: 'idle' | 'turn_running' | 'turn_error' = 'idle'
     const close = vi.fn(async () => undefined)
     const changes: string[] = []

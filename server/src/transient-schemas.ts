@@ -242,13 +242,13 @@ export const ccusageStatusResponse = strict({
   error: z.string().optional(),
 })
 
-const observationQuantiles = strict({
+const performanceQuantiles = strict({
   p50: z.number().nullable(),
   p95: z.number().nullable(),
   p99: z.number().nullable(),
   sampleCount: z.number().int().nonnegative(),
 })
-const observationGroup = strict({
+const performanceGroup = strict({
   key: z.string(),
   providerId: z.number().nullable(),
   requestedModel: z.string().nullable(),
@@ -257,14 +257,14 @@ const observationGroup = strict({
   requests: z.number().int().nonnegative(),
   completed: z.number().int().nonnegative(),
   successRate: z.number().nullable(),
-  firstModelEvent: observationQuantiles,
+  firstModelEvent: performanceQuantiles,
   tokensPerSecond: z.number().nullable(),
   requestBytes: z.number(),
   responseBytes: z.number(),
   cacheReadTokens: z.number(),
   outputTokens: z.number(),
 })
-export const observationSummaryResponse = strict({
+export const performanceSummaryResponse = strict({
   since: z.number(),
   until: z.number(),
   timezone: z.string(),
@@ -274,8 +274,9 @@ export const observationSummaryResponse = strict({
     successRate: z.number().nullable(),
     cancelled: z.number().int().nonnegative(),
     dropped: z.number().int().nonnegative(),
+    otherRequests: z.number().int().nonnegative(),
   }),
-  firstModelEvent: observationQuantiles,
+  firstModelEvent: performanceQuantiles,
   outputSpeed: strict({
     tokensPerSecond: z.number().nullable(),
     sampleCount: z.number().int().nonnegative(),
@@ -288,9 +289,9 @@ export const observationSummaryResponse = strict({
     averageRequestBytes: z.number().nullable(),
   }),
   compression: z.record(z.string(), z.number().int().nonnegative()),
-  byModel: z.array(observationGroup),
-  byRuntime: z.array(observationGroup),
-  byProxy: z.array(observationGroup),
+  byModel: z.array(performanceGroup),
+  byRuntime: z.array(performanceGroup),
+  byProxy: z.array(performanceGroup),
   trend: z.array(
     strict({
       bucketStart: z.number(),
@@ -300,8 +301,8 @@ export const observationSummaryResponse = strict({
     }),
   ),
 })
-const observationRecord = strict({
-  observationId: z.string(),
+const performanceRecord = strict({
+  id: z.number().int(),
   startedAt: z.number(),
   sessionId: z.number(),
   taskId: z.number().nullable(),
@@ -311,7 +312,7 @@ const observationRecord = strict({
   modelApi: z.string().nullable(),
   requestedModel: z.string().nullable(),
   responseModel: z.string().nullable(),
-  endpointClass: z.enum(['messages', 'chatCompletions', 'responses', 'other']),
+  endpointClass: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'other']),
   isStream: z.boolean().nullable(),
   upstreamHeadersMs: z.number().nullable(),
   firstBodyByteMs: z.number().nullable(),
@@ -325,7 +326,7 @@ const observationRecord = strict({
     'networkError',
     'timeout',
     'cancelled',
-    'parseIncomplete',
+    'streamError',
   ]),
   httpStatus: z.number().nullable(),
   errorClass: z.string().nullable(),
@@ -341,12 +342,12 @@ const observationRecord = strict({
   responseCompression: z.enum(['none', 'gzip', 'br', 'deflate', 'zstd', 'other']),
   proxyMode: z.enum(['direct', 'http', 'https', 'socks', 'unknown']),
   proxySource: z.string().nullable(),
-  attemptIndex: z.number().nullable(),
+  requestPath: z.string().nullable(),
   upstreamRequestId: z.string().nullable(),
   timezone: z.string(),
 })
-export const observationListResponse = strict({
-  items: z.array(observationRecord),
+export const performanceListResponse = strict({
+  items: z.array(performanceRecord),
   total: z.number().int().nonnegative(),
 })
 

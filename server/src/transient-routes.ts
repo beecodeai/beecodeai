@@ -27,8 +27,8 @@ import {
   contextUsageResponse,
   gitStatusResponse,
   interruptResponse,
-  observationListResponse,
-  observationSummaryResponse,
+  performanceListResponse,
+  performanceSummaryResponse,
   providerSelfTestResponse,
   resourceResponse,
   runtimeInfoResponse,
@@ -435,7 +435,7 @@ const agentSelfTest: RpcHandler = async (ctx, raw) => {
   if (!agent) objectNotFound('agent', p.agentId)
   return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))
 }
-const observationQuery = z
+const performanceQuery = z
   .object({
     computerId: IdSchema,
     since: z.number().int().nonnegative(),
@@ -449,33 +449,33 @@ const observationQuery = z
     bucket: z.enum(['hour', 'day']).optional(),
   })
   .strict()
-const observationListQuery = observationQuery
+const performanceListQuery = performanceQuery
   .extend({
     limit: z.number().int().positive().max(500).optional(),
     offset: z.number().int().nonnegative().optional(),
     order: z.enum(['recent', 'impact']).optional(),
   })
   .strict()
-const modelObservationSummary: RpcHandler = async (ctx, raw) => {
-  const p = parse(observationQuery, raw)
+const modelPerformanceSummary: RpcHandler = async (ctx, raw) => {
+  const p = parse(performanceQuery, raw)
   const { computerId, ...params } = p
   return call(
     ctx,
     await computerTarget(ctx, computerId),
-    'runtime/observationSummary',
+    'runtime/modelPerformanceSummary',
     params,
-    observationSummaryResponse,
+    performanceSummaryResponse,
   )
 }
-const modelObservationList: RpcHandler = async (ctx, raw) => {
-  const p = parse(observationListQuery, raw)
+const modelPerformanceList: RpcHandler = async (ctx, raw) => {
+  const p = parse(performanceListQuery, raw)
   const { computerId, ...params } = p
   return call(
     ctx,
     await computerTarget(ctx, computerId),
-    'runtime/observationList',
+    'runtime/modelPerformanceList',
     params,
-    observationListResponse,
+    performanceListResponse,
   )
 }
 export function registerTransientRoutes(register: Register) {
@@ -499,8 +499,8 @@ export function registerTransientRoutes(register: Register) {
     'usage/generate': usage,
     'usage/ccusageStatus': ccusageStatus,
     'usage/ccusageInstall': ccusageInstall,
-    'modelObservation/summary': modelObservationSummary,
-    'modelObservation/list': modelObservationList,
+    'modelPerformance/summary': modelPerformanceSummary,
+    'modelPerformance/list': modelPerformanceList,
     'modelProvider/selfTest': providerSelfTest,
     'agent/selfTest': agentSelfTest,
   }))

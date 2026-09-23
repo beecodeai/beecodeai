@@ -1,40 +1,32 @@
 import { parseInbound } from '../api-helpers'
-import type { ObservationStore } from '../observation/store'
-import type { ObservationListQuery, ObservationQuery } from '../observation/types'
+import { emptyPerformanceSummary, type PerformanceStore } from '../model-performance/store'
+import type { PerformanceListQuery, PerformanceQuery } from '../model-performance/types'
 import type { RpcHandler } from '../rpc'
-import { RpcError } from '../rpc'
 import {
-  ObservationListParamsSchema,
-  ObservationSummaryParamsSchema,
-} from '../schemas/wire-inbound/observation'
+  PerformanceListParamsSchema,
+  PerformanceSummaryParamsSchema,
+} from '../schemas/wire-inbound/performance'
 import {
-  ObservationListSchema,
-  ObservationSummarySchema,
-} from '../schemas/wire-outbound/observation'
+  PerformanceListSchema,
+  PerformanceSummarySchema,
+} from '../schemas/wire-outbound/performance'
 
-export interface ObservationHandlerDependencies {
-  store: ObservationStore
+/** store 未创建（无 Provider 开启）= 正常空态，不是错误。 */
+export interface PerformanceHandlerDependencies {
+  store: PerformanceStore | null
   droppedCount(): number
 }
 
-function requireDependencies(
-  dependencies: ObservationHandlerDependencies | undefined,
-): ObservationHandlerDependencies {
-  if (!dependencies) throw new RpcError('SessionUnavailable', 'observation store is unavailable')
-  return dependencies
-}
-
-export function createObservationSummaryHandler(
-  dependencies: ObservationHandlerDependencies | undefined,
+export function createPerformanceSummaryHandler(
+  dependencies: PerformanceHandlerDependencies | undefined,
 ): RpcHandler<Record<string, unknown>, unknown> {
   return async (_ctx, raw) => {
-    const resolved = requireDependencies(dependencies)
     const params = parseInbound(
-      'daemon/runtime/observationSummary',
-      ObservationSummaryParamsSchema,
+      'daemon/runtime/modelPerformanceSummary',
+      PerformanceSummaryParamsSchema,
       raw,
     )
-    const query: ObservationQuery = {
+    const query: PerformanceQuery = {
       since: params.since,
       until: params.until,
       ...(params.sessionId === undefined ? {} : { sessionId: params.sessionId }),
@@ -45,17 +37,24 @@ export function createObservationSummaryHandler(
       ...(params.proxyMode === undefined ? {} : { proxyMode: params.proxyMode }),
       ...(params.bucket === undefined ? {} : { bucket: params.bucket }),
     }
-    return ObservationSummarySchema.parse(resolved.store.summary(query, resolved.droppedCount()))
+    const store = dependencies?.store
+    const dropped = dependencies?.droppedCount() ?? 0
+    return PerformanceSummarySchema.parse(
+      store ? store.summary(query, dropped) : emptyPerformanceSummary(query, dropped),
+    )
   }
 }
 
-export function createObservationListHandler(
-  dependencies: ObservationHandlerDependencies | undefined,
+export function createPerformanceListHandler(
+  dependencies: PerformanceHandlerDependencies | undefined,
 ): RpcHandler<Record<string, unknown>, unknown> {
   return async (_ctx, raw) => {
-    const resolved = requireDependencies(dependencies)
-    const params = parseInbound('daemon/runtime/observationList', ObservationListParamsSchema, raw)
-    const query: ObservationListQuery = {
+    const params = parseInbound(
+      'daemon/runtime/modelPerformanceList',
+      PerformanceListParamsSchema,
+      raw,
+    )
+    const query: PerformanceListQuery = {
       since: params.since,
       until: params.until,
       limit: params.limit ?? 100,
@@ -68,6 +67,8 @@ export function createObservationListHandler(
       ...(params.modelKey === undefined ? {} : { modelKey: params.modelKey }),
       ...(params.proxyMode === undefined ? {} : { proxyMode: params.proxyMode }),
     }
-    return ObservationListSchema.parse(resolved.store.list(query))
+    return PerformanceListSchema.parse(
+      dependencies?.store ? dependencies.store.list(query) : { items: [], total: 0 },
+    )
   }
 }

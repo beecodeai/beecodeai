@@ -265,7 +265,7 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: { filename: 'report.md' },
   },
   {
-    method: 'runtime/observationSummary',
+    method: 'runtime/modelPerformanceSummary',
     validRequest: { since: 0, until: 1 },
     invalidRequest: { since: 0 },
     validResponse: {
@@ -291,7 +291,7 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
-    method: 'runtime/observationList',
+    method: 'runtime/modelPerformanceList',
     validRequest: { since: 0, until: 1 },
     invalidRequest: { since: 0 },
     validResponse: { items: [], total: 0 },

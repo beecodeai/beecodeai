@@ -5,8 +5,10 @@ import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button } from '@/components/ui'
 import { useComputerStore } from '@/services/computer-store'
-import { type PerformanceView, useModelObservationStore } from '@/services/model-observation-store'
+import { type PerformanceView, useModelPerformanceStore } from '@/services/model-performance-store'
 import { ProblemRequests } from './problem-requests'
+import { RequestDetailDrawer } from './request-detail'
+import { RequestList } from './request-list'
 import { SpeedView } from './speed-view'
 import { TrafficView } from './traffic-view'
 
@@ -26,16 +28,18 @@ export const PerformancePage: FC = () => {
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
-  const computerId = useModelObservationStore((state) => state.computerId)
-  const selectComputer = useModelObservationStore((state) => state.selectComputer)
-  const days = useModelObservationStore((state) => state.days)
-  const setDays = useModelObservationStore((state) => state.setDays)
-  const view = useModelObservationStore((state) => state.view)
-  const setView = useModelObservationStore((state) => state.setView)
-  const summary = useModelObservationStore((state) => state.summary)
-  const loading = useModelObservationStore((state) => state.loading)
-  const error = useModelObservationStore((state) => state.error)
-  const refresh = useModelObservationStore((state) => state.refresh)
+  const computerId = useModelPerformanceStore((state) => state.computerId)
+  const selectComputer = useModelPerformanceStore((state) => state.selectComputer)
+  const days = useModelPerformanceStore((state) => state.days)
+  const setDays = useModelPerformanceStore((state) => state.setDays)
+  const view = useModelPerformanceStore((state) => state.view)
+  const setView = useModelPerformanceStore((state) => state.setView)
+  const summary = useModelPerformanceStore((state) => state.summary)
+  const loading = useModelPerformanceStore((state) => state.loading)
+  const error = useModelPerformanceStore((state) => state.error)
+  const refresh = useModelPerformanceStore((state) => state.refresh)
+  const selected = useModelPerformanceStore((state) => state.selected)
+  const closeRecord = useModelPerformanceStore((state) => state.closeRecord)
 
   useEffect(() => {
     if (computers.length === 0) void fetchComputers()
@@ -177,8 +181,11 @@ export const PerformancePage: FC = () => {
           {summary && view === 'speed' && <SpeedView summary={summary} />}
           {summary && view === 'traffic' && <TrafficView summary={summary} />}
           {summary && <ProblemRequests />}
+          {summary && <RequestList />}
         </div>
       </div>
+
+      <RequestDetailDrawer record={selected} onClose={closeRecord} />
 
       <PickerModal
         visible={pickerOpen}

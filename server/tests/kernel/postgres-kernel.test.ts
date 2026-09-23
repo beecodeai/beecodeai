@@ -83,7 +83,7 @@ describe('PostgreSQL database kernel', () => {
     }
   })
 
-  it('adds computer observation columns when upgrading an existing canonical database', async () => {
+  it('adds computer performance columns when upgrading an existing canonical database', async () => {
     const target = await isolatedDatabase()
     const legacy = new Client({ connectionString: target.appUrl })
     await legacy.connect()
@@ -270,7 +270,7 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await reopened.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 39 }])
+      expect(migrations.rows).toEqual([{ count: 40 }])
     } finally {
       await reopened.close()
     }

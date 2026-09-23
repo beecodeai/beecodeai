@@ -1,24 +1,31 @@
 import { create } from 'zustand'
 import type {
-  ObservationRecord,
-  ObservationSummary,
   PerformanceDays,
-} from '@/lib/sdk/modules/model-observation'
+  PerformanceRecord,
+  PerformanceSummary,
+} from '@/lib/sdk/modules/model-performance'
 import { getClient } from '@/services/agent-client'
 
 export type PerformanceView = 'speed' | 'traffic'
 
-interface ModelObservationState {
+interface ModelPerformanceState {
   computerId: number
   days: PerformanceDays
   view: PerformanceView
-  summary: ObservationSummary | null
-  problems: ObservationRecord[]
+  summary: PerformanceSummary | null
+  /** 问题请求：按影响排序，前 5 条。 */
+  problems: PerformanceRecord[]
+  /** 全部请求（含非模型），默认全显示。 */
+  records: PerformanceRecord[]
+  recordsTotal: number
+  selected: PerformanceRecord | null
   loading: boolean
   error: string | null
   selectComputer: (computerId: number) => void
   setDays: (days: PerformanceDays) => void
   setView: (view: PerformanceView) => void
+  openRecord: (record: PerformanceRecord) => void
+  closeRecord: () => void
   refresh: (days?: PerformanceDays) => Promise<void>
   reset: () => void
 }
@@ -27,23 +34,37 @@ const initialState = {
   computerId: 0,
   days: 1 as PerformanceDays,
   view: 'speed' as PerformanceView,
-  summary: null as ObservationSummary | null,
-  problems: [] as ObservationRecord[],
+  summary: null as PerformanceSummary | null,
+  problems: [] as PerformanceRecord[],
+  records: [] as PerformanceRecord[],
+  recordsTotal: 0,
+  selected: null as PerformanceRecord | null,
   loading: false,
   error: null as string | null,
 }
 
-export const useModelObservationStore = create<ModelObservationState>()((set, get) => {
+export const useModelPerformanceStore = create<ModelPerformanceState>()((set, get) => {
   let latestRequestId = 0
   return {
     ...initialState,
     selectComputer: (computerId) => {
       if (get().computerId === computerId) return
       latestRequestId += 1
-      set({ computerId, summary: null, problems: [], loading: false, error: null })
+      set({
+        computerId,
+        summary: null,
+        problems: [],
+        records: [],
+        recordsTotal: 0,
+        selected: null,
+        loading: false,
+        error: null,
+      })
     },
     setDays: (days) => set({ days, error: null }),
     setView: (view) => set({ view }),
+    openRecord: (record) => set({ selected: record }),
+    closeRecord: () => set({ selected: null }),
     refresh: async (days) => {
       const requestId = ++latestRequestId
       const computerId = get().computerId
@@ -59,18 +80,32 @@ export const useModelObservationStore = create<ModelObservationState>()((set, ge
         const until = Date.now()
         const since = until - targetDays * 24 * 60 * 60 * 1000
         const bucket = targetDays === 1 ? 'hour' : 'day'
-        const [summary, problems] = await Promise.all([
-          client.modelObservation.summary({ computerId, since, until, bucket }),
-          client.modelObservation.list({
+        const [summary, problems, records] = await Promise.all([
+          client.modelPerformance.summary({ computerId, since, until, bucket }),
+          client.modelPerformance.list({
             computerId,
             since,
             until,
             order: 'impact',
             limit: 5,
           }),
+          client.modelPerformance.list({
+            computerId,
+            since,
+            until,
+            order: 'recent',
+            limit: 100,
+          }),
         ])
         if (get().computerId !== computerId || requestId !== latestRequestId) return
-        set({ summary, problems: problems.items, days: targetDays, loading: false })
+        set({
+          summary,
+          problems: problems.items,
+          records: records.items,
+          recordsTotal: records.total,
+          days: targetDays,
+          loading: false,
+        })
       } catch (error) {
         if (get().computerId !== computerId || requestId !== latestRequestId) return
         set({

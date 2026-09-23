@@ -1,10 +1,11 @@
 import type { FC } from 'react'
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
-import { useModelObservationStore } from '@/services/model-observation-store'
+import { useModelPerformanceStore } from '@/services/model-performance-store'
 import { formatClock, formatMs, OUTCOME_LABELS, PROXY_LABELS } from './format'
 
 export const ProblemRequests: FC = () => {
-  const problems = useModelObservationStore((state) => state.problems)
+  const problems = useModelPerformanceStore((state) => state.problems)
+  const openRecord = useModelPerformanceStore((state) => state.openRecord)
   if (problems.length === 0) return null
   return (
     <section>
@@ -12,8 +13,11 @@ export const ProblemRequests: FC = () => {
       <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
         {problems.map((record) => (
           <div
-            key={record.observationId}
-            className="border-b border-border px-4 py-3 last:border-b-0"
+            key={record.id}
+            role="button"
+            tabIndex={0}
+            onClick={() => openRecord(record)}
+            className="cursor-pointer border-b border-border px-4 py-3 last:border-b-0"
           >
             <div className="flex items-center justify-between gap-3">
               <span className="truncate text-sm font-medium text-foreground">

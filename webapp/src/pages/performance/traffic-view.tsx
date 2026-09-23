@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import type { ObservationSummary } from '@/lib/sdk/modules/model-observation'
+import type { PerformanceSummary } from '@/lib/sdk/modules/model-performance'
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
 import { useProviderStore } from '@/services/provider-store'
 import { formatBytes, formatClock, formatPercent } from './format'
@@ -11,7 +11,7 @@ interface ProviderTraffic {
   requests: number
 }
 
-function groupByProvider(summary: ObservationSummary): ProviderTraffic[] {
+function groupByProvider(summary: PerformanceSummary): ProviderTraffic[] {
   const map = new Map<string, ProviderTraffic>()
   for (const model of summary.byModel) {
     const key = String(model.providerId ?? '')
@@ -24,7 +24,7 @@ function groupByProvider(summary: ObservationSummary): ProviderTraffic[] {
   return [...map.values()].sort((a, b) => b.up - a.up)
 }
 
-export const TrafficView: FC<{ summary: ObservationSummary }> = ({ summary }) => {
+export const TrafficView: FC<{ summary: PerformanceSummary }> = ({ summary }) => {
   const providers = useProviderStore((state) => state.providers)
   const providerName = (id: number | null) =>
     id === null ? '—' : (providers.find((provider) => provider.id === id)?.name ?? `#${id}`)

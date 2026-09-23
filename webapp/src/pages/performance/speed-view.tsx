@@ -1,11 +1,11 @@
 import type { FC } from 'react'
 import { useNavigate } from 'react-router'
-import type { ObservationSummary } from '@/lib/sdk/modules/model-observation'
+import type { PerformanceSummary } from '@/lib/sdk/modules/model-performance'
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
 import { useProviderStore } from '@/services/provider-store'
 import { formatClock, formatMs, formatPercent, formatSpeed, formatTokens } from './format'
 
-export function buildSpeedBanner(summary: ObservationSummary): string {
+export function buildSpeedBanner(summary: PerformanceSummary): string {
   const { totals, firstModelEvent } = summary
   const failures = Math.max(0, totals.requests - totals.completed - totals.cancelled)
   const failureRate = totals.requests > 0 ? failures / totals.requests : 0
@@ -15,7 +15,7 @@ export function buildSpeedBanner(summary: ObservationSummary): string {
   return '整体正常'
 }
 
-export const SpeedView: FC<{ summary: ObservationSummary }> = ({ summary }) => {
+export const SpeedView: FC<{ summary: PerformanceSummary }> = ({ summary }) => {
   const navigate = useNavigate()
   const providers = useProviderStore((state) => state.providers)
   const providerName = (id: number | null) =>

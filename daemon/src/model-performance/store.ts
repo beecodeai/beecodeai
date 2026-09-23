@@ -1,7 +1,7 @@
 /**
- * observation/store — Daemon 本地独立观测库。
+ * performance/store — Daemon 本地独立观测库。
  *
- * 独立 SQLite 文件（model-observations<envSuffix>.db），不进主业务库，不参与
+ * 独立 SQLite 文件（model-performances<envSuffix>.db），不进主业务库，不参与
  * drizzle migration；写入按批入队，flush 时在单事务内落库，观测失败只计数。
  */
 
@@ -9,24 +9,20 @@ import { Database, type SQLQueryBindings } from 'bun:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getBeecodeaiDir, getEnvSuffix } from '../env-config'
-import {
-  OBSERVATIONS_INDEXES_DDL,
-  OBSERVATIONS_TABLE_DDL,
-  OBSERVATIONS_WAL_PRAGMAS,
-} from './schema'
-import type { ObservationListQuery, ObservationQuery, ObservationRecord, ProxyMode } from './types'
+import { PERFORMANCE_INDEXES_DDL, PERFORMANCE_TABLE_DDL, PERFORMANCE_WAL_PRAGMAS } from './schema'
+import type { PerformanceListQuery, PerformanceQuery, PerformanceRecord, ProxyMode } from './types'
 
-export function resolveObservationDbPath(): string {
-  return join(getBeecodeaiDir(), `model-observations${getEnvSuffix()}.db`)
+export function resolvePerformanceDbPath(): string {
+  return join(getBeecodeaiDir(), `model-performance${getEnvSuffix()}.db`)
 }
 
 /** 记录本次进程启动以来的丢弃计数（写失败/队列溢出）。 */
-export interface ObservationDroppedCounter {
+export interface PerformanceDroppedCounter {
   count(): number
   add(n: number): void
 }
 
-export function createDroppedCounter(): ObservationDroppedCounter {
+export function createDroppedCounter(): PerformanceDroppedCounter {
   let dropped = 0
   return {
     count: () => dropped,
@@ -43,7 +39,7 @@ export interface Quantiles {
   sampleCount: number
 }
 
-export interface ObservationGroup {
+export interface PerformanceGroup {
   key: string
   providerId: number | null
   requestedModel: string | null
@@ -60,14 +56,14 @@ export interface ObservationGroup {
   outputTokens: number
 }
 
-export interface ObservationTrendBucket {
+export interface PerformanceTrendBucket {
   bucketStart: number
   requests: number
   failures: number
   firstModelEventP95: number | null
 }
 
-export interface ObservationSummary {
+export interface PerformanceSummary {
   since: number
   until: number
   timezone: string
@@ -77,6 +73,7 @@ export interface ObservationSummary {
     successRate: number | null
     cancelled: number
     dropped: number
+    otherRequests: number
   }
   firstModelEvent: Quantiles
   outputSpeed: { tokensPerSecond: number | null; sampleCount: number }
@@ -88,14 +85,14 @@ export interface ObservationSummary {
     averageRequestBytes: number | null
   }
   compression: Record<string, number>
-  byModel: ObservationGroup[]
-  byRuntime: ObservationGroup[]
-  byProxy: ObservationGroup[]
-  trend: ObservationTrendBucket[]
+  byModel: PerformanceGroup[]
+  byRuntime: PerformanceGroup[]
+  byProxy: PerformanceGroup[]
+  trend: PerformanceTrendBucket[]
 }
 
-interface ObservationRow {
-  observationId: string
+interface PerformanceRow {
+  id: number
   startedAt: number
   sessionId: number
   taskId: number | null
@@ -128,24 +125,25 @@ interface ObservationRow {
   responseCompression: string
   proxyMode: string
   proxySource: string | null
-  attemptIndex: number | null
+  requestPath: string | null
   upstreamRequestId: string | null
   timezone: string
 }
 
-function rowToRecord(row: ObservationRow): ObservationRecord {
+function rowToRecord(row: PerformanceRow): PerformanceRecord {
   return {
     ...row,
-    endpointClass: row.endpointClass as ObservationRecord['endpointClass'],
-    outcome: row.outcome as ObservationRecord['outcome'],
-    responseCompression: row.responseCompression as ObservationRecord['responseCompression'],
+    endpointClass: row.endpointClass as PerformanceRecord['endpointClass'],
+    outcome: row.outcome as PerformanceRecord['outcome'],
+    responseCompression: row.responseCompression as PerformanceRecord['responseCompression'],
     proxyMode: row.proxyMode as ProxyMode,
     isStream: row.isStream === null ? null : row.isStream === 1,
   }
 }
 
 /** 只用于模型调用（endpointClass ∈ messages/chatCompletions/responses）的请求过滤。 */
-const MODEL_ENDPOINT_SQL = "endpointClass IN ('messages','chatCompletions','responses')"
+const MODEL_ENDPOINT_SQL =
+  "endpointClass IN ('anthropic.messages','openai.chat','openai.responses')"
 
 function computeQuantiles(values: number[]): Quantiles {
   const sorted = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b)
@@ -159,17 +157,41 @@ function successRate(completed: number, denominator: number): number | null {
   return completed / denominator
 }
 
-export class ObservationStore {
+/** 指定 IANA 时区在该时刻相对 UTC 的偏移（ms），用于把趋势桶对齐到本地小时/天。 */
+function tzOffsetMs(timeZone: string, epochMs: number): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(new Date(epochMs))
+  const get = (type: string): number => Number(parts.find((p) => p.type === type)?.value)
+  const asUtc = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour') % 24,
+    get('minute'),
+    get('second'),
+  )
+  return asUtc - epochMs
+}
+
+export class PerformanceStore {
   private readonly db: Database
   private readonly insertStmt: ReturnType<Database['prepare']>
-  private pending: ObservationRecord[] = []
+  private pending: PerformanceRecord[] = []
   private flushScheduled = false
-  private readonly dropped: ObservationDroppedCounter
+  private readonly dropped: PerformanceDroppedCounter
   private readonly now: () => number
 
   constructor(options: {
     dbPath: string
-    dropped?: ObservationDroppedCounter
+    dropped?: PerformanceDroppedCounter
     now?: () => number
   }) {
     mkdirSync(dirname(options.dbPath), { recursive: true })
@@ -177,25 +199,25 @@ export class ObservationStore {
     this.now = options.now ?? (() => Date.now())
     this.db = new Database(options.dbPath, { strict: true })
     this.db.exec('PRAGMA busy_timeout = 5000;')
-    this.db.exec(OBSERVATIONS_WAL_PRAGMAS)
-    this.db.exec(OBSERVATIONS_TABLE_DDL)
-    this.db.exec(OBSERVATIONS_INDEXES_DDL)
+    this.db.exec(PERFORMANCE_WAL_PRAGMAS)
+    this.db.exec(PERFORMANCE_TABLE_DDL)
+    this.db.exec(PERFORMANCE_INDEXES_DDL)
     this.insertStmt = this.db.prepare(
-      `INSERT OR REPLACE INTO observations (
-        observationId, startedAt, sessionId, taskId, agentId, runtimeType, providerId, modelApi,
+      `INSERT INTO performance_records (
+        startedAt, sessionId, taskId, agentId, runtimeType, providerId, modelApi,
         requestedModel, responseModel, endpointClass, isStream, upstreamHeadersMs, firstBodyByteMs,
         firstModelEventMs, generationMs, totalMs, streamGapMaxMs, outcome, httpStatus, errorClass,
         inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens,
         requestBytes, responseBytes, requestHeaderBytes, responseHeaderBytes, responseCompression,
-        proxyMode, proxySource, attemptIndex, upstreamRequestId, timezone
+        proxyMode, proxySource, requestPath, upstreamRequestId, timezone
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )`,
     )
   }
 
   /** 入队一条观测；实际写库异步批量完成，写失败只计入 dropped。 */
-  enqueue(record: ObservationRecord): void {
+  enqueue(record: PerformanceRecord): void {
     this.pending.push(record)
     if (!this.flushScheduled) {
       this.flushScheduled = true
@@ -210,7 +232,7 @@ export class ObservationStore {
     const batch = this.pending
     this.pending = []
     try {
-      const tx = this.db.transaction((rows: ObservationRecord[]) => {
+      const tx = this.db.transaction((rows: PerformanceRecord[]) => {
         for (const row of rows) this.insertStmt.run(...this.toBindings(row))
       })
       tx(batch)
@@ -219,9 +241,8 @@ export class ObservationStore {
     }
   }
 
-  private toBindings(record: ObservationRecord): SQLQueryBindings[] {
+  private toBindings(record: PerformanceRecord): SQLQueryBindings[] {
     return [
-      record.observationId,
       record.startedAt,
       record.sessionId,
       record.taskId,
@@ -254,14 +275,18 @@ export class ObservationStore {
       record.responseCompression,
       record.proxyMode,
       record.proxySource,
-      record.attemptIndex,
+      record.requestPath,
       record.upstreamRequestId,
       record.timezone,
     ]
   }
 
-  private windowWhere(query: ObservationQuery): { sql: string; params: SQLQueryBindings[] } {
-    const clauses = ['startedAt >= ?', 'startedAt < ?', MODEL_ENDPOINT_SQL]
+  private windowWhere(
+    query: PerformanceQuery,
+    modelOnly: boolean,
+  ): { sql: string; params: SQLQueryBindings[] } {
+    const clauses = ['startedAt >= ?', 'startedAt < ?']
+    if (modelOnly) clauses.push(MODEL_ENDPOINT_SQL)
     const params: SQLQueryBindings[] = [query.since, query.until]
     if (query.sessionId !== undefined) {
       clauses.push('sessionId = ?')
@@ -291,20 +316,20 @@ export class ObservationStore {
     return { sql: clauses.join(' AND '), params }
   }
 
-  private selectWindow(query: ObservationQuery): ObservationRow[] {
+  private selectWindow(query: PerformanceQuery): PerformanceRow[] {
     this.flush()
-    const where = this.windowWhere(query)
+    const where = this.windowWhere(query, true)
     return this.db
-      .prepare(`SELECT * FROM observations WHERE ${where.sql} ORDER BY startedAt ASC`)
-      .all(...where.params) as ObservationRow[]
+      .prepare(`SELECT * FROM performance_records WHERE ${where.sql} ORDER BY startedAt ASC`)
+      .all(...where.params) as PerformanceRow[]
   }
 
-  list(query: ObservationListQuery): { items: ObservationRecord[]; total: number } {
+  list(query: PerformanceListQuery): { items: PerformanceRecord[]; total: number } {
     this.flush()
-    const where = this.windowWhere(query)
+    const where = this.windowWhere(query, false)
     const total = (
       this.db
-        .prepare(`SELECT COUNT(*) AS n FROM observations WHERE ${where.sql}`)
+        .prepare(`SELECT COUNT(*) AS n FROM performance_records WHERE ${where.sql}`)
         .get(...where.params) as { n: number }
     ).n
     const order =
@@ -312,17 +337,19 @@ export class ObservationStore {
         ? "CASE WHEN outcome = 'completed' THEN 1 ELSE 0 END ASC, totalMs DESC"
         : 'startedAt DESC'
     const rows = this.db
-      .prepare(`SELECT * FROM observations WHERE ${where.sql} ORDER BY ${order} LIMIT ? OFFSET ?`)
-      .all(...where.params, query.limit, query.offset ?? 0) as ObservationRow[]
+      .prepare(
+        `SELECT * FROM performance_records WHERE ${where.sql} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      )
+      .all(...where.params, query.limit, query.offset ?? 0) as PerformanceRow[]
     return { items: rows.map(rowToRecord), total }
   }
 
   groupBy(
-    rows: ObservationRow[],
-    keyOf: (row: ObservationRow) => string,
-    listOf: (row: ObservationRow) => Partial<ObservationGroup>,
-  ): ObservationGroup[] {
-    type Accumulator = ObservationGroup & {
+    rows: PerformanceRow[],
+    keyOf: (row: PerformanceRow) => string,
+    listOf: (row: PerformanceRow) => Partial<PerformanceGroup>,
+  ): PerformanceGroup[] {
+    type Accumulator = PerformanceGroup & {
       _firstEventValues: number[]
       _outputTokens: number
       _generationMs: number
@@ -370,7 +397,7 @@ export class ObservationStore {
         group._generationMs += row.generationMs
       }
     }
-    const result: ObservationGroup[] = []
+    const result: PerformanceGroup[] = []
     for (const group of buckets.values()) {
       const { _firstEventValues, _outputTokens, _generationMs, _cancelled, ...rest } = group
       result.push({
@@ -383,8 +410,16 @@ export class ObservationStore {
     return result
   }
 
-  summary(query: ObservationQuery, dropped: number): ObservationSummary {
+  summary(query: PerformanceQuery, dropped: number): PerformanceSummary {
     const rows = this.selectWindow(query)
+    const otherWindow = this.windowWhere(query, false)
+    const otherRequests = (
+      this.db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM performance_records WHERE ${otherWindow.sql} AND endpointClass = 'other'`,
+        )
+        .get(...otherWindow.params) as { n: number }
+    ).n
     const completed = rows.filter((row) => row.outcome === 'completed').length
     const cancelled = rows.filter((row) => row.outcome === 'cancelled').length
     const firstEventValues: number[] = []
@@ -409,10 +444,12 @@ export class ObservationStore {
       responseHeaderBytes += row.responseHeaderBytes
     }
 
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
     const bucketMs = query.bucket === 'day' ? 86_400_000 : 3_600_000
     const trendMap = new Map<number, { requests: number; failures: number; values: number[] }>()
     for (const row of rows) {
-      const bucketStart = Math.floor(row.startedAt / bucketMs) * bucketMs
+      const offset = tzOffsetMs(tz, row.startedAt)
+      const bucketStart = Math.floor((row.startedAt - offset) / bucketMs) * bucketMs + offset
       let bucket = trendMap.get(bucketStart)
       if (!bucket) {
         bucket = { requests: 0, failures: 0, values: [] }
@@ -427,13 +464,14 @@ export class ObservationStore {
     return {
       since: query.since,
       until: query.until,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timezone: tz,
       totals: {
         requests: rows.length,
         completed,
         successRate: successRate(completed, rows.length - cancelled),
         cancelled,
         dropped,
+        otherRequests,
       },
       firstModelEvent: computeQuantiles(firstEventValues),
       outputSpeed: {
@@ -481,15 +519,12 @@ export class ObservationStore {
     }
   }
 
-  deleteByTask(taskId: number): number {
-    this.flush()
-    const result = this.db.prepare('DELETE FROM observations WHERE taskId = ?').run(taskId)
-    return Number(result.changes)
-  }
-
+  /** 只按保留期清理；不随 Task 删除（数据生命周期与 Task 无关）。 */
   deleteOlderThan(cutoff: number): number {
     this.flush()
-    const result = this.db.prepare('DELETE FROM observations WHERE startedAt < ?').run(cutoff)
+    const result = this.db
+      .prepare('DELETE FROM performance_records WHERE startedAt < ?')
+      .run(cutoff)
     return Number(result.changes)
   }
 
@@ -501,5 +536,39 @@ export class ObservationStore {
     }
     this.insertStmt.finalize()
     this.db.close()
+  }
+}
+
+/** 观测库尚未创建（无 Provider 开启）时的空汇总。 */
+export function emptyPerformanceSummary(
+  query: PerformanceQuery,
+  dropped: number,
+): PerformanceSummary {
+  return {
+    since: query.since,
+    until: query.until,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    totals: {
+      requests: 0,
+      completed: 0,
+      successRate: null,
+      cancelled: 0,
+      dropped,
+      otherRequests: 0,
+    },
+    firstModelEvent: { p50: null, p95: null, p99: null, sampleCount: 0 },
+    outputSpeed: { tokensPerSecond: null, sampleCount: 0 },
+    traffic: {
+      requestBytes: 0,
+      responseBytes: 0,
+      requestHeaderBytes: 0,
+      responseHeaderBytes: 0,
+      averageRequestBytes: null,
+    },
+    compression: {},
+    byModel: [],
+    byRuntime: [],
+    byProxy: [],
+    trend: [],
   }
 }

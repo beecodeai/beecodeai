@@ -186,7 +186,7 @@ describe('Session composition restart boundary', () => {
     })
     database.closeDatabase()
   })
-  it('resumes the immutable Runtime identity when the observation store is missing', async () => {
+  it('resumes the immutable Runtime identity when the performance store is missing', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-fresh-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
@@ -208,7 +208,7 @@ describe('Session composition restart boundary', () => {
     vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
     const createWorker = vi.fn(async (options: { runtimeSessionId?: string }) => {
       expect(options.runtimeSessionId).toBe('runtime-1')
-      const storePath = join(dir, 'resumed-with-new-observation-store.sqlite')
+      const storePath = join(dir, 'resumed-with-new-performance-store.sqlite')
       const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
       new SessionMessageWriter(335153, storePath).close()
       return {
@@ -250,7 +250,7 @@ describe('Session composition restart boundary', () => {
     })
     database.closeDatabase()
   })
-  it('passes a durable Runtime identity to the Worker when its observation store exists', async () => {
+  it('passes a durable Runtime identity to the Worker when its performance store exists', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-resume-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')

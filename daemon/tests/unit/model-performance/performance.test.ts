@@ -4,23 +4,23 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   decompressorFor,
+  LocalModelGateway,
   matchesNoProxy,
-  ObservationGateway,
   resolveProxy,
-} from '../../../src/observation/gateway'
+} from '../../../src/local-model-gateway/gateway'
 import {
   endpointClassForPath,
   parseRequestMeta,
   StreamObserver,
-} from '../../../src/observation/parse'
-import { ObservationStore } from '../../../src/observation/store'
-import type { ObservationRecord } from '../../../src/observation/types'
+} from '../../../src/model-performance/parse'
+import { PerformanceStore } from '../../../src/model-performance/store'
+import type { PerformanceRecord } from '../../../src/model-performance/types'
 import { resolveDeepSeekHarnessProviderId } from '../../../src/runtime/deepseekharness/config'
 import { mergeLoopbackNoProxy } from '../../../src/services/session-environment'
 
 let dir: string
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'observation-test-'))
+  dir = mkdtempSync(join(tmpdir(), 'performance-test-'))
 })
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
@@ -41,9 +41,9 @@ describe('parseRequestMeta', () => {
   })
 
   it('classifies model endpoints', () => {
-    expect(endpointClassForPath('/v1/messages')).toBe('messages')
-    expect(endpointClassForPath('/v1/chat/completions')).toBe('chatCompletions')
-    expect(endpointClassForPath('/v1/responses')).toBe('responses')
+    expect(endpointClassForPath('/v1/messages')).toBe('anthropic.messages')
+    expect(endpointClassForPath('/v1/chat/completions')).toBe('openai.chat')
+    expect(endpointClassForPath('/v1/responses')).toBe('openai.responses')
     expect(endpointClassForPath('/v1/models')).toBe('other')
     // token 计数不是生成调用
     expect(endpointClassForPath('/v1/messages/count_tokens')).toBe('other')
@@ -162,9 +162,8 @@ describe('response decompression', () => {
   })
 })
 
-describe('ObservationStore', () => {
-  const record = (overrides: Partial<ObservationRecord>): ObservationRecord => ({
-    observationId: Math.random().toString(36).slice(2),
+describe('PerformanceStore', () => {
+  const record = (overrides: Partial<PerformanceRecord>): PerformanceRecord => ({
     startedAt: 1_000,
     sessionId: 1,
     taskId: 2,
@@ -174,7 +173,7 @@ describe('ObservationStore', () => {
     modelApi: 'openai.chat',
     requestedModel: 'gpt-x',
     responseModel: 'gpt-x',
-    endpointClass: 'chatCompletions',
+    endpointClass: 'openai.chat',
     isStream: true,
     upstreamHeadersMs: 10,
     firstBodyByteMs: 20,
@@ -197,17 +196,18 @@ describe('ObservationStore', () => {
     responseCompression: 'none',
     proxyMode: 'direct',
     proxySource: 'none',
-    attemptIndex: 1,
+    requestPath: '/v1/chat/completions',
     upstreamRequestId: null,
     timezone: 'UTC',
     ...overrides,
   })
 
   it('stores, summarizes, lists and deletes records', () => {
-    const store = new ObservationStore({ dbPath: join(dir, 'obs.db'), now: () => 2_000 })
-    store.enqueue(record({ observationId: 'a' }))
-    store.enqueue(record({ observationId: 'b', outcome: 'httpError', httpStatus: 500 }))
-    store.enqueue(record({ observationId: 'c', taskId: 99, startedAt: 20_000 }))
+    const store = new PerformanceStore({ dbPath: join(dir, 'obs.db'), now: () => 2_000 })
+    store.enqueue(record({}))
+    store.enqueue(record({ outcome: 'httpError', httpStatus: 500 }))
+    store.enqueue(record({ endpointClass: 'other', requestPath: '/v1/models', startedAt: 1_500 }))
+    store.enqueue(record({ taskId: 99, startedAt: 20_000 }))
 
     const summary = store.summary({ since: 0, until: 10_000 }, 0)
     expect(summary.totals.requests).toBe(2)
@@ -217,20 +217,20 @@ describe('ObservationStore', () => {
     expect(summary.traffic.requestHeaderBytes).toBe(200)
     expect(summary.byModel).toHaveLength(1)
     expect(summary.byModel[0].requests).toBe(2)
+    expect(summary.totals.otherRequests).toBe(1)
 
     const listed = store.list({ since: 0, until: 10_000, limit: 10 })
-    expect(listed.total).toBe(2)
-    expect(listed.items).toHaveLength(2)
+    expect(listed.total).toBe(3)
+    expect(listed.items).toHaveLength(3)
 
-    expect(store.deleteByTask(99)).toBe(1)
-    expect(store.list({ since: 0, until: 30_000, limit: 10 }).total).toBe(2)
-    expect(store.deleteOlderThan(2_000)).toBe(2)
-    expect(store.list({ since: 0, until: 30_000, limit: 10 }).total).toBe(0)
+    // 数据生命周期与 Task 无关：删除 Task 不清理记录；只按保留期清理。
+    expect(store.deleteOlderThan(2_000)).toBe(3)
+    expect(store.list({ since: 0, until: 30_000, limit: 10 }).total).toBe(1)
     store.close()
   })
 })
 
-describe('ObservationGateway', () => {
+describe('LocalModelGateway', () => {
   it('proxies a streaming attempt and records metadata', async () => {
     let seenPath = ''
     const upstream = Bun.serve({
@@ -259,8 +259,8 @@ describe('ObservationGateway', () => {
         )
       },
     })
-    const store = new ObservationStore({ dbPath: join(dir, 'gw.db') })
-    const gateway = new ObservationGateway({ store, now: () => Date.now() })
+    const store = new PerformanceStore({ dbPath: join(dir, 'gw.db') })
+    const gateway = new LocalModelGateway({ store, now: () => Date.now() })
     await gateway.start()
     try {
       const registered = gateway.registerSession({
@@ -286,7 +286,7 @@ describe('ObservationGateway', () => {
       const listed = store.list({ since: 0, until: Date.now() + 1_000, limit: 10 })
       expect(listed.total).toBe(1)
       const stored = listed.items[0]
-      expect(stored.endpointClass).toBe('chatCompletions')
+      expect(stored.endpointClass).toBe('openai.chat')
       expect(stored.requestedModel).toBe('gpt-x')
       expect(stored.isStream).toBe(true)
       expect(stored.outcome).toBe('completed')
@@ -302,8 +302,8 @@ describe('ObservationGateway', () => {
   })
 
   it('does not register when the gateway is stopped', () => {
-    const store = new ObservationStore({ dbPath: join(dir, 'off.db') })
-    const gateway = new ObservationGateway({ store })
+    const store = new PerformanceStore({ dbPath: join(dir, 'off.db') })
+    const gateway = new LocalModelGateway({ store })
     expect(
       gateway.registerSession({
         targetBaseUrl: 'https://api.example.com/v1',
@@ -325,8 +325,8 @@ describe('ObservationGateway', () => {
       port: 0,
       fetch: () => new Response('nope', { status: 500 }),
     })
-    const store = new ObservationStore({ dbPath: join(dir, 'err.db') })
-    const gateway = new ObservationGateway({ store, now: () => Date.now() })
+    const store = new PerformanceStore({ dbPath: join(dir, 'err.db') })
+    const gateway = new LocalModelGateway({ store, now: () => Date.now() })
     await gateway.start()
     try {
       const registered = gateway.registerSession({
@@ -369,8 +369,8 @@ describe('ObservationGateway', () => {
         })
       },
     })
-    const store = new ObservationStore({ dbPath: join(dir, 'big.db') })
-    const gateway = new ObservationGateway({ store, now: () => Date.now() })
+    const store = new PerformanceStore({ dbPath: join(dir, 'big.db') })
+    const gateway = new LocalModelGateway({ store, now: () => Date.now() })
     await gateway.start()
     try {
       const registered = gateway.registerSession({

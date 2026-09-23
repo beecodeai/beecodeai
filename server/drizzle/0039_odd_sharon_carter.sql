@@ -1,0 +1,1 @@
+ALTER TABLE "modelProviders" ADD COLUMN "localGatewayEnabled" boolean DEFAULT false NOT NULL;

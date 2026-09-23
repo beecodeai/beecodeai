@@ -1,9 +1,9 @@
 /**
- * verify-observation-gateway — 真实 Provider 端到端验收（观测网关）。
+ * verify-performance-gateway — 真实 Provider 端到端验收（观测网关）。
  *
  * 用法：
  *   set -a; source <acceptance env file>; set +a
- *   bun run verify:observation-gateway
+ *   bun run verify:performance-gateway
  *
  * 从 ACCEPTANCE_* 环境变量读取 Base URL / Model / Key；密钥不进日志、不落库、不提交。
  * 对 anthropic.messages / openai.chat / openai.responses 各发一次流式请求，经网关
@@ -13,14 +13,14 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ObservationGateway } from '../src/observation/gateway'
-import { ObservationStore } from '../src/observation/store'
-import type { EndpointClass, ObservationModelApi } from '../src/observation/types'
+import { LocalModelGateway } from '../src/local-model-gateway/gateway'
+import { PerformanceStore } from '../src/model-performance/store'
+import type { EndpointClass, PerformanceModelApi } from '../src/model-performance/types'
 
 interface AcceptanceCase {
   name: string
   endpointClass: EndpointClass
-  modelApi: ObservationModelApi
+  modelApi: PerformanceModelApi
   apiKey: string | undefined
   baseUrl: string | undefined
   model: string | undefined
@@ -31,7 +31,7 @@ function cleanModel(model: string): string {
 }
 
 function requestFor(
-  modelApi: ObservationModelApi,
+  modelApi: PerformanceModelApi,
   base: string,
   model: string,
   apiKey: string,
@@ -70,15 +70,15 @@ function requestFor(
   }
 }
 
-const dir = mkdtempSync(join(tmpdir(), 'verify-observation-'))
-const store = new ObservationStore({ dbPath: join(dir, 'observations.db') })
-const gateway = new ObservationGateway({ store })
+const dir = mkdtempSync(join(tmpdir(), 'verify-performance-'))
+const store = new PerformanceStore({ dbPath: join(dir, 'performances.db') })
+const gateway = new LocalModelGateway({ store })
 await gateway.start()
 
 const cases: AcceptanceCase[] = [
   {
     name: 'anthropic.messages',
-    endpointClass: 'messages',
+    endpointClass: 'anthropic.messages',
     modelApi: 'anthropic.messages',
     apiKey: process.env.ACCEPTANCE_ANTHROPIC_API_KEY,
     baseUrl: process.env.ACCEPTANCE_ANTHROPIC_BASE_URL,
@@ -86,7 +86,7 @@ const cases: AcceptanceCase[] = [
   },
   {
     name: 'openai.chat',
-    endpointClass: 'chatCompletions',
+    endpointClass: 'openai.chat',
     modelApi: 'openai.chat',
     apiKey: process.env.ACCEPTANCE_OPENAI_API_KEY,
     baseUrl: process.env.ACCEPTANCE_OPENAI_BASE_URL,
@@ -94,7 +94,7 @@ const cases: AcceptanceCase[] = [
   },
   {
     name: 'openai.responses',
-    endpointClass: 'responses',
+    endpointClass: 'openai.responses',
     modelApi: 'openai.responses',
     apiKey: process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY,
     baseUrl: process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL,
@@ -135,7 +135,7 @@ try {
     const record = store
       .list({ since: 0, until: Date.now() + 1000, limit: 20 })
       .items.find((item) => item.endpointClass === testCase.endpointClass)
-    if (!record) throw new Error('no observation recorded')
+    if (!record) throw new Error('no performance recorded')
     console.log(
       `${testCase.name}: http=${record.httpStatus} outcome=${record.outcome} ` +
         `headersMs=${record.upstreamHeadersMs} firstEventMs=${record.firstModelEventMs} ` +
@@ -157,11 +157,11 @@ try {
 }
 
 if (ran === 0) {
-  console.log('observation gateway verify: no acceptance credentials, nothing ran')
+  console.log('performance gateway verify: no acceptance credentials, nothing ran')
   process.exit(0)
 }
 if (failures > 0) {
-  console.error(`observation gateway verify: ${failures}/${ran} failed`)
+  console.error(`performance gateway verify: ${failures}/${ran} failed`)
   process.exit(1)
 }
-console.log(`observation gateway verify: ${ran}/${ran} passed`)
+console.log(`performance gateway verify: ${ran}/${ran} passed`)

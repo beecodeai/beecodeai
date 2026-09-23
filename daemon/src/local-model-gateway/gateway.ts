@@ -1,5 +1,5 @@
 /**
- * observation/gateway — Daemon 进程内的回环 LLM Gateway。
+ * performance/gateway — Daemon 进程内的回环 LLM Gateway。
  *
  * 只监听 127.0.0.1，按会话 token 找到原始 target 与归因信息，透明转发并旁路
  * 记录一次 HTTP attempt。观测失败一律 fail-open：不阻断模型请求。
@@ -18,21 +18,21 @@ import {
   createInflate,
   createZstdDecompress,
 } from 'node:zlib'
-import { endpointClassForPath, parseRequestMeta, StreamObserver } from './parse'
+import { endpointClassForPath, parseRequestMeta, StreamObserver } from '../model-performance/parse'
 import {
   createDroppedCounter,
-  type ObservationDroppedCounter,
-  type ObservationStore,
-} from './store'
+  type PerformanceDroppedCounter,
+  type PerformanceStore,
+} from '../model-performance/store'
 import type {
-  ObservationDescriptor,
-  ObservationModelApi,
-  ObservationOutcome,
-  ObservationRecord,
+  LocalModelGatewayDescriptor,
+  PerformanceModelApi,
+  PerformanceOutcome,
+  PerformanceRecord,
   ProxyMode,
   ProxySnapshot,
   ResponseCompression,
-} from './types'
+} from '../model-performance/types'
 
 /**
  * 上游不设网关侧超时：网关绝不先于客户端/SDK 放弃。
@@ -42,6 +42,9 @@ import type {
  */
 /** 请求体语义解析的有界缓冲；超出即停止解析并标未知，不影响转发。 */
 export const REQUEST_PARSE_LIMIT_BYTES = 64 * 1024
+
+/** 兜底总超时：覆盖响应头+响应流，固定 1h；远大于任何 SDK 超时，只是防挂死的安全网。 */
+export const FALLBACK_TIMEOUT_MS = 60 * 60 * 1000
 
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
@@ -148,7 +151,7 @@ export function resolveProxy(target: URL, proxy: ProxySnapshot): ResolvedProxy {
   try {
     scheme = new URL(candidate).protocol.replace(':', '')
   } catch {
-    return { mode: 'unknown', source: 'invalid_proxy', proxyUrl: null }
+    return { mode: 'direct', source: 'invalid_proxy', proxyUrl: null }
   }
   const mode: ProxyMode = scheme.startsWith('socks')
     ? 'socks'
@@ -163,33 +166,36 @@ export interface RegisteredSession {
   rewrittenBaseUrl: string
 }
 
-export interface ObservationGatewayOptions {
-  store: ObservationStore
+export interface LocalModelGatewayOptions {
+  store: PerformanceStore
   now?: () => number
-  dropped?: ObservationDroppedCounter
+  dropped?: PerformanceDroppedCounter
   timezone?: string
   host?: string
+  /** 测试可注入的兜底总超时；默认 1h。 */
+  fallbackTimeoutMs?: number
 }
 
-export class ObservationGateway {
-  private readonly store: ObservationStore
+export class LocalModelGateway {
+  private readonly store: PerformanceStore
   private readonly now: () => number
-  private readonly dropped: ObservationDroppedCounter
+  private readonly dropped: PerformanceDroppedCounter
   private readonly timezone: string
   private readonly host: string
-  private readonly descriptors = new Map<string, ObservationDescriptor>()
-  private readonly attemptCounters = new Map<string, { at: number; count: number }>()
+  private readonly fallbackTimeoutMs: number
+  private readonly descriptors = new Map<string, LocalModelGatewayDescriptor>()
   private server: Bun.Server<unknown> | null = null
   private startPromise: Promise<{ port: number }> | null = null
   private stopPromise: Promise<void> | null = null
   private port: number | null = null
 
-  constructor(options: ObservationGatewayOptions) {
+  constructor(options: LocalModelGatewayOptions) {
     this.store = options.store
     this.now = options.now ?? (() => Date.now())
     this.dropped = options.dropped ?? createDroppedCounter()
     this.timezone = options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
     this.host = options.host ?? '127.0.0.1'
+    this.fallbackTimeoutMs = options.fallbackTimeoutMs ?? FALLBACK_TIMEOUT_MS
   }
 
   start(): Promise<{ port: number }> {
@@ -203,9 +209,9 @@ export class ObservationGateway {
           fetch: (request) => this.handle(request),
         })
         const port = this.server.port
-        if (port === undefined) throw new Error('observation gateway did not expose a TCP port')
+        if (port === undefined) throw new Error('performance gateway did not expose a TCP port')
         this.port = port
-        console.log(`[observation] gateway listening on http://${this.host}:${port}`)
+        console.log(`[performance] gateway listening on http://${this.host}:${port}`)
         return { port }
       })
     }
@@ -230,7 +236,7 @@ export class ObservationGateway {
   }
 
   /** 注册一个会话的转发描述符并返回改写后的 Base URL（含原始 path）。 */
-  registerSession(descriptor: ObservationDescriptor): RegisteredSession | null {
+  registerSession(descriptor: LocalModelGatewayDescriptor): RegisteredSession | null {
     if (!this.server || this.port === null) return null
     let original: URL
     try {
@@ -249,20 +255,6 @@ export class ObservationGateway {
 
   unregisterSession(token: string): void {
     this.descriptors.delete(token)
-  }
-
-  /** 记录同会话同模型短窗口内的 attempt 序号（近似，见 Gap 4）。 */
-  private nextAttemptIndex(sessionId: number, modelKey: string): number {
-    const key = `${sessionId}|${modelKey}`
-    const now = this.now()
-    const previous = this.attemptCounters.get(key)
-    if (previous && now - previous.at <= 60_000) {
-      const next = previous.count + 1
-      this.attemptCounters.set(key, { at: now, count: next })
-      return next
-    }
-    this.attemptCounters.set(key, { at: now, count: 1 })
-    return 1
   }
 
   private async handle(request: Request): Promise<Response> {
@@ -320,7 +312,19 @@ export class ObservationGateway {
       forwardHeaders.set(name, value)
     })
 
-    // ── 上游请求：不设网关侧超时，客户端断开时取消 ─────────────────
+    // ── 兜底总超时（1h）+ 客户端取消 ────────────────────────────
+    const controller = new AbortController()
+    const onClientAbort = () => controller.abort(request.signal.reason)
+    if (request.signal.aborted) controller.abort(request.signal.reason)
+    else request.signal.addEventListener('abort', onClientAbort, { once: true })
+    let timedOut = false
+    const timeout = setTimeout(() => {
+      timedOut = true
+      controller.abort(new Error('gateway_timeout'))
+    }, this.fallbackTimeoutMs)
+    timeout.unref?.()
+
+    // ── 上游请求 ────────────────────────────────────────────────
     let upstream: Response
     try {
       upstream = await fetch(target, {
@@ -329,11 +333,16 @@ export class ObservationGateway {
         body: forwardedBody,
         ...(forwardedBody ? { duplex: 'half' } : {}),
         redirect: 'manual',
-        signal: request.signal,
+        signal: controller.signal,
         ...(proxy.proxyUrl ? { proxy: proxy.proxyUrl } : {}),
       } as RequestInit)
     } catch (error) {
-      const outcome: ObservationOutcome = 'networkError'
+      clearTimeout(timeout)
+      const outcome: PerformanceOutcome = timedOut
+        ? 'timeout'
+        : request.signal.aborted
+          ? 'cancelled'
+          : 'networkError'
       const requestMeta = parseRequestMeta(concatBytes(captured))
       this.commit({
         descriptor,
@@ -341,9 +350,14 @@ export class ObservationGateway {
         endpointClass,
         proxy,
         requestBytes,
+        requestPath: sanitizeRequestPath(parsed.restPath),
         outcome,
         httpStatus: null,
-        errorClass: error instanceof Error ? error.name : 'fetch_error',
+        errorClass: timedOut
+          ? 'gateway_timeout'
+          : error instanceof Error
+            ? error.name
+            : 'fetch_error',
         observer: null,
         responseBytes: 0,
         requestHeaderBytes,
@@ -363,7 +377,7 @@ export class ObservationGateway {
     const upstreamRequestId = extractUpstreamRequestId(upstream.headers)
 
     const observer = new StreamObserver({
-      modelApi: (descriptor.modelApi as ObservationModelApi | null) ?? null,
+      modelApi: (descriptor.modelApi as PerformanceModelApi | null) ?? null,
       now: this.now,
     })
     const decompressor = decompressorFor(responseCompression)
@@ -378,9 +392,10 @@ export class ObservationGateway {
     let finalized = false
     let streamError: Error | null = null
 
-    const finalize = async (termination: ObservationOutcome) => {
+    const finalize = async (termination: PerformanceOutcome) => {
       if (finalized) return
       finalized = true
+      clearTimeout(timeout)
       if (decompressor) {
         await new Promise<void>((resolve) => {
           try {
@@ -391,17 +406,18 @@ export class ObservationGateway {
         })
       }
       const totalMs = this.now() - startedAt
-      const observation = observer.finish()
+      const performance = observer.finish()
       const firstModelEventMs =
-        observation.firstModelEventAt === null ? null : observation.firstModelEventAt - startedAt
+        performance.firstModelEventAt === null ? null : performance.firstModelEventAt - startedAt
       const { model: requestedModel, stream: isStream } = parseRequestMeta(concatBytes(captured))
-      const recordOutcome: ObservationOutcome =
-        streamError !== null
+      const recordOutcome: PerformanceOutcome = timedOut
+        ? 'timeout'
+        : streamError !== null
           ? termination === 'cancelled'
             ? 'cancelled'
             : 'networkError'
-          : observation.errorClass !== null
-            ? 'parseIncomplete'
+          : performance.errorClass !== null
+            ? 'streamError'
             : termination
       this.commit({
         descriptor,
@@ -410,10 +426,11 @@ export class ObservationGateway {
         proxy,
         requestBytes,
         requestHeaderBytes,
+        requestPath: sanitizeRequestPath(parsed.restPath),
         outcome: recordOutcome,
         httpStatus: upstream.status,
-        errorClass: streamError?.name ?? observation.errorClass,
-        observer: observation,
+        errorClass: timedOut ? 'gateway_timeout' : (streamError?.name ?? performance.errorClass),
+        observer: performance,
         responseBytes,
         responseHeaderBytes: headerByteLength(upstream.headers),
         responseCompression,
@@ -475,13 +492,14 @@ export class ObservationGateway {
   }
 
   private commit(input: {
-    descriptor: ObservationDescriptor
+    descriptor: LocalModelGatewayDescriptor
     startedAt: number
-    endpointClass: ObservationRecord['endpointClass']
+    endpointClass: PerformanceRecord['endpointClass']
     proxy: ResolvedProxy
     requestBytes: number
     requestHeaderBytes: number
-    outcome: ObservationOutcome
+    requestPath: string | null
+    outcome: PerformanceOutcome
     httpStatus: number | null
     errorClass: string | null
     observer: ReturnType<StreamObserver['finish']> | null
@@ -505,8 +523,7 @@ export class ObservationGateway {
           : observer?.firstModelEventAt != null
             ? observer.firstModelEventAt - input.startedAt
             : null
-      const record: ObservationRecord = {
-        observationId: randomUUID(),
+      const record: PerformanceRecord = {
         startedAt: input.startedAt,
         sessionId: input.descriptor.sessionId,
         taskId: input.descriptor.taskId,
@@ -542,10 +559,7 @@ export class ObservationGateway {
         responseCompression: input.responseCompression,
         proxyMode: input.proxy.mode,
         proxySource: input.proxy.source,
-        attemptIndex: this.nextAttemptIndex(
-          input.descriptor.sessionId,
-          requestedModel ?? 'unknown',
-        ),
+        requestPath: input.requestPath,
         upstreamRequestId: input.upstreamRequestId,
         timezone: this.timezone,
       }
@@ -554,6 +568,13 @@ export class ObservationGateway {
       this.dropped.add(1)
     }
   }
+}
+
+/** 去 token 后的 upstream pathname（不含 query/host），限长 200；仅本地诊断用。 */
+function sanitizeRequestPath(path: string): string | null {
+  const pathname = path.split('?')[0] ?? ''
+  if (!pathname) return null
+  return pathname.length > 200 ? pathname.slice(0, 200) : pathname
 }
 
 function buildResponseHeaders(upstream: Headers): Headers {

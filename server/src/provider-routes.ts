@@ -35,6 +35,8 @@ const ProviderFieldsBaseSchema = z.object({
   anthropicUrl: NullableUrlSchema.optional(),
   openaiUrl: NullableUrlSchema.optional(),
   isSupportResponsesApi: z.boolean().optional(),
+  /** 该 Provider 是否经本机模型网关；默认 false。 */
+  localGatewayEnabled: z.boolean().optional(),
   models: ModelsSchema,
   order: z.number().int().nullable().optional(),
 })
@@ -72,6 +74,7 @@ function detailRow(provider: typeof modelProviders.$inferSelect) {
     anthropicUrl: provider.anthropicUrl,
     openaiUrl: provider.openaiUrl,
     isSupportResponsesApi: provider.isSupportResponsesApi,
+    localGatewayEnabled: provider.localGatewayEnabled,
     apiKey: provider.apiKey,
     hasApiKey: provider.apiKey.length > 0,
   }
@@ -99,6 +102,7 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
         anthropicUrl: p.anthropicUrl ?? null,
         openaiUrl: p.openaiUrl ?? null,
         isSupportResponsesApi: p.isSupportResponsesApi ?? false,
+        localGatewayEnabled: p.localGatewayEnabled ?? false,
         models: p.models,
         order: p.order ?? null,
         createdAt: time,
@@ -168,6 +172,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
     p.anthropicUrl === undefined &&
     p.openaiUrl === undefined &&
     p.isSupportResponsesApi === undefined &&
+    p.localGatewayEnabled === undefined &&
     p.models === undefined &&
     p.order === undefined
   )
@@ -182,6 +187,9 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
         ...(p.openaiUrl !== undefined ? { openaiUrl: p.openaiUrl } : {}),
         ...(p.isSupportResponsesApi !== undefined
           ? { isSupportResponsesApi: p.isSupportResponsesApi }
+          : {}),
+        ...(p.localGatewayEnabled !== undefined
+          ? { localGatewayEnabled: p.localGatewayEnabled }
           : {}),
         ...(p.models !== undefined ? { models: p.models } : {}),
         ...(p.order !== undefined ? { order: p.order } : {}),

@@ -2,13 +2,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { ObservationGateway, resolveProxy } from '../../../src/observation/gateway'
-import { isObservationEnabled } from '../../../src/observation/service'
-import { ObservationStore } from '../../../src/observation/store'
+import { LocalModelGateway, resolveProxy } from '../../../src/local-model-gateway/gateway'
+import { createLocalModelGatewayService } from '../../../src/local-model-gateway/service'
+import { PerformanceStore } from '../../../src/model-performance/store'
 
 let dir: string
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'observation-proxy-'))
+  dir = mkdtempSync(join(tmpdir(), 'performance-proxy-'))
 })
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
@@ -23,7 +23,7 @@ function nonLoopbackIpv4(): string | null {
   return null
 }
 
-describe('ObservationGateway proxy contract', () => {
+describe('LocalModelGateway proxy contract', () => {
   it('routes a non-loopback target through the configured proxy', async () => {
     const upstream = Bun.serve({
       hostname: '127.0.0.1',
@@ -49,8 +49,8 @@ describe('ObservationGateway proxy contract', () => {
         })
       },
     })
-    const store = new ObservationStore({ dbPath: join(dir, 'proxy.db') })
-    const gateway = new ObservationGateway({ store, now: () => Date.now() })
+    const store = new PerformanceStore({ dbPath: join(dir, 'proxy.db') })
+    const gateway = new LocalModelGateway({ store, now: () => Date.now() })
     await gateway.start()
     try {
       const registered = gateway.registerSession({
@@ -97,8 +97,8 @@ describe('ObservationGateway proxy contract', () => {
         return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
       },
     })
-    const store = new ObservationStore({ dbPath: join(dir, 'nofallback.db') })
-    const gateway = new ObservationGateway({ store, now: () => Date.now() })
+    const store = new PerformanceStore({ dbPath: join(dir, 'nofallback.db') })
+    const gateway = new LocalModelGateway({ store, now: () => Date.now() })
     await gateway.start()
     try {
       const registered = gateway.registerSession({
@@ -137,19 +137,29 @@ describe('ObservationGateway proxy contract', () => {
   })
 })
 
-describe('observation kill switch', () => {
-  it('defaults on and only disables for explicit off values', () => {
-    expect(isObservationEnabled({})).toBe(true)
-    expect(isObservationEnabled({ BEECODEAI_OBSERVATION_ENABLED: '' })).toBe(true)
-    expect(isObservationEnabled({ BEECODEAI_OBSERVATION_ENABLED: '1' })).toBe(true)
-    expect(isObservationEnabled({ BEECODEAI_OBSERVATION_ENABLED: 'true' })).toBe(true)
-    for (const value of ['0', 'false', 'off', 'no', 'FALSE', ' Off ']) {
-      expect(isObservationEnabled({ BEECODEAI_OBSERVATION_ENABLED: value })).toBe(false)
+describe('LocalModelGatewayService lazy start', () => {
+  it('creates nothing until ensureStarted, is single-flight, closes on stop', async () => {
+    const previous = process.env.BEECODEAI_DIR
+    process.env.BEECODEAI_DIR = dir
+    try {
+      const service = createLocalModelGatewayService()
+      expect(service.getStore()).toBeNull()
+      expect(service.getDroppedCount()).toBe(0)
+      const [first, second] = await Promise.all([service.ensureStarted(), service.ensureStarted()])
+      expect(first).not.toBeNull()
+      expect(first).toBe(second)
+      expect(service.getStore()).not.toBeNull()
+      expect(first?.isRunning()).toBe(true)
+      await service.stop()
+      expect(service.getStore()).toBeNull()
+    } finally {
+      if (previous === undefined) delete process.env.BEECODEAI_DIR
+      else process.env.BEECODEAI_DIR = previous
     }
   })
 })
 
-describe('ObservationGateway privacy canary', () => {
+describe('LocalModelGateway privacy canary', () => {
   it('does not persist API keys, authorization headers or bodies', async () => {
     const upstream = Bun.serve({
       hostname: '127.0.0.1',
@@ -162,8 +172,8 @@ describe('ObservationGateway privacy canary', () => {
         })
       },
     })
-    const store = new ObservationStore({ dbPath: join(dir, 'privacy.db') })
-    const gateway = new ObservationGateway({ store, now: () => Date.now() })
+    const store = new PerformanceStore({ dbPath: join(dir, 'privacy.db') })
+    const gateway = new LocalModelGateway({ store, now: () => Date.now() })
     await gateway.start()
     try {
       const registered = gateway.registerSession({

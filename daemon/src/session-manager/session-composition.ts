@@ -63,7 +63,6 @@ export interface SessionCompositionOptions {
   prepareRepository?: typeof prepareWorkdirForAgent
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
-  deleteTaskObservations?: (taskId: number) => void | Promise<void>
   onStatusChanged?(sessionId: number): void
 }
 
@@ -555,7 +554,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     resolveCheckpoint: (sessionId) => getSessionCheckpoint(options.db, sessionId),
     operationDeadlineMs: options.operationDeadlineMs,
     messageStoreBusyTimeoutMs: options.messageStoreBusyTimeoutMs,
-    deleteTaskObservations: options.deleteTaskObservations,
     resolveWorkdir: async (sessionId, activeRelationship) => {
       const binding = await configuredClient(options).getSessionBinding(sessionId)
       if (

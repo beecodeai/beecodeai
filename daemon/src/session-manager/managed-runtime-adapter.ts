@@ -1,8 +1,9 @@
 import {
   captureProxySnapshot,
-  getActiveObservationGateway,
+  ensureActiveLocalModelGateway,
+  getActiveLocalModelGateway,
   rewriteBaseUrlEnv,
-} from '../observation/service'
+} from '../local-model-gateway/service'
 import type { RuntimeResourceScope } from '../resources/interface'
 import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
@@ -139,17 +140,17 @@ export async function openManagedRuntime(
 
   let worker: ManagedWorker | undefined
   let published = false
-  let observationToken: string | null = null
+  let gatewayToken: string | null = null
   const unregisterScope = (targetSessionId: number): void => {
-    if (observationToken) {
+    if (gatewayToken) {
       try {
-        getActiveObservationGateway()?.unregisterSession(observationToken)
+        getActiveLocalModelGateway()?.unregisterSession(gatewayToken)
       } catch (error) {
         console.error(
-          `[observation] gateway unregister failed for session ${targetSessionId}: ${String(error)}`,
+          `[performance] gateway unregister failed for session ${targetSessionId}: ${String(error)}`,
         )
       }
-      observationToken = null
+      gatewayToken = null
     }
     options.unregisterScope(targetSessionId)
   }
@@ -157,7 +158,9 @@ export async function openManagedRuntime(
     const modelConfig = resolveRuntimeModelConfig(options.materialization)
     const originalBaseUrl = modelConfig.originalBaseUrl ?? null
     let providerEnv = modelConfig.providerEnv
-    const gateway = getActiveObservationGateway()
+    // 只有显式开启 localGatewayEnabled 的 Provider 才走网关；惰性启动。
+    const localGatewayEnabled = options.materialization.provider?.localGatewayEnabled === true
+    const gateway = localGatewayEnabled ? await ensureActiveLocalModelGateway() : null
     if (gateway?.isRunning() && originalBaseUrl) {
       try {
         const loginEnv = await getAgentWorkdirLoginEnvironment(
@@ -177,7 +180,7 @@ export async function openManagedRuntime(
           proxy: captureProxySnapshot(loginEnv),
         })
         if (registered) {
-          observationToken = registered.token
+          gatewayToken = registered.token
           providerEnv = rewriteBaseUrlEnv(
             modelConfig.providerEnv,
             registered.rewrittenBaseUrl,
@@ -187,7 +190,7 @@ export async function openManagedRuntime(
       } catch (error) {
         // fail-open：注册失败不阻断模型请求
         console.error(
-          `[observation] gateway registration failed for session ${sessionId}: ${String(error)}`,
+          `[performance] gateway registration failed for session ${sessionId}: ${String(error)}`,
         )
       }
     }

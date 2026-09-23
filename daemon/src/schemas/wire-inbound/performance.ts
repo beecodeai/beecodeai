@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /** 观测查询时间窗与过滤条件；Daemon 只统计模型调用 endpoint。 */
-export const ObservationSummaryParamsSchema = z
+export const PerformanceSummaryParamsSchema = z
   .object({
     since: z.number().int().nonnegative(),
     until: z.number().int().positive(),
@@ -15,7 +15,7 @@ export const ObservationSummaryParamsSchema = z
   })
   .strict()
 
-export const ObservationListParamsSchema = ObservationSummaryParamsSchema.extend({
+export const PerformanceListParamsSchema = PerformanceSummaryParamsSchema.extend({
   limit: z.number().int().positive().max(500).optional(),
   offset: z.number().int().nonnegative().optional(),
   order: z.enum(['recent', 'impact']).optional(),

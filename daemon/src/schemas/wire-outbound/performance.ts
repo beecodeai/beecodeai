@@ -28,7 +28,7 @@ const groupSchema = z
   })
   .strict()
 
-export const ObservationSummarySchema = z
+export const PerformanceSummarySchema = z
   .object({
     since: z.number(),
     until: z.number(),
@@ -40,6 +40,7 @@ export const ObservationSummarySchema = z
         successRate: z.number().nullable(),
         cancelled: z.number().int().nonnegative(),
         dropped: z.number().int().nonnegative(),
+        otherRequests: z.number().int().nonnegative(),
       })
       .strict(),
     firstModelEvent: quantilesSchema,
@@ -75,9 +76,9 @@ export const ObservationSummarySchema = z
   })
   .strict()
 
-const observationRecordSchema = z
+const performanceRecordSchema = z
   .object({
-    observationId: z.string(),
+    id: z.number().int(),
     startedAt: z.number(),
     sessionId: z.number(),
     taskId: z.number().nullable(),
@@ -87,7 +88,7 @@ const observationRecordSchema = z
     modelApi: z.string().nullable(),
     requestedModel: z.string().nullable(),
     responseModel: z.string().nullable(),
-    endpointClass: z.enum(['messages', 'chatCompletions', 'responses', 'other']),
+    endpointClass: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'other']),
     isStream: z.boolean().nullable(),
     upstreamHeadersMs: z.number().nullable(),
     firstBodyByteMs: z.number().nullable(),
@@ -101,7 +102,7 @@ const observationRecordSchema = z
       'networkError',
       'timeout',
       'cancelled',
-      'parseIncomplete',
+      'streamError',
     ]),
     httpStatus: z.number().nullable(),
     errorClass: z.string().nullable(),
@@ -117,15 +118,15 @@ const observationRecordSchema = z
     responseCompression: z.enum(['none', 'gzip', 'br', 'deflate', 'zstd', 'other']),
     proxyMode: z.enum(['direct', 'http', 'https', 'socks', 'unknown']),
     proxySource: z.string().nullable(),
-    attemptIndex: z.number().nullable(),
+    requestPath: z.string().nullable(),
     upstreamRequestId: z.string().nullable(),
     timezone: z.string(),
   })
   .strict()
 
-export const ObservationListSchema = z
+export const PerformanceListSchema = z
   .object({
-    items: z.array(observationRecordSchema),
+    items: z.array(performanceRecordSchema),
     total: z.number().int().nonnegative(),
   })
   .strict()

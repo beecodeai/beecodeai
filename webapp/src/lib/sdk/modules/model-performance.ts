@@ -4,24 +4,28 @@ import type { HttpClient } from '../http-transport.js'
 export type PerformanceDays = 1 | 7 | 30
 
 export type ProxyMode = 'direct' | 'http' | 'https' | 'socks' | 'unknown'
-export type ObservationEndpointClass = 'messages' | 'chatCompletions' | 'responses' | 'other'
-export type ObservationOutcome =
+export type PerformanceEndpointClass =
+  | 'anthropic.messages'
+  | 'openai.chat'
+  | 'openai.responses'
+  | 'other'
+export type PerformanceOutcome =
   | 'completed'
   | 'httpError'
   | 'networkError'
   | 'timeout'
   | 'cancelled'
-  | 'parseIncomplete'
+  | 'streamError'
 export type ResponseCompression = 'none' | 'gzip' | 'br' | 'deflate' | 'zstd' | 'other'
 
-export interface ObservationQuantiles {
+export interface PerformanceQuantiles {
   p50: number | null
   p95: number | null
   p99: number | null
   sampleCount: number
 }
 
-export interface ObservationGroup {
+export interface PerformanceGroup {
   key: string
   providerId: number | null
   requestedModel: string | null
@@ -30,7 +34,7 @@ export interface ObservationGroup {
   requests: number
   completed: number
   successRate: number | null
-  firstModelEvent: ObservationQuantiles
+  firstModelEvent: PerformanceQuantiles
   tokensPerSecond: number | null
   requestBytes: number
   responseBytes: number
@@ -38,14 +42,14 @@ export interface ObservationGroup {
   outputTokens: number
 }
 
-export interface ObservationTrendBucket {
+export interface PerformanceTrendBucket {
   bucketStart: number
   requests: number
   failures: number
   firstModelEventP95: number | null
 }
 
-export interface ObservationSummary {
+export interface PerformanceSummary {
   since: number
   until: number
   timezone: string
@@ -55,8 +59,10 @@ export interface ObservationSummary {
     successRate: number | null
     cancelled: number
     dropped: number
+    /** 窗口内非模型调用（endpointClass=other）数；不计入上面统计。 */
+    otherRequests: number
   }
-  firstModelEvent: ObservationQuantiles
+  firstModelEvent: PerformanceQuantiles
   outputSpeed: { tokensPerSecond: number | null; sampleCount: number }
   traffic: {
     requestBytes: number
@@ -66,14 +72,14 @@ export interface ObservationSummary {
     averageRequestBytes: number | null
   }
   compression: Record<string, number>
-  byModel: ObservationGroup[]
-  byRuntime: ObservationGroup[]
-  byProxy: ObservationGroup[]
-  trend: ObservationTrendBucket[]
+  byModel: PerformanceGroup[]
+  byRuntime: PerformanceGroup[]
+  byProxy: PerformanceGroup[]
+  trend: PerformanceTrendBucket[]
 }
 
-export interface ObservationRecord {
-  observationId: string
+export interface PerformanceRecord {
+  id: number
   startedAt: number
   sessionId: number
   taskId: number | null
@@ -83,7 +89,7 @@ export interface ObservationRecord {
   modelApi: string | null
   requestedModel: string | null
   responseModel: string | null
-  endpointClass: ObservationEndpointClass
+  endpointClass: PerformanceEndpointClass
   isStream: boolean | null
   upstreamHeadersMs: number | null
   firstBodyByteMs: number | null
@@ -91,7 +97,7 @@ export interface ObservationRecord {
   generationMs: number | null
   totalMs: number | null
   streamGapMaxMs: number | null
-  outcome: ObservationOutcome
+  outcome: PerformanceOutcome
   httpStatus: number | null
   errorClass: string | null
   inputTokens: number | null
@@ -106,17 +112,17 @@ export interface ObservationRecord {
   responseCompression: ResponseCompression
   proxyMode: ProxyMode
   proxySource: string | null
-  attemptIndex: number | null
+  requestPath: string | null
   upstreamRequestId: string | null
   timezone: string
 }
 
-export interface ObservationList {
-  items: ObservationRecord[]
+export interface PerformanceList {
+  items: PerformanceRecord[]
   total: number
 }
 
-export interface ObservationQueryParams {
+export interface PerformanceQueryParams {
   computerId: number
   since: number
   until: number
@@ -129,24 +135,24 @@ export interface ObservationQueryParams {
   bucket?: 'hour' | 'day'
 }
 
-export interface ObservationListParams extends ObservationQueryParams {
+export interface PerformanceListParams extends PerformanceQueryParams {
   limit?: number
   offset?: number
   order?: 'recent' | 'impact'
 }
 
-export class ModelObservationModule {
+export class ModelPerformanceModule {
   readonly #http: HttpClient
 
   constructor(http: HttpClient) {
     this.#http = http
   }
 
-  summary(params: ObservationQueryParams): Promise<ObservationSummary> {
-    return this.#http.post<ObservationSummary>('modelObservation/summary', { ...params }, 30_000)
+  summary(params: PerformanceQueryParams): Promise<PerformanceSummary> {
+    return this.#http.post<PerformanceSummary>('modelPerformance/summary', { ...params }, 30_000)
   }
 
-  list(params: ObservationListParams): Promise<ObservationList> {
-    return this.#http.post<ObservationList>('modelObservation/list', { ...params }, 30_000)
+  list(params: PerformanceListParams): Promise<PerformanceList> {
+    return this.#http.post<PerformanceList>('modelPerformance/list', { ...params }, 30_000)
   }
 }

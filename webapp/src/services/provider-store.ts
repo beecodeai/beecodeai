@@ -43,6 +43,7 @@ interface ProviderActions {
     anthropicUrl?: CreateProviderParams['anthropicUrl']
     openaiUrl?: CreateProviderParams['openaiUrl']
     isSupportResponsesApi?: CreateProviderParams['isSupportResponsesApi']
+    localGatewayEnabled?: CreateProviderParams['localGatewayEnabled']
     models: CreateProviderParams['models']
     order?: CreateProviderParams['order']
   }) => Promise<ProviderConfig>
@@ -113,6 +114,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
       anthropicUrl: data.anthropicUrl,
       openaiUrl: data.openaiUrl,
       isSupportResponsesApi: data.isSupportResponsesApi,
+      localGatewayEnabled: data.localGatewayEnabled,
       models: data.models,
       order: data.order,
     })

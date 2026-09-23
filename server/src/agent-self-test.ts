@@ -14,13 +14,13 @@ const DEADLINE_MS = 120_000
 const SELF_TEST_REPLY = '收到'
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-type TerminalObservation =
+type TerminalPerformance =
   | { kind: 'none' }
   | { kind: 'closed' }
   | { kind: 'dead'; code: string; message: string }
 
-/** Classifies one relay/store event into the canonical Terminal observation for this Session. */
-function parseTerminalObservation(event: unknown, sessionId: number): TerminalObservation {
+/** Classifies one relay/store event into the canonical Terminal performance for this Session. */
+function parseTerminalPerformance(event: unknown, sessionId: number): TerminalPerformance {
   if (!event || typeof event !== 'object') return { kind: 'none' }
   const e = event as Record<string, unknown>
   // 终态只有一个 wire 形态：由 normalized 行派生的 SessionTerminated。
@@ -190,12 +190,12 @@ export async function runAgentSelfTest(
   let relaySubscribed = false,
     relayEnded = false
   let cleanupAttempted = false
-  const state: { terminal: TerminalObservation } = { terminal: { kind: 'none' } }
+  const state: { terminal: TerminalPerformance } = { terminal: { kind: 'none' } }
   let terminalSealed = false
   const hasValidTerminal = () => state.terminal.kind === 'closed' || state.terminal.kind === 'dead'
   const observeTerminal = (event: unknown) => {
     if (terminalSealed || state.terminal.kind === 'dead') return
-    const next = parseTerminalObservation(event, sessionId)
+    const next = parseTerminalPerformance(event, sessionId)
     if (next.kind === 'none') return
     if (next.kind === 'dead') {
       state.terminal = next
