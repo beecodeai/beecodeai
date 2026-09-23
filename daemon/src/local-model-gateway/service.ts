@@ -13,6 +13,7 @@ import {
 } from '../model-performance/store'
 import type { ProxySnapshot } from '../model-performance/types'
 import { LocalModelGateway } from './gateway'
+import { readSystemProxy, type SystemProxySnapshot } from './system-proxy'
 
 /** 固定保留 90 天（不新增配置项）。 */
 export const PERFORMANCE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
@@ -127,13 +128,37 @@ export async function ensureActiveLocalModelGateway(): Promise<LocalModelGateway
   return activeService ? activeService.ensureStarted() : null
 }
 
-/** 从 Runtime login env 提取代理快照；只驻留内存，不落库、不外发。 */
-export function captureProxySnapshot(env: Readonly<Record<string, string>>): ProxySnapshot {
+/** env 与系统代理的 NO_PROXY 合并去重。 */
+function mergeNoProxy(...values: Array<string | undefined>): string | undefined {
+  const entries = new Set<string>()
+  for (const value of values) {
+    for (const entry of (value ?? '').split(',')) {
+      const trimmed = entry.trim()
+      if (trimmed) entries.add(trimmed)
+    }
+  }
+  return entries.size > 0 ? [...entries].join(',') : undefined
+}
+
+/**
+ * 从 Runtime login env 提取代理快照（env 优先），并带上系统静态代理作为兜底。
+ * @param systemProxy 测试可注入；缺省读取当前平台系统代理。
+ */
+export function captureProxySnapshot(
+  env: Readonly<Record<string, string>>,
+  systemProxy?: SystemProxySnapshot | null,
+): ProxySnapshot {
+  const system = systemProxy === undefined ? readSystemProxy() : systemProxy
+  const noProxy = mergeNoProxy(env.NO_PROXY ?? env.no_proxy, system?.noProxy)
   return {
     httpProxy: env.HTTP_PROXY ?? env.http_proxy,
     httpsProxy: env.HTTPS_PROXY ?? env.https_proxy,
     allProxy: env.ALL_PROXY ?? env.all_proxy,
-    noProxy: env.NO_PROXY ?? env.no_proxy,
+    ...(noProxy ? { noProxy } : {}),
+    ...(system?.httpProxy ? { systemHttpProxy: system.httpProxy } : {}),
+    ...(system?.httpsProxy ? { systemHttpsProxy: system.httpsProxy } : {}),
+    ...(system?.allProxy ? { systemAllProxy: system.allProxy } : {}),
+    ...(system?.autoConfig ? { autoConfig: true } : {}),
   }
 }
 

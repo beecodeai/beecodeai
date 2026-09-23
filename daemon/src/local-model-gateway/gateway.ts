@@ -138,15 +138,30 @@ export function resolveProxy(target: URL, proxy: ProxySnapshot): ResolvedProxy {
   if (matchesNoProxy(target.hostname, port, proxy.noProxy)) {
     return { mode: 'direct', source: 'no_proxy', proxyUrl: null }
   }
-  const candidate =
-    (target.protocol === 'https:' ? proxy.httpsProxy : proxy.httpProxy) ?? proxy.allProxy
-  if (!candidate) {
-    return {
-      mode: 'direct',
-      source: proxy.httpProxy || proxy.httpsProxy ? 'not_applicable' : 'none',
-      proxyUrl: null,
-    }
-  }
+  const isHttps = target.protocol === 'https:'
+  const envResolved = resolveCandidate(
+    (isHttps ? proxy.httpsProxy : proxy.httpProxy) ?? proxy.allProxy,
+    'login_env',
+  )
+  if (envResolved) return envResolved
+  const systemResolved = resolveCandidate(
+    (isHttps ? proxy.systemHttpsProxy : proxy.systemHttpProxy) ?? proxy.systemAllProxy,
+    'system_proxy',
+  )
+  if (systemResolved) return systemResolved
+  if (proxy.autoConfig) return { mode: 'unknown', source: 'auto_config', proxyUrl: null }
+  const hasAnyProxy = Boolean(
+    proxy.httpProxy ||
+      proxy.httpsProxy ||
+      proxy.systemHttpProxy ||
+      proxy.systemHttpsProxy ||
+      proxy.systemAllProxy,
+  )
+  return { mode: 'direct', source: hasAnyProxy ? 'not_applicable' : 'none', proxyUrl: null }
+}
+
+function resolveCandidate(candidate: string | undefined, source: string): ResolvedProxy | null {
+  if (!candidate) return null
   let scheme = 'http'
   try {
     scheme = new URL(candidate).protocol.replace(':', '')
@@ -158,7 +173,7 @@ export function resolveProxy(target: URL, proxy: ProxySnapshot): ResolvedProxy {
     : scheme === 'https'
       ? 'https'
       : 'http'
-  return { mode, source: 'login_env', proxyUrl: candidate }
+  return { mode, source, proxyUrl: candidate }
 }
 
 export interface RegisteredSession {

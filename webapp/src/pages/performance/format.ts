@@ -57,10 +57,12 @@ export const ENDPOINT_LABELS: Record<
 
 export const PROXY_SOURCE_LABELS: Record<string, string> = {
   login_env: '经环境代理',
+  system_proxy: '经系统代理',
   no_proxy: '按 NO_PROXY 直连',
   not_applicable: '该协议无代理配置，直连',
   none: '未配置代理，直连',
   invalid_proxy: '代理地址无效，已直连',
+  auto_config: 'PAC 自动代理暂不支持，已直连',
 }
 
 export const COMPRESSION_LABELS: Record<string, string> = {

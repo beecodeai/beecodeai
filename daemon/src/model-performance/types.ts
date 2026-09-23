@@ -21,12 +21,18 @@ export type ProxyMode = 'direct' | 'http' | 'https' | 'socks' | 'unknown'
 
 export type ResponseCompression = 'none' | 'gzip' | 'br' | 'deflate' | 'zstd' | 'other'
 
-/** Runtime login env 的代理快照；只驻留内存，不落库、不对外返回。 */
+/** Runtime login env + 系统级的代理快照；只驻留内存，不落库、不对外返回。 */
 export interface ProxySnapshot {
   httpProxy?: string
   httpsProxy?: string
   allProxy?: string
   noProxy?: string
+  /** 系统级静态代理（env 未配置时的兜底）。 */
+  systemHttpProxy?: string
+  systemHttpsProxy?: string
+  systemAllProxy?: string
+  /** 系统配置了 PAC/自动代理；当前不支持，用于显式标注而非静默直连。 */
+  autoConfig?: boolean
 }
 
 /** 会话启动时注册到网关的转发描述符；token 承担归因与路由。 */
