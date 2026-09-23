@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { resolveProxy } from '../../../src/local-model-gateway/gateway'
 import { captureProxySnapshot } from '../../../src/local-model-gateway/service'
-import { parseScutilProxy, parseWinInetProxy } from '../../../src/local-model-gateway/system-proxy'
+import {
+  parseScutilProxy,
+  parseWinInetProxy,
+  readSystemProxy,
+} from '../../../src/local-model-gateway/system-proxy'
 
 const SCUTIL = [
   '<dictionary> {',
@@ -62,6 +66,18 @@ describe('system proxy parsing', () => {
     })
   })
 
+  it('fails open to null when the platform probe throws or is unsupported', () => {
+    const throwing = () => {
+      throw new Error('probe failed')
+    }
+    expect(readSystemProxy('darwin', throwing)).toBeNull()
+    expect(readSystemProxy('win32', throwing)).toBeNull()
+    expect(readSystemProxy('linux', throwing)).toBeNull()
+    expect(readSystemProxy('darwin', () => SCUTIL)).toMatchObject({
+      httpProxy: 'http://127.0.0.1:7890',
+    })
+  })
+
   it('marks WinINET PAC and ignores a disabled proxy', () => {
     expect(
       parseWinInetProxy({ proxyEnable: '0x0', proxyServer: 'x:1', autoConfigUrl: 'http://pac' }),
@@ -92,10 +108,17 @@ describe('resolveProxy with system fallback', () => {
     })
   })
 
-  it('marks PAC as auto_config instead of silently going direct', () => {
+  it('marks PAC as system_pac_unsupported instead of silently going direct', () => {
     expect(resolveProxy(target, { autoConfig: true })).toMatchObject({
       mode: 'unknown',
-      source: 'auto_config',
+      source: 'system_pac_unsupported',
+    })
+  })
+
+  it('marks an unparsable proxy as invalid_proxy', () => {
+    expect(resolveProxy(target, { systemHttpsProxy: 'not a url' })).toMatchObject({
+      mode: 'direct',
+      source: 'invalid_proxy',
     })
   })
 

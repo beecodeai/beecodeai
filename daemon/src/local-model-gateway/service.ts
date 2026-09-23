@@ -142,6 +142,9 @@ function mergeNoProxy(...values: Array<string | undefined>): string | undefined 
 
 /**
  * 从 Runtime login env 提取代理快照（env 优先），并带上系统静态代理作为兜底。
+ *
+ * 读取时机：会话 materialization 时与 env 快照同点读一次，随后随 descriptor（registerSession）
+ * 驻留网关进程内；网关每个请求只查这份快照，不重复探测平台。
  * @param systemProxy 测试可注入；缺省读取当前平台系统代理。
  */
 export function captureProxySnapshot(

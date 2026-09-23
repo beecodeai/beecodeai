@@ -149,7 +149,7 @@ export function resolveProxy(target: URL, proxy: ProxySnapshot): ResolvedProxy {
     'system_proxy',
   )
   if (systemResolved) return systemResolved
-  if (proxy.autoConfig) return { mode: 'unknown', source: 'auto_config', proxyUrl: null }
+  if (proxy.autoConfig) return { mode: 'unknown', source: 'system_pac_unsupported', proxyUrl: null }
   const hasAnyProxy = Boolean(
     proxy.httpProxy ||
       proxy.httpsProxy ||
