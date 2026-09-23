@@ -5,7 +5,7 @@ import {
 } from '../../src/runtime/runtime-info'
 
 describe('runtimeInfoFromContextUsage', () => {
-  it('projects canonical context and actual model from one Runtime performance', () => {
+  it('projects canonical context and actual model from one Runtime observation', () => {
     const result = runtimeInfoFromContextUsage(
       'claude',
       {

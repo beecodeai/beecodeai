@@ -6,7 +6,7 @@ const copy = vi.fn()
 vi.mock('@/hooks/use-clipboard', () => ({ useClipboard: () => ({ copy, copied: false }) }))
 
 describe('SessionInfoSheet', () => {
-  it('shows the approved identity, state, runtime and context layout without performance time', () => {
+  it('shows the approved identity, state, runtime and context layout without observation time', () => {
     render(
       <SessionInfoSheet
         open

@@ -537,7 +537,7 @@ describe('central business HTTP API', () => {
     })
   })
 
-  it('derives Computer reachability from the latest Server performance', async () => {
+  it('derives Computer reachability from the latest Server observation', async () => {
     const computerId = (await rpc('computer/create', { name: 'Reachability' })).body
       .computerId as number
     await target.client.query('UPDATE "computers" SET "lastSeenAt"=$1 WHERE id=$2', [

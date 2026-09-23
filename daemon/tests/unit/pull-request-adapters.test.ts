@@ -509,7 +509,7 @@ describe('pull request adapter registry', () => {
                 },
               },
               {
-                name: 'performance child',
+                name: 'observation child',
                 allow_failure: true,
                 downstream_pipeline: {
                   status: 'failed',
@@ -548,7 +548,7 @@ describe('pull request adapter registry', () => {
         { level: 'success', text: 'CI required child：已通过', url: 'https://ci/51522' },
         {
           level: 'warning',
-          text: '可选 CI performance child：失败',
+          text: '可选 CI observation child：失败',
           url: 'https://ci/51523',
           action: 'fix_ci',
         },

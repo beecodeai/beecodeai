@@ -83,7 +83,7 @@ describe('PostgreSQL database kernel', () => {
     }
   })
 
-  it('adds computer performance columns when upgrading an existing canonical database', async () => {
+  it('adds computer observation columns when upgrading an existing canonical database', async () => {
     const target = await isolatedDatabase()
     const legacy = new Client({ connectionString: target.appUrl })
     await legacy.connect()

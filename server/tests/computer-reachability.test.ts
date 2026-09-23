@@ -25,7 +25,7 @@ afterEach(async () => {
 })
 
 describe('Computer reachability', () => {
-  it('derives unknown, online, and offline only from Server performance time', () => {
+  it('derives unknown, online, and offline only from Server observation time', () => {
     expect(deriveComputerReachability(null, 100_000)).toBe('unknown')
     expect(deriveComputerReachability(10_000, 100_000)).toBe('online')
     expect(deriveComputerReachability(9_999, 100_000)).toBe('offline')

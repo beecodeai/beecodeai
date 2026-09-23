@@ -78,7 +78,6 @@ export interface SessionManagerOptions {
   resolveCheckpoint?(sessionId: number): SessionCheckpoint | undefined
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
-  /** task 清理成功后删除该 task 的本地观测记录（旁路，失败只记日志）。 */
 }
 
 function isSqliteLockError(error: unknown): boolean {

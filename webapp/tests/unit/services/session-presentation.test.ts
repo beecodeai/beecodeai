@@ -190,14 +190,14 @@ describe('canonical Session presentation', () => {
     expect(closed.canAbandon).toBe(true)
   })
 
-  it('formats the full last performance without calling it current state', () => {
+  it('formats the full last observation without calling it current state', () => {
     expect(formatSessionLastKnownStatus(null, null)).toBe('尚无执行状态')
     expect(formatSessionLastKnownStatus('not_running', 100)).toContain('未运行')
     expect(formatSessionLastKnownStatus('turn_error', 100)).toContain('上一轮失败')
   })
 
   it('only calls a Runtime observed active after preparing or turn_running evidence', () => {
-    const withoutPerformance = deriveSessionPresentation({
+    const withoutObservation = deriveSessionPresentation({
       desiredState: 'active',
       desiredReason: null,
       lastStatus: null,
@@ -211,7 +211,7 @@ describe('canonical Session presentation', () => {
       lastStatusAt: 100,
       reachability: 'online',
     })
-    expect(withoutPerformance.isObservedActive).toBe(false)
+    expect(withoutObservation.isObservedActive).toBe(false)
     expect(preparing.isObservedActive).toBe(true)
   })
 })
