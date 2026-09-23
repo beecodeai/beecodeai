@@ -98,4 +98,50 @@ describe('Session reply reminder tracker', () => {
     expect(second.replyReminder).toMatchObject({ strong: 0, soft: 0 })
     expect(buildReplyReminder(second)).toBeNull()
   })
+
+  it('does not count reactions as unreplied comments', () => {
+    const session = entry()
+    updateReplyReminderMembers(session, [529838, 603396])
+    observeReplyReminderEvents(session, [
+      event({ id: 1, type: 'comment', content: 'general update' }),
+    ])
+    expect(session.replyReminder).toMatchObject({ strong: 0, soft: 1 })
+
+    observeReplyReminderEvents(session, [
+      event({
+        id: 2,
+        type: 'reaction',
+        authorType: 'agent',
+        authorId: 603396,
+        authorTaskId: 1017,
+        content: '👍',
+        reactionToEventId: 1,
+      }),
+    ])
+    expect(session.replyReminder).toMatchObject({ strong: 0, soft: 1 })
+    expect(buildReplyReminder(session)).toContain('1 条评论未 @ 你')
+  })
+
+  it('clears the reminder when the current Agent reacts', () => {
+    const session = entry()
+    updateReplyReminderMembers(session, [529838])
+    observeReplyReminderEvents(session, [
+      event({ id: 1, type: 'comment', content: 'please respond' }),
+    ])
+    expect(buildReplyReminder(session)).not.toBeNull()
+
+    observeReplyReminderEvents(session, [
+      event({
+        id: 2,
+        type: 'reaction',
+        authorType: 'agent',
+        authorId: 529838,
+        authorTaskId: 1017,
+        content: '👍',
+        reactionToEventId: 1,
+      }),
+    ])
+    expect(session.replyReminder).toMatchObject({ strong: 0, soft: 0 })
+    expect(buildReplyReminder(session)).toBeNull()
+  })
 })

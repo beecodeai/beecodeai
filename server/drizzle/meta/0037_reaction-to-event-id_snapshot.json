@@ -1,6 +1,6 @@
 {
-  "id": "ad781c6c-39d2-4b09-9a16-d421f7356933",
-  "prevId": "5f7f1369-fa28-4c25-80fc-08d3ba058c6b",
+  "id": "14f4b941-ab89-4158-852e-5b8258670f56",
+  "prevId": "ad781c6c-39d2-4b09-9a16-d421f7356933",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2417,6 +2417,12 @@
         "newStage": {
           "name": "newStage",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reactionToEventId": {
+          "name": "reactionToEventId",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         }

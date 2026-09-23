@@ -141,7 +141,14 @@ export function TaskDetail() {
   const eventsLoaded = id !== undefined && Object.hasOwn(eventLogs, id)
   const allEvents = useMemo(() => eventsForTask ?? [], [eventsForTask])
   const displayItems = useMemo(() => buildTaskDisplayItems(task, allEvents), [allEvents, task])
-  const heightEstimates = useMemo(() => estimateTaskDisplayItems(displayItems), [displayItems])
+  const getAgentName = useCallback(
+    (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+    [agents],
+  )
+  const heightEstimates = useMemo(
+    () => estimateTaskDisplayItems(displayItems, getAgentName),
+    [displayItems, getAgentName],
+  )
   const imageGallery = useMemo(() => buildTaskImageGallery(displayItems), [displayItems])
   const activeGalleryKey = activePreview?.kind === 'image' ? activePreview.galleryKey : undefined
   const activeImageIndex = activeGalleryKey
@@ -232,10 +239,6 @@ export function TaskDetail() {
   const hasSessions = useMemo(
     () => sessionsLoaded && sessionIds.length > 0,
     [sessionsLoaded, sessionIds.length],
-  )
-  const getAgentName = useCallback(
-    (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
-    [agents],
   )
 
   // Agent 评论折叠/展开切换（页面级状态保持）

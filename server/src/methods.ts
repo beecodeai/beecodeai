@@ -25,7 +25,6 @@ export const SERVER_METHODS = [
   'collection/list',
   'collection/update',
   'comment/create',
-  'comment/list',
   'computer/create',
   'computer/delete',
   'computer/get',

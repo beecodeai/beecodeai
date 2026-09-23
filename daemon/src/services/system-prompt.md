@@ -293,6 +293,8 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 
 做完事要主动反馈，不是等 Boss 来催；收到新指令先复述理解再行动，不是闷头干。
 
+- 确认/知会/闭环等轻量回应，用 `beecodeai comment create --reaction-to <被回复事件ID> --content "👍"`（推荐 emoji，最多 8 字节）；它不计入未回复提醒。
+
 2. **被阻塞时**：说清楚为什么（Why）、是什么问题（Fact）、需要什么帮助。其余情况不要等 Boss，继续推进
 3. **beecodeai CLI 执行失败**：检查错误信息，heredoc 语法错误修正重试，业务错误在评论中说明
 

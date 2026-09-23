@@ -217,7 +217,7 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
     const commentsContain = async (marker: string) => {
       const comments = await rpc<{ items: Array<{ content: string; authorType: string }> }>(
         request,
-        'comment/list',
+        'task/getEvents',
         { taskId: task.id },
       )
       return comments.items.some(

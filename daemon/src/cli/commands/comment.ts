@@ -18,6 +18,14 @@ import { type CliCommandServices, parseTaskId } from '../runtime-services'
 
 const COMMENT_LIST_FIELDS = ['id', 'authorId', 'authorType', 'createdAt'] as const
 
+/** comment list 客户端过滤：与已移除的 server comment/list 类型枚举一致。 */
+const COMMENT_LIST_TYPES = new Set([
+  'comment',
+  'auto_follow_up',
+  'pull_request_merged',
+  'workflow_action',
+])
+
 export const COMMENT_CREATE_FIELDS = [
   'id',
   'taskId',
@@ -28,6 +36,7 @@ export const COMMENT_CREATE_FIELDS = [
   'oldStage',
   'newStage',
   'agentChanges',
+  'reactionToEventId',
 ] as const
 
 type CommentAgentChange =
@@ -104,10 +113,11 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
         if (opts.afterId) {
           params.afterEventId = parseInt(opts.afterId, 10)
         }
-        const result = await serverApiCall('comment/list', params)
+        const result = await serverApiCall('task/getEvents', params)
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          return { items: pickList(items, COMMENT_LIST_FIELDS) }
+          const comments = items.filter((item) => COMMENT_LIST_TYPES.has(String(item.type)))
+          return { items: pickList(comments, COMMENT_LIST_FIELDS) }
         })
       }),
     )
@@ -119,6 +129,10 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     .requiredOption('--task-id <id>', 'Task ID', parseTaskId)
     .option('--content <content>', '评论内容（短内容）')
     .option('--content-file <path>', '从文件读取评论内容（长内容或含代码块时使用）')
+    .option(
+      '--reaction-to <eventId>',
+      '轻回复某条任务事件（推荐 emoji，最多 8 字节；长度由 server 校验）',
+    )
     .option(
       '--workflow-action <action>',
       '提交 Workflow 动作（reviewing blocking 用 request-changes；方案或需求需重议才用 rediscuss；特权开关仅 Boss UI 可用）',
@@ -150,6 +164,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           pause?: string
           resume?: string
           remove?: string
+          reactionTo?: string
         }) => {
           if (opts.content !== undefined && opts.contentFile !== undefined) {
             throw new Error('不能同时指定 --content 和 --content-file')
@@ -173,6 +188,17 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           ) {
             throw new Error('特权模式只能由 Boss 在任务界面操作')
           }
+          if (
+            opts.reactionTo !== undefined &&
+            (opts.workflowAction !== undefined ||
+              opts.executor !== undefined ||
+              opts.reviewer !== undefined ||
+              opts.pause !== undefined ||
+              opts.resume !== undefined ||
+              opts.remove !== undefined)
+          ) {
+            throw new Error('--reaction-to 不能与流程动作或成员指令同时使用')
+          }
           const content =
             opts.contentFile === undefined
               ? (opts.content ?? '')
@@ -189,6 +215,12 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           }
           if (agentChanges.length > 0) {
             params.agentChanges = agentChanges
+          }
+          if (opts.reactionTo !== undefined) {
+            const reactionToEventId = Number.parseInt(opts.reactionTo, 10)
+            if (!Number.isSafeInteger(reactionToEventId) || reactionToEventId <= 0)
+              throw new Error('--reaction-to 必须是正整数事件 ID')
+            params.reactionToEventId = reactionToEventId
           }
 
           const result = await serverApiCall('comment/create', params)

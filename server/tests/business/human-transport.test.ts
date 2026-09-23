@@ -440,8 +440,10 @@ describe('Human transport authentication and projections', () => {
     })
     expect(comment.body.authorId).toBeGreaterThan(0)
     expect(Object.keys(comment.body.fileAccessPaths)).toEqual([attachment.attachmentRef])
-    const listed = await rpc('comment/list', { taskId: task.body.id }, { token: ownerToken })
-    expect(listed.body.items.at(-1)).toMatchObject({
+    const listed = await rpc('task/getEvents', { taskId: task.body.id }, { token: ownerToken })
+    expect(
+      listed.body.items.find((event: Record<string, unknown>) => event.id === comment.body.id),
+    ).toMatchObject({
       authorDisplayName: 'Owner',
       fileAccessPaths: comment.body.fileAccessPaths,
     })
@@ -549,13 +551,6 @@ describe('Human transport authentication and projections', () => {
     )
     expect(comment.response.status).toBe(200)
     expect(comment.body).toMatchObject({ content, fileAccessPaths: {} })
-    const listed = await rpc('comment/list', { taskId: task.body.id }, { token: ownerToken })
-    expect(
-      listed.body.items.find((event: Record<string, unknown>) => event.content === content),
-    ).toMatchObject({
-      content,
-      fileAccessPaths: {},
-    })
     const events = await rpc('task/getEvents', { taskId: task.body.id }, { token: ownerToken })
     expect(
       events.body.items.find((event: Record<string, unknown>) => event.content === content),

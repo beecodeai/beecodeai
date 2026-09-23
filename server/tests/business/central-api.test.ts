@@ -167,6 +167,108 @@ describe('central business HTTP API', () => {
     )
   })
 
+  it('creates reactions bound to an existing Task Event and rejects invalid ones', async () => {
+    const repo = (
+      await rpc('repo/create', {
+        name: 'Reaction repo',
+        repoType: 'git',
+        gitUrl: 'git@example/reaction.git',
+      })
+    ).body
+    const task = (await rpc('task/create', { repoId: repo.id, title: 'Reaction' })).body
+    const other = (await rpc('task/create', { repoId: repo.id, title: 'Other' })).body
+    const comment = (await rpc('comment/create', { taskId: task.id, content: 'target' })).body
+    const wakeTask = vi.spyOn(deps.coordinator, 'wakeTask')
+    wakeTask.mockClear()
+
+    const reaction = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍',
+      reactionToEventId: comment.id,
+    })
+    expect(reaction.response.status).toBe(200)
+    expect(reaction.body).toMatchObject({
+      id: expect.any(Number),
+      taskId: task.id,
+      content: '👍',
+      reactionToEventId: comment.id,
+    })
+    // 与 comment 相同：事务提交后全量广播唤醒该任务
+    expect(wakeTask).toHaveBeenCalledWith(task.id)
+
+    const events = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
+      Record<string, unknown>
+    >
+    expect(events.at(-1)).toMatchObject({
+      type: 'reaction',
+      content: '👍',
+      reactionToEventId: comment.id,
+      authorType: 'human',
+    })
+
+    // 长度校验只在 server：8 bytes 通过、9 bytes / 空白拒绝（批准矩阵）
+    const atLimit = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍🏻',
+      reactionToEventId: comment.id,
+    })
+    expect(atLimit.response.status).toBe(200)
+    expect(atLimit.body).toMatchObject({ content: '👍🏻', reactionToEventId: comment.id })
+    const overLimit = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍🏻a',
+      reactionToEventId: comment.id,
+    })
+    expect(overLimit.response.status).toBe(400)
+    expect(overLimit.body.code).toBe('InvalidParams')
+    const tooLong = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍🏻👍🏻',
+      reactionToEventId: comment.id,
+    })
+    expect(tooLong.response.status).toBe(400)
+    expect(tooLong.body.code).toBe('InvalidParams')
+    const blank = await rpc('comment/create', {
+      taskId: task.id,
+      content: '   ',
+      reactionToEventId: comment.id,
+    })
+    expect(blank.response.status).toBe(400)
+
+    // 目标事件必须存在且属于同一 Task
+    const foreign = await rpc('comment/create', {
+      taskId: other.id,
+      content: '👍',
+      reactionToEventId: comment.id,
+    })
+    expect(foreign.response.status).toBe(400)
+    expect(foreign.body.code).toBe('InvalidParams')
+    const missing = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍',
+      reactionToEventId: 999999,
+    })
+    expect(missing.response.status).toBe(400)
+    expect(missing.body.code).toBe('InvalidParams')
+
+    // 与流程动作 / 成员指令 / 附件互斥
+    for (const extra of [
+      { workflowAction: 'request-review' },
+      { agentChanges: [{ action: 'pause_agent', agentId: 1 }] },
+      { attachmentRefs: ['x'] },
+    ]) {
+      const result = await rpc('comment/create', {
+        taskId: task.id,
+        content: '👍',
+        reactionToEventId: comment.id,
+        ...extra,
+      })
+      expect(result.response.status).toBe(400)
+      expect(result.body.code).toBe('InvalidParams')
+    }
+    wakeTask.mockRestore()
+  })
+
   it('soft deletes a Repo, closes its Task, and hides it from active lists', async () => {
     const repo = (
       await rpc('repo/create', {
@@ -1088,13 +1190,6 @@ describe('central business HTTP API', () => {
     expect(eventsAfter.items).toHaveLength(eventsBefore.items.length + 1)
     expect(eventsAfter.items.at(-1)).toMatchObject({
       type: 'comment',
-      content: '',
-      agentChanges: first.body.agentChanges,
-    })
-    const commentsAfter = (await rpc('comment/list', { taskId: task.id })).body.items as Array<
-      Record<string, unknown>
-    >
-    expect(commentsAfter.at(-1)).toMatchObject({
       content: '',
       agentChanges: first.body.agentChanges,
     })
@@ -2396,10 +2491,11 @@ describe('center secrets, workflow, context, and attachments', () => {
       attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
     })
     expect(reused.response.status).toBe(200)
-    const comments = (await rpc('comment/list', { taskId: targetTask.id })).body.items as Array<{
+    const comments = (await rpc('task/getEvents', { taskId: targetTask.id })).body.items as Array<{
+      type: string
       content: string
     }>
-    expect(comments[0]?.content).toBe(content)
+    expect(comments.find((event) => event.type === 'comment')?.content).toBe(content)
     expect(await target.one('SELECT count(*)::int AS n FROM "attachments"')).toEqual(before)
     expect(
       await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [attachment.id]),
@@ -2425,10 +2521,11 @@ describe('center secrets, workflow, context, and attachments', () => {
       content,
     })
     expect(result.response.status).toBe(200)
-    const comments = (await rpc('comment/list', { taskId: task.id })).body.items as Array<{
+    const comments = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<{
+      type: string
       content: string
     }>
-    expect(comments[0]?.content).toBe(content)
+    expect(comments.find((event) => event.type === 'comment')?.content).toBe(content)
   })
 
   it('enforces Workflow roles without changing active Session desired state', async () => {
