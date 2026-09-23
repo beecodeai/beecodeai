@@ -301,6 +301,62 @@ describe('LocalModelGateway', () => {
     }
   })
 
+  it('infers isStream from an SSE response when the request body is too large to parse', async () => {
+    const upstream = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: async (request) => {
+        await request.text()
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                new TextEncoder().encode('data: {"choices":[{"delta":{"content":"x"}}]}\n\n'),
+              )
+              controller.close()
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        )
+      },
+    })
+    const store = new PerformanceStore({ dbPath: join(dir, 'large.db') })
+    const gateway = new LocalModelGateway({ store, now: () => Date.now() })
+    await gateway.start()
+    try {
+      const registered = gateway.registerSession({
+        targetBaseUrl: `http://127.0.0.1:${upstream.port}/v1`,
+        sessionId: 11,
+        taskId: 12,
+        agentId: 13,
+        runtimeType: 'claude',
+        providerId: 1,
+        modelApi: 'openai.chat',
+        proxy: {},
+      })
+      expect(registered).not.toBeNull()
+      const padding = 'x'.repeat(80_000)
+      const response = await fetch(`${registered?.rewrittenBaseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gpt-x',
+          messages: [{ role: 'user', content: padding }],
+          stream: true,
+        }),
+        duplex: 'half',
+      } as RequestInit)
+      await response.text()
+      const stored = store.list({ since: 0, until: Date.now() + 1_000, limit: 10 }).items[0]
+      expect(stored.isStream).toBe(true)
+      expect(stored.requestBytes).toBeGreaterThan(80_000)
+    } finally {
+      await gateway.stop()
+      store.close()
+      await upstream.stop(true)
+    }
+  })
+
   it('does not register when the gateway is stopped', () => {
     const store = new PerformanceStore({ dbPath: join(dir, 'off.db') })
     const gateway = new LocalModelGateway({ store })

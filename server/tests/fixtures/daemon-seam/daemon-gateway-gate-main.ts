@@ -159,7 +159,13 @@ process.on('exit', () => {
   }
 })
 
-const client = new DaemonTunnelClient({ serverUrl, computerId, computerToken, instanceId, app: seam.app })
+const client = new DaemonTunnelClient({
+  serverUrl,
+  computerId,
+  computerToken,
+  instanceId,
+  app: seam.app,
+})
 
 let stopping = false
 async function loop(): Promise<void> {
@@ -169,7 +175,8 @@ async function loop(): Promise<void> {
       log('SEAM_REGISTERED')
       const info = await connection.closed
       log(`SEAM_CLOSED ${info.kind} ${info.code}`)
-      if (info.kind === 'deleted' || info.kind === 'superseded' || info.kind === 'token_invalid') return
+      if (info.kind === 'deleted' || info.kind === 'superseded' || info.kind === 'token_invalid')
+        return
     } catch (error) {
       log(`SEAM_CONNECT_ERROR ${error instanceof Error ? error.message : String(error)}`)
     }

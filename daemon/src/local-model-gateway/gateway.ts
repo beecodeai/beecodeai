@@ -409,7 +409,14 @@ export class LocalModelGateway {
       const performance = observer.finish()
       const firstModelEventMs =
         performance.firstModelEventAt === null ? null : performance.firstModelEventAt - startedAt
-      const { model: requestedModel, stream: isStream } = parseRequestMeta(concatBytes(captured))
+      const { model: requestedModel, stream: parsedStream } = parseRequestMeta(
+        concatBytes(captured),
+      )
+      // 大请求体超过解析前缀上限时 request.stream 取不到；流式请求的响应必为 SSE，可据此回填。
+      const responseIsEventStream = (upstream.headers.get('content-type') ?? '').includes(
+        'text/event-stream',
+      )
+      const isStream = parsedStream ?? (responseIsEventStream ? true : null)
       const recordOutcome: PerformanceOutcome = timedOut
         ? 'timeout'
         : streamError !== null

@@ -123,6 +123,7 @@ describe('legacy center API behavior', () => {
           id: 1,
           name: 'Fixture provider provider',
           modelApis: ['openai.chat', 'openai.responses'],
+          localGatewayEnabled: false,
           models: [{ id: 'model-a[1m]' }],
           order: 2,
           createdAt: expect.any(Number),
