@@ -1,10 +1,12 @@
 import { ChevronRight, Loader2, RefreshCw, Wifi, WifiOff } from 'lucide-react'
 import { type FC, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button } from '@/components/ui'
 import { useComputerStore } from '@/services/computer-store'
+import { useProviderStore } from '@/services/provider-store'
 import { type PerformanceView, useModelPerformanceStore } from '@/services/model-performance-store'
 import { ProblemRequests } from './problem-requests'
 import { RequestDetailDrawer } from './request-detail'
@@ -23,6 +25,32 @@ const VIEW_OPTIONS: ReadonlyArray<{ value: PerformanceView; label: string }> = [
   { value: 'traffic', label: '流量' },
 ]
 
+/** 两种空态：未开启任何 Provider（引导开启）与已开启但暂无数据（引导发起对话）。 */
+const EmptyGatewayState: FC<{ hasEnabledGateway: boolean }> = ({ hasEnabledGateway }) => {
+  const navigate = useNavigate()
+  return (
+  <div className="flex flex-col items-center justify-center rounded-2xl bg-background px-6 py-14 text-center shadow-sm">
+    <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-muted text-2xl">
+      {hasEnabledGateway ? '💬' : '📡'}
+    </div>
+    <p className="text-base font-medium text-foreground">
+      {hasEnabledGateway ? '已开启，还没有数据' : '还没有开启的模型网关'}
+    </p>
+    <p className="mt-2 max-w-xs text-sm leading-6 text-muted-foreground">
+      {hasEnabledGateway
+        ? '用 Agent 发起一次对话后，这里会自动出现请求速度与流量。'
+        : '到 模型 → 编辑 Provider → 打开「使用本机模型网关」，该 Provider 的请求就会被观测。'}
+    </p>
+    {!hasEnabledGateway && (
+      <Button size="sm" className="mt-5" onClick={() => navigate('/models')}>
+        去开启
+      </Button>
+    )}
+    <p className="mt-4 text-[11px] text-muted-foreground">数据仅存本机，不上传</p>
+  </div>
+  )
+}
+
 export const PerformancePage: FC = () => {
   const [pickerOpen, setPickerOpen] = useState(false)
   const computers = useComputerStore((state) => state.computers)
@@ -40,10 +68,17 @@ export const PerformancePage: FC = () => {
   const refresh = useModelPerformanceStore((state) => state.refresh)
   const selected = useModelPerformanceStore((state) => state.selected)
   const closeRecord = useModelPerformanceStore((state) => state.closeRecord)
+  const providers = useProviderStore((state) => state.providers)
+  const fetchProviders = useProviderStore((state) => state.fetchProviders)
+  const hasEnabledGateway = providers.some((provider) => provider.localGatewayEnabled)
 
   useEffect(() => {
     if (computers.length === 0) void fetchComputers()
   }, [computers.length, fetchComputers])
+
+  useEffect(() => {
+    if (providers.length === 0) void fetchProviders()
+  }, [providers.length, fetchProviders])
 
   useEffect(() => {
     if (computerId && !summary && !loading) void refresh(days)
@@ -178,10 +213,16 @@ export const PerformancePage: FC = () => {
             </div>
           )}
 
-          {summary && view === 'speed' && <SpeedView summary={summary} />}
-          {summary && view === 'traffic' && <TrafficView summary={summary} />}
-          {summary && <ProblemRequests />}
-          {summary && <RequestList />}
+          {summary && summary.totals.requests === 0 && summary.totals.otherRequests === 0 ? (
+            <EmptyGatewayState hasEnabledGateway={hasEnabledGateway} />
+          ) : (
+            <>
+              {summary && view === 'speed' && <SpeedView summary={summary} />}
+              {summary && view === 'traffic' && <TrafficView summary={summary} />}
+              {summary && <ProblemRequests />}
+              {summary && <RequestList />}
+            </>
+          )}
         </div>
       </div>
 

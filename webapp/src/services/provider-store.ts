@@ -23,6 +23,8 @@ export interface ProviderConfig {
   id: number
   name: string
   modelApis: ModelApi[]
+  /** 该 Provider 是否经本机模型网关；旧 Server 缺省 false。 */
+  localGatewayEnabled: boolean
   models: Array<{ id: string }>
   order: number | null
   createdAt: number
@@ -68,6 +70,7 @@ function fromApi(api: ProviderResponse): ProviderConfig {
     id: api.id,
     name: api.name,
     modelApis: api.modelApis,
+    localGatewayEnabled: api.localGatewayEnabled ?? false,
     models: api.models,
     order: api.order,
     createdAt: api.createdAt,

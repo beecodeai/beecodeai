@@ -61,6 +61,7 @@ function listRow(provider: typeof modelProviders.$inferSelect) {
     id: provider.id,
     name: provider.name,
     modelApis: providerModelApis(provider),
+    localGatewayEnabled: provider.localGatewayEnabled,
     models: provider.models,
     order: provider.order,
     createdAt: provider.createdAt,
