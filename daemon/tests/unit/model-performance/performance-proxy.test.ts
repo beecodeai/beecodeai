@@ -157,6 +157,71 @@ describe('LocalModelGatewayService lazy start', () => {
       else process.env.BEECODEAI_DIR = previous
     }
   })
+
+  it('restarts after stop, reopens the same db and keeps earlier records', async () => {
+    const previous = process.env.BEECODEAI_DIR
+    process.env.BEECODEAI_DIR = dir
+    try {
+      const service = createLocalModelGatewayService()
+      const first = await service.ensureStarted()
+      expect(first).not.toBeNull()
+      const record = {
+        // 必须落在保留期内：重启时 purge() 会清掉超期记录。
+        startedAt: Date.now() - 1_000,
+        sessionId: 1,
+        taskId: 1,
+        agentId: 1,
+        runtimeType: 'claude',
+        providerId: 1,
+        modelApi: 'anthropic.messages',
+        requestedModel: 'deepseek-v4-flash',
+        responseModel: 'deepseek-v4-flash',
+        endpointClass: 'anthropic.messages' as const,
+        isStream: true,
+        upstreamHeadersMs: 1,
+        firstBodyByteMs: 2,
+        firstModelEventMs: 3,
+        generationMs: 4,
+        totalMs: 5,
+        streamGapMaxMs: 0,
+        outcome: 'completed' as const,
+        httpStatus: 200,
+        errorClass: null,
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheReadTokens: null,
+        cacheWriteTokens: null,
+        reasoningTokens: null,
+        requestBytes: 10,
+        responseBytes: 10,
+        requestHeaderBytes: 1,
+        responseHeaderBytes: 1,
+        responseCompression: 'none' as const,
+        proxyMode: 'direct' as const,
+        proxySource: 'none',
+        requestPath: '/v1/messages',
+        upstreamRequestId: null,
+        timezone: 'Asia/Shanghai',
+      }
+      service.getStore()?.enqueue(record)
+      service.getStore()?.flush()
+      await service.stop()
+      expect(service.getStore()).toBeNull()
+
+      const second = await service.ensureStarted()
+      expect(second).not.toBeNull()
+      expect(second).not.toBe(first)
+      expect(second?.isRunning()).toBe(true)
+      const persisted = service
+        .getStore()
+        ?.list({ since: 0, until: Date.now() + 60_000, limit: 10 })
+      expect(persisted?.total).toBe(1)
+      await service.stop()
+    } finally {
+      if (previous === undefined) delete process.env.BEECODEAI_DIR
+      else process.env.BEECODEAI_DIR = previous
+    }
+  })
 })
 
 describe('LocalModelGateway privacy canary', () => {
