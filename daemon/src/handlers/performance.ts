@@ -11,9 +11,9 @@ import {
   PerformanceSummarySchema,
 } from '../schemas/wire-outbound/performance'
 
-/** store 未创建（无 Provider 开启）= 正常空态，不是错误。 */
+/** store 未创建（无 Provider 开启）= 正常空态，不是错误；getter 以适配惰性启动。 */
 export interface PerformanceHandlerDependencies {
-  store: PerformanceStore | null
+  store(): PerformanceStore | null
   droppedCount(): number
 }
 
@@ -37,7 +37,7 @@ export function createPerformanceSummaryHandler(
       ...(params.proxyMode === undefined ? {} : { proxyMode: params.proxyMode }),
       ...(params.bucket === undefined ? {} : { bucket: params.bucket }),
     }
-    const store = dependencies?.store
+    const store = dependencies?.store()
     const dropped = dependencies?.droppedCount() ?? 0
     return PerformanceSummarySchema.parse(
       store ? store.summary(query, dropped) : emptyPerformanceSummary(query, dropped),
@@ -67,8 +67,9 @@ export function createPerformanceListHandler(
       ...(params.modelKey === undefined ? {} : { modelKey: params.modelKey }),
       ...(params.proxyMode === undefined ? {} : { proxyMode: params.proxyMode }),
     }
+    const listStore = dependencies?.store()
     return PerformanceListSchema.parse(
-      dependencies?.store ? dependencies.store.list(query) : { items: [], total: 0 },
+      listStore ? listStore.list(query) : { items: [], total: 0 },
     )
   }
 }
